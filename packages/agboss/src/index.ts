@@ -21,6 +21,7 @@ export * from "./public/pause-targets.js";
 export * from "./public/calendar.js";
 export * from "./public/http.js";
 export * from "./public/app.js";
+export * from "./public/schedules.js";
 export * from "./public/logging.js";
 export * from "./public/execution-roles.js";
 export * from "./public/root-queue.js";
@@ -28,6 +29,7 @@ export * from "./public/retrieval.js";
 export * from "./public/environments.js";
 export * from "./public/infrastructure.js";
 export * from "./public/execution-stream.js";
+export * from "./public/schedule-store.js";
 export * from "./public/interrupt.js";
 // where the application's rows go (#1321)
 export * from "./storage/index.js";
@@ -48,6 +50,7 @@ export * from "./core/error-families/limit-errors.js";
 export * from "./core/error-families/pause-errors.js";
 export { ExecutionError, ExecutionErrorKind } from "./core/error-families/run-errors.js";
 export { SimulationError, SimulationErrorKind } from "./core/error-families/simulation-errors.js";
+export { ForkError, ForkErrorKind } from "./core/error-families/fork-errors.js";
 export { FileError, FileErrorKind } from "./core/error-families/remote-errors.js";
 export * from "./core/error-families/step-errors.js";
 /** @beta Type machinery of the error families: not a contract, names may change. */
@@ -60,6 +63,7 @@ export { defineConfig, type ConfigOverlay } from "./config/define-config.js";
 export type { BudgetOverlay } from "./budgets/budget-overlay.js";
 export type { MemoryOverlay } from "./memory/memory.decorator.js";
 export type { PauseTargetOverlay } from "./channels/pause-targets.js";
+export type { ScheduleOverlay } from "./schedules/schedule-overlay.js";
 export type {
   A2AAgentOverlay,
   A2AEndpointOverlay,
@@ -74,6 +78,7 @@ export type {
   ModelProviderOverlay,
   OverlayPartial,
   PromptOverride,
+  QueueFairnessOverlay,
   WorkflowConfig,
   WorkflowOverlay,
 } from "./config/overlay-types.js";

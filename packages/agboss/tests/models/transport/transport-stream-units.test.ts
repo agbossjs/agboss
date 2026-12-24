@@ -6,6 +6,7 @@ import {
   ModelProviderFailureError,
 } from "../../../src/models/index.js";
 import { StreamTooLongError } from "../../../src/models/calls/event-stream-guard.js";
+import { originalErrorOf } from "../../../src/models/transport/failed-call.js";
 import { within } from "../../../src/models/transport/transport-stream-limits.js";
 import { transportStreamCarrier } from "../../../src/models/transport/transport-stream.js";
 import type { StreamedAnswer } from "../../../src/models/transport/transport-stream.js";
@@ -272,7 +273,7 @@ describe("#1311: a stream settles with result: { usage, cost?, finishReason? }",
       }),
     );
 
-    expect(error).toBe(cut);
+    expect(originalErrorOf(error)).toBe(cut);
     expect(told).toEqual(["a", "b"]);
     expect(breaker.told).toEqual(["failure"]);
   });

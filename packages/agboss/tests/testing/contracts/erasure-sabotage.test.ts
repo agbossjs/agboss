@@ -73,6 +73,29 @@ const failureOf = async (target: ErasureContractTarget, fragment: string): Promi
 };
 
 describe("#1472: stores broken on purpose fail the erasure contract", () => {
+  it("a root queue that erases by the thread's id takes another owner's roots: the shared-thread case fails (#1609)", async () => {
+    const target = broken((stores) => {
+      const { rootQueue } = stores;
+      if (rootQueue === undefined || !isErasable(rootQueue)) throw new Error("no root queue");
+      const connection = Reflect.get(rootQueue, "connection") as SqliteConnection;
+      const eraseData = async (request: Parameters<typeof rootQueue.eraseData>[0]) => {
+        const { threads } = await request.keys();
+        for (const threadId of threads)
+          connection.database
+            .prepare("DELETE FROM root_execution_queue WHERE tenant_id = ? AND thread_id = ?")
+            .run(request.scope.tenantId, threadId);
+        return rootQueue.eraseData(request);
+      };
+      return { ...stores, rootQueue: overriding(rootQueue, "eraseData", eraseData) };
+    });
+    const shared = erasureCases(target, false).filter((one) =>
+      one.name.includes("on the same thread id"),
+    );
+
+    expect(shared).toHaveLength(1);
+    await expect(shared[0]?.run()).rejects.toThrow(/undefined/);
+  });
+
   it("one that skips a table: the failure names the field and the column", async () => {
     const target = broken((stores) =>
       stores.executionTrees === undefined

@@ -1,6 +1,7 @@
 import type { FrameworkLog } from "../../infrastructure/logger.js";
 import { interrupt, isGraphInterrupt } from "../../langchain-adapter/graph.js";
 import { redactedArguments, redactedDto } from "../../dto/redact.js";
+import { wholeValueOf } from "../../dto/dropped-keys.js";
 import { validate } from "../../dto/schema.js";
 import type { UsageRecord } from "../../finops/usage.js";
 import { PauseKind, pauseInputOf } from "../../infrastructure/pause-record.js";
@@ -25,7 +26,7 @@ import {
 } from "../../flow/runtime/pause.js";
 import {
   approvalDecisionOf,
-  validDecisionOf,
+  givenDecisionOf,
   type ApprovalDecision,
 } from "../../channels/decision.js";
 import { systemClock, type Clock } from "../../infrastructure/clock.js";
@@ -186,7 +187,7 @@ export function pauseSeamApproval(channels: ApprovalChannels = {}): ToolCallAppr
   return {
     requestApproval: async (ask, agent, tool, signal) => {
       const shown = shownAsk(ask, tool);
-      const validate = (decision: unknown): unknown => validDecisionOf(decision, tool);
+      const validate = (decision: unknown): unknown => givenDecisionOf(decision, tool);
       const target = tool.approval ?? "";
       const toolCall = { callId: shown.callId, tool: shown.tool, summary: shown.summary };
       const input = pauseInputOf(shown.arguments);
@@ -202,13 +203,17 @@ export function pauseSeamApproval(channels: ApprovalChannels = {}): ToolCallAppr
       if (question === undefined) throw new TypeError(`${tool.name} asks no question`);
       // the question as the channel, the records and the events see it: `sensitive` fields masked
       const shown = pauseInputOf(redactedDto(question.ask, args));
-      const answered = (decision: unknown): unknown => validate(question.answer, decision);
+      const given = (decision: unknown): unknown => wholeValueOf(question.answer, decision);
       const target = tool.approval ?? tool.name;
       const component = toolRecordOf(tool);
       const kind = PauseKind.ExternalTask;
-      const seam = { kind, target, agent, shown, input: shown, validate: answered, component };
+      const seam = { kind, target, agent, shown, input: shown, validate: given, component };
       const answer = await seamAnswer(channels, seam, signal);
-      return { answer: answered(answer.decision), by: answer.by, usage: answer.usage };
+      return {
+        answer: validate(question.answer, answer.decision),
+        by: answer.by,
+        usage: answer.usage,
+      };
     },
   };
 }

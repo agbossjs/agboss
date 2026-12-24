@@ -70,7 +70,7 @@ describe("#1618 AC2: the three endpoints", () => {
         { role: "system", content: "rules" },
         { role: "user", content: "hi" },
       ],
-      max_tokens: 2000,
+      max_completion_tokens: 2000,
       temperature: 0.2,
     });
   });

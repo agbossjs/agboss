@@ -28,23 +28,27 @@ export const expireRootOf =
       workflowVersion: record.configVersion ?? "",
       configHash: record.configHash ?? "",
     };
+    const request = {
+      tenantId,
+      rootExecutionId: runId,
+      threadId,
+      paused: started,
+      current,
+      policy,
+      rootWorkflow: deps.config.name,
+      point: () => restingPointOfRoot(deps, { tenantId, runId, workflow: deps.config.name }),
+    };
     try {
-      await decideResume(ownBuild, {
-        tenantId,
-        rootExecutionId: runId,
-        threadId,
-        paused: started,
-        current,
-        policy,
-        rootWorkflow: deps.config.name,
-        point: () => restingPointOfRoot(deps, { tenantId, runId, workflow: deps.config.name }),
-      });
+      await decideResume(ownBuild, request, { stamps: false });
+      const facts = { runId, threadId, tenantId, turnId: record.id, startedVersion };
+      const interrupted = await withTreeOrigin(deps, facts);
+      const owner = await deps.turns.threadOwner(deps.config.name, tenantId, threadId);
+      const call = { signal, ownerId: owner?.owner };
+      // the build is written on the tree only under its lease: a holder of another build may still move it
+      const admit = () => decideResume(ownBuild, request);
+      await moves.expired(interrupted, call, { onTaken, admit });
     } catch (error) {
       if (error instanceof ExecutionError.IncompatibleResume) return;
       throw error;
     }
-    const facts = { runId, threadId, tenantId, turnId: record.id, startedVersion };
-    const interrupted = await withTreeOrigin(deps, facts);
-    const owner = await deps.turns.threadOwner(deps.config.name, tenantId, threadId);
-    await moves.expired(interrupted, { signal, ownerId: owner?.owner }, onTaken);
   };

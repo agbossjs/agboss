@@ -17,6 +17,8 @@ export function embeddingsShard() {
       "src/models/embeddings/*.ts",
       "src/components/embeddings.ts",
       "src/llm/embedding-call.ts",
+      // review 0.1.4 I-4: the spend a failed call had billed, carried to the one place that reports it
+      "src/finops/embedding-spend.ts",
       "src/rag/embedding-checks.ts",
       "src/components/index-embeddings.ts",
     ],
@@ -41,6 +43,8 @@ export function ragHybridShard() {
       "src/rag/fusion.ts",
       "src/rag/hybrid-read.ts",
       "src/rag/composite-hybrid-source.ts",
+      // #1477: what tells a kept search from another one
+      "src/rag/search-identity.ts",
     ],
   };
 }

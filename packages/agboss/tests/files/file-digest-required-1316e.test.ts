@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 import { fileContentOf } from "../../src/files/file-bytes.js";
 import { FileUnavailableReason } from "../../src/files/file-errors.js";
 import { filePiecesOf, NO_FILES, type SourceFile } from "../../src/files/visit-files.js";
+import type { UsageRecord } from "../../src/finops/usage.js";
 import { fileOutputPartsOf } from "../../src/a2a/server/a2a-output-parts.js";
 import { downloadedFile } from "../../src/a2a/client/a2a-download.js";
 import { InMemoryFileRepository } from "../../src/infrastructure/in-memory-file.repository.js";
@@ -109,6 +110,7 @@ describe("what an agent's visit reads (model parts, guardrails, judges, transcri
     cache: {},
     first: 1,
     beforeModelCall: () => undefined,
+    tallySpend: (records: readonly UsageRecord[]) => records,
   });
 
   it("an inline file with no digest is refused, with one it is shown", async () => {

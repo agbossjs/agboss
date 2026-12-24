@@ -21,9 +21,9 @@ import type { ChildExecutionQueueWatch } from "../child-queue-results.js";
 import { ExecutionRecordStatus } from "../execution-record.repository.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
 import { eligibleRootSql, rootOf, unreadRootSql } from "./sqlite-root-queue-rows.js";
-import { cleared, savedRoot } from "./sqlite-root-queue-save.js";
+import { releasedKey, savedRoot } from "./sqlite-root-queue-save.js";
 import { codecBlockedOf, countsOf, runningPageOf } from "./sqlite-root-queue-reads.js";
-import { openOfThread, withdrawnOfThread, withdrawnRoot } from "./sqlite-root-queue-withdraw.js";
+import { openOfThread, withdrawnRoot } from "./sqlite-root-queue-withdraw.js";
 
 /**
  * `RootExecutionQueueRepository` on the application's SQLite file (#1614): one row per accepted root. A claim reads the
@@ -152,11 +152,6 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     return Promise.resolve(Number(changes) === 1);
   }
 
-  withdrawQueuedByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]> {
-    const at = this.clock.now().getTime();
-    return Promise.resolve(withdrawnOfThread(this.connection, at, roots));
-  }
-
   withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean> {
     const at = this.clock.now().getTime();
     return Promise.resolve(withdrawnRoot(this.connection, at, { tenantId, executionId }));
@@ -168,7 +163,7 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
 
   releaseKey(tenantId: string, executionId: string): Promise<void> {
     return stepOf(() => {
-      cleared(this.connection.database, { tenantId, executionId });
+      releasedKey(this.connection.database, { tenantId, executionId });
     });
   }
 

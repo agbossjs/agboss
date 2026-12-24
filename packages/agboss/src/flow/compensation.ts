@@ -117,12 +117,26 @@ export interface CompensationEntry {
    * undo runs; absent: an entry of the holder's own workflow.
    */
   readonly childPath?: readonly string[];
+  /**
+   * The steps that launched those children, in the order of `childPath` (#1860): the parents its undo names; absent on an
+   * entry moved up before.
+   */
+  readonly launchedBy?: readonly {
+    /** The execution whose step it is. */
+    readonly executionId: string;
+    readonly nodeId: string;
+    readonly visitNumber: number;
+    readonly itemIndex?: number;
+  }[];
   /** What the undo reads, by slot: as the scope held it right after the action. */
   readonly input: ScopeRecords;
   readonly status: CompensationEntryStatus;
   /** The undo that ran, once `Closed`. */
   readonly undo?: CompensationRecord;
 }
+
+/** One step on the way from an entry's holder down to the execution that opened it. */
+export type EntryLaunch = NonNullable<CompensationEntry["launchedBy"]>[number];
 
 /** The channel's reducer: an entry written again replaces the older one and moves to the end. */
 export const mergeCompensations = (

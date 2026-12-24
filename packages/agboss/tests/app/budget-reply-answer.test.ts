@@ -8,6 +8,7 @@ import { usd } from "../../src/units/index.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { meterOf } from "../../src/budgets/execution-budgets.js";
 import { replyAnsweringOf } from "../../src/app/reply-answer.js";
+import { LedgerState } from "../../src/finops/ledger-mark.js";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../src/finops/usage.js";
 
 vi.mock("../../src/budgets/execution-budgets.js", async (original) => ({
@@ -24,6 +25,13 @@ const record = (costUsd: number, caller = "reply"): UsageRecord => ({
   costSource: CostSource.Api,
 });
 
+/** The mark the budgets give spend they wrote to the ledger (#727). */
+const IN_LEDGER = {
+  state: LedgerState.Written,
+  ledgerId: "entry-1",
+  madeAt: new Date("2026-01-05T09:00:00.000Z"),
+} as const;
+
 const pause = { threadId: "thread-1", rootExecutionId: "root-1", tenantId: "tenant-1" };
 
 function setup(options: { budgets?: object | undefined; state?: object; tracing?: object } = {}) {
@@ -36,8 +44,12 @@ function setup(options: { budgets?: object | undefined; state?: object; tracing?
     check: vi.fn((..._args: unknown[]) => {
       order.push("check");
     }),
-    record: vi.fn((..._args: unknown[]) => {
-      order.push("record");
+    tally: vi.fn((records: readonly UsageRecord[]) => {
+      order.push("tally");
+      return records.map((each) => ({ ...each, ledger: IN_LEDGER }));
+    }),
+    settled: vi.fn(() => {
+      order.push("settled");
       return Promise.resolve();
     }),
   };
@@ -112,10 +124,14 @@ describe("#1366: the check before the interpreter's model call", () => {
 
     const out = await answering(pause as never, "yes", run as never, (d) => d);
 
-    expect(order).toEqual(["read", "refresh", "check", "record"]);
+    expect(order).toEqual(["read", "refresh", "check", "tally", "settled"]);
     expect(meter.check).toHaveBeenCalledWith(1.5, ["a", "b"]);
-    expect(meter.record).toHaveBeenCalledWith([record(0.25)]);
-    expect(out).toEqual({ decision: { approved: true }, usage: [record(0.25)] });
+    expect(meter.tally).toHaveBeenCalledWith([record(0.25)]);
+    // the answer keeps the spend as in the ledger: no later pass writes it again
+    expect(out).toEqual({
+      decision: { approved: true },
+      usage: [{ ...record(0.25), ledger: IN_LEDGER }],
+    });
   });
 
   it("a run with no path yet is checked on the empty path", async () => {
@@ -136,7 +152,7 @@ describe("#1366: the check before the interpreter's model call", () => {
       "exhausted",
     );
 
-    expect(meter.record).not.toHaveBeenCalled();
+    expect(meter.tally).not.toHaveBeenCalled();
   });
 });
 
@@ -154,8 +170,18 @@ describe("#1366: a reply that could not be read still cost what it cost", () => 
     );
 
     expect(failure).toBe(error);
-    expect(meter.record).toHaveBeenCalledWith([record(0.5)]);
-    expect(order).toEqual(["read", "record"]);
+    expect(meter.tally).toHaveBeenCalledWith([record(0.5)]);
+    expect(order).toEqual(["read", "tally", "settled"]);
+  });
+});
+
+describe("a reading whose spend the ledger refused", () => {
+  it("is no answer: the ledger's error is thrown, so no pause is closed with spend that is counted nowhere", async () => {
+    const { answering, meter } = setup();
+    const refused = new Error("the ledger is down");
+    meter.settled.mockRejectedValue(refused);
+
+    await expect(answering(pause as never, "yes", undefined, (d) => d)).rejects.toBe(refused);
   });
 });
 
@@ -180,6 +206,7 @@ describe("#1366: what the reading is given", () => {
         validate,
         callbacks: ["cb"],
         frame: { frame: true },
+        report: expect.any(Function) as unknown,
         pii: { pii: true },
       }),
     );

@@ -15,6 +15,8 @@ import {
   foldedShelf,
   memoriesOf,
   pauseTargetsOf,
+  queueFairnessOf,
+  schedulesOf,
 } from "./fold-shelves.js";
 import type { MemoryOverlay } from "../memory/memory.decorator.js";
 import type { PauseTargetOverlay } from "../channels/pause-targets.js";
@@ -26,7 +28,9 @@ import type {
   DatabaseStorageOverlay,
   McpServerOverlay,
   MeshOverlay,
+  QueueFairnessOverlay,
 } from "./overlay-types.js";
+import { componentModelsOf } from "./fold-component-models.js";
 import type { ComponentModelOverride } from "../models/model-cascade.js";
 import type {
   ComponentModelConfig,
@@ -86,11 +90,15 @@ export interface FoldedConfig {
   /** What each `@DatabaseStorage` keeps and the `@Mesh`'s limits, by name, the profiles folded. */
   readonly databaseStorages: Readonly<Record<string, DatabaseStorageOverlay>>;
   readonly mesh: Readonly<Record<string, MeshOverlay>>;
+  /** How the cluster's workers share the durable queues between tenants (#1616), the profiles folded (a later one wins per field); absent when no profile says. */
+  readonly queueFairness?: QueueFairnessOverlay;
   /** How long each `@A2AEndpoint` keeps what it serves, by its name, the profiles folded. */
   readonly a2aEndpoints: Readonly<Record<string, A2AEndpointOverlay>>;
   /** What each `@A2AAgent` and `@McpServer` changes by its name, the profiles folded. */
   readonly a2aAgents: Readonly<Record<string, A2AAgentOverlay>>;
   readonly mcpServers: Readonly<Record<string, McpServerOverlay>>;
+  /** What each `@Schedule` does by its name, the profiles folded. */
+  readonly schedules: ReturnType<typeof schedulesOf>;
   /** What each `@Channel` changes by its name (`ttl`, `timeout`), the profiles folded. */
   readonly channels: Readonly<Record<string, ChannelOverlay>>;
   /** How long the pauses of each `@ToolApproval` / `@ExternalTask` wait, by name, the profiles folded. */
@@ -117,6 +125,7 @@ export const unchangedConfig = (profiles: readonly string[]): FoldedConfig => ({
   a2aEndpoints: {},
   a2aAgents: {},
   mcpServers: {},
+  schedules: {},
   toolApprovals: {},
   externalTasks: {},
   componentModels: {},
@@ -146,34 +155,6 @@ function providersOf(
   let merged: unknown = {};
   for (const layer of layers) merged = deepMerge(merged, layer.spec.modelProviders ?? {});
   return merged as Record<string, ModelProviderOverlay>;
-}
-
-/** The shelves of components whose model a profile changes, and the use-key prefix of each. */
-const MODEL_SHELF_PREFIX = {
-  judges: "judges",
-  arbiters: "arbiters",
-  guardrails: "guardrails",
-  piiPolicies: "pii",
-  channelInterpreters: "channelInterpreters",
-  ragRerankers: "ragRerankers",
-  fileTranscribers: "fileTranscribers",
-  fileMaskers: "fileMaskers",
-} as const;
-
-/** The models of every shelf as overrides by use key, later profiles winning per field. */
-function componentModelsOf(
-  layers: readonly LoadedProfile[],
-): Readonly<Record<string, ComponentModelOverride>> {
-  const found: Record<string, ComponentModelOverride> = {};
-  for (const layer of layers) {
-    for (const [shelf, prefix] of Object.entries(MODEL_SHELF_PREFIX)) {
-      const entries: Readonly<Record<string, ComponentModelOverride>> =
-        layer.spec[shelf as keyof typeof MODEL_SHELF_PREFIX] ?? {};
-      for (const [name, one] of Object.entries(entries))
-        found[`${prefix}.${name}`] = { ...found[`${prefix}.${name}`], ...one };
-    }
-  }
-  return found;
 }
 
 /** The constants of a workflow's config: all but its prompts (read as texts), routers and provider (a class). */
@@ -223,10 +204,12 @@ export function foldedConfigOf(
     filePolicies: filePoliciesOf(layers),
     databaseStorages: foldedShelf(layers, "databaseStorages"),
     mesh: foldedShelf(layers, "mesh"),
+    ...queueFairnessOf(layers),
     channels: foldedShelf(layers, "channels"),
     a2aEndpoints: a2aEndpointsOf(layers),
     a2aAgents: foldedSettings(layers, "a2aAgents"),
     mcpServers: foldedSettings(layers, "mcpServers"),
+    schedules: schedulesOf(layers),
     toolApprovals: pauseTargetsOf(layers, "toolApprovals"),
     externalTasks: pauseTargetsOf(layers, "externalTasks"),
     componentModels: componentModelsOf(layers),

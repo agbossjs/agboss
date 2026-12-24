@@ -39,6 +39,8 @@ export interface ChildIdentityRecord {
   readonly itemIndex?: number;
   /** How many usage records it inherited from its parent: its own spend is what follows them. */
   readonly inheritedUsage: number;
+  /** The parent's step that launched it (#1860): what its undo names as its parent; absent on a child that started before. */
+  readonly launchedBy?: ChildLaunchRecord;
 }
 
 /** The parent's step that launched a child: its node id and visit (its `checkpoint_ns` is the task's). */

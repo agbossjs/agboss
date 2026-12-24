@@ -1,6 +1,6 @@
 import { LIFECYCLE_HOOKS } from "../components/container/lifecycle-hooks.js";
 import type { Class } from "../components/injection.js";
-import { isStoreOutcomeUnknown } from "../infrastructure/store-call-timeout.js";
+import { isStoreWithoutVerdict } from "../infrastructure/store-call-timeout.js";
 import {
   errorOf,
   failure,
@@ -141,14 +141,14 @@ function boundedResult(parts: StoreCallParts, facts: CallFacts, result: unknown)
 }
 
 /**
- * One call of the store: its result bounded; a synchronous throw of unknown outcome — a method that
+ * One call of the store: its result bounded; a synchronous throw with no verdict — a method that
  * is not `async` — is a hand-over as a rejection is (a leased call), any other is thrown as it is.
  */
 function boundedCall(parts: StoreCallParts, facts: CallFacts, apply: () => unknown): unknown {
   try {
     return boundedResult(parts, facts, apply());
   } catch (error) {
-    if (facts.lease === undefined || !isStoreOutcomeUnknown(error)) throw error;
+    if (facts.lease === undefined || !isStoreWithoutVerdict(error)) throw error;
     return failure(parts, facts, error).then((handedOver) => Promise.reject(handedOver));
   }
 }

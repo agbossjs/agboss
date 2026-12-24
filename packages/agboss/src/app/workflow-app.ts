@@ -13,6 +13,7 @@ export type WorkflowApp = Omit<
   | "getStatusHistory"
   | "listExecutions"
   | "recordFeedback"
+  | "fork"
   | "checkLiveness"
   | "checkReadiness"
   | "executionExpectations"

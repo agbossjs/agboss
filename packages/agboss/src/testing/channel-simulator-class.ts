@@ -71,6 +71,7 @@ interface NoticeEvent {
   readonly reason?: string;
   readonly expiresAt?: Date;
   readonly assignees?: readonly string[];
+  readonly assigneeGroups?: readonly string[];
 }
 
 /** A class with the handler of a simulated channel: every `onPause*` hook tells the book. */
@@ -80,6 +81,8 @@ function handlerOf(book: CardBook, name: string, target: Class): Class {
     return Promise.resolve();
   };
   return class {
+    /** The test says which groups and organisation the person was verified in. */
+    readonly verifies = { groups: true, orgs: true };
     send(ask: ChannelAsk<unknown>) {
       return Promise.resolve(book.receive(name, target, ask));
     }
@@ -99,7 +102,8 @@ function handlerOf(book: CardBook, name: string, target: Class): Class {
       return told("expiring", event);
     }
     onPauseReassigned(event: NoticeEvent) {
-      return told("reassigned", event, { assignees: event.assignees, expiresAt: event.expiresAt });
+      const { assignees, assigneeGroups, expiresAt } = event;
+      return told("reassigned", event, { assignees, assigneeGroups, expiresAt });
     }
     onPauseJoinFailed(event: NoticeEvent) {
       return told("joinFailed", event);

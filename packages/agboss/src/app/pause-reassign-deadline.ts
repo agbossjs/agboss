@@ -1,3 +1,4 @@
+import type { PauseAssignment } from "../channels/pause-contexts.js";
 import { isBefore, isDeadlineDue } from "../infrastructure/instants.js";
 import { trailOf } from "../flow/runtime/pause-chain.js";
 import type { PauseTarget } from "../flow/runtime/pause-channel.js";
@@ -33,12 +34,12 @@ const boundKindOf = (pause: PauseRecord): PauseExpiryBound =>
 async function spanOf(
   pause: PauseRecord,
   to: PauseTarget,
-  assignees: readonly string[] | undefined,
+  assignment: PauseAssignment,
   asked: TimeSpan | undefined,
 ): Promise<TimeSpan | undefined> {
   if (asked !== undefined) return checkedTimeout(to, asked);
-  const facts = { input: pause.input, toolCall: pause.toolCall, trail: trailOf(pause), assignees };
-  return (await resolvedTimeoutBy(to, facts)) ?? to.timeout;
+  const facts = { input: pause.input, toolCall: pause.toolCall, trail: trailOf(pause) };
+  return (await resolvedTimeoutBy(to, { ...facts, ...assignment })) ?? to.timeout;
 }
 
 /** The earlier of the deadlines given, and which bound it is (the pause's own unless the run's or quorum's clamps it). */
@@ -61,16 +62,16 @@ export async function deadlineAfter(
   parts: CalendarParts,
   pause: PauseRecord,
   moves: { readonly from: PauseTarget; readonly to: PauseTarget },
-  assignees: readonly string[] | undefined,
+  assignment: PauseAssignment,
   ask: DeadlineAsk,
   maxExpiresAt: Date | undefined,
 ): Promise<PauseDeadlineSet | undefined> {
   const { from, to } = moves;
   // a pause that stays under its target keeps its deadline, unless the call says otherwise; an expiry always sets one
   if (ask.timeout === undefined && to === from && !ask.isExpiry) return undefined;
-  const span = await spanOf(pause, to, assignees, ask.timeout);
+  const span = await spanOf(pause, to, assignment, ask.timeout);
   const now = parts.clock.now();
-  const { add, remind } = calendarOfTarget(parts, pause, to, assignees);
+  const { add, remind } = calendarOfTarget(parts, pause, to, assignment);
   const own = span === undefined ? undefined : await instantAfter(span, now, add);
   const bound = clamped(pause, own, maxExpiresAt);
   if (isDeadlineDue(bound.expiresAt, now)) throw limitExceeded(pause, "maxTotalTimeout");

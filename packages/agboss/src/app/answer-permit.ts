@@ -1,11 +1,13 @@
+import { assignmentOf } from "../channels/pause-assignment.js";
 import { copyOfOptional, isBefore } from "../infrastructure/instants.js";
-import type { AnswerPermitCall, PauseActor, PermitAnswer } from "../channels/pause-contexts.js";
+import type { AnswerPermitCall, PauseActor, PauseAssignee } from "../channels/pause-contexts.js";
 import { trailOf } from "../flow/runtime/pause-chain.js";
 import type { PauseTarget } from "../flow/runtime/pause.js";
 import { pauseKeyOf, PauseResolution, type PauseRecord } from "../infrastructure/pause-record.js";
 import { PauseError } from "../core/error-families/pause-errors.js";
+import { assertAssignedForAct } from "./answer-assignee.js";
 import type { AnswerParts } from "./resume.js";
-import { ownDepsOf } from "./own-deps.js";
+import { targetOfPause, verifiesOf } from "./answer-target.js";
 import { definedFields } from "../core/defined-fields.js";
 import type { AppDeps } from "./app-deps.js";
 import type { Class } from "../components/injection.js";
@@ -18,23 +20,6 @@ import type { Milliseconds, Timeout, WorkingDuration } from "../units/index.js";
  * as it was. The message names the pause, never the hook's text.
  */
 
-/**
- * The pause's target as its workflow has it now. Fails closed: a workflow or target that cannot be
- * resolved (renamed, removed, a container error) throws — it is unknown whether it has a
- * `permitAnswer`, so the answer is refused, never let through unchecked.
- */
-export function targetOfPause(deps: AppDeps, pause: PauseRecord): PauseTarget {
-  const target = ownDepsOf(deps, pause.workflow).targetOf?.(pause.target);
-  if (target === undefined) throw new TypeError(`no pause target ${pause.target}`);
-  return target;
-}
-
-/** A pause's `permitAnswer` as its workflow has it now; `undefined`: none. */
-export const permitsOf =
-  (deps: AppDeps) =>
-  (pause: PauseRecord): PermitAnswer | undefined =>
-    targetOfPause(deps, pause).permitAnswer;
-
 /** What `permitAnswer` reads for this pause, answered by `actor` with `output`. */
 function permitCallOf(
   pause: PauseRecord,
@@ -43,7 +28,7 @@ function permitCallOf(
 ): AnswerPermitCall {
   return {
     ...(actor === undefined ? {} : { actor }),
-    ...(pause.assignees === undefined ? {} : { assignees: pause.assignees }),
+    ...assignmentOf(pause),
     input: pause.input,
     output,
     ...(pause.toolCall === undefined ? {} : { toolCall: pause.toolCall }),
@@ -94,7 +79,7 @@ async function assertPermitted(
 /** A target's permission hook as the runtime calls it: only `true` permits. */
 type PermitHook = (ctx: never) => Promise<unknown>;
 
-/** Throws `PauseError.PermissionDenied` unless the pause's target permits this answer (or has no `permitAnswer`). */
+/** Throws `PauseError.PermissionDenied` unless the pause's target permits this answer (or is found and has no `permitAnswer`). */
 export function assertAnswerPermitted(
   parts: Pick<AnswerParts, "permits">,
   pause: PauseRecord,
@@ -105,7 +90,7 @@ export function assertAnswerPermitted(
     pause,
     "answer",
     "permitAnswer",
-    () => parts.permits?.(pause),
+    () => parts.permits(pause),
     () => permitCallOf(pause, actor, output),
   );
 }
@@ -113,7 +98,10 @@ export function assertAnswerPermitted(
 /** What a reassignment asks of `permitReassign`: where to, and why. */
 export interface ReassignAsk {
   readonly actor?: PauseActor | undefined;
-  readonly assignees?: readonly string[] | undefined;
+  /** The call's explicit override of the assignee rule. */
+  readonly anyAssignee?: boolean | undefined;
+  readonly assignees?: readonly PauseAssignee[] | undefined;
+  readonly anyOrg?: boolean | undefined;
   readonly reason?: string | undefined;
   /** The target and channel classes the call names, and the wait it asks for. */
   readonly toTarget?: Class | undefined;
@@ -138,7 +126,11 @@ export function assertReassignPermitted(
   ask: ReassignAsk,
   target?: PauseTarget,
 ): Promise<void> {
-  if (target === undefined) assertNotAnswerGuarded(deps, pause, "permitReassign", "a reassignment");
+  if (target === undefined) {
+    assertNotAnswerGuarded(deps, pause, "permitReassign", "a reassignment");
+    const hasHook = (): boolean => reassignPermitsOf(deps)(pause) !== undefined;
+    assertAssignedForAct({ hasHook, verifies: verifiesOf(deps) }, pause, ask, "reassign it");
+  }
   return assertPermitted(
     pause,
     "reassignment",
@@ -147,9 +139,10 @@ export function assertReassignPermitted(
     () => ({
       ...definedFields({
         actor: ask.actor,
-        assignees: pause.assignees,
+        ...assignmentOf(pause),
         channel: pause.channel,
         toAssignees: ask.assignees,
+        toAnyOrg: ask.anyOrg,
         toTarget: ask.toTarget,
         toChannel: ask.toChannel,
         timeout: ask.timeout,
@@ -210,6 +203,8 @@ export function assertDeadlineNotGuarded(
 /** What a timeout change asks of `permitTimeoutChange`: how long, and why. */
 export interface TimeoutChangeAsk {
   readonly actor?: PauseActor | undefined;
+  /** The call's explicit override of the assignee rule. */
+  readonly anyAssignee?: boolean | undefined;
   readonly timeout: Milliseconds | WorkingDuration | Timeout;
   readonly reason?: string | undefined;
 }
@@ -224,6 +219,8 @@ export function assertTimeoutChangePermitted(
   pause: PauseRecord,
   ask: TimeoutChangeAsk,
 ): Promise<void> {
+  const hasHook = (): boolean => targetOfPause(deps, pause).permitTimeoutChange !== undefined;
+  assertAssignedForAct({ hasHook, verifies: verifiesOf(deps) }, pause, ask, "change its deadline");
   return assertPermitted(
     pause,
     "timeout change",
@@ -232,7 +229,7 @@ export function assertTimeoutChangePermitted(
     () => ({
       ...definedFields({
         actor: ask.actor,
-        assignees: pause.assignees,
+        ...assignmentOf(pause),
         currentExpiresAt: copyOfOptional(pause.expiresAt),
         reason: ask.reason,
         toolCall: pause.toolCall,

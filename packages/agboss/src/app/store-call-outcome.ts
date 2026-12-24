@@ -2,7 +2,12 @@ import type { Class } from "../components/injection.js";
 import { StoreError } from "../core/error-families/store-errors.js";
 import type { Clock } from "../infrastructure/clock.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
-import { isStoreOutcomeUnknown, StoreOutcomeSource } from "../infrastructure/store-call-timeout.js";
+import {
+  isStoreOutcomeUnknown,
+  isStoreWithoutVerdict,
+  StoreOutcomeSource,
+  type StoreWithoutVerdict,
+} from "../infrastructure/store-call-timeout.js";
 import { ExecutionLeaseLostError } from "./lease-lost.js";
 import type { StoreCallLimit } from "./store-call-kind.js";
 
@@ -102,9 +107,22 @@ export function timedOut(parts: StoreCallParts, facts: CallFacts): StoreError.Ca
   return error;
 }
 
+/** Errors that an application's own code threw inside a store call (a fenced effect's work): of its database, not of the store. */
+const ofUserCode = new WeakSet<Error>();
+
+/** `error`, thrown by the application's own code inside a store call, told from the store's own (#1609). */
+export function thrownByUserCode(error: unknown): unknown {
+  if (error instanceof Error) ofUserCode.add(error);
+  return error;
+}
+
+/** Whether the store gave no verdict: its outcome is unknown, or the store itself said that nothing changed. */
+const isWithoutVerdict = (error: unknown): error is StoreWithoutVerdict =>
+  isStoreWithoutVerdict(error) && (isStoreOutcomeUnknown(error) || !ofUserCode.has(error));
+
 /**
- * What a rejection of the store becomes: a hand-over when the call was leased and its outcome is
- * unknown. A store's own command timeout is counted and logged here, as the bound's own is.
+ * What a rejection of the store becomes: a hand-over when the call was leased and the store gave no
+ * verdict on it (#1609: a run half done is not failed, and undone, over a lost connection). A store's own command timeout is counted and logged here, as the bound's own is.
  */
 export async function failure(
   parts: StoreCallParts,
@@ -114,12 +132,12 @@ export async function failure(
   if (error instanceof StoreError.CallTimeout && error.source === StoreOutcomeSource.Command)
     reportTimeout(parts, facts, error);
   const { lease } = facts;
-  if (lease === undefined || !isStoreOutcomeUnknown(error)) return errorOf(error);
-  if (error.source !== StoreOutcomeSource.Framework)
+  if (lease === undefined || !isWithoutVerdict(error)) return errorOf(error);
+  if (!("source" in error) || error.source !== StoreOutcomeSource.Framework)
     quietly(() =>
       // Stryker disable next-line OptionalChaining: equivalent: with no log `parts.log.warn` throws a TypeError, which `quietly` swallows as the missing log does
       parts.log?.warn(
-        "store.outcome-unknown",
+        isStoreOutcomeUnknown(error) ? "store.outcome-unknown" : error.code,
         `${error.message} (${facts.kind} call: the tree is handed over, the next holder reconciles it)`,
         { executionId: lease.leaseExecutionId, tenantId: lease.tenantId },
       ),

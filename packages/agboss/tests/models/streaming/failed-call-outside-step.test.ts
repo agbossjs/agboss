@@ -38,13 +38,13 @@ describe("#1399: a decision the provider answered and billed, whose answer does 
     });
   });
 
-  it("with no report its tokens are estimated and unpriced, never dropped", async () => {
+  it("with no report its tokens are an estimate, never dropped", async () => {
     const gateway = gatewayOver({ answers: {} });
 
     const error = await gateway.decide(asked).catch((thrown: unknown) => thrown);
 
     const record = decisionSpendOf(error);
-    expect(record).toMatchObject({ costUsd: usd(0), costSource: CostSource.Unpriced });
+    expect(record).toMatchObject({ costUsd: usd(0), costSource: CostSource.Estimated });
     expect(record?.inputTokens).toBeGreaterThan(0);
     expect(record?.outputTokens).toBeGreaterThan(0);
   });

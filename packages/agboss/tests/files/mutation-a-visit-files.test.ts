@@ -80,6 +80,7 @@ const batchOf = (
   cache: {},
   first: 1,
   beforeModelCall: () => undefined,
+  tallySpend: (records: readonly UsageRecord[]) => records,
   ...over,
 });
 

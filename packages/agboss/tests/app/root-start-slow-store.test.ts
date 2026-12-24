@@ -51,6 +51,22 @@ const givenUp = (operation: string) =>
     source: StoreOutcomeSource.Framework,
   });
 
+/** A call that changed nothing: its connection was lost before it was sent. */
+const lost = new Error("read ECONNRESET");
+const unavailable = (operation: string) =>
+  new StoreError.Unavailable({
+    store: "TestStore",
+    operation,
+    source: StoreOutcomeSource.Transport,
+    cause: lost,
+  });
+/** How a root ends whose store said so, by what it threw. */
+const UNREACHED = [
+  ["StoreError.Unavailable", unavailable, "answered", 1],
+  ["SQLite's LockTimeout", () => new StoreError.LockTimeout(), "answered", 1],
+  ["the driver's own error", () => lost, "failed", 0],
+] as const;
+
 type Complete = ExecutionRecordRepository["completeIfStatus"];
 
 /** What the store made of the write that was given up on. */
@@ -164,6 +180,115 @@ for (const storage of ["memory", "sqlite"] as const)
           expect(seen.actions).toHaveLength(1);
         },
       );
+
+    for (const [what, thrown, status, actions] of UNREACHED) {
+      test()(
+        `the store not reached for the record's move to running, said by ${what}: the root ends ${status}`,
+        async ({ apps, clock, mockModel }) => {
+          if (actions > 0)
+            mockModel(Searcher).thenReturn(replyWith(ShortlistDto, { text: "done" }));
+          const { ingress, worker, records, statusOf, rowOf } = await opened(apps);
+          const moves = movesAnswered(records, () => Promise.reject(thrown("completeIfStatus")));
+          const root = await ingress.enqueue(SearchStart, INPUT as never);
+
+          await worker.ready();
+          await poll(() => moves.asked).toBeGreaterThan(0);
+          for (let look = 0; look < 4; look += 1) await clock.advance(seconds(31));
+
+          await poll(() => statusOf(root.executionId)).toBe(status);
+          await poll(() => rowOf(root.executionId)).toBe(status);
+          expect(seen.actions).toHaveLength(actions);
+        },
+      );
+
+      test()(
+        `the store not reached for the first checkpoint, said by ${what}: the root ends ${status}`,
+        async ({ apps, clock, mockModel }) => {
+          if (actions > 0)
+            mockModel(Searcher).thenReturn(replyWith(ShortlistDto, { text: "done" }));
+          const { ingress, worker, statusOf, rowOf } = await opened(apps);
+          const saver = ingress.resolve(BaseCheckpointSaver);
+          const puts = vi
+            .spyOn(Object.getPrototypeOf(saver) as BaseCheckpointSaver, "put")
+            .mockRejectedValueOnce(thrown("put"));
+          const root = await ingress.enqueue(SearchStart, INPUT as never);
+
+          await worker.ready();
+          await poll(() => puts.mock.calls.length).toBeGreaterThan(0);
+          for (let look = 0; look < 4; look += 1) await clock.advance(seconds(31));
+
+          await poll(() => statusOf(root.executionId)).toBe(status);
+          await poll(() => rowOf(root.executionId)).toBe(status);
+          expect(seen.actions).toHaveLength(actions);
+        },
+      );
+    }
+
+    test()(
+      "a long outage before the first checkpoint: the root waits through it, however often it was tried, and runs once",
+      async ({ apps, clock, mockModel }) => {
+        mockModel(Searcher).thenReturn(replyWith(ShortlistDto, { text: "done" }));
+        const { ingress, worker, statusOf, rowOf } = await opened(apps);
+        const saver = ingress.resolve(BaseCheckpointSaver);
+        const prototype = Object.getPrototypeOf(saver) as BaseCheckpointSaver;
+        const put = Reflect.get(prototype, "put");
+        const outage = { isOver: false, met: 0 };
+        vi.spyOn(prototype, "put").mockImplementation(function (
+          this: BaseCheckpointSaver,
+          ...args
+        ) {
+          if (outage.isOver) return put.apply(this, args);
+          outage.met += 1;
+          return Promise.reject(unavailable("put"));
+        });
+        const root = await ingress.enqueue(SearchStart, INPUT as never);
+        await worker.ready();
+
+        await poll(async () => {
+          await clock.advance(seconds(31));
+          return outage.met;
+        }).toBeGreaterThan(11);
+        expect(["queued", "running"]).toContain(await statusOf(root.executionId));
+        outage.isOver = true;
+
+        await poll(async () => {
+          await clock.advance(seconds(31));
+          return statusOf(root.executionId);
+        }).toBe("answered");
+        await poll(() => rowOf(root.executionId)).toBe("answered");
+        expect(seen.actions).toHaveLength(1);
+      },
+    );
+
+    test()(
+      "the store not reached for a later checkpoint, again and again: the tree is handed over each time, and the recovery finishes it",
+      async ({ apps, clock, mockModel }) => {
+        mockModel(Searcher).thenReturn(replyWith(ShortlistDto, { text: "done" }));
+        const { ingress, worker, statusOf, rowOf } = await opened(apps);
+        const saver = ingress.resolve(BaseCheckpointSaver);
+        const prototype = Object.getPrototypeOf(saver) as BaseCheckpointSaver;
+        const put = Reflect.get(prototype, "put");
+        let asked = 0;
+        vi.spyOn(prototype, "put").mockImplementation(function (
+          this: BaseCheckpointSaver,
+          ...args
+        ) {
+          asked += 1;
+          return asked > 1 && asked < 13
+            ? Promise.reject(unavailable("put"))
+            : put.apply(this, args);
+        });
+        const root = await ingress.enqueue(SearchStart, INPUT as never);
+
+        await worker.ready();
+        await poll(async () => {
+          await clock.advance(seconds(31));
+          return statusOf(root.executionId);
+        }).toBe("answered");
+        expect(asked).toBeGreaterThan(12);
+        await poll(() => rowOf(root.executionId)).toBe("answered");
+      },
+    );
 
     test()(
       "L5: the move given up on lands only after the row went back and was claimed again: the root still runs once",

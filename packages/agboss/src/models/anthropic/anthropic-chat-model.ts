@@ -1,3 +1,4 @@
+import { temperatureOf, wireTemperatureOf } from "../sampling.js";
 import type { CallbackManagerForLLMRun } from "../../langchain-adapter/runnables.js";
 import {
   BaseChatModel,
@@ -14,9 +15,10 @@ import type { ProviderConnection } from "../handler.js";
 import type { PromptCaching } from "../prompt-caching.js";
 import type { Reasoning } from "../reasoning.js";
 import { ModelProviderInputError, unsupportedInputOf } from "../transport/input-error.js";
+import { answeredChat, estimatedTokensOfJson } from "../transport/answered-chat.js";
 import { withPartialSpend } from "../transport/stream-partial.js";
 import { errorOfResponse } from "./anthropic-errors.js";
-import { messageOfResponse } from "./anthropic-response.js";
+import { messageOfResponse, spentOfResponse } from "./anthropic-response.js";
 import { eventsOf } from "./anthropic-sse.js";
 import { MessageAssembly } from "./anthropic-stream.js";
 import type { ToolBinding } from "./anthropic-tools.js";
@@ -69,12 +71,12 @@ export class AnthropicChatModel extends BaseChatModel<AnthropicCallOptions> {
   }
 
   override getLsParams(options: this["ParsedCallOptions"]): LangSmithParams {
-    const { settings, connection } = this.parts;
+    const { settings, connection, reasoning } = this.parts;
     return {
       ...super.getLsParams(options),
       ls_provider: connection.provider,
       ls_model_name: settings.model,
-      ls_temperature: settings.temperature,
+      ls_temperature: wireTemperatureOf("anthropic", settings, reasoning),
       ls_max_tokens: settings.maxTokens,
     };
   }
@@ -95,7 +97,7 @@ export class AnthropicChatModel extends BaseChatModel<AnthropicCallOptions> {
         provider: connection.provider,
         model: settings.model,
         maxTokens: settings.maxTokens,
-        temperature: settings.temperature,
+        temperature: temperatureOf(settings),
         reasoning,
         promptCaching,
         messages,
@@ -122,14 +124,10 @@ export class AnthropicChatModel extends BaseChatModel<AnthropicCallOptions> {
     }
   }
 
-  async #post(
-    messages: readonly BaseMessage[],
-    options: this["ParsedCallOptions"],
-    stream: boolean,
-  ): Promise<Response> {
+  async #post(request: RequestInit): Promise<Response> {
     const { connection } = this.parts;
     const url = `${connection.baseUrl.replace(/\/$/, "")}/v1/messages`;
-    const response = await connection.fetch(url, this.#requestOf(messages, options, stream));
+    const response = await connection.fetch(url, request);
     if (!response.ok) throw await errorOfResponse(response);
     return response;
   }
@@ -139,11 +137,20 @@ export class AnthropicChatModel extends BaseChatModel<AnthropicCallOptions> {
     options: this["ParsedCallOptions"],
     runManager?: CallbackManagerForLLMRun,
   ): Promise<ChatResult> {
-    const response = await this.#post(messages, options, false);
-    const body: unknown = await response.json().catch(() => undefined);
-    const { message } = messageOfResponse(body, this.parts.connection.provider);
-    if (message.text !== "") await runManager?.handleLLMNewToken(message.text);
-    return { generations: [{ text: message.text, message }] };
+    const request = this.#requestOf(messages, options, false);
+    const response = await this.#post(request);
+    const { provider } = this.parts.connection;
+    return answeredChat({
+      response,
+      input: estimatedTokensOfJson(request.body),
+      text: () => response.text(),
+      spentOf: (body) => spentOfResponse(body, provider),
+      read: async (body) => {
+        const { message } = messageOfResponse(body, provider);
+        if (message.text !== "") await runManager?.handleLLMNewToken(message.text);
+        return { generations: [{ text: message.text, message }] };
+      },
+    });
   }
 
   /** The streamed call: each chunk as its event comes; a stream that fails mid-way carries what it had used (#1399). */
@@ -154,7 +161,7 @@ export class AnthropicChatModel extends BaseChatModel<AnthropicCallOptions> {
   ): AsyncGenerator<ChatGenerationChunk> {
     const assembly = new MessageAssembly(this.parts.connection.provider);
     try {
-      const response = await this.#post(messages, options, true);
+      const response = await this.#post(this.#requestOf(messages, options, true));
       for await (const event of eventsOf(response)) {
         const chunk = assembly.handle(event);
         if (chunk === undefined) continue;

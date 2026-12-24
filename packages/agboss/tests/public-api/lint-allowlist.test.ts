@@ -77,11 +77,11 @@ describe("the examples' import allowlist (#195)", () => {
     expect(messages.at(-1)).toContain("No deep imports");
   }, 60_000);
 
-  it("#205: rejects @agboss/core/internal, the entry only the agboss CLI is built on", async () => {
-    expect(internal).toEqual(["@agboss/core/internal"]);
-    expect(await restrictedImports(internal)).toEqual([
-      expect.stringContaining("No deep imports") as unknown,
-    ]);
+  it("#205, #1520: rejects the entries that are not for projects: the CLI's and the channel transports'", async () => {
+    expect(internal).toEqual(["@agboss/core/channel-transport", "@agboss/core/internal"]);
+    expect(await restrictedImports(internal)).toEqual(
+      internal.map(() => expect.stringContaining("No deep imports") as unknown),
+    );
   }, 60_000);
 
   it("AC1: the examples and the generator templates carry no no-restricted-imports suppression", () => {

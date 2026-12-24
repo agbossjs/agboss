@@ -2,7 +2,7 @@ import { expect } from "vitest";
 import { PauseStatus } from "../../infrastructure/paused-execution.repository.js";
 import type { ContractCase } from "./define.js";
 import type { ContractInstances } from "./instance-context.js";
-import { DECIDED_ANSWER, RECIPIENTS } from "./paused-execution-data.js";
+import { DECIDED_ANSWER, RECIPIENTS, seenNow } from "./paused-execution-data.js";
 import {
   claim,
   DEFAULT,
@@ -150,6 +150,8 @@ export const POLL_WRITE_CASES: readonly ContractCase<Store>[] = [
         minute(10),
         RECIPIENTS,
         "stalled",
+        undefined,
+        await seenNow(first, "p1"),
       );
 
       expect([lateReschedule, lateRelease, lateAnswer]).toEqual([false, false, undefined]);

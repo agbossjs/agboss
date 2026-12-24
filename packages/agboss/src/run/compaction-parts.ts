@@ -1,5 +1,5 @@
 import { HumanMessage, SystemMessage, type AIMessage } from "../langchain-adapter/messages.js";
-import { chargedCall } from "../finops/charged-call.js";
+import { answeredUsageOf, chargedCall, type ChargedSpec } from "../finops/charged-call.js";
 import type { ModelBinding } from "../llm/registry.js";
 import type { ModelCompactionInUse } from "../memory/plan.js";
 import { type Usd } from "../units/index.js";
@@ -87,23 +87,35 @@ export async function storedCompaction<TName extends string>(
 /** The caller a compaction's spend is recorded under. */
 export const callerOf = (compaction: ModelCompactionInUse): string => `memory:${compaction.name}`;
 
+/** Who a compaction's call is charged to: a record its answer does not carry is recorded at once. */
+const summarySpecOf = (
+  binding: ModelBinding,
+  compaction: ModelCompactionInUse,
+  run: Pick<CompactionRun, "record">,
+): Pick<ChargedSpec, "caller" | "settings" | "sink"> => ({
+  caller: callerOf(compaction),
+  settings: binding.settings,
+  sink: (records) => void run.record(records),
+});
+
 /**
  * One call of a compaction's model (#1399): its answer, with what it spent when it fails mid-way, and
- * what a provider that failed before a fallback answered billed, recorded at once.
+ * what a provider that failed before a fallback answered billed, recorded at once. An answer that cannot be priced
+ * fails the call, its tokens recorded (review 0.1.4 L4).
  */
 export async function summaryAnswer(
   binding: ModelBinding,
   compaction: ModelCompactionInUse,
   input: string,
   run: Pick<CompactionRun, "callbacks" | "record">,
-): Promise<AIMessage> {
+): Promise<{ readonly answer: AIMessage; readonly usage: UsageRecord }> {
   const caller = callerOf(compaction);
   const messages = [new SystemMessage(compaction.prompt), new HumanMessage(input)];
-  const sink = (records: readonly UsageRecord[]): void => void run.record(records);
-  const spec = { caller, settings: binding.settings, sent: messages, sink };
-  return chargedCall(
+  const spec = { ...summarySpecOf(binding, compaction, run), sent: messages };
+  const answer = await chargedCall(
     spec,
     (callbacks) => binding.model.invoke(messages, { callbacks, runName: caller }),
     run.callbacks,
   );
+  return { answer, usage: answeredUsageOf(spec, answer) };
 }

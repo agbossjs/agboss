@@ -6,12 +6,14 @@ import { markedFallbackMessage } from "../models/fallback.js";
 import {
   failoverTraceOf,
   partialSpendOf,
+  type EarlierShare,
   type FallbackServer,
   type PartialSpend,
 } from "../models/transport/stream-partial.js";
-import { fallbackMarkOf } from "./fallback-mark.js";
+import { retriedOf } from "../models/transport/billed-answer.js";
+import { fallbackMarkOf, retriedSpendsOf } from "./fallback-mark.js";
 import { usd, type Usd } from "../units/index.js";
-import { CostSource } from "./cost-source.js";
+import { CostSource, estimatedIf } from "./cost-source.js";
 import {
   ZERO_USAGE,
   recordUsage,
@@ -34,6 +36,9 @@ export interface PartialCall {
   readonly requestChars: number;
   readonly answerChars: number;
 }
+
+/** A share whose spend is known: no characters to count it from. */
+const NOTHING_CAME: PartialCall = { requestChars: 0, answerChars: 0 };
 
 const CHARS_PER_TOKEN = 4;
 
@@ -106,11 +111,13 @@ function shareRecordOf(
   call: PartialCall,
 ): UsageRecord | undefined {
   const usage = usageOf(reported, call);
+  const isEstimated = reported === undefined || reported.isEstimated === true;
+  const marked = (record: UsageRecord): UsageRecord => estimatedIf(isEstimated, record);
   const cost = reported?.cost;
   if (nothingSpent(usage) && (cost === undefined || cost === 0)) return undefined;
   const carrier = carrierOf(usage, cost, hourWritesOf(reported));
   try {
-    if (server === undefined) return recordUsage(caller, settings, carrier);
+    if (server === undefined) return marked(recordUsage(caller, settings, carrier));
     const message = new AIMessage({
       // Stryker disable next-line StringLiteral: equivalent: the message carries the usage alone, its text is never read
       content: "",
@@ -119,19 +126,19 @@ function shareRecordOf(
         output_tokens: usage.outputTokens,
         // Stryker disable next-line ArithmeticOperator: equivalent: `total_tokens` is never read, `recordUsage` counts the input and the output itself
         total_tokens: usage.inputTokens + usage.outputTokens,
-        input_token_details: {
-          cache_read: usage.cacheReadTokens,
-          cache_creation: usage.cacheWriteTokens,
-        },
+        // the writes kept for an hour too: they are priced apart
+        ...carrier.usage_metadata,
       },
       response_metadata: { usage: { cost } },
     });
-    return recordUsage(caller, settings, markedFallbackMessage(message, server));
+    return marked(recordUsage(caller, settings, markedFallbackMessage(message, server)));
   } catch (failure) {
     if (!(failure instanceof ConfigError.ModelCost)) throw failure;
-    return server === undefined
-      ? unpricedOf(caller, settings.model, settings.modelProvider, usage)
-      : unpricedOf(caller, server.model, server.provider, usage);
+    return marked(
+      server === undefined
+        ? unpricedOf(caller, settings.model, settings.modelProvider, usage)
+        : unpricedOf(caller, server.model, server.provider, usage),
+    );
   }
 }
 
@@ -171,12 +178,16 @@ export function partialUsageRecordsOf(
     requestChars: call.requestChars,
     answerChars: Math.max(0, call.answerChars - earlierChars),
   });
-  return [...earlierRecords, serving].filter((record) => record !== undefined);
+  const retried = retriedOf(error).map((spend) =>
+    shareRecordOf(caller, settings, trace?.server, spend, NOTHING_CAME),
+  );
+  return [...earlierRecords, ...retried, serving].filter((record) => record !== undefined);
 }
 
 /**
  * The records of what providers before the one that answered spent on a call that was served by a
- * fallback after they failed (#1399): each under its own provider, model and price.
+ * fallback after they failed (#1399), and what the attempts before the one that answered were billed
+ * (review 0.1.4 M1): each under its own provider, model and price.
  */
 export function earlierUsageRecordsOf(
   caller: string,
@@ -184,7 +195,10 @@ export function earlierUsageRecordsOf(
   metadata: Readonly<Record<string, unknown>> | undefined,
   requestChars: number,
 ): readonly UsageRecord[] {
-  const earlier = fallbackMarkOf(metadata)?.earlier ?? [];
+  const earlier: readonly EarlierShare[] = [
+    ...(fallbackMarkOf(metadata)?.earlier ?? []),
+    ...retriedSpendsOf(metadata).map((reported) => ({ reported, chars: 0 })),
+  ];
   return earlier
     .map((share) =>
       shareRecordOf(caller, settings, share.server, share.reported, {

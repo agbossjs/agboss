@@ -3,6 +3,7 @@
  * reads back (vectors in order, tokens, model version), what it refuses (a malformed answer, a vector of
  * another length) and that no failure names a secret. Every request is a scripted fetch: $0, no network.
  */
+import { seconds } from "../../../src/units/index.js";
 import { describe, expect, it } from "vitest";
 import {
   ENV,
@@ -91,8 +92,8 @@ describe("#1519: OpenAiCompatibleEmbeddingsDriver", () => {
 
     expect(stub.seen[0]?.headers.authorization).toBeUndefined();
     expect(stub.seen[0]?.url).toBe("http://localhost:11434/v1/embeddings");
-    // "héllo" is 6 UTF-8 bytes: 2 tokens at one per three bytes; unpriced: 0 USD, the tokens kept
-    expect(outcome.usage).toMatchObject({ inputTokens: 2, costUsd: 0, costSource: "unpriced" });
+    // "héllo" is 6 UTF-8 bytes: 2 tokens at one per three bytes, an estimate; no price: 0 USD, the tokens kept
+    expect(outcome.usage).toMatchObject({ inputTokens: 2, costUsd: 0, costSource: "estimated" });
   });
 
   it("refuses indexes that are not 0 to n - 1, a vector of another length, and a value that is no number", async () => {
@@ -149,7 +150,7 @@ describe("#1519: OpenAiCompatibleEmbeddingsDriver", () => {
   });
 
   it("a 429 is retried after its Retry-After on the runtime clock, then answered", async () => {
-    const clock = new InstantClock();
+    const clock = new InstantClock(seconds(30));
     const stub = scripted([
       json({ error: { message: "slow down" } }, 429, { "retry-after": "2" }),
       openAiAnswer([[1]], 1),
