@@ -25,6 +25,7 @@ means that there is no public page for it yet.
 | [A failed undo of a child workflow is not reported](#a-failed-undo-of-a-child-workflow-is-not-reported) | core 0.1.1 to 0.1.3 | Run in part | [#1870](https://github.com/agbossjs/agboss/pull/1870) |
 | [Pause and stop do not reach a queued child in time](#pause-and-stop-do-not-reach-a-queued-child-in-time) | core 0.1.1 to 0.1.3 | Run in part | [#1859](https://github.com/agbossjs/agboss/issues/1859), [#1861](https://github.com/agbossjs/agboss/issues/1861) |
 | [An unpause ends a run that has a child or a parallel launch](#an-unpause-ends-a-run-that-has-a-child-or-a-parallel-launch) | core 0.1.1 to 0.1.3 | Run | [#1853](https://github.com/agbossjs/agboss/pull/1853) |
+| [A rolling change of the idempotency secret can repeat a call](#a-rolling-change-of-the-idempotency-secret-can-repeat-a-call) | core 0.1.1 to 0.1.3 | Run | Planned |
 | [A refused A2A call may be sent again](#a-refused-a2a-call-may-be-sent-again) | core 0.1.1 to 0.1.3 | Read | [#1843](https://github.com/agbossjs/agboss/pull/1843) |
 | [An instance without the workflow ends a waiting run without its undo](#an-instance-without-the-workflow-ends-a-waiting-run-without-its-undo) | core 0.1.1 to 0.1.3 | Read | Planned |
 | [A cancel of a paused run is lost when the process dies](#a-cancel-of-a-paused-run-is-lost-when-the-process-dies) | core 0.1.1 to 0.1.3 | Run | [#1845](https://github.com/agbossjs/agboss/pull/1845) |
@@ -179,6 +180,21 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
 - **Until 0.1.4.** Do not call `app.pause` on workflows with such children or parallel launches. There is no way to continue a
   run that was already paused there: an unpause ends it.
 - **After the upgrade.** Nothing to do for new pauses.
+
+### A rolling change of the idempotency secret can repeat a call
+
+- **What you see.** While instances with the old and the new `idempotencySecret` run together, a payment can be sent twice, or an effect of
+  `Idempotency.runOnce` can be done twice. The two calls have different keys, so the outside system does not see the repeat.
+- **Who is affected.** Applications that use a business key (`key`) with `Idempotency.sendOnce` or `Idempotency.runOnce`, and change
+  `idempotencySecret` while some instances still know only the old one. An ordinary rolling deployment does this. We ran it with two instances on one SQLite file.
+- **Until 0.1.4.** Do not let instances with different secrets run at the same time:
+  1. Stop all instances.
+  2. Set the new secret as `idempotencySecret` and the old one as `previousIdempotencySecret`.
+  3. Start the instances again. Keep the previous secret as long as keys made with it live.
+
+  Do not use a rolling deployment in several steps instead. From the code, on PostgreSQL, MySQL and MongoDB two instances can then still send the same call at
+  the same moment.
+- **After the upgrade.** If you changed the secret in a rolling deployment, look for repeated calls from that time in the outside system.
 
 ### A refused A2A call may be sent again
 
