@@ -113,6 +113,7 @@ export const SINCE_TEXT = `
   retention.unbounded-storage
   pii.timeout-invalid
   vcr.targets-with-replay vcr.unknown-mode vcr.unknown-target
+  model.unpinned-alias
 promoted:
   flow.committer-unreachable limits.max-steps-below-worst-case a2a.unpriced-foreign-peer
 `;

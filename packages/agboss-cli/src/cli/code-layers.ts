@@ -72,6 +72,7 @@ const GATE_TEST_CODES: ReadonlySet<string> = new Set([
 const GATE_MODEL_CODES: ReadonlySet<string> = new Set([
   "model.no-matching-endpoint",
   "model.unknown-model",
+  "model.unpinned-alias",
   "model.unsupported-setting",
   "model.unsupported-input",
   "model.no-price",

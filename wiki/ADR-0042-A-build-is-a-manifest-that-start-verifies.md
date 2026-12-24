@@ -31,7 +31,9 @@ checked; here the source is compiled again at every start.
    settings with `EnvRef`s as the declared reference, budgets' scopes, storage drivers; a credential-named field
    is only "set"), `models` by slot (`<workflow>/<kind>:<name>`: provider, model, `modelSnapshot`,
    `snapshotKind` `pinned` / `observed` / `unversioned-alias` by one grammar, generation parameters, the
-   fallback chain, `modelIdentityDigest` without the transport endpoint, decision 74) and `prompts` by slot (the
+   fallback chain — each hop of the provider's `fallback` in order: its provider, the model it is asked for in
+   place of the slot's, its `snapshotKind`; always empty for an embedding model —, `modelIdentityDigest` without
+   the transport endpoint, decision 74) and `prompts` by slot (the
    digest of the text the model reads, variables resolved — so a prompt variable read from another environment
    is seen). The key is the canonical selection (`prod`, `prod,economy`).
 4. **An attestation is the attester's SSHSIG** in `agboss.build-attestation.v1`, over the manifest hash, the
@@ -56,7 +58,9 @@ checked; here the source is compiled again at every start.
    reports the model it served and the attested manifest sealed an explicit `modelSnapshot` for the agent's slot,
    a reply from any other is discarded before a tool or an effect sees it, its spend is counted, and the tree is
    held by the framework (`HoldReason.ModelSnapshotMismatch`, `[model.snapshot-mismatch]`) with `heldByBuildId`
-   the manifest hash. An unattested or overridden build seals nothing, so nothing is held. Outside a workflow
+   the manifest hash. A reply of a fallback is compared with the hop that answered, never with the slot's own
+   snapshot: a hop the manifest seals is no mismatch (compared with its own snapshot where it has one), a
+   provider or model outside the sealed chain is. An unattested or overridden build seals nothing, so nothing is held. Outside a workflow
    tree the commands that call models refuse with exit 8 (#1464's eval gate).
 8. **What an attestation means, and what it does not.** It says: the files in this directory, under this
    lockfile and these compiler options, with this configuration, these models and these prompts, are what a

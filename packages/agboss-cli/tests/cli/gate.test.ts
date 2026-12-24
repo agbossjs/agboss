@@ -7,7 +7,7 @@ import {
   recordedRegistry,
   writeRecordedLockfile,
 } from "../supply-chain/recorded.js";
-import { agboss, envelope, fixture, type AgbossCall } from "./agboss.js";
+import { agboss, DESK_ALIASES_ALLOWED, envelope, fixture, type AgbossCall } from "./agboss.js";
 import { writeProjectTsconfig } from "./project-tsconfig.js";
 
 const WORKFLOW = fixture("test-workflow/test.workflow.ts");
@@ -76,7 +76,7 @@ describe("#1464: agboss gate check <trigger>", () => {
     expect(envelope(call).result).toMatchObject({
       trigger: "release",
       policy: "gates.yaml",
-      checks: ["environment", "cassettes"],
+      checks: ["environment", "cassettes", "model-pins"],
     });
   });
 
@@ -161,13 +161,44 @@ describe("#1464: agboss gate check <trigger>", () => {
       project("gates:\n  schedule:\n    eval:\n      every: 24h\n      maxTokens: 1000\n"),
     );
 
+    const compactionOf = (call: AgbossCall) =>
+      (envelope(call).warnings as string[]).filter((one) => one.startsWith("[retention."));
     expect(tooShort.code, tooShort.stderr).toBe(0);
-    expect(envelope(tooShort).warnings).toEqual([
+    expect(compactionOf(tooShort)).toEqual([
       "[retention.compaction-shorter-than-schedule] retention.fullPayloadGraceWindow (86400000 ms) is shorter than gates.schedule.eval.every (7d): unflagged execution payloads will be compacted before the scheduled eval can score or mine them",
     ]);
     expect(tooShort.stderr).toContain("warning: [retention.compaction-shorter-than-schedule]");
     expect(longEnough.code, longEnough.stderr).toBe(0);
-    expect(envelope(longEnough).warnings).toEqual([]);
+    expect(compactionOf(longEnough)).toEqual([]);
+  });
+
+  it("#1461: a model named by an alias stops protected and release at the models stage, exit 7, and is a warning on a pull request", async () => {
+    const gates = "gates:\n  pull-request: {}\n  protected: {}\n  release: {}\n";
+    const refused = await gate(["check", "release"], WORKFLOW, project(gates));
+    const allowed = await gate(
+      ["check", "protected"],
+      WORKFLOW,
+      project(`${DESK_ALIASES_ALLOWED}${gates}`),
+    );
+    const warned = await gate(["check", "pull-request"], WORKFLOW, project(gates));
+
+    expect(refused.code).toBe(7);
+    expect(envelope(refused)).toMatchObject({
+      error: { code: "gate.failed" },
+      result: { failedStage: "models", checks: ["environment", "model-pins"] },
+    });
+    const { problems } = envelope(refused).result as {
+      problems: { code: string; message: string }[];
+    };
+    expect(problems.map((one) => [one.code, one.message.split(" ")[0]]).sort()).toEqual([
+      ["model.unpinned-alias", "test/coder"],
+      ["model.unpinned-alias", "test/researcher"],
+      ["model.unpinned-alias", "typesafe/jev-1.13"],
+    ]);
+    expect(allowed.code, allowed.stderr).toBe(0);
+    expect(envelope(allowed).warnings).toEqual([]);
+    expect(warned.code, warned.stderr).toBe(0);
+    expect(warned.stderr).toContain("warning: [model.unpinned-alias] test/researcher is an alias");
   });
 });
 

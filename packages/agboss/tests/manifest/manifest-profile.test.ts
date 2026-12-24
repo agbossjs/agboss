@@ -7,18 +7,25 @@ import type { AssembledApplication } from "../../src/application/assemble.js";
 import { describedApplicationOf } from "../../src/describe/application.js";
 import {
   canonicalProfileKeyOf,
-  modelOf,
-  modelSlotsOf,
   operationalOf,
   profileKeyOf,
   promptSlotsOf,
   providersOf,
   runtimeConfigHashOf,
-  snapshotKindOf,
 } from "../../src/manifest/manifest-profile.js";
+import {
+  manifestModelsOf,
+  modelOf,
+  modelSlotsOf,
+  snapshotKindOf,
+} from "../../src/manifest/model-slots.js";
 import { SnapshotKind } from "../../src/manifest/manifest-types.js";
 import { plainDataOf } from "../../src/manifest/plain-data.js";
-import { ModelProvider } from "../../src/models/index.js";
+import {
+  ModelProvider,
+  OpenAiCompatibleDriver,
+  OpenAiCompatibleEmbeddingsDriver,
+} from "../../src/models/index.js";
 import { modelProviderOf } from "../../src/models/model-provider.decorator.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
 import { canonicalDigest, sha256Hex, withoutKey } from "../../src/trust/canonical.js";
@@ -87,6 +94,88 @@ describe("a model's identity", () => {
         parameters: full.generationParameters,
       }).modelIdentityDigest,
     );
+  });
+});
+
+describe("a model's fallback chain", () => {
+  const common = {
+    timeout: seconds(5),
+    maxStreamDuration: minutes(5),
+    driver: OpenAiCompatibleDriver({ baseUrl: "http://x.test/v1" }),
+  };
+  @ModelProvider({ ...common, name: "last", models: { default: "last/fast" } })
+  class Last {}
+  @ModelProvider({
+    ...common,
+    name: "second",
+    models: { default: "second/m-2025-01-31" },
+    fallback: Last,
+  })
+  class Second {}
+  @ModelProvider({ ...common, name: "first", models: { default: "first/m" }, fallback: Second })
+  class First {}
+  const CHAIN = [
+    { provider: "second", model: "second/m-2025-01-31", snapshotKind: SnapshotKind.Pinned },
+    { provider: "last", model: "last/fast", snapshotKind: SnapshotKind.UnversionedAlias },
+  ];
+  const workflow = (modelProviders: readonly Class[]): AssembledWorkflow =>
+    asFixture<AssembledWorkflow>({
+      ...fakeWorkflow({ agents: { a: { model: "first/m", modelProvider: "first" } } }),
+      routers: [{ name: "r", model: "second/m-2025-01-31", modelProvider: "second" }],
+      modelProviders,
+    });
+  const modelsOf = (modelProviders: readonly Class[]) =>
+    manifestModelsOf({ workflows: [workflow(modelProviders)] });
+
+  it("is sealed hop by hop, in order, each with its provider, the model it is asked for and how firmly it is named", () => {
+    const models = modelsOf([First, Second, Last]);
+    expect(models["w/agent:a"]?.fallbackChain).toEqual(CHAIN);
+    expect(models["w/router:r"]?.fallbackChain).toEqual(CHAIN.slice(1));
+  });
+
+  it("is empty for a use whose provider names no fallback, or is not one of the workflow's", () => {
+    expect(modelsOf([Last])["w/agent:a"]?.fallbackChain).toEqual([]);
+  });
+
+  it("is part of the model's identity: another hop, another order or none is another digest", () => {
+    const use = { model: "m", modelProvider: "p", parameters: {} };
+    const digestOf = (chain: Parameters<typeof modelOf>[1]) =>
+      modelOf(use, chain).modelIdentityDigest;
+    const [second, last] = CHAIN as [(typeof CHAIN)[0], (typeof CHAIN)[0]];
+    expect(digestOf(CHAIN)).toBe(
+      modelIdentityDigest({
+        provider: "p",
+        model: "m",
+        generationParameters: {},
+        fallbackChain: [
+          { provider: "second", model: "second/m-2025-01-31" },
+          { provider: "last", model: "last/fast" },
+        ],
+      }),
+    );
+    expect(
+      new Set([digestOf([]), digestOf([second]), digestOf(CHAIN), digestOf([last, second])]).size,
+    ).toBe(4);
+  });
+
+  it("is never sealed for an embedding model: no other model's vectors stand in for its own", () => {
+    @ModelProvider({
+      name: "vectors",
+      driver: OpenAiCompatibleEmbeddingsDriver({ baseUrl: "http://x.test/v1" }),
+      timeout: seconds(5),
+      fallback: Last,
+    })
+    class Vectors {}
+    const models = manifestModelsOf({
+      workflows: [
+        asFixture<AssembledWorkflow>({
+          ...fakeWorkflow(),
+          modelProviders: [Vectors],
+          embeddings: [{ name: "kb", model: "embed", modelProvider: "vectors" }],
+        }),
+      ],
+    });
+    expect(models["w/embeddings:kb"]).toMatchObject({ provider: "vectors", fallbackChain: [] });
   });
 });
 

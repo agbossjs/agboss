@@ -10,6 +10,9 @@ gates:
   protected: {}
   release: {}
   schedule: {}
+# protected and release refuse a model named by an alias (`[model.unpinned-alias]`), pull-request warns of it: name a
+# dated or versioned model, set the slot's modelSnapshot, or allow the alias with the reason:
+#   models: { allowUnpinnedAliases: [{ model: vendor/model, reason: "the vendor has no dated name" }] }
 # A model or provider change (agboss gate run model-switch --base-profile prod --candidate-profile next): the suites
 # under both profiles and the candidate's shadow replay of production; a regression is exit 5 (Wiki: Eval-Discipline).
 #   model-switch:

@@ -934,7 +934,10 @@ maxOpenDuration, jitter, halfOpenProbes? })`: each open in a row lasts twice as 
   answers. Each hop is asked for the model its `models` entry names for the primary's, else the
   same role (`default`, `fast`) of its own `models`, else the same name; it keeps its own reasoning,
   caching, price and base URL. The call is recorded under the provider that answered (`provider` on
-  the usage and the cost line), at that provider's price — never twice.
+  the usage and the cost line), at that provider's price — never twice. An attested build seals the chain
+  ([ADR-0042](ADR-0042-A-build-is-a-manifest-that-start-verifies)): an answer of a hop it seals is no
+  `[model.snapshot-mismatch]`, whatever `modelSnapshot` the slot itself names. A hop named by an alias is
+  `[model.unpinned-alias]` as the slot's own model is.
 - Checked at start and by `agboss gate check --models`: every hop serves the model it is asked for, lists
   it (`model.unknown-model`) and prices it (`model.fallback-no-price`); a cycle is
   `[model-provider.fallback-cycle]`, a fallback of the other kind (chat ↔ decisions)

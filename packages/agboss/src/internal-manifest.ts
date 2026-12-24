@@ -28,8 +28,8 @@ export {
   profileKeyOf,
   profileManifestOf,
   runtimeConfigHashOf,
-  snapshotKindOf,
 } from "./manifest/manifest-profile.js";
+export { manifestModelsOf, snapshotKindOf } from "./manifest/model-slots.js";
 export {
   attestationOf,
   attestationPayloadOf,

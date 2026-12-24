@@ -104,7 +104,7 @@ function world(
     ...registry,
   });
   const manifest = asFixture<BuildManifest>({
-    formatVersion: 1,
+    formatVersion: 2,
     lockfileDigest: "lock",
     files: {},
   });
@@ -324,11 +324,11 @@ describe("the manifest file start reads", () => {
         path.join(directory, MANIFEST_FILE),
         JSON.stringify({ formatVersion: version, profiles: {} }),
       );
-    expect((await failure(start(write(2))))?.message).toBe(
-      `[${BuildCode.FormatUnsupported}] ${MANIFEST_FILE} has format 2; this build reads 1`,
+    expect((await failure(start(write(1))))?.message).toBe(
+      `[${BuildCode.FormatUnsupported}] ${MANIFEST_FILE} has format 1; this build reads 2`,
     );
     expect((await failure(start(write(undefined))))?.message).toBe(
-      `[${BuildCode.FormatUnsupported}] ${MANIFEST_FILE} has format undefined; this build reads 1`,
+      `[${BuildCode.FormatUnsupported}] ${MANIFEST_FILE} has format undefined; this build reads 2`,
     );
   });
 

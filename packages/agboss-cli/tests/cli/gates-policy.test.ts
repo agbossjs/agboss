@@ -86,6 +86,10 @@ describe("#1464: gates.yaml, the project gate's policy", () => {
       "- a\n- b",
       "skills: maybe",
       "tests: { command: '' }",
+      // an exemption names what it lets through and why (#1461)
+      "models: { allowUnpinnedAliases: [{ model: local/llama }] }",
+      "models: { allowUnpinnedAliases: [{ model: local/llama, reason: '' }] }",
+      "models: { allowUnpinnedAliases: [{ model: '', reason: local }] }",
     ]) {
       const error = failureOf(yaml);
 

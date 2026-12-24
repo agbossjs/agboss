@@ -16,7 +16,8 @@ import {
 } from "../../src/manifest/build-error.js";
 import { differenceOf, inventoryOf } from "../../src/manifest/inventory.js";
 import { bodyOf, manifestHashOf } from "../../src/manifest/manifest-hash.js";
-import { snapshotKindOf, profileManifestOf } from "../../src/manifest/manifest-profile.js";
+import { profileManifestOf } from "../../src/manifest/manifest-profile.js";
+import { snapshotKindOf } from "../../src/manifest/model-slots.js";
 import { SnapshotKind, MANIFEST_FILE } from "../../src/manifest/manifest-types.js";
 import { HealthComponentKind, HealthStatus } from "../../src/health/health-check.js";
 import { BuildStatus } from "../../src/manifest/build-status.js";

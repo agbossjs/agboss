@@ -3022,7 +3022,7 @@ export const loadWorkflow: (path: string, options?: {
 export const MANIFEST_FILE = "agboss.manifest.json";
 
 // @public
-export const MANIFEST_FORMAT_VERSION = 1;
+export const MANIFEST_FORMAT_VERSION = 2;
 
 // @public
 export const manifestDigestOf: (manifest: ReplayManifest) => string;
@@ -3048,6 +3048,9 @@ export interface ManifestModelHop {
     // (undocumented)
     readonly snapshotKind: SnapshotKind;
 }
+
+// @public
+export const manifestModelsOf: (assembled: Pick<AssembledApplication, "workflows">) => Readonly<Record<string, ManifestModel>>;
 
 // @public
 export interface ManifestPrompt {

@@ -78,7 +78,7 @@ const warnings = z.strictObject({ warnings: z.enum(["warn", "error"]).optional()
 
 /** A signed exception to a rule of the gate, with the reason it was granted. */
 const exemptions = (key: string) =>
-  z.array(z.strictObject({ [key]: z.string(), reason: z.string() }));
+  z.array(z.strictObject({ [key]: z.string().min(1), reason: z.string().min(1) }));
 
 const policy = z.strictObject({
   language: warnings.optional(),
