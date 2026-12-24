@@ -1,7 +1,7 @@
 import { createSqliteTurnStore, memoryStatusLog, type TurnStore } from "../turns/index.js";
 import { type Clock, type IdGenerator, mintedThreadIdsOf } from "./clock.js";
 import type { InMemoryDatabase } from "./in-memory-database.js";
-import { refusedIfErasedInMemory, refusedIfGoneInMemory } from "./in-memory-erasure-late.js";
+import { refusedIfGoneInMemory } from "./in-memory-erasure-late.js";
 
 /**
  * The turns of an in-memory record store, a pause's answer refused in the write's one step when its tree was erased or is
@@ -21,8 +21,8 @@ const refusingAnswersOfGoneTrees = (store: TurnStore, database: InMemoryDatabase
 });
 
 /**
- * The Turn store of an in-memory record store. Its fence rows are the in-memory lease store's: an erased tree takes no thread,
- * record or stamp (#1614), and one that is being collected no pause answer either.
+ * The Turn store of an in-memory record store. Its fence rows are the in-memory lease store's: a tree that is erased, or
+ * is being or was collected, takes no thread, record or stamp (#1614, #1689) and no pause answer.
  */
 export const inMemoryTurnStoreOf = (
   database: InMemoryDatabase,
@@ -35,7 +35,7 @@ export const inMemoryTurnStoreOf = (
     mintedThreadIdsOf(idGenerator),
     memoryStatusLog(database.statusTransitions, database.actors.guard),
     (tree, writer) => {
-      refusedIfErasedInMemory(database, tree, writer);
+      refusedIfGoneInMemory(database, tree, writer);
     },
   );
   return refusingAnswersOfGoneTrees(store, database);

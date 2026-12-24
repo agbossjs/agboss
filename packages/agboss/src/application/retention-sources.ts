@@ -9,6 +9,7 @@ import { endedTreeOf } from "../infrastructure/ended-tree.js";
 import { businessClockOf, type Infrastructure } from "../infrastructure/contracts.js";
 import type { RetentionSources } from "../infrastructure/retention-sweep.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record-status.js";
+import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
 import type { FileOwner } from "../infrastructure/file.repository.js";
 import { fileExpiryOf } from "./file-expiry.js";
 import { a2aExpiriesOf } from "./a2a-expiries.js";
@@ -38,6 +39,20 @@ const threadTtlsOf = (assembled: AssembledApplication): ReadonlyMap<string, Mill
     }),
   );
 
+/** Whether the root waits in the durable queue or was claimed; a look that fails is no proof that it does not. */
+const isRootLive = async (
+  { rootQueue }: Pick<Infrastructure, "rootQueue">,
+  { tenantId, rootExecutionId }: ExecutionTree,
+): Promise<boolean> => {
+  try {
+    const row = await rootQueue.findByTenantIdAndExecutionId(tenantId, rootExecutionId);
+    const { Queued, Running } = ExecutionRecordStatus;
+    return row?.status === Queued || row?.status === Running;
+  } catch {
+    return true;
+  }
+};
+
 /**
  * The ended trees' metadata (#1661): swept past the longest finite run TTL (a `Ttl.None` one is 0), execution record, audit
  * log and ledger entry retention, never under 2 leases; a tree of a workflow that keeps its runs for ever is never swept.
@@ -55,13 +70,15 @@ const endedTreesOf = (
   return {
     leases: infrastructure.executionLeases,
     builds: infrastructure.records.builds,
-    // a record that is gone ended with its run's TTL: its metadata may go; a live, paused or forever-kept one stays
+    // a record that is gone ended with its run's TTL: its metadata may go; a live, paused or forever-kept one stays, and so does an
+    // accepted root that waits for its worker without a record (#1614): the end is for good, no worker could take it afterwards
     isEnded: async (tree) => {
       const record = await infrastructure.records.findByTenantIdAndRunId(
         tree.tenantId,
         tree.rootExecutionId,
       );
-      return record === undefined ? true : !forever.has(record.workflow) && (await ended(tree));
+      if (record === undefined) return !(await isRootLive(infrastructure, tree));
+      return !forever.has(record.workflow) && (await ended(tree));
     },
     // #1689: every store an erasure reaches is asked before a tree's fence row goes
     stores: erasureStoresOf(infrastructure),
@@ -84,8 +101,7 @@ const fileOwnerIsLive =
     try {
       if ((await records.findByTenantIdAndRunId(tenantId, ownerId)) !== undefined) return true;
       if ((await a2aTasks.findById({ tenantId, taskId: ownerId })) !== undefined) return true;
-      const status = (await rootQueue.findByTenantIdAndExecutionId(tenantId, ownerId))?.status;
-      return status === ExecutionRecordStatus.Queued || status === ExecutionRecordStatus.Running;
+      return await isRootLive({ rootQueue }, { tenantId, rootExecutionId: ownerId });
     } catch {
       return true;
     }

@@ -35,7 +35,6 @@ import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
 import { refusedIfGone } from "./sqlite-erasure-late.js";
 import { servedBuildStore } from "./sqlite-served-builds.js";
 import { sqliteInterruptedOf } from "./sqlite-stop.js";
-import { refusedIfErased } from "./sqlite-erasure-late.js";
 
 /**
  * `ExecutionRecordRepository` on the application's SQLite file (#265, S32): threads, records,
@@ -73,9 +72,9 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
       connection.startupWork(() =>
         sharedTurnStore(connection.database, () => clock.now(), mintedThreadIdsOf(idGenerator), {
           served: (work) => connection.serve(work),
-          // the fence rows of this file, read first in the write's own transaction (#1614)
+          // the marks of this file, read first in the write's own transaction (#1614): erased, or being or was collected (#1689)
           refuseErased: (tree, writer) => {
-            refusedIfErased(connection.database, tree, writer);
+            refusedIfGone(connection.database, tree, writer);
           },
         }),
       ),
