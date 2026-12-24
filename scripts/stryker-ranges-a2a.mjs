@@ -102,6 +102,8 @@ export function a2aClientShard() {
       "src/mesh/remote-answer-watch.ts",
       "src/mesh/request-trace.ts",
       "src/tools/mcp/call-failure.ts",
+      "src/tools/mcp/arguments-check.ts",
+      "src/tools/mcp/checkable-schema.ts",
     ],
   };
 }

@@ -123,4 +123,10 @@ export interface ClusterLeaseCoordinator {
    * erasure is not done: it runs again. A coordinator that caches no reason still implements it (a no-op says so).
    */
   markErased(tree: ExecutionTree): Promise<void>;
+  /**
+   * Of `trees`, those whose lease is live in the cluster now (#786), each as `${tenantId}\u0000${rootExecutionId}`: one round
+   * trip for any number of trees. A failure rejects: a lease that cannot be read is not free. Optional until every
+   * coordinator has it: `app.readClusterDemand()` refuses one without it once a tree's lease is the cluster's to say.
+   */
+  filterLiveLeases?(trees: readonly ExecutionTree[]): Promise<ReadonlySet<string>>;
 }

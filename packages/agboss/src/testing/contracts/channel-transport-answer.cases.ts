@@ -21,7 +21,7 @@ import {
 /**
  * How a transport acknowledges an answer (#1614): a 2xx for one that is recorded or refused for good — a redelivery would
  * change nothing, the person is told instead — a 5xx for a failure a redelivery may outlive, and that redelivery taken; and
- * no start on an instance whose recorded answers nobody continues.
+ * no start on an instance whose recorded answers nobody continues, nor of a listener that names no tenant where there are many.
  */
 
 export const isAcknowledged = (status: number): boolean => status >= 200 && status < 300;
@@ -46,12 +46,17 @@ const refusedForGood = (what: string, refusal: () => Error): ChannelTransportCas
 });
 
 /** Whether the transport's start, or at the latest its first request, is refused with the core's own error. */
-async function startErrorOf(one: TransportCase, app: FakeTransportApp): Promise<unknown> {
+async function startErrorOf(
+  one: TransportCase,
+  app: FakeTransportApp,
+  isTenantNamed = true,
+): Promise<unknown> {
   try {
     const harness = await one.target.harness({
       app,
       clock: one.clock,
       channel: TRANSPORT_CHANNEL,
+      isTenantNamed,
     });
     try {
       app.recordExternalRef(harness.externalRef);
@@ -115,9 +120,17 @@ export const ANSWER_CASES: readonly ChannelTransportCase[] = [
     run: async (one: TransportCase): Promise<void> => {
       const app = new FakeTransportApp(one.clock, { unansweredWhy: "no worker shares its stores" });
       expect(() => {
-        assertTakesChannelAnswers(app);
+        assertTakesChannelAnswers(app, { isTenantNamed: true });
       }).toThrow(ConfigError.Option);
       expect(await startErrorOf(one, app)).toBeInstanceOf(ConfigError.Option);
+      expect(app.seen).toStrictEqual([]);
+    },
+  },
+  {
+    name: "a listener that names no tenant does not start where the application has many (assertTakesChannelAnswers)",
+    run: async (one: TransportCase): Promise<void> => {
+      const app = new FakeTransportApp(one.clock);
+      expect(await startErrorOf(one, app, false)).toBeInstanceOf(ConfigError.Option);
       expect(app.seen).toStrictEqual([]);
     },
   },

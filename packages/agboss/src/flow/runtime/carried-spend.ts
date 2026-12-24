@@ -147,3 +147,17 @@ export function markCarriedRecorded(error: unknown, scope: CarryScope = currentS
   takeCarriedRecords(error, scope);
   takeSpend(error, scope);
 }
+
+/**
+ * What ended a step was no failure of it (a hand-over, a hold): the step runs again, so no record is made of its visit;
+ * what it spent goes up to the ledger, on what is `raised` instead of the error, or on the error itself.
+ */
+export function onlySpendUp(
+  error: unknown,
+  from: CarryScope,
+  raised: unknown = error,
+  to: CarryScope = currentScope(),
+): void {
+  takeCarriedRecords(error, from);
+  carrySpend(raised, takeSpend(error, from), to);
+}

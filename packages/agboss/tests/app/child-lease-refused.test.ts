@@ -16,10 +16,8 @@ import {
 } from "../../src/app/remote/child-workers.js";
 import { applicationContextOf } from "../../src/flow/context/application-context.js";
 import { remoteChildSignals } from "../../src/flow/runtime/remote/remote-child-signals.js";
-import {
-  InMemoryChildExecutionQueueRepository,
-  type QueuedChildExecution,
-} from "../../src/infrastructure/child-execution-queue.repository.js";
+import { type QueuedChildExecution } from "../../src/infrastructure/child-execution-queue.repository.js";
+import { InMemoryChildExecutionQueueRepository } from "../../src/infrastructure/in-memory-child-execution-queue.repository.js";
 import { SystemClock, type Clock } from "../../src/infrastructure/clock.js";
 import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record.repository.js";
 import {

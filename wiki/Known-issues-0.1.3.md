@@ -167,9 +167,9 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
     refund. The run can also end `failed` instead of `stopped`.
 - **Who is affected.** Runs with a child workflow on `AnyWorker`, `OtherWorker` or `IsolatedWorker`. The unwanted undo
   after a stop was shown on a later version; the code in question is the same in 0.1.1 to 0.1.3.
-- **Until 0.1.4.** When the work must end, use `app.cancel`. A child that is claimed after the cancel starts no step. **A cancel runs
-  the undo steps**, so use it only if refunds are acceptable. A child at work can take up to 10 seconds to see the cancel, and its next step can start in this
-  time. A call through `Idempotency` is then refused, a plain outside call is not. So make outside calls through `Idempotency`. See also
+- **Until 0.1.4.** When the work must end, use `app.cancel`. **A cancel runs
+  the undo steps**, so use it only if refunds are acceptable. A child, at work or claimed after the cancel, can take up to 10 seconds to see the cancel, and
+  steps can start in this time. A call through `Idempotency` is then refused, a plain outside call is not. So make outside calls through `Idempotency`. See also
   [the undo that a cancel can miss](#a-cancel-can-miss-the-undo-of-a-running-action).
 - **After the upgrade.** Check the runs that you stopped or paused while such a child was queued or at work.
 

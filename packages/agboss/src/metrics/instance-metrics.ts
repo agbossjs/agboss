@@ -15,6 +15,7 @@ import type { ExecutionLeaseRepository } from "../infrastructure/execution-lease
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import { versionOf } from "./framework-version.js";
 import { rootGaugesOf, type RootQueueGaugeSources } from "./root-queue-gauges.js";
+import { demandGaugesOf, type DemandReads } from "./cluster-demand-gauges.js";
 import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
 import type { PauseTally } from "../pause/pause-tally.js";
 import { BuildStatus, UNATTESTED_BUILD, type StartedBuild } from "../manifest/build-status.js";
@@ -44,7 +45,7 @@ import { ragMetersOn } from "./rag-metrics.js";
 export const METER_NAME = "@agboss/core";
 
 /** What the instance's metrics read. */
-export interface MetricSources {
+export interface MetricSources extends DemandReads {
   readonly meterProvider: MeterProvider;
   readonly queue: ChildExecutionQueueRepository;
   /** The root queue (#1614): its queued roots and the longest wait are gauges. */
@@ -225,10 +226,8 @@ export class InstanceMetrics {
     this.pauses = pauseTallyOn(this.#meter, sources.log);
     this.#registrations = [
       clusterGaugesOf(this.#meter, sources),
-      rootGaugesOf(this.#meter, {
-        ...sources,
-        heldRoots: this.heldLeases.roots,
-      }),
+      rootGaugesOf(this.#meter, { ...sources, heldRoots: this.heldLeases.roots }),
+      demandGaugesOf(this.#meter, sources),
       noticeGaugesOf(this.#meter, sources),
       heldGaugesOf(this.#meter, sources),
       buildGaugeOf(this.#meter, sources),

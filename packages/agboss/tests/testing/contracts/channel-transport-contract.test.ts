@@ -33,36 +33,49 @@ import {
 channelTransportContract({
   name: "reference, answers itself",
   replayWindow: REPLAY_WINDOW,
-  harness: ({ app, clock, channel }) => referenceHarness(app, clock, {}, channel),
+  harness: ({ app, clock, channel, isTenantNamed }) =>
+    referenceHarness(app, clock, {}, channel, isTenantNamed),
 });
 
 channelTransportContract({
   name: "reference, polls through its channel",
   replayWindow: REPLAY_WINDOW,
-  harness: ({ app, clock, channel }) =>
-    referenceHarness(app, clock, { pollsThroughChannel: true }, channel),
+  harness: ({ app, clock, channel, isTenantNamed }) =>
+    referenceHarness(app, clock, { pollsThroughChannel: true }, channel, isTenantNamed),
 });
 
 channelTransportContract({
   name: "reference, no timestamp (deduplicated by delivery id)",
-  harness: ({ app, clock, channel }) =>
-    referenceHarness(app, clock, { skipsWindow: true }, channel),
+  harness: ({ app, clock, channel, isTenantNamed }) =>
+    referenceHarness(app, clock, { skipsWindow: true }, channel, isTenantNamed),
 });
 
 channelTransportContract({
   name: "reference, a shared-secret header instead of a signature",
   secretHeader: SECRET_HEADER,
-  harness: ({ app, clock, channel }) =>
-    referenceHarness(app, clock, { usesSecretHeader: true }, channel),
+  harness: ({ app, clock, channel, isTenantNamed }) =>
+    referenceHarness(app, clock, { usesSecretHeader: true }, channel, isTenantNamed),
+});
+
+channelTransportContract({
+  name: "reference, a vendor that never delivers again",
+  replayWindow: REPLAY_WINDOW,
+  neverRedelivers: true,
+  harness: ({ app, clock, channel, isTenantNamed }) =>
+    referenceHarness(app, clock, { tellsAtOnce: true }, channel, isTenantNamed),
 });
 
 /** Runs the case named `name` on a reference transport with `flaws`: whether it passed. */
 async function passes(
   name: string,
   flaws: Flaws,
-  options: { readonly hasWindow?: boolean; readonly secretHeader?: string } = {},
+  options: {
+    readonly hasWindow?: boolean;
+    readonly secretHeader?: string;
+    readonly neverRedelivers?: true;
+  } = {},
 ): Promise<boolean> {
-  const { hasWindow = true, secretHeader } = options;
+  const { hasWindow = true, secretHeader, neverRedelivers } = options;
   const found = CHANNEL_TRANSPORT_CASES.find((one) => one.name.startsWith(name));
   if (found === undefined) throw new Error(`no case ${name}`);
   const clock = new VirtualClock(new Date(TEST_START));
@@ -74,8 +87,9 @@ async function passes(
     name: "sabotaged",
     ...(hasWindow ? { replayWindow: REPLAY_WINDOW } : {}),
     ...(secretHeader === undefined ? {} : { secretHeader }),
+    ...(neverRedelivers === undefined ? {} : { neverRedelivers }),
     harness: (context: ChannelTransportContext) =>
-      referenceHarness(context.app, context.clock, flaws, context.channel),
+      referenceHarness(context.app, context.clock, flaws, context.channel, context.isTenantNamed),
   };
   return found.run({ harness, app, clock, target }).then(
     () => true,
@@ -140,6 +154,8 @@ describe("the channel transport contract bites", () => {
     ["a refused person is told why", { tellsNothing: true }],
     ["a refused person is told why", { tellsOneText: true }],
     ["a listener does not start", { skipsStartCheck: true }],
+    ["a listener that names no tenant", { skipsStartCheck: true }],
+    ["a listener that names no tenant", { claimsTenant: true }],
     ["NAT-free: an answer read", { forgetsActor: true }],
     ["a send that replaces", { keepsReplaced: true }],
     ["onPauseClosed delivered twice", { skipsNoticeDedupe: true }],
@@ -204,6 +220,58 @@ describe("the channel transport contract bites", () => {
     const options = { hasWindow: false, secretHeader: SECRET_HEADER };
     expect(await passes(name, { usesSecretHeader: true }, options)).toBe(true);
     expect(await passes(name, { usesSecretHeader: true, ...flaws }, options)).toBe(false);
+  });
+
+  it.each<[string, Flaws]>([
+    ["an answer the application could not record (the store", { tellsAtOnce: false }],
+    ["an answer the application could not record (the store", { tellsPassingFailure: true }],
+    ["an answer the application could not record (the store", { swallowsFailure: true }],
+    [
+      "NAT-free: an answer the application could not record (the store",
+      { tellsAtOnce: false, tellsRoundFailureAsRefused: true },
+    ],
+    [
+      "NAT-free: an answer the application could not record (the store",
+      { tellsAtOnce: false, tellsRoundFailureAsRefused: true, roundHasOwnWords: true },
+    ],
+    ["an answer that is never taken (the check", { tellsFirstTextOnly: true }],
+    ["an answer that is never taken (the store", { retriesForEver: true }],
+    ["NAT-free: an answer that is never taken (the store", { tellsPassingFailure: true }],
+    ["an answer that was recorded before the application failed is", { tellsAtOnce: false }],
+    [
+      "an answer that was recorded before the application failed is",
+      { tellsAtOnceAsRefused: true },
+    ],
+    [
+      "an answer that was recorded before the application failed, past",
+      { tellsUnconfirmedAsRefused: true },
+    ],
+  ])(
+    "for a vendor that never delivers again, %s fails a transport with %j",
+    async (name, flaws) => {
+      const options = { neverRedelivers: true } as const;
+      expect(await passes(name, { tellsAtOnce: true }, options)).toBe(true);
+      expect(await passes(name, { tellsAtOnce: true, ...flaws }, options)).toBe(false);
+    },
+  );
+
+  it("a round may refuse in words of its own", async () => {
+    const name = "NAT-free: an answer the application could not record (the store";
+    expect(await passes(name, { roundHasOwnWords: true })).toBe(true);
+  });
+
+  it("for a vendor that never delivers again, one honest text for both moments is enough", async () => {
+    const flaws = { tellsAtOnce: true, tellsUnconfirmedAsNotKnown: true };
+    for (const name of [
+      "an answer that is never taken (the store",
+      "an answer that was recorded before the application failed, past",
+    ])
+      expect([name, await passes(name, flaws, { neverRedelivers: true })]).toEqual([name, true]);
+  });
+
+  it("where the vendor delivers again, a person told at once fails the contract", async () => {
+    const name = "an answer the application could not record (the store";
+    expect(await passes(name, { tellsAtOnce: true })).toBe(false);
   });
 
   it("a transport that wants a header secret is not asked for a signature, and the other way round", () => {

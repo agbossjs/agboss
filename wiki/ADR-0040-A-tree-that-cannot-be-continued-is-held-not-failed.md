@@ -41,9 +41,13 @@ the end of the process. Temporal keeps a workflow open on a non-determinism erro
    is never forgotten (the 0.1.1 path destroyed the checkpoint and the remaining undos on a failed undo).
    `app.stop` overrides the hold, undoes nothing and keeps a header-only `Stopped` record flagged
    `checkpointUnreadable: true`, so an operator always has a clean escape hatch when a key is lost for good. The
-   hold goes with the tree's end.
+   hold goes with the tree's end. An undo that meets a stored outbound call nothing can read (#1763) raises the hold too:
+   `app.cancel` rejects with the same error, its request stands, and the undo goes on after a lift or a second cancel. A
+   stop asked while the tree is held then ends it although the cancel came first — the one exception to `Cancel > Stop` —
+   and its record names each step left undone.
 6. **Corrupt storage is not a hold.** A damaged row (malformed JSON/BSON) fails closed as
-   `StoreError.UnreadableRecord`; only a value no key opens (`CheckpointUnsealError`) holds.
+   `StoreError.UnreadableRecord`; only a value no key opens (`CheckpointUnsealError`) holds. A stored outbound call is the
+   exception (#1763): a damaged one holds as well, since a failure in its place would let a side path pay again.
 7. **A lift is crash-safe and does not count the time held.** `app.liftHold` (and `agboss holds lift`) latches
    `lift_at` on the tree's hold row first (a retry reuses the first instant, so downtime between attempts is nobody's),
    then moves every open pause's `expiresAt`, `remindAt` and `maxExpiresAt` later by `liftAt - heldAt`, once per hold

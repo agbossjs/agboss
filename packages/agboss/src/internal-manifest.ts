@@ -35,7 +35,12 @@ export {
   attestationPayloadOf,
   attestationProblemOf,
 } from "./manifest/attestation.js";
-export { BuildCode, OVERRIDE_VARIABLE, type BuildProblem } from "./manifest/build-error.js";
+export {
+  BuildCode,
+  BuildError,
+  OVERRIDE_VARIABLE,
+  type BuildProblem,
+} from "./manifest/build-error.js";
 export { profileProblemsOf } from "./manifest/build-problems.js";
 export {
   BuildStatus,

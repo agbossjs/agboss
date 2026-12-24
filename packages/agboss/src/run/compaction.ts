@@ -18,7 +18,7 @@ import { summaryInputTextOf } from "./compaction-input.js";
 
 export { summaryInputTextOf, type SummaryInputParts } from "./compaction-input.js";
 import { compactWithHandler } from "./custom-compaction.js";
-import { isTurn, toTurns } from "./turns.js";
+import { isTurn, turnsText } from "./turns.js";
 import type { AgentExecutionDeps } from "./types.js";
 
 /**
@@ -50,6 +50,8 @@ export interface Compacted {
 export interface CompactionRun {
   readonly tenantId: string;
   readonly threadId: string;
+  /** The execution that compacts it (`NewSummary.rootExecutionId`); `undefined` outside one (a unit test's call). */
+  readonly rootExecutionId: string | undefined;
   readonly budgetLeftUsd: Usd | undefined;
   /** The tokens the execution may still use (input plus output), `undefined` when no token budget limits it (#1318a). */
   readonly budgetLeftTokens: number | undefined;
@@ -66,11 +68,6 @@ export interface CompactionOutcome {
   readonly usage: readonly UsageRecord[];
   readonly compacted: readonly Compacted[];
 }
-
-const asTurns = (turns: readonly Turn[]): string =>
-  toTurns(turns)
-    .map((turn) => `${turn.start}\n${turn.finish}`)
-    .join("\n\n");
 
 /**
  * The turns due: those older than the window, once `turnsBetweenCompactions` have gathered —
@@ -101,7 +98,7 @@ async function inputOf<TName extends string>(
   if (compaction.strategy === CompactionStrategy.SingleSummary) {
     const [current] = await deps.turns.latestSummaries(tenantId, threadId, compaction.name, 1);
     // Stryker disable next-line StringLiteral: equivalent: a single summary's text has no earlier turns, whatever this holds
-    const parts = { earlier: "", due: asTurns(due) };
+    const parts = { earlier: "", due: turnsText(due) };
     if (current === undefined) return { text: summaryInputTextOf(compaction.strategy, parts) };
     return {
       text: summaryInputTextOf(compaction.strategy, { ...parts, current: current.text }),
@@ -114,8 +111,8 @@ async function inputOf<TName extends string>(
       : await deps.turns.before(tenantId, threadId, first.id, compaction.turnsBetweenCompactions);
   return {
     text: summaryInputTextOf(compaction.strategy, {
-      earlier: asTurns(previous),
-      due: asTurns(due),
+      earlier: turnsText(previous),
+      due: turnsText(due),
     }),
   };
 }

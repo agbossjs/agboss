@@ -9,7 +9,7 @@ import type {
   QueuedRootExecution,
   RootExecutionQueueRepository,
 } from "../../infrastructure/root-execution-queue.repository.js";
-import { EXECUTION_LEASE } from "../lease-fence.js";
+import { START_WAIT } from "../../infrastructure/wake-demand-waits.js";
 
 /** How many `Running` rows one sweep's look reads. */
 const STUCK_PAGE = 100;
@@ -70,7 +70,7 @@ export async function requeuedStuckRoots(
   running: ReadonlySet<string>,
 ): Promise<void> {
   try {
-    const cutoff = parts.clock.now().getTime() - EXECUTION_LEASE;
+    const cutoff = parts.clock.now().getTime() - START_WAIT;
     let page = await parts.queue.findRunningByStatus(STUCK_PAGE);
     for (;;) {
       for (const row of page.items) await settledIfAbandoned(parts, row, cutoff, running);

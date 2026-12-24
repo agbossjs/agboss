@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { keysOf } from "../../src/app/erase-scope.js";
 import { applicationContextOf } from "../../src/flow/context/application-context.js";
 import { ChildExecutionQueueRepository } from "../../src/infrastructure/child-execution-queue.repository.js";
-import { InMemoryChildExecutionQueueRepository } from "../../src/infrastructure/child-execution-queue.repository.js";
+import { InMemoryChildExecutionQueueRepository } from "../../src/infrastructure/in-memory-child-execution-queue.repository.js";
 import {
   ErasureKind,
   type ErasableStore,

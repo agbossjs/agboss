@@ -5,6 +5,11 @@ import { Application } from "../../src/application/application.js";
 import { applicationOf } from "../../src/application/assemble.js";
 import { deployFactsOf } from "../../src/deploy/index.js";
 import { DEFAULT_DRAIN_TIMEOUT } from "../../src/http/app-http-drain.js";
+import {
+  BuildStatus,
+  UNATTESTED_BUILD,
+  type StartedBuild,
+} from "../../src/manifest/build-status.js";
 import { SqliteDriver } from "../../src/storage/drivers.js";
 import { DatabaseStorage, defineEnv, env } from "../../src/index.js";
 import { assembledStorageOf } from "../../src/storage/storage-assembly.js";
@@ -62,6 +67,42 @@ describe("#1617: deployFactsOf", () => {
     expect((await factsWith({ max: 9 })).poolSize).toBe(9);
     for (const poolSize of [undefined, 0, -1, 2.5, "20"])
       expect((await factsWith({ poolSize })).poolSize).toBe(10);
+  });
+
+  it("the wake query is of the attested build alone: another start, from another place or profile, is another build (#786)", async () => {
+    const driver = defineStorageDriver({
+      role: StorageRole.Database,
+      backend: "shared-sql",
+      describes: "a shared database",
+      settings: { kind: "shared-sql" },
+      providers: [],
+      kedaWakeQuery: (_settings, { buildId, primaryBuildId, application }) => ({
+        scaler: "postgresql",
+        query: `SELECT ${String(buildId)}, ${String(primaryBuildId)}, ${String(application)}`,
+      }),
+    });
+    @DatabaseStorage({ driver, auditLogTtl: days(1), ledgerEntriesTtl: days(1) })
+    class WakingStorage {}
+    const assembled = {
+      ...(await applicationOf(FactsApplication)),
+      storage: assembledStorageOf(WakingStorage),
+    };
+    const queriesOf = (build?: StartedBuild) => {
+      const { buildId, wakeQuery, wholeWakeQuery } = deployFactsOf(assembled, { build });
+      return [buildId, wakeQuery?.query, wholeWakeQuery?.query];
+    };
+    // the schedules of this application alone, whatever the build
+    const whole = `SELECT undefined, undefined, ${assembled.name}`;
+
+    expect(queriesOf()).toEqual([undefined, whole, whole]);
+    expect(queriesOf({ status: BuildStatus.Attested, buildId: "build-7" })).toEqual([
+      "build-7",
+      `SELECT undefined, build-7, ${assembled.name}`,
+      whole,
+    ]);
+    expect(queriesOf(UNATTESTED_BUILD)).toEqual([undefined, whole, whole]);
+    const overridden = { status: BuildStatus.Overridden, reason: "a drill" };
+    expect(queriesOf(overridden)).toEqual([undefined, whole, whole]);
   });
 
   it("an application with no database storage has no backend", async () => {

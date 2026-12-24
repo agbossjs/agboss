@@ -5,7 +5,8 @@ import { objectSchemaOf } from "../dto/schema.js";
 import { checkToolData } from "./runtime.js";
 import type { McpServerClient, ServerTools } from "./mcp-client.js";
 import type { ComponentOptions } from "./component-options.js";
-import type { Class, Token } from "./injection.js";
+import { createdClassesOf, type Class, type Token } from "./injection.js";
+import { rememberPeerDtos, type PeerContract } from "../pii/record-dtos.js";
 import { componentOf, requireComponent } from "./metadata.js";
 import { depsOf } from "./container/container.js";
 import type { ProviderModule } from "./container/registrations.js";
@@ -90,12 +91,8 @@ export function toolsOf(bundle: WorkflowMeta, agents: readonly AgentMeta[]): Too
   };
 }
 
-/**
- * The `@McpServer` classes reachable from `roots` through their `deps` (and those of what they
- * reach), in the order found: a tool, an action or a service that lists a server in its `deps`
- * is what makes the workflow connect it.
- */
-export function mcpServerClassesOf(
+/** `roots`, the modules' listed providers and the classes they reach through their `deps`, in the order found. */
+export function reachedClassesOf(
   roots: readonly Class[],
   modules: readonly ProviderModule[],
 ): readonly Class[] {
@@ -108,7 +105,60 @@ export function mcpServerClassesOf(
       if (typeof dep === "function") reached.add(dep);
     }
   }
-  return [...reached].filter((cls) => componentOf(cls)?.kind === "mcp-server");
+  return [...reached];
+}
+
+/** The `@McpServer` classes among `classes`. */
+export const mcpServersIn = (classes: readonly Class[]): readonly Class[] =>
+  classes.filter((cls) => componentOf(cls)?.kind === "mcp-server");
+
+/**
+ * The `@McpServer` classes reachable from `roots` through their `deps` (and those of what they
+ * reach), in the order found: a tool, an action or a service that lists a server in its `deps`
+ * is what makes the workflow connect it.
+ */
+export const mcpServerClassesOf = (
+  roots: readonly Class[],
+  modules: readonly ProviderModule[],
+): readonly Class[] => mcpServersIn(reachedClassesOf(roots, modules));
+
+/**
+ * The A2A peers (`@A2AAgent`) among `classes` and the classes they reach — those a module binds to a token too
+ * (`provide(TOKEN, PeerAgent)`), and the class of a peer instance it binds (`provide(TOKEN, new PeerAgent())`) —, each
+ * with its contract DTOs (review-014 B2).
+ */
+export function a2aContractsOf(
+  classes: readonly Class[],
+  modules: readonly ProviderModule[],
+): readonly PeerContract[] {
+  const providers = modules.flatMap((module) => module.providers);
+  const instances = providers.flatMap((provider): readonly Class[] => {
+    const value: unknown =
+      typeof provider === "object" && "useValue" in provider ? provider.useValue : undefined;
+    return typeof value === "object" && value !== null ? [value.constructor as Class] : [];
+  });
+  return reachedClassesOf([...classes, ...createdClassesOf(providers), ...instances], []).flatMap(
+    (cls) => {
+      const meta = componentOf(cls);
+      if (meta?.kind !== "a2a-agent") return [];
+      const { name, input, output } = meta.meta;
+      return [{ agent: name, input, output }];
+    },
+  );
+}
+
+/**
+ * The MCP servers of the classes a workflow's components reach (`mcpOf`) — and, remembered on its graph, the A2A peers
+ * its kept records are masked by as its paths' DTOs are (review-014 B2).
+ */
+export function reachedMcpOf(
+  graph: object,
+  from: { readonly components: readonly Class[]; readonly modules: readonly ProviderModule[] },
+  options: ComponentOptions,
+): Mcp {
+  const reached = reachedClassesOf(from.components, from.modules);
+  rememberPeerDtos(graph, a2aContractsOf(reached, from.modules));
+  return mcpOf(mcpServersIn(reached), options);
 }
 
 /** The workflow's MCP servers, their facades and instances. */

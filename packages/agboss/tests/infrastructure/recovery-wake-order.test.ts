@@ -9,7 +9,7 @@ import { NO_RECIPIENTS } from "../../src/infrastructure/pause-record.js";
 import { startRecoverySweep, type RecoverySweep } from "../../src/infrastructure/recovery.js";
 import { APPROVED_BY_MANAGER, pauseOf } from "../../src/testing/contracts/paused-execution-data.js";
 import { VirtualClock } from "../../src/testing/clock.js";
-import { hours } from "../../src/units/index.js";
+import { hours, ms } from "../../src/units/index.js";
 import type { Turn } from "../../src/turns/index.js";
 
 const recordOf = (status: string): Turn =>
@@ -83,5 +83,60 @@ describe("#1187: a root the look wakes is recovered in the same sweep", () => {
       expect(recovered).toEqual(["run-1"]);
     });
     expect(log.error).not.toHaveBeenCalled();
+  });
+});
+
+describe("#1614: the store's watch of answers opens before the first look", () => {
+  const started = (watchTried: Promise<void>) => {
+    const clock = new VirtualClock(new Date("2026-01-05T09:00:00.000Z"));
+    const findByStatus = vi.fn(() => Promise.resolve({ items: [] }));
+    sweep = startRecoverySweep({
+      records: { findByStatus } as never,
+      workflows: new Map(),
+      log: { warn: vi.fn(), error: vi.fn() } as never,
+      signal: new AbortController().signal,
+      clock,
+      pauses: new InMemoryPausedExecutionRepository(),
+      pauseRecordRetention: hours(24),
+      watchTried,
+    });
+    return { clock, findByStatus };
+  };
+  const settle = async (): Promise<void> => {
+    for (let turn = 0; turn < 10; turn += 1) await new Promise((next) => setImmediate(next));
+  };
+
+  it("what is answered between the two is told: nothing is listed until the watch was tried", async () => {
+    let tried = (): void => undefined;
+    const { findByStatus } = started(
+      new Promise((resolve) => {
+        tried = resolve;
+      }),
+    );
+    await settle();
+    expect(findByStatus).not.toHaveBeenCalled();
+
+    tried();
+    await vi.waitFor(() => {
+      expect(findByStatus).toHaveBeenCalledOnce();
+    });
+  });
+
+  it("a store that never answers holds the first look for five seconds, no longer, and never a stop", async () => {
+    const never = new Promise<void>(() => undefined);
+    const { clock, findByStatus } = started(never);
+    await settle();
+    await clock.advance(ms(4999));
+    await settle();
+    expect(findByStatus).not.toHaveBeenCalled();
+    await clock.advance(ms(1));
+    await vi.waitFor(() => {
+      expect(findByStatus).toHaveBeenCalledOnce();
+    });
+    await sweep?.stop();
+
+    const other = started(never);
+    await sweep?.stop();
+    expect(other.findByStatus).not.toHaveBeenCalled();
   });
 });

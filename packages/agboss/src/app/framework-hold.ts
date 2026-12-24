@@ -93,6 +93,26 @@ export async function heldOutputOf(
   };
 }
 
+/** The hold raised and told, and the root's record rested `paused` as `Held`, under the tree's `lease`; the held output. */
+export async function heldNow(
+  parts: Pick<TreeMoveParts, "deps" | "leases">,
+  state: TreeState,
+  lease: Pick<HeldExecutionLease, "token">,
+  reason: HoldReason,
+): Promise<PausedExecutionOutput> {
+  const hold = await raisedHold(parts, state, reason);
+  const output = await heldOutputOf(parts.deps, state, hold);
+  await parts.deps.observer.onExecutionPause({
+    ...executionEventAt(state, parts.deps),
+    pending: [],
+    isExternallyPaused: false,
+    isHeld: true,
+    holdReason: hold.reason,
+  });
+  await parkedRecord(parts, state, output, lease);
+  return output;
+}
+
 /**
  * A tree whose plan could not be read (#1458): the lease is held and no pass has begun — an answer or a
  * recovery found a checkpoint no key opens. The hold is raised and told, the root's record goes back to
@@ -108,17 +128,7 @@ export async function heldAtPlan(
   const reason = holdReasonOf(error);
   if (reason === undefined) return undefined;
   try {
-    const hold = await raisedHold(parts, state, reason);
-    const output = await heldOutputOf(parts.deps, state, hold);
-    await parts.deps.observer.onExecutionPause({
-      ...executionEventAt(state, parts.deps),
-      pending: [],
-      isExternallyPaused: false,
-      isHeld: true,
-      holdReason: hold.reason,
-    });
-    await parkedRecord(parts, state, output, lease);
-    return output;
+    return await heldNow(parts, state, lease, reason);
   } finally {
     await lease.release();
   }

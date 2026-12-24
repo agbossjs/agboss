@@ -1,3 +1,5 @@
+import { waitingRootsIn } from "./in-memory-wake-queues.js";
+import type { DemandQuery } from "./wake-demand.js";
 import { inMemoryProbing, rootQueueRows } from "./in-memory-tree-probe.js";
 import { Injectable } from "../components/decorators.js";
 import { ApplicationContext, applicationContextAs } from "../flow/context/application-context.js";
@@ -15,6 +17,7 @@ import {
   expiredDroppedIn,
   openOfThreadIn,
   releasedKeyIn,
+  releasedPinsIn,
   withdrawnRootIn,
 } from "./in-memory-root-queue-ops.js";
 import type { CodecBlocked, RootClaimCodecs, RootClaimEligibility } from "./root-claim.js";
@@ -31,6 +34,7 @@ import {
   type QueuedRootExecution,
   type QueuedRootsOfThread,
 } from "./root-execution-queue.repository.js";
+import { markedRootsErased } from "./in-memory-erase-marked.js";
 import { ROOT_EXECUTION_QUEUE_DATA_MAP } from "./service-data-maps.js";
 import type { ChildExecutionQueueWatch } from "./child-queue-results.js";
 
@@ -163,17 +167,7 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
   }
 
   releasePinnedBuildForExperiment(experimentId: string): Promise<number> {
-    return stepOf(() => {
-      let count = 0;
-      for (const [key, root] of [...this.database.rootQueue]) {
-        if (root.experimentId !== experimentId || root.status !== ExecutionRecordStatus.Queued)
-          continue;
-        count += 1;
-        if (root.isShadowDryRun === true) this.database.rootQueue.delete(key);
-        else this.database.rootQueue.set(key, { ...root, targetBuildId: undefined });
-      }
-      return count;
-    });
+    return stepOf(() => releasedPinsIn(this.database, experimentId));
   }
 
   findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage> {
@@ -193,11 +187,15 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
   }
 
   deleteExpiredBefore(cutoff: Date): Promise<number> {
-    return stepOf(() => expiredDroppedIn(this.database, cutoff));
+    return stepOf(() => markedRootsErased(this.database) + expiredDroppedIn(this.database, cutoff));
   }
 
   countByStatus(): Promise<RootExecutionQueueCounts> {
     return Promise.resolve(rootCountsOf(this.database.rootQueue.values()));
+  }
+
+  override countDemand(query: DemandQuery = {}): Promise<number> {
+    return stepOf(() => waitingRootsIn(this.database, this.clock.now(), query));
   }
 
   override watchQueued(onQueued: () => void): Promise<ChildExecutionQueueWatch> {

@@ -1,3 +1,4 @@
+import { erasedWriteOf } from "../../../src/infrastructure/erasure-write.js";
 import { usd } from "../../../src/units/index.js";
 /**
  * #824 (mutation shard `a2a-server`): a follow-up on its own — the pause it answers (the one named,
@@ -298,6 +299,33 @@ describe("#824: a follow-up sent again", () => {
     expect(await refusalOf(followedUpTask(parts, callerOf(), message))).toBe(
       "TaskNotFoundError: task not found",
     );
+  });
+
+  it("#1471: its task erased after it was read: not found, no message kept and nothing resumed", async () => {
+    const script = scriptOf({ state: pausedOn("p-1") });
+    const { tasks } = await setUp(script);
+    const erased = Object.assign(Object.create(tasks) as InMemoryA2ATaskRepository, {
+      saveMessageIfAbsent: ({ tenantId, taskId }: A2AMessageRecord) =>
+        Promise.reject(erasedWriteOf({ tenantId, rootExecutionId: taskId }, "saveMessageIfAbsent")),
+    });
+
+    expect(
+      await refusalOf(followedUpTask(unitParts(script, erased), callerOf(), decide("f-1"))),
+    ).toBe("TaskNotFoundError: task not found");
+    expect(await tasks.findByMessage(keyOf("f-1"))).toBeUndefined();
+    expect(script.resumes).toHaveLength(0);
+  });
+
+  it("a message that could not be kept for another reason: that reason", async () => {
+    const script = scriptOf({ state: pausedOn("p-1") });
+    const { tasks } = await setUp(script);
+    const down = Object.assign(Object.create(tasks) as InMemoryA2ATaskRepository, {
+      saveMessageIfAbsent: () => Promise.reject(new Error("the store is down")),
+    });
+
+    await expect(
+      followedUpTask(unitParts(script, down), callerOf(), decide("f-1")),
+    ).rejects.toThrow("the store is down");
   });
 
   it("none kept and none deciding here: decided again — even if a reply was kept since elsewhere", async () => {
