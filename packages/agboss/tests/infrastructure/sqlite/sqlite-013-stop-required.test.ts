@@ -291,6 +291,29 @@ describe("a start over a 0.1.3 file waits for the old leases to lapse", () => {
     expect(clock.now().getTime()).toBe(2_000);
   });
 
+  it("does not take the lease of an instance of this build for an old one, when it migrates the file during a look", async () => {
+    warnings();
+    const path = fileOf(RELEASED_013, { endsAt: 30_000 });
+    const clock = new VirtualClock(new Date(0));
+    let reads = 0;
+    const storeClock = new StoreClock(StoreTimeSource.Test, {
+      now: () => {
+        reads += 1;
+        // the second read is the first look's: the other instance migrates and takes a lease right then
+        if (reads === 2) {
+          changed(path, `UPDATE agboss_schema SET version = ${String(SQLITE_SCHEMA_VERSION)}`);
+          changed(path, "UPDATE execution_leases SET lease_epoch = 2, expires_at = 31000");
+        }
+        return clock.now();
+      },
+    });
+    const wait = sqliteLeasesLapsed({ kind: "sqlite", path }, { clock, storeClock });
+    const passed = expect(wait).resolves.toBeUndefined();
+
+    await pass(clock, 1);
+    await passed;
+  });
+
   it("looks for a minute at most, whatever the clock of the stores says", async () => {
     warnings();
     const path = fileOf(RELEASED_013, { endsAt: 30_000 });

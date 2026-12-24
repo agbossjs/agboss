@@ -40,9 +40,9 @@ async function lapsed(database: DatabaseSync, { clock, storeClock }: WaitClocks)
   // the looks are counted, not timed: a step of the host's clock does not prolong the wait
   for (let looks = LOOKS; looks > 0; looks -= 1) {
     await clock.sleep(POLL);
-    // another instance of this build migrated the file meanwhile: its leases are no older build's
-    if (!isStopRequired(stampOf(database))) return;
     const later = liveLeasesOf(database, storeClock.now());
+    // the stamp after the leases: another instance of this build may migrate the file meanwhile, and its leases are no older build's
+    if (!isStopRequired(stampOf(database))) return;
     if (isUsedSince(first, later)) throw runningProcessRefusal();
     if (later.count === 0) return;
   }
