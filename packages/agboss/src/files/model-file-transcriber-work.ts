@@ -1,6 +1,7 @@
 import { HumanMessage, SystemMessage } from "../langchain-adapter/messages.js";
 import type { ModelBinding } from "../llm/registry.js";
 import { contentOf, type ModelBlobPart } from "../models/content.js";
+import { FinishReason, unfinishedReasonOf } from "../models/finish-reason.js";
 import type { FileContent } from "./file-bytes.js";
 import type { TranscribeOptions, TranscriptionResult } from "./file-transcriber.js";
 import { answeredUsageOf, reportedCall, reportToFrame } from "../finops/charged-call.js";
@@ -11,6 +12,16 @@ export const TRANSCRIBER_SYSTEM = [
   "Transcribe its text verbatim, in reading order; describe any content that is not text (a photo, a chart, a stamp) in one short line each.",
   "Reply with the transcription only.",
 ].join(" ");
+
+/** What each reason a transcription stopped early for means to who reads the failure. */
+const INCOMPLETE: Readonly<Record<NonNullable<ReturnType<typeof unfinishedReasonOf>>, string>> = {
+  [FinishReason.Length]:
+    "it was cut at the model's token limit: raise `transcriptionMaxTokens`, or split the file",
+  [FinishReason.ContentFilter]: "the provider's content filter stopped it",
+  [FinishReason.ToolCalls]: "the model stopped to call a tool",
+  [FinishReason.Stop]: "the model stopped",
+  unknown: "the model stopped for a reason the framework does not know",
+};
 
 /** The file as the one part its model reads: an image, a PDF, an audio or a video. */
 function partOf(file: FileContent): ModelBlobPart {
@@ -44,8 +55,10 @@ export async function transcribed(
   const response = await reportedCall(caller, settings, messages, (callbacks) =>
     binding.model.invoke(messages, { signal: options.signal, callbacks }),
   );
+  const unfinished = unfinishedReasonOf(response);
   return {
     text: response.text,
+    ...(unfinished === undefined ? {} : { incomplete: INCOMPLETE[unfinished] }),
     usage: answeredUsageOf({ caller, settings, sink: reportToFrame }, response),
   };
 }

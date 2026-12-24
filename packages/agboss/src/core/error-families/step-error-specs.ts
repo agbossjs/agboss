@@ -120,6 +120,7 @@ export interface StepDefaulted {
   RerankFailed: "component" | "nodeId" | "visitNumber";
   ModelFileLimit: "component" | "nodeId" | "visitNumber";
   FileMaskingFailed: "component" | "nodeId" | "visitNumber";
+  TranscriptionIncomplete: "component" | "nodeId" | "visitNumber";
 }
 
 /** What a pause that expired adds to its step's failure. */

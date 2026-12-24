@@ -150,6 +150,13 @@ else inline in the execution's state up to 64 KB (`[files.redacted-needs-store]`
 Spend is billed under `files:transcriber` / `files:redactor` (`CostCategory.Files`), the budget checked
 before each call, and a copy is made once per execution for its file, redactor and policies.
 
+A transcription must be the file's whole text: one its model did not finish — cut at `transcriptionMaxTokens`, stopped by a
+content filter or for a reason the framework does not know — fails the step with `StepError.TranscriptionIncomplete`
+(`step.transcription-incomplete`, its `reason` says which), so an agent never decides on part of a document it takes for the
+whole. The call is billed, nothing is cached, and `.onError(StepError.TranscriptionIncomplete, …)` takes it. Your own
+`FileTranscriber` says so with `incomplete: "pages 2-9 were skipped"` beside its `text`. A provider that gives no reason at
+all is believed.
+
 `verifyRedaction: true` (`ModelFiles.of`, `defaults.files`; default `false`) adds a second look for flows where a digit left visible
 is a breach: the built-in asks its model about the painted copy, with a prompt of its own: is a whole value still readable, or a fragment
 of one beside a black box (the last digits of a number), printed labels such as "Name:" aside. Anything it reports fails the step with `StepError.FileMaskingFailed` (`step.file-masking-failed`, "redaction verification still found

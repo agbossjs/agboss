@@ -1,3 +1,4 @@
+import { StepError } from "../core/error-families/step-errors.js";
 import type { PiiTokenMap } from "../pii/tokens.js";
 import { sha256Of, type FileContent } from "./file-bytes.js";
 import {
@@ -82,6 +83,11 @@ async function transcriptionOf(
     const result = await runtime.transcribe(content);
     raw = result.text;
     if (result.usage !== undefined) batch.tallySpend([result.usage]);
+    if (result.incomplete !== undefined)
+      throw new StepError.TranscriptionIncomplete({
+        agent: runtime.agent,
+        reason: result.incomplete,
+      });
   }
   if (mask === undefined) return shown(raw, raw, {});
   const masked = await mask.mask(raw, known);

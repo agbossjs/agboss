@@ -35,6 +35,7 @@ export enum StepErrorKind {
   Memory = "memory",
   ModelFileLimit = "model-file-limit",
   FileMaskingFailed = "file-masking-failed",
+  TranscriptionIncomplete = "transcription-incomplete",
 }
 
 /** A step of the run failed (#273 S22): which step (`component`, `nodeId`, `visitNumber`, `itemIndex`), what it spent (`usage`, `spend`) and why. A limit, a cancellation or a lost lease is never a step's failure: `LimitError` and `ExecutionError` are their own families. */
@@ -58,7 +59,8 @@ export type StepError =
   | StepError.RerankFailed
   | StepError.Memory
   | StepError.ModelFileLimit
-  | StepError.FileMaskingFailed;
+  | StepError.FileMaskingFailed
+  | StepError.TranscriptionIncomplete;
 
 /** The variants of `StepError`, each with the facts it carries. */
 export declare namespace StepError {
@@ -177,6 +179,12 @@ export declare namespace StepError {
     "step.file-masking-failed"
   > &
     StepCoordinates & { readonly agent: string; readonly reason: string };
+  /** A file's transcription is not its whole text: cut at the call's `max_tokens`, filtered, or stopped. */
+  export type TranscriptionIncomplete = PaidErrorVariant<
+    StepErrorKind.TranscriptionIncomplete,
+    "step.transcription-incomplete"
+  > &
+    StepCoordinates & { readonly agent: string; readonly reason: string };
 }
 
 /** `StepError`: the family's constructor and its variants'. */
@@ -203,6 +211,7 @@ export const StepError: FamilyConstructor<
     Memory: StepError.Memory;
     ModelFileLimit: StepError.ModelFileLimit;
     FileMaskingFailed: StepError.FileMaskingFailed;
+    TranscriptionIncomplete: StepError.TranscriptionIncomplete;
   },
   StepDefaulted
 > = defineFamily({
@@ -237,5 +246,6 @@ export const StepError: FamilyConstructor<
     Memory: ["a memory's compaction failed"],
     ModelFileLimit: MORE_STEP_SPECS.modelFileLimit,
     FileMaskingFailed: MORE_STEP_SPECS.fileMaskingFailed,
+    TranscriptionIncomplete: MORE_STEP_SPECS.transcriptionIncomplete,
   },
 });
