@@ -15,6 +15,8 @@ export interface Rollout {
     readonly name: string;
     readonly path: string;
   }[];
+  /** Kubernetes: the files of the autoscaler, applied once what it scales is there. */
+  readonly scalers?: readonly string[];
 }
 
 interface Steps {
@@ -30,7 +32,9 @@ const STEPS: Readonly<Record<DeployTarget, (rollout: Rollout) => Steps>> = {
   [DeployTarget.Kubernetes]: (rollout) => ({
     first: `kubectl apply -f migration-job.yaml
 kubectl wait --for=condition=complete --timeout=15m job/${rollout.migration}`,
-    then: filesOf(rollout, ({ path }) => `kubectl apply -f ${path}`),
+    then: [...rollout.workloads.map(({ path }) => path), ...(rollout.scalers ?? [])]
+      .map((path) => `kubectl apply -f ${path}`)
+      .join("\n"),
     failed: `\`kubectl wait\` ends with an error and nothing else is applied. The Job tries its pod again by itself a few times, then stays failed, and
 applying the same file again changes nothing. Read why, repair it, delete the Job and start from the first step:
 

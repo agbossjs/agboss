@@ -11,5 +11,5 @@ Kubernetes and is refused on Cloud Run and ECS, which keep no file. `check` prov
 `HorizontalPodAutoscaler`, Cloud Run, ECS), exit 3 with the `[deploy.*]` code of what is wrong. Exit 0 is only for manifests it understood: a role that only a label says, a replica count, a grace period
 or a place of the SQLite file that the manifests leave open, a `Kustomization` or a kind it does not know is `unverified`, the new **exit code 9**. `generate` also writes `ROLLOUT.md`, the
 commands that run the migration to its end before the workloads, and what to do when it fails. A worker that may be at zero needs a KEDA trigger on the application's
-database (`[deploy.scale-to-zero-missing-store-trigger]`), and a trigger's threshold that is not `maxConcurrentSteps` is a warning. The KEDA `ScaledObject` and its wake query are not
-written yet (a follow-up of #786), so `generate` refuses a worker at zero.
+database (`[deploy.scale-to-zero-missing-store-trigger]`), and a trigger's threshold that is not `maxConcurrentSteps` is a warning. `generate --keda` writes the
+KEDA `ScaledObject` with the wake query of the application's database driver (#786) and its `TriggerAuthentication`, and `check` knows that query from another.

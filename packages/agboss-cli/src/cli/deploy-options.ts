@@ -5,7 +5,7 @@ import {
   type DeployRequest,
 } from "@agboss/core/internal";
 import { seconds, type Milliseconds } from "@agboss/core/units";
-import { requiredText, textOption, type CommandContext } from "./context.js";
+import { flagOption, requiredText, textOption, type CommandContext } from "./context.js";
 import { usageError } from "./errors.js";
 
 /** The options of `agboss deploy generate | check` (#1617), read and refused before anything is written. */
@@ -66,5 +66,6 @@ export function deployRequestOf(context: CommandContext, facts: DeployFacts): De
     minReplicas,
     maxReplicas,
     image: textOption(context.values, "image") ?? defaultImageOf(facts),
+    keda: flagOption(context.values, "keda"),
   };
 }

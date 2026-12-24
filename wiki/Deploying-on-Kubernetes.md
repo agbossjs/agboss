@@ -204,6 +204,7 @@ the only one with a probe. A value it cannot interpret is an error, and what it 
 | `deploy.keda-threshold-mismatch` (warning) | R7: a trigger's threshold is not `maxConcurrentSteps`, the steps one instance runs |
 | `deploy.connection-budget-exceeded` | R6, with `--max-db-connections`: the replicas' pools at their most, with the migration's or those of the pods an update adds (`maxSurge`), reach `max_connections`; the extra instances of a Cloud Run or ECS rollout are not in a manifest: leave them a margin, and one for what a store opens beside its pool (the listener of PostgreSQL, one connection more for MySQL) |
 | `deploy.manifest-unreadable`, `deploy.field-unreadable` | a file that is no valid YAML 1.2 or JSON (a key given twice too); a value that proves nothing (`replicas: "5"`, a placeholder) |
+| `deploy.wake-query-missing` | `generate --keda` alone: the driver gives no wake query, or the target is not Kubernetes |
 | `deploy.no-workload` | nothing that serves in the manifests: a migration Job alone is no deployment |
 | `deploy.sqlite-path-relative` | R2: the SQLite path is relative and the manifest says no `workingDir` |
 
@@ -217,7 +218,7 @@ the only one with a probe. A value it cannot interpret is an error, and what it 
 | `deploy.grace-not-verified`, `deploy.pre-stop-not-timed` | no `stopTimeout` off Fargate; a `preStop` that is not one sleep |
 | `deploy.sqlite-path-unknown` | the variable that names the file has no value in the manifest, or a `subPathExpr` chooses the folder |
 | `deploy.probe-not-checked` | a probe that is no `httpGet`, or asks another host or a port the container does not name |
-| `deploy.wake-query-not-verified` | a worker may be at zero and a KEDA trigger asks its database: whether the query counts all the work that waits (until #786 gives the query) |
+| `deploy.wake-query-not-verified` | a worker may be at zero and a KEDA trigger asks its database: with another query than the wake query of the application's driver, or an activation value above 0 |
 | `deploy.overrides-not-applied` | a `Kustomization`, a `HelmRelease`, an Argo CD `Application`: check what `kubectl kustomize` or `helm template` prints |
 | `deploy.workload-not-checked` | another kind that runs containers or is not known, a folder, an autoscaler's target that is not there, a container beside the application with its image or a role |
 
@@ -238,8 +239,11 @@ built and refuse to start on one its build needs migrated (unless set to migrate
 Cloud Run's grace is fixed, so no manifest can give the defaults (10 s of drain, 25 s of `shutdownTimeout`) time to run: `generate` writes the manifests
 with a warning, and `check` fails until the application's own are lowered (a profile can lower `shutdownTimeout`) —
 `agboss deploy check deploy/ --profile cloud-run --drain-timeout 3`.
-Not yet: the KEDA `ScaledObject` and its store-read wake query (a follow-up of #786). Until then `generate` refuses a worker at zero, and `check` sees
-that a trigger asks the application's database, not what it asks.
+`generate --keda` (Kubernetes) also writes the autoscaler of the workload that runs the background duties: a `ScaledObject` whose trigger asks the
+application's own database, with the wake query of its driver ([below](#scaling-a-worker-pool-to-zero)), and a `TriggerAuthentication` that takes the connection
+string from the Secret `<application>-database`, key `connection-string`. You make that Secret, for a user that may only read. The scaled `Deployment` names no
+`replicas`: KEDA sets them. With `deployment.scaleToZero`, `--min-replicas 0` lets the pool rest at zero; an ingress keeps one replica. `check` knows the
+driver's query: any other one is `unverified`. The query of a canary's build (`kedaWakeQueryOf(driver, { buildId })`) is not generated: write that `ScaledObject` yourself.
 
 ## Recommended production settings
 

@@ -5,6 +5,7 @@ import {
   type DeployProblem,
   type DeployUnit,
   type ScaleTrigger,
+  type TriggerQuestion,
 } from "./deploy-model.js";
 import type { Reading } from "./deploy-read.js";
 import type { Parsed } from "./manifest-read.js";
@@ -37,6 +38,29 @@ function thresholdOf(trigger: Parsed, field: string, reading: Reading): number |
   return undefined;
 }
 
+/** What a database trigger asks, and from how much work on. */
+function questionOf(trigger: Parsed, type: string, reading: Reading): TriggerQuestion | undefined {
+  if (!DATABASE_SCALERS.includes(type)) return undefined;
+  const field = (name: string) => reading.text(trigger, "metadata", name);
+  return {
+    query: field("query"),
+    collection: field("collection"),
+    database: field("dbName"),
+    activation: field("activationTargetQueryValue") ?? field("activationQueryValue"),
+  };
+}
+
+/** Whether the trigger asks the driver's own wake query, of all its work, and wakes the pool for the first piece of it. */
+function asksWakeQuery({ type, asks }: ScaleTrigger, { wakeQuery }: DeployFacts): boolean {
+  if (asks === undefined || wakeQuery?.scaler !== type) return false;
+  const isSame = asks.query?.trim() === wakeQuery.query.trim();
+  // the SQL scalers name a database for their connection alone
+  const isThere =
+    type !== "mongodb" ||
+    (asks.collection === wakeQuery.collection && asks.database === wakeQuery.database);
+  return isSame && isThere && Number(asks.activation ?? "0") === 0;
+}
+
 /** The triggers of a `ScaledObject`; one that does not say its type is a problem. */
 export const triggersOf = (document: Parsed, reading: Reading): readonly ScaleTrigger[] =>
   reading.list(document, "spec", "triggers").flatMap((trigger) => {
@@ -50,7 +74,7 @@ export const triggersOf = (document: Parsed, reading: Reading): readonly ScaleTr
     const threshold = field === undefined ? undefined : thresholdOf(trigger, field, reading);
     // a threshold that could not be read is said once
     const isCompared = field !== undefined && reading.problems.length === known;
-    return [{ type, threshold, isCompared }];
+    return [{ type, threshold, isCompared, asks: questionOf(trigger, type, reading) }];
   });
 
 const readsStore = ({ type }: ScaleTrigger, { backend }: DeployFacts): boolean =>
@@ -60,13 +84,14 @@ const readsStore = ({ type }: ScaleTrigger, { backend }: DeployFacts): boolean =
 function wakeProblem(unit: DeployUnit, facts: DeployFacts): readonly DeployProblem[] {
   if (unit.minReplicas !== 0) return [];
   const { file, name } = unit;
+  if ((unit.triggers ?? []).some((trigger) => asksWakeQuery(trigger, facts))) return [];
   if ((unit.triggers ?? []).some((trigger) => readsStore(trigger, facts)))
     return [
       {
         code: "deploy.wake-query-not-verified",
         severity: DeploySeverity.Unverified,
         file,
-        message: `${name} may scale to zero and a KEDA trigger asks the application's store: whether its query counts all the work that waits (queued and handed-over executions, due schedules, due pauses) is not checked`,
+        message: `${name} may scale to zero and a KEDA trigger asks the application's store: whether its query counts all the work that waits (queued and handed-over executions, due schedules, due pauses) is not checked. agboss deploy generate --keda writes the one that does`,
       },
     ];
   return [

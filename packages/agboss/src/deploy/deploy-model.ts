@@ -1,4 +1,5 @@
 import { ExecutionRole } from "../app/execution-role.js";
+import type { KedaWakeQuery } from "./keda-queries.js";
 
 /**
  * The deployment model (#1617): what a manifest says of one workload (`DeployUnit`), what the application says
@@ -31,6 +32,8 @@ export interface DeployFacts {
   readonly poolSize: number;
   /** The file of a SQLite database, as far as it is known with no environment read. */
   readonly sqliteFile: SqliteFile | undefined;
+  /** What a KEDA scaler asks the database at zero instances (#786); absent when the driver gives none. */
+  readonly wakeQuery?: KedaWakeQuery | undefined;
 }
 
 /** Where a SQLite database is: a path of the source, the variable that names one, or a temporary file of the process. */
@@ -109,6 +112,17 @@ export interface ScaleTrigger {
   readonly threshold: number | undefined;
   /** Whether the threshold is one to compare: the scaler counts work, and what the manifest says of it could be read. */
   readonly isCompared: boolean;
+  /** What a scaler that asks a database asks it, as the manifest says it; absent for the other scalers. */
+  readonly asks?: TriggerQuestion | undefined;
+}
+
+/** The question of a database trigger: compared with the driver's own wake query, word for word. */
+export interface TriggerQuestion {
+  readonly query: string | undefined;
+  readonly collection: string | undefined;
+  readonly database: string | undefined;
+  /** The amount of work under which KEDA leaves the pool at zero; absent = 0. */
+  readonly activation: string | undefined;
 }
 
 export enum DeploySeverity {

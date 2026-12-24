@@ -148,8 +148,13 @@ export const DEPLOY_CODES: readonly CliCode[] = [
     ],
     [
       "deploy.wake-query-not-verified",
-      "a workload that runs the background duties may be at zero, and whether the query of its KEDA trigger counts all the work that waits in the store is not checked",
-      "a minimum of at least 1; the query agboss vouches for comes with #786",
+      "a workload that runs the background duties may be at zero, and the query of its KEDA trigger is not the wake query of the application's driver, or wakes nobody under some amount of work: whether it counts all the work that waits is not checked",
+      "the trigger agboss deploy generate --keda writes, or a minimum of at least 1",
+    ],
+    [
+      "deploy.wake-query-missing",
+      "--keda has nothing to write: the application's database driver gives no KEDA wake query, or the target is not Kubernetes",
+      "a store package whose driver has one (kedaWakeQuery), or no --keda and a minimum of at least 1",
     ],
     [
       "deploy.overrides-not-applied",

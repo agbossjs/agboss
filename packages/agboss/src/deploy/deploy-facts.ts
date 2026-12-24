@@ -1,7 +1,8 @@
 import type { AssembledApplication } from "../application/assemble.js";
 import type { EnvRef } from "../environments/env-ref.js";
 import { DEFAULT_DRAIN_TIMEOUT } from "../http/app-http-drain.js";
-import { storageDriverOf } from "../storage/storage-driver.js";
+import { storageDriverOf, type StorageDriver } from "../storage/storage-driver.js";
+import { kedaWakeQueryOf, type KedaWakeQuery } from "./keda-queries.js";
 import type { Milliseconds } from "../units/index.js";
 import type { DeployFacts, SqliteFile } from "./deploy-model.js";
 
@@ -29,6 +30,13 @@ function sqliteFileOf(settings: Settings): SqliteFile | undefined {
   return variable === undefined ? undefined : { variable };
 }
 
+/** The wake query of a database driver that has one (#786). */
+function wakeQueryOf(driver: StorageDriver | undefined): KedaWakeQuery | undefined {
+  const kedaWakeQuery = driver?.kedaWakeQuery;
+  if (driver === undefined || kedaWakeQuery === undefined) return undefined;
+  return kedaWakeQueryOf({ ...driver, kedaWakeQuery });
+}
+
 /** What the HTTP runtime of the application is given that its manifests must agree with; the rest is the runtime's default. */
 export interface DeployHttpOptions {
   /** `serveAppHttp({ drainTimeout })`. */
@@ -53,5 +61,6 @@ export function deployFactsOf(
     backend: driver?.backend,
     poolSize: poolSizeOf(driver?.backend, settings),
     sqliteFile: sqliteFileOf(settings),
+    wakeQuery: wakeQueryOf(driver),
   };
 }

@@ -9,6 +9,8 @@ export interface DeployRequest {
   readonly minReplicas: number;
   readonly maxReplicas: number;
   readonly image: string;
+  /** Kubernetes only: also write the KEDA autoscaler of the workload that runs the background duties (#786). */
+  readonly keda?: boolean | undefined;
 }
 
 /** One workload to write: the role it runs and its replicas. */

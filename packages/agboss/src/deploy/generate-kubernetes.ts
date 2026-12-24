@@ -7,6 +7,7 @@ import {
   type DeployFacts,
   type SqliteFile,
 } from "./deploy-model.js";
+import { isScaledByKeda } from "./generate-keda.js";
 import { MIGRATION_FIRST } from "./generate-rollout.js";
 import { PROBES } from "./generate-probes.js";
 import {
@@ -163,7 +164,8 @@ export function writeKubernetes(
       annotations: { [MAX_REPLICAS_LABEL]: String(request.maxReplicas) },
     },
     spec: {
-      replicas: workload.minReplicas,
+      // KEDA sets them: a number here would undo its own at every apply
+      replicas: isScaledByKeda(request, workload) ? undefined : workload.minReplicas,
       // the old pod gone before the new one opens its file
       strategy: isSqlite(facts) ? { type: "Recreate" } : undefined,
       selector: { matchLabels: labels },
