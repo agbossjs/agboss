@@ -21,6 +21,7 @@ export default defineConfig({
       "tests/logging/masked-logger.test.ts",
       "tests/logging/stuck-detector.test.ts",
       "tests/logging/log-mutants.test.ts",
+      "tests/logging/log-trace.test.ts",
       // the bound a project detector runs under (#1685): `detector-timeout.ts` is in this shard
       "tests/pii/detector-bounds-1685.test.ts",
     ],

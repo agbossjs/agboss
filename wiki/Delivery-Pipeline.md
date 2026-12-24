@@ -30,6 +30,15 @@ Triage and spec run in 4–6 terminals at once, so every question is answerable 
 - each option states its **price**: 👍 benefit · 👎 cost (time, money, complexity, risk);
 - the recommended option comes first; decisions are written to the issue log after each round.
 
+## Quiz-first in the shipped skills (#1662)
+
+The skills a user's coding agent reads (`agboss`, `agboss-pipeline`, `agboss-evolve`) apply the same quiz
+rules to the user's own project: before Day-0 scaffolding and before any retention, compression,
+personal-data, budget or cloud-role decision the user has not stated, the agent asks a context-first
+multiple-choice question in the user's language, one at a time, with a recommended option first and a gain
+and a cost per option. The protocol is `references/00-quiz-protocol.md` of the `agboss` skill; a test
+(`tests/docs/skills-quiz-protocol.test.ts`) fails a skill that skips it. Headless gates never ask.
+
 ## Parallel implementation
 
 `implement` builds waves from `Depends on` and `Files touched`: issues in a wave share no files and

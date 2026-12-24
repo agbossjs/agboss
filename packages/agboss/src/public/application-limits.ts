@@ -15,3 +15,4 @@ export type {
   UnreadableHoldPolicy,
   UnrecognisedHoldPolicy,
 } from "../application/hold-policy.js";
+export type { ApplicationQueueFairnessOptions } from "../application/queue-fairness.js";

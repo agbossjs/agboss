@@ -1,17 +1,17 @@
 import { StepError } from "../core/error-families/step-errors.js";
-import { mediaTypeEssenceOf } from "../a2a/files/a2a-file-options.js";
 import type { FileDto } from "../dto/standard/file.js";
+import { reportToFrame } from "../finops/charged-call.js";
 import type { UsageRecord } from "../finops/usage.js";
 import type { Bytes } from "../units/index.js";
 import type { PiiTokenMap } from "../pii/tokens.js";
 import { fileContentOf, type FileContent, type FileReadContext } from "./file-bytes.js";
 import { fileUnavailable, FileUnavailableReason } from "./file-errors.js";
-import { hasModelForm } from "./file-needs.js";
+import { checkedDeclared } from "./batch-limits.js";
 import type { FileMask } from "./file-mask.js";
 import { headingOf, sizeOfPiece, type FilePiece, type FilePlace } from "./file-pieces.js";
 import { viewOf } from "./file-views.js";
 import type { ResolvedModelFiles } from "./file-settings.js";
-import type { RedactionPlan, RedactionResult } from "./file-redactor.js";
+import type { RedactedCopy, RedactionPlan, RedactionSite } from "./file-redactor.js";
 import type { TranscriptionResult } from "./file-transcriber.js";
 import { FileView, ModelFileLimit } from "./model-files.js";
 
@@ -50,8 +50,12 @@ export interface FileRuntime {
   readonly transcriberKey: () => string;
   /** Whether the application's redactor makes a redacted copy of this media type (#899 §5). */
   readonly supportsRedaction: (mediaType: string) => boolean;
-  /** The redacted copy of a file; the call's spend is the result's `usage`. */
-  readonly redact: (file: FileContent, plan: RedactionPlan) => Promise<RedactionResult>;
+  /** The redacted copy of a file; what its calls spend goes to `site` as each returns, never with the result. */
+  readonly redact: (
+    file: FileContent,
+    plan: RedactionPlan,
+    site: RedactionSite,
+  ) => Promise<RedactedCopy>;
   /** The root executions of the thread the execution runs in (#899 §3): the owners a history file may have. */
   readonly threadOwners: () => Promise<readonly string[]>;
   /** Names the redactor and its model: part of a redacted copy's cache key. */
@@ -87,6 +91,7 @@ export interface FilePieces {
   readonly tokens: PiiTokenMap;
   /** The texts of the pieces already masked: the model boundary skips them. */
   readonly maskedTexts: readonly string[];
+  /** What the batch spent, as `FileBatch.tallySpend` gave it back: for the caller's update, counted already. */
   readonly usage: readonly UsageRecord[];
   /** The sha256 of each source file's bytes, in order: what a later read of the same files is pinned to. */
   readonly digests: readonly string[];
@@ -113,47 +118,24 @@ export interface FileBatch {
   readonly mask?: FileMask | undefined;
   /** The digests the files must have (a later read of files already pinned): another is `digest-mismatch`. */
   readonly pins?: readonly (string | undefined)[];
-  /** Called before each model call a transcription makes: the budgets are checked. */
+  /** Called before each model call a transcription or a redaction makes: the budgets are checked. */
   readonly beforeModelCall: () => void;
-}
-
-/** The batch's counts and each file's declared type and size against the agent's limits, before any read. */
-function checkedDeclared(batch: FileBatch): void {
-  const { settings, agent } = batch.runtime;
-  const count = batch.tally.count + batch.files.length;
-  if (count > settings.maxFiles)
-    throw new StepError.ModelFileLimit({
-      agent,
-      limit: ModelFileLimit.MaxFiles,
-      actual: count,
-      allowed: settings.maxFiles,
-    });
-  for (const { descriptor } of batch.files) {
-    const mediaType = mediaTypeEssenceOf(descriptor.mediaType);
-    if (!settings.allowedMediaTypes.includes(mediaType) || !hasModelForm(mediaType))
-      throw new StepError.ModelFileLimit({
-        agent,
-        limit: ModelFileLimit.MediaType,
-        actual: mediaType,
-        allowed: settings.allowedMediaTypes.join(", "),
-      });
-    // a size the descriptor declares (none declared: nothing to check before the read)
-    const declared = descriptor.sizeBytes ?? 0;
-    if (declared > settings.maxFileSize)
-      throw new StepError.ModelFileLimit({
-        agent,
-        limit: ModelFileLimit.MaxFileSize,
-        actual: declared,
-        allowed: settings.maxFileSize,
-      });
-  }
+  /**
+   * Counts spend the moment it is made (`BudgetCheck.tally`), so the next check and a crash after it see it
+   * (#899); the records it gives back are the ones the caller's update keeps.
+   */
+  readonly tallySpend: (records: readonly UsageRecord[]) => readonly UsageRecord[];
+  /**
+   * Takes what a batch that failed had spent, its earlier files' calls included: no result carries it. The
+   * step's frame by default; a caller that survives the failure (a refused tool call) keeps it itself.
+   */
+  readonly onFailedSpend?: (records: readonly UsageRecord[]) => void;
 }
 
 /** What building the pieces of a batch has gathered so far. */
 interface Gathered {
   readonly pieces: FilePiece[];
   readonly viewed: ViewedFile[];
-  readonly usage: UsageRecord[];
   readonly transcripts: Record<string, string>;
   readonly tokens: Record<string, string>;
   readonly digests: string[];
@@ -181,7 +163,9 @@ async function gatherViews(
   for (const view of settings.views) {
     const heading = headingOf(place, content, view);
     const known = { ...batch.mask?.known, ...gathered.tokens };
-    const shown = await viewOf(batch, content, view, heading, known);
+    // what an earlier file of this batch made is read as the execution's cache is: the same file is paid for once
+    const cache = { ...batch.cache, ...gathered.transcripts };
+    const shown = await viewOf({ ...batch, cache }, content, view, heading, known);
     gathered.bytes += shown.pieces.reduce((sum, piece) => sum + sizeOfPiece(piece), 0);
     if (gathered.bytes > settings.maxTotalFileSize)
       throw new StepError.ModelFileLimit({
@@ -197,7 +181,6 @@ async function gatherViews(
       heading,
       ...(isRedacted ? { isRedacted: true as const } : {}),
     });
-    gathered.usage.push(...shown.usage);
     Object.assign(gathered.tokens, shown.tokens);
     if (shown.made !== undefined) gathered.transcripts[shown.made.key] = shown.made.entry;
   }
@@ -217,13 +200,31 @@ function removedPiece(batch: FileBatch, source: SourceFile, index: number): File
   };
 }
 
-/** The pieces of a batch of files, in order; over a limit → `StepError.ModelFileLimit`, before any model call. */
-export async function filePiecesOf(batch: FileBatch): Promise<FilePieces> {
-  checkedDeclared(batch);
+/**
+ * The pieces of a batch of files, in order; over a limit → `StepError.ModelFileLimit`, before any model call.
+ * Each call's spend is counted as it is made and leaves once: with the pieces, or with the failure (#899).
+ */
+export async function filePiecesOf(given: FileBatch): Promise<FilePieces> {
+  checkedDeclared(given);
+  const usage: UsageRecord[] = [];
+  const tallySpend = (records: readonly UsageRecord[]): readonly UsageRecord[] => {
+    const kept = given.tallySpend(records);
+    usage.push(...kept);
+    return kept;
+  };
+  try {
+    return { ...(await gatheredPiecesOf({ ...given, tallySpend })), usage };
+  } catch (error) {
+    (given.onFailedSpend ?? reportToFrame)(usage);
+    throw error;
+  }
+}
+
+/** The batch's files read and shown one after another. */
+async function gatheredPiecesOf(batch: FileBatch): Promise<Omit<FilePieces, "usage">> {
   const gathered: Gathered = {
     pieces: [],
     viewed: [],
-    usage: [],
     transcripts: {},
     tokens: {},
     digests: [],

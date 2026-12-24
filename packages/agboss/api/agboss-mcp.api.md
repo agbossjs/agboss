@@ -71,7 +71,9 @@ export type McpError = McpError.Unavailable | McpError.Contract | McpError.Metho
 export namespace McpError {
     export type Contract = ErrorVariant<McpErrorKind.Contract, "mcp.contract">;
     export type MethodNotFound = ErrorVariant<McpErrorKind.MethodNotFound, "mcp.method-not-found">;
-    export type Unavailable = ErrorVariant<McpErrorKind.Unavailable, "mcp.unavailable">;
+    export type Unavailable = ErrorVariant<McpErrorKind.Unavailable, "mcp.unavailable"> & {
+        readonly isNotExecuted?: boolean | undefined;
+    };
 }
 
 // @public

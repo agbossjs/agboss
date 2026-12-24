@@ -50,7 +50,11 @@ export declare namespace OutboundCallError {
     readonly idempotencyKey: string;
     /** Why the call could not be settled: a closed set of codes. */
     readonly reason:
-      "reconcile.unknown" | "reconcile.threw" | "reconcile.no-verdict" | "key-retention.passed";
+      | "reconcile.unknown"
+      | "reconcile.threw"
+      | "reconcile.no-verdict"
+      | "key-retention.passed"
+      | "earlier-attempt.unknown";
     /** What was said, masked: the lookup's own reason, the thrown error's message, the key's age. */
     readonly detail: string;
   };

@@ -18,6 +18,25 @@ Verify isolated behavior with `testAgent`, `testUnit`, and `testService`, and ve
 continuity with `testWith(App)` + `recoverApp()` (and shared SQLite storage tests for V1 → V2
 deployment handoff).
 
+### Quiz checkpoint — a database migration, a rename, a removal
+
+Before a refactor that changes the database schema, preview it with `npx agboss db check --online-only
+--json` (online-safe steps may run beside the old build; `db.stop-required` means the instances must
+stop). A rename or removal is previewed with `npx agboss rename <target> <newName> --dry-run --json`
+or `npx agboss remove <target> --dry-run --json`. When more than one way is safe, follow
+`.agents/skills/agboss/references/00-quiz-protocol.md`: ask, never pick.
+
+```question
+Situation: the new build adds a column to the executions table, and about 300 executions are paused and waiting for an answer.
+Why it matters: a migration that needs every instance stopped interrupts those executions' answers for the length of the deploy.
+Words: an online-safe migration step can run while the old build is still serving; a stop-required step cannot.
+Sets off: I will run the migration with the way you pick and print the exact commands; nothing is applied before you confirm.
+Question: how should the schema change be rolled out?
+Options:
+1. Online-safe steps first, one deploy (Recommended) — 👍 paused executions keep working · 👎 needs the change split in two steps
+2. Stop all instances, migrate once — 👍 one simple step · 👎 downtime and every waiting answer is delayed
+```
+
 ## 2. Export Live Snapshots & Prove Compatibility Before Deploy (`#1465`)
 
 Never guess whether a refactor breaks paused production users. Export the snapshots and resting

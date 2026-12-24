@@ -89,6 +89,7 @@ export interface AgentFilesSnapshot {
     // (undocumented)
     readonly sources: readonly string[];
     readonly transcriptionModel?: string;
+    readonly verifyRedaction?: true;
     // (undocumented)
     readonly views: readonly string[];
 }

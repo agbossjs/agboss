@@ -17,6 +17,8 @@ import { pauseFor } from "../../src/app/parts.js";
 import { resumedSpendOf } from "../../src/app/remote/queued-child-spend.js";
 import { recordToolCost, type UsageRecord } from "../../src/finops/usage.js";
 import type { ExecutionGraph } from "../../src/flow/runtime/build.js";
+import { InMemoryExecutionTreeRepository } from "../../src/infrastructure/execution-tree.repository.js";
+import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { InMemoryPausedExecutionRepository } from "../../src/infrastructure/in-memory-paused-execution.repository.js";
 import type { QueuedChildExecution } from "../../src/infrastructure/child-execution-queue.repository.js";
 import {
@@ -83,7 +85,10 @@ const depsOf = (
 ): Pick<AppDeps, "pause"> => ({
   pause: pauseFor(
     checkpointer,
-    pauses,
+    {
+      pausedExecutions: pauses,
+      executionTrees: new InMemoryExecutionTreeRepository(new InMemoryDatabase()),
+    },
     new InMemoryExecutionRecordRepository(new VirtualClock(), new RandomIdGenerator()),
   ),
 });
