@@ -186,8 +186,8 @@ describe("stores broken on purpose fail the cases of the snapshots of queued wor
     const silent: ErasureContractTarget = {
       name: "silent",
       world: async (context) => {
-        const { stores, rawRows } = await inMemory().world(context);
-        return { stores, rawRows };
+        const world = await inMemory().world(context);
+        return { stores: world.stores, rawRows: () => world.rawRows() };
       },
     };
 

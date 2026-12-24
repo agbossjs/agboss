@@ -137,7 +137,8 @@ const CASES: readonly SnapshotSweepCase[] = [
       await queuedAndEnsured(world, "r-1");
       await builds.ensureSnapshot({ ...SNAPSHOT, payload: "another" });
 
-      const { application: _, ...saved } = SNAPSHOT;
+      const { snapshotHash, snapshotFormatVersion, payload } = SNAPSHOT;
+      const saved = { snapshotHash, snapshotFormatVersion, payload };
       expect(await builds.listSnapshots(APP)).toEqual([saved]);
       expect(await builds.listBuilds(APP), "the ranks").toEqual(ranks);
       expect(await leftAfterSweep(world), `queued: ${KEPT}`).toEqual([NAMED]);

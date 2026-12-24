@@ -2,8 +2,9 @@ import { forgetting } from "./builds-forget.js";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import type { BuildDrift, BuildRegistration, BuildStore, LiveBuild } from "./build-types.js";
-import { buildExecutionMethods, savedSnapshot, type QueuedSnapshots } from "./builds-executions.js";
+import { buildExecutionMethods } from "./builds-executions.js";
 import { BuildRow, buildOf, inTransaction, refOf } from "./builds-rows.js";
+import { savedSnapshot, type QueuedSnapshots } from "./builds-snapshots.js";
 import type { ErasedWriteGuard } from "./types.js";
 
 const ListedRow = BuildRow.extend({ registered_at: z.string() });
@@ -71,11 +72,12 @@ function registrations(
   return {
     // one statement that writes: it runs before a sweep's transaction or after it, never within
     ensureSnapshot: (snapshot) =>
-      Promise.resolve(
+      new Promise((resolve) => {
         inTransaction(db, () => {
           savedSnapshot(db, snapshot, now().toISOString());
-        }),
-      ),
+        });
+        resolve();
+      }),
     registerBuild: (registration) =>
       Promise.resolve(
         inTransaction(db, () => {

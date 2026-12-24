@@ -201,8 +201,7 @@ class Workers implements RootWorkers {
   async #run(row: QueuedRootExecution, key: string): Promise<void> {
     const runner = this.parts.runners.get(row.workflow);
     if (runner === undefined) {
-      this.#refused(row, key, `${row.workflow} is not a workflow of this application`);
-      await this.#requeue(row);
+      await this.#refused(row, key, `${row.workflow} is not a workflow of this application`);
       return;
     }
     await this.#answered(row, key, await runner(row));
@@ -225,29 +224,26 @@ class Workers implements RootWorkers {
         await this.#requeue(row);
         return;
       case "unstarted":
-        this.#refused(row, key, `a store did not answer before root ${executionId} began`);
-        await this.#requeue(row);
+        await this.#refused(row, key, `a store did not answer before root ${executionId} began`);
         return;
       case "unreadable":
-        this.#refused(
+        await this.#refused(
           row,
           key,
           `the payload of root ${executionId} cannot be opened by this instance`,
         );
-        await this.#requeue(row);
         return;
     }
   }
 
-  /** A root this instance leaves to another: warned once, the next look paced. */
-  #refused(row: QueuedRootExecution, key: string, text: string): void {
+  /** A root this instance leaves to another: warned once, the next look paced, the row back in the queue. */
+  async #refused(row: QueuedRootExecution, key: string, text: string): Promise<void> {
     this.#pacing.refused(key);
-    if (this.#warned.has(key)) return;
+    const { executionId, tenantId } = row;
+    if (!this.#warned.has(key))
+      this.parts.log.warn("root-queue.refused", text, { executionId, tenantId });
     this.#warned.add(key);
-    this.parts.log.warn("root-queue.refused", text, {
-      executionId: row.executionId,
-      tenantId: row.tenantId,
-    });
+    await this.#requeue(row);
   }
 
   /** Puts a claimed root back in the queue, only while it is still this claim. */
