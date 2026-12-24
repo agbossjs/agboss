@@ -63,7 +63,7 @@ async function outcomesOf(target: ErasureContractTarget): Promise<readonly strin
       (error: unknown) => (error as Error).message.split("\n")[0],
     );
     const [skipped] = skip.mock.calls;
-    outcomes.push(failure ?? (skipped === undefined ? "passed" : `skipped: ${String(skipped[0])}`));
+    outcomes.push(failure ?? (skipped === undefined ? "passed" : `skipped: ${skipped[0]}`));
   }
   return outcomes;
 }
