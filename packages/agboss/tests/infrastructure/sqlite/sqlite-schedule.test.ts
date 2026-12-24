@@ -12,14 +12,19 @@ import {
   SqliteConnection,
 } from "../../../src/infrastructure/sqlite/sqlite-connection.js";
 import { SqliteScheduleRepository } from "../../../src/infrastructure/sqlite/sqlite-schedule.repository.js";
+import { storeClockOf } from "../../helpers/store-clock.js";
 import { VirtualClock } from "../../../src/testing/clock.js";
 import {
   APPLICATION,
   at,
-  claimAt,
-  claimedAt,
+  claimedNow,
+  claimOf,
   declared,
+  dueAt,
+  FIRE,
   recordIn,
+  RESERVED,
+  reservedIn,
 } from "../../../src/testing/contracts/schedule-data.js";
 
 const newFile = (): string => join(mkdtempSync(join(tmpdir(), "schedules-")), "agboss.sqlite");
@@ -29,7 +34,7 @@ function storeOn(path: string): SqliteScheduleRepository {
   onTestFinished(() => {
     connection.onDestroy();
   });
-  return new SqliteScheduleRepository(connection, new VirtualClock(at(0)));
+  return new SqliteScheduleRepository(connection, storeClockOf(new VirtualClock(at(0))));
 }
 
 describe("#1615: SqliteScheduleRepository", () => {
@@ -54,28 +59,41 @@ describe("#1615: SqliteScheduleRepository", () => {
 
   it("a fire reserved before a restart is there after it", async () => {
     const path = newFile();
-    const before = storeOn(path);
-    await declared(before);
-    const { claim } = await claimedAt(before, at(0));
-    await before.reserveFire(claim, { slotAt: at(0), executionId: "e-1" });
+    await reservedIn(storeOn(path));
 
-    expect((await recordIn(storeOn(path))).reserved).toEqual({
-      slotAt: at(0),
-      executionId: "e-1",
+    expect((await recordIn(storeOn(path))).reserved).toEqual(RESERVED);
+  });
+
+  it("a write leaves the columns of a newer build as they are", async () => {
+    const path = newFile();
+    const store = storeOn(path);
+    await declared(store);
+    const newer = new DatabaseSync(path);
+    onTestFinished(() => {
+      newer.close();
+    });
+    newer.exec("ALTER TABLE agboss_schedules ADD COLUMN of_a_newer_build TEXT DEFAULT 'none'");
+    newer.exec("UPDATE agboss_schedules SET of_a_newer_build = 'kept'");
+
+    const { claim } = await claimedNow(store);
+    await store.reserveFire(claim, FIRE);
+
+    expect(newer.prepare("SELECT of_a_newer_build AS kept FROM agboss_schedules").get()).toEqual({
+      kept: "kept",
     });
   });
 
   it("a look that finds nothing due does not wait for another process's write", async () => {
     const path = newFile();
     const store = storeOn(path);
-    await declared(store, { nextFireAt: at(5) });
+    await declared(store, dueAt(5));
     const other = new DatabaseSync(path);
     onTestFinished(() => {
       other.close();
     });
     other.exec("BEGIN IMMEDIATE");
 
-    expect(await store.claimDue(APPLICATION, claimAt(at(0)))).toEqual([]);
+    expect(await store.claimDue(APPLICATION, claimOf())).toEqual([]);
 
     other.exec("ROLLBACK");
   });

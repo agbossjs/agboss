@@ -1,4 +1,5 @@
 import type { ScheduleOverlapPolicy } from "../schedules/schedule-policies.js";
+import type { Milliseconds } from "../units/index.js";
 
 /** What the store of the schedules keeps and answers (#1615): a row per `@Schedule` and a ledger of the slots that fired. */
 
@@ -14,25 +15,53 @@ export interface ScheduleBuild {
   readonly buildSequence: number;
 }
 
-/** A `@Schedule` as a build declares it, its profile's changes included. */
-export interface ScheduleDefinition {
+/** Where the search for a slot the calendar leaves open stands, when one evaluation did not reach its end. */
+export interface ScheduleSearch {
+  /** The raw slot the calendar is asked about next: every one before it is closed. */
+  readonly slotAt: Date;
+  /** The end of the search's window. */
+  readonly until: Date;
+}
+
+/** Where a schedule goes on. */
+export interface ScheduleNext {
+  /** When it is looked at again; none = it is dormant, or its cadence has no more slots. */
+  readonly nextFireAt?: Date | undefined;
+  /**
+   * The slot that look is for, the identity it fires under: it lies before `nextFireAt` when the calendar deferred it. None
+   * when no slot is known to come: the look goes on with `search`, or begins after `lastSlotAt`.
+   */
+  readonly nextSlotAt?: Date | undefined;
+  readonly search?: ScheduleSearch | undefined;
+}
+
+/** A `@Schedule` as a build declares it, its profile's changes included; its next slot is counted from now. */
+export interface ScheduleDefinition extends ScheduleNext {
   readonly schedule: string;
   readonly tenantId: string;
   readonly workflow: string;
   readonly start: string;
-  /** What decides the slots, as one text: a change of it takes `nextFireAt` anew. */
+  /** What decides the slots, as one text: a change of it, of the zone or of the calendar takes the next slot anew. */
   readonly cadence: string;
   readonly timeZone: string;
+  /** Which of the slots its calendar lets through, as one text; `none` without a calendar. */
+  readonly calendar: string;
   readonly overlapPolicy: ScheduleOverlapPolicy;
   readonly isEnabled: boolean;
-  /** When it is due first, counted from now; none = the cadence has no more slots. */
-  readonly nextFireAt?: Date | undefined;
 }
 
 /** A slot about to fire: written before its execution is enqueued, so that a crash in between is finished, not forgotten. */
 export interface ReservedFire {
   readonly slotAt: Date;
   readonly executionId: string;
+}
+
+/** A reserved fire as the row keeps it. */
+export interface OpenReservation extends ReservedFire {
+  /** Whose execution it is: a schedule that moved to another tenant still settles what it reserved for the first. */
+  readonly tenantId: string;
+  /** It was looked at during a pause and its execution was not queued: whoever lifts the pause decides on the slot. */
+  readonly isHeld: boolean;
 }
 
 /** How a row came to a build of a lower sequence (#1615): the newer build that declared it had no live worker left. */
@@ -44,6 +73,7 @@ export interface ScheduleTakeover {
 
 /** A pause that was lifted, until the next evaluation has read it. */
 export interface ScheduleResumption {
+  /** When it was lifted, by the store's clock. */
   readonly at: Date;
   /** `true`: the latest slot missed by `at` fires, whatever its age; `false`: none of them does. */
   readonly catchesUp: boolean;
@@ -54,13 +84,21 @@ export interface ScheduleRecord extends ScheduleKey, Omit<ScheduleDefinition, "s
   readonly isPaused: boolean;
   /** An operator's words: cleared by the tenant's erasure. */
   readonly pauseReason?: string | undefined;
+  /**
+   * The slot that had come when a declaration changed the slots, not looked at yet: the next evaluation fires it when the new
+   * definition has it too, and else says that it was missed.
+   */
+  readonly passedSlotAt?: Date | undefined;
+  /** The latest slot looked at: no slot up to it fires any more. It outlives a move to another tenant and an erasure. */
   readonly lastSlotAt?: Date | undefined;
+  /** The latest slot a declaration dropped: it had come, and the schedule was disabled or moved before anyone looked. */
+  readonly droppedSlotAt?: Date | undefined;
   readonly lastFiredAt?: Date | undefined;
   /** The last execution it started, until an evaluation finds it over. */
   readonly activeExecutionId?: string | undefined;
   /** The one slot kept while the active execution runs (`BufferOne`). */
   readonly bufferedSlotAt?: Date | undefined;
-  readonly reserved?: ReservedFire | undefined;
+  readonly reserved?: OpenReservation | undefined;
   readonly build?: ScheduleBuild | undefined;
   /** Set while an older build runs it after a rollback; gone with the next declaration of another build. */
   readonly takeover?: ScheduleTakeover | undefined;
@@ -77,15 +115,23 @@ export interface ScheduleDeclareOptions {
   readonly rolledBack?: readonly ScheduleBuild[] | undefined;
 }
 
+/** A slot a declaration dropped: it had come, or was kept for later, and the schedule is disabled, moved or keeps none now. */
+export interface DroppedSlot {
+  readonly schedule: string;
+  readonly tenantId: string;
+  readonly slotAt: Date;
+}
+
 /** What a declaration did besides writing what it says. */
 export interface ScheduleDeclareOutcome {
   /** The rows it took over from a build of `rolledBack`. */
   readonly takenOver: readonly { readonly schedule: string; readonly from: ScheduleBuild }[];
   /** The schedules of an erased tenant: not written, and stopped where a row was there. */
   readonly refused: readonly string[];
+  readonly dropped: readonly DroppedSlot[];
 }
 
-/** The right to evaluate one schedule: a newer claim, a changed definition or an erasure ends it. */
+/** The right to evaluate one schedule: whatever else writes the row ends it — a newer claim, a commit, a changed definition, a pause, an erasure. */
 export interface ScheduleClaim extends ScheduleKey {
   readonly token: number;
 }
@@ -93,19 +139,19 @@ export interface ScheduleClaim extends ScheduleKey {
 export interface ClaimedSchedule {
   readonly record: ScheduleRecord;
   readonly claim: ScheduleClaim;
+  /** The store's time of the claim: what the evaluation takes for now, whatever the claimer's own clock says. */
+  readonly claimedAt: Date;
 }
 
 export interface ScheduleClaimOptions {
   readonly instanceId: string;
   /** The claimer's build: it takes only the schedules its own build declared. */
   readonly build?: ScheduleBuild | undefined;
-  /** What is due at this instant, and whose claims are over. */
-  readonly now: Date;
   /**
-   * When the claim of a schedule is over by itself, by the schedule's name: a crashed instance's schedule is taken again. A
+   * How long the claim of a schedule holds, by the schedule's name: a crashed instance's schedule is taken again after it. A
    * schedule whose evaluation may take long is held longer, and no other one with it.
    */
-  readonly until: (schedule: string) => Date;
+  readonly holdFor: (schedule: string) => Milliseconds;
   /** At most this many, the longest due first. */
   readonly limit: number;
   /** Schedules left alone: those the claimer looked at a moment ago, a buffered slot being due at every look. */
@@ -115,23 +161,28 @@ export interface ScheduleClaimOptions {
 /** What came of asking to fire a slot. */
 export type ReserveFireOutcome =
   | { readonly kind: "reserved" }
-  /** The slot fired already, as this execution: nothing was written. */
-  | { readonly kind: "already-fired"; readonly executionId: string }
+  /**
+   * The slot fired already: nothing was written. The execution is named when it is of the schedule's tenant, and `undefined`
+   * when the schedule fired the slot for another one.
+   */
+  | { readonly kind: "already-fired"; readonly executionId: string | undefined }
   /** Another fire is reserved and nothing says what came of it: it is finished or given up first. */
-  | { readonly kind: "reservation-open"; readonly reserved: ReservedFire }
-  /** It was paused or disabled since it was claimed. */
+  | { readonly kind: "reservation-open"; readonly reserved: OpenReservation }
+  /** It is paused or disabled: it was claimed for its reservation alone. */
   | { readonly kind: "stopped" }
   /** Another instance took it, its definition changed, or its tenant was erased. */
   | { readonly kind: "claim-lost" };
 
-/** What an evaluation decided: written whole, and the claim released. */
-export interface ScheduleEvaluation {
+/** What an evaluation decided: written whole, the claim released and over. */
+export interface ScheduleEvaluation extends ScheduleNext {
   readonly nextFireAt: Date | undefined;
+  /** The passed-over slot while it is not looked at (a reserved fire is settled first); absent = it was. */
+  readonly passedSlotAt?: Date | undefined;
   /** The latest slot looked at; absent = as it was. */
   readonly lastSlotAt?: Date | undefined;
   readonly activeExecutionId: string | undefined;
   readonly bufferedSlotAt: Date | undefined;
-  /** The lifted pause while it is not read to its end (a reserved fire is settled first); absent = it was. */
+  /** The lifted pause while it is not read to its end; absent = it was. */
   readonly resumed?: ScheduleResumption | undefined;
   /** The slot whose execution is in the root queue. */
   readonly fired?: (ReservedFire & { readonly firedAt: Date }) | undefined;
@@ -152,3 +203,6 @@ export type CommitEvaluationOutcome =
 export type ResumeScheduleOutcome = "updated" | "not-paused" | "unknown" | "erased";
 
 export type PauseScheduleOutcome = "updated" | "unknown" | "erased";
+
+/** `nothing-to-hold`: it is not paused, or has no reservation; nothing was written. */
+export type HoldReservationOutcome = "held" | "claim-lost" | "nothing-to-hold";

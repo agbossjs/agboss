@@ -4,8 +4,10 @@ import { days, minutes, seconds, type Milliseconds } from "../units/index.js";
 
 /** How late a slot may fire under `FireLatestWithinGrace`: long enough for a cold start of an application at zero. */
 export const DEFAULT_MISFIRE_GRACE: Milliseconds = minutes(15);
-/** How far past its first raw slot a working one is looked for (#1615 Q13). */
-export const DEFAULT_CALENDAR_SEARCH_WINDOW: Milliseconds = days(365);
+/** How far past its first raw slot a working one is looked for: a leap year, so that a yearly slot has its next one in it. */
+export const DEFAULT_CALENDAR_SEARCH_WINDOW: Milliseconds = days(366);
+/** How often one evaluation asks the calendar; a search that needs more goes on at the next evaluation. */
+export const DEFAULT_MAX_CALENDAR_PROBES = 1_000;
 /** How long one evaluation — the calendar and `buildInput` — may take. */
 export const DEFAULT_SCHEDULE_TIMEOUT: Milliseconds = seconds(15);
 

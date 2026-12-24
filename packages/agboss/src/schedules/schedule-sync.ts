@@ -109,6 +109,11 @@ export class ScheduleSync {
         "schedule.build-rollback-takeover",
         `${schedule}: build ${named(from)} has no live worker left; build ${named(own)} runs the schedule again, as it declares it`,
       );
+    for (const { schedule, tenantId, slotAt } of outcome.dropped)
+      log.warn(
+        "schedule.slot-dropped",
+        `${schedule}: its slot of ${slotAt.toISOString()} for tenant ${tenantId} had come and does not fire: build ${named(own)} disabled the schedule, moved it or changed its policy before the slot was looked at`,
+      );
     for (const schedule of outcome.refused)
       if (!this.#refused.has(schedule))
         log.warn(

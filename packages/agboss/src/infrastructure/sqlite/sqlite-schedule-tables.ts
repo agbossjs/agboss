@@ -1,18 +1,22 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { ScheduleRow } from "../schedule-row.js";
-import type { ScheduleTables } from "../schedule-steps.js";
+import type { FiredSlot, ScheduleTables } from "../schedule-steps.js";
 import type { ScheduleEvaluation, ScheduleKey } from "../schedule-store-types.js";
 import { scheduleColumnsOf, scheduleRowOf } from "./sqlite-schedule-rows.js";
 
 /** The statements on the schedules, their fires and the erased tenants of a SQLite file (#1615). */
 
-/** Writes the row whole; call it in the transaction that read it. */
+/**
+ * Writes the row's columns, those this build knows; call it in the transaction that read it. A column a newer build added
+ * keeps its value: `INSERT OR REPLACE` would put its default there.
+ */
 export function savedSchedule(database: DatabaseSync, row: ScheduleRow): void {
   const columns = scheduleColumnsOf(row);
   const names = Object.keys(columns);
   database
     .prepare(
-      `INSERT OR REPLACE INTO agboss_schedules (${names.join(", ")}) VALUES (${names.map(() => "?").join(", ")})`,
+      `INSERT INTO agboss_schedules (${names.join(", ")}) VALUES (${names.map(() => "?").join(", ")})
+       ON CONFLICT (application_name, schedule_name) DO UPDATE SET ${names.map((name) => `${name} = excluded.${name}`).join(", ")}`,
     )
     .run(...Object.values(columns).map((value) => value ?? null));
 }
@@ -35,24 +39,27 @@ function scheduleRowAt(
   return row === undefined ? undefined : scheduleRowOf(row);
 }
 
-/** The execution the ledger names for a slot; `undefined` = the slot never fired. */
-function firedExecutionOf(
+/** What the ledger says of a slot; `undefined` = the slot never fired. */
+function firedSlotAt(
   database: DatabaseSync,
   { application, schedule }: ScheduleKey,
   slotAt: Date,
-): string | undefined {
+): FiredSlot | undefined {
   const row = database
     .prepare(
-      "SELECT execution_id FROM agboss_schedule_fires WHERE application_name = ? AND schedule_name = ? AND slot_at = ?",
+      "SELECT tenant_id, execution_id FROM agboss_schedule_fires WHERE application_name = ? AND schedule_name = ? AND slot_at = ?",
     )
     .get(application, schedule, slotAt.getTime());
-  return row === undefined ? undefined : String(row.execution_id);
+  return row === undefined
+    ? undefined
+    : { tenantId: String(row.tenant_id), executionId: String(row.execution_id) };
 }
 
 /** Writes a slot's fire in the ledger; the first of a slot stays. */
 function savedFire(
   database: DatabaseSync,
-  { application, schedule, tenantId }: ScheduleRow["record"],
+  { application, schedule }: ScheduleKey,
+  tenantId: string,
   fired: NonNullable<ScheduleEvaluation["fired"]>,
 ): void {
   database
@@ -86,9 +93,9 @@ export const scheduleTablesOn = (database: DatabaseSync): ScheduleTables => ({
   save: (row) => {
     savedSchedule(database, row);
   },
-  firedExecutionOf: (key, slotAt) => firedExecutionOf(database, key, slotAt),
-  saveFire: (record, fired) => {
-    savedFire(database, record, fired);
+  firedAt: (key, slotAt) => firedSlotAt(database, key, slotAt),
+  saveFire: (key, tenantId, fired) => {
+    savedFire(database, key, tenantId, fired);
   },
   isErasedTenant: (tenantId) =>
     database

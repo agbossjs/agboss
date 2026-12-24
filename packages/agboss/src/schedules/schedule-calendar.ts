@@ -1,10 +1,6 @@
-import type { WorkingCalendarHandler } from "../calendar/working-calendar.js";
-import { workingMinutes } from "../units/index.js";
+import type { CalendarProbes } from "./calendar-probes.js";
 import type { RawSlots } from "./raw-slots.js";
 import { DEFAULT_CALENDAR_SEARCH_WINDOW, ScheduleCalendarPolicy } from "./schedule-policies.js";
-
-/** One working millisecond: the unit has no constructor of its own, a minute over 60,000 is exactly it. */
-const ONE_WORKING_MS = workingMinutes(1 / 60_000);
 
 /** One due slot: its identity (the raw slot, what the fence keys on), when it runs, and what was passed over. */
 export interface DueSlot {
@@ -18,55 +14,42 @@ export interface DueSlot {
   readonly coalesced: number;
 }
 
-/** What a schedule asks a working calendar. */
-export interface CalendarProbe {
-  /** The first working instant at or after `at`. */
-  nextWorkingAt(at: number): Promise<number>;
-}
-
-/** The instant a calendar's answer names: a project's own code may give anything, and a slot is never placed on a guess. */
-function openedAt(end: unknown, at: number): number {
-  if (!(end instanceof Date) || Number.isNaN(end.getTime()))
-    throw new TypeError("its working calendar answered no valid Date");
-  if (end.getTime() <= at)
-    throw new RangeError(
-      "its working calendar answered an instant that is not after the one asked",
-    );
-  return end.getTime() - 1;
-}
-
 /**
- * The probe of a calendar for a tenant: an instant `t` is working time iff 1 working millisecond after it ends at
- * `t + 1`, so the first working instant at or after `t` is the end of that millisecond, less one.
+ * Why no slot is due: the cadence has no raw slot left, the calendar leaves none open within the window, or it answers an
+ * instant before the one it is asked about, which no search can go on from. The last two leave the schedule dormant.
  */
-export function calendarProbeOf(handler: WorkingCalendarHandler, tenantId: string): CalendarProbe {
-  return {
-    async nextWorkingAt(at) {
-      const end = await handler.addWorkingTime({
-        from: new Date(at),
-        amount: ONE_WORKING_MS,
-        tenantId,
-      });
-      return openedAt(end, at);
-    },
-  };
-}
+export type NoDueSlotReason = "no-raw-slot" | "no-slot-within-window" | "calendar-goes-back";
 
-/** Why no slot is due: the cadence has no raw slot left, or the calendar leaves none open within the window (a dormant schedule). */
-export type NoDueSlotReason = "no-raw-slot" | "no-slot-within-window";
-
-/** The answer when no slot is due; `checkedUntil` is where the window ended (the instant to park the schedule at). */
+/** The answer when no slot is due; `checkedUntil` is where the window ends, or the slot a broken calendar was asked about. */
 export interface NoDueSlot {
   readonly none: NoDueSlotReason;
   readonly checkedUntil?: number;
 }
 
+/** Where a search stands: the raw slot it asks about next, and the end of its window. */
+export interface CalendarSearch {
+  readonly slotAt: number;
+  readonly until: number;
+}
+
+/** The answer when the probes of one evaluation are spent: the search goes on from `search` at the next one. */
+export interface UnfinishedSearch extends Pick<DueSlot, "skippedNonWorking" | "coalesced"> {
+  readonly search: CalendarSearch;
+}
+
+/** What a search for the next slot ends with. */
+export type NextSlot = DueSlot | NoDueSlot | UnfinishedSearch;
+
 /** Whether the answer is a slot. */
-export const isDueSlot = (answer: DueSlot | NoDueSlot): answer is DueSlot => "slotAt" in answer;
+export const isDueSlot = (answer: NextSlot): answer is DueSlot => "slotAt" in answer;
+
+/** Whether the search goes on at the next evaluation. */
+export const isUnfinished = (answer: NextSlot): answer is UnfinishedSearch => "search" in answer;
 
 export interface NextDueOptions {
   readonly slots: RawSlots;
-  readonly calendar?: CalendarProbe;
+  /** The calendar with the probes this evaluation has left. */
+  readonly calendar?: CalendarProbes;
   readonly policy: ScheduleCalendarPolicy;
   /**
    * How far past the first raw slot a working one is looked for (epoch ms span; `DEFAULT_CALENDAR_SEARCH_WINDOW` when left
@@ -98,44 +81,48 @@ interface DueHere {
   readonly dueAt: number;
 }
 
-/** One look at a raw slot: due (now or deferred alone), what its closure passed, or nothing open up to `limit`. */
+/** One look at a raw slot: due (now or deferred alone), what its closure passed, or that the search is over. */
 async function lookAt(
   options: NextDueOptions,
-  slot: number,
-  limit: number,
-): Promise<DueHere | Passed | undefined> {
+  { slotAt: slot, until }: CalendarSearch,
+): Promise<DueHere | Passed | NoDueSlot> {
   const defers = options.policy === ScheduleCalendarPolicy.NextWorkingInstant;
   const working =
     options.calendar === undefined ? slot : await options.calendar.nextWorkingAt(slot);
   if (working === slot) return { dueAt: slot };
-  if (working > limit) return undefined;
+  if (working < slot) return { none: "calendar-goes-back", checkedUntil: slot };
+  if (working > until) return { none: "no-slot-within-window", checkedUntil: until };
   const found = passClosed(options, slot, defers ? working : working - 1);
   const isAlone = found.passed === 1 && (found.next === undefined || found.next > working);
   return defers && isAlone ? { dueAt: working } : found;
 }
 
-/** The first slot after `after` that survives the calendar; why there is none otherwise. */
+/** The search from the first raw slot after `after`; none when the cadence has no slot left. */
+function searchFrom(options: NextDueOptions, after: number): CalendarSearch | undefined {
+  const slotAt = options.slots.next(after);
+  const window = options.calendarSearchWindow ?? DEFAULT_CALENDAR_SEARCH_WINDOW;
+  return slotAt === undefined ? undefined : { slotAt, until: slotAt + window };
+}
+
+/** The first slot after an instant, or from where an unfinished search stands, that survives the calendar; why there is none otherwise. */
 export async function nextDueSlot(
   options: NextDueOptions,
-  after: number,
-): Promise<DueSlot | NoDueSlot> {
+  from: number | CalendarSearch,
+): Promise<NextSlot> {
   const defers = options.policy === ScheduleCalendarPolicy.NextWorkingInstant;
-  let slot = options.slots.next(after);
-  if (slot === undefined) return { none: "no-raw-slot" };
-  const limit = slot + (options.calendarSearchWindow ?? DEFAULT_CALENDAR_SEARCH_WINDOW);
+  const search = typeof from === "number" ? searchFrom(options, from) : from;
+  if (search === undefined) return { none: "no-raw-slot" };
+  const { until } = search;
+  let slotAt: number | undefined = search.slotAt;
   let left = 0;
-  while (slot !== undefined && slot <= limit) {
-    const look = await lookAt(options, slot, limit);
-    if (look === undefined) break;
-    if ("dueAt" in look)
-      return {
-        slotAt: slot,
-        dueAt: look.dueAt,
-        skippedNonWorking: defers ? 0 : left,
-        coalesced: defers ? left : 0,
-      };
+  while (slotAt !== undefined && slotAt <= until) {
+    const passed = { skippedNonWorking: defers ? 0 : left, coalesced: defers ? left : 0 };
+    if (options.calendar?.isSpent === true) return { search: { slotAt, until }, ...passed };
+    const look = await lookAt(options, { slotAt, until });
+    if ("none" in look) return look;
+    if ("dueAt" in look) return { slotAt, dueAt: look.dueAt, ...passed };
     left += look.passed;
-    slot = look.next;
+    slotAt = look.next;
   }
-  return { none: "no-slot-within-window", checkedUntil: limit };
+  return { none: "no-slot-within-window", checkedUntil: until };
 }

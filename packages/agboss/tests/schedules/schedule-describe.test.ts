@@ -41,9 +41,12 @@ function applicationWith(schedules: readonly Class[], providers: readonly Class[
   return ScheduledApplication;
 }
 
-/** The lines of the `schedules` block, as of Thursday 24 December 2026, noon UTC. */
-async function linesOf(application: Class): Promise<readonly string[]> {
-  const lines = await describeApplication(application, { now: new Date("2026-12-24T12:00:00Z") });
+/** The lines of the `schedules` block, by default as of Thursday 24 December 2026, noon UTC. */
+async function linesOf(
+  application: Class,
+  now = new Date("2026-12-24T12:00:00Z"),
+): Promise<readonly string[]> {
+  const lines = await describeApplication(application, { now });
   const from = lines.indexOf("schedules");
   if (from === -1) return [];
   const rest = lines.slice(from + 1);
@@ -95,7 +98,24 @@ describe("#1615: describe tells the schedules", () => {
     class NightSchedule {}
 
     expect((await linesOf(applicationWith([NightSchedule])))[1]).toBe(
-      "    dormant: no slot in working time within 8760 h of its next one",
+      "    dormant: no slot in working time within 8784 h of its next one",
+    );
+  });
+
+  it("a slot its calendar's probes did not reach is said to be looked for, never to be dormant", async () => {
+    @Schedule({
+      name: "minute-schedule",
+      every: minutes(1),
+      start: TickStart,
+      calendar: OFFICE,
+      maxCalendarProbes: 1,
+    })
+    class MinuteSchedule {}
+    const app = applicationWith([MinuteSchedule]);
+    const [, times] = await linesOf(app, new Date("2026-12-26T12:00:00Z"));
+
+    expect(times).toBe(
+      "    no slot in working time found in 1 probes of its calendar: the search goes on as it runs",
     );
   });
 

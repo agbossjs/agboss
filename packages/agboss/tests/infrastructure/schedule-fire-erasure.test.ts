@@ -19,8 +19,9 @@ import { VirtualClock } from "../../src/testing/clock.js";
 import {
   APPLICATION,
   at,
-  claimAt,
+  claimOf,
   definitionOf,
+  goingOn,
 } from "../../src/testing/contracts/schedule-data.js";
 import { storeClockOf } from "../helpers/store-clock.js";
 import { applicationOn, connectionTo, temporarySqlitePath } from "./contracts/store-kinds.js";
@@ -40,7 +41,7 @@ function inMemoryStack(): Stack {
   const database = new InMemoryDatabase();
   return {
     leases: new InMemoryExecutionLeaseRepository(storeClockOf(clock), context, database),
-    schedules: new InMemoryScheduleRepository(database, clock),
+    schedules: new InMemoryScheduleRepository(database, storeClockOf(clock)),
   };
 }
 
@@ -54,7 +55,7 @@ function sqliteStack(): Stack {
       storeClockOf(clock),
       applicationOn(path),
     ),
-    schedules: new SqliteScheduleRepository(connection, clock),
+    schedules: new SqliteScheduleRepository(connection, storeClockOf(clock)),
   };
 }
 
@@ -66,16 +67,14 @@ async function fired({ leases, schedules }: Stack): Promise<void> {
     definitionOf({ schedule: "schedule-1" }),
     definitionOf({ schedule: "schedule-2" }),
   ]);
-  for (const { claim, record } of await schedules.claimDue(APPLICATION, claimAt(at(0)))) {
+  for (const { claim, record } of await schedules.claimDue(APPLICATION, claimOf())) {
     const no = record.schedule.slice(-1);
     const executionId = `e-${no}`;
     await leases.claimExecutionId({
       ...{ executionId, tenantId: TENANT, ownerId: `u-${no}`, threadId: `th-${no}` },
     });
     await schedules.commitEvaluation(claim, {
-      nextFireAt: at(1),
-      activeExecutionId: executionId,
-      bufferedSlotAt: undefined,
+      ...goingOn(1, { activeExecutionId: executionId }),
       fired: { slotAt: at(0), executionId, firedAt: at(0) },
     });
   }

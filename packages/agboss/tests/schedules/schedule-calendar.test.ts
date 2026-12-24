@@ -10,10 +10,10 @@ import { cronSlots } from "../../src/schedules/cron-slots.js";
 import type { RawSlots } from "../../src/schedules/raw-slots.js";
 import {
   calendarProbeOf,
-  isDueSlot,
-  nextDueSlot,
+  CalendarProbes,
   type CalendarProbe,
-} from "../../src/schedules/schedule-calendar.js";
+} from "../../src/schedules/calendar-probes.js";
+import { isDueSlot, nextDueSlot } from "../../src/schedules/schedule-calendar.js";
 import {
   DEFAULT_CALENDAR_SEARCH_WINDOW,
   ScheduleCalendarPolicy,
@@ -45,6 +45,10 @@ const steppedBy = (next: (after: number) => number | undefined): RawSlots => ({
   },
 });
 
+/** The probes of one evaluation. */
+const probesOf = (probe: CalendarProbe, max?: number): CalendarProbes =>
+  new CalendarProbes(probe, max);
+
 const iso = (ms: number | undefined): string | undefined =>
   ms === undefined ? undefined : new Date(ms).toISOString();
 
@@ -56,7 +60,11 @@ async function due(
   calendar: CalendarProbe | null = calendarProbeOf(OFFICE, "default"),
 ) {
   const slot = await nextDueSlot(
-    { slots: rawOf(expression, zone), policy, ...(calendar === null ? {} : { calendar }) },
+    {
+      slots: rawOf(expression, zone),
+      policy,
+      ...(calendar === null ? {} : { calendar: probesOf(calendar) }),
+    },
     Date.parse(after),
   );
   return isDueSlot(slot) ? { ...slot, slotAt: iso(slot.slotAt), dueAt: iso(slot.dueAt) } : slot;
@@ -144,8 +152,8 @@ describe("#1615 slots against a calendar", () => {
       ),
     ).toEqual({
       none: "no-slot-within-window",
-      // the window is a year from the FIRST raw slot (Friday 08:30 local), never from `after`
-      checkedUntil: Date.parse("2026-01-09T07:30:00.000Z") + 365 * 86_400_000,
+      // the window is 366 days from the FIRST raw slot (Friday 08:30 local), never from `after`
+      checkedUntil: Date.parse("2026-01-09T07:30:00.000Z") + 366 * 86_400_000,
     });
   });
 
@@ -283,7 +291,7 @@ describe("#1615 slots against a probe, by hand", () => {
       {
         slots: steppedBy(every10),
         policy: ScheduleCalendarPolicy.Skip,
-        calendar: probeOf([500, 600]),
+        calendar: probesOf(probeOf([500, 600])),
         calendarSearchWindow: 200,
       },
       0,
@@ -298,7 +306,7 @@ describe("#1615 slots against a probe, by hand", () => {
       {
         slots: steppedBy(every10),
         policy: ScheduleCalendarPolicy.Skip,
-        calendar: probeOf([30, 41], [60, 71]),
+        calendar: probesOf(probeOf([30, 41], [60, 71])),
       },
       0,
     );
@@ -309,7 +317,7 @@ describe("#1615 slots against a probe, by hand", () => {
       {
         slots: steppedBy(every10),
         policy: ScheduleCalendarPolicy.Skip,
-        calendar: probeOf([30, 41], [60, 71]),
+        calendar: probesOf(probeOf([30, 41], [60, 71])),
       },
       40,
     );
@@ -320,7 +328,7 @@ describe("#1615 slots against a probe, by hand", () => {
       {
         slots: steppedBy(every10),
         policy: ScheduleCalendarPolicy.Skip,
-        calendar: probeOf([35, 38], [95, 96]),
+        calendar: probesOf(probeOf([35, 38], [95, 96])),
         calendarSearchWindow: 200,
       },
       0,
@@ -333,7 +341,7 @@ describe("#1615 slots against a probe, by hand", () => {
       {
         slots: steppedBy(every10),
         policy: ScheduleCalendarPolicy.NextWorkingInstant,
-        calendar: probeOf([500, 600]),
+        calendar: probesOf(probeOf([500, 600])),
       },
       90,
     );
@@ -346,7 +354,7 @@ describe("#1615 slots against a probe, by hand", () => {
       {
         slots: steppedBy(every10),
         policy: ScheduleCalendarPolicy.NextWorkingInstant,
-        calendar: probeOf([20, 100]),
+        calendar: probesOf(probeOf([20, 100])),
       },
       0,
     );
@@ -359,7 +367,7 @@ describe("#1615 slots against a probe, by hand", () => {
       {
         slots: steppedBy(every10),
         policy: ScheduleCalendarPolicy.NextWorkingInstant,
-        calendar: probeOf([19, 100]),
+        calendar: probesOf(probeOf([19, 100])),
       },
       0,
     );
@@ -376,7 +384,12 @@ describe("#1615 slots against a probe, by hand", () => {
     for (const policy of [ScheduleCalendarPolicy.Skip, ScheduleCalendarPolicy.NextWorkingInstant])
       expect(
         await nextDueSlot(
-          { slots: steppedBy(every10), policy, calendar: closed, calendarSearchWindow: 100 },
+          {
+            slots: steppedBy(every10),
+            policy,
+            calendar: probesOf(closed),
+            calendarSearchWindow: 100,
+          },
           0,
         ),
       ).toEqual({ none: "no-slot-within-window", checkedUntil: 110 });
@@ -390,7 +403,7 @@ describe("#1615 slots against a probe, by hand", () => {
         {
           slots: steppedBy((after) => (after < 100 ? 100 : after < second ? second : undefined)),
           policy: ScheduleCalendarPolicy.Skip,
-          calendar: probe,
+          calendar: probesOf(probe),
           calendarSearchWindow: 100,
         },
         0,
@@ -400,7 +413,7 @@ describe("#1615 slots against a probe, by hand", () => {
     expect(await run(201)).toEqual({ none: "no-slot-within-window", checkedUntil: 200 });
   });
 
-  it("gives the default window of 365 days", async () => {
+  it("gives the default window of 366 days", async () => {
     const closed: CalendarProbe = {
       nextWorkingAt: () => Promise.resolve(Number.POSITIVE_INFINITY),
     };
@@ -410,12 +423,12 @@ describe("#1615 slots against a probe, by hand", () => {
         {
           slots: steppedBy((after) => after + 86_400_000),
           policy: ScheduleCalendarPolicy.NextWorkingInstant,
-          calendar: closed,
+          calendar: probesOf(closed),
         },
         0,
       ),
-    ).toEqual({ none: "no-slot-within-window", checkedUntil: 366 * 86_400_000 });
-    expect(DEFAULT_CALENDAR_SEARCH_WINDOW).toBe(365 * 86_400_000);
+    ).toEqual({ none: "no-slot-within-window", checkedUntil: 367 * 86_400_000 });
+    expect(DEFAULT_CALENDAR_SEARCH_WINDOW).toBe(366 * 86_400_000);
   });
 
   it("says there is no raw slot when the cadence has none", async () => {
@@ -435,12 +448,12 @@ describe("#1615 slots against a probe, by hand", () => {
         {
           slots: steppedBy((after) => Math.floor(after / 10) * 10 + 10),
           policy,
-          calendar: {
+          calendar: probesOf({
             nextWorkingAt: (at) => {
               asked.push(at);
               return Promise.resolve(Math.max(at, opensAt));
             },
-          },
+          }),
         },
         0,
       );
@@ -467,7 +480,7 @@ describe("#1615 slots against a probe, by hand", () => {
         {
           slots: steppedBy((after) => (after < 100 ? 100 : undefined)),
           policy: ScheduleCalendarPolicy.NextWorkingInstant,
-          calendar: probeOf([opensAt, 1_000_000]),
+          calendar: probesOf(probeOf([opensAt, 1_000_000])),
           calendarSearchWindow: 50,
         },
         0,

@@ -9,6 +9,7 @@ import { resolvedName } from "../flow/names.js";
 import type { Milliseconds } from "../units/index.js";
 import {
   DEFAULT_CALENDAR_SEARCH_WINDOW,
+  DEFAULT_MAX_CALENDAR_PROBES,
   DEFAULT_MISFIRE_GRACE,
   DEFAULT_SCHEDULE_TIMEOUT,
   ScheduleCalendarPolicy,
@@ -62,10 +63,15 @@ export type ScheduleOptions<
   /** What to do with a slot outside the calendar's working time; `ScheduleCalendarPolicy.Skip` when left out. */
   readonly whenNonWorking?: ScheduleCalendarPolicy;
   /**
-   * How far past a slot the calendar closes an open one is looked for (default `days(365)`). A schedule with none is
-   * dormant: it is looked at again once the window is over.
+   * How far past a slot the calendar closes an open one is looked for (default `days(366)`). A schedule with none is
+   * dormant: it is looked at again after a change of the schedule or its calendar, or a resume.
    */
   readonly calendarSearchWindow?: Milliseconds;
+  /**
+   * How often one evaluation may ask the calendar, a whole number from 1 (default 1,000). A search that needs more keeps its
+   * place and goes on at the next evaluation.
+   */
+  readonly maxCalendarProbes?: number;
   /** What to do with a slot that comes due while the previous execution is not over; `ScheduleOverlapPolicy.Skip` when left out. */
   readonly overlapPolicy?: ScheduleOverlapPolicy;
   /** What to do with slots missed in an outage; `ScheduleMisfirePolicy.FireLatestWithinGrace` when left out. */
@@ -101,6 +107,7 @@ export interface ScheduleMeta {
   readonly calendar?: WorkingCalendarSource;
   readonly whenNonWorking: ScheduleCalendarPolicy;
   readonly calendarSearchWindow: Milliseconds;
+  readonly maxCalendarProbes: number;
   readonly overlapPolicy: ScheduleOverlapPolicy;
   readonly misfirePolicy: ScheduleMisfirePolicy;
   readonly misfireGrace: Milliseconds;
@@ -116,6 +123,7 @@ export type ScheduleClassOf<TStart extends Class> =
 const DEFAULTS = {
   whenNonWorking: ScheduleCalendarPolicy.Skip,
   calendarSearchWindow: DEFAULT_CALENDAR_SEARCH_WINDOW,
+  maxCalendarProbes: DEFAULT_MAX_CALENDAR_PROBES,
   overlapPolicy: ScheduleOverlapPolicy.Skip,
   misfirePolicy: ScheduleMisfirePolicy.FireLatestWithinGrace,
   misfireGrace: DEFAULT_MISFIRE_GRACE,

@@ -8,7 +8,13 @@ import { isWorkingWeek } from "../calendar/working-week.js";
 import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
 import { startsOf } from "../schedules/schedule-input-rules.js";
 import { cadenceSpecOf, slotsOf } from "../schedules/schedule-cadence.js";
-import { calendarProbeOf, isDueSlot, nextDueSlot } from "../schedules/schedule-calendar.js";
+import { calendarProbeOf, CalendarProbes } from "../schedules/calendar-probes.js";
+import {
+  isDueSlot,
+  isUnfinished,
+  nextDueSlot,
+  type NextSlot,
+} from "../schedules/schedule-calendar.js";
 import {
   ScheduleMisfirePolicy,
   type ScheduleCalendarPolicy,
@@ -80,6 +86,12 @@ const instants = (found: readonly number[]): string =>
 const tenantIdOf = ({ tenant }: ScheduleMeta): string =>
   (tenant as { readonly tenantId?: string } | undefined)?.tenantId ?? DEFAULT_TENANT_ID;
 
+/** Why no firing is shown: none in the window, or not found by the probes of one evaluation. */
+const noTimeOf = (meta: ScheduleMeta, answer: NextSlot): string =>
+  isUnfinished(answer)
+    ? `no slot in working time found in ${String(meta.maxCalendarProbes)} probes of its calendar: the search goes on as it runs`
+    : `dormant: no slot in working time within ${durationLabel(meta.calendarSearchWindow)} of its next one`;
+
 /** `next 2026-12-24T08:00:00.000Z, …`, or why there is none. */
 async function timesOf(meta: ScheduleMeta, now: Date): Promise<string> {
   const grid = meta.calendar === undefined ? undefined : gridOf(meta.calendar);
@@ -87,7 +99,14 @@ async function timesOf(meta: ScheduleMeta, now: Date): Promise<string> {
     slots: slotsOf(meta),
     policy: meta.whenNonWorking,
     calendarSearchWindow: meta.calendarSearchWindow,
-    ...(grid === undefined ? {} : { calendar: calendarProbeOf(grid, tenantIdOf(meta)) }),
+    ...(grid === undefined
+      ? {}
+      : {
+          calendar: new CalendarProbes(
+            calendarProbeOf(grid, tenantIdOf(meta)),
+            meta.maxCalendarProbes,
+          ),
+        }),
   };
   const found: number[] = [];
   let after = now.getTime();
@@ -95,7 +114,7 @@ async function timesOf(meta: ScheduleMeta, now: Date): Promise<string> {
     const slot = await nextDueSlot(options, after);
     if (!isDueSlot(slot)) {
       if (found.length > 0) break;
-      return `dormant: no slot in working time within ${durationLabel(meta.calendarSearchWindow)} of its next one`;
+      return noTimeOf(meta, slot);
     }
     found.push(slot.dueAt);
     after = slot.slotAt;

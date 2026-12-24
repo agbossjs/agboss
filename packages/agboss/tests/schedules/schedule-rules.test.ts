@@ -12,7 +12,9 @@ import { Text } from "../../src/dto/index.js";
 import {
   ExecutionContext,
   Schedule,
+  ScheduleCalendarPolicy,
   ScheduleMisfirePolicy,
+  ScheduleOverlapPolicy,
   TenantContext,
   WorkingWeek,
   Weekday,
@@ -256,6 +258,45 @@ describe("#1615: the bounds and the calendar", () => {
     });
 
     expect(await one({ calendar })).toContain("[working-calendar.invalid] nightly-schedule");
+  });
+});
+
+describe("#1615: the values it chooses among", () => {
+  it.each([
+    [
+      { overlapPolicy: "cancel" },
+      'overlapPolicy is "cancel", none of ScheduleOverlapPolicy.Skip ("skip"), ScheduleOverlapPolicy.BufferOne ("buffer-one"), ScheduleOverlapPolicy.AllowParallel ("allow-parallel")',
+    ],
+    [
+      { misfirePolicy: "fire-all" },
+      'misfirePolicy is "fire-all", none of ScheduleMisfirePolicy.FireLatestWithinGrace ("fire-latest-within-grace"), ScheduleMisfirePolicy.CatchUpOne ("catch-up-one")',
+    ],
+    [
+      { whenNonWorking: "later" },
+      'whenNonWorking is "later", none of ScheduleCalendarPolicy.Skip ("skip"), ScheduleCalendarPolicy.NextWorkingInstant ("next-working-instant")',
+    ],
+    [{ overlapPolicy: null }, "overlapPolicy is null, none of"],
+    [{ enabled: "no" }, 'enabled is "no", neither true nor false'],
+    [{ enabled: 0 }, "enabled is 0, neither true nor false"],
+    [{ maxCalendarProbes: 0 }, "maxCalendarProbes is 0, not a whole number from 1"],
+    [{ maxCalendarProbes: 2.5 }, "maxCalendarProbes is 2.5, not a whole number from 1"],
+    [{ maxCalendarProbes: Number.POSITIVE_INFINITY }, "not a whole number from 1"],
+  ])("%o is [schedule.option-invalid], with the values that exist", async (options, text) => {
+    const message = await one(options);
+
+    expect(message).toContain("[schedule.option-invalid] nightly-schedule: ");
+    expect(message).toContain(text);
+  });
+
+  it("every value that exists assembles", async () => {
+    const all = [
+      ...Object.values(ScheduleOverlapPolicy).map((overlapPolicy) => ({ overlapPolicy })),
+      ...Object.values(ScheduleMisfirePolicy).map((misfirePolicy) => ({ misfirePolicy })),
+      ...Object.values(ScheduleCalendarPolicy).map((whenNonWorking) => ({ whenNonWorking })),
+      { enabled: false },
+      { maxCalendarProbes: 1 },
+    ];
+    for (const options of all) expect(await violationsOf([scheduleOf(options)])).toEqual([]);
   });
 });
 

@@ -1,49 +1,55 @@
 import { expect } from "vitest";
 import type { ScheduleRepository } from "../../infrastructure/schedule.repository.js";
+import { ScheduleOverlapPolicy } from "../../schedules/schedule-policies.js";
 import type { ContractCase } from "./define.js";
 import {
   APPLICATION,
   at,
-  claimAt,
-  claimedAt,
+  claimedNames,
+  claimedNow,
+  clockTo,
   declared,
   definitionOf,
+  dueAt,
+  FIRE,
+  goingOn,
   KEY,
   NEW_BUILD,
   OLD_BUILD,
   recordIn,
 } from "./schedule-data.js";
 
+const BUFFERING = { overlapPolicy: ScheduleOverlapPolicy.BufferOne };
+
 /** A build that was rolled back is gone; the older one, told so, runs its own schedules again (#1615). */
 const TAKEOVER_CASES: readonly ContractCase<ScheduleRepository>[] = [
   {
     name: "an older build takes the rows of the rolled-back one with its own definition, and the row says from whom",
-    run: async ({ first, second }) => {
+    run: async ({ clock, first, second }) => {
       await first.declare(APPLICATION, [definitionOf({ cadence: "every 1 ms" })], NEW_BUILD);
 
-      const outcome = await second.declare(
-        APPLICATION,
-        [definitionOf({ nextFireAt: at(7) })],
-        OLD_BUILD,
-        { rolledBack: [NEW_BUILD] },
-      );
+      const outcome = await second.declare(APPLICATION, [definitionOf(dueAt(7))], OLD_BUILD, {
+        rolledBack: [NEW_BUILD],
+      });
 
       expect(outcome).toEqual({
         takenOver: [{ schedule: KEY.schedule, from: NEW_BUILD }],
         refused: [],
+        // the newer build's slot had come: it waits for the next evaluation
+        dropped: [],
       });
       const record = await recordIn(first);
       expect(record).toMatchObject({
         cadence: definitionOf().cadence,
-        nextFireAt: at(7),
+        passedSlotAt: at(0),
+        ...dueAt(7),
         build: OLD_BUILD,
         takeover: { from: NEW_BUILD },
       });
-      expect(record.takeover?.at).toBeInstanceOf(Date);
-      expect(await first.claimDue(APPLICATION, claimAt(at(7), { build: NEW_BUILD }))).toEqual([]);
-      expect(await first.claimDue(APPLICATION, claimAt(at(7), { build: OLD_BUILD }))).toHaveLength(
-        1,
-      );
+      expect(record.takeover?.at).toEqual(at(0));
+      await clockTo(clock, 7);
+      expect(await claimedNames(first, { build: NEW_BUILD })).toEqual([]);
+      expect(await claimedNames(first, { build: OLD_BUILD })).toEqual([KEY.schedule]);
     },
   },
   {
@@ -51,19 +57,18 @@ const TAKEOVER_CASES: readonly ContractCase<ScheduleRepository>[] = [
     run: async ({ first }) => {
       await first.declare(
         APPLICATION,
-        [definitionOf(), definitionOf({ schedule: "added-schedule", nextFireAt: at(5) })],
+        [definitionOf(BUFFERING), definitionOf({ schedule: "added-schedule", ...dueAt(5) })],
         NEW_BUILD,
       );
-      const { claim } = await claimedAt(first, at(0), NEW_BUILD);
-      await first.commitEvaluation(claim, {
-        nextFireAt: at(1),
-        activeExecutionId: "e-1",
-        bufferedSlotAt: at(0),
-      });
+      const { claim } = await claimedNow(first, NEW_BUILD);
+      await first.commitEvaluation(
+        claim,
+        goingOn(1, { activeExecutionId: "e-1", bufferedSlotAt: at(0) }),
+      );
 
       const { takenOver } = await first.declare(
         APPLICATION,
-        [definitionOf({ nextFireAt: at(9) })],
+        [definitionOf({ ...BUFFERING, ...dueAt(9) })],
         OLD_BUILD,
         { rolledBack: [NEW_BUILD] },
       );
@@ -75,7 +80,7 @@ const TAKEOVER_CASES: readonly ContractCase<ScheduleRepository>[] = [
       ]);
       expect(added).toMatchObject({ isEnabled: false, build: OLD_BUILD });
       expect(kept).toMatchObject({
-        nextFireAt: at(1),
+        ...dueAt(1),
         activeExecutionId: "e-1",
         bufferedSlotAt: at(0),
       });
@@ -121,18 +126,13 @@ const TAKEOVER_CASES: readonly ContractCase<ScheduleRepository>[] = [
     name: "a slot the rolled-back build fired stays fired",
     run: async ({ first }) => {
       await first.declare(APPLICATION, [definitionOf()], NEW_BUILD);
-      const { claim } = await claimedAt(first, at(0), NEW_BUILD);
-      await first.commitEvaluation(claim, {
-        nextFireAt: at(0),
-        activeExecutionId: undefined,
-        bufferedSlotAt: undefined,
-        fired: { slotAt: at(0), executionId: "e-1", firedAt: at(0) },
-      });
+      const { claim } = await claimedNow(first, NEW_BUILD);
+      await first.commitEvaluation(claim, goingOn(0, { fired: { ...FIRE, firedAt: at(0) } }));
 
       await first.declare(APPLICATION, [definitionOf()], OLD_BUILD, { rolledBack: [NEW_BUILD] });
 
-      const taken = await claimedAt(first, at(0), OLD_BUILD);
-      expect(await first.reserveFire(taken.claim, { slotAt: at(0), executionId: "e-2" })).toEqual({
+      const taken = await claimedNow(first, OLD_BUILD);
+      expect(await first.reserveFire(taken.claim, { ...FIRE, executionId: "e-2" })).toEqual({
         kind: "already-fired",
         executionId: "e-1",
       });
@@ -146,6 +146,7 @@ const TAKEOVER_CASES: readonly ContractCase<ScheduleRepository>[] = [
       expect(await first.declare(APPLICATION, [definitionOf()], OLD_BUILD)).toEqual({
         takenOver: [],
         refused: [],
+        dropped: [],
       });
       expect((await recordIn(first)).takeover).toBeUndefined();
     },

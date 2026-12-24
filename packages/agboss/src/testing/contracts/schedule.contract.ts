@@ -6,6 +6,8 @@ import { scheduleDeclareCases } from "./schedule-declare.cases.js";
 import { scheduleErasureCases } from "./schedule-erasure.cases.js";
 import { scheduleFireCases } from "./schedule-fire.cases.js";
 import { schedulePauseCases } from "./schedule-pause.cases.js";
+import { scheduleRetimeCases } from "./schedule-retime.cases.js";
+import { scheduleSettleCases } from "./schedule-settle.cases.js";
 import { scheduleTakeoverCases } from "./schedule-takeover.cases.js";
 
 /**
@@ -18,8 +20,10 @@ export function scheduleContract(target: ContractTarget<ScheduleRepository>): vo
     target,
     [
       { title: "declarations", cases: scheduleDeclareCases() },
+      { title: "where a schedule goes on after a declaration", cases: scheduleRetimeCases() },
       { title: "claims", cases: scheduleClaimCases() },
       { title: "fires", cases: scheduleFireCases() },
+      { title: "reservations of a schedule that changed", cases: scheduleSettleCases() },
       { title: "takeovers", cases: scheduleTakeoverCases() },
       { title: "pauses", cases: schedulePauseCases() },
       { title: "erasure", cases: scheduleErasureCases() },

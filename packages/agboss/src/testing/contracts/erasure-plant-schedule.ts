@@ -4,7 +4,7 @@ import type {
   ScheduleRepository,
 } from "../../infrastructure/schedule.repository.js";
 import type { CanaryLedger, ErasureStores, Subject } from "./erasure-data.js";
-import { APPLICATION, at, claimAt, definitionOf } from "./schedule-data.js";
+import { APPLICATION, at, claimOf, definitionOf, goingOn } from "./schedule-data.js";
 
 const applicationOf = ({ tenantId, ownerId }: Subject): string =>
   `${APPLICATION}-${tenantId}-${ownerId}`;
@@ -29,11 +29,9 @@ export async function plantSchedule(
   if (schedules === undefined) return;
   const application = applicationOf(subject);
   await schedules.declare(application, [definitionOf({ tenantId: subject.tenantId })]);
-  const [claimed] = await schedules.claimDue(application, claimAt(at(0)));
+  const [claimed] = await schedules.claimDue(application, claimOf());
   await schedules.commitEvaluation(definedOf(claimed, "the planted schedule is due").claim, {
-    nextFireAt: at(1),
-    activeExecutionId: subject.rootExecutionId,
-    bufferedSlotAt: undefined,
+    ...goingOn(1, { activeExecutionId: subject.rootExecutionId }),
     fired: { slotAt: at(0), executionId: subject.rootExecutionId, firedAt: at(0) },
   });
   await pausedSchedule(schedules, subject, ledger);

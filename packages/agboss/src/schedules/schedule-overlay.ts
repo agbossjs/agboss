@@ -16,6 +16,7 @@ export interface ScheduleOverlay {
   readonly timeZone?: string | undefined;
   readonly whenNonWorking?: ScheduleCalendarPolicy | undefined;
   readonly calendarSearchWindow?: Milliseconds | undefined;
+  readonly maxCalendarProbes?: number | undefined;
   readonly overlapPolicy?: ScheduleOverlapPolicy | undefined;
   readonly misfirePolicy?: ScheduleMisfirePolicy | undefined;
   readonly misfireGrace?: Milliseconds | undefined;
