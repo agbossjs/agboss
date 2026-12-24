@@ -10,7 +10,7 @@ import {
 import { SILENT_LOG, type FrameworkLog } from "../infrastructure/logger.js";
 import type { FileContent } from "./file-bytes.js";
 import type { TranscribeOptions, TranscriptionResult } from "./file-transcriber.js";
-import { answeredUsageOf, reportedCall, reportToFrame } from "../finops/charged-call.js";
+import { answeredUsageOf, chargedCall, reportToFrame } from "../finops/charged-call.js";
 
 /** What the built-in transcriber's model is told (#899 §6). */
 export const TRANSCRIBER_SYSTEM = [
@@ -65,9 +65,9 @@ export async function transcribed(
     new SystemMessage(TRANSCRIBER_SYSTEM),
     new HumanMessage({ content: contentOf("Transcribe this file.", [partOf(file)]) }),
   ];
-  const caller = "files:transcriber";
   const { settings } = binding;
-  const response = await reportedCall(caller, settings, messages, (callbacks) =>
+  const spec = { caller: "files:transcriber", settings, sent: messages, sink: reportToFrame };
+  const response = await chargedCall(spec, (callbacks) =>
     binding.model.invoke(messages, { signal: options.signal, callbacks }),
   );
   const unfinished = unfinishedReasonOf(response);
@@ -79,6 +79,6 @@ export async function transcribed(
   return {
     text: response.text,
     ...(unfinished === undefined ? {} : { incomplete: incompleteOf(unfinished, response) }),
-    usage: answeredUsageOf({ caller, settings, sink: reportToFrame }, response),
+    usage: answeredUsageOf(spec, response),
   };
 }

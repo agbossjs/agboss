@@ -13,7 +13,8 @@ export interface WireInput {
   readonly provider: string;
   readonly model: string;
   readonly maxTokens: number;
-  readonly temperature: number;
+  /** Set by the use, else none is sent (review 0.1.4 M-4). */
+  readonly temperature?: number | undefined;
   readonly reasoning: Reasoning;
   readonly promptCaching: PromptCaching;
   readonly messages: readonly BaseMessage[];
@@ -31,7 +32,6 @@ export interface WireInput {
 export function converseBodyOf(input: WireInput): ConverseBody {
   const { system, messages } = conversationOf(input.messages, input.provider);
   const thinking = thinkingFieldsOf(
-    input.model,
     input.reasoning,
     input.maxTokens,
     !lacksThinkingToContinue(messages),
@@ -44,7 +44,9 @@ export function converseBodyOf(input: WireInput): ConverseBody {
       ...(system.length === 0 ? {} : { system }),
       inferenceConfig: {
         maxTokens: thinking.maxTokens,
-        ...(thinking.sampled ? { temperature: input.temperature } : {}),
+        ...(thinking.sampled && input.temperature !== undefined
+          ? { temperature: input.temperature }
+          : {}),
       },
       ...(tools.length === 0
         ? {}
@@ -52,6 +54,7 @@ export function converseBodyOf(input: WireInput): ConverseBody {
       ...(thinking.additionalModelRequestFields === undefined
         ? {}
         : { additionalModelRequestFields: thinking.additionalModelRequestFields }),
+      ...(thinking.outputConfig === undefined ? {} : { outputConfig: thinking.outputConfig }),
       ...(input.guardrail === undefined ? {} : { guardrailConfig: { ...input.guardrail } }),
     },
     input.promptCaching,

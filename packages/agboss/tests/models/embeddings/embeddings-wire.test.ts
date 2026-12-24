@@ -3,6 +3,7 @@
  * read only when it is a whole number from 0, an index order that is not 0 to n − 1 is refused whatever way it
  * is wrong, and each driver puts on the wire exactly what was asked and nothing else.
  */
+import { seconds } from "../../../src/units/index.js";
 import { describe, expect, it } from "vitest";
 import {
   EmbeddingsApiError,
@@ -306,7 +307,7 @@ describe("#1519: the AI Studio and Vertex AI wires", () => {
       apiKey: serviceAccountJson(),
       baseUrl: "https://v.test/v1/projects/p/locations/l/publishers/google",
       parameters: { tokenUrl: TOKEN_URL },
-      clock: new InstantClock(),
+      clock: new InstantClock(seconds(10)),
     });
 
   it("Vertex AI: no task type unasked, autoTruncate off; one token exchange for two calls over one connection", async () => {

@@ -123,13 +123,33 @@ export function replyAnsweringOf(parts: ReplyAnsweringParts, reader: ReplyReader
       meter.check(spent, run?.path ?? []);
     };
     const callbacks = parts.tracing?.callbacks(trace) ?? [];
+    // what the reading reports is what its result does not carry: all a failed one paid, the providers before a fallback
+    const reported: UsageRecord[] = [];
+    const report = (record: UsageRecord): void => void reported.push(record);
     const frame = await parts.frameOf(pause, state);
     const pii = parts.piiOf(state, pause);
     const observer = parts.observerOf?.(pause);
-    const call = { pause, reply, validate, beforeModelCall, callbacks, frame, pii, observer };
-    const reading = await reader(call);
+    const call = {
+      pause,
+      reply,
+      validate,
+      beforeModelCall,
+      callbacks,
+      frame,
+      report,
+      pii,
+      observer,
+    };
+    const reading = await reader(call).catch(async (error: unknown) => {
+      if (reported.length > 0) {
+        meter?.tally(reported);
+        await meter?.settled();
+      }
+      throw error;
+    });
     // marked with its ledger id (#727): a later pass that meets it in a child's own state never writes it again
-    const usage = meter?.tally(reading.usage) ?? reading.usage;
+    const spentNow = [...reported, ...reading.usage];
+    const usage = meter?.tally(spentNow) ?? spentNow;
     await meter?.settled();
     if (reading.kind === "unreadable") throw reading.error;
     return { decision: reading.decision, usage };
