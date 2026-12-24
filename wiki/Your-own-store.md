@@ -1192,6 +1192,10 @@ last fence row while any store holds its data. When in doubt answer `true`: a wr
   lease the sweep removed, so no token is handed out again. A cluster mirror (`syncClusterLease`) refuses such a key the
   same way (`ClusterLeaseSyncOutcome.Retired`), and `claimExecutionId` (a child under a collected root: no new id) and
   `raiseFrameworkHold` (`ExecutionError.Erased`) write no fence row for a collected tree.
+- **A store that removes leases says which ones** (#1876): `isLeaseRemoved({ tenantId, rootExecutionId })` answers `true` where
+  `acquire` is refused for good because the sweep removed the lease or the tree's fence row, by the same condition, and `false` for a free,
+  held or retired lease and an id never claimed. A call that waits for a lease asks it after each refused `acquire`; without the
+  method it waits for ever for a lease that nobody can take.
 - **An id nothing ran under is closed.** `app.enqueue` claims an id before the queue says whether its business key is new, so a
   redelivered webhook leaves one. The framework then calls `closeUnusedExecutionId`: in one transaction, and only when the id
   has no lease row and no `ended_token`, set `ended_token = -1` (it is never taken) and `lease_ended_at = now` on its fence row

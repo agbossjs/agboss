@@ -7,6 +7,7 @@ import {
   type RootCheckpoints,
   type RootThreadConfig,
 } from "./head-checkpoint.js";
+import { ExecutionError } from "../core/error-families/run-errors.js";
 import { leaseMarksOf } from "./lease-marks.js";
 import type { TreeMarkOps } from "./hold-marks.js";
 import { scopeKeyOf } from "./lease-lost.js";
@@ -102,7 +103,8 @@ export type RenewalCheck = () => Promise<void>;
 export interface ExecutionLeases extends TreeMarkOps {
   /**
    * The tree's lease: at once when free, else once its holder releases it or its lease expires;
-   * `signal` (the caller's) ends the wait with its reason.
+   * `signal` (the caller's) ends the wait with its reason. A lease that was removed after the
+   * tree ended (#1876) is never free again: `ExecutionError.AlreadyTerminal`, at once.
    */
   hold(tree: ExecutionTree, signal?: AbortSignal, take?: LeaseTake): Promise<HeldExecutionLease>;
   /** The tree's lease when it is free now (recovery, #265 S30); `undefined` while another holds it. */
@@ -134,6 +136,13 @@ export interface HeldLeases {
   readonly roots?: Pick<HeldLeases, "hold">;
 }
 
+/** The refusal of a wait for a lease that nobody can take any more (#1876). */
+const leaseRemovedError = ({ tenantId, rootExecutionId }: ExecutionTree): Error =>
+  new ExecutionError.AlreadyTerminal({
+    message: `execution ${rootExecutionId} has ended and its lease was removed after its retention: nothing can continue or change it any more`,
+    details: { tenantId, executionId: rootExecutionId },
+  });
+
 export function executionLeasesOf(
   repository: ExecutionLeaseRepository,
   clock: Clock,
@@ -153,6 +162,7 @@ export function executionLeasesOf(
         try {
           const held = await take(tree, why);
           if (held !== undefined) return held;
+          if ((await repository.isLeaseRemoved?.(tree)) === true) throw leaseRemovedError(tree);
           await watch.wait((waiting) => clock.sleep(RETRY_EVERY, waiting), signal);
         } finally {
           watch.close();

@@ -161,4 +161,34 @@ export const LEASE_ENDED_TREE_BOUND_CASES: readonly ContractCase<ExecutionLeaseR
       expect(await claim("unused")).toBe(false);
     },
   },
+  {
+    name: "#1876 isLeaseRemoved: only of a key whose lease the sweep removed, so a wait for it ends; a free, held, released, retired or unknown one, and another tenant's, is not removed",
+    run: async (instances: Instances): Promise<void> => {
+      const { clock, first, second } = instances;
+      const removed = async (executionId: string, tenantId = TENANT) =>
+        second.isLeaseRemoved?.({ tenantId, rootExecutionId: executionId });
+      await endedTree(first, "goes");
+      expect(await removed("goes"), "a store that ends trees says which").toBe(false);
+      await leasesSwept(instances);
+      await endedTree(first, "free");
+      await endedTree(first, "held");
+      await endedTree(first, "retired");
+      const held = await first.acquire(TENANT, "held", days(2));
+      const retired = await first.acquire(TENANT, "retired", LEASE);
+      if (held === undefined || retired === undefined) throw new Error("a free tree is taken");
+      await first.retire(retired);
+
+      expect(await second.acquire(TENANT, "goes", LEASE)).toBeUndefined();
+      expect(await removed("goes")).toBe(true);
+      for (const executionId of ["free", "held", "retired", "never-claimed"])
+        expect(await removed(executionId), executionId).toBe(false);
+      expect(await removed("goes", "other")).toBe(false);
+
+      // and still, once the fence row went too: for the root and for a child that never had a lease
+      await clock.advance(days(1));
+      await collect(second, clock.now(), 10, () => Promise.resolve(false));
+      expect(await removed("goes")).toBe(true);
+      if (second.keepsFenceRows === undefined) expect(await removed("goes/child")).toBe(true);
+    },
+  },
 ];

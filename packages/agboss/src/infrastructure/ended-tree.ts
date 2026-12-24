@@ -4,6 +4,8 @@ import {
   ExecutionRecordStatus,
   type ExecutionRecordRepository,
 } from "./execution-record.repository.js";
+import { PauseStatus } from "./pause-record.js";
+import type { PausedExecutionRepository } from "./paused-execution.repository.js";
 import { hours, type Milliseconds } from "../units/index.js";
 
 /** The statuses of a root record that ended (text: a record's status may be compared with them). */
@@ -25,6 +27,28 @@ export const endedTreeOf =
     const record = await records.findByTenantIdAndRunId(tenantId, rootExecutionId);
     return record !== undefined && ENDED_STATUSES.includes(record.status);
   };
+
+/** The statuses of a pause its tree's end still has to close. */
+const OPEN_STATUSES: readonly PauseStatus[] = [PauseStatus.Pending, PauseStatus.Resolved];
+
+/**
+ * Whether a tree ended and its end is finished (#1876): its root's record ended and none of its pauses is open. An instance
+ * that died in between leaves one open; the recovery sweep closes it under the tree's lease and by the root's record, so
+ * neither goes before. Without `pauses`, the record alone decides.
+ */
+export const finishedTreeOf = (
+  records: Pick<ExecutionRecordRepository, "findByTenantIdAndRunId">,
+  pauses: Pick<PausedExecutionRepository, "findAllByTenantIdAndRootExecutionId"> | undefined,
+): EndedTree => {
+  const ended = endedTreeOf(records);
+  return async (tree) => {
+    if (!(await ended(tree))) return false;
+    if (pauses === undefined) return true;
+    const { tenantId, rootExecutionId } = tree;
+    const own = await pauses.findAllByTenantIdAndRootExecutionId(tenantId, rootExecutionId);
+    return !own.some(({ status }) => OPEN_STATUSES.includes(status));
+  };
+};
 
 /**
  * How long a tree's newest audit row must be old before a tree with no record at all counts as
