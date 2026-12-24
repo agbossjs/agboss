@@ -22,6 +22,8 @@ function textOf(req: IncomingMessage, max: number): Promise<string> {
     req.pause();
     return Promise.reject(tooLarge());
   }
+  if ((req.closed || req.destroyed) && !req.readableEnded)
+    return Promise.reject(invalid("the request closed before its body ended"));
   return new Promise<string>((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
@@ -29,6 +31,7 @@ function textOf(req: IncomingMessage, max: number): Promise<string> {
       req.off("data", onData);
       req.off("end", onEnd);
       req.off("error", onError);
+      req.off("close", onClose);
     };
     const onData = (chunk: Buffer): void => {
       size += chunk.length;
@@ -48,9 +51,14 @@ function textOf(req: IncomingMessage, max: number): Promise<string> {
       cleanup();
       reject(error);
     };
+    const onClose = (): void => {
+      cleanup();
+      if (!req.readableEnded) reject(invalid("the request closed before its body ended"));
+    };
     req.on("data", onData);
     req.on("end", onEnd);
     req.on("error", onError);
+    req.once("close", onClose);
   });
 }
 

@@ -2,11 +2,14 @@
  * #1626 (AC3, AC4): the changing routes — each asks its capability and its tenant, the actor is the principal's whatever
  * the body says, a body with a field the route does not take is refused, and each change leaves one audit entry.
  */
-import { request } from "node:http";
-import { connect } from "node:net";
+import { EventEmitter } from "node:events";
+import { IncomingMessage, request, ServerResponse } from "node:http";
+import { connect, Socket } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { controlPlaneHttpListener } from "../../../src/http/control-plane/listener.js";
 import { seconds, Timeout } from "../../../src/units/index.js";
 import {
+  bearerAuthenticator,
   fakeApp,
   get,
   post,
@@ -276,6 +279,81 @@ describe("#1626: the roles and the changing routes", () => {
     expect(stalled.text).toContain("HTTP/1.1 413");
     expect(stalled.connections).toBe(0);
     expect(await served.connections()).toBe(0);
+  });
+
+  it("settles and writes an audit outcome when the request closes without end or error", async () => {
+    const reqSocket = new Socket();
+    const req = new IncomingMessage(reqSocket);
+    req.method = "POST";
+    req.url = "/control/v1/threads/t1/cancel";
+    req.headers = {
+      authorization: `Bearer ${TOKENS.admin}`,
+      "content-type": "application/json",
+    };
+    req.rawHeaders = [
+      "Authorization",
+      `Bearer ${TOKENS.admin}`,
+      "Content-Type",
+      "application/json",
+    ];
+    const res = new ServerResponse(req);
+    res.assignSocket(reqSocket);
+    const resEmitter: EventEmitter = res;
+    let closeListenerAttached = false;
+    req.on("newListener", (event) => {
+      if (event === "close" && !closeListenerAttached) {
+        closeListenerAttached = true;
+        setImmediate(() => {
+          req.emit("close");
+          res.destroy();
+        });
+      }
+    });
+    const settled = new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        reject(
+          new Error(
+            `listener hung (closeListener=${String(closeListenerAttached)}, headersSent=${String(res.headersSent)}, lines=${JSON.stringify(fake.lines.map((l) => [l.code, l.attributes]))})`,
+          ),
+        );
+      }, 1_000);
+      timer.unref();
+      const check = (): void => {
+        const outcome = fake.lines.find(
+          (line) => line.code === "control.audit" && line.attributes?.phase === "outcome",
+        );
+        if (outcome !== undefined) {
+          clearTimeout(timer);
+          resolve();
+        }
+      };
+      resEmitter.once("finish", () => {
+        res.destroy();
+        setImmediate(check);
+      });
+      resEmitter.once("close", () => {
+        setImmediate(check);
+      });
+      const interval = setInterval(check, 20);
+      interval.unref();
+      resEmitter.once("close", () => {
+        clearInterval(interval);
+      });
+    });
+
+    const listener = controlPlaneHttpListener(fake.app, {
+      authenticator: bearerAuthenticator(),
+    });
+    listener(req, res);
+    await settled;
+    const outcome = fake.lines.find(
+      (line) => line.code === "control.audit" && line.attributes?.phase === "outcome",
+    );
+    expect(outcome?.attributes).toMatchObject({
+      phase: "outcome",
+      outcome: "refused",
+      errorCode: "control.body-invalid",
+    });
   });
 
   it("refuses a body over its bound with 413, and takes a body at it", async () => {
