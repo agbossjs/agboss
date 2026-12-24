@@ -46,7 +46,9 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
    built in; `rootExecutionQueueContract` in `@agboss/core/testing/contracts`) holds the roots `app.enqueue` accepted. It is a
    database store, never `@ClusterStorage`: an acknowledged `202 Accepted` root with no parent checkpoint is lost with a Redis that
    restarts (`RedisDurabilityOptOut`, A17). A push wake-up (`watchQueued`, `notifyWorkAvailable`) makes the claim immediate; the
-   30 s sweep claims whatever a lost wake-up left. The same sweep removes an ended row once the pause records' retention (24 h by default) passed, and a keyed
+   30 s sweep claims whatever a lost wake-up left. An answer is no queued root, so it has a wake-up of its own on the store that writes
+   it, `PausedExecutionRepository.watchAnswered`: it names the tree, so a worker reads one record instead of sweeping, and it is sent
+   for `app.enqueueResume` only (`isForWorkers`), since the caller of `app.resume` continues the tree itself. The same sweep removes an ended row once the pause records' retention (24 h by default) passed, and a keyed
    one the retention after its business key ran out (`deleteExpiredBefore`).
 5. **The order of `app.enqueue` is the order of its guarantees.** Validate and claim the execution id (an erasure block on the
    tenant, owner or thread refuses it here) → check the budgets → offload inline files under `fileOwnerId = executionId` → without a
@@ -81,15 +83,23 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
 
    The thread (`createThread` with `rootExecutionId`), the record and the build stamp each refuse a tree whose fence is erased, under
    the fence row's lock for their transaction (ADR-0037), whoever writes them: nothing of an erased root comes back. They refuse a
-   tree that ended and was collected the same way (#1689): an `enqueue` that stood still past the whole horizon after its row was
-   saved, while its root ran, rejects with `ExecutionError.Erased`; a retry under its business key is answered the root as long as
-   the queue keeps the row.
+   tree that ended and was collected the same way (#1689). An `enqueue` that stood still past the whole horizon after its row was
+   saved, while its root ran, does not call that erased: it rejects with `ExecutionError.AlreadyTerminal`, which says that the root
+   was accepted, has ended and is no longer kept, and that a repeat would be a second execution (`details.wasAccepted`). When the look at
+   the tree fails, or finds no mark any more, the answer is `StoreError.OutcomeUnknown`, with the same warning. A retry
+   under its business key is answered the root as long as the queue keeps the row.
 
    The sweep that ends a tree for good asks the queue first when the tree has no record: a `Queued` or `Running` row is a live root,
    and so is one the queue could not be asked about. The queue may be in another database than the leases, so this is a look and
    then a close, not one transaction: the lease store closes the tree only while its lease is as it was looked at, so a worker that
    took the root meanwhile keeps it. What remains is a save that lands between the look and the close, for a tree whose lease was
-   released longer ago than the horizon: that root is refused to every worker.
+   released longer ago than the horizon: no worker can run that root. The first one that claims the row ends it `failed`, and its
+   business key stays used, since nothing says that the root never ran: `failed` on such a row does not mean that nothing ran. The same
+   end meets a row whose worker died after its root was answered, if nobody claimed the row again for the whole horizon.
+
+   An `enqueue` refused before its row is saved closes the id it claimed (`closeUnusedExecutionId`), so the id's fence row goes with
+   a later sweep. One refused because the save failed does not, however it failed: a store may report a lost answer as
+   a plain error, and that root may be there. Its fence row stays.
 
 6. **The payload is sealed for exactly its row.** `{ input, contexts }` (the contexts carry the absolute deadline and the mesh
    data; more top-level keys are kept, for `traceparent` of #1611) is sealed under `piiSecret`, its AAD the JSON array

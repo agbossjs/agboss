@@ -1,14 +1,18 @@
+import { COLLECTED, livingMarks, markAfter } from "./fence-mark.js";
 import { forgetTreeRefusalsIn } from "./in-memory-wake-refusals.js";
-import { TreeGone } from "./tree-gone.js";
-import { ActorKeyMismatchError } from "../core/erasure-errors.js";
-import { treeKeyOf, type ExecutionLeaseRow, type InMemoryDatabase } from "./in-memory-database.js";
+import { CLOSED_UNUSED, TreeGone, type ClaimedExecution } from "./tree-gone.js";
+import {
+  treeKeyOf,
+  treeOfKey,
+  type ExecutionLeaseRow,
+  type InMemoryDatabase,
+} from "./in-memory-database.js";
 import {
   ErasureKind,
   ErasureStatus,
   isUnfinishedErasure,
   withoutSeal,
   type ErasureCancelOutcome,
-  type ErasureOpen,
   type ScopedTree,
 } from "./execution-erasure.js";
 
@@ -40,15 +44,6 @@ export function cancelledInMemoryErasure(
   };
   database.erasureJobs.set(jobId, { job, leaseUntil: 0 });
   return { kind: "cancelled", job };
-}
-
-/** A tenant that has a rewrite this instance's keys cannot read refuses a new actor request (fail closed). */
-export function refusedIfUnreadable(database: InMemoryDatabase, request: ErasureOpen): void {
-  if (
-    request.actor !== undefined &&
-    database.actors.hasUnreadable(request.selector.tenantId, request.actor.rewrites[0].keyChecks)
-  )
-    throw new ActorKeyMismatchError();
 }
 
 /** Ends every unfinished actor request of a tenant: its erasure takes their rewrites, and a seal must not outlive them. */
@@ -167,10 +162,19 @@ export function isInMemoryLeaseEnded(database: InMemoryDatabase, lease: LeaseKey
 export function markInMemoryFenceCollected(
   database: InMemoryDatabase,
   tree: LeaseKey,
-  mark: number,
-): void {
+  now: number,
+): number {
   const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
-  database.treeEnds.set(key, { ...database.treeEnds.get(key), collectedBy: mark });
+  const ended = database.treeEnds.get(key);
+  const mark = markAfter(ended?.collectedBy, now);
+  database.treeEnds.set(key, { ...ended, collectedBy: mark });
+  return mark;
+}
+
+/** The fence row went: the tree is collected for good, by no sweep's mark (`COLLECTED`). */
+export function settleInMemoryFenceCollected(database: InMemoryDatabase, tree: LeaseKey): void {
+  const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
+  database.treeEnds.set(key, { ...database.treeEnds.get(key), collectedBy: COLLECTED });
 }
 
 /** Whether the tree is still marked by this sweep's `mark`. */
@@ -190,12 +194,21 @@ export function unmarkInMemoryFenceCollected(
   const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
   const ended = database.treeEnds.get(key);
   if (ended?.collectedBy === mark && database.treeFences.has(key))
-    database.treeEnds.set(key, { endedToken: ended.endedToken });
+    database.treeEnds.set(key, { ...ended, collectedBy: -mark });
+}
+
+/** The marks that sweeps left which never settled, lifted: also on a row an open erasure blocks (`sqlite-fence-gc-rows.ts`). */
+export function liftStaleMarks(database: InMemoryDatabase, now: number): void {
+  const { from, to } = livingMarks(now);
+  for (const [key, { collectedBy = COLLECTED }] of database.treeEnds)
+    if (collectedBy > COLLECTED && (collectedBy < from || collectedBy > to))
+      unmarkInMemoryFenceCollected(database, treeOfKey(key), collectedBy);
 }
 
 /** Whether the tree is being or was collected: a payload write of it is refused. */
 export const isInMemoryCollecting = (database: InMemoryDatabase, tree: LeaseKey): boolean =>
-  database.treeEnds.get(treeKeyOf(tree.tenantId, tree.rootExecutionId))?.collectedBy !== undefined;
+  (database.treeEnds.get(treeKeyOf(tree.tenantId, tree.rootExecutionId))?.collectedBy ?? -1) >=
+  COLLECTED;
 
 /** Whether the tree's fence row was collected — marked and gone: no mark, claim, hold or erasure writes one again. */
 export const isInMemoryFenceCollected = (database: InMemoryDatabase, tree: LeaseKey): boolean =>
@@ -229,3 +242,20 @@ export const isInMemoryTakeRefused = (
     ? isInMemoryLeaseEnded(database, lease)
     : stored.isRetired === true ||
       (!stored.released && stored.lease.expiresAt.getTime() > now.getTime());
+
+/**
+ * A claimed id no execution ran under is closed (#1689, `closeUnusedExecutionId`): its last token says so (`CLOSED_UNUSED`), so it is
+ * never taken, and its fence row counts as ended now. A key with a lease row, or whose lease the sweep removed, stays as it is.
+ */
+export function closedInMemoryUnused(
+  database: InMemoryDatabase,
+  { tenantId, executionId }: ClaimedExecution,
+  now: number,
+): void {
+  const root = { tenantId, rootExecutionId: executionId };
+  const key = treeKeyOf(tenantId, executionId);
+  if (database.executionLeases.has(key) || isInMemoryLeaseEnded(database, root)) return;
+  if (!markedInMemoryLeaseEnded(database, root, CLOSED_UNUSED)) return;
+  const fence = database.treeFences.get(key);
+  if (fence !== undefined) database.treeFences.set(key, { ...fence, leaseEndedAt: now });
+}

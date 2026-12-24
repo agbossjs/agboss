@@ -68,17 +68,17 @@ const refusal = (path: string): unknown => {
 };
 
 describe("#1617 AC3: the stamp carries min_reader_version", () => {
-  it("the stamp of this build is 114, readable from 111: an older build would ignore the trees' ends (#1689)", () => {
-    expect([SQLITE_SCHEMA_VERSION, SQLITE_MIN_READER_VERSION]).toEqual([114, 111]);
+  it("the stamp of this build is 112, readable from 111: an older build would ignore the trees' ends (#1689)", () => {
+    expect([SQLITE_SCHEMA_VERSION, SQLITE_MIN_READER_VERSION]).toEqual([112, 111]);
   });
 
-  it("a new file is stamped (114, min reader 111)", () => {
+  it("a new file is stamped (112, min reader 111)", () => {
     const path = temporarySqlitePath();
     connectionTo(path).onDestroy();
-    expect(stampsOf(path)).toEqual({ version: 114, min_reader_version: 111 });
+    expect(stampsOf(path)).toEqual({ version: 112, min_reader_version: 111 });
   });
 
-  it("a 109 file, with no column, is migrated: the column is added, the stamp is (114, 111), its other tables stay", () => {
+  it("a 109 file, with no column, is migrated: the column is added, the stamp is (112, 111), its other tables stay", () => {
     const path = file109();
     const before = openSqliteDatabase(path);
     expect([stampOf(before), minReaderOf(before)]).toEqual([109, 109]);
@@ -86,16 +86,16 @@ describe("#1617 AC3: the stamp carries min_reader_version", () => {
 
     const connection = connectionTo(path);
 
-    expect(stampsOf(path)).toEqual({ version: 114, min_reader_version: 111 });
+    expect(stampsOf(path)).toEqual({ version: 112, min_reader_version: 111 });
     expect(connection.columnsOf("agboss_tree_fences")).toContain("pending_steer");
     connection.onDestroy();
     expect(stampsOf(path)).toEqual({
-      version: 114,
+      version: 112,
       min_reader_version: 111,
     });
   });
 
-  it("a file the 0.1.2 baseline wrote (107) ends at (114, 111) too", () => {
+  it("a file the 0.1.2 baseline wrote (107) ends at (112, 111) too", () => {
     const path = file109();
     const old = openSqliteDatabase(path);
     old.prepare("UPDATE agboss_schema SET version = 107 WHERE id = 1").run();
@@ -103,45 +103,45 @@ describe("#1617 AC3: the stamp carries min_reader_version", () => {
 
     connectionTo(path).onDestroy();
 
-    expect(stampsOf(path)).toEqual({ version: 114, min_reader_version: 111 });
+    expect(stampsOf(path)).toEqual({ version: 112, min_reader_version: 111 });
   });
 });
 
 describe("#1617 AC3: a newer file an N-1 build reads", () => {
-  it.each([109, 111, 114])(
-    "a file at 115 whose min reader is %i opens as it is: no stamp written, its own table kept",
+  it.each([109, 111, 112])(
+    "a file at 113 whose min reader is %i opens as it is: no stamp written, its own table kept",
     (minReader) => {
-      const path = laterFile(115, minReader);
+      const path = laterFile(113, minReader);
 
       const connection = connectionTo(path);
 
       expect(connection.columnsOf("later_only")).toEqual(["id"]);
       connection.onDestroy();
-      expect(stampsOf(path)).toEqual({ version: 115, min_reader_version: minReader });
+      expect(stampsOf(path)).toEqual({ version: 113, min_reader_version: minReader });
     },
   );
 
-  it("a file at 115 whose min reader is 115 is refused with the versions, and left untouched", () => {
-    const path = laterFile(115, 115);
+  it("a file at 113 whose min reader is 113 is refused with the versions, and left untouched", () => {
+    const path = laterFile(113, 113);
 
     const caught = refusal(path);
 
     expect(caught).toBeInstanceOf(StoreError.SchemaTooNew);
-    expect(caught).toMatchObject({ applied: 115, expected: 114, store: "sqlite" });
-    expect(stampsOf(path)).toEqual({ version: 115, min_reader_version: 115 });
+    expect(caught).toMatchObject({ applied: 113, expected: 112, store: "sqlite" });
+    expect(stampsOf(path)).toEqual({ version: 113, min_reader_version: 113 });
   });
 
-  it("a file at 115 whose min reader is the build's own 114 + 1 is refused, at 114 it is read (the boundary)", () => {
-    expect(refusal(laterFile(115, SQLITE_SCHEMA_VERSION + 1))).toBeInstanceOf(
+  it("a file at 113 whose min reader is the build's own 112 + 1 is refused, at 112 it is read (the boundary)", () => {
+    expect(refusal(laterFile(113, SQLITE_SCHEMA_VERSION + 1))).toBeInstanceOf(
       StoreError.SchemaTooNew,
     );
-    expect(refusal(laterFile(115, SQLITE_SCHEMA_VERSION))).toBeUndefined();
+    expect(refusal(laterFile(113, SQLITE_SCHEMA_VERSION))).toBeUndefined();
   });
 
   it("a file above this build's with no column (a build before 110) is read as its own stamp: refused", () => {
     const path = file109();
     const old = openSqliteDatabase(path);
-    old.prepare("UPDATE agboss_schema SET version = 115 WHERE id = 1").run();
+    old.prepare("UPDATE agboss_schema SET version = 113 WHERE id = 1").run();
     old.close();
 
     expect(refusal(path)).toBeInstanceOf(StoreError.SchemaTooNew);

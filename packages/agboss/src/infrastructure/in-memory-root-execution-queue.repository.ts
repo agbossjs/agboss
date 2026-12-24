@@ -17,6 +17,7 @@ import {
   expiredDroppedIn,
   openOfThreadIn,
   releasedKeyIn,
+  releasedPinsIn,
   withdrawnRootIn,
 } from "./in-memory-root-queue-ops.js";
 import type { CodecBlocked, RootClaimCodecs, RootClaimEligibility } from "./root-claim.js";
@@ -166,17 +167,7 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
   }
 
   releasePinnedBuildForExperiment(experimentId: string): Promise<number> {
-    return stepOf(() => {
-      let count = 0;
-      for (const [key, root] of [...this.database.rootQueue]) {
-        if (root.experimentId !== experimentId || root.status !== ExecutionRecordStatus.Queued)
-          continue;
-        count += 1;
-        if (root.isShadowDryRun === true) this.database.rootQueue.delete(key);
-        else this.database.rootQueue.set(key, { ...root, targetBuildId: undefined });
-      }
-      return count;
-    });
+    return stepOf(() => releasedPinsIn(this.database, experimentId));
   }
 
   findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage> {

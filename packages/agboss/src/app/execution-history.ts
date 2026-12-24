@@ -1,7 +1,7 @@
 import { historyInputOf } from "../pii/final-output-mask.js";
 import { errorRecordOf } from "../core/error-record.js";
-import { CostReport, type UsageRecord } from "../finops/usage.js";
-import { compensationRecordsOf, type CompensationRecord } from "../flow/compensation.js";
+import { CostReport } from "../finops/usage.js";
+import { compensationRecordsOf } from "../flow/compensation.js";
 import { withChildPauses } from "../flow/runtime/child-records.js";
 import type { ExecutionStateType } from "../flow/runtime/state.js";
 import { maskedOwnRecords } from "../flow/runtime/child-own.js";

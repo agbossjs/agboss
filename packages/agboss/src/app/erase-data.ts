@@ -160,7 +160,7 @@ async function lookedAt(
   }
   let isTaken = false;
   try {
-    const status = await resumed(surface, job);
+    const status = await resumed({ ...surface, onLateFailure: state.onFailure }, job);
     isTaken = status !== EraseStatus.Running;
     if (status === EraseStatus.BlockedByUndo)
       await state.onLeft?.(job, { reason: WakeRefusalReason.Blocked });

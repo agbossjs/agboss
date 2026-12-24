@@ -76,7 +76,7 @@ export class SharedCheckpointSaver extends MemorySaver {
 
 /** The arguments of a pause store's method: what the shared store hands on unchanged. */
 type Args<K extends keyof PausedExecutionRepository> = Parameters<
-  Required<PausedExecutionRepository>[K]
+  NonNullable<PausedExecutionRepository[K]>
 >;
 
 @Injectable()

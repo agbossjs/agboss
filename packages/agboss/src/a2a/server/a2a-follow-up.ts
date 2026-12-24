@@ -1,5 +1,6 @@
 import type { Message } from "@a2a-js/sdk";
 import { DurableExecutionStatus } from "../../app/execution-control.js";
+import { ExecutionError } from "../../core/error-families/run-errors.js";
 import { isIngressApp } from "../a2a-caller.js";
 import type { ResumeRequest } from "../../app/types.js";
 import {
@@ -156,6 +157,19 @@ async function followedTask(
   return task;
 }
 
+/** The message kept before, or `undefined`: this call kept it. A task erased since it was read is no more (#1471). */
+async function acceptedOnce(
+  parts: A2AServerParts,
+  record: A2AMessageRecord,
+): Promise<A2AMessageRecord | undefined> {
+  try {
+    return await parts.tasks.saveMessageIfAbsent(record);
+  } catch (error) {
+    if (error instanceof ExecutionError.Erased) throw taskNotFound();
+    throw error;
+  }
+}
+
 /** The task a follow-up answers, its answer accepted (or a resend's kept outcome replayed). */
 export async function followedUpTask(
   parts: A2AServerParts,
@@ -177,7 +191,7 @@ export async function followedUpTask(
     taskId: task.taskId,
     savedAt: parts.clock.now(),
   };
-  const kept = await parts.tasks.saveMessageIfAbsent(record);
+  const kept = await acceptedOnce(parts, record);
   const replay = kept === undefined ? undefined : await replayed(parts, task, kept, requestHash);
   if (replay !== undefined) return replay;
   const decided = await answered(parts, caller, task, answer, kept !== undefined);

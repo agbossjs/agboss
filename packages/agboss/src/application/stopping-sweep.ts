@@ -17,4 +17,7 @@ export const stoppingOf = (
   wake: (root) => {
     sweep.wake(root);
   },
+  hear: (root) => {
+    sweep.hear(root);
+  },
 });

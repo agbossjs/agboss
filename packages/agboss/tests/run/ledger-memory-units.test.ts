@@ -36,6 +36,7 @@ describe("#1303: budgetLeftTokens reflects token budgets", () => {
   const given = (budgetTokensLeft: number) => ({
     tenantId: "tenant-1",
     threadId: "thread-1",
+    rootExecutionId: "run-1",
     isNewThread: false,
     budgetUsd: Number.POSITIVE_INFINITY,
     budgetTokensLeft,
@@ -67,6 +68,7 @@ describe("#1366: memory before a new execution", () => {
   const runOf = (isNewThread: boolean): Record<string, unknown> => ({
     tenantId: "tenant-1",
     threadId: "thread-1",
+    rootExecutionId: "run-1",
     isNewThread,
     budgetUsd: 2,
     budgetTokensLeft: Number.POSITIVE_INFINITY,
@@ -131,6 +133,7 @@ describe("#1661: the window of an active thread, pruned before a new execution",
   const run = {
     tenantId: "tenant-1",
     threadId: "thread-1",
+    rootExecutionId: "run-1",
     isNewThread: false,
     budgetUsd: 2,
     budgetTokensLeft: Number.POSITIVE_INFINITY,

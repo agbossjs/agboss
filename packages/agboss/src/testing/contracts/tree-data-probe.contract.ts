@@ -9,6 +9,7 @@ import { SUBJECTS, type ErasureContractTarget } from "./erasure-data.js";
 import { plantAll } from "./erasure-plant.js";
 import { inWorld } from "./erasure-world.js";
 import { lateWriteCases } from "./tree-data-probe-late.cases.js";
+import { sweptThreadCase } from "./tree-data-probe-swept.cases.js";
 import { plantedRowCases } from "./tree-data-probe-rows.cases.js";
 import {
   LONELY_THREAD,
@@ -159,6 +160,7 @@ export const treeDataProbeCases = (target: ErasureContractTarget): readonly Prob
   declaredCase(target),
   plantedCase(target),
   threadAskedCase(target),
+  sweptThreadCase(target),
   ...plantedRowCases(target),
   ...LOCATOR_SELECTIONS.map((selection) => locatorCase(target, selection)),
   ...lateWriteCases(target),

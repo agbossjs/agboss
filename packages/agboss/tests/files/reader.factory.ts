@@ -146,6 +146,14 @@ const agentOptionsOf = (options: ReaderOptions) => ({
     : { excludePiiPolicies: [...options.excludePiiPolicies] }),
 });
 
+/** The application's options a test gives, but its providers and budgets. */
+const applicationOptionsOf = (options: ReaderOptions) => ({
+  ...(options.piiPolicies === undefined ? {} : { piiPolicies: [...options.piiPolicies] }),
+  ...(options.executionContext === undefined ? {} : { executionContext: options.executionContext }),
+  ...(options.storage === undefined ? {} : { storage: options.storage }),
+  ...(options.keepsHistory === true ? { retention: { executionRecords: days(30) } } : {}),
+});
+
 let counter = 0;
 
 /** A reader application, its start and its agent: unique names, one workflow. */
@@ -205,13 +213,8 @@ export function readerApplication(options: ReaderOptions = {}): ReaderApp {
     version: "1.0.0",
     workflows: [ReaderWorkflow],
     providers: options.providers === undefined ? [InMemoryFileRepository] : [...options.providers],
-    ...(options.piiPolicies === undefined ? {} : { piiPolicies: [...options.piiPolicies] }),
-    ...(options.executionContext === undefined
-      ? {}
-      : { executionContext: options.executionContext }),
     budgets: [...(options.budgets ?? TEST_BUDGETS)],
-    ...(options.storage === undefined ? {} : { storage: options.storage }),
-    ...(options.keepsHistory === true ? { retention: { executionRecords: days(30) } } : {}),
+    ...applicationOptionsOf(options),
   })
   class ReaderApplication {}
 

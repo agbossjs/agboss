@@ -22,8 +22,8 @@ import type {
   PauseUntakenResolution,
 } from "./pause-record.js";
 import type { Milliseconds } from "../units/index.js";
+import type { ChildExecutionQueueWatch, OnAnswered, OnWatchLost } from "./answer-watch.js";
 import { PausePollRepository } from "./pause-poll.repository.js";
-import type { DemandQuery } from "./wake-demand.js";
 
 export {
   PauseResolution,
@@ -69,7 +69,11 @@ export abstract class PausedExecutionRepository extends PausePollRepository {
     threadId: string,
   ): Promise<PausedExecution | undefined>;
 
-  /** Keeps a paused execution (one per thread of its `run.tenantId`: a later pause replaces it). */
+  /**
+   * Keeps a paused execution (one per thread of its `run.tenantId`: a later pause replaces it). It throws
+   * `ExecutionError.Erased` (`erasedWriteOf`) and writes nothing once the tree `(run.tenantId, run.runId)` has `erased_at`
+   * (#1471): the fence row seeded, locked by its key alone, then tested, first in the write's own transaction.
+   */
   abstract save(paused: PausedExecution): Promise<void>;
 
   /** Forgets the thread's paused execution (it was resumed to its end, or cancelled). */
@@ -133,6 +137,9 @@ export abstract class PausedExecutionRepository extends PausePollRepository {
    * an answer permitted for the assignees a pause had is never recorded after an in-place reassignment
    * moved it to others (`undefined`, nothing written; the caller re-reads and retries). Absent: unguarded
    * (an answer with no permit to compare against); the core's `app.resume` always sets it.
+   * With `isForWorkers` (`app.enqueueResume`: the caller continues nothing itself) a write that applied also tells every open
+   * `watchAnswered` of the tree, once and only after it committed; a signal that cannot be sent never fails the answer. Without it — the caller continues the tree — nobody is told. A
+   * store without `watchAnswered` ignores it.
    */
   abstract resolveByTenantIdAndPauseId(
     tenantId: string,
@@ -141,7 +148,19 @@ export abstract class PausedExecutionRepository extends PausePollRepository {
     at: Date,
     recipients: PauseRecipients,
     seen?: PauseSeen,
+    isForWorkers?: boolean,
   ): Promise<PauseRecord | undefined>;
+
+  /**
+   * Tells this instance of each answer recorded for the workers (`isForWorkers`) by any instance, in any process (#1614):
+   * `onAnswered` is a hint with the tree's tenant and root execution and nothing else — never the pause's id, which is the
+   * right to answer it, the answer or the person. It is sent once the write that records the answer committed, so
+   * the answer is readable when it arrives. A signal lost costs at most one recovery sweep. A watch that breaks is opened
+   * again by the store itself, which calls `onBroken` once per break: the answers recorded meanwhile are the sweep's. Neither
+   * callback throws. Rejects when it cannot open; the instance asks again at its next sweep. Optional: without it an answer
+   * recorded on another instance waits for the sweep. `StoreCapability.WatchAnswered` declares it.
+   */
+  watchAnswered?(onAnswered: OnAnswered, onBroken?: OnWatchLost): Promise<ChildExecutionQueueWatch>;
 
   /**
    * Atomic: its channel decided at once (`ChannelOutcome.decided`) — the pause goes from `Pending`
@@ -463,14 +482,6 @@ export abstract class PausedExecutionRepository extends PausePollRepository {
 
   /** How many mailboxes wait for delivery (not dead, undelivered) and how many were set aside. */
   abstract countNotices(): Promise<PauseNoticeCounts>;
-  /**
-   * The pauses and notices a live worker would act on at `now` (#786): a pause past its deadline, to remind of, to poll or
-   * to send again, one whose answer no pass took or whose root ended, and a notice due to deliver — each pause once however
-   * many of these it is due for. What waits is not counted: a future time, a claim, the deadline of a held or externally
-   * paused tree, an erased tree. The pauses are read beside their root's record and marks, on the same backend. Optional
-   * until every store has it: `app.readClusterDemand()` refuses a store without it, it never reads 0 for it.
-   */
-  countDueActions?(now: Date, query?: DemandQuery): Promise<number>;
 
   /**
    * Removes the thread's paused run only when its run is `runId` — one statement, so another

@@ -132,7 +132,8 @@ export interface EraseReport {
     readonly actorPseudonym?: string | undefined;
   };
   /**
-   * The execution trees in scope, how many were cancelled live, and — for an owner or a thread — how many trees of
+   * The execution trees in scope; how many of them the request cancelled: every one that had begun and was not erased
+   * before, whether it still ran or was over (a cancel changes nothing of a tree that is over); and — for an owner or a thread — how many trees of
    * the tenant no key and no record ties to the selector (`notSelected`, kept: only a tenant erasure reaches them).
    */
   readonly trees: {
