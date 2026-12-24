@@ -25,7 +25,7 @@ import { queueOf, type WrongPair } from "./wrong-shares.js";
 
 /**
  * Pairs of queues that are wrong in a mark, in what they count or in the retention (#1616, third review): what a store gets right for its
- * roots and wrong for its children, above all. Fixtures of `wrong-queues.test.ts`.
+ * roots and wrong for its children, above all. Fixtures of `wrong-pairs.test.ts`.
  */
 
 /** One step of a queue that a wrong one changes; `run` is the right one's. */

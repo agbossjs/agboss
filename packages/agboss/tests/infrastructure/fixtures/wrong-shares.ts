@@ -29,7 +29,7 @@ import { QueueBalancingStrategy } from "../../../src/models/policies/rate-limit-
 
 /**
  * Pairs of queues that are wrong in what a claim shares: `W`, `V`, the level they belong to, or what a claim put back returns (#1616, third
- * review). Each is the right pair with one step changed around its claim. Fixtures of `wrong-queues.test.ts`.
+ * review). Each is the right pair with one step changed around its claim. Fixtures of `wrong-pairs.test.ts`.
  */
 
 /** A root queue and a child queue of one kind. */
@@ -47,7 +47,9 @@ export interface WrongPair {
 }
 
 /** A row of either queue. */
-type Row = QueuedRootExecution | (QueuedChildExecution & { readonly erased?: undefined });
+type Row =
+  | (QueuedRootExecution & { readonly depth?: undefined })
+  | (QueuedChildExecution & { readonly erased?: undefined });
 
 /** A fair claim about to be made: of which rows, how, and when. */
 interface Claim {
