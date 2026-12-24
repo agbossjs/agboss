@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { EnvRef } from "../environments/env-ref.js";
+import { migratedSqlite } from "./sqlite-migrate.js";
 import { inspectedSqliteSchema } from "./sqlite-schema-report.js";
 import { InMemoryFileRepository } from "../infrastructure/in-memory-file.repository.js";
 import { LocalDiskFileRepository } from "../infrastructure/local-disk-file.repository.js";
@@ -15,6 +16,7 @@ import {
   SqliteExecutionAuditLogRepository,
   SqliteExecutionLeaseRepository,
 } from "../infrastructure/sqlite/sqlite-execution-lease.repository.js";
+import { SqliteScheduleRepository } from "../infrastructure/sqlite/sqlite-schedule.repository.js";
 import { SqliteExecutionStreamRepository } from "../infrastructure/sqlite/sqlite-execution-stream.repository.js";
 import { SqliteExecutionHistoryRepository } from "../infrastructure/sqlite/sqlite-execution-history.repository.js";
 import { SqliteExecutionRecordRepository } from "../infrastructure/sqlite/sqlite-execution-record.repository.js";
@@ -62,6 +64,7 @@ export const SQLITE_STORES = [
   SqliteExecutionAuditLogRepository,
   SqliteOutboundCallRepository,
   SqliteExecutionStreamRepository,
+  SqliteScheduleRepository,
 ] as const;
 
 const sqlite = (
@@ -81,6 +84,7 @@ const sqlite = (
     describes,
     settings: settings as { readonly kind: string },
     inspectSchema: (resolved) => inspectedSqliteSchema(resolved.path),
+    migrate: (resolved, options) => migratedSqlite(resolved.path, options),
     providers: SQLITE_STORES,
     leaseStore: SqliteExecutionLeaseRepository,
     coordinationStores: [

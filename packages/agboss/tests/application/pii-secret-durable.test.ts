@@ -23,7 +23,10 @@ import {
   inline,
   secret,
 } from "../../src/index.js";
-import { days } from "../../src/units/index.js";
+import { A2AAgent, A2AClient } from "../../src/a2a/index.js";
+import { Text } from "../../src/dto/index.js";
+import { Action, PiiAction } from "../../src/index.js";
+import { days, seconds, usd } from "../../src/units/index.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
 import { onStart } from "../helpers/flow.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
@@ -63,6 +66,71 @@ class PlainFinish {}
 })
 class OpenWorkflow {}
 
+class PlainAskDto {
+  @Text({ prompt: "what to charge" })
+  text!: string;
+}
+
+class CardAskDto extends PlainAskDto {
+  @Text({ prompt: "the card number", sensitive: PiiAction.mask() })
+  cardNumber!: string;
+}
+
+class CardReplyDto {
+  @Text({ prompt: "the card's pin", sensitive: PiiAction.mask() })
+  pin!: string;
+}
+
+/** A workflow whose only possible PII surface is the contract of the A2A peer its action calls (#1763). */
+const peerWorkflowOf = (
+  input: typeof PlainAskDto,
+  output: typeof CardReplyDto | typeof PlainAskDto,
+) => {
+  @A2AAgent({
+    name: "durable-desk-agent",
+    url: "http://agent.test",
+    input,
+    output,
+    costPerCall: usd(0),
+  })
+  class DurableDeskAgent extends A2AClient<PlainAskDto, CardReplyDto | PlainAskDto> {}
+
+  @Action({
+    timeout: seconds(30),
+    name: "durable-peer-action",
+    description: "Calls the peer",
+    effect: "at-least-once",
+    reason: "a test double: it is never run",
+    input: { message: WorkflowStartTextDto },
+    deps: [DurableDeskAgent],
+  })
+  class DurablePeerAction {
+    constructor(readonly peer: DurableDeskAgent) {}
+
+    execute(): Promise<void> {
+      return Promise.resolve();
+    }
+  }
+
+  @WorkflowFinish({
+    name: "durable-peer-workflow-finish",
+    description: "Done",
+    output: WorkflowStartTextDto,
+  })
+  class DurablePeerFinish {}
+
+  @Workflow({
+    name: "durable-peer-workflow",
+    version: "1.0.0",
+    runTtl: days(7),
+    historyTtl: Ttl.Forever,
+    providers: [DurableDeskAgent],
+    flow: [onStart(PlainStart).toAction(DurablePeerAction).toFinish(DurablePeerFinish)],
+  })
+  class DurablePeerWorkflow {}
+  return DurablePeerWorkflow;
+};
+
 @PiiPolicy({ name: "mask-only-pii-policy", description: "Masks", rules: [PiiKind.Email.mask()] })
 class MaskOnlyPiiPolicy {}
 
@@ -71,6 +139,8 @@ const storage = (options: { path: string; keyed: boolean }) => {
     driver: SqliteDriver({ path: options.path }),
     auditLogTtl: days(1),
     ledgerEntriesTtl: days(1),
+    // an action that reaches an A2A peer records its calls under the application's idempotency key
+    idempotencySecret: secret("DURABLE_IDEMPOTENCY_SECRET"),
     ...(options.keyed ? { piiSecret: secret("DURABLE_PII_SECRET") } : {}),
   })
   class Storage {}
@@ -144,6 +214,34 @@ describe("#1401: [pii.secret-required] for a durable database", () => {
     );
     expect(text).toContain("DeskMessageDto.author");
     expect(text).toContain("ShopExecutionContext.userId");
+  });
+
+  it("#1763: a sensitive field of an A2A peer's contract, its input or its output, is refused, naming Dto.field", async () => {
+    const unkeyed = storage({ path: FILE, keyed: false });
+    const asked = await refusal(
+      assemble({ storage: unkeyed, workflow: peerWorkflowOf(CardAskDto, PlainAskDto) }),
+    );
+    const answered = await refusal(
+      assemble({ storage: unkeyed, workflow: peerWorkflowOf(PlainAskDto, CardReplyDto) }),
+    );
+
+    expect(asked).toContain("field CardAskDto.cardNumber");
+    expect(answered).toContain("field CardReplyDto.pin");
+    await expect(
+      assemble({
+        storage: storage({ path: FILE, keyed: true }),
+        workflow: peerWorkflowOf(CardAskDto, CardReplyDto),
+      }),
+    ).resolves.toBeDefined();
+  });
+
+  it("#1763: an A2A peer whose contract has no sensitive field needs no piiSecret", async () => {
+    await expect(
+      assemble({
+        storage: storage({ path: FILE, keyed: false }),
+        workflow: peerWorkflowOf(PlainAskDto, PlainAskDto),
+      }),
+    ).resolves.toBeDefined();
   });
 
   it("the same applications with a piiSecret assemble", async () => {

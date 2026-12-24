@@ -112,6 +112,19 @@ const ROOT_QUEUE_BUILD_CASES: readonly ContractCase<RootExecutionQueueRepository
       });
     },
   },
+  {
+    name: "its depth leaves out the queued shadows of an experiment, and their age (#786, #1665)",
+    run: async ({ first }) => {
+      await first.enqueue(
+        root("r-shadow", { isShadowDryRun: true, queuedAt: new Date("2026-01-05T09:00:01Z") }),
+      );
+      expect(await first.countByStatus()).toMatchObject({ queued: 0, oldestQueuedAt: undefined });
+
+      const queuedAt = new Date("2026-01-05T09:00:07Z");
+      await first.enqueue(root("r-live", { isShadowDryRun: false, queuedAt }));
+      expect(await first.countByStatus()).toMatchObject({ queued: 1, oldestQueuedAt: queuedAt });
+    },
+  },
 ];
 
 export const rootQueueBuildCases = (): readonly ContractCase<RootExecutionQueueRepository>[] =>

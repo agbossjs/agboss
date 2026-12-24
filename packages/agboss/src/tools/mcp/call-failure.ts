@@ -16,6 +16,23 @@ export class McpCallRefused extends Error {
 }
 
 /**
+ * The call was not sent: its arguments break the `inputSchema` that the server listed for the tool
+ * (#1843). `differences` are for the model that wrote the arguments; an action reads the tool's name only.
+ */
+export class McpArgumentsRefused extends McpCallRefused {
+  override name = "McpArgumentsRefused";
+
+  constructor(
+    readonly tool: string,
+    differences: readonly string[],
+  ) {
+    super(
+      `the call was not sent: its arguments do not match the inputSchema of ${tool}: ${differences.join("; ")}`,
+    );
+  }
+}
+
+/**
  * The error of a failed call: the abort's reason and the framework's own errors as they are; a call
  * that certainly did not run with the server's words; any other as one that may have run, without
  * them.

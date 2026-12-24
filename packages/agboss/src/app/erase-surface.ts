@@ -35,6 +35,8 @@ export interface EraseSurface {
   /** The application's knowledge bases (`@Rag`): erased by their scope (#1471). */
   readonly rags?: readonly RagTarget[] | undefined;
   readonly clock: Pick<Clock, "now" | "sleep">;
+  /** Told of the end of a tree that failed after the request went on without it (#1863): the recovery sweep's, for the log. */
+  readonly onLateFailure?: ((text: string) => void) | undefined;
   readonly newJobId: () => string;
   /** The key an actor's anonymisation works under (#1471); none: an actor request fails closed. */
   readonly keyring?: ActorKeyring | undefined;

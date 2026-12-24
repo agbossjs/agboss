@@ -3,7 +3,7 @@ import { fileMaskOf } from "../../files/file-mask.js";
 import { contentWithPieces } from "../../files/file-pieces.js";
 import { ModelFileLimit } from "../../files/model-files.js";
 import { NO_FILES, filePiecesOf, type FileTally, type SeenFile } from "../../files/visit-files.js";
-import { billedOnFailure } from "../../finops/charged-call.js";
+import { keepingSpend } from "../../finops/report-to-frame.js";
 import type { UsageRecord } from "../../finops/usage.js";
 import { HumanMessage } from "../../langchain-adapter/messages.js";
 import type { PiiTokenMap } from "../../pii/tokens.js";
@@ -63,34 +63,37 @@ export async function fileMessagesOf(
   const piiMasked: Record<string, string> = {};
   const usage: UsageRecord[] = [];
   const mask = fileMaskOf(loopPoliciesOf(state, deps), state.piiTokens);
-  await billedOnFailure(usage, async () => {
-    for (const call of calls) {
-      const files = state.results[call.callId]?.files;
-      if (files === undefined || runtime === undefined) continue;
-      const first = tally.count + 1;
-      tally = checkedTally(deps, tally, files);
-      const built = await filePiecesOf({
-        runtime,
-        files: files.sources,
-        tally: NO_FILES,
-        cache: state.fileTranscripts,
-        first,
-        pins: files.digests,
-        mask: mask === undefined ? undefined : { ...mask, known: { ...mask.known, ...tokens } },
-        // the copies were made where the tools ran: a call here is one the cache lost, checked and counted too
-        beforeModelCall: () => {
-          deps.budgets.check(state.usage, state.flowPath, loopUsage(state));
-        },
-        tallySpend: (records) => deps.budgets.tally(records, state.flowPath),
-      });
-      usage.push(...built.usage);
-      messages.push(new HumanMessage({ content: contentWithPieces("", built.pieces) }));
-      Object.assign(tokens, built.tokens);
-      for (const text of built.maskedTexts)
-        if (mask !== undefined) piiMasked[mask.maskCacheKeyOf(text)] = text;
-      seen.push(...seenOf(files));
-    }
-  });
+  await keepingSpend(
+    () => usage,
+    async () => {
+      for (const call of calls) {
+        const files = state.results[call.callId]?.files;
+        if (files === undefined || runtime === undefined) continue;
+        const first = tally.count + 1;
+        tally = checkedTally(deps, tally, files);
+        const built = await filePiecesOf({
+          runtime,
+          files: files.sources,
+          tally: NO_FILES,
+          cache: state.fileTranscripts,
+          first,
+          pins: files.digests,
+          mask: mask === undefined ? undefined : { ...mask, known: { ...mask.known, ...tokens } },
+          // the copies were made where the tools ran: a call here is one the cache lost, checked and counted too
+          beforeModelCall: () => {
+            deps.budgets.check(state.usage, state.flowPath, loopUsage(state));
+          },
+          tallySpend: (records) => deps.budgets.tally(records, state.flowPath),
+        });
+        usage.push(...built.usage);
+        messages.push(new HumanMessage({ content: contentWithPieces("", built.pieces) }));
+        Object.assign(tokens, built.tokens);
+        for (const text of built.maskedTexts)
+          if (mask !== undefined) piiMasked[mask.maskCacheKeyOf(text)] = text;
+        seen.push(...seenOf(files));
+      }
+    },
+  );
   return { messages, tally, seen, tokens, piiMasked, usage };
 }
 

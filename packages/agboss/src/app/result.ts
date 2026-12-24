@@ -1,3 +1,4 @@
+import { maskedOwnRecords } from "../flow/runtime/child-own.js";
 import { compensationRecordsOf } from "../flow/compensation.js";
 import { withChildPauses } from "../flow/runtime/child-records.js";
 import type { ExecutionRecord, PauseAnswerRecord } from "../flow/runtime/execution-record.js";
@@ -5,7 +6,9 @@ import type { AgentExecutionDeps } from "../run/types.js";
 import type { AgentExecutionOutput } from "../run/types.js";
 import { ExecutionStatus, type ExecutionOutput } from "./types.js";
 import { AGBossError } from "../core/errors.js";
+import { errorRecordOf } from "../core/error-record.js";
 import type { ComponentRecord } from "../flow/runtime/records.js";
+import { ownValuesHidden, shownEntriesOf, shownErrorOf } from "../pii/known-records.js";
 import { NO_OBSERVABILITY_MASK } from "../pii/observability-mask.js";
 import { maskedEntries, maskedTreeRecordOf, treeMasksFor, type TreeDeps } from "./record-masks.js";
 import { pendingPauseOf, type PendingPause, type WaitingPause } from "../pause/index.js";
@@ -84,11 +87,13 @@ export function runResultOf(
 
 /**
  * The result with its record masked (#120 AC7): the root's own fields by its workflow's
- * observability policies, each child's record by its own chain's (#1150).
+ * observability policies, each child's record by its own chain's (#1150). `given` is what the execution was started with:
+ * its input and its contexts, whose `sensitive` values its texts may quote (#1763).
  */
 export async function maskedRecordOf(
   result: ExecutionOutput,
   deps: TreeDeps | undefined,
+  given?: unknown,
 ): Promise<ExecutionOutput> {
   const { record } = result;
   if (record === undefined) return result;
@@ -96,12 +101,88 @@ export async function maskedRecordOf(
   if (deps === undefined)
     return { ...result, record: (await NO_OBSERVABILITY_MASK.value(record)) as typeof record };
   const masks = treeMasksFor(deps, result.executionId, record.children);
+  const { scope, outdatedValues, compensations, toolCalls, retrievals, steps } = record;
+  const { actionCalls, a2aCalls, lastError } = record;
+  // the `sensitive` values it holds; those of a child were hidden when its error came to this execution
+  const held = [given, result.output, scope, outdatedValues, actionCalls, a2aCalls, toolCalls];
+  const hide = ownValuesHidden(deps, held);
+  // its own data as the history keeps it (#1763), `result.output` as the flow gave it: the sensitive fields of its DTOs
+  // and of its A2A peers' contracts hidden; a child's were when it ended
+  const own = maskedOwnRecords(
+    deps,
+    {
+      scope,
+      outdatedValues,
+      ...(actionCalls === undefined ? {} : { actionCalls }),
+      ...(a2aCalls === undefined ? {} : { a2aCalls }),
+      toolCalls,
+      retrievals,
+      steps,
+    },
+    result.tenantId,
+    hide,
+  );
+  const errors = {
+    compensations: shownEntriesOf(compensations, hide),
+    ...(lastError === undefined ? {} : { lastError: shownErrorOf(lastError, hide) }),
+  };
   // the mask keeps the record's shape: every string masked, nothing else changed; no policies,
   // still no file bytes (#899 §0)
   return {
     ...result,
-    record: await maskedTreeRecordOf(record, masks, result.executionId, "value"),
+    record: await maskedTreeRecordOf(
+      { ...record, ...own, ...errors },
+      masks,
+      result.executionId,
+      "value",
+    ),
   };
+}
+
+/** Tells that a finished pass is reported without a part of its record. */
+const partMissing = (
+  deps: ReportingDeps,
+  result: ExecutionOutput,
+  what: string,
+  error: unknown,
+) => {
+  const { executionId, tenantId } = result;
+  const text = `execution ${executionId} is reported without ${what}: ${errorRecordOf(error).code}`;
+  deps.log?.warn("execution.record-incomplete", text, { executionId, tenantId });
+};
+
+/** The deps of a workflow whose execution is reported, and the log that says what the report lacks. */
+type ReportingDeps = TreeDeps & Pick<AgentExecutionDeps<string>, "pause" | "log">;
+
+/**
+ * The result of a pass that ran, for its caller: its record masked — or left out, when it cannot be: what the pass did is
+ * done, and a rejected call would be made again (#1763).
+ */
+export async function reportedResultOf(
+  result: ExecutionOutput,
+  deps: ReportingDeps,
+  given?: unknown,
+): Promise<ExecutionOutput> {
+  try {
+    return await maskedRecordOf(result, deps, given);
+  } catch (error) {
+    partMissing(deps, result, "its record, which could not be masked", error);
+    const { record, ...rest } = result;
+    return record === undefined ? result : rest;
+  }
+}
+
+/** The result of a tree that rests or ended with who answered its pauses — or without them, when they cannot be read. */
+export async function answeredResultOf(
+  result: ExecutionOutput,
+  deps: ReportingDeps,
+): Promise<ExecutionOutput> {
+  try {
+    return await withPauseAnswers(result, deps);
+  } catch (error) {
+    partMissing(deps, result, "the answers of its pauses", error);
+    return result;
+  }
 }
 
 /**

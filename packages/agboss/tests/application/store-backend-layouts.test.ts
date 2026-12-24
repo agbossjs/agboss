@@ -24,7 +24,7 @@ import {
 } from "../../src/index.js";
 import { ScriptBook } from "../../src/testing/script-book.js";
 import { createScriptedGateway } from "../../src/testing/scripted-gateway.js";
-import { InMemoryChildExecutionQueueRepository } from "../../src/infrastructure/child-execution-queue.repository.js";
+import { InMemoryChildExecutionQueueRepository } from "../../src/infrastructure/in-memory-child-execution-queue.repository.js";
 import { InMemoryRateLimitRepository } from "../../src/infrastructure/rate-limit.repository.js";
 import { logged, RecordingLogger, resetLogged } from "../helpers/log.js";
 import { ReleaseWorkflow } from "../app/fixtures/fence.workflow.js";

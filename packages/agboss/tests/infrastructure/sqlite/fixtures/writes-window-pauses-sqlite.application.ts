@@ -8,6 +8,7 @@ import { RecoveryLog } from "../../fixtures/recovery.workflow.js";
 import {
   isHungPut,
   never,
+  opOf,
   recordWrite,
   pausesWindowWorkflows,
   WindowChannel,
@@ -64,7 +65,7 @@ export class PausesWindowSqliteRecords extends SqliteExecutionRecordRepository {
     expected: ExecutionRecordStatus,
     outcome: TurnOutcome,
   ): Promise<boolean> {
-    const write = { op: "mark" as const, status: outcome.status, instanceId: this.#instanceId };
+    const write = { op: opOf(outcome), status: outcome.status, instanceId: this.#instanceId };
     return recordWrite(write, () => super.completeIfStatus(turnId, expected, outcome));
   }
 }

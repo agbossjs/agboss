@@ -4,6 +4,7 @@ import { TreeGone } from "../../infrastructure/tree-gone.js";
 import { days } from "../../units/index.js";
 import type { ContractCase } from "./define.js";
 import {
+  LEASE,
   TENANT,
   collect,
   endedTree,
@@ -105,6 +106,59 @@ export const LEASE_ENDED_TREE_BOUND_CASES: readonly ContractCase<ExecutionLeaseR
       expect(await goneOf(first, "goes/child")).toBe(TreeGone.Collected);
       expect(await goneOf(first, "stays")).toBeUndefined();
       expect(await first.treeGoneOf({ tenantId: "other", executionId: "goes" })).toBeUndefined();
+    },
+  },
+  {
+    name: "#1689 closeUnusedExecutionId: an id nothing ran under is never taken or claimed again and its fence row is collected past the horizon; a tree that has a lease, and an id that only waits, stay as they are",
+    run: async ({ clock, first, second }: Instances): Promise<void> => {
+      const claim = (executionId: string) =>
+        first.claimExecutionId({
+          ...{ tenantId: TENANT, executionId },
+          ...{ ownerId: "one-owner", threadId: `thread-of-${executionId}` },
+        });
+      await claim("unused");
+      await claim("taken");
+      const lease = await first.acquire(TENANT, "taken", LEASE);
+      if (lease === undefined) throw new Error("the free tree is taken");
+
+      for (const executionId of ["unused", "taken", "never-claimed"])
+        await second.closeUnusedExecutionId?.({ tenantId: TENANT, executionId });
+
+      expect(await first.renew(lease, LEASE)).toBeDefined();
+      const free = () => Promise.resolve(false);
+      // not due yet: it counts as ended now
+      expect(await collect(first, clock.now(), 10, free)).toEqual([]);
+      await first.release(lease);
+      await claim("waiting");
+      await clock.advance(days(1));
+      // the question says that nothing ran under the closed id; one that was only claimed waits, and is not asked about
+      const asked: [string, boolean][] = [];
+      const again = await second.acquire(TENANT, "taken", LEASE);
+      if (again === undefined) throw new Error("a tree that ran is taken again");
+      expect(again.token).toBe(lease.token + 1);
+      await second.release(again);
+      await clock.advance(days(1));
+      const gone = rootsOf(
+        await collect(first, clock.now(), 10, (tree) => {
+          asked.push([tree.rootExecutionId, tree.isUnused === true]);
+          return free();
+        }),
+      );
+      if (first.keepsFenceRows === undefined) {
+        expect(asked).toEqual([["unused", true]]);
+        expect(gone, "a store that collects closes unused ids").toEqual(["unused"]);
+        expect(await second.acquire(TENANT, "unused", LEASE)).toBeUndefined();
+        // a tree that ran is never called unused, not even one that ran once
+        await second.deleteEndedTreeMetadataBefore(clock.now(), 10, () => Promise.resolve(true));
+        await clock.advance(days(1));
+        const ran: (boolean | undefined)[] = [];
+        await collect(first, clock.now(), 10, (tree) => {
+          ran.push(tree.isUnused === true);
+          return Promise.resolve(true);
+        });
+        expect(ran).toEqual([false]);
+      }
+      expect(await claim("unused")).toBe(false);
     },
   },
 ];

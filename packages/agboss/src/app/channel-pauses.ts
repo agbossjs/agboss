@@ -27,6 +27,11 @@ export interface ChannelPauseQuery extends PageQuery {
   /** The open pauses whose message this is, compared exactly. More than one: answer none. */
   readonly externalRef?: string;
   /**
+   * With `externalRef`: the closed ones too. For a person who answered the card itself just after it closed, once no open pause was
+   * found: tell them so, and never tell it to people who only talk below it.
+   */
+  readonly anyStatus?: true;
+  /**
    * Only this tenant's. An application with a `tenantContext` needs it, or `allTenants`
    * (`ValidationError.TenantRequired`); one without has a single tenant.
    */
@@ -99,6 +104,15 @@ function tenantOf(
 
 type Tenant = ReturnType<typeof tenantOf>;
 
+/** The statuses a query selects: any for a named pause, or for a card when it asks for that; else the open ones. */
+function statusOf({ pauseId, externalRef, anyStatus }: ChannelPauseQuery): {
+  readonly status?: readonly PauseStatus[];
+} {
+  if (anyStatus !== undefined && externalRef === undefined)
+    throw refused("anyStatus", "name the message (externalRef) whose closed pauses are looked for");
+  return pauseId === undefined && anyStatus !== true ? {} : { status: ANY_STATUS };
+}
+
 /**
  * An event that finds nothing by the listener's channel may be about a pause of a channel that was renamed: throws for an open one
  * whose channel this build has not, so the answer is not dropped in silence. Another channel's of this build stays unfound.
@@ -136,9 +150,9 @@ export async function findChannelPauses(
   const tenant = tenantOf(query, seam.hasTenantContext);
   const { cursor, limit, channel, externalRef, pauseId } = query;
   const page = await pausePageIn(pauses, {
-    ...definedFields({ cursor, limit, channel, externalRef }),
+    ...definedFields({ cursor, limit, channel, externalRef, pauseId }),
     ...tenant,
-    ...(pauseId === undefined ? {} : { pauseId, status: ANY_STATUS }),
+    ...statusOf(query),
   });
   if (page.pauses.length === 0) await assertNotGone(seam, query, tenant);
   const items = page.pauses.map(foundOf);

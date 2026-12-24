@@ -26,6 +26,7 @@ describe("limitFieldsOf", () => {
             erasureLookTimeout: seconds(3),
             maxErasureRetryPause: hours(1),
             maxConcurrentSteps: 3,
+            maxAnswerTakes: 4,
           },
         }),
       ),
@@ -35,6 +36,7 @@ describe("limitFieldsOf", () => {
       erasureLookTimeout: seconds(3),
       maxErasureRetryPause: hours(1),
       maxConcurrentSteps: 3,
+      maxAnswerTakes: 4,
     });
   });
 });

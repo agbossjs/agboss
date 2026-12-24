@@ -19,6 +19,8 @@ import {
   type CredentialFetch,
 } from "./credential-fetch.js";
 import { readTokenFile } from "./token-file.js";
+import { lastLinkOf } from "./credentials-unavailable.js";
+import type { FrameworkLog } from "../infrastructure/logger.js";
 import { RefreshingCache, type Fresh } from "./refreshing-cache.js";
 
 /**
@@ -36,6 +38,8 @@ import { RefreshingCache, type Fresh } from "./refreshing-cache.js";
 export type ResolvedAwsAuth =
   | {
       readonly kind: "iam";
+      /** The driver's `auth` was left out: `AwsAuth.iam()` by default (review 0.1.4 M-5). */
+      readonly defaulted?: true | undefined;
       readonly roleArn?: string | undefined;
       readonly externalId?: string | undefined;
       readonly roleSessionName?: string | undefined;
@@ -47,6 +51,7 @@ export type ResolvedAwsAuth =
   | {
       readonly kind: "credentials";
       readonly keys: AwsTemporaryCredentials;
+      readonly defaulted?: undefined;
       /** Keys given are used as they are: no role is assumed over them. */
       readonly roleArn?: undefined;
       readonly externalId?: undefined;
@@ -68,6 +73,8 @@ export interface AwsCredentialSourceOptions {
    */
   readonly fetch: typeof fetch;
   readonly clock?: Clock | undefined;
+  /** The framework's log: where having no credentials at all is said, once (review 0.1.4 M-5). */
+  readonly log?: FrameworkLog | undefined;
   /** Reads a token file (`token-file.ts` by default). */
   readonly readFile?: ((path: string, setting: string) => Promise<string>) | undefined;
 }
@@ -94,6 +101,10 @@ export function stsEndpointOf(region: string): string {
   if (!isRegionName(region)) throw refused("the region is not a region name (us-east-1)");
   return `https://${awsHostOf("sts", region)}/`;
 }
+
+/** What to set when there are no credentials at all (review 0.1.4 M-5). */
+const ADVICE =
+  "set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, give the driver AwsAuth.credentials(...), or AwsAuth.iam() on a cloud host";
 
 const isSet = (value: string | undefined): value is string => value !== undefined && value !== "";
 
@@ -195,7 +206,9 @@ export class AwsCredentialSource {
       throw refused("AWS_WEB_IDENTITY_TOKEN_FILE is set without AWS_ROLE_ARN");
     if (isSet(env.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI))
       return this.#fresh(await ecsCredentials(io, env.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI));
-    return this.#fresh(await instanceCredentials(io));
+    const { auth, log } = this.#options;
+    const end = { defaulted: auth.defaulted === true, environment: env, log, advice: ADVICE };
+    return this.#fresh(await lastLinkOf(() => instanceCredentials(io), end));
   }
 
   /** IRSA: the projected service-account token for the role's, one unsigned call to STS. */

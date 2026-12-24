@@ -52,7 +52,7 @@ export function dbErrorOf(error: unknown): unknown {
     return new CliError("compatibility", "db.schema-too-new", error.message);
   if (error instanceof StoreError && error.kind === StoreErrorKind.LiveLeases)
     return new CliError("conflict", "store.live-leases", error.message, {
-      hint: "stop the instances, or pass --allow-live-leases",
+      hint: "wait about 30 s and try again; if they stay live, stop the instances; pass --allow-live-leases only when none runs",
     });
   if (error instanceof AGBossError || error instanceof CliError) return error;
   return new CliError(

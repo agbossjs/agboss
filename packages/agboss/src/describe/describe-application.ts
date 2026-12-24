@@ -5,6 +5,7 @@ import { applicationLines, describedApplicationOf } from "./application.js";
 import { channelLines } from "./channels.js";
 import { describeWorkflow } from "./describe-workflow.js";
 import { childSourcesIn } from "../run/versions.js";
+import { scheduleLines } from "./schedules.js";
 import { treeLines } from "./tree.js";
 
 /**
@@ -22,6 +23,8 @@ export interface ApplicationDescription {
   readonly source?: string;
   /** The profile every workflow is assembled with (`base` = none). */
   readonly profile?: string;
+  /** When each schedule fires next, by its name (`scheduleTimesOf`); left out: the text says only how they are declared. */
+  readonly scheduleTimes?: ReadonlyMap<string, string>;
 }
 
 /** The application's description, line by line. */
@@ -38,6 +41,7 @@ export function describeAssembledApplication(
     ...channelLines(assembled),
     ...a2aAgentLines(assembled),
     ...secretLines(assembled),
+    ...scheduleLines(described.schedules ?? [], description.scheduleTimes),
     ...assembled.workflows.flatMap((workflow) => [
       "",
       ...describeWorkflow(

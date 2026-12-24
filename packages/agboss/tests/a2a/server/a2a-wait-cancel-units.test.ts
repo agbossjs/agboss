@@ -113,7 +113,7 @@ describe("#824: a wait's read after the task's next change", () => {
 });
 
 describe("#824: CancelTask", () => {
-  it("a task not started is fenced and CANCELED at once, its tree never asked", async () => {
+  it("a task not started is fenced, its tree marked cancelled (#1609), and CANCELED at once", async () => {
     const tasks = newTasks();
     await savedTask(tasks);
     const script = scriptOf();
@@ -121,7 +121,7 @@ describe("#824: CancelTask", () => {
     const canceled = await canceledTask(unitParts(script, tasks), callerOf(), "task-1");
 
     expect(canceled.status).toEqual({ state: A2ATaskState.Cancelled, pendingPauses: [] });
-    expect(script.calls).toEqual(["claim task-1"]);
+    expect(script.calls).toEqual(["claim task-1", "cancel task-1 dana"]);
   });
 
   it("a task not started whose id a start kept first: its tree's cancel, read at once", async () => {

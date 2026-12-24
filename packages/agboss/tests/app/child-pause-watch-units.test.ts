@@ -5,6 +5,7 @@
  * starts none (and escalates on the next look when the pause does); no pause, another tree's pause, a
  * pause lifted before the look and a store that does not answer leave the child running.
  */
+import { HoldReason } from "../../src/infrastructure/execution-hold.js";
 import { describe, expect, it, vi } from "vitest";
 import { executionLeasesOf } from "../../src/app/execution-leases.js";
 import { InterruptMode } from "../../src/app/interrupt-types.js";
@@ -75,6 +76,20 @@ describe("#1341c: a claimed child under its tree's pause", () => {
     await watch;
 
     expect(stop.signal.aborted).toBe(true);
+    expect(stop.signal.reason).toBeInstanceOf(ExecutionPausedError);
+    expect(lease.stopAfterStep).not.toHaveBeenCalled();
+  });
+
+  it("#1763 the framework's hold of its tree aborts the child as an Immediate pause does", async () => {
+    const { clock, leases, stop, lease, watching } = setup();
+    const watch = watching();
+    await leases.raiseFrameworkHold(ROOT, {
+      reason: HoldReason.CheckpointUnreadable,
+      heldByBuildId: "build-1",
+    });
+    await clock.advance(seconds(10));
+    await watch;
+
     expect(stop.signal.reason).toBeInstanceOf(ExecutionPausedError);
     expect(lease.stopAfterStep).not.toHaveBeenCalled();
   });

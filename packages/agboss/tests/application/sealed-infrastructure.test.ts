@@ -17,8 +17,18 @@ import type { Infrastructure } from "../../src/infrastructure/contracts.js";
 import { PayloadCodec } from "../../src/storage/payload-codec.js";
 import { Compression } from "../../src/storage/zlib-codecs.js";
 
+/** An outbound call as its store holds it: what `findByKey` gives. */
+const stored = { tenantId: "t", rootExecutionId: "r", name: "charge", request: "" };
+const outboundCalls = asFixture<Infrastructure["outboundCalls"]>({
+  saveIfAbsent: (_key: unknown, intent: { readonly request: string }) => {
+    stored.request = intent.request;
+    return Promise.resolve(true);
+  },
+  findByKey: () => Promise.resolve({ ...stored }),
+});
 const infrastructure = asFixture<Infrastructure>({
   checkpointer: new MemorySaver(),
+  outboundCalls,
   other: "kept",
 });
 const assembledWith = (
@@ -141,5 +151,34 @@ describe("#1401: sealedInfrastructureOf", () => {
     expect(infrastructure.steerSeal).toBeUndefined();
     expect(asFixture<{ other: string }>(out).other).toBe("kept");
     expect(infrastructure.checkpointer).toBeInstanceOf(MemorySaver);
+  });
+
+  it("#1763: the outbound calls' store seals under the same keys, and refuses a sealed call when nothing is sealed any more", async () => {
+    const site = { tenantId: "t", rootExecutionId: "r", name: "charge" };
+    const saved = async (out: Infrastructure) =>
+      out.outboundCalls.saveIfAbsent(site as never, { ...site, request: "card-1" } as never);
+    const read = async (out: Infrastructure) => out.outboundCalls.findByKey(site as never);
+    const under = (key: string, previousKey?: string) =>
+      sealedInfrastructureOf(
+        infrastructure,
+        { key, isInstanceKey: false, ...(previousKey === undefined ? {} : { previousKey }) },
+        assembledWith("secret"),
+      );
+    const unsealing = sealedInfrastructureOf(
+      infrastructure,
+      { key: "k", isInstanceKey: false },
+      assembledWith(undefined),
+    );
+
+    await saved(under("k"));
+    expect(stored.request).not.toContain("card-1");
+    expect((await read(under("k")))?.request).toBe("card-1");
+    expect((await read(under("next", "k")))?.request).toBe("card-1");
+    await expect(read(under("next"))).rejects.toThrow("could not be unsealed");
+    await expect(read(unsealing)).rejects.toThrow("could not be unsealed");
+
+    await saved(unsealing);
+    expect(stored.request).toBe("card-1");
+    expect((await read(unsealing))?.request).toBe("card-1");
   });
 });

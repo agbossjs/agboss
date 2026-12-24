@@ -12,8 +12,10 @@ import {
   checkedVectors,
   malformed,
   openAiAnswerOf,
+  openAiTokensOf,
   tooLongRefusalOf,
 } from "../embeddings/embedding-wire.js";
+import { billedEmbedding } from "../embeddings/billed-requests.js";
 import { transportOf, type AzureProtocol } from "./azure-handler.js";
 import type { AzureTransport } from "./azure-transport.js";
 import { connectionEndpointOf, azureRequestOf, deploymentOf } from "./azure-url.js";
@@ -58,20 +60,25 @@ export class AzureEmbeddingsHandler implements ProviderHandler {
       encoding_format: "float",
       dimensions,
     });
-    const response = await this.#transportOf(connection)
-      .post(url, body, signal)
-      .catch((error: unknown) => {
-        throw tooLongRefusalOf(error, DIALECT) ?? error;
-      });
-    const parsed = parsedJson(
-      await textWithin(response, MOST_ANSWER_BYTES, `${DIALECT}: the embeddings API`),
-    );
-    if (parsed === NOT_JSON) throw malformed(DIALECT, "an answer that is no JSON");
-    const answer = openAiAnswerOf(parsed, texts, DIALECT);
-    return {
-      ...answer,
-      vectors: checkedVectors(answer.vectors, { texts: texts.length, dimensions }, DIALECT),
-    };
+    return billedEmbedding(async (billed) => {
+      const response = await this.#transportOf(connection)
+        .post(url, body, signal)
+        .catch((error: unknown) => {
+          const call = { dialect: DIALECT, provider: connection.provider, model };
+          throw tooLongRefusalOf(error, call) ?? error;
+        });
+      billed.answered(response, texts);
+      const parsed = parsedJson(
+        await textWithin(response, MOST_ANSWER_BYTES, `${DIALECT}: the embeddings API`),
+      );
+      if (parsed === NOT_JSON) throw malformed(DIALECT, "an answer that is no JSON");
+      billed.counted(openAiTokensOf(parsed));
+      const answer = openAiAnswerOf(parsed, texts, DIALECT);
+      return {
+        ...answer,
+        vectors: checkedVectors(answer.vectors, { texts: texts.length, dimensions }, DIALECT),
+      };
+    });
   }
 
   #transportOf(connection: ProviderConnection): AzureTransport {

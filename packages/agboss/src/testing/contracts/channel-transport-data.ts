@@ -22,7 +22,7 @@ import type { VirtualClock } from "../clock.js";
  * What a transport's listener and poller call on the application — an application of `createApp` is one, tenanted or
  * not (`AnyTenantApp` too): a transport takes this type, so the contract's fake application fits it as well. The pause a button
  * or a comment names, its tenant and its message are looked up with `findChannelPauses(app, …)`, and the start of a listener is
- * checked with `assertTakesChannelAnswers(app)`, both of `@agboss/core/channel-transport` (#1520).
+ * checked with `assertTakesChannelAnswers(app, { isTenantNamed })`, both of `@agboss/core/channel-transport` (#1520).
  */
 export interface ChannelTransportApp {
   /**
@@ -154,6 +154,11 @@ export interface ChannelTransportContext {
    * `findChannelPauses(app, { channel, … })`.
    */
   readonly channel: string;
+  /**
+   * Whether the harness gives its listener and its NAT-free mode a tenant to look in, or `allTenants: true`. `false` in one case:
+   * give neither, and the transport must not start (`assertTakesChannelAnswers`), for the application has many.
+   */
+  readonly isTenantNamed: boolean;
 }
 
 /** One case's transport over its fake vendor. */
@@ -223,6 +228,14 @@ export interface ChannelTransportTarget {
    * (GitHub): its replays are refused by their delivery id instead.
    */
   readonly replayWindow?: Milliseconds;
+  /**
+   * The vendor delivers a failed webhook again only when somebody asks it to (GitHub), or never (a Slack click). The webhook still
+   * answers a 5xx, which the vendor lists as failed, and the person is told at once, in one text, that nobody knows whether the
+   * answer was saved: nobody tries again for them. Absent: the vendor repeats it, and a failure that may pass is told to nobody.
+   * A transport with both kinds (Slack's events and clicks) runs the contract once for each, and chooses its text by the kind of
+   * the delivery, not by the vendor.
+   */
+  readonly neverRedelivers?: true;
   /**
    * The header that carries the webhook's shared secret (Telegram's `X-Telegram-Bot-Api-Secret-Token`) for a vendor that
    * signs nothing: its `webhookRequest` carries it, a request missing it or with another value is refused with 401 before

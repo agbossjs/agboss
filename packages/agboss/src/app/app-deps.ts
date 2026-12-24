@@ -3,12 +3,11 @@ import type { SteerSeam } from "../graph/agent-loop/steer-seam.js";
 import type { BudgetListing } from "./budget-listing.js";
 
 export type { BudgetListing } from "./budget-listing.js";
-import { buildDepsOf, type OwnBuild } from "./own-build.js";
+import { buildDepsOf, hashedProvidersOf, type OwnBuild } from "./own-build.js";
 import type { ExecutionRole } from "./execution-role.js";
 import { runPartsOf } from "./run-parts.js";
 import type { MeterProvider, TracerProvider } from "@opentelemetry/api";
 import type { BuildDrift } from "../turns/index.js";
-import { withChainedChildren } from "./pii-chain.js";
 import { type AssembledWorkflow } from "../workflow.js";
 import { historySourcesOf } from "./history-sources.js";
 import { redactorValuesViolations } from "../files/redactor-rules.js";
@@ -53,11 +52,12 @@ import {
   observedBy,
   treeDepsOf,
 } from "./app-deps-parts.js";
-import { tracingFor } from "./tracing-for.js";
+import { toldTreeOf } from "./tracing-for.js";
 import { ownNoticesOf } from "./own-notices.js";
 import { startedOwn } from "./own-start.js";
 import { historyKeeperOf, type ExecutionHistoryKeeper } from "./execution-history.js";
 import { piiFor } from "./pii-parts.js";
+import type { TreeRules } from "../pii/tree-rules.js";
 
 import type { ApplicationPiiKey } from "../application/application-pii.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
@@ -84,6 +84,8 @@ export interface AppDeps extends AgentExecutionDeps<string> {
   /** The application's log (its `Logger`, stamped by its clock). */
   readonly log: FrameworkLog;
   readonly evaluation: EvalDeps;
+  /** What hides the `sensitive` fields of the workflow's tree in what is told outside its records (#1763). */
+  readonly treeRules: TreeRules;
   /** Startup warnings, e.g. a config changed without a version bump. */
   readonly warnings: readonly string[];
   /**
@@ -233,20 +235,6 @@ export interface WorkflowDepsParts {
  * the components' `onInit` → `onStart` run at the end (a failing one stops the start, MCP and
  * tracing are closed); with it the application runs them once for all its workflows.
  */
-/** What of the application's providers is in `configHash`: transport providers (#385), its own file redactor and transcriber (#1269); and its reply interpreters' instructions (#1347c). */
-const hashedProvidersOf = (
-  bundle: AssembledWorkflow,
-): Pick<
-  AppDeps,
-  "modelProviders" | "ownFileRedactor" | "ownFileTranscriber" | "replyInterpreters" | "rerankers"
-> => ({
-  modelProviders: bundle.modelProviders,
-  replyInterpreters: bundle.replyInterpreters,
-  rerankers: bundle.rerankers,
-  ownFileRedactor: bundle.ownFileRedactor,
-  ownFileTranscriber: bundle.ownFileTranscriber,
-});
-
 export async function createWorkflowDeps(
   bundle: AssembledWorkflow,
   options: BuildOptions,
@@ -263,10 +251,10 @@ export async function createWorkflowDeps(
   const services = servicesFor(bundle, gateway, contexts, lifecycle.options, pricing, clock);
   const { tools, config } = await startedModels(bundle, started, services, lifecycle);
   const connect = options.connectMcp ?? connectConfigured(options.transport);
-  const mcp = await connect(bundle, config, env, mcpIdentityOf(contexts));
+  const mcp = await connect(bundle, config, env, mcpIdentityOf(contexts, parts.infrastructure));
   throwIfViolated(redactorValuesViolations(bundle, config, contexts));
   const pii = piiFor(bundle, config, { gateway, pricing, services, contexts, env }, parts);
-  const tracing = await tracingFor(options, pii.observability, config.name, parts);
+  const { chained, ...told } = await toldTreeOf(options, bundle, { config, contexts, pii }, parts);
   const { components, budgets } = await componentsAndBudgetsOf(bundle, services, parts);
   const own = ownNoticesOf(parts.notices);
   const deps = {
@@ -286,17 +274,17 @@ export async function createWorkflowDeps(
     ...optionalPartsOf(parts),
     turns,
     evaluation: evaluationFor({ turns, budgets }, evalGateway ?? gateway, pricing),
-    tracing,
+    ...told,
     contexts,
     ...runPartsOf(parts.infrastructure),
     replies: repliesFor(bundle, config, gateway, pricing, components.container),
     ...observedBy(parts.observer, parts.infrastructure, pii.observability),
-    ...treeDepsOf(parts.infrastructure, withChainedChildren(parts, pii)), // #1150
+    ...treeDepsOf(parts.infrastructure, chained),
     ...historyKeeperOf(historySourcesOf(parts, bundle), { clock, contexts, pii, answers: turns }),
-    close: closeOf(parts.created === undefined ? lifecycle.created : undefined, mcp, tracing),
+    close: closeOf(parts.created === undefined ? lifecycle.created : undefined, mcp, told.tracing),
   };
   // with an application its stores start later: its build registers then (#747, #1465)
-  await startedOwn(parts.created === undefined, lifecycle.created, [mcp, tracing]);
+  await startedOwn(parts.created === undefined, lifecycle.created, [mcp, told.tracing]);
   return own.made({ ...deps, models: models.summary, ...configKeeperOf(deps) });
 }
 

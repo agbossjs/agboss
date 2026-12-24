@@ -38,6 +38,8 @@ const limitsChildAndRouterSpend = () => [
   "src/flow/runtime/limits.ts",
   "src/flow/runtime/child-exit.ts",
   "src/flow/runtime/child-own.ts",
+  // the DTOs a child's and a root's kept records are masked by, an A2A peer's contract included (review-014 B2)
+  "src/pii/record-dtos.ts",
   "src/flow/runtime/runners/router.ts",
 ];
 
@@ -45,6 +47,10 @@ const limitsChildAndRouterSpend = () => [
 const lostPassAndRunSpend = () => [
   "src/flow/runtime/lost-pass-records.ts",
   "src/flow/runtime/node-runner.ts",
+  // what a failed step spent, carried by its error until one state holds it, once (#899)
+  "src/flow/runtime/{carried-scope,carried-spend}.ts",
+  "src/app/history-end.ts",
+  "src/graph/agent-loop/tool-failure.ts",
   "src/run/execute.ts",
   // the failure a run had before an `Immediate` pause aborted it: what it ends with (#1700)
   "src/flow/runtime/run-failure.ts",
@@ -62,6 +68,7 @@ export function cancelStoresShard() {
     mutate: [
       "src/infrastructure/in-memory-database.ts",
       "src/infrastructure/sqlite/sqlite-connection.ts",
+      "src/infrastructure/sqlite/sqlite-required-transaction.ts",
       "src/infrastructure/sqlite/sqlite-lease-schema.ts",
     ],
   };

@@ -4,7 +4,7 @@
  * cancel of a request, the scrub of the write-ahead log and the recovery sweep that finishes what nobody runs.
  */
 import { describe, expect, it, vi } from "vitest";
-import { eraseDataIn, optionsOfJob } from "../../src/app/erase-data.js";
+import { eraseDataIn, optionsOfJob, type ErasureLeft } from "../../src/app/erase-data.js";
 import { cancelErasureIn, erasureStatusIn } from "../../src/app/erase-jobs.js";
 import {
   EMPTY,
@@ -1159,10 +1159,16 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       const broken = new Counting(1, new Error("store down"));
       const surface = backend.surface({ stores: { broken } });
       await backend.leases.openErasure({ jobId: "job-x", selector: tenantScope, options: "{}" });
+      const left: string[][] = [];
       const told: string[] = [];
       const state = {
         failed: new Map(),
         onFailure: (text: string) => told.push(text),
+        // #786: a job that failed is kept as refused, each time it was tried
+        onLeft: ({ jobId }: { readonly jobId: string }, { reason }: ErasureLeft) => {
+          left.push([jobId, reason]);
+          return Promise.resolve();
+        },
       };
       expect(await swept(surface, state)).toBe(0);
       expect(told).toStrictEqual(["recovery could not finish erasure job-x: Error: store down"]);
@@ -1176,6 +1182,10 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       await swept(surface, state);
       expect(broken.calls).toBe(2);
       expect(told).toHaveLength(2);
+      expect(left).toStrictEqual([
+        ["job-x", "failed"],
+        ["job-x", "failed"],
+      ]);
     });
 
     it("asks again past the jobs it is leaving: a failing page never holds the next ones back", async () => {

@@ -9,6 +9,7 @@ import { resolvedServerOf, type Env, type ResolvedMcpServer } from "./resolve.js
 import { withAnswerWatch } from "../../mesh/remote-answer-watch.js";
 import { callFailureOf } from "./call-failure.js";
 import { schemaDifferences } from "./compat.js";
+import { argumentsCheckOf, type ArgumentsCheck } from "./arguments-check.js";
 import { callIdentityOf } from "./call-identity.js";
 import type { McpCaller, McpFacade, McpServerHandle } from "./facade.js";
 import {
@@ -22,6 +23,7 @@ import { outboundMeshOf, type OutboundMesh } from "../../mesh/outbound-mesh.js";
 import { takeRunReport } from "../../mesh/mesh-report.js";
 import { inCall, mcpFetchOf } from "./live-fetch.js";
 import { meshHttpHeaderOf, type OutboundHttpRequest } from "../../mesh/outbound-http.js";
+import type { FrameworkLog } from "../../infrastructure/logger.js";
 import type { ApplicationContext } from "../../flow/context/application-context.js";
 
 /** What a server's handshake says of this application. */
@@ -30,6 +32,8 @@ export interface McpIdentity {
   readonly version: string;
   /** The application's context: its mesh signs the handshakes before any execution runs (#1320). */
   readonly application?: ApplicationContext;
+  /** Where a tool whose arguments cannot be checked is said, once (#1843). */
+  readonly log?: FrameworkLog;
 }
 
 /**
@@ -138,11 +142,12 @@ function withoutMeshError(result: unknown): unknown {
 }
 
 const callerFor =
-  (client: Client, audience: string | undefined): McpCaller =>
+  (client: Client, audience: string | undefined, check: ArgumentsCheck): McpCaller =>
   async (tool, input, signal) => {
     // the wire takes plain JSON: a validated input is a DTO class instance, which the SDK's record
     // check refuses (what is sent is what the bodyHash binds)
     const args = JSON.parse(JSON.stringify(input)) as Record<string, unknown>;
+    check(tool, args);
     // the arguments as sent are what the envelope's bodyHash binds (#398 PR 2), addressed to the
     // server's application when it declares one (PR 3)
     const mesh = outboundMeshOf(JSON.stringify(args), audience);
@@ -199,7 +204,8 @@ export async function connectMcpServers(
       const problems = contractProblems(used, tools);
       if (problems.length > 0)
         throw new McpError.Contract({ message: `MCP contract drift:\n- ${problems.join("\n- ")}` });
-      handle.bind(callerFor(client, config.target?.application), tools);
+      const check = argumentsCheckOf(handle.name, tools, identity.log);
+      handle.bind(callerFor(client, config.target?.application, check), tools);
     }
   } catch (error) {
     await closeAll();

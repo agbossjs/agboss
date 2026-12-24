@@ -1,3 +1,4 @@
+import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { Clock } from "../infrastructure/clock.js";
 import { SecretUnavailableError } from "../environments/secret-runtime.js";
 import { ModelProviderFailureError } from "./transport/failure-error.js";
@@ -31,6 +32,8 @@ export interface ConnectionOptions {
   readonly calls?: ProviderCalls;
   /** The raw HTTP client under retries and breakers. Default: global fetch. */
   readonly send?: ProviderFetch;
+  /** The framework's log: what a driver says once (review 0.1.4 M-5). Absent: nothing is said. */
+  readonly log?: FrameworkLog | undefined;
   /** The application's clock: timeouts, waits between attempts. Default: the system's. */
   readonly clock?: Clock;
 }
@@ -98,6 +101,7 @@ export function connectionOf(
     },
     secretValues: () => sentNow().map((one) => one.value),
     ...(connection.clock === undefined ? {} : { clock: connection.clock }),
+    ...(connection.log === undefined ? {} : { log: connection.log }),
     send,
     // the caller made its headers just now: a wait in the queue or between attempts changes the secret, not what they hold;
     // headers made anew for each attempt hold what is current then

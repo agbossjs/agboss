@@ -170,7 +170,7 @@ async function builtOn(
   const contexts = contextsOf(assembled, options, seams, clock);
   const processEnv = options.processEnv ?? process.env;
   const instanceParts = { clock, contexts, processEnv, onCreate };
-  const { shared, dryRun } = sharedOf(assembled, options, seams, instanceParts);
+  const { shared, dryRun } = await sharedOf(assembled, options, seams, instanceParts);
   const container: ContainerOptions = { ...options.container, application: shared };
   const resolved = resolveInfrastructure(shared, { ...container, onCreate });
   const gated = gatedInfrastructure(resolved, seams.leaseGate);

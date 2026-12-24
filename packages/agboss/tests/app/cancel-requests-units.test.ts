@@ -27,6 +27,11 @@ import { isFencedHolder } from "../../src/app/fenced-holder.js";
 import { pausedErrorOf } from "../../src/app/paused-tree.js";
 
 const ended = vi.hoisted(() => ({ end: vi.fn() }));
+const origins = vi.hoisted(() => ({ read: vi.fn((state: object) => ({ ...state })) }));
+vi.mock("../../src/app/tree-origin.js", () => ({
+  withTreeOrigin: (_deps: unknown, state: object) => Promise.resolve(origins.read(state)),
+}));
+
 vi.mock("../../src/app/ended-tree.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/app/ended-tree.js")>()),
   endedWithoutPass: (...args: unknown[]) => ended.end(...args) as unknown,
@@ -334,8 +339,12 @@ describe("#1356: the sweep of a root with a request", () => {
     const { parts, leases, lease, turns } = partsOf({ keys: [CANCEL_REQUEST_KEY] });
     ended.end.mockResolvedValueOnce({ error: new Error("ended"), isEnded: true });
     turns.byIds.mockResolvedValue([{ status: "failed" }]);
+    origins.read.mockReturnValueOnce({ ...swept, origin: "mesh" });
 
     expect(await endIfCancelled(parts, swept)).toBe(true);
+    // the origin its events carry is read once the lease is held (#1614)
+    expect(origins.read).toHaveBeenCalledAfter(leases.tryHold);
+    expect(ended.end.mock.calls.at(-1)?.[1]).toMatchObject({ origin: "mesh" });
 
     expect(leases.hold).not.toHaveBeenCalled();
     const [tree, take] = firstOf(leases.tryHold.mock.calls);
@@ -350,8 +359,10 @@ describe("#1356: the sweep of a root with a request", () => {
 
   it("it had a request even when its lease was not free: a holder ends it", async () => {
     const { parts } = partsOf({ keys: [CANCEL_REQUEST_KEY], holds: false });
+    origins.read.mockClear();
 
     expect(await endIfCancelled(parts, swept)).toBe(true);
+    expect(origins.read).not.toHaveBeenCalled();
   });
 
   it("with none, nothing is taken", async () => {
@@ -434,7 +445,8 @@ describe("#1356: a cancel of a thread that runs on another instance", () => {
     const { parts, turns, leases, lease } = partsOf();
     turns.lastTurns.mockResolvedValue([turn({})]);
     turns.byIds.mockResolvedValue([turn({ status: "paused" })]);
-    ended.end.mockResolvedValueOnce({ error: new Error("ended"), isEnded: true });
+    // an end as cancelled has the tree's cancelled output
+    ended.end.mockResolvedValueOnce({ error: new Error("ended"), isEnded: true, output: {} });
 
     expect(await remoteCancel(parts, thread, undefined)).toBe(true);
 

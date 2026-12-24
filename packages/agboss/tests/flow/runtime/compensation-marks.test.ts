@@ -20,6 +20,7 @@ import {
   type UnwindMarks,
 } from "../../../src/flow/runtime/compensation/unwinding-marks.js";
 import { bareRecordOf, ComponentKind } from "../../../src/flow/runtime/records.js";
+import { rememberQuoted } from "../../../src/pii/known-records.js";
 import { InMemoryDatabase } from "../../../src/infrastructure/in-memory-database.js";
 import { InMemoryExecutionTreeRepository } from "../../../src/infrastructure/execution-tree.repository.js";
 
@@ -202,4 +203,21 @@ describe("@agboss/compensated/<key>", () => {
       expect(read?.undo?.compensator.schemaHash).toBeUndefined();
     },
   );
+});
+
+describe("#1763: the mark of an undo whose error came from a child", () => {
+  it("keeps none of the child's values: the error rebuilt from it quotes none either", async () => {
+    const thrown = new Error("refused 4111", { cause: new Error("card 4111") });
+    rememberQuoted(thrown, (value) =>
+      typeof value === "string" ? value.replace("4111", "<card-number>") : value,
+    );
+    const marks = marksOf();
+    await markUnwinding(marks, unwindingMarkOf(thrown));
+
+    const mark = await unwindingOf(marks.trees, tree, UNWINDING_KEY);
+    expect(JSON.stringify(mark)).not.toContain("4111");
+    const rebuilt = mark === undefined ? undefined : causeOfMark(mark);
+    expect(rebuilt?.message).toBe("refused <card-number>");
+    expect(errorRecordOf(rebuilt).cause?.message).toBe("card <card-number>");
+  });
 });

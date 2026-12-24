@@ -84,6 +84,11 @@ export async function resumeAgent<TName extends string>(
   const takenPauseIds = new Set(resume.taken.map((pause) => pause.pauseId));
   const run = { ...paused, budgets, spent, takenPauseIds, deadline };
   return continueRun(run, deps, options, async (moving, streaming, record) =>
-    drainRun(await moving.stream(new Command({ resume: resume.values }), streaming), record, spent),
+    drainRun(
+      await moving.stream(new Command({ resume: resume.values }), streaming),
+      record,
+      spent,
+      paused.runId,
+    ),
   );
 }

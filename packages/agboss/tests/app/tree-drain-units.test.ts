@@ -39,7 +39,7 @@ vi.mock("../../src/app/tree-ends.js", () => ({
   passEnded: () => Promise.resolve(),
 }));
 vi.mock("../../src/app/result.js", () => ({
-  withPauseAnswers: (result: unknown) => Promise.resolve(result),
+  answeredResultOf: (result: unknown) => Promise.resolve(result),
 }));
 
 const STATE = { runId: "root-1", threadId: "t-1", tenantId: "acme", startedVersion: "1" };

@@ -3,6 +3,7 @@ import {
   type ErasureJob,
   type ErasureScope,
 } from "../infrastructure/execution-erasure.js";
+import { WakeRefusalReason } from "../infrastructure/wake-refusals.js";
 import type { ErasureLook } from "../infrastructure/erasure-look.js";
 import { StoreError } from "../core/error-families/store-errors.js";
 import { FIRST_RETRY_PAUSE, grownPause, type LeftAlone } from "../infrastructure/record-pauses.js";
@@ -126,6 +127,8 @@ export interface SweepState extends ErasureLook {
   readonly failed: Map<string, LeftAlone>;
   /** The longest it leaves alone a job that failed on a record nobody can read (`maxErasureRetryPause`). */
   readonly maxRetryPause: Milliseconds;
+  /** Called of a job this look leaves unfinished (#786). */
+  readonly onLeft?: ((job: ErasureJob, left: ErasureLeft) => Promise<void>) | undefined;
 }
 
 /**
@@ -138,12 +141,61 @@ function pauseAfter(error: unknown, before: LeftAlone | undefined, state: SweepS
   return grownPause(before, state.maxRetryPause);
 }
 
-/** One job taken and finished; `true` when it is no longer running. */
-async function resumed(surface: EraseSurface, job: ErasureJob): Promise<boolean> {
-  if (job.selector.kind === ErasureKind.Actor)
-    return (await actorJobRun(surface, job)).status !== EraseStatus.Running;
+/** Why a look left a job unfinished. */
+export interface ErasureLeft {
+  readonly reason: WakeRefusalReason;
+  /** The actor is sealed under a key this instance does not hold: one that holds it may finish the job at once. */
+  readonly isKeyMissing?: boolean;
+}
+
+/** Whether an actor's job is sealed, and under no key of this instance; one with no seal is read by nobody. */
+const isKeyMissing = ({ keyring }: EraseSurface, { jobId, sealedActorId }: ErasureJob): boolean =>
+  sealedActorId !== undefined && keyring?.unseal(sealedActorId, jobId) === undefined;
+
+/** One job taken and, when nothing blocks it, finished: how it stands. */
+async function resumed(surface: EraseSurface, job: ErasureJob): Promise<EraseStatus> {
+  if (job.selector.kind === ErasureKind.Actor) return (await actorJobRun(surface, job)).status;
   // one look at the undos, never a wait: the sweep goes on, and a later look finds them drained or their time over
-  return (await jobRun(surface, job, job.selector)).status !== EraseStatus.Running;
+  return (await jobRun(surface, job, job.selector)).status;
+}
+
+/** One look at one job; whether it was taken. A job that fails is told, and left for a while. */
+async function lookedAt(
+  surface: EraseSurface,
+  state: SweepState,
+  job: ErasureJob,
+): Promise<boolean> {
+  const leave = (pause: Milliseconds): void => {
+    state.failed.set(job.jobId, { until: surface.clock.now().getTime() + pause, pause });
+  };
+  // an actor request is finished by an instance that holds the key it was sealed under; the others leave it
+  if (job.selector.kind === ErasureKind.Actor && surface.keyring === undefined) {
+    leave(FIRST_RETRY_PAUSE);
+    await state.onLeft?.(job, { reason: WakeRefusalReason.Blocked, isKeyMissing: true });
+    return false;
+  }
+  let isTaken = false;
+  try {
+    const onLateFailure = (text: string): void => {
+      state.onFailure(text, [text]);
+    };
+    const status = await resumed({ ...surface, onLateFailure }, job);
+    isTaken = status !== EraseStatus.Running;
+    if (status === EraseStatus.BlockedByUndo)
+      await state.onLeft?.(job, { reason: WakeRefusalReason.Blocked });
+  } catch (error) {
+    leave(pauseAfter(error, state.failed.get(job.jobId), state));
+    const text = `recovery could not finish erasure ${job.jobId}: ${String(error)}`;
+    const trees = error instanceof ErasureTreesFailedError ? error.shownIds : [];
+    state.onFailure(text, subjectsOf(`erasure ${job.jobId}`, error, trees));
+    await state.onLeft?.(
+      job,
+      isKeyMissing(surface, job)
+        ? { reason: WakeRefusalReason.Blocked, isKeyMissing: true }
+        : { reason: WakeRefusalReason.Failed },
+    );
+  }
+  return isTaken;
 }
 
 /** The jobs that are unfinished no more, by whoever finished them, forgotten: `open` is every one that is. */
@@ -161,9 +213,6 @@ function forgetOver(failed: Map<string, LeftAlone>, open: readonly ErasureJob[])
  */
 export async function resumedErasures(surface: EraseSurface, state: SweepState): Promise<number> {
   const now = () => surface.clock.now().getTime();
-  const leave = (jobId: string, pause: Milliseconds): void => {
-    state.failed.set(jobId, { until: now() + pause, pause });
-  };
   const looked = new Set<string>();
   let taken = 0;
   // a page is the oldest jobs, so one that fails would hold the next ones back: ask again past the failed ones
@@ -177,19 +226,7 @@ export async function resumedErasures(surface: EraseSurface, state: SweepState):
     for (const job of fresh) {
       if (state.isStopped()) return taken;
       looked.add(job.jobId);
-      // an actor request is finished by an instance that holds the key it was sealed under; the others leave it
-      if (job.selector.kind === ErasureKind.Actor && surface.keyring === undefined) {
-        leave(job.jobId, FIRST_RETRY_PAUSE);
-        continue;
-      }
-      try {
-        if (await resumed(surface, job)) taken += 1;
-      } catch (error) {
-        leave(job.jobId, pauseAfter(error, state.failed.get(job.jobId), state));
-        const text = `recovery could not finish erasure ${job.jobId}: ${String(error)}`;
-        const trees = error instanceof ErasureTreesFailedError ? error.shownIds : [];
-        state.onFailure(text, subjectsOf(`erasure ${job.jobId}`, error, trees));
-      }
+      if (await lookedAt(surface, state, job)) taken += 1;
     }
   }
   return taken;

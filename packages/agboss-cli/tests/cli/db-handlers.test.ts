@@ -355,7 +355,9 @@ describe("agboss db: the verb, and the refusals of the core as CLI codes", () =>
       kind: "conflict",
       code: "store.live-leases",
       message: "live",
-      advice: { hint: "stop the instances, or pass --allow-live-leases" },
+      advice: {
+        hint: "wait about 30 s and try again; if they stay live, stop the instances; pass --allow-live-leases only when none runs",
+      },
     });
   });
 

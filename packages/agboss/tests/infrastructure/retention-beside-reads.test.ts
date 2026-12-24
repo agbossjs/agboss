@@ -92,14 +92,18 @@ function heldFences(stores: Stores, clock: Pick<Clock, "now">) {
   release();
   const { leases } = stores;
   const point = heldOnce();
-  const remove = leases.deleteCollectableFencesBefore.bind(leases);
-  vi.spyOn(leases, "deleteCollectableFencesBefore").mockImplementation(async (_cutoff, limit) => {
-    const gone = await remove(earlyOf(clock), limit, (trees) =>
-      Promise.resolve(trees.map(() => false)),
-    );
-    await point.after(gone);
-    return gone;
-  });
+  const remove = leases.deleteCollectableFencesBefore?.bind(leases);
+  if (remove === undefined) throw new Error("the store collects no fence row");
+  const collecting = leases as Required<Stores["leases"]>;
+  vi.spyOn(collecting, "deleteCollectableFencesBefore").mockImplementation(
+    async (_cutoff, limit) => {
+      const gone = await remove(earlyOf(clock), limit, (trees) =>
+        Promise.resolve(trees.map(() => false)),
+      );
+      await point.after(gone.length);
+      return gone;
+    },
+  );
   return point;
 }
 

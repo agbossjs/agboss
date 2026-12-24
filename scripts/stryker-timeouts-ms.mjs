@@ -84,6 +84,7 @@ export const TIMEOUTS_MS = {
   "hold-policy": 120_000,
   logging: 120_000,
   tracing: 120_000,
+  schedules: 120_000,
   "execution-stream": 120_000,
   "cancel-x-runs": 120_000,
   "cancel-x-pauses": 120_000,
@@ -106,12 +107,16 @@ export const TIMEOUTS_MS = {
   holdout: 120_000,
   "storage-compression": 120_000,
   "storage-migrations": 120_000,
+  "http-adapter": 120_000,
+  "deploy-rules": 120_000,
   replay: 120_000,
   expectations: 120_000,
   // #1529: 3 x the shard's overhead on its first local run, 120 s at least
   steer: 120_000,
   // #1614: the floor; the first run of the shard (deferred to the coordinator) sets it from its overhead
   "root-queue": 120_000,
+  // #786: the floor, as above
+  "unleased-roots": 120_000,
   shadow: 120_000,
   gemini: 120_000,
   embeddings: 120_000,
@@ -133,6 +138,7 @@ export const TIMEOUTS_MS = {
   "cli-eval-triage": 120_000,
   "cli-operator": 120_000,
   "cli-day2": 120_000,
+  "cli-deploy": 120_000,
   "cli-source-digest-grammar": 120_000,
   "cli-source-digest-closure": 120_000,
   "cli-raw-console": 120_000,

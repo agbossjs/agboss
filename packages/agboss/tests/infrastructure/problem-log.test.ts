@@ -5,6 +5,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { StoreError } from "../../src/core/error-families/store-errors.js";
 import { ProblemLog } from "../../src/infrastructure/problem-log.js";
+import { StoreOutcomeSource } from "../../src/infrastructure/store-call-timeout.js";
 import {
   startRecoverySweep,
   SWEEP_EVERY,
@@ -14,13 +15,21 @@ import { subjectsOf, UnreadableRecords } from "../../src/infrastructure/unreadab
 import { VirtualClock } from "../../src/testing/clock.js";
 import { hours } from "../../src/units/index.js";
 
-const logged = () => ({ debug: vi.fn(), warn: vi.fn(), error: vi.fn() });
+const logged = () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() });
 
 let sweep: RecoverySweep | undefined;
 afterEach(async () => {
   await sweep?.stop();
   sweep = undefined;
 });
+
+/** A store that does not answer. */
+const downOf = () =>
+  new StoreError.Unavailable({
+    store: "files",
+    operation: "list",
+    source: StoreOutcomeSource.Transport,
+  });
 
 const problem = (text: string, about?: string) => ({
   code: "recovery.failed",
@@ -140,7 +149,7 @@ describe("#1400: what a failure is about", () => {
 
   it("an error with no code is known by its text, one with a code by the records its caller names", () => {
     expect(subjectsOf("erasure j", new Error("a"))).toEqual(["erasure j: Error: a"]);
-    const down = new StoreError.Unavailable({ message: "down" });
+    const down = downOf();
     expect(subjectsOf("erasure j", down)).toEqual(["erasure j: store.unavailable"]);
     expect(subjectsOf("erasure j", down, ["r1", "r2"])).toEqual([
       "erasure j: store.unavailable: r1",
@@ -155,7 +164,7 @@ function sweeping(clock: VirtualClock, remove: () => Promise<number>) {
   sweep = startRecoverySweep({
     records: { findByStatus: () => Promise.resolve({ items: [] }) } as never,
     workflows: new Map(),
-    log: log as never,
+    log,
     signal: new AbortController().signal,
     clock,
     pauseRecordRetention: hours(24),
@@ -176,7 +185,7 @@ describe("#1400: many sweeps over files the store refuses", () => {
     /** The same file at every look, and from the tenth on a second one. */
     const remove = async (): Promise<number> => {
       looks += 1;
-      if (isDown) throw new StoreError.Unavailable({ message: "down" });
+      if (isDown) throw downOf();
       const ids = looks < 10 ? ["file-a"] : ["file-a", "file-b"];
       const files = ids.map((id) => unread({ record: "a2a file", ids: id, fields: "body" }));
       const at = clock.now().toISOString();

@@ -52,7 +52,7 @@ export function untriedFailure(facts: {
 
 /** The distinct texts of a fact the errors carry. */
 const distinctOf = (texts: readonly (string | undefined)[]): string[] => [
-  ...new Set(texts.filter((text) => text !== undefined && text !== "")),
+  ...new Set(texts.filter((text): text is string => text !== undefined && text !== "")),
 ];
 
 /** The distinct texts of a fact the errors carry, as one text. */

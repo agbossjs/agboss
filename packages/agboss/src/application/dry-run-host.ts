@@ -20,7 +20,7 @@ import {
 } from "./application-container.js";
 import type { AssembledApplication } from "./assemble.js";
 import type { InstanceSeams } from "./instance-seams.js";
-import { sourcesOf } from "./instance-sources.js";
+import { oldLeasesLapsed, sourcesOf } from "./instance-sources.js";
 
 /**
  * Where an application instance answers a dry run (#1620, ADR-0046): the stores of the run, made on
@@ -86,7 +86,7 @@ export function dryRunHostOf(sources: ApplicationContainerSources, owner: StoreB
 }
 
 /** The application's container: one per instance, over the sources of its contexts and the seams. */
-export function sharedOf(
+export async function sharedOf(
   assembled: AssembledApplication,
   options: BuildOptions,
   seams: InstanceSeams,
@@ -96,10 +96,10 @@ export function sharedOf(
     readonly processEnv: NodeJS.ProcessEnv;
     readonly onCreate: (instance: unknown) => void;
   },
-): {
+): Promise<{
   readonly shared: ReturnType<typeof applicationContainerOf>;
   readonly dryRun: DryRunHost | undefined;
-} {
+}> {
   const { clock, contexts, processEnv, onCreate } = parts;
   const sources = sourcesOf(assembled, { clock, contexts, seams, processEnv });
   const { database, reused: instances, quiet, storeClock } = seams;
@@ -108,6 +108,7 @@ export function sharedOf(
     ...{ database, instances, quiet, storeClock, businessClock: seams.businessClock },
     ...{ outboundMasking: assembled.outboundMasking },
   };
+  await oldLeasesLapsed(own);
   const shared = applicationContainerOf(own, { ...options.container, onCreate });
   // #1620: a dry run of this instance is answered by overlays of its stores, over the same clock and ids
   const { bounds } = shared;

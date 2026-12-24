@@ -151,7 +151,11 @@ async function connected(
         transport: McpTransport.Http,
         url: server.url,
         headers: (options.headers ?? { Authorization: bearer(key) }) as never,
-        ...(options.isForeign === true ? {} : { target: { application: "kb-application" } }),
+        ...(options.isForeign === true
+          ? {}
+          : {
+              target: { application: "kb-application", endpoint: "kb-mcp-endpoint" },
+            }),
       },
     },
     [kb],

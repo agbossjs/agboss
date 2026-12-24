@@ -67,18 +67,28 @@ const endedTreesOf = (
   }));
   const forever = new Set(ttls.filter(({ ttl }) => ttl === Ttl.Forever).map(({ name }) => name));
   const ended = endedTreeOf(infrastructure.records);
+  // the build identity in our own records: what this application wrote when it took the tree
+  const isOwn: EndedTreeSources["isOwn"] = async ({ tenantId, rootExecutionId }) => {
+    const build = await infrastructure.records.builds.executionBuild(tenantId, rootExecutionId);
+    return build?.application === assembled.name;
+  };
   return {
     leases: infrastructure.executionLeases,
     builds: infrastructure.records.builds,
-    // a record that is gone ended with its run's TTL: its metadata may go; a live, paused or forever-kept one stays, and so does an
+    application: assembled.name,
+    isOwn,
+    // a record that is gone ended with its run's TTL, if the tree was ours; a live, paused or forever-kept one stays, and so does an
     // accepted root that waits for its worker without a record (#1614): the end is for good, no worker could take it afterwards
-    isEnded: async (tree) => {
+    isEnded: async (tree, notOurs) => {
       const record = await infrastructure.records.findByTenantIdAndRunId(
         tree.tenantId,
         tree.rootExecutionId,
       );
-      if (record === undefined) return !(await isRootLive(infrastructure, tree));
-      return !forever.has(record.workflow) && (await ended(tree));
+      if (record !== undefined) return !forever.has(record.workflow) && (await ended(tree));
+      if (await isRootLive(infrastructure, tree)) return false;
+      const wasOurs = await isOwn(tree);
+      if (!wasOurs) notOurs?.();
+      return wasOurs;
     },
     // #1689: every store an erasure reaches is asked before a tree's fence row goes
     stores: erasureStoresOf(infrastructure),

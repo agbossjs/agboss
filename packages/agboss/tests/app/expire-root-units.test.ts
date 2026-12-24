@@ -46,6 +46,7 @@ function partsOf(owner?: string) {
     moves: asFixture<TreeMoves>(moves),
     current: { workflowVersion: "2.0.0", configHash: "hash-2" },
     policy: undefined,
+    cancel: asFixture<Parameters<typeof expireRootOf>[0]["cancel"]>({}),
     ownBuild: asFixture<NonNullable<Parameters<typeof expireRootOf>[0]["ownBuild"]>>(own),
   };
   return { moves, threadOwner, parts, own };
@@ -62,13 +63,14 @@ const incompatible = (): ExecutionError.IncompatibleResume =>
   });
 
 describe("#1465 decision 140: expireRoot never holds and never expires what this build may not continue", () => {
-  it("an incompatible root is left: no expiry, no hold, no look at its tree or its owner, and no error", async () => {
+  it("an incompatible root is left and said to be (#786): no expiry, no hold, no look at its tree or its owner", async () => {
     const { moves, threadOwner, parts } = partsOf("alice");
-    mocks.decideResume.mockReset().mockRejectedValue(incompatible());
+    const refused = incompatible();
+    mocks.decideResume.mockReset().mockRejectedValue(refused);
     mocks.withTreeOrigin.mockReset();
     const onTaken = vi.fn();
 
-    await expect(expireRootOf(parts)(recordOf(), signal, onTaken)).resolves.toBeUndefined();
+    await expect(expireRootOf(parts)(recordOf(), signal, onTaken)).rejects.toBe(refused);
 
     expect(moves.expired).not.toHaveBeenCalled();
     expect(onTaken).not.toHaveBeenCalled();

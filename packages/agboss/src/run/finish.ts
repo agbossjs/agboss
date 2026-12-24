@@ -1,13 +1,16 @@
 import { AGBossError } from "../core/errors.js";
+import { ExecutionLeaseLostError } from "../app/lease-lost.js";
 import { ExecutionStatus } from "../app/types.js";
 import { CostReport, totalCost } from "../finops/usage.js";
-import { maskedFinishLine } from "../flow/runtime/history.js";
+import { finishLine, maskedFinishLine } from "../flow/runtime/history.js";
 import type { ExecutionStateType } from "../flow/runtime/state.js";
 import type { UsageRecord } from "../finops/usage.js";
 import type { ObservabilityMask } from "../pii/observability-mask.js";
 import type { FieldMask } from "../dto/redact.js";
 import type { RuntimeGraph } from "../flow/runtime/graph-model.js";
+import { hiddenLaterOr, NOT_HIDDEN } from "../pii/hidden-on-failure.js";
 import { maskedFinishOutput, storedFieldMask } from "../pii/final-output-mask.js";
+import { ExecutionRecordStatus } from "../infrastructure/execution-record-status.js";
 import type { TurnOutcome } from "../turns/index.js";
 import type { FinishContext } from "./execute.js";
 import type { WaitingPause } from "../pause/index.js";
@@ -36,7 +39,12 @@ export async function outcomeOf(
       ? state.output
       : maskedFinishOutput(fields.graph, state.finish, state.output, fields.mask);
   return {
-    replyWith: finished ? await maskedFinishLine(state.finish, stored, mask) : "",
+    replyWith: finished
+      ? await hiddenLaterOr(
+          () => maskedFinishLine(state.finish, stored, mask),
+          () => finishLine(state.finish, NOT_HIDDEN),
+        )
+      : "",
     status: paused ? "paused" : "answered",
     stopReason: paused ? "waiting for approval" : "",
     route: state.path,
@@ -114,6 +122,27 @@ const maskOf = <TName extends string>(ctx: FinishContext<TName>): ObservabilityM
   ctx.deps.pii?.observability;
 
 /**
+ * Why a finish was refused: the stop or cancel that stands. One that cannot be read, or is gone since, is
+ * a hand-over, never a failure: a failure would undo what a stop leaves as it is (#1152).
+ */
+async function refusedFinishOf<TName extends string>(ctx: FinishContext<TName>): Promise<Error> {
+  const handedOver = (cause: unknown) =>
+    new ExecutionLeaseLostError({ rootExecutionId: ctx.runId, cause });
+  try {
+    return (
+      (await ctx.deps.compensation?.interrupted?.()) ??
+      handedOver(
+        new AGBossError(
+          `execution ${ctx.runId} is being stopped or cancelled: its finish is not recorded over the request`,
+        ),
+      )
+    );
+  } catch (error) {
+    return handedOver(error);
+  }
+}
+
+/**
  * The Turn written: a new one, a paused one completed, or a finish written only while no stop or
  * cancel is under way (#1341b) — the look before it is not
  * enough — a remote `app.cancel` may mark the tree between that look and this write —, so the write
@@ -127,15 +156,48 @@ async function writtenTurnOf<TName extends string>(
 ): Promise<string> {
   const { existingTurnId: turnId, paused } = turn;
   if (turnId === undefined) return (await ctx.deps.turns.append({ ...ctx.base, ...outcome })).id;
-  if (paused) await ctx.deps.turns.complete(turnId, outcome);
-  if (paused || (await ctx.deps.turns.completeUnlessInterrupted(turnId, outcome))) return turnId;
-  throw (
-    (await ctx.deps.compensation?.interrupted?.()) ??
-    new AGBossError(
-      `execution ${ctx.runId} is being stopped or cancelled: its finish is not recorded over the request`,
-    )
-  );
+  if (paused) return restedTurnOf(ctx, turnId, outcome);
+  if (await ctx.deps.turns.completeUnlessInterrupted(turnId, outcome)) return turnId;
+  throw await refusedFinishOf(ctx);
 }
+
+const AT_REST_OVER = [
+  ExecutionRecordStatus.Running,
+  ExecutionRecordStatus.Paused,
+  ExecutionRecordStatus.Running,
+];
+
+/**
+ * The rest of a run, written only over a record that is still at work (#1152): a holder that came late — its lease ran out, the
+ * tree was ended by another — hands over, and never sets an ended tree back to `paused`. `running` is asked for twice: an answer
+ * recorded elsewhere may move a `paused` record to `running` between the two questions.
+ */
+async function restedTurnOf<TName extends string>(
+  ctx: FinishContext<TName>,
+  turnId: string,
+  outcome: TurnOutcome,
+): Promise<string> {
+  ctx.deps.lease?.assertHeld();
+  for (const status of AT_REST_OVER)
+    if (await ctx.deps.turns.completeIfStatus(turnId, status, outcome)) return turnId;
+  throw new ExecutionLeaseLostError({
+    rootExecutionId: ctx.runId,
+    cause: new AGBossError(
+      `execution ${ctx.runId} ended meanwhile: its pause is not recorded over its end`,
+    ),
+  });
+}
+
+/** The look before the write; one that fails is no answer, and the write itself refuses over a mark. */
+const standingInterruptOf = async <TName extends string>(
+  ctx: FinishContext<TName>,
+): Promise<Error | undefined> => {
+  try {
+    return await ctx.deps.compensation?.interrupted?.();
+  } catch {
+    return undefined;
+  }
+};
 
 /** Writes (or completes) the Turn and shapes the result: finished or paused. */
 export async function finishRun<TName extends string>(
@@ -146,7 +208,7 @@ export async function finishRun<TName extends string>(
   const { usage, paused, pending } = await stoppedState(ctx, state);
   assertEnded(ctx.runId, state, paused);
   // a finish never lands over a durable stop or cancel mark (#1341b): the run ends as that
-  const interrupted = paused ? undefined : await ctx.deps.compensation?.interrupted?.();
+  const interrupted = paused ? undefined : await standingInterruptOf(ctx);
   if (interrupted !== undefined) throw interrupted;
   const fields = { graph: ctx.deps.graph, mask: storedFieldMask(ctx.deps.pii, state) };
   const outcome = await outcomeOf(state, usage, paused, maskOf(ctx), fields);
@@ -155,6 +217,7 @@ export async function finishRun<TName extends string>(
     status: paused ? ExecutionStatus.Paused : ExecutionStatus.Finished,
     start: state.start,
     startInput: state.startInput,
+    contexts: state.contexts,
     path: pathOf(state, pending),
     budgetUsd: ctx.budgetUsd,
     cost: CostReport.fromUsage(usage),

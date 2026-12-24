@@ -122,7 +122,8 @@ export function BedrockDriver(options: BedrockDriverOptions): ChatModelDriver {
       ...(knownModels === undefined ? {} : { knownModels: [...knownModels] }),
     },
     endpointOf: bedrockEndpointOf,
-    createHandler: () => new LazyBedrockHandler({ auth, knownModels }),
+    createHandler: () =>
+      new LazyBedrockHandler({ auth, authDefaulted: options.auth === undefined, knownModels }),
     describes: `bedrock ${describesSetting(region)} (${aws.label})`,
     auth: aws.label,
   });
@@ -148,7 +149,11 @@ export function BedrockEmbeddingsDriver(
     ...(knownModels === undefined ? {} : { knownModels: Object.freeze([...knownModels]) }),
     endpointOf: bedrockEndpointOf,
     createHandler: () =>
-      new LazyBedrockEmbeddingsHandler({ auth, knownModels }, knownModels, normalize),
+      new LazyBedrockEmbeddingsHandler(
+        { auth, authDefaulted: options.auth === undefined, knownModels },
+        knownModels,
+        normalize,
+      ),
     describes: `bedrock-embeddings ${describesSetting(region)} (${aws.label})`,
     auth: aws.label,
   });

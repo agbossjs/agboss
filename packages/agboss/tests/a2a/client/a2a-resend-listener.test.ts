@@ -102,7 +102,7 @@ async function asked(status: number, gate: Gate, isSigned: boolean) {
     mesh: A2AMesh.IfSupported,
     ...(isSigned ? { signing: { own: CALLER, peer: AGENT } } : {}),
   });
-  peer.clock = (caller.app as unknown as { resolve(token: typeof Clock): Clock }).resolve(Clock);
+  peer.clock = caller.app.resolve(Clock);
   const app = await createTestAppWith(PeerApplication, { processEnv: meshEnvOf(AGENT, CALLER) });
   apps.push(caller.app, app);
   const listener = a2aHttpListener(app, {

@@ -31,6 +31,7 @@ export interface ChannelTransportContext {
     readonly app: ChannelTransportApp;
     readonly channel: string;
     readonly clock: VirtualClock;
+    readonly isTenantNamed: boolean;
 }
 
 // @public
@@ -57,6 +58,7 @@ export interface ChannelTransportHarness {
 export interface ChannelTransportTarget {
     harness(context: ChannelTransportContext): ChannelTransportHarness | Promise<ChannelTransportHarness>;
     readonly name: string;
+    readonly neverRedelivers?: true;
     readonly replayWindow?: Milliseconds;
     readonly secretHeader?: string;
 }
@@ -189,6 +191,8 @@ export interface ErasureStores {
     readonly records?: ExecutionRecordRepository;
     // (undocumented)
     readonly rootQueue?: RootExecutionQueueRepository;
+    // (undocumented)
+    readonly schedules?: ScheduleRepository;
 }
 
 // @public
@@ -353,6 +357,9 @@ export interface SabotageRun {
 }
 
 // @public
+export function scheduleContract(target: ContractTarget<ScheduleRepository>): void;
+
+// @public
 export interface SeenLookup {
     // (undocumented)
     readonly filter: PauseFilter;
@@ -370,6 +377,7 @@ export interface SeenResume {
 // @public
 export enum StoreCapability {
     LatestByStep = "latestByStep",
+    WatchAnswered = "watchAnswered",
     WatchQueued = "watchQueued"
 }
 
@@ -460,6 +468,8 @@ export interface StoreSet {
     // (undocumented)
     readonly rateLimit?: StoreEntry<RateLimitRepository>;
     readonly rootExecutionQueue?: StoreEntry<RootExecutionQueueRepository>;
+    // (undocumented)
+    readonly schedule?: StoreEntry<ScheduleRepository>;
 }
 
 // @public
@@ -564,6 +574,26 @@ export interface VirtualClockOptions {
     readonly settleTimeout?: Milliseconds;
 }
 
+// @public
+export function wakeDemandContract(target: WakeDemandContractTarget, options?: {
+    readonly seeds?: number;
+}): void;
+
+// @public
+export interface WakeDemandContractTarget extends Pick<ErasureContractTarget, "name" | "reset"> {
+    // (undocumented)
+    world(context: StoreInstanceContext): {
+        readonly stores: WakeDemandStores;
+        close?(): void | Promise<void>;
+    } | Promise<{
+        readonly stores: WakeDemandStores;
+        close?(): void | Promise<void>;
+    }>;
+}
+
+// @public
+export type WakeDemandStores = Pick<ErasureStores, "leases"> & Partial<Pick<ErasureStores, "records" | "pausedExecutions" | "childQueue" | "rootQueue">>;
+
 // Warnings were encountered during analysis:
 //
 // src/testing/contracts/a2a-direct-message-data.ts - (ae-undocumented) Missing documentation for "messages".
@@ -585,6 +615,7 @@ export interface VirtualClockOptions {
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "childQueue".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "rootQueue".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "executionStreams".
+// src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "schedules".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "fencedEffects".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "outboundCalls".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "collection".
@@ -609,6 +640,7 @@ export interface VirtualClockOptions {
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "executionAuditLog".
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "executionRecord".
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "executionStream".
+// src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "schedule".
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "executionTree".
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "fencedEffect".
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "meshRequest".
@@ -616,6 +648,7 @@ export interface VirtualClockOptions {
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "pausedExecution".
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "rateLimit".
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "stores".
+// src/testing/contracts/wake-demand-data.ts - (ae-undocumented) Missing documentation for "world".
 
 // (No @packageDocumentation comment for this package)
 

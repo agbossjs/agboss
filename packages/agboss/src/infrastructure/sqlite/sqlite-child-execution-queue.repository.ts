@@ -21,6 +21,8 @@ import type { ChildClaimEligibility } from "../child-claim.js";
 import { ChildPlacement } from "../../flow/child-placement.js";
 import { ExecutionRecordStatus } from "../execution-record.repository.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
+import { childDemandOf } from "./sqlite-wake-demand.js";
+import type { ChildDemandCounts, DemandQuery } from "../wake-demand.js";
 
 /**
  * `ChildExecutionQueueRepository` on the application's SQLite file (#333 PR 2): one row per queued
@@ -185,6 +187,10 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
       .get(Queued, Running, Queued, Queued, Running);
     const { queued, running, oldest } = DepthRow.parse(row);
     return Promise.resolve({ queued, running, oldestQueuedAt: dateOf(oldest) });
+  }
+
+  override countDemand(query?: DemandQuery): Promise<ChildDemandCounts> {
+    return stepOf(() => childDemandOf(this.connection.database, this.clock.now().getTime(), query));
   }
 
   /**

@@ -13,6 +13,7 @@ export { StoreErrorKind };
 export type StoreError =
   | StoreError.OutcomeUnknown
   | StoreError.CallTimeout
+  | StoreError.Unavailable
   | StoreError.UnreadableRecord
   | StoreError.Mismatch
   | StoreError.LiveLeases
@@ -57,6 +58,13 @@ export declare namespace StoreError {
     /** The limit the call was given. */
     readonly timeout: Milliseconds;
   };
+  /**
+   * The call changed nothing, and another try may pass (#1609): a read with no answer, a write that was never sent, a
+   * transaction the store rolled back over a deadlock or a serialization failure, a server that is read-only during a failover.
+   * A write that was sent and not answered is `OutcomeUnknown` or `CallTimeout`.
+   */
+  export type Unavailable = ErrorVariant<StoreErrorKind.Unavailable, "store.unavailable"> &
+    Pick<OutcomeUnknown, "store" | "operation" | "source">;
   /** A stored record cannot be read. */
   export type UnreadableRecord = ErrorVariant<
     StoreErrorKind.UnreadableRecord,
@@ -202,6 +210,7 @@ export const StoreError: FamilyConstructor<
   {
     OutcomeUnknown: StoreError.OutcomeUnknown;
     CallTimeout: StoreError.CallTimeout;
+    Unavailable: StoreError.Unavailable;
     UnreadableRecord: StoreError.UnreadableRecord;
     Mismatch: StoreError.Mismatch;
     LiveLeases: StoreError.LiveLeases;

@@ -12,6 +12,7 @@ describe("#1318c: @Application executionLimits", () => {
       readonly childClaimTimeout?: Milliseconds;
       readonly shutdownTimeout?: Milliseconds;
       readonly maxConcurrentSteps?: number;
+      readonly maxAnswerTakes?: number;
       readonly compensationTimeout?: Milliseconds;
       readonly erasureLookTimeout?: Milliseconds;
       readonly maxErasureRetryPause?: Milliseconds;

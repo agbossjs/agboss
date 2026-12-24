@@ -16,6 +16,7 @@ export function limitFieldsOf(options: ApplicationOptions): {
   readonly erasureLookTimeout: Milliseconds;
   readonly maxErasureRetryPause: Milliseconds;
   readonly maxConcurrentSteps?: number;
+  readonly maxAnswerTakes?: number;
 } {
   const limits = options.executionLimits ?? {};
   return {
@@ -26,5 +27,6 @@ export function limitFieldsOf(options: ApplicationOptions): {
     ...(limits.maxConcurrentSteps === undefined
       ? {}
       : { maxConcurrentSteps: limits.maxConcurrentSteps }),
+    ...(limits?.maxAnswerTakes === undefined ? {} : { maxAnswerTakes: limits.maxAnswerTakes }),
   };
 }
