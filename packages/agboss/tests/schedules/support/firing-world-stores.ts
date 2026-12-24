@@ -52,7 +52,7 @@ function inMemoryStores(clock: SetBackClock): WorldStores {
   const time = storeClockOf(clock);
   return {
     schedules: new InMemoryScheduleRepository(database, time),
-    queue: new InMemoryRootExecutionQueueRepository(clock, context, database),
+    queue: new InMemoryRootExecutionQueueRepository(time, context, database),
     leases: new InMemoryExecutionLeaseRepository(time, context, database),
   };
 }
@@ -63,7 +63,7 @@ function sqliteStores(clock: SetBackClock): WorldStores {
   const time = storeClockOf(clock);
   return {
     schedules: new SqliteScheduleRepository(connection, time),
-    queue: new SqliteRootExecutionQueueRepository(connection, clock, applicationOn(path)),
+    queue: new SqliteRootExecutionQueueRepository(connection, time, applicationOn(path)),
     leases: new SqliteExecutionLeaseRepository(connection, time, applicationOn(path)),
   };
 }

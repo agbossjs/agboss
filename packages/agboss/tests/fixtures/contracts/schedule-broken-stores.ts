@@ -23,7 +23,8 @@ import type {
 export type Breakage = (store: InMemoryScheduleRepository, database: InMemoryDatabase) => void;
 
 type Rows = ReadonlyMap<string, ScheduleRow>;
-type Method = "declare" | "claimDue" | "commitEvaluation" | "pause" | "eraseData";
+type Method =
+  "declare" | "claimDue" | "commitEvaluation" | "giveUpReservation" | "pause" | "eraseData";
 
 /** What a wrong store writes over a row it has just written; `undefined` = the row is right. */
 type Miswriting = (
@@ -147,6 +148,29 @@ const keepsNotAll =
       );
   };
 
+/** The decision is not on the row afterwards. */
+const undecided: Miswriting = ({ record: { reserved } }) =>
+  reserved === undefined ? undefined : { record: { reserved: { ...reserved, isGivenUp: false } } };
+
+/** Whoever has the key gives the reservation up, its claim long lost. */
+const givesUpWithoutClaim: Breakage = (store, database) => {
+  const real = store.giveUpReservation.bind(store);
+  store.giveUpReservation = (claim) => {
+    const token = database.schedules.get(keyOf(claim))?.token ?? claim.token;
+    return real({ ...claim, token });
+  };
+};
+
+/** The claimer is told an end of its claim that is not the row's. */
+const claimedForLonger: Breakage = (store) => {
+  const real = store.claimDue.bind(store);
+  store.claimDue = async (application, options) =>
+    (await real(application, options)).map((one) => ({
+      ...one,
+      claimedUntil: new Date(one.claimedUntil.getTime() + 1),
+    }));
+};
+
 const keyOf = ({ application, schedule }: ScheduleKey): string =>
   JSON.stringify([application, schedule]);
 
@@ -259,5 +283,13 @@ export const BROKEN: Readonly<Record<string, Breakage>> = {
   ),
   "a pause does not end the claim": after("pause", (_now, was) => claimOf(was)),
   "a commit does not end the claim": after("commitEvaluation", (_now, was) => claimOf(was)),
+  "a give-up is answered and not written": after("giveUpReservation", undecided),
+  "a give-up asks for no claim": givesUpWithoutClaim,
+  "a give-up ends the claim": after("giveUpReservation", ({ token }) => ({
+    row: { token: token + 1 },
+  })),
+  "a redeclaration forgets the give-up": after("declare", undecided),
+  "a pause forgets the give-up": after("pause", undecided),
+  "a claim says a wrong end": claimedForLonger,
   "a commit keeps the reservation": keeps("commitEvaluation", "reserved"),
 };

@@ -341,7 +341,7 @@ export class ClaimsWorkflow {} // a @Workflow of its own
   version: "1.0.0",
   workflows: [ClaimsWorkflow],
   retention: {
-    pauseRecords: hours(24), // a resolved pause record (default hours(24))
+    pauseRecords: hours(24), // a resolved pause record, and an ended row of the root queue: that one never less than a schedule's timeout + 15 s (default hours(24))
     executionRecords: hours(24 * 30), // each root execution's history (unset: nothing kept)
     auditLog: hours(24), // the audit log (default hours(24))
     costLedgerEntries: hours(24), // the cost ledger's entries (default hours(24))

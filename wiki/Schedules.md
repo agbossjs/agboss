@@ -89,9 +89,9 @@ its budgets. So a slot is the time from which a run may start, not the second in
 | What happens | The slot |
 | --- | --- |
 | the instance dies before the reservation | the next instance fires it, as soon as the claim has run out |
-| it dies between the reservation and the queue | the same run, under the same id, is queued by the next instance; if the slot is too late by then, that run is cancelled first and the slot is counted as missed |
+| it dies between the reservation and the queue | the same run, under the same id, is queued by the next instance; if the slot is too late by then, the slot is given up for good, that run is cancelled and the slot is counted as missed |
 | it dies after the queue | the run goes on, and the next instance writes it down |
-| it stalls past its claim and wakes up | the store refuses its writes; a run it still queues is the one that was reserved, or is refused |
+| it stalls past its claim and wakes up | the store refuses its writes, the queue refuses its run, and it cancels nothing that others have fired since |
 | the clock of the store is set back | a slot that was looked at is not looked at again |
 | the retention or an erasure removes the run | the slot stays fired; a run that is reserved but not written down yet keeps its row until it is |
 

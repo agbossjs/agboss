@@ -66,8 +66,8 @@ export const inMemoryStores = (): StoreSet => ({
   ),
   rootExecutionQueue: {
     ...inMemoryTarget(
-      ({ clock, application, database }) =>
-        new InMemoryRootExecutionQueueRepository(clock, application, database),
+      ({ storeClock, application, database }) =>
+        new InMemoryRootExecutionQueueRepository(storeClock, application, database),
     ),
     capabilities: [StoreCapability.WatchQueued],
   },
@@ -132,8 +132,8 @@ export const sqliteStores = (): StoreSet => ({
   // the file's other connections wake it (a poll of `data_version`), so its watch cases run
   rootExecutionQueue: {
     ...sqliteTarget(
-      ({ clock, application, connection }) =>
-        new SqliteRootExecutionQueueRepository(connection(), clock, application),
+      ({ storeClock, application, connection }) =>
+        new SqliteRootExecutionQueueRepository(connection(), storeClock, application),
     ),
     capabilities: [StoreCapability.WatchQueued],
   },
