@@ -9,13 +9,14 @@ import type { RecoverRoot } from "../../src/app/recover-root.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { InMemoryPausedExecutionRepository } from "../../src/infrastructure/in-memory-paused-execution.repository.js";
 import { NO_RECIPIENTS } from "../../src/infrastructure/pause-notices.js";
-import { startRecoverySweep, type RecoverySources } from "../../src/infrastructure/recovery.js";
+import { startRecoverySweep } from "../../src/infrastructure/recovery.js";
 import { TEST_START, VirtualClock } from "../../src/testing/clock.js";
 import {
   APPROVED_BY_MANAGER,
   NINE,
   pauseOf,
 } from "../../src/testing/contracts/paused-execution-data.js";
+import { hours, seconds } from "../../src/units/index.js";
 import { recordingLog } from "../helpers/log.js";
 
 const TENANT = "default";
@@ -69,7 +70,7 @@ function workerOn(cluster: Cluster, name: string, recover?: RecoverRoot) {
     });
   };
   const sweep = startRecoverySweep({
-    records: cluster.records,
+    records: cluster.records as never,
     workflows: new Map([["w", recover ?? holding]]),
     clock: cluster.clock,
     log,
@@ -81,7 +82,9 @@ function workerOn(cluster: Cluster, name: string, recover?: RecoverRoot) {
       freeSlots: () => SLOTS - held.size,
       holdsSlot: (holder: string) => held.has(holder),
     },
-  } as never as RecoverySources);
+    pauses: cluster.pauses,
+    pauseRecordRetention: hours(24),
+  });
   const watch = startAnsweredWatch({
     pauses: cluster.pauses,
     wake: (root) => {
@@ -128,7 +131,7 @@ describe("answers a store tells two workers of", () => {
     one.finish();
     two.finish();
     await settle();
-    await cluster.clock.advance(1_000);
+    await cluster.clock.advance(seconds(1));
     await settle();
     expect(one.most()).toBeLessThanOrEqual(SLOTS);
     expect(two.most()).toBeLessThanOrEqual(SLOTS);
@@ -155,7 +158,7 @@ describe("answers a store tells two workers of", () => {
     await cluster.answer("r-1");
     await settle();
     // the second look of the one that may not
-    await cluster.clock.advance(1_000);
+    await cluster.clock.advance(seconds(1));
     await settle();
 
     expect(newer.mine()).toEqual(["r-1"]);

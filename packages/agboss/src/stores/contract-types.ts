@@ -138,6 +138,8 @@ export type {
   MeshOriginStep,
   MeshRequestKey,
   MeshRequestRecord,
+  OnAnswered,
+  OnWatchLost,
   OutboundCallClosedLease,
   OutboundCallEventRecord,
   OutboundCallFailure,

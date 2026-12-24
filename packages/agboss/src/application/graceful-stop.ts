@@ -27,7 +27,7 @@ import {
   beatOnlyTimersOf,
   type IsolatedParts,
 } from "./instance-workers.js";
-import { startAnsweredWatch } from "./answered-watch.js";
+import { answeredWatchOf } from "./answered-watch.js";
 import { stoppedTimersOf } from "./stopped-timers.js";
 import { stoppingOf, wakesOf } from "./stopping-sweep.js";
 import { runsBackground, ExecutionRole } from "../app/execution-role.js";
@@ -232,12 +232,8 @@ export function stopOf(
       ...retentionSourcesOf(parts.infrastructure, assembled),
       ...{ capacity: parts.stepSlots, observer: parts.observer, erasures },
     });
-  const { pausedExecutions: pauses } = parts.infrastructure;
   // an instance that sweeps nothing is told of nothing (#1614)
-  const answers =
-    idle === undefined
-      ? [startAnsweredWatch({ pauses, wake: (root) => sweep.wake(root), clock, log: parts.log })]
-      : [];
+  const answers = idle === undefined ? [answeredWatchOf(parts, sweep)] : [];
   const { workers, supervisor } = workersOf(assembled, workflows, parts, interruption.signal);
   parts.notices.interruptedBy(interruption.signal);
   const timers =

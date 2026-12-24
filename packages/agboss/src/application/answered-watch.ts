@@ -1,7 +1,8 @@
-import type { ChildExecutionQueueWatch } from "../infrastructure/child-queue-results.js";
+import type { ChildExecutionQueueWatch } from "../infrastructure/answer-watch.js";
 import type { Clock } from "../infrastructure/clock.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
+import type { InstanceParts } from "./graceful-stop.js";
 import { SWEEP_EVERY, type RecoverySweep } from "../infrastructure/recovery.js";
 
 /**
@@ -75,3 +76,17 @@ class AnsweredWatch {
 export const startAnsweredWatch = (
   parts: AnsweredWatchParts,
 ): { readonly stop: () => Promise<void> } => new AnsweredWatch(parts);
+
+/** The watch of an instance: what it hears goes to its sweep. */
+export const answeredWatchOf = (
+  { infrastructure, log }: Pick<InstanceParts, "infrastructure" | "log">,
+  sweep: Pick<RecoverySweep, "wake">,
+): ReturnType<typeof startAnsweredWatch> =>
+  startAnsweredWatch({
+    pauses: infrastructure.pausedExecutions,
+    wake: (root) => {
+      sweep.wake(root);
+    },
+    clock: infrastructure.clock,
+    log,
+  });

@@ -22,9 +22,8 @@ import type {
   PauseUntakenResolution,
 } from "./pause-record.js";
 import type { Milliseconds } from "../units/index.js";
-import type { ChildExecutionQueueWatch } from "./child-queue-results.js";
+import type { ChildExecutionQueueWatch, OnAnswered, OnWatchLost } from "./answer-watch.js";
 import { PausePollRepository } from "./pause-poll.repository.js";
-import type { AnsweredRoot } from "./root-wakes.js";
 
 export {
   PauseResolution,
@@ -157,10 +156,7 @@ export abstract class PausedExecutionRepository extends PausePollRepository {
    * callback throws. Rejects when it cannot open; the instance asks again at its next sweep. Optional: without it an answer
    * recorded on another instance waits for the sweep. `StoreCapability.WatchAnswered` declares it.
    */
-  watchAnswered?(
-    onAnswered: (root: AnsweredRoot) => void,
-    onBroken?: (error: unknown) => void,
-  ): Promise<ChildExecutionQueueWatch>;
+  watchAnswered?(onAnswered: OnAnswered, onBroken?: OnWatchLost): Promise<ChildExecutionQueueWatch>;
 
   /**
    * Atomic: its channel decided at once (`ChannelOutcome.decided`) — the pause goes from `Pending`

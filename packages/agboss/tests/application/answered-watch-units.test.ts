@@ -11,6 +11,7 @@ import type { PausedExecutionRepository } from "../../src/infrastructure/paused-
 import { SWEEP_EVERY } from "../../src/infrastructure/recovery.js";
 import type { AnsweredRoot } from "../../src/infrastructure/root-wakes.js";
 import { TEST_START, VirtualClock } from "../../src/testing/clock.js";
+import { ms } from "../../src/units/index.js";
 import { recordingLog, type SeenLogEntry } from "../helpers/log.js";
 
 type Watch = NonNullable<PausedExecutionRepository["watchAnswered"]>;
@@ -94,9 +95,9 @@ describe("the watch of recorded answers", () => {
       ]);
     });
 
-    await clock.advance(SWEEP_EVERY - 1);
+    await clock.advance(ms(SWEEP_EVERY - 1));
     expect(watchAnswered).toHaveBeenCalledOnce();
-    await clock.advance(1);
+    await clock.advance(ms(1));
     await openedTimes(2);
     onAnswered(ROOT);
 

@@ -1,13 +1,11 @@
 import { refusedIfErasedInMemory } from "./in-memory-erasure-late.js";
-import type { ChildExecutionQueueWatch } from "./child-queue-results.js";
-import type { AnsweredRoot } from "./root-wakes.js";
 import { InMemoryPauseBook } from "./in-memory-pause-book.js";
 import { stepOf } from "./in-memory-step.js";
 import { copiedPause } from "./pause-copies.js";
 import { pauseAtStepKey, stepKeysOfTree } from "./in-memory-pause-lookup.js";
 import { timeoutChange } from "./pause-timeout-change.js";
 import { holdShiftChange, takenChange, type HoldShift } from "./pause-hold-shift.js";
-import { InMemoryPausePollStore } from "./in-memory-pause-polls.js";
+import { InMemoryAnswerWatchStore } from "./in-memory-answer-watch.js";
 import {
   isInPlace,
   type PauseTimeoutChange,
@@ -40,23 +38,8 @@ import {
  * change is planned by `pause-transitions.ts` (the same conditions every core store reads), then
  * applied with its notices, nothing that can fail in between: one synchronous step.
  */
-export class InMemoryPauseStore extends InMemoryPausePollStore {
+export class InMemoryPauseStore extends InMemoryAnswerWatchStore {
   protected readonly book = new InMemoryPauseBook(this.actors);
-  /** Who is told of an answer recorded for the workers (#1614): every instance on this one store. */
-  readonly #answerWatchers = new Set<{ readonly tell: (root: AnsweredRoot) => void }>();
-
-  override watchAnswered(
-    onAnswered: (root: AnsweredRoot) => void,
-  ): Promise<ChildExecutionQueueWatch> {
-    const watcher = { tell: onAnswered };
-    this.#answerWatchers.add(watcher);
-    return Promise.resolve({
-      close: () => {
-        this.#answerWatchers.delete(watcher);
-        return Promise.resolve();
-      },
-    });
-  }
 
   findOrCreateByStepKey(pause: PauseRecord): Promise<PauseRecord> {
     return stepOf(() => {
@@ -123,13 +106,9 @@ export class InMemoryPauseStore extends InMemoryPausePollStore {
       const resolved = this.book.change(tenantId, pauseId, (pause) =>
         resolveChange(pause, answer, at, recipients, seen),
       );
-      if (resolved !== undefined && isForWorkers === true) this.#tellAnswered(resolved);
+      if (resolved !== undefined && isForWorkers === true) this.tellAnswered(resolved);
       return resolved;
     });
-  }
-
-  #tellAnswered({ tenantId, rootExecutionId }: PauseRecord): void {
-    for (const { tell } of [...this.#answerWatchers]) tell({ tenantId, rootExecutionId });
   }
 
   decideByTenantIdAndPauseId(
