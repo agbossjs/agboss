@@ -114,7 +114,7 @@ export const sqliteErasureTarget = (): ErasureContractTarget => {
           childQueue: new SqliteChildExecutionQueueRepository(connection, clock, application),
           rootQueue: new SqliteRootExecutionQueueRepository(connection, clock, application),
           executionStreams: new SqliteExecutionStreamRepository(connection),
-          schedules: new SqliteScheduleRepository(connection, clock),
+          schedules: new SqliteScheduleRepository(connection, storeClock),
           fencedEffects: new SqliteFencedEffectRepository(connection, storeClock),
           outboundCalls: new SqliteOutboundCallRepository(connection, storeClock),
         },

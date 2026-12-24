@@ -1,6 +1,6 @@
 import { expect } from "vitest";
 import type { ScheduleRepository } from "../../infrastructure/schedule.repository.js";
-import { milliseconds } from "../../units/index.js";
+import { ms } from "../../units/index.js";
 import type { ContractCase } from "./define.js";
 import {
   APPLICATION,
@@ -54,7 +54,7 @@ const FIRE_CASES: readonly ContractCase<ScheduleRepository>[] = [
     run: async ({ clock, first, second }) => {
       await evaluated(first, goingOn(1));
 
-      await clock.advance(milliseconds(59_999));
+      await clock.advance(ms(59_999));
       expect(await claimedNames(second)).toEqual([]);
       await clockTo(clock, 1);
       expect(await claimedNames(second)).toEqual([KEY.schedule]);

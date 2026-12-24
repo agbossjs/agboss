@@ -95,7 +95,7 @@ export const inMemoryStores = (): StoreSet => ({
     ({ database }) => new InMemoryExecutionStreamRepository(database),
   ),
   schedule: inMemoryTarget(
-    ({ clock, database }) => new InMemoryScheduleRepository(database, clock),
+    ({ storeClock, database }) => new InMemoryScheduleRepository(database, storeClock),
   ),
   executionTree: inMemoryTarget(({ database }) => new InMemoryExecutionTreeRepository(database)),
   fencedEffect: inMemoryTarget(inMemoryFencedEffects(false)),
@@ -156,7 +156,7 @@ export const sqliteStores = (): StoreSet => ({
     ({ connection }) => new SqliteExecutionStreamRepository(connection()),
   ),
   schedule: sqliteTarget(
-    ({ clock, connection }) => new SqliteScheduleRepository(connection(), clock),
+    ({ storeClock, connection }) => new SqliteScheduleRepository(connection(), storeClock),
   ),
   executionTree: sqliteTarget(({ connection }) => new SqliteExecutionTreeRepository(connection())),
   fencedEffect: sqliteTarget(sqliteFencedEffects),
