@@ -133,8 +133,11 @@ for (const storage of ["memory", "sqlite"] as const)
         const theirs = { threadId: THREAD, ownerId: "them" };
         const root = await app.enqueue(OtherSearchStart, INPUT as never, theirs);
 
-        for (const call of [app.cancel, app.stop] as const) {
-          const refusal = await refusalOf(call.call(app, THREAD, { ownerId: "me" }));
+        for (const call of [
+          () => app.cancel(THREAD, { ownerId: "me" }),
+          () => app.stop(THREAD, { ownerId: "me" }),
+        ]) {
+          const refusal = await refusalOf(call());
           expect(refusal.code).toBe(ExecutionError.ThreadOwnerMismatch.code);
           expect(JSON.stringify(refusal)).not.toContain("them");
           expect(JSON.stringify(refusal)).not.toContain("other-search");
