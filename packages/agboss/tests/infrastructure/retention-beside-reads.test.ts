@@ -128,6 +128,7 @@ describe.each(STORES)(
         clock,
         mockModel,
       }) => {
+        await app.ready();
         const history = app.resolve(ExecutionHistoryRepository);
         const point = hold({ history, leases: app.resolve(ExecutionLeaseRepository) }, clock);
         mockModel(Clerk).thenReturn(replyWith(ReceiptDto, { text: "Done." }));
