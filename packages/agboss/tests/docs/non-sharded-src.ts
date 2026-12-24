@@ -339,6 +339,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/app/ended-output.ts"],
   ),
   ...reviewed(
+    "the types of a fork (#1621): the step it starts from, the source record's parts it reads and the state it rebuilds — declarations only, no runtime rule; the rules are in fork-visits.ts, fork-project.ts and fork-rehydrate.ts, in the `fork` shard",
+    ["src/app/fork-types.ts"],
+  ),
+  ...reviewed(
     "the paging shape and the tenant-safety argument types of App (#1324e): type declarations and one brand symbol, no runtime rule; the runtime refusal is ValidationError.TenantRequired, in the error families; pinned by the type tests in tests/app",
     ["src/app/page.ts", "src/app/tenant-args.ts"],
   ),

@@ -645,6 +645,7 @@ export interface App<TApp = unknown> extends AppCommands<TApp> {
     execute<TStart extends Class>(start: TStart, input: ExecutionInputOf<InstanceType<TStart>>, ...options: ExecutionOptionsArgs<InstanceType<TStart>>): Promise<ExecutionOutput<ExecutionOutputOf<InstanceType<TStart>>>>;
     executionExpectations(query?: ExpectationQuery): Promise<readonly StartExpectationStats[]>;
     flushLogs(): Promise<void>;
+    fork(...request: TenantRequestArgs<TApp, ForkExecutionRequest>): Promise<ForkExecutionOutput>;
     getExecution(executionId: string, ...options: TenantPointArgs<TApp>): Promise<ExecutionHistoryRecord | undefined>;
     getStatusHistory(threadId: string, ...options: TenantPointArgs<TApp>): Promise<readonly ThreadStatusTransition[]>;
     hasTool(name: string): boolean;
@@ -5416,6 +5417,163 @@ export interface ForEachItemStep {
     readonly maxItems?: number;
     readonly takeFirst?: number;
 }
+
+// @public
+export type ForkError = ForkError.SourceNotFound | ForkError.UnknownStep | ForkError.AmbiguousVisit | ForkError.ParallelBranchStep | ForkError.PayloadCompacted | ForkError.CheckpointUnreadable | ForkError.RunningHeader | ForkError.MissingInput | ForkError.NeedsDryRun | ForkError.UnknownOverrideTarget | ForkError.InvalidRecord;
+
+// @public
+export namespace ForkError {
+    export type AmbiguousVisit = ErrorVariant<ForkErrorKind.AmbiguousVisit, "fork.ambiguous-visit"> & {
+        readonly nodeId: string;
+        readonly visits: readonly string[];
+    };
+    export type CheckpointUnreadable = ErrorVariant<ForkErrorKind.CheckpointUnreadable, "fork.checkpoint-unreadable"> & {
+        readonly executionId: string;
+    };
+    export type InvalidRecord = ErrorVariant<ForkErrorKind.InvalidRecord, "fork.invalid-record"> & {
+        readonly executionId: string;
+        readonly problem: string;
+    };
+    export type MissingInput = ErrorVariant<ForkErrorKind.MissingInput, "fork.missing-input"> & {
+        readonly nodeId: string;
+        readonly field: string;
+        readonly producers: readonly string[];
+    };
+    export type NeedsDryRun = ErrorVariant<ForkErrorKind.NeedsDryRun, "fork.needs-dry-run"> & {
+        readonly option: string;
+    };
+    export type ParallelBranchStep = ErrorVariant<ForkErrorKind.ParallelBranchStep, "fork.parallel-branch-step"> & {
+        readonly nodeId: string;
+        readonly launchedBy: string | undefined;
+    };
+    export type PayloadCompacted = ErrorVariant<ForkErrorKind.PayloadCompacted, "fork.payload-compacted"> & {
+        readonly executionId: string;
+    };
+    export type RunningHeader = ErrorVariant<ForkErrorKind.RunningHeader, "fork.running-header"> & {
+        readonly executionId: string;
+    };
+    export type SourceNotFound = ErrorVariant<ForkErrorKind.SourceNotFound, "fork.source-not-found"> & {
+        readonly executionId: string;
+    };
+    export type UnknownOverrideTarget = ErrorVariant<ForkErrorKind.UnknownOverrideTarget, "fork.unknown-override-target"> & {
+        readonly overrideKind: string;
+        readonly target: string;
+    };
+    export type UnknownStep = ErrorVariant<ForkErrorKind.UnknownStep, "fork.unknown-step"> & {
+        readonly nodeId: string;
+        readonly targets: readonly string[];
+    };
+}
+
+// @public
+export const ForkError: FamilyConstructor<ForkError, {
+    SourceNotFound: ForkError.SourceNotFound;
+    UnknownStep: ForkError.UnknownStep;
+    AmbiguousVisit: ForkError.AmbiguousVisit;
+    ParallelBranchStep: ForkError.ParallelBranchStep;
+    PayloadCompacted: ForkError.PayloadCompacted;
+    CheckpointUnreadable: ForkError.CheckpointUnreadable;
+    RunningHeader: ForkError.RunningHeader;
+    MissingInput: ForkError.MissingInput;
+    NeedsDryRun: ForkError.NeedsDryRun;
+    UnknownOverrideTarget: ForkError.UnknownOverrideTarget;
+    InvalidRecord: ForkError.InvalidRecord;
+}>;
+
+// @public
+export enum ForkErrorKind {
+    // (undocumented)
+    AmbiguousVisit = "ambiguous-visit",
+    // (undocumented)
+    CheckpointUnreadable = "checkpoint-unreadable",
+    // (undocumented)
+    InvalidRecord = "invalid-record",
+    // (undocumented)
+    MissingInput = "missing-input",
+    // (undocumented)
+    NeedsDryRun = "needs-dry-run",
+    // (undocumented)
+    ParallelBranchStep = "parallel-branch-step",
+    // (undocumented)
+    PayloadCompacted = "payload-compacted",
+    // (undocumented)
+    RunningHeader = "running-header",
+    // (undocumented)
+    SourceNotFound = "source-not-found",
+    // (undocumented)
+    UnknownOverrideTarget = "unknown-override-target",
+    // (undocumented)
+    UnknownStep = "unknown-step"
+}
+
+// @public
+export type ForkExecutionOutput<TOutput = unknown> = ExecutionOutput<TOutput> & {
+    readonly fork: ForkProvenance;
+    readonly simulation?: SimulationReport;
+};
+
+// @public
+export interface ForkExecutionRequest {
+    readonly dryRun?: boolean | DryRunOptions;
+    // (undocumented)
+    readonly executionId: string;
+    readonly fromStep: string | ForkStepTarget;
+    readonly includeRecord?: boolean;
+    // (undocumented)
+    readonly onStream?: (event: ExecutionStreamEvent) => void;
+    readonly overrides?: {
+        readonly mocks?: DryRunMocks;
+    };
+    readonly records?: readonly ExecutionHistoryRecord[];
+    // (undocumented)
+    readonly signal?: AbortSignal;
+}
+
+// @public
+export interface ForkProvenance {
+    readonly appliedOverrides: {
+        readonly mocks: readonly string[];
+    };
+    // (undocumented)
+    readonly forkedFromStep: {
+        readonly nodeId: string;
+        readonly visitNumber: number;
+    };
+    readonly hasRedactedFields: boolean;
+    readonly hasThreadMemory: boolean;
+    readonly isSurrogated: boolean;
+    readonly maskedFields: readonly string[];
+    // (undocumented)
+    readonly rehydratedSlots: readonly string[];
+    readonly skippedUpstreamSteps: number;
+    // (undocumented)
+    readonly sourceExecutionId: string;
+    // (undocumented)
+    readonly sourceKind: ForkSourceKind;
+    // (undocumented)
+    readonly sourceStatus: ExecutionHistoryStatus;
+    // (undocumented)
+    readonly sourceThreadId: string;
+    readonly workflow: {
+        readonly source: ForkWorkflowVersion;
+        readonly current: ForkWorkflowVersion;
+        readonly isChanged: boolean;
+    };
+}
+
+// @public
+export type ForkSourceKind = "execution-history" | "exported-record";
+
+// @public
+export interface ForkStepTarget {
+    // (undocumented)
+    readonly nodeId: string;
+    // (undocumented)
+    readonly visit?: number;
+}
+
+// @public
+export type ForkWorkflowVersion = Pick<WorkflowRecord, "version" | "configHash">;
 
 // @public
 export function formatLogEntry(entry: LogEntry): string;
@@ -13307,6 +13465,17 @@ export interface ZlibCodecOptions {
 // src/app/execution-output.ts - (ae-undocumented) Missing documentation for "reason".
 // src/app/execution-output.ts - (ae-undocumented) Missing documentation for "finish".
 // src/app/execution-output.ts - (ae-undocumented) Missing documentation for "output".
+// src/app/fork-types.ts - (ae-undocumented) Missing documentation for "nodeId".
+// src/app/fork-types.ts - (ae-undocumented) Missing documentation for "visit".
+// src/app/fork-types.ts - (ae-undocumented) Missing documentation for "executionId".
+// src/app/fork-types.ts - (ae-undocumented) Missing documentation for "signal".
+// src/app/fork-types.ts - (ae-undocumented) Missing documentation for "onStream".
+// src/app/fork-types.ts - (ae-undocumented) Missing documentation for "sourceExecutionId".
+// src/app/fork-types.ts - (ae-undocumented) Missing documentation for "sourceThreadId".
+// src/app/fork-types.ts - (ae-undocumented) Missing documentation for "sourceStatus".
+// src/app/fork-types.ts - (ae-undocumented) Missing documentation for "sourceKind".
+// src/app/fork-types.ts - (ae-undocumented) Missing documentation for "forkedFromStep".
+// src/app/fork-types.ts - (ae-undocumented) Missing documentation for "rehydratedSlots".
 // src/app/hold-types.ts - (ae-undocumented) Missing documentation for "executionId".
 // src/app/hold-types.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/app/hold-types.ts - (ae-undocumented) Missing documentation for "reason".
@@ -13734,6 +13903,17 @@ export interface ZlibCodecOptions {
 // src/core/error-families/family.ts - (ae-undocumented) Missing documentation for "usage".
 // src/core/error-families/family.ts - (ae-undocumented) Missing documentation for "spend".
 // src/core/error-families/family.ts - (ae-undocumented) Missing documentation for "cause".
+// src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "SourceNotFound".
+// src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "UnknownStep".
+// src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "AmbiguousVisit".
+// src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "ParallelBranchStep".
+// src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "PayloadCompacted".
+// src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "CheckpointUnreadable".
+// src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "RunningHeader".
+// src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "MissingInput".
+// src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "NeedsDryRun".
+// src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "UnknownOverrideTarget".
+// src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "InvalidRecord".
 // src/core/error-families/guardrail-errors.ts - (ae-undocumented) Missing documentation for "Blocked".
 // src/core/error-families/guardrail-errors.ts - (ae-undocumented) Missing documentation for "Refused".
 // src/core/error-families/guardrail-errors.ts - (ae-undocumented) Missing documentation for "DetectionFailed".
