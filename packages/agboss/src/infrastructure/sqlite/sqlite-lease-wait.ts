@@ -48,12 +48,13 @@ async function lapsed(database: DatabaseSync, { clock, storeClock }: WaitClocks)
   }
 }
 
-/** Waits for the leases an older build left in the file at `path`, when this build is about to migrate it. */
+/** Waits for the leases an older build left in the file at `path`, when this build is about to migrate it: a process that only reads (#1849) is not, and its open refuses such a file. */
 export async function sqliteLeasesLapsed(
-  { path, isTemporary }: ResolvedSettings,
+  { path, isTemporary, isReadOnly }: ResolvedSettings,
   clocks: WaitClocks,
 ): Promise<void> {
-  if (isTemporary === true || typeof path !== "string" || !existsSync(path)) return;
+  if (isTemporary === true || isReadOnly === true) return;
+  if (typeof path !== "string" || !existsSync(path)) return;
   const database = openSqliteDatabase(path);
   try {
     if (isStopRequired(stampOf(database))) await keepingAlive(() => lapsed(database, clocks));

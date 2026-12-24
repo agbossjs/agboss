@@ -19,7 +19,6 @@ import {
 } from "./credential-fetch.js";
 import { readTokenFile } from "./token-file.js";
 import { lastLinkOf } from "./credentials-unavailable.js";
-import type { FrameworkLog } from "../infrastructure/logger.js";
 import { RefreshingCache, type Fresh } from "./refreshing-cache.js";
 
 /**
@@ -71,8 +70,8 @@ export interface AwsCredentialSourceOptions {
    */
   readonly fetch: typeof fetch;
   readonly clock?: Clock | undefined;
-  /** The framework's log: where having no credentials at all is said, once (review 0.1.4 M-5). */
-  readonly log?: FrameworkLog | undefined;
+  /** Where having no credentials at all is said, once (review 0.1.4 M-5): the framework's log, of which only this is public. */
+  readonly log?: { readonly warn: (code: string, message: string) => void } | undefined;
   /** Reads a token file (`token-file.ts` by default). */
   readonly readFile?: ((path: string, setting: string) => Promise<string>) | undefined;
 }
