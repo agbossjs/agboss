@@ -107,6 +107,8 @@ export interface StorageSchemaReport {
   readonly baseline?: string | undefined;
   readonly appliedVersion: number;
   readonly expectedVersion: number;
+  /** The oldest build that reads the database as it is (#1617), when the driver stamps one: a database above this build's version is `current` for it when this is at most its own. */
+  readonly minReaderVersion?: number | undefined;
   readonly applied: readonly MigrationStepInfo[];
   readonly pending: readonly MigrationStepInfo[];
   readonly liveLeases: number;

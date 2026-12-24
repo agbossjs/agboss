@@ -1,3 +1,4 @@
+import { GcpAuth } from "../../cloud/auth-descriptors.js";
 import type { ModelCapabilities } from "../capabilities.js";
 import type {
   DriverEmbeddingRequest,
@@ -7,8 +8,9 @@ import type {
   ProviderHandler,
 } from "../handler.js";
 import { modelIdOf } from "../gemini/gemini-capabilities.js";
-import { AI_STUDIO, VERTEX, type GeminiFlavour } from "../gemini/gemini-handler.js";
+import { AI_STUDIO, type GeminiFlavour } from "../gemini/gemini-handler.js";
 import { GeminiTransport } from "../gemini/gemini-transport.js";
+import { vertexFlavourOf } from "../gemini/vertex-flavour.js";
 import { isRecord } from "../calls/event-stream.js";
 import {
   answerOf,
@@ -46,12 +48,17 @@ const recordsOf = (value: unknown): readonly unknown[] => (Array.isArray(value) 
 
 export class EmbeddingsHandler implements ProviderHandler {
   readonly #transports = new WeakMap<ProviderConnection, GeminiTransport>();
+  readonly #vertexFlavour: GeminiFlavour;
 
+  /** `vertexAuth`: how a Vertex driver signs in (#1618); the others have none. */
   constructor(
     private readonly flavour: EmbeddingsFlavourName,
     private readonly requestFields: Readonly<Record<string, unknown>>,
     private readonly knownModels: readonly string[] | undefined,
-  ) {}
+    vertexAuth: GcpAuth = GcpAuth.workloadIdentity(),
+  ) {
+    this.#vertexFlavour = vertexFlavourOf(vertexAuth);
+  }
 
   async embed(request: DriverEmbeddingRequest): Promise<EmbeddingAnswer> {
     if (request.texts.length === 0) return { vectors: [], inputTokens: 0 };
@@ -70,7 +77,7 @@ export class EmbeddingsHandler implements ProviderHandler {
     connection: ProviderConnection,
   ): Promise<ModelCapabilities | undefined> {
     // a malformed service-account key fails the start and `gate check --models`, not the first call
-    if (this.flavour === "vertex") VERTEX.check(connection);
+    if (this.flavour === "vertex") this.#vertexFlavour.check(connection);
     if (this.knownModels !== undefined && !this.knownModels.includes(model))
       return Promise.resolve(undefined);
     return Promise.resolve({ model, inputs: ["text"] });
@@ -131,7 +138,7 @@ export class EmbeddingsHandler implements ProviderHandler {
     }));
     // a text too long fails the call: a silently cut text would be searched for what it no longer says
     const parameters = { autoTruncate: false, outputDimensionality: dimensions };
-    const transport = this.#transportOf(request.connection, VERTEX);
+    const transport = this.#transportOf(request.connection, this.#vertexFlavour);
     const response = await transport.post(model, "predict", { instances, parameters }, signal);
     const answer = await answerOf(response, DIALECTS.vertex);
     const predictions = recordsOf(isRecord(answer) ? answer.predictions : undefined);

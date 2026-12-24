@@ -1472,7 +1472,7 @@ export interface ExecutionRecord<TPause = PauseAnswerRecord> {
 // @public
 export abstract class ExecutionRecordRepository {
     abstract addSummary(summary: NewSummary): Promise<Summary>;
-    abstract append(turn: NewTurn, context?: StatusContext): Promise<Turn>;
+    abstract append(turn: NewTurn, context?: StatusContext, expected?: ExpectedThread): Promise<Turn>;
     abstract appendIfRunAbsent(turn: NewTurn, context?: StatusContext): Promise<{
         readonly turn: Turn;
         readonly isNew: boolean;
@@ -1691,6 +1691,12 @@ export abstract class ExecutionTreeRepository {
 export type ExecutionTreeValue = string | number | boolean | null | readonly ExecutionTreeValue[] | {
     readonly [field: string]: ExecutionTreeValue;
 };
+
+// @public
+export interface ExpectedThread {
+    // (undocumented)
+    readonly ownerId: string | undefined;
+}
 
 // @public
 export function expireChange(pause: PauseRecord, expiry: PauseExpiry, at: Date, recipients: PauseRecipients): PauseTransition | undefined;
@@ -3781,6 +3787,7 @@ export interface StorageSchemaReport {
     readonly liveInstances: number;
     // (undocumented)
     readonly liveLeases: number;
+    readonly minReaderVersion?: number | undefined;
     // (undocumented)
     readonly pending: readonly MigrationStepInfo[];
     // (undocumented)
@@ -4805,6 +4812,7 @@ export interface WrittenTree {
 // src/turns/types.ts - (ae-undocumented) Missing documentation for "modelVersion".
 // src/turns/types.ts - (ae-undocumented) Missing documentation for "configHash".
 // src/turns/types.ts - (ae-undocumented) Missing documentation for "NewTurn".
+// src/turns/types.ts - (ae-undocumented) Missing documentation for "ownerId".
 // src/turns/types.ts - (ae-undocumented) Missing documentation for "id".
 // src/turns/types.ts - (ae-undocumented) Missing documentation for "threadId".
 // src/turns/types.ts - (ae-undocumented) Missing documentation for "workflow".

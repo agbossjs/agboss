@@ -38,7 +38,7 @@ One page per significant, hard-to-reverse decision: `ADR-NNNN-Title`, from
 | [0031 — At-least-once pause notices written with the pause's change](ADR-0031-At-least-once-pause-notices) | Accepted |
 | [0032 — Every store call is bounded](ADR-0032-Every-store-call-is-bounded) | Accepted |
 | [0033 — A pause has a deadline decided in the store](ADR-0033-A-pause-has-a-deadline) | Accepted |
-| [0034 — Schema upgrades stop the old version first](ADR-0034-Schema-upgrades-stop-the-old-version-first) | Accepted |
+| [0034 — Schema upgrades stop the old version first](ADR-0034-Schema-upgrades-stop-the-old-version-first) | Superseded by 0044 |
 | [0035 — Working-time deadlines are computed once, when the pause opens](ADR-0035-Working-time-deadlines-are-computed-once-at-pause-open) | Accepted |
 | [0036 — Files reach models through sources and views](ADR-0036-Files-reach-models-through-views) | Accepted |
 | [0037 — Erasure is a two-phase fence on the tree-fence row](ADR-0037-Erasure-is-a-two-phase-fence-on-the-tree-fence-row) | Accepted |
@@ -47,5 +47,6 @@ One page per significant, hard-to-reverse decision: `ADR-NNNN-Title`, from
 | [0041 — A write is checked twice: by the source, and by a guard in the call](ADR-0041-A-write-is-checked-twice) | Accepted |
 | [0042 — A build is a manifest, and start verifies it](ADR-0042-A-build-is-a-manifest-that-start-verifies) | Accepted |
 | [0043 — Resume across a deployment is a proof between two snapshots](ADR-0043-Resume-across-a-deployment-is-a-proof-between-two-snapshots) | Accepted |
+| [0044 — Store migrations are expand or contract; an N-1 build reads what an expand adds](ADR-0044-Expand-contract-online-store-migrations) | Accepted |
 | [0046 — A dry run intercepts writes at the effect and Idempotency seams](ADR-0046-Dry-run-intercepts-writes-at-the-effect-and-idempotency-seams) | Accepted |
 | [0049 — Profile-bound rotating secrets and IAM database credentials](ADR-0049-Profile-bound-rotating-secrets-and-IAM-database-pools) | Accepted |
