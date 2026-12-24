@@ -18,8 +18,18 @@ import { applicationDeclarationOf } from "./application.js";
 import type { InstanceParts } from "./graceful-stop.js";
 import type { ExecutionRole } from "../app/execution-role.js";
 
+/** What names a build: its id, and the snapshot of the workflows it can continue. */
+export interface BuildIdentity {
+  readonly buildId: string;
+  readonly snapshot: ReturnType<typeof resumeSnapshotOf>;
+  readonly snapshotHash: string;
+}
+
 /** What names the build of an application started as `build` says, from the assembly alone. */
-export function buildIdentityOf(assembled: AssembledApplication, build: StartedBuild | undefined) {
+export function buildIdentityOf(
+  assembled: AssembledApplication,
+  build: StartedBuild | undefined,
+): BuildIdentity {
   const described = describedDataOf(assembled, "base");
   const snapshot = resumeSnapshotOf(assembled.name, described.workflows);
   const snapshotHash = snapshotHashOf(snapshot);
