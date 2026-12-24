@@ -9,6 +9,7 @@ import { StepError } from "../../../src/core/error-families/step-errors.js";
 import { ChildPlacement } from "../../../src/flow/child-placement.js";
 import type { RemoteChildren } from "../../../src/flow/runtime/remote/remote-child.js";
 import { lostToClaim, savedChild } from "../../../src/flow/runtime/remote/remote-claim.js";
+import type { QueuedChildExecution } from "../../../src/infrastructure/child-execution-queue.repository.js";
 import { ExecutionRecordStatus } from "../../../src/infrastructure/execution-record.repository.js";
 
 const NOW = new Date("2026-01-01T00:00:10.000Z");
@@ -110,7 +111,7 @@ describe("#1286 D9: the claim timeout of an OtherWorker child", () => {
 
 describe("#1614: the snapshot a queued child names", () => {
   /** A child's site whose queue and snapshot tell the order they are asked in. */
-  const asked = (isQueued: boolean, keepSnapshot?: () => Promise<void>) => {
+  const asked = (isQueued: boolean, keepSnapshot?: RemoteChildren["keepSnapshot"]) => {
     const calls: string[] = [];
     const site = siteOf(() => Promise.resolve(false), {
       checkpointer: {
@@ -127,9 +128,9 @@ describe("#1614: the snapshot a queued child names", () => {
         ...(keepSnapshot === undefined
           ? {}
           : {
-              keepSnapshot: () => {
+              keepSnapshot: (child: QueuedChildExecution) => {
                 calls.push("snapshot");
-                return keepSnapshot();
+                return keepSnapshot(child);
               },
             }),
       },
@@ -144,22 +145,46 @@ describe("#1614: the snapshot a queued child names", () => {
     expect(calls).toEqual(["row", "snapshot"]);
   });
 
-  it("does not fail the child when the store does not answer; an instance with no build looks after none", async () => {
-    const failing = asked(false, () => Promise.reject(new Error("the store blinked")));
-    expect(await savedChild(failing.site, {} as never)).toBe(false);
+  it("is looked after for a child that was queued before too; an instance with no build looks after none", async () => {
+    const before = asked(false, () => Promise.resolve());
+    expect(await savedChild(before.site, {} as never)).toBe(false);
+    expect(before.calls).toEqual(["row", "snapshot"]);
 
     const plain = asked(true);
     expect(await savedChild(plain.site, {} as never)).toBe(true);
     expect(plain.calls).toEqual(["row"]);
   });
 
-  it("is the instance's own build's to keep", async () => {
+  it("is the instance's own build's to keep; a store that does not answer fails no child, and the log says so", async () => {
     const keepSnapshot = vi.fn(() => Promise.resolve());
+    const warn = vi.fn();
     const remoteChildren = {} as RemoteChildren;
-    const parts = withBuild({ ownBuild: { keepSnapshot } as never }, { remoteChildren });
+    const parts = withBuild(
+      { ownBuild: { keepSnapshot, log: { warn } } as never },
+      { remoteChildren },
+    );
+    const child = { tenantId: "default", executionId: "child-1" } as QueuedChildExecution;
 
-    await parts.remoteChildren.keepSnapshot?.();
-
+    await parts.remoteChildren.keepSnapshot?.(child);
     expect(keepSnapshot).toHaveBeenCalledTimes(1);
+    expect(warn).not.toHaveBeenCalled();
+
+    keepSnapshot.mockRejectedValueOnce(new Error("the store blinked"));
+    await parts.remoteChildren.keepSnapshot?.(child);
+    expect(warn.mock.calls).toEqual([
+      [
+        "child-queue.snapshot-unsaved",
+        "child child-1 is queued; whether the snapshot of its build is stored is unknown, and without it another build cannot start the child: Error: the store blinked",
+        { executionId: "child-1", tenantId: "default" },
+      ],
+    ]);
+  });
+
+  it("is nobody's to keep on an instance with no build", async () => {
+    const parts = withBuild({}, { remoteChildren: {} as RemoteChildren });
+
+    await expect(
+      parts.remoteChildren.keepSnapshot?.({} as QueuedChildExecution),
+    ).resolves.toBeUndefined();
   });
 });

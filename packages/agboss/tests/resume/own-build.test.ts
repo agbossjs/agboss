@@ -436,6 +436,18 @@ describe("the snapshot of a build that a sweep may have removed", () => {
     expect(ensured).toEqual(["h-1"]);
   });
 
+  it("the snapshot is written as text once, however many roots are queued", async () => {
+    const written = vi.spyOn(JSON, "stringify");
+    const own = await started();
+    await clock.advance(ms(HALF));
+    await own.keepSnapshot();
+    await own.keepSnapshot();
+
+    expect(ensured).toEqual(["h-1", "h-1"]);
+    expect(written.mock.calls.filter(([value]) => value === own.snapshot)).toHaveLength(1);
+    written.mockRestore();
+  });
+
   it("keepSnapshot asks nothing while the instance is surely alive, and the store once it is not", async () => {
     const own = await started();
     await clock.advance(ms(HALF - 1));
