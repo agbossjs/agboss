@@ -147,6 +147,8 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
 - A deployment with `Ingress` fronts needs workers on the same database: an enqueued root waits otherwise, visible in the two cluster gauges.
 - A root claimed by a dead worker is requeued after the lease and the next sweep (up to about 60 s).
 - Fairness between tenants is not in this ADR (#1616); a claim takes the longest-waiting root.
+- A `@Schedule` tells its missed slots in the log after the decision is in the store (#1615): an instance that dies between the two loses
+  that count, never a fire.
 
 ## Rejected
 

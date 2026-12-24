@@ -9,6 +9,7 @@ import {
   type Evaluation,
   type ScheduleFiringParts,
 } from "./schedule-evaluation.js";
+import { storedNext } from "./schedule-next.js";
 import { ScheduleSkipReason, type SchedulePlan } from "./schedule-plan.js";
 import { zoneOf } from "./schedule-cadence.js";
 
@@ -64,8 +65,8 @@ export async function firedSlot(
   const { executionId } = root;
   const opened = { roots, root, slotAt };
   // a buffered slot fires beside what else is due: the row still names that, and the next look counts it
-  const skipped = slot.isBufferedCatchUp ? undefined : plan.skipped;
-  const outcome = await parts.store.reserveFire(claim, { slotAt, executionId, skipped });
+  const look = slot.isBufferedCatchUp ? {} : { skipped: plan.skipped, next: storedNext(plan) };
+  const outcome = await parts.store.reserveFire(claim, { slotAt, executionId, ...look });
   if (outcome.kind === "reserved") {
     await queued(parts, evaluation, plan, opened);
     return;

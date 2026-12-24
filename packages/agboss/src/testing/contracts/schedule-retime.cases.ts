@@ -15,6 +15,7 @@ import {
   FIRE,
   goingOn,
   KEY,
+  MINUTELY,
   NEW_BUILD,
   recordIn,
   RESERVED,
@@ -91,13 +92,16 @@ const RETIME_CASES: readonly ContractCase<ScheduleRepository>[] = [
       expect(dropped).toEqual([]);
       expect(await first.countDue(APPLICATION)).toBe(1);
       const { claim, record } = await claimedNow(first);
-      expect(record).toMatchObject({ passedSlotAt: at(0), ...dueAt(60) });
+      // those that came after it, by the cadence of then: the new one cannot count them
+      const passedRest = { until: at(2), cadence: MINUTELY };
+      expect(record).toMatchObject({ passedSlotAt: at(0), passedRest, ...dueAt(60) });
       // settled something else first: it stays
       await first.commitEvaluation(claim, goingOn(60, { passedSlotAt: at(0) }));
       const again = await claimedNow(first);
-      expect(again.record.passedSlotAt).toEqual(at(0));
+      expect(again.record).toMatchObject({ passedSlotAt: at(0), passedRest });
       await first.commitEvaluation(again.claim, goingOn(60, { lastSlotAt: at(0) }));
-      expect((await recordIn(first)).passedSlotAt).toBeUndefined();
+      const { passedSlotAt, passedRest: rest } = await recordIn(first);
+      expect([passedSlotAt, rest]).toEqual([undefined, undefined]);
       expect(await claimedNames(first)).toEqual([]);
     },
   },
@@ -111,9 +115,10 @@ const RETIME_CASES: readonly ContractCase<ScheduleRepository>[] = [
 
       const { dropped } = await first.declare(APPLICATION, [definitionOf(dueAt(5))]);
 
-      expect(dropped).toEqual([droppedOf(0)]);
+      expect(dropped).toEqual([droppedOf(0, { rest: { until: at(2), cadence: MINUTELY } })]);
       expect(await recordIn(first)).toMatchObject({
         ...{ passedSlotAt: at(3), droppedSlotAt: at(0) },
+        passedRest: { until: at(4), ...HOURLY },
         ...dueAt(5),
       });
     },
@@ -138,7 +143,7 @@ const RETIME_CASES: readonly ContractCase<ScheduleRepository>[] = [
 
         expect([...dropped].sort((a, b) => a.slotAt.getTime() - b.slotAt.getTime())).toEqual([
           droppedOf(slot),
-          droppedOf(slot + 1),
+          droppedOf(slot + 1, { rest: { until: at(slot + 2), cadence: MINUTELY } }),
         ]);
         const record = await recordIn(first);
         expect(record.droppedSlotAt).toEqual(at(slot + 1));

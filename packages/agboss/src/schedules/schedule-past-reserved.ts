@@ -47,11 +47,11 @@ export async function planPastReserved(
     passedSlotAt: newerThan(slotAt, record.passedSlotAt),
     skipped: skippedOf(reserved),
   };
-  const { nextSlotAt } = own;
-  // a buffered slot fires after the schedule has gone on, and a new cadence begins past it: what is due next stands
-  if (options === undefined || nextSlotAt === undefined || nextSlotAt > slotAt)
-    return { ...own, ...kept };
-  // the closed slots on the way are among the skipped ones: the look that reserved the slot went the same way
+  // the reservation moved the schedule on, and a new cadence begins past it: what is due next stands
+  const from = own.nextSlotAt ?? own.search?.slotAt;
+  if (from === undefined || from > slotAt) return { ...own, ...kept };
+  // a declaration by a clock behind put it back to a slot that is settled: the first look that can goes on past that one
+  if (options === undefined) return { nextFireAt: now, ...kept };
   const next = await nextDueSlot(options, slotAt);
   const ahead = { ...plannedNextOf(next, now), ...kept };
   return "none" in next ? { ...ahead, dormant: next } : ahead;

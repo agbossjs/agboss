@@ -5,7 +5,8 @@
  * given up never runs, and once the faults end the schedule is alive.
  *
  * A failure names its seed. `FIRING_SEARCH_SEED=<seed>` runs that one alone, `FIRING_SEARCH_TRIALS` times over; `FIRING_SEARCH_FROM` and `FIRING_SEARCH_TRIALS`
- * search another range (per store). Its story is kept in `.artifacts/schedule-search/`, a file a failure.
+ * search another range (per store). A seed fixes the draws, not at which turn of the event loop a call is made: the first trial of a
+ * process, whose modules still load, is another one than the same seed later. Its story is kept in `.artifacts/schedule-search/`, a file a failure.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { testWith } from "../../src/testing/index.js";

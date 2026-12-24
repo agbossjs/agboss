@@ -1,6 +1,7 @@
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { Milliseconds } from "../units/index.js";
 import { durationLabel } from "../units/duration-label.js";
+import type { UncountedSlots } from "./former-slots.js";
 import type { NoDueSlot } from "./schedule-calendar.js";
 import { ScheduleSkipReason, type SkippedSlots } from "./schedule-plan.js";
 
@@ -21,6 +22,8 @@ export interface ScheduleReport {
   readonly start: string;
   readonly fired?: { readonly slotAt: Date; readonly executionId: string } | undefined;
   readonly skipped: SkippedSlots;
+  /** Slots that started nothing, and how many nobody can say. */
+  readonly uncounted?: UncountedSlots | undefined;
   /** Set when no slot is to come. */
   readonly dormant?: NoDueSlot | undefined;
   readonly window: Milliseconds | undefined;
@@ -54,6 +57,16 @@ function toldSkips(log: FrameworkLog, { schedule, tenantId, skipped }: ScheduleR
   );
 }
 
+function toldUncounted(log: FrameworkLog, { schedule, tenantId, uncounted }: ScheduleReport): void {
+  if (uncounted === undefined) return;
+  const { from, until, cadence } = uncounted;
+  log.warn(
+    "schedule.slots-skipped",
+    `${schedule}: its slots after ${new Date(from).toISOString()} up to ${new Date(until).toISOString()} start nothing: they are of a cadence this build cannot read (${cadence}), so how many is not known`,
+    { tenantId, attributes: { schedule } },
+  );
+}
+
 /** Why it is parked; the window is named when that is what ended the search. */
 function dormancyOf({ dormant, window }: DormantSchedule): string {
   if (dormant.none === "calendar-goes-back")
@@ -78,6 +91,7 @@ export function toldDormant(log: FrameworkLog, parked: DormantSchedule): void {
 /** Writes what is worth a line: the slots that started nothing, and a schedule with none to come. */
 export function reported(log: FrameworkLog, report: ScheduleReport): void {
   toldSkips(log, report);
+  toldUncounted(log, report);
   const { schedule, tenantId, dormant, window } = report;
   if (dormant !== undefined) toldDormant(log, { schedule, tenantId, dormant, window });
 }

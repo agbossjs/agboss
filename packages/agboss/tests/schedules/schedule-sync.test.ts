@@ -166,10 +166,33 @@ describe("#1615 r3: the schedules of the highest build alive", () => {
       {
         code: "schedule.slot-dropped",
         message:
-          "nightly-schedule: its slot of 2026-01-05T09:00:00.000Z for tenant t-1 had come and does not fire: build build-2 (sequence 2) disabled the schedule, moved it or changed its policy before the slot was looked at",
+          "nightly-schedule: its slot of 2026-01-05T09:00:00.000Z and the 2 after it, up to 2026-01-05T09:02:00.000Z, for tenant t-1 had come and does not fire: build build-2 (sequence 2) disabled the schedule, moved it or gave it other slots or another policy before anyone looked",
       },
     ]);
   });
+
+  it.each([
+    ["every 60000 ms", " and the 2 after it, up to 2026-01-05T09:02:00.000Z,"],
+    ["every 3600000 ms", ""],
+    [
+      "every new moon",
+      ", and those after it up to 2026-01-05T09:02:00.000Z, of a cadence this build cannot read (every new moon): how many is not known,",
+    ],
+  ])(
+    "the slots of an outage are counted by the cadence of then (%s), or not at all",
+    async (cadence, others) => {
+      const { clock, entries, workerOf } = world();
+      await workerOf(1, [definitionOf({ cadence })]).run();
+      await clock.advance(minutes(2));
+
+      await workerOf(2, []).run();
+
+      expect(entries.map(({ code }) => code)).toEqual(["schedule.slot-dropped"]);
+      expect(entries[0]?.message).toContain(
+        `its slot of 2026-01-05T09:00:00.000Z${others} for tenant`,
+      );
+    },
+  );
 
   it("of three builds the highest one left takes over, not the lowest", async () => {
     const { store, alive, workerOf } = world();

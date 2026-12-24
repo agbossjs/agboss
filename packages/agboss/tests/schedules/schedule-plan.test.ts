@@ -187,7 +187,10 @@ describe("#1615: the plan when no slot is to come", () => {
   });
 });
 
-const OPEN = { isHeld: false, isGivenUp: false } as const;
+const openAt = (minute: number): OpenReservation => ({
+  ...{ slotAt: at(minute), executionId: "e-1", tenantId: "default" },
+  ...{ skipped: {}, isHeld: false, isGivenUp: false },
+});
 
 interface PastOptions {
   readonly skipped?: OpenReservation["skipped"];
@@ -200,12 +203,7 @@ describe("#1615: the plan past a reserved slot", () => {
     slotAt: number,
     { skipped = {}, options = EVERY_MINUTE }: PastOptions = {},
   ): Promise<SchedulePlan> =>
-    planPastReserved(
-      recordOf(record),
-      { slotAt: at(slotAt), executionId: "e-1", tenantId: "default", skipped, ...OPEN },
-      options,
-      30 * MINUTE,
-    );
+    planPastReserved(recordOf(record), { ...openAt(slotAt), skipped }, options, 30 * MINUTE);
 
   it("goes on from the reserved slot, and tells what the reservation says was skipped before it", async () => {
     const skipped = { misfire: 4, overlap: 1 };
@@ -261,6 +259,21 @@ describe("#1615: the plan past a reserved slot", () => {
     const older = { ...dueAt(20), bufferedSlotAt: at(11), passedSlotAt: at(12) };
     const plan = await past(older, 12);
     expect([plan.bufferedSlotAt, plan.passedSlotAt]).toEqual([undefined, undefined]);
+  });
+
+  it("a search that stood at a slot before the reserved one goes on past it, by the first look that can", async () => {
+    const search = { slotAt: at(5), until: at(90) };
+    const old = { nextFireAt: at(20), search };
+    const goesOn = await past(old, 14, { skipped: { misfire: 9 } });
+    expect([goesOn.nextSlotAt, goesOn.search, goesOn.skipped]).toEqual([
+      ...[15 * MINUTE, undefined, { misfire: 9 }],
+    ]);
+
+    for (const row of [old, dueAt(10)]) {
+      const plan = await planPastReserved(recordOf(row), openAt(14), undefined, 30 * MINUTE);
+      expect(plan).toMatchObject({ nextFireAt: 30 * MINUTE, lastSlotAt: 14 * MINUTE });
+      expect([plan.nextSlotAt, plan.search]).toEqual([undefined, undefined]);
+    }
   });
 
   it("a cadence with no next slot stays over, and a search keeps its place", async () => {

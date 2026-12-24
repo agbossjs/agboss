@@ -96,6 +96,59 @@ describe("#1615: a slot that had come under another definition", () => {
     expect([both.fire, both.skipped]).toEqual([undefined, { paused: 1 }]);
   });
 
+  /** Slots every 5 minutes from the one of minute 60 on, ended by the declaration at minute 82. */
+  const five = { ...dueAt(90), passedSlotAt: at(60) };
+  const passedRest = { until: at(82), cadence: `every ${String(5 * MINUTE)} ms` };
+  const every = (minutes: number): NextDueOptions => ({
+    ...EVERY_MINUTE,
+    slots: everySlots(minutes * MINUTE),
+  });
+
+  it("of those that came after it the latest the new definition has fires, all others are counted by the former cadence", async () => {
+    const tens = await look(83, { ...five, passedRest }, every(10));
+    expect([tens.fire?.slotAt, tens.skipped]).toEqual([80 * MINUTE, { misfire: 4 }]);
+    expect([tens.lastSlotAt, tens.nextSlotAt]).toEqual([80 * MINUTE, 90 * MINUTE]);
+
+    // 60, 65, 70, 75, 80; of every 7 minutes: 63, 70, 77 — and 63 and 77 never were its slots
+    const sevens = await look(83, { ...five, ...dueAt(84), passedRest }, every(7));
+    expect([sevens.fire?.slotAt, sevens.skipped]).toEqual([70 * MINUTE, { misfire: 4 }]);
+    expect([sevens.lastSlotAt, sevens.nextSlotAt]).toEqual([80 * MINUTE, 84 * MINUTE]);
+
+    const hourlyToo = await look(98, { ...five, ...dueAt(120), passedRest }, hourly);
+    expect([hourlyToo.fire, hourlyToo.skipped]).toEqual([undefined, { misfire: 5 }]);
+  });
+
+  it("the new definition's own slots come after them, and take their place", async () => {
+    const plan = await look(95, { ...five, passedRest }, every(10));
+    expect([plan.fire?.slotAt, plan.skipped]).toEqual([90 * MINUTE, { misfire: 5 }]);
+    expect([plan.lastSlotAt, plan.nextSlotAt]).toEqual([90 * MINUTE, 100 * MINUTE]);
+  });
+
+  it("a declaration by a clock behind names a next slot that had come: it is counted once", async () => {
+    const plan = await look(83, { ...five, ...dueAt(80), passedRest }, every(10));
+    expect([plan.fire?.slotAt, plan.skipped]).toEqual([80 * MINUTE, { misfire: 4 }]);
+    expect(plan.nextSlotAt).toBe(90 * MINUTE);
+  });
+
+  it("a pause lifted between them splits the count", async () => {
+    const resumed = { at: at(72), catchesUp: false };
+    const plan = await look(83, { ...five, passedRest, resumed }, every(10));
+    expect([plan.fire?.slotAt, plan.skipped]).toEqual([80 * MINUTE, { paused: 3, misfire: 1 }]);
+    const later = { at: at(82.5), catchesUp: false };
+    const none = await look(83, { ...five, passedRest, resumed: later }, every(10));
+    expect([none.fire, none.skipped]).toEqual([undefined, { paused: 5 }]);
+  });
+
+  it("of a cadence this build cannot read the first slot alone is counted, and the span of the others is told", async () => {
+    const unread = { until: at(82), cadence: "every new moon" };
+    const plan = await look(83, { ...five, passedRest: unread }, every(10));
+    expect([plan.fire, plan.skipped]).toEqual([undefined, { misfire: 1 }]);
+    expect(plan.uncounted).toEqual({
+      ...{ from: 60 * MINUTE, until: 82 * MINUTE, cadence: "every new moon" },
+    });
+    expect((await look(83, { ...five, passedRest }, every(10))).uncounted).toBeUndefined();
+  });
+
   it("one that was looked at already is nothing", async () => {
     const row = { ...dueAt(120), passedSlotAt: at(60), lastSlotAt: at(60) };
     const plan = await look(65, row, hourly);

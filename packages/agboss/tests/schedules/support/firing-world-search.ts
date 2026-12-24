@@ -209,7 +209,7 @@ export class WorldTrial {
   async #retimes(): Promise<void> {
     const every = this.#one([EVERY, minutes(1), minutes(7), minutes(10)]);
     if (every === this.#meta.every) return;
-    this.#slots.retimed(await this.world.row(), every, this.world.clock.now().getTime());
+    this.#slots.retimed(every, this.world.clock.now().getTime());
     await this.#deploys({ every });
   }
 
@@ -308,7 +308,7 @@ export class WorldTrial {
         this.problems.push(`${executionId} was started although it had been given up`);
     if (row.reserved !== undefined) this.problems.push("a reservation is still open");
     if (row.bufferedSlotAt !== undefined) this.problems.push("a slot is still buffered");
-    if (this.kind !== "changing") this.#counted(slots.length, this.#slots.dueUntil(row.lastSlotAt));
+    if (this.kind !== "changing") this.#counted(slots.length, this.#slots.dueUntil(row));
     const tenantId = (this.#meta.tenant as { tenantId?: string } | undefined)?.tenantId;
     const isAlive = this.#meta.enabled !== false && (tenantId ?? "default") !== this.#erased;
     if (isAlive) this.#isAlive(slots);

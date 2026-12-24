@@ -7,6 +7,7 @@ import type {
   ScheduleEvaluation,
   ScheduleNext,
   ScheduleRecord,
+  WholeScheduleNext,
 } from "./schedule-store-types.js";
 
 /**
@@ -101,18 +102,28 @@ export const openReservation = (
     ? undefined
     : reserved;
 
+/** Every field said: one that is not there is written as none. */
+const wholeNextOf = ({ nextFireAt, nextSlotAt, search }: ScheduleNext): WholeScheduleNext => ({
+  nextFireAt,
+  nextSlotAt,
+  search,
+});
+
 /** The row with the slot about to fire; `undefined` when it may fire nothing. */
 export const reservedRow = (
   row: ScheduleRow,
-  { slotAt, executionId, skipped = {} }: FireToReserve,
+  { slotAt, executionId, skipped = {}, next }: FireToReserve,
 ): ScheduleRow | undefined => {
   const { record } = row;
   if (!isActive(record)) return undefined;
-  const reserved = record.reserved ?? {
+  // the same fire again: what its first look wrote stands
+  if (record.reserved !== undefined) return row;
+  const reserved = {
     ...{ slotAt, executionId, tenantId: record.tenantId, skipped },
     ...{ isHeld: false, isGivenUp: false },
   };
-  return { ...row, record: { ...record, reserved } };
+  const at = next === undefined ? {} : wholeNextOf(next);
+  return { ...row, record: { ...record, ...at, reserved } };
 };
 
 /** Whether the evaluation says what came of the reserved fire: its slot fired, under whichever id, or it was given up. */
@@ -146,6 +157,7 @@ export function evaluatedRow(row: ScheduleRow, evaluation: ScheduleEvaluation): 
       ...row.record,
       ...{ nextFireAt, nextSlotAt, search, passedSlotAt, activeExecutionId, bufferedSlotAt },
       ...{ reserved: undefined, resumed },
+      passedRest: passedSlotAt === undefined ? undefined : row.record.passedRest,
       // it never goes back: whoever plans after it, a slot looked at is not looked at again
       lastSlotAt: latestOf(row.record.lastSlotAt, lastSlotAt, fired?.slotAt),
       lastFiredAt: latestOf(row.record.lastFiredAt, fired?.firedAt),
@@ -223,7 +235,7 @@ export function erasedRow(
     record: {
       ...{ ...record, isPaused: true, pauseReason: undefined, erasedAt, reserved },
       ...{ nextFireAt: undefined, nextSlotAt: undefined, search: undefined },
-      ...{ passedSlotAt: undefined, bufferedSlotAt: undefined },
+      ...{ passedSlotAt: undefined, passedRest: undefined, bufferedSlotAt: undefined },
       ...{ activeExecutionId: undefined, resumed: undefined },
     },
   };

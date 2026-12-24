@@ -74,6 +74,11 @@ export type SkippedSlotCounts = Readonly<Partial<Record<string, number>>>;
 export interface FireToReserve extends ReservedFire {
   /** None by default. */
   readonly skipped?: SkippedSlotCounts | undefined;
+  /**
+   * Where the schedule goes on after the slot: written on the row with the reservation, so that a declaration sees the slots
+   * that come after it. Absent = where it was: a buffered slot fires beside what is due next.
+   */
+  readonly next?: ScheduleNext | undefined;
 }
 
 /** A reserved fire as the row keeps it. */
@@ -109,6 +114,17 @@ export interface ScheduleResumption {
   readonly catchesUp: boolean;
 }
 
+/**
+ * The slots that had come after one nobody looked at, when a declaration changed, stopped or moved its schedule (#1615): the
+ * store names their cadence and its end, and the scheduler counts them.
+ */
+export interface SlotRest {
+  /** The time of the declaration, the store's. */
+  readonly until: Date;
+  /** The cadence they are of, as the row had it. */
+  readonly cadence: string;
+}
+
 /** A schedule as the store holds it. */
 export interface ScheduleRecord extends ScheduleKey, Omit<ScheduleDefinition, "schedule"> {
   readonly isPaused: boolean;
@@ -119,6 +135,8 @@ export interface ScheduleRecord extends ScheduleKey, Omit<ScheduleDefinition, "s
    * definition has it too, and else says that it was missed.
    */
   readonly passedSlotAt?: Date | undefined;
+  /** The slots of the former cadence that came after `passedSlotAt`; there and gone with it. */
+  readonly passedRest?: SlotRest | undefined;
   /** The latest slot looked at: no slot up to it fires any more. It outlives a move to another tenant and an erasure. */
   readonly lastSlotAt?: Date | undefined;
   /** The latest slot a declaration dropped: it had come, and the schedule was disabled or moved before anyone looked. */
@@ -150,6 +168,8 @@ export interface DroppedSlot {
   readonly schedule: string;
   readonly tenantId: string;
   readonly slotAt: Date;
+  /** Those that came after it and were dropped with it; absent = it alone. */
+  readonly rest?: SlotRest | undefined;
 }
 
 /** What a declaration did besides writing what it says. */

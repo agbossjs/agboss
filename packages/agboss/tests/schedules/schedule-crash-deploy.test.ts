@@ -9,7 +9,7 @@ import {
 } from "../../src/schedules/schedule-policies.js";
 import type { ScheduleMeta } from "../../src/schedules/schedule.decorator.js";
 import { days, minutes, seconds } from "../../src/units/index.js";
-import { settled, V1, V2 } from "./support/firing-world-instance.js";
+import { APPLICATION, settled, V1, V2 } from "./support/firing-world-instance.js";
 import { STORE_KINDS, type StoreKind } from "./support/firing-world-stores.js";
 import { FiringWorld } from "./support/firing-world.js";
 
@@ -119,6 +119,67 @@ describe.each(STORE_KINDS)("#1615: a deployment meets a fire (%s)", (kind) => {
     expect(one.world.started.map(({ slotAt }) => slotAt)).toEqual([slot("09:05")]);
     expect(one.world.skipped()).toEqual({});
   });
+
+  it.each([
+    ["another cadence", { every: minutes(7) }, { misfire: 4 }, []],
+    ["no schedule", "none", {}, [" and the 3 after it, up to 2026-01-05T09:27:00.000Z,"]],
+    [
+      "it disabled",
+      { enabled: false },
+      {},
+      [" and the 3 after it, up to 2026-01-05T09:27:00.000Z,"],
+    ],
+  ] as const)(
+    "the slots that came after a reserved one are told by the cadence they came under: the next build has %s",
+    async (_name, next, skipped, dropped) => {
+      const { world, former, latter } = await deployment(kind, {}, next);
+      former.holds("after enqueue");
+      await former.looks();
+      await world.clock.advance(minutes(22));
+
+      await latter.declares();
+      await latter.looks();
+      await latter.looks();
+      await world.worksOff();
+
+      expect(world.started.map(({ slotAt }) => slotAt)).toEqual([slot("09:05")]);
+      expect(world.skipped()).toEqual(skipped);
+      const told = world.entries.filter(({ code }) => code === "schedule.slot-dropped");
+      expect(told).toHaveLength(dropped.length);
+      for (const words of dropped)
+        expect(told[0]?.message).toContain(`its slot of 2026-01-05T09:10:00.000Z${words}`);
+    },
+  );
+
+  it.each(["before enqueue", "after enqueue"] as const)(
+    "slots missed while a calendar search was not over are told once, though the instance that reserved the latest dies %s",
+    async (moment) => {
+      const { world, former } = await deployment(kind, {}, {});
+      const store = world.stores.schedules;
+      const [claimed] = await store.claimDue(APPLICATION, {
+        ...{ instanceId: "searching", build: V1, holdFor: () => seconds(30), limit: 1 },
+      });
+      if (claimed === undefined) throw new Error("its slot is due");
+      const search = { slotAt: new Date(slot("09:05")), until: new Date(slot("09:05") + days(1)) };
+      await store.commitEvaluation(claimed.claim, {
+        ...{ nextFireAt: claimed.claimedAt, search, activeExecutionId: undefined },
+        bufferedSlotAt: undefined,
+      });
+      await world.clock.advance(minutes(26));
+      former.holds(moment);
+      await former.looks();
+      expect((await world.row()).reserved).toMatchObject({ skipped: { misfire: 5 } });
+
+      await world.clock.advance(CLAIM_OVER);
+      const second = world.instance({ build: V1, meta: {} }, "second");
+      await second.looks();
+      await second.looks();
+      await world.worksOff();
+
+      expect(world.started.map(({ slotAt }) => slotAt)).toEqual([slot("09:30")]);
+      expect(world.skipped()).toEqual({ misfire: 5 });
+    },
+  );
 
   it("14: a reserved slot the new cadence does not have is cancelled and told; one it has fires under its id", async () => {
     for (const [every, starts, skipped] of [

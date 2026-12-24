@@ -1,5 +1,6 @@
 import type { ScheduleRecord } from "../infrastructure/schedule.repository.js";
 import { dueSlotsOf, type DueLook } from "./due-slots.js";
+import { formerSlotsOf, type FormerSlots, type UncountedSlots } from "./former-slots.js";
 import type { RawSlots } from "./raw-slots.js";
 import {
   isDueSlot,
@@ -48,6 +49,8 @@ export interface SchedulePlan extends PlannedNext {
   /** The slot a changed definition left to be looked at, while a reserved fire is settled before it. */
   readonly passedSlotAt?: number | undefined;
   readonly skipped: SkippedSlots;
+  /** Slots of a former cadence that start nothing, and that this build cannot count. */
+  readonly uncounted?: UncountedSlots | undefined;
   /** The last raw slot the plan is done with; none = nothing new came due. */
   readonly lastSlotAt?: number | undefined;
   /** Set when no slot is to come: the calendar closes a whole window or goes back, or the cadence has none left. */
@@ -131,20 +134,25 @@ async function lookOf(
 }
 
 /**
- * Where the row stands. A slot that had come when a declaration changed the slots is looked at first: with the usual rules when
- * the new definition has it too, else it is told, and the schedule goes on with the declaration's next.
+ * Where the row stands. The slots that had come when a declaration changed the slots are looked at first: the latest the new
+ * definition has too with the usual rules, the others are told, and the schedule goes on with the declaration's next.
  */
-function standing({ record, options }: SchedulePlanInput): Come {
-  const lastSlotAt = record.lastSlotAt?.getTime();
-  const passed = record.passedSlotAt?.getTime();
-  const row: Come = { at: nextOfRow(record), lastSlotAt, skipped: {} };
-  if (passed === undefined || (lastSlotAt !== undefined && passed <= lastSlotAt)) return row;
-  if (isSlotOf(options.slots, passed))
-    return { ...row, at: { nextFireAt: passed, nextSlotAt: passed } };
+function standing({ record }: SchedulePlanInput, former: FormerSlots | undefined): Come {
+  const row: Come = {
+    ...{ at: nextOfRow(record), lastSlotAt: record.lastSlotAt?.getTime(), skipped: {} },
+  };
+  if (former === undefined) return row;
+  const { kept, last, told } = former;
   const { resumed } = record;
-  const isPassedOver = resumed?.catchesUp === false && passed <= resumed.at.getTime();
-  const reason = isPassedOver ? ScheduleSkipReason.Paused : ScheduleSkipReason.Misfire;
-  return { ...row, lastSlotAt: passed, skipped: { [reason]: 1 } };
+  const passedOver = resumed?.catchesUp === false ? told(resumed.at.getTime()) : 0;
+  const skipped = added(
+    added({}, ScheduleSkipReason.Paused, passedOver),
+    ScheduleSkipReason.Misfire,
+    told(last) - passedOver,
+  );
+  return kept === undefined
+    ? { ...row, lastSlotAt: last, skipped }
+    : { ...row, at: { nextFireAt: kept, nextSlotAt: kept }, skipped };
 }
 
 /** What is told of the way to the next slot: the closed ones, or that there is none. */
@@ -158,9 +166,9 @@ const aheadOf = (
 };
 
 /** The slots a pause that was lifted without a catch-up passes over: all that came due by then, a buffered one too. */
-async function pastPause(input: SchedulePlanInput): Promise<Come> {
+async function pastPause(input: SchedulePlanInput, former: FormerSlots | undefined): Promise<Come> {
   const { resumed, bufferedSlotAt } = input.record;
-  const start = standing(input);
+  const start = standing(input, former);
   if (resumed === undefined || resumed.catchesUp) return start;
   const { look, next, ...come } = await comeBy(input.options, start, resumed.at.getTime());
   const missed =
@@ -210,10 +218,21 @@ function latestOf(
   return { due, missed: passed - closed - (due === undefined ? 0 : 1) };
 }
 
+/** The last slot the look is done with: none of the former ones is left but a kept one its calendar defers. */
+const lastLookedAt = (
+  { at, lastSlotAt }: Come,
+  former: FormerSlots | undefined,
+): number | undefined =>
+  former === undefined || (at.nextSlotAt !== undefined && at.nextSlotAt <= former.last)
+    ? lastSlotAt
+    : Math.max(former.last, lastSlotAt ?? former.last);
+
 /** The plan of a schedule without a reserved fire at `now`. */
 export async function schedulePlanOf(input: SchedulePlanInput): Promise<SchedulePlan> {
-  const { record, now, options } = input;
-  const come = await comeBy(options, await pastPause(input), now);
+  const { record, now } = input;
+  const former = formerSlotsOf(record, input.options);
+  const options = former?.options ?? input.options;
+  const come = await comeBy(options, await pastPause({ ...input, options }, former), now);
   const { due, missed } = latestOf(input, come.look);
   const isKept = record.resumed === undefined || record.resumed.catchesUp;
   const { dropped, ...choice } = chosen(
@@ -226,5 +245,8 @@ export async function schedulePlanOf(input: SchedulePlanInput): Promise<Schedule
     ScheduleSkipReason.Overlap,
     dropped,
   );
-  return { ...choice, ...come.at, lastSlotAt: come.lastSlotAt, ...aheadOf(told, come.next) };
+  return {
+    ...{ ...choice, ...come.at, lastSlotAt: lastLookedAt(come, former) },
+    ...{ ...aheadOf(told, come.next), uncounted: former?.uncounted },
+  };
 }

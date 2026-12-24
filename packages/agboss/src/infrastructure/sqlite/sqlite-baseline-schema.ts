@@ -17,7 +17,7 @@ import {
 import { ACTOR_TABLES_SCHEMA, BASELINE_ACTOR_TRIGGERS } from "../../core/actors/sqlite-actors.js";
 import { OUTBOUND_CALLS_SCHEMA } from "./sqlite-outbound-call-schema.js";
 import { NOTICES_SCHEMA, PAUSED_RUNS_SCHEMA, PAUSES_SCHEMA } from "./sqlite-pause-schema.js";
-import { SCHEDULES_SCHEMA } from "./sqlite-schedule-rows.js";
+import { SCHEDULES_SCHEMA } from "./sqlite-schedule-schema.js";
 import {
   AUDIT_EVENTS_SCHEMA,
   CHILD_QUEUE_SCHEMA,

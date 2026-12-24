@@ -1,11 +1,23 @@
 import type {
   DroppedSlot,
   ScheduleDefinition,
+  ScheduleNext,
   ScheduleRecord,
   WholeScheduleNext,
 } from "./schedule-store-types.js";
 import { ScheduleOverlapPolicy } from "../schedules/schedule-policies.js";
 import { mayWrite, ownership, type Declarer } from "./schedule-ownership.js";
+import {
+  bufferedOf,
+  droppedOf,
+  latestDropped,
+  leftBehind,
+  openSlotOf,
+  passedIn,
+  passedOf,
+  uncovered,
+  type OpenSlots,
+} from "./schedule-open-slots.js";
 import { isBuiltBy, type ScheduleRow } from "./schedule-row.js";
 
 /**
@@ -21,11 +33,12 @@ export interface DeclaredRow {
 }
 
 /** Nothing to look at: a disabled schedule has no next slot, so that none of it seems missed when it is enabled again. */
-const NOWHERE: WholeScheduleNext & { readonly passedSlotAt: undefined } = {
+const NOWHERE: WholeScheduleNext & Record<"passedSlotAt" | "passedRest", undefined> = {
   nextFireAt: undefined,
   nextSlotAt: undefined,
   search: undefined,
   passedSlotAt: undefined,
+  passedRest: undefined,
 };
 
 /** Where a definition begins. */
@@ -53,37 +66,7 @@ const isRetimed = (record: ScheduleRecord, next: ScheduleDefinition): boolean =>
   record.timeZone !== next.timeZone ||
   record.calendar !== next.calendar;
 
-/** The slot, unless a reserved fire covers it: that one is of the latest slot there was, and counts those before it (`skipped`). */
-const uncovered = (at: Date | undefined, { reserved }: ScheduleRecord): Date | undefined =>
-  at !== undefined && reserved !== undefined && at <= reserved.slotAt ? undefined : at;
-
-/** The slot nobody looked at yet that has come by `now`: the row's next one, or the one its search stands at. */
-function openSlotOf(record: ScheduleRecord, now: Date): Date | undefined {
-  const at = record.nextSlotAt ?? record.search?.slotAt;
-  return at !== undefined && at <= now ? uncovered(at, record) : undefined;
-}
-
-/** The buffered slot, unless it is the one about to fire, or gave way to it: the reservation counts it then. */
-const bufferedOf = (record: ScheduleRecord): Date | undefined =>
-  uncovered(record.bufferedSlotAt, record);
-
-const droppedOf = (
-  { schedule, tenantId }: ScheduleRecord,
-  slots: readonly (Date | undefined)[],
-): readonly DroppedSlot[] =>
-  slots.flatMap((slotAt) => (slotAt === undefined ? [] : [{ schedule, tenantId, slotAt }]));
-
-/** The latest of the dropped slots, on the row. */
-const latestDropped = (
-  { droppedSlotAt }: ScheduleRecord,
-  dropped: readonly DroppedSlot[],
-): Date | undefined =>
-  dropped.reduce<Date | undefined>(
-    (latest, { slotAt }) => (latest === undefined || slotAt > latest ? slotAt : latest),
-    droppedSlotAt,
-  );
-
-type Placed = ScheduleNext & Pick<ScheduleRecord, "passedSlotAt">;
+type Placed = ScheduleNext & Pick<ScheduleRecord, "passedSlotAt" | "passedRest">;
 
 /**
  * Whether the declaration's search, made anew under the same words, says that the calendar opens earlier than the row knows.
@@ -109,42 +92,31 @@ function opensEarlier(
 /** Where a schedule whose words did not change goes on: where it was, or earlier when its calendar opens earlier now. */
 function placed(record: ScheduleRecord, next: ScheduleDefinition, declarer: Declarer): Placed {
   const { now, build } = declarer;
-  const { nextFireAt, nextSlotAt, search, passedSlotAt } = record;
+  const { nextFireAt, nextSlotAt, search, passedSlotAt, passedRest } = record;
   const isOtherBuild = record.build?.buildId !== build?.buildId;
   if (!opensEarlier(record, next, isOtherBuild))
-    return { nextFireAt, nextSlotAt, search, passedSlotAt };
+    return { nextFireAt, nextSlotAt, search, passedSlotAt, passedRest };
   // a slot that waits for the calendar comes along: it is looked at no later than the new one
-  return {
-    ...nextIn(next),
-    passedSlotAt: passedSlotAt ?? (search === undefined ? openSlotOf(record, now) : undefined),
-  };
+  const isWaiting = passedSlotAt === undefined && search === undefined;
+  return { ...nextIn(next), ...passedOf(isWaiting ? openSlotOf(record, now) : passedIn(record)) };
 }
 
-/** Where a schedule with other slots goes on; the slot that had come waits for the next evaluation, an older one is dropped. */
+/** Where a schedule with other slots goes on; the slots that had come wait for the next evaluation, older ones are dropped. */
 function retimed(
   record: ScheduleRecord,
   next: ScheduleDefinition,
   now: Date,
-): { readonly at: Placed; readonly dropped: readonly (Date | undefined)[] } {
+): { readonly at: Placed; readonly dropped: readonly (OpenSlots | undefined)[] } {
   const open = openSlotOf(record, now);
-  const { passedSlotAt } = record;
+  const passed = passedIn(record);
   return open === undefined
-    ? { at: { ...nextIn(next), passedSlotAt }, dropped: [] }
-    : { at: { ...nextIn(next), passedSlotAt: open }, dropped: [uncovered(passedSlotAt, record)] };
+    ? { at: { ...nextIn(next), ...passedOf(passed) }, dropped: [] }
+    : { at: { ...nextIn(next), ...passedOf(open) }, dropped: [uncovered(passed, record)] };
 }
 
 /** The reservation for the next claimer to settle: nobody waits for the end of a pause any more. */
 const unheld = ({ reserved }: ScheduleRecord): ScheduleRecord["reserved"] =>
   reserved === undefined ? undefined : { ...reserved, isHeld: false };
-
-/** The slots a schedule that stops, or begins anew, leaves behind. */
-const leftBehind = (record: ScheduleRecord, now: Date): readonly DroppedSlot[] =>
-  record.isEnabled
-    ? droppedOf(record, [
-        ...[uncovered(record.passedSlotAt, record), openSlotOf(record, now)],
-        bufferedOf(record),
-      ])
-    : [];
 
 /**
  * A schedule that moves to another tenant, or whose erased tenant was readmitted, begins anew. What stays: the latest slot

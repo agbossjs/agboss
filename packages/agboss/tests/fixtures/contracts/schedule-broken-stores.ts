@@ -195,6 +195,38 @@ const countsAnew: Breakage = (store, database) => {
   };
 };
 
+/** The passed-over slot without those that came after it. */
+const restless: Miswriting = ({ record: { passedRest } }) =>
+  passedRest === undefined ? undefined : { record: { passedRest: undefined } };
+
+/** A column a reason: one that has none is lost. */
+const knownReasons: Miswriting = ({ record: { reserved } }) => {
+  if (reserved === undefined) return undefined;
+  const { misfire = 0, overlap = 0 } = reserved.skipped;
+  return { record: { reserved: { ...reserved, skipped: { misfire, overlap } } } };
+};
+
+const movesOnAgain: Breakage = (store, database) => {
+  const real = store.reserveFire.bind(store);
+  store.reserveFire = async (claim, fire) => {
+    const outcome = await real(claim, fire);
+    const row = database.schedules.get(keyOf(claim));
+    if (outcome.kind === "reserved" && row !== undefined && fire.next !== undefined) {
+      const record = { ...row.record, ...{ search: undefined, ...fire.next } };
+      database.schedules.set(keyOf(claim), { ...row, record });
+    }
+    return outcome;
+  };
+};
+
+const droppedAlone: Breakage = (store) => {
+  const real = store.declare.bind(store);
+  store.declare = async (...given) => {
+    const outcome = await real(...given);
+    return { ...outcome, dropped: outcome.dropped.map((one) => ({ ...one, rest: undefined })) };
+  };
+};
+
 const keyOf = ({ application, schedule }: ScheduleKey): string =>
   JSON.stringify([application, schedule]);
 
@@ -315,6 +347,15 @@ export const BROKEN: Readonly<Record<string, Breakage>> = {
   "a redeclaration forgets the give-up": after("declare", undecided),
   "a pause forgets the give-up": after("pause", undecided),
   "a claim says a wrong end": claimedForLonger,
+  "a reservation leaves the next slot where it was": after("reserveFire", (_now, { record }) => {
+    const { nextFireAt, nextSlotAt, search } = record;
+    return { record: { nextFireAt, nextSlotAt, search } };
+  }),
+  "a reservation made again moves the schedule on": movesOnAgain,
+  "a reservation drops the reasons it does not know": after("reserveFire", knownReasons),
+  "a changed cadence forgets until when the old slots came": after("declare", restless),
+  "a commit forgets it for a passed-over slot it keeps": after("commitEvaluation", restless),
+  "a dropped slot is answered without those after it": droppedAlone,
   "a reservation forgets the slots it skipped": after("reserveFire", unskipped),
   "a redeclaration forgets the slots a reservation skipped": after("declare", unskipped),
   "a reservation made again takes the new count": countsAnew,

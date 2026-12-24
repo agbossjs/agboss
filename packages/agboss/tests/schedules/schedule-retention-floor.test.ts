@@ -11,7 +11,7 @@ import { scheduledApplication, scheduleWith } from "./fixtures/firing.applicatio
 async function retentionOfRoots(
   pauseRecordRetention: Milliseconds,
   timeouts: readonly Milliseconds[],
-): Promise<Milliseconds | undefined> {
+): Promise<number | undefined> {
   const schedules = timeouts.map((timeout, index) =>
     scheduleWith({ name: `n${String(index)}-schedule`, timeout }),
   );

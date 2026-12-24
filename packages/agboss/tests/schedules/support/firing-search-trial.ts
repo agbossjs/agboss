@@ -1,5 +1,6 @@
 import { ExecutionLeaseRepository } from "../../../src/infrastructure/execution-lease.repository.js";
 import { RootExecutionQueueRepository } from "../../../src/infrastructure/root-execution-queue.repository.js";
+import { SWEEP_EVERY } from "../../../src/infrastructure/recovery.js";
 import { ScheduleRepository } from "../../../src/infrastructure/schedule.repository.js";
 import {
   ScheduleMisfirePolicy,
@@ -186,5 +187,8 @@ export async function firingTrialOf(
   const calmFrom = clock.now().getTime();
   stores.tell("calm");
   await pass(clock, minutes(13));
+  // on SQLite nothing wakes a worker for a root its own process queued: the sweep takes it, so none may be judged before one
+  const sinceSlot = clock.now().getTime() % minutes(5);
+  await pass(clock, minutes(5) - sinceSlot + SKEW + 2 * SWEEP_EVERY);
   return { stores, pauses: operator.pauses, erasedAt, calmFrom };
 }

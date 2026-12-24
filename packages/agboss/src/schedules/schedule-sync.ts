@@ -1,6 +1,7 @@
 import type { Clock } from "../infrastructure/clock.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import type {
+  DroppedSlot,
   ScheduleBuild,
   ScheduleDefinition,
   ScheduleRecord,
@@ -8,6 +9,7 @@ import type {
 } from "../infrastructure/schedule.repository.js";
 import type { BuildRef, LiveBuild } from "../turns/index.js";
 import { minutes, type Milliseconds } from "../units/index.js";
+import { countOfRest } from "./slot-rest.js";
 
 /**
  * A worker keeps the store's schedules at what its build declares (#1615): once when it starts, again whenever a row of its
@@ -46,6 +48,24 @@ const named = ({ buildId, buildSequence }: ScheduleBuild): string =>
 
 const isBuiltBy = ({ build }: ScheduleRecord, own: ScheduleBuild): boolean =>
   build?.buildId === own.buildId && build.buildSequence === own.buildSequence;
+
+/** Slots a declaration dropped: the first by name, those after it by their number, or by their span when that is not known. */
+function toldDropped(log: FrameworkLog, slots: DroppedSlot, own: ScheduleBuild): void {
+  const { schedule, tenantId, slotAt, rest } = slots;
+  const after = countOfRest(slotAt, rest);
+  const until = rest?.until.toISOString() ?? "";
+  const others =
+    after === undefined
+      ? `, and those after it up to ${until}, of a cadence this build cannot read (${rest?.cadence ?? ""}): how many is not known,`
+      : after === 0
+        ? ""
+        : ` and the ${String(after)} after it, up to ${until},`;
+  log.warn(
+    "schedule.slot-dropped",
+    `${schedule}: its slot of ${slotAt.toISOString()}${others} for tenant ${tenantId} had come and does not fire: build ${named(own)} disabled the schedule, moved it or gave it other slots or another policy before anyone looked`,
+    { tenantId, attributes: { schedule, ...(after === undefined ? {} : { dropped: after + 1 }) } },
+  );
+}
 
 /** Whether something waits on the row for its build: a schedule that runs, or a fire to settle. */
 const isLive = ({ isEnabled, erasedAt, reserved }: ScheduleRecord): boolean =>
@@ -117,11 +137,7 @@ export class ScheduleSync {
         "schedule.build-rollback-takeover",
         `${schedule}: build ${named(from)} has no live worker left; build ${named(own)} runs the schedule again, as it declares it`,
       );
-    for (const { schedule, tenantId, slotAt } of outcome.dropped)
-      log.warn(
-        "schedule.slot-dropped",
-        `${schedule}: its slot of ${slotAt.toISOString()} for tenant ${tenantId} had come and does not fire: build ${named(own)} disabled the schedule, moved it or changed its policy before the slot was looked at`,
-      );
+    for (const dropped of outcome.dropped) toldDropped(log, dropped, own);
     for (const schedule of outcome.refused)
       if (!this.#refused.has(schedule))
         log.warn(

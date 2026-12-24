@@ -114,7 +114,7 @@ const GIVE_UP_CASES: readonly ContractCase<ScheduleRepository>[] = [
       await first.commitEvaluation(claim, goingOn(0, { givenUp: FIRE }));
       const next = await claimedNow(first);
       expect(await first.reserveFire(next.claim, LATER_FIRE)).toEqual({ kind: "reserved" });
-      expect((await recordIn(first)).reserved).toEqual({ ...RESERVED, ...LATER_FIRE });
+      expect((await recordIn(first)).reserved).toEqual({ ...RESERVED, ...LATER_FIRE, skipped: {} });
     },
   },
   {

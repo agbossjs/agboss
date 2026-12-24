@@ -83,6 +83,7 @@ const reportOf = (
 ): ScheduleReport => ({
   ...{ schedule, tenantId, workflow, start, fired },
   ...{ skipped: plan.skipped, dormant: plan.dormant, nextFireAt: dateOf(plan.nextFireAt) },
+  uncounted: plan.uncounted,
   window: schedules.get(schedule)?.meta.calendarSearchWindow,
 });
 
