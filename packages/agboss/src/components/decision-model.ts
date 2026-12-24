@@ -1,6 +1,7 @@
 import { assertOutsideRunOnce } from "../app/idempotency-scope.js";
 import { modelReadingNow, type ModelReadingMask } from "../pii/model-boundary.js";
 import { currentFrame } from "../flow/context/frame.js";
+import { originalErrorOf } from "../models/transport/failed-call.js";
 import { decisionSpendOf } from "../finops/failed-decision.js";
 import type { UsageRecord } from "../finops/usage.js";
 import { lazyLoad } from "../infrastructure/clock.js";
@@ -104,7 +105,7 @@ export class LiveDecisionModel extends DecisionModel {
     }).catch((error: unknown) => {
       const billed = decisionSpendOf(error);
       if (billed !== undefined) report(billed); // an answer it billed and could not use (#1399)
-      throw error;
+      throw originalErrorOf(error);
     });
     const decided = withFeatureAnswers(outcome, asked);
     report(decided.usage);

@@ -383,20 +383,28 @@ error's body is read up to 1 MiB. The role needs
 `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` and nothing else: the driver never calls
 `ListFoundationModels`.
 
-- **Capabilities, offline.** What a model supports is told from its id with no network call, so `agboss check`
-  and `agboss gate check --models` decide the same everywhere. A cross-region inference profile (`us.`, `eu.`,
-  `apac.`, `amer.`, `global.`) is its model's family. An application inference profile or a custom model — an
+- **Capabilities, offline.** No network call and no table of model families (review 0.1.4 I-6): every model id is
+  served with Converse's `temperature` and `maxTokens`, and what it takes beyond — inputs, reasoning, caching — is
+  the provider's to say, its refusal a `BedrockError` of status 400. A model of a new generation is never refused at
+  `agboss check` for a list that has not heard of it. An application inference profile or a custom model — an
   ARN — is served when `knownModels` lists it, with the baseline of a text model; an unlisted one is
-  `[model.unknown-model]`. Claude 3.7 and 4 take `Reasoning.on({ budget })`; Claude 3.5 Haiku and Sonnet v2, 3.7,
-  4 and Nova (Micro, Lite, Pro, Premier) cache at `CacheRetention.FiveMinutes`; Nova Premier and Nova 2 take
-  `Reasoning.on({ effort })` of low, medium or high; Llama, Mistral, DeepSeek and Cohere Command have no caching
-  to set. An hour of caching, an effort on Claude or a budget on Nova is refused at start.
+  `[model.unknown-model]`. What the wire has no word for is refused where the request is made: an hour of caching
+  (Bedrock keeps five minutes).
+- **No credentials at all.** With `auth` left out, no cloud workload's credential variables
+  (`AWS_WEB_IDENTITY_TOKEN_FILE`, `AWS_CONTAINER_CREDENTIALS_*`, `IDENTITY_ENDPOINT`, `AZURE_FEDERATED_TOKEN_FILE`,
+  `GCE_METADATA_HOST`, `KUBERNETES_SERVICE_HOST`) and an instance metadata service that never answered in the process
+  and does not answer now, a call fails with `ConfigError.CredentialsUnavailable` — not an outage, so no fallback hides
+  a forgotten key — and the framework's log says so once (`model-provider.credentials-unavailable`). An explicit
+  `AwsAuth.iam()`, any of those variables, or a metadata service that answered once keeps its silence an outage.
 - **Prompt caching.** At most four `cachePoint` blocks, the API's ceiling: after the last tool, the last
   system block, and with `History` the penultimate assistant turn and the newest turn — never after an empty
   text or a `reasoningContent`.
-- **Extended thinking.** A budget on Claude is `additionalModelRequestFields.thinking: { type: "enabled",
-  budget_tokens }` with `inferenceConfig.maxTokens = maxTokens + budget.tokens` and no `temperature`; the budget
-  is sent as asked (the smallest Claude takes is Bedrock's to say: its refusal is a `BedrockError` of status 400). The
+- **Temperature and reasoning.** They follow the use's settings, never a model's name. A `temperature` is sent only
+  when one is set, and never beside reasoning. `Reasoning.on({ budget: { tokens } })` is
+  `additionalModelRequestFields.thinking: { type: "enabled", budget_tokens }` with `inferenceConfig.maxTokens =
+  maxTokens + budget.tokens`; `Reasoning.on({ effort })` is Converse's own `outputConfig.effort`, in its own word
+  (`xhigh` is `xhigh`), within `maxTokens`; with both set, both are sent. Whether a model takes one is Bedrock's to say:
+  its refusal is a `BedrockError` of status 400. The
   `reasoningContent` of an answer (its text and signature, or a redacted block) stays in the message and goes back
   with the tool results of the same turn; a tool turn another provider began is continued without thinking.
 - **Files and guardrails.** An image (JPEG, PNG, GIF, WebP), a document (PDF, CSV, DOC, XLS, HTML, TXT, MD) or a
@@ -425,7 +433,7 @@ import { minutes, seconds, usd } from "@agboss/core/units";
   driver: AzureOpenAIDriver({
     endpoint: env("AZURE_OPENAI_ENDPOINT"),
     auth: AzureAuth.entraId(),
-    // canonical model names keep the checks; the resource names its deployments as it likes
+    // a canonical model name; the resource names its deployments as it likes
     deployments: { "gpt-4.1": env("AZURE_DEPLOYMENT") },
   }),
   model: "gpt-4.1",
@@ -445,16 +453,17 @@ model is addressed: `"deployments"` (default) `POST {endpoint}/openai/deployment
 deployment as the body's `model`, `"foundry"` `POST {endpoint}/models/chat/completions?api-version=…`. `apiVersion`
 defaults to `2025-04-01-preview` in `deployments` mode and to `2024-05-01-preview` in `foundry` mode — the one version
 the Azure AI Model Inference API's specification defines (the `v1` API takes none). `deployments` maps a canonical model name to a
-deployment name (a text or an `env(…)`), so `agboss check` knows `o4-mini` is `o4-mini` behind `corp-o4`.
+deployment name (a text or an `env(…)`): the request body is shaped by the canonical name, `o4-mini` behind `corp-o4`.
 
-- **Capabilities, by the canonical name.** `gpt-4.1`, `gpt-4o`: `temperature`, `max_tokens`, images and files,
-  caching of five minutes or a day. `o1`, `o3`, `o4-mini`, `gpt-5`: `max_completion_tokens` and `Reasoning.on({
-  effort })` (low, medium, high; gpt-5 also minimal), no `temperature` — a use that sets one is
-  `model.unsupported-setting`. A catalog model (Llama, Phi, DeepSeek) is served in `foundry` mode or when
-  `knownModels` lists it.
+- **Capabilities.** No table of model families (review 0.1.4 I-6): every model is served in every mode, nothing is
+  declared, so nothing is refused at `agboss check` — a setting the model does not take is Azure's to refuse, an
+  `AzureError` of status 400. `knownModels` is kept as part of the provider's identity.
 - **Caching and reasoning.** `PromptCaching.on({ key })` sends `prompt_cache_key`, a day's retention
-  `prompt_cache_retention: "24h"`; the reported `cached_tokens` are the cache reads, exact. A reasoning model's
-  effort is `reasoning_effort`, its answer bounded by `max_completion_tokens`.
+  `prompt_cache_retention: "24h"`; an hour is refused where the request is made. The reported `cached_tokens` are
+  the cache reads, exact. The body follows the use's settings, never a model's name: `Reasoning.on({ effort })` is
+  `reasoning_effort` with `max_completion_tokens` and no `temperature` (a budget is refused); reasoning off is
+  `max_completion_tokens` — `max_tokens` in `foundry` mode — with a `temperature` only when one is set (a
+  temperature set nowhere is sent by no Azure request). What a model refuses is an `AzureError` of status 400.
 - **Streams.** `stream_options: { include_usage: true }`; the first chunk Azure sends can carry no choice, only the
   prompt's content-filter annotation (`prompt_filter_results`), and is skipped. A `content_filter` finish reason is
   kept as `FinishReason.ContentFilter`. An `error` event is the status its code means — `rate_limit_exceeded` a
@@ -800,6 +809,12 @@ export class AppChatModels {}
   recorded as `costSource: CostSource.Api`.
 - `ModelCost.fromPrices({ "<model>": { inputPerMillion: usd(…), outputPerMillion: usd(…), cacheReadPerMillion?: usd(…), cacheWritePerMillion?: usd(…) } })`
   — tokens × the table (`CostSource.PriceTable`); a model it does not price → `model.no-price` at startup.
+- Caching for an hour (`CacheRetention.OneHour`) needs `cacheWrite1hPerMillion: usd(…)` in the table: a provider, or a
+  fallback of it, that can write such entries and does not price them is `model.no-price` at startup, naming the field.
+  The table is checked at startup even when the provider also reports its cost, as OpenRouter does: name
+  `cacheWrite1hPerMillion` there too, or use the reported cost alone. A provider that does not state its models'
+  capabilities is not checked at startup: a call that reports one-hour writes with no price for them fails when it is
+  made, its tokens recorded as unpriced.
 - The reported cost always comes first, then the provider's table; a component has no price of its own. A call with
   neither fails (`ConfigError.Component`) — an unaccounted call is never silently free. Limits per run and
   per day ([FinOps](FinOps)) use these costs.
@@ -846,9 +861,12 @@ structure and cost; `rateLimitPolicy` governs the provider API's capacity.
   required (omit `retryPolicy` for no retries), delays with units (`seconds()`, `minutes()`: a bare number does not compile). Only the
   listed `ModelFailure`s (`Timeout`, `RateLimited`, `ServerError`, `NetworkError`) are retried; a
   client error (4xx) is the answer. `jitter` makes each wait a random point of its upper half.
+- A cancel (the call's signal, or `app.cancel`) ends the wait at once, however long: no attempt follows and no fallback
+  is asked. The circuit breaker counts the failure that led to the wait, once.
 - `Retry-After` is honoured; one longer than the policy's longest wait (`maxDelay`, or `delay`) ends
   the retries with the provider's answer — never an early retry, never an unbounded wait.
-- Retries are one call: one answer, one usage record, paid once. A wait between attempts **holds no
+- Retries are one call with one answer. An attempt its provider billed before it failed (a 2xx whose body broke off) is
+  a usage record of its own, an estimate; any other failed attempt costs nothing. A wait between attempts **holds no
   `maxConcurrentCalls` slot**: the slot is released when an attempt ends and taken again before the
   next one, which queues on equal terms — a sleeping retry never blocks other executions.
 - Timeouts and retries are the provider's — LangChain's own retries are off.

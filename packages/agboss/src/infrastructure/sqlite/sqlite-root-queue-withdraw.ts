@@ -35,22 +35,6 @@ const whereOf = (roots: QueuedRootsOfThread) => ({
   ],
 });
 
-/** The queued roots of a thread, withdrawn; the rows as they were. */
-export const withdrawnOfThread = (
-  connection: SqliteConnection,
-  at: number,
-  roots: QueuedRootsOfThread,
-): readonly QueuedRootExecution[] =>
-  connection.transaction(() => {
-    const { sql, values } = whereOf(roots);
-    const rows = connection.database
-      .prepare(`SELECT * FROM root_execution_queue WHERE ${sql} AND status = ?`)
-      .all(...values, ExecutionRecordStatus.Queued)
-      .map(rootOf);
-    for (const row of rows) withdrawn(connection, row, at);
-    return rows;
-  });
-
 /** The roots of a thread that are not over (`Queued`, `Running`), in one statement. */
 export const openOfThread = (
   connection: SqliteConnection,

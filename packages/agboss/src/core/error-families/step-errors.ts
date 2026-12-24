@@ -5,6 +5,7 @@ import type { JudgeRejection, StepCoordinates } from "../../graph/step-coordinat
 import { MORE_STEP_SPECS } from "./step-error-specs-more.js";
 import {
   STEP_SPECS,
+  StepErrorKind,
   type CodeTimeoutFacts,
   type PauseExpiredFacts,
   type StepDefaulted,
@@ -13,29 +14,7 @@ import type { Milliseconds } from "../../units/index.js";
 // a paid family: its errors read their spend through the report finops/cost-report sets
 import "../../finops/cost-report.js";
 
-/** The kinds of `StepError`: `switch (error.kind)` is exhaustive. */
-export enum StepErrorKind {
-  Agent = "agent",
-  AgentAnswerInvalid = "agent-answer-invalid",
-  QualityGate = "quality-gate",
-  Action = "action",
-  ActionOutcomeUnknown = "action-outcome-unknown",
-  CodeTimeout = "code-timeout",
-  Router = "router",
-  RouterDecision = "router-decision",
-  ExternalTask = "external-task",
-  PauseExpired = "pause-expired",
-  Arbiter = "arbiter",
-  QuorumNotReached = "quorum-not-reached",
-  Child = "child",
-  ChildWorkerUnavailable = "child-worker-unavailable",
-  Guardrail = "guardrail",
-  ToolBlocked = "tool-blocked",
-  RerankFailed = "rerank-failed",
-  Memory = "memory",
-  ModelFileLimit = "model-file-limit",
-  FileMaskingFailed = "file-masking-failed",
-}
+export { StepErrorKind } from "./step-error-specs.js";
 
 /** A step of the run failed (#273 S22): which step (`component`, `nodeId`, `visitNumber`, `itemIndex`), what it spent (`usage`, `spend`) and why. A limit, a cancellation or a lost lease is never a step's failure: `LimitError` and `ExecutionError` are their own families. */
 export type StepError =
@@ -58,7 +37,8 @@ export type StepError =
   | StepError.RerankFailed
   | StepError.Memory
   | StepError.ModelFileLimit
-  | StepError.FileMaskingFailed;
+  | StepError.FileMaskingFailed
+  | StepError.TranscriptionIncomplete;
 
 /** The variants of `StepError`, each with the facts it carries. */
 export declare namespace StepError {
@@ -177,6 +157,12 @@ export declare namespace StepError {
     "step.file-masking-failed"
   > &
     StepCoordinates & { readonly agent: string; readonly reason: string };
+  /** A file's transcription is not its whole text: cut at the call's `max_tokens`, filtered, or stopped. */
+  export type TranscriptionIncomplete = PaidErrorVariant<
+    StepErrorKind.TranscriptionIncomplete,
+    "step.transcription-incomplete"
+  > &
+    StepCoordinates & { readonly agent: string; readonly reason: string };
 }
 
 /** `StepError`: the family's constructor and its variants'. */
@@ -203,6 +189,7 @@ export const StepError: FamilyConstructor<
     Memory: StepError.Memory;
     ModelFileLimit: StepError.ModelFileLimit;
     FileMaskingFailed: StepError.FileMaskingFailed;
+    TranscriptionIncomplete: StepError.TranscriptionIncomplete;
   },
   StepDefaulted
 > = defineFamily({
@@ -237,5 +224,6 @@ export const StepError: FamilyConstructor<
     Memory: ["a memory's compaction failed"],
     ModelFileLimit: MORE_STEP_SPECS.modelFileLimit,
     FileMaskingFailed: MORE_STEP_SPECS.fileMaskingFailed,
+    TranscriptionIncomplete: MORE_STEP_SPECS.transcriptionIncomplete,
   },
 });

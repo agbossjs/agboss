@@ -14,7 +14,6 @@ import {
 import { StepError } from "../../src/core/error-families/step-errors.js";
 import { Text } from "../../src/dto/index.js";
 import type { FileDto } from "../../src/dto/standard/file.js";
-import { carriedRecordsOf } from "../../src/flow/runtime/carried-records.js";
 import { FileRedactor } from "../../src/files/file-redactor.js";
 import { FileSource, FileView, ModelFiles } from "../../src/files/model-files.js";
 import {
@@ -29,6 +28,8 @@ import {
   InMemoryCostLedgerRepository,
   type LedgerEntry,
 } from "../../src/infrastructure/cost-ledger.repository.js";
+import type { ExecutionHistoryRecord } from "../../src/infrastructure/execution-history.repository.js";
+import { InMemoryExecutionHistoryRepository } from "../../src/infrastructure/execution-history.repository.js";
 import { callTool, replyWith, testWith } from "../../src/testing/index.js";
 import { usd, type Usd } from "../../src/units/index.js";
 import { TestApplicationDailyBudget } from "../flow/fixtures/budgets.js";
@@ -100,29 +101,42 @@ const SINGLE = ModelFiles.of({
   allowedMediaTypes: ["image/png"],
 });
 
-const verified = readerApplication({ files: VERIFIED, piiPolicies: [BillingPolicy] });
-const single = readerApplication({ files: SINGLE, piiPolicies: [BillingPolicy] });
+const verified = readerApplication({
+  keepsHistory: true,
+  files: VERIFIED,
+  piiPolicies: [BillingPolicy],
+});
+const single = readerApplication({
+  keepsHistory: true,
+  files: SINGLE,
+  piiPolicies: [BillingPolicy],
+});
 const guarded = readerApplication({
+  keepsHistory: true,
   files: VERIFIED,
   piiPolicies: [BillingPolicy],
   guardrails: [BlockAllGuardrail],
 });
 const broken = readerApplication({
+  keepsHistory: true,
   files: VERIFIED,
   piiPolicies: [BillingPolicy],
   guardrails: [BrokenGuardrail],
 });
 const judgedApp = readerApplication({
+  keepsHistory: true,
   files: VERIFIED,
   piiPolicies: [BillingPolicy],
   judges: [GroundedJudge],
 });
 const pausing = readerApplication({
+  keepsHistory: true,
   files: VERIFIED,
   piiPolicies: [BillingPolicy],
   tools: [FetchTool, NoteTool],
 });
 const limited = readerApplication({
+  keepsHistory: true,
   files: VERIFIED,
   piiPolicies: [BillingPolicy],
   budgets: [TestApplicationDailyBudget, OneAndAHalfBudget],
@@ -163,9 +177,11 @@ interface Spent {
 /** The dollars the redactor's calls are billed in an execution that ended. */
 const billed = (result: Spent): number | undefined => result.spend.byCaller["files:redactor"];
 
-/** The same of the step a failure ended: what its step record holds. */
-const billedByStep = (error: unknown): number | undefined => {
-  const [step] = carriedRecordsOf(error).steps;
+let kept: () => ExecutionHistoryRecord | undefined = () => undefined;
+
+/** The same of the step a failure ended: what its record in the history holds. */
+const billedByStep = (): number | undefined => {
+  const step = kept()?.steps.at(-1);
   return step === undefined ? undefined : billed(step);
 };
 
@@ -177,6 +193,8 @@ const thrownBy = (run: Promise<unknown>): Promise<unknown> =>
 
 beforeEach(() => {
   const save = vi.spyOn(InMemoryCostLedgerRepository.prototype, "saveAll");
+  const keep = vi.spyOn(InMemoryExecutionHistoryRepository.prototype, "save");
+  kept = () => keep.mock.calls.at(-1)?.[0];
   saved = () => save.mock.calls.flatMap(([, entries]) => entries);
 });
 afterEach(() => {
@@ -230,7 +248,7 @@ describe("an input's files: calls made = calls billed", () => {
         made += 2;
         expect(error).toBeInstanceOf(StepError.FileMaskingFailed);
         expect(redactor.requests).toHaveLength(made);
-        expect(billedByStep(error)).toBeCloseTo(2);
+        expect(billedByStep()).toBeCloseTo(2);
         expect(ledgered()).toBe(made);
       }
       expect(agent).toHaveBeenCalledTimes(0);
@@ -246,7 +264,7 @@ describe("an input's files: calls made = calls billed", () => {
 
       expect(error).toBeInstanceOf(StepError.FileMaskingFailed);
       expect(redactor.requests).toHaveLength(1);
-      expect(billedByStep(error)).toBeCloseTo(1);
+      expect(billedByStep()).toBeCloseTo(1);
       expect(ledgered()).toBe(1);
     },
   );
@@ -267,7 +285,7 @@ describe("an input's files: calls made = calls billed", () => {
 
       expect(error).toBeInstanceOf(StepError.FileMaskingFailed);
       expect(redactor.requests).toHaveLength(6);
-      expect(billedByStep(error)).toBeCloseTo(6);
+      expect(billedByStep()).toBeCloseTo(6);
       expect(ledgered()).toBe(6);
     },
   );
@@ -282,7 +300,7 @@ describe("an input's files: calls made = calls billed", () => {
       expect(error).toBeInstanceOf(PiiError.Refused);
       expect(error).toMatchObject({ refusal: "No SSN please." });
       expect(redactor.requests).toHaveLength(1);
-      expect(billedByStep(error)).toBeCloseTo(1);
+      expect(billedByStep()).toBeCloseTo(1);
       expect(ledgered()).toBe(1);
     },
   );
@@ -298,7 +316,7 @@ describe("an input's files: calls made = calls billed", () => {
 
       expect(error).toBeInstanceOf(LimitError.Budget);
       expect(redactor.requests).toHaveLength(2);
-      expect(billedByStep(error)).toBeCloseTo(2);
+      expect(billedByStep()).toBeCloseTo(2);
       expect(ledgered()).toBe(2);
     },
   );
@@ -314,7 +332,7 @@ describe("an input's files: calls made = calls billed", () => {
 
       expect(error).toBeInstanceOf(LimitError.Budget);
       expect(redactor.requests).toHaveLength(1);
-      expect(billedByStep(error)).toBeCloseTo(2);
+      expect(billedByStep()).toBeCloseTo(2);
       expect(ledgered()).toBe(1);
     },
   );
@@ -332,7 +350,7 @@ describe("an input's files: calls made = calls billed", () => {
 
         expect(error).toBeInstanceOf(family);
         expect(redactor.requests).toHaveLength(2);
-        expect(billedByStep(error)).toBeCloseTo(2);
+        expect(billedByStep()).toBeCloseTo(2);
         expect(ledgered()).toBe(2);
       },
     );
@@ -387,8 +405,7 @@ describe("a tool result's files: calls made = calls billed", () => {
 
       expect(error).toBeInstanceOf(StepError.FileMaskingFailed);
       expect(redactor.requests).toHaveLength(4);
-      // the failing call's two; the loop's earlier spend is in the ledger, which counts all four
-      expect(billedByStep(error)).toBeGreaterThanOrEqual(2);
+      expect(billedByStep()).toBeCloseTo(4);
       expect(ledgered()).toBe(4);
     },
   );

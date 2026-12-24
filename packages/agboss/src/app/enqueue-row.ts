@@ -11,6 +11,7 @@ import { openExecutionBudgets } from "../run/run-budgets.js";
 import { ttlProblemOf } from "../storage/ttl-problem.js";
 import { hours, Ttl } from "../units/index.js";
 import type { CheckedEnqueue } from "./enqueue-checks.js";
+import { claimedRootId } from "./enqueue-id.js";
 import type { EnqueueParts } from "./enqueue-parts.js";
 import type { EnqueueOptions } from "./enqueue-types.js";
 import { storedQueuePayload } from "./root-queue-payload.js";
@@ -82,6 +83,8 @@ export interface OpenedRoot {
   readonly start: string;
   /** The validated input after its inline files were offloaded. */
   readonly input: unknown;
+  /** Whether a transport reserved its id (an A2A task's): another call may be queueing this very root (#1609). */
+  readonly isReserved: boolean;
   readonly row: QueuedRootExecution;
 }
 
@@ -139,7 +142,7 @@ export async function openedRoot(
   const { tenantId, ownerId } = checked.access;
   const { deps } = parts;
   const threadId = await threadOfNewRoot(parts, call, tenantId);
-  const executionId = await parts.newRunId({ ...call }, tenantId, threadId);
+  const { executionId, isReserved } = await claimedRootId(parts, call, tenantId, threadId);
   // before anything is written: each budget's `maxSpend()` once, an exhausted one rejects the root
   await parts.admit({ ...requested, tenantId }, () =>
     openExecutionBudgets(deps, {
@@ -155,10 +158,13 @@ export async function openedRoot(
     start: checked.name,
     input: plainOf(checked.input),
   });
-  await parts.inline.offloadNew(checked.input, { tenantId, ownerId: executionId });
+  // a failed offload deletes the files of a new id only: those of a reserved one may be the queued root's
+  const { offload, offloadNew } = parts.inline;
+  await (isReserved ? offload : offloadNew)(checked.input, { tenantId, ownerId: executionId });
   const row = await queuedRowOf(parts, checked, { executionId, threadId }, keyed).catch(
     async (error: unknown) => {
       // a payload no worker could read (past the codec's limit, #1689) is refused here, and its blobs go with it (best effort)
+      if (isReserved) throw error;
       await deps.container
         .get(FileRepository)
         .deleteByOwner({ tenantId, ownerId: executionId })
@@ -173,6 +179,7 @@ export async function openedRoot(
     ownerId,
     start: checked.name,
     input: checked.input,
+    isReserved,
     row,
   };
 }

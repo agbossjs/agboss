@@ -15,6 +15,9 @@ import { fallbackCycleOf, fallbackHopsOf } from "../../src/models/fallback-chain
 import { ModelFailure } from "../../src/models/model-failure.js";
 import { ModelProviderFailureError } from "../../src/models/transport/failure-error.js";
 import { isFailoverError } from "../../src/models/failover-error.js";
+import { runInFrame } from "../../src/flow/context/frame.js";
+import { StreamAsker } from "./streaming/streamed-client.js";
+import { testFrame } from "../helpers/frame.js";
 import { FallbackChatModel } from "../../src/models/fallback-chat-model.js";
 import {
   DecisionsDriver,
@@ -194,6 +197,23 @@ describe("#1313c: which failures go to the fallback", () => {
 
     expect(isFailoverError(status(503), controller.signal)).toBe(false);
   });
+
+  it("nothing does in an execution that was cancelled, whatever the client calls it", async () => {
+    const controller = new AbortController();
+    const frame = testFrame();
+    const cancelled = {
+      ...frame,
+      execution: { ...frame.execution, signal: controller.signal },
+    };
+    const failsOver = () =>
+      runInFrame(cancelled, () =>
+        Promise.resolve(isFailoverError(new Error("Connection error."), undefined)),
+      );
+
+    expect(await failsOver()).toBe(true);
+    controller.abort();
+    expect(await failsOver()).toBe(false);
+  });
 });
 
 /** A chat model that answers its text, or fails with its error. */
@@ -266,6 +286,42 @@ describe("#1313c: a call down the chain", () => {
 
     await expect(ask(chat)).rejects.toBe(last);
   });
+
+  it.each([
+    ["is cancelled as the primary's stream fails", true, 0],
+    ["goes on", false, 1],
+  ])(
+    "an open breaker streams the fallback's answer only if the execution %s",
+    async (_name, isCancelled, calls) => {
+      const controller = new AbortController();
+      const frame = testFrame();
+      const execution = { ...frame.execution, signal: controller.signal };
+      const backup = new Scripted("from backup");
+      let isOpen = false;
+      const primary = new Scripted(down);
+      const failing = primary._generate.bind(primary);
+      primary._generate = (messages) => {
+        isOpen = true; // other calls opened it meanwhile
+        if (isCancelled) controller.abort();
+        return failing(messages);
+      };
+      const chat = new FallbackChatModel({
+        primary,
+        hops: [hop(backup, "backup")],
+        breaker: { isOpen: () => Promise.resolve(isOpen) } as never,
+      });
+
+      const answered = runInFrame({ ...frame, execution }, () =>
+        chat.invoke([new HumanMessage("hi")], { callbacks: [new StreamAsker()] }),
+      );
+
+      await (isCancelled
+        ? expect(answered).rejects.toBe(down)
+        : expect(answered).resolves.toMatchObject({ text: "from backup" }));
+      expect(primary.calls).toBe(1);
+      expect(backup.calls).toBe(calls);
+    },
+  );
 
   it("a primary that answers is never mixed with the chain", async () => {
     const backup = new Scripted("never");

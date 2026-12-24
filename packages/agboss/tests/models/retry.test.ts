@@ -31,7 +31,7 @@ function client(
   extra: Partial<ResilienceOptions> = {},
 ) {
   const stub = providerStub(replies);
-  const clock = new InstantClock();
+  const clock = new InstantClock(seconds(5));
   const options: ResilienceOptions = {
     provider: "openrouter",
     timeout: seconds(5),
@@ -127,7 +127,7 @@ describe("AC6: retry policies — only the listed failures, Retry-After honoured
         delay: seconds(0),
         retryOn: [ModelFailure.NetworkError],
       }),
-      clock: new InstantClock(),
+      clock: new InstantClock(seconds(1)),
     };
     const aborted = new AbortController();
     aborted.abort();
@@ -148,7 +148,7 @@ describe("AC6: retry policies — only the listed failures, Retry-After honoured
       env: ENV,
       calls: instanceCalls(),
       send: stub.fetch,
-      clock: new InstantClock(),
+      clock: new InstantClock(minutes(2)),
     });
     const settings = {
       model: "moonshotai/kimi-k2.6",

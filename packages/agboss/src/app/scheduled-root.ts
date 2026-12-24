@@ -15,6 +15,7 @@ import {
 import { openedRoot, type OpenedRoot } from "./enqueue-row.js";
 import type { EnqueueOptions } from "./enqueue-types.js";
 import { queuedTurnOf } from "./queued-record.js";
+import { withReservedExecutionId } from "./tree-control.js";
 
 /**
  * The roots a schedule starts (#1615): the same checks, budgets, files, row and record as `app.enqueue` gives a root, in two
@@ -110,16 +111,23 @@ async function openedScheduled(
   const checked = await parts.admit(requested, () => checkedRequest(parts, start, input, call));
   const own =
     executionId === undefined ? parts : { ...parts, newRunId: () => Promise.resolve(executionId) };
-  const root = await openedRoot(own, call, checked, requested);
+  // under an id a reservation names, others may have queued this very root: what is stored of it is not this call's to delete
+  const opening = executionId === undefined ? call : withReservedExecutionId(call, executionId);
+  const root = await openedRoot(own, opening, checked, requested);
   return { ...root, row: { ...root.row, scheduleSlotKey: slotKey, enqueueUntil } };
 }
+
+/** The files of a root that no claimer can start any more, whoever stored them. */
+const neverRuns = (parts: ScheduledRootParts, root: NamedRoot): Promise<void> =>
+  droppedBlobs(parts, { ...root, isReserved: false });
 
 async function enqueuedScheduled(
   parts: ScheduledRootParts,
   root: OpenedRoot,
 ): Promise<ScheduledOutcome> {
   const record = await queuedTurnOf(parts.deps, root);
-  const outcome = await savedRow(parts, root);
+  // the reservation is written: a claimer after this one may be starting the slot under this very id, so a failed save keeps its files
+  const outcome = await savedRow(parts, { ...root, isReserved: true });
   switch (outcome.kind) {
     case "enqueued":
       await threadAfterRow(parts, root);
@@ -130,13 +138,13 @@ async function enqueuedScheduled(
       if (LIVE.includes(outcome.row.status)) await replayedWrites(parts, outcome.row);
       return { kind: "queued" };
     case "slot-taken":
-      await droppedBlobs(parts, root);
+      await neverRuns(parts, root);
       return { kind: "taken", executionId: outcome.executionId };
     case "late":
       // its files stay: they are the execution's, and the next claimer may be starting it under this very id
       return { kind: "late" };
     case "erased":
-      await droppedBlobs(parts, root);
+      await neverRuns(parts, root);
       return { kind: "erased" };
     case "conflict":
       throw new Error(
@@ -153,7 +161,10 @@ async function givenUp(parts: ScheduledRootParts, root: NamedRoot): Promise<"giv
     ownerId: null,
   });
   const row = await parts.rootQueue.findByTenantIdAndExecutionId(tenantId, executionId);
-  if (row === undefined) return "given-up";
+  if (row === undefined) {
+    await neverRuns(parts, root);
+    return "given-up";
+  }
   // it was queued between the caller's look and the mark: withdrawn, or left to the worker that claimed it and reads the mark
   return (await withdrawnRoot(parts.interrupt, tree, {})) ? "given-up" : "queued";
 }

@@ -483,11 +483,30 @@ checkpoint. Anywhere else the caller gets `StoreError.CallTimeout`. So:
 - **Classify what you cannot tell, and only that.** Unknown: an error of a _write_ (or of a COMMIT)
   after the request was sent — a reset, a broken pipe, a timeout on the wire, the server going away
   mid-commit; when you are unsure, unknown: a wrong "unknown" costs one takeover, a wrong "known"
-  undoes an order whose charge was taken. Known, an ordinary error: a connect that never got
+  undoes an order whose charge was taken. Known: a connect that never got
   through, a pool or queue wait, a statement refused by the database (a constraint, a
   serialization failure), an error before the COMMIT was sent (the session died, the transaction
   rolled back), and every read — a read has no effect. `fencedEffectContract` has a case for it: an
   ambiguous error thrown inside the effect must reach the caller as it is.
+- **Say "nothing changed, try again" apart from "refused"** (#1609): `StoreError.Unavailable`, with the `store`, the
+  `operation`, a `source` and the driver's error as the `cause`. It is for a read whose connection was lost, a connect that
+  never got through, a pool wait that ran out, a session that died before the COMMIT was sent (`source` `Transport`, or
+  `Command` for your own timeout), and for what the server itself takes back or does not take now: a deadlock or a
+  serialization failure (40P01, 40001, 1213) and a server that is read-only during a failover (`source` `Store`). Never use
+  it for a write that may have been applied. What the database refused for good (a constraint, a syntax error) keeps its
+  own error.
+- **What the name is for.** Under a lease such a call hands the tree over, as one of unknown outcome does: the lease expires
+  and the next holder goes on from the last checkpoint. A root that `app.enqueue` accepted is tried again when it happens
+  before its first step. With any other error the run ends `failed`, and its steps are undone: a store that throws its
+  driver's plain `ECONNRESET` fails its runs at a short outage. Without a lease the caller gets the error as it is, and
+  `isStoreOutcomeUnknown` is `false` for it. One that the application's own code throws inside `Idempotency.runOnce` is that
+  code's error, not the store's.
+- **What a long outage costs.** While the whole store is gone, a tree is handed over once: a takeover reads the running
+  records and writes the lease, both in your store, so nobody takes the tree before the store answers again. While the
+  store fails only in part (the lease can be taken, a later write of the run cannot be made), each next holder gives the
+  tree up too, about once per lease (30 s), until that write passes.
+- `storeConformance` does not check the name, since it has no way to cut your store's connection: test it with a
+  connection that you cut.
 - **A late commit must be fenced.** The abandoned call may still commit after the next holder took
   over: it lands under the old token, which the store refuses (A2) — or before the takeover, which
   then waits for it.

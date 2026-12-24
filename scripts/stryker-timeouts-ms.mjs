@@ -106,6 +106,8 @@ export const TIMEOUTS_MS = {
   holdout: 120_000,
   "storage-compression": 120_000,
   "storage-migrations": 120_000,
+  "http-adapter": 120_000,
+  "deploy-rules": 120_000,
   replay: 120_000,
   expectations: 120_000,
   // #1529: 3 x the shard's overhead on its first local run, 120 s at least
@@ -133,6 +135,7 @@ export const TIMEOUTS_MS = {
   "cli-eval-triage": 120_000,
   "cli-operator": 120_000,
   "cli-day2": 120_000,
+  "cli-deploy": 120_000,
   "cli-source-digest-grammar": 120_000,
   "cli-source-digest-closure": 120_000,
   "cli-raw-console": 120_000,

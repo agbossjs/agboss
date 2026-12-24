@@ -1,4 +1,4 @@
-import type { StoreOutcomeUnknown } from "../infrastructure/store-call-timeout.js";
+import type { StoreWithoutVerdict } from "../infrastructure/store-call-timeout.js";
 import type {
   ExecutionLease,
   ExecutionLeaseRepository,
@@ -193,12 +193,12 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
   }
 
   /**
-   * A store call under the lease did not answer (#928): the holder stops as at the lease's expiry —
+   * A store call under the lease gave no verdict (#928, #1609): the holder stops as at the lease's expiry —
    * its signal aborted, the renewals and the expiry loop stopped, its token no more a fenced
    * holder's — once the hand-over rows are written. Nothing is released and no waiter woken as if
    * the lease were free: it expires in the store, and only then is the tree taken over.
    */
-  abandon(cause: StoreOutcomeUnknown): Promise<void> {
+  abandon(cause: StoreWithoutVerdict): Promise<void> {
     return this.#abandonment.run(cause, async () => {
       const lost = new ExecutionLeaseLostError({ rootExecutionId: this.rootExecutionId, cause });
       // the abort stops the renewals and the expiry loop and forgets the holder (its listener)

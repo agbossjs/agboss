@@ -4,7 +4,7 @@ import { ExecutionRecordStatus } from "../../infrastructure/execution-record.rep
 import type { ContractCase } from "./define.js";
 import { definedOf } from "../../infrastructure/clock.js";
 import { ms, seconds } from "../../units/index.js";
-import { queuedRoot as root, rootsOfThread } from "./queued-root.js";
+import { queuedRoot as root } from "./queued-root.js";
 
 const SLOT = "shop:daily-schedule:1767600000000";
 
@@ -80,31 +80,23 @@ const ROOT_QUEUE_SLOT_CASES: readonly ContractCase<RootExecutionQueueRepository>
     },
   },
   {
-    name: "a queued root of a slot that is withdrawn stays Cancelled with no payload, by its id and by its thread, and its slot stays taken",
+    name: "a queued root of a slot that is withdrawn stays Cancelled with no payload, and its slot stays taken",
     run: async ({ first, second }) => {
-      const threads = ["thread-1", "thread-2"];
-      for (const [index, threadId] of threads.entries())
-        await first.enqueue(
-          root(`r-${String(index)}`, { threadId, scheduleSlotKey: `${SLOT}${String(index)}` }),
-        );
+      await first.enqueue(root("r-1", { scheduleSlotKey: SLOT }));
 
-      expect(await second.withdrawQueuedByExecutionId("default", "r-0")).toBe(true);
-      const withdrawn = await second.withdrawQueuedByThread(
-        rootsOfThread({ threadId: "thread-2" }),
-      );
-      expect(withdrawn.map(({ executionId }) => executionId)).toEqual(["r-1"]);
+      expect(await second.withdrawQueuedByExecutionId("default", "r-1")).toBe(true);
 
-      for (const index of [0, 1]) {
-        const id = `r-${String(index)}`;
-        expect(await first.findByTenantIdAndExecutionId("default", id)).toMatchObject({
-          ...{ status: ExecutionRecordStatus.Cancelled, payload: null },
-        });
-        const slot = { scheduleSlotKey: `${SLOT}${String(index)}` };
-        expect(await first.enqueue(root("r-9", slot))).toEqual({
-          ...{ kind: "slot-taken", executionId: id },
-        });
-        expect(await first.enqueue(root(id, slot))).toMatchObject({ kind: "replayed" });
-      }
+      expect(await first.findByTenantIdAndExecutionId("default", "r-1")).toMatchObject({
+        status: ExecutionRecordStatus.Cancelled,
+        payload: null,
+      });
+      expect(await first.enqueue(root("r-9", { scheduleSlotKey: SLOT }))).toEqual({
+        kind: "slot-taken",
+        executionId: "r-1",
+      });
+      expect(await first.enqueue(root("r-1", { scheduleSlotKey: SLOT }))).toMatchObject({
+        kind: "replayed",
+      });
       expect(await first.claimNextQueued()).toBeUndefined();
     },
   },

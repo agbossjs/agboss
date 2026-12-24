@@ -7,7 +7,7 @@ import type { MediaSentRecord } from "../../flow/runtime/step-records.js";
 import { decisionStateWith, mediaPayloadsOf } from "../../files/decision-parts.js";
 import { contentWithPieces, type FilePiece } from "../../files/file-pieces.js";
 import type { JudgeModelCalls } from "../../components/judge-call.js";
-import { recordUsage, type UsageRecord } from "../../finops/usage.js";
+import type { UsageRecord } from "../../finops/usage.js";
 import { ModelKind } from "../../llm/decision-errors.js";
 import {
   featuresKept,
@@ -21,7 +21,8 @@ import type { AgentJudge } from "./deps.js";
 import type { ModelReadingMask } from "../../pii/model-boundary.js";
 import { lazyLoad } from "../../infrastructure/clock.js";
 import { decisionSpendOf } from "../../finops/failed-decision.js";
-import { chargedCall } from "../../finops/charged-call.js";
+import { originalErrorOf } from "../../models/transport/failed-call.js";
+import { answeredUsageOf, chargedCall } from "../../finops/charged-call.js";
 
 /** A judge's reading (#708), loaded on its first use: only an agent with PII policies needs it. */
 async function judgeReadingOf(mask: ModelReadingMask) {
@@ -70,8 +71,8 @@ function invokeOf(
     const { model, settings } = binding.chat;
     await beforeCall(); // a budget of the execution that is spent stops the judge before this call
     const reading = mask === undefined ? undefined : await judgeReadingOf(mask);
-    const sent = reading === undefined ? input : await reading.input(input);
-    spent.push(...(reading?.usage ?? []));
+    const sent =
+      reading === undefined ? input : await reading.into(spent, () => reading.input(input));
     const asked = typeof sent === "string" ? sent : [...sent];
     const spec = {
       caller: judgeCaller(judge),
@@ -80,7 +81,7 @@ function invokeOf(
       sink: (records: readonly UsageRecord[]) => spent.push(...records),
     };
     const response = await chargedCall(spec, (callbacks) => model.invoke(asked, { callbacks }));
-    spent.push(recordUsage(judgeCaller(judge), settings, response));
+    spent.push(answeredUsageOf(spec, response));
     return reading === undefined ? response.text : reading.revealed(response.text);
   };
 }
@@ -111,12 +112,14 @@ function decideOf(
       questions: resolved.questions,
     };
     const allowed = mediaPayloadsOf(pieces);
-    const read = reading === undefined ? asked : await reading.request(asked, allowed);
+    const read =
+      reading === undefined
+        ? asked
+        : await reading.into(spent, () => reading.request(asked, allowed));
     const sent = featuresKept(read, resolved);
     // each unmasked media part that goes to a model is on the record, at the send: type, provider, model, caller
     const mediaTypes =
       reading === undefined ? [] : sentMediaTypesIn(sent, mediaPayloadsOf(pieces, true));
-    spent.push(...(reading?.usage ?? []));
     const outcome = await sentAndRecorded(
       mediaTypes,
       binding.model,
@@ -126,7 +129,7 @@ function decideOf(
     ).catch((error: unknown) => {
       const billed = decisionSpendOf(error);
       if (billed !== undefined) spent.push(billed); // an answer it billed and could not use (#1399)
-      throw error;
+      throw originalErrorOf(error);
     });
     const decided = withFeatureAnswers(outcome, sent);
     spent.push(decided.usage);

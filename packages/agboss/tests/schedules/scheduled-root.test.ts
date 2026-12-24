@@ -6,7 +6,9 @@
 import { beforeEach, describe, expect, vi } from "vitest";
 import { ExecutionRole } from "../../src/app/execution-role.js";
 import { Budget, BudgetPeriod, BudgetScope } from "../../src/budgets/budget.js";
+import { FileRepository } from "../../src/infrastructure/file.repository.js";
 import { RootExecutionQueueRepository } from "../../src/infrastructure/root-execution-queue.repository.js";
+import { ScheduleRepository } from "../../src/infrastructure/schedule.repository.js";
 import { testWith, type TestApp } from "../../src/testing/index.js";
 import { minutes, seconds, usd, type Usd } from "../../src/units/index.js";
 import { logged, RecordingLogger, resetLogged } from "../helpers/log.js";
@@ -69,6 +71,60 @@ describe("#1615: a schedule's root in the queue", () => {
       expect([scheduleSlotKey, executionId, threadId].every((one) => one !== undefined)).toBe(true);
       expect(asked).toMatchObject(said);
       expect(said).toMatchObject({ tenantId: "default", tenantWeight: 1, status: "queued" });
+    },
+  );
+});
+
+describe("#1615: the files of a slot's root", () => {
+  const kept = testWith(
+    scheduledApplication("memory", [scheduleWith({ misfireGrace: minutes(4) })], [RecordingLogger]),
+    WORKER,
+  );
+
+  kept(
+    "go with the slot when it is given up: nothing starts it any more",
+    async ({ app, clock }) => {
+      await app.ready();
+      const queue = vi.spyOn(app.resolve(RootExecutionQueueRepository), "enqueue");
+      const dropped = vi.spyOn(app.resolve(FileRepository), "deleteByOwner");
+      const refusal = new Error("the store refused the row");
+      queue.mockRejectedValue(refusal);
+
+      await pass(clock, minutes(5));
+      const executionId = queue.mock.calls[0]?.[0].executionId;
+      expect(dropped).not.toHaveBeenCalled();
+      await pass(clock, minutes(5));
+
+      expect(logged.map(({ code }) => code)).toContain("schedule.reservation-given-up");
+      expect(dropped.mock.calls).toContainEqual([{ tenantId: "default", ownerId: executionId }]);
+    },
+  );
+
+  kept(
+    "stay while its reservation is open: whoever has the claim now may have queued this very execution",
+    async ({ app, clock }) => {
+      await app.ready();
+      const queue = vi.spyOn(app.resolve(RootExecutionQueueRepository), "enqueue");
+      const reserve = vi.spyOn(app.resolve(ScheduleRepository), "reserveFire");
+      const dropped = vi.spyOn(app.resolve(FileRepository), "deleteByOwner");
+      const droppedOf = (ownerId: string | undefined) =>
+        dropped.mock.calls.filter(([owner]) => owner.ownerId === ownerId);
+      queue.mockRejectedValueOnce(new Error("the store refused the row"));
+
+      await pass(clock, minutes(5));
+      const executionId = queue.mock.calls[0]?.[0].executionId;
+      expect(executionId).toBeDefined();
+      expect(droppedOf(executionId)).toEqual([]);
+
+      const before = reserve.mock.calls.length;
+      reserve.mockResolvedValueOnce({ kind: "claim-lost" });
+      await pass(clock, minutes(1));
+      expect(reserve.mock.calls[before]?.[1].executionId).toBe(executionId);
+      expect(droppedOf(executionId)).toEqual([]);
+
+      await pass(clock, minutes(1));
+      expect(ranSlots()).toEqual(["2026-01-05T09:05:00.000Z"]);
+      expect(queue.mock.calls.at(-1)?.[0].executionId).toBe(executionId);
     },
   );
 });

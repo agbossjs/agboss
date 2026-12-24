@@ -22,6 +22,7 @@ export interface SseServer {
 export async function sseServer(
   events: (hungUp: AbortSignal) => AsyncIterable<unknown>,
   clock: Clock,
+  drain: AbortSignal = new AbortController().signal,
 ): Promise<SseServer> {
   let last: ServerResponse | undefined;
   let done: Promise<void> = Promise.resolve();
@@ -35,6 +36,7 @@ export async function sseServer(
       id: 1,
       log: { error: () => undefined },
       clock,
+      drain,
       headers: {},
     });
   });
