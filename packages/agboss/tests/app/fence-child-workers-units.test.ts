@@ -4,6 +4,7 @@
  * cancelled, releases its lease at the end — retired when it answered or failed —, a running child is reclaimed only
  * by a live worker once its lease is free, and a stop waits for the children at work.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ExecutionCancelledError } from "../../src/core/errors.js";
 import { ChildPlacement } from "../../src/flow/child-placement.js";
@@ -796,6 +797,53 @@ describe("#1366: the stop of the workers", () => {
     remoteChildSignals.queued();
     await turn();
     expect(s.queue.claimFirstByStatusQueuedOrderByDepthDesc.mock.calls.length).toBe(before);
+  });
+
+  it("#1865: a stop waits for the claim under way and gives the child back without running it", async () => {
+    const s = setup();
+    const workers = s.start();
+    await until(() => s.sleeps.length === 1);
+    const answers: ((claimed: QueuedChildExecution) => void)[] = [];
+    s.queue.claimFirstByStatusQueuedOrderByDepthDesc.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answers.push(resolve);
+        }),
+    );
+    remoteChildSignals.queued();
+    await until(() => answers.length === 1);
+
+    let isOver = false;
+    const over = workers.stop().then(() => {
+      isOver = true;
+    });
+    for (let turns = 0; turns < 5; turns += 1) await turn();
+    expect(isOver).toBe(false);
+    const late = row("child-late");
+    answers[0]?.(late);
+    await over;
+
+    expect(mocks.requeueIfStillClaimed).toHaveBeenCalledWith(s.queue, late, expect.any(Function));
+    expect(s.leases.tryHold).not.toHaveBeenCalled();
+  });
+
+  it("#1865: a claim gets nothing of the call that queued the child", async () => {
+    const s = setup();
+    s.start();
+    await until(() => s.sleeps.length === 1);
+    const step = new AsyncLocalStorage<string>();
+    const seen: (string | undefined)[] = [];
+    s.queue.claimFirstByStatusQueuedOrderByDepthDesc.mockImplementation(() => {
+      seen.push(step.getStore());
+      return Promise.resolve(undefined);
+    });
+
+    step.run("the parent's step", () => {
+      remoteChildSignals.queued();
+    });
+    await until(() => seen.length > 0);
+
+    expect(seen).toEqual([undefined]);
   });
 
   it("a stopped worker looks no more", async () => {

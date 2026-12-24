@@ -11,7 +11,7 @@ import { RootHoldBack } from "./root-hold-back.js";
 import { QueuedLeftovers } from "./root-leftovers.js";
 import { RootQueueWatch } from "./root-queue-watch.js";
 import { BlockedRoots, NONE_SKIPPED, skipsLogged } from "./root-skips.js";
-import { requeuedStuckRoots } from "./root-stuck.js";
+import { requeuedStuckRoots, rootGivenBack } from "./root-stuck.js";
 import type { RootWorkerParts } from "./root-worker-parts.js";
 
 export type { RootWorkerParts } from "./root-worker-parts.js";
@@ -59,6 +59,8 @@ class Workers implements RootWorkers {
     this.#stopped.abort();
     await this.#loop;
     await this.#watch.close();
+    // a look a wake-up began: it may hold a claim, which it gives back
+    await this.#looking;
     await Promise.allSettled([...this.#running.values()].map((root) => root.done));
     await this.#heldBack.settled();
   }
@@ -108,8 +110,10 @@ class Workers implements RootWorkers {
         this.#recheckSoon();
         return;
       }
+      if (this.#pacing.isStopped()) return;
       const claimed = await this.#claim();
       if (claimed === undefined) return;
+      if (this.#pacing.isStopped()) return rootGivenBack(this.parts, claimed);
       this.#start(claimed);
     }
   }

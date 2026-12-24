@@ -2,6 +2,7 @@
  * #1614 AC3: the root claims of one instance, on fakes of the queue, the records and the log — what it claims and when,
  * what it says when a root cannot be run, and what it leaves to another instance.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { QueuedRootEnd, RunQueuedRoot } from "../../src/app/run-queued-root.js";
 import { remoteChildSignals } from "../../src/flow/runtime/remote/remote-child-signals.js";
@@ -924,5 +925,147 @@ describe("#1865: a root queued in this process", () => {
     await flush();
 
     expect(claimed(made)).toBe(before);
+  });
+});
+
+describe("#1865: a claim is nobody's call", () => {
+  /** Two roots, the first queued within a request, the second outside it while the first runs; what each claim and run saw. */
+  async function seenBy(
+    wakes: (made: ReturnType<typeof rig>) => void,
+    over: Parameters<typeof rig>[0],
+  ) {
+    const request = new AsyncLocalStorage<string>();
+    const seen: (string | undefined)[] = [];
+    const ends: (() => void)[] = [];
+    const made = started(
+      rig({
+        ...over,
+        runner: () =>
+          new Promise((resolve) => {
+            seen.push(request.getStore());
+            ends.push(() => {
+              resolve({ kind: "ended", status: ExecutionRecordStatus.Answered });
+            });
+          }),
+      }),
+    );
+    await flush();
+    const asked: (string | undefined)[] = [];
+    made.queue.claimNextQueued.mockImplementation(() => {
+      asked.push(request.getStore());
+      return Promise.resolve(made.claims.shift() as QueuedRootExecution | undefined);
+    });
+
+    request.run("the request of tenant a", () => {
+      made.claims.push(rowOf("r-a", { tenantId: "a" }));
+      wakes(made);
+    });
+    await vi.waitFor(() => {
+      expect(ends).toHaveLength(1);
+    });
+    made.claims.push(rowOf("r-b", { tenantId: "b" }));
+    ends[0]?.();
+    await vi.waitFor(() => {
+      expect(ends).toHaveLength(2);
+    });
+    ends[1]?.();
+    await flush();
+    return { seen, asked };
+  }
+
+  it("the roots and the queue's calls get nothing of the call that queued one: no trace, no lease, no tenant", async () => {
+    const { seen, asked } = await seenBy(() => {
+      remoteChildSignals.rootQueued();
+    }, {});
+
+    expect(seen).toEqual([undefined, undefined]);
+    expect(asked.filter((one) => one !== undefined)).toEqual([]);
+  });
+
+  it("nor of the call in which the store's watch told it", async () => {
+    const told: (() => void)[] = [];
+    const { seen, asked } = await seenBy(() => told[0]?.(), {
+      watch: (onQueued) => told.push(onQueued),
+    });
+
+    expect(seen).toEqual([undefined, undefined]);
+    expect(asked.filter((one) => one !== undefined)).toEqual([]);
+  });
+});
+
+describe("#1865: a stop while a claim is under way", () => {
+  /** The next claim, answered by the test. */
+  const heldClaim = (made: ReturnType<typeof rig>) => {
+    const answers: ((row: QueuedRootExecution | undefined) => void)[] = [];
+    made.queue.claimNextQueued.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answers.push(resolve);
+        }),
+    );
+    return answers;
+  };
+  const stoppedOf = (made: ReturnType<typeof rig>) => {
+    const state = { isOver: false };
+    const over = made.workers.stop().then(() => {
+      state.isOver = true;
+    });
+    return { state, over };
+  };
+
+  it("waits for it and gives the root back without running it", async () => {
+    const made = rig();
+    await flush();
+    const answers = heldClaim(made);
+    remoteChildSignals.rootQueued();
+    await vi.waitFor(() => {
+      expect(answers).toHaveLength(1);
+    });
+
+    const { state, over } = stoppedOf(made);
+    await flush();
+    expect(state.isOver).toBe(false);
+    answers[0]?.(rowOf("r-late"));
+    await over;
+
+    expect(made.queue.requeueIfClaimed.mock.calls).toEqual([["default", "r-late", T0]]);
+    expect(made.runner).not.toHaveBeenCalled();
+  });
+
+  it("says that a root it could not give back waits for a sweep, and stops all the same", async () => {
+    const made = rig();
+    await flush();
+    const answers = heldClaim(made);
+    made.queue.requeueIfClaimed.mockRejectedValueOnce(new Error("the store is gone"));
+    remoteChildSignals.rootQueued();
+    await vi.waitFor(() => {
+      expect(answers).toHaveLength(1);
+    });
+
+    const { over } = stoppedOf(made);
+    answers[0]?.(rowOf("r-late"));
+    await over;
+
+    expect(made.warnings.map(([code]) => code)).toEqual(["root-queue.failed"]);
+    expect(made.runner).not.toHaveBeenCalled();
+  });
+
+  it("claims nothing when the stop came while it asked for waiting children", async () => {
+    const children: ((counts: { queued: number }) => void)[] = [];
+    const made = rig({
+      children: () =>
+        new Promise((resolve) => {
+          children.push(resolve);
+        }),
+    });
+    await vi.waitFor(() => {
+      expect(children).toHaveLength(1);
+    });
+
+    const { over } = stoppedOf(made);
+    children[0]?.({ queued: 0 });
+    await over;
+
+    expect(claimed(made)).toBe(0);
   });
 });
