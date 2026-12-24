@@ -122,7 +122,6 @@ export const SHARDS = {
     mutate: [
       "src/schedules/{cron-parser,cron-slots,schedule-calendar,interval-slots,misfire-plan,schedule-policies,schedule.decorator,schedule-overlay,schedule-cadence,schedule-rules,schedule-input-rules,schedule-tick.dto}.ts",
       "src/application/schedule-warnings.ts",
-      "src/config/schedule-overlay-schema.ts",
       "src/describe/schedules.ts",
     ],
   },
