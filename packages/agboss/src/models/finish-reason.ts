@@ -21,6 +21,10 @@ const ALIASES: ReadonlyMap<string, FinishReason> = new Map([
   ["function_call", FinishReason.ToolCalls],
   ["end_turn", FinishReason.Stop],
   ["max_tokens", FinishReason.Length],
+  // a finished answer (#1875): Together AI's word, then those of Text Generation Inference
+  ["eos", FinishReason.Stop],
+  ["eos_token", FinishReason.Stop],
+  ["stop_sequence", FinishReason.Stop],
 ]);
 
 const reasonNamed = (reported: string): FinishReason | undefined =>
