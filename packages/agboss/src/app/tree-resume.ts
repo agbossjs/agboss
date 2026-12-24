@@ -60,10 +60,9 @@ export async function markTaken(
       await deps.pause?.pauses.markTakenByTenantIdAndPauseId(tenantId, pauseId);
       continue;
     }
-    const text = `an answer for ${step} of execution ${tree.runId} reached no step: it stays recorded`;
     // by its key: a pause's id is the right to answer it
-    const pauseKey = pauseKeyOf(tenantId, pauseId);
-    deps.log?.warn("pause.answer-not-taken", text, { executionId: tree.runId, tenantId, pauseKey });
+    const text = `an answer for ${step} of execution ${tree.runId} reached no step: it stays recorded (pauseKey ${pauseKeyOf(tenantId, pauseId)})`;
+    deps.log?.warn("pause.answer-not-taken", text, { executionId: tree.runId, tenantId });
   }
   const isUnmoved = resume.pauseIds.every((id) => left?.pauseIds.includes(id) === true);
   return isUnmoved && resume.taken.every((pause) => untaken.has(pause.pauseId));

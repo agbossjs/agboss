@@ -37,7 +37,12 @@ function rowsNaming(app: TestApp, from: string, to: string) {
     const data = Buffer.from(text.replaceAll(from, to)).toString("base64");
     return save({ ...row, run: JSON.stringify({ ...run, data }) });
   });
-  return { seen, stop: () => spy.mockRestore() };
+  return {
+    seen,
+    stop: () => {
+      spy.mockRestore();
+    },
+  };
 }
 
 /** A run that waits in its child, its pause given to the second desk: the first id and the live one. */

@@ -67,8 +67,10 @@ describe("the answers a pass took", () => {
     expect(mocks.reads).toEqual([{ tenantId: "default", runId: "run-1" }]);
     expect(warn).toHaveBeenCalledExactlyOnceWith(
       "pause.answer-not-taken",
-      expect.stringContaining("execution run-1 reached no step: it stays recorded"),
-      { executionId: "run-1", tenantId: "default", pauseKey: pauseKeyOf("default", "p-2") },
+      expect.stringMatching(
+        `execution run-1 reached no step: it stays recorded .pauseKey ${pauseKeyOf("default", "p-2")}.$`,
+      ),
+      { executionId: "run-1", tenantId: "default" },
     );
   });
 
