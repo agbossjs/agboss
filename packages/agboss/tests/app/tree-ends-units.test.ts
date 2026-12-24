@@ -157,6 +157,34 @@ describe("#633: forgetTree and passEnded", () => {
     );
   });
 
+  it("#1152: its keys, which say what was undone, go after its checkpoint: an end cut before that leaves them", async () => {
+    const order: string[] = [];
+    const step =
+      (name: string, isFailing = false) =>
+      () => {
+        order.push(name);
+        return isFailing ? Promise.reject(new Error("connection reset")) : Promise.resolve();
+      };
+    const partsWith = (isFailing: boolean) =>
+      ({
+        deps: {
+          pause: { pauses: {}, checkpointer: { deleteThread: step("checkpoint", isFailing) } },
+          container: { get: () => ({ markOwnerCompleted: step("files") }) },
+          config: { name: "w" },
+          turns: { forgetStatusHistory: () => Promise.resolve() },
+          steering: { leases: { pendingSteerOf: () => Promise.resolve(undefined) } },
+        },
+        trees: { deleteAllInTree: step("keys") },
+        clock: { now: () => new Date(0) },
+      }) as never;
+
+    await expect(forgetTree(partsWith(true), STATE)).rejects.toThrow("connection reset");
+    expect(order).toEqual(["files", "checkpoint"]);
+    order.length = 0;
+    await forgetTree(partsWith(false), STATE);
+    expect(order).toEqual(["files", "checkpoint", "keys"]);
+  });
+
   it("a tree that finished closes a pause it still had with the finish as its cause; an end that is no Error is made one", async () => {
     mocks.closeTreePauses.mockClear();
     const parts = {

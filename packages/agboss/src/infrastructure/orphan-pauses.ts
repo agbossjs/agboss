@@ -113,10 +113,10 @@ export class OrphanLook {
    * One page of the `paused` records, found by their status and not through the open pauses: a tree
    * parked by `app.pause` has none (#1341c). One whose cancel or stop only left its request — its
    * instance died after the mark, or is an `Ingress` (#1614) — is ended (#1152): no other look finds
-   * it. One an `app.unpause` died on — the freeze lifted, the record still `paused` — is marked `running` (`wakeParked`), recovery's to continue in the same
-   * sweep after the next. Run after the sweep's own look at the `running` records, so that no tree
-   * is woken into the very sweep that read them (a resume that marks its record `running` meanwhile
-   * is never recovered under it). A store that fails is reported by `lookParkedSafely`.
+   * it. One an `app.unpause` died on — the freeze lifted, the record still `paused` — is marked
+   * `running` (`wakeParked`), recovery's to continue in the same sweep after the next. Run after the
+   * sweep's own look at the `running` records, so that no tree is woken into the very sweep that read
+   * them (a resume that marks its record `running` meanwhile is never recovered under it). A store that fails is reported by `lookParkedSafely`.
    */
   async lookParked(isStopped: () => boolean): Promise<void> {
     const { parked } = this.sources;
