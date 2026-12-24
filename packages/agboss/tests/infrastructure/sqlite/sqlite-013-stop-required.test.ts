@@ -4,7 +4,7 @@
  * taken or renewed meanwhile refuses it at once. `agboss db migrate` is the same step by hand; `--online-only` refuses it, `--allow-live-leases` goes on.
  * A file of a build that reads what this one stamps is not asked.
  */
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { builtApplicationOf } from "../../../src/application/create-app.js";
@@ -23,6 +23,7 @@ import {
 } from "../../../src/infrastructure/sqlite/sqlite-schema-version.js";
 import { CLUSTER_LEASE_EXPIRY } from "../../../src/infrastructure/cluster-lease-types.js";
 import { SqliteDriver } from "../../../src/storage/drivers.js";
+import type { ResolvedSettings } from "../../../src/storage/settings.js";
 import { assembledStorageOf } from "../../../src/storage/storage-assembly.js";
 import { migratedDatabaseOf } from "../../../src/storage/storage-migrate.js";
 import { VirtualClock } from "../../../src/testing/clock.js";
@@ -201,7 +202,10 @@ describe("the first open of a 0.1.3 file", () => {
 
 describe("a start over a 0.1.3 file waits for the old leases to lapse", () => {
   /** The wait on a virtual clock that starts at 0; `isOver` tells whether it ended. */
-  function startOn(path: string, settings: { readonly isTemporary?: boolean } = {}) {
+  function startOn(
+    path: string,
+    settings: Pick<ResolvedSettings, "isTemporary" | "isReadOnly"> = {},
+  ) {
     const clock = new VirtualClock(new Date(0));
     const state = { isOver: false };
     const wait = sqliteLeasesLapsed(
@@ -376,6 +380,17 @@ describe("a start over a 0.1.3 file waits for the old leases to lapse", () => {
 
     expect(warned).not.toHaveBeenCalled();
     expect(existsSync(missing)).toBe(false);
+  });
+
+  it("does not open the file for writing for a process that only reads (#1849)", async () => {
+    const path = fileOf(RELEASED_013, { endsAt: 0 });
+    // a write connection switches the file to a write-ahead log
+    changed(path, "PRAGMA journal_mode = DELETE");
+    const before = readFileSync(path);
+
+    await startOn(path, { isReadOnly: true }).wait;
+
+    expect(readFileSync(path)).toEqual(before);
   });
 
   it("an application starts so: it waits, then migrates the file", async () => {
