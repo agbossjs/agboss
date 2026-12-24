@@ -957,12 +957,12 @@ export interface JudgeRunner<TOutput> extends UnitClock {
 }
 
 // @public
-export type JudgeRunnerInput<TOutput> = JudgedOutput<TOutput> extends infer TInput ? TInput extends unknown ? Omit<TInput, "toolCalls" | "retrievals" | "history" | "files"> & {
+export type JudgeRunnerInput<TOutput> = Omit<JudgedOutput<TOutput>, "toolCalls" | "retrievals" | "history" | "files"> & {
     readonly toolCalls?: readonly ToolCallRecord[];
     readonly retrievals?: readonly RagCallRecord[];
     readonly history?: readonly HistoryTurn[];
     readonly files?: readonly FileContent[];
-} : never : never;
+};
 
 // @public
 export class LiveCallBlockedError extends TestFailure {

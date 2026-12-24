@@ -8,7 +8,7 @@ import type {
 import { PlainTextDto } from "../../dto/standard/framework.js";
 import type { DtoClass } from "../../dto/types.js";
 import { isWrapper, Wrapper } from "../../flow/dto-wrappers.js";
-import { hydratedIfDto as asInstance } from "../../dto/hydrate.js";
+import { hydrated, hydratedIfDto as asInstance } from "../../dto/hydrate.js";
 import type { UsageRecord } from "../../finops/usage.js";
 import { StepError } from "../../core/error-families/step-errors.js";
 import type { JudgeRejection } from "../step-coordinates.js";
@@ -100,7 +100,8 @@ function judgedInputOf(
     history: state.history,
     files,
   };
-  if (state.answer === null) return { ...base, output: asInstance(PlainTextDto, { text }) };
+  // `hydrated` registers the class: no agent with an `output` may have done it before
+  if (state.answer === null) return { ...base, output: hydrated(PlainTextDto, { text }) };
   const value: unknown = structuredClone(state.answer.value);
   const classes = answeredClassesOf(state, deps);
   if (!deps.agent.answerTools.isList) {

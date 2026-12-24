@@ -88,7 +88,7 @@ describe("#1317: inside runOnce no service leaves the process", () => {
 
     await expect(
       inside(async () => Promise.resolve(service.fromUrl(URL_FILE.url, URL_FILE))),
-    ).resolves.toEqual({ done: true });
+    ).resolves.toMatchObject({ result: { done: true } });
   });
 
   it("a @Rag's search is refused before it retrieves", async () => {
@@ -104,7 +104,7 @@ describe("#1317: inside runOnce no service leaves the process", () => {
   });
 
   it("McpServerClient.call is refused, naming the tool", async () => {
-    const error = await refusalOf(() => new Search().call("find" as never, {} as never));
+    const error = await refusalOf(() => new Search().call("find" as never, {}));
 
     expect(error).toBeInstanceOf(IdempotencyError.ExternalCallInTransaction);
     expect((error as Error).message).toContain('Search.call("find")');
@@ -113,22 +113,22 @@ describe("#1317: inside runOnce no service leaves the process", () => {
   it("A2AClient is refused before the agent's card is fetched, a file's download too", async () => {
     const fetcher = vi.fn<typeof fetch>();
     const client = new A2AClient({ url: "https://agent.example", fetcher });
-    // `execute`, `send` and `reply` are refused by name: before a stored file of the message is read
-    const calls: readonly (readonly [string, () => Promise<unknown>])[] = [
-      ["execute", () => client.execute({} as never)],
-      ["send", () => client.send("hello")],
-      ["send", () => client.reply("task-1", "hello")],
-      ["downloadFile", () => client.downloadFile(URL_FILE)],
-      ["call", () => client.agentCard()],
-      ["call", () => client.getTask("task-1")],
-      ["call", () => client.cancel("task-1")],
+    const requests: readonly (() => Promise<unknown>)[] = [
+      () => client.agentCard(),
+      () => client.send("hello"),
+      () => client.reply("task-1", "hello"),
+      () => client.getTask("task-1"),
+      () => client.cancel("task-1"),
     ];
 
-    for (const [member, call] of calls) {
-      const error = await refusalOf(call);
+    for (const request of requests) {
+      const error = await refusalOf(request);
       expect(error).toBeInstanceOf(IdempotencyError.ExternalCallInTransaction);
-      expect((error as Error).message).toContain(`.${member}`);
+      expect((error as Error).message).toContain("a request of A2AClient");
     }
+    const download = await refusalOf(() => client.downloadFile(URL_FILE));
+    expect(download).toBeInstanceOf(IdempotencyError.ExternalCallInTransaction);
+    expect((download as Error).message).toContain("A2AClient.downloadFile");
     expect(fetcher).not.toHaveBeenCalled();
   });
 

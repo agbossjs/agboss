@@ -9,6 +9,8 @@ import { usd } from "../../src/units/index.js";
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../src/finops/usage.js";
+import { Text } from "../../src/dto/index.js";
+import { registerDto } from "../../src/dto/metadata.js";
 import { PlainTextDto } from "../../src/dto/standard/framework.js";
 import { listOf, oneOf } from "../../src/flow/dto-wrappers.js";
 import { judgedFilesOf } from "../../src/graph/agent-loop/judge-files.js";
@@ -193,7 +195,6 @@ describe("#1366: what a judge reads of the answer", () => {
     const [one] = first.asked as { output: unknown }[];
     const [two] = second.asked as { output: unknown }[];
     expect(one).not.toHaveProperty("variant");
-    expect(one?.output).toBeInstanceOf(ADto);
     expect(one?.output).toEqual(value);
     expect(one?.output).not.toBe(value);
     expect(two?.output).not.toBe(one?.output);
@@ -228,8 +229,29 @@ describe("#1366: what a judge reads of the answer", () => {
     );
 
     expect(asked[0]).toMatchObject({ output: [{ n: 1 }, { n: 2 }] });
-    const [first] = (asked[0] as { output: unknown[] }).output;
-    expect(first).toBeInstanceOf(ADto);
+  });
+
+  it("#1290: a value and a list's items are instances of their class, the only sign of it", async () => {
+    class NoteDto {
+      @Text({ prompt: "the note" })
+      note!: string;
+    }
+    registerDto(NoteDto);
+    const tools = { tools: [{ name: "answer-note", dto: NoteDto }], hasVariants: false };
+    const one = judgeOf("j1", NoteDto);
+    const list = judgeOf("j2", listOf(NoteDto));
+
+    await nodeOf([one.judge], { ...tools, isList: false })(
+      stateOf({ answer: { value: { note: "a" } }, answeredWith: ["answer-note"] }),
+      undefined,
+    );
+    await nodeOf([list.judge], { ...tools, isList: true })(
+      stateOf({ answer: { value: [{ note: "b" }] }, answeredWith: ["answer-note"] }),
+      undefined,
+    );
+
+    expect((one.asked[0] as { output: unknown }).output).toBeInstanceOf(NoteDto);
+    expect((list.asked[0] as { output: unknown[] }).output[0]).toBeInstanceOf(NoteDto);
   });
 
   it("an answer that is no list has no items", async () => {

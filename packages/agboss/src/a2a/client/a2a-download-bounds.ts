@@ -1,3 +1,4 @@
+import { assertOutsideRunOnce } from "../../app/idempotency-scope.js";
 import type { Clock } from "../../infrastructure/clock.js";
 import { downloadedFile, type A2ADownloadOptions, type FileDto } from "./a2a-download.js";
 import type { Class } from "../../components/injection.js";
@@ -31,13 +32,17 @@ export function boundsOf(
 const cap = (maxSize: Bytes | undefined): { readonly maxSize?: Bytes } =>
   maxSize === undefined ? {} : { maxSize };
 
-/** `downloadFile`: the file's bytes within the client's bounds (its pool, its policy's size and time). */
+/**
+ * `downloadFile`: the file's bytes within the client's bounds (its pool, its policy's size and time). Refused inside a
+ * `runOnce` (#1317).
+ */
 export function downloadedBy(
   client: object,
   file: FileDto,
   options: A2ADownloadOptions | undefined,
   using: readonly [typeof fetch, Pick<Clock, "sleep">, Class | undefined],
 ): Promise<Uint8Array> {
+  assertOutsideRunOnce(`${client.constructor.name}.downloadFile`);
   const [fetcher, clock, policy] = using;
   return downloadedFile(file, {
     ...options,

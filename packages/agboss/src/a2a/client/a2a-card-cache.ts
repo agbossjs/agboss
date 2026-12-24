@@ -1,4 +1,5 @@
 import type { Client } from "@a2a-js/sdk/client";
+import { assertOutsideRunOnce } from "../../app/idempotency-scope.js";
 import type { Clock } from "../../infrastructure/clock.js";
 import { minutes, type Milliseconds } from "../../units/index.js";
 import { checkCard, fetchCard, type CheckedCard } from "./a2a-card.js";
@@ -71,9 +72,14 @@ export class CardCache {
     return this.#fetch;
   }
 
-  /** The card and its SDK client: the kept one while fresh, else fetched and checked again. */
+  /**
+   * The card and its SDK client: the kept one while fresh, else fetched and checked again. Every request of the client
+   * begins here, so one inside a `runOnce` is refused here (#1317): `sendOnce` refuses the message only after the card
+   * was fetched.
+   */
   async wireOf(clock: Pick<Clock, "now">, signal: AbortSignal | undefined): Promise<Wire> {
     const { url, agent, contract, policy } = this.#options;
+    assertOutsideRunOnce(`a request of ${agent}`);
     const now = clock.now().getTime();
     const kept = this.#wires.get(url);
     if (kept !== undefined && now - kept.fetchedAt < this.#ttl) return kept;

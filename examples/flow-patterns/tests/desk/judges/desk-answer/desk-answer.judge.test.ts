@@ -1,5 +1,4 @@
 import { expect, it } from "vitest";
-import { WorkflowFinishTextDto } from "@agboss/core/dto";
 import { testUnit } from "@agboss/core/testing";
 import { DeskAnswerJudge } from "../../../../src/desk/judges/desk-answer/desk-answer.judge.js";
 

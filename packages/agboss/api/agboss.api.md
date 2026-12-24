@@ -5086,9 +5086,6 @@ export interface FencedWriteRefusal {
 type FieldDto<TField> = [TField] extends [readonly unknown[]] ? never : TField extends HistoryOf<infer TValue> ? PlainDto<TValue> : PlainDto<TField>;
 
 // @public
-export function file(filePath: string): string;
-
-// @public
 export interface FileContent {
     // (undocumented)
     readonly bytes: Uint8Array;
@@ -7021,15 +7018,10 @@ export abstract class JudgeDecisionModel {
 }
 
 // @public
-export type JudgedOutput<TOutput> = TOutput extends readonly (infer TItem)[] ? IsUnion<TItem> extends true ? JudgedBase & {
+export interface JudgedOutput<out TOutput> extends JudgedBase {
+    // (undocumented)
     readonly output: TOutput;
-} : JudgedBase & {
-    readonly variant: DtoClass<TItem>;
-    readonly output: TOutput;
-} : TOutput extends unknown ? JudgedBase & {
-    readonly variant: DtoClass<TOutput>;
-    readonly output: TOutput;
-} : never;
+}
 
 // @public
 export type JudgedValueOf<TShape extends JudgeOutputShape> = ValueOf<TShape>;
@@ -9866,9 +9858,6 @@ export type ProfileSelection = string | readonly string[];
 
 // @public
 export type PromptFilePath = `./${string}` | `../${string}` | `/${string}`;
-
-// @public
-export type PromptInput = string;
 
 // @public
 export type PromptOverride = string | {
@@ -14222,6 +14211,7 @@ export interface ZlibCodecOptions {
 // src/components/injection.ts - (ae-undocumented) Missing documentation for "[valueProviderBrand]".
 // src/components/judge-declaration.ts - (ae-undocumented) Missing documentation for "description".
 // src/components/judge-decorators.ts - (ae-undocumented) Missing documentation for "description".
+// src/components/judge-decorators.ts - (ae-undocumented) Missing documentation for "output".
 // src/components/judge-decorators.ts - (ae-undocumented) Missing documentation for "JudgedBase".
 // src/components/judge-decorators.ts - (ae-undocumented) Missing documentation for "task".
 // src/components/judge-decorators.ts - (ae-undocumented) Missing documentation for "attempt".
