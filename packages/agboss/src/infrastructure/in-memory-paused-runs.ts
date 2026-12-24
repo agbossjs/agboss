@@ -52,11 +52,7 @@ export abstract class InMemoryPausedRunRepository extends PausedExecutionReposit
       assertPausedRunInstants(paused);
       // a worker that rests its tree after the tree was erased keeps nothing of it (#1471)
       if (this.database !== undefined)
-        refusedIfGoneInMemory(
-          this.database,
-          { tenantId, rootExecutionId: runId },
-          "savePausedRun",
-        );
+        refusedIfGoneInMemory(this.database, { tenantId, rootExecutionId: runId }, "savePausedRun");
     } catch (error) {
       return Promise.reject(error instanceof Error ? error : new Error(String(error)));
     }
