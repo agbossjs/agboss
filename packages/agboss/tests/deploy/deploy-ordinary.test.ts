@@ -94,6 +94,7 @@ function check(
 
 const KIND = ["warning kind-not-known"];
 const LEFT_OUT = ["warning workload-left-out"];
+const UNSURE = ["unverified workload-left-out"];
 
 describe("#1617: ordinary, correct manifests", () => {
   it.each<[string, readonly string[], readonly string[]]>([
@@ -221,18 +222,20 @@ describe("#1617: the rules are held to the application's workloads and to no oth
       own({ metadata: ", namespace: prod" }),
       { workloads: ["prod/orders"] },
     ],
-  ])(
-    "known by %s: the other is left out, in one line, and its connections too",
-    (_how, text, given) => {
-      const { units, said, problems } = check([text, REDIS, BACKUP], {
-        ...given,
-        maxDbConnections: 21,
-      });
-      expect(units.map(({ name }) => name)).toEqual(["orders"]);
-      expect(said).toEqual(LEFT_OUT);
-      expect(problems[0]?.message).toContain("Deployment/redis, CronJob/backup");
-    },
-  );
+  ])("known by %s: the others are left out, and their connections too", (_how, text, given) => {
+    const { units, said, problems } = check([text, REDIS, BACKUP], {
+      ...given,
+      maxDbConnections: 21,
+    });
+    expect(units.map(({ name }) => name)).toEqual(["orders"]);
+    const isListed = "workloads" in given;
+    // the list says which are the application's; else a Deployment nobody spoke of may be one
+    expect(said).toEqual(isListed ? LEFT_OUT : [...UNSURE, ...LEFT_OUT]);
+    expect(problems[0]?.message).toContain("Deployment/redis");
+    expect(problems.at(-1)?.message).toContain("CronJob/backup");
+    if (!isListed)
+      expect(problems[0]?.message).toContain("agboss.dev/role: none to its metadata.labels");
+  });
 
   it("by the image of one that is known: the second workload, and the migration's", () => {
     const second = own().replace("name: orders", "name: more").replace("image: x", "image: x:2");
@@ -244,7 +247,7 @@ describe("#1617: the rules are held to the application's workloads and to no oth
       "apiVersion: batch/v1\nkind: Job\nmetadata: { name: j }\nspec: { template: { spec: { containers: [{ image: x, command: [agboss, db, migrate] }] } } }\n";
     const { units, said } = check([own(), job, REDIS]);
     expect(units.map(({ name }) => name)).toEqual(["orders", "j"]);
-    expect(said).toEqual(LEFT_OUT);
+    expect(said).toEqual(UNSURE);
   });
 
   it("a name that no workload has is no pass", () => {
@@ -256,7 +259,7 @@ describe("#1617: the rules are held to the application's workloads and to no oth
   it("what is wrong with another's workload is not said, and its autoscaler is its own", () => {
     const odd = REDIS.replace("replicas: 1", 'replicas: "1"');
     const its = scaler(50).replace("name: orders", "name: redis");
-    expect(check([labelled, odd, its], { maxDbConnections: 21 }).said).toEqual(LEFT_OUT);
+    expect(check([labelled, odd, its], { maxDbConnections: 21 }).said).toEqual(UNSURE);
   });
 
   it("agboss.dev/role: none leaves out one of the same image; a --role in its command says the contrary", () => {
@@ -274,6 +277,63 @@ describe("#1617: the rules are held to the application's workloads and to no oth
     expect(check([running(["node", "main.js", "--role", "worker"], none)]).said).toEqual([
       "error field-unreadable",
     ]);
+  });
+
+  it.each([
+    ["two words", '"--role", "reader"'],
+    ["one word", '"--role=reader"'],
+  ])("a role that is none of ours, in %s, is another program's: it marks nothing", (_how, role) => {
+    const reader = REDIS.replace("replicas: 1", 'replicas: "1"').replace(
+      "containers: [{ ",
+      `containers: [{ command: [vault, agent, ${role}], `,
+    );
+    expect(reader).toContain("vault");
+    const { units, said } = check([labelled, reader], { maxDbConnections: 21 });
+    expect(units.map(({ name }) => name)).toEqual(["orders"]);
+    expect(said).toEqual(UNSURE);
+    // of the application's image it is ours, and its role is a mistake
+    const mistaken = running(["node", "main.js", "--role", "wroker"]);
+    expect(check([labelled, mistaken.replace("name: orders", "name: more")]).said).toEqual([
+      "error field-unreadable",
+    ]);
+  });
+
+  it("another image whose role a variable gives is not known to be ours, and is never passed over", () => {
+    const filled = ["sh", "-c", "node main.js --role $ROLE"];
+    const deployment = running(filled)
+      .replace("image: x", "image: y")
+      .replace("name: orders", "name: more");
+    expect(check([labelled, deployment]).said).toEqual(UNSURE);
+    // a role of ours in a script marks as one in the words of the command does
+    const said = ["sh", "-c", "exec node main.js --role worker"];
+    const scripted = running(said)
+      .replace("image: x", "image: y")
+      .replace("name: orders", "name: more");
+    expect(check([labelled, scripted]).units.map(({ role }) => role)).toEqual(["all", "worker"]);
+    const cron = BACKUP.replace("command: [pg_dump]", `command: ${JSON.stringify(filled)}`);
+    expect(check([labelled, cron]).said).toEqual(["unverified workload-not-checked"]);
+  });
+
+  it("a workload nobody spoke of is said with the line that settles it, on each platform", () => {
+    const none = REDIS.replace(
+      "name: redis }",
+      'name: redis, labels: { "agboss.dev/role": none } }',
+    );
+    expect(check([labelled, none]).said).toEqual(LEFT_OUT);
+    const run = `apiVersion: serving.knative.dev/v1\nkind: Service\nmetadata: { name: r }\nspec: { template: { spec: { containers: [{ image: r }] } } }\n`;
+    const task = JSON.stringify({ family: "t", containerDefinitions: [{ name: "t", image: "t" }] });
+    const { problems } = check([labelled, run, task]);
+    const said = problems.filter(({ code }) => code === "deploy.workload-left-out");
+    expect(said.map(({ message }) => /add (.*?)\. The/.exec(message)?.[1])).toEqual([
+      "agboss-role: none to its metadata.labels",
+      '{ "key": "agboss.dev/role", "value": "none" } to its tags',
+    ]);
+  });
+
+  it("a name in the list that no workload has, beside one that has, is not verified", () => {
+    const { said, problems } = check([own(), REDIS], { workloads: ["orders", "wroker"] });
+    expect(said).toEqual(["unverified workload-not-recognised", ...LEFT_OUT]);
+    expect(problems[0]?.message).toContain("called wroker");
   });
 
   it("a CronJob of the application's image, or with a role, may be an instance: not verified", () => {
@@ -400,6 +460,28 @@ describe("#1617: a kind that is not known", () => {
     );
     expect(said).toEqual([...LEFT_OUT, ...KIND]);
     expect(problems[1]?.message).toContain("Booster/b, ClusterIssuer/x");
+  });
+});
+
+describe("#1617: the autoscaler of a workload that is said to be another's", () => {
+  const REDIS_NONE = REDIS.replace(
+    "name: redis }",
+    'name: redis, labels: { "agboss.dev/role": none } }',
+  );
+  const hpa = (name: string, metadata = "name: h") =>
+    `apiVersion: autoscaling/v2\nkind: HorizontalPodAutoscaler\nmetadata: { ${metadata} }\nspec: { scaleTargetRef: { kind: Deployment, name: ${name} }, minReplicas: 1, maxReplicas: 3 }\n`;
+
+  it("scales nothing of the application: the label settles both", () => {
+    expect(check([own(), REDIS_NONE, hpa("redis")]).said).toEqual(LEFT_OUT);
+  });
+
+  it("one of a name that is not here, or of another namespace, is still told", () => {
+    expect(check([own(), REDIS_NONE, hpa("far")]).said).toContain(
+      "unverified workload-not-checked",
+    );
+    expect(check([own(), REDIS_NONE, hpa("redis", "name: h, namespace: prod")]).said).toContain(
+      "unverified scale-target-not-verified",
+    );
   });
 });
 

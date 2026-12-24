@@ -42,7 +42,7 @@ export const UNVERIFIED_ROWS: readonly (readonly [string, string, string])[] = [
   ],
   [
     "deploy.workload-not-recognised",
-    "the manifests hold several workloads and nothing says which are the application's: none was checked",
+    "the manifests hold several workloads and nothing says which are the application's: none was checked; or --workload names one that is not there",
     "the label agboss.dev/role: <role> on each of its workloads, or --workload <name>",
   ],
   [

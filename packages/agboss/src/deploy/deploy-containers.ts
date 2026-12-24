@@ -1,6 +1,6 @@
 import { DEPLOY_PORT, DeploySeverity, type DeployProbe } from "./deploy-model.js";
 import { at, textAt, type Reading } from "./deploy-read.js";
-import { isGivenRole } from "./deploy-role.js";
+import { mayBeGivenOurRole } from "./deploy-role.js";
 import type { Parsed } from "./manifest-read.js";
 
 const APP_CONTAINER = "app";
@@ -31,10 +31,12 @@ export const repositoryOf = (container: Parsed | undefined): string | undefined 
     ?.replace(/@.*$/, "")
     .replace(/:[^/:]*$/, "");
 
-/** Whether a container beside the application may be an instance of it too: its image is the same or not said, or it is given a role. */
+/** Whether a container beside the application may be an instance of it too: its image is the same or not said, or it is given a role of ours, or one nobody can read here. */
 const mayBeAnInstance = (one: Parsed, app: Parsed, reading: Reading): boolean => {
   const image = repositoryOf(one);
-  return image === undefined || image === repositoryOf(app) || isGivenRole(commandOf(one, reading));
+  return (
+    image === undefined || image === repositoryOf(app) || mayBeGivenOurRole(commandOf(one, reading))
+  );
 };
 
 /** Says of the containers beside the application that no rule was held to them. */

@@ -6,6 +6,7 @@ import { frameworkLogOf, Logger } from "../infrastructure/logger.js";
 import { logLineOf, reportLineOf } from "./app-http-probes.js";
 import { fetchedThrough } from "./app-fetch-bridge.js";
 import { deadlineOf, drainPlanOf, idle, type DrainDeadline } from "./app-http-drain.js";
+import { drainStreams } from "./stream-drain.js";
 import { answered, serveRequest, type Serving } from "./app-http-serve.js";
 import { routeTableOf } from "./app-http-routes.js";
 import type { AppHttpHandler, AppHttpOptions } from "./app-http-types.js";
@@ -35,6 +36,8 @@ export interface AppHttpAdapter {
   waitPreStop(signal?: AbortSignal): Promise<void>;
   /** Every answer from this call on, those being made included, says `Connection: close`: no request follows it on its connection. */
   closeConnections(): void;
+  /** Ends the framework's own resumable streams, each with a retry hint: they do not hold the drain, nor count as cut. */
+  closeStreams(): void;
   /** The deadline of the rest of the drain, from now: what `preStopDrainDelay` left of `drainTimeout`. */
   deadline(): DrainDeadline;
   /** Waits for the requests in flight and the mounts' `settled()`, until `deadline` at most; `false`, and a line of the log, when it was cut short. */
@@ -187,12 +190,16 @@ export function adapterOf<TApp>(app: App<TApp>, options: AppHttpOptions): AppHtt
   const waitPreStop = async (signal?: AbortSignal): Promise<void> => {
     if (plan.preStop > 0) await clock.sleep(plan.preStop, signal);
   };
+  const closeStreams = (): void => {
+    drainStreams(app);
+  };
   const deadline = (): DrainDeadline => deadlineOf(clock, plan.requests);
   const waitIdle = idleWaitOf(requests, log);
   return {
     begin,
     waitPreStop,
     closeConnections,
+    closeStreams,
     deadline,
     waitIdle,
     handler: {
@@ -203,6 +210,7 @@ export function adapterOf<TApp>(app: App<TApp>, options: AppHttpOptions): AppHtt
         keepingAlive(async () => {
           begin();
           await waitPreStop();
+          closeStreams();
           const until = deadline();
           await waitIdle(until);
           until.cut();

@@ -104,7 +104,7 @@ never asked at startup.
 | `OpenAiCompatibleDriver({ baseUrl, apiKey?, headers?, requestFields? })`  | any OpenAI-compatible server (OpenAI, LiteLLM, vLLM, Ollama, Groq, DeepSeek, …): the Chat Completions API and `GET /models`; `requestFields` are extra body fields                                        |
 | `OpenRouterDriver({ apiKey, baseUrl?, headers?, routing?, transforms? })` | OpenRouter's dialect: `reasoning: { effort \| max_tokens, exclude }`, `usage: { include: true }` (the cost in every answer), `cache_control` markers for Anthropic and Google models                      |
 | `GeminiDriver({ apiKey, baseUrl?, headers? })`                            | Gemini on Google AI Studio, with no SDK: `generateContent` and `streamGenerateContent?alt=sse`, the key in `x-goog-api-key`; tools, `thoughtSignature`, thinking, files, exact usage — [below](#gemini-on-ai-studio-and-vertex-ai-1518) |
-| `VertexGeminiDriver({ project, location, credentials, tokenUrl?, headers? })` | the same wire on Vertex AI (a region or `global`), authenticated by a service-account key exchanged for an OAuth2 token, signed with `node:crypto` — [below](#gemini-on-ai-studio-and-vertex-ai-1518) |
+| `VertexGeminiDriver({ project, location, auth?, credentials?, tokenUrl?, headers? })` | the same wire on Vertex AI (a region or `global`), authenticated by `GcpAuth` (the workload's identity by default, or a service-account key exchanged for an OAuth2 token, signed with `node:crypto`) — [below](#gemini-on-ai-studio-and-vertex-ai-1518) |
 | `DecisionsDriver({ baseUrl, apiKey?, headers?, path?, knownModels? })`    | OpenRouter's Decisions API: the decision models (`DECISION_MODELS`: `typesafe/jev-*`, `openai/gpt-6-luna-decisions`, pplx-decider, Clef, …) for **decisions only** — routers, guardrails, judges; no chat |
 | `AnthropicDriver({ apiKey, baseUrl?, anthropicVersion?, betas?, headers? })` | Anthropic's own API, no SDK (#1517): `POST /v1/messages` (JSON and SSE) and `GET /v1/models`, native `cache_control`, `thinking` blocks, image and PDF blocks |
 | `BedrockDriver({ region, auth?, baseUrl?, headers?, guardrail?, knownModels? })` | Claude, Nova, Llama, Mistral, DeepSeek on Amazon Bedrock, with no AWS SDK (#1618): `Converse` and `ConverseStream`, SigV4-signed by the workload's IAM role or by keys — [below](#aws-bedrock-bedrockdriver-1618) |
@@ -227,18 +227,26 @@ export class VertexModelProvider {}
   or `https://aiplatform.googleapis.com/v1/projects/<project>/locations/global/publishers/google` for
   `"global"`. A `project` or `location` that holds anything but letters, digits and `. _ : -` is refused: it
   would change the URL. The model name is the model id (`gemini-2.5-flash`, a `models/` prefix is dropped).
-- **Credentials, never ambient.** The driver reads the service-account key only from its `credentials`
-  secret; it does not probe a metadata server or `~/.config/gcloud`. `describe` prints the project and the
-  region, never a key. The key is parsed once: `client_email` and an RSA `private_key` that signs.
-  A malformed key fails the start and `agboss gate check --models` with the field that is wrong and none of
-  its bytes (`JSON.parse`'s own message quotes its input, so it is never shown).
-- **The token.** An RS256 assertion (`scope: cloud-platform`, `iat`, `exp = iat + 3600`) is exchanged at the
-  key's `token_uri` (`tokenUrl` overrides it; https only) through the provider's own `fetch` — its timeout,
-  retry policy and breaker, and inside the model transport, so an eval that blocks tool HTTP still
-  reaches the token endpoint. One token is kept per provider; a token with less than five minutes left is
-  exchanged anew, single-flight on the runtime clock, so concurrent calls make one exchange and none is
-  dropped; a refresh that fails while the token is still good does not fail the call. A `401` from the API
-  drops the token and the call is sent once more with a new one.
+- **Credentials: `auth`, a `GcpAuth` (#1618).** `auth: GcpAuth.workloadIdentity({ serviceAccountEmail?, scopes?,
+  metadataTimeout? })` is the identity GKE and Compute Engine give the workload through the metadata server, and it is
+  **the default**: a driver given neither `auth` nor `credentials` signs in with it (as `BedrockDriver` defaults to
+  `AwsAuth.iam()`). `auth: GcpAuth.serviceAccount(secret("…"), { tokenUrl?, scopes?, exchangeTimeout? })` is a
+  service-account key (its JSON) read only from its secret, never from `~/.config/gcloud`. `credentials` and `tokenUrl`
+  of 0.1.3 stay as the shorthand of `GcpAuth.serviceAccount(credentials, { tokenUrl })`; `auth` together with either of
+  them is a configuration error, as is a `tokenUrl` with no `credentials`: none is picked silently. `scopes` default to
+  `https://www.googleapis.com/auth/cloud-platform`. `VertexGeminiEmbeddingsDriver` takes the same options.
+  `describe` prints the project, the region and `gcp-service-account` or `gcp-workload-identity`, never a key. A key
+  is parsed once: `client_email` and an RSA `private_key` that signs; a malformed one fails the start and
+  `agboss gate check --models` with the field that is wrong and none of its bytes.
+- **The token.** A service account's RS256 assertion (for the `scopes`, `iat`, `exp = iat + 3600`) is exchanged at the
+  key's `token_uri` (`tokenUrl` overrides it; https only), or the metadata server is asked for a token, **on a
+  transport of its own**: bounded by `exchangeTimeout` / `metadataTimeout` on the runtime clock, never through the
+  provider's `fetch`. A token endpoint that fails (a 5xx, a 429, no answer) spends no model retry or rate-limit slot and
+  never opens the model's circuit breaker; it fails the call as an outage of the credential service, which the
+  provider's `fallback` takes over. One token is kept per provider; a token with less than five minutes left is
+  exchanged anew, single-flight on the runtime clock, so concurrent calls make one exchange and none is dropped; a
+  refresh that fails while the token is still good does not fail the call. A `401` from the API drops the token and
+  the call is sent once more with a new one.
 - **Thinking.** `Reasoning.on({ budget: { tokens } })` is `thinkingBudget` on Gemini 2.5 (the budget is
   counted on top of `maxTokens`, so `maxOutputTokens` is their sum; `Reasoning.off()` is a budget of 0 on
   Flash and Flash-Lite, and is refused on 2.5 Pro). `Reasoning.on({ effort })` is `thinkingLevel`

@@ -220,7 +220,8 @@ the only one with a probe. A value it cannot interpret is an error, and what it 
 | `deploy.sqlite-path-unknown` | the variable that names the file has no value in the manifest, or a `subPathExpr` chooses the folder |
 | `deploy.probe-not-checked` | a probe that is no `httpGet`, or asks another host or a port the container does not name |
 | `deploy.wake-query-not-verified` | a worker may be at zero with any other trigger (its database, `prometheus`, `external`): whether it sees all the work that waits is not checked, unless one asks the wake query of the application's driver with no activation value above 0, which `generate --keda` writes. A minimum of 1 settles it too |
-| `deploy.workload-not-recognised` | several workloads, and nothing says which are the application's: none was checked. Label them, or `--workload <name>` |
+| `deploy.workload-not-recognised` | several workloads, and nothing says which are the application's: none was checked. Label them, or `--workload <name>`. Also a name in `--workload` that no workload has |
+| `deploy.workload-left-out` | a `Deployment`, `StatefulSet`, Cloud Run service or ECS definition beside the application's that nothing says is another's — a worker of another image looks the same as a Redis. `agboss.dev/role: none` on it, once (the line to add is printed), or the application's own list in `--workload` |
 | `deploy.scale-target-not-verified`, `deploy.workload-repeated` | an autoscaler and the workload of its name, of which one alone names a namespace; one name twice in no namespace that tells the two apart. `metadata.namespace`, or that of the kustomization that lists the file |
 | `deploy.overrides-not-applied` | a kustomization with `replicas`, `patches`, `images`, `replacements`, `components`, `helmCharts`, `generators` or `transformers`, or that takes a folder or an address; a `HelmRelease`, an Argo CD `Application`: check what `kubectl kustomize` or `helm template` prints |
 | `deploy.workload-not-checked` | another kind (`CronJob`, `DaemonSet`, an operator's) whose containers have the application's image, no image or a role; an unknown kind that names a workload; a folder; an autoscaler's target that is not there; a container beside the application with its image or a role |
@@ -228,9 +229,10 @@ the only one with a probe. A value it cannot interpret is an error, and what it 
 Each of them says its file, why, and what settles it.
 
 **Whose workloads.** The rules are held to the application's workloads and to no other's: those with an `agboss.dev/` label, annotation or tag (what `generate` writes),
-a `--role` or `agboss db migrate` in the command, a name given in `--workload orders,prod/worker`, and those that run the image of one of these. When nothing of it is there, the only
-workload is the application's, and so are several of one image. The others — a Redis, a backup `CronJob` — are left out, their connections too, and are listed in one line
-(`deploy.workload-left-out`, a warning). `agboss.dev/role: none` leaves one out that has the application's image and is no instance; a `--role` in its command says the contrary, and is an error.
+one of our roles (`--role worker`; another program's `--role reader` is none) or `agboss db migrate` in the command, a name given in `--workload orders,prod/worker`, and those that run the image of one of these. When nothing of it is there, the only
+workload is the application's, and so are several of one image. The others are left out, their connections too. A backup `CronJob`, what is labelled `agboss.dev/role: none` and all that a `--workload` list does not name are listed in one line
+(`deploy.workload-left-out`, a warning); any other workload that keeps running — a Redis — is not verified until one of the two says so. `agboss.dev/role: none` also leaves out one that has the
+application's image and is no instance; a role of ours in its command says the contrary, and is an error.
 
 Warnings, exit 0: `deploy.kind-not-known` (an unknown kind with no container and no workload named, in one line), `deploy.resource-not-given` (a kustomization lists a file that is not there).
 With no `--max-db-connections` a pass says that the connection budget was not checked (`connectionBudget` in `--json`).
@@ -243,7 +245,10 @@ migration says so in its first line.
 | --- | --- | --- | --- |
 | Kubernetes | `kubectl apply -f migration-job.yaml`, then ask for its conditions until one is `Complete` or `Failed` (`kubectl wait` sees one of the two, and its timeout looks like a failure) | `kubectl apply -f` each Deployment (never the whole folder at once) | the Job tried its pod 4 times; `kubectl logs job/<name>`, repair, and only when it is `Failed` `kubectl delete job <name>`, start again |
 | Cloud Run | `gcloud run jobs replace migration-job.yaml`, `gcloud run jobs execute <name> --wait` | `gcloud run services replace` each | nothing was replaced; `gcloud run jobs executions list --job <name>`: wait for one that still runs, else repair and execute again |
-| ECS | `aws ecs run-task` with the revision just registered, ask for its `lastStatus` until it is `STOPPED` (`aws ecs wait` gives up after 10 minutes), and the container's `exitCode` must be `0` | `aws ecs update-service` each | the services were not updated; read the task's log, repair, run the task again; `TASK=<arn>` waits for one that still runs |
+| ECS | `aws ecs run-task` with the revision just registered, ask for its `lastStatus` until it is `STOPPED` (`aws ecs wait` gives up after 10 minutes), and the container's `exitCode` must be `0` | `aws ecs update-service` each | the services were not updated; read the task's log, repair, run the script again: it finds by `--started-by <release>` a task of this release that still runs, and waits for it |
+
+A release is its version and its image as written: a tag moved to another image, with the same version, is the same release, and its migration may be taken for done or for the one that still runs. Give every
+release a tag or a digest of its own.
 
 The commands are one script with `set -eu`: it stops at the first that fails, a migration that takes long is waited for, and none is started twice. When the migration cannot run beside the old
 instances (`db.stop-required`), `ROLLOUT.md` says how to stop them (a KEDA `ScaledObject` is paused first, or it starts them again); one that was killed holds its leases for up to 60 s.

@@ -182,6 +182,8 @@ export const SHARDS = {
   anthropic: models.anthropicShard(),
   // #1618: the cloud auth (SigV4, credentials, tokens), and the native Bedrock and Azure OpenAI drivers over it
   "cloud-auth": models.cloudAuthShard(),
+  // #1626: the remote control plane's authentication and RBAC: the lattice, the principal's admission, the OIDC verifier, the static bearer
+  "control-plane": models.controlPlaneAuthShard(),
   "models-bedrock": models.bedrockShard(),
   "models-azure": models.azureShard(),
   // #1745: a model call's attempts over HTTP — the runner, the breaker, the provider's fetch, the per-attempt headers
@@ -216,6 +218,8 @@ export const SHARDS = {
       "src/metrics/guarded-metric.ts",
       "src/models/calls/call-outcome.ts",
       "src/models/calls/metered-call.ts",
+      "src/models/calls/metered-chat.ts",
+      "src/models/late-model.ts",
       "src/models/calls/operation-scope.ts",
       "src/metrics/delivery-timing.ts",
       "src/rag/metered-retrieval.ts",

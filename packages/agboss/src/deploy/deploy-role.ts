@@ -14,8 +14,16 @@ const flaggedRoles = (words: readonly string[]): readonly string[] =>
     return word.startsWith("--role=") ? [word.slice("--role=".length)] : [];
   });
 
-/** Whether a process says it is an instance of the application: it is given a role. */
-export const isGivenRole = (words: readonly string[]): boolean => flaggedRoles(words).length > 0;
+/** Whether a process is given a `--role`, of whatever value. */
+const isGivenRole = (words: readonly string[]): boolean => flaggedRoles(words).length > 0;
+
+/** Whether a process says it is an instance of the application: it is given one of its roles. Another program has a `--role` of its own (`vault agent --role reader`). */
+export const isGivenOurRole = (words: readonly string[]): boolean =>
+  flaggedRoles(words).some((role) => ROLES.has(role));
+
+/** The same, or a role that is only known when it runs (`--role $ROLE`). */
+export const mayBeGivenOurRole = (words: readonly string[]): boolean =>
+  flaggedRoles(words).some((role) => ROLES.has(role) || role.startsWith("$"));
 
 function undecided(name: string, why: string, reading: Reading): ExecutionRole {
   reading.note(

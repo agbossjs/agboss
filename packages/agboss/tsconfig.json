@@ -76,6 +76,7 @@
     "vitest.mutation-deploy-rules.config.ts",
     "vitest.mutation-anthropic.config.ts",
     "vitest.mutation-cloud-auth.config.ts",
+    "vitest.mutation-control-plane.config.ts",
     "vitest.mutation-bedrock.config.ts",
     "vitest.mutation-azure.config.ts",
     "vitest.mutation-model-calls.config.ts",

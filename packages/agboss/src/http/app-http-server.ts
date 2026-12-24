@@ -61,6 +61,8 @@ async function drained(
   if (cut.aborted) deadline.cut();
   adapter.closeConnections();
   const closed = connections.close();
+  // only now: a client that comes back at once is refused by this instance, and taken by another
+  adapter.closeStreams();
   try {
     await adapter.waitIdle(deadline);
     connections.closeUnasked();

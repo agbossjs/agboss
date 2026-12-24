@@ -6,9 +6,9 @@ import {
   noteKustomization,
   type Located,
 } from "./deploy-kustomize.js";
-import { labelOf, noWorkload, sideLines } from "./deploy-left-out.js";
+import { labelOf, noWorkload, sideLines, unnamed, unsureOf } from "./deploy-left-out.js";
 import { DeploySeverity, type DeployProblem, type DeployUnit } from "./deploy-model.js";
-import { isLeftOut, isMarked, isServingUnit, oursOf } from "./deploy-ours.js";
+import { isLeftOut, isMarked, isServingUnit, mayBeGivenRoleIn, oursOf } from "./deploy-ours.js";
 import { at, Reading, textAt } from "./deploy-read.js";
 import {
   repeatedUnits,
@@ -51,6 +51,7 @@ function flattened(document: Parsed): readonly Parsed[] {
 interface ReadDocument extends Beside {
   readonly unit?: DeployUnit | undefined;
   readonly bounds?: ScaleBounds | undefined;
+  readonly namespace?: string | undefined;
   /** It says that it is no instance of the application. */
   readonly isLeftOut: boolean;
 }
@@ -66,9 +67,10 @@ function readDocument(
     kind: textAt(document, "kind") ?? "TaskDefinition",
     name: textAt(document, "family") ?? nameOf(document),
     isMarked: isMarked(document),
+    mayHaveRole: mayBeGivenRoleIn(document),
   };
-  if (isLeftOut(document)) return { ...one, isLeftOut: true };
   const namespace = namespaceOf({ file, document });
+  if (isLeftOut(document)) return { ...one, namespace, isLeftOut: true };
   const unit =
     kubernetesUnit(document, reading) ??
     cloudRunUnit(document, reading) ??
@@ -119,6 +121,7 @@ function leftOutOf(
   read: readonly ReadDocument[],
   units: readonly DeployUnit[],
   ours: readonly DeployUnit[],
+  unsure: readonly DeployUnit[],
 ): BesideFound {
   const others = units.filter((unit) => !ours.includes(unit));
   const names = new Set(others.map(({ name }) => name));
@@ -129,7 +132,10 @@ function leftOutOf(
   });
   return {
     foreign: [
-      ...[...others, ...read.filter((one) => one.isLeftOut)].map(labelOf),
+      ...[
+        ...others.filter((unit) => !unsure.includes(unit)),
+        ...read.filter((one) => one.isLeftOut),
+      ].map(labelOf),
       ...found.flatMap(({ foreign }) => foreign),
     ],
     unknown: found.flatMap(({ unknown }) => unknown),
@@ -161,7 +167,8 @@ export function readDeployment(
   const units = read.flatMap(({ unit }) => unit ?? []);
   const bounds = read.flatMap((one) => one.bounds ?? []);
   const ours = oursOf(units, names);
-  const aside = leftOutOf(read, units, ours);
+  const unsure = unsureOf(units, ours, names);
+  const aside = leftOutOf(read, units, ours, unsure);
   // what is wrong with another's workload is not the application's to repair
   problems.push(
     ...read
@@ -169,12 +176,13 @@ export function readDeployment(
       .flatMap(({ reading }) => reading.problems),
     ...severalOf(ours),
     ...repeatedUnits(ours),
-    ...unmatchedBounds(bounds, units),
+    ...unmatchedBounds(bounds, [...units, ...read.filter((one) => one.isLeftOut)]),
   );
   const path = files[0]?.path ?? "";
   const isKnown = problems.some(({ severity }) => severity === DeploySeverity.Error);
   if (!ours.some(isServingUnit) && !isKnown)
     problems.push(noWorkload(path, units.filter(isServingUnit), names));
-  problems.push(...sideLines(path, aside));
+  else problems.push(...unnamed(path, units, names));
+  problems.push(...sideLines(path, aside, unsure));
   return { units: ours.map((unit) => scaledUnit(unit, bounds)), problems };
 }

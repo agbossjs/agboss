@@ -767,9 +767,9 @@ proves the manifests of a file or folder against the application, offline. Exit 
 `[deploy.connection-budget-exceeded]`, `[deploy.manifest-unreadable]`, `[deploy.field-unreadable]`, `[deploy.no-workload]`. Exit 0 is only for
 manifests it understood: when no rule is broken and something a rule needs is left open the verdict is `unverified`, **exit 10** — `[deploy.role-not-verified]`,
 `[deploy.replicas-not-verified]`, `[deploy.grace-not-verified]`, `[deploy.pre-stop-not-timed]`, `[deploy.sqlite-path-unknown]`, `[deploy.probe-not-checked]`,
-`[deploy.wake-query-not-verified]`, `[deploy.overrides-not-applied]`, `[deploy.workload-not-checked]`, `[deploy.workload-not-recognised]`, `[deploy.workload-repeated]`, `[deploy.scale-target-not-verified]` — so CI tells it from a pass and from a broken rule (`result.verdict` in `--json`:
-`agrees`, `unverified`, `broken`). A warning (`[deploy.container-not-checked]`, `[deploy.keda-threshold-mismatch]`, `[deploy.workload-left-out]`, `[deploy.kind-not-known]`, `[deploy.resource-not-given]`, a worker's missing probe) keeps exit 0;
-a path that is not there is exit 2 (`[deploy.path-not-found]`). The rules are held to the application's workloads (an `agboss.dev/` label, `--role`, `--workload`, their image), not to others in the folder;
+`[deploy.wake-query-not-verified]`, `[deploy.overrides-not-applied]`, `[deploy.workload-not-checked]`, `[deploy.workload-not-recognised]`, `[deploy.workload-left-out]`, `[deploy.workload-repeated]`, `[deploy.scale-target-not-verified]` — so CI tells it from a pass and from a broken rule (`result.verdict` in `--json`:
+`agrees`, `unverified`, `broken`). A warning (`[deploy.container-not-checked]`, `[deploy.keda-threshold-mismatch]`, `[deploy.workload-left-out]` of a `CronJob` or of what is said to be another's, `[deploy.kind-not-known]`, `[deploy.resource-not-given]`, a worker's missing probe) keeps exit 0;
+a path that is not there is exit 2 (`[deploy.path-not-found]`). The rules are held to the application's workloads (an `agboss.dev/` label, a role of ours in `--role`, `--workload`, their image), not to others in the folder;
 they and what they protect are in
 [Deploying on Kubernetes](Deploying-on-Kubernetes#generated-manifests-and-their-check-1617). `agboss deploy helm` (#1627) joins the group.
 

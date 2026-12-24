@@ -40,6 +40,7 @@ export type {
 export {
   TURN_STATUSES,
   type NewTurn,
+  type ExpectedThread,
   type Turn,
   type TurnStatus,
   type TurnStep,

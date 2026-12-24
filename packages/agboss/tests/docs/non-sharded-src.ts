@@ -464,7 +464,6 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/application/pause-reminder-look.ts",
       "src/application/pause-resend-look.ts",
       "src/application/pause-timers.ts",
-      "src/application/retention-sources.ts",
       "src/application/stop-signals.ts",
       "src/application/types.ts",
       "src/application/workflow-application.ts",
