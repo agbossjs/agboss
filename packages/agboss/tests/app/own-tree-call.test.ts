@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect } from "vitest";
 import { InterruptMode } from "../../src/app/interrupt-types.js";
-import { ExecutionStatus } from "../../src/index.js";
+import { DEFAULT_TENANT_ID } from "../../src/flow/context/tenant-context.js";
+import { ExecutionLeaseRepository, ExecutionStatus } from "../../src/index.js";
 import { testWith, type TestApp } from "../../src/testing/index.js";
 import { execute } from "../helpers/flow.js";
 import { sqliteFilePerTest } from "../infrastructure/sqlite/fixtures/sqlite.workflow.js";
@@ -138,6 +139,8 @@ for (const [store, application] of [
 
       expect(refusal).toMatchObject(OWN_EXECUTION);
       expect(output.status).toBe(ExecutionStatus.Paused);
+      const tree = { tenantId: DEFAULT_TENANT_ID, rootExecutionId: output.executionId };
+      expect(await app.resolve(ExecutionLeaseRepository).pendingSteerOf(tree)).toBeUndefined();
       expect(await app.getStatusHistory(threadId)).not.toContainEqual(
         expect.objectContaining({ reason: expect.stringContaining("steer") as string }),
       );

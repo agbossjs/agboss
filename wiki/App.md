@@ -450,9 +450,10 @@ the `actor` too; a cancel of a held thread is then the operator's, whatever its 
 and `app.pause` leave a mark that the execution obeys. It cannot lift its own pause: `app.unpause`, and `app.steer` with
 `unpause: true`, throw `PauseError.OwnExecution` (`pause.own-execution`) and change nothing, also when the step belongs to
 a child and names the thread of its root. Call them from outside the execution, as an operator does (the
-CLI, your own endpoint). A step that does not catch the error fails, as with any other. The caller is known only within the step's own
-process: a step that reaches the application over HTTP or a queue counts as an operator, and must not wait there for its
-own pause to be lifted.
+CLI, your own endpoint). A step that does not catch the error fails, as with any other. The refusal also meets work that an ended
+step left behind, such as a timer that lifts the pause later. The caller is known only within the step's own process,
+and only by the execution it belongs to: a step that reaches the application over HTTP or a queue, or through a separate
+execution it runs, counts as an outside caller, and must not wait there for its own pause to be lifted.
 
 ## `app.watchExecution(rootExecutionId, { tenantId, ownerId, afterSequence, view, follow, signal })` (#1613)
 
