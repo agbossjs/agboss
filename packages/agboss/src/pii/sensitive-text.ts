@@ -16,25 +16,29 @@ const fieldsIn = (names: Iterable<string>): RegExp =>
     "g",
   );
 
+/** A bracket, or a quote with the backslashes before it: read once from their first, however many there are. */
+const SIGN = /(?<!\\)\\*"|[[\]{}]/g;
+
 /**
  * Where the list or object ends whose bracket stands at `start`, its strings written with `slashes` before their quotes: after its last
  * bracket, or where the text — or the string it is written in — was cut off.
  */
 function bracketEndOf(text: string, start: number, slashes: number): number {
-  const quote = `${"\\".repeat(slashes)}"`;
-  let [open, before] = [0, 0];
-  for (let at = start; at < text.length; at += 1) {
-    const char = text.charAt(at);
-    if (char === '"' && before < slashes) return at - before;
-    if (char === '"') {
-      const end = quotedValueEndOf(text, at + 1);
-      if (!text.startsWith(quote, end)) return end;
-      at = end + slashes;
+  const signs = new RegExp(SIGN.source, SIGN.flags);
+  signs.lastIndex = start;
+  let open = 0;
+  for (let match = signs.exec(text); match !== null; match = signs.exec(text)) {
+    const [sign] = match;
+    if (sign.endsWith('"')) {
+      // a quote of the string around: the value was cut off in it
+      if (sign.length <= slashes) return match.index;
+      const end = quotedValueEndOf(text, signs.lastIndex);
+      if (!text.startsWith(sign, end)) return end;
+      signs.lastIndex = end + sign.length;
+    } else {
+      open += "[{".includes(sign) ? 1 : -1;
+      if (open === 0) return signs.lastIndex;
     }
-    if (char === "[" || char === "{") open += 1;
-    if (char === "]" || char === "}") open -= 1;
-    if (open === 0) return at + 1;
-    before = char === "\\" ? before + 1 : 0;
   }
   return text.length;
 }

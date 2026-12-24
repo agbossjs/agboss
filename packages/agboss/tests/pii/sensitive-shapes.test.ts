@@ -197,6 +197,9 @@ describe("the fields hidden in a text that is not JSON as a whole", () => {
     '"account": ',
     '"account":"',
     '"account":"\\',
+    '"account":[',
+    '"account":[\\',
+    '"account":["',
     '"account":1',
     " ",
   ])("are found in one pass over a text that repeats %j", (unit) => {

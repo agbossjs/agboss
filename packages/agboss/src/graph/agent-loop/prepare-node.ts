@@ -4,7 +4,6 @@ import {
   throwIfCancelled,
   type NodeRunContext,
 } from "../../core/run-context.js";
-import { errorRecordOf } from "../../core/error-record.js";
 import { callerOfSpend } from "../../finops/explicit-caller.js";
 import { type UsageRecord } from "../../finops/usage.js";
 import { inToolCallFrame } from "../../flow/context/frame.js";
