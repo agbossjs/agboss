@@ -1,4 +1,6 @@
 import { refusedIfErasedInMemory } from "./in-memory-erasure-late.js";
+import type { ChildExecutionQueueWatch } from "./child-queue-results.js";
+import type { AnsweredRoot } from "./root-wakes.js";
 import { InMemoryPauseBook } from "./in-memory-pause-book.js";
 import { stepOf } from "./in-memory-step.js";
 import { copiedPause } from "./pause-copies.js";
@@ -40,6 +42,21 @@ import {
  */
 export class InMemoryPauseStore extends InMemoryPausePollStore {
   protected readonly book = new InMemoryPauseBook(this.actors);
+  /** Who is told of an answer recorded for the workers (#1614): every instance on this one store. */
+  readonly #answerWatchers = new Set<{ readonly tell: (root: AnsweredRoot) => void }>();
+
+  override watchAnswered(
+    onAnswered: (root: AnsweredRoot) => void,
+  ): Promise<ChildExecutionQueueWatch> {
+    const watcher = { tell: onAnswered };
+    this.#answerWatchers.add(watcher);
+    return Promise.resolve({
+      close: () => {
+        this.#answerWatchers.delete(watcher);
+        return Promise.resolve();
+      },
+    });
+  }
 
   findOrCreateByStepKey(pause: PauseRecord): Promise<PauseRecord> {
     return stepOf(() => {
@@ -100,12 +117,19 @@ export class InMemoryPauseStore extends InMemoryPausePollStore {
     at: Date,
     recipients: PauseRecipients,
     seen?: PauseSeen,
+    isForWorkers?: boolean,
   ): Promise<PauseRecord | undefined> {
-    return stepOf(() =>
-      this.book.change(tenantId, pauseId, (pause) =>
+    return stepOf(() => {
+      const resolved = this.book.change(tenantId, pauseId, (pause) =>
         resolveChange(pause, answer, at, recipients, seen),
-      ),
-    );
+      );
+      if (resolved !== undefined && isForWorkers === true) this.#tellAnswered(resolved);
+      return resolved;
+    });
+  }
+
+  #tellAnswered({ tenantId, rootExecutionId }: PauseRecord): void {
+    for (const { tell } of [...this.#answerWatchers]) tell({ tenantId, rootExecutionId });
   }
 
   decideByTenantIdAndPauseId(

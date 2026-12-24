@@ -77,6 +77,7 @@ export type {
   AgentExecutionOutput,
   ApplicationRecord,
   AuditEventStep,
+  AnsweredRoot,
   BranchRecord,
   BudgetAccount,
   ChildExecutionEnd,

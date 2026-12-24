@@ -43,7 +43,7 @@ export function intakeCallsOf(
       newRunId: (call, tenantId, threadId) =>
         runIdOf({ ...call, threadId }, tenantId, deps.executionIds, byId.reservedIds),
     }),
-    enqueueResume: enqueueResumeOf(resuming, infrastructure.rootQueue),
+    enqueueResume: enqueueResumeOf(resuming),
     resume: resumeOf(resuming),
   };
 }
