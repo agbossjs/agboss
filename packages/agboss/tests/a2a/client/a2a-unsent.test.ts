@@ -39,7 +39,7 @@ async function cardFor(at: string): Promise<string> {
   return listening(server);
 }
 
-const failureOf = (client: A2AClient<object, object>): Promise<unknown> =>
+const failureOf = (client: A2AClient): Promise<unknown> =>
   client.send("pay invoice 7").then(
     () => {
       throw new Error("the send did not fail");
@@ -82,12 +82,12 @@ describe("#1843: over the platform's own fetch", () => {
 
 describe("#1843: over an application's fetcher", () => {
   /** The agent's fetcher, whose sends fail with `error`. */
-  const failing = (error: unknown): typeof fetch => {
+  const failing = (error: Error): typeof fetch => {
     const { fetcher } = agent();
     return (input, init) =>
       init?.method === "POST" ? Promise.reject(error) : fetcher(input, init);
   };
-  const clientOf = (error: unknown) => new A2AClient({ url: AGENT_URL, fetcher: failing(error) });
+  const clientOf = (error: Error) => new A2AClient({ url: AGENT_URL, fetcher: failing(error) });
 
   it("ECONNREFUSED is no proof: it may have sent the request before", async () => {
     const refused = Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" });
