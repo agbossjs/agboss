@@ -155,9 +155,16 @@ async function writtenTurnOf<TName extends string>(
   throw await refusedFinishOf(ctx);
 }
 
+const AT_REST_OVER = [
+  ExecutionRecordStatus.Running,
+  ExecutionRecordStatus.Paused,
+  ExecutionRecordStatus.Running,
+];
+
 /**
  * The rest of a run, written only over a record that is still at work (#1152): a holder that came late — its lease ran out, the
- * tree was ended by another — hands over, and never sets an ended tree back to `paused`.
+ * tree was ended by another — hands over, and never sets an ended tree back to `paused`. `running` is asked for twice: an answer
+ * recorded elsewhere may move a `paused` record to `running` between the two questions.
  */
 async function restedTurnOf<TName extends string>(
   ctx: FinishContext<TName>,
@@ -165,7 +172,7 @@ async function restedTurnOf<TName extends string>(
   outcome: TurnOutcome,
 ): Promise<string> {
   ctx.deps.lease?.assertHeld();
-  for (const status of [ExecutionRecordStatus.Running, ExecutionRecordStatus.Paused])
+  for (const status of AT_REST_OVER)
     if (await ctx.deps.turns.completeIfStatus(turnId, status, outcome)) return turnId;
   throw new ExecutionLeaseLostError({
     rootExecutionId: ctx.runId,

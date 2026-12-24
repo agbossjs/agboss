@@ -429,6 +429,21 @@ describe("#1366: a paused run", () => {
     ]);
   });
 
+  it("a record an answer moved from paused to running between the two questions is written all the same", async () => {
+    const made = paused([]);
+    let record = "paused";
+    made.completeIfStatus.mockImplementation((_id, expected) => {
+      const isWritten = expected === record;
+      // an answer on another instance marks the record right after the first question
+      record = "running";
+      return Promise.resolve(isWritten);
+    });
+
+    const out = await finishRun(made.ctx, stateOf({ finish: "" }), "t");
+
+    expect(out.status).toBe(ExecutionStatus.Paused);
+  });
+
   it("over a tree that ended meanwhile a rest is refused: the run is handed over, nothing is written", async () => {
     const made = paused([]);
     made.completeIfStatus.mockResolvedValue(false);
