@@ -205,8 +205,8 @@ describe("#1619: a call sent twice for a 401 is one call", () => {
     expect(sends).toHaveLength(2);
     expect(sends[1]?.messageId).toBe(sends[0]?.messageId);
     expect(runs).toBe(1);
-    // nobody knows whether the peer worked: one intent stays open for reconcile, and the record tells no call as done
-    expect(intents).toEqual([expect.objectContaining({ status: "pending" })]);
+    // a 401 reads as refused, as it does with one request: one intent, closed as failed, and the record tells no call as done
+    expect(intents).toEqual([expect.objectContaining({ status: "failed" })]);
     expect(kept.flatMap((record) => record.a2aCalls ?? [])).toEqual([]);
   });
 });
