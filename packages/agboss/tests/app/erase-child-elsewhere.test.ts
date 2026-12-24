@@ -266,7 +266,7 @@ function answeredLate<TMethod extends string>(
 
 /** An application of its own for each case: ids start again with each, and on one database they are erased already. */
 const caseOn = (store: "memory" | "sqlite") =>
-  testWith(sealedJobSearchApplication(store, [NearWorkflow]), { instances: 2 });
+  testWith(sealedJobSearchApplication(store, [NearWorkflow]), { storage: "listed", instances: 2 });
 
 describe.each(["memory", "sqlite"] as const)("a child on another instance (%s)", (store) => {
   for (const next of NEXT) {

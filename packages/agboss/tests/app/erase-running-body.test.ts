@@ -83,7 +83,7 @@ afterAll(() => {
 });
 
 describe.each(["memory", "sqlite"] as const)("a body that ignores its signal (%s)", (store) => {
-  testWith(sealedJobSearchApplication(store, [DeafWorkflow]))(
+  testWith(sealedJobSearchApplication(store, [DeafWorkflow]), { storage: "listed" })(
     "does not keep an erasure with the default options from completing",
     async ({ app }) => {
       const run = execute(app, DeafStart, { text: "x" }, { threadId: "t-1", ownerId: "ann" }).catch(

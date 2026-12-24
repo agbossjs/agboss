@@ -383,7 +383,8 @@ export class KeptRecoveryApplication {}
   version: "1.0.0",
   workflows: [RecoveryWorkflow],
   observers: [RecoveryLog],
-  providers,
+  // its stores are the storage's own: the ones in memory above are no part of it
+  providers: [RecordingLogger],
   budgets: TEST_BUDGETS,
   storage: sqliteTestStorage({ keyed: false }),
   retention: { executionRecords: hours(24) },

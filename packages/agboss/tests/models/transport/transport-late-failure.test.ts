@@ -1,6 +1,7 @@
 /**
- * #1619: a call whose caller left while it waited to be retried starts its next attempt under a signal that has already
- * aborted; the transport's own failure of that attempt is handled, never an unhandled rejection that ends the process.
+ * #1619: a call whose caller had left starts its attempt under a signal that has already aborted; the transport's own
+ * failure of that attempt is handled, never an unhandled rejection that ends the process. A caller that leaves while the
+ * call waits to be retried gets no further attempt (#1399).
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ModelFailure, ModelProviderFailureError, RetryPolicy } from "../../../src/models/index.js";
@@ -49,12 +50,14 @@ const failing = () => {
   return { signals, fail };
 };
 
-/** The call through its retries, its caller gone while it waits for the second attempt. */
-async function leftBeforeRetry<T>(
+/** The call through its retries, its caller gone before it, or while it waits for the second attempt. */
+async function leftCall<T>(
+  when: "before the call" | "before the retry",
   clock: VirtualClock,
   carrierOf: (caller: AbortSignal) => AttemptCarrier<T>,
 ): Promise<unknown> {
   const caller = new AbortController();
+  if (when === "before the call") caller.abort(new Error("the caller left"));
   const call = runModelCall(
     {
       provider: "p",
@@ -80,15 +83,20 @@ async function leftBeforeRetry<T>(
   return error;
 }
 
-describe("#1619: an attempt that starts after its caller left", () => {
+describe.each([
+  // the attempt starts under a signal that has aborted
+  ["before the call", [true]],
+  // the first attempt failed under a live one, and no second is made
+  ["before the retry", [false]],
+] as const)("#1619: a call whose caller left %s", (when, attempts) => {
   it("complete(): its late failure is handled, and the call ends with the caller's reason", async () => {
     const { signals, fail } = failing();
 
-    const error = await leftBeforeRetry(new VirtualClock(), (caller) =>
+    const error = await leftCall(when, new VirtualClock(), (caller) =>
       transportCarrier(({ signal }) => fail(signal), request, caller, "p"),
     );
 
-    expect(signals).toEqual([false, true]);
+    expect(signals).toEqual(attempts);
     expect(error).toEqual(new Error("the caller left"));
     expect(unhandled).toEqual([]);
   });
@@ -104,7 +112,7 @@ describe("#1619: an attempt that starts after its caller left", () => {
       breaker: undefined,
     };
 
-    const error = await leftBeforeRetry(clock, (caller) =>
+    const error = await leftCall(when, clock, (caller) =>
       transportStreamCarrier(
         ({ signal }) => ({
           textStream: { [Symbol.asyncIterator]: () => ({ next: () => fail(signal) }) },
@@ -116,7 +124,7 @@ describe("#1619: an attempt that starts after its caller left", () => {
       ),
     );
 
-    expect(signals).toEqual([false, true]);
+    expect(signals).toEqual(attempts);
     expect(error).toEqual(new Error("the caller left"));
     expect(unhandled).toEqual([]);
   });
