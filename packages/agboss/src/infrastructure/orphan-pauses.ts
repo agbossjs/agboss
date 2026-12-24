@@ -111,7 +111,9 @@ export class OrphanLook {
 
   /**
    * One page of the `paused` records, found by their status and not through the open pauses: a tree
-   * parked by `app.pause` has none (#1341c). One an `app.unpause` died on — the freeze lifted, the
+   * parked by `app.pause` has none (#1341c). One whose cancel or stop only left its request — its
+   * instance died after the mark, or is an `Ingress` (#1614) — is ended (#1152): no other look finds
+   * it. One an `app.unpause` died on — the freeze lifted, the
    * record still `paused` — is marked `running` (`wakeParked`), recovery's to continue in the same
    * sweep after the next. Run after the sweep's own look at the `running` records, so that no tree
    * is woken into the very sweep that read them (a resume that marks its record `running` meanwhile
@@ -129,9 +131,10 @@ export class OrphanLook {
     for (const record of page.items) {
       if (isStopped()) return;
       try {
-        await parked.wakes.get(record.workflow)?.(record);
+        const isEnded = (await this.sources.orphans.get(record.workflow)?.(record)) === true;
+        if (!isEnded) await parked.wakes.get(record.workflow)?.(record);
       } catch (error) {
-        const text = `the parked execution ${record.runId ?? record.id} could not be woken`;
+        const text = `the parked execution ${record.runId ?? record.id} could not be ended or woken`;
         this.sources.report(`${text}: ${String(error)}`);
       }
     }

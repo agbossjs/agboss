@@ -146,14 +146,25 @@ describe("#1341c: the look wakes a parked root an unpause died on — found by t
     roots: readonly string[],
     known: readonly string[] = ["orders-workflow"],
     fails: readonly string[] = [],
+    ending: readonly string[] = [],
   ) {
     const woken: string[] = [];
+    const ended: string[] = [];
     const asked: { status: string; cursor?: string | undefined }[] = [];
     const items = roots.map((runId) => turnOf(runId, "paused"));
     const sources: OrphanSources = {
       pauses: new InMemoryPausedExecutionRepository(),
       records: { findByTenantIdAndRunId: () => Promise.resolve(undefined) },
-      orphans: new Map(),
+      orphans: new Map([
+        [
+          "orders-workflow",
+          (record: Turn) => {
+            const isEnding = ending.includes(record.runId ?? "");
+            if (isEnding) ended.push(record.runId ?? "");
+            return Promise.resolve(isEnding);
+          },
+        ],
+      ]),
       parked: {
         wakes: new Map(
           known.map((bundle) => [
@@ -182,8 +193,17 @@ describe("#1341c: the look wakes a parked root an unpause died on — found by t
       },
       report: vi.fn(),
     };
-    return { look: new OrphanLook(sources), woken, asked, report: sources.report };
+    return { look: new OrphanLook(sources), woken, ended, asked, report: sources.report };
   }
+
+  it("#1152: one whose cancel or stop died is ended, never woken; the others of the page are offered to their wake", async () => {
+    const { look, woken, ended } = parkedLookOf(["run-1", "run-2", "run-3"], undefined, [], ["run-2"]);
+
+    await look.lookParked(() => false);
+
+    expect(ended).toEqual(["run-2"]);
+    expect(woken).toEqual(["run-1", "run-3"]);
+  });
 
   it("every `paused` record of a known workflow is offered to its wake, whatever its pauses", async () => {
     const { look, woken, asked } = parkedLookOf(["run-1", "run-2"]);
