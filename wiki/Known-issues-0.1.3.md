@@ -21,6 +21,7 @@ means that there is no public page for it yet.
 | [A refused A2A call may be sent again](#a-refused-a2a-call-may-be-sent-again) | core 0.1.1 to 0.1.3 | [#1843](https://github.com/agbossjs/agboss/pull/1843) |
 | [A cancel of a paused run is lost when the process dies](#a-cancel-of-a-paused-run-is-lost-when-the-process-dies) | core 0.1.1 to 0.1.3 | [#1845](https://github.com/agbossjs/agboss/pull/1845) |
 | [A failed read of the store can block a run](#a-failed-read-of-the-store-can-block-a-run) | core 0.1.1 to 0.1.3 | Planned |
+| [A retry in your own model provider can end the process](#a-retry-in-your-own-model-provider-can-end-the-process) | core 0.1.1 to 0.1.3 | Planned |
 | [Commands that only read start a full instance](#commands-that-only-read-start-a-full-instance) | cli 0.1.2, 0.1.3 | [#1625](https://github.com/agbossjs/agboss/issues/1625) |
 | [agboss holds ignores the thread option](#agboss-holds-ignores-the-thread-option) | cli 0.1.2, 0.1.3 | [#1626](https://github.com/agbossjs/agboss/issues/1626) |
 | [A GitHub comment without an id can answer an older request](#a-github-comment-without-an-id-can-answer-an-older-request) | github 0.1.3 | [agbossjs/github#19](https://github.com/agbossjs/github/pull/19) |
@@ -141,6 +142,18 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
 - **Until 0.1.4.** Restart the instance that holds the run. Its lease then runs out, and another instance takes the run over. If you do not know which
   instance it is, restart them one after the other.
 - **After the upgrade.** Nothing to do.
+
+### A retry in your own model provider can end the process
+
+- **What you see.** The Node process ends with an unhandled rejection that comes from your model provider. All runs of that process stop, and other
+  instances or the next start have to take them over.
+- **Who is affected.** Applications with a `@ModelProvider` class that has its own `complete()` or `stream()` and a `retryPolicy`. A
+  model call has to fail and wait for its retry, and its caller has to leave during that wait, for example because the run was
+  cancelled. The retry still starts, and when it fails, nobody handles the error. A timeout of a call that is already at work
+  is handled and does not cause this. Providers without a `retryPolicy` are not affected.
+- **Until 0.1.4.** In `complete()`, look at `request.signal.aborted` first. If it is `true`, return an empty answer instead of an error: AGBoss does not
+  read it and ends the call with the caller's reason. If the provider has a `stream()`, remove its `retryPolicy`.
+- **After the upgrade.** Remove the check if you added it, and set the `retryPolicy` again.
 
 ### Commands that only read start a full instance
 
