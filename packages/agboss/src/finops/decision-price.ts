@@ -3,6 +3,7 @@ import type { ModelPricing, PricedUse } from "../models/model-pricing.js";
 import { usd } from "../units/index.js";
 import { CostSource } from "./cost-source.js";
 import { NO_PROVIDER } from "./no-provider.js";
+import { tellUsage } from "./usage-listener.js";
 import { costOf, type UsageRecord } from "./usage.js";
 
 /**
@@ -42,6 +43,13 @@ export function pricedDecisionRecord(
   const settings = pricing({ model, modelProvider: record.provider });
   return tablePricedOf(record, countedOf(record, usage), settings);
 }
+
+/**
+ * `pricedDecisionRecord`, and told to the model meters (#1612): the one place a decision's final record — a valid
+ * answer's, or that of one billed and unusable — is counted, once; `readDecision`'s own is not (its copy is priced here).
+ */
+export const recordedDecision: typeof pricedDecisionRecord = (record, raw, model, pricing) =>
+  tellUsage(pricedDecisionRecord(record, raw, model, pricing));
 
 /** The record with the tokens the answer reported, else its own. */
 const countedOf = (record: UsageRecord, usage: Usage): UsageRecord => ({
