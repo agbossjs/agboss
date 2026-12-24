@@ -1,7 +1,6 @@
 import { z } from "zod";
 import type { ExecutionTree } from "../execution-tree.repository.js";
 import type { ProbedTree } from "../tree-data-probe.js";
-import { livingMarks } from "../fence-mark.js";
 import { CLOSED_UNUSED } from "../tree-gone.js";
 import type { SqliteConnection } from "./sqlite-connection.js";
 import {
@@ -9,7 +8,7 @@ import {
   markFenceCollected,
   settleFenceCollected,
   unmarkFenceCollected,
-} from "./sqlite-erasure-trees.js";
+} from "./sqlite-fence-marks.js";
 
 /**
  * The fence rows the GC of `sqlite-fence-gc.ts` works on (#1689), one page at a time: read, marked and asked about in one
@@ -147,23 +146,6 @@ export const positionOf = (row: CandidateRow): Position => ({
   tenantId: row.tenant_id,
   rootExecutionId: row.root_execution_id,
 });
-
-/**
- * The marks that sweeps left which died before they settled (`fence-mark.ts`), lifted: also on a row an open erasure blocks, or a
- * hold keeps, which no page reads. Only while the fence row is there — a collected tree stays collected. Read by an index of the
- * marks alone (`execution_ids_fence_marks`).
- */
-export function liftedStaleMarks(connection: SqliteConnection, now: number): void {
-  const living = livingMarks(now);
-  connection.database
-    .prepare(
-      `UPDATE execution_ids SET fence_collected = -fence_collected
-       WHERE fence_collected > 0 AND fence_collected NOT BETWEEN ? AND ?
-       AND EXISTS (SELECT 1 FROM agboss_tree_fences f
-         WHERE f.tenant_id = execution_ids.tenant_id AND f.root_execution_id = execution_ids.execution_id)`,
-    )
-    .run(living.from, living.to);
-}
 
 /**
  * The next page of candidates, each marked as being collected (#1689 re-review), in one transaction: from here on a payload

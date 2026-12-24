@@ -2,8 +2,8 @@ import type { IsSweepOver } from "../expiry.js";
 import type { ExecutionTree } from "../execution-tree.repository.js";
 import type { HoldsDataOfEach } from "../tree-data-probe.js";
 import type { SqliteConnection } from "./sqlite-connection.js";
+import { liftedStaleMarks } from "./sqlite-fence-marks.js";
 import {
-  liftedStaleMarks,
   markedPage,
   positionOf,
   settledPage,

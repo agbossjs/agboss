@@ -1117,7 +1117,7 @@ last fence row while any store holds its data. When in doubt answer `true`: a wr
   the look, as the tree is marked, and in the removal. A child that crashed and was never taken over keeps it for good. And
   once the row went, `acquire` refuses every execution of the tree, a child that never had a lease included.
 - **Mark first, then ask.** Before it asks the stores the GC marks the root's `execution_ids` row (`fence_collected`, a
-  random value of its own sweep) in one transaction, and reads the question in **that same transaction** — the tree's
+  value of its own sweep, see below) in one transaction, and reads the question in **that same transaction** — the tree's
   execution ids and whether another row of the thread is there: an execution claimed between two transactions would be
   missing from the question, and what is kept by its id alone (history, files) with it. From then on every payload write of the tree that already refuses
   an erased tree — a checkpoint, a tree key (`saveInTree`), a queued child, an execution history row, an execution-stream
@@ -1125,8 +1125,13 @@ last fence row while any store holds its data. When in doubt answer `true`: a wr
   The removal deletes the row only while the mark is still its own; a store that holds the tree, a row that changed or a
   store that failed lifts the mark — only its own, and only while the fence row is still there — and the tree's writes
   are taken again. Two overlapping sweeps never lose a collected tree: the later mark wins, the earlier sweep removes
-  nothing, and a mark is never lifted from a tree whose row another sweep removed. A sweep that dies between the mark and
-  the removal leaves the tree refusing payload writes until the next sweep takes the mark over.
+  nothing, and a mark is never lifted from a tree whose row another sweep removed. **No mark outlives its sweep, and no two
+  sweeps ever share one.** A sweep that dies between the mark and the removal cannot lift its mark, and no page comes by a row
+  that an open erasure blocks. So a mark says when it was set: `fence_collected = MAX(now, ABS(previous) + 1)`, `now` the store's
+  time in ms. Each call starts by lifting every mark older than twice the lease (or as far in the future) whose fence row is still
+  there, blocked and held rows included. A lift keeps the value as a negative number, so the next mark is greater even at the same
+  moment: a slow sweep never finds its lifted mark again. The removal sets `0`: collected for good. "Being or was collected" is
+  therefore `fence_collected >= 0`, never `IS NOT NULL`. Index the marks above 0 (SQLite: `execution_ids_fence_marks`, partial).
 - Writers that take no lease and read no mark: an owner's records (turns, `thread_owners`), A2A tasks, messages and
   direct messages, and the root queue. They are keyed by their **own** owner or thread (A2A by the `Owner` key, the root
   queue by `Owner` / `Thread`, turns by their thread's `thread_owners` row), so an erasure by that owner reaches what they

@@ -7,10 +7,10 @@ import {
   type TreeFenceRow,
 } from "./in-memory-database.js";
 import type { HoldsDataOfEach, ProbedTree } from "./tree-data-probe.js";
-import { COLLECTED, livingMarks } from "./fence-mark.js";
 import { CLOSED_UNUSED } from "./tree-gone.js";
 import {
   inMemoryTreeOfLease,
+  liftStaleMarks,
   isInMemoryMarkedBy,
   markInMemoryFenceCollected,
   settleInMemoryFenceCollected,
@@ -158,14 +158,6 @@ async function answersOf(
     settledPage(database, page, { cutoff: look.cutoff, answers: [] });
     throw error;
   }
-}
-
-/** The marks that sweeps left which never settled, lifted: also on a row an open erasure blocks (`sqlite-fence-gc-rows.ts`). */
-function liftStaleMarks(database: InMemoryDatabase, now: number): void {
-  const { from, to } = livingMarks(now);
-  for (const [key, { collectedBy = COLLECTED }] of database.treeEnds)
-    if (collectedBy > COLLECTED && (collectedBy < from || collectedBy > to))
-      unmarkInMemoryFenceCollected(database, treeOfKey(key), collectedBy);
 }
 
 /** A page of candidates: marked in one step, asked about at once, settled in another. */

@@ -1,7 +1,12 @@
-import { COLLECTED, markAfter } from "./fence-mark.js";
+import { COLLECTED, livingMarks, markAfter } from "./fence-mark.js";
 import { CLOSED_UNUSED, TreeGone, type ClaimedExecution } from "./tree-gone.js";
 import { ActorKeyMismatchError } from "../core/erasure-errors.js";
-import { treeKeyOf, type ExecutionLeaseRow, type InMemoryDatabase } from "./in-memory-database.js";
+import {
+  treeKeyOf,
+  treeOfKey,
+  type ExecutionLeaseRow,
+  type InMemoryDatabase,
+} from "./in-memory-database.js";
 import {
   ErasureKind,
   ErasureStatus,
@@ -192,6 +197,14 @@ export function unmarkInMemoryFenceCollected(
   const ended = database.treeEnds.get(key);
   if (ended?.collectedBy === mark && database.treeFences.has(key))
     database.treeEnds.set(key, { ...ended, collectedBy: -mark });
+}
+
+/** The marks that sweeps left which never settled, lifted: also on a row an open erasure blocks (`sqlite-fence-gc-rows.ts`). */
+export function liftStaleMarks(database: InMemoryDatabase, now: number): void {
+  const { from, to } = livingMarks(now);
+  for (const [key, { collectedBy = COLLECTED }] of database.treeEnds)
+    if (collectedBy > COLLECTED && (collectedBy < from || collectedBy > to))
+      unmarkInMemoryFenceCollected(database, treeOfKey(key), collectedBy);
 }
 
 /** Whether the tree is being or was collected: a payload write of it is refused. */
