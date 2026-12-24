@@ -60,7 +60,7 @@ erasedTreesFinishedContract(sqliteErasureTarget());
 
 const LONG_AGO = new Date(0);
 const warningOf = (what: string) => [
-  `${what} belonged to erased trees and were erased now: an instance of an older version ran their erasure and its report came too early`,
+  `${what} belonged to erased trees and were erased now: their erasure had not removed them (an instance of an older version ran it, or it is still running)`,
   { code: "AGBOSS_ERASURE_FINISHED" },
 ];
 
