@@ -22,6 +22,7 @@ import { entryOf } from "../../flow/runtime/fixtures/compensation-entries.js";
 
 vi.mock("../../../src/flow/runtime/workflow-keys.js", () => ({
   joinKeysOf: () => ({ components: new Map(), configHash: "hash" }),
+  recordOfNode: (_records: unknown, name: string) => ({ name }),
   workflowIdentityOf: (deps: { config: { name: string; version: string } }) => ({
     type: Object,
     name: deps.config.name,
@@ -118,8 +119,67 @@ describe("#633: undoSiteOf", () => {
       lease: { scopeKey: "acme:root-1" } as never,
       reason: CompensationReason.ExecutionCancelled,
       namespaces: new Map([["child-1", "booking-workflow:1"]]),
+      children: new Map(),
     };
   }
+
+  it("#1860: a descendant under its parents up to the root, by the step that launched it", () => {
+    const child = (parentExecutionId: string, launchedBy: object, itemIndex?: number) =>
+      ({
+        parentExecutionId,
+        launchedBy,
+        ...(itemIndex === undefined ? {} : { itemIndex }),
+      }) as never;
+    const sites: TreeUndoSites = {
+      ...sitesOf(),
+      namespaces: new Map([
+        ["child-1", "booking-workflow:1"],
+        ["child-2", "booking-workflow:1|night-workflow:2"],
+      ]),
+      children: new Map([
+        ["child-1", child("root-1", { nodeId: "booking-workflow", visitNumber: 3 })],
+        ["child-2", child("child-1", { nodeId: "night-workflow", visitNumber: 1 }, 4)],
+      ]),
+    };
+
+    const { execution } = undoSiteOf(sites, { ...entryOf("k"), executionId: "child-2" });
+
+    expect(execution).toMatchObject({ executionId: "child-2", itemIndex: 4 });
+    const launching = execution.parent;
+    expect(launching?.step).toMatchObject({
+      nodeId: "night-workflow",
+      component: { name: "night-workflow", type: { label: "night-workflow" } },
+      idempotencyKey: "child-1:night-workflow:1:4",
+      itemIndex: 4,
+    });
+    expect(launching?.execution).toMatchObject({
+      executionId: "child-1",
+      workflow: { name: "booking-workflow", startedVersion: "2.0.0" },
+    });
+    expect(launching?.execution.parent).toMatchObject({
+      step: { nodeId: "booking-workflow", visitNumber: 3, itemIndex: undefined },
+      execution: { executionId: "root-1", workflow: { startedVersion: "0.9.0" } },
+    });
+    expect(launching?.execution.parent?.execution).not.toHaveProperty("parent");
+  });
+
+  it.each([
+    ["no identity: right under the root", new Map(), "root-1"],
+    [
+      "an identity that keeps no launching step: the node its namespace names",
+      new Map([["child-1", { parentExecutionId: "root-1" }]]),
+      "root-1",
+    ],
+  ])("#1860: a descendant with %s", (_what, children, parentId) => {
+    const sites = { ...sitesOf(), children: children as never };
+
+    const { parent } = undoSiteOf(sites, { ...entryOf("k"), executionId: "child-1" }).execution;
+
+    expect(parent).toMatchObject({
+      execution: { executionId: parentId },
+      step: { nodeId: "booking-workflow", visitNumber: 1 },
+    });
+  });
 
   it("the root on the version it started on, its owner, its values and the lease", () => {
     const sites = sitesOf();

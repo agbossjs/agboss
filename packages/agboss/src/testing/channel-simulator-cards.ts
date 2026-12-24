@@ -31,6 +31,8 @@ export interface SimulatedCard<TTarget = unknown> {
   readonly input: PauseInputOf<TTarget>;
   readonly toolCall?: PauseToolCallSummary;
   readonly assignees?: readonly string[];
+  /** The groups it is for (`{ group }`). */
+  readonly assigneeGroups?: readonly string[];
   readonly askedAt: Date;
   readonly expiresAt?: Date;
   readonly trail: readonly PauseTrailEntry[];
@@ -58,6 +60,7 @@ export interface CardState {
   readonly input: unknown;
   readonly toolCall?: PauseToolCallSummary;
   assignees?: readonly string[] | undefined;
+  assigneeGroups?: readonly string[] | undefined;
   readonly askedAt: Date;
   expiresAt?: Date | undefined;
   readonly trail: readonly PauseTrailEntry[];
@@ -79,6 +82,7 @@ export function simulatedCardsOf(states: readonly CardState[]): readonly Simulat
     input: state.input as PauseInputOf<unknown>,
     ...(state.toolCall === undefined ? {} : { toolCall: state.toolCall }),
     ...(state.assignees === undefined ? {} : { assignees: [...state.assignees] }),
+    ...(state.assigneeGroups === undefined ? {} : { assigneeGroups: [...state.assigneeGroups] }),
     askedAt: state.askedAt,
     ...(state.expiresAt === undefined ? {} : { expiresAt: state.expiresAt }),
     trail: [...state.trail],

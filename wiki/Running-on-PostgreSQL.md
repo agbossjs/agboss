@@ -440,6 +440,13 @@ that knows the codec (a newer build in a rolling deployment, or one that lists i
 ends `failed` with `queue.codec-unknown` (`StoreError.QueueCodecUnknown`). A store of your own that keeps no `payloadCodec` is met at
 the claim instead: the worker puts the row back until the same instant, but cannot hold the thread behind it.
 
+**Rolling out a codec or a limit.** A root fails for a payload it cannot open by the setting of the worker that claimed it: a payload past
+that worker's `maxDecompressedBytes` ends its root `failed` at once, and a row of a codec no worker reads waits `unknownCodecWait` counted
+from the enqueue — not from the last worker that skipped it — before any worker ends it. So in a rolling deployment roll the decoders (the
+new codec in `additionalDecoders`) and any raised limit out to every worker **before** a build enqueues rows that need them, or keep
+`unknownCodecWait` above the rollout time plus the time the queue takes to drain. A backlog older than `unknownCodecWait` is claimed by
+the first worker that cannot read it.
+
 A profile may set the codec per environment, in TypeScript (a codec is code; a `.config.yaml` refuses it): `dev` stays plain
 readable JSON, `prod` compresses.
 

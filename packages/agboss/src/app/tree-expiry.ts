@@ -1,3 +1,4 @@
+import { releasedWith } from "./lease-guard.js";
 import type { LeaseTaken } from "./head-checkpoint.js";
 import type { TakeoverFacts } from "../tracing/takeover-link.js";
 import { isExternallyPaused } from "./external-pause.js";
@@ -14,7 +15,13 @@ import type { ExecutionOutput } from "./types.js";
 import { runningOutcome } from "../run/execute.js";
 import { answeredPassOf, recoveryPassOf } from "./recovery-pass.js";
 import { duePausesOf, expirePauses } from "./pause-expiry.js";
-import type { PlannedPass, TreeCall, TreeMoveParts, TreeState } from "./tree-move-types.js";
+import type {
+  ExpiryTaking,
+  PlannedPass,
+  TreeCall,
+  TreeMoveParts,
+  TreeState,
+} from "./tree-move-types.js";
 
 /**
  * The part of moving a tree that an expiry adds (#941, I4, I6): the pass that takes the answers
@@ -141,6 +148,23 @@ export interface ExpiryHooks {
 }
 
 /**
+ * Whether the tree rests, so that it is this instance's to move once its build is admitted (#1614): from here the expiry is real
+ * work — the channel's handler, and the pass after it — and counts against the cap (#1092); the look waits only for this
+ * decision, never for the work.
+ */
+async function isTakenAtRest(
+  parts: TreeMoveParts,
+  state: TreeState,
+  turnId: string,
+  { admit, onTaken }: ExpiryTaking,
+): Promise<boolean> {
+  if (!(await isResting(parts, state, turnId))) return false;
+  await admit?.();
+  onTaken?.();
+  return true;
+}
+
+/**
  * The expiry look's move (`TreeMoves.expired`): the tree's lease when free — else its holder's drain,
  * or a later look, does it (I5, I6) —, then what ends a tree at any take (a cancel request: a cancel
  * beats an expiry), then only a tree that rests with a pause due: the root marked `running`, the
@@ -151,7 +175,7 @@ export async function expiredMove(
   hooks: ExpiryHooks,
   interrupted: InterruptedRun,
   call: TreeCall,
-  onTaken?: () => void,
+  taking: ExpiryTaking = {},
 ): Promise<void> {
   const { runId, threadId, tenantId, startedVersion } = interrupted;
   const state = { runId, threadId, tenantId, startedVersion };
@@ -171,12 +195,7 @@ export async function expiredMove(
       await lease.release();
       return;
     }
-    const resting = await isResting(parts, state, interrupted.turnId);
-    // a resting tree is this instance's to move: from here the expiry is real work — the channel's
-    // handler, and the pass after it — and counts against the cap (#1092); the look waits only
-    // for this decision, never for the work
-    if (resting) onTaken?.();
-    const planned = resting
+    const planned = (await isTakenAtRest(parts, state, interrupted.turnId, taking))
       ? await expiredPassOf(parts, state, call, {
           tried: new Set(),
           takeover: { reason: LeaseTakeoverReason.Expired, ...taken.at },
@@ -189,8 +208,7 @@ export async function expiredMove(
     await hooks.announce(planned.resume, state);
     await drainedAfterExpiry(parts, hooks, { state, lease, planned }, interrupted.turnId);
   } catch (error) {
-    await lease.release();
-    throw error;
+    return releasedWith(lease, error);
   }
 }
 

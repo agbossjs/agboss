@@ -110,7 +110,9 @@ const reply = paid("reply-tool", 4);
 const own = paid("child-tool-2", 8);
 
 const WAITING = [{ id: "task-1", name: "agent", interrupts: [] }];
-const waitingAt = (id: string) => [{ id: "task-1", name: "agent", interrupts: [{ id, value: 1 }] }];
+const waitingAt = (id: string) => [
+  { id: "task-1", name: "agent", interrupts: [{ id, value: { pauseId: "yes" } }] },
+];
 
 interface Scripted {
   /** What the thread's checkpoint holds before the pass. */
@@ -327,6 +329,21 @@ describe("#1366: the spend of a queued child's pass, counted once", () => {
     }
   });
 
+  it("an answer under the interrupt's id that names another pause is an earlier one's: the child rests", async () => {
+    // LangGraph 1.4 gives every interrupt of one task the same id: only the pause tells the answers apart
+    const { running } = graphsOf({
+      before: { usage: [inherited, made] },
+      tasks: waitingAt("int-1"),
+    });
+
+    const { ended, saved } = await pass({ "int-1": "an-earlier-pause" });
+
+    expect(ended).toEqual({ rests: true });
+    expect(saved).toEqual([]);
+    expect(running.stream).not.toHaveBeenCalled();
+    expect(script.spendCalls).toEqual([]);
+  });
+
   it("a child re-queued with a resume that answers none of its pauses continues quietly: it is not a recovery", async () => {
     const { running } = graphsOf(
       { before: { usage: [inherited, made] }, tasks: WAITING },
@@ -468,6 +485,7 @@ async function claimed(options: {
     {
       registry: registry as never,
       serde: "serde" as never,
+      leases: undefined as never,
     },
     row,
     lease as never,

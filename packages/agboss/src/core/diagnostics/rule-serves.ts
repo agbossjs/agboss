@@ -73,7 +73,7 @@ assumption:
   state.instance-field state.module-binding state.static-field
 shape:
   rag.invalid-dimensions rag.invalid-retrieval rag.invalid-fusion rag.unsupported-capability
-  hold-policy.invalid-channel hold-policy.invalid-duration
+  hold-policy.invalid-channel hold-policy.invalid-duration hold-policy.invalid-assignees
   a2a.cost-per-call-invalid a2a.endpoint-description-required a2a.file-options-invalid
   a2a.message-skill-child a2a.nested-file-field a2a.skill-file-policy-exceeds-workflow
   a2a.ttl-invalid a2a.unknown-finish a2a.unknown-skill-option agent.dynamic-options

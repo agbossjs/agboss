@@ -39,6 +39,9 @@ export function fenceCheckpointShard() {
       // #1458: the framework's hold of a tree that cannot be continued, and what raises it (a step that must not run)
       "src/app/{framework-hold,restored-check,checkpoint-readable,hold-reason}.ts",
       "src/flow/runtime/{hold-errors,restored-values}.ts",
+      // #1763: the error of a sealed value no key opens, and the hold a step keeps whoever catches it
+      "src/core/unseal-error.ts",
+      "src/flow/context/{frame-hold,step-hold}.ts",
       // #1458: the lift of a hold, crash-safe (lift_at latched, each pause shifted once per epoch, then cleared), and the bulk cancel
       "src/app/{hold-commands,hold-changes}.ts",
     ],
@@ -59,6 +62,9 @@ export function fenceTreeShard() {
       "src/app/drain-passes.ts",
       "src/application/pause-expiry-look.ts",
       "src/flow/runtime/child-failure.ts",
+      // #1341c: a child met by its tree's pause is parked, not ended; the pause of a branch as LangGraph's drain
+      "src/flow/runtime/child-parked.ts",
+      "src/flow/runtime/drained.ts",
     ],
   };
 }

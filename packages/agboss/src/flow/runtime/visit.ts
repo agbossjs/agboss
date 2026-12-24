@@ -1,3 +1,4 @@
+import { holdErrorOf } from "../../app/hold-reason.js";
 import { LimitError } from "../../core/error-families/limit-errors.js";
 import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
 import type { InterruptReason } from "../../app/interrupt-types.js";
@@ -32,7 +33,6 @@ import { reportedWrite } from "./visit-reported.js";
 import { readInput } from "./scope.js";
 import { askedRun, keptScope, notAsked, withAskedUsage } from "./missing-input-visit.js";
 import type { MissingInputAsk } from "./missing-input-pause.js";
-import { HeldStepError } from "./hold-errors.js";
 import type { TreeSlotRegistry } from "./launch/launch-registry.js";
 import { recordLostPasses } from "./lost-pass-records.js";
 
@@ -213,7 +213,7 @@ export function visitNode(node: RuntimeNode, runner: NodeRunner, deps: VisitDeps
       return await stoppedAtDispatch(visited, { state, frame, deps, clock, cause: done.stopped });
     } catch (error) {
       // the runtime did not run the step (#1458): no `.onError`, no retry, no failure record — the pass ends held
-      if (error instanceof HeldStepError) throw error;
+      if (holdErrorOf(error) !== undefined) throw error;
       const visit = { frame, node, state, startedAt, endedAt: clock.now() };
       const handled = caught(deps, visit, error, { ranAsStep, reported }, config?.signal);
       // #675: a limit thrown before the node ran held the visit back — it ran nothing

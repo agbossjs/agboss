@@ -1,7 +1,8 @@
 import { Command } from "../../langchain-adapter/graph.js";
-import type { HeldExecutionLease } from "../execution-leases.js";
+import type { ExecutionLeases, HeldExecutionLease } from "../execution-leases.js";
 import { leasedDeps, leasedGraphDeps } from "../tree-ends.js";
 import { runIdOf, type RunContext } from "../../core/run-context.js";
+import { answersOpen } from "../../flow/runtime/answered-interrupts.js";
 import { executionGraphOf, type ExecutionGraph } from "../../flow/runtime/build.js";
 import {
   WRITTEN_MODES,
@@ -22,7 +23,7 @@ import type { PiiRuntime } from "../../pii/runtime.js";
 import { ExecutionRecordStatus } from "../../infrastructure/execution-record.repository.js";
 import type { QueuedChildExecution } from "../../infrastructure/child-execution-queue.repository.js";
 import { drainRun } from "../../run/execute.js";
-import { failedPassOf } from "./queued-child-failure.js";
+import { failedPassOf, heldChildTree } from "./queued-child-failure.js";
 import { hasGraphEnded } from "../../run/graph-end.js";
 import { continuedExecutionBudgets, recorder } from "../../run/run-budgets.js";
 import { piiKeysOf } from "../../run/stream-config.js";
@@ -32,7 +33,7 @@ import type { AppDeps } from "../app-deps.js";
 import { claimedPassTraceOf, emitterOf } from "../../tracing/queued-child-link.js";
 import { childStreamConfig } from "./queued-child-stream-config.js";
 import type { ChildRegistry } from "./child-registry.js";
-import { interruptIdsOf, resumedSpendOf } from "./queued-child-spend.js";
+import { resumedSpendOf } from "./queued-child-spend.js";
 import type { AnnouncedPass, ClaimedChild } from "./child-end-event.js";
 import type { ExecutionStateType, ExecutionStateUpdate } from "../../flow/runtime/state.js";
 
@@ -170,8 +171,12 @@ export async function streamed(
     return passRunOf(graph, config, initial, (states) => drainRun(states, record, initial.usage));
   }
   if (hasGraphEnded(before)) return passOf(before);
-  const interrupts = interruptIdsOf(before);
-  const isResuming = resume !== undefined && interrupts.some((id) => id in resume);
+  const interrupts = before.tasks
+    .flatMap((task) => task.interrupts)
+    .filter((each) => each.id !== undefined);
+  const pauses = rootDeps.pause?.pauses;
+  const isResuming =
+    resume !== undefined && (await answersOpen(reading, config, interrupts, resume, pauses));
   if (interrupts.length > 0 && !isResuming) return { rests: true };
   if (resume === undefined) {
     const { executionId, tenantId } = row;
@@ -193,9 +198,11 @@ export async function streamed(
 export interface QueuedChildParts {
   readonly registry: ChildRegistry;
   readonly serde: Parameters<typeof decodedRun>[0];
+  /** Where a child's hold is raised on its tree (#1763). */
+  readonly leases: ExecutionLeases;
 }
 
-/** Runs one claimed child pass under `lease`; `undefined` when handed over (row stays `Running`). */
+/** Runs one claimed child pass under `lease`; `undefined` when handed over or its tree is held (row stays `Running`). */
 export async function runQueuedChild(
   parts: QueuedChildParts,
   row: QueuedChildExecution,
@@ -225,6 +232,7 @@ export async function runQueuedChild(
     const finished = last === undefined ? undefined : { ...claimed, last };
     return { end: { status: ExecutionRecordStatus.Answered }, finished };
   } catch (error) {
+    if (await heldChildTree(parts, lease, error, signal, claimed)) return undefined;
     return failedPassOf(error, signal, { claimed, context });
   }
 }

@@ -15,11 +15,15 @@ import type { ExecutionLeases } from "./execution-leases.js";
  * (#1341b): a cancel (`@agboss/cancel-request`, #360) or a stop (`@agboss/stop-request`). The key
  * is what every holder, take and look reads; the lease row's mark (`requestCancel`, `requestStop`)
  * is the durable fence behind it and the fallback when the key is not there (a request that died
- * between the two writes). `Cancel > Stop`: with both, the cancel is the request.
+ * between the two writes). `Cancel > Stop`: with both, the cancel is the request — unless the stop was asked while the
+ * framework held the tree (`HELD_STOP_KEY`).
  */
 
 /** The reserved key of a cancel request: `@agboss/` tree keys belong to the framework. */
 export const CANCEL_REQUEST_KEY = "@agboss/cancel-request";
+
+/** The reserved key of a stop asked while the framework held the tree (#1763): it ends the tree whatever was asked before. */
+export const HELD_STOP_KEY = "@agboss/held-stop";
 
 /** What an operator asked for. */
 export enum InterruptKind {
@@ -186,6 +190,20 @@ export async function stopModeOf(
 }
 
 /**
+ * The request a cancelled tree ends with: the cancel — except when a stop was asked while the framework held the tree, the
+ * way out when the undo of the cancel cannot go on (#1763). A key that cannot be read rejects, and is asked again later: a
+ * stop undoes nothing, so one nobody could read must never let the undo run.
+ */
+async function outrankedOf(
+  parts: { readonly trees: ExecutionTreeRepository },
+  tree: ExecutionTree,
+  cancel: InterruptRequest,
+): Promise<InterruptRequest> {
+  const stop = await parts.trees.findByIdInTree(tree, HELD_STOP_KEY);
+  return stop === undefined ? cancel : requestOf(stop);
+}
+
+/**
  * Why the tree ends: the request its keys hold, else its lease row's marks (a request that died
  * between its mark and its key). One nothing can read is a cancel, as every request was before stop.
  */
@@ -194,9 +212,11 @@ export async function interruptCauseOf(
   tree: ExecutionTree,
   threadId: string,
 ): Promise<ExecutionCancelledError> {
-  const request =
+  const found =
     (await interruptOf(parts.trees, tree, parts.leases)) ??
     (await markedInterruptOf(parts.leases, tree));
+  const request =
+    found?.kind === InterruptKind.Cancel ? await outrankedOf(parts, tree, found) : found;
   return request === undefined ? cancelledErrorOf(threadId) : interruptErrorOf(request, threadId);
 }
 

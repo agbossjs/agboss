@@ -3,6 +3,8 @@ import type { LanguageCheck } from "./check-language.js";
 import { problemBlock, warningText, type CheckProblem } from "./check-problems.js";
 import type { CommandContext } from "./context.js";
 import { CliError } from "./errors.js";
+import { problemsOf } from "./gate-problems.js";
+import type { GateProblemSummary } from "./gate-summary-types.js";
 import type { GatesPolicy } from "./gates-policy.js";
 
 /** Where `gate run` stopped and why. */
@@ -10,6 +12,8 @@ export interface Stop {
   readonly failure: CliError;
   readonly failedStage: string;
   readonly promoted?: boolean;
+  /** What the stage found, by code and item (#1629): for `result.problems` and the verdict summary, never the messages. */
+  readonly problems?: readonly GateProblemSummary[];
 }
 
 /** A warning the policy promoted to an error, as a line. */
@@ -43,6 +47,7 @@ export function compatibilityStop(
           `${String(found.problems.length)} compatibility problem(s) in ${language.file}`,
         ),
         failedStage: "compatibility",
+        problems: problemsOf(found.problems),
       },
     };
   if (warnings !== "error" || found.warnings.length === 0) {
@@ -64,6 +69,7 @@ export function compatibilityStop(
       ),
       failedStage: "compatibility",
       promoted: true,
+      problems: problemsOf(found.warnings),
     },
   };
 }
@@ -85,6 +91,7 @@ export function languageStop(
         `${String(language.problems.length)} problem(s) in ${language.file}`,
       ),
       failedStage: "language",
+      problems: problemsOf(language.problems),
     };
   }
   if (language.warnings.length === 0 || policy.language?.warnings !== "error") return undefined;
@@ -99,5 +106,6 @@ export function languageStop(
     ),
     failedStage: "language",
     promoted: true,
+    problems: problemsOf(language.warnings),
   };
 }

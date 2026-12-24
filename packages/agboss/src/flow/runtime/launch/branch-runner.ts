@@ -1,6 +1,7 @@
 import type { RunnableConfig } from "../../../langchain-adapter/runnables.js";
 import { isGraphInterrupt } from "../../../langchain-adapter/graph.js";
-import { errorRecordOf, type ErrorRecord } from "../../../core/error-record.js";
+import type { ErrorRecord } from "../../../core/error-record.js";
+import { quotedErrorRecordOf } from "../../../pii/known-records.js";
 import type { UsageRecord } from "../../../finops/usage.js";
 import { runInFrame } from "../../context/frame.js";
 import { failedVisitOf, visitStepsOf, visitTimerOf, type VisitSite } from "../visit-step.js";
@@ -18,6 +19,7 @@ import {
   branchRecordOf,
   executionSignalOf,
   failedStatusOf,
+  passThroughRefused,
   passThroughStops,
   type BranchErrors,
 } from "./branch-end.js";
@@ -169,6 +171,7 @@ async function ran(run: BranchRun, runner: NodeRunner): Promise<BranchEnd> {
 async function ended(run: BranchRun, error: unknown): Promise<BranchEnd> {
   if (isGraphInterrupt(error)) throw error;
   passThroughStops(run.config, run.state.runId, error);
+  passThroughRefused(run.live, error);
   const { live, ticket } = run;
   // the spend the error carries is the original one's (an aborted loop's calls so far)
   const usage = [...unrecordedSpendOf(error), ...run.answered, ...run.services];
@@ -185,7 +188,7 @@ async function ended(run: BranchRun, error: unknown): Promise<BranchEnd> {
   leaveQuorum(live, ticket);
   const update = { ...branchVisitOf(run), usage, ...failedVisitOf(run.visited?.(), error, usage) };
   // a cancelled branch failed at nothing of its own: its launch was aborted (#644) — no error kept
-  const own = status === BranchStatus.Cancelled ? {} : { error: errorRecordOf(failure) };
+  const own = status === BranchStatus.Cancelled ? {} : { error: quotedErrorRecordOf(failure) };
   return { status, read: [], ...own, update };
 }
 

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { Text } from "../../src/dto/index.js";
 import { PiiAction } from "../../src/pii/index.js";
 import { displayMask } from "../../src/dto/redact.js";
-import { maskedSensitiveValue } from "../../src/pii/final-output-mask.js";
+import { maskedSensitiveValue } from "../../src/pii/sensitive-parts.js";
 import type { DtoClass } from "../../src/dto/types.js";
 
 class DeskMessageDto {

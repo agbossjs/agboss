@@ -68,6 +68,23 @@ export const resumeOf =
     });
   };
 
+/** Wakes the workers: only a hint, so one that fails is told and never undoes a recorded answer — their sweep takes the tree. */
+async function wokenOf(
+  parts: Pick<ResumeParts, "log">,
+  rootQueue: RootExecutionQueueRepository,
+  pause: PauseRecord,
+): Promise<void> {
+  try {
+    await rootQueue.notifyWorkAvailable?.();
+  } catch (error) {
+    parts.log.warn(
+      "resume.wake-failed",
+      `the answer of execution ${pause.rootExecutionId} is recorded, but waking the workers failed (${error instanceof Error ? error.name : typeof error}): their next sweep continues it`,
+      { executionId: pause.rootExecutionId, tenantId: pause.tenantId },
+    );
+  }
+}
+
 /**
  * `app.enqueueResume` (#1614, ADR-0045): the first phase of `app.resume` and nothing more — who answers is checked, the decision
  * validated or the reply read, `Pending → Resolved` written atomically and the root's record marked `running` again — with no
@@ -83,7 +100,7 @@ export const enqueueResumeOf =
       call,
       ExecutionOperation.EnqueueResume,
     );
-    await rootQueue.notifyWorkAvailable?.();
+    await wokenOf(parts, rootQueue, pause);
     return {
       pauseId: pause.pauseId,
       rootExecutionId: pause.rootExecutionId,

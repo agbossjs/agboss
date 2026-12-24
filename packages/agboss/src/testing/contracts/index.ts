@@ -12,8 +12,9 @@
  * when it keeps them) and `tenantQueueStateErasureContract` (#1616) are the fair claim's: standalone, for a queue that takes `fairness` — no other contract, `storeConformance` included, runs them.
  *
  * `channelTransportContract({ name, replayWindow?, secretHeader?, harness })` (#1520, #1565) is a channel transport
- * package's: forged and replayed webhooks refused, an answer resumed once as the verified actor (by webhook and with no
- * inbound port), an answer off the pause's card refused, a refused person refused, each lifecycle notice applied once per
+ * package's: forged and replayed webhooks refused, an answer recorded once as the verified actor (by webhook and with no
+ * inbound port), one refused for good acknowledged with a 2xx, one that could not be recorded a 5xx, an answer off the pause's card
+ * refused, no start where nobody continues an answer, each lifecycle notice applied once per
  * delivery and on any pod by `event.externalRef`, a replacing send. `FakeTransportApp`, `TRANSPORT_PAUSE` and
  * `TRANSPORT_TENANT` are the contract's fixtures, for the package's own tests.
  *
@@ -97,6 +98,7 @@ export { ragSourceContract } from "./rag-source.contract.js";
 export { channelTransportContract } from "./channel-transport.contract.js";
 export { FakeTransportApp } from "./channel-transport-app.js";
 export {
+  TRANSPORT_CHANNEL,
   TRANSPORT_PAUSE,
   TRANSPORT_TENANT,
   TransportDelivery,
@@ -104,8 +106,8 @@ export {
   type ChannelTransportApp,
   type ChannelTransportContext,
   type ChannelTransportHarness,
-  type ChannelTransportScope,
   type ChannelTransportTarget,
+  type SeenLookup,
   type SeenResume,
   type TransportAnswer,
   type TransportChannel,

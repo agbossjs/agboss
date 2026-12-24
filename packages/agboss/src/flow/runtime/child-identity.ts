@@ -30,8 +30,17 @@ export interface ChildEntered {
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null;
 
+/** The launching step an identity keeps (#1860), when it keeps one. */
+function launchOf(value: unknown): Pick<ChildIdentityRecord, "launchedBy"> {
+  if (!isRecord(value)) return {};
+  const { nodeId, visitNumber } = value;
+  return typeof nodeId === "string" && typeof visitNumber === "number"
+    ? { launchedBy: { nodeId, visitNumber } }
+    : {};
+}
+
 /** A child identity read from a checkpoint (LangGraph boundary: checked, not cast). */
-function identityOf(value: unknown): ChildIdentityRecord | undefined {
+export function identityOf(value: unknown): ChildIdentityRecord | undefined {
   if (!isRecord(value)) return undefined;
   const { executionId, parentExecutionId, rootExecutionId, itemIndex, inheritedUsage } = value;
   if (
@@ -47,6 +56,7 @@ function identityOf(value: unknown): ChildIdentityRecord | undefined {
     rootExecutionId,
     ...(typeof itemIndex === "number" ? { itemIndex } : {}),
     inheritedUsage,
+    ...launchOf(value.launchedBy),
   };
 }
 
@@ -90,7 +100,7 @@ export interface ChildEntrySpot {
 export async function childEnteredAt(spot: ChildEntrySpot): Promise<ChildEntered> {
   const stored = await storedChildOf(spot.checkpointer, spot.config);
   if (stored !== undefined) return { ...stored, isNew: false };
-  const { execution } = spot.parent;
+  const { execution, step } = spot.parent;
   // kept before its marker (#591): a child never takes another execution's id; a crash before
   // the marker leaves the id kept and unused — the re-entry makes another
   const executionId = await spot.executionIds.newExecutionId(execution.tenant.tenantId, {
@@ -104,6 +114,7 @@ export async function childEnteredAt(spot: ChildEntrySpot): Promise<ChildEntered
     rootExecutionId: rootFactsOf(execution).executionId,
     ...(spot.itemIndex === undefined ? {} : { itemIndex: spot.itemIndex }),
     inheritedUsage: spot.inheritedUsage,
+    launchedBy: { nodeId: step.nodeId, visitNumber: step.visitNumber },
   };
   const at = markerConfigOf(spot.config);
   const parentThread: unknown = spot.config?.configurable?.thread_id;

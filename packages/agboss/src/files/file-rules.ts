@@ -45,6 +45,7 @@ function numberProblems(files: ResolvedModelFiles): string[] {
   if (files.maxFileSize > files.maxTotalFileSize)
     problems.push("maxFileSize is larger than maxTotalFileSize: raise maxTotalFileSize");
   if (!isMember(AnswerFiles, files.answerFiles)) problems.push("answerFiles is not an AnswerFiles");
+  if (typeof files.verifyRedaction !== "boolean") problems.push("verifyRedaction is not a boolean");
   return problems;
 }
 

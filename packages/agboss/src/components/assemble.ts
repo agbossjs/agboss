@@ -22,7 +22,7 @@ import type { AssembledWorkflow } from "../workflow.js";
 import type { HoldPolicy } from "../application/hold-policy.js";
 import { askOf, toolClassesOf } from "./workflow-tool-classes.js";
 import { providerModulesOf, ragParts, toolBuilder } from "./runtime.js";
-import { mcpOf, mcpPartsOf, mcpServerClassesOf } from "./assemble-tools.js";
+import { mcpPartsOf, reachedMcpOf } from "./assemble-tools.js";
 import { checkedRagClassesOf } from "./rag.js";
 import type { Class, Provider, Token } from "./injection.js";
 import type { ProviderModule } from "./container/registrations.js";
@@ -202,7 +202,7 @@ export async function workflowOf(
   const created = createdClassesOf(graph, policies.classes, replyInterpreters, memories);
   const components = componentClassesOf(bundle, agents, tools, rags, created, modules, owner);
   const files = { ...sources, pii: policies.assembled.pii, options: optionsOf(owner?.patch) };
-  const mcp = mcpOf(mcpServerClassesOf(components, modules), files.options);
+  const mcp = reachedMcpOf(graph, { components, modules }, files.options);
   checkComponents(bundle, { components, modules, mcp, contexts });
   const names = await checkedToolNamesOf(bundle, tools, agents);
   const plain = withAgentFiles(configOf(bundle, agents, names, judges, memories), files);
