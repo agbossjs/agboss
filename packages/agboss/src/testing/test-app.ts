@@ -68,6 +68,7 @@ export interface TestApp extends Pick<
   | "listHeld"
   | "liftHold"
   | "cancelHeld"
+  | "settleOutboundCall"
   | "eraseData"
   | "cancelErasure"
   | "erasureStatus"

@@ -41,6 +41,7 @@ const REFUSED = [
   "recordFeedback",
   "resume",
   "setPauseTimeout",
+  "settleOutboundCall",
   "simulate",
   "steer",
   "stop",

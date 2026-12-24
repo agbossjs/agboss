@@ -113,6 +113,18 @@ function steerOf(app: AnyTenantApp, need: Need): Partial<AnyTenantApp> {
   };
 }
 
+/** What an operator does to a tenant's data, gated. */
+const operatorWritesOf = (app: AnyTenantApp, need: Need): Partial<AnyTenantApp> => ({
+  eraseData: async (selection, options) => {
+    need(TenantOperation.EraseData, tenantIdOf(selection));
+    return app.eraseData(selection, options);
+  },
+  settleOutboundCall: async (request) => {
+    need(TenantOperation.SettleOutboundCall, tenantIdOf(request));
+    return app.settleOutboundCall(request);
+  },
+});
+
 /** The reads of `app` over a tenant's data, gated. */
 const readsOf = (app: AnyTenantApp, need: Need): Partial<AnyTenantApp> => ({
   listExecutions: async (query) => {
@@ -139,10 +151,6 @@ const readsOf = (app: AnyTenantApp, need: Need): Partial<AnyTenantApp> => ({
     const { allTenants } = (command ?? {}) as { readonly allTenants?: unknown };
     if (allTenants !== true) need(TenantOperation.CancelHeld, tenantIdOf(command));
     return app.cancelHeld(command);
-  },
-  eraseData: async (selection, options) => {
-    need(TenantOperation.EraseData, tenantIdOf(selection));
-    return app.eraseData(selection, options);
   },
   auditLogOf: async (tree) => {
     need(TenantOperation.AuditLogOf, tenantIdOf(tree));
@@ -175,6 +183,7 @@ export function tenantGated(tenanted: boolean, app: AnyTenantApp): AnyTenantApp 
     ...keptCallsOf(app, need),
     ...simulateOf(app, need),
     ...steerOf(app, need),
+    ...operatorWritesOf(app, need),
     ...readsOf(app, need),
     ...intakeOf(app, need),
   };

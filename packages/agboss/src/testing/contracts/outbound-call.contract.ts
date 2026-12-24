@@ -9,10 +9,12 @@ import { outboundLeaseRaceCases } from "./outbound-call-lease.cases.js";
 import { outboundLateWriteCases } from "./late-write-after-gc.cases.js";
 import { outboundRolloutCases } from "./outbound-call-rollout.cases.js";
 import { outboundBusinessKeyCases } from "./outbound-call-business.cases.js";
-import { outboundRaceCases } from "./outbound-call-race.cases.js";
+import { outboundRaceCases, ROUNDS } from "./outbound-call-race.cases.js";
 import type { OutboundCallTarget } from "./outbound-call-data.js";
 import { outboundListingCases, outboundRefusalCases } from "./outbound-call-refusal.cases.js";
 import { outboundPagingCases } from "./outbound-call-paging.cases.js";
+import { outboundSettleCases } from "./outbound-call-settle.cases.js";
+import { outboundSettleRaceCases } from "./outbound-call-settle-race.cases.js";
 import { outboundTextCases } from "./outbound-call-text.cases.js";
 import { outboundTimeCases } from "./outbound-call-time.cases.js";
 import { outboundWriteCases } from "./outbound-call-write.cases.js";
@@ -28,7 +30,8 @@ export type { OutboundCallTarget } from "./outbound-call-data.js";
  * method refused for a stale token, a released or an expired lease, changing nothing; listed by
  * tree and by status in the order recorded; removed by the retention cutoff on the `Clock` once
  * ended, never while pending; under a business key (#508) one intent per tenant, name and key; each
- * attempt's start and its read on the store's clock (#658: what a `reconcile` is told). A
+ * attempt's start and its read on the store's clock (#658: what a `reconcile` is told); found by the
+ * key it was sent with and settled outside its lease, one winner of every race (#1843). A
  * store that opts out of the atomic lease check passes none of the fencing cases (#543): they fail
  * with `StoreConformanceError`, or are skipped under `acceptWithoutDoubleChargeProtection: true`,
  * and the suite then shows `gives NO double-charge protection …` as a passing case of its own.
@@ -64,6 +67,8 @@ export function registerOutboundCallContract(
       outboundTimeCases(),
       outboundCancelCases(),
       outboundCancelRetentionCases(),
+      outboundSettleCases(),
+      outboundSettleRaceCases(ROUNDS),
       outboundLateWriteCases(),
     ],
     (stores) => stores.calls.ping(),

@@ -3433,6 +3433,8 @@ export const METRICS: {
     readonly rootsUnclaimable: MetricSpec;
     readonly workRefused: MetricSpec;
     readonly wakeDemand: MetricSpec;
+    readonly pendingCalls: MetricSpec;
+    readonly oldestPendingCallAge: MetricSpec;
     readonly heldExecutionsByReason: MetricSpec;
     readonly oldestHeldExecutionAge: MetricSpec;
     readonly holdPolicyActions: MetricSpec;

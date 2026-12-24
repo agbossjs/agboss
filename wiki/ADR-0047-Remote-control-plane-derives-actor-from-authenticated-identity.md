@@ -114,6 +114,7 @@ control.capability-forbidden` otherwise), because a pause id is a capability tok
     | `erase`, `erase/:job/cancel`                                 | the same state                                                                      |
     | `pauses/:id/answer`                                          | the second is refused: a pause is answered once                                     |
     | `pauses/:id/reassign`, `/timeout`, `snapshots/activate`      | the same state; a relative timeout counts from the second                           |
+    | `outbound-calls/:id/settle`                                  | the second is refused: a call is settled once (#1843)                               |
     | `executions/export`                                          | writes nothing in the application                                                   |
     | thread `steer`, `executions/:id/feedback` | **appends again**: read the history before asking twice                 |
 

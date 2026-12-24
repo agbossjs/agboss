@@ -4,6 +4,8 @@
  * the recovery sweep that finishes a request nobody runs, and the pauses an actor request moves.
  */
 import { describe, expect } from "vitest";
+import type { OutboundCallRepository } from "../../src/infrastructure/outbound-call.repository.js";
+import { asFixture } from "../helpers/as-fixture.js";
 import { actorKeyringOf, boundActorKeyring } from "../../src/application/actor-keyring.js";
 import { createAppWith } from "../../src/application/create-app.js";
 import { ActorKeyring } from "../../src/infrastructure/actor-keys.js";
@@ -84,6 +86,7 @@ describe("#1471: the stores an actor key is told to", () => {
       const clock = new VirtualClock();
       const database = new InMemoryDatabase();
       const ring = new ActorKeyring({ key: "bound-key" });
+      const told: (ActorKeyring | undefined)[] = [];
       const records = new InMemoryExecutionRecordRepository(clock, randomIdGenerator, database);
       const pausedExecutions = new InMemoryPausedExecutionRepository(database);
       const executionHistory = new InMemoryExecutionHistoryRepository(database);
@@ -91,10 +94,17 @@ describe("#1471: the stores an actor key is told to", () => {
         InMemoryExecutionHistoryRepository.prototype,
       ) as InMemoryExecutionHistoryRepository;
       Object.defineProperty(unbound, "bindActorKeyring", { value: undefined });
-      boundActorKeyring({ records, pausedExecutions, executionHistory: unbound }, ring);
+      const outboundCalls = asFixture<OutboundCallRepository>({
+        bindActorKeyring: (keyring: ActorKeyring | undefined) => told.push(keyring),
+      });
+      boundActorKeyring(
+        { records, pausedExecutions, executionHistory: unbound, outboundCalls },
+        ring,
+      );
       expect(database.actors.keyring).toBe(ring);
-      boundActorKeyring({ records, pausedExecutions, executionHistory }, undefined);
+      boundActorKeyring({ records, pausedExecutions, executionHistory, outboundCalls }, undefined);
       expect(database.actors.keyring).toBeUndefined();
+      expect(told).toEqual([ring, undefined]);
     },
   );
 });

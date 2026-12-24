@@ -1,5 +1,5 @@
 /**
- * Where an actor's identity sits in what the six actor-bearing stores keep (#1471, ADR-0037, #1453 decision 118):
+ * Where an actor's identity sits in what the actor-bearing stores keep (#1471, ADR-0037, #1453 decision 118):
  * one walker per stored shape, over the value a store parsed from its JSON. The same walk finds the ids a row
  * names (what the row is indexed by) and rewrites them (an anonymisation, and the guard on a write). It reads only
  * the fields below — the ids of `actor` and `assignees` — and never a payload: a decision, a tool's arguments or a
@@ -18,10 +18,12 @@ export enum ActorShape {
   PausedRun = "paused-run",
   /** A mailbox's notices: `actor`, `assignees`, `previousAssignees`. */
   Notices = "notices",
-  /** An execution's history record: `pauses[]` and `children[].pauses[]`, each an answer record; `steers[].actor` (#1529). */
+  /** An execution's history record: `pauses[]` and `children[].pauses[]`, each an answer record; `steers[].actor` (#1529); `outboundCalls[].settlement.actor` (#1843). */
   History = "history",
   /** A thread's status transition: its `actor` is one id, not an object. */
   Transition = "transition",
+  /** An outbound call's record: the operator who settled it, `settlement.actor` (#1843). */
+  OutboundCall = "outbound-call",
 }
 
 /** What a walk does with an identity: the replacement of an actor's id and of its organisation. */
@@ -74,6 +76,8 @@ function walkersOf(shape: ActorShape, map: ActorMap): (value: unknown) => unknow
   const ids = (value: unknown): unknown => idsOf(value, map);
   const trail = each((entry) => walked(entry, { actor, assignees: ids }));
   const answerRecord = (value: unknown): unknown => walked(value, { actor, assignees: ids, trail });
+  const call = (value: unknown): unknown =>
+    walked(value, { settlement: (settlement) => walked(settlement, { actor }) });
   switch (shape) {
     case ActorShape.Pause:
       return (value) => walked(value, { assignees: ids, trail });
@@ -88,11 +92,18 @@ function walkersOf(shape: ActorShape, map: ActorMap): (value: unknown) => unknow
       return each((notice) => walked(notice, { actor, assignees: ids, previousAssignees: ids }));
     case ActorShape.Transition:
       return (value) => (typeof value === "string" ? map.id(value) : value);
+    case ActorShape.OutboundCall:
+      return call;
     case ActorShape.History: {
       // a child's own children carry pauses too, at every depth
       const steers = each((entry) => walked(entry, { actor }));
       const node = (value: unknown): unknown =>
-        walked(value, { pauses: each(answerRecord), steers, children: each(node) });
+        walked(value, {
+          pauses: each(answerRecord),
+          steers,
+          outboundCalls: each(call),
+          children: each(node),
+        });
       return node;
     }
   }

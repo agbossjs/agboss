@@ -23,6 +23,15 @@ CREATE TABLE IF NOT EXISTS outbound_calls (
   owner_id TEXT, thread_id TEXT, erased INTEGER NOT NULL DEFAULT 0,
   seq INTEGER PRIMARY KEY AUTOINCREMENT);`;
 
+/** A field of the record; `NULL` in one that is no JSON: such a row never stops an index, a write or the file's opening. */
+const fieldOf = (name: string): string =>
+  `CASE WHEN json_valid(record) THEN json_extract(record, '$.${name}') END`;
+
+/** The key the call was sent with: its index and what reads by it share one text. */
+export const SENT_KEY = `(${fieldOf("idempotencyKey")})`;
+/** When the current attempt started; one written without that time: when it was recorded. */
+export const PENDING_FROM = `COALESCE(${fieldOf("attemptStartedAt")}, ${fieldOf("recordedAt")})`;
+
 const INDEXES = `
 CREATE UNIQUE INDEX IF NOT EXISTS outbound_calls_by_step
   ON outbound_calls (scope_key, idempotency_key, name) WHERE business_key IS NULL;
@@ -30,7 +39,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS outbound_calls_by_business_key
   ON outbound_calls (tenant_id, name, business_key) WHERE business_key IS NOT NULL;
 CREATE INDEX IF NOT EXISTS outbound_calls_by_tree ON outbound_calls (tenant_id, root_execution_id);
 CREATE INDEX IF NOT EXISTS outbound_calls_by_status ON outbound_calls (tenant_id, status, seq);
-CREATE INDEX IF NOT EXISTS outbound_calls_expiry ON outbound_calls (expires_at);`;
+CREATE INDEX IF NOT EXISTS outbound_calls_expiry ON outbound_calls (expires_at);
+CREATE INDEX IF NOT EXISTS outbound_calls_by_sent_key ON outbound_calls (tenant_id, ${SENT_KEY});
+CREATE INDEX IF NOT EXISTS outbound_calls_pending_from
+  ON outbound_calls (${PENDING_FROM}) WHERE status = 'pending' AND erased = 0;`;
 
 export const OUTBOUND_CALLS_SCHEMA = `${OUTBOUND_CALLS_TABLE}${INDEXES}`;
 

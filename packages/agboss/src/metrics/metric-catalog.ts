@@ -8,6 +8,7 @@
 
 import { counter, gauge, histogram, MetricKind, type MetricSpec } from "./metric-spec.js";
 import { EXECUTION_METRICS } from "./execution-metric-specs.js";
+import { CALL_METRICS } from "./metric-catalog-calls.js";
 import { HOLD_METRICS } from "./metric-catalog-holds.js";
 import { ROOT_METRICS } from "./metric-catalog-roots.js";
 import { MODEL_METRICS } from "./model-metric-specs.js";
@@ -183,6 +184,7 @@ export const METRICS = {
     "Execution trees the framework holds now, over the whole application (aggregate with max)",
   ),
   ...HOLD_METRICS,
+  ...CALL_METRICS,
   ...ROOT_METRICS,
   ...MODEL_METRICS,
   ...RAG_METRICS,

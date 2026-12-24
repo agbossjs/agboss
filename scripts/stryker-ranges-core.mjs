@@ -35,6 +35,8 @@ export function fencingEffectsShard() {
       "src/infrastructure/{fenced-effect,in-memory-fenced-effect,outbound-call,in-memory-outbound-call}.repository.ts",
       // the call's changes; #825: the paged listing's keyset, the in-memory record order; #1317: an intent's status
       "src/infrastructure/outbound-call-{changes,pages,status}.ts",
+      // #1843: a call settled outside its lease, and its operator anonymised
+      "src/infrastructure/in-memory-outbound-call-{settle,rows}.ts",
       // #1317: whether a call's request is stored only masked; the keys of a call (the digest of a business key, the wire key, its prefix)
       "src/app/{outbound-masking,idempotency-keys,outbound-call-keys,idempotency-scope}.ts",
       "src/infrastructure/business-key-digest.ts",
@@ -111,7 +113,7 @@ export function sqliteCallsShard() {
     mutate: [
       "src/infrastructure/sqlite/sqlite-lock-wait.ts",
       "src/infrastructure/sqlite/sqlite-outbound-call.repository.ts",
-      "src/infrastructure/sqlite/sqlite-outbound-call-{write,pages,schema}.ts",
+      "src/infrastructure/sqlite/sqlite-outbound-call-{write,pages,schema,settle}.ts",
       "src/infrastructure/sqlite/sqlite-{tables,baseline-schema}.ts",
       "src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts",
       "src/infrastructure/sqlite/sqlite-child-queue-rows.ts",
@@ -150,6 +152,9 @@ export function keysAndCallsShard() {
       "src/app/outbound-call-join.ts",
       "src/app/outbound-call-business.ts",
       "src/app/outbound-call-endings.ts",
+      // #1843: an operator settles a call of unknown outcome, the late answer after it, and the warning before it
+      "src/app/{settle-request,settle-outbound-call,outbound-call-late}.ts",
+      "src/application/pending-call-look.ts",
       "src/infrastructure/outbound-call-record.ts",
       // #1295c: a tool call's id is its idempotency key: unique within the run
       "src/graph/agent-loop/call-ids.ts",

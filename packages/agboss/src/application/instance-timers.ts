@@ -20,6 +20,7 @@ import { leavePauseOf } from "./left-work.js";
 import { waitingLookOf } from "./waiting-look.js";
 import type { WakeRefuser } from "./wake-refuser.js";
 import type { TimerLook } from "./pause-timers.js";
+import type { Milliseconds } from "../units/index.js";
 
 /** One workflow of the instance, as the reminder look needs it: whether this build may continue a pause of its trees (#1465). */
 export interface GatedWorkflow {
@@ -43,6 +44,8 @@ export interface InstanceTimerParts {
   readonly auditLog?: AuditLogWriter | undefined;
   /** `@Application({ holdPolicy })` (#1552). */
   readonly holdPolicy?: HoldPolicy | undefined;
+  /** `@Application({ pendingCallWarningAfter })` (#1843). */
+  readonly pendingCallWarningAfter?: Milliseconds | undefined;
   /** Counts what the hold policy did (`agboss.instance.holds.policy_actions`); none without a meter. */
   readonly onHoldPolicyAction?: ((record: HoldPolicyActionRecord) => void) | undefined;
 }
@@ -101,6 +104,7 @@ export function instanceTimersOf(
       ...waitingLooksOf(parts, infrastructure, workflows, signal),
       // last (#1552): its code loads with its first tick, which must not delay the notices and expiries of that tick
       ...holdPolicyLooksOf(parts, infrastructure, workflows),
+      pendingCallLookLazy(parts),
     ],
   });
 }
@@ -164,6 +168,22 @@ function holdPolicyLookLazy(
     run: async () => {
       look ??= lazyLoad(import("./hold-policy-wiring.js")).then(({ holdPolicyLookFor }) =>
         holdPolicyLookFor(parts, workflows),
+      );
+      await (await look).run();
+    },
+  };
+}
+
+/** The look at the calls of unknown outcome (#1843), on the clock their attempts are stamped by; its code loaded with its first tick. */
+function pendingCallLookLazy(parts: InstanceTimerParts): TimerLook {
+  const { infrastructure, log, pendingCallWarningAfter: after } = parts;
+  const { outboundCalls, clock } = infrastructure;
+  let look: Promise<TimerLook> | undefined;
+  return {
+    name: "pending-calls",
+    run: async () => {
+      look ??= lazyLoad(import("./pending-call-look.js")).then(({ pendingCallLookOf }) =>
+        pendingCallLookOf({ outboundCalls, clock, log, after }),
       );
       await (await look).run();
     },

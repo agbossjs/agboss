@@ -36,10 +36,18 @@ export function actorKeyringOf(
 
 /** The stores whose write guard works under `keyring`: told once, when the application starts. */
 export function boundActorKeyring(
-  infrastructure: Pick<Infrastructure, "records" | "pausedExecutions" | "executionHistory">,
+  infrastructure: Pick<
+    Infrastructure,
+    "records" | "pausedExecutions" | "executionHistory" | "outboundCalls"
+  >,
   keyring: ActorKeyring | undefined,
 ): void {
-  [infrastructure.records, infrastructure.pausedExecutions, infrastructure.executionHistory]
+  [
+    infrastructure.records,
+    infrastructure.pausedExecutions,
+    infrastructure.executionHistory,
+    infrastructure.outboundCalls,
+  ]
     .map(targetOf)
     .filter(isActorKeyBound)
     .forEach((store) => {
