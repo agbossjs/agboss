@@ -1,14 +1,25 @@
 import { beforeEach, describe, expect, vi } from "vitest";
 import { InterruptMode } from "../../src/app/interrupt-types.js";
 import { ExecutionStatus } from "../../src/index.js";
-import { callTool, replyWith, testWith, type TestApp } from "../../src/testing/index.js";
+import {
+  callTool,
+  replyWith,
+  testWith,
+  type TestApp,
+  type WorkflowFixtures,
+} from "../../src/testing/index.js";
 import { seconds } from "../../src/units/index.js";
 import { answerOf, execute } from "../helpers/flow.js";
 import { sqliteFilePerTest } from "../infrastructure/sqlite/fixtures/sqlite.workflow.js";
 import {
   AnotherTreeApplication,
+  nextOutdated,
   SqliteAnotherTreeApplication,
 } from "./fixtures/another-tree-call.workflow.js";
+import { DraftChangesDto } from "../flow/fixtures/data-dtos.js";
+import { ArticleDto } from "../flow/fixtures/dtos.js";
+import { ApprovalDto, DraftDto, ResearchDto } from "../flow/fixtures/review-dtos.js";
+import * as loop from "../flow/runtime/fixtures/outdating.workflow.js";
 import { OwnTreeStart, ownTreeSeen } from "./fixtures/own-tree-call.workflow.js";
 import {
   Charge,
@@ -28,6 +39,7 @@ beforeEach(() => {
   ownTreeSeen.steps.length = 0;
   ownTreeSeen.call = () => Promise.resolve();
   resetSeen();
+  nextOutdated.call = undefined;
 });
 
 /** What a call answered: its result's status, or the code it was refused with. */
@@ -52,6 +64,21 @@ const booking = (app: TestApp, seat: string) =>
 async function pausedBooking(app: TestApp): Promise<void> {
   nextStepCalls((threadId) => app.pause(threadId));
   expect((await booking(app, "X")).status).toBe(ExecutionStatus.Paused);
+}
+
+/** An article whose second draft outdates the first, which calls the observer's hook once. */
+function article(app: TestApp, mockModel: WorkflowFixtures["mockModel"]) {
+  mockModel(loop.LoopResearcherAgent).thenReturn(replyWith(ResearchDto, { facts: "f" }));
+  mockModel(loop.LoopWriterAgent).thenReturn(
+    replyWith(DraftDto, { text: "1" }),
+    replyWith(DraftDto, { text: "2" }),
+  );
+  mockModel(loop.LoopReviewerAgent).thenReturn(
+    replyWith(DraftChangesDto, { changes: "n" }),
+    replyWith(ApprovalDto, { reason: "ok" }),
+  );
+  mockModel(loop.LoopPublisherAgent).thenReturn(replyWith(ArticleDto, { body: "a" }));
+  return execute(app, loop.LoopWorkflowStart, { topic: "t" }, { threadId: "article" });
 }
 
 /** The booking of seat Y, whose step makes `call`: what the call answered, and how the booking ended. */
@@ -105,6 +132,38 @@ for (const [store, application] of [
       expect(status).toBe(ExecutionStatus.Finished);
       expect(seen.charges.map((charge) => charge.threadId)).toEqual(["thread-X"]);
       expect(seen.payments.map((payment) => payment.threadId)).toEqual(["thread-X"]);
+    });
+
+    test("an unpause from a hook outside every step works too", async ({ app, mockModel }) => {
+      await pausedBooking(app);
+      let answer: unknown = "not asked";
+      nextOutdated.call = async () => {
+        answer = await toldBy(app.unpause("thread-X"));
+      };
+
+      const output = await article(app, mockModel);
+
+      expect(answer).toBe(ExecutionStatus.Finished);
+      expect(output.status).toBe(ExecutionStatus.Finished);
+      expect(ownTreeSeen.steps).toContain("sent X");
+      expect(ownTreeSeen.steps).not.toContain("released X");
+    });
+
+    test("a hook outside every step cannot lift the pause of its own execution", async ({
+      app,
+      mockModel,
+    }) => {
+      let refusal: unknown = "not asked";
+      nextOutdated.call = async (threadId) => {
+        await app.pause(threadId);
+        refusal = await toldBy(app.unpause(threadId));
+      };
+
+      const output = await article(app, mockModel);
+
+      expect(refusal).toBe("pause.own-execution");
+      expect(output.status).toBe(ExecutionStatus.Paused);
+      expect((await app.unpause("article")).status).toBe(ExecutionStatus.Finished);
     });
 
     test("a new execution runs to its end on its own", async ({ app }) => {

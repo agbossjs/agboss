@@ -1,6 +1,7 @@
 import type { ChildExecutionQueueRepository } from "../../infrastructure/child-execution-queue.repository.js";
 import type { QueuedChildExecution } from "../../infrastructure/child-execution-queue.repository.js";
 import type { HeldExecutionLease } from "../execution-leases.js";
+import { inPassOf } from "../../flow/runtime/outside-step.js";
 import { leaseScope } from "../lease-scope.js";
 import type { AnnouncedPass } from "./child-end-event.js";
 import { runQueuedChild, type QueuedChildParts } from "./queued-child-run.js";
@@ -23,9 +24,11 @@ export async function completedChild(
   signal: AbortSignal,
 ): Promise<CompletedChild | undefined> {
   return leaseScope(lease, async () => {
-    const pass = await runQueuedChild(parts, row, lease, signal);
+    const { tenantId, rootExecutionId, executionId } = row;
+    const pass = await inPassOf({ tenantId, rootExecutionId }, () =>
+      runQueuedChild(parts, row, lease, signal),
+    );
     if (pass === undefined) return undefined;
-    const { tenantId, executionId } = row;
     const done = await parts.queue.completeByTenantIdAndExecutionId(
       tenantId,
       executionId,
