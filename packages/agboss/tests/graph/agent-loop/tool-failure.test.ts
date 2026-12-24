@@ -75,14 +75,14 @@ describe("#899: a tool call whose failure fails the step", () => {
     expect(written).toEqual(["files:redactor"]);
     // the collect node, which throws it, gives it the whole loop's: these are in the loop's state now
     expect(unrecordedSpendOf(error)).toEqual([]);
-    expect(update.results?.["c1"]?.failure).toMatchObject({ code: "step.file-masking-failed" });
+    expect(update.results?.c1?.failure).toMatchObject({ code: "step.file-masking-failed" });
     expect(update.callRecords).toBeUndefined();
-    expect(storedFailureOf("run-1", "c1", update.results?.["c1"]?.failure as never)).toBe(error);
+    expect(storedFailureOf("run-1", "c1", update.results?.c1?.failure as never)).toBe(error);
   });
 
   it("is rebuilt from its record after a restart, when no process holds the error", () => {
     const update = storedBy(meter().deps, TASK, new Error("the scanner is down"), newCall());
-    const failure = update.results?.["c1"]?.failure;
+    const failure = update.results?.c1?.failure;
     if (failure === undefined) throw new Error("nothing was stored");
 
     const rebuilt = storedFailureOf("another-process", "c1", failure);
@@ -101,13 +101,13 @@ describe("#899: a tool call whose failure fails the step", () => {
       newCall({ record: () => record, searches }),
     );
     expect(update.callRecords).toEqual({ c1: record });
-    expect(update.results?.["c1"]?.searches).toEqual(searches);
+    expect(update.results?.c1?.searches).toEqual(searches);
   });
 
   it("throws on what is no failure of the step, with what the loop and the call spent", () => {
     const own = call("tool:fetch-tool");
     const aborted = AbortSignal.abort(new Error("a sibling failed"));
-    const lost = new ExecutionLeaseLostError({ rootExecutionId: "e1" } as never);
+    const lost = new ExecutionLeaseLostError({ rootExecutionId: "e1" });
     for (const [error, signal] of [
       [new Error("aborted"), aborted],
       [lost, undefined],
