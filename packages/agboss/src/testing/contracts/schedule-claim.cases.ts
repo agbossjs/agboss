@@ -8,12 +8,11 @@ import {
   claimedAt,
   declared,
   definitionOf,
-  KEY,
   recordIn,
 } from "./schedule-data.js";
 
 /** Whose turn it is to evaluate a schedule (#1615): one instance at a time, until its claim is over. */
-export const scheduleClaimCases = (): readonly ContractCase<ScheduleRepository>[] => [
+const CLAIM_CASES: readonly ContractCase<ScheduleRepository>[] = [
   {
     name: "only a schedule whose slot has come is claimed, the longest due first, no more than asked",
     run: async ({ first }) => {
@@ -75,3 +74,5 @@ export const scheduleClaimCases = (): readonly ContractCase<ScheduleRepository>[
     },
   },
 ];
+
+export const scheduleClaimCases = (): readonly ContractCase<ScheduleRepository>[] => CLAIM_CASES;

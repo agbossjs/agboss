@@ -17,7 +17,7 @@ import {
 } from "./schedule-data.js";
 
 /** What a build's declaration does to the rows (#1615). */
-export const scheduleDeclareCases = (): readonly ContractCase<ScheduleRepository>[] => [
+const DECLARE_CASES: readonly ContractCase<ScheduleRepository>[] = [
   {
     name: "a declared schedule is read back as it was, on either instance and only in its application",
     run: async ({ first, second }) => {
@@ -160,3 +160,6 @@ export const scheduleDeclareCases = (): readonly ContractCase<ScheduleRepository
     },
   },
 ];
+
+export const scheduleDeclareCases = (): readonly ContractCase<ScheduleRepository>[] =>
+  DECLARE_CASES;

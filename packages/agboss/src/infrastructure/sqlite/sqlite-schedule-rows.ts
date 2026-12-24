@@ -98,16 +98,16 @@ export function scheduleRowOf(stored: unknown): ScheduleRow {
   };
 }
 
-const ms = (at: Date | undefined): number | null => at?.getTime() ?? null;
+const ms = (at: Date | undefined): number | undefined => at?.getTime();
 const bit = (value: boolean): number => (value ? 1 : 0);
 
-/** The columns of a row, by name. */
+/** The columns of a row, by name; `undefined` is stored as `NULL`. */
 const columnsOf = ({
   record,
   token,
   claimedBy,
   claimedUntil,
-}: ScheduleRow): Readonly<Record<string, SQLInputValue>> => ({
+}: ScheduleRow): Readonly<Record<string, SQLInputValue | undefined>> => ({
   application_name: record.application,
   schedule_name: record.schedule,
   tenant_id: record.tenantId,
@@ -118,17 +118,17 @@ const columnsOf = ({
   overlap_policy: record.overlapPolicy,
   is_enabled: bit(record.isEnabled),
   is_paused: bit(record.isPaused),
-  pause_reason: record.pauseReason ?? null,
+  pause_reason: record.pauseReason,
   next_fire_at: ms(record.nextFireAt),
   last_slot_at: ms(record.lastSlotAt),
   last_fired_at: ms(record.lastFiredAt),
-  active_execution_id: record.activeExecutionId ?? null,
+  active_execution_id: record.activeExecutionId,
   buffered_slot_at: ms(record.bufferedSlotAt),
   reserved_slot_at: ms(record.reserved?.slotAt),
-  reserved_execution_id: record.reserved?.executionId ?? null,
-  build_id: record.build?.buildId ?? null,
-  build_sequence: record.build?.buildSequence ?? null,
-  claim_instance_id: claimedBy ?? null,
+  reserved_execution_id: record.reserved?.executionId,
+  build_id: record.build?.buildId,
+  build_sequence: record.build?.buildSequence,
+  claim_instance_id: claimedBy,
   claim_token: token,
   claim_until: ms(claimedUntil),
   erased_at: ms(record.erasedAt),
@@ -142,7 +142,7 @@ export function savedSchedule(database: DatabaseSync, row: ScheduleRow): void {
     .prepare(
       `INSERT OR REPLACE INTO agboss_schedules (${names.join(", ")}) VALUES (${names.map(() => "?").join(", ")})`,
     )
-    .run(...Object.values(columns));
+    .run(...Object.values(columns).map((value) => value ?? null));
 }
 
 /** The application's rows, by name. */

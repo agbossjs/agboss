@@ -154,8 +154,10 @@ const CLI_ONLY = /node_modules\/(typescript|tsx|esbuild|@inquirer|@apidevtools)\
  * 1,960 at #1615's `@Schedule` (the root loads 1,949): the decorator, its tick, the cron grammar and its slots, the
  * working calendar's filter, the assembly rules and the profiles' overlay — what a listed schedule is checked with at
  * assembly, a module each under the line limits.
+ * 1,970 at #1615's store (the root loads 1,955; CI counts a few more): the schedules' repository, its data map, the row's
+ * transitions and the in-memory and SQLite stores, a module each under the line limits.
  */
-const MODULE_BUDGET = 1_960;
+const MODULE_BUDGET = 1_970;
 
 async function importInFreshProcess(module: string): Promise<Probe> {
   const probe = join(dir, "probe.mjs");

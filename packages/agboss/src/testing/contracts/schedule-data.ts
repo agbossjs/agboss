@@ -4,6 +4,7 @@ import type {
   ScheduleBuild,
   ScheduleClaimOptions,
   ScheduleDefinition,
+  ScheduleRecord,
   ScheduleRepository,
 } from "../../infrastructure/schedule.repository.js";
 import { definedOf } from "../../infrastructure/clock.js";
@@ -64,7 +65,7 @@ export async function declared(
 }
 
 /** The contract's schedule as `store` holds it. */
-export async function recordIn(store: ScheduleRepository) {
+export async function recordIn(store: ScheduleRepository): Promise<ScheduleRecord> {
   const found = (await store.list(APPLICATION)).find(({ schedule }) => schedule === KEY.schedule);
   return definedOf(found, "the contract's schedule is declared");
 }

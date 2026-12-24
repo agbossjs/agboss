@@ -1,5 +1,8 @@
 import { definedOf } from "../../infrastructure/clock.js";
-import type { ScheduleRepository } from "../../infrastructure/schedule.repository.js";
+import type {
+  PauseScheduleOutcome,
+  ScheduleRepository,
+} from "../../infrastructure/schedule.repository.js";
 import type { CanaryLedger, ErasureStores, Subject } from "./erasure-data.js";
 import { APPLICATION, at, claimAt, definitionOf } from "./schedule-data.js";
 
@@ -11,7 +14,7 @@ export const pausedSchedule = (
   schedules: ScheduleRepository,
   subject: Subject,
   ledger: CanaryLedger,
-) =>
+): Promise<PauseScheduleOutcome> =>
   schedules.setPaused(
     { application: applicationOf(subject), schedule: definitionOf().schedule },
     { isPaused: true, reason: ledger.of(subject, "schedules.pauseReason") },

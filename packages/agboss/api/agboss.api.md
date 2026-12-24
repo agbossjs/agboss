@@ -1961,6 +1961,14 @@ type ClaimedDtosOf<TInput> = TInput extends GeneratedTypeError ? never : TInput 
     [K in keyof TInput]-?: FieldDto<TInput[K]>;
 }[keyof TInput] : never;
 
+// @public (undocumented)
+export interface ClaimedSchedule {
+    // (undocumented)
+    readonly claim: ScheduleClaim;
+    // (undocumented)
+    readonly record: ScheduleRecord;
+}
+
 // @public
 type ClaimsOfPath<TPath> = TPath extends {
     readonly [pathHead]?: SideHead<infer TClaims>;
@@ -2113,6 +2121,9 @@ export interface CodeTimeoutFacts extends StepCoordinates {
     readonly codeName: string;
     readonly timeout: Milliseconds;
 }
+
+// @public (undocumented)
+export type CommitEvaluationOutcome = "committed" | "claim-lost";
 
 // @public
 export interface Compacted {
@@ -8924,6 +8935,9 @@ export enum PauseRespondent {
     Owner = "owner"
 }
 
+// @public (undocumented)
+export type PauseScheduleOutcome = "updated" | "unknown" | "erased";
+
 // @public
 export interface PausesQuery extends PageQuery {
     readonly assignee?: string;
@@ -9902,6 +9916,32 @@ export interface RerankStartEvent extends NodeEvent {
 export type ReservedEnvKey = "then" | "__proto__" | "constructor" | "prototype";
 
 // @public
+export interface ReservedFire {
+    // (undocumented)
+    readonly executionId: string;
+    // (undocumented)
+    readonly slotAt: Date;
+}
+
+// @public
+export type ReserveFireOutcome = {
+    readonly kind: "reserved";
+}
+/** The slot fired already, as this execution: nothing was written. */
+| {
+    readonly kind: "already-fired";
+    readonly executionId: string;
+}
+/** It was paused or disabled since it was claimed. */
+| {
+    readonly kind: "stopped";
+}
+/** Another instance took it, its definition changed, or its tenant was erased. */
+| {
+    readonly kind: "claim-lost";
+};
+
+// @public
 type Resolved<T> = T extends InjectionToken<infer V> ? V : T extends abstract new (...args: never[]) => infer I ? I : T extends EnvContract ? InferEnv<T> : never;
 
 // @public
@@ -10254,6 +10294,14 @@ export interface S3DriverOptions {
 export function Schedule<const TStart extends Class, const TDeps extends readonly Token[] = []>(options: ScheduleOptions<TStart, TDeps>): <TClass extends new (...args: ResolvedAll<TDeps>) => ScheduleClassOf<TStart>>(value: TClass) => TClass;
 
 // @public
+export interface ScheduleBuild {
+    // (undocumented)
+    readonly buildId: string;
+    // (undocumented)
+    readonly buildSequence: number;
+}
+
+// @public
 export type ScheduleCadence = {
     readonly cron: string;
     readonly timeZone: string;
@@ -10271,13 +10319,71 @@ export enum ScheduleCalendarPolicy {
 }
 
 // @public
+export interface ScheduleClaim extends ScheduleKey {
+    // (undocumented)
+    readonly token: number;
+}
+
+// @public (undocumented)
+export interface ScheduleClaimOptions {
+    readonly build?: ScheduleBuild | undefined;
+    // (undocumented)
+    readonly instanceId: string;
+    readonly limit: number;
+    readonly now: Date;
+    readonly until: Date;
+}
+
+// @public
 export type ScheduleClassOf<TStart extends Class> = ScheduleInputBuilder<TStart> | {
     readonly buildInput?: never;
 };
 
 // @public
+export interface ScheduleDefinition {
+    readonly cadence: string;
+    // (undocumented)
+    readonly isEnabled: boolean;
+    readonly nextFireAt?: Date | undefined;
+    // (undocumented)
+    readonly overlapPolicy: ScheduleOverlapPolicy;
+    // (undocumented)
+    readonly schedule: string;
+    // (undocumented)
+    readonly start: string;
+    // (undocumented)
+    readonly tenantId: string;
+    // (undocumented)
+    readonly timeZone: string;
+    // (undocumented)
+    readonly workflow: string;
+}
+
+// @public
+export interface ScheduleEvaluation {
+    // (undocumented)
+    readonly activeExecutionId: string | undefined;
+    // (undocumented)
+    readonly bufferedSlotAt: Date | undefined;
+    readonly fired?: (ReservedFire & {
+        readonly firedAt: Date;
+    }) | undefined;
+    readonly lastSlotAt?: Date | undefined;
+    // (undocumented)
+    readonly nextFireAt: Date | undefined;
+}
+
+// @public
 export interface ScheduleInputBuilder<TStart extends Class> {
     buildInput(tick: ScheduleTick): ExecutionInputOf<InstanceType<TStart>> | Promise<ExecutionInputOf<InstanceType<TStart>>>;
+}
+
+// @public
+export interface ScheduleKey {
+    // (undocumented)
+    readonly application: string;
+    // (undocumented)
+    readonly schedule: string;
 }
 
 // @public
@@ -10331,6 +10437,41 @@ export interface ScheduleOverlay {
     readonly timeZone?: string | undefined;
     // (undocumented)
     readonly whenNonWorking?: ScheduleCalendarPolicy | undefined;
+}
+
+// @public
+export interface ScheduleRecord extends ScheduleKey, Omit<ScheduleDefinition, "schedule"> {
+    readonly activeExecutionId?: string | undefined;
+    readonly bufferedSlotAt?: Date | undefined;
+    // (undocumented)
+    readonly build?: ScheduleBuild | undefined;
+    readonly erasedAt?: Date | undefined;
+    // (undocumented)
+    readonly isPaused: boolean;
+    // (undocumented)
+    readonly lastFiredAt?: Date | undefined;
+    // (undocumented)
+    readonly lastSlotAt?: Date | undefined;
+    readonly pauseReason?: string | undefined;
+    // (undocumented)
+    readonly reserved?: ReservedFire | undefined;
+}
+
+// @public
+export abstract class ScheduleRepository {
+    abstract claimDue(application: string, options: ScheduleClaimOptions): Promise<readonly ClaimedSchedule[]>;
+    abstract commitEvaluation(claim: ScheduleClaim, evaluation: ScheduleEvaluation): Promise<CommitEvaluationOutcome>;
+    abstract countDue(application: string, now: Date): Promise<number>;
+    abstract declare(application: string, definitions: readonly ScheduleDefinition[], build?: ScheduleBuild): Promise<void>;
+    abstract deleteFiresBefore(application: string, cutoff: Date): Promise<number>;
+    abstract eraseData(target: ErasureTarget): Promise<StoreErasure>;
+    abstract list(application: string): Promise<readonly ScheduleRecord[]>;
+    abstract ping(): Promise<void>;
+    abstract reserveFire(claim: ScheduleClaim, fire: ReservedFire): Promise<ReserveFireOutcome>;
+    abstract setPaused(key: ScheduleKey, pause: {
+        readonly isPaused: boolean;
+        readonly reason?: string | undefined;
+    }): Promise<PauseScheduleOutcome>;
 }
 
 // @public
@@ -11228,6 +11369,35 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean>;
     // (undocumented)
     withdrawQueuedByThread(tenantId: string, threadId: string): Promise<readonly QueuedRootExecution[]>;
+}
+
+// @public
+export class SqliteScheduleRepository extends ScheduleRepository {
+    constructor(connection: SqliteConnection, clock: Clock);
+    // (undocumented)
+    claimDue(application: string, options: ScheduleClaimOptions): Promise<readonly ClaimedSchedule[]>;
+    // (undocumented)
+    commitEvaluation(claim: ScheduleClaim, evaluation: ScheduleEvaluation): Promise<CommitEvaluationOutcome>;
+    // (undocumented)
+    countDue(application: string, now: Date): Promise<number>;
+    static readonly dataMap: DataMap;
+    // (undocumented)
+    declare(application: string, definitions: readonly ScheduleDefinition[], build?: ScheduleBuild): Promise<void>;
+    // (undocumented)
+    deleteFiresBefore(application: string, cutoff: Date): Promise<number>;
+    eraseData(input: ErasureTarget): Promise<StoreErasure>;
+    // (undocumented)
+    list(application: string): Promise<readonly ScheduleRecord[]>;
+    // (undocumented)
+    ping(): Promise<void>;
+    // (undocumented)
+    reserveFire(claim: ScheduleClaim, fire: ReservedFire): Promise<ReserveFireOutcome>;
+    readonly scrubStorage: () => Promise<StorageScrub>;
+    // (undocumented)
+    setPaused(key: ScheduleKey, pause: {
+        readonly isPaused: boolean;
+        readonly reason?: string | undefined;
+    }): Promise<PauseScheduleOutcome>;
 }
 
 // @public
@@ -14401,6 +14571,35 @@ export interface ZlibCodecOptions {
 // src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "isShadowDryRun".
 // src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "items".
 // src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "nextCursor".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "application".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "schedule".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "buildId".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "buildSequence".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "schedule".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "start".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "timeZone".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "overlapPolicy".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "isEnabled".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "slotAt".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "executionId".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "isPaused".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "lastSlotAt".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "lastFiredAt".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "reserved".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "build".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "token".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "ClaimedSchedule".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "record".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "claim".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "ScheduleClaimOptions".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "instanceId".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "nextFireAt".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "activeExecutionId".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "bufferedSlotAt".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "CommitEvaluationOutcome".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "PauseScheduleOutcome".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "saveIfAbsent".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "findByTenantIdAndExecutionId".
@@ -14571,6 +14770,15 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "releasePinnedBuildForExperiment".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "findRunningByStatus".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "deleteExpiredBefore".
+// src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "ping".
+// src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "declare".
+// src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "list".
+// src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "claimDue".
+// src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "reserveFire".
+// src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "commitEvaluation".
+// src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "setPaused".
+// src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "countDue".
+// src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "deleteFiresBefore".
 // src/llm/decision-media.ts - (ae-undocumented) Missing documentation for "type".
 // src/llm/decision-media.ts - (ae-undocumented) Missing documentation for "input_audio".
 // src/llm/decision-media.ts - (ae-undocumented) Missing documentation for "type".

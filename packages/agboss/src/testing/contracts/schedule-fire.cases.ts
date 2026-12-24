@@ -1,19 +1,10 @@
 import { expect } from "vitest";
 import type { ScheduleRepository } from "../../infrastructure/schedule.repository.js";
 import type { ContractCase } from "./define.js";
-import {
-  APPLICATION,
-  at,
-  claimAt,
-  claimedAt,
-  declared,
-  definitionOf,
-  KEY,
-  recordIn,
-} from "./schedule-data.js";
+import { APPLICATION, at, claimAt, claimedAt, declared, KEY, recordIn } from "./schedule-data.js";
 
 /** The fires of the schedules (#1615): each slot once, whoever crashed on the way. */
-export const scheduleFireCases = (): readonly ContractCase<ScheduleRepository>[] => [
+const FIRE_CASES: readonly ContractCase<ScheduleRepository>[] = [
   {
     name: "a commit writes the decision whole, releases the claim, and the schedule is due at its next slot",
     run: async ({ first, second }) => {
@@ -186,3 +177,5 @@ export const scheduleFireCases = (): readonly ContractCase<ScheduleRepository>[]
     },
   },
 ];
+
+export const scheduleFireCases = (): readonly ContractCase<ScheduleRepository>[] => FIRE_CASES;
