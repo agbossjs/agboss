@@ -24,6 +24,19 @@ export interface ChildExecutionQueueCounts {
   readonly oldestQueuedAt?: Date | undefined;
 }
 
+/** An open child as a sweep reads it (#1892): whose tree it is, never what it runs. */
+export interface OpenChild {
+  readonly tenantId: string;
+  readonly executionId: string;
+  readonly rootExecutionId: string;
+}
+
+/** One page of the open children (#1892): its rows and where the next page starts, none at the end. */
+export interface OpenChildPage {
+  readonly items: readonly OpenChild[];
+  readonly nextCursor?: string;
+}
+
 /** What `watchQueued` opened (#777): closed once, when the instance stops. */
 export interface ChildExecutionQueueWatch {
   /** Ends the wake-ups and frees what the watch holds (a connection, a cursor). */

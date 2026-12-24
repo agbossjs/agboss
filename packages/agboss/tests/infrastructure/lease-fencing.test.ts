@@ -13,7 +13,7 @@ import { idempotencyKeyOf } from "../../src/flow/context/idempotency.js";
 import { withCallIds } from "../../src/graph/agent-loop/call-ids.js";
 import { callTool, replyWith, testWith } from "../../src/testing/index.js";
 import type { TestApp } from "../../src/testing/test-app.js";
-import { seconds } from "../../src/units/index.js";
+import { minutes, seconds } from "../../src/units/index.js";
 import { execute } from "../helpers/flow.js";
 import { passLive } from "../helpers/live-time.js";
 import {
@@ -96,6 +96,35 @@ describe("#335 AC1 / AC3: a lease store down past the lease stops the holder at 
     expect(seen.resumes).toEqual([{ reason: ResumeReason.Recovered, decision: undefined }]);
     expect(seen.errors).toEqual([]);
   });
+});
+
+describe("a lease that ended because its tree's mark could not be read", () => {
+  test.for([
+    { taker: "could not read it either", unreadable: ["instance-1", "instance-2"] },
+    { taker: "reads it", unreadable: ["instance-1"] },
+  ])(
+    "is taken over once, and its tree goes on: the other instance $taker",
+    async ({ unreadable }, { apps, clock, mockModel }) => {
+      mockModel(Clerk).thenReturn(...stepHoldAnswer);
+      await ready(apps);
+      const { call: cutOff } = await holding(instance(apps, 0));
+
+      for (const instanceId of unreadable) levers.marksDown.add(instanceId);
+      await passLive(clock, minutes(2));
+      await expect(cutOff).rejects.toThrow(ExecutionLeaseLostError);
+      // while nobody can read the mark, nobody goes on with the tree
+      if (unreadable.length === 2) expect(seen.resumes).toEqual([]);
+      levers.marksDown.clear();
+      await passLive(clock, minutes(2));
+      const [recovered] = await ends(1);
+
+      expect(recovered?.output).toEqual({ text: "Done." });
+      expect(seen.ends).toHaveLength(1);
+      expect(seen.steps).toEqual(["one"]);
+      expect(seen.resumes).toEqual([{ reason: ResumeReason.Recovered, decision: undefined }]);
+      expect(seen.errors).toEqual([]);
+    },
+  );
 });
 
 describe("#335 S1: a store error within the lease", () => {

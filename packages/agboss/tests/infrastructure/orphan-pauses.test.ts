@@ -12,6 +12,7 @@ import {
   type OrphanSources,
 } from "../../src/infrastructure/orphan-pauses.js";
 import { InMemoryPausedExecutionRepository } from "../../src/infrastructure/in-memory-paused-execution.repository.js";
+import { queuedChild } from "../../src/testing/contracts/queued-child.js";
 import { APPROVED_BY_MANAGER, pauseOf } from "../../src/testing/contracts/paused-execution-data.js";
 import type { Turn } from "../../src/turns/index.js";
 
@@ -187,5 +188,115 @@ describe("#939: the orphan look", () => {
     await look.look(() => true);
 
     expect(visited).toEqual([]);
+  });
+});
+
+describe("#1892: the look at the open children", () => {
+  const openOf = (count: number) => {
+    const all = Array.from({ length: count }, (_, index) =>
+      queuedChild(`c-${String(index)}`, { rootExecutionId: `run-${String(index)}` }),
+    );
+    return vi.fn((limit: number, after = "0") => {
+      const next = Number(after) + limit;
+      return Promise.resolve({
+        items: all.slice(Number(after), next),
+        ...(next < count ? { nextCursor: String(next) } : {}),
+      });
+    });
+  };
+  const childLookOf = (
+    findOpen: ReturnType<typeof openOf>,
+    statusOf: (runId: string) => Turn["status"] | undefined,
+    close: (runId: string) => Promise<boolean> = () => Promise.resolve(true),
+    bundleOf: (runId: string) => string = () => "orders-workflow",
+  ) => {
+    const ended: string[] = [];
+    const report = vi.fn();
+    const look = new OrphanLook({
+      pauses: new InMemoryPausedExecutionRepository(),
+      children: { findOpen },
+      records: {
+        findByTenantIdAndRunId: (_tenant, runId) => {
+          const status = statusOf(runId);
+          return Promise.resolve(status === undefined ? undefined : turnOf(runId, status, bundleOf(runId)));
+        },
+      },
+      orphans: new Map([
+        [
+          "orders-workflow",
+          ({ runId }) => {
+            ended.push(runId ?? "");
+            return close(runId ?? "");
+          },
+        ],
+      ]),
+      report,
+    });
+    return { look, ended, report };
+  };
+
+  it("120 open children are visited within 3 looks, and the 4th wraps to the first", async () => {
+    const findOpen = openOf(120);
+    const { look, ended } = childLookOf(findOpen, () => "failed");
+
+    for (let time = 0; time < 3; time += 1) await look.lookChildren(() => false);
+    expect(new Set(ended).size).toBe(120);
+    await look.lookChildren(() => false);
+
+    expect(ended).toHaveLength(170);
+    expect(ended[120]).toBe("run-0");
+  });
+
+  it("only an ended root is ended: one at work, at rest, queued or with no record is left alone", async () => {
+    const states = ["running", "paused", "queued", undefined, "stopped"] as const;
+    const { look, ended } = childLookOf(openOf(5), (runId) => states[Number(runId.slice(4))]);
+
+    await look.lookChildren(() => false);
+
+    expect(ended).toEqual(["run-4"]);
+  });
+
+  it("an ended root whose workflow is not in this application is told as one only another build can end; the look goes on", async () => {
+    const { look, ended, report } = childLookOf(
+      openOf(2),
+      () => "failed",
+      undefined,
+      (runId) => (runId === "run-0" ? "other-workflow" : "orders-workflow"),
+    );
+
+    await look.lookChildren(() => false);
+
+    expect(ended).toEqual(["run-1"]);
+    expect(report.mock.calls).toEqual([
+      [
+        "execution run-0 ended with open children that this instance cannot remove: workflow other-workflow is not in it. Their rows stay until an application with that workflow runs on this store",
+        true,
+      ],
+    ]);
+  });
+
+  it("an end that fails is reported and the look goes on; a stopping instance ends no more; a queue that is down is reported", async () => {
+    const failing = childLookOf(
+      openOf(2),
+      () => "failed",
+      (runId) => (runId === "run-0" ? Promise.reject(new Error("down")) : Promise.resolve(true)),
+    );
+    await failing.look.lookChildren(() => false);
+    expect(failing.ended).toEqual(["run-0", "run-1"]);
+    expect(failing.report.mock.calls).toEqual([
+      ["the end of execution run-0 could not be finished: Error: down"],
+    ]);
+
+    const stopping = childLookOf(openOf(2), () => "failed");
+    await stopping.look.lookChildren(() => true);
+    expect(stopping.ended).toEqual([]);
+
+    const down = openOf(0);
+    down.mockRejectedValue(new Error("down"));
+    const unread = childLookOf(down, () => "failed");
+    await unread.look.lookChildrenSafely(() => false);
+    expect(unread.report.mock.calls).toEqual([
+      ["recovery could not look for orphaned children: Error: down"],
+    ]);
   });
 });

@@ -6,7 +6,7 @@ import type { QueuedChildExecution } from "../../infrastructure/child-execution-
 import { ExecutionRecordStatus } from "../../infrastructure/execution-record.repository.js";
 import { treeKeyOf } from "../../infrastructure/in-memory-database.js";
 import { remoteChildSignals } from "../../flow/runtime/remote/remote-child-signals.js";
-import { watchRunningChild } from "./child-registry.js";
+import { isLeftToSweep, stopIfRootEnded, watchRunningChild } from "./child-watch.js";
 import { completedChild } from "./child-completion.js";
 import { announcePass } from "./child-end-event.js";
 import type { ChildWorkerParts } from "./child-workers.js";
@@ -40,11 +40,14 @@ export async function executeClaimed(
   });
   let isRetired = false;
   try {
+    await stopIfRootEnded(parts, row, stop, signal);
+    // stopped before its first step: its row stays `Running`, for the sweep of an ended tree or the next take of its lease
+    if (signal.aborted) return;
     const ran = await completedChild(parts, row, lease, signal);
     if (ran === undefined) return;
     const { pass, done } = ran;
     // answered or failed: its lease is retired, no stale worker takes it again (#520)
-    isRetired = pass.end.status !== ExecutionRecordStatus.Paused;
+    isRetired = pass.end.status !== ExecutionRecordStatus.Paused && !isLeftToSweep(signal);
     // announced by the completion that won, never by its parent (#562), while this pass still
     // holds the lease; then the waiting parent reads the row, before the lease's cleanup (#917)
     await announcePass(queue, pass, done);

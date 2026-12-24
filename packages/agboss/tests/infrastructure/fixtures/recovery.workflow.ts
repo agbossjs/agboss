@@ -33,6 +33,7 @@ import {
   type ExecutionRecordStatusQuery,
 } from "../../../src/infrastructure/execution-record.repository.js";
 import type { InMemoryDatabase } from "../../../src/infrastructure/in-memory-database.js";
+import type { ClaimedExecution, TreeGone } from "../../../src/infrastructure/tree-gone.js";
 import { createSqliteTurnStore, type BuildStore, type Turn } from "../../../src/turns/index.js";
 import { inMemoryInterruptedOf } from "../../../src/infrastructure/in-memory-tree-fence.js";
 import { days, hours, seconds, type Milliseconds } from "../../../src/units/index.js";
@@ -80,10 +81,12 @@ export const seen = {
 export const levers: {
   readonly dead: Set<string>;
   readonly storeDown: Set<string>;
+  /** The instances whose lease store cannot read the mark of an erased tree. */
+  readonly marksDown: Set<string>;
   holdStarted?: () => void;
   letGo?: () => void;
   stampedHash?: string;
-} = { dead: new Set(), storeDown: new Set() };
+} = { dead: new Set(), storeDown: new Set(), marksDown: new Set() };
 
 /** The records the test's first instance created (the instances of a test share them). */
 export const stores: { records?: StampedExecutionRecordRepository } = {};
@@ -93,6 +96,7 @@ export function resetRecovery(): void {
   for (const list of Object.values(seen)) list.length = 0;
   levers.dead.clear();
   levers.storeDown.clear();
+  levers.marksDown.clear();
   delete levers.holdStarted;
   delete levers.letGo;
   delete levers.stampedHash;
@@ -256,6 +260,13 @@ export class MortalExecutionLeaseRepository extends InMemoryExecutionLeaseReposi
     if (levers.dead.has(this.#instanceId)) return Promise.resolve(undefined);
     return super.renew(executionLease, lease);
   }
+
+  override treeGoneOf(execution: ClaimedExecution): Promise<TreeGone | undefined> {
+    return levers.marksDown.has(this.#instanceId)
+      ? Promise.reject(new Error("the lease store cannot read the mark"))
+      : super.treeGoneOf(execution);
+  }
+
   override yield(executionLease: ExecutionLease): Promise<Milliseconds | undefined> {
     if (levers.dead.has(this.#instanceId)) return Promise.resolve(undefined);
     return super.yield(executionLease);

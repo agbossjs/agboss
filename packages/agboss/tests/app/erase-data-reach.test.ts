@@ -21,6 +21,7 @@ import type { NewTurn } from "../../src/turns/types.js";
 import { SqliteCheckoutApplication } from "../infrastructure/sqlite/fixtures/checkout.application.js";
 import { sqliteFilePerTest } from "../infrastructure/sqlite/fixtures/sqlite.workflow.js";
 import { CheckoutApplication } from "./fixtures/run-context.workflow.js";
+import { erasedOn } from "../helpers/erased.js";
 
 sqliteFilePerTest();
 
@@ -98,7 +99,7 @@ describe.each(applications)("#1471 review: what a selector reaches, %s", (_name,
     await records.append(turn("t-9", "run-9"));
     await leases.claimExecutionId({ executionId: "run-9", tenantId: "default" });
 
-    const report = await app.eraseData({ ownerId: "u-9" }, ABANDON);
+    const report = await erasedOn(app, { ownerId: "u-9" }, ABANDON);
 
     expect(report.trees.total).toBe(1);
     expect(await records.lastTurns("default", "t-9", 5)).toStrictEqual([]);
@@ -119,7 +120,7 @@ describe.each(applications)("#1471 review: what a selector reaches, %s", (_name,
     await records.append(turn("t-9", "run-9"));
     await leases.claimExecutionId({ executionId: "run-9", tenantId: "default" });
 
-    const report = await app.eraseData({ threadId: "t-9" }, ABANDON);
+    const report = await erasedOn(app, { threadId: "t-9" }, ABANDON);
 
     expect(report.trees.total).toBe(1);
     expect(await records.lastTurns("default", "t-9", 5)).toStrictEqual([]);
@@ -139,7 +140,7 @@ describe.each(applications)("#1471 review: what a selector reaches, %s", (_name,
       await records.append(turn(threadId, `run-${threadId}`));
     }
 
-    await app.eraseData({ ownerId: "u-9" }, ABANDON);
+    await erasedOn(app, { ownerId: "u-9" }, ABANDON);
 
     expect(await records.hasThread(WORKFLOW, "default", "t-7")).toBe(false);
     expect(await records.lastTurns("default", "t-7", 5)).toStrictEqual([]);
@@ -158,7 +159,7 @@ describe.each(applications)("#1471 review: what a selector reaches, %s", (_name,
       threadId: "t-1",
     });
 
-    const report = await app.eraseData({ ownerId: "u-1" });
+    const report = await erasedOn(app, { ownerId: "u-1" });
 
     expect(report.trees).toMatchObject({ total: 1, notSelected: 1 });
     expect(report.notices.join(" ")).toContain("neither");
@@ -199,7 +200,7 @@ describe.each(applications)("#1471 review: what a selector reaches, %s", (_name,
     await history.save(historyOf("child-1", "root-1", "thread-of-child-1"));
     await history.save(historyOf("child-2", "root-2", "thread-of-child-2"));
 
-    await app.eraseData({ ownerId: "u-1" });
+    await erasedOn(app, { ownerId: "u-1" });
 
     expect(await history.findAllByExecutionId("child-1")).toStrictEqual([]);
     expect(await history.findAllByExecutionId("child-2")).toHaveLength(1);
@@ -228,7 +229,7 @@ describe.each(applications)("#1471 review: what a selector reaches, %s", (_name,
       isSwept: true,
     });
 
-    await app.eraseData({ ownerId: "u-9" }, ABANDON);
+    await erasedOn(app, { ownerId: "u-9" }, ABANDON);
 
     expect(await records.threadOwner(WORKFLOW, "default", "t-swept")).toBeUndefined();
     await expect(
@@ -266,7 +267,7 @@ describe.each(applications)("#1471 review: what a selector reaches, %s", (_name,
     if (claimed instanceof Error)
       expect(claimed).toMatchObject({ name: expect.stringContaining("ThreadOwnerMismatch") });
 
-    await app.eraseData({ ownerId: "u-a" }, ABANDON);
+    await erasedOn(app, { ownerId: "u-a" }, ABANDON);
 
     expect(await records.hasThread(WORKFLOW, "default", "t-a")).toBe(false);
     expect(await records.hasThread(WORKFLOW, "default", "t-b")).toBe(true);

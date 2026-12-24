@@ -5,4 +5,6 @@ export type {
   TreeDataProbe,
 } from "../infrastructure/tree-data-probe.js";
 export { TreeGone, type ClaimedExecution } from "../infrastructure/tree-gone.js";
+/** The open children a recovery sweep pages through, to find the ended trees that still have some (#1892). */
+export type { OpenChild, OpenChildPage } from "../infrastructure/child-queue-results.js";
 export type { IsSweepOver } from "../infrastructure/expiry.js";

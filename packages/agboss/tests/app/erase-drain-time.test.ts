@@ -20,19 +20,22 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
   "the time of an undo (%s)",
   (_name, make) => {
     it("a sweep's first look gives no undo up, and one that is over by a later look is not lost", async () => {
-      const { clock, opened, look } = await erasureWorld(make, { ids: ["live"], end: seconds(40) });
+      const { clock, opened, look, past } = await erasureWorld(make, {
+        ids: ["live"],
+        end: seconds(40),
+      });
       const jobId = await opened({ abandonUndo: true, undoDrainTimeout: seconds(90) });
 
       expect(await look(jobId)).toEqual(BLOCKED);
       await clock.advance(seconds(61));
-      expect(await look(jobId)).toEqual([EraseStatus.Completed, []]);
+      expect(await past(jobId)).toEqual([EraseStatus.Completed, []]);
     });
 
     it.each([
       ["its own time", seconds(150)],
       ["the default time when it names none", undefined],
     ] as const)("a sweep gives an undo up after %s", async (_what, undoDrainTimeout) => {
-      const { clock, opened, look } = await erasureWorld(make, { ids: ["live"] });
+      const { clock, opened, look, past } = await erasureWorld(make, { ids: ["live"] });
       const jobId = await opened({ abandonUndo: true, undoDrainTimeout });
       let at = 0;
 
@@ -41,7 +44,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
         await clock.advance(seconds(61));
         at += seconds(61);
       }
-      expect(await look(jobId)).toEqual(GIVEN_UP);
+      expect(await past(jobId)).toEqual(GIVEN_UP);
     });
 
     it("a sweep never gives an undo up without abandonUndo", async () => {
@@ -55,7 +58,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
     });
 
     it("the full time starts again when nobody looked for long, or a runner died in its drain", async () => {
-      const { backend, clock, surfaceOf, opened, look } = await erasureWorld(make, {
+      const { backend, clock, surfaceOf, opened, look, past } = await erasureWorld(make, {
         ids: ["live"],
       });
       const jobId = await opened({ abandonUndo: true, undoDrainTimeout: seconds(60) });
@@ -67,6 +70,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       const dying = surfaceOf({
         clock: {
           now: () => clock.now(),
+          monotonicNow: () => clock.monotonicNow(),
           sleep: async (delay) => {
             await clock.advance(delay);
             const job = await backend.leases.erasureJobOf(jobId);
@@ -79,13 +83,13 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       await clock.advance(seconds(61));
       expect(await look(jobId)).toEqual(BLOCKED);
       await clock.advance(seconds(61));
-      expect(await look(jobId)).toEqual(GIVEN_UP);
+      expect(await past(jobId)).toEqual(GIVEN_UP);
     });
 
     it("a tree told to stop only by a later look gets its full time from there, once", async () => {
       let calls = 0;
       // lost at the first look and at the third: the first loss alone starts the time anew
-      const { clock, opened, look } = await erasureWorld(make, {
+      const { clock, opened, look, past } = await erasureWorld(make, {
         ids: ["live"],
         cancelExecution: () => {
           calls += 1;
@@ -100,12 +104,12 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
         expect(await look(jobId)).toEqual(BLOCKED);
         await clock.advance(seconds(61));
       }
-      expect(await look(jobId)).toEqual(GIVEN_UP);
+      expect(await past(jobId)).toEqual(GIVEN_UP);
       expect(calls).toBe(4);
     });
 
     it("a tree no look can tell to stop does not hold the request for ever", async () => {
-      const { clock, opened, look } = await erasureWorld(make, {
+      const { clock, opened, look, past } = await erasureWorld(make, {
         ids: ["live"],
         cancelExecution: () => Promise.reject(new Error("bad row")),
       });
@@ -113,7 +117,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
 
       expect(await look(jobId)).toEqual(BLOCKED);
       await clock.advance(seconds(61));
-      expect(await look(jobId)).toEqual(GIVEN_UP);
+      expect(await past(jobId)).toEqual(GIVEN_UP);
     });
 
     it("an undo longer than the runner lease is waited for", async () => {
@@ -167,6 +171,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       const surface = surfaceOf({
         clock: {
           now: () => clock.now(),
+          monotonicNow: () => clock.monotonicNow(),
           sleep: async (delay) => {
             await clock.advance(delay);
             slept += delay;

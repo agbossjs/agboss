@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from "vitest";
 import { executionLeasesOf } from "../../src/app/execution-leases.js";
 import { InterruptMode } from "../../src/app/interrupt-types.js";
 import { ExecutionPausedError } from "../../src/app/lease-stopped.js";
-import { watchRunningChild } from "../../src/app/remote/child-registry.js";
+import { watchRunningChild } from "../../src/app/remote/child-watch.js";
 import { applicationContextOf } from "../../src/flow/context/application-context.js";
 import type { QueuedChildExecution } from "../../src/infrastructure/child-execution-queue.repository.js";
 import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record.repository.js";
@@ -50,8 +50,9 @@ function setup() {
     watchRunningChild(
       {
         clock,
-        queue: queue as never,
+        queue,
         trees: new InMemoryExecutionTreeRepository(database),
+        records: { findByTenantIdAndRunId: () => Promise.resolve(undefined) },
         leases,
         ...override,
       },

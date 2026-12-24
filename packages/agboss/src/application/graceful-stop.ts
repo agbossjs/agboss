@@ -222,7 +222,7 @@ export function stopOf(
   const sweep =
     idle?.sweep ??
     startRecoverySweep({
-      records: parts.infrastructure.records,
+      ...{ records: parts.infrastructure.records, children: parts.infrastructure.childQueue },
       ...refusingSweepOf(workflows, refuser, interruption.signal),
       log: parts.log,
       signal: interruption.signal,

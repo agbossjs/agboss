@@ -76,6 +76,40 @@ takes [`--remote <url>`](CLI): the erasure runs in the running instance, with a 
    An erasure whose phase 1 finds a tree another erasure marked erased since its page was read, at either write of its cancel,
    skips it and goes on.
 
+An erasure that marked at least one tree answers no earlier than one lease (30 s) after its last mark, once for the whole request
+and whatever its options: the request completes only once every lease on the erased trees is over. A holder whose tree is erased gets no renewal and no new lease, nor
+does one that cannot read whether it is. The time the stores take to erase counts towards the wait. A request that reaches no tree, an
+actor's and a dry run do not wait. The same erasure asked again is a new request over the same trees and waits again; `agboss erase
+status <jobId>` shows the finished one at once. A call waits for it: an HTTP client's timeout has to be longer than `undoDrainTimeout` and
+these 30 s together. The recovery sweep does not wait: it comes back and completes the request a minute after the trees were marked, the
+lease and as much again because two instances' clocks may differ.
+
+### Code that still runs
+
+Once an erasure has completed, the framework refuses every write it guards: a `fenced`, `sendOnce` or `runOnce` that has not
+begun, a checkpoint, any next step.
+
+It cannot stop code that already runs. The body of an action or a tool hears of the end through `executionContext.signal`; one
+that ignores the signal goes on, and an effect it makes by itself (a direct HTTP call, a write to your own store) can still
+happen after the report. The same holds for a guarded call that had begun its effect before it could be refused: a request that is
+on the wire is not called back.
+
+The erasure does not wait for a body that ignores its signal. If the execution has not settled when `undoDrainTimeout` passes, the
+request answers `blocked-by-undo` as for any other; ask again, or use `--abandon-undo`.
+
+For whatever must not happen after an erasure:
+
+- pass `executionContext.signal` to `fetch` and to your clients, and look at it before each effect of a long body;
+- make the effect through `fenced`, `sendOnce` or `runOnce`, which ask before they begin.
+
+A call that waits for the tree while it is erased (`app.resume`, `app.unpause`, `app.cancel`) rejects with
+`ExecutionError.Erased`.
+
+The wait relies on every instance: in a rolling deploy, finish the rollout before you ask for an erasure.
+
+What it costs: a lease that is held reads the tree's mark eight times a minute, beside its renewals, and each `fenced`,
+`sendOnce` and take of a lease reads it once more. The read is one row by its key.
+
 A **file** is kept by its tenant and execution, in a store of its own, so its save looks after itself (#1689): once it
 landed, the framework reads whether its tree was erased or collected meanwhile, removes the file again and throws
 `ExecutionError.Erased`. Two saves are out of its reach, and may be there beside a `completed` report of an owner or a thread

@@ -1883,10 +1883,12 @@ export abstract class ChildExecutionQueueRepository {
     countDemand?(query?: DemandQuery): Promise<ChildDemandCounts>;
     abstract deleteAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<void>;
     abstract findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedChildExecution | undefined>;
+    abstract findOpen(limit: number, after?: string): Promise<OpenChildPage>;
     abstract findQueuedIsolatedWorkerChildren(limit: number, eligibility?: ChildClaimEligibility, fairness?: QueueClaimFairness): Promise<readonly QueuedChildExecution[]>;
     hasQueuedUnderCap?(fairness: QueueClaimFairness): Promise<boolean>;
     markWaitingForChildren?(tenantId: string, executionId: string, isWaiting: boolean, leaseToken: number): Promise<boolean>;
     abstract ping(): Promise<void>;
+    abstract requeueIfClaimed(tenantId: string, executionId: string, claimedAt: Date, queuedAt: Date): Promise<boolean>;
     abstract saveIfAbsent(child: QueuedChildExecution): Promise<boolean>;
     watchQueued?(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
     abstract withdrawByTenantIdAndExecutionIdIfQueued(tenantId: string, executionId: string): Promise<boolean>;
@@ -8488,6 +8490,24 @@ export type OnWatchLost = (error: unknown) => void;
 export function onWorkflow<const TRef extends TargetRef>(source: TRef & KindCheck<ClassOf<TRef>, ComponentKind.Workflow, KindLabel<ComponentKind.Workflow>>): AfterStep<InstanceType<ClassOf<TRef>>, SourceHead>;
 
 // @public
+export interface OpenChild {
+    // (undocumented)
+    readonly executionId: string;
+    // (undocumented)
+    readonly rootExecutionId: string;
+    // (undocumented)
+    readonly tenantId: string;
+}
+
+// @public
+export interface OpenChildPage {
+    // (undocumented)
+    readonly items: readonly OpenChild[];
+    // (undocumented)
+    readonly nextCursor?: string;
+}
+
+// @public
 export type OperatorCommands<TApp> = SteerCommands<TApp> & WatchCommands<TApp> & SimulateCommands;
 
 // @public (undocumented)
@@ -11639,6 +11659,8 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
     // (undocumented)
     findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedChildExecution | undefined>;
     // (undocumented)
+    findOpen(limit: number, after?: string): Promise<OpenChildPage>;
+    // (undocumented)
     findQueuedIsolatedWorkerChildren(limit: number, eligibility?: ChildClaimEligibility, fairness?: QueueClaimFairness): Promise<readonly QueuedChildExecution[]>;
     // (undocumented)
     hasQueuedUnderCap(fairness: QueueClaimFairness): Promise<boolean>;
@@ -11647,6 +11669,8 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
     markWaitingForChildren(tenantId: string, executionId: string, isWaiting: boolean, leaseToken: number): Promise<boolean>;
     // (undocumented)
     ping(): Promise<void>;
+    // (undocumented)
+    requeueIfClaimed(tenantId: string, executionId: string, claimedAt: Date, queuedAt: Date): Promise<boolean>;
     // (undocumented)
     saveIfAbsent(child: QueuedChildExecution): Promise<boolean>;
     readonly scrubStorage: () => Promise<StorageScrub>;
@@ -15258,6 +15282,11 @@ export interface ZlibCodecOptions {
 // src/infrastructure/actor-keys.ts - (ae-undocumented) Missing documentation for "previousKey".
 // src/infrastructure/child-claim.ts - (ae-undocumented) Missing documentation for "snapshotHash".
 // src/infrastructure/child-claim.ts - (ae-undocumented) Missing documentation for "entries".
+// src/infrastructure/child-queue-results.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/child-queue-results.ts - (ae-undocumented) Missing documentation for "executionId".
+// src/infrastructure/child-queue-results.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
+// src/infrastructure/child-queue-results.ts - (ae-undocumented) Missing documentation for "items".
+// src/infrastructure/child-queue-results.ts - (ae-undocumented) Missing documentation for "nextCursor".
 // src/infrastructure/clock.ts - (ae-undocumented) Missing documentation for "source".
 // src/infrastructure/cost-ledger.repository.ts - (ae-undocumented) Missing documentation for "spent".
 // src/infrastructure/cost-ledger.repository.ts - (ae-undocumented) Missing documentation for "maxSpend".
@@ -15535,6 +15564,8 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "claimIsolatedWorkerByTenantIdAndExecutionId".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "completeByTenantIdAndExecutionId".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "withdrawByTenantIdAndExecutionIdIfQueued".
+// src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "requeueIfClaimed".
+// src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "findOpen".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "deleteAllByTenantIdAndRootExecutionId".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "countActiveTenants".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "markWaitingForChildren".

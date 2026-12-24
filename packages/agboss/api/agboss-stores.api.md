@@ -541,10 +541,12 @@ export abstract class ChildExecutionQueueRepository {
     countDemand?(query?: DemandQuery): Promise<ChildDemandCounts>;
     abstract deleteAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<void>;
     abstract findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedChildExecution | undefined>;
+    abstract findOpen(limit: number, after?: string): Promise<OpenChildPage>;
     abstract findQueuedIsolatedWorkerChildren(limit: number, eligibility?: ChildClaimEligibility, fairness?: QueueClaimFairness): Promise<readonly QueuedChildExecution[]>;
     hasQueuedUnderCap?(fairness: QueueClaimFairness): Promise<boolean>;
     markWaitingForChildren?(tenantId: string, executionId: string, isWaiting: boolean, leaseToken: number): Promise<boolean>;
     abstract ping(): Promise<void>;
+    abstract requeueIfClaimed(tenantId: string, executionId: string, claimedAt: Date, queuedAt: Date): Promise<boolean>;
     abstract saveIfAbsent(child: QueuedChildExecution): Promise<boolean>;
     watchQueued?(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
     abstract withdrawByTenantIdAndExecutionIdIfQueued(tenantId: string, executionId: string): Promise<boolean>;
@@ -2472,6 +2474,24 @@ export function onceNotices(pause: PauseRecord, kind: PauseNoticeKind, facts: Pa
 
 // @public
 export type OnWatchLost = (error: unknown) => void;
+
+// @public
+export interface OpenChild {
+    // (undocumented)
+    readonly executionId: string;
+    // (undocumented)
+    readonly rootExecutionId: string;
+    // (undocumented)
+    readonly tenantId: string;
+}
+
+// @public
+export interface OpenChildPage {
+    // (undocumented)
+    readonly items: readonly OpenChild[];
+    // (undocumented)
+    readonly nextCursor?: string;
+}
 
 // @public
 export function openingNotices(pause: PauseRecord, sent: PauseRecord, recipients: PauseRecipients): readonly PlannedNotice[];
@@ -5086,6 +5106,11 @@ export interface WrittenTree {
 // src/infrastructure/a2a-task.repository.ts - (ae-undocumented) Missing documentation for "A2ATaskRepository".
 // src/infrastructure/a2a-task.repository.ts - (ae-undocumented) Missing documentation for "findById".
 // src/infrastructure/a2a-task.repository.ts - (ae-undocumented) Missing documentation for "findByMessage".
+// src/infrastructure/child-queue-results.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/child-queue-results.ts - (ae-undocumented) Missing documentation for "executionId".
+// src/infrastructure/child-queue-results.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
+// src/infrastructure/child-queue-results.ts - (ae-undocumented) Missing documentation for "items".
+// src/infrastructure/child-queue-results.ts - (ae-undocumented) Missing documentation for "nextCursor".
 // src/infrastructure/cluster-fence-rows.ts - (ae-undocumented) Missing documentation for "database".
 // src/infrastructure/cluster-fence-rows.ts - (ae-undocumented) Missing documentation for "recordSteer".
 // src/infrastructure/cluster-fence-rows.ts - (ae-undocumented) Missing documentation for "pendingSteerOf".

@@ -1,4 +1,5 @@
 import type { StoreDescriptor } from "./execution-lease.repository.js";
+import { isGoneInMemory } from "./in-memory-erasure-late.js";
 import { stepOf } from "./in-memory-step.js";
 import { childQueueProbe, erasing } from "./in-memory-erase.js";
 import { erasedChildQueue } from "./in-memory-erase-child-queue.js";
@@ -13,7 +14,12 @@ import {
 import { ExecutionRecordStatus } from "./execution-record.repository.js";
 import { queueCountsOf } from "./child-queue-order.js";
 import type { ChildClaimEligibility } from "./child-claim.js";
-import type { ChildExecutionEnd, ChildExecutionQueueCounts } from "./child-queue-results.js";
+import type {
+  ChildExecutionEnd,
+  ChildExecutionQueueCounts,
+  OpenChildPage,
+} from "./child-queue-results.js";
+import { byBytes } from "./text-order.js";
 import { activeTenantsIn } from "./in-memory-tenant-queue.js";
 import {
   claimedChildIn,
@@ -117,6 +123,46 @@ export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRe
       return Promise.resolve(false);
     this.database.childQueue.delete(key);
     return Promise.resolve(true);
+  }
+
+  requeueIfClaimed(
+    tenantId: string,
+    executionId: string,
+    claimedAt: Date,
+    queuedAt: Date,
+  ): Promise<boolean> {
+    return stepOf(() => {
+      const key = treeKeyOf(tenantId, executionId);
+      const stored = this.database.childQueue.get(key);
+      if (
+        stored?.status !== ExecutionRecordStatus.Running ||
+        stored.claimedAt?.getTime() !== claimedAt.getTime() ||
+        isGoneInMemory(this.database, stored)
+      )
+        return false;
+      const { Queued } = ExecutionRecordStatus;
+      const unclaimed = { instanceId: undefined, claimedAt: undefined };
+      this.database.childQueue.set(key, { ...stored, status: Queued, queuedAt, ...unclaimed });
+      return true;
+    });
+  }
+
+  findOpen(limit: number, after = ""): Promise<OpenChildPage> {
+    const { Queued, Running } = ExecutionRecordStatus;
+    const open = [...this.database.childQueue]
+      .filter(([, { status }]) => status === Queued || status === Running)
+      .filter(([key]) => byBytes(key, after) > 0)
+      .sort(([first], [second]) => byBytes(first, second));
+    const page = open.slice(0, limit);
+    const last = page.at(-1)?.[0];
+    return Promise.resolve({
+      items: page.map(([, { tenantId, executionId, rootExecutionId }]) => ({
+        tenantId,
+        executionId,
+        rootExecutionId,
+      })),
+      ...(open.length > limit && last !== undefined ? { nextCursor: last } : {}),
+    });
   }
 
   deleteAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<void> {

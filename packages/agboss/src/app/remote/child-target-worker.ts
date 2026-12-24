@@ -1,10 +1,10 @@
 import type { QueuedChildExecution } from "../../infrastructure/child-execution-queue.repository.js";
 import { remoteChildSignals } from "../../flow/runtime/remote/remote-child-signals.js";
 import { childTakeOf, isSameRunningClaim } from "./child-registry.js";
-import { requeuedOf } from "./pre-held.js";
+import { isRootOver } from "./child-watch.js";
 import { executeClaimed } from "./claimed-child-run.js";
 import type { ChildWorkerParts, ChildWorkers } from "./child-workers.js";
-import { requeueIfStillClaimed } from "./look-pacing.js";
+import { requeuedClaim, requeueIfStillClaimed } from "./look-pacing.js";
 
 /**
  * The worker of an isolated fork (#1286b): it claims the one child the process was started for, by
@@ -41,10 +41,12 @@ async function requeueAbandoned(parts: ChildWorkerParts, row: QueuedChildExecuti
   const tree = { tenantId: row.tenantId, rootExecutionId: row.executionId };
   const current = await parts.queue.findByTenantIdAndExecutionId(row.tenantId, row.executionId);
   if (!isSameRunningClaim(current, row)) return;
+  // #1892: put back, it would be forked and stopped again at once, until the sweep removes it
+  if (await isRootOver(parts, current)) return;
   const lease = await parts.leases.tryHold(tree, childTakeOf(parts.queue, current, true));
   if (lease === undefined) return;
   await lease.release();
-  await parts.queue.saveIfAbsent(requeuedOf(current, parts.clock.now()));
+  await requeuedClaim(parts, current);
 }
 
 export function startTargetWorker(

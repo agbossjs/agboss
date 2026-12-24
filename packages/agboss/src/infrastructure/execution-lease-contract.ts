@@ -551,7 +551,8 @@ export abstract class ExecutionLeaseRepository extends WakeDemandLeases {
    * Whether the tree the execution belongs to takes no payload write any more (#1689): erased, or its fence row being or
    * already collected; `undefined` for any other, an id the tenant never claimed included. One read of the rows the payload
    * writers of the same backend check inside their own transaction: what a store without that transaction (files) asks
-   * after its write.
+   * after its write. A holder asks it beside each take, renewal and reclaim of its lease, and an erasure relies on the answer:
+   * read what is written, as the lease itself is, never a replica that may be behind.
    */
   abstract treeGoneOf(execution: ClaimedExecution): Promise<TreeGone | undefined>;
 

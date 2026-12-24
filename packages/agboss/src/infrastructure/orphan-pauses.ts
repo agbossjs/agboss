@@ -4,6 +4,8 @@ import {
   ExecutionRecordStatus,
   type ExecutionRecordRepository,
 } from "./execution-record.repository.js";
+import type { ChildExecutionQueueRepository } from "./child-execution-queue.repository.js";
+import { isEndedStatus } from "./ended-status.js";
 import type { PausedExecutionRepository } from "./paused-execution.repository.js";
 import { PauseStatus } from "./pause-record.js";
 
@@ -38,21 +40,15 @@ export interface OrphanSources {
         readonly list: Pick<ExecutionRecordRepository, "findByStatus">;
       }
     | undefined;
+  /** The children on other instances (#1892): what finds an ended tree that has no open pause. */
+  readonly children?: Pick<ChildExecutionQueueRepository, "findOpen"> | undefined;
   /** Where a tree whose end failed is told (it is looked at again at its next visit), or one only another build can end (`isIncompatible`). */
   readonly report: (text: string, isIncompatible?: boolean) => void;
 }
 
-const ENDED: readonly string[] = [
-  ExecutionRecordStatus.Answered,
-  ExecutionRecordStatus.Failed,
-  ExecutionRecordStatus.Guarded,
-  ExecutionRecordStatus.Stopped,
-  ExecutionRecordStatus.Cancelled,
-];
-const isEnded = (status: string): boolean => ENDED.includes(status);
 const RESTING: string = ExecutionRecordStatus.Paused;
 
-/** A pause's root: what the look reads its record by. */
+/** The root of a pause or a child: what the look reads its record by. */
 interface PauseRoot {
   readonly tenantId: string;
   readonly rootExecutionId: string;
@@ -62,6 +58,10 @@ interface PauseRoot {
 const unclosableOf = ({ rootExecutionId }: PauseRoot, workflow: string): string =>
   `execution ${rootExecutionId} ended with an open pause that this instance cannot close: workflow ${workflow} is not in it. Its record and its lease are kept until an application with that workflow runs on this store`;
 
+/** The same of an ended tree whose children are still in the queue (#1892). */
+const unremovableOf = ({ rootExecutionId }: PauseRoot, workflow: string): string =>
+  `execution ${rootExecutionId} ended with open children that this instance cannot remove: workflow ${workflow} is not in it. Their rows stay until an application with that workflow runs on this store`;
+
 const rootKeyOf = (root: PauseRoot): string => `${root.tenantId}\0${root.rootExecutionId}`;
 
 /** One instance's look: its cursor, and one page of open pauses per call. */
@@ -70,7 +70,16 @@ export class OrphanLook {
   /** Where the look at the `paused` records stopped (#1341c): the record's id, wrapping after the last page. */
   #parkedCursor: string | undefined;
 
+  /** Where the look at the open children stopped (#1892), wrapping after the last page. */
+  #childCursor: string | undefined;
+
   constructor(private readonly sources: OrphanSources) {}
+
+  /** The look at the open pauses, then the one at the open children (#1892), each as `lookSafely` says. */
+  async lookAllSafely(isStopped: () => boolean): Promise<void> {
+    await this.lookSafely(isStopped);
+    await this.lookChildrenSafely(isStopped);
+  }
 
   /** One look; a store that fails is reported, and asked again at the next look. */
   async lookSafely(isStopped: () => boolean): Promise<void> {
@@ -78,6 +87,15 @@ export class OrphanLook {
       await this.look(isStopped);
     } catch (error) {
       this.sources.report(`recovery could not look for orphaned pauses: ${String(error)}`);
+    }
+  }
+
+  /** `lookChildren`; a store that fails is reported, and asked again at the next look. */
+  async lookChildrenSafely(isStopped: () => boolean): Promise<void> {
+    try {
+      await this.lookChildren(isStopped);
+    } catch (error) {
+      this.sources.report(`recovery could not look for orphaned children: ${String(error)}`);
     }
   }
 
@@ -106,6 +124,32 @@ export class OrphanLook {
       if (isStopped()) return;
       try {
         await this.#visit(root, answered.has(key));
+      } catch (error) {
+        const text = `the end of execution ${root.rootExecutionId} could not be finished`;
+        this.sources.report(`${text}: ${String(error)}`);
+      }
+    }
+  }
+
+  /**
+   * One page of the `Queued` and `Running` children (#1892): a tree whose instance died between its root's end and the removal
+   * of its children has no open pause to be found by, and its rows would stay for ever. The end of each ended root among them
+   * is finished under its lease; a root at work, at rest or with no record here is left alone.
+   */
+  async lookChildren(isStopped: () => boolean): Promise<void> {
+    const { children, records, orphans } = this.sources;
+    if (children === undefined) return;
+    const page = await children.findOpen(ORPHAN_PAGE, this.#childCursor);
+    this.#childCursor = page.nextCursor;
+    const roots = new Map(page.items.map((child) => [rootKeyOf(child), child]));
+    for (const root of roots.values()) {
+      if (isStopped()) return;
+      try {
+        const record = await records.findByTenantIdAndRunId(root.tenantId, root.rootExecutionId);
+        if (record === undefined || !isEndedStatus(record.status)) continue;
+        const close = orphans.get(record.workflow);
+        if (close === undefined) this.sources.report(unremovableOf(root, record.workflow), true);
+        await close?.(record);
       } catch (error) {
         const text = `the end of execution ${root.rootExecutionId} could not be finished`;
         this.sources.report(`${text}: ${String(error)}`);
@@ -160,7 +204,7 @@ export class OrphanLook {
     // a root with no record (another application's tree on a shared store) is skipped
     const record = await records.findByTenantIdAndRunId(root.tenantId, root.rootExecutionId);
     if (record === undefined) return;
-    if (isEnded(record.status)) {
+    if (isEndedStatus(record.status)) {
       const close = orphans.get(record.workflow);
       // told once per tree: the sweep's log knows the text again
       if (close === undefined) this.sources.report(unclosableOf(root, record.workflow), true);

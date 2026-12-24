@@ -5,6 +5,7 @@ import type {
   QueuedChildExecution,
 } from "../../infrastructure/child-execution-queue.repository.js";
 import type { Clock } from "../../infrastructure/clock.js";
+import type { ExecutionRecordRepository } from "../../infrastructure/execution-record.repository.js";
 import type { ExecutionTreeRepository } from "../../infrastructure/execution-tree.repository.js";
 import { treeKeyOf } from "../../infrastructure/in-memory-database.js";
 import type { FrameworkLog } from "../../infrastructure/logger.js";
@@ -18,10 +19,10 @@ import { childTakeOf, isSameRunningClaim } from "./child-registry.js";
 import { executeClaimed } from "./claimed-child-run.js";
 import type { QueuedChildParts } from "./queued-child-run.js";
 import { ChildQueueWatch } from "./child-queue-watch.js";
-import { LookPacing, requeueIfStillClaimed } from "./look-pacing.js";
+import { LookPacing, requeuedClaim, requeueIfStillClaimed } from "./look-pacing.js";
 import { orReleased } from "../lease-guard.js";
 import { inNobodysCall } from "./nobodys-call.js";
-import { childGivenBack, isTreeHeld, releasedUnlessUsed, requeuedOf } from "./pre-held.js";
+import { childGivenBack, isTreeStill, releasedUnlessUsed } from "./pre-held.js";
 import type { QueueFairnessWiring } from "./queue-fairness-wiring.js";
 
 /**
@@ -38,6 +39,8 @@ export interface ChildWorkerParts extends QueuedChildParts {
   readonly queue: ChildExecutionQueueRepository;
   readonly leases: ExecutionLeases;
   readonly trees: ExecutionTreeRepository;
+  /** The roots' records: a claimed child stops once its root's is terminal (#1892). */
+  readonly records: Pick<ExecutionRecordRepository, "findByTenantIdAndRunId">;
   readonly clock: Clock;
   readonly log: FrameworkLog;
   readonly capacity?: StepCapacity | undefined;
@@ -213,15 +216,13 @@ class Workers implements ChildWorkers {
         .findByTenantIdAndExecutionId(tenantId, executionId)
         .catch(() => undefined);
       if (!isSameRunningClaim(current, row)) return;
-      // a tree the framework holds (#1763) runs no child: its worker would meet the same hold again at once
-      if (await isTreeHeld(this.parts, current)) return;
+      if (await isTreeStill(this.parts, current)) return;
       const tree = { tenantId, rootExecutionId: executionId };
       const take = childTakeOf(this.parts.queue, current, true);
       const lease = await this.parts.leases.tryHold(tree, take);
       if (lease === undefined) return;
-      const requeued = requeuedOf(current, this.parts.clock.now());
-      // the claim moved on since the take (#520): the lease goes back, never held unused
-      if (!(await orReleased(lease, () => this.parts.queue.saveIfAbsent(requeued)))) {
+      // the claim moved on since the take (#520), or its tree ended: the lease goes back, never held unused
+      if (!(await orReleased(lease, () => requeuedClaim(this.parts, current)))) {
         await lease.release();
         return;
       }

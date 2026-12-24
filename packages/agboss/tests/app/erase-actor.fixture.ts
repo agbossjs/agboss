@@ -80,7 +80,12 @@ const surfaceOf =
       executionHistory: stores.history,
     },
     control: undefined,
-    clock: stores.clock,
+    // a wait moves the clock: nobody else does while a test awaits the request
+    clock: {
+      now: () => stores.clock.now(),
+      monotonicNow: () => stores.clock.monotonicNow(),
+      sleep: (delay) => stores.clock.advance(delay),
+    },
     newJobId: () => `job-${String((jobs += 1))}`,
     keyring: KEY,
     ...over,

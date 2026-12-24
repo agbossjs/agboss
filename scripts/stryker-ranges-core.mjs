@@ -118,6 +118,8 @@ export function sqliteCallsShard() {
       "src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts",
       "src/infrastructure/sqlite/sqlite-child-queue-rows.ts",
       "src/infrastructure/sqlite/sqlite-child-queue-save.ts",
+      // #1892: a claim put back by an update alone, never of a gone tree; the open children, page by page
+      "src/infrastructure/sqlite/sqlite-child-queue-open.ts",
       "src/infrastructure/sqlite/sqlite-isolated-claim.ts",
       // #1555: the wake-up of the queue's waiting claimers — the file's data_version, read at a period
       "src/infrastructure/sqlite/sqlite-child-queue-watch.ts",

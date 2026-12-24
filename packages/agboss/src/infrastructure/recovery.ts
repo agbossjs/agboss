@@ -1,4 +1,4 @@
-import { orphanLookOf, type OrphanLook } from "./orphan-pauses.js";
+import { orphanLookOf, type OrphanLook, type OrphanSources } from "./orphan-pauses.js";
 import type { WakeAnswered, WakeParked } from "../app/answered-wake.js";
 import type { CloseOrphanTree } from "../app/orphan-tree.js";
 import type { RecoverRoot } from "../app/recover-root.js";
@@ -71,6 +71,8 @@ export interface RecoverySources extends RetentionSources {
   readonly workflows: ReadonlyMap<string, RecoverRoot>;
   /** Each workflow's ending of a tree whose end an instance died in (#939); none = no orphan look. */
   readonly orphans?: ReadonlyMap<string, CloseOrphanTree> | undefined;
+  /** The queued children, for the ended trees with no open pause (#1892); absent = no such look. */
+  readonly children?: OrphanSources["children"];
   /** Each workflow's wake of a `paused` root beside an untaken answer (#1187), by bundle. */
   readonly wakes?: ReadonlyMap<string, WakeAnswered> | undefined;
   /** Each workflow's wake of a `paused` root an `app.unpause` died on (#1341c), by bundle. */
@@ -188,7 +190,7 @@ class Sweeper implements RecoverySweep {
     await this.#watchTried();
     while (!this.#stopped.signal.aborted) {
       // the open pauses first: a root it woke (#1187) is `running` for this look's recoveries
-      await this.#orphans?.lookSafely(() => this.#stopped.signal.aborted);
+      await this.#orphans?.lookAllSafely(() => this.#stopped.signal.aborted);
       // the parked roots an unpause died on are looked at only while the store answers: marked
       // `running` now, recovered by the next sweep
       if (await this.#sweepSafely())

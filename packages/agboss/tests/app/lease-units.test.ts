@@ -128,7 +128,13 @@ function storeOf(lease?: object, more: object = {}) {
   return {
     acquire,
     release,
-    repository: { acquire, release, ...more } as never,
+    // no tree of these tests is erased
+    repository: {
+      acquire,
+      release,
+      treeGoneOf: () => Promise.resolve(undefined),
+      ...more,
+    } as never,
   };
 }
 

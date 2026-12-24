@@ -12,7 +12,7 @@ import { testWith } from "../../src/testing/index.js";
 import { execute } from "../helpers/flow.js";
 import { ExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
 import { replyWith } from "../../src/testing/index.js";
-import { hours } from "../../src/units/index.js";
+import { hours, seconds } from "../../src/units/index.js";
 import {
   AnswerDto,
   ApplicationsApplication,
@@ -20,6 +20,7 @@ import {
   Clerk,
   resetEvents,
 } from "./fixtures/run-events.workflow.js";
+import { erasedOn } from "../helpers/erased.js";
 
 const test = testWith(ApplicationsApplication);
 
@@ -42,7 +43,7 @@ describe("#1471: app.eraseData", () => {
     await execute(app, OrderWorkflowStart, { text: "a" }, { threadId: "t-1", ownerId: "u-1" });
     await execute(app, OrderWorkflowStart, { text: "b" }, { threadId: "t-2", ownerId: "u-2" });
 
-    const report = await app.eraseData({ ownerId: "u-1" });
+    const report = await erasedOn(app, { ownerId: "u-1" });
 
     expect(report.status).toBe(EraseStatus.Completed);
     expect(report.trees.total).toBe(1);
@@ -51,10 +52,24 @@ describe("#1471: app.eraseData", () => {
     expect((await turnsOf(app, "t-2")).length).toBe(1);
   });
 
+  test("answers in an application's own test once its clock has moved past the wait", async ({
+    app,
+    clock,
+    mockModel,
+  }) => {
+    mockModel(Clerk).thenReturn(replyWith(AnswerDto, { text: "ok" }));
+    await execute(app, OrderWorkflowStart, { text: "a" }, { threadId: "t-1", ownerId: "u-1" });
+
+    const erasing = app.eraseData({ ownerId: "u-1" });
+    await clock.advance(seconds(31));
+
+    expect((await erasing).status).toBe(EraseStatus.Completed);
+  });
+
   test("an owner's report names what an owner does not select", async ({ app, mockModel }) => {
     mockModel(Clerk).thenReturn(replyWith(AnswerDto, { text: "ok" }));
     await execute(app, OrderWorkflowStart, { text: "a" }, { threadId: "t-1", ownerId: "u-1" });
-    const report = await app.eraseData({ ownerId: "u-1" });
+    const report = await erasedOn(app, { ownerId: "u-1" });
     expect(report.notices.join(" ")).toContain("actor selector");
     expect(report.outOfReach.gitEvalCases.erasedExecutionCount).toBe(1);
     expect(report.outOfReach.gitEvalCases.sampleThreadIds).toStrictEqual(["t-1"]);
@@ -72,7 +87,7 @@ describe("#1471: app.eraseData", () => {
   });
 
   test("an owner nobody knows is a report of zeros, not an error", async ({ app, mockModel }) => {
-    const report = await app.eraseData({ ownerId: "nobody" });
+    const report = await erasedOn(app, { ownerId: "nobody" });
     expect(report.status).toBe(EraseStatus.Completed);
     expect(report.trees.total).toBe(0);
   });
@@ -84,7 +99,7 @@ describe("#1471: app.eraseData", () => {
     );
     await execute(app, OrderWorkflowStart, { text: "a" }, { threadId: "t-1", ownerId: "u-1" });
     await execute(app, OrderWorkflowStart, { text: "b" }, { threadId: "t-2", ownerId: "u-1" });
-    await app.eraseData({ threadId: "t-1" });
+    await erasedOn(app, { threadId: "t-1" });
     expect(await turnsOf(app, "t-1")).toStrictEqual([]);
     expect((await turnsOf(app, "t-2")).length).toBe(1);
   });
@@ -99,7 +114,7 @@ describe("#1471: app.eraseData", () => {
     );
     await execute(app, OrderWorkflowStart, { text: "a" }, { threadId: "t-1", ownerId: "u-1" });
     await execute(app, OrderWorkflowStart, { text: "b" }, { threadId: "t-2", ownerId: "u-2" });
-    await app.eraseData({});
+    await erasedOn(app, {});
     expect(await turnsOf(app, "t-1")).toStrictEqual([]);
     expect(await turnsOf(app, "t-2")).toStrictEqual([]);
     const trees = await app
@@ -114,7 +129,7 @@ describe("#1471: app.eraseData", () => {
       replyWith(AnswerDto, { text: "ok" }),
     );
     await execute(app, OrderWorkflowStart, { text: "a" }, { threadId: "t-1", ownerId: "u-1" });
-    const report = await app.eraseData({ ownerId: "u-1" }, { dryRun: true });
+    const report = await erasedOn(app, { ownerId: "u-1" }, { dryRun: true });
     expect(report.status).toBe(EraseStatus.DryRun);
     expect(report.trees.total).toBe(1);
     expect((await turnsOf(app, "t-1")).length).toBe(1);
@@ -165,7 +180,7 @@ describe("#1471: app.eraseData", () => {
   });
 
   test("a completed request is not called off, and an unknown id is refused", async ({ app }) => {
-    const done = await app.eraseData({ ownerId: "u-9" });
+    const done = await erasedOn(app, { ownerId: "u-9" });
     await expect(app.cancelErasure(done.jobId)).rejects.toMatchObject({
       code: "erasure.cannot-cancel",
     });

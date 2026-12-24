@@ -3,10 +3,8 @@ import type {
   QueuedChildExecution,
 } from "../../infrastructure/child-execution-queue.repository.js";
 import type { Clock } from "../../infrastructure/clock.js";
-import { ExecutionRecordStatus } from "../../infrastructure/execution-record.repository.js";
 import { remoteChildSignals } from "../../flow/runtime/remote/remote-child-signals.js";
 import { leaseReleases } from "../lease-releases.js";
-import { isSameRunningClaim } from "./child-registry.js";
 import { seconds, type Milliseconds } from "../../units/index.js";
 
 /**
@@ -104,20 +102,31 @@ export class LookAgain {
 }
 
 /**
- * Puts a claim whose lease was not free back in the queue — only while the row is still this
- * claim (#520): a child another worker ended, paused or claimed meanwhile, or one whose tree ended,
- * stays as it is. A read that fails puts it back (the queue refuses anything but this claim). The
- * other instances of this process look at once; this worker's own next look is paced.
+ * Puts the claim `row` names back in the queue, as of now; `false` when it is no longer that claim, or its tree ended and
+ * its row is gone. The store does it in one step and never writes a new row (#1892): a child of an ended tree stays gone.
+ */
+export const requeuedClaim = (
+  { queue, clock }: { readonly queue: ChildExecutionQueueRepository; readonly clock: Clock },
+  row: QueuedChildExecution,
+): Promise<boolean> => putBack(queue, row, clock.now());
+
+const putBack = async (
+  queue: ChildExecutionQueueRepository,
+  { tenantId, executionId, claimedAt }: QueuedChildExecution,
+  queuedAt: Date,
+): Promise<boolean> =>
+  claimedAt !== undefined &&
+  (await queue.requeueIfClaimed(tenantId, executionId, claimedAt, queuedAt));
+
+/**
+ * Puts a claim whose lease was not free back in the queue, in the turn it had — only while the row is still
+ * this claim (#520): a child another worker ended, paused or claimed meanwhile, or one whose tree ended,
+ * stays as it is. The other instances of this process look at once; this worker's own next look is paced.
  */
 export async function requeueIfStillClaimed(
   queue: ChildExecutionQueueRepository,
   row: QueuedChildExecution,
   own: () => void,
 ): Promise<void> {
-  const current = await queue
-    .findByTenantIdAndExecutionId(row.tenantId, row.executionId)
-    .catch(() => row);
-  if (!isSameRunningClaim(current, row)) return;
-  await queue.saveIfAbsent({ ...row, status: ExecutionRecordStatus.Queued });
-  remoteChildSignals.queued(own);
+  if (await putBack(queue, row, row.queuedAt)) remoteChildSignals.queued(own);
 }

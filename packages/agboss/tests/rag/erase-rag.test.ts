@@ -59,7 +59,11 @@ function surfaceWith(rags: readonly RagTarget[]): EraseSurface {
     leases,
     stores: {},
     control: undefined,
-    clock: { now: () => clock.now(), sleep: () => Promise.resolve() },
+    clock: {
+      now: () => clock.now(),
+      monotonicNow: () => clock.monotonicNow(),
+      sleep: (delay) => clock.advance(delay),
+    },
     newJobId: () => `job-${String((jobs += 1))}`,
     rags,
   };

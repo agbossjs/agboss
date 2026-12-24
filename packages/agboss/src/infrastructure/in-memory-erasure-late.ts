@@ -15,6 +15,15 @@ export function refusedIfErasedInMemory(
     throw erasedWriteOf(tree, writer);
 }
 
+/** Whether the tree was erased, or is being or was collected: what `refusedIfGoneInMemory` refuses. */
+export function isGoneInMemory(database: InMemoryDatabase, tree: WrittenTree): boolean {
+  const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
+  return (
+    database.treeFences.get(key)?.erasedAt !== undefined ||
+    (database.treeEnds.get(key)?.collectedBy ?? -1) >= COLLECTED
+  );
+}
+
 /**
  * Refuses `writer`'s payload write when the tree was erased — or (#1689 re-review) is being or was collected: the mark is
  * set before the stores are asked whether they hold its data, so a late write never lands unseen behind that answer.
@@ -24,10 +33,5 @@ export function refusedIfGoneInMemory(
   tree: WrittenTree,
   writer: string,
 ): void {
-  refusedIfErasedInMemory(database, tree, writer);
-  if (
-    (database.treeEnds.get(treeKeyOf(tree.tenantId, tree.rootExecutionId))?.collectedBy ?? -1) >=
-    COLLECTED
-  )
-    throw erasedWriteOf(tree, writer);
+  if (isGoneInMemory(database, tree)) throw erasedWriteOf(tree, writer);
 }

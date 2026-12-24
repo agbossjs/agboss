@@ -9,13 +9,7 @@ import type { Clock } from "../infrastructure/clock.js";
 import type { HeldExecutionLease, RenewalCheck } from "./execution-leases.js";
 import { reclaimedOf, reportTake, type LeaseTake, type LeaseTaking } from "./execution-leases.js";
 import { FencedHolders, isHandedOver, type FencedRefusalError } from "./handed-over.js";
-import {
-  EXECUTION_LEASE,
-  keptInBackground,
-  LeaseFence,
-  renewalOf,
-  sentAtOf,
-} from "./lease-fence.js";
+import { keptInBackground, LeaseFence, reclaimOf, renewalOf, sentAtOf } from "./lease-fence.js";
 import { ExecutionLeaseLostError, leaseTakenWhileYieldedError, scopeKeyOf } from "./lease-lost.js";
 import { heldAtRelease, heldWhileYieldsRun } from "./lease-lost.js";
 import { Abandonment } from "./lease-abandon.js";
@@ -242,9 +236,7 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
     const sentAt = sentAtOf(this.clock);
     const next = await this.#turns.run(async () => {
       // unanswered, it hands over (#928): its token is never trusted, so it expires
-      const reclaimed = await leaseScope(this, () =>
-        this.repository.reclaim(held, EXECUTION_LEASE),
-      );
+      const reclaimed = await leaseScope(this, () => reclaimOf(this.repository, held));
       // in the turn, so the next renewal renews the reclaimed lease; a failed one changes nothing
       this.#current = reclaimed ?? this.#current;
       return reclaimed;

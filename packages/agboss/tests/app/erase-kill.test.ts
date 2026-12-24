@@ -72,9 +72,11 @@ describe("#1471 AC4: an erasure killed in the middle is finished by the recovery
     const saved = JSON.parse(killed?.state ?? "{}") as { stores: Record<string, unknown> };
     // the stores before the hung one had saved their progress
     expect(Object.keys(saved.stores)).toStrictEqual(["pausedExecutions", "records"]);
-    // the dead runner's lease is over (what a minute does)
+    // what a minute does: the dead runner's lease is over, and the marks of its trees are a minute old
     const database = new DatabaseSync(file());
-    database.exec("UPDATE agboss_erasure_jobs SET lease_until = 0");
+    database.exec(
+      "UPDATE agboss_erasure_jobs SET lease_until = 0, state = json_set(state, '$.markedAt', json_extract(state, '$.markedAt') - 60000)",
+    );
     database.close();
 
     process.env.AGBOSS_SQLITE_TEST_PATH = file();

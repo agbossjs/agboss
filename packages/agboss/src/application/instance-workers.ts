@@ -126,6 +126,7 @@ export function childWorkersOf(
       queue: infrastructure.childQueue,
       leases: leasesOf(parts, fairness?.isWaitMarked === true),
       trees: infrastructure.executionTrees,
+      records: infrastructure.records,
       clock: infrastructure.clock,
       log,
       capacity: parts.stepSlots,

@@ -156,6 +156,10 @@ async function run(
 ): Promise<CommandOutcome> {
   const { tenantId, key } = selection;
   const manifest = manifestOf(context);
+  if (selection.subcommand !== "actor" && !flagOption(context.values, "dry-run"))
+    context.say(
+      "an erasure that reaches an execution answers 30 s after it marked the last one: once no instance can hold a lease of one",
+    );
   try {
     const report = await app
       .eraseData(

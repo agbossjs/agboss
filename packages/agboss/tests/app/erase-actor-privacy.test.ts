@@ -85,7 +85,11 @@ describe("#1471 H1: the log of the file is clean before an erasure completes (SQ
     reader.prepare("SELECT COUNT(*) FROM pauses").get();
     try {
       // the pauses between the tries are not waited for: the reader stays
-      const clock = { now: () => sqlite.clock.now(), sleep: () => Promise.resolve() };
+      const clock = {
+        now: () => sqlite.clock.now(),
+        monotonicNow: () => sqlite.clock.monotonicNow(),
+        sleep: () => Promise.resolve(),
+      };
       const report = await eraseActor(sqlite, { tenantId: "acme", actorId: ACTOR }, undefined, {
         clock,
       });

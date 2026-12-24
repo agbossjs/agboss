@@ -8,6 +8,7 @@ import { CHILD_EXECUTION_QUEUE_DATA_MAP } from "../service-data-maps.js";
 import { childOf, dateOf, DepthRow } from "./sqlite-child-queue-rows.js";
 import { isolatedClaimOf, queuedIsolatedOf } from "./sqlite-isolated-claim.js";
 import { savedChildOf } from "./sqlite-child-queue-save.js";
+import { openPageOf, requeuedClaimOf } from "./sqlite-child-queue-open.js";
 import { Injectable } from "../../components/decorators.js";
 import { ApplicationContext } from "../../flow/context/application-context.js";
 import { Clock, lazyLoad, RUNTIME_CLOCK } from "../clock.js";
@@ -16,6 +17,7 @@ import {
   type ChildExecutionEnd,
   type ChildExecutionQueueCounts,
   type ChildExecutionQueueWatch,
+  type OpenChildPage,
   type QueuedChildExecution,
 } from "../child-execution-queue.repository.js";
 import type { ChildClaimEligibility } from "../child-claim.js";
@@ -148,6 +150,23 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
       )
       .run(tenantId, executionId, ExecutionRecordStatus.Queued);
     return Promise.resolve(Number(changes) === 1);
+  }
+
+  requeueIfClaimed(
+    tenantId: string,
+    executionId: string,
+    claimedAt: Date,
+    queuedAt: Date,
+  ): Promise<boolean> {
+    const claim = { tenantId, executionId, claimedAt, queuedAt };
+    const { connection } = this;
+    return stepOf(() =>
+      connection.transaction((): boolean => requeuedClaimOf(connection.database, claim)),
+    );
+  }
+
+  findOpen(limit: number, after?: string): Promise<OpenChildPage> {
+    return stepOf(() => openPageOf(this.connection.database, limit, after));
   }
 
   deleteAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<void> {

@@ -5,6 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, vi } from "vitest";
 import { EraseStatus } from "../../src/app/erase-types.js";
+import { ExecutionLeaseLostError } from "../../src/index.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { ExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
 import { ExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
@@ -24,6 +25,8 @@ import {
   seen,
   Start,
 } from "./fixtures/run-context.workflow.js";
+import { erasedOn, erasedWhileAtWork } from "../helpers/erased.js";
+import { until } from "../helpers/until.js";
 
 sqliteFilePerTest();
 beforeEach(resetSeen);
@@ -36,9 +39,13 @@ const LATE = { text: "late personal text" };
 
 /** The owner's erasure, which gives up on a start that cannot answer its cancel. */
 async function erasedOwner(app: TestApp): Promise<void> {
-  const report = await app.eraseData(OWNER, { undoDrainTimeout: ms(0), abandonUndo: true });
+  const report = await erasedOn(app, OWNER, { undoDrainTimeout: ms(0), abandonUndo: true });
   expect(report.status).toBe(EraseStatus.Completed);
 }
+
+/** The same erasure at the point where everything is erased and it waits for the holders: a write goes on before its own timeout. */
+const erasedAtWork = (app: TestApp) =>
+  erasedWhileAtWork(app, OWNER, { undoDrainTimeout: ms(0), abandonUndo: true });
 
 /** A new request of the owner opened the thread again: what the late start would write has a thread to land on. */
 const reopened = (app: TestApp, threadId: string): Promise<string> =>
@@ -46,20 +53,25 @@ const reopened = (app: TestApp, threadId: string): Promise<string> =>
     .resolve(ExecutionRecordRepository)
     .createThread({ workflow: WORKFLOW, tenantId: TENANT, threadId, ...OWNER });
 
-/** The start stalls once at `method` of the record store; the erasure completes; then it goes on. What the stalled write gave. */
+/** The start stalls once at `method` of the record store; `meanwhile` erases; then it goes on. What the stalled write gave, or was refused with. */
 function stalledAt(
   app: TestApp,
   method: "createThread" | "append",
   meanwhile: (given: unknown) => Promise<void>,
-): unknown[] {
+): unknown[] & { readonly refusals: unknown[] } {
   const records = app.resolve(ExecutionRecordRepository);
   const original = (Reflect.get(records, method) as (...args: unknown[]) => unknown).bind(records);
-  const written: unknown[] = [];
+  const written = Object.assign([] as unknown[], { refusals: [] as unknown[] });
   vi.spyOn(records, method).mockImplementationOnce(async (...args: unknown[]) => {
     await meanwhile(args[0]);
-    const value = await original(...args);
-    written.push(value);
-    return value as never;
+    try {
+      const value = await original(...args);
+      written.push(value);
+      return value as never;
+    } catch (error) {
+      written.refusals.push(error);
+      throw error;
+    }
   });
   return written;
 }
@@ -93,13 +105,17 @@ describe.each(applications)("#1471: a start that goes on after its erasure (%s)"
     }) => {
       mockModel(Clerk).thenReturnAlways(replyWith(ReceiptDto, { text: "Done." }));
       await app.ready();
-      const threads = stalledAt(app, "createThread", () => erasedOwner(app));
+      let erasure: Awaited<ReturnType<typeof erasedAtWork>> | undefined;
+      const threads = stalledAt(app, "createThread", async () => {
+        erasure = await erasedAtWork(app);
+      });
 
       await expect(execute(app, Start, LATE, options)).rejects.toBeInstanceOf(
         ExecutionError.Erased,
       );
+      expect((await erasure?.completed())?.status).toBe(EraseStatus.Completed);
 
-      expect(threads).toEqual([]);
+      expect(threads).toHaveLength(0);
       expect(await keptOf(app, ["th"])).toEqual([]);
       expect(seen.payments).toHaveLength(0);
     });
@@ -116,14 +132,18 @@ describe.each(applications)("#1471: a start that goes on after its erasure (%s)"
       await app.ready();
       if (!isNew) await execute(app, Start, { text: "before" }, { ...OWNER, threadId: "th" });
       const payments = seen.payments.length;
-      stalledAt(app, "append", async () => {
+      const written = stalledAt(app, "append", async () => {
         await erasedOwner(app);
         await reopened(app, "th");
       });
 
+      // stalled for longer than its lease: the caller hears that, and the store refuses the write itself
       await expect(execute(app, Start, LATE, { ...OWNER, threadId: "th" })).rejects.toBeInstanceOf(
-        ExecutionError.Erased,
+        ExecutionLeaseLostError,
       );
+      await until(() => written.refusals.length > 0, "the late write is refused");
+      expect(written.refusals[0]).toBeInstanceOf(ExecutionError.Erased);
+      expect(written).toHaveLength(0);
 
       expect(await keptOf(app, ["th"])).toEqual([]);
       expect(seen.payments).toHaveLength(payments);
@@ -144,20 +164,26 @@ describe.each(applications)("#1471: a start that goes on after its erasure (%s)"
       await app.ready();
       const records = app.resolve(ExecutionRecordRepository);
       const again: unknown[][] = [];
+      let erasure: Awaited<ReturnType<typeof erasedAtWork>> | undefined;
       let threadId = "";
       stalledAt(app, "append", async (turn) => {
         threadId = (turn as { readonly threadId: string }).threadId;
         await records.deleteIdleThreads(new Map([[WORKFLOW, new Date("2999-01-01")]]), () =>
           Promise.resolve(true),
         );
-        again.push(stalledAt(app, "createThread", () => erasedOwner(app)));
+        again.push(
+          stalledAt(app, "createThread", async () => {
+            erasure = await erasedAtWork(app);
+          }),
+        );
       });
 
       await expect(execute(app, Start, LATE, options)).rejects.toBeInstanceOf(
         ExecutionError.Erased,
       );
+      expect((await erasure?.completed())?.status).toBe(EraseStatus.Completed);
 
-      expect(again).toEqual([[]]);
+      expect(again.map((made) => made.length)).toEqual([0]);
       expect(await records.hasThread(WORKFLOW, TENANT, threadId)).toBe(false);
       expect(await records.threadOwner(WORKFLOW, TENANT, threadId)).toBeUndefined();
       expect(await keptOf(app, [threadId])).toEqual([]);

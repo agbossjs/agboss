@@ -264,6 +264,9 @@ class Control implements ExecutionControl {
   }
 }
 
+/** What a call sleeps once it marked a tree: its holders stop within a lease (`erase-holders.ts`). */
+const HOLDERS_STOP = Array.from({ length: 30 }, () => 1000);
+
 /** A clock a test steps by its sleeps. */
 const steppedClock = () => {
   let at = 1_000_000;
@@ -275,6 +278,7 @@ const steppedClock = () => {
     },
     clock: {
       now: () => new Date(at),
+      monotonicNow: () => at,
       sleep: (delay: Milliseconds) => {
         sleeps.push(delay);
         at += delay;
@@ -359,7 +363,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       expect(report.trees).toStrictEqual({ total: 2, cancelled: 2, notSelected: 0 });
       expect(report.unfinishedUndo).toStrictEqual([]);
       expect(report.stores).toStrictEqual({ first: reportOf(stored(5)) });
-      expect(sleeps).toStrictEqual([1000, 1000]);
+      expect(sleeps).toStrictEqual([1000, 1000, ...HOLDERS_STOP]);
       const bound = { endsWithin: seconds(1), onLateFailure: expect.any(Function) };
       expect(control.cancelled).toStrictEqual([
         {
@@ -471,8 +475,9 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
         for (const id of ["a", "b", "c"]) control.overAfter.set(id, 0);
         const { asked, heal } = failingAt(backend, "b");
         const store = new Counting(1);
+        const { clock, step } = steppedClock();
         const surface = backend.surface({
-          ...{ control, clock: steppedClock().clock, stores: { store }, newJobId: () => "one-bad" },
+          ...{ control, clock, stores: { store }, newJobId: () => "one-bad" },
         });
 
         const refused: unknown = await eraseDataIn(surface, { ownerId: "u-1" }).catch(
@@ -496,6 +501,11 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
 
         heal();
         await backend.clock.advance(minutes(2));
+        // erased at this look, and completed by one a minute later: its holders have stopped by then
+        expect(await swept(surface)).toBe(0);
+        expect(store.calls).toBe(1);
+        expect((await erasureStatusIn(surface, "one-bad"))?.status).toBe(EraseStatus.Running);
+        step(minutes(1));
         expect(await swept(surface)).toBe(1);
         expect(store.calls).toBe(1);
         expect((await erasureStatusIn(surface, "one-bad"))?.status).toBe(EraseStatus.Completed);
@@ -551,7 +561,8 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
         );
         if (failures === 1) expect((await asked).status).toBe(EraseStatus.Completed);
         else await expect(asked).rejects.toBeInstanceOf(ErasureTreesFailedError);
-        expect(sleeps).toHaveLength(failures === 1 ? 1 : 3);
+        // one look more and the lease of the holders, or the whole drain
+        expect(sleeps).toHaveLength(failures === 1 ? 1 + HOLDERS_STOP.length : 3);
       }
     });
 
@@ -818,6 +829,36 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       const done = await erasureStatusIn(backend.surface(), job?.jobId ?? "");
       expect(done?.status).toBe(EraseStatus.Completed);
       expect(kb.deleted).toHaveLength(1);
+    });
+
+    it("a request that meets an unreadable record keeps when its trees were marked: the retry completes with the same time", async () => {
+      const backend = make();
+      await seedTrees(backend, { "run-1": "u-1" });
+      const files = new Counting(
+        1,
+        new StoreError.UnreadableRecord({ record: "file", ids: "key files/a", fields: "(the text)" }),
+      );
+      const rows = new Counting(2);
+      const marked = backend.clock.now().getTime();
+
+      await expect(
+        eraseDataIn(backend.surface({ stores: { files, rows } }), {}),
+      ).rejects.toBeInstanceOf(StoreError.UnreadableRecord);
+
+      const [job] = await backend.leases.unfinishedErasures(10);
+      const saved = progressOf(job?.state ?? "");
+      expect(Object.keys(saved.stores)).toStrictEqual(["rows"]);
+      expect(saved.markedAt).toBe(marked);
+
+      await backend.clock.advance(minutes(2));
+      const stores = { files: new Counting(1), rows };
+      expect(await swept(backend.surface({ stores }))).toBe(1);
+
+      const jobId = job?.jobId ?? "";
+      expect((await erasureStatusIn(backend.surface(), jobId))?.status).toBe(EraseStatus.Completed);
+      expect(rows.calls).toBe(1);
+      const done = (await backend.leases.erasureJobOf(jobId))?.state ?? "";
+      expect(progressOf(done).markedAt).toBe(marked);
     });
 
     it.each([undefined, null])(
@@ -1275,7 +1316,12 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       expect(store.calls).toBe(0);
       await backend.clock.advance(seconds(61));
       step(seconds(61));
+      // erased at this look, and completed by one a minute later
+      expect(await swept(surface)).toBe(0);
+      expect(store.calls).toBe(1);
+      step(minutes(1));
       expect(await swept(surface)).toBe(1);
+      expect(store.calls).toBe(1);
       expect(sleeps).toStrictEqual([]);
       const report = await erasureStatusIn(backend.surface(), "job-abandon");
       expect(report?.status).toBe(EraseStatus.Completed);
@@ -1483,7 +1529,10 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       );
       await backend.clock.advance(minutes(2));
       const before = control.cancelled.length;
-      expect(await swept(surface, { failed: new Map(), onFailure: () => undefined })).toBe(1);
+      // this look marks the new tree, and one a minute later completes
+      expect(await swept(surface)).toBe(0);
+      await backend.clock.advance(minutes(2));
+      expect(await swept(surface)).toBe(1);
       expect(control.cancelled).toHaveLength(before);
       expect(docs.deleted).toHaveLength(1);
     });

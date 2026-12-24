@@ -71,6 +71,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
         // a cancel that fails is asked for again after a wait: an instance that is gone never wakes from it
         const clock = {
           now: () => backend.clock.now(),
+          monotonicNow: () => backend.clock.monotonicNow(),
           sleep: () => Promise.reject(new Error("the instance died")),
         };
         await expect(
@@ -78,6 +79,9 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
         ).rejects.toThrow("the instance died");
         const [job] = await backend.leases.unfinishedErasures(5);
         expect(job?.status).toBe("blocked");
+        await backend.clock.advance("61s");
+        // this look marks and erases, and one a minute later completes
+        expect(await swept(backend.surface())).toBe(0);
         await backend.clock.advance("61s");
         expect(await swept(backend.surface())).toBe(1);
         expect(await backend.leases.unfinishedErasures(5)).toStrictEqual([]);

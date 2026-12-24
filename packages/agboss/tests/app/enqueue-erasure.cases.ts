@@ -7,6 +7,7 @@ import { collectedTreesOf } from "./support/collected-trees.js";
 import { Searcher, SearchStart, seen, ShortlistDto } from "./fixtures/run-input.workflow.js";
 import { ExecutionRole } from "../../src/app/execution-role.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
+import { erasedOn, erasedWhileAtWork } from "../helpers/erased.js";
 
 /**
  * #1614 AC4: `app.eraseData` and the durable root queue. Phase 1 withdraws the queued roots of the scope — by tenant, owner or
@@ -79,7 +80,7 @@ export function enqueueErasureCases(makeTest: () => TestAPI<WorkflowFixtures>): 
         const records = api.resolve(ExecutionRecordRepository);
         const ended = vi.spyOn(records, "completeIfStatus");
 
-        const report = await api.eraseData(scope.selection(gone.threadId));
+        const report = await erasedOn(api, scope.selection(gone.threadId));
 
         expect(report.status).toBe("completed");
         expect(report.unfinishedUndo).toEqual([]);
@@ -117,7 +118,7 @@ export function enqueueErasureCases(makeTest: () => TestAPI<WorkflowFixtures>): 
         idempotencyKey: "gdpr:key",
       });
 
-      await api.eraseData({ ownerId: "owner-gone" });
+      await erasedOn(api, { ownerId: "owner-gone" });
 
       const queue = api.resolve(RootExecutionQueueRepository);
       expect(await queue.findByTenantIdAndExecutionId("default", root.executionId)).toMatchObject({
@@ -187,7 +188,8 @@ export function enqueueErasureCases(makeTest: () => TestAPI<WorkflowFixtures>): 
       await worker.ready();
       await poll(() => frozen).toBe(true);
 
-      const report = await api.eraseData(
+      const report = await erasedOn(
+        api,
         { ownerId: "owner-gone" },
         { undoDrainTimeout: ms(0), abandonUndo: true },
       );
@@ -235,11 +237,11 @@ export function enqueueErasureCases(makeTest: () => TestAPI<WorkflowFixtures>): 
           );
         await poll(() => frozen).toBe(true);
 
-        const report = await api.eraseData({ ownerId: "owner-gone" });
-        expect(report.status).toBe("completed");
+        const erasure = await erasedWhileAtWork(api, { ownerId: "owner-gone" });
         release();
 
         const refusal = await enqueued;
+        expect((await erasure.completed()).status).toBe("completed");
         expect(refusal).toBeInstanceOf(ExecutionError.Erased);
         expect(
           await records.threadOwner("job-search-workflow", "default", "t-late"),
@@ -284,7 +286,8 @@ export function enqueueErasureCases(makeTest: () => TestAPI<WorkflowFixtures>): 
       await worker.ready();
       await poll(() => frozen).toBe(true);
 
-      const report = await api.eraseData(
+      const report = await erasedOn(
+        api,
         { ownerId: "owner-gone" },
         { undoDrainTimeout: ms(0), abandonUndo: true },
       );

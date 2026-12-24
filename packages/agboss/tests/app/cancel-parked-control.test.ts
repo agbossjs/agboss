@@ -50,6 +50,7 @@ function failingLate(late: Error) {
   let slept = 0;
   const clock = {
     now: () => new Date(1_000_000 + slept),
+    monotonicNow: () => slept,
     sleep: (delay: Milliseconds) => {
       slept += delay;
       return Promise.resolve();

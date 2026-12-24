@@ -84,6 +84,8 @@ export type {
   ChildExecutionEnd,
   ChildExecutionQueueCounts,
   ChildExecutionQueueWatch,
+  OpenChild,
+  OpenChildPage,
   ChildExecutionRecord,
   ChildLaunchRecord,
   CompensationEntry,

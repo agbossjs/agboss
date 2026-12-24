@@ -19,7 +19,7 @@ import { settle } from "./fixtures/fence-takeover.js";
 const { IsolatedWorker } = ChildPlacement;
 
 /** The process of `parent`, at work, and its child `child`, claimed by a process of its own; `childLease` answers for that child's lease. */
-async function rigOf(childLease: () => Promise<unknown>) {
+async function rigOf(childLease: () => Promise<unknown>, rootStatus = "running") {
   const clock = new VirtualClock();
   const queue = new InMemoryChildExecutionQueueRepository(
     clock,
@@ -41,6 +41,7 @@ async function rigOf(childLease: () => Promise<unknown>) {
     clock,
     log: SILENT_LOG,
     interruption: new AbortController().signal,
+    records: { findByTenantIdAndRunId: () => Promise.resolve({ status: rootStatus }) },
     leases: {
       tryHold: ({ rootExecutionId }: { rootExecutionId: string }) =>
         rootExecutionId === "child" ? childLease() : ended,
@@ -93,6 +94,26 @@ describe("#1286: a started process waits for a child whose worker died", () => {
     expect(await rig.statusOfChild()).toBe(ExecutionRecordStatus.Running);
     await rig.end();
   });
+
+  it.each([
+    ["failed", ExecutionRecordStatus.Running, 0],
+    ["paused", ExecutionRecordStatus.Queued, 1],
+  ])(
+    "#1892 the root is %s: the child is %s after its parent's look, its lease asked for %i times",
+    async (rootStatus, status, times) => {
+      let asked = 0;
+      const rig = await rigOf(() => {
+        asked += 1;
+        return Promise.resolve({ release: () => Promise.resolve() });
+      }, rootStatus);
+
+      await rig.running();
+
+      expect(await rig.statusOfChild()).toBe(status);
+      expect(asked).toBe(times);
+      await rig.end();
+    },
+  );
 
   it("the child ended meanwhile: its lease is not asked for", async () => {
     let asked = 0;

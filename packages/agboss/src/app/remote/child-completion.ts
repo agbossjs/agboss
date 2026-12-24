@@ -4,6 +4,7 @@ import type { HeldExecutionLease } from "../execution-leases.js";
 import { inPassOf } from "../../flow/runtime/outside-step.js";
 import { leaseScope } from "../lease-scope.js";
 import type { AnnouncedPass } from "./child-end-event.js";
+import { isLeftToSweep } from "./child-watch.js";
 import { runQueuedChild, type QueuedChildParts } from "./queued-child-run.js";
 
 /** A child's pass and whether its completion won the queue row. */
@@ -29,6 +30,8 @@ export async function completedChild(
       runQueuedChild(parts, row, lease, signal),
     );
     if (pass === undefined) return undefined;
+    // its root ended and nobody removed its row (#1892): an ended row would hide the tree from the sweep
+    if (isLeftToSweep(signal)) return { pass, done: false };
     const done = await parts.queue.completeByTenantIdAndExecutionId(
       tenantId,
       executionId,

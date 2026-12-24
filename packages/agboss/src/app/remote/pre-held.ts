@@ -2,9 +2,9 @@ import type {
   ChildExecutionQueueRepository,
   QueuedChildExecution,
 } from "../../infrastructure/child-execution-queue.repository.js";
-import { ExecutionRecordStatus } from "../../infrastructure/execution-record.repository.js";
 import type { FrameworkLog } from "../../infrastructure/logger.js";
 import type { ExecutionLeases, HeldExecutionLease } from "../execution-leases.js";
+import { isRootOver, type ChildWatchParts } from "./child-watch.js";
 import { requeueIfStillClaimed } from "./look-pacing.js";
 
 /**
@@ -22,24 +22,21 @@ export async function releasedUnlessUsed(
   await lease.release();
 }
 
-/** Whether the framework holds the child's tree (#1763); a store that does not answer says no, the child's worker meets the hold itself. */
-export async function isTreeHeld(
-  { leases }: { readonly leases: Pick<ExecutionLeases, "pauseOf"> },
-  { tenantId, rootExecutionId }: QueuedChildExecution,
+/**
+ * Whether a child of the tree is not to be put back in the queue: the framework holds the tree (#1763) or its root ended (#1892),
+ * and its worker would meet the same again at once. A store that does not answer says no, the child's worker meets it itself.
+ */
+export async function isTreeStill(
+  parts: {
+    readonly leases: Pick<ExecutionLeases, "pauseOf">;
+    readonly records: ChildWatchParts["records"];
+  },
+  row: QueuedChildExecution,
 ): Promise<boolean> {
-  const marks = await leases.pauseOf({ tenantId, rootExecutionId }).catch(() => undefined);
-  return marks?.hold !== undefined;
+  const { tenantId, rootExecutionId } = row;
+  const marks = await parts.leases.pauseOf({ tenantId, rootExecutionId }).catch(() => undefined);
+  return marks?.hold !== undefined || (await isRootOver(parts, row));
 }
-
-/** The row of a running child a reclaim puts back in the queue: queued, as of `queuedAt`. */
-export const requeuedOf = (
-  current: QueuedChildExecution,
-  queuedAt: Date,
-): QueuedChildExecution => ({
-  ...current,
-  status: ExecutionRecordStatus.Queued,
-  queuedAt,
-});
 
 /** A child claimed while its workers were being stopped (#1865) goes back to the queue, never begun; one that cannot is left to a later look. */
 export async function childGivenBack(

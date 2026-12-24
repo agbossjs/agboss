@@ -24,6 +24,7 @@ import type { Clock } from "../infrastructure/clock.js";
 import { seconds, type Milliseconds } from "../units/index.js";
 import type { FrameLease } from "../flow/context/frame.js";
 import { HeldLease } from "./held-lease.js";
+import { acquiredUnlessErased, freeNow, givenBack } from "./lease-erased.js";
 import { EXECUTION_LEASE, sentAtOf } from "./lease-fence.js";
 import type { MarkedRows } from "./waiting-mark.js";
 import { leaseReleases } from "./lease-releases.js";
@@ -98,11 +99,11 @@ export type RenewalCheck = () => Promise<void>;
 export interface ExecutionLeases extends TreeMarkOps {
   /**
    * The tree's lease: at once when free, else once its holder releases it or its lease expires;
-   * `signal` (the caller's) ends the wait with its reason. A lease that was removed after the
-   * tree ended (#1876) is never free again: `ExecutionError.AlreadyTerminal`, at once.
+   * `signal` (the caller's) ends the wait with its reason, and a tree that is erased with `ExecutionError.Erased`. A lease
+   * that was removed after the tree ended (#1876) is never free again: `ExecutionError.AlreadyTerminal`, at once.
    */
   hold(tree: ExecutionTree, signal?: AbortSignal, take?: LeaseTake): Promise<HeldExecutionLease>;
-  /** The tree's lease when it is free now (recovery, #265 S30); `undefined` while another holds it. */
+  /** The tree's lease when it is free now (recovery, #265 S30); `undefined` while another holds it, or once the tree is erased. */
   tryHold(tree: ExecutionTree, take?: LeaseTake): Promise<HeldExecutionLease | undefined>;
   /**
    * The tree's cancel is durable on the lease store's backend (#909): from now on every fencing
@@ -145,7 +146,7 @@ export function executionLeasesOf(
   const take = (tree: ExecutionTree, why?: LeaseTake): Promise<HeldExecutionLease | undefined> =>
     takeLease(taking, tree, why);
   return {
-    tryHold: take,
+    tryHold: (tree, why) => freeNow(take(tree, why)),
     ...leaseMarksOf(repository),
     hold: async (tree, signal, why) => {
       const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
@@ -174,12 +175,11 @@ async function takeLease(
   const { repository, clock, events } = taking;
   if (await isOver(take)) return undefined;
   const sentAt = sentAtOf(clock);
-  const initial = await repository.acquire(tree.tenantId, tree.rootExecutionId, EXECUTION_LEASE);
+  const initial = await acquiredUnlessErased(repository, tree, EXECUTION_LEASE);
   if (initial === undefined) return undefined;
   // the work ended while the store was asked (#520): the lease goes back unused, nothing recorded
   if (await isOver(take)) {
-    await repository.release(initial).catch((): undefined => undefined);
-    leaseReleases.notify(treeKeyOf(tree.tenantId, tree.rootExecutionId));
+    await givenBack(repository, tree, initial);
     return undefined;
   }
   const held = new HeldLease(taking, tree, initial, { sentAt, take });

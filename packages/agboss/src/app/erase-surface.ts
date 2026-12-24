@@ -34,7 +34,7 @@ export interface EraseSurface {
   readonly runsJobs?: boolean | undefined;
   /** The application's knowledge bases (`@Rag`): erased by their scope (#1471). */
   readonly rags?: readonly RagTarget[] | undefined;
-  readonly clock: Pick<Clock, "now" | "sleep">;
+  readonly clock: Pick<Clock, "now" | "monotonicNow" | "sleep">;
   /** Told of the end of a tree that failed after the request went on without it (#1863): the recovery sweep's, for the log. */
   readonly onLateFailure?: ((text: string) => void) | undefined;
   readonly newJobId: () => string;

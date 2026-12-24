@@ -4,10 +4,18 @@ import type {
   ChildExecutionEnd,
   ChildExecutionQueueCounts,
   ChildExecutionQueueWatch,
+  OpenChild,
+  OpenChildPage,
 } from "./child-queue-results.js";
 import type { ChildDemandCounts, DemandQuery } from "./wake-demand.js";
 
-export type { ChildExecutionEnd, ChildExecutionQueueCounts, ChildExecutionQueueWatch };
+export type {
+  ChildExecutionEnd,
+  ChildExecutionQueueCounts,
+  ChildExecutionQueueWatch,
+  OpenChild,
+  OpenChildPage,
+};
 export type { QueueClaimFairness, QueuedChildExecution };
 import type { QueuedChildExecution } from "./queued-child-execution.js";
 
@@ -96,6 +104,30 @@ export abstract class ChildExecutionQueueRepository {
     tenantId: string,
     executionId: string,
   ): Promise<boolean>;
+  /**
+   * Puts a claimed child back in the queue as of `queuedAt` — one conditional update of the row that is still `Running` with
+   * this `claimedAt`, its run, placement and build kept (#1892). `false`, and nothing written, for any other row and for none:
+   * never an insert or an upsert, so a child whose tree ended and whose row was removed — before the call or during it — does
+   * not come back. `claimedAt` is the time as this store returned it, compared to the millisecond: a store that keeps finer
+   * times must still match its own answer. Of two instances that put one claim back at once exactly one gets `true`.
+   * A child of a tree that `saveIfAbsent` refuses (its fence row has `erased_at`, or it was collected) stays as it is too:
+   * `false`, checked in the transaction of the update, never `ExecutionError.Erased`.
+   */
+  abstract requeueIfClaimed(
+    tenantId: string,
+    executionId: string,
+    claimedAt: Date,
+    queuedAt: Date,
+  ): Promise<boolean>;
+  /**
+   * The `Queued` and `Running` children of every tenant and tree, at most `limit`, after the cursor `after` of the page before
+   * (#1892): what the recovery sweep finds a child of an ended tree by. A read of the ids alone: a child's run is neither read
+   * nor decoded, so a row this instance cannot open stops no page. The order is by tenant, then id, stable and total. The
+   * cursor is the store's own, opaque to its caller; it goes on when the row it was built from is gone. A child that stays
+   * open for the whole pass is seen exactly once; one queued or removed between two pages may be seen or not. No
+   * `nextCursor` on the last page, also when exactly `limit` children were left.
+   */
+  abstract findOpen(limit: number, after?: string): Promise<OpenChildPage>;
   /** Removes every queued child of a tree (its root ended). */
   abstract deleteAllByTenantIdAndRootExecutionId(
     tenantId: string,

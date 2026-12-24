@@ -8,6 +8,7 @@ import { erasedFencedOf } from "../../src/app/cancel-fenced.js";
 import { CANCEL_REQUEST_KEY } from "../../src/app/interrupt-requests.js";
 import { eraseDataIn } from "../../src/app/erase-data.js";
 import { EraseStatus } from "../../src/app/erase-types.js";
+import { EXECUTION_LEASE } from "../../src/app/lease-fence.js";
 import {
   DurableExecutionStatus,
   ExecutionCancelOutcome,
@@ -33,6 +34,7 @@ import {
   resetSeen,
   Start,
 } from "./fixtures/run-context.workflow.js";
+import { erasedOn } from "../helpers/erased.js";
 
 sqliteFilePerTest();
 beforeEach(resetSeen);
@@ -103,7 +105,7 @@ describe("a tree the SQLite store cannot mark", () => {
     expect((await records.findByTenantIdAndRunId("default", "b"))?.task).toBe("task");
 
     database.exec("DROP TRIGGER bad");
-    const report = await app.eraseData({ ownerId: "ann" });
+    const report = await erasedOn(app, { ownerId: "ann" });
     expect(report).toMatchObject({
       status: EraseStatus.Completed,
       trees: { total: 1 },
@@ -135,7 +137,7 @@ describe.each(APPS)("an application's own stores (%s)", (_name, test) => {
       return done;
     });
 
-    expect((await app.eraseData({ ownerId: "ann" })).status).toBe(EraseStatus.Completed);
+    expect((await erasedOn(app, { ownerId: "ann" })).status).toBe(EraseStatus.Completed);
   });
 
   test("a store that refuses the cancel's tree key as erased, the fence row still there, is no failure", async ({
@@ -160,7 +162,7 @@ describe.each(APPS)("an application's own stores (%s)", (_name, test) => {
       );
     });
 
-    const report = await app.eraseData({ ownerId: "ann" });
+    const report = await erasedOn(app, { ownerId: "ann" });
 
     expect(refused).toHaveLength(1);
     // the drain and the mark still follow: the tree is erased, not left out
@@ -193,7 +195,7 @@ describe.each(APPS)("an application's own stores (%s)", (_name, test) => {
     expect(status).toMatchObject({ status: EraseStatus.Running, unfinishedUndo: ["b"] });
 
     marking.mockRestore();
-    const report = await app.eraseData({ ownerId: "ann" });
+    const report = await erasedOn(app, { ownerId: "ann" });
     // marked now: the final report does not name it any more
     expect(report).toMatchObject({
       jobId: job?.jobId,
@@ -223,6 +225,7 @@ function losing(lost: number) {
   };
   const clock = {
     now: () => new Date(1_000_000 + slept),
+    monotonicNow: () => slept,
     sleep: (delay: Milliseconds) => {
       slept += delay;
       return Promise.resolve();
@@ -259,7 +262,8 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
           unfinishedUndo: [],
           trees: { total: 1, cancelled: 1 },
         });
-        expect(told()).toStrictEqual({ calls: 2, slept: 1000 });
+        // and the lease its holders have
+        expect(told()).toStrictEqual({ calls: 2, slept: 1000 + EXECUTION_LEASE });
       },
     );
 
@@ -281,7 +285,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
         { undoDrainTimeout, abandonUndo: true },
       );
       expect(report).toMatchObject({ status: EraseStatus.Completed, unfinishedUndo: ["live"] });
-      expect(told()).toStrictEqual({ calls: 8, slept: 6000 });
+      expect(told()).toStrictEqual({ calls: 8, slept: 6000 + EXECUTION_LEASE });
     });
   },
 );

@@ -3,11 +3,11 @@
  * fails fails the execution where it was called. Two instances on one SQLite file; the clock is the test's.
  */
 import { beforeEach, describe, expect, vi } from "vitest";
-import { ApplicationContext } from "../../src/index.js";
+import { ApplicationContext, ExecutionRecordRepository } from "../../src/index.js";
 import { ChildExecutionQueueRepository } from "../../src/infrastructure/child-execution-queue.repository.js";
 import { testWith, type TestApp } from "../../src/testing/index.js";
 import type { VirtualClock } from "../../src/testing/clock.js";
-import { seconds } from "../../src/units/index.js";
+import { seconds, type Milliseconds } from "../../src/units/index.js";
 import { execute } from "../helpers/flow.js";
 import { until } from "../helpers/until.js";
 import { sqliteFilePerTest } from "../infrastructure/sqlite/fixtures/sqlite.workflow.js";
@@ -22,7 +22,11 @@ const { application, starts } = undoApplicationOf("two", "none", true);
 const test = testWith(application, { storage: "listed", instances: 2 });
 
 /** Runs the queued child on the second instance for the first, cancelled once its charge was made: how the call ended. */
-async function cancelledFar(apps: readonly TestApp[], clock: VirtualClock): Promise<unknown> {
+async function cancelledFar(
+  apps: readonly TestApp[],
+  clock: VirtualClock,
+  step: Milliseconds = seconds(10),
+): Promise<unknown> {
   const [first, second] = apps;
   if (first === undefined || second === undefined) throw new Error("the test runs two instances");
   await second.ready();
@@ -39,7 +43,7 @@ async function cancelledFar(apps: readonly TestApp[], clock: VirtualClock): Prom
     (error: unknown) => (ended = error),
   );
   await until(async () => {
-    await clock.advance(seconds(10));
+    await clock.advance(step);
     return ended !== undefined;
   }, "the cancelled call to end");
   await call;
@@ -65,5 +69,30 @@ describe("the undo of a child that ran on another instance", () => {
       code: "execution.compensation-failed",
       failures: [{ compensated: { component: { name: "charge-action" } } }],
     });
+  });
+
+  test("#1892: the root's record is not terminal while the undo runs, so no look of the child's watch cuts it", async ({
+    apps,
+    clock,
+  }) => {
+    const seen: (string | undefined)[] = [];
+    const statusNow = async (): Promise<void> => {
+      const root = await apps[0]
+        ?.resolve(ExecutionRecordRepository)
+        .findByTenantIdAndRunId(TREE.tenantId, TREE.rootExecutionId);
+      seen.push(root?.status);
+    };
+    outbound.beforeRefund = async () => {
+      await statusNow();
+      // a look of a watch (every 10 s) passes while the undo is at work
+      await clock.sleep(seconds(12));
+      await statusNow();
+    };
+
+    // second by second: one jump over the 12 s would reach the undo's own deadline (15 s) with them
+    expect(await cancelledFar(apps, clock, seconds(1))).toBe("cancelled");
+
+    expect(seen).toEqual(["running", "running"]);
+    expect(outbound.sent).toEqual(["charge", "refund"]);
   });
 });

@@ -28,6 +28,7 @@ import {
   optionsText,
 } from "./erase-options.js";
 import { draining } from "./erase-drain.js";
+import { holdersStopped } from "./erase-holders.js";
 import { erasing } from "./erase-phases.js";
 import { ErasureError } from "./erase-scope.js";
 import { duringChange, withinChange } from "../core/made-change.js";
@@ -102,7 +103,13 @@ async function jobRun(
       { jobId: job.jobId, status: EraseStatus.BlockedByUndo },
       { progress: blocked.progress, census: found, kept },
     );
-  const progress = await erasing(surface, job, scope, blocked.progress);
+  const { progress, marked } = await erasing(surface, job, scope, blocked.progress);
+  if (!(await holdersStopped(surface, job, { progress, marked, isLook })))
+    return reported(
+      scope,
+      { jobId: job.jobId, status: EraseStatus.Running },
+      { progress, census: found, kept },
+    );
   const report = withResidue(
     reported(
       scope,

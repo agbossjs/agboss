@@ -103,7 +103,7 @@ export const QUEUE_BUILD_RACE_CASES: readonly ContractCase<ChildExecutionQueueRe
       const claimed = await first.claimFirstByStatusQueuedOrderByDepthDesc(allow(2, ["h2", ENTRY]));
       expect(claimed?.claimedAt).toBeDefined();
 
-      // the claimer crashed mid-run: a live worker queues the same claim again, as `requeuedOf` does
+      // the claimer crashed mid-run: a live worker queues the same claim again
       expect(
         await second.saveIfAbsent(
           built("c-1", {

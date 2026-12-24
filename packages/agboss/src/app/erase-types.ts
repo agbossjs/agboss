@@ -177,6 +177,9 @@ export interface EraseCommands {
    * (`undoDrainTimeout`), marks each tree erased (irreversible: no instance writes for it afterwards) and then
    * every store executes its data map. A crash is finished by calling it again (or the recovery sweep) and
    * returns the same report. An unknown owner returns a report of zeros. The report says what is out of reach.
+   * A request that marked a tree answers no earlier than one lease (30 s) after its last mark, whatever its options: once no
+   * instance can hold a lease of an erased tree. A body that already runs and ignores `executionContext.signal` is not
+   * waited for. A request that reaches no tree, an actor's and a dry run do not wait.
    */
   eraseData(selection: EraseSelection, options?: EraseOptions): Promise<EraseReport>;
 
