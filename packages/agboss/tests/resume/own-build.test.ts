@@ -1,12 +1,8 @@
 import { asFixture } from "../helpers/as-fixture.js";
 import type { StartedBuild } from "../../src/manifest/build-status.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  buildDepsOf,
-  OwnBuild,
-  RANK_REFRESH_EVERY,
-  UNREGISTERED_BUILD,
-} from "../../src/app/own-build.js";
+import { buildDepsOf } from "../../src/app/build-deps.js";
+import { OwnBuild, RANK_REFRESH_EVERY, UNREGISTERED_BUILD } from "../../src/app/own-build.js";
 import {
   DEFAULT_HEARTBEAT_INTERVAL as HEARTBEAT_EVERY,
   DEFAULT_LIVENESS_TTL as LIVENESS_TTL,
