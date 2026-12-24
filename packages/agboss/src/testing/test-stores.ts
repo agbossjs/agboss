@@ -5,6 +5,7 @@ import { isolatedChildrenOf } from "../application/isolated-worker-rules.js";
 import { depsOf } from "../components/container/container.js";
 import { tokenName, type Class, type ServiceEntry, type Token } from "../components/injection.js";
 import { infrastructureContractOf } from "../infrastructure/contracts.js";
+import { isModelProviderClass } from "../models/model-provider.decorator.js";
 import { STORAGE_SETTINGS_TOKENS } from "../storage/settings.js";
 import { TestSetupError } from "./errors.js";
 import {
@@ -59,7 +60,13 @@ function assertReplaceable(
   replaced: ReadonlyMap<Class, Class>,
   ways: string,
 ): void {
-  const used = usedComponentsOf(assembled);
+  const used = new Set([
+    ...usedComponentsOf(assembled),
+    // its guardrails, judges, interceptors and channels too; no model provider: a test calls no model of its own
+    ...assembled.workflows
+      .flatMap((one) => one.components ?? [])
+      .filter((cls) => !isModelProviderClass(cls)),
+  ]);
   for (const by of new Set([...used, ...reachedBy([...used], replaced)]))
     for (const dep of replaced.has(by) ? [] : depsOf(by)) {
       const served = isReplaced(replaced, dep) ? undefined : behind.get(dep);

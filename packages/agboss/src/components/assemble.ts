@@ -212,7 +212,7 @@ export async function workflowOf(
     config,
     graph,
     maxSteps: maxStepsOf(workflow, graph, owner),
-    ...containerPartsOf(bundle),
+    ...containerPartsOf(bundle, components),
     ...policies.assembled,
     ...channelPartsOf(bundle, tools, modules),
     ...workflowModelPartsOf(

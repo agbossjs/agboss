@@ -6,6 +6,11 @@ import type { ExecutionOutput } from "../../src/app/types.js";
 import { InjectionToken, provide, type Class, type Token } from "../../src/components/injection.js";
 import {
   Action,
+  Agent,
+  inline,
+  Tool,
+  ToolCallDecision,
+  ToolInterceptor,
   ChildPlacement,
   Injectable,
   Port,
@@ -20,6 +25,7 @@ import { InMemoryFileRepository } from "../../src/infrastructure/in-memory-file.
 import { SqliteConnection } from "../../src/infrastructure/sqlite/sqlite-connection.js";
 import { databaseStorageOf } from "../../src/storage/storage-decorators.js";
 import { TestEnvironment, type TestWithOptions } from "../../src/testing/environment.js";
+import { TestModelProvider } from "../../src/testing/test-model-provider.js";
 import { TestSetupError } from "../../src/testing/errors.js";
 import {
   fuzzWorkflowPaths,
@@ -177,6 +183,20 @@ async function built(application: Class, options: TestWithOptions = {}) {
   }
 }
 
+@Tool({
+  name: "look-tool",
+  description: "Looks",
+  effect: "read-only",
+  input: StampDto,
+  output: StampDto,
+  timeout: seconds(5),
+})
+class LookTool {
+  execute(input: StampDto): StampDto {
+    return input;
+  }
+}
+
 /** A workflow whose step injects `dep`, with a start of its own. */
 function workflowInjecting(dep: Token): Class {
   @Action({
@@ -315,6 +335,49 @@ describe("a store listed in providers", () => {
       /ArchiveOrderAction injects SqliteConnection.*services: \[Fake\].*storage: "listed"/su,
     );
     await expect(TestEnvironment.of(application, { storage: "listed" })).resolves.toBeDefined();
+  });
+
+  it("so is one that only a tool interceptor injects: it is constructed as the steps are", async () => {
+    @ToolInterceptor({
+      name: "audit-tool-interceptor",
+      description: "Keeps every call",
+      deps: [SqliteConnection],
+    })
+    class AuditInterceptor {
+      constructor(readonly connection: SqliteConnection) {}
+      beforeAnyTool(): ToolCallDecision {
+        return ToolCallDecision.allow();
+      }
+    }
+    @Agent({
+      name: "answer-agent",
+      description: "Answers",
+      model: "test/model",
+      prompt: inline("Answer."),
+      input: { order: StampDto },
+      output: StampDto,
+      tools: [LookTool],
+      toolInterceptors: [AuditInterceptor],
+    })
+    class AnswerAgent {}
+    @Workflow({
+      name: "answer-workflow",
+      version: "1.0.0",
+      defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(5) } },
+      runTtl: days(7),
+      historyTtl: Ttl.Forever,
+      flow: [onStart(StampWorkflowStart).toAgent(AnswerAgent).toFinish(StampedWorkflowFinish)],
+    })
+    class AnswerWorkflow {}
+    const application = applicationOf({
+      workflows: [AnswerWorkflow],
+      modelProvider: TestModelProvider,
+      storage: ProductionStorage,
+    });
+
+    await expect(TestEnvironment.of(application)).rejects.toThrow(
+      /AuditInterceptor injects SqliteConnection.*storage: "listed"/su,
+    );
   });
 
   it("an isolated child runs in a process of its own, on the listed database: refused by name", async () => {
