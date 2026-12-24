@@ -1,4 +1,12 @@
-import { chmodSync, existsSync, mkdtempSync, readdirSync, statSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -129,11 +137,11 @@ describe("a process that opens its storages for reading", () => {
     connection.onDestroy();
   });
 
-  it("a write-ahead log whose pages are all in the file already is not emptied by the open", () => {
+  it("beside an open writer, a write-ahead log whose pages are all in the file is not emptied by the open", () => {
     const path = join(folder(), "a.db");
     release();
     const writer = new SqliteConnection(databaseAt(path));
-    // every page is copied, so an emptied log is the one write SQLite would still let a read-only connection do
+    // every page is copied: beside an open writer SQLite lets even a read-only connection empty the log then
     writer.ensureSchema("notes", NOTES);
     writer.database.exec("PRAGMA wal_checkpoint(PASSIVE)");
     release = openStoragesForReading();
@@ -145,6 +153,33 @@ describe("a process that opens its storages for reading", () => {
 
     expect(log()).toBe(before);
     writer.onDestroy();
+  });
+
+  it.each([
+    ["still to be copied", ""],
+    ["all copied", "PRAGMA wal_checkpoint(PASSIVE)"],
+  ])("a killed writer's log, its pages %s, is read and left as it is", (_pages, checkpoint) => {
+    const path = join(folder(), "a.db");
+    release();
+    const writer = new SqliteConnection(databaseAt(path));
+    writer.ensureSchema("notes", NOTES);
+    writer.database.exec("INSERT INTO notes VALUES ('n-1')");
+    writer.database.exec(checkpoint);
+    // what a kill leaves: the file and its log as they are now, no connection closed
+    const left = join(folder(), "a.db");
+    for (const part of ["", "-wal"]) copyFileSync(path + part, left + part);
+    writer.onDestroy();
+    release = openStoragesForReading();
+    const bytes = () => ["", "-wal"].map((part) => readFileSync(left + part));
+    const before = bytes();
+    expect(before[1]?.length).toBeGreaterThan(0);
+
+    const connection = new SqliteConnection(databaseAt(left));
+    const rows = connection.database.prepare("SELECT id FROM notes").all();
+    connection.onDestroy();
+
+    expect(rows).toEqual([{ id: "n-1" }]);
+    expect(bytes()).toEqual(before);
   });
 
   it("leaves SQLite's own two files beside a file nobody has open, and the next writer removes them", () => {
