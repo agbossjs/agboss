@@ -445,6 +445,14 @@ another owner's thread (`ExecutionError.ThreadOwnerMismatch`). The held commands
 the `actor` too; a cancel of a held thread is then the operator's, whatever its owner.
 `agboss threads <cancel|stop|pause|unpause> --actor <id> [--org <id>] [--any-owner]` passes them ([CLI](CLI)).
 
+**From a step of the same execution (#1857).** A step may end or pause the execution it runs in: `app.stop`, `app.cancel`
+and `app.pause` leave a mark that the execution obeys. It cannot lift its own pause: `app.unpause`, and `app.steer` with
+`unpause: true`, throw `PauseError.OwnExecution` (`pause.own-execution`) and change nothing, also when the step belongs to
+a child and names the thread of its root. Call them from outside the execution, as an operator does (the
+CLI, your own endpoint). A step that does not catch the error fails, as with any other. The caller is known only within the step's own
+process: a step that reaches the application over HTTP or a queue counts as an operator, and must not wait there for its
+own pause to be lifted.
+
 ## `app.watchExecution(rootExecutionId, { tenantId, ownerId, afterSequence, view, follow, signal })` (#1613)
 
 An execution tree's events — the text a model streams, its tool calls, steps, pauses, lease takeovers, the end — as an

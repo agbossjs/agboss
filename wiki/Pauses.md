@@ -1887,6 +1887,8 @@ export function steerResearch(app: App, threadId: string): Promise<SteerOutput> 
   (`ExecutionError.Erased`); a tree an erasure blocks (`ErasureInProgressError`).
 - **`unpause: true`** lifts an operator's pause only after the directive is durable, through `app.unpause` (the call returns
   once the tree rests or ends, `unpaused: true`); a thread not frozen from outside is left as it is (`unpaused: false`).
+  A step cannot ask it for the execution it runs in: `PauseError.OwnExecution`, no directive recorded
+  ([App](App#appcancelthreadid--tenantid-ownerid-)).
 
 On the command line: `agboss steer <threadId> "<instruction>" --actor <id> [--agent <name>] [--unpause]` ([CLI](CLI)).
 Every outcome is told to observers ([Observability](Observability#operator-directives-1529)).
