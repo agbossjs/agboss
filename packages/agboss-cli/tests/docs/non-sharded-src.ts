@@ -237,6 +237,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/cli/cli-codes-gate-eval.ts",
       "src/cli/cli-codes-holdout.ts",
       "src/cli/cli-codes-inspect.ts",
+      "src/cli/cli-codes-db.ts",
       "src/cli/cli-codes-operator.ts",
       "src/cli/cli-codes-erase.ts",
       "src/cli/cli-codes-other.ts",
