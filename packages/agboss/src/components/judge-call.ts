@@ -1,6 +1,6 @@
-import { assertOutsideRunOnce } from "../app/idempotency-scope.js";
+import { callRefusedInRunOnce } from "../app/idempotency-scope.js";
 import { ConfigError } from "../core/error-families/config-errors.js";
-import { AsyncLocalStorage } from "node:async_hooks";
+import { StepLocal } from "../core/step-local.js";
 import type { ModelMessage } from "../models/messages.js";
 import type { AnswersOfRequest, AskedDecision } from "../llm/features/feature-request.js";
 import type { JudgeChatModel, JudgeDecisionModel } from "./judge-decorators.js";
@@ -28,7 +28,7 @@ export interface JudgeModelCalls {
  * model; the injected `JudgeChatModel` / `JudgeDecisionModel` sends every call to it. One per async context, so judges of
  * parallel agents never mix.
  */
-const judging = new AsyncLocalStorage<JudgeModelCalls>();
+const judging = new StepLocal<JudgeModelCalls>();
 
 /**
  * Runs one judge's `judge()` — sync or async — with its model as the current judge model. A sync
@@ -53,21 +53,18 @@ export class LiveJudgeModel implements JudgeChatModel, JudgeDecisionModel {
   }
 
   invoke(input: string | readonly ModelMessage[]): Promise<string> {
-    return this.outsideRunOnce("invoke", this.current("invoke"), (model) => model.invoke(input));
+    const model = this.current("invoke");
+    return callRefusedInRunOnce(this.callName("invoke"), () => model.invoke(input));
   }
 
   decide<const R extends AskedDecision>(request: R): Promise<AnswersOfRequest<R>> {
-    return this.outsideRunOnce("decide", this.current("decide"), (model) => model.decide(request));
+    const model = this.current("decide");
+    return callRefusedInRunOnce(this.callName("decide"), () => model.decide(request));
   }
 
-  /** The call, refused inside a `runOnce` before anything of it is read or sent (#1317). */
-  private async outsideRunOnce<TAnswer>(
-    member: string,
-    model: JudgeModelCalls,
-    call: (model: JudgeModelCalls) => Promise<TAnswer>,
-  ): Promise<TAnswer> {
-    assertOutsideRunOnce(`the ${member} of ${this.consumer}'s model`);
-    return call(model);
+  /** The call as its refusal inside a `runOnce` names it (#1317). */
+  private callName(member: string): string {
+    return `the ${member} of ${this.consumer}'s model`;
   }
 
   private current(member: string): JudgeModelCalls {

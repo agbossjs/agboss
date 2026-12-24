@@ -49,9 +49,26 @@ describe("#1492 recordedOnStore", () => {
         AT,
         NO_RECIPIENTS,
         seenOf(pauseOf("p1")),
+        undefined,
       );
       expect(resolveOnPoll).not.toHaveBeenCalled();
     }
+  });
+
+  it("an answer the workers continue the tree with tells the store so (#1614)", async () => {
+    const { pauses, resolve } = store();
+
+    await recordedOnStore(pauses, { ...write(PauseResolution.Replied), isForWorkers: true });
+
+    expect(resolve).toHaveBeenCalledWith(
+      "default",
+      "p1",
+      APPROVED_BY_MANAGER,
+      AT,
+      NO_RECIPIENTS,
+      seenOf(pauseOf("p1")),
+      true,
+    );
   });
 
   it("a poll's answer is the claim-fenced write under the token of its claim, over the pause as it was seen, never the resolve — with who gave it (#1520)", async () => {

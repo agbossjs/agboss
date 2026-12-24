@@ -134,7 +134,7 @@ two → `[di.ambiguous-implementation]`. A service that needs one injects the co
 | `RateLimitRepository`           | concurrency slots as leases (`acquire(key, maxSlots, lease)`, `renew`, `release`) — the model providers' limits (#266)                                                                                                                                                                                                                                                                                                                        | in memory        |
 | `ExecutionHistoryRepository`    | each root execution's history, masked, only with `@Application({ retention: { executionRecords } })` (#401, [Execution history](Execution-history))                                                                                                                                                                                                                                                                                           | in memory        |
 | `ExecutionStreamRepository`     | the stream of events of each execution tree, one gapless sequence per tree, read by `app.watchExecution` from any cursor on any instance (`appendBatch`, `readAfter`, `deleteExpired`, optional `watchTree`, #1613)                                                                                                                                                                                                                           | in memory        |
-| `ScheduleRepository` | the `@Schedule`s of the application and the slots that fired: one instance at a time evaluates a schedule (`declare`, `claimDue`, `reserveFire`, `commitEvaluation`, `holdReservation`, #1615) | in memory |
+| `ScheduleRepository`            | the `@Schedule`s of the application and the slots that fired: one instance at a time evaluates a schedule (`declare`, `claimDue`, `reserveFire`, `commitEvaluation`, `holdReservation`, #1615)                                                                                                                                                                                                                                                | in memory        |
 | `ChildExecutionQueueRepository` | the children launched with `ChildPlacement.AnyWorker`, claimed by any instance (#333, [Several instances](Several-instances#children-on-any-instance-333))                                                                                                                                                                                                                                                                                    | in memory        |
 
 **Ids** (#313) are infrastructure too, like the `Clock`: the `IdGenerator` contract —
@@ -445,6 +445,31 @@ the thread must still exist in the tenant (`ExecutionError.UnknownThread`). An `
 another owner's thread (`ExecutionError.ThreadOwnerMismatch`). The held commands (`app.liftHold`, `app.cancelHeld`) take
 the `actor` too; a cancel of a held thread is then the operator's, whatever its owner.
 `agboss threads <cancel|stop|pause|unpause> --actor <id> [--org <id>] [--any-owner]` passes them ([CLI](CLI)).
+
+**From a step of the same execution (#1857).** A step may end or pause the execution it runs in: `app.stop`,
+`app.cancel` and `app.pause` leave a mark that the execution obeys. It cannot lift its own pause: `app.unpause`, and
+`app.steer` with `unpause: true`, throw `PauseError.OwnExecution` (`pause.own-execution`) and change nothing, also when the
+step belongs to a child and names the thread of its root. Call them from outside the execution, as an operator does (the
+CLI, your own endpoint). A step that does not catch the error fails, as with any other. The same holds for an observer's
+hook that the execution waits for, and for a step of a separate execution that this one called for, while the calling step
+is still open: the lift could wait in a circle. Work that an ended step left behind, such as a timer that lifts the pause
+later, is an outside caller. The caller is known only within its own process: a step that reaches the application over HTTP
+or a queue counts as an outside caller too, and must not wait there for its own pause to be lifted.
+
+**From a step or an observer's hook, about another execution (#1894).** A call does what it does from outside every step: `app.unpause`,
+`app.resume`, `app.execute` and the others start the other execution on its own, with its own checkpoints, lease and
+cost, and the calling step goes on with the answer. What holds for the whole call still holds: inside a dry run the
+other execution is a dry run too. A call the step awaits still counts in the step's own timeout, and with
+`maxConcurrentSteps` the other execution's steps need slots of their own while the calling step holds its slot.
+
+**Inside `Idempotency.runOnce` (#1894).** Inside `runOnce` only the effect's own write and reads of the same database belong to the transaction. A call that leaves the
+process, counts a spend, or starts or moves an execution is refused there with `IdempotencyError.ExternalCallInTransaction`
+(`idempotency.external-call-in-transaction`) on every store, before anything is sent or changed, and whatever is configured.
+Make it before or after `runOnce`.
+([the whole rule](Core-Execution-Context-And-Observers)). For the application that is each call that starts or moves an
+execution (`app.execute`, `app.resume`, `app.unpause`, `app.cancel`, `app.eraseData` and the like): the transaction covers none
+of what another execution does, so make the call after `runOnce`, or in a step of its own. This includes `app.enqueue`, which is **not an outbox**: the root is not queued in the caller's transaction. Enqueue
+after `runOnce`, with an `idempotencyKey`, so that a repeated call queues one root. Calls that only read are not refused.
 
 ## `app.watchExecution(rootExecutionId, { tenantId, ownerId, afterSequence, view, follow, signal })` (#1613)
 

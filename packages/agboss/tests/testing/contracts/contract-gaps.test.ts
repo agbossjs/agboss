@@ -9,7 +9,7 @@
  */
 import { beforeAll, describe, expect, it } from "vitest";
 import { PING_CASE } from "../../../src/testing/contracts/define.js";
-import { namesOf, runContractFixtures, type FixtureRun } from "./fixture-runs.js";
+import { isRolloutCase, namesOf, runContractFixtures, type FixtureRun } from "./fixture-runs.js";
 
 const LEASE = "lease-check-then-write.contract-fixture.ts";
 const EFFECTS = "fencing-unlocked-check.contract-fixture.ts";
@@ -22,6 +22,10 @@ const HAND_OVER =
 
 const EXPIRY =
   "#959: the lease running out and taken while its holder's write runs: the take waits for the write, or the write is refused — never the take of the expired lease during the work and the write landing after it";
+
+/** What a fixture of one secret fails beside its rollout's cases. */
+const failedOf = (file: string): readonly string[] =>
+  namesOf(run, file, "fail").filter((name) => !isRolloutCase(name));
 
 let run: FixtureRun;
 
@@ -47,12 +51,12 @@ describe("#695: the missing races bite", () => {
   });
 
   it("a fenced effect whose lease check takes no lock fails the hand-over during its write, and passes the zombie's race", () => {
-    expect(namesOf(run, EFFECTS, "fail")).toEqual([HAND_OVER, EXPIRY]);
+    expect(failedOf(EFFECTS)).toEqual([HAND_OVER, EXPIRY]);
     expect(namesOf(run, EFFECTS, "pass")).toContain(ZOMBIE_RACE);
   });
 
   it("#959 AC2: an open write that holds off a release but not the take of an expired lease fails the expiry case, and passes the release one", () => {
-    expect(namesOf(run, RELEASE_ONLY, "fail")).toEqual([EXPIRY]);
+    expect(failedOf(RELEASE_ONLY)).toEqual([EXPIRY]);
     expect(namesOf(run, RELEASE_ONLY, "pass")).toEqual(
       expect.arrayContaining([HAND_OVER, ZOMBIE_RACE, PING_CASE]),
     );

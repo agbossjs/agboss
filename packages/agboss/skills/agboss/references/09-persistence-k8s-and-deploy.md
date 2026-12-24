@@ -385,8 +385,9 @@ Autoscaling.
 - **The idempotent write (#500).** For rows in the store's own database, one call does the fencing and
   the deduplication: inject `Idempotency` (#890, never a store's class) and call
   `runOnce({ name: "charge", ttl: hours(24), execute: () => repository.write(…) })` — nothing in `execute` leaves the
-  process: `sendOnce`, a model, `McpServerClient`, `A2AClient`, `Files` and a `@Rag`'s `search` throw
-  `IdempotencyError.ExternalCallInTransaction` there (#1317), so call them before and pass the result in — on the
+  process, counts a spend, or starts or moves an execution: `sendOnce`, a model, `McpServerClient`, `A2AClient`, `Files`, a
+  `@Rag`'s `search`, `SpendRecorder` (#1317) and `app.execute`, `app.enqueue`, `app.resume` and the like (#1894) throw
+  `IdempotencyError.ExternalCallInTransaction` there, so call them before and pass the result in, or after it — on the
   application's database storage (the SQLite one, a networked one, or the in-memory default) — the lease,
   the scope's mark and the step's key checked in the write's transaction, which your repository joins
   (`sqliteConnection.requireTransaction()`; `execute` gets no transaction argument and is synchronous); a replay gets the stored result, a zombie `ExecutionError.Fenced`.

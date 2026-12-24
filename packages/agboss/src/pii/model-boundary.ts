@@ -1,4 +1,4 @@
-import { AsyncLocalStorage } from "node:async_hooks";
+import { StepLocal } from "../core/step-local.js";
 import { AIMessage, type BaseMessage, type MessageContent } from "../langchain-adapter/messages.js";
 import type { UsageRecord } from "../finops/usage.js";
 import { keepingSpend } from "../finops/report-to-frame.js";
@@ -201,7 +201,7 @@ export function modelReadingMaskOf(
  * model on its behalf — its context-mode retrievals, its tool calls — and read where the call is
  * made (the reranking, loaded lazily), so no signature of a public contract carries it.
  */
-const currentReading = new AsyncLocalStorage<ModelReadingMask | typeof NO_POLICIES>();
+const currentReading = new StepLocal<ModelReadingMask | typeof NO_POLICIES>();
 
 /** A reading whose policies are none (#1713): an agent that excluded them all — never "no reading". */
 const NO_POLICIES = Symbol("no PII policies");

@@ -526,16 +526,20 @@ export class ChargeOrderAction {
 }
 ```
 
-Nothing in `execute` may leave the process: the transaction, with its database lock, would be held across the
-network, and a store may run `execute` again (MongoDB repeats a transient failure), so the call too. Inside it
+Inside `runOnce` only the effect's own write and reads of the same database belong to the transaction. A call that leaves the
+process, counts a spend, or starts or moves an execution is refused there with `IdempotencyError.ExternalCallInTransaction`
+(`idempotency.external-call-in-transaction`) on every store, before anything is sent or changed, and whatever is configured.
+Make it before or after `runOnce`.
+Otherwise the transaction, with its database lock, would be held across the
+network, and a store may run `execute` again (MongoDB repeats a transient failure), so the call too. Refused are
 `sendOnce`, `McpServerClient.call`, `A2AClient`, `Files.save` and `Files.read`, a `@Rag`'s `search`, every model
-call (`JudgeChatModel`, `ArbiterChatModel`, `DecisionModel`, `Embeddings`) and `SpendRecorder.record` throw
-`IdempotencyError.ExternalCallInTransaction` before anything is sent, and the effect is rolled back (#1317). The rule
+call (`JudgeChatModel`, `ArbiterChatModel`, `DecisionModel`, `Embeddings`), `SpendRecorder.record` (#1317) and every call of
+the application that starts or moves an execution ([App](App), #1894); the refusal rolls the effect back. The rule
 is the service's, not the configuration's: it holds as well for files on the local disk or in memory, a SQLite index,
 an MCP tool that only reads and a cached answer. Otherwise the code would pass its tests and hold the lock in
 production, where the files are on object storage. `Files.fromUrl` only names an address, so it is allowed. Do such
 work before `runOnce` and use its result inside; a call that must happen once goes through `sendOnce`. A client of
-your own is not seen by this check: state its `effect` (`"writes-external"`), and an `idempotent` step that calls it
+your own is not seen by this check, nor is a store you inject directly, such as a `FileRepository` past `Files`: for a client, state its `effect` (`"writes-external"`), and an `idempotent` step that calls it
 there is refused ([ADR-0041](ADR-0041-A-write-is-checked-twice)).
 
 The call's `maxResultSize` bounds a stored result (default

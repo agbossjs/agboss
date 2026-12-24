@@ -6,21 +6,19 @@
 import { describe, expect, it } from "vitest";
 import { IdempotencyError } from "../../src/core/error-families/effect-errors.js";
 import { LiveSpendRecorder } from "../../src/components/spend-recorder.js";
-import { inRunOnce, outsideRunOnce, runOnceNameOf } from "../../src/app/idempotency-scope.js";
+import { inRunOnce, runOnceNameOf } from "../../src/app/idempotency-scope.js";
 import { OutboundRecovery } from "../../src/index.js";
 import { hours, seconds } from "../../src/units/index.js";
 import { outboundFrame, rejectionOf } from "../helpers/outbound-frame.js";
 
 describe("#1317c: the scope of a runOnce", () => {
-  it("is open while the work runs, closed once it settled, and cleared by outsideRunOnce", async () => {
+  it("is open while the work runs, closed once it settled", async () => {
     expect(runOnceNameOf()).toBeUndefined();
     let inside: string | undefined;
-    let cleared: string | undefined = "not run";
     let left: Promise<string | undefined> = Promise.resolve(undefined);
 
     await inRunOnce("charge", async () => {
       inside = runOnceNameOf();
-      cleared = outsideRunOnce(() => runOnceNameOf());
       // a promise the work leaves running reads the scope after it ended
       left = new Promise((resolve) =>
         setImmediate(() => {
@@ -31,7 +29,6 @@ describe("#1317c: the scope of a runOnce", () => {
     });
 
     expect(inside).toBe("charge");
-    expect(cleared).toBeUndefined();
     expect(await left).toBeUndefined();
     expect(runOnceNameOf()).toBeUndefined();
   });

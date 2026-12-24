@@ -9,6 +9,7 @@ import type { SteerSeam } from "../graph/agent-loop/steer-seam.js";
 import { assertMayUnpause } from "./role-refusal.js";
 import type { CancelThreadParts } from "./cancel-thread.js";
 import { maskedOperatorReason } from "./interrupt-requests.js";
+import { assertNotOwnExecution } from "./own-execution.js";
 import { executionEventAt } from "./run-events.js";
 import { checkedSteerOf, type CheckedSteer } from "./steer-checks.js";
 import { steerReported } from "./steer-report.js";
@@ -97,6 +98,8 @@ export async function steerThread(
   const seam = parts.deps.steering;
   const state = await liveRootOf(parts, thread);
   const tree = { tenantId: thread.tenantId, rootExecutionId: state.runId };
+  // nothing is recorded for a step's call whose `unpause` would be refused after it (#1857)
+  if (options.unpause === true) assertNotOwnExecution(tree, threadId);
   const steerId = steerIdOf(parts);
   const steer = await pendingOf(parts, seam, tree, { ...call, steerId });
   const recorded = await parts.leases.recordSteer(tree, {

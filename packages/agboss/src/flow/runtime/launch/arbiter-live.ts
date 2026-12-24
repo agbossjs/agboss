@@ -1,7 +1,7 @@
-import { assertOutsideRunOnce } from "../../../app/idempotency-scope.js";
+import { callRefusedInRunOnce } from "../../../app/idempotency-scope.js";
 import { ConfigError } from "../../../core/error-families/config-errors.js";
 import { ModelCallBound } from "../../../components/model-call-bound.js";
-import { AsyncLocalStorage } from "node:async_hooks";
+import { StepLocal } from "../../../core/step-local.js";
 import type { ModelMessage } from "../../../models/messages.js";
 import type { AnswersOfRequest, AskedDecision } from "../../../llm/features/feature-request.js";
 import {
@@ -21,7 +21,7 @@ import type { ArbiterClass } from "../../ast.js";
  */
 
 /** Which arbiter's model is current: one per async context, so arbiters of parallel branches never mix. */
-const arbiting = new AsyncLocalStorage<ArbiterModelCalls>();
+const arbiting = new StepLocal<ArbiterModelCalls>();
 
 /** Runs one `@Arbitrate` method — sync or async — with its arbiter's model as the current arbiter model. */
 export const runArbiterCall = <TResult>(
@@ -43,21 +43,18 @@ export class LiveArbiterModel implements ArbiterChatModel, ArbiterDecisionModel 
   }
 
   invoke(input: string | readonly ModelMessage[]): Promise<string> {
-    return this.outsideRunOnce("invoke", this.current("invoke"), (model) => model.invoke(input));
+    const model = this.current("invoke");
+    return callRefusedInRunOnce(this.callName("invoke"), () => model.invoke(input));
   }
 
   decide<const R extends AskedDecision>(request: R): Promise<AnswersOfRequest<R>> {
-    return this.outsideRunOnce("decide", this.current("decide"), (model) => model.decide(request));
+    const model = this.current("decide");
+    return callRefusedInRunOnce(this.callName("decide"), () => model.decide(request));
   }
 
-  /** The call, refused inside a `runOnce` before anything of it is read or sent (#1317). */
-  private async outsideRunOnce<TAnswer>(
-    member: string,
-    model: ArbiterModelCalls,
-    call: (model: ArbiterModelCalls) => Promise<TAnswer>,
-  ): Promise<TAnswer> {
-    assertOutsideRunOnce(`the ${member} of ${this.consumer}'s model`);
-    return call(model);
+  /** The call as its refusal inside a `runOnce` names it (#1317). */
+  private callName(member: string): string {
+    return `the ${member} of ${this.consumer}'s model`;
   }
 
   private current(member: string): ArbiterModelCalls {

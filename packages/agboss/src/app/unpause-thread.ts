@@ -1,4 +1,5 @@
 import { accessOf, operatorCallerOf } from "./operator-caller.js";
+import { assertNotOwnExecution } from "./own-execution.js";
 import { withinChange } from "../core/made-change.js";
 import { ExecutionOperation } from "../core/observability.js";
 import { keyTextRuleOf } from "../core/errors.js";
@@ -20,7 +21,7 @@ import type { ExecutionOutput } from "./types.js";
  * pause still parking (`Pausing`) is awaited — the lease is the one place the freeze is lifted — so
  * the call returns once the tree moved or rests. `PauseError.NotPaused` for a thread not frozen from
  * outside (running, or resting at a business pause only), `ExecutionError.AlreadyTerminal` for one
- * that ended. Another tenant's thread does not exist for the caller (#261).
+ * that ended, `PauseError.OwnExecution` for a call from a step of the execution itself (#1857). Another tenant's thread does not exist for the caller (#261).
  */
 export async function unpauseThread(
   parts: CancelThreadParts & { readonly moves: TreeMoves },
@@ -54,6 +55,7 @@ export async function unpauseThread(
     throw notPaused(threadId);
   }
   const tree = { tenantId: thread.tenantId, rootExecutionId: record.runId };
+  assertNotOwnExecution(tree, threadId);
   // the database's mark first: a thread not frozen from outside is refused without waiting for a lease
   if ((await leases.pauseOf(tree)).pause === undefined) throw notPaused(threadId);
   const state = {
