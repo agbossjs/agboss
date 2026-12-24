@@ -3,7 +3,7 @@ import { Idempotency } from "../app/idempotency.js";
 import { depsOf } from "../components/container/container.js";
 import { Registrations, type ProviderModule } from "../components/container/registrations.js";
 import { Injectable } from "../components/decorators.js";
-import type { Class, Token } from "../components/injection.js";
+import { tokenName, type Class, type Token } from "../components/injection.js";
 import {
   CONTAINER_DEFAULTS,
   INFRASTRUCTURE_DEFAULTS,
@@ -13,6 +13,7 @@ import {
 import { SqliteConnection } from "../infrastructure/sqlite/sqlite-connection.js";
 import { SQLITE_STORES } from "../storage/drivers.js";
 import { STORAGE_SETTINGS_TOKENS } from "../storage/settings.js";
+import type { Detachment } from "./detached-application.js";
 import { TestSetupError } from "./errors.js";
 import { ProofDatabaseStorage, ProofSqliteConnection } from "./proof-database.js";
 import { workflowComponentsOf } from "./workflow-parts.js";
@@ -34,9 +35,14 @@ interface Unreplaceable {
   readonly why: string;
 }
 
+const behindTokenOf = (owner: Class, token: Token, contract: Class): string =>
+  `${owner.name} injects ${tokenName(token)}, behind which the application gives a store of its own, so a proof with no test cannot give it a store in memory: inject the contract, ${contract.name}, or write a test of the workflow`;
+
 /** The first dependency of `owner` with no stand-in. */
-function unreplaceableOf(owner: Class): Unreplaceable | undefined {
+function unreplaceableOf(owner: Class, { tokens }: Detachment): Unreplaceable | undefined {
   for (const dep of depsOf(owner)) {
+    const behind = tokens.get(dep);
+    if (behind !== undefined) return { owner, why: behindTokenOf(owner, dep, behind) };
     if (!isClass(dep) || dep === SqliteConnection) continue;
     // a connection is what reads the settings of the application's storage
     if (depsOf(dep).some((inner) => SETTINGS.has(inner)))
@@ -108,7 +114,10 @@ export interface DetachedParts {
 }
 
 /** What the proof of `assembled`'s one workflow (and its children) replaces; refused when something it reaches cannot be. */
-export function detachedPartsOf(assembled: AssembledApplication): DetachedParts {
+export function detachedPartsOf(
+  assembled: AssembledApplication,
+  detachment: Detachment,
+): DetachedParts {
   const { modules, workflows, observers, budgets } = assembled;
   const own = workflowModules(workflows.map((one) => one.graph.type));
   const classFor = classFinder([...own, ...modules.slice(0, 1)], modules);
@@ -117,14 +126,17 @@ export function detachedPartsOf(assembled: AssembledApplication): DetachedParts 
     classFor,
   );
   for (const cls of reached) {
-    const found = unreplaceableOf(cls);
+    const found = unreplaceableOf(cls, detachment);
     if (found !== undefined) throw new TestSetupError({ message: found.why });
   }
   const listed = modules.flatMap((module) => module.providers).filter(isClass);
   const absent = [...new Set(listed)].filter(
     (cls) =>
       !reached.has(cls) &&
-      [...closureOf([cls], classFor)].some((one) => unreplaceableOf(one) !== undefined),
+      (detachment.shared.has(cls) ||
+        [...closureOf([cls], classFor)].some(
+          (one) => unreplaceableOf(one, detachment) !== undefined,
+        )),
   );
   return {
     storage: reached.has(SqliteConnection) ? ProofDatabaseStorage : undefined,

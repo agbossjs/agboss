@@ -1561,7 +1561,8 @@ proved it, the application is loaded in a process of its own and the workflow is
   makes when it is constructed (`connection.ensureSchema(…)`, `connection.startupWork(…)`), as at every start. A migration run outside the
   application (a script, a CLI) does not run there: the error `no such table` says so, and the workflow needs a test of its own.
 - Refused before the start, by name: a workflow that reaches a component on the connection of a store package (`PostgresConnection`,
-  `MongoConnection`, `RedisConnection`, one of your own that reads the storage's settings) or one that injects a store by its own class,
+  `MongoConnection`, `RedisConnection`, one of your own that reads the storage's settings) or one that injects a store by its own class
+  or behind a token of your own,
   and a child with `ChildPlacement.IsolatedWorker`. The application's other workflows are proved, and never construct that component.
 - `--fuzz` is `fuzzWorkflowPaths` on that one workflow.
 - `--chaos` is `verifyCrashRecovery` on each of its starts: a generated input, generated answers of its agents and model routers, and

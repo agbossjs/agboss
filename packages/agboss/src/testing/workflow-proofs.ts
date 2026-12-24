@@ -2,7 +2,7 @@ import type { Class } from "../components/injection.js";
 import type { ProfileSelection } from "../config/profile-names.js";
 import { verifyWorkflowRecovery, type WorkflowRecoveryRun } from "./chaos/workflow-recovery.js";
 import { defined } from "./defined.js";
-import { detachedApplicationOf } from "./detached-application.js";
+import { detachedApplicationOf, newDetachment } from "./detached-application.js";
 import { detachedPartsOf, type DetachedParts } from "./detached-workflow.js";
 import { TestEnvironment } from "./environment.js";
 import { fuzzSummaryOf, type FuzzSummary } from "./fuzz/fuzz-summary.js";
@@ -55,9 +55,10 @@ async function detached(
   workflow: Class,
   profile: ProfileSelection | undefined,
 ): Promise<Omit<DetachedParts, "storage"> & { readonly application: Class }> {
-  const bare = detachedApplicationOf(application);
+  const detachment = newDetachment();
+  const bare = detachedApplicationOf(application, undefined, detachment);
   const { assembled } = await TestEnvironment.of(bare, { only: [workflow], profile });
-  const { storage, ...parts } = detachedPartsOf(assembled);
+  const { storage, ...parts } = detachedPartsOf(assembled, detachment);
   return {
     application: storage === undefined ? bare : detachedApplicationOf(application, storage),
     ...parts,
