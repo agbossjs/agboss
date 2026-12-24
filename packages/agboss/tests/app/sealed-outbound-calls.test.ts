@@ -326,7 +326,7 @@ describe("#1763: the keys", () => {
   });
 });
 
-describe("#1843: a call settled outside its lease is sealed as any other", () => {
+describe("#1843: a call settled outside its lease is sealed like every other", () => {
   /** A pending call under `keys`, and what settles it with `ending`. */
   async function pending(keys: SealKeys | undefined = CURRENT) {
     const it = world();
