@@ -63,11 +63,11 @@ const statusOf = async (app: TestApp) =>
 
 type Method = (...args: unknown[]) => Promise<unknown>;
 /** The object that declares `name` on the prototype chain of `target`: every instance's calls go through it. */
-function ownerOf(target: object, name: string): Record<string, Method> {
+function ownerOf<Name extends string>(target: object, name: Name): Record<Name, Method> {
   let at: object | null = target;
   while (at !== null && !Object.hasOwn(at, name)) at = Object.getPrototypeOf(at) as object | null;
   if (at === null) throw new Error(`no ${name}`);
-  return at as Record<string, Method>;
+  return at as Record<Name, Method>;
 }
 /** The sweeps are due one second from now. */
 async function almostDue(clock: VirtualClock) {
@@ -96,7 +96,7 @@ describe("#1152: a parked tree ended by a sweep beside an operator's call", () =
         "markOwnerCompleted",
       ).mockRejectedValueOnce(new Error("connection reset"));
       const leases = ownerOf(b.resolve(ExecutionLeaseRepository), "acquire");
-      const acquire = leases.acquire!;
+      const acquire = leases.acquire;
       let isArmed = true;
       let atSweep: unknown;
       vi.spyOn(leases, "acquire").mockImplementation(async function (
@@ -126,7 +126,7 @@ describe("#1152: a parked tree ended by a sweep beside an operator's call", () =
       await parkedTree(a);
       await almostDue(clock);
       const leases = ownerOf(b.resolve(ExecutionLeaseRepository), "requestCancel");
-      const requestCancel = leases.requestCancel!;
+      const requestCancel = leases.requestCancel;
       let isArmed = true;
       vi.spyOn(leases, "requestCancel").mockImplementation(async function (
         this: unknown,
@@ -154,7 +154,7 @@ describe("#1152: a parked tree ended by a sweep beside an operator's call", () =
       await parkedTree(a);
       await almostDue(clock);
       const leases = ownerOf(b.resolve(ExecutionLeaseRepository), "requestStop");
-      const requestStop = leases.requestStop!;
+      const requestStop = leases.requestStop;
       vi.spyOn(leases, "requestStop").mockImplementationOnce(async function (
         this: unknown,
         ...args: unknown[]
@@ -175,7 +175,7 @@ describe("#1152: a parked tree ended by a sweep beside an operator's call", () =
       const tree = await parkedTree(app);
       await app.resolve(ExecutionLeaseRepository).requestStop(tree, InterruptMode.AfterStep);
       const leases = ownerOf(app.resolve(ExecutionLeaseRepository), "markedOf");
-      const markedOf = leases.markedOf!;
+      const markedOf = leases.markedOf;
       let reads = 0;
       vi.spyOn(leases, "markedOf").mockImplementation(function (this: unknown, ...args: unknown[]) {
         reads += 1;
