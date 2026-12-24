@@ -34,7 +34,9 @@ export function delivered(
 ): readonly string[] {
   const output = textOption(context.values, "output");
   if (output === undefined) {
-    for (const { path, content } of files) context.say(`# ${path}\n${content}`);
+    // a line per call: `say` shows a line feed inside one as text, so that a stored value fakes no line
+    for (const { path, content } of files)
+      for (const line of [`# ${path}`, ...content.split("\n")]) context.say(line);
     return [];
   }
   const written = write(context, output, files);
