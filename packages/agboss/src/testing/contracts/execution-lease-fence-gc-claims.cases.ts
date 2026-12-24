@@ -4,6 +4,7 @@ import { TreeGone } from "../../infrastructure/tree-gone.js";
 import { ErasureKind } from "../../infrastructure/execution-erasure.js";
 import { days, minutes } from "../../units/index.js";
 import type { ContractCase } from "./define.js";
+import { untrackedStore } from "./tracked-store.js";
 import {
   TENANT,
   collect,
@@ -71,7 +72,7 @@ function stoppedSweep(store: ExecutionLeaseRepository, cutoff: Date): StoppedSwe
   const marked = new Promise<void>((resolve) => {
     asking = resolve;
   });
-  const sweep = collect(store, cutoff, 10, () => {
+  const sweep = collect(untrackedStore(store), cutoff, 10, () => {
     asking();
     return new Promise<boolean>((settle) => {
       answer = settle;
