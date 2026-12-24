@@ -15,6 +15,7 @@ means that there is no public page for it yet.
 | [A child workflow that waits twice fails its run](#a-child-workflow-that-waits-twice-fails-its-run) | core 0.1.1 to 0.1.3 | [#1571](https://github.com/agbossjs/agboss/issues/1571) |
 | [A cancel can miss the undo of a running action](#a-cancel-can-miss-the-undo-of-a-running-action) | core 0.1.1 to 0.1.3 | [#1850](https://github.com/agbossjs/agboss/issues/1850), [#1852](https://github.com/agbossjs/agboss/issues/1852) |
 | [An automatic undo cannot send its call under a PII policy](#an-automatic-undo-cannot-send-its-call-under-a-pii-policy) | core 0.1.1 to 0.1.3 | [#1860](https://github.com/agbossjs/agboss/issues/1860) |
+| [Pause and stop do not reach a queued child in time](#pause-and-stop-do-not-reach-a-queued-child-in-time) | core 0.1.1 to 0.1.3 | [#1859](https://github.com/agbossjs/agboss/issues/1859), [#1861](https://github.com/agbossjs/agboss/issues/1861) |
 | [An unpause ends a run that has a child or a parallel launch](#an-unpause-ends-a-run-that-has-a-child-or-a-parallel-launch) | core 0.1.1 to 0.1.3 | [#1853](https://github.com/agbossjs/agboss/pull/1853) |
 | [A refused A2A call may be sent again](#a-refused-a2a-call-may-be-sent-again) | core 0.1.1 to 0.1.3 | [#1843](https://github.com/agbossjs/agboss/pull/1843) |
 | [A cancel of a paused run is lost when the process dies](#a-cancel-of-a-paused-run-is-lost-when-the-process-dies) | core 0.1.1 to 0.1.3 | [#1845](https://github.com/agbossjs/agboss/pull/1845) |
@@ -83,6 +84,21 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
 - **Until 0.1.4.** After a run failed or was cancelled, compare `app.outboundCallsOf` for that run with what should have been undone, and make the missing
   call by hand. For runs with child workflows, do this also when the run ended `cancelled` without an error. Do not remove the PII policies.
 - **After the upgrade.** Check the earlier failed and cancelled runs in the same way. The upgrade does not send the missing calls.
+
+### Pause and stop do not reach a queued child in time
+
+- **What you see.** Two effects:
+  - After `app.pause` or `app.stop`, a child workflow that waits in the queue still starts, and one that is at work can start further steps. It can
+    make a payment while its run is paused or stopped.
+  - `app.stop` promises that nothing is undone. With such a child it can run undo steps, so a payment is refunded that nobody asked to
+    refund. The run can also end `failed` instead of `stopped`.
+- **Who is affected.** Runs with a child workflow on `AnyWorker`, `OtherWorker` or `IsolatedWorker`. This was shown on a later version; the code in question
+  is the same in 0.1.1 to 0.1.3.
+- **Until 0.1.4.** When the work must end, use `app.cancel`. A child that is claimed after the cancel starts no step. **A cancel runs
+  the undo steps**, so use it only if refunds are acceptable. A child at work can take up to 10 seconds to see the cancel, and its next step can start in this
+  time. A call through `Idempotency` is then refused, a plain outside call is not. So make outside calls through `Idempotency`. See also
+  [the undo that a cancel can miss](#a-cancel-can-miss-the-undo-of-a-running-action).
+- **After the upgrade.** Check the runs that you stopped or paused while such a child was queued or at work.
 
 ### An unpause ends a run that has a child or a parallel launch
 
