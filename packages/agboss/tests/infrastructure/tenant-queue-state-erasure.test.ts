@@ -84,7 +84,7 @@ describe.each([
   ["in-memory", inMemoryStack],
   ["SQLite", sqliteStack],
 ] as const)("#1616 AC4: the tenants' virtual time under an erasure (%s)", (_name, make) => {
-  /** `a` and `b` each claimed once under round-robin: both have a virtual time; `a` has one more root queued. */
+  /** `a` claimed once under round-robin while `b` waits: `a` is half a claim ahead of the system's time; it has one more root queued. */
   async function charged(): Promise<Stack> {
     const stack = make();
     await queued(stack, "a", "a-1", 0);
@@ -92,9 +92,6 @@ describe.each([
     await queued(stack, "a", "a-2", 2);
     expect((await stack.queue.claimNextQueued(undefined, undefined, fairness))?.executionId).toBe(
       "a-1",
-    );
-    expect((await stack.queue.claimNextQueued(undefined, undefined, fairness))?.executionId).toBe(
-      "b-1",
     );
     return stack;
   }
@@ -106,25 +103,23 @@ describe.each([
 
     expect(done.erased).toMatchObject({ tenant_queue_state: 1 });
     expect(done.notSelected).toStrictEqual([]);
-    // `a` was one claim ahead of nothing: with its time kept, `b`'s root would go first; erased, the longer waiting goes first
-    await queued(stack, "a", "a-9", 3);
-    await queued(stack, "c", "c-1", 4);
+    // with its time kept `b`'s root would go first (the case below); erased, `a` is level and the longer waiting goes first
+    await queued(stack, "a", "a-9", 0);
     expect((await stack.queue.claimNextQueued(undefined, undefined, fairness))?.executionId).toBe(
       "a-9",
     );
   });
 
-  it("an owner's erasure leaves the virtual time: the tenant is still one claim ahead", async () => {
+  it("an owner's erasure leaves the virtual time: the tenant is still ahead", async () => {
     const stack = await charged();
 
     const done = await erasedBy(stack, { kind: ErasureKind.Owner, tenantId: "a", ownerId: "o-1" });
 
     expect(done.notSelected).toStrictEqual(["tenant_queue_state"]);
-    await queued(stack, "a", "a-9", 3);
-    await queued(stack, "c", "c-1", 4);
-    // `a` was served once, `c` never: `c` goes first although `a-9` waits longer
+    await queued(stack, "a", "a-9", 0);
+    // `a` was served once, `b` never: `b` goes first although `a-9` waits longer
     expect((await stack.queue.claimNextQueued(undefined, undefined, fairness))?.executionId).toBe(
-      "c-1",
+      "b-1",
     );
   });
 });

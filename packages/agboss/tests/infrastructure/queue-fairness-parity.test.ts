@@ -83,6 +83,7 @@ class History {
       strategy: strategies[this.#draw(strategies.length)] ?? QueueBalancingStrategy.Fifo,
       ...(this.#draw(2) === 0 ? {} : { maxConcurrentPerTenant: 1 + this.#draw(3) }),
       ...(this.#draw(4) === 0 ? { excludeTenantIds: [this.#tenant()] } : {}),
+      ...(this.#draw(4) === 0 ? { areLeasesElsewhere: true } : {}),
     };
   }
 
@@ -118,10 +119,12 @@ class History {
     const kind = this.#draw(7);
     if (row === undefined) return () => Promise.resolve("nothing claimed");
     const { tenantId, executionId, claimedAt, isRoot } = row;
+    // a lease's token is 1 at its first take: 1 is the holder's, 0 a late one, 2 a later holder's
+    const token = this.#draw(3);
     if (kind < 2)
       return async ({ roots, children }) => {
         const queue = isRoot ? roots : children;
-        const marked = queue.markWaitingForChildren?.(tenantId, executionId, kind === 0);
+        const marked = queue.markWaitingForChildren?.(tenantId, executionId, kind === 0, token);
         return `waiting ${String(await marked)}`;
       };
     if (kind === 2)

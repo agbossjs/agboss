@@ -81,6 +81,24 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
 13. **Observability and the CLI.** `agboss.cluster.roots.queued` and `agboss.cluster.roots.oldest_queued.age` (cluster gauges: aggregate
     with `max`); `agboss run --enqueue` and `agboss dev --role <all|ingress|api|worker>`.
 
+14. **Fairness between tenants (#1616).** The claims of both durable queues are start-time fair queueing. A tenant's claim starts at
+    `max(virtualTime, V)`, the least start goes first and the longest waiting row on a tie; it costs the tenant `1 000 000 / weight`, and moves the
+    system's virtual time to `V = max(start, V + 1 000 000 / W)`, `W` the weights of the tenants that wait. No clock is read.
+    - *Why `V` moves by `W`.* With `V` the start of the last claim, one new tenant before each claim held it still: a tenant with 50 queued rows got
+      1 of 300 claims, at weight 1000 too, and no state of a tenant that came once was ever behind `V` and pruned. Now it gets 23 of 300.
+    - *The bound*, with its conditions: for the claims of one queue at one depth, among tenants with room under their cap, the sum of `w / W` over the claims
+      a tenant of weight `w` waits stays within `N + 1` and two claims' shares, `N` the tenants whose rows were older when it began to wait. `W` may change
+      at every claim. Proof: until `V` reaches the tenant's virtual time, `V` moves by at least `1 000 000 / W` a claim and has at most
+      `1 000 000 / w` to go. From then on only older rows go before it, each by a claim that starts at `V`; let `c` of an older tenant of weight `u` be
+      `min(0, u (V - virtualTime) / 1 000 000)`, 0 at first and never below -1. A claim lowers the sum of the `c` by 1 and raises it by at most the older
+      tenants' share of `W`, at most `1 - w / W`; so after `N` in the sum of `w / W` none of them is level with `V`, and the tenant is served.
+    - *What it does not promise.* `ceil(W / w)` and a constant is false: a new tenant of weight 1000 behind 200 older tenants of one row each is
+      served 201st, though `W / w` is 1.2. In 3 000 random histories the wait passed `ceil(W / w)` by up to 14 claims under round-robin and 168 by weight.
+    - *Rounding.* The step of `V` is rounded to the nearest whole number, at least 1. Rounded up, it would overtake a tenant of weight 1000 at its own charge
+      (999.0 to 1000), and one of weight 1 beside it would wait for a thousand of its older rows. For `W` up to 10 000 the rounding is within half a percent;
+      near `W = 700 000` a wait can be half as long again as the bound.
+    - *`W` in the core's SQLite queues* is exact below 128 waiting tenants, and counted anew once in `tenants / 64` claims above.
+
 ## Consequences
 
 - Satellite stores implement `RootExecutionQueueRepository` and `ExecutionRecordRepository.appendIfRunAbsent` and pass the contract suites
@@ -89,10 +107,12 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
   for an `N-1` instance (ADR-0044).
 - A deployment with `Ingress` fronts needs workers on the same database: an enqueued root waits otherwise, visible in the two cluster gauges.
 - A root claimed by a dead worker is requeued after the lease and the next sweep (up to about 60 s).
-- Fairness between tenants is not in this ADR (#1616); a claim takes the longest-waiting root.
+- Without `queueFairness` and a `tenantContext` a claim takes the longest-waiting root.
 
 ## Rejected
 
+- *A tie of two starts given to the tenant whose last turn is the longest ago* (#1616): the bound would be `ceil(W / w) + N + 1`, but beside a stream of
+  newcomers a tenant of weight 1000 falls from 150 of 300 claims to 24.
 - *The queue in `@ClusterStorage`*: a restart of the cluster store would lose acknowledged roots.
 - *`Ingress` takes a short lease to run `cancel` or `unpause` itself*: it would run an undo or a step in a process that has no CPU outside a
   request.

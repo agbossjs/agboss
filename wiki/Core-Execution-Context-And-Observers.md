@@ -72,7 +72,7 @@ yet creates that thread — the caller's own, idempotent id (an order number, a 
 (`execution.invalid-thread-id`); `cancel` of a thread the tenant does not have is `ExecutionError.UnknownThread`.
 `resume` and `cancel` take the tenant by its id (omitted → `"default"`), and a resumed execution
 runs on the context values it started with. With nothing declared `tenant: { tenantId?, weight? }` is
-all there is (`weight`, a positive integer, default 1, is the tenant's share for #266's
+all there is (`weight`, a whole number from 1 to 1000, default 1, is the tenant's share for #266's
 `TenantWeighted`); an application that declares
 `@Application({ tenantContext: ShopTenantContext, executionContext: ShopExecutionContext })` — its
 own subclasses with DTO field decorators, identity only, never secrets — gets their values typed

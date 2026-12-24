@@ -3,6 +3,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
 import { QueueBalancingStrategy } from "../../src/models/policies/rate-limit-policy.js";
 import { fairRowOf, hasRowUnderCap } from "../../src/infrastructure/sqlite/sqlite-fair-claim.js";
+import { waitingSharesOf } from "../../src/infrastructure/sqlite/sqlite-waiting-tenants.js";
 import { connectionTo, temporarySqlitePath } from "./contracts/store-kinds.js";
 
 const TABLES = ["child_execution_queue", "root_execution_queue"] as const;
@@ -30,6 +31,7 @@ describe.each(TABLES)("#1616 M1: the plan of a fair claim on %s", (table) => {
         const fairness = { strategy, maxConcurrentPerTenant: 2, excludeTenantIds: ["x"] };
         fairRowOf(database, { table, eligible: { sql: "", params: [] } }, fairness, 0);
         hasRowUnderCap(database, table, fairness, 0);
+        waitingSharesOf(database, table, fairness);
       });
       // of each queue: the tenants and their first rows by the tenants' index, the claimed ones by the running index, one row by its key
       const own = steps.filter((step) =>
@@ -39,7 +41,7 @@ describe.each(TABLES)("#1616 M1: the plan of a fair claim on %s", (table) => {
       expect(
         own.filter(
           (step) =>
-            !/INTEGER PRIMARY KEY|_(tenants|running|isolated)\b|sqlite_autoindex/.test(step),
+            !/INTEGER PRIMARY KEY|_(tenants|running|isolated|oldest)\b|sqlite_autoindex/.test(step),
         ),
       ).toEqual([]);
       // the first row of an index, never a sort of what is queued

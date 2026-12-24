@@ -31,7 +31,7 @@ export const CHILD_QUEUE_SCHEMA = `CREATE TABLE IF NOT EXISTS child_execution_qu
   instance_id TEXT, claimed_at INTEGER, ended_at INTEGER, failure TEXT,
   placement TEXT, exclude_instance_id TEXT,
   build_id TEXT, snapshot_hash TEXT, build_sequence INTEGER, entry_key TEXT, tenant_weight INTEGER,
-  is_waiting INTEGER, fair_charge INTEGER,
+  is_waiting INTEGER, waiting_token INTEGER, fair_charge INTEGER,
   PRIMARY KEY (tenant_id, execution_id));
 CREATE INDEX IF NOT EXISTS child_execution_queue_claims
   ON child_execution_queue (status, depth DESC, queued_at);
@@ -40,7 +40,9 @@ CREATE INDEX IF NOT EXISTS child_execution_queue_running
 CREATE INDEX IF NOT EXISTS child_execution_queue_isolated
   ON child_execution_queue (depth) WHERE status = 'queued' AND placement = 'isolated-worker';
 CREATE INDEX IF NOT EXISTS child_execution_queue_tenants
-  ON child_execution_queue (depth DESC, tenant_id, queued_at, execution_id) WHERE status = 'queued';`;
+  ON child_execution_queue (depth DESC, tenant_id, queued_at, execution_id) WHERE status = 'queued';
+CREATE INDEX IF NOT EXISTS child_execution_queue_oldest
+  ON child_execution_queue (depth DESC, queued_at, execution_id) WHERE status = 'queued';`;
 
 /**
  * The durable queue of root executions (#1614, `RootExecutionQueueRepository`): one row per accepted root, its payload
@@ -68,17 +70,23 @@ CREATE INDEX IF NOT EXISTS root_execution_queue_thread
 CREATE INDEX IF NOT EXISTS root_execution_queue_running
   ON root_execution_queue (tenant_id) WHERE status = 'running';
 CREATE INDEX IF NOT EXISTS root_execution_queue_tenants
-  ON root_execution_queue (tenant_id, queued_at, execution_id) WHERE status = 'queued' AND erased = 0;`;
+  ON root_execution_queue (tenant_id, queued_at, execution_id) WHERE status = 'queued' AND erased = 0;
+CREATE INDEX IF NOT EXISTS root_execution_queue_oldest
+  ON root_execution_queue (queued_at, execution_id) WHERE status = 'queued' AND erased = 0;`;
 
 /**
- * What the two queues keep of each tenant for the fair claim (#1616): its virtual time, where its last claim started
- * (the greatest is the system's virtual time) and how many claims it made. A pure addition
+ * What the two queues keep of each tenant for the fair claim (#1616): its virtual time and how many claims it made;
+ * and the one virtual time of the queues themselves, in a table of its own that no tenant id can name, with the sums of the waiting tenants' shares it moves by. Pure additions
  * to a file a 0.1.3 build opens — `CREATE … IF NOT EXISTS`, no stamp change — and a build that does not know it never reads it.
  */
 export const TENANT_QUEUE_STATE_SCHEMA = `CREATE TABLE IF NOT EXISTS tenant_queue_state (
-  tenant_id TEXT NOT NULL PRIMARY KEY, virtual_time INTEGER NOT NULL, last_start_time INTEGER NOT NULL,
+  tenant_id TEXT NOT NULL PRIMARY KEY, virtual_time INTEGER NOT NULL,
   claimed_total INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL);
-CREATE INDEX IF NOT EXISTS tenant_queue_state_started ON tenant_queue_state (last_start_time);`;
+CREATE TABLE IF NOT EXISTS queue_system_time (
+  id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1), virtual_time INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS queue_waiting_shares (
+  queue TEXT NOT NULL, is_weighted INTEGER NOT NULL, tenants INTEGER NOT NULL, shares INTEGER NOT NULL, claims_left INTEGER NOT NULL,
+  PRIMARY KEY (queue, is_weighted));`;
 
 /**
  * The execution streams (#1613): a head per tree (the ring buffer's first and last sequence, whether the tree ended, when its

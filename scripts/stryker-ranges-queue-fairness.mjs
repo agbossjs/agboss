@@ -18,6 +18,7 @@ export function queueFairnessShard() {
       "src/app/remote/queue-fairness-wiring.ts",
       "src/app/waiting-mark.ts",
       "src/infrastructure/sqlite/sqlite-fair-claim.ts",
+      "src/infrastructure/sqlite/sqlite-waiting-tenants.ts",
       "src/infrastructure/sqlite/sqlite-child-queue-claim.ts",
       "src/infrastructure/sqlite/sqlite-root-queue-claim.ts",
     ],

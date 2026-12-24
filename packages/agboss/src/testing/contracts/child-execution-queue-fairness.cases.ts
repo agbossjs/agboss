@@ -59,8 +59,11 @@ const CHILDREN: FairnessSubject<Store> = {
   end: (store, tenant, id) =>
     store.completeByTenantIdAndExecutionId(tenant, id, { status: ExecutionRecordStatus.Answered }),
   putBack,
-  markWaiting: (store, tenant, id, isWaiting) =>
-    neededOf("markWaitingForChildren", store.markWaitingForChildren?.(tenant, id, isWaiting)),
+  markWaiting: (store, { tenant, id, token }, isWaiting) =>
+    neededOf(
+      "markWaitingForChildren",
+      store.markWaitingForChildren?.(tenant, id, isWaiting, token),
+    ),
   hasQueuedUnderCap: (store, fairness) =>
     neededOf("hasQueuedUnderCap", store.hasQueuedUnderCap?.(fairness)),
   leaving: [
@@ -178,6 +181,9 @@ const CHILD_FAIRNESS_CASES: readonly ContractCase<ChildExecutionQueueRepository>
   },
 ];
 
+/** Every case of the suite below. */
+export const CHILD_FAIRNESS_GROUPS = queueFairnessGroups(CHILDREN, CHILD_FAIRNESS_CASES);
+
 /**
  * The fair claim of a child queue (#1616), standalone: `childExecutionQueueContract` does not include it, so a store that does not
  * take `fairness` yet passes its contract, and one that does runs this suite beside it. The target may be the same one: its
@@ -189,7 +195,7 @@ export function childQueueFairnessContract(
   registerContract(
     "child queue fairness contract",
     withoutCapabilities(target),
-    queueFairnessGroups(CHILDREN, CHILD_FAIRNESS_CASES),
+    CHILD_FAIRNESS_GROUPS,
     pingOf,
   );
 }

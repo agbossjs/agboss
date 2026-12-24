@@ -6,11 +6,15 @@ import { QueueBalancingStrategy } from "../models/policies/rate-limit-policy.js"
  * time a tenant is charged, and the cap on what one tenant runs at once. Pure, and the same in every store: the in-memory queues
  * call it, the SQL stores write the same order and the same formula, and one contract suite holds them all to it.
  *
- * The order is start-time fair queueing. The system's virtual time `V` is the start of the last charged claim — the greatest
- * `lastStartTime` of the tenants, 0 when there is none. A tenant's next claim starts at `max(its virtualTime, V)`, the least start
- * goes first, and the claim moves the tenant's `virtualTime` to its start plus the charge. No clock is read: neither how far apart
- * the claims are nor a worker's skewed clock moves the order, a tenant that was idle has no credit, and one that used slots
- * nobody else wanted owes nothing.
+ * The order is start-time fair queueing. The store keeps one system virtual time `V`, 0 at first. A tenant's next claim starts at
+ * `max(its virtualTime, V)`, the least start goes first, and the claim moves the tenant's `virtualTime` to its start plus the
+ * charge, and `V` to `max(start, V + 1 000 000 / W)`, `W` the weights of the tenants that wait: `V` moves with every claim, so
+ * tenants that keep arriving cannot hold it still and starve one that waits. No clock is read: neither how far apart the claims
+ * are nor a worker's skewed clock moves the order, a tenant that was idle has no credit, and one that used slots nobody else
+ * wanted owes nothing.
+ *
+ * The bound (ADR-0045), for the claims of one queue and depth among tenants with room: while a tenant of weight `w` waits, the sum of
+ * `w / W` over those claims stays within `N + 1` and two claims' shares (and the rounding of `V`'s steps), `N` the tenants whose rows were older when it began to wait.
  */
 
 /** What a claim is asked to keep to, over the order of 0.1.3 (omitted: that order, no cap). */
@@ -24,14 +28,18 @@ export interface QueueClaimFairness {
   readonly maxConcurrentPerTenant?: number | undefined;
   /** The tenants this instance runs at their `maxConcurrentPerTenantOnInstance`: their rows are not claimed by this call. */
   readonly excludeTenantIds?: readonly string[] | undefined;
+  /**
+   * The leases are kept in another database than this queue and not mirrored into it: no lease row will say that a claimed row's worker
+   * died, so such a row counts until it ends or the recovery puts it back. Omitted: a claimed row with no live lease 30 s after its
+   * claim is a dead worker's and takes no place.
+   */
+  readonly areLeasesElsewhere?: boolean | undefined;
 }
 
 /** What a store keeps of one tenant for the fair claim. */
 export interface TenantQueueState {
   /** Where the tenant's next claim starts, unless `V` is past it. */
   readonly virtualTime: number;
-  /** Where its last charged claim started: the greatest of them all is `V`. */
-  readonly lastStartTime: number;
   readonly claimedTotal: number;
   readonly updatedAt: Date;
 }
@@ -53,6 +61,20 @@ export const keepsVirtualTime = (fairness: QueueClaimFairness | undefined): bool
 export const virtualStartOf = (state: TenantQueueState | undefined, systemTime: number): number =>
   Math.max(state?.virtualTime ?? 0, systemTime);
 
+/** What a waiting tenant adds to `W`: the weight of its first queued row for `TenantWeighted`, 1 for the others. */
+export const shareOf = (strategy: QueueBalancingStrategy, weight: number | undefined): number =>
+  strategy === QueueBalancingStrategy.TenantWeighted
+    ? Math.min(Math.max(weight ?? 1, 1), MAX_TENANT_WEIGHT)
+    : 1;
+
+/**
+ * `V` after a claim that started at `start` while the waiting tenants' shares added up to `waiting`, the claimed one's included.
+ * To the nearest whole number, at least 1: rounded up, `V` would overtake the tenant a claim just charged beside one of weight 1, and that
+ * one would wait for the whole of the other's older rows.
+ */
+export const advancedTime = (systemTime: number, start: number, waiting: number): number =>
+  Math.max(start, systemTime + Math.max(1, Math.round(CLAIM_CHARGE / waiting)));
+
 /** The tenant's state after a claim that costs `charge`, made at `now` (kept for the retention alone). */
 export function chargedState(
   state: TenantQueueState | undefined,
@@ -63,7 +85,6 @@ export function chargedState(
   const start = virtualStartOf(state, systemTime);
   return {
     virtualTime: start + charge,
-    lastStartTime: start,
     claimedTotal: (state?.claimedTotal ?? 0) + 1,
     updatedAt: now,
   };

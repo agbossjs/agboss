@@ -25,7 +25,11 @@ export function claimedRootIn(
 ): QueuedRootExecution | undefined {
   const { instanceId, eligibility, codecs, fairness, now } = claim;
   const queued = claimableIn(database, eligibility, codecs).sort(rootClaimOrder);
-  const first = fairlyClaimed(database, queued, () => 1, { fairness, now });
+  const first = fairlyClaimed(database, queued, () => 1, {
+    fairness,
+    now,
+    queue: database.rootQueue.values(),
+  });
   if (first === undefined) return undefined;
   const claimed = claimedRoot(first, instanceId, now);
   database.rootQueue.set(treeKeyOf(first.tenantId, first.executionId), claimed);

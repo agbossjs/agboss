@@ -39,6 +39,7 @@ const RootRow = z.object({
   erased: z.number(),
   payload_codec: z.string().nullable().optional(),
   is_waiting: z.number().nullable(),
+  waiting_token: z.number().nullable(),
   fair_charge: z.number().nullable(),
 });
 
@@ -97,6 +98,7 @@ export function rootOf(row: unknown): QueuedRootExecution {
     isShadowDryRun: shadowFlagOf(parsed.is_shadow_dry_run),
     erased: parsed.erased === 1 ? true : undefined,
     isWaiting: parsed.is_waiting === 1 ? true : undefined,
+    waitingToken: unnull(parsed.waiting_token),
     fairCharge: unnull(parsed.fair_charge),
   };
 }
