@@ -60,7 +60,8 @@ export async function skipsLogged(
  * there a minute later, five minutes old or more. A root queued by a newer build is one, and so is a root whose snapshot is no
  * longer stored or cannot be continued here: without a build that may start it, it waits for ever, and only the queue's age
  * grows. Said at most every ten minutes; the store is asked at most once a minute. The queue tells the age of its oldest root
- * only: when that one was passed over for its codec, the others are as old as this worker has seen them wait, at the least.
+ * only: when that one was passed over for its codec, the others count from the first look that saw some of them. They cannot be
+ * told apart then, so different roots that wait one after the other look like one.
  */
 export class BlockedRoots {
   #lookAt = Number.NEGATIVE_INFINITY;
