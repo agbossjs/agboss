@@ -10,7 +10,7 @@ import { ZERO_USAGE, type UsageRecord } from "./usage.js";
  * The spend of a decision call that failed (#1399). A decision is one request and one answer, no
  * stream: once the provider answered, it billed the call, whether or not the answer fits the questions
  * asked. What it reported (`usage`) is recorded; else the tokens are estimated from the sizes of the
- * request and of the answer (4 characters a token), unpriced. A call that got no answer at all (the
+ * request and of the answer (4 characters a token), `CostSource.Estimated`. A call that got no answer at all (the
  * network, a refusal status) has nothing to record.
  */
 
@@ -58,7 +58,7 @@ const reportedRecord = (base: UsageRecordBase, reported: Reported, cost: number)
 
 type UsageRecordBase = Omit<UsageRecord, "costUsd" | "costSource">;
 
-/** The record of a call whose provider reported no cost: its tokens as reported, else estimated; unpriced. */
+/** The record of a call with no reported cost: its tokens as reported, else estimated; at 0 USD until it is priced. */
 function estimatedRecord(
   base: UsageRecordBase,
   reported: Reported | undefined,
@@ -69,13 +69,17 @@ function estimatedRecord(
     inputTokens: reported?.input_tokens ?? tokensOfChars(sizes.request),
     outputTokens: reported?.output_tokens ?? tokensOfChars(sizes.response),
     costUsd: usd(0),
-    costSource: CostSource.Unpriced,
+    // one of the two counts estimated is an estimate
+    costSource:
+      reported?.input_tokens === undefined || reported.output_tokens === undefined
+        ? CostSource.Estimated
+        : CostSource.Unpriced,
   };
 }
 
 /**
  * The one record of a decision the provider answered and the caller could not use: the provider's
- * report (its cost is `CostSource.Api`), else the estimated tokens, `CostSource.Unpriced`.
+ * report (its cost is `CostSource.Api`), else the estimated tokens, `CostSource.Estimated`.
  */
 export function billedDecisionRecord(
   call: DecisionCall,
@@ -103,7 +107,7 @@ export const partialDecisionRecord = (call: DecisionCall, spend: PartialSpend): 
   provider: call.provider ?? NO_PROVIDER,
   ...spend.usage,
   costUsd: usd(0),
-  costSource: CostSource.Unpriced,
+  costSource: spend.isEstimated === true ? CostSource.Estimated : CostSource.Unpriced,
 });
 
 /** An error of this one decision call, carrying the record of what it spent: never `error` itself (review 0.1.4 B2). */

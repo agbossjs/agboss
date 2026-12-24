@@ -1,5 +1,6 @@
 import { ZERO_USAGE } from "../../finops/usage.js";
-import { billedAnswer } from "../transport/billed-answer.js";
+import type { EmbeddingAnswer } from "../handler.js";
+import { billedAnswer, isPage } from "../transport/billed-answer.js";
 import { partialSpendOf } from "../transport/stream-partial.js";
 import { estimatedTokensOf } from "./embedding-wire.js";
 
@@ -8,21 +9,33 @@ import { estimatedTokensOf } from "./embedding-wire.js";
  * can be used (review 0.1.4 I-4, B1): their texts, and the tokens each reported.
  */
 export class BilledRequests {
-  readonly #requests: { readonly texts: readonly string[]; tokens: number | undefined }[] = [];
+  readonly #requests: {
+    readonly texts: readonly string[];
+    tokens: number | undefined;
+    isEstimated: boolean;
+  }[] = [];
 
-  /** A request of `texts` answered 2xx, with the tokens known before its body is read (a header's), if any. */
-  answered(texts: readonly string[], tokens?: number): void {
-    this.#requests.push({ texts, tokens });
+  /** A request of `texts` answered 2xx — not by a page —, with the tokens known before its body is read (a header's), if any. */
+  answered(response: Response, texts: readonly string[], tokens?: number): void {
+    if (isPage(response) && tokens === undefined) return;
+    this.#requests.push({ texts, tokens, isEstimated: tokens === undefined });
   }
 
   /** The last answered request's tokens as its body counted them; a body that counts none changes nothing. */
-  counted(tokens: number | undefined): void {
+  counted(tokens: number | undefined, isEstimated = false): void {
     const last = this.#requests.at(-1);
-    if (last !== undefined && tokens !== undefined) last.tokens = tokens;
+    if (last === undefined || tokens === undefined) return;
+    last.tokens = tokens;
+    last.isEstimated = isEstimated;
   }
 
   get isEmpty(): boolean {
     return this.#requests.length === 0;
+  }
+
+  /** Whether the tokens of a request are an estimate. */
+  get isEstimated(): boolean {
+    return this.#requests.some((request) => request.isEstimated);
   }
 
   /** The tokens billed: what each request reported, or an estimate of the texts of one that reported none. */
@@ -34,6 +47,14 @@ export class BilledRequests {
   }
 }
 
+/** The input tokens as an answer gives them: marked when one request's are an estimate. */
+export const inputOf = (
+  billed: BilledRequests,
+): Pick<EmbeddingAnswer, "inputTokens" | "isEstimated"> => ({
+  inputTokens: billed.inputTokens(),
+  ...(billed.isEstimated ? { isEstimated: true } : {}),
+});
+
 /** One embedding call: what `ask` throws after a request was answered carries what the answered ones billed. */
 export function billedEmbedding<T>(ask: (billed: BilledRequests) => Promise<T>): Promise<T> {
   const billed = new BilledRequests();
@@ -41,8 +62,10 @@ export function billedEmbedding<T>(ask: (billed: BilledRequests) => Promise<T>):
     (error) => {
       if (billed.isEmpty) return undefined;
       // the request that failed the call may itself have been answered, and broken off: its share is the error's
-      const broken = partialSpendOf(error)?.usage.inputTokens ?? 0;
-      return { usage: { ...ZERO_USAGE, inputTokens: billed.inputTokens() + broken } };
+      const own = partialSpendOf(error);
+      const inputTokens = billed.inputTokens() + (own?.usage.inputTokens ?? 0);
+      const isEstimated = billed.isEstimated || own?.isEstimated === true;
+      return { usage: { ...ZERO_USAGE, inputTokens }, ...(isEstimated ? { isEstimated } : {}) };
     },
     () => ask(billed),
   );

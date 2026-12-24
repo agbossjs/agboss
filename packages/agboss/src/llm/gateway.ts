@@ -99,6 +99,8 @@ export interface EmbedSpec {
 export interface EmbeddingOutcome {
   readonly vectors: readonly Float32Array[];
   readonly usage: UsageRecord;
+  /** The attempts before the answer that were billed and made again, a record each. */
+  readonly retried?: readonly UsageRecord[];
   readonly modelVersion?: string;
 }
 

@@ -1,6 +1,7 @@
 import { AIMessage, type BaseMessage, type MessageContent } from "../langchain-adapter/messages.js";
 import { costOf, extractTokenUsage } from "../finops/usage.js";
-import { FALLBACK_MARK, isRecord } from "../finops/fallback-mark.js";
+import { FALLBACK_MARK, isRecord, RETRIED, retriedSpendsOf } from "../finops/fallback-mark.js";
+import { oneHourWritesOf } from "../finops/one-hour-writes.js";
 import { priceOf } from "./cost.js";
 import type { EarlierShare, FallbackServer } from "./transport/stream-partial.js";
 
@@ -37,14 +38,29 @@ export function markedFallbackMessage(
 ): BaseMessage {
   if (!(message instanceof AIMessage)) return message;
   const { model, cost } = server;
-  const metadata = message.response_metadata;
+  // the attempts of the fallback itself that were billed and made again are its shares, at its prices
+  const metadata = Object.fromEntries(
+    Object.entries(message.response_metadata).filter(([key]) => key !== RETRIED),
+  );
+  const shares = [
+    ...earlier,
+    ...retriedSpendsOf(message.response_metadata).map((reported) => ({
+      server,
+      reported,
+      chars: 0,
+    })),
+  ];
   const usage = isRecord(metadata.usage) ? metadata.usage : {};
   const price = cost === undefined ? undefined : priceOf(cost, model);
-  const priced = price === undefined ? {} : { cost: costOf(extractTokenUsage(message), price) };
+  const tokens = extractTokenUsage(message);
+  // a price that names none for an hour of cache prices those writes as the others
+  const hourWrites =
+    price?.cacheWrite1hPerMillion === undefined ? 0 : oneHourWritesOf(message, tokens);
+  const priced = price === undefined ? {} : { cost: costOf(tokens, price, hourWrites) };
   const marked = {
     ...usage,
     ...priced,
-    [FALLBACK_MARK]: markOf(server, earlier, price !== undefined),
+    [FALLBACK_MARK]: markOf(server, shares, price !== undefined),
   };
   return new AIMessage({
     content: message.content,

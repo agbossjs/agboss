@@ -54,7 +54,7 @@ describe("#1399: the spend of a failed call of any component", () => {
         caller,
         inputTokens: 1,
         outputTokens: 2,
-        costSource: CostSource.PriceTable,
+        costSource: CostSource.Estimated,
       }),
     ]);
   });

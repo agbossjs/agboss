@@ -4,6 +4,7 @@ import { waitOf } from "../../infrastructure/clock.js";
 import type { Milliseconds } from "../../units/index.js";
 import { ModelCallError, type CircuitBreaker } from "../circuit-breaker.js";
 import { ModelFailure } from "../model-failure.js";
+import { tellRetried } from "../transport/billed-answer.js";
 import { delayBefore, isRetried, longestWaitOf, type RetryPolicy } from "../retry-policy.js";
 import { attemptOnce, UnpreparedAttempt, type Attempt, type AttemptCarrier } from "./model-call.js";
 import type { ProviderGate } from "./provider-gate.js";
@@ -11,9 +12,9 @@ import type { ProviderGate } from "./provider-gate.js";
 /**
  * The one runner of a model call's attempts (#266, #385), shared by HTTP and transport providers:
  * each call is tried under the retry policy (only the listed failures, `Retry-After` honoured) as
- * one call — retries are not separate attempts and are not paid twice; each attempt waits for room
- * under the rate limit, the waits between them hold none; a 429 slows the whole provider down; the
- * breaker counts failed calls and, open, fails fast with `model.circuit-open` (its fallback is the
+ * one call — an attempt that was billed and is made again is told (`tellRetried`), so its spend is
+ * recorded too; each attempt waits for room under the rate limit, the waits between them hold none;
+ * a 429 slows the whole provider down; the breaker counts failed calls and, open, fails fast with `model.circuit-open` (its fallback is the
  * chat model's, `FallbackChatModel`).
  */
 
@@ -124,6 +125,7 @@ async function outcomeOf<T>(
     return endedWith(attempt);
   }
   if (attempt.kind === "answered") await carrier.drop(attempt.answer);
+  else tellRetried(attempt.error);
   return { wait };
 }
 

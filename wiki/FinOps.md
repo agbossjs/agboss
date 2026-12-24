@@ -423,11 +423,16 @@ made it, whatever becomes of the answer:
 - **A 2xx whose body breaks off or stalls** (chat, decisions, embeddings): an estimate of the request.
 - **A fallback chain**: each provider that was billed before it failed, under its own name and price, beside the one
   that answered — also when none did.
+- **An attempt that was billed and made again** by the retry policy: a record of its own, beside the attempt that
+  answered or failed last.
 - **An answer with no price** (`ConfigError.ModelCost`): its tokens at 0 USD, `CostSource.Unpriced`; the call still fails.
 
+An estimate says so: `CostSource.Estimated`, its `costUsd` the estimated tokens at the model's price (0 when it has
+none). It counts against budgets like any spend, and `agboss finops` shows it as `estimated: … in / … out`.
+
 Not recorded, since nothing says it was billed: a call that timed out, was aborted or lost its connection before any
-answer. Nor is an attempt whose 2xx body broke off when the retry policy made the call again: only the call's last
-attempt is.
+answer, and a 2xx that is an HTML page — the content type says so or, when there is none, the text starts with `<` —
+which a proxy or a login wall sent, not the provider. The call fails all the same.
 
 #### A lost pass: Unknown cost (#853)
 

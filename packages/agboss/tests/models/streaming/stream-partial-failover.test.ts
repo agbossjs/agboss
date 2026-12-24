@@ -57,7 +57,38 @@ describe("#1399: a fallback-served call's partial spend", () => {
     ]);
   });
 
-  it("a fallback with no price is unpriced tokens under its own provider, never the primary's price", () => {
+  it("a fallback's cache writes kept for an hour cost their own price (review 0.1.4 L1)", () => {
+    const usage = {
+      inputTokens: 100,
+      outputTokens: 0,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 100,
+    };
+    const spent = withPartialSpend(new Error("x"), { usage, cacheWrite1hTokens: 60 });
+    const price = {
+      inputPerMillion: usd(10),
+      outputPerMillion: usd(20),
+      cacheWritePerMillion: usd(12),
+      cacheWrite1hPerMillion: usd(30),
+    };
+    const at = (own: object) => {
+      const cost = ModelCost.fromPrices({ "backup/m": { ...price, ...own } });
+      const server = { ...backup, cost };
+      const [record] = partialUsageRecordsOf(
+        "agent",
+        primary,
+        withFailoverTrace(spent, { server, earlier: [] }),
+        call,
+      );
+      return record?.costUsd;
+    };
+
+    expect(at({})).toBeCloseTo((40 * 12 + 60 * 30) / 1_000_000, 12);
+    // a price that names none for them: as the other writes, the call that answered is not refused
+    expect(at({ cacheWrite1hPerMillion: undefined })).toBeCloseTo((100 * 12) / 1_000_000, 12);
+  });
+
+  it("a fallback with no price is tokens at 0 USD under its own provider, never the primary's price", () => {
     const error = withFailoverTrace(new Error("x"), { server: unpricedBackup, earlier: [] });
 
     const records = partialUsageRecordsOf("agent", primary, error, call);
@@ -67,7 +98,7 @@ describe("#1399: a fallback-served call's partial spend", () => {
         provider: "free-provider",
         model: "free/m",
         costUsd: 0,
-        costSource: CostSource.Unpriced,
+        costSource: CostSource.Estimated,
       }),
     ]);
   });

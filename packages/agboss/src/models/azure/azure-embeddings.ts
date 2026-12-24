@@ -67,7 +67,7 @@ export class AzureEmbeddingsHandler implements ProviderHandler {
           const call = { dialect: DIALECT, provider: connection.provider, model };
           throw tooLongRefusalOf(error, call) ?? error;
         });
-      billed.answered(texts);
+      billed.answered(response, texts);
       const parsed = parsedJson(
         await textWithin(response, MOST_ANSWER_BYTES, `${DIALECT}: the embeddings API`),
       );

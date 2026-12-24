@@ -141,6 +141,7 @@ export class AnthropicChatModel extends BaseChatModel<AnthropicCallOptions> {
     const response = await this.#post(request);
     const { provider } = this.parts.connection;
     return answeredChat({
+      response,
       input: estimatedTokensOfJson(request.body),
       text: () => response.text(),
       spentOf: (body) => spentOfResponse(body, provider),

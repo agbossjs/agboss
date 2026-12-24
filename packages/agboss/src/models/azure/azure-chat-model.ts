@@ -128,6 +128,7 @@ export class AzureChatModel extends BaseChatModel<AzureCallOptions> {
     const response = await this.parts.transport.post(url, body, options.signal);
     const { provider } = this.parts.connection;
     return answeredChat({
+      response,
       input: estimatedInputOf(body),
       text: () => textWithin(response, MOST_ANSWER_BYTES, "Azure OpenAI's completion"),
       spentOf: (answer) => spentOfResponse(answer, provider),

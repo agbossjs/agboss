@@ -113,6 +113,7 @@ export class GeminiChatModel extends BaseChatModel {
     const body = this.bodyOf(messages, options);
     const response = await this.send("generateContent", body, options.signal);
     return answeredChat({
+      response,
       input: estimatedTokensOfJson(JSON.stringify(body)),
       text: () => response.text(),
       spentOf: () => (answer.spent === undefined ? undefined : { usage: answer.spent }),

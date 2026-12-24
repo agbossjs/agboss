@@ -22,7 +22,7 @@ import {
   tokenCountOf,
   vectorOf,
 } from "./embedding-wire.js";
-import { billedEmbedding, type BilledRequests } from "./billed-requests.js";
+import { billedEmbedding, inputOf, type BilledRequests } from "./billed-requests.js";
 
 /**
  * What speaks an embeddings driver's wire (#1519), with no SDK: an OpenAI-compatible `POST /embeddings`,
@@ -107,7 +107,7 @@ export class EmbeddingsHandler implements ProviderHandler {
       ...(signal === undefined ? {} : { signal }),
     });
     if (!response.ok) throw await embeddingsErrorOf(response);
-    billed.answered(texts);
+    billed.answered(response, texts);
     const answer = await answerOf(response, DIALECTS.openai);
     billed.counted(openAiTokensOf(answer));
     return openAiAnswerOf(answer, texts, DIALECTS.openai);
@@ -128,7 +128,7 @@ export class EmbeddingsHandler implements ProviderHandler {
     }));
     const transport = this.#transportOf(request.connection, AI_STUDIO);
     const response = await transport.post(model, "batchEmbedContents", { requests }, signal);
-    billed.answered(texts);
+    billed.answered(response, texts);
     const answer = await answerOf(response, DIALECTS["ai-studio"]);
     const usage = isRecord(answer) ? answer.usageMetadata : undefined;
     billed.counted(isRecord(usage) ? tokenCountOf(usage.promptTokenCount) : undefined);
@@ -136,7 +136,7 @@ export class EmbeddingsHandler implements ProviderHandler {
     const vectors = embeddings.map((one, index) =>
       vectorOf(isRecord(one) ? one.values : undefined, DIALECTS["ai-studio"], index),
     );
-    return { vectors, inputTokens: billed.inputTokens() };
+    return { vectors, ...inputOf(billed) };
   }
 
   /** `POST …/models/{id}:predict`: `predictions[].embeddings.values`, each one's `statistics.token_count`. */
@@ -150,21 +150,26 @@ export class EmbeddingsHandler implements ProviderHandler {
     const parameters = { autoTruncate: false, outputDimensionality: dimensions };
     const transport = this.#transportOf(request.connection, this.#vertexFlavour);
     const response = await transport.post(model, "predict", { instances, parameters }, signal);
-    billed.answered(texts);
+    billed.answered(response, texts);
     const answer = await answerOf(response, DIALECTS.vertex);
     const predictions = recordsOf(isRecord(answer) ? answer.predictions : undefined);
     const embeddings = predictions.map((one) => (isRecord(one) ? one.embeddings : undefined));
-    const inputTokens = texts.reduce((sum, text, index) => {
-      const statistics = embeddings[index];
-      const stats = isRecord(statistics) ? statistics.statistics : undefined;
-      const count = isRecord(stats) ? tokenCountOf(stats.token_count) : undefined;
-      return sum + (count ?? estimatedTokensOf([text]));
-    }, 0);
-    billed.counted(inputTokens);
+    const counts = embeddings.map((one) => {
+      const stats = isRecord(one) ? one.statistics : undefined;
+      return isRecord(stats) ? tokenCountOf(stats.token_count) : undefined;
+    });
+    const inputTokens = texts.reduce(
+      (sum, text, index) => sum + (counts[index] ?? estimatedTokensOf([text])),
+      0,
+    );
+    billed.counted(
+      inputTokens,
+      texts.some((_text, index) => counts[index] === undefined),
+    );
     const vectors = embeddings.map((one, index) =>
       vectorOf(isRecord(one) ? one.values : undefined, DIALECTS.vertex, index),
     );
-    return { vectors, inputTokens };
+    return { vectors, ...inputOf(billed) };
   }
 
   /** One transport per connection, so one token source: concurrent calls share one exchange. */

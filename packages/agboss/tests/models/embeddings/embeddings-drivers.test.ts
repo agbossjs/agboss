@@ -91,8 +91,8 @@ describe("#1519: OpenAiCompatibleEmbeddingsDriver", () => {
 
     expect(stub.seen[0]?.headers.authorization).toBeUndefined();
     expect(stub.seen[0]?.url).toBe("http://localhost:11434/v1/embeddings");
-    // "héllo" is 6 UTF-8 bytes: 2 tokens at one per three bytes; unpriced: 0 USD, the tokens kept
-    expect(outcome.usage).toMatchObject({ inputTokens: 2, costUsd: 0, costSource: "unpriced" });
+    // "héllo" is 6 UTF-8 bytes: 2 tokens at one per three bytes, an estimate; no price: 0 USD, the tokens kept
+    expect(outcome.usage).toMatchObject({ inputTokens: 2, costUsd: 0, costSource: "estimated" });
   });
 
   it("refuses indexes that are not 0 to n - 1, a vector of another length, and a value that is no number", async () => {

@@ -105,6 +105,12 @@ export const replyAnsweringPartsOf = (deps: AppDeps): ReplyAnsweringParts => ({
   },
 });
 
+/** The pause's frame with a place for what the reading spends: a pause's step is not running, so it has none. */
+const reportingTo = (reported: UsageRecord[], frame: FrameSpec): FrameSpec => ({
+  ...frame,
+  services: { ...frame.services, reportUsage: (record) => void reported.push(record) },
+});
+
 /** The replies of a workflow's app, read by `reader`. */
 export function replyAnsweringOf(parts: ReplyAnsweringParts, reader: ReplyReader): ReplyAnswering {
   return async (pause, reply, run, validate) => {
@@ -123,14 +129,20 @@ export function replyAnsweringOf(parts: ReplyAnsweringParts, reader: ReplyReader
       meter.check(spent, run?.path ?? []);
     };
     const callbacks = parts.tracing?.callbacks(trace) ?? [];
-    const frame = await parts.frameOf(pause, state);
+    // what the reading reports is what its result does not carry: all a failed one paid, the providers before a fallback
+    const reported: UsageRecord[] = [];
+    const frame = reportingTo(reported, await parts.frameOf(pause, state));
     const pii = parts.piiOf(state, pause);
     const observer = parts.observerOf?.(pause);
     const call = { pause, reply, validate, beforeModelCall, callbacks, frame, pii, observer };
-    const reading = await reader(call);
-    await meter?.record(reading.usage);
+    const reading = await reader(call).catch(async (error: unknown) => {
+      if (reported.length > 0) await meter?.record(reported);
+      throw error;
+    });
+    const usage = [...reported, ...reading.usage];
+    await meter?.record(usage);
     if (reading.kind === "unreadable") throw reading.error;
-    return { decision: reading.decision, usage: reading.usage };
+    return { decision: reading.decision, usage };
   };
 }
 

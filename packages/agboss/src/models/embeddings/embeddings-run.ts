@@ -198,12 +198,12 @@ export async function runEmbeddings(
       .call(specOf(consumer, target, batch, { ...options, signal }))
       .catch((error: unknown) => {
         // what the failed request had been billed before it failed is charged all the same (review 0.1.4 I-4)
-        const billed = embeddingSpendOf(error);
-        if (billed !== undefined) sink.report(billed);
+        for (const record of embeddingSpendOf(error)) sink.report(record);
         throw originalErrorOf(error);
       });
-    sink.report(outcome.usage);
-    usage.push(outcome.usage);
+    const spent = [...(outcome.retried ?? []), outcome.usage];
+    for (const record of spent) sink.report(record);
+    usage.push(...spent);
     vectors.push(...outcome.vectors);
   }
   const spent = spentOf(usage);

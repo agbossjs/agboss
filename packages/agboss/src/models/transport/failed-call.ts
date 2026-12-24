@@ -5,9 +5,13 @@ import type { FailoverTrace, PartialSpend } from "./stream-partial.js";
 export interface FailedCallFacts {
   /** What the provider billed before the call failed (#1399). */
   readonly spend?: PartialSpend | undefined;
+  /** What the attempts before the last one were billed: each answered 2xx, broke off, and was made again. */
+  readonly retried?: readonly PartialSpend[] | undefined;
   /** Who was serving a call that fell back, and what those before it had spent. */
   readonly trace?: FailoverTrace | undefined;
-  /** The spend of a failed embedding or decision call, priced by the gateway (review 0.1.4 I-4, M2). */
+  /** The spend of a failed embedding call, priced by the gateway, attempt by attempt (review 0.1.4 I-4, M1). */
+  readonly embeddings?: readonly UsageRecord[] | undefined;
+  /** The spend of a failed decision call, priced by the gateway (review 0.1.4 M2). */
   readonly billed?: UsageRecord | undefined;
   /** The providers of a decision's chain that were billed before the call failed, in the order they were asked. */
   readonly decisions?: readonly BilledDecision[] | undefined;

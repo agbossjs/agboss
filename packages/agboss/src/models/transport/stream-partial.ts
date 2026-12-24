@@ -13,6 +13,8 @@ export interface PartialSpend {
   readonly cost?: Usd | undefined;
   /** Of the cache writes in `usage`, those kept for an hour (Anthropic): priced apart. */
   readonly cacheWrite1hTokens?: number | undefined;
+  /** The provider reported no usage: the tokens are an estimate, recorded as one (`CostSource.Estimated`). */
+  readonly isEstimated?: true | undefined;
 }
 
 /** This call's own error, carrying the spend of `error`: never `error` itself, which other calls may share. */

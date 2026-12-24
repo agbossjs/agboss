@@ -1,4 +1,6 @@
-import { withPartialSpend, type PartialSpend } from "./stream-partial.js";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { factOf, failedCallWith } from "./failed-call.js";
+import { partialSpendOf, withPartialSpend, type PartialSpend } from "./stream-partial.js";
 
 /**
  * The rule of every billed call: a provider that answered 2xx has billed the call, whatever becomes of the answer.
@@ -15,5 +17,44 @@ export async function billedAnswer<T>(
   } catch (error) {
     const spend = spent(error);
     throw spend === undefined ? error : withPartialSpend(error, spend);
+  }
+}
+
+/** A 2xx that is an HTML page comes from a proxy or a login wall, not from the model's provider: nobody billed it. */
+export const isPage = (response: Response): boolean =>
+  /^\s*(?:text\/html|application\/xhtml\+xml)/i.test(response.headers.get("content-type") ?? "");
+
+/** The attempts of the provider call made now that were billed and made again (review 0.1.4 M1). */
+const retriedNow = new AsyncLocalStorage<PartialSpend[]>();
+
+/** The attempt runner's word that it makes a call again after `error`: what that attempt was billed is kept. */
+export function tellRetried(error: unknown): void {
+  const spend = partialSpendOf(error);
+  if (spend !== undefined) retriedNow.getStore()?.push(spend);
+}
+
+/** What the attempts of a failed call before its last one were billed. */
+export const retriedOf = (error: unknown): readonly PartialSpend[] =>
+  factOf(error, "retried") ?? [];
+
+/** Every attempt of a failed call that was billed, in the order they were made: the retried ones, then the last. */
+export function billedSpendsOf(error: unknown): readonly PartialSpend[] {
+  const last = partialSpendOf(error);
+  return last === undefined ? retriedOf(error) : [...retriedOf(error), last];
+}
+
+/**
+ * One call of one provider, its retried attempts heard: `retried` is what they were billed, beside the answer or, when
+ * the call fails, on an error of its own (`retriedOf`). Whoever knows the provider asked hears its attempts, so each is
+ * recorded under it, once.
+ */
+export async function hearingRetries<T>(
+  call: () => Promise<T>,
+): Promise<{ readonly answer: T; readonly retried: readonly PartialSpend[] }> {
+  const retried: PartialSpend[] = [];
+  try {
+    return { answer: await retriedNow.run(retried, call), retried };
+  } catch (error) {
+    throw retried.length === 0 ? error : failedCallWith(error, { retried });
   }
 }

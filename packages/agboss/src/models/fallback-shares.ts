@@ -1,5 +1,5 @@
+import { billedSpendsOf } from "./transport/billed-answer.js";
 import {
-  partialSpendOf,
   withFailoverTrace,
   type EarlierShare,
   type FallbackServer,
@@ -10,10 +10,9 @@ import {
  * under the provider it is of, whether another one answers after it or none does.
  */
 
-/** What a provider was billed before it failed: `server`'s share (none: the call's own provider), none without a report. */
+/** What a provider was billed before it failed, each attempt a share of `server` (none: the call's own provider). */
 export function sharesOf(error: unknown, server?: FallbackServer): readonly EarlierShare[] {
-  const reported = partialSpendOf(error);
-  return reported === undefined ? [] : [{ server, reported, chars: 0 }];
+  return billedSpendsOf(error).map((reported) => ({ server, reported, chars: 0 }));
 }
 
 /** The failure of a chain at `server`, with the shares of those before it: `error` as it is when none was billed. */
@@ -22,6 +21,6 @@ export const failedChainOf = (
   server: FallbackServer,
   earlier: readonly EarlierShare[],
 ): unknown =>
-  earlier.length === 0 && partialSpendOf(error) === undefined
+  earlier.length === 0 && sharesOf(error).length === 0
     ? error
     : withFailoverTrace(error, { server, earlier: [...earlier] });

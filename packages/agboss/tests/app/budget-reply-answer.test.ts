@@ -179,7 +179,7 @@ describe("#1366: what the reading is given", () => {
         reply: "yes",
         validate,
         callbacks: ["cb"],
-        frame: { frame: true },
+        frame: { frame: true, services: { reportUsage: expect.any(Function) as unknown } },
         pii: { pii: true },
       }),
     );

@@ -8,6 +8,8 @@ import {
 import type { BaseMessage } from "../../langchain-adapter/messages.js";
 import type { CallbackManagerForLLMRun } from "../../langchain-adapter/runnables.js";
 import type { CallMeters } from "../../metrics/call-meters.js";
+import { RETRIED } from "../../finops/fallback-mark.js";
+import { hearingRetries } from "../transport/billed-answer.js";
 import { LazyChatModel } from "../lazy-chat-model.js";
 import { type CallAbout, countedCall, measuredCall } from "./metered-call.js";
 
@@ -28,6 +30,15 @@ type Stream = (
  * calls its own, wrapped, `_streamResponseChunks` — one call, counted once, by the outer method.
  */
 const counting = new AsyncLocalStorage<true>();
+
+/** A call of one provider's model, its answer marked with what its retried attempts were billed (review 0.1.4 M1). */
+async function withRetried(call: () => Promise<ChatResult>): Promise<ChatResult> {
+  const { answer, retried } = await hearingRetries(call);
+  const message = answer.generations[0]?.message;
+  if (retried.length > 0 && message !== undefined)
+    message.response_metadata = { ...message.response_metadata, [RETRIED]: retried };
+  return answer;
+}
 
 /** Whether a streamed chunk carries content: a token of text, or the start of a tool call. */
 function hasContent(chunk: ChatGenerationChunk): boolean {
@@ -77,8 +88,9 @@ export function meteredChat<TChat extends BaseChatModel>(
   if (chat instanceof LazyChatModel)
     return chat.through((real) => meteredChat(real, about, meters));
   meterBinding(chat, about, meters);
-  const generate = methodOf(chat, "_generate") as Generate | undefined;
-  if (generate === undefined) return chat;
+  const made = methodOf(chat, "_generate") as Generate | undefined;
+  if (made === undefined) return chat;
+  const generate: Generate = (...call) => withRetried(() => made(...call));
   const generating: Generate = (messages, options, runManager) => {
     const live = meters();
     if (live === undefined || counting.getStore() === true)

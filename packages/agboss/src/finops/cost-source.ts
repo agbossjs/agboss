@@ -10,6 +10,12 @@ export enum CostSource {
    * counted against token budgets (`maxTokens`), and counted as a call in a report.
    */
   Unpriced = "unpriced",
+  /**
+   * The provider answered and billed the call, and how many tokens it counted is not known (review 0.1.4 M2): the answer
+   * broke off, or reported no usage. The tokens are estimated from the sizes of the request and of what came; `costUsd` is
+   * the estimate at the model's price, 0 when it has none. It counts against budgets as any spend does.
+   */
+  Estimated = "estimated",
   /** Reported by a paid tool (or a service step) itself. */
   Tool = "tool",
   /**
@@ -20,3 +26,9 @@ export enum CostSource {
    */
   Unknown = "unknown",
 }
+
+/** `record`, when its tokens are an estimate marked as one: never stored as a provider's report (review 0.1.4 M2). */
+export const estimatedIf = <T extends { readonly costSource: CostSource }>(
+  isEstimated: boolean | undefined,
+  record: T,
+): T => (isEstimated === true ? { ...record, costSource: CostSource.Estimated } : record);

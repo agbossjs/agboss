@@ -1,8 +1,9 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { ConfigError } from "../core/error-families/config-errors.js";
 import { usd } from "../units/index.js";
 import { isRecord } from "./calls/event-stream.js";
 import { answeredChat, estimatedTokensOfJson } from "./transport/answered-chat.js";
-import type { PartialSpend } from "./transport/stream-partial.js";
+import { partialSpendOf, withPartialSpend, type PartialSpend } from "./transport/stream-partial.js";
 import { isReportedCost, isTokenCount } from "./transport/usage-shape.js";
 
 /**
@@ -47,14 +48,47 @@ function rebuilt(response: Response, text: string): Response {
   return new Response(text, { status: response.status, statusText: response.statusText, headers });
 }
 
+/** The request a call of the chat client made last: its failure as the client's fetch gave it. */
+const clientCalls = new AsyncLocalStorage<{ sent?: Promise<unknown> }>();
+
+/**
+ * One call of the chat client, its spend kept beside the errors the client makes (review 0.1.4 H1): for a timeout and an
+ * abort it throws an error of its own that names no cause, so what the failed request was billed is read off the request
+ * itself. An abort fails the client's call before the request ends: it is waited for, it ends by the same signal.
+ */
+export async function keepingClientSpend<T>(call: () => Promise<T>): Promise<T> {
+  const made: { sent?: Promise<unknown> } = {};
+  try {
+    return await clientCalls.run(made, call);
+  } catch (error) {
+    if (partialSpendOf(error) !== undefined) throw error;
+    const failure = await made.sent?.then(
+      () => undefined,
+      (failed: unknown) => failed,
+    );
+    const spend = partialSpendOf(failure);
+    throw spend === undefined ? error : withPartialSpend(error, spend);
+  }
+}
+
+/** `send`, its request known to the call that makes it (`keepingClientSpend`). */
+const knownToCall =
+  (send: typeof fetch): typeof fetch =>
+  (input, init) => {
+    const sent = send(input, init);
+    const call = clientCalls.getStore();
+    if (call !== undefined) call.sent = sent;
+    return sent;
+  };
+
 /** A client whose 2xx answers are completions: any other fails the call with what it was billed. */
-export const completionFetch =
-  (send: typeof fetch, provider: string): typeof fetch =>
-  async (input, init) => {
+export const completionFetch = (send: typeof fetch, provider: string): typeof fetch =>
+  knownToCall(async (input, init) => {
     const response = await send(input, init);
     const request = typeof init?.body === "string" ? init.body : "";
     if (!response.ok || isStreamed(request, response)) return response;
     return answeredChat({
+      response,
       input: estimatedTokensOfJson(request),
       text: () => response.text(),
       spentOf: spentOfCompletion,
@@ -65,4 +99,4 @@ export const completionFetch =
         });
       },
     });
-  };
+  });

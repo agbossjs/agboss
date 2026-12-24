@@ -47,15 +47,17 @@ describe("review 0.1.4 I-4: the gateway prices what a failed call had billed", (
     );
 
     expect(originalErrorOf(thrown)).toBe(failure);
-    expect(embeddingSpendOf(thrown)).toMatchObject({
-      caller: "embeddings:docs",
-      model: "m",
-      provider: "p",
-      inputTokens: 500_000,
-      outputTokens: 0,
-      costUsd: 1,
-      costSource: CostSource.PriceTable,
-    });
+    expect(embeddingSpendOf(thrown)).toMatchObject([
+      {
+        caller: "embeddings:docs",
+        model: "m",
+        provider: "p",
+        inputTokens: 500_000,
+        outputTokens: 0,
+        costUsd: 1,
+        costSource: CostSource.PriceTable,
+      },
+    ]);
   });
 
   it("a failure with no partial spend is thrown as it is, carrying none", async () => {
@@ -66,7 +68,7 @@ describe("review 0.1.4 I-4: the gateway prices what a failed call had billed", (
     );
 
     expect(thrown).toBe(failure);
-    expect(embeddingSpendOf(thrown)).toBeUndefined();
+    expect(embeddingSpendOf(thrown)).toEqual([]);
   });
 });
 
@@ -74,19 +76,19 @@ describe("review 0.1.4 I-4: the carrier", () => {
   it("is this call's own: the failure it was made over carries nothing", () => {
     const error = new Error("x");
 
-    expect(embeddingSpendOf(withEmbeddingSpend(error, billedRecord))).toBe(billedRecord);
-    expect(embeddingSpendOf(error)).toBeUndefined();
+    expect(embeddingSpendOf(withEmbeddingSpend(error, [billedRecord]))).toEqual([billedRecord]);
+    expect(embeddingSpendOf(error)).toEqual([]);
   });
 
   it("a thrown value that is no object is wrapped, so the spend is never dropped; none is read off a primitive", () => {
-    const carrier = withEmbeddingSpend("boom", billedRecord);
+    const carrier = withEmbeddingSpend("boom", [billedRecord]);
 
     expect(carrier).toBeInstanceOf(Error);
     expect(carrier.message).toBe("boom");
     expect(carrier.cause).toBe("boom");
-    expect(embeddingSpendOf(carrier)).toBe(billedRecord);
-    expect(embeddingSpendOf("boom")).toBeUndefined();
-    expect(embeddingSpendOf(null)).toBeUndefined();
+    expect(embeddingSpendOf(carrier)).toEqual([billedRecord]);
+    expect(embeddingSpendOf("boom")).toEqual([]);
+    expect(embeddingSpendOf(null)).toEqual([]);
   });
 });
 
@@ -100,7 +102,7 @@ describe("review 0.1.4 I-4: the run reports it to the step, once, and fails as t
 
   it("the billed record is reported to the step's report, and the error is the call's own", async () => {
     const failure = new Error("text 3 refused");
-    const carried = withEmbeddingSpend(failure, billedRecord);
+    const carried = withEmbeddingSpend(failure, [billedRecord]);
     const reported: UsageRecord[] = [];
 
     const thrown = await inStepFrame(

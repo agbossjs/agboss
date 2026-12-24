@@ -6,7 +6,7 @@ import type { ModelProviderType } from "../models/model-provider.decorator.js";
 import type { RegisteredModelProvider } from "../models/resolve.js";
 import type { ProviderConnection } from "../models/handler.js";
 import { failedCallWith, type BilledDecision } from "../models/transport/failed-call.js";
-import { partialSpendOf } from "../models/transport/stream-partial.js";
+import { billedSpendsOf, hearingRetries } from "../models/transport/billed-answer.js";
 import type { JevDecisionRequest } from "./jev-client.js";
 
 /**
@@ -41,7 +41,7 @@ export interface ServedDecision extends DecisionServer {
 
 const served = new WeakMap<object, ServedDecision>();
 
-/** Who answered `raw`, when a fallback did (the primary's answers are as they are). */
+/** Who answered `raw`, when a fallback did or an attempt before the answer was billed (else the primary's, as it is). */
 export const servedDecisionOf = (raw: unknown): ServedDecision | undefined =>
   typeof raw === "object" && raw !== null ? served.get(raw) : undefined;
 
@@ -70,8 +70,22 @@ interface ChainParts {
 
 /** What `hop` was billed before it failed: it answered 2xx, and the answer broke off (review 0.1.4 M2). */
 function sharesOf(error: unknown, hop: DecisionServer): readonly BilledDecision[] {
-  const spend = partialSpendOf(error);
-  return spend === undefined ? [] : [{ ...hop, spend }];
+  return billedSpendsOf(error).map((spend) => ({ ...hop, spend }));
+}
+
+/** `ask` of `hop`: the answer marked with who gave it (a fallback) and what every attempt before it was billed. */
+async function askedOf(
+  hop: DecisionServer,
+  ask: () => Promise<unknown>,
+  before?: readonly BilledDecision[],
+): Promise<unknown> {
+  sends.getStore()?.(hop);
+  const { answer, retried } = await hearingRetries(ask);
+  const earlier = [...(before ?? []), ...retried.map((spend) => ({ ...hop, spend }))];
+  const isMarked = before !== undefined || earlier.length > 0;
+  if (isMarked && typeof answer === "object" && answer !== null)
+    served.set(answer, { ...hop, earlier });
+  return answer;
 }
 
 /** `request` asked of `primary`, then of each provider of its fallback chain, until one answers. */
@@ -83,8 +97,7 @@ export async function decideDownChain(
   const hops = fallbackHopsOf(primary.type, request.model);
   const asked = { provider: primary.options.name, model: request.model };
   try {
-    sends.getStore()?.(asked);
-    return await parts.decideOn(primary, request);
+    return await askedOf(asked, () => parts.decideOn(primary, request));
   } catch (error) {
     if (hops.length === 0 || !isFailoverError(error, parts.signal)) throw error;
     return decideOnHops(hops, request, parts, { error, earlier: sharesOf(error, asked) });
@@ -101,14 +114,16 @@ async function decideOnHops(
   const earlier = [...failed.earlier];
   for (const hop of hops) {
     const server = { provider: hop.options.name, model: hop.model };
-    sends.getStore()?.(server);
     try {
-      const raw = await parts.decideOn(parts.registeredFor(hop.cls as ModelProviderType), {
-        ...request,
-        model: hop.model,
-      });
-      if (typeof raw === "object" && raw !== null) served.set(raw, { ...server, earlier });
-      return raw;
+      return await askedOf(
+        server,
+        () =>
+          parts.decideOn(parts.registeredFor(hop.cls as ModelProviderType), {
+            ...request,
+            model: hop.model,
+          }),
+        earlier,
+      );
     } catch (error) {
       last = error;
       earlier.push(...sharesOf(error, server));

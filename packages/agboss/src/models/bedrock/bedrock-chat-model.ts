@@ -122,6 +122,7 @@ export class BedrockChatModel extends BaseChatModel {
     const response = await this.#post(request, "converse", options.signal);
     const { provider } = this.parts.connection;
     return answeredChat({
+      response,
       input: estimatedInputOf(request),
       text: () => textWithin(response, MOST_ANSWER_BYTES, "Bedrock's Converse"),
       spentOf: (body) => spentOfResponse(body, provider),

@@ -9,7 +9,7 @@ import type {
   ProviderHandler,
 } from "../handler.js";
 import { checkedVectors, tooLongRefusalOf, vectorOf } from "../embeddings/embedding-wire.js";
-import { billedEmbedding, type BilledRequests } from "../embeddings/billed-requests.js";
+import { billedEmbedding, inputOf, type BilledRequests } from "../embeddings/billed-requests.js";
 import {
   DIALECT,
   malformed,
@@ -69,7 +69,7 @@ export class BedrockEmbeddingsHandler implements ProviderHandler {
       const asked = { texts: request.texts.length, dimensions: request.dimensions };
       return {
         vectors: checkedVectors(vectors, asked, DIALECT),
-        inputTokens: billed.inputTokens(),
+        ...inputOf(billed),
       };
     });
   }
@@ -107,7 +107,7 @@ export class BedrockEmbeddingsHandler implements ProviderHandler {
       const body =
         family === "titan" ? titanBodyOf(request, text, this.normalize) : novaBodyOf(request, text);
       const response = await this.#invoke(request, body);
-      billed.answered([text], tokensOfHeader(response));
+      billed.answered(response, [text], tokensOfHeader(response));
       const answer = await jsonOf(response);
       if (family === "titan") billed.counted(titanTokensOf(answer));
       vectors.push(family === "titan" ? titanVectorOf(answer) : novaVectorOf(answer));
@@ -126,7 +126,7 @@ export class BedrockEmbeddingsHandler implements ProviderHandler {
       output_dimension: request.dimensions,
     };
     const response = await this.#invoke(request, body);
-    billed.answered(request.texts, tokensOfHeader(response));
+    billed.answered(response, request.texts, tokensOfHeader(response));
     const answer = await jsonOf(response);
     const embeddings = isRecord(answer) ? answer.embeddings : undefined;
     // v3 answers a list; with `embedding_types` the vectors are under their type

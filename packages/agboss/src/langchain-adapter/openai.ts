@@ -1,10 +1,11 @@
 import type { CallbackManagerForLLMRun } from "@langchain/core/callbacks/manager";
 import type { BaseLanguageModelInput } from "@langchain/core/language_models/base";
 import type { AIMessageChunk, BaseMessage } from "@langchain/core/messages";
-import type { ChatGenerationChunk } from "@langchain/core/outputs";
+import type { ChatGenerationChunk, ChatResult } from "@langchain/core/outputs";
 import type { Runnable } from "@langchain/core/runnables";
 import type { ChatOpenAI, ChatOpenAICallOptions } from "@langchain/openai";
 import { lazyLoad } from "../infrastructure/clock.js";
+import { keepingClientSpend } from "../models/answered-fetch.js";
 
 export type { ChatOpenAI, ChatOpenAICallOptions } from "@langchain/openai";
 
@@ -33,6 +34,15 @@ let loaded: typeof ChatOpenAI | undefined;
  */
 function withStreamedMetadata(Client: typeof ChatOpenAI): typeof ChatOpenAI {
   class StreamedMetadataChatOpenAI extends Client {
+    /** The client's errors for a timeout and an abort drop what the call was billed: it is kept beside them. */
+    override _generate(
+      messages: BaseMessage[],
+      options: this["ParsedCallOptions"],
+      runManager?: CallbackManagerForLLMRun,
+    ): Promise<ChatResult> {
+      return keepingClientSpend(() => super._generate(messages, options, runManager));
+    }
+
     override async *_streamResponseChunks(
       messages: BaseMessage[],
       options: this["ParsedCallOptions"],

@@ -5,7 +5,7 @@ import { NO_PROVIDER } from "../finops/no-provider.js";
 import type { UsageRecord } from "../finops/usage.js";
 import type { ModelPricing } from "../models/model-pricing.js";
 import { factOf, originalErrorOf, type BilledDecision } from "../models/transport/failed-call.js";
-import { partialSpendOf } from "../models/transport/stream-partial.js";
+import { billedSpendsOf } from "../models/transport/billed-answer.js";
 import { servedDecisionOf } from "./decisions-failover.js";
 
 /** Who asks a decision, of which model and provider, and how it is priced. */
@@ -20,10 +20,8 @@ export interface DecisionCharge {
 function sharesOf(charge: DecisionCharge, error: unknown): readonly BilledDecision[] {
   const chain = factOf(error, "decisions");
   if (chain !== undefined) return chain;
-  const spend = partialSpendOf(error);
-  return spend === undefined
-    ? []
-    : [{ provider: charge.provider ?? NO_PROVIDER, model: charge.model, spend }];
+  const asked = { provider: charge.provider ?? NO_PROVIDER, model: charge.model };
+  return billedSpendsOf(error).map((spend) => ({ ...asked, spend }));
 }
 
 /**

@@ -18,7 +18,7 @@ import {
   untilAborted,
 } from "./calls/per-attempt.js";
 import { requestSpendOf } from "./transport/answered-chat.js";
-import { billedAnswer } from "./transport/billed-answer.js";
+import { billedAnswer, isPage } from "./transport/billed-answer.js";
 import { releasedAtBodyEnd } from "./calls/response-usage.js";
 import {
   failureOfError,
@@ -46,7 +46,7 @@ const isBinaryEventStream = (response: Response): boolean =>
 
 /** A 2xx answer that is not streamed: its provider billed it, also when its body breaks off or stalls (review 0.1.4 H1). */
 const isPlainAnswer = (response: Response): boolean =>
-  response.ok && !isEventStream(response) && !isBinaryEventStream(response);
+  response.ok && !isEventStream(response) && !isBinaryEventStream(response) && !isPage(response);
 
 /** What a streamed call's end means to the breaker (#1005): its success or failure is told at the end. */
 const toldTo =
@@ -79,6 +79,10 @@ async function streamedAttempt(
     : { kind: "answered", answer: guarded.response };
 }
 
+/** Whether a body that says no content type is a page: its first character past the white space is `<`. */
+const opensAsMarkup = (bytes: ArrayBuffer | Uint8Array): boolean =>
+  /^\s*</.test(new TextDecoder().decode(bytes.slice(0, 64)));
+
 /**
  * The answer with its body read whole, under `signal` (the attempt's timeout and the caller's own):
  * a body that stalls fails the attempt as a timeout. A body-less answer is as it is. Under the caller's
@@ -99,6 +103,8 @@ async function bufferedWithin(
     const headers = new Headers(response.headers);
     headers.delete("content-length");
     headers.delete("content-encoding");
+    if (!headers.has("content-type") && opensAsMarkup(bytes))
+      headers.set("content-type", "text/html");
     const { status, statusText } = response;
     return new Response(bytes, { status, statusText, headers });
   } catch (error) {

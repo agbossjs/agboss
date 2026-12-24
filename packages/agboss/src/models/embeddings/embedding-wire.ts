@@ -111,10 +111,13 @@ export function openAiAnswerOf(
   const vectors = ordered.map((one, at) =>
     vectorOf(isRecord(one) ? one.embedding : undefined, dialect, at),
   );
+  const reported = openAiTokensOf(answer);
   const version = isRecord(answer) && typeof answer.model === "string" ? answer.model : undefined;
   return {
     vectors,
-    inputTokens: openAiTokensOf(answer) ?? estimatedTokensOf(texts),
+    ...(reported === undefined
+      ? { inputTokens: estimatedTokensOf(texts), isEstimated: true }
+      : { inputTokens: reported }),
     ...(version === undefined ? {} : { modelVersion: version }),
   };
 }

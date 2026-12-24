@@ -47,16 +47,13 @@ class Provider extends BaseChatModel {
 
 /** A provider whose stream fails before any text of it came. */
 class SilentStream extends Provider {
-  // eslint-disable-next-line require-yield
   override async *_streamResponseChunks(): AsyncGenerator<ChatGenerationChunk> {
-    await Promise.resolve();
-    this.fail();
-  }
-  private fail(): never {
-    throw billedFailure(
-      900,
-      new ModelCallError({ code: "model.circuit-open", provider: "one", message: "open" }),
-    );
+    const open = new ModelCallError({
+      code: "model.circuit-open",
+      provider: "one",
+      message: "open",
+    });
+    yield await Promise.reject<ChatGenerationChunk>(billedFailure(900, open));
   }
 }
 

@@ -124,6 +124,8 @@ export interface EmbeddingAnswer {
   readonly vectors: readonly Float32Array[];
   /** The input tokens the API reported; when it reports none, an estimate (one token per three UTF-8 bytes of each text, rounded up). */
   readonly inputTokens: number;
+  /** `inputTokens` is an estimate, in full or in part: the API reported none. */
+  readonly isEstimated?: true | undefined;
   /** The model's own version, when the API names it (`model` of an OpenAI answer). */
   readonly modelVersion?: string | undefined;
 }

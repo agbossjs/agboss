@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { ModelPricing, PricedUse } from "../models/model-pricing.js";
 import { usd } from "../units/index.js";
-import { CostSource } from "./cost-source.js";
+import { CostSource, estimatedIf } from "./cost-source.js";
 import { NO_PROVIDER } from "./no-provider.js";
 import { tellUsage } from "./usage-listener.js";
 import { costOf, type UsageRecord } from "./usage.js";
@@ -68,14 +68,20 @@ function tablePricedOf(
   counted: UsageRecord,
   settings: PricedUse,
 ): UsageRecord {
+  // tokens that were estimated stay an estimate at any price
+  const isEstimated = record.costSource === CostSource.Estimated;
   if (settings.price !== undefined)
-    return {
+    return estimatedIf(isEstimated, {
       ...counted,
       costUsd: usd(costOf(counted, settings.price)),
       costSource: CostSource.PriceTable,
-    };
+    });
   if (settings.unpriced === true)
-    return { ...counted, costUsd: usd(0), costSource: CostSource.Unpriced };
+    return estimatedIf(isEstimated, {
+      ...counted,
+      costUsd: usd(0),
+      costSource: CostSource.Unpriced,
+    });
   return record;
 }
 

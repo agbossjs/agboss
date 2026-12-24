@@ -225,13 +225,23 @@ describe("the requests one embedding call was billed for", () => {
     billed.counted(5);
     expect(billed.inputTokens()).toBe(0);
 
-    billed.answered(["abcdef"], 40);
+    billed.answered(new Response(), ["abcdef"], 40);
     billed.counted(undefined);
-    billed.answered(["abcdef", "a"]);
+    billed.answered(new Response(), ["abcdef", "a"]);
     expect(billed.isEmpty).toBe(false);
-    expect(billed.inputTokens()).toBe(43);
+    expect([billed.inputTokens(), billed.isEstimated]).toEqual([43, true]);
 
     billed.counted(9);
-    expect(billed.inputTokens()).toBe(49);
+    expect([billed.inputTokens(), billed.isEstimated]).toEqual([49, false]);
+  });
+
+  it("a page of a proxy is no answer of the provider's, unless a header counts its tokens", () => {
+    const page = () => new Response("<html/>", { headers: { "content-type": "text/html" } });
+    const billed = new BilledRequests();
+
+    billed.answered(page(), ["abcdef"]);
+    expect(billed.isEmpty).toBe(true);
+    billed.answered(page(), ["abcdef"], 5);
+    expect(billed.inputTokens()).toBe(5);
   });
 });

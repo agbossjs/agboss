@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { AwsAuth, AzureAuth } from "../../../src/cloud/auth-descriptors.js";
 import { secret } from "../../../src/environments/secret.js";
 import { chargedCall } from "../../../src/finops/charged-call.js";
+import { CostSource } from "../../../src/finops/cost-source.js";
 import type { UsageRecord } from "../../../src/finops/usage.js";
 import { createProviderGateway } from "../../../src/llm/gateway.js";
 import { AzureOpenAIDriver } from "../../../src/models/azure/azure-drivers.js";
@@ -26,6 +27,7 @@ import { TransportChatModel } from "../../../src/models/transport/transport-chat
 import { PromptCaching, Reasoning } from "../../../src/models/index.js";
 import { seconds, usd } from "../../../src/units/index.js";
 import { HumanMessage } from "../../../src/langchain-adapter/messages.js";
+import { VirtualClock } from "../../../src/testing/clock.js";
 import { instanceCalls } from "../gateway.js";
 
 const MODEL = "test-chat";
@@ -128,12 +130,19 @@ const DRIVERS = [
 ] as const;
 
 /** One call of `provider`'s chat model that its service answers with `reply`: what was recorded, and its failure. */
-async function called(name: string, provider: ModelProviderType, reply: () => Response) {
+async function called(
+  name: string,
+  provider: ModelProviderType,
+  reply: () => Response,
+  over: { readonly clock?: VirtualClock; readonly signal?: AbortSignal } = {},
+) {
+  const { clock = new VirtualClock(), signal } = over;
   const records: UsageRecord[] = [];
   const send: ProviderFetch = () => Promise.resolve(reply());
   const gateway = createProviderGateway(ModelProviderDirectory.of([provider]), {
     env: { UNUSABLE_KEY: "example-key" },
-    calls: instanceCalls(),
+    calls: instanceCalls(clock),
+    clock,
     send,
   });
   const model = gateway.chatModel({
@@ -148,10 +157,22 @@ async function called(name: string, provider: ModelProviderType, reply: () => Re
     sink: (given: readonly UsageRecord[]) => records.push(...given),
   };
   const error: unknown = await chargedCall(spec, (callbacks) =>
-    model.invoke(messages, { callbacks }),
+    model.invoke(messages, { callbacks, ...(signal === undefined ? {} : { signal }) }),
   ).catch((failure: unknown) => failure);
   return { records, error };
 }
+
+/** A 200 whose body never comes: `onRead` is told when it is read. */
+const stalled = (onRead: () => void) => () =>
+  new Response(
+    new ReadableStream<Uint8Array>({
+      pull: () => {
+        onRead();
+        return new Promise<void>(() => undefined);
+      },
+    }),
+    inJson,
+  );
 
 const inJson = { headers: { "content-type": "application/json" } };
 
@@ -176,6 +197,8 @@ describe("review 0.1.4 H1: a chat answer that cannot be used is recorded once", 
     expect(records).toHaveLength(1);
     expect(records[0]?.inputTokens).toBeGreaterThan(10);
     expect(records[0]?.outputTokens).toBe(10); // 30 characters
+    expect(records[0]?.costSource).toBe(CostSource.Estimated);
+    expect(records[0]?.costUsd).toBeGreaterThan(0);
     // the provider answered: the call is not another provider's to make again
     expect(isFailoverError(error, undefined)).toBe(false);
   });
@@ -197,6 +220,52 @@ describe("review 0.1.4 H1: a chat answer that cannot be used is recorded once", 
       expect(records[0]?.inputTokens).toBeGreaterThan(10);
     },
   );
+
+  it.each(DRIVERS)("%s: a body that stalls until the timeout", async (name, provider) => {
+    const clock = new VirtualClock();
+    const reply = stalled(() => void clock.advance(seconds(6)));
+
+    const { records, error } = await called(name, provider, reply, { clock });
+
+    expect(error).toBeInstanceOf(Error);
+    expect(records.map((record) => record.costSource)).toEqual([CostSource.Estimated]);
+    expect(records[0]?.inputTokens).toBeGreaterThan(10);
+  });
+
+  it.each(DRIVERS)("%s: a body the caller stops waiting for", async (name, provider) => {
+    const stop = new AbortController();
+    const reply = stalled(() => {
+      stop.abort(new Error("the caller left"));
+    });
+
+    const { records, error } = await called(name, provider, reply, { signal: stop.signal });
+
+    expect(error).toBeInstanceOf(Error);
+    expect(records.map((record) => record.costSource)).toEqual([CostSource.Estimated]);
+    expect(records[0]?.inputTokens).toBeGreaterThan(10);
+  });
+
+  // what decides is the content type; the text decides only when there is none
+  const PAGES = [
+    ["text/html; charset=utf-8", "a page of a proxy", 0],
+    ["application/xhtml+xml", "a page of a proxy", 0],
+    [undefined, " \n<html>a page of a proxy</html>", 0],
+    [undefined, "a page of a proxy", 1],
+    ["text/plain", "<html>a page of a proxy</html>", 1],
+  ] as const;
+  for (const [type, text, count] of PAGES)
+    it.each(DRIVERS)(
+      `%s: a 200 of ${type ?? "no type"} (${JSON.stringify(text)}) fails, with ${String(count)} records`,
+      async (name, provider) => {
+        const bytes = new TextEncoder().encode(text); // a text would give the response a type
+        const init = type === undefined ? {} : { headers: { "content-type": type } };
+
+        const { records, error } = await called(name, provider, () => new Response(bytes, init));
+
+        expect(error).toBeInstanceOf(Error);
+        expect(records).toHaveLength(count);
+      },
+    );
 
   it("the cost a gateway reported beside the usage is the record's", async () => {
     const usage = { ...openAiUsage, cost: 0.25 };
