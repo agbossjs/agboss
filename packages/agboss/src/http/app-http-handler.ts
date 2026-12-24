@@ -1,12 +1,12 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { notifyHost } from "../a2a/a2a-caller-gate.js";
 import type { App } from "../app/types.js";
-import { Clock } from "../infrastructure/clock.js";
+import { Clock, keepingAlive } from "../infrastructure/clock.js";
 import { frameworkLogOf, Logger } from "../infrastructure/logger.js";
 import { logLineOf, reportLineOf } from "./app-http-probes.js";
 import { fetchedThrough } from "./app-fetch-bridge.js";
 import { deadlineOf, drainPlanOf, idle, type DrainDeadline } from "./app-http-drain.js";
-import { serveRequest, type Serving } from "./app-http-serve.js";
+import { answered, serveRequest, type Serving } from "./app-http-serve.js";
 import { routeTableOf } from "./app-http-routes.js";
 import type { AppHttpHandler, AppHttpOptions } from "./app-http-types.js";
 
@@ -37,7 +37,7 @@ export interface AppHttpAdapter {
   closeConnections(): void;
   /** The deadline of the rest of the drain, from now: what `preStopDrainDelay` left of `drainTimeout`. */
   deadline(): DrainDeadline;
-  /** Waits for the requests in flight and the mounts' `settled()`, until `deadline` at most. */
+  /** Waits for the requests in flight and the mounts' `settled()`, until `deadline` at most; `false`, and a line of the log, when it was cut short. */
   waitIdle(deadline: DrainDeadline): Promise<boolean>;
 }
 
@@ -79,7 +79,10 @@ function reportersOf(
 function requestsOf(serving: Serving) {
   const { failed } = serving;
   const inFlight = new Set<Promise<void>>();
-  const answering = new Set<ServerResponse>();
+  /** The answers not yet whole, in the order they were asked for, each with its connection. */
+  const answering = new Map<ServerResponse, IncomingMessage["socket"]>();
+  /** The answers told to close their connection. */
+  const closers = new WeakSet<ServerResponse>();
   let begun = 0;
   let isClosing = false;
 
@@ -95,14 +98,25 @@ function requestsOf(serving: Serving) {
     res.writeHead(INTERNAL_ERROR).end();
   };
 
+  /** The last answer of each connection closes it: said by an earlier one, it would drop the answers behind it. */
+  const sayClose = (): void => {
+    const last = new Map([...answering].map(([res, socket]) => [socket, res] as const));
+    for (const [res, socket] of answering) {
+      const isLast = last.get(socket) === res;
+      if (isLast) closers.add(res);
+      if (isLast || closers.delete(res)) res.shouldKeepAlive = !isLast;
+    }
+  };
+
   const listener = (req: IncomingMessage, res: ServerResponse): void => {
     begun += 1;
-    if (isClosing) res.shouldKeepAlive = false;
-    answering.add(res);
+    answering.set(res, req.socket);
+    if (isClosing) sayClose();
     const task: Promise<void> = serveRequest(serving, req, res)
       .catch((error: unknown) => {
         refuse(error, req, res);
       })
+      .then(() => answered(req, res))
       .finally(() => {
         inFlight.delete(task);
         answering.delete(res);
@@ -114,10 +128,16 @@ function requestsOf(serving: Serving) {
     listener,
     closeConnections: (): void => {
       isClosing = true;
-      for (const res of answering) res.shouldKeepAlive = false;
+      sayClose();
     },
+    unanswered: (): number => inFlight.size,
     idle: (): Promise<void> =>
-      idle({ inFlight, begun: () => begun, settled: serving.routes.settled, failed }),
+      idle({
+        inFlight,
+        begun: () => begun,
+        settled: serving.routes.settled,
+        failed,
+      }),
   };
 }
 
@@ -131,6 +151,7 @@ export function adapterOf<TApp>(app: App<TApp>, options: AppHttpOptions): AppHtt
   const {
     listener,
     closeConnections,
+    unanswered,
     idle: allIdle,
   } = requestsOf({
     app,
@@ -147,7 +168,18 @@ export function adapterOf<TApp>(app: App<TApp>, options: AppHttpOptions): AppHtt
     if (plan.preStop > 0) await clock.sleep(plan.preStop, signal);
   };
   const deadline = (): DrainDeadline => deadlineOf(clock, plan.requests);
-  const waitIdle = (until: DrainDeadline): Promise<boolean> => until.within(allIdle());
+  let isTold = false;
+  const waitIdle = async (until: DrainDeadline): Promise<boolean> => {
+    const isIdle = await until.within(allIdle());
+    if (!isIdle && !isTold) {
+      isTold = true;
+      log.warn(
+        "http.drain-cut-short",
+        `the drain ended before the work did: ${String(unanswered())} requests were still being answered, or the settled() of a mount had not resolved`,
+      );
+    }
+    return isIdle;
+  };
   return {
     begin,
     waitPreStop,
@@ -157,13 +189,15 @@ export function adapterOf<TApp>(app: App<TApp>, options: AppHttpOptions): AppHtt
     handler: {
       listener,
       fetch: (request) => fetchedThrough(listener, request),
-      async drain(): Promise<void> {
-        begin();
-        await waitPreStop();
-        const until = deadline();
-        await waitIdle(until);
-        until.cut();
-      },
+      // its waits are on the clock, whose timers let a process exit
+      drain: () =>
+        keepingAlive(async () => {
+          begin();
+          await waitPreStop();
+          const until = deadline();
+          await waitIdle(until);
+          until.cut();
+        }),
     },
   };
 }

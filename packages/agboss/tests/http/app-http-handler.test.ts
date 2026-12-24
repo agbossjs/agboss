@@ -547,6 +547,18 @@ describe("#1617 AC1: the kind of a webhook listener is said, never guessed from 
       /webhooks\[0\]\.listener has no handle/u,
     );
   });
+
+  it("a settled that is no function is refused, naming it", () => {
+    const listener = asFixture<HttpWebhookListener>({
+      kind: "raw-body",
+      handle: () => ({ status: 200 }),
+      settled: Promise.resolve(),
+    });
+
+    expect(() => adapter({ webhooks: [{ path: "/h", listener }] })).toThrow(
+      /webhooks\[0\]\.listener\.settled is no function/u,
+    );
+  });
 });
 
 describe("#1617 AC1: mounts that take one path are refused at construction", () => {

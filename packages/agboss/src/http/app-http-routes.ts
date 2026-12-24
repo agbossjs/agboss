@@ -57,6 +57,10 @@ function webhookTargetOf(listener: HttpWebhookListener, label: string): Target {
     );
   if (typeof given.handle !== "function")
     throw refused(`${label}.listener has no handle, the function its kind calls`);
+  if (given.settled !== undefined && typeof given.settled !== "function")
+    throw refused(
+      `${label}.listener.settled is no function: it is asked, as the server stops, for a promise of the work left`,
+    );
   return listener.kind === "raw-body"
     ? {
         kind: "raw",
@@ -106,7 +110,10 @@ function entriesOf<TApp>(app: App<TApp>, options: AppHttpOptions): Entry[] {
       kind: PathKind.Prefix,
       path: mount.base,
       label: `endpoints[${String(at)}].base`,
-      target: { kind: "node", handler: endpointListenerOf(app, mount, hosted) } as const,
+      target: {
+        kind: "node",
+        handler: endpointListenerOf(app, mount, hosted),
+      } as const,
     })),
     ...(options.webhooks ?? []).map(webhookEntry),
     ...(options.routes ?? []).map((mount, at) => ({
@@ -123,7 +130,10 @@ function entriesOf<TApp>(app: App<TApp>, options: AppHttpOptions): Entry[] {
             kind: PathKind.Prefix,
             path: options.controlPlane.base ?? CONTROL_PLANE_BASE,
             label: "controlPlane.base",
-            target: { kind: "node", handler: options.controlPlane.listener.handler } as const,
+            target: {
+              kind: "node",
+              handler: options.controlPlane.listener.handler,
+            } as const,
             settled: options.controlPlane.listener.settled,
           },
         ]),
