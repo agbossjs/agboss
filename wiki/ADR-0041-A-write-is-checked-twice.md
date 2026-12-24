@@ -53,7 +53,9 @@ call makes — had one statement for both.
    its own methods, so it is permitted in `execute()`'s body and refused inside every inner scope (and in `read-only`
    steps). `reconcile`, `poll` and `isDefiniteFailure` are enforced for every component; `read-only` steps permit
    `pure` and `reads` only; an `at-least-once` component has said that it repeats, and is not wrapped. Nested
-   `runOnce`, `sendOnce` and `fenced` are refused.
+   `runOnce`, `sendOnce` and `fenced` are refused. The framework's own services that may leave the process
+   (`McpServerClient`, `A2AClient`, `Files`, a `@Rag`'s `search`, a model call) are refused in `runOnce` for every
+   component and whatever they state, `reads` included: `IdempotencyError.ExternalCallInTransaction` (#1317).
 5. **`Idempotency.fenced(name, fn)`** is the lightweight fence for a naturally idempotent write: it refuses to
    run inside `runOnce` or another scope, throws if the step is aborted, renews the lease (`renewNow`, which
    reads the cancel and erasure mark of ADR-0030 and ADR-0037, no new store contract) and asserts it held

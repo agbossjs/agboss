@@ -90,7 +90,7 @@ describe("a DTO judge", () => {
     expect(mockService(JobSearch).exists.mock.calls).toEqual([["https://jobs.example/acme/1"]]);
   });
 
-  test("its variant is its one class, the class itself", async ({
+  test("its output is an instance of its one class, the class itself", async ({
     app,
     mockModel,
     mockService,
@@ -158,7 +158,7 @@ describe("a oneOf judge", () => {
     expect(textsOf(retry).at(-1)).toContain("[fair-decision-judge] an offer pays something");
   });
 
-  test("reads variant: the class of the answer tool the agent used", async ({
+  test("reads an instance of the class of the answer tool the agent used", async ({
     app,
     mockModel,
     mockService,
@@ -198,13 +198,11 @@ describe("a oneOf judge", () => {
     const runJudge = testUnit(FairDecisionJudge);
 
     const offer = await runJudge({
-      variant: OfferDto,
       output: { salary: 10 },
       task: "screen Ann",
       attempt: 0,
     });
     const refusal = await runJudge({
-      variant: RefusalDto,
       output: { why: " " },
       task: "screen Ann",
       attempt: 0,
@@ -220,20 +218,21 @@ describe("a oneOf judge", () => {
       history: [],
       files: [],
     } as const;
-    expect(salaryOf({ variant: OfferDto, output: { salary: 3 }, ...task })).toBe(3);
+    expect(salaryOf({ output: Object.assign(new OfferDto(), { salary: 3 }), ...task })).toBe(3);
   });
 
-  it("a variant with another class's value does not compile", async () => {
+  it("#1290: a value of neither class, and an input that names a class, do not compile", async () => {
     const runJudge = testUnit(FairDecisionJudge);
+    const task = { task: "t", attempt: 0 } as const;
 
-    // @ts-expect-error -- variant OfferDto with a RefusalDto value
-    const wrong = runJudge({ variant: OfferDto, output: { why: "x" }, task: "t", attempt: 0 });
-    // @ts-expect-error -- a oneOf judge's input names its variant
-    const missing = runJudge({ output: { salary: 1 }, task: "t", attempt: 0 });
+    // @ts-expect-error -- neither an OfferDto nor a RefusalDto
+    const stranger = runJudge({ output: { unrelated: 1 }, ...task });
+    // @ts-expect-error -- the input has no field that names the class of its output
+    const named = runJudge({ variant: OfferDto, output: { salary: 1 }, ...task });
 
-    // given as is: a value that is no OfferDto stays plain, so the judge reads it as the refusal
-    await expect(wrong).resolves.toMatchObject({ output: { passed: true } });
-    await expect(missing).rejects.toThrow(TypeError);
+    // given as is: a value that fits neither class stays plain, so the judge reads it as the refusal
+    await expect(stranger).rejects.toThrow(TypeError);
+    await expect(named).resolves.toMatchObject({ output: { passed: true } });
   });
 });
 
@@ -264,25 +263,25 @@ describe("a list judge", () => {
     ]);
     const [, retry] = mockModel(JobsScoutAgent).requests;
     expect(textsOf(retry).at(-1)).toContain("[jobs-judge] every job must still be posted");
-    expect(seenOf(log.seen.mock.calls)).toEqual([JobDto, JobDto]);
+    expect(seenOf(log.seen.mock.calls)).toEqual([JobDto, JobDto, JobDto]);
   });
 
-  it("on its own: variant is the list's one class; another class does not compile", async () => {
+  it("on its own: takes the items; one value does not compile", async () => {
     const runJudge = testUnit(JobsJudge);
 
-    const { output } = await runJudge({ variant: JobDto, output: [JOB], task: "t", attempt: 0 });
-    // @ts-expect-error -- a list of JobDto has variant JobDto, not JobReportDto
-    const wrong = runJudge({ variant: JobReportDto, output: [JOB], task: "t", attempt: 0 });
+    const { output } = await runJudge({ output: [JOB], task: "t", attempt: 0 });
+    // @ts-expect-error -- the output of a list judge is a list
+    const wrong = runJudge({ output: JOB, task: "t", attempt: 0 });
 
     expect(output).toEqual(JudgeVerdict.passed({ metrics: { jobs: 1 } }));
-    await expect(wrong).resolves.toMatchObject({ output: { passed: true } });
+    await expect(wrong).rejects.toThrow(TypeError);
   });
 });
 
 describe("a list-of-oneOf judge", () => {
   const test = testWith(VariantListJudgeApplication);
 
-  test("reads each item's variant and value", async ({ app, mockModel, mockService }) => {
+  test("reads each item as an instance of its class", async ({ app, mockModel, mockService }) => {
     const log = mockService(VariantLog);
     mockModel(PanelScreenerAgent)
       .thenReturn(replyWith(OfferDto, [{ salary: 1 }, { salary: 2 }]))
@@ -299,14 +298,9 @@ describe("a list-of-oneOf judge", () => {
     expect(variants[2]).toBe(RefusalDto);
   });
 
-  it("on its own: testUnit takes each item as an instance of its class", async () => {
-    const items: readonly (OfferDto | RefusalDto)[] = [
-      Object.assign(new OfferDto(), { salary: 1 }),
-      Object.assign(new RefusalDto(), { why: "no TypeScript" }),
-    ];
-
+  it("on its own: testUnit takes plain items, the judge reads instances of their classes", async () => {
     const { output } = await testUnit(DecisionsJudge)({
-      output: items,
+      output: [{ salary: 1 }, { why: "no TypeScript" }],
       task: "the panel",
       attempt: 0,
     });
@@ -326,11 +320,10 @@ describe("a list-of-oneOf judge", () => {
 });
 
 describe("a text judge", () => {
-  it("has variant PlainTextDto, the class of its { text } reply", async () => {
+  it("takes its { text } reply as a plain object", async () => {
     const runJudge = testUnit(TextJudge);
 
     const { output } = await runJudge({
-      variant: PlainTextDto,
       output: { text: "ok" },
       task: "t",
       attempt: 0,

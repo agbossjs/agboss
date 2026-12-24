@@ -1,3 +1,4 @@
+import { assertOutsideRunOnce } from "../app/idempotency-scope.js";
 import { ConfigError } from "../core/error-families/config-errors.js";
 import type { DtoClass } from "../dto/types.js";
 import {
@@ -126,7 +127,9 @@ function boundOf(
  * Standard implementation of an MCP server's client: `extends McpServerClient<Tools>` gives the class a
  * typed `call` — the tool name and its arguments are checked by the compiler, validated and parsed by
  * the declared DTOs. The framework creates the instance and connects it; inject it like any dependency.
- * A call without a `signal` ends with the running step; one that fails throws an `McpError`.
+ * A call without a `signal` ends with the running step; one that fails throws an `McpError`. A call
+ * inside `Idempotency.runOnce` is refused before anything is sent
+ * (`IdempotencyError.ExternalCallInTransaction`), a tool stated as reading too: call before or after it.
  */
 export abstract class McpServerClient<TTools extends ServerTools> {
   /** Type only (not emitted): the declared tools, so `ToolsOf<Server>` can read them. */
@@ -172,6 +175,7 @@ export abstract class McpServerClient<TTools extends ServerTools> {
     name: K,
     ...rest: McpCallArguments<TTools[K]>
   ): Promise<ResultOf<TTools[K]>> {
+    assertOutsideRunOnce(`${this.#wiring?.name ?? this.constructor.name}.call("${name}")`);
     const tool = this.#tools.get(name);
     if (tool === undefined) throw new McpError.MethodNotFound();
     const takesInput = this.#declaredToolOf(name)?.input !== undefined;

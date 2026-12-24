@@ -1,3 +1,4 @@
+import { assertOutsideRunOnce } from "../../app/idempotency-scope.js";
 import type { Part } from "@a2a-js/sdk";
 import { markBusinessKeyWriter } from "../../components/container/fenced-reach.js";
 import { validate } from "../../dto/schema.js";
@@ -53,7 +54,8 @@ import type { A2ADownloadOptions, FileDto } from "./a2a-download.js";
  * interface on the client's origins, the skill, the skill's schemas); the message is accepted with
  * `returnImmediately` through `OutboundCalls` inside an execution (an ambiguous send reconciled,
  * never resent blindly to a foreign agent), then the task is waited for by stream or poll, up to
- * the deadline.
+ * the deadline. Refused inside `Idempotency.runOnce`, the card's read and a file's download too
+ * (`IdempotencyError.ExternalCallInTransaction`).
  */
 export class A2AClient<TIn extends object = object, TOut extends object = object> {
   readonly #declared: A2AClientContract | undefined;
@@ -132,6 +134,7 @@ export class A2AClient<TIn extends object = object, TOut extends object = object
    * A client without both DTOs throws `[a2a.no-contract]`.
    */
   public async execute(input: TIn, given: A2AClientCall = {}): Promise<TOut> {
+    this.#outsideRunOnce("execute");
     const call = boundCallOf(given, this.contract?.timeout);
     const contract = typedContractOf(this.constructor.name, this.contract);
     const read = storedFileReaderOf(this.#services());
@@ -168,12 +171,14 @@ export class A2AClient<TIn extends object = object, TOut extends object = object
     taskId: string | undefined,
     call: A2AClientCall,
   ): Promise<A2ATaskResult> {
+    this.#outsideRunOnce("send");
     const parts = await partsOf(input, storedFileReaderOf(this.#services()));
     const bound = boundCallOf(call, this.contract?.timeout);
     return untypedResultOf(await this.#call(parts, taskId, bound), this.#agent);
   }
 
   public async downloadFile(file: FileDto, options?: A2ADownloadOptions): Promise<Uint8Array> {
+    this.#outsideRunOnce("downloadFile");
     const using = [this.#cardCache().fetch, this.#clock(), this.#filePolicy] as const;
     const bounds = await lazyLoad(import("./a2a-download-bounds.js"));
     return await bounds.downloadedBy(this, file, options, using);
@@ -202,8 +207,17 @@ export class A2AClient<TIn extends object = object, TOut extends object = object
     return this.#services()?.clock ?? new SystemClock();
   }
 
+  /**
+   * Refuses `member` inside a `runOnce` (#1317) before a stored file is read or the card is fetched:
+   * `sendOnce` refuses the message too, but only after both.
+   */
+  #outsideRunOnce(member: string): void {
+    assertOutsideRunOnce(`${this.#agent}.${member}`);
+  }
+
   /** The card and its SDK client: fetched, checked, kept for `cardTtl` on the app's clock. */
   #wire(signal: AbortSignal | undefined): Promise<Wire> {
+    this.#outsideRunOnce("call");
     return this.#cardCache().wireOf(this.#clock(), signal);
   }
 

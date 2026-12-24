@@ -526,6 +526,18 @@ export class ChargeOrderAction {
 }
 ```
 
+Nothing in `execute` may leave the process: the transaction, with its database lock, would be held across the
+network, and a store may run `execute` again (MongoDB repeats a transient failure), so the call too. Inside it
+`sendOnce`, `McpServerClient.call`, `A2AClient`, `Files.save` and `Files.read`, a `@Rag`'s `search`, every model
+call (`JudgeChatModel`, `ArbiterChatModel`, `DecisionModel`, `Embeddings`) and `SpendRecorder.record` throw
+`IdempotencyError.ExternalCallInTransaction` before anything is sent, and the effect is rolled back (#1317). The rule
+is the service's, not the configuration's: it holds as well for files on the local disk or in memory, a SQLite index,
+an MCP tool that only reads and a cached answer. Otherwise the code would pass its tests and hold the lock in
+production, where the files are on object storage. `Files.fromUrl` only names an address, so it is allowed. Do such
+work before `runOnce` and use its result inside; a call that must happen once goes through `sendOnce`. A client of
+your own is not seen by this check: state its `effect` (`"writes-external"`), and an `idempotent` step that calls it
+there is refused ([ADR-0041](ADR-0041-A-write-is-checked-twice)).
+
 The call's `maxResultSize` bounds a stored result (default
 `kilobytes(64)`, else `IdempotencyError.ResultTooLarge`) and its required `ttl` keeps the result and
 its mark (the recovery sweep removes them on the `Clock`; above the lease's 30 s, or `Ttl.Forever`). A store outside the core runs `fencedEffectContract` of

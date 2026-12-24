@@ -81,7 +81,6 @@ describe("#183 AC1: every decorator kind with deps gets them injected at run tim
     const judge = app.resolve(StrictJudge);
     await expect(
       judge.judge({
-        variant: KeptDto,
         output: { text: "leaks s3cret" },
         task: "",
         attempt: 0,

@@ -7,7 +7,6 @@ it("testUnit: the eval suite's judge on a finish's output, with the metrics cali
   const runJudge = testUnit(DeskAnswerJudge);
   const answer = (text: string) =>
     runJudge({
-      variant: WorkflowFinishTextDto,
       output: { text },
       task: "Answer",
       attempt: 0,

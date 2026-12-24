@@ -1,3 +1,4 @@
+import { assertOutsideRunOnce } from "../../app/idempotency-scope.js";
 import { Injectable } from "../../components/decorators.js";
 import { ComponentOptions } from "../../components/component-options.js";
 import { FileRepository } from "../../infrastructure/file.repository.js";
@@ -35,6 +36,10 @@ const work = () => lazyLoad(import("./files-work.js"));
  * its workflow's `@FilePolicy`, its bytes checked against its media type), or names one by
  * reference (`fromUrl`, served as a `url` part). A file is its task's: another task's is never
  * read, whatever descriptor a step holds.
+ *
+ * `save` and `read` are refused inside `Idempotency.runOnce`
+ * (`IdempotencyError.ExternalCallInTransaction`), whichever store is listed: a file may live on another
+ * system, and the effect's transaction would be held across the call. Save or read before it.
  */
 @Injectable({ deps: [FileRepository, Clock, ComponentOptions] })
 export class Files {
@@ -50,6 +55,7 @@ export class Files {
 
   /** Keeps a file for this execution's task; the descriptor its output holds. */
   async save(content: FileToSave): Promise<FileDto> {
+    assertOutsideRunOnce("Files.save");
     return (await work()).savedFile(this.store, this.clock, content, this.options);
   }
 
@@ -66,6 +72,7 @@ export class Files {
 
   /** The bytes of a file of this execution's task, checked against its `sha256`. */
   async read(file: FileDto): Promise<Uint8Array> {
+    assertOutsideRunOnce("Files.read");
     return (await work()).readFile(this.store, this.clock, file, this.options);
   }
 }

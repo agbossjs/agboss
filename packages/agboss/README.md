@@ -755,7 +755,7 @@ it("a grounded reply passes", async () => {
   const runJudge = testUnit(GroundedJudge, { model: decideWith({ grounded: 0.9 }) });
 
   const reply = { text: "Acme hires TS engineers [acme.example]" }; // a PlainTextDto, as an object
-  const { output } = await runJudge({ variant: PlainTextDto, output: reply, task: "Find TS jobs", attempt: 0 });
+  const { output } = await runJudge({ output: reply, task: "Find TS jobs", attempt: 0 });
 
   expect(output.passed).toBe(true);
 });

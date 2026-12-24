@@ -66,7 +66,7 @@ function itemValuesOf(deps: AgentLoopDeps, value: unknown): readonly unknown[] {
 }
 
 /**
- * The one class a `listOf(XDto)` judge's `variant` names: the class of the agent's list — or, when
+ * The one class the items of a `listOf(XDto)` judge are read as: the class of the agent's list — or, when
  * the agent's list may hold several classes (each extending `XDto`), the judge's `XDto`.
  */
 function listClassOf(deps: AgentLoopDeps, output: JudgeOutputShape): DtoClass {
@@ -100,21 +100,21 @@ function judgedInputOf(
     history: state.history,
     files,
   };
-  if (state.answer === null) return { ...base, variant: PlainTextDto, output: { text } };
+  if (state.answer === null) return { ...base, output: asInstance(PlainTextDto, { text }) };
   const value: unknown = structuredClone(state.answer.value);
   const classes = answeredClassesOf(state, deps);
   if (!deps.agent.answerTools.isList) {
-    const [variant] = classes;
-    if (variant === undefined) throw new TypeError(`${deps.agent.name}: an answer without a class`);
-    return { ...base, variant, output: asInstance(variant, value) };
+    const [dto] = classes;
+    if (dto === undefined) throw new TypeError(`${deps.agent.name}: an answer without a class`);
+    return { ...base, output: asInstance(dto, value) };
   }
   const items = itemValuesOf(deps, value);
   const { output } = judge;
   const judgesVariants =
     typeof output !== "function" && output.kind === Wrapper.List && isWrapper(output.element);
   if (!judgesVariants) {
-    const variant = listClassOf(deps, output);
-    return { ...base, variant, output: items.map((item) => asInstance(variant, item)) };
+    const dto = listClassOf(deps, output);
+    return { ...base, output: items.map((item) => asInstance(dto, item)) };
   }
   // a `listOf(A, B, …)` judge: each item an instance of the class it validated as
   return {

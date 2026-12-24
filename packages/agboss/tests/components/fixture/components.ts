@@ -1,5 +1,4 @@
 import { McpTransport } from "../../../src/config/mcp-server-config.js";
-import { file } from "../../../src/components/file.js";
 
 import {
   Agent,

@@ -174,7 +174,6 @@ describe("#1366: what a judge reads of the answer", () => {
         attempt: 2,
         toolCalls: [{ call: 1 }],
         files: FILES,
-        variant: PlainTextDto,
         output: { text: "the reply" },
       },
     ]);
@@ -190,9 +189,10 @@ describe("#1366: what a judge reads of the answer", () => {
       undefined,
     );
 
-    const [one] = first.asked as { variant: unknown; output: unknown }[];
+    const [one] = first.asked as { output: unknown }[];
     const [two] = second.asked as { output: unknown }[];
-    expect(one?.variant).toBe(ADto);
+    expect(one).not.toHaveProperty("variant");
+    expect(one?.output).toBeInstanceOf(ADto);
     expect(one?.output).toEqual(value);
     expect(one?.output).not.toBe(value);
     expect(two?.output).not.toBe(one?.output);
@@ -226,7 +226,9 @@ describe("#1366: what a judge reads of the answer", () => {
       undefined,
     );
 
-    expect(asked[0]).toMatchObject({ variant: ADto, output: [{ n: 1 }, { n: 2 }] });
+    expect(asked[0]).toMatchObject({ output: [{ n: 1 }, { n: 2 }] });
+    const [first] = (asked[0] as { output: unknown[] }).output;
+    expect(first).toBeInstanceOf(ADto);
   });
 
   it("an answer that is no list has no items", async () => {
@@ -238,7 +240,7 @@ describe("#1366: what a judge reads of the answer", () => {
       undefined,
     );
 
-    expect(asked[0]).toMatchObject({ variant: ADto, output: [] });
+    expect(asked[0]).toMatchObject({ output: [] });
   });
 
   it("a list of several classes, judged as one class: the judge's own class, whether it names the list or the class", async () => {
@@ -250,8 +252,8 @@ describe("#1366: what a judge reads of the answer", () => {
       undefined,
     );
 
-    expect(byList.asked[0]).toMatchObject({ variant: ADto, output: [{ n: 1 }] });
-    expect(byClass.asked[0]).toMatchObject({ variant: ADto, output: [{ n: 1 }] });
+    expect(byList.asked[0]).toMatchObject({ output: [{ n: 1 }] });
+    expect(byClass.asked[0]).toMatchObject({ output: [{ n: 1 }] });
   });
 
   it("a list of several classes whose judge names no one class is refused", async () => {
@@ -277,7 +279,7 @@ describe("#1366: what a judge reads of the answer", () => {
       undefined,
     );
 
-    expect(asked[0]).toMatchObject({ variant: ADto, output: [{ n: 1 }, 7, null] });
+    expect(asked[0]).toMatchObject({ output: [{ n: 1 }, 7, null] });
   });
 
   it("a judge of a list of several classes reads each item with its own class", async () => {

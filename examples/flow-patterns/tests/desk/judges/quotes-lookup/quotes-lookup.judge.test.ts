@@ -24,14 +24,12 @@ test("testUnit: a code judge on the tool calls of a real (scripted) visit", asyn
   const runJudge = testUnit(QuotesLookupJudge);
 
   const named = await runJudge({
-    variant: PlainTextDto,
     output: { text: "Order 7 shipped." },
     task: "Answer",
     attempt: 0,
     toolCalls,
   });
   const vague = await runJudge({
-    variant: PlainTextDto,
     output: { text: "It shipped." },
     task: "Answer",
     attempt: 0,

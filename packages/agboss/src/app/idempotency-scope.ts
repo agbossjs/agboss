@@ -66,6 +66,13 @@ export function assertNotNested(name: string): void {
  * `IdempotencyError.ExternalCallInTransaction` when `what` (a call to another system, a spend, a
  * `sendOnce`) is made inside a `runOnce`: do it before or after it, `sendOnce` for a call that must
  * happen once.
+ *
+ * The rule is the service's, never what stands behind it in this application (#1317): `Files.save` and
+ * `Files.read`, `RagSource.search`, `McpServerClient.call`, `A2AClient` and every model call are refused
+ * also when the files are on the local disk or in memory, the index is SQLite or an answer is cached. The
+ * same code on object storage or a vector database would hold the lock across the network, and an
+ * application would learn it in production only. What never leaves the process whatever is configured
+ * (`Files.fromUrl`: it only names an address) is allowed.
  */
 export function assertOutsideRunOnce(what: string): void {
   const outer = runOnceNameOf();

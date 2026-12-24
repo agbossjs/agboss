@@ -161,8 +161,6 @@ export {
   type ValueProvider,
   type Token,
 } from "../components/injection.js";
-export type { PromptInput } from "../components/prompt-input.js";
-export { file } from "../components/file.js";
 export {
   inline,
   type InlinePrompt,

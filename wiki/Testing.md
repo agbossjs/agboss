@@ -1174,7 +1174,7 @@ failure rejects as the component threw it.
 | `testUnit(Router, options)`           | `run(input, { timeout })`                                  | the target(s) it chose (`Route<R>`)         |
 | `testUnit(Arbiter, options)`         | `run(Agent, answer, { timeout })`                          | whether the answer counts                   |
 | `testUnit(Rag, options)`                 | `run(query, { topK, timeout })`                            | its search results (`costUsd` → `spend`)    |
-| `testUnit(Judge, options)`             | `run({ variant, reply, task, attempt, toolCalls? }, { timeout })` — typed by the judge; `toolCalls` `[]` when not given | its `JudgeVerdict`              |
+| `testUnit(Judge, options)`             | `run({ output, task, attempt, toolCalls? }, { timeout })` — typed by the judge; `toolCalls` `[]` when not given         | its `JudgeVerdict`              |
 | `testUnit(Guardrail, options)`     | `run(text, { element, timeout })`                          | `{ isBlocked, probability, refusal? }`      |
 | `testUnit(Role, options)`   | `run({ ask, reply }, { timeout })` — typed by the role (#644) | `{ isUnderstood: true, answer }` or `{ isUnderstood: false, reason }`, as `app.resume({ reply })` reads it |
 | `testUnit([Policies], options)`          | `.mask(text)`, `.reveal(text)`                             | the masked text; the revealed one           |
@@ -1232,12 +1232,10 @@ it("looks the order up in the book it is given", async () => {
   BM25 of `SqliteFtsRagSource`; `retrieve` is not called): the call's scope (`Shared`, `Tenant`,
   `Owner`, `Custom`) picks the documents of its `tenantId` / `scopeId`, and the reranker and the
   spend stay the pipeline's (#996).
-- **`testUnit`**: `reply` is a plain object of the judge's `reply` (`JudgeHandler<TReply>`: a
-  `JobReportDto`, `OfferDto | RefusalDto`, `{ text }` for `PlainTextDto`), and `variant` the class it
-  stands for (#262 S125: `JobReportDto`, `OfferDto` or `RefusalDto`, `PlainTextDto`; for a
-  `listOf(A, B)` judge no `variant`, each item `{ variant, value }`), passed to it as given —
-  another shape, or a `variant` with another class's value (`{ variant: OfferDto, reply: { why } }`),
-  does not compile (#262 S115, S125); the injected `JudgeChatModel` is the judge's own model
+- **`testUnit`**: `output` is a plain object of the judge's `output` (`JudgeHandler<TOutput>`: a
+  `JobReportDto`, `OfferDto | RefusalDto`, `{ text }` for `PlainTextDto`; the items of a `listOf(A, B)`),
+  passed to it as an instance of its class, which a `oneOf` or a list of several classes finds by their
+  strict schemas — another shape does not compile (#262 S115, #1290); the injected `JudgeChatModel` is the judge's own model
   answering from `model` — `decideWith(…)` on a decision model, `replyWith(…)` on a chat model; the
   wrong call for its kind is `ConfigError.ModelKind`, as at run time. The output is the verdict,
   `JudgeVerdict.passed(…)` / `JudgeVerdict.failed(reason)`. A code judge (`decidedBy:
@@ -1308,7 +1306,6 @@ it("a grounded reply passes, at the decision's cost", async () => {
 
   const reply = { text: "Acme hires TS engineers [acme.example]" }; // a PlainTextDto, as an object
   const { output, spend } = await runJudge({
-    variant: PlainTextDto, // the class of a text agent's reply
     output: reply,
     task: "Find TS jobs",
     attempt: 0,

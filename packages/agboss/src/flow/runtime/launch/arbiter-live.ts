@@ -1,3 +1,4 @@
+import { assertOutsideRunOnce } from "../../../app/idempotency-scope.js";
 import { ConfigError } from "../../../core/error-families/config-errors.js";
 import { ModelCallBound } from "../../../components/model-call-bound.js";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -42,11 +43,21 @@ export class LiveArbiterModel implements ArbiterChatModel, ArbiterDecisionModel 
   }
 
   invoke(input: string | readonly ModelMessage[]): Promise<string> {
-    return this.current("invoke").invoke(input);
+    return this.outsideRunOnce("invoke", (model) => model.invoke(input));
   }
 
   decide<const R extends AskedDecision>(request: R): Promise<AnswersOfRequest<R>> {
-    return this.current("decide").decide(request);
+    return this.outsideRunOnce("decide", (model) => model.decide(request));
+  }
+
+  /** The call, refused inside a `runOnce` before anything of it is read or sent (#1317). */
+  private async outsideRunOnce<TAnswer>(
+    member: string,
+    call: (model: ArbiterModelCalls) => Promise<TAnswer>,
+  ): Promise<TAnswer> {
+    const model = this.current(member);
+    assertOutsideRunOnce(`the ${member} of ${this.consumer}'s model`);
+    return call(model);
   }
 
   private current(member: string): ArbiterModelCalls {

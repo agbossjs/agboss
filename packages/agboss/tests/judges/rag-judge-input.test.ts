@@ -92,14 +92,12 @@ describe("a judge's retrievals and history", () => {
 
     const run = await runJudge({
       output: { text: "ok" },
-      variant: PlainTextDto,
       task: "t",
       attempt: 0,
     });
     const given: readonly RagCallRecord[] = [];
     await runJudge({
       output: { text: "ok" },
-      variant: PlainTextDto,
       task: "t",
       attempt: 0,
       retrievals: given,

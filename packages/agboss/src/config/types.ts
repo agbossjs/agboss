@@ -1,6 +1,5 @@
 import { ConfigError } from "../core/error-families/config-errors.js";
 import { AgentFilesSchema } from "../files/files-schema.js";
-import type { PromptInput } from "../components/prompt-input.js";
 import type { AgentSettings, AgentsConfig } from "./settings-types.js";
 import type { ModelPrice } from "../models/cost.js";
 import { ModelKind } from "../models/model-kind.js";
@@ -256,7 +255,7 @@ export type AgentsConfigOf<TName extends string, TTool extends string = string> 
 };
 
 /** One system prompt per configured agent; a missing prompt is a compile error. */
-export type AgentPrompts<TName extends string> = Readonly<Record<TName, PromptInput>>;
+export type AgentPrompts<TName extends string> = Readonly<Record<TName, string>>;
 
 /**
  * Chat model settings after defaults are applied — what a model provider receives. Reasoning and
