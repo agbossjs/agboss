@@ -14,6 +14,7 @@ import type { ProfileSelection } from "../../config/profile-names.js";
 import type { StepHolds } from "../step-slots.js";
 import type { QueueFairnessWiring } from "./queue-fairness-wiring.js";
 import { ChildQueueWatch } from "./child-queue-watch.js";
+import { ForkSlot } from "./fork-slot.js";
 
 /**
  * The supervisor of one application instance's isolated workers (#1286b, D9): it only forks. A child
@@ -22,8 +23,9 @@ import { ChildQueueWatch } from "./child-queue-watch.js";
  * sweep) and starts one process per row. The process is a worker of its own — its own `instanceId`,
  * a claim of that one child by its id — that exits when the child ends or pauses. A row that is
  * `Queued` again (the child was paused and resumed; its fork died and a live worker reclaimed it)
- * is forked again. Each live fork holds one of the instance's step slots (#332), so an instance
- * with `maxConcurrentSteps` never runs more forks than it has slots; without a cap there is no limit.
+ * is forked again. Each fork at work holds one of the instance's step slots (#332), and none while it only
+ * waits for its own children (`ForkSlot`): one of those may need the slot. So with `maxConcurrentSteps` an instance starts a fork
+ * only for a free slot, and has at most as many forks at one depth, waiting ones included; without a cap there is no limit.
  * With `queueFairness` (#1616) it forks only for a child whose tenant has a place, in the tenants' turns, and looks again when a place is
  * free. The fork's own claim holds the cap and is charged: one refused there exits, and its child is forked for again.
  */
@@ -50,8 +52,11 @@ export interface ForkHandle {
   kill(): void;
 }
 
-/** Starts a process for `spec`: a child process in production, a recorder in a test. */
-export type ForkLauncher = (spec: ForkSpec) => ForkHandle;
+/**
+ * Starts a process for `spec`: a child process in production, a recorder in a test. `onWaiting` hears from the process when its run
+ * begins to wait for its own children and when it goes on.
+ */
+export type ForkLauncher = (spec: ForkSpec, onWaiting: (isWaiting: boolean) => void) => ForkHandle;
 
 /** The child queue and the slots the supervisor reads. */
 export interface IsolatedSupervisorParts {
@@ -82,7 +87,7 @@ const REFORK_BACKOFF: Milliseconds = seconds(1);
 
 interface RunningFork {
   readonly handle: ForkHandle;
-  readonly hold: SlotHold | undefined;
+  readonly slot: ForkSlot;
 }
 
 class Supervisor implements IsolatedSupervisor {
@@ -93,12 +98,13 @@ class Supervisor implements IsolatedSupervisor {
   readonly #watch: ChildQueueWatch;
   readonly #unsubscribe: () => void;
   readonly #loop: Promise<void>;
+  readonly #onQueued = (): void => void this.#look();
   #looking: Promise<void> | undefined;
   #asked = false;
   #isRetrying = false;
 
   constructor(private readonly parts: IsolatedSupervisorParts) {
-    const onQueued = (): void => void this.#look();
+    const onQueued = this.#onQueued;
     const offQueued = remoteChildSignals.onQueued(onQueued);
     const offPlaces = parts.fairness?.whenPlaceFreed(onQueued);
     this.#unsubscribe = () => {
@@ -168,7 +174,7 @@ class Supervisor implements IsolatedSupervisor {
     for (const row of rows) {
       if (this.#stopped.signal.aborted) return;
       const key = treeKeyOf(row.tenantId, row.executionId);
-      if (this.#forks.has(key)) continue;
+      if (this.#forks.has(key) || this.#isFull(row.depth)) continue;
       if (this.#isRecent(key)) {
         this.#lookAgainSoon();
         continue;
@@ -177,6 +183,19 @@ class Supervisor implements IsolatedSupervisor {
       if (hold === null) return;
       this.#start(row, key, hold);
     }
+  }
+
+  /** As many processes at `depth` as the instance has slots, waiting ones included: a deeper one can still start, so none waits for ever. */
+  #isFull(depth: number): boolean {
+    const most = this.parts.slots?.maxConcurrentSteps;
+    if (most === undefined) return false;
+    return [...this.#forks.values()].filter(({ slot }) => slot.depth === depth).length >= most;
+  }
+
+  /** A slot is free again: a queued child of either kind may take it. */
+  #slotFreed(): void {
+    remoteChildSignals.queued(this.#onQueued);
+    if (!this.#stopped.signal.aborted) void this.#look();
   }
 
   #isRecent(key: string): boolean {
@@ -205,11 +224,14 @@ class Supervisor implements IsolatedSupervisor {
   #start(row: QueuedChildExecution, key: string, hold: SlotHold | undefined): void {
     const { tenantId, executionId } = row;
     this.#forkedAt.set(key, this.parts.clock.now().getTime());
+    const slot = new ForkSlot(this.parts.slots, row.depth, hold);
     let handle: ForkHandle;
     try {
-      handle = this.parts.launch({ ...this.parts.spec, tenantId, executionId });
+      handle = this.parts.launch({ ...this.parts.spec, tenantId, executionId }, (isWaiting) => {
+        if (slot.waits(isWaiting)) this.#slotFreed();
+      });
     } catch (error) {
-      hold?.release();
+      slot.end();
       this.parts.log.error(
         "isolated-worker.fork-failed",
         `the process of child execution ${executionId} did not start: ${String(error)}`,
@@ -218,12 +240,12 @@ class Supervisor implements IsolatedSupervisor {
       this.#lookAgainSoon();
       return;
     }
-    this.#forks.set(key, { handle, hold });
+    this.#forks.set(key, { handle, slot });
     void handle.exited.then(() => {
       this.#forks.delete(key);
-      hold?.release();
+      slot.end();
       this.parts.fairness?.placeFreed();
-      if (!this.#stopped.signal.aborted) void this.#look();
+      this.#slotFreed();
     });
   }
 }

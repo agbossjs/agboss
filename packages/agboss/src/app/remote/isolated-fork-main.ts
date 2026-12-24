@@ -2,13 +2,16 @@ import { pathToFileURL } from "node:url";
 import { lazyLoad } from "../../infrastructure/clock.js";
 import { builtApplicationOf } from "../../application/create-app.js";
 import { adoptTemporaryFile } from "../../storage/drivers.js";
-import { FORK_ENV, forkSpecOf } from "./isolated-fork.js";
+import { treeKeyOf } from "../../infrastructure/in-memory-database.js";
+import { remoteChildSignals } from "../../flow/runtime/remote/remote-child-signals.js";
+import { FORK_ENV, forkSpecOf, tellSupervisor } from "./isolated-fork.js";
 
 /**
  * The process of an isolated worker (#1286b): started by `isolated-fork.ts`, it loads the entry
  * module, builds the application as a fork — its one worker claims the child it was started for by
  * its id and runs it; no sweep, no general claim — and closes the application, then exits, once that
- * child ended or paused. A closed channel to the supervisor closes it too. The child is claimed
+ * child ended or paused. While that child only waits for children of its own the process says so to its supervisor, which gives its step
+ * slot to another meanwhile. A closed channel to the supervisor closes it too. The child is claimed
  * under this process's own `instanceId`: when the process dies, its lease expires and a live worker
  * takes the child over.
  */
@@ -29,6 +32,10 @@ const ended = new Promise<void>((resolve) => {
   resolveEnded = resolve;
 });
 process.once("disconnect", resolveEnded);
+const own = treeKeyOf(spec.tenantId, spec.executionId);
+remoteChildSignals.onParentWaits((key, isWaiting) => {
+  if (key === own) tellSupervisor(isWaiting);
+});
 const built = await builtApplicationOf(
   loaded.default as new () => unknown,
   {

@@ -3,12 +3,14 @@
  * `isolated-worker-trees.test.ts`: `node --import tsx isolated-tree-process.ts <dir> <mode>`. It reports one message over IPC.
  *   nested   — a child's child's child runs to its end.
  *   several  — a child waits for three children at once.
+ *   slots    — the nested tree on an instance of two step slots, with no cap.
  *   crash    — the process of a child that waits for its child is killed; the tree goes on in a new one.
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { IsolatedSlotsApplication } from "../infrastructure/sqlite/fixtures/isolated-slots.application.js";
 import { createAppWith } from "../../src/application/create-app.js";
 import { report } from "../helpers/child-channel.js";
 import { execute } from "../helpers/flow.js";
@@ -58,9 +60,10 @@ async function until(condition: () => boolean): Promise<void> {
 }
 
 const item = (name: string) => ({ name, delay: 0, outcome: "ok" });
-const app = await createAppWith(IsolatedTreesApplication, { processEnv: process.env });
+const application = mode === "slots" ? IsolatedSlotsApplication : IsolatedTreesApplication;
+const app = await createAppWith(application, { processEnv: process.env });
 
-if (mode === "nested") {
+if (mode === "nested" || mode === "slots") {
   const out = await execute(app, IsolatedNestedRootWorkflowStart, item("a"));
   await report({ status: out.status, lines: lines() });
 } else if (mode === "several") {

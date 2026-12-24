@@ -11,7 +11,8 @@ import type { FrameworkLog } from "../../infrastructure/logger.js";
 import { SWEEP_EVERY } from "../../infrastructure/recovery.js";
 import { remoteChildSignals } from "../../flow/runtime/remote/remote-child-signals.js";
 import { ChildPlacement } from "../../flow/child-placement.js";
-import { claimRoomOf, type StepCapacity } from "../step-slots.js";
+import type { StepCapacity } from "../step-slots.js";
+import { childRoomOf, whenRoomIsLeft } from "./child-room.js";
 import { childTakeOf, isSameRunningClaim } from "./child-registry.js";
 import { executeClaimed } from "./claimed-child-run.js";
 import type { QueuedChildParts } from "./queued-child-run.js";
@@ -86,10 +87,12 @@ class Workers implements ChildWorkers {
     const unq = remoteChildSignals.onQueued(this.#onQueued);
     const unp = parts.fairness?.whenPlaceFreed(this.#onQueued);
     const unr = remoteChildSignals.onRunning((row) => void this.#reclaim(row));
+    const unw = whenRoomIsLeft(parts.capacity, this.#running, this.#onQueued);
     this.#unsubscribe = () => {
       unq();
       unp?.();
       unr();
+      unw();
     };
     this.#watch = new ChildQueueWatch(parts.queue, this.#onQueued, parts.log);
     this.#loop = this.#sweep();
@@ -111,9 +114,8 @@ class Workers implements ChildWorkers {
     }
   }
 
-  /** The children it may claim now: each claimed child counted once, by its slot or its claim (#767). */
   #room(): number {
-    return claimRoomOf(this.parts.capacity, this.#running.values());
+    return childRoomOf(this.parts.capacity, this.#running);
   }
 
   /** A look now, or — within the backoff of a refused take — one when it ends (a wake-up is never skipped). */

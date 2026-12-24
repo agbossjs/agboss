@@ -1,0 +1,60 @@
+import type { SlotHold } from "../../flow/runtime/launch/slot-queue.js";
+import type { StepHolds } from "../step-slots.js";
+
+/**
+ * The step slot of one isolated worker's process: held while the process works, given back while it only waits for its own children —
+ * or a chain of processes longer than the instance's slots would wait for ever — and taken again when it goes on. The process does not
+ * wait for that: until the next slot is free one process more than the instance has slots may be at work.
+ */
+export class ForkSlot {
+  readonly #gone = new AbortController();
+  #hold: SlotHold | undefined;
+  #isWaiting = false;
+  /** Ends the wait for a slot of a process that waits for its children again. */
+  #taking = new AbortController();
+
+  constructor(
+    private readonly slots: StepHolds | undefined,
+    /** The child's depth: how its process stands in the queue for a slot, and what the supervisor counts it by. */
+    readonly depth: number,
+    hold: SlotHold | undefined,
+  ) {
+    this.#hold = hold;
+  }
+
+  /** The process says that it only waits for its children, or that it goes on; whether that freed a slot. */
+  waits(isWaiting: boolean): boolean {
+    if (this.slots === undefined || this.#gone.signal.aborted || isWaiting === this.#isWaiting)
+      return false;
+    this.#isWaiting = isWaiting;
+    if (!isWaiting) {
+      void this.#takeBack(this.slots);
+      return false;
+    }
+    this.#taking.abort();
+    return this.#release();
+  }
+
+  /** The process is gone. */
+  end(): void {
+    this.#gone.abort();
+    this.#release();
+  }
+
+  #release(): boolean {
+    const hold = this.#hold;
+    this.#hold = undefined;
+    hold?.release();
+    return hold !== undefined;
+  }
+
+  async #takeBack(slots: StepHolds): Promise<void> {
+    const taking = new AbortController();
+    this.#taking = taking;
+    const unwanted = AbortSignal.any([taking.signal, this.#gone.signal]);
+    // before a new process: this one is at work already
+    const hold = await slots.take({ depth: this.depth, closesBranch: true }, unwanted);
+    if (unwanted.aborted) hold?.release();
+    else this.#hold = hold;
+  }
+}

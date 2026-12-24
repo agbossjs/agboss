@@ -61,3 +61,13 @@ describe("#1616 L5: trees of isolated children under a cap of 1", () => {
     expect(phasesOf(summary)).toContain("done");
   }, 180_000);
 });
+
+describe("a chain of isolated children longer than the instance's step slots", () => {
+  it("ends on one instance: a process that only waits for its child leaves it the slot", async () => {
+    const summary = await drive("slots");
+
+    expect(summary.status).toBe("finished");
+    expect(phasesOf(summary)).toBe("middle middle start done");
+    expect(new Set(summary.lines.map((line) => line.pid)).size).toBe(3);
+  }, 60_000);
+});

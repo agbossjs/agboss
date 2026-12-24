@@ -418,6 +418,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "an isolated worker's process (#1286b, D9): the supervisor only forks (it claims nothing, spends nothing, holds no lease: the step slot it holds per fork is the instance's own cap), the fork's entry and the targeted claim's wrapper run the same lease-held child as a general worker (the sharded claimed-child-run); covered by tests/app/isolated-supervisor.test.ts (one fork per queued child, the cap in step slots, a fork again after a resume, a stop that ends the forks) and tests/app/isolated-worker-processes.test.ts (real processes: another pid and instance, a cancel, the spend in one ledger, a pause and a resume, a fork killed and the child taken over, the close)",
     [
       "src/app/remote/isolated-supervisor.ts",
+      "src/app/remote/fork-slot.ts",
       "src/app/remote/isolated-fork.ts",
       "src/app/remote/isolated-fork-main.ts",
       "src/app/remote/child-target-worker.ts",

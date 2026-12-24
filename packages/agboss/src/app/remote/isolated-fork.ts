@@ -36,11 +36,24 @@ export function forkMainPath(): string {
   return join(dirname(here), `isolated-fork-main${extname(here)}`);
 }
 
+/** What the process tells its supervisor: whether its run only waits for its own children. */
+const Told = z.object({ isWaiting: z.boolean() });
+
+/** Tells the supervisor of this process that its run begins to wait for its children, or goes on; nothing once the supervisor is gone. */
+export function tellSupervisor(isWaiting: boolean): void {
+  if (process.connected) process.send?.({ isWaiting }, undefined, undefined, () => undefined);
+}
+
 /** Starts the process of an isolated child: a Node child process of the supervisor, with its stdio. */
-export const launchFork: ForkLauncher = (spec: ForkSpec): ForkHandle => {
+export const launchFork: ForkLauncher = (spec, onWaiting): ForkHandle => {
   const child = fork(forkMainPath(), [], {
     env: { ...process.env, [FORK_ENV]: JSON.stringify(spec) },
     stdio: ["inherit", "inherit", "inherit", "ipc"],
+  });
+  // a message of the application's own code is none of these
+  child.on("message", (message) => {
+    const told = Told.safeParse(message);
+    if (told.success) onWaiting(told.data.isWaiting);
   });
   const exited = new Promise<void>((resolve) => {
     child.once("exit", () => {

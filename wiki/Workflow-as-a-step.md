@@ -499,7 +499,7 @@ export const anyInstancePaths = [
   process loads — its default export is the `@Application` class —, and the child queue must be a
   shared store, `[application.isolated-worker-invalid]`; the instance forks one process per child, a
   worker of its own with its own `instanceId` that claims that child by its id, and each fork holds
-  one of the instance's step slots; a cancel, the budgets and the ledger work across the process
+  one of the instance's step slots, but not while it only waits for its own children; a cancel, the budgets and the ledger work across the process
   boundary through the shared stores, a pause or the child's end ends the fork and a resume forks
   another, a fork that dies is a lost lease the child is taken over from, and the application's close
   ends its forks). An `OtherWorker` child no worker claimed in time is withdrawn from the queue

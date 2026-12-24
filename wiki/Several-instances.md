@@ -1819,7 +1819,12 @@ export class DeskApplication {}
 - **Children on any instance** are claimed while the instance has room: its free slots, less one
   for each child it claimed that holds no slot at the moment (before its first step, between two)
   — a child at work is counted once, by the slot it holds (#767). An instance of 32 free slots
-  keeps 32 children at work while the queue has more, and never claims more children than its slots.
+  keeps 32 children at work while the queue has more. A child that only waits for its own children is not counted: it works
+  no step, and one of those may need the room.
+- **An `IsolatedWorker` child's process** holds a slot while it works and none while it only waits for its own children, so a chain of
+  children longer than the slots ends on one instance. When it goes on it takes the next free slot, before any new process, and does not wait
+  for it: for a moment one process more than there are slots may be at work. An instance has at most as many processes at one depth of
+  the trees as it has slots, waiting ones included: size its memory for that times the depth of your trees.
 - **Readiness**: a full instance reports `isBusy: true` on its `HealthReport` (and `isReady: false`,
   `isAlive` unchanged) until a slot frees — `status` stays what its components say, so a `Degraded`
   one is never hidden by a full queue. A load balancer that reads `isReady` sends new requests to
