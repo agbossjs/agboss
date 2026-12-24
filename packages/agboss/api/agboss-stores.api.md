@@ -3052,6 +3052,20 @@ export interface PreviousLeaseHolder {
 }
 
 // @public
+export interface ProbedTree {
+    readonly executionIds: readonly string[];
+    readonly rootExecutionId: string;
+    readonly tenantId: string;
+    readonly threadId?: string | undefined;
+}
+
+// @public
+export const probingOn: (connection: () => {
+    readonly database: DatabaseSync;
+    serve<T>(work: () => T): Promise<Awaited<T>>;
+}, map: DataMap) => (tree: ProbedTree) => Promise<boolean>;
+
+// @public
 export enum QueueBalancingStrategy {
     Fifo = "fifo",
     TenantLeastInFlight = "tenant-least-in-flight",
@@ -3066,19 +3080,6 @@ export interface QueueClaimFairness {
     readonly maxConcurrentPerTenant?: number | undefined;
     readonly strategy: QueueBalancingStrategy;
 }
-
-export interface ProbedTree {
-    readonly executionIds: readonly string[];
-    readonly rootExecutionId: string;
-    readonly tenantId: string;
-    readonly threadId?: string | undefined;
-}
-
-// @public
-export const probingOn: (connection: () => {
-    readonly database: DatabaseSync;
-    serve<T>(work: () => T): Promise<Awaited<T>>;
-}, map: DataMap) => (tree: ProbedTree) => Promise<boolean>;
 
 // @public
 export interface QueuedChildExecution {
