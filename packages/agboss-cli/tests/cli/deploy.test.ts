@@ -292,7 +292,7 @@ describe("#1617 AC2: agboss deploy check and agboss check --deployment", () => {
     expect([viaCheck.code, viaCheck.body.error?.code]).toEqual([10, "deploy.workload-not-checked"]);
     const text = await agboss(["deploy", "check", dir, "--application", DESK], FLOW_PATTERNS);
     expect(text.stdout).toContain(
-      "not verified: [deploy.workload-not-checked] CronJob CronJob runs containers",
+      "z.yaml: [deploy.workload-not-checked] CronJob CronJob runs containers",
     );
     expect(text.stdout).toContain("more.yaml is a folder of its own");
     expect(text.stdout).not.toContain("agree with the application");
@@ -311,5 +311,27 @@ describe("#1617 AC2: agboss deploy check and agboss check --deployment", () => {
     expect((await run(["deploy", "check", dir, "--max-db-connections", "1"])).code).toBe(0);
     const bad = await run(["deploy", "check", dir, "--max-db-connections", "0"]);
     expect([bad.code, bad.body.error?.code]).toEqual([2, "usage.option-value"]);
+  }, 120_000);
+
+  it("--workload names the application's among others; --json says that SQLite needs no budget", async () => {
+    const dir = dirOf();
+    await generate("kubernetes", dir);
+    const name =
+      /name: (\S+)/.exec(readFileSync(join(dir, "all-deployment.yaml"), "utf8"))?.[1] ?? "";
+    edit(join(dir, "all-deployment.yaml"), (text) => text.replaceAll(/^.*agboss\.dev.*\n/gm, ""));
+    writeFileSync(
+      join(dir, "redis.yaml"),
+      "kind: Deployment\nmetadata: { name: redis }\nspec: { replicas: 1, template: { spec: { containers: [{ name: redis, image: redis }] } } }\n",
+    );
+    const open = await run(["deploy", "check", dir]);
+    expect([open.code, open.body.error?.code]).toEqual([10, "deploy.workload-not-recognised"]);
+    const named = await run(["deploy", "check", dir, "--workload", ` ${name},`]);
+    expect(named.code).toBe(0);
+    expect(named.body.result).toMatchObject({
+      verdict: "agrees",
+      connectionBudget: "not-needed",
+      workloads: [{ name }],
+    });
+    expect(named.body.warnings?.join()).toContain("Deployment/redis");
   }, 120_000);
 });

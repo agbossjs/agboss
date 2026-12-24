@@ -14,7 +14,21 @@ const programOf = (words: readonly string[]): string => (words[0] ?? "").split("
 
 const SHELLS = new Set(["sh", "bash", "ash", "dash", "zsh"]);
 /** Programs that run the words after them, as they are. */
-const WRAPPERS = new Set(["tini", "dumb-init", "docker-init", "exec", "env", "npx", "node"]);
+const WRAPPERS = new Set([
+  "tini",
+  "dumb-init",
+  "docker-init",
+  "exec",
+  "env",
+  "npx",
+  "bunx",
+  "node",
+]);
+/** Package managers, with the subcommands that run the words after them. */
+const MANAGERS = new Set(["npm", "pnpm", "yarn", "bun"]);
+const RUNS_WORDS = new Set(["exec", "dlx", "x"]);
+/** Options of `npx` whose value is the word after them. */
+const TAKES_VALUE = new Set(["-p", "--package"]);
 /** Shell steps that end by themselves and change nothing a rule asks. */
 const PREPARATIONS = new Set([
   "cd",
@@ -32,30 +46,54 @@ const PREPARATIONS = new Set([
 const isAssignment = (word: string | undefined): boolean =>
   word !== undefined && /^[A-Za-z_]\w*=/.test(word);
 
-/** The words from the program on: with no wrapper (`tini -g --`, `npx -y`, `exec`) and no `NAME=value` before it. */
+/** The words a program runs, when it is one that runs others: what follows its options; `undefined` for any other. */
+function wrappedBy(words: readonly string[]): readonly string[] | undefined {
+  const runs = MANAGERS.has(programOf(words)) && RUNS_WORDS.has(words[1] ?? "") ? 2 : 1;
+  if (runs === 1 && !WRAPPERS.has(programOf(words))) return undefined;
+  const next = words.findIndex(
+    (word, at) => at >= runs && !word.startsWith("-") && !TAKES_VALUE.has(words[at - 1] ?? ""),
+  );
+  return next === -1 ? undefined : words.slice(next);
+}
+
+/** The words from the program on: with no wrapper (`tini -g --`, `npx -y`, `pnpm exec`) and no `NAME=value` before it. */
 function unwrapped(words: readonly string[]): readonly string[] {
   let rest = words;
   for (;;) {
-    if (isAssignment(rest[0])) rest = rest.slice(1);
-    else if (rest.length > 1 && WRAPPERS.has(programOf(rest))) {
-      const next = rest.findIndex((word, at) => at > 0 && !word.startsWith("-"));
-      if (next === -1) return rest;
-      rest = rest.slice(next);
-    } else return rest;
+    const next = isAssignment(rest[0]) ? rest.slice(1) : wrappedBy(rest);
+    if (next === undefined) return rest;
+    rest = next;
   }
 }
 
-/** Whether the words are the migration's command: `agboss db migrate`, or that of a store's own package. */
+/** The CLI's package as `npx` takes it, with a version or none. */
+const CLI_PACKAGE = /^@agboss\/cli(?:@.*)?$/;
+
+/** Whether the words run a script of `package.json` that is called a migration: `npm run migrate`, `yarn db:migrate`. */
+function isMigrationScript(words: readonly string[]): boolean {
+  if (!MANAGERS.has(programOf(words))) return false;
+  const script = words.slice(1).find((word) => !word.startsWith("-") && word !== "run");
+  return script !== undefined && /^(?:[\w-]+:)?migrate$/.test(script);
+}
+
+/** Whether the words are the migration's command: `agboss db migrate`, that of a store's own package, or a script called so. */
 function isMigration(words: readonly string[]): boolean {
   const own = unwrapped(words);
-  const program = programOf(own).replace(/\.[cm]?js$/, "");
+  if (isMigrationScript(own)) return true;
+  const program = CLI_PACKAGE.test(own[0] ?? "")
+    ? "agboss"
+    : programOf(own).replace(/\.[cm]?js$/, "");
   return program === "agboss"
     ? own[1] === "db" && own[2] === "migrate"
     : /^agboss-[a-z]+$/.test(program) && own[1] === "migrate";
 }
 
-/** What a script may hold and still be read: plain words, quotes with nothing expanded in them, and the operators between commands. */
-const TOKEN = /\s*(?:(&&|\|\||[;|&\n])|((?:'[^']*'|"[^"$`\\]*"|[^\s'"`$\\(){}<>;|&#*?])+))/y;
+/**
+ * What a script may hold and still be read: plain words, quotes with nothing expanded in them, the operators between commands, one output sent
+ * where the other goes (`2>&1`), and a variable that is a whole word (`--port $PORT`) — which is no program and no part of one.
+ */
+const TOKEN =
+  /\s*(?:(\d?>&\d(?=[\s;&|]|$))|(&&|\|\||[;|&\n])|("?\$(?:[A-Za-z_]\w*|\{[A-Za-z_]\w*\})"?(?=[\s;&|]|$))|((?:'[^']*'|"[^"$`\\]*"|[^\s'"`$\\(){}<>;|&#*?])+))/y;
 
 /** The commands of a shell script, in order; `undefined` when it holds an expansion, a redirection, a group or a comment. */
 function commandsOf(script: string): readonly (readonly string[])[] | undefined {
@@ -66,10 +104,15 @@ function commandsOf(script: string): readonly (readonly string[])[] | undefined 
   while (TOKEN.lastIndex < text.length) {
     const found = TOKEN.exec(text);
     if (found === null) return undefined;
-    if (found[1] !== undefined) commands.push([]);
-    else commands.at(-1)?.push((found[2] ?? "").replaceAll(/'([^']*)'|"([^"]*)"/g, "$1$2"));
+    const [, redirected, operator, variable, word = ""] = found;
+    if (operator !== undefined) commands.push([]);
+    else if (redirected === undefined)
+      commands
+        .at(-1)
+        ?.push(variable?.replaceAll('"', "") ?? word.replaceAll(/'([^']*)'|"([^"]*)"/g, "$1$2"));
   }
-  return commands.filter((words) => words.length > 0);
+  const own = commands.filter((words) => words.length > 0);
+  return own.some((words) => unwrapped(words)[0]?.startsWith("$")) ? undefined : own;
 }
 
 /** The script of `sh -c "…"`, whatever wraps the shell; `undefined` for a command that is none. */

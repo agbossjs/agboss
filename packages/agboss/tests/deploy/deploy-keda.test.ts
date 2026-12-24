@@ -47,6 +47,8 @@ const UNPROVEN = "unverified deploy.wake-query-not-verified";
 const MISMATCH = "warning deploy.keda-threshold-mismatch";
 const UNREADABLE = "error deploy.field-unreadable";
 
+const CPU = '{ type: cpu, metadata: { value: "60" } }';
+
 describe("#1617 AC2: [deploy.scale-to-zero-missing-store-trigger]", () => {
   it("a worker at zero with a trigger on its store is no error, but its query is not verified", () => {
     expect(check(scaled(POSTGRES)).found).toEqual([UNPROVEN]);
@@ -56,9 +58,8 @@ describe("#1617 AC2: [deploy.scale-to-zero-missing-store-trigger]", () => {
 
   it.each([
     ["no trigger", ""],
-    ["a gauge alone, which no instance exports at zero", PROMETHEUS],
-    ["a schedule alone", "{ type: cron, metadata: { start: a } }"],
-    ["a trigger on another database", '{ type: mysql, metadata: { queryValue: "4" } }'],
+    ["the clock alone", "{ type: cron, metadata: { start: a } }"],
+    ["what no instance uses at zero", `${CPU}, { type: memory, metadata: { value: "60" } }`],
   ])("with %s it is an error", (_name, triggers) => {
     const { found, problems } = check(scaled(triggers));
     expect(found).toEqual([MISSING]);
@@ -66,9 +67,41 @@ describe("#1617 AC2: [deploy.scale-to-zero-missing-store-trigger]", () => {
     expect(problems[0]?.file).toBe("worker-deployment.yaml");
   });
 
+  it.each([
+    ["prometheus", PROMETHEUS],
+    ["external", "{ type: external, metadata: { scalerAddress: a } }"],
+    ["external-push", "{ type: external-push, metadata: { scalerAddress: a } }"],
+    ["metrics-api", "{ type: metrics-api, metadata: { url: a } }"],
+    ["mysql", '{ type: mysql, metadata: { queryValue: "4" } }'],
+    ["kafka", "{ type: kafka, metadata: { topic: a } }"],
+  ])(
+    "a %s trigger may see the store: not verified, also beside one that cannot",
+    (type, trigger) => {
+      for (const triggers of [trigger, `${CPU}, ${trigger}`]) {
+        const { found, problems } = check(scaled(triggers));
+        expect(found).toEqual([UNPROVEN]);
+        expect(problems[0]?.message).toContain(type);
+        expect(problems[0]?.message).toContain("a minimum of 1");
+      }
+    },
+  );
+
+  it("an autoscaler paused at zero holds the worker there; paused at two it does not", () => {
+    const paused = (replicas: string) =>
+      check(
+        scaled(POSTGRES, "minReplicaCount: 1").replace(
+          "{ name: scaler }",
+          `{ name: scaler, annotations: { autoscaling.keda.sh/paused-replicas: "${replicas}" } }`,
+        ),
+      );
+    expect(paused("0").found).toEqual([MISSING]);
+    expect(paused("0").problems[0]?.message).toContain("paused-replicas");
+    expect(paused("2").found).toEqual([]);
+  });
+
   it("idleReplicaCount 0 is zero, whatever the minimum is", () => {
     const idle = "minReplicaCount: 2\n  idleReplicaCount: 0";
-    expect(check(scaled(PROMETHEUS, idle)).found).toEqual([MISSING]);
+    expect(check(scaled(CPU, idle)).found).toEqual([MISSING]);
     expect(check(scaled(POSTGRES, idle)).found).toEqual([UNPROVEN]);
     expect(check(scaled(POSTGRES, idle), { ...ZERO, scaleToZero: false }).found).toEqual([
       "error deploy.scale-to-zero-without-app-flag",
@@ -78,21 +111,21 @@ describe("#1617 AC2: [deploy.scale-to-zero-missing-store-trigger]", () => {
 
   it("a worker kept at one needs none, nor does an ingress at zero: a request wakes it", () => {
     expect(check(scaled(PROMETHEUS, "minReplicaCount: 1")).found).toEqual([]);
-    expect(check(scaled(PROMETHEUS, "minReplicaCount: 0", "orders-app-ingress")).found).toEqual([]);
+    expect(check(scaled(CPU, "minReplicaCount: 0", "orders-app-ingress")).found).toEqual([]);
   });
 
   it.each([
     ["mysql", '{ type: mysql, metadata: { queryValue: "4" } }'],
     ["mongodb", '{ type: mongodb, metadata: { queryValue: "4" } }'],
-  ])("the trigger of %s is its own", (backend, trigger) => {
+  ])("the trigger of %s", (backend, trigger) => {
     expect(check(scaled(trigger), { ...ZERO, backend }).found).toEqual([UNPROVEN]);
-    expect(check(scaled(POSTGRES), { ...ZERO, backend }).found).toEqual([MISSING]);
+    expect(check(scaled(CPU), { ...ZERO, backend }).found).toEqual([MISSING]);
   });
 
-  it("a backend agboss does not know takes any trigger that queries a database", () => {
+  it("a backend agboss does not know, the same", () => {
     const facts = { ...ZERO, backend: "fixture-sql" };
     expect(check(scaled(POSTGRES), facts).found).toEqual([UNPROVEN]);
-    expect(check(scaled(PROMETHEUS), facts).found).toEqual([MISSING]);
+    expect(check(scaled(CPU), facts).found).toEqual([MISSING]);
   });
 
   it.each([
@@ -104,9 +137,12 @@ describe("#1617 AC2: [deploy.scale-to-zero-missing-store-trigger]", () => {
     const { files } = generateDeployment(facts, request);
     const { units } = readDeployment(manifestsOf(files));
 
-    expect(checkDeployment(units, facts).map(({ code }) => code)).toEqual([
+    const problems = checkDeployment(units, facts);
+    expect(problems.map(({ code }) => code)).toEqual([
       "deploy.scale-to-zero-missing-store-trigger",
     ]);
+    // KEDA is Kubernetes' alone
+    expect(problems[0]?.message.includes("KEDA")).toBe(target === DeployTarget.Kubernetes);
   });
 });
 

@@ -201,7 +201,7 @@ the only one with a probe. A value it cannot interpret is an error, and what it 
 | `deploy.sqlite-rolling-update` | R2: a SQLite `Deployment` that is not `Recreate` runs two pods at each update |
 | `deploy.request-billing-on-worker` | R1: a Cloud Run `worker` / `all` whose CPU is throttled outside a request |
 | `deploy.scale-to-zero-without-app-flag` | a `worker` / `all` that may be at zero without `deployment.scaleToZero` |
-| `deploy.scale-to-zero-missing-store-trigger` | a `worker` / `all` that may be at zero (`minReplicaCount`, `idleReplicaCount`) with no KEDA trigger on the application's own database: nobody else sees the work |
+| `deploy.scale-to-zero-missing-store-trigger` | a `worker` / `all` that may be at zero (`minReplicaCount`, `idleReplicaCount`) that nothing wakes: no KEDA trigger or only `cpu`, `memory` and `cron`, a `ScaledObject` paused at zero (`autoscaling.keda.sh/paused-replicas`), Cloud Run and ECS, which start nothing for work in a store |
 | `deploy.keda-threshold-mismatch` (warning) | R7: a trigger's threshold is not `maxConcurrentSteps`, the steps one instance runs |
 | `deploy.connection-budget-exceeded` | R6, with `--max-db-connections`: the replicas' pools at their most, with the migration's or those of the pods an update adds (`maxSurge`), reach `max_connections`; the extra instances of a Cloud Run or ECS rollout are not in a manifest: leave them a margin, and one for what a store opens beside its pool (the listener of PostgreSQL, one connection more for MySQL) |
 | `deploy.manifest-unreadable`, `deploy.field-unreadable` | a file that is no valid YAML 1.2 or JSON (a key given twice too); a value that proves nothing (`replicas: "5"`, a placeholder) |
@@ -214,14 +214,25 @@ the only one with a probe. A value it cannot interpret is an error, and what it 
 | Code (exit 10) | What is not established |
 | --- | --- |
 | `deploy.role-not-verified` | the role is the `--role` of the process the command really runs (`sh -c "… && exec …"` read through); a label alone does not say it, a script with an expansion hides it. Held to the rules of every role |
-| `deploy.replicas-not-verified` | a `Deployment` with no `replicas` and no autoscaler, an ECS definition with no `agboss.dev/min-replicas` and `agboss.dev/max-replicas` tags, a `WorkerPool` with no manual count |
+| `deploy.replicas-not-verified` | asked when SQLite or `--max-db-connections` counts them: a `Deployment` with no `replicas` and no autoscaler, an ECS definition with no `agboss.dev/min-replicas` and `agboss.dev/max-replicas` tags, a `WorkerPool` with no manual count |
 | `deploy.grace-not-verified`, `deploy.pre-stop-not-timed` | no `stopTimeout` off Fargate; a `preStop` that is not one sleep |
 | `deploy.sqlite-path-unknown` | the variable that names the file has no value in the manifest, or a `subPathExpr` chooses the folder |
 | `deploy.probe-not-checked` | a probe that is no `httpGet`, or asks another host or a port the container does not name |
-| `deploy.wake-query-not-verified` | a worker may be at zero and a KEDA trigger asks its database: whether the query counts all the work that waits (until #786 gives the query) |
-| `deploy.overrides-not-applied` | a `Kustomization`, a `HelmRelease`, an Argo CD `Application`: check what `kubectl kustomize` or `helm template` prints |
-| `deploy.workload-not-checked` | another kind that runs containers or is not known, a folder, an autoscaler's target that is not there, a container beside the application with its image or a role |
+| `deploy.wake-query-not-verified` | a worker may be at zero with any other trigger (its database, `prometheus`, `external`): whether it sees all the work that waits is not checked, until #786 gives the query. A minimum of 1 settles it |
+| `deploy.workload-not-recognised` | several workloads, and nothing says which are the application's: none was checked. Label them, or `--workload <name>` |
+| `deploy.scale-target-not-verified`, `deploy.workload-repeated` | an autoscaler and the workload of its name, of which one alone names a namespace; one name twice in no namespace that tells the two apart. `metadata.namespace`, or that of the kustomization that lists the file |
+| `deploy.overrides-not-applied` | a kustomization with `replicas`, `patches`, `images`, `replacements`, `components`, `helmCharts`, `generators` or `transformers`, or that takes a folder or an address; a `HelmRelease`, an Argo CD `Application`: check what `kubectl kustomize` or `helm template` prints |
+| `deploy.workload-not-checked` | another kind (`CronJob`, `DaemonSet`, an operator's) whose containers have the application's image, no image or a role; an unknown kind that names a workload; a folder; an autoscaler's target that is not there; a container beside the application with its image or a role |
 
+Each of them says its file, why, and what settles it.
+
+**Whose workloads.** The rules are held to the application's workloads and to no other's: those with an `agboss.dev/` label, annotation or tag (what `generate` writes),
+a `--role` or `agboss db migrate` in the command, a name given in `--workload orders,prod/worker`, and those that run the image of one of these. When nothing of it is there, the only
+workload is the application's, and so are several of one image. The others — a Redis, a backup `CronJob` — are left out, their connections too, and are listed in one line
+(`deploy.workload-left-out`, a warning). `agboss.dev/role: none` leaves one out that has the application's image and is no instance; a `--role` in its command says the contrary, and is an error.
+
+Warnings, exit 0: `deploy.kind-not-known` (an unknown kind with no container and no workload named, in one line), `deploy.resource-not-given` (a kustomization lists a file that is not there).
+With no `--max-db-connections` a pass says that the connection budget was not checked (`connectionBudget` in `--json`).
 A container of another image beside the application (a proxy) is a warning, `deploy.container-not-checked`, and exit 0.
 
 **The migration comes first**, and no platform orders the files by itself: `generate` writes `ROLLOUT.md` beside them with the commands, and the YAML of the
@@ -229,11 +240,14 @@ migration says so in its first line.
 
 | | Wait for the migration | Then | When it failed |
 | --- | --- | --- | --- |
-| Kubernetes | `kubectl apply -f migration-job.yaml`, `kubectl wait --for=condition=complete job/<name>` | `kubectl apply -f` each Deployment (never the whole folder at once) | the Job tried its pod 4 times; `kubectl logs job/<name>`, repair, `kubectl delete job <name>`, start again |
-| Cloud Run | `gcloud run jobs replace migration-job.yaml`, `gcloud run jobs execute <name> --wait` | `gcloud run services replace` each | nothing was replaced; `gcloud run jobs executions list --job <name>`, repair, execute again |
-| ECS | `aws ecs run-task`, `aws ecs wait tasks-stopped`, and the container's `exitCode` must be `0` | `aws ecs update-service` each | the services were not updated; read the task's log, repair, run the task again |
+| Kubernetes | `kubectl apply -f migration-job.yaml`, then ask for its conditions until one is `Complete` or `Failed` (`kubectl wait` sees one of the two, and its timeout looks like a failure) | `kubectl apply -f` each Deployment (never the whole folder at once) | the Job tried its pod 4 times; `kubectl logs job/<name>`, repair, and only when it is `Failed` `kubectl delete job <name>`, start again |
+| Cloud Run | `gcloud run jobs replace migration-job.yaml`, `gcloud run jobs execute <name> --wait` | `gcloud run services replace` each | nothing was replaced; `gcloud run jobs executions list --job <name>`: wait for one that still runs, else repair and execute again |
+| ECS | `aws ecs run-task` with the revision just registered, ask for its `lastStatus` until it is `STOPPED` (`aws ecs wait` gives up after 10 minutes), and the container's `exitCode` must be `0` | `aws ecs update-service` each | the services were not updated; read the task's log, repair, run the task again; `TASK=<arn>` waits for one that still runs |
 
-Should an instance start too early all the same, it does no work: the stores of `@agboss/postgres` and `@agboss/mongodb` check their schema as the application is
+The commands are one script with `set -eu`: it stops at the first that fails, a migration that takes long is waited for, and none is started twice. When the migration cannot run beside the old
+instances (`db.stop-required`), `ROLLOUT.md` says how to stop them (a KEDA `ScaledObject` is paused first, or it starts them again); one that was killed holds its leases for up to 60 s.
+
+Should an instance start too early all the same, it does no work: the stores of `@agboss/postgres`, `@agboss/mysql` and `@agboss/mongodb` check their schema as the application is
 built and refuse to start on one its build needs migrated (unless set to migrate on start). A migration is safe to run again: what was applied is not applied twice.
 
 Cloud Run's grace is fixed, so no manifest can give the defaults (10 s of drain, 25 s of `shutdownTimeout`) time to run: `generate` writes the manifests

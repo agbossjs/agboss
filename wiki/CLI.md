@@ -759,7 +759,7 @@ Cloud Run or ECS among them, which keep no file; on Kubernetes SQLite gets a `Pe
 `--force` (exit 4, `[deploy.output-exists]`). On Cloud Run a drain and a `shutdownTimeout` over 8 s together are a warning. `--drain-timeout` is the
 `drainTimeout` the host gives `serveAppHttp`, when it is not the default (10 s): the source is assembled, not run, so the command cannot see it; without it `generate` and `check` say which drain they counted with (`drainTimeout` in `--json`).
 
-`agboss deploy check <path> [--max-db-connections <n>] [--drain-timeout <seconds>] [--profile <list>] [--application <path>]` — and `agboss check --deployment <path>` —
+`agboss deploy check <path> [--workload <list>] [--max-db-connections <n>] [--drain-timeout <seconds>] [--profile <list>] [--application <path>]` — and `agboss check --deployment <path>` —
 proves the manifests of a file or folder against the application, offline. Exit 3: `[deploy.grace-period-too-short]`,
 `[deploy.fargate-grace-above-platform-cap]`, `[deploy.cloud-run-grace-exceeded]`, `[deploy.liveness-shorter-than-takeover]`,
 `[deploy.probe-path-mismatch]`, `[deploy.probe-missing]`, `[deploy.sqlite-shared-across-pods]`, `[deploy.sqlite-without-volume]`, `[deploy.sqlite-path-relative]`,
@@ -767,9 +767,10 @@ proves the manifests of a file or folder against the application, offline. Exit 
 `[deploy.connection-budget-exceeded]`, `[deploy.manifest-unreadable]`, `[deploy.field-unreadable]`, `[deploy.no-workload]`. Exit 0 is only for
 manifests it understood: when no rule is broken and something a rule needs is left open the verdict is `unverified`, **exit 10** — `[deploy.role-not-verified]`,
 `[deploy.replicas-not-verified]`, `[deploy.grace-not-verified]`, `[deploy.pre-stop-not-timed]`, `[deploy.sqlite-path-unknown]`, `[deploy.probe-not-checked]`,
-`[deploy.wake-query-not-verified]`, `[deploy.overrides-not-applied]`, `[deploy.workload-not-checked]` — so CI tells it from a pass and from a broken rule (`result.verdict` in `--json`:
-`agrees`, `unverified`, `broken`). A warning (`[deploy.container-not-checked]`, `[deploy.keda-threshold-mismatch]`, a worker's missing probe) keeps exit 0;
-a path that is not there is exit 2 (`[deploy.path-not-found]`). The rules and what they protect are in
+`[deploy.wake-query-not-verified]`, `[deploy.overrides-not-applied]`, `[deploy.workload-not-checked]`, `[deploy.workload-not-recognised]`, `[deploy.workload-repeated]`, `[deploy.scale-target-not-verified]` — so CI tells it from a pass and from a broken rule (`result.verdict` in `--json`:
+`agrees`, `unverified`, `broken`). A warning (`[deploy.container-not-checked]`, `[deploy.keda-threshold-mismatch]`, `[deploy.workload-left-out]`, `[deploy.kind-not-known]`, `[deploy.resource-not-given]`, a worker's missing probe) keeps exit 0;
+a path that is not there is exit 2 (`[deploy.path-not-found]`). The rules are held to the application's workloads (an `agboss.dev/` label, `--role`, `--workload`, their image), not to others in the folder;
+they and what they protect are in
 [Deploying on Kubernetes](Deploying-on-Kubernetes#generated-manifests-and-their-check-1617). `agboss deploy helm` (#1627) joins the group.
 
 ## Watch mode and Studio (#268)

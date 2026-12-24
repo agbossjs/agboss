@@ -51,7 +51,7 @@ export const DEPLOY_CODES: readonly CliCode[] = [
     ],
     [
       "deploy.scale-to-zero-missing-store-trigger",
-      "a workload that runs the background duties may be at zero and no KEDA trigger reads the application's store: with no instance alive nothing sees the work left in it",
+      "a workload that runs the background duties may be at zero and nothing wakes it: no KEDA trigger, only cpu, memory or cron, an autoscaler paused at zero, or a platform without KEDA",
       "a postgresql, mysql or mongodb trigger on the ScaledObject, or a minimum of at least 1",
     ],
     [
@@ -148,12 +148,27 @@ export const DEPLOY_CODES: readonly CliCode[] = [
     ],
     [
       "deploy.wake-query-not-verified",
-      "a workload that runs the background duties may be at zero, and whether the query of its KEDA trigger counts all the work that waits in the store is not checked",
+      "a workload that runs the background duties may be at zero, and whether its KEDA triggers see all the work that waits in the store is not checked",
       "a minimum of at least 1; the query agboss vouches for comes with #786",
     ],
     [
+      "deploy.workload-not-recognised",
+      "the manifests hold several workloads and nothing says which are the application's: none was checked",
+      "the label agboss.dev/role: <role> on each of its workloads, or --workload <name>",
+    ],
+    [
+      "deploy.workload-repeated",
+      "a workload of one kind and name is in the manifests twice, in no namespace that tells the two apart",
+      "metadata.namespace on each, or one environment at a time",
+    ],
+    [
+      "deploy.scale-target-not-verified",
+      "an autoscaler scales a workload of this name, and only one of the two says its namespace: its replicas were not applied",
+      "metadata.namespace on both, or on neither",
+    ],
+    [
       "deploy.overrides-not-applied",
-      "a Kustomization, a HelmRelease or an Argo CD Application changes the manifests before they are applied: what was checked is not what will run",
+      "a kustomization that changes the manifests or takes a folder or an address, a HelmRelease or an Argo CD Application: the manifests are changed before they are applied: what was checked is not what will run",
       "render it (kubectl kustomize, helm template) and check what it prints",
     ],
   ]),
