@@ -12,7 +12,10 @@ import type { HeldLeases } from "../execution-leases.js";
 const FIRST_PAUSE = seconds(1);
 /** The longest pause: with the try itself it stays about the lease, after which another instance's sweep puts the row back. */
 const MAX_PAUSE = seconds(16);
-/** How many roots are held back at once before the claims themselves pause: a store that answers for none of them. */
+/**
+ * How many roots are held back at once before the claims themselves pause: a store that answers for none of them. The
+ * roots that run at that moment may still be added to it.
+ */
 const MAX_HELD = 100;
 
 export interface HoldBackParts {
