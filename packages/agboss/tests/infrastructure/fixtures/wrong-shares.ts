@@ -1,5 +1,5 @@
 import type { ApplicationContext } from "../../../src/flow/context/application-context.js";
-import { InMemoryChildExecutionQueueRepository } from "../../../src/infrastructure/child-execution-queue.repository.js";
+import { InMemoryChildExecutionQueueRepository } from "../../../src/infrastructure/in-memory-child-execution-queue.repository.js";
 import type { ChildClaimEligibility } from "../../../src/infrastructure/child-claim.js";
 import type { Clock } from "../../../src/infrastructure/clock.js";
 import { ExecutionRecordStatus } from "../../../src/infrastructure/execution-record.repository.js";

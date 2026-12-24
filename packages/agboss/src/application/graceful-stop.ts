@@ -5,7 +5,7 @@ import type { CloseOptions } from "../app/types.js";
 import { stopComponents } from "../components/container/lifecycle.js";
 import type { ExecutionObserverManager } from "../core/observer-manager.js";
 import { startRecoverySweep, type RecoverySweep } from "../infrastructure/recovery.js";
-import type { Infrastructure } from "../infrastructure/contracts.js";
+import { leasingOf, type Infrastructure } from "../infrastructure/contracts.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { AssembledApplication } from "./assemble.js";
 import { waitOf, type Clock } from "../infrastructure/clock.js";
@@ -28,7 +28,9 @@ import {
 } from "./instance-workers.js";
 import { answeredWatchOf, watchTriedOf } from "./answered-watch.js";
 import { stoppedTimersOf } from "./stopped-timers.js";
-import { stoppingOf, wakesOf } from "./stopping-sweep.js";
+import { stoppingOf } from "./stopping-sweep.js";
+import { refusingSweepOf } from "./refusing-sweep.js";
+import { wakeRefuserOf, type WakeRefuser } from "./wake-refuser.js";
 import { idleLooks } from "./idle-looks.js";
 import { runsBackground, ExecutionRole } from "../app/execution-role.js";
 import type { QuotaSkip } from "../app/remote/queue-fairness-wiring.js";
@@ -206,6 +208,7 @@ export interface InstanceStop {
   readonly sweep: RecoverySweep;
   readonly timers: PauseTimers;
   readonly erasures: { resume: ErasureResume };
+  readonly refuser: WakeRefuser;
   /** Why the instance's workers did not start (#1609): its probes report it, `undefined` while they did. */
   readonly workerFailure: () => string | undefined;
 }
@@ -224,40 +227,36 @@ export function stopOf(
   // #1614: only `All` and `Worker` sweep, claim and tick
   const watch = watchTriedOf();
   const idle = continuesNothing(parts) || !runsBackground(role) ? idleLooks(clock) : undefined;
+  const leases = leasingOf(parts.infrastructure).repository;
+  const refuser = wakeRefuserOf(leases, parts.ownBuild, parts.log);
+  const working = { ...parts, refuser };
   const sweep =
     idle?.sweep ??
     startRecoverySweep({
       records: parts.infrastructure.records,
-      workflows: new Map(
-        workflows.map((workflow) => [workflow.deps.config.name, workflow.recover]),
-      ),
+      ...refusingSweepOf(workflows, refuser, interruption.signal),
       log: parts.log,
       signal: interruption.signal,
-      orphans: new Map(workflows.map((one) => [one.deps.config.name, one.closeOrphan])),
-      ...wakesOf(workflows),
       ...retentionSourcesOf(parts.infrastructure, assembled),
       ...{ capacity: parts.stepSlots, observer: parts.observer, erasures },
       ...{ maxAnswerTakes: assembled.maxAnswerTakes, watchTried: watch.tried },
     });
   // an instance that sweeps nothing is told of nothing (#1614)
   const answers = idle === undefined ? [answeredWatchOf(parts, sweep, watch.onTried)] : [];
-  const { workers, supervisor } = workersOf(assembled, workflows, parts, interruption.signal);
+  const { workers, supervisor } = workersOf(assembled, workflows, working, interruption.signal);
   parts.notices.interruptedBy(interruption.signal);
   const timers =
     idle?.timers === undefined
-      ? instanceTimersOf(parts, workflows, interruption.signal)
+      ? instanceTimersOf(working, workflows, interruption.signal)
       : beatOnlyTimersOf(parts, role, interruption.signal, idle.timers);
   const stopTimers = stoppedTimersOf(timers, parts);
   const stopping = stoppingOf(sweep, [workers, supervisor, ...answers], stopTimers, parts);
   const stop = gracefulStopOf({
-    workflows,
-    created: parts.created,
-    sweep: stopping,
-    clock,
-    interruption,
+    ...{ workflows, created: parts.created, sweep: stopping, clock, interruption },
     shutdownTimeout: assembled.shutdownTimeout,
     steps: parts.stepsAtStop,
     logs: parts.logs,
   });
-  return { stop, sweep, timers, erasures, workerFailure: () => workers.startFailure?.() };
+  const workerFailure = () => workers.startFailure?.();
+  return { stop, sweep, timers, erasures, refuser, workerFailure };
 }

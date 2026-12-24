@@ -268,6 +268,7 @@ describe("#1356: the cancel mark and check of the SQLite stores", () => {
       fenced_through_token: null,
       erased_at: null,
       held_at: null,
+      hold_action_at: null,
       lift_at: null,
       hold_epoch: 0,
       hold_reason: null,

@@ -10,6 +10,7 @@ import { dataMapOf, type DataMap } from "./data-map.js";
 import type { ExecutionIdStore } from "./execution-id-store.js";
 import { storeDescriptorOf } from "./store-descriptor.js";
 import { ExecutionLeaseRepository } from "./execution-lease.repository.js";
+import { demandReadsOf } from "./lease-demand-delegates.js";
 
 /**
  * What `ClusterExecutionLeaseRepository` hands to the database's lease store as it is (#1321e, D6): the
@@ -20,6 +21,7 @@ import { ExecutionLeaseRepository } from "./execution-lease.repository.js";
 export abstract class ClusterFenceRows extends ExecutionLeaseRepository {
   constructor(protected readonly database: ExecutionIdStore) {
     super();
+    Object.assign(this, demandReadsOf(database));
   }
 
   /**

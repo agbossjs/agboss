@@ -3,7 +3,7 @@
  * mark, in a count or in the retention. Each of them once passed every case, or stands beside one that did; the case named here refuses it.
  */
 import { describe, expect, it } from "vitest";
-import { InMemoryChildExecutionQueueRepository } from "../../src/infrastructure/child-execution-queue.repository.js";
+import { InMemoryChildExecutionQueueRepository } from "../../src/infrastructure/in-memory-child-execution-queue.repository.js";
 import { InMemoryRootExecutionQueueRepository } from "../../src/infrastructure/in-memory-root-execution-queue.repository.js";
 import { refusedBy } from "./fixtures/refused-by.js";
 import { WRONG_PAIRS } from "./fixtures/wrong-pairs.js";

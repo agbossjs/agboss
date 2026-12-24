@@ -12,7 +12,7 @@ import {
 import { scopeKeyOf } from "../../../src/app/lease-lost.js";
 import type { QueueFairness } from "../../../src/application/queue-fairness.js";
 import { applicationContextOf } from "../../../src/flow/context/application-context.js";
-import { InMemoryChildExecutionQueueRepository } from "../../../src/infrastructure/child-execution-queue.repository.js";
+import { InMemoryChildExecutionQueueRepository } from "../../../src/infrastructure/in-memory-child-execution-queue.repository.js";
 import { ExecutionRecordStatus } from "../../../src/infrastructure/execution-record.repository.js";
 import { InMemoryDatabase } from "../../../src/infrastructure/in-memory-database.js";
 import { InMemoryRootExecutionQueueRepository } from "../../../src/infrastructure/in-memory-root-execution-queue.repository.js";

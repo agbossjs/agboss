@@ -525,6 +525,9 @@ export interface BuildProblem {
 }
 
 // @public
+export const buildRefusalOf: (error: unknown) => string | undefined;
+
+// @public
 export enum BuildStatus {
     Attested = "attested",
     Overridden = "overridden",
@@ -1135,6 +1138,7 @@ export interface DeployFacts {
     // (undocumented)
     readonly applicationVersion: string;
     readonly backend: string | undefined;
+    readonly buildId?: string | undefined;
     readonly drainTimeoutMs: number;
     // (undocumented)
     readonly maxConcurrentSteps: number | undefined;
@@ -1142,6 +1146,8 @@ export interface DeployFacts {
     readonly scaleToZero: boolean;
     readonly shutdownTimeoutMs: number;
     readonly sqliteFile: SqliteFile | undefined;
+    readonly wakeQuery?: KedaWakeQuery | undefined;
+    readonly wholeWakeQuery?: KedaWakeQuery | undefined;
 }
 
 // @public
@@ -1149,6 +1155,7 @@ export function deployFactsOf(assembled: AssembledApplication, http?: DeployHttp
 
 // @public
 export interface DeployHttpOptions {
+    readonly build?: StartedBuild | undefined;
     readonly drainTimeout?: Milliseconds | undefined;
 }
 
@@ -1190,6 +1197,7 @@ export interface DeployProblem {
 export interface DeployRequest {
     // (undocumented)
     readonly image: string;
+    readonly keda?: boolean | undefined;
     // (undocumented)
     readonly maxReplicas: number;
     // (undocumented)
@@ -3417,8 +3425,10 @@ export const METRICS: {
     readonly rootsCodecSkipped: MetricSpec;
     readonly rootsHeldBack: MetricSpec;
     readonly rootsOldestQueued: MetricSpec;
-    readonly queueTenantsActive: MetricSpec;
-    readonly queueQuotaSkips: MetricSpec;
+    readonly rootsUnleased: MetricSpec;
+    readonly rootsUnclaimable: MetricSpec;
+    readonly workRefused: MetricSpec;
+    readonly wakeDemand: MetricSpec;
     readonly heldExecutionsByReason: MetricSpec;
     readonly oldestHeldExecutionAge: MetricSpec;
     readonly holdPolicyActions: MetricSpec;
@@ -4713,6 +4723,7 @@ export function sampleOfRecord(record: ExecutionHistoryRecord): ExpectationSampl
 
 // @public
 export interface ScaleTrigger {
+    readonly asks?: TriggerQuestion | undefined;
     readonly isCompared: boolean;
     readonly threshold: number | undefined;
     // (undocumented)
@@ -5784,6 +5795,17 @@ export interface TriageUntrustedText {
 }
 
 // @public
+export interface TriggerQuestion {
+    readonly activation: string | undefined;
+    // (undocumented)
+    readonly collection: string | undefined;
+    // (undocumented)
+    readonly database: string | undefined;
+    // (undocumented)
+    readonly query: string | undefined;
+}
+
+// @public
 export function unapprovedFixtureProblems(standing: JudgeFixtureStanding, profile: JudgeGateProfile): readonly JudgeGateProblem[];
 
 // @public
@@ -6288,6 +6310,9 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "readiness".
 // src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "fargate".
 // src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "type".
+// src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "query".
+// src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "collection".
+// src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "database".
 // src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "DeploySeverity".
 // src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "Error".
 // src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "Warning".

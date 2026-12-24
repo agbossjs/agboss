@@ -32,10 +32,8 @@ import {
   ExecutionHistoryRepository,
   InMemoryExecutionHistoryRepository,
 } from "./execution-history.repository.js";
-import {
-  ChildExecutionQueueRepository,
-  InMemoryChildExecutionQueueRepository,
-} from "./child-execution-queue.repository.js";
+import { ChildExecutionQueueRepository } from "./child-execution-queue.repository.js";
+import { InMemoryChildExecutionQueueRepository } from "./in-memory-child-execution-queue.repository.js";
 import { RootExecutionQueueRepository } from "./root-execution-queue.repository.js";
 import { InMemoryRootExecutionQueueRepository } from "./in-memory-root-execution-queue.repository.js";
 import { FencedEffectRepository } from "./fenced-effect.repository.js";

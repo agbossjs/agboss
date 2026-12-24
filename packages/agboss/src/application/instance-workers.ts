@@ -4,7 +4,6 @@ import {
   type AuditLogWriter,
   type ExecutionLeases,
 } from "../app/execution-leases.js";
-import type { OwnBuild } from "../app/own-build.js";
 import type { ForkLauncher } from "../app/remote/fork-handle.js";
 import type { StepHolds } from "../app/step-slots.js";
 import { launchesQueued } from "../flow/analyse/child-placements.js";
@@ -18,6 +17,7 @@ import type { InstanceSeams } from "./instance-seams.js";
 import type { StepsAtStop } from "./instance-steps.js";
 import { startPauseTimers, type PauseTimers } from "./pause-timers.js";
 import { ExecutionRole, runsBackground } from "../app/execution-role.js";
+import type { RefusingParts } from "./wake-refuser.js";
 import { rootWorkersOf } from "./root-worker-start.js";
 import { markedRowsOf } from "../app/waiting-mark.js";
 import {
@@ -65,15 +65,13 @@ export const surfaceOf = <TCommon extends object, TOwn extends object>(
 });
 
 /** What the workers read of the instance. */
-export interface WorkerParts {
+export interface WorkerParts extends RefusingParts {
   readonly infrastructure: Infrastructure;
   readonly log: FrameworkLog;
   readonly stepSlots?: StepHolds | undefined;
   readonly isolated?: IsolatedParts | undefined;
   readonly stepsAtStop: StepsAtStop;
   readonly auditLog?: AuditLogWriter;
-  /** The instance's build (#1465): one that registered none (an operator's read) runs no worker. */
-  readonly ownBuild?: OwnBuild | undefined;
   /** Which duties the instance runs (#1614); default `All`. */
   readonly role?: ExecutionRole | undefined;
   /** Counts a claim a tenant's cap skipped (#1616). */

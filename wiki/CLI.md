@@ -800,7 +800,7 @@ The builders are pure: `buildOtelCollectorConfig`, `buildPrometheusRules` and `b
 
 ## deploy (#1617)
 
-`agboss deploy generate --target <kubernetes|cloud-run|ecs> [--topology <unified|split>] [--with-api] [--min-replicas <n>] [--max-replicas <n>] [--max-db-connections <n>] [--image <ref>] [--drain-timeout <seconds>] [--output <dir>] [--force] [--profile <list>] [--application <path>]`
+`agboss deploy generate --target <kubernetes|cloud-run|ecs> [--topology <unified|split>] [--with-api] [--min-replicas <n>] [--max-replicas <n>] [--max-db-connections <n>] [--image <ref>] [--drain-timeout <seconds>] [--keda] [--output <dir>] [--force] [--profile <list>] [--application <path>]`
 writes the manifests of the application (no key, no store): one per workload and, unless the database is SQLite, the migration Job
 (`agboss db migrate --online-only`) and `ROLLOUT.md`, the commands that run it to its end before the workloads are applied, and what to do when it fails. Without `--output` they are printed. A manifest that would break a rule is not written (exit 3) — SQLite on
 Cloud Run or ECS among them, which keep no file; on Kubernetes SQLite gets a `PersistentVolumeClaim`. A file that exists and differs is kept unless

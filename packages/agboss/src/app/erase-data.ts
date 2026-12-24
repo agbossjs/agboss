@@ -3,6 +3,7 @@ import {
   type ErasureJob,
   type ErasureScope,
 } from "../infrastructure/execution-erasure.js";
+import { WakeRefusalReason } from "../infrastructure/wake-refusals.js";
 import { minutes, type Milliseconds } from "../units/index.js";
 import { EMPTY, keptOf, progressOf, reported } from "./erase-report.js";
 import { reachedRags } from "./erase-rags.js";
@@ -122,14 +123,58 @@ export interface SweepState {
   /** The jobs this instance failed on, by the time of the failure. */
   readonly failed: Map<string, number>;
   readonly onFailure: (text: string) => void;
+  /** Called of a job this look leaves unfinished (#786). */
+  readonly onLeft?: ((job: ErasureJob, left: ErasureLeft) => Promise<void>) | undefined;
 }
 
-/** One job taken and finished; `true` when it is no longer running. */
-async function resumed(surface: EraseSurface, job: ErasureJob): Promise<boolean> {
-  if (job.selector.kind === ErasureKind.Actor)
-    return (await actorJobRun(surface, job)).status !== EraseStatus.Running;
+/** Why a look left a job unfinished. */
+export interface ErasureLeft {
+  readonly reason: WakeRefusalReason;
+  /** The actor is sealed under a key this instance does not hold: one that holds it may finish the job at once. */
+  readonly isKeyMissing?: boolean;
+}
+
+/** Whether an actor's job is sealed, and under no key of this instance; one with no seal is read by nobody. */
+const isKeyMissing = ({ keyring }: EraseSurface, { jobId, sealedActorId }: ErasureJob): boolean =>
+  sealedActorId !== undefined && keyring?.unseal(sealedActorId, jobId) === undefined;
+
+/** One job taken and, when nothing blocks it, finished: how it stands. */
+async function resumed(surface: EraseSurface, job: ErasureJob): Promise<EraseStatus> {
+  if (job.selector.kind === ErasureKind.Actor) return (await actorJobRun(surface, job)).status;
   // one look at the undos, never a wait: the sweep goes on, and a later look finds them drained or their time over
-  return (await jobRun(surface, job, job.selector)).status !== EraseStatus.Running;
+  return (await jobRun(surface, job, job.selector)).status;
+}
+
+/** One look at one job; whether it was taken. A job that fails is told, and left for a while. */
+async function lookedAt(
+  surface: EraseSurface,
+  state: SweepState,
+  job: ErasureJob,
+  now: number,
+): Promise<boolean> {
+  // an actor request is finished by an instance that holds the key it was sealed under; the others leave it
+  if (job.selector.kind === ErasureKind.Actor && surface.keyring === undefined) {
+    state.failed.set(job.jobId, now);
+    await state.onLeft?.(job, { reason: WakeRefusalReason.Blocked, isKeyMissing: true });
+    return false;
+  }
+  let isTaken = false;
+  try {
+    const status = await resumed({ ...surface, onLateFailure: state.onFailure }, job);
+    isTaken = status !== EraseStatus.Running;
+    if (status === EraseStatus.BlockedByUndo)
+      await state.onLeft?.(job, { reason: WakeRefusalReason.Blocked });
+  } catch (error) {
+    state.failed.set(job.jobId, now);
+    state.onFailure(`recovery could not finish erasure ${job.jobId}: ${String(error)}`);
+    await state.onLeft?.(
+      job,
+      isKeyMissing(surface, job)
+        ? { reason: WakeRefusalReason.Blocked, isKeyMissing: true }
+        : { reason: WakeRefusalReason.Failed },
+    );
+  }
+  return isTaken;
 }
 
 /**
@@ -153,17 +198,7 @@ export async function resumedErasures(surface: EraseSurface, state: SweepState):
     more = page.length === SWEEP_PAGE + skipped.size;
     for (const job of fresh) {
       looked.add(job.jobId);
-      // an actor request is finished by an instance that holds the key it was sealed under; the others leave it
-      if (job.selector.kind === ErasureKind.Actor && surface.keyring === undefined) {
-        state.failed.set(job.jobId, now);
-        continue;
-      }
-      try {
-        if (await resumed({ ...surface, onLateFailure: state.onFailure }, job)) taken += 1;
-      } catch (error) {
-        state.failed.set(job.jobId, now);
-        state.onFailure(`recovery could not finish erasure ${job.jobId}: ${String(error)}`);
-      }
+      if (await lookedAt(surface, state, job, now)) taken += 1;
     }
   }
   return taken;

@@ -77,6 +77,8 @@ export interface Flaws {
   readonly tellsAtOnce?: boolean;
   /** NAT-free: an answer the round could not record is told as this person's refusal, and read again. */
   readonly tellsRoundFailureAsRefused?: boolean;
+  /** No flaw: the round has words of its own for its refusals. */
+  readonly roundHasOwnWords?: boolean;
   /** `tellsAtOnce` in the words of a refusal. */
   readonly tellsAtOnceAsRefused?: boolean;
   /** No flaw either: the person who was told at once hears nothing more when the answer is let go. */
@@ -296,12 +298,15 @@ export function referenceHarness(
   };
   /** One round over what the vendor holds: an answer leaves it once it is recorded or refused for good. */
   const round = async (): Promise<void> => {
+    const before = told.length;
     for (const answer of unread.splice(0)) {
       const status = await answered(answer);
       if (status >= 500 && !flaws.dropsFailedRound) unread.push(answer);
       if (status >= 500 && flaws.tellsRoundFailureAsRefused)
         told.push(`Not taken: ${ChannelRefusalReason.WrongPerson}.`);
     }
+    if (flaws.roundHasOwnWords)
+      told.push(...told.splice(before).map((text) => text.replace("Not taken", "Refused")));
   };
   const deliveredOf = (answer: TransportAnswer): Delivered => ({
     ...answer,

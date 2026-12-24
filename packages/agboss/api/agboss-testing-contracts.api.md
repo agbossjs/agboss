@@ -70,9 +70,6 @@ export function checkpointSaverContract(target: ContractTarget<BaseCheckpointSav
 export function childExecutionQueueContract(target: ContractTarget<ChildExecutionQueueRepository>): void;
 
 // @public
-export function childQueueFairnessContract(target: ContractTarget<ChildExecutionQueueRepository>): void;
-
-// @public
 export interface ClusterLeaseSet {
     readonly cluster: ExecutionLeaseRepository;
     readonly database: ExecutionIdStore;
@@ -336,9 +333,6 @@ export interface RawRow {
 export function rootExecutionQueueContract(target: ContractTarget<RootExecutionQueueRepository>): void;
 
 // @public
-export function rootQueueFairnessContract(target: ContractTarget<RootExecutionQueueRepository>): void;
-
-// @public
 export function runConformanceSabotage(options: ConformanceSabotageOptions): Promise<SabotageRun>;
 
 // @public
@@ -478,27 +472,6 @@ export interface StoreSet {
 }
 
 // @public
-export function tenantCapContract(target: ContractTarget<TenantCapStores>): void;
-
-// @public
-export interface TenantCapStores {
-    // (undocumented)
-    readonly childQueue: ChildExecutionQueueRepository;
-    readonly leases?: ExecutionLeaseRepository;
-    // (undocumented)
-    readonly rootQueue: RootExecutionQueueRepository;
-}
-
-// @public
-export function tenantQueueStateErasureContract(target: ErasureContractTarget, names?: TenantQueueStateNames): void;
-
-// @public
-export interface TenantQueueStateNames {
-    readonly claimedTotal?: string;
-    readonly collection?: string;
-}
-
-// @public
 export function threadPruningContract(target: ContractTarget<ExecutionRecordRepository>): void;
 
 // @public
@@ -600,6 +573,26 @@ export interface VirtualClockOptions {
     readonly settleTimeout?: Milliseconds;
 }
 
+// @public
+export function wakeDemandContract(target: WakeDemandContractTarget, options?: {
+    readonly seeds?: number;
+}): void;
+
+// @public
+export interface WakeDemandContractTarget extends Pick<ErasureContractTarget, "name" | "reset"> {
+    // (undocumented)
+    world(context: StoreInstanceContext): {
+        readonly stores: WakeDemandStores;
+        close?(): void | Promise<void>;
+    } | Promise<{
+        readonly stores: WakeDemandStores;
+        close?(): void | Promise<void>;
+    }>;
+}
+
+// @public
+export type WakeDemandStores = Pick<ErasureStores, "leases"> & Partial<Pick<ErasureStores, "records" | "pausedExecutions" | "childQueue" | "rootQueue">>;
+
 // Warnings were encountered during analysis:
 //
 // src/testing/contracts/a2a-direct-message-data.ts - (ae-undocumented) Missing documentation for "messages".
@@ -654,8 +647,7 @@ export interface VirtualClockOptions {
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "pausedExecution".
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "rateLimit".
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "stores".
-// src/testing/contracts/tenant-cap-subject.ts - (ae-undocumented) Missing documentation for "rootQueue".
-// src/testing/contracts/tenant-cap-subject.ts - (ae-undocumented) Missing documentation for "childQueue".
+// src/testing/contracts/wake-demand-data.ts - (ae-undocumented) Missing documentation for "world".
 
 // (No @packageDocumentation comment for this package)
 

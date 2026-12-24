@@ -1,10 +1,8 @@
 // #1616: the fair claim's contracts — the three strategies, the cap, the excluded tenants, a skipped row that charges no one, the
 // tenants' virtual time under an erasure — on the core's in-memory and SQLite queues. They are standalone: `storeConformance`
 // and the queues' own contracts do not run them, so a store package that does not claim fairly yet stays green (#1628).
-import {
-  InMemoryChildExecutionQueueRepository,
-  type ChildExecutionQueueRepository,
-} from "../../src/infrastructure/child-execution-queue.repository.js";
+import { InMemoryChildExecutionQueueRepository } from "../../src/infrastructure/in-memory-child-execution-queue.repository.js";
+import type { ChildExecutionQueueRepository } from "../../src/infrastructure/child-execution-queue.repository.js";
 import { InMemoryRootExecutionQueueRepository } from "../../src/infrastructure/in-memory-root-execution-queue.repository.js";
 import type { RootExecutionQueueRepository } from "../../src/infrastructure/root-execution-queue.repository.js";
 import { SqliteChildExecutionQueueRepository } from "../../src/infrastructure/sqlite/sqlite-child-execution-queue.repository.js";

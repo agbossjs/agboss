@@ -57,10 +57,8 @@ function startsOf(workflows: readonly BuiltApp[]): ReadonlyMap<Class, BuiltApp> 
 /** What an instance adds to its workflows' apps: its graceful stop, warnings and probes. */
 export interface InstanceSurface
   extends
-    Pick<
-      Infrastructure,
-      "pausedExecutions" | "executionHistory" | "records" | "executionLeases" | "clock"
-    >,
+    Pick<Infrastructure, "pausedExecutions" | "executionHistory" | "records" | "executionLeases">,
+    Pick<Infrastructure, "clock" | "businessClock">,
     EraseStores,
     Pick<InstanceParts, "ownBuild" | "role"> {
   readonly stop: GracefulStop;
@@ -198,7 +196,7 @@ export function instanceAppOf(
   parts: InstanceAppParts,
 ): Pick<BuiltApplication, "app" | "infrastructure" | "closed" | "log"> {
   const { infrastructure, log, build } = parts;
-  const { stop, erasures, ...probes } = stopOf(assembled, workflows, parts);
+  const { stop, erasures, refuser, ...probes } = stopOf(assembled, workflows, parts);
   const warnings = startupWarningsOf(assembled, workflows);
   if (build !== undefined) logBuild(log, build);
   if (parts.quiet !== true)
@@ -216,7 +214,7 @@ export function instanceAppOf(
     ...infrastructure,
   };
   const app = composeApp(assembled, workflows, surface, parts.processEnv);
-  erasures.resume = erasureResumeOf(surface, () => app);
+  erasures.resume = erasureResumeOf(surface, () => app, refuser);
   return { app, infrastructure, closed: stop.closed, log };
 }
 

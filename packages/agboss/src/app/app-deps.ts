@@ -251,7 +251,7 @@ export async function createWorkflowDeps(
   const services = servicesFor(bundle, gateway, contexts, lifecycle.options, pricing, clock);
   const { tools, config } = await startedModels(bundle, started, services, lifecycle);
   const connect = options.connectMcp ?? connectConfigured(options.transport);
-  const mcp = await connect(bundle, config, env, mcpIdentityOf(contexts));
+  const mcp = await connect(bundle, config, env, mcpIdentityOf(contexts, parts.infrastructure));
   throwIfViolated(redactorValuesViolations(bundle, config, contexts));
   const pii = piiFor(bundle, config, { gateway, pricing, services, contexts, env }, parts);
   const { chained, ...told } = await toldTreeOf(options, bundle, { config, contexts, pii }, parts);

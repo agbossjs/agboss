@@ -1,7 +1,7 @@
 import { claimCodecsOf } from "../../infrastructure/root-claim.js";
 import type { QueuedRootExecution } from "../../infrastructure/root-execution-queue.repository.js";
 import type { QueueClaimFairness } from "../../infrastructure/tenant-fairness.js";
-import type { RootWorkerParts } from "./root-workers.js";
+import type { RootWorkerParts } from "./root-worker-parts.js";
 import { NONE_SKIPPED, skipsLogged, type BlockedRoots } from "./root-skips.js";
 
 /**

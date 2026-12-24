@@ -9,6 +9,7 @@ import {
   TRANSPORT_PAUSE,
   TRANSPORT_TENANT,
   TransportUser,
+  type ChannelTransportHarness,
 } from "./channel-transport-data.js";
 
 /** What a refused person reads, and that nobody reads it of an answer that was not refused (#1614). */
@@ -31,8 +32,12 @@ export const TOLD_REFUSALS: readonly (() => Error)[] = [
     new PauseError.UninterpretableReply({ message: "the reply is not read", expected: EXPECTED }),
 ];
 
-/** What a person reads when the application refuses their answer with `refusal`, on a transport of its own. */
-export async function toldOf(one: TransportCase, refusal: Error): Promise<string> {
+/** All that a person reads when the application refuses their answer with `refusal`, given by `answer` on a transport of its own. */
+async function heardOf(
+  one: TransportCase,
+  refusal: Error,
+  answer: (harness: ChannelTransportHarness) => Promise<unknown>,
+): Promise<readonly string[]> {
   const app = new FakeTransportApp(one.clock);
   const harness = await one.target.harness({
     app,
@@ -44,18 +49,32 @@ export async function toldOf(one: TransportCase, refusal: Error): Promise<string
     app.recordExternalRef(harness.externalRef);
     app.refuse(harness.actorOf(TransportUser.Unauthorized).id);
     app.failWith(refusal);
-    await harness.handle(await harness.webhookRequest(answerBy(TransportUser.Authorized)));
-    expect(harness.told(), "the refused person was told nothing, or twice").toHaveLength(1);
-    return harness.told()[0] ?? "";
+    await answer(harness);
+    return [...harness.told()];
   } finally {
     await harness.close?.();
   }
 }
 
-/** Nothing the person read of an answer that counts is a text of a refusal. */
+const byWebhook = async (harness: ChannelTransportHarness): Promise<unknown> =>
+  harness.handle(await harness.webhookRequest(answerBy(TransportUser.Authorized)));
+
+/** A round that refuses may throw; one that hands the answer to the core tells nobody. */
+const byRound = (harness: ChannelTransportHarness): Promise<unknown> =>
+  harness.natFree(answerBy(TransportUser.Authorized)).catch(() => undefined);
+
+/** What a person reads when the application refuses their answer with `refusal`, by webhook. */
+export async function toldOf(one: TransportCase, refusal: Error): Promise<string> {
+  const told = await heardOf(one, refusal, byWebhook);
+  expect(told, "the refused person was told nothing, or twice").toHaveLength(1);
+  return told[0] ?? "";
+}
+
+/** Nothing the person read of an answer that counts is a text of a refusal, by webhook or NAT-free. */
 export async function expectNoRefusalTold(one: TransportCase): Promise<void> {
   const refusals: string[] = [];
-  for (const refusal of TOLD_REFUSALS) refusals.push(await toldOf(one, refusal()));
+  for (const refusal of TOLD_REFUSALS)
+    refusals.push(await toldOf(one, refusal()), ...(await heardOf(one, refusal(), byRound)));
   for (const text of one.harness.told())
     expect(refusals, "the answer counts, and the person reads that it was refused").not.toContain(
       text,

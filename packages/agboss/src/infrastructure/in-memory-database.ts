@@ -24,13 +24,16 @@ import type { QueuedChildExecution } from "./child-execution-queue.repository.js
 import type { QueuedRootExecution } from "./root-execution-queue.repository.js";
 import type { ExecutionAuditEventRecord } from "./execution-audit-log.repository.js";
 import type { InMemoryStream } from "./execution-stream.repository.js";
+import type { ErasureJobRow } from "./in-memory-erasure-leases.js";
+import type { InMemoryTreeEnd } from "./in-memory-erasure-reach.js";
 import type { InMemoryScheduleFire } from "./in-memory-schedule.repository.js";
 import type { ScheduleRow } from "./schedule-row.js";
-import type { ErasureJob } from "./execution-erasure.js";
 import type { OutboundCallRecord } from "./outbound-call.repository.js";
 import type { PendingSteer } from "./execution-steer.js";
 import { InMemoryActors } from "./in-memory-actors.js";
 import type { QueueLevelState } from "./tenant-fairness.js";
+import type { StoredRefusal } from "./in-memory-wake-refusals.js";
+import type { DemandRecords, PauseRows } from "./in-memory-demand-records.js";
 
 /**
  * The rows of the in-memory defaults of the shared contracts (#265): leases, tree keys and
@@ -63,12 +66,15 @@ export class InMemoryDatabase {
    * What the GC of ended trees left of a lease key (#1689 review), by `tenantId` + its execution id, never removed: the last
    * token of the lease the sweep removed (the key is never taken again) and whether the tree's fence row went too.
    */
-  readonly treeEnds = new Map<
-    string,
-    { readonly endedToken?: number; readonly collectedBy?: number }
-  >();
+  readonly treeEnds = new Map<string, InMemoryTreeEnd>();
   /** The status history of each thread (#1341d), by `tenantId` + `threadId`, oldest first. */
   readonly statusTransitions = new Map<string, ThreadStatusTransition[]>();
+  /** The root records (#786), set by the in-memory record store: what the wake demand reads beside the rows here. */
+  demandRecords?: DemandRecords;
+  /** The pauses and mailboxes (#786), set by the in-memory pause store. */
+  pauseRows?: PauseRows;
+  /** The work a worker refused (#786, `agboss_wake_refusals`). */
+  readonly wakeRefusals = new Map<string, StoredRefusal>();
   /** The keys of each tree, by `tenantId` + `rootExecutionId`. */
   readonly executionTrees = new Map<string, Map<string, ExecutionTreeValue>>();
   /** The slots taken under each key. */
@@ -194,12 +200,6 @@ export interface WindowEntry {
   readonly amount: number;
 }
 
-/** An erasure job as stored in memory, with its runner's lease (#1471). */
-export interface ErasureJobRow {
-  readonly job: ErasureJob;
-  readonly leaseUntil: number;
-}
-
 /** A tree's lease as stored: the lease and whether its holder released it. */
 export interface ExecutionLeaseRow {
   readonly lease: ExecutionLease;
@@ -249,6 +249,8 @@ export interface TreeFenceRow {
   readonly threadId?: string | undefined;
   /** The hold epoch (#1458): rises each time a hold is raised on the tree, never lowered, outlives a lift. */
   readonly holdEpoch?: number;
+  /** When the hold's policy acts next (#786): the hold's instant at first, `null` when nothing is left for it; goes with the hold. */
+  readonly holdActionAt?: number | null;
   /** The operator's pending directive (#1529, `app.steer`): no actor; cleared by an erasure of the tree. */
   readonly pendingSteer?: PendingSteer;
   /** When the tree's lease ended (#1689, ms), stamped as the sweep removed its lease row: the GC of fence rows counts from it. */

@@ -25,6 +25,8 @@ import { claimedChildOf } from "./sqlite-child-queue-claim.js";
 import { hasRowUnderCap } from "./sqlite-fair-claim.js";
 import { activeTenantCount, markedWaiting } from "./sqlite-tenant-queue-state.js";
 import type { QueueClaimFairness } from "../tenant-fairness.js";
+import { childDemandOf } from "./sqlite-wake-demand.js";
+import type { ChildDemandCounts, DemandQuery } from "../wake-demand.js";
 
 /**
  * `ChildExecutionQueueRepository` on the application's SQLite file (#333 PR 2): one row per queued
@@ -188,6 +190,10 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
       .get(Queued, Running, Queued, Queued, Running);
     const { queued, running, oldest } = DepthRow.parse(row);
     return Promise.resolve({ queued, running, oldestQueuedAt: dateOf(oldest) });
+  }
+
+  override countDemand(query?: DemandQuery): Promise<ChildDemandCounts> {
+    return stepOf(() => childDemandOf(this.connection.database, this.clock.now().getTime(), query));
   }
 
   /**

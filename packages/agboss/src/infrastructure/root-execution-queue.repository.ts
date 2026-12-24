@@ -8,6 +8,7 @@ import {
 } from "./root-queue-results.js";
 import type { ChildExecutionQueueWatch } from "./child-queue-results.js";
 import type { QueueClaimFairness } from "./tenant-fairness.js";
+import type { DemandQuery } from "./wake-demand.js";
 
 export type { QueueClaimFairness };
 
@@ -206,6 +207,12 @@ export abstract class RootExecutionQueueRepository {
   abstract deleteExpiredBefore(cutoff: Date): Promise<number>;
   /** How many roots are `Queued` and `Running` over every tenant, and when the longest-waiting queued one was queued: one round trip. */
   abstract countByStatus(): Promise<RootExecutionQueueCounts>;
+  /**
+   * The roots a worker is needed for (#786): the `Queued` ones, and the `Running` ones claimed a lease's length ago whose
+   * record is missing or still `queued` — the claimer died before it began, and the sweep queues them again. With `buildId`,
+   * those pinned to that build; with `primaryBuildId`, those pinned to it or to none. Optional until every store has it: `app.readClusterDemand()` refuses a store without it.
+   */
+  countDemand?(query?: DemandQuery): Promise<number>;
   /**
    * Wakes this instance's claimer soon after a root is queued by any instance, in any process: `onQueued` is a hint that
    * names no root, a wake-up lost costs at most one sweep. Optional: a store without it is never woken from outside.

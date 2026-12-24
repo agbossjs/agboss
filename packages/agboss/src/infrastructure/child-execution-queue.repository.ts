@@ -1,35 +1,15 @@
-import type { StoreDescriptor } from "./execution-lease.repository.js";
-import { stepOf } from "./in-memory-step.js";
-import { childQueueProbe, erasing } from "./in-memory-erase.js";
-import { erasedChildQueue } from "./in-memory-erase-child-queue.js";
-import { CHILD_EXECUTION_QUEUE_DATA_MAP } from "./service-data-maps.js";
-import { Injectable } from "../components/decorators.js";
-import { ApplicationContext, applicationContextAs } from "../flow/context/application-context.js";
-import { Clock, RUNTIME_CLOCK } from "./clock.js";
-import { ExecutionRecordStatus } from "./execution-record.repository.js";
-import { queueCountsOf } from "./child-queue-order.js";
 import type { ChildClaimEligibility } from "./child-claim.js";
-import { activeTenantsIn } from "./in-memory-tenant-queue.js";
-import {
-  claimedChildIn,
-  claimedIsolatedIn,
-  endedChildIn,
-  hasChildUnderCap,
-  listedIsolatedIn,
-  savedChildIn,
-} from "./in-memory-child-queue-ops.js";
-import { isMarkedWaitingIn } from "./in-memory-waiting-rows.js";
 import type { QueueClaimFairness } from "./tenant-fairness.js";
 import type {
   ChildExecutionEnd,
   ChildExecutionQueueCounts,
   ChildExecutionQueueWatch,
 } from "./child-queue-results.js";
+import type { ChildDemandCounts, DemandQuery } from "./wake-demand.js";
 
 export type { ChildExecutionEnd, ChildExecutionQueueCounts, ChildExecutionQueueWatch };
 export type { QueueClaimFairness, QueuedChildExecution };
 import type { QueuedChildExecution } from "./queued-child-execution.js";
-import { IN_MEMORY_DATABASE, treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
 
 /**
  * Infrastructure (#333 PR 2, ADR-0022): the queue of child executions launched with
@@ -128,6 +108,13 @@ export abstract class ChildExecutionQueueRepository {
    */
   abstract countByStatus(): Promise<ChildExecutionQueueCounts>;
   /**
+   * The children a worker is needed for (#786): the `queued` ones a claim would take and the `running` ones whose lease ran
+   * out under a root that is `running` — with `buildId`, those that build launched. Children of a held, externally paused
+   * (with no cancel or stop) or erased tree are left out. Read beside the tree's record, marks and lease row, on the same
+   * backend. Optional until every store has it: `app.readClusterDemand()` refuses a store without it.
+   */
+  countDemand?(query?: DemandQuery): Promise<ChildDemandCounts>;
+  /**
    * Wakes this instance's claimer soon after a child is queued by any instance, in any process
    * (#777) — PostgreSQL's `LISTEN` / `NOTIFY`, a MongoDB change stream. `onQueued` is a hint: it
    * names no child, the claimer still claims, and a wake-up lost (a dropped connection, a
@@ -163,130 +150,4 @@ export abstract class ChildExecutionQueueRepository {
    * nothing is claimed. A root is claimed only while there is none. Needed by a store that `claimsFairly`.
    */
   hasQueuedUnderCap?(fairness: QueueClaimFairness): Promise<boolean>;
-}
-
-/**
- * The built-in default: the queue in this instance's memory — every operation is one synchronous
- * step, so it is atomic. The instances of one test share it (`testWith(App, { instances: 2 })`).
- */
-@Injectable({ deps: [RUNTIME_CLOCK, ApplicationContext, IN_MEMORY_DATABASE] })
-export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRepository {
-  /** What the store keeps of a person (#1470, ADR-0037). */
-  static readonly dataMap = CHILD_EXECUTION_QUEUE_DATA_MAP;
-  static readonly claimsFairly = true;
-  static readonly store: StoreDescriptor = { backend: "in-memory" };
-
-  constructor(
-    private readonly clock: Clock,
-    private readonly applicationContext: ApplicationContext,
-    private readonly database: InMemoryDatabase,
-  ) {
-    super();
-  }
-
-  /** The same queue as another instance sees it: the virtual worker of an eval attempt (#884) claims through it. */
-  asWorker(instanceId: string): InMemoryChildExecutionQueueRepository {
-    const context = applicationContextAs(this.applicationContext, instanceId);
-    return new InMemoryChildExecutionQueueRepository(this.clock, context, this.database);
-  }
-
-  ping(): Promise<void> {
-    return Promise.resolve();
-  }
-
-  saveIfAbsent(child: QueuedChildExecution): Promise<boolean> {
-    return stepOf(() => savedChildIn(this.database, child));
-  }
-
-  findByTenantIdAndExecutionId(
-    tenantId: string,
-    executionId: string,
-  ): Promise<QueuedChildExecution | undefined> {
-    return Promise.resolve(this.database.childQueue.get(treeKeyOf(tenantId, executionId)));
-  }
-
-  claimFirstByStatusQueuedOrderByDepthDesc(
-    eligibility?: ChildClaimEligibility,
-    fairness?: QueueClaimFairness,
-  ): Promise<QueuedChildExecution | undefined> {
-    const { instanceId } = this.applicationContext;
-    const claim = { instanceId, eligibility, fairness, now: this.clock.now() };
-    return stepOf(() => claimedChildIn(this.database, claim));
-  }
-
-  findQueuedIsolatedWorkerChildren(
-    limit: number,
-    eligibility?: ChildClaimEligibility,
-    fairness?: QueueClaimFairness,
-  ): Promise<readonly QueuedChildExecution[]> {
-    const read = { eligibility, fairness, now: this.clock.now() };
-    return stepOf(() => listedIsolatedIn(this.database, limit, read));
-  }
-
-  claimIsolatedWorkerByTenantIdAndExecutionId(
-    tenantId: string,
-    executionId: string,
-    eligibility?: ChildClaimEligibility,
-    fairness?: QueueClaimFairness,
-  ): Promise<QueuedChildExecution | undefined> {
-    const { instanceId } = this.applicationContext;
-    const claim = { instanceId, eligibility, fairness, now: this.clock.now() };
-    return stepOf(() => claimedIsolatedIn(this.database, treeKeyOf(tenantId, executionId), claim));
-  }
-
-  completeByTenantIdAndExecutionId(
-    tenantId: string,
-    executionId: string,
-    end: ChildExecutionEnd,
-  ): Promise<boolean> {
-    const { instanceId } = this.applicationContext;
-    const ended = { ...end, instanceId, at: this.clock.now() };
-    return stepOf(() => endedChildIn(this.database, treeKeyOf(tenantId, executionId), ended));
-  }
-
-  withdrawByTenantIdAndExecutionIdIfQueued(
-    tenantId: string,
-    executionId: string,
-  ): Promise<boolean> {
-    const key = treeKeyOf(tenantId, executionId);
-    if (this.database.childQueue.get(key)?.status !== ExecutionRecordStatus.Queued)
-      return Promise.resolve(false);
-    this.database.childQueue.delete(key);
-    return Promise.resolve(true);
-  }
-
-  deleteAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<void> {
-    for (const [key, child] of this.database.childQueue)
-      if (child.tenantId === tenantId && child.rootExecutionId === rootExecutionId)
-        this.database.childQueue.delete(key);
-    return Promise.resolve();
-  }
-
-  countByStatus(): Promise<ChildExecutionQueueCounts> {
-    return Promise.resolve(queueCountsOf(this.database.childQueue.values()));
-  }
-
-  override countActiveTenants(): Promise<number> {
-    return Promise.resolve(activeTenantsIn(this.database));
-  }
-
-  override markWaitingForChildren(
-    tenantId: string,
-    executionId: string,
-    isWaiting: boolean,
-    leaseToken: number,
-  ): Promise<boolean> {
-    const mark = { key: treeKeyOf(tenantId, executionId), isWaiting, leaseToken };
-    return stepOf(() => isMarkedWaitingIn(this.database, this.database.childQueue, mark));
-  }
-
-  override hasQueuedUnderCap(fairness: QueueClaimFairness): Promise<boolean> {
-    return stepOf(() => hasChildUnderCap(this.database, { fairness, now: this.clock.now() }));
-  }
-
-  /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
-  readonly eraseData = erasing(() => this.database, erasedChildQueue);
-
-  /** Whether the store holds data of an ended tree (#1689): the rows its erasure selects, by the same keys. */
-  readonly holdsDataOf = childQueueProbe(() => this.database);
 }

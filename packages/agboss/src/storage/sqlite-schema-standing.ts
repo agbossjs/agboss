@@ -50,6 +50,14 @@ const TREE_ENDS: MigrationStepInfo = {
   minReaderVersion: 111,
 };
 
+/** What the wake demand reads (#786): the table of the refused work and `agboss_tree_fences.hold_action_at`; an older build uses neither. */
+const WAKE_DEMAND: MigrationStepInfo = {
+  version: 112,
+  name: "wake-refusals",
+  safety: MigrationSafety.OnlineSafe,
+  minReaderVersion: SQLITE_MIN_READER_VERSION,
+};
+
 /**
  * What an interrupted migration left to do: the stamp is there, a table or column of it is not (a process was killed between them).
  * Online-safe: every older build refuses the stamp already. `agboss db migrate` does it, and so does the next start,
@@ -62,7 +70,7 @@ const UNFINISHED: MigrationStepInfo = {
   minReaderVersion: SQLITE_MIN_READER_VERSION,
 };
 
-const STEPS = [PENDING_STEER, ROOT_QUEUE, MIN_READER_COLUMN, TREE_ENDS];
+const STEPS = [PENDING_STEER, ROOT_QUEUE, MIN_READER_COLUMN, TREE_ENDS, WAKE_DEMAND];
 
 const isFinished = (database: DatabaseSync): boolean =>
   hasWholeBaseline(database) && !hasPendingTurnMigration(database);

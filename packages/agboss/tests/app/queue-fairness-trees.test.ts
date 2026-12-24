@@ -5,7 +5,7 @@
  */
 import { beforeEach, describe, expect, vi } from "vitest";
 import { RootExecutionQueueRepository } from "../../src/index.js";
-import { InMemoryChildExecutionQueueRepository } from "../../src/infrastructure/child-execution-queue.repository.js";
+import { InMemoryChildExecutionQueueRepository } from "../../src/infrastructure/in-memory-child-execution-queue.repository.js";
 import { InMemoryRootExecutionQueueRepository } from "../../src/infrastructure/in-memory-root-execution-queue.repository.js";
 import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record.repository.js";
 import { replyWith, testWith } from "../../src/testing/index.js";

@@ -12,7 +12,7 @@ import {
   encodedRun,
   type RemoteChildRun,
 } from "../../src/flow/runtime/remote/remote-child-run.js";
-import { InMemoryChildExecutionQueueRepository } from "../../src/infrastructure/child-execution-queue.repository.js";
+import { InMemoryChildExecutionQueueRepository } from "../../src/infrastructure/in-memory-child-execution-queue.repository.js";
 import { ErasureKind } from "../../src/infrastructure/execution-erasure.js";
 import { InMemoryExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";

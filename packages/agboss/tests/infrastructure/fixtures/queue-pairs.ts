@@ -1,5 +1,5 @@
 import type { ExecutionLeaseRepository } from "../../../src/infrastructure/execution-lease-contract.js";
-import { InMemoryChildExecutionQueueRepository } from "../../../src/infrastructure/child-execution-queue.repository.js";
+import { InMemoryChildExecutionQueueRepository } from "../../../src/infrastructure/in-memory-child-execution-queue.repository.js";
 import type { ChildExecutionQueueRepository } from "../../../src/infrastructure/child-execution-queue.repository.js";
 import { InMemoryExecutionLeaseRepository } from "../../../src/infrastructure/execution-lease.repository.js";
 import { InMemoryDatabase } from "../../../src/infrastructure/in-memory-database.js";

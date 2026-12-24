@@ -1,6 +1,7 @@
 import type { BuiltApp } from "../app/create-app.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import type { QueueFairnessWiring } from "../app/remote/queue-fairness-wiring.js";
+import { leaveRootOf } from "./left-work.js";
 import type { WorkerParts } from "./instance-workers.js";
 
 /** The root workers: their stop, and why they did not start when they did not (#1609: the instance's probes report it). */
@@ -44,6 +45,7 @@ export function rootWorkersOf(
         eligibility: eligible.rootEligibilityOf(parts.ownBuild),
         codec: infrastructure.payloadCodec,
         fairness,
+        onLeft: leaveRootOf(parts.refuser),
         heldRoots: parts.auditLog?.heldLeases?.roots,
       }),
     )

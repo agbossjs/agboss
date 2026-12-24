@@ -16,7 +16,7 @@ import {
 import { provide, type Provider } from "../../../src/components/injection.js";
 import { ProfileError } from "../../../src/config/profile-error.js";
 import { TenantContext } from "../../../src/flow/context/tenant-context.js";
-import { InMemoryChildExecutionQueueRepository } from "../../../src/infrastructure/child-execution-queue.repository.js";
+import { InMemoryChildExecutionQueueRepository } from "../../../src/infrastructure/in-memory-child-execution-queue.repository.js";
 import { InMemoryDatabase } from "../../../src/infrastructure/in-memory-database.js";
 import { InMemoryRootExecutionQueueRepository } from "../../../src/infrastructure/in-memory-root-execution-queue.repository.js";
 import { RootExecutionQueueRepository } from "../../../src/infrastructure/root-execution-queue.repository.js";
