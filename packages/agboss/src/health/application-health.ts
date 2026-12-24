@@ -53,9 +53,12 @@ export const healthReportOf = (
   return { status, components, isBusy, isAlive, isReady: isAlive && !isBusy };
 };
 
-/** The instance itself: `Unhealthy` from `app.close()` on. */
-const applicationOutcome = (sources: HealthSources): ProbeOutcome =>
-  sources.isStopping() ? { status: HealthStatus.Unhealthy, reason: "stopping" } : HEALTHY;
+/** The instance itself: `Unhealthy` from `app.close()` on, and while its workers failed to start (#1609: it claims nothing). */
+function applicationOutcome(sources: HealthSources): ProbeOutcome {
+  if (sources.isStopping()) return { status: HealthStatus.Unhealthy, reason: "stopping" };
+  const failure = sources.workerFailure?.();
+  return failure === undefined ? HEALTHY : { status: HealthStatus.Unhealthy, reason: failure };
+}
 
 /** The recovery loop: stopped with the instance, or stuck when its last sweep is too old. */
 function recoveryLoopOutcome(sources: HealthSources): ProbeOutcome {

@@ -67,6 +67,19 @@ export async function rejected(
   });
 }
 
+/**
+ * Records the answer and moves the tree. Not recorded: the pause closed meanwhile, or was changed in place since the claim
+ * (assigned to someone else, another deadline) — a claim that is still this poll's is given back, so the pause is asked about
+ * again as it is now.
+ */
+async function decidedOrReleased(
+  parts: PollParts,
+  claim: Claimed,
+  answer: PolledAnswer,
+): Promise<void> {
+  if (!(await parts.decide(claim.pause, answer, claim.token))) await released(parts, claim);
+}
+
 /** The poll found the answer: a decision checked against the answer DTO, recorded under the claim, the tree moved. */
 export async function answeredOn(
   parts: PollParts,
@@ -87,7 +100,7 @@ export async function answeredOn(
   // frozen since the call began: the claim is given back, and the poll runs again once the tree moves
   if (await isFrozen(parts, pause)) return released(parts, claim);
   try {
-    await parts.decide(pause, answer, token);
+    await decidedOrReleased(parts, claim, answer);
   } catch (error) {
     // refused before anything was marked or recorded: the pause waits on
     if (isPollRejection(error)) return rejected(parts, claim, error, candidateId);

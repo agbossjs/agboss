@@ -109,6 +109,10 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
     return this.#isYieldedNow ? undefined : this.#current?.token;
   }
 
+  get holderInstanceId(): string | undefined {
+    return this.#isYieldedNow ? undefined : this.#current?.holderInstanceId;
+  }
+
   get trustedUntil(): number {
     return this.#fence.trustedUntil;
   }

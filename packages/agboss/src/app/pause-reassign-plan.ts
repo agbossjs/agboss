@@ -1,11 +1,10 @@
+import { unanswerableWhy } from "../flow/runtime/pause-answerable.js";
 import { definedFields } from "../core/defined-fields.js";
 import { PauseError } from "../core/error-families/pause-errors.js";
 import { canTakePausesOf, pauseTargetOf } from "../channels/pause-targets.js";
 import type { Class } from "../components/injection.js";
-import type { PauseActor } from "../channels/pause-contexts.js";
-import { trailOf } from "../flow/runtime/pause-chain.js";
+import type { PauseActor, PauseAssignee, PauseAssignment } from "../channels/pause-contexts.js";
 import type { PauseChannel, PauseTarget } from "../flow/runtime/pause-channel.js";
-import { assignedBy } from "../flow/runtime/pause-hooks.js";
 import { chosenChannel } from "../flow/runtime/pause-open.js";
 import { newPauseId, pauseKeyOf, type PauseRecord } from "../infrastructure/pause-record.js";
 import type {
@@ -28,6 +27,7 @@ import {
   timeoutChangesOf,
   type ChainLimits,
 } from "./pause-limits.js";
+import { assignmentAfter } from "./pause-reassign-assignment.js";
 import { deadlineAfter } from "./pause-reassign-deadline.js";
 import { ownDepsOf } from "./own-deps.js";
 import { reassignmentsOf } from "../infrastructure/pause-reassign-transition.js";
@@ -45,7 +45,9 @@ import { seenOf } from "../infrastructure/pause-seen.js";
 export interface ReassignFacts {
   readonly target?: Class | undefined;
   readonly channel?: Class | undefined;
-  readonly assignees?: readonly string[] | undefined;
+  readonly assignees?: readonly PauseAssignee[] | undefined;
+  /** Drops the organisation the pause is for (`assigneeOrgId`); absent: it stays unless `assignees` name one. */
+  readonly anyOrg?: boolean | undefined;
   readonly timeout?: TimeSpan | undefined;
   /** Already masked by the pause's workflow's PII policy. */
   readonly reason?: string | undefined;
@@ -58,7 +60,8 @@ export interface ReassignFacts {
 export interface ReassignDestination {
   readonly target: PauseTarget;
   readonly channel: PauseChannel | undefined;
-  readonly assignees: readonly string[] | undefined;
+  /** Whom the pause is for after it; empty: nobody in particular. */
+  readonly assignment: PauseAssignment;
   readonly isInPlace: boolean;
   /** What the change sets of the deadline; `undefined`: the pause keeps its own. */
   readonly deadline: PauseDeadlineSet | undefined;
@@ -96,23 +99,6 @@ function destinationTarget(
   return found;
 }
 
-/** Who the pause is for after it: the request's list, the destination's `assign`, or what it had. */
-async function assigneesAfter(
-  pause: PauseRecord,
-  to: PauseTarget,
-  isSameTarget: boolean,
-  asked: readonly string[] | undefined,
-): Promise<readonly string[] | undefined> {
-  if (asked !== undefined) return asked.length === 0 ? undefined : asked;
-  if (to.assign !== undefined)
-    return assignedBy(to, {
-      input: pause.input,
-      toolCall: pause.toolCall,
-      trail: trailOf(pause),
-    });
-  return isSameTarget ? pause.assignees : undefined;
-}
-
 /** The pause's own channel as its target has it now; `PauseError.IncompatibleTarget` when a deploy removed it. */
 function ownChannelOf(pause: PauseRecord, target: PauseTarget): PauseChannel | undefined {
   if (pause.channel === undefined) return undefined;
@@ -132,7 +118,7 @@ async function channelAfter(
   to: PauseTarget,
   ask: ReassignFacts,
   opening: {
-    readonly assignees: readonly string[] | undefined;
+    readonly assignment: PauseAssignment;
     readonly expiresAt?: Date | undefined;
   },
 ): Promise<PauseChannel | undefined> {
@@ -147,7 +133,11 @@ async function channelAfter(
   return chosenChannel(
     to,
     { input: pause.input, toolCall: pause.toolCall },
-    { ...definedFields(opening), trail: pause.trail },
+    {
+      ...opening.assignment,
+      ...definedFields({ expiresAt: opening.expiresAt }),
+      trail: pause.trail,
+    },
   );
 }
 
@@ -157,11 +147,14 @@ const isTimeoutOnly = (ask: ReassignFacts, isSameTarget: boolean): boolean =>
   isSameTarget &&
   !ask.isExpiry &&
   ask.assignees === undefined &&
+  ask.anyOrg === undefined &&
   ask.channel === undefined;
 
 /** The fields every change carries: who for, who did it, why. */
-const commonOf = (plan: PlanFacts, ask: ReassignFacts) =>
-  definedFields({ assignees: plan.assignees, actor: ask.actor, reason: ask.reason });
+const commonOf = (plan: PlanFacts, ask: ReassignFacts) => ({
+  ...plan.assignment,
+  ...definedFields({ actor: ask.actor, reason: ask.reason }),
+});
 
 /** What a plan is made of before its change. */
 type PlanFacts = Omit<ReassignPlan, "change" | "limits">;
@@ -221,25 +214,33 @@ export async function planOf(
     throw new PauseError.InvalidTimeout({
       message: `pause ${pauseKeyOf(pause.tenantId, pause.pauseId)}: a deadline alone is setPauseTimeout's change, not a reassignment's`,
     });
-  const assignees = await assigneesAfter(pause, to, to === from, ask.assignees);
+  const assignment = await assignmentAfter(
+    pause,
+    to,
+    to === from,
+    ask,
+    () => ownChannelOf(pause, from)?.sender.verifies?.orgId,
+  );
   const askedChannel = [...to.channels.values()].find((one) => one.cls === ask.channel);
   const isInPlace =
     to === from && (ask.channel === undefined || askedChannel?.name === pause.channel);
   // the destination's total wait counts from the first asking, by its calendar for the assignees it will have
-  const offer = isMove ? await limitsOffered(parts, pause, to, assignees) : undefined;
+  const offer = isMove ? await limitsOffered(parts, pause, to, assignment) : undefined;
   const limits = limitsOf(pause, offer);
   const deadline = await deadlineAfter(
     parts,
     pause,
     { from, to },
-    assignees,
+    assignment,
     ask,
     limits.maxExpiresAt,
   );
   const channel = await channelAfter(pause, from, to, ask, {
-    assignees,
+    assignment,
     expiresAt: deadline?.expiresAt ?? pause.expiresAt,
   });
-  const plan = { target: to, channel, assignees, isInPlace, deadline };
+  const why = unanswerableWhy(to, channel, assignment);
+  if (why !== undefined) throw incompatible(pause, `${why} (anyOrg drops the orgId)`);
+  const plan = { target: to, channel, assignment, isInPlace, deadline };
   return { ...plan, limits, change: changeOf(plan, ask, offer, pause) };
 }

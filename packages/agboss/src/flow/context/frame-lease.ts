@@ -18,6 +18,8 @@ export interface FrameLease {
   readonly scopeKey: string;
   /** The lease's `token`; `undefined` while it is yielded (no lease held). */
   readonly token: number | undefined;
+  /** The instance that holds it at `token` (#1689 review): what a fencing store compares beside the token; none: not named. */
+  readonly holderInstanceId?: string | undefined;
   /** Until when (wall ms, for reading) the holder trusts it (#533); `POSITIVE_INFINITY` while yielded. */
   readonly trustedUntil: number;
   /** Yielded while remote children run (#333 PR 4): nothing held, nothing to fence with. */

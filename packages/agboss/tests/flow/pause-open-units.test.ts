@@ -253,7 +253,7 @@ describe("#1356: the pause a step opens", () => {
       trail,
     });
     const [, , , , , , , hooks] = made.calls[0] ?? [];
-    expect(hooks).toStrictEqual({ assignees: ["ann"], timeout: seconds(30) });
+    expect(hooks).toStrictEqual({ assignment: { assignees: ["ann"] }, timeout: seconds(30) });
   });
 
   it("hands the record's maker the channel choice of its target", async () => {

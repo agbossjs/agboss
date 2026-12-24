@@ -192,7 +192,7 @@ describe.each([
 
       const atQuestion = await run.one.resume(
         { pauseId: ask, decision: { ask: { note: "asked of the desk" } } },
-        { actor: { id: "desk-lead" } },
+        { actor: { id: "desk" } },
       );
 
       expect(atQuestion.status).toBe(ExecutionStatus.Paused);
@@ -286,7 +286,7 @@ describe("the spend of a reply to a step's second pause", () => {
     await run.two.resume({ pauseId: await run.waiting(), reply: "yes" });
     await run.one.resume(
       { pauseId: await run.waiting(), decision: { ask: { note: "asked of the desk" } } },
-      { actor: { id: "desk-lead" } },
+      { actor: { id: "desk" } },
     );
     await run.two.resume({ pauseId: await run.waiting(), reply: "no" });
 

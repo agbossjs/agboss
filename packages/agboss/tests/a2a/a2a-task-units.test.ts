@@ -76,7 +76,7 @@ function scripted(
   const queue = [...states];
   const control: ExecutionControl = {
     executionStateOf: (tree) => {
-      asked.push(`state ${tree.rootExecutionId} ${tree.threadId}`);
+      asked.push(`state ${tree.rootExecutionId} ${String(tree.threadId)}`);
       const next = queue.length > 1 ? queue.shift() : queue[0];
       return Promise.resolve(next ?? { status: DurableExecutionStatus.NotStarted });
     },

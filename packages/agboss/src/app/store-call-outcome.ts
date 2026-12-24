@@ -1,3 +1,4 @@
+import type { Class } from "../components/injection.js";
 import { StoreError } from "../core/error-families/store-errors.js";
 import type { Clock } from "../infrastructure/clock.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
@@ -12,6 +13,13 @@ export interface StoreCallCounter {
   add(count: number, attributes: Record<string, string>): void;
 }
 
+/** What runs around one call of a store: the store, the call's arguments and the call itself; its result is the call's. */
+export type StoreCallGuard = (
+  store: object,
+  args: readonly unknown[],
+  call: () => unknown,
+) => unknown;
+
 /** What the bound reports to: the clock it runs on, and the log and counter once the instance has them. */
 export interface StoreCallParts {
   readonly clock: Clock;
@@ -20,6 +28,8 @@ export interface StoreCallParts {
   readonly timedOut?: StoreCallCounter | undefined;
   /** Whether a dry run in progress (#1620) answers these stores from its own overlays: the application's own bounds only. */
   readonly routesDryRun?: boolean | undefined;
+  /** What runs around an operation of a contract's stores (#1689), a dry run's overlays aside; `undefined`: nothing. */
+  readonly guardOf?: (contract: Class, operation: string) => StoreCallGuard | undefined;
 }
 
 /** The facts of one call a bound reports. */

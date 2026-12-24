@@ -21,26 +21,14 @@ import type {
   HeldTreeQuery,
 } from "./execution-hold.js";
 import type { PendingSteer, SteerClaim, SteerRecorded, SteerRecording } from "./execution-steer.js";
+import type { CancelRequestOptions } from "./cancel-request.js";
+import type { TreeGone } from "./tree-gone.js";
+import type { HoldsDataOfEach, IsSweepOver } from "./tree-data-probe.js";
 
 export type { PendingSteer, SteerClaim, SteerRecorded, SteerRecording };
 export type { FrameworkHold, FrameworkHoldRequest, HeldTreePage, HeldTreeQuery };
 
-/** The arguments of `requestCancel`, in order: what an implementation declares in one line. */
-export type CancelRequestArgs = [
-  tree: ExecutionTree,
-  transition?: NewStatusTransition,
-  options?: CancelRequestOptions,
-];
-
-/** What binds a cancel request to the tree's state (#1552). */
-export interface CancelRequestOptions {
-  /**
-   * Set the durable cancel mark only while the tree is held at exactly this `holdEpoch` with no lift latched
-   * (`hold_reason IS NOT NULL AND lift_at IS NULL AND hold_epoch = expectedHoldEpoch`); otherwise nothing is written.
-   */
-  readonly expectedHoldEpoch?: number | undefined;
-}
-
+export type { CancelRequestArgs, CancelRequestOptions } from "./cancel-request.js";
 export { optsOutOfLeaseCheck, storeDescriptorOf } from "./store-descriptor.js";
 
 /**
@@ -199,6 +187,13 @@ export abstract class ExecutionLeaseRepository {
   static readonly store: StoreDescriptor = { backend: undefined };
 
   /**
+   * Why the store never collects the fence rows of ended trees (#1689), when it has no `deleteCollectableFencesBefore`: a
+   * store that keeps its leases in a cluster, where no ended lease is ever swept, says so here. `undefined`: it collects them.
+   * Declared, never inferred: the contracts fail a store with neither the method nor a reason, and one with both.
+   */
+  readonly keepsFenceRows: string | undefined = undefined;
+
+  /**
    * Whether the store answers (#300): resolves when it is reachable, rejects with why not. One fast
    * round trip (`SELECT 1`, a `PING`), never a scan — `app.checkReadiness()` calls it under a
    * timeout of its own.
@@ -219,16 +214,25 @@ export abstract class ExecutionLeaseRepository {
   /**
    * Removes the lease row of trees that ended (#1661): for each tree whose lease was released (not retired) before
    * `cutoff` and which `isEnded` answers `true` for, at most `limit` trees. Never a tree that is erased or held, and never
-   * one whose lease changed since it was looked at (checked again in the removal). The fence row (the tree's owner and
-   * thread keys and its `erased_at` tombstone) and its execution ids are KEPT, always: they are the locators an erasure
-   * (`treesOfScope`) finds the tree's data by, and other stores may hold that data long after the lease is gone. The trees
-   * whose lease went, so the caller can drop what other stores keep of them that no erasure reads (the build identity).
+   * one whose lease changed since it was looked at (checked again in the removal). A lease key is an execution id, and a
+   * child on another instance leases by its own: the key is resolved to the root it was claimed under (`claimExecutionId`),
+   * and `isEnded`, erased and held are asked and read of that ROOT, in the look and in the removal. A key its tenant never
+   * claimed names no tree: its row stays. The fence row (the tree's owner and
+   * thread keys and its `erased_at` tombstone) and its execution ids are KEPT here: they are the locators an erasure
+   * (`treesOfScope`) finds the tree's data by, and other stores may hold that data long after the lease is gone. The fence
+   * row goes later, once no store holds data of the tree (`deleteCollectableFencesBefore`); the execution ids never go. The trees
+   * whose lease went, by the lease's key (a root's or a child's execution id), so the caller can drop what other stores keep
+   * of the roots that no erasure reads (the build identity).
+   * `isOver` (#1689) is read between candidates: a tree that is kept stays one for good, so a store ends its walk there — at
+   * least one was decided — or after a bounded number of them, and its next call goes on after the last one, never from the
+   * start again.
    * A store that does not implement it keeps its rows (the default removes none).
    */
   deleteEndedTreeMetadataBefore(
     cutoff: Date,
     limit: number,
     isEnded: EndedTree,
+    isOver?: IsSweepOver,
   ): Promise<readonly ExecutionTree[]>;
   deleteEndedTreeMetadataBefore(): Promise<readonly ExecutionTree[]> {
     // the default keeps every row: a store that sweeps overrides it
@@ -236,8 +240,32 @@ export abstract class ExecutionLeaseRepository {
   }
 
   /**
+   * Removes the fence rows of ended trees no store holds data of (#1689, decision C), at most `limit`: a row whose lease
+   * ended before `cutoff` (stamped by `deleteEndedTreeMetadataBefore`), whose lease row is gone and no execution of which
+   * has a lease row that is not retired (a child's writes read this row's marks), that is neither erased nor
+   * held (P9: those stay for good) and whose tree no unfinished erasure blocks. `holdsData` is asked about the tree (its
+   * root and every execution id) and — when the row is the last one of its owner and thread — about the thread too; a row
+   * goes only on `false`. The removal checks again, in the store's own transaction, that the row is still what was looked at,
+   * that no lease was taken since, and that the other row of the thread the look relied on is still there. The execution ids
+   * are never removed: an id is never handed out again. The trees whose row went.
+   *
+   * The trees of a page are marked before `holdsData` is asked about them all at once: a store that has to read all it keeps
+   * reads it once. Fewer answers than trees: the ones behind were not asked about — their marks are lifted, their rows stay and
+   * the next call goes on with them. With `isOver` the store takes page after page until it says so or a page gave nothing;
+   * without it, one page.
+   * A store without it keeps every fence row, and says so and why in `keepsFenceRows`.
+   */
+  deleteCollectableFencesBefore?(
+    cutoff: Date,
+    limit: number,
+    holdsData: HoldsDataOfEach,
+    isOver?: IsSweepOver,
+  ): Promise<readonly ExecutionTree[]>;
+
+  /**
    * The tree's lease for `duration` from now; `undefined` while another holder's lease is valid,
-   * and for good once its holder retired it (`retire`, #520).
+   * and for good once its holder retired it (`retire`, #520), the sweep of ended trees removed it, or the fence row of the
+   * tree the execution belongs to was collected (#1689: a child that never had a lease included).
    */
   abstract acquire(
     tenantId: string,
@@ -501,6 +529,16 @@ export abstract class ExecutionLeaseRepository {
   abstract markErased(
     tree: ExecutionTree & Pick<TreeKeys, "ownerId" | "threadId">,
   ): Promise<boolean>;
+
+  /**
+   * Whether the tree the execution belongs to takes no payload write any more (#1689): erased, or its fence row being or
+   * already collected; `undefined` for any other, an id the tenant never claimed included. One read of the rows the payload
+   * writers of the same backend check inside their own transaction: what a store without that transaction (files) asks
+   * after its write.
+   */
+  abstract treeGoneOf(
+    execution: Pick<ExecutionIdentity, "tenantId" | "executionId">,
+  ): Promise<TreeGone | undefined>;
 
   /**
    * Both marks of the tree's lease row in one read (#1341b): what a take of the lease asks, so a

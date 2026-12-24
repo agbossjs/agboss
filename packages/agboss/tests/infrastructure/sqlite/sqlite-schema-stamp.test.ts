@@ -131,7 +131,7 @@ describe("#1617: a file this build only reads is not locked", () => {
   });
 
   it("a newer file this build does not read is refused with its versions, in the words of the refusal, and the database is closed", () => {
-    const database = stampedDatabase(111, 111);
+    const database = stampedDatabase(112, 112);
 
     const caught = refusal(() => {
       checkedSchemaVersion(database);
@@ -139,7 +139,7 @@ describe("#1617: a file this build only reads is not locked", () => {
 
     expect(caught).toBeInstanceOf(StoreError.SchemaTooNew);
     expect((caught as Error).message).toBe(
-      "the SQLite file is at schema version 111, newer than this build's 110: a newer @agboss/core migrated it — deploy that version, a migration is not rolled back",
+      "the SQLite file is at schema version 112, newer than this build's 111: a newer @agboss/core migrated it — deploy that version, a migration is not rolled back",
     );
     expect(database.isOpen).toBe(false);
   });
@@ -195,12 +195,12 @@ describe("#1617: the stamp is written under BEGIN IMMEDIATE, after reading again
       other.exec(
         "ALTER TABLE agboss_schema ADD COLUMN min_reader_version INTEGER NOT NULL DEFAULT 109",
       );
-      other.exec("UPDATE agboss_schema SET version = 111");
+      other.exec("UPDATE agboss_schema SET version = 112");
     });
 
     checkedSchemaVersion(run.database);
 
-    expect(stampOf(other)).toBe(111);
+    expect(stampOf(other)).toBe(112);
     expect(run.statements).toEqual(["BEGIN IMMEDIATE", "COMMIT"]);
   });
 
@@ -210,7 +210,7 @@ describe("#1617: the stamp is written under BEGIN IMMEDIATE, after reading again
     const other = new DatabaseSync(path);
     const run = spied(new DatabaseSync(path), (sql) => {
       if (sql !== "BEGIN IMMEDIATE") return;
-      other.exec("UPDATE agboss_schema SET version = 111");
+      other.exec("UPDATE agboss_schema SET version = 112");
     });
 
     const caught = refusal(() => {
@@ -218,9 +218,9 @@ describe("#1617: the stamp is written under BEGIN IMMEDIATE, after reading again
     });
 
     expect(caught).toBeInstanceOf(StoreError.SchemaTooNew);
-    expect(caught).toMatchObject({ applied: 111, expected: 110 });
+    expect(caught).toMatchObject({ applied: 112, expected: 111 });
     expect(run.statements).toEqual(["BEGIN IMMEDIATE", "ROLLBACK"]);
-    expect(stampOf(other)).toBe(111);
+    expect(stampOf(other)).toBe(112);
   });
 
   it("a refusal inside the lock rolls back before it is thrown: a stamp 1 beside no table of the baseline predates it", () => {

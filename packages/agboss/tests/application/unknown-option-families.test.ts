@@ -30,6 +30,7 @@ import { ChannelSelector } from "../../src/channels/channel-selector.js";
 import { ChannelInterpreter } from "../../src/channels/channel-interpreter.js";
 import { ExternalTask, ToolApproval } from "../../src/channels/pause-targets.js";
 import { HttpAuthenticator } from "../../src/http/http-authenticator.js";
+import { ControlPlaneAuthenticator } from "../../src/http/control-plane/authenticator.decorator.js";
 import { FilePolicy } from "../../src/files/file-policy.js";
 import { HealthCheck } from "../../src/health/health-check.js";
 import { McpServer, Rag } from "../../src/components/decorators.js";
@@ -61,6 +62,11 @@ const rows: readonly Row[] = [
   { decorator: "ClusterStorage", apply: asLoose(ClusterStorage), base: {} },
   { decorator: "ObjectStorage", apply: asLoose(ObjectStorage), base: {} },
   { decorator: "HttpAuthenticator", apply: asLoose(HttpAuthenticator), base: {} },
+  {
+    decorator: "ControlPlaneAuthenticator",
+    apply: asLoose(ControlPlaneAuthenticator),
+    base: {},
+  },
   { decorator: "McpEndpoint", apply: asLoose(McpEndpoint), base: {} },
   { decorator: "A2AEndpoint", apply: asLoose(A2AEndpoint), base: {} },
   { decorator: "McpServer", apply: asLoose(McpServer), base: {} },

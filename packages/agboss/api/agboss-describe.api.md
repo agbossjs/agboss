@@ -312,6 +312,7 @@ export interface DescribedHoldAsk {
     readonly assignees: readonly string[];
     readonly channel?: string;
     readonly channelIgnoredAt?: readonly string[];
+    readonly channelInterpreter?: string;
     readonly enabled: boolean;
     readonly timeout?: number;
 }

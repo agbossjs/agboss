@@ -58,7 +58,7 @@ describe("#1310b: resolveSchedule", () => {
     const { asked, calendar } = resolving(() => WorkingWeek.of(TEL_AVIV));
 
     const due = await workingTimeAfter(
-      siteOf(calendar, { assignees: ["u-1", "u-2"] }),
+      siteOf(calendar, { assignment: { assignees: ["u-1", "u-2"] } }),
       ASKED,
       workHours(3),
     );

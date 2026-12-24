@@ -9,6 +9,7 @@ import {
   RECIPIENTS,
   withSeenNow,
 } from "./paused-execution-data.js";
+import { GROUP_CASES } from "./paused-execution-groups.cases.js";
 import { kindsOf, noticesOf, peeker } from "./paused-execution-mailboxes.js";
 import {
   type Instances,
@@ -21,6 +22,7 @@ import {
 
 /** #1307: a reassignment that keeps the pause (in place), and one made to another target. */
 export const REASSIGN_CHANGE_CASES: readonly ContractCase<PausedExecutionRepository>[] = [
+  ...GROUP_CASES,
   {
     name: "a change with no pauseId keeps the pause: assignees replaced, a `reassigned` entry, its externalRef kept, one `reassigned` notice to the channel and the listeners",
     run: async ({ first, second }: Instances): Promise<void> => {

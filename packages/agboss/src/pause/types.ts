@@ -1,5 +1,9 @@
 import type { BaseCheckpointSaver } from "../langchain-adapter/checkpoints.js";
-import type { PauseToolCallSummary, PauseTrailEntry } from "../channels/pause-contexts.js";
+import type {
+  PauseToolCallSummary,
+  PauseTrailEntry,
+  PauseAssignment,
+} from "../channels/pause-contexts.js";
 import type { PauseAnswerLog } from "../infrastructure/pause-answer-log.js";
 import type { ExecutionTreeRepository } from "../infrastructure/execution-tree.repository.js";
 import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
@@ -66,7 +70,7 @@ export const noticesWritten = (
 export { PauseKind, pauseInputOf };
 
 /** What every pending pause has, whatever it asks: where it waits and who answers it. */
-export interface PendingPauseBase {
+export interface PendingPauseBase extends PauseAssignment {
   /**
    * The pause's id, what `app.resume` takes — only for a `PauseRespondent.Owner` pause. A
    * `PauseRespondent.Delegate` pause's id is the right to answer it: only its channel has it (AC3).
@@ -88,8 +92,6 @@ export interface PendingPauseBase {
    * approval waits for, or a question role's ask (#659) as `Readonly<Record<string, unknown>>`.
    */
   readonly input: Readonly<Record<string, unknown>>;
-  /** Who it is for (a queue's members); absent: nobody in particular. */
-  readonly assignees?: readonly string[];
   /** The id the channel's own system gave it (a ticket key); absent until the channel returned one. */
   readonly externalRef?: string;
   /** Its chain of custody, newest last: `opened`, then every reassignment. */

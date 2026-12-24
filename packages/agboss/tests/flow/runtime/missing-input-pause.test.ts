@@ -616,7 +616,7 @@ describe("#1571: the target the ask is sent to", () => {
 
   it("a policy with no wait and no assignees leaves the target's own wait and assignees", async () => {
     const { target } = twoChannels();
-    const { site, pauses, own } = askWith(target, { timeout: undefined, assignees: [] });
+    const { site, pauses, own } = askWith(target, { timeout: undefined, assignees: undefined });
 
     await expect(suppliedInputsOf(site({ ask: own }))).rejects.toThrow(INTERRUPTED);
 
