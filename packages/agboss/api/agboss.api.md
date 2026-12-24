@@ -5821,6 +5821,13 @@ export interface HistoryWrapper<TDto extends DtoClass = DtoClass> {
 }
 
 // @public
+export interface HoldActionPlan {
+    readonly at: number | null;
+    // (undocumented)
+    readonly holdEpoch: number;
+}
+
+// @public
 export interface HoldAutoLiftPolicy {
     readonly enabled: boolean;
     readonly maxAttempts?: number;
@@ -14234,6 +14241,7 @@ export interface ZlibCodecOptions {
 // src/infrastructure/execution-hold.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/infrastructure/execution-hold.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
 // src/infrastructure/execution-hold.ts - (ae-undocumented) Missing documentation for "hold".
+// src/infrastructure/execution-hold.ts - (ae-undocumented) Missing documentation for "holdEpoch".
 // src/infrastructure/execution-hold.ts - (ae-undocumented) Missing documentation for "limit".
 // src/infrastructure/execution-hold.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/infrastructure/execution-hold.ts - (ae-undocumented) Missing documentation for "reason".
