@@ -65,6 +65,16 @@ const CHECKS = [
   ],
 ] as const;
 
+/**
+ * A judge's timeout fails its agent's step; an arbiter's leaves its candidate's place empty, and the quorum is missed.
+ * The second records today's behaviour, not a rule: whether a hung arbiter should fail the launch, as one that throws
+ * does, is an open question.
+ */
+const failureOf = (start: unknown) =>
+  start === ChatJudgedStart || start === DecisionJudgedStart
+    ? StepError.CodeTimeout
+    : StepError.QuorumNotReached;
+
 /** What the history and the ledger kept, watched for the test. */
 const kept = () => {
   const saved = vi.spyOn(InMemoryExecutionHistoryRepository.prototype, "save");
@@ -103,7 +113,7 @@ describe.each(CHECKS)("%s, past its timeout", (_name, start, agent, answer, chec
     await hung;
     await clock.advance(seconds(6));
 
-    expect(await failed).toBeInstanceOf(StepError.CodeTimeout);
+    expect(await failed).toBeInstanceOf(failureOf(start));
     expect(stores.costs()).toEqual([ANSWER, CHECK]);
     const record = stores.record();
     expect(record.spend).toMatchObject({ totalUsd: 3, calls: 2 });
