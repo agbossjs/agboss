@@ -141,22 +141,9 @@ export class ReminderLook {
   }
 
   async #remind(pause: PauseRecord, now: Date, onWriting: () => void): Promise<void> {
-    const { pauses, records, bundles, recipientsOf, delivered } = this.sources;
-    const record = await records.findByTenantIdAndRunId(pause.tenantId, pause.rootExecutionId);
-    if (record === undefined || !bundles.has(record.workflow)) return;
-    // a pause this build cannot continue is another build's to remind of: its reminder stays due (#1465)
-    const mayContinue = this.sources.canContinue?.get(record.workflow);
-    if (mayContinue !== undefined && !(await mayContinue(pause))) {
-      await this.sources.leave?.(pause, WakeRefusalKind.Reminder, WakeRefusalReason.Incompatible);
-      return;
-    }
-    // a held tree is nobody's to remind (#1458): the reminder stays due and moves with the deadline at the lift
-    const marks = await this.sources.leases?.pauseOf({
-      tenantId: pause.tenantId,
-      rootExecutionId: pause.rootExecutionId,
-    });
-    if (marks?.hold !== undefined) return;
+    if (!(await this.#mayRemind(pause))) return;
     onWriting();
+    const { pauses, recipientsOf, delivered } = this.sources;
     const done = await pauses.remindByTenantIdAndPauseId(
       pause.tenantId,
       pause.pauseId,
@@ -164,6 +151,24 @@ export class ReminderLook {
       recipientsOf(pause),
     );
     if (done) delivered();
+  }
+
+  async #mayRemind(pause: PauseRecord): Promise<boolean> {
+    const { records, bundles } = this.sources;
+    const record = await records.findByTenantIdAndRunId(pause.tenantId, pause.rootExecutionId);
+    if (record === undefined || !bundles.has(record.workflow)) return false;
+    // a pause this build cannot continue is another build's to remind of: its reminder stays due (#1465)
+    const mayContinue = this.sources.canContinue?.get(record.workflow);
+    if (mayContinue !== undefined && !(await mayContinue(pause))) {
+      await this.sources.leave?.(pause, WakeRefusalKind.Reminder, WakeRefusalReason.Incompatible);
+      return false;
+    }
+    // a held tree is nobody's to remind (#1458): the reminder stays due and moves with the deadline at the lift
+    const marks = await this.sources.leases?.pauseOf({
+      tenantId: pause.tenantId,
+      rootExecutionId: pause.rootExecutionId,
+    });
+    return marks?.hold === undefined;
   }
 }
 

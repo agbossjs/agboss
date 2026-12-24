@@ -33,6 +33,14 @@ export interface WakeRefuser {
   attempted<T>(tree: ExecutionTree, attempt: RootAttempt, work: () => Promise<T>): Promise<T>;
 }
 
+/** What an instance's workers refuse work with. */
+export interface RefusingParts {
+  /** The instance's build (#1465): one that registered none (an operator's read) runs no worker. */
+  readonly ownBuild?: OwnBuild | undefined;
+  /** What the instance keeps of work it looked at and did not do (#786). */
+  readonly refuser?: WakeRefuser | undefined;
+}
+
 /** A row and the tree its refusal goes with. */
 export interface RefusedRow extends WakeRow {
   readonly rootExecutionId: string;

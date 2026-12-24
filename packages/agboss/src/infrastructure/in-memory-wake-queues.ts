@@ -113,6 +113,10 @@ export const waitingIn = (
       : [{ ...row, version }];
   });
 
+/** `RootExecutionQueueRepository.countDemand`. */
+export const waitingRootsIn = (database: InMemoryDatabase, now: Date, query: DemandQuery): number =>
+  waitingIn(database, WakeRefusalKind.QueuedRoot, now, query).length;
+
 /** `ExecutionLeaseRepository.findWaitingRows`: a page in the order of the rows' keys. */
 export function waitingPageIn(
   database: InMemoryDatabase,

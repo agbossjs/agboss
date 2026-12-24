@@ -9,6 +9,7 @@
 import type { DataMap } from "./data-map.js";
 import { ACTOR_COLLECTIONS } from "./actor-data-map.js";
 import { BUILD_COLLECTIONS } from "./build-data-map.js";
+import { WAKE_REFUSAL_COLLECTIONS } from "./wake-refusal-data-map.js";
 import {
   Payload,
   Identity,
@@ -175,15 +176,7 @@ export const EXECUTION_LEASE_DATA_MAP: DataMap = {
       { [Tenant]: "tenant_id", [Owner]: "owner_id", [Thread]: "thread_id" },
       { [None]: "job_id, tenant_id, kind, owner_id, thread_id" },
     ),
-    // the refusals of work (#786): ids, codes and instants; a tree's go with its end and its erasure
-    agboss_wake_refusals: collection(
-      Delete,
-      { [Tenant]: "tenant_id", [Root]: "root_execution_id" },
-      {
-        [None]:
-          "tenant_id, kind, row_id, application_name, build_id, root_execution_id, build_sequence, row_version, reason, attempts, refused_at, next_attempt_at",
-      },
-    ),
+    ...WAKE_REFUSAL_COLLECTIONS,
     execution_ids: collection(
       Keep,
       { [Tenant]: "tenant_id", [Execution]: "execution_id", [Root]: "root_execution_id" },

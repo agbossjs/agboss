@@ -99,6 +99,30 @@ export interface RefusedWork {
 export const refusalWaitOf = (attempts: number, { first, most }: RefusalWait): number =>
   Math.min(most, first * 2 ** (attempts - 1));
 
+/** A mark as a store finds it before it writes the next one. */
+export interface KnownRefusal {
+  readonly version: string;
+  readonly attempts: number;
+  readonly nextAttemptAt: number;
+  /** `0`: a mark for every build. */
+  readonly buildSequence: number;
+}
+
+/** The mark `refusal` leaves at `now` over the `known` one. One that still hides keeps its wait and takes the version only. */
+export function refusalOver(
+  known: KnownRefusal | undefined,
+  { version, versionBefore, build, wait }: WakeRefusal,
+  now: number,
+): { readonly isKept: boolean; readonly attempts: number; readonly nextAttemptAt: number } {
+  const isSame =
+    known !== undefined &&
+    (known.version === version || known.version === versionBefore) &&
+    known.buildSequence === (build?.buildSequence ?? 0);
+  if (isSame && known.nextAttemptAt > now) return { ...known, isKept: true };
+  const attempts = isSame ? known.attempts + 1 : 1;
+  return { isKept: false, attempts, nextAttemptAt: now + refusalWaitOf(attempts, wait) };
+}
+
 /** The row id of one recipient's notices of a pause. */
 export const noticeRowId = (pauseId: string, recipient: string): string =>
   `${pauseId}:${recipient}`;

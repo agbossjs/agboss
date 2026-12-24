@@ -24,5 +24,5 @@ For a store of your own: new optional methods `ExecutionRecordRepository.countUn
 `ClusterLeaseCoordinator.filterLiveLeases`, and for the refused work `wakeVersionOf`, `refuseWake`, `findWaitingRows`,
 `countRefusedWork` and `sweepWakeRefusals` of `ExecutionLeaseRepository` (a table of its own), proved by `wakeDemandContract` of `@agboss/core/testing/contracts`. Until a store
 has them the read is refused (`store.deployment-unsupported`) and the gauges stay empty, never `0`. The built-in SQLite store
-adds a partial index on its running records and the table `agboss_wake_refusals` when it opens.
+adds a partial index on its running records and the table `agboss_wake_refusals` when it opens (stamp `114`, online-safe, min reader `109`).
 The answer of a branch withdrawn meanwhile, which no step can take, is now closed as not taken by the recovery sweep.

@@ -1,4 +1,9 @@
-import type { BatchObservableCallback, Meter, Observable } from "@opentelemetry/api";
+import type {
+  BatchObservableCallback,
+  BatchObservableResult,
+  Meter,
+  Observable,
+} from "@opentelemetry/api";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { ClusterWakeDemand } from "../infrastructure/wake-demand.js";
 import type { UnclaimableRoots } from "../application/unclaimable-roots.js";
@@ -42,6 +47,9 @@ function unregisteredWarningOf(log: FrameworkLog): (count: number) => void {
   };
 }
 
+/** What the gauges read of the cluster. */
+export type DemandReads = Pick<DemandGaugeSources, "demand" | "unclaimable" | "refused">;
+
 /**
  * The unleased roots and the wake demand (#786): one read per collection for both. A read that fails observes neither — a
  * gap in the series, never a 0 an autoscaler would take for an idle cluster — and warns once per streak.
@@ -58,6 +66,16 @@ export function demandGaugesOf(
   const refused = gaugeOf(METRICS.workRefused);
   const toldOf = unregisteredWarningOf(sources.log);
   let isFailing = false;
+  /** What waits and wakes nobody. */
+  const observeWaiting = async (result: BatchObservableResult): Promise<void> => {
+    for (const { kind, reason, count } of (await sources.refused?.()) ?? [])
+      result.observe(refused, count, { kind, reason });
+    const roots = await sources.unclaimable?.();
+    if (roots === undefined) return;
+    for (const state of ["unregistered", "offline"] as const)
+      result.observe(pinned, roots[state], { state });
+    toldOf(roots.unregistered);
+  };
   const callback: BatchObservableCallback = async (result) => {
     if (sources.demand === undefined) return;
     try {
@@ -66,13 +84,7 @@ export function demandGaugesOf(
       result.observe(unleased, demand.unleasedRunningRoots);
       for (const [queue, count] of Object.entries(demandByQueue(demand)))
         result.observe(wake, count, { queue, tier: TIER });
-      for (const { kind, reason, count } of (await sources.refused?.()) ?? [])
-        result.observe(refused, count, { kind, reason });
-      const roots = await sources.unclaimable?.();
-      if (roots === undefined) return;
-      for (const state of ["unregistered", "offline"] as const)
-        result.observe(pinned, roots[state], { state });
-      toldOf(roots.unregistered);
+      await observeWaiting(result);
     } catch (error) {
       if (!isFailing) {
         const message = `the wake demand could not be read for the metrics: ${String(error)}`;

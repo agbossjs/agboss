@@ -282,6 +282,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     [
       "src/infrastructure/data-map.ts",
       "src/infrastructure/data-map-builders.ts",
+      "src/infrastructure/wake-refusal-data-map.ts",
       "src/infrastructure/store-data-maps.ts",
       "src/infrastructure/service-data-maps.ts",
       "src/infrastructure/execution-stream-data-map.ts",
@@ -1583,6 +1584,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/run/build-stamp.ts"],
   ),
   ...reviewed(
+    "the signatures of the lease store's part of the wake demand (#786), all optional: a declaration with no body; what the stores do under it is mutated by the shard `unleased-roots`",
+    ["src/infrastructure/wake-demand-leases.ts"],
+  ),
+  ...reviewed(
     "the build store's tables in the records' data map (#1465): a declaration of what is kept and what is erased; checked by the data-map tests, no rule of its own",
     ["src/infrastructure/build-data-map.ts"],
   ),
@@ -2172,7 +2177,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ],
   ),
   ...reviewed(
-    "the instance's stop composed (#1614), moved out of `graceful-stop.ts` as it was to keep it under the line limit: the sweep, the claimers and the timers stopped together within the steps' wait, and the orphan look's wake maps by workflow; no rule of money, lease or cancel of its own — covered by tests/application/shutdown.test.ts and tests/app/execution-roles.test.ts",
+    "the instance's stop composed (#1614), moved out of `graceful-stop.ts` as it was to keep it under the line limit: the sweep, the claimers and the timers stopped together within the steps' wait; no rule of money, lease or cancel of its own — covered by tests/application/shutdown.test.ts and tests/app/execution-roles.test.ts",
     ["src/application/stopping-sweep.ts"],
   ),
   ...reviewed(

@@ -46,6 +46,25 @@ async function swept(clock: VirtualClock, worker: TestApp): Promise<void> {
   }
 }
 
+/** A root that runs under nobody's lease and that a newer build, which no instance here is, took last. */
+async function takenByNext(api: TestApp, clock: VirtualClock) {
+  const { executionId } = await execute(api, SearchStart, INPUT);
+  const records = api.resolve(ExecutionRecordRepository);
+  const taken = definedOf(await records.builds.executionBuild(TENANT, executionId), "a build");
+  const { application } = taken;
+  const next = await records.builds.registerBuild({
+    ...{ application, buildId: "next", snapshotHash: "other" },
+    ...{ snapshotFormatVersion: 1, payload: "{}", workflowConfigs: {} },
+  });
+  const at = clock.now().getTime();
+  const stamp = { application, tenantId: TENANT, rootExecutionId: executionId, build: next, at };
+  await records.builds.stampExecution(stamp);
+  const record = definedOf(await records.findByTenantIdAndRunId(TENANT, executionId), "a record");
+  const running = { ...record, status: ExecutionRecordStatus.Running };
+  await records.completeIfStatus(record.id, ExecutionRecordStatus.Paused, running);
+  return { records, executionId, threadId: record.threadId };
+}
+
 const refusals = () => logged.filter((entry) => entry.code === "wake.work-refused");
 
 describe("#786: a pool rests once its worker refused the work", () => {
@@ -61,20 +80,7 @@ describe("#786: a pool rests once its worker refused the work", () => {
     const [api, ingress, worker] = apps as Apps;
     await api.ready();
     await ingress.ready();
-    const { executionId } = await execute(api, SearchStart, INPUT);
-    const records = api.resolve(ExecutionRecordRepository);
-    const taken = definedOf(await records.builds.executionBuild(TENANT, executionId), "a build");
-    const { application } = taken;
-    const next = await records.builds.registerBuild({
-      ...{ application, buildId: "next", snapshotHash: "other" },
-      ...{ snapshotFormatVersion: 1, payload: "{}", workflowConfigs: {} },
-    });
-    const at = clock.now().getTime();
-    const stamp = { application, tenantId: TENANT, rootExecutionId: executionId, build: next, at };
-    await records.builds.stampExecution(stamp);
-    const record = definedOf(await records.findByTenantIdAndRunId(TENANT, executionId), "a record");
-    const running = { ...record, status: ExecutionRecordStatus.Running };
-    await records.completeIfStatus(record.id, ExecutionRecordStatus.Paused, running);
+    const { records, executionId } = await takenByNext(api, clock);
     expect((await ingress.readClusterDemand()).unleasedRunningRoots).toBe(1);
 
     await swept(clock, worker);
@@ -84,6 +90,30 @@ describe("#786: a pool rests once its worker refused the work", () => {
     const left = await records.findByTenantIdAndRunId(TENANT, executionId);
     expect(left?.status).toBe(ExecutionRecordStatus.Running);
     expect(refusals()).toHaveLength(1);
+  });
+
+  test("a stop ends the root on any build: it is not left to the build that took it last", async ({
+    apps,
+    clock,
+    mockModel,
+  }) => {
+    resetLogged();
+    mockModel(Searcher)
+      .thenReturn(callTool(Apply, { text: "job" }))
+      .thenReturnAlways(replyWith(ShortlistDto, { text: "Applied." }));
+    const [api, ingress, worker] = apps as Apps;
+    await api.ready();
+    await ingress.ready();
+    const { records, executionId, threadId } = await takenByNext(api, clock);
+    await ingress.stop(threadId, {});
+    expect((await ingress.readClusterDemand()).unleasedRunningRoots).toBe(1);
+
+    await swept(clock, worker);
+
+    const left = await records.findByTenantIdAndRunId(TENANT, executionId);
+    expect(left?.status).toBe(ExecutionRecordStatus.Stopped);
+    expect((await ingress.readClusterDemand()).totalWakeDemand).toBe(0);
+    expect(refusals()).toEqual([]);
   });
 
   test("a queued root a newer build accepted: it waits for that build and stays queued", async ({

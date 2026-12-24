@@ -136,6 +136,32 @@ async function resumed(surface: EraseSurface, job: ErasureJob): Promise<EraseSta
   return (await jobRun(surface, job, job.selector, options)).status;
 }
 
+/** One look at one job; whether it was taken. A job that fails is told, and left for a while. */
+async function lookedAt(
+  surface: EraseSurface,
+  state: SweepState,
+  job: ErasureJob,
+  now: number,
+): Promise<boolean> {
+  // an actor request is finished by an instance that holds the key it was sealed under; the others leave it
+  if (job.selector.kind === ErasureKind.Actor && surface.keyring === undefined) {
+    state.failed.set(job.jobId, now);
+    await state.onLeft?.(job, WakeRefusalReason.Blocked);
+    return false;
+  }
+  let isTaken = false;
+  try {
+    const status = await resumed(surface, job);
+    isTaken = status !== EraseStatus.Running;
+    if (status === EraseStatus.BlockedByUndo) await state.onLeft?.(job, WakeRefusalReason.Blocked);
+  } catch (error) {
+    state.failed.set(job.jobId, now);
+    state.onFailure(`recovery could not finish erasure ${job.jobId}: ${String(error)}`);
+    await state.onLeft?.(job, WakeRefusalReason.Failed);
+  }
+  return isTaken;
+}
+
 /**
  * The recovery sweep's look at the erasures nobody runs (#1471): every unfinished job whose runner's lease is
  * over is taken and finished with the options it was opened with, from the progress it saved — the same report
@@ -157,22 +183,7 @@ export async function resumedErasures(surface: EraseSurface, state: SweepState):
     more = page.length === SWEEP_PAGE + skipped.size;
     for (const job of fresh) {
       looked.add(job.jobId);
-      // an actor request is finished by an instance that holds the key it was sealed under; the others leave it
-      if (job.selector.kind === ErasureKind.Actor && surface.keyring === undefined) {
-        state.failed.set(job.jobId, now);
-        await state.onLeft?.(job, WakeRefusalReason.Blocked);
-        continue;
-      }
-      try {
-        const status = await resumed(surface, job);
-        if (status !== EraseStatus.Running) taken += 1;
-        if (status === EraseStatus.BlockedByUndo)
-          await state.onLeft?.(job, WakeRefusalReason.Blocked);
-      } catch (error) {
-        state.failed.set(job.jobId, now);
-        state.onFailure(`recovery could not finish erasure ${job.jobId}: ${String(error)}`);
-        await state.onLeft?.(job, WakeRefusalReason.Failed);
-      }
+      if (await lookedAt(surface, state, job, now)) taken += 1;
     }
   }
   return taken;

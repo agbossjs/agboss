@@ -102,6 +102,10 @@ export function waitingOf(
   return countOf(database, `SELECT COUNT(*) AS n ${sql}`, values);
 }
 
+/** `RootExecutionQueueRepository.countDemand` at `now`. */
+export const waitingRootsOf = (database: DatabaseSync, now: Date, query?: DemandQuery): number =>
+  waitingOf(database, WakeRefusalKind.QueuedRoot, now.getTime(), query);
+
 const Row = z.object({
   tenant: z.string(),
   row: z.string(),

@@ -25,6 +25,12 @@ import {
   scopedInMemoryTrees,
 } from "./in-memory-erasure.js";
 
+/** An erasure job as stored in memory, with its runner's lease (#1471). */
+export interface ErasureJobRow {
+  readonly job: ErasureJob;
+  readonly leaseUntil: number;
+}
+
 /** The erasure state of the in-memory lease store (#1471): the base of `InMemoryExecutionLeaseRepository`. */
 export abstract class InMemoryErasureLeases extends InMemoryHoldLeases {
   override deleteEndedTreeMetadataBefore(

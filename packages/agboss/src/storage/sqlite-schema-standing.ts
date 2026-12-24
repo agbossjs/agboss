@@ -36,7 +36,15 @@ const MIN_READER_COLUMN: MigrationStepInfo = {
   minReaderVersion: SQLITE_MIN_READER_VERSION,
 };
 
-const STEPS = [PENDING_STEER, ROOT_QUEUE, MIN_READER_COLUMN];
+/** What the wake demand reads (#786): the table of the refused work and `agboss_tree_fences.hold_action_at`; an older build uses neither. */
+const WAKE_DEMAND: MigrationStepInfo = {
+  version: 114,
+  name: "wake-refusals",
+  safety: MigrationSafety.OnlineSafe,
+  minReaderVersion: SQLITE_MIN_READER_VERSION,
+};
+
+const STEPS = [PENDING_STEER, ROOT_QUEUE, MIN_READER_COLUMN, WAKE_DEMAND];
 
 export interface SchemaStanding {
   readonly rollout: SchemaRolloutState;

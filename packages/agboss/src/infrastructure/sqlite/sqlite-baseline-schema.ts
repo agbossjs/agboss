@@ -63,7 +63,7 @@ const BASELINE_DDL: readonly string[] = [
   EXECUTION_TREE_SCHEMA,
   // #1613: pure additions, so a 0.1.3 file opens with no stamp change (online-safe, #1617)
   EXECUTION_STREAM_SCHEMA,
-  // #786: the same
+  // #786: pure additions too, stamp 114
   WAKE_REFUSALS_SCHEMA,
   MESH_REQUESTS_SCHEMA,
   RATE_LIMIT_SLOTS_SCHEMA,

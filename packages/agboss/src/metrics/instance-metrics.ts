@@ -16,7 +16,7 @@ import type { FrameworkLog } from "../infrastructure/logger.js";
 import { versionOf } from "./framework-version.js";
 import { claimCodecsOf } from "../infrastructure/root-claim.js";
 import { rootGaugesOf, type RootQueueGaugeSources } from "./root-queue-gauges.js";
-import { demandGaugesOf, type DemandGaugeSources } from "./cluster-demand-gauges.js";
+import { demandGaugesOf, type DemandReads } from "./cluster-demand-gauges.js";
 import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
 import type { PauseTally } from "../pause/pause-tally.js";
 import { BuildStatus, UNATTESTED_BUILD, type StartedBuild } from "../manifest/build-status.js";
@@ -46,10 +46,7 @@ import { ragMetersOn } from "./rag-metrics.js";
 export const METER_NAME = "@agboss/core";
 
 /** What the instance's metrics read. */
-export interface MetricSources extends Pick<
-  DemandGaugeSources,
-  "demand" | "unclaimable" | "refused"
-> {
+export interface MetricSources extends DemandReads {
   readonly meterProvider: MeterProvider;
   readonly queue: ChildExecutionQueueRepository;
   /** The root queue (#1614): its queued roots and the longest wait are gauges. */

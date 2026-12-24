@@ -220,11 +220,9 @@ export function stopOf(
   const role = parts.role ?? ExecutionRole.All;
   // #1614: only `All` and `Worker` sweep, claim and tick
   const idle = continuesNothing(parts) || !runsBackground(role) ? idleLooks(clock) : undefined;
-  const refuser = wakeRefuserOf(
-    leasingOf(parts.infrastructure).repository,
-    parts.ownBuild,
-    parts.log,
-  );
+  const leases = leasingOf(parts.infrastructure).repository;
+  const refuser = wakeRefuserOf(leases, parts.ownBuild, parts.log);
+  const working = { ...parts, refuser };
   const sweep =
     idle?.sweep ??
     startRecoverySweep({
@@ -235,16 +233,11 @@ export function stopOf(
       ...retentionSourcesOf(parts.infrastructure, assembled),
       ...{ capacity: parts.stepSlots, observer: parts.observer, erasures },
     });
-  const { workers, supervisor } = workersOf(
-    assembled,
-    workflows,
-    { ...parts, refuser },
-    interruption.signal,
-  );
+  const { workers, supervisor } = workersOf(assembled, workflows, working, interruption.signal);
   parts.notices.interruptedBy(interruption.signal);
   const timers =
     idle?.timers === undefined
-      ? instanceTimersOf({ ...parts, refuser }, workflows, interruption.signal)
+      ? instanceTimersOf(working, workflows, interruption.signal)
       : beatOnlyTimersOf(parts, role, interruption.signal, idle.timers);
   const stopTimers = stoppedTimersOf(timers, parts);
   const stopping = stoppingOf(sweep, [workers, supervisor], stopTimers, parts);

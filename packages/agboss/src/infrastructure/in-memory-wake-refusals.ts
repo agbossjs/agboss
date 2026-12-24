@@ -2,10 +2,11 @@ import type { InMemoryDatabase } from "./in-memory-database.js";
 import { treeKeyOf } from "./in-memory-database.js";
 import { isUnfinishedErasure } from "./execution-erasure.js";
 import type { ExecutionTree } from "./execution-tree.repository.js";
+import type { PauseRecord } from "./pause-record.js";
 import type { DemandQuery } from "./wake-demand.js";
 import {
   noticeRowId,
-  refusalWaitOf,
+  refusalOver,
   WakeRefusalKind,
   type RefusedWork,
   type WakeRefusal,
@@ -26,42 +27,49 @@ const keyOf = (row: WakeRow, application: string, buildId: string | undefined): 
 const msOf = (at: Date | undefined): string | undefined =>
   at === undefined ? undefined : String(at.getTime());
 
+type VersionOf = (database: InMemoryDatabase, row: WakeRow) => string | undefined;
+
+const ofLease: VersionOf = (database, { tenantId, rowId }) =>
+  String(database.executionLeases.get(treeKeyOf(tenantId, rowId))?.lease.token ?? 0);
+
+/** The version of a pause's work: the time it is due at. */
+const ofPause =
+  (timeOf: (pause: PauseRecord) => Date | undefined): VersionOf =>
+  (database, { tenantId, rowId }) => {
+    const pause = database.pauseRows
+      ?.pauses()
+      .find((one) => one.tenantId === tenantId && one.pauseId === rowId);
+    return pause === undefined ? undefined : msOf(timeOf(pause));
+  };
+
+const VERSION_OF: Readonly<Record<WakeRefusalKind, VersionOf>> = {
+  [WakeRefusalKind.Root]: ofLease,
+  [WakeRefusalKind.Ending]: ofLease,
+  [WakeRefusalKind.QueuedRoot]: (database, { tenantId, rowId }) =>
+    msOf(database.rootQueue.get(treeKeyOf(tenantId, rowId))?.queuedAt),
+  [WakeRefusalKind.QueuedChild]: (database, { tenantId, rowId }) =>
+    msOf(database.childQueue.get(treeKeyOf(tenantId, rowId))?.queuedAt),
+  [WakeRefusalKind.Expiry]: ofPause((pause) => pause.expiresAt),
+  [WakeRefusalKind.Reminder]: ofPause((pause) => pause.remindAt),
+  [WakeRefusalKind.Poll]: ofPause((pause) => pause.nextPollAt),
+  [WakeRefusalKind.Resend]: ofPause((pause) => pause.askedAt),
+  [WakeRefusalKind.Notice]: (database, { tenantId, rowId }) =>
+    msOf(
+      database.pauseRows
+        ?.mailboxes()
+        .find(
+          (box) => box.tenantId === tenantId && noticeRowId(box.pauseId, box.recipient) === rowId,
+        )?.headWrittenAt,
+    ),
+  [WakeRefusalKind.Erasure]: (database, { rowId }) => {
+    const job = database.erasureJobs.get(rowId)?.job;
+    return job === undefined || !isUnfinishedErasure(job.status) ? undefined : String(job.epoch);
+  },
+};
+
 /** What the row is now: `undefined` when it is gone. */
-export function versionIn(database: InMemoryDatabase, row: WakeRow): string | undefined {
-  const { kind, tenantId, rowId } = row;
-  const key = treeKeyOf(tenantId, rowId);
-  const pause = () =>
-    database.pauseRows?.pauses().find((one) => one.tenantId === tenantId && one.pauseId === rowId);
-  const mailbox = () =>
-    database.pauseRows
-      ?.mailboxes()
-      .find(
-        (box) => box.tenantId === tenantId && noticeRowId(box.pauseId, box.recipient) === rowId,
-      );
-  switch (kind) {
-    case WakeRefusalKind.Root:
-    case WakeRefusalKind.Ending:
-      return String(database.executionLeases.get(key)?.lease.token ?? 0);
-    case WakeRefusalKind.QueuedRoot:
-      return msOf(database.rootQueue.get(key)?.queuedAt);
-    case WakeRefusalKind.QueuedChild:
-      return msOf(database.childQueue.get(key)?.queuedAt);
-    case WakeRefusalKind.Expiry:
-      return msOf(pause()?.expiresAt);
-    case WakeRefusalKind.Reminder:
-      return msOf(pause()?.remindAt);
-    case WakeRefusalKind.Poll:
-      return msOf(pause()?.nextPollAt);
-    case WakeRefusalKind.Resend:
-      return msOf(pause()?.askedAt);
-    case WakeRefusalKind.Notice:
-      return msOf(mailbox()?.headWrittenAt);
-    case WakeRefusalKind.Erasure: {
-      const job = database.erasureJobs.get(rowId)?.job;
-      return job === undefined || !isUnfinishedErasure(job.status) ? undefined : String(job.epoch);
-    }
-  }
-}
+export const versionIn = (database: InMemoryDatabase, row: WakeRow): string | undefined =>
+  VERSION_OF[row.kind](database, row);
 
 /** Whether the mark's build has the rank it refused with. */
 const hasRank = (database: InMemoryDatabase, { application, build }: StoredRefusal): boolean =>
@@ -89,23 +97,24 @@ export function isRefused(
   );
 }
 
+const markOf = (refusal: WakeRefusal): Omit<StoredRefusal, "attempts" | "nextAttemptAt"> => {
+  const { kind, tenantId, rowId, rootExecutionId, application, build, version, reason } = refusal;
+  return { kind, tenantId, rowId, rootExecutionId, application, build, version, reason };
+};
+
 /** `ExecutionLeaseRepository.refuseWake`. */
 export function refusedIn(database: InMemoryDatabase, refusal: WakeRefusal, now: Date): boolean {
   if (versionIn(database, refusal) !== refusal.version) return false;
-  const { wait, versionBefore, ...mark } = refusal;
   const key = keyOf(refusal, refusal.application, refusal.build?.buildId);
   const known = database.wakeRefusals.get(key);
-  const isSame =
-    known !== undefined &&
-    (known.version === refusal.version || known.version === versionBefore) &&
-    known.build?.buildSequence === refusal.build?.buildSequence;
-  if (isSame && known.nextAttemptAt > now.getTime()) {
-    database.wakeRefusals.set(key, { ...known, version: refusal.version });
-    return true;
-  }
-  const attempts = isSame ? known.attempts + 1 : 1;
-  const nextAttemptAt = now.getTime() + refusalWaitOf(attempts, wait);
-  database.wakeRefusals.set(key, { ...mark, attempts, nextAttemptAt });
+  const { isKept, attempts, nextAttemptAt } = refusalOver(
+    known && { ...known, buildSequence: known.build?.buildSequence ?? 0 },
+    refusal,
+    now.getTime(),
+  );
+  const written =
+    isKept && known !== undefined ? { ...known, version: refusal.version } : markOf(refusal);
+  database.wakeRefusals.set(key, { ...written, attempts, nextAttemptAt });
   return true;
 }
 
