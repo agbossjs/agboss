@@ -520,7 +520,7 @@ describe("#1609: what a cancel says of a root a worker holds", () => {
     // whose rows they are is the store's statement: the call's own workflow and owner, an operator's any owner
     const operator = { ...thread, anyOwner: true as const };
     await interruptedQueued(readable.parts, operator, {});
-    const mine = { ...thread, workflow: readable.parts.deps.config.name };
+    const mine = { ...thread, workflow: "wf" };
     expect(readable.rootQueue.withdrawQueuedByThread.mock.calls).toEqual([
       [mine],
       [{ ...mine, anyOwner: true }],
