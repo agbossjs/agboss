@@ -15,7 +15,8 @@ lease ran out. A paused run that is answered is never held back. While rows wait
 cluster's cap an instance looks again after `lookAgainAfter` (5 seconds by default), so a place freed by another process is not left to the sweep. `[limits.max-concurrent-per-tenant-invalid]` refuses a cap that is no whole
 number from 1, an instance cap above `maxConcurrentSteps` and a `lookAgainAfter` that is no duration above 0; `[application.fair-queue-required]` refuses a cap, or a balancing other than
 `Fifo`, on a queue store that does not claim fairly: with a `tenantContext` set
-`balancing: QueueBalancingStrategy.Fifo` there. New tenants that keep arriving starve none that waits. New metrics `agboss.cluster.queue.tenants_active` and `agboss.instance.queue.quota_skips`
+`balancing: QueueBalancingStrategy.Fifo` there. Roots and the children of each depth have turns of their own, so one tenant's children never
+take another's root its turn. New tenants that keep arriving starve none that waits (except under `TenantLeastInFlight`). New metrics `agboss.cluster.queue.tenants_active` and `agboss.instance.queue.quota_skips`
 (labels `queue`, `scope`; never a tenant). Store contract, all optional and declared by `static readonly claimsFairly = true`:
 `claimNextQueued(eligibility, codecs, fairness)`, `claimFirstByStatusQueuedOrderByDepthDesc(eligibility, fairness)`,
 `findQueuedIsolatedWorkerChildren(limit, eligibility, fairness)` and `claimIsolatedWorkerByTenantIdAndExecutionId(tenantId, executionId,
