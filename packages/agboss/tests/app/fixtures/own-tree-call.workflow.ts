@@ -132,7 +132,11 @@ export class NearChildFinish {}
   runTtl: days(7),
   historyTtl: Ttl.Forever,
   placement: ChildPlacement.CurrentProcess,
-  flow: [onStart(NearChildStart).toAction(OwnTreeCallAction).toFinish(NearChildFinish)],
+  flow: [
+    onStart(NearChildStart)
+      .toAction(OwnTreeCallAction)
+      .toFinish(NearChildFinish),
+  ],
 })
 export class NearChildWorkflow {}
 
@@ -149,7 +153,11 @@ export class FarChildFinish {}
   runTtl: days(7),
   historyTtl: Ttl.Forever,
   placement: ChildPlacement.AnyWorker,
-  flow: [onStart(FarChildStart).toAction(OwnTreeCallAction).toFinish(FarChildFinish)],
+  flow: [
+    onStart(FarChildStart)
+      .toAction(OwnTreeCallAction)
+      .toFinish(FarChildFinish),
+  ],
 })
 export class FarChildWorkflow {}
 
