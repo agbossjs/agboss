@@ -8,8 +8,7 @@ export enum ForkErrorKind {
   PayloadCompacted = "payload-compacted",
   CheckpointUnreadable = "checkpoint-unreadable",
   RunningHeader = "running-header",
-  SurrogateLiveRefused = "surrogate-live-refused",
-  UnknownOverrideTarget = "unknown-override-target",
+  MissingInput = "missing-input",
 }
 
 /** A fork of an execution (`app.fork`, `agboss executions fork`, #1621) refused before any model call. */
@@ -20,8 +19,7 @@ export type ForkError =
   | ForkError.PayloadCompacted
   | ForkError.CheckpointUnreadable
   | ForkError.RunningHeader
-  | ForkError.SurrogateLiveRefused
-  | ForkError.UnknownOverrideTarget;
+  | ForkError.MissingInput;
 
 /** The variants of `ForkError`, each with the facts it carries: node names and counts, never a value. */
 export declare namespace ForkError {
@@ -60,18 +58,11 @@ export declare namespace ForkError {
   export type RunningHeader = ErrorVariant<ForkErrorKind.RunningHeader, "fork.running-header"> & {
     readonly executionId: string;
   };
-  /** `dryRun: false` on a surrogated source needs `allowSurrogateLiveEffects`: surrogates are never written live by accident. */
-  export type SurrogateLiveRefused = ErrorVariant<
-    ForkErrorKind.SurrogateLiveRefused,
-    "fork.surrogate-live-refused"
-  > & { readonly sourceKind: string };
-  /** An override names a component the workflow does not have. */
-  export type UnknownOverrideTarget = ErrorVariant<
-    ForkErrorKind.UnknownOverrideTarget,
-    "fork.unknown-override-target"
-  > & {
-    readonly overrideKind: string;
-    readonly target: string;
+  /** The rebuilt state has no value for a required input of the step: `field` is its name, `producers` the nodes that give it. */
+  export type MissingInput = ErrorVariant<ForkErrorKind.MissingInput, "fork.missing-input"> & {
+    readonly nodeId: string;
+    readonly field: string;
+    readonly producers: readonly string[];
   };
 }
 
@@ -85,8 +76,7 @@ export const ForkError: FamilyConstructor<
     PayloadCompacted: ForkError.PayloadCompacted;
     CheckpointUnreadable: ForkError.CheckpointUnreadable;
     RunningHeader: ForkError.RunningHeader;
-    SurrogateLiveRefused: ForkError.SurrogateLiveRefused;
-    UnknownOverrideTarget: ForkError.UnknownOverrideTarget;
+    MissingInput: ForkError.MissingInput;
   }
 > = defineFamily({
   name: "ForkError",
@@ -101,9 +91,8 @@ export const ForkError: FamilyConstructor<
     PayloadCompacted: ["the source record was compacted: it has no steps to fork from"],
     CheckpointUnreadable: ["the source checkpoint could not be unsealed: it cannot be forked"],
     RunningHeader: ["the source execution is still running: it has no state to fork from"],
-    SurrogateLiveRefused: [
-      "a live fork of a surrogated source needs allowSurrogateLiveEffects: a surrogate is never written live by accident",
+    MissingInput: [
+      "the source left no value for a required input of the step: fork from the step that gives it",
     ],
-    UnknownOverrideTarget: ["an override names a component the workflow does not have"],
   },
 });

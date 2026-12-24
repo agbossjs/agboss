@@ -26,6 +26,7 @@ export const sourceOf = (
   steps: record.steps,
   scope: record.scope,
   outdatedValues: record.outdatedValues,
+  compensations: record.compensations,
   ...(record.lastError === undefined ? {} : { lastError: record.lastError }),
   ...more,
 });

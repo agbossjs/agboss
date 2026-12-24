@@ -80,7 +80,8 @@ describe("#1621 AC1: a finished loop, at any visit", () => {
       "take-changes-kit-action": 1,
       "edit-kit-agent": 1,
     });
-    expect(state.steps).toBe(3);
+    // the draft, the review, the taken changes and the edit: an action is a step too (#1278)
+    expect(state.steps).toBe(4);
     expect(state.skippedUpstreamSteps).toBe(5);
     expect(state.rehydratedSlots).toEqual(["ShortlistDto", "OfferDraftDto"]);
     expect(state.start).toBe("kit-workflow-start");
@@ -191,6 +192,24 @@ describe("#1621 AC3: the refusals", () => {
         nodeId,
         launchedBy: "agent-gated-workflow-start",
       });
+  });
+
+  test("a state without a value the step needs names the field and who gives it", async ({
+    app,
+    mockModel,
+  }) => {
+    const source = sourceOf(await loopSource({ app, mockModel }), START);
+
+    const error = captured(() =>
+      rehydrate({ ...source, scope: [], outdatedValues: [] }, loop, "draft-kit-agent"),
+    );
+
+    expect(error).toBeInstanceOf(ForkError.MissingInput);
+    expect(error).toMatchObject({
+      code: "fork.missing-input",
+      nodeId: "draft-kit-agent",
+      producers: ["kit-workflow-start"],
+    });
   });
 
   it.each([
@@ -387,7 +406,10 @@ describe("#1621: how a step is named", () => {
 });
 
 function emptySource() {
-  return sourceOf({ path: [], scope: [], outdatedValues: [], steps: [] } as never, START);
+  return sourceOf(
+    { path: [], scope: [], outdatedValues: [], steps: [], compensations: [] } as never,
+    START,
+  );
 }
 
 function captured(action: () => unknown): unknown {
