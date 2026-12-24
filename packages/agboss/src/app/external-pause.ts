@@ -1,4 +1,4 @@
-import { currentOutputOf } from "./current-output.js";
+import { currentOutputOf, isEndedWithoutFinish } from "./current-output.js";
 import { ExecutionStatus, type ExecutionOutput } from "./types.js";
 import { StatusTrigger, ThreadStatus } from "../turns/index.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record.repository.js";
@@ -76,6 +76,10 @@ export async function assertNotExternallyPaused(
  * `Resolved`, never lost); the record its mark made `running` goes back to `paused`, so that no
  * recovery continues it and the sweep's wake (`answered-wake`) takes the answer once `app.unpause`
  * lifts the freeze — it resumes exactly once. The lease is released; `true` when the tree is frozen.
+ *
+ * A tree that ended without a finish is not frozen, though its fence row still carries the mark (#1609:
+ * paused from outside, then cancelled or stopped, before a late resume had the lease): `false`, the lease
+ * held, and the take goes on to the refusal of an ended tree (`refusedIfFailed`).
  */
 export async function heldWhileFrozen(
   parts: Pick<TreeMoveParts, "deps" | "leases">,
@@ -84,8 +88,9 @@ export async function heldWhileFrozen(
 ): Promise<boolean> {
   const marks = await parts.leases.pauseOf(treeOf(state));
   if (marks.pause === undefined && marks.hold === undefined) return false;
+  const record = await parts.deps.turns.findByTenantIdAndRunId(state.tenantId, state.runId);
+  if (isEndedWithoutFinish(record, state)) return false;
   try {
-    const record = await parts.deps.turns.findByTenantIdAndRunId(state.tenantId, state.runId);
     // the framework's hold (#1458): the thread's status stays `Held`, not the `Paused` a business rest makes
     const context =
       marks.hold === undefined
