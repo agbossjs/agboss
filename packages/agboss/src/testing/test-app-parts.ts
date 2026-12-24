@@ -177,26 +177,25 @@ export const probesOf = (
   | "cancelHeld"
   | "getStatusHistory"
   | "recordFeedback"
-> => ({
-  recordFeedback: (request) =>
-    checked(environment, async () => (await probed()).app.recordFeedback(request)),
-  listHeld: (query) => checked(environment, async () => (await probed()).app.listHeld(query)),
-  liftHold: (command) => checked(environment, async () => (await probed()).app.liftHold(command)),
-  cancelHeld: (command) =>
-    checked(environment, async () => (await probed()).app.cancelHeld(command)),
-  getStatusHistory: (threadId, options) =>
-    checked(environment, async () => (await probed()).app.getStatusHistory(threadId, options)),
-  checkLiveness: () => checked(environment, async () => (await probed()).app.checkLiveness()),
-  checkReadiness: () => checked(environment, async () => (await probed()).app.checkReadiness()),
-  auditLogOf: (tree) => checked(environment, async () => (await probed()).app.auditLogOf(tree)),
-  outboundCallsOf: (tree) =>
-    checked(environment, async () => (await probed()).app.outboundCallsOf(tree)),
-  pendingOutboundCallsOf: (query) =>
-    checked(environment, async () => (await probed()).app.pendingOutboundCallsOf(query)),
-  settleOutboundCall: (request) =>
-    checked(environment, async () => (await probed()).app.settleOutboundCall(request)),
-  listPauses: (query) => checked(environment, async () => (await probed()).app.listPauses(query)),
-});
+> => {
+  const asked = <T>(call: (app: AnyTenantApp) => Promise<T>): Promise<T> =>
+    checked(environment, async () => call((await probed()).app));
+  return {
+    recordFeedback: (request) => asked((app) => app.recordFeedback(request)),
+    listHeld: (query) => asked((app) => app.listHeld(query)),
+    liftHold: (command) => asked((app) => app.liftHold(command)),
+    cancelHeld: (command) => asked((app) => app.cancelHeld(command)),
+    getStatusHistory: (threadId, options) =>
+      asked((app) => app.getStatusHistory(threadId, options)),
+    checkLiveness: () => asked((app) => app.checkLiveness()),
+    checkReadiness: () => asked((app) => app.checkReadiness()),
+    auditLogOf: (tree) => asked((app) => app.auditLogOf(tree)),
+    outboundCallsOf: (tree) => asked((app) => app.outboundCallsOf(tree)),
+    pendingOutboundCallsOf: (query) => asked((app) => app.pendingOutboundCallsOf(query)),
+    settleOutboundCall: (request) => asked((app) => app.settleOutboundCall(request)),
+    listPauses: (query) => asked((app) => app.listPauses(query)),
+  };
+};
 
 /** `execute` and `resume`: the call, its output kept as the test's last one (`answerPause` answers its pause). */
 export const runsOf = (

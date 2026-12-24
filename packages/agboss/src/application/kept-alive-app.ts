@@ -2,6 +2,7 @@ import type { BuiltApp } from "../app/create-app.js";
 import type { AnyTenantApp } from "../app/types.js";
 import { tenantGated } from "./tenant-gated-app.js";
 import { keepingAlive } from "../infrastructure/clock.js";
+import type { LogPipeline } from "../logging/log-pipeline.js";
 
 /**
  * A call the caller awaits keeps the process alive until it settles (#1093): its waits on the
@@ -48,4 +49,39 @@ export const pauseCallsOf = (
     (await ofPause(request.pauseId, options?.tenantId)).app.setPauseTimeout(request, options),
   reassignPause: async (request, options) =>
     (await ofPause(request.pauseId, options?.tenantId)).app.reassignPause(request, options),
+});
+
+/**
+ * A call that returns only once the entries its steps logged are written (#1610): a caller reads the
+ * log or the provider's records right after `await app.execute(…)`.
+ */
+export const logsSettled =
+  (logs: LogPipeline | undefined) =>
+  async <TResult>(call: () => Promise<TResult>): Promise<TResult> => {
+    try {
+      return await call();
+    } finally {
+      await logs?.settled();
+    }
+  };
+
+/** `cancel` and `stop`: each routed to the workflow its thread belongs to. */
+export const threadCallsOf = (
+  ofThread: (thread: string, tenantId?: string) => Promise<Pick<BuiltApp, "app">>,
+  settled: ReturnType<typeof logsSettled>,
+): Pick<AnyTenantApp, "cancel" | "stop" | "pause" | "unpause" | "steer"> => ({
+  cancel: async (threadId, options) =>
+    settled(async () =>
+      (await ofThread(threadId, options?.tenantId)).app.cancel(threadId, options),
+    ),
+  stop: async (threadId, options) =>
+    settled(async () => (await ofThread(threadId, options?.tenantId)).app.stop(threadId, options)),
+  pause: async (threadId, options) =>
+    (await ofThread(threadId, options?.tenantId)).app.pause(threadId, options),
+  unpause: async (threadId, options) =>
+    settled(async () =>
+      (await ofThread(threadId, options?.tenantId)).app.unpause(threadId, options),
+    ),
+  steer: async (threadId, options) =>
+    (await ofThread(threadId, options.tenantId)).app.steer(threadId, options),
 });

@@ -144,14 +144,10 @@ export async function instanceMetricsOf(
   const { InstanceMetrics: Metrics } = await lazyLoad(import("../metrics/instance-metrics.js"));
   const { childQueue: queue, rootQueue, clock } = infrastructure;
   const metrics = new Metrics({
+    ...{ meterProvider, queue, rootQueue, clock, log },
     ...{
-      meterProvider,
-      queue,
-      rootQueue,
       payloadCodec: infrastructure.payloadCodec,
       pauses: infrastructure.pausedExecutions,
-      clock,
-      log,
       holds: infrastructure.executionLeases,
       outboundCalls: infrastructure.outboundCalls,
     },

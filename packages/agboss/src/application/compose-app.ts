@@ -7,7 +7,7 @@ import { ComponentKind } from "../flow/runtime/records.js";
 import { operatorCallsOf } from "./operator-calls.js";
 import type { RagTarget } from "../app/erase-rags.js";
 import { erasureResumeOf, ragTargetsOf, type EraseStores } from "./erase-calls.js";
-import { keptAlive, pauseCallsOf } from "./kept-alive-app.js";
+import { keptAlive, logsSettled, pauseCallsOf, threadCallsOf } from "./kept-alive-app.js";
 import { assemblyWarningsOf, logStart, warningText } from "./start-log.js";
 import { stopOf, type InstanceParts } from "./graceful-stop.js";
 import type { BuiltApplication } from "./create-app.js";
@@ -96,41 +96,6 @@ export interface InstanceSurface
   /** This instance, as the audit log names it. */
   readonly instanceId: string;
 }
-
-/**
- * A call that returns only once the entries its steps logged are written (#1610): a caller reads the
- * log or the provider's records right after `await app.execute(…)`.
- */
-const logsSettled =
-  (logs: LogPipeline | undefined) =>
-  async <TResult>(call: () => Promise<TResult>): Promise<TResult> => {
-    try {
-      return await call();
-    } finally {
-      await logs?.settled();
-    }
-  };
-
-/** `cancel` and `stop`: each routed to the workflow its thread belongs to. */
-const threadCallsOf = (
-  ofThread: (thread: string, tenantId?: string) => Promise<BuiltApp>,
-  settled: ReturnType<typeof logsSettled>,
-): Pick<AnyTenantApp, "cancel" | "stop" | "pause" | "unpause" | "steer"> => ({
-  cancel: async (threadId, options) =>
-    settled(async () =>
-      (await ofThread(threadId, options?.tenantId)).app.cancel(threadId, options),
-    ),
-  stop: async (threadId, options) =>
-    settled(async () => (await ofThread(threadId, options?.tenantId)).app.stop(threadId, options)),
-  pause: async (threadId, options) =>
-    (await ofThread(threadId, options?.tenantId)).app.pause(threadId, options),
-  unpause: async (threadId, options) =>
-    settled(async () =>
-      (await ofThread(threadId, options?.tenantId)).app.unpause(threadId, options),
-    ),
-  steer: async (threadId, options) =>
-    (await ofThread(threadId, options.tenantId)).app.steer(threadId, options),
-});
 
 /** Which workflow a tenant's thread and a tenant's pause belong to: the first for what no workflow knows. */
 function routesOf(workflows: readonly BuiltApp[], first: BuiltApp) {

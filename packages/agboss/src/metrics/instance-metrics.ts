@@ -211,14 +211,11 @@ export class InstanceMetrics {
   readonly #registrations: readonly Registration[];
 
   constructor(sources: MetricSources) {
+    const { declared, log } = sources;
     this.#meter = sources.meterProvider.getMeter(METER_NAME, versionOf());
-    const models = modelMetersOn(this.#meter, sources.log, sources.declared?.models ?? new Set());
+    const models = modelMetersOn(this.#meter, log, declared?.models ?? new Set());
     this.callMeters = { models, rag: ragMetersOn(this.#meter, sources.log), clock: sources.clock };
-    this.channelInbound = channelInboundOn(
-      this.#meter,
-      sources.log,
-      sources.declared?.channels ?? new Set(),
-    );
+    this.channelInbound = channelInboundOn(this.#meter, log, declared?.channels ?? new Set());
     countUsageOfCurrentStep();
     this.observer = metricsObserverOf(this.#meter, models);
     this.executionMeters = executionMetersOn(this.#meter, sources.log);

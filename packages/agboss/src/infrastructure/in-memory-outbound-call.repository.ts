@@ -1,4 +1,3 @@
-import { EffectErasedError } from "../core/erasure-errors.js";
 import { erasing, tombstonedOutboundCalls } from "./in-memory-erase.js";
 import type { ActorKeyring } from "./actor-keys.js";
 import type { ActorAnonymisation } from "./execution-erasure.js";
@@ -16,16 +15,9 @@ import {
   inMemoryLeaseMismatch,
   raiseInMemoryMark,
 } from "./in-memory-fenced-effect.repository.js";
-import {
-  effectKeyIdentityOf,
-  pendingOutboundCallOf,
-  previousIdentityOf,
-} from "./fenced-effect-key.js";
-import {
-  inMemoryPageOf,
-  nextPlaceIn,
-  type OutboundCallStatusQuery,
-} from "./outbound-call-pages.js";
+import { pendingOutboundCallOf } from "./fenced-effect-key.js";
+import { checkNotErased, recordedIn, rowOf } from "./in-memory-outbound-call-rows.js";
+import { inMemoryPageOf, type OutboundCallStatusQuery } from "./outbound-call-pages.js";
 import type { Page } from "../app/page.js";
 import {
   checkInMemoryCancel,
@@ -89,8 +81,8 @@ export class InMemoryOutboundCallRepository extends OutboundCallRepository {
 
   findByKey(key: EffectKey): Promise<OutboundCallRecord | undefined> {
     return this.#fenced(key, () => {
-      const found = this.database.outboundCalls.get(this.#rowOf(key));
-      this.#notErased(this.#rowOf(key));
+      const found = this.database.outboundCalls.get(rowOf(this.database, key));
+      checkNotErased(this.database, rowOf(this.database, key));
       // a copy of the row, read now (#658)
       return found === undefined ? undefined : { ...structuredClone(found), readAt: this.#now() };
     });
@@ -99,19 +91,10 @@ export class InMemoryOutboundCallRepository extends OutboundCallRepository {
   saveIfAbsent(key: EffectKey, intent: OutboundCallIntent): Promise<boolean> {
     return this.#fenced(key, () => {
       checkInMemoryCancel(this.database, key); // #909: a new intent is a new send
-      const row = this.#rowOf(key);
-      this.#notErased(row);
+      const row = rowOf(this.database, key);
+      checkNotErased(this.database, row);
       if (this.database.outboundCalls.has(row)) return false;
-      this.database.outboundCallScopes.set(row, {
-        ...(key.ownerId === undefined ? {} : { ownerId: key.ownerId }),
-        ...(key.threadId === undefined ? {} : { threadId: key.threadId }),
-      });
-      this.database.outboundCalls.set(
-        row,
-        structuredClone(pendingOutboundCallOf(key, intent, this.clock.now())),
-      );
-      // its place in the record order (#825): after every intent recorded before it, never reused
-      this.database.outboundCallOrder.set(row, nextPlaceIn(this.database));
+      recordedIn(this.database, row, key, pendingOutboundCallOf(key, intent, this.clock.now()));
       return true;
     });
   }
@@ -215,23 +198,6 @@ export class InMemoryOutboundCallRepository extends OutboundCallRepository {
     return Promise.resolve(prunedCallsAt(this.database, now.getTime()));
   }
 
-  /**
-   * The row of the key's intent: its own — or, after a rotation of the idempotency secret, the one
-   * written under the previous digest of its business key; a new intent is written under the key's.
-   */
-  #rowOf(key: EffectKey): string {
-    const row = effectKeyIdentityOf(key);
-    const previous = previousIdentityOf(key);
-    if (previous === undefined || this.database.outboundCalls.has(row)) return row;
-    const earlier = effectKeyIdentityOf(previous);
-    return this.database.outboundCalls.has(earlier) ? earlier : row;
-  }
-
-  /** An erased intent (#1471) keeps its mark and no payload: any use of its key is refused, before any comparison. */
-  #notErased(row: string): void {
-    if (this.database.outboundCallScopes.get(row)?.isErased === true) throw new EffectErasedError();
-  }
-
   /** The rows that match, in the order recorded, as copies. */
   #where(matches: (row: OutboundCallRecord) => boolean): Promise<readonly OutboundCallRecord[]> {
     const found = [...this.database.outboundCalls.values()].filter(matches);
@@ -250,8 +216,8 @@ export class InMemoryOutboundCallRepository extends OutboundCallRepository {
   ): Promise<boolean> {
     return this.#fenced(key, () => {
       if (isSend) checkInMemoryCancel(this.database, key);
-      const row = this.#rowOf(key);
-      this.#notErased(row);
+      const row = rowOf(this.database, key);
+      checkNotErased(this.database, row);
       const found = this.database.outboundCalls.get(row);
       const changed = found === undefined ? undefined : change(found);
       if (changed === undefined) return false;

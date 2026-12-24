@@ -5,7 +5,7 @@ import {
   type StoreErasure,
 } from "./execution-erasure.js";
 import type { A2ATaskRecord } from "./a2a-task.repository.js";
-import type { OutboundCallRecord } from "./outbound-call-record.js";
+import { erasedCallOf } from "./in-memory-outbound-call-rows.js";
 import { treeOfKey, type InMemoryDatabase } from "./in-memory-database.js";
 
 /**
@@ -208,15 +208,6 @@ export function tombstonedFencedEffects(
   return { ...none(), tombstoned: { fenced_effect_results: count } };
 }
 
-/** The record without its result, and without who settled it and why: the settlement's outcome and time stay. */
-const withoutResult = (record: OutboundCallRecord): OutboundCallRecord => {
-  const copy = { ...record };
-  Reflect.deleteProperty(copy, "result");
-  if (copy.settlement === undefined) return copy;
-  const { outcome, settledAt } = copy.settlement;
-  return { ...copy, settlement: { outcome, settledAt } };
-};
-
 /** The outbound calls: the key and the mark stay, the request, the result, the failure's text and a settlement's person go. */
 export function tombstonedOutboundCalls(
   database: InMemoryDatabase,
@@ -229,11 +220,7 @@ export function tombstonedOutboundCalls(
     if (scoped?.isErased === true) continue;
     if (!isIn({ tenantId: record.tenantId, rootExecutionId: record.rootExecutionId, ...scoped }))
       continue;
-    database.outboundCalls.set(row, {
-      ...withoutResult(record),
-      request: "",
-      ...(record.failure === undefined ? {} : { failure: { ...record.failure, message: "" } }),
-    });
+    database.outboundCalls.set(row, erasedCallOf(record));
     database.outboundCallScopes.set(row, { ...scoped, isErased: true });
     count += 1;
   }

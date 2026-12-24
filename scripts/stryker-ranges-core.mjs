@@ -36,7 +36,7 @@ export function fencingEffectsShard() {
       // the call's changes; #825: the paged listing's keyset, the in-memory record order; #1317: an intent's status
       "src/infrastructure/outbound-call-{changes,pages,status}.ts",
       // #1843: a call settled outside its lease, and its operator anonymised
-      "src/infrastructure/in-memory-outbound-call-settle.ts",
+      "src/infrastructure/in-memory-outbound-call-{settle,rows}.ts",
       // #1317: whether a call's request is stored only masked; the keys of a call (the digest of a business key, the wire key, its prefix)
       "src/app/{outbound-masking,idempotency-keys,outbound-call-keys,idempotency-scope}.ts",
       "src/infrastructure/business-key-digest.ts",

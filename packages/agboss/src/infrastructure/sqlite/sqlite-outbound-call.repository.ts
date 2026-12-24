@@ -25,14 +25,9 @@ import {
 } from "../outbound-call.repository.js";
 import { pendingOutboundCallOf } from "../fenced-effect-key.js";
 import { sqlitePageOf } from "./sqlite-outbound-call-pages.js";
-import { OUTBOUND_CALL_COLUMNS, recordFound, recordOf } from "./sqlite-outbound-call-schema.js";
-import { writtenOver } from "./sqlite-outbound-call-write.js";
-import {
-  checkSqliteCancel,
-  oneRowChanged,
-  SqliteConnection,
-  sqliteImplementation,
-} from "./sqlite-connection.js";
+import { recordFound, recordOf } from "./sqlite-outbound-call-schema.js";
+import { insertedIntent, writtenOver } from "./sqlite-outbound-call-write.js";
+import { checkSqliteCancel, SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
 import { checkSqliteFence, raiseSqliteMark } from "./sqlite-fenced-effect.repository.js";
 
 /**
@@ -88,24 +83,7 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
       // recorded already — under the key, or under the digest of a secret since rotated
       if (this.#found(key) !== undefined) return false;
       const record = pendingOutboundCallOf(key, intent, this.clock.now());
-      const { changes } = this.connection.database
-        .prepare(
-          `INSERT OR IGNORE INTO outbound_calls (${OUTBOUND_CALL_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
-        )
-        .run(
-          key.scopeKey,
-          key.idempotencyKey,
-          key.name,
-          key.tenantId,
-          intent.rootExecutionId,
-          record.status,
-          JSON.stringify(record),
-          key.businessKey ?? null,
-          key.ownerId ?? null,
-          key.threadId ?? null,
-        );
-      // the row was read absent in this transaction, so the insert cannot be ignored
-      return oneRowChanged(changes);
+      return insertedIntent(this.connection.database, key, record);
     });
   }
 

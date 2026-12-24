@@ -1,3 +1,7 @@
+import type {
+  ExecutionAuditEventBase,
+  ExecutionAuditEventKind,
+} from "./execution-audit-log.repository.js";
 import type { OutboundCallStatus } from "./outbound-call.repository.js";
 
 /**
@@ -160,4 +164,20 @@ export interface StalePendingCalls {
   readonly count: number;
   /** The one whose current attempt started first; none when there is none. */
   readonly oldest?: OutboundCallRecord;
+}
+
+/**
+ * An operator's word on a call of unknown outcome (`ExecutionAuditEventKind.OutboundCallSettled`, #1843):
+ * the call, the outcome and who said so; never the reason or a result, which are kept with the call.
+ */
+export interface OutboundCallSettledRecord extends ExecutionAuditEventBase {
+  readonly kind: ExecutionAuditEventKind.OutboundCallSettled;
+  readonly name: string;
+  readonly target: string;
+  readonly operation: string;
+  readonly idempotencyKey: string;
+  readonly attempt: number;
+  readonly settledAs: OutboundCallSettledAs;
+  /** The operator's pseudonym, and their organisation's; none without a key to make them. */
+  readonly actor?: OutboundCallActor;
 }

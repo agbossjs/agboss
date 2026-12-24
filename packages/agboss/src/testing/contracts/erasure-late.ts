@@ -9,7 +9,7 @@ import { effectKeyForTesting } from "./effect-key.js";
 import { CanaryLedger, type ErasureStores, type Subject } from "./erasure-data.js";
 import { keyOf } from "./fenced-effect-data.js";
 import { recordOf } from "./execution-history-data.js";
-import { settlingOf } from "./outbound-call-settle.cases.js";
+import { settledBecause, settlingOf } from "./outbound-call-settle-data.js";
 import { pauseOf } from "./paused-execution-data.js";
 import { QUEUE_LATE_WRITERS } from "./erasure-late-queues.js";
 
@@ -103,13 +103,10 @@ export const LATE_WRITERS: readonly LateWriter[] = [
     name: "an operator's settlement of an outbound call",
     run: (w) =>
       w.stores.outboundCalls?.settle(
-        settlingOf(effectKeyForTesting(keyOf(w.lease, "open-done"), scoped(w)), {
-          settlement: {
-            outcome: "not-executed",
-            settledAt: "2026-01-01T00:00:00.000Z",
-            reason: w.ledger.of(w.subject, "outboundCalls.settledFor"),
-          },
-        }),
+        settlingOf(
+          effectKeyForTesting(keyOf(w.lease, "open-done"), scoped(w)),
+          settledBecause(w.ledger.of(w.subject, "outboundCalls.settledFor")),
+        ),
       ) ?? Promise.resolve(),
   },
   {

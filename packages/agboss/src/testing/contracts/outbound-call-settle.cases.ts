@@ -1,53 +1,20 @@
 import { expect } from "vitest";
-import type { EffectKey } from "../../infrastructure/fenced-effect.repository.js";
 import {
   OutboundCallStatus,
-  type OutboundCallSettlement,
   type OutboundCallSettling,
 } from "../../infrastructure/outbound-call.repository.js";
 import { hours, seconds } from "../../units/index.js";
 import type { ContractGroup } from "./define.js";
-import { effectKeyForTesting } from "./effect-key.js";
 import { keyOf, leaseOf } from "./fenced-effect-data.js";
-import {
-  intentOf,
-  recorded,
-  type OutboundCallCase,
-  type OutboundCallTarget,
-} from "./outbound-call-data.js";
+import { recorded, type OutboundCallCase, type OutboundCallTarget } from "./outbound-call-data.js";
 import { PENDING } from "./outbound-call-race.cases.js";
+import { FAILURE, sentBy, SETTLED, settlingOf } from "./outbound-call-settle-data.js";
 
 /**
  * The outbound-call contract's settlements (#1843): a call is found by the key it was sent with and
  * ended outside its lease, by an operator or by the late answer of its own attempt — a compare-and-set
  * on what the caller read, whatever became of the lease, which is neither checked nor changed.
  */
-
-const FAILURE = { name: "SettledError", code: "settled", message: "it was not executed" };
-
-const SETTLED: OutboundCallSettlement = {
-  outcome: "not-executed",
-  settledAt: "2026-01-01T00:00:00.000Z",
-  actor: { id: "operator-1", orgId: "org-1" },
-  reason: "the bank has no such payment",
-};
-
-/** An operator's "not-executed" of `key`'s first attempt, read while it was pending. */
-export const settlingOf = (
-  key: EffectKey,
-  overrides: Partial<OutboundCallSettling> = {},
-): OutboundCallSettling => ({
-  tenantId: key.tenantId,
-  idempotencyKey: intentOf(key).idempotencyKey,
-  expected: PENDING,
-  ending: { status: OutboundCallStatus.Failed, failure: FAILURE },
-  settlement: SETTLED,
-  expiresAt: null,
-  ...overrides,
-});
-
-const sentBy = (stores: OutboundCallTarget, key: EffectKey, tenantId = key.tenantId) =>
-  stores.calls.findByTenantIdAndIdempotencyKey(tenantId, intentOf(key).idempotencyKey);
 
 const foundByItsKey: OutboundCallCase = {
   name: "#1843 findByTenantIdAndIdempotencyKey finds a call by the key it was sent with, on any instance; another tenant's and an unknown key: undefined",
@@ -150,10 +117,13 @@ const correctedByItsAnswer: OutboundCallCase = {
     const key = keyOf(await leaseOf(first));
     await recorded(first, key);
     await first.calls.settle(settlingOf(key));
-    const { settlement: _operator, ...answer } = settlingOf(key, {
+    const answer: OutboundCallSettling = {
+      tenantId: key.tenantId,
+      idempotencyKey: settlingOf(key).idempotencyKey,
       expected: { ...PENDING, status: OutboundCallStatus.Failed, settledAs: "not-executed" },
       ending: { status: OutboundCallStatus.Completed, result: '"receipt"' },
-    });
+      expiresAt: null,
+    };
     const unaware = { ...PENDING, status: OutboundCallStatus.Failed };
 
     expect(await first.calls.settle({ ...answer, expected: unaware })).toBe(false);
@@ -249,68 +219,4 @@ export const outboundSettleCases = (): ContractGroup<OutboundCallTarget> => ({
     expiresAsGiven,
     pendingTooLong,
   ],
-});
-
-/** Round `round`'s key, its call recorded. */
-async function pendingRound(
-  stores: OutboundCallTarget,
-  key: EffectKey,
-  round: number,
-): Promise<EffectKey> {
-  const own = effectKeyForTesting(key, { name: `charge-${String(round)}` });
-  await recorded(stores, own);
-  return own;
-}
-
-/** What races an operator's settlement of a pending call: each may end it or move it on. */
-const RIVALS: readonly (readonly [
-  string,
-  (stores: OutboundCallTarget, key: EffectKey) => Promise<boolean>,
-])[] = [
-  [
-    "another operator's",
-    ({ calls }, key) =>
-      calls.settle(
-        settlingOf(key, { ending: { status: OutboundCallStatus.Completed, result: '"r"' } }),
-      ),
-  ],
-  [
-    "the attempt's answer or a reconciliation (markCompleted)",
-    ({ calls }, key) => calls.markCompleted(key, "owner-1", '"r"', null),
-  ],
-  [
-    "the attempt's failure (markFailed)",
-    ({ calls }, key) => calls.markFailed(key, "owner-1", { ...FAILURE, code: "declined" }, null),
-  ],
-  [
-    "a new attempt (markPending)",
-    ({ calls }, key) => calls.markPending(key, PENDING, { attempt: 2, attemptOwner: "owner-2" }),
-  ],
-];
-
-const settleRaced = ([what, rival]: (typeof RIVALS)[number], rounds: number): OutboundCallCase => ({
-  name: `#1843 settle racing ${what}, round after round: exactly one changes the call`,
-  run: async ({ first, second }) => {
-    const lease = await leaseOf(first);
-    for (let round = 0; round < rounds; round += 1) {
-      const key = await pendingRound(first, keyOf(lease), round);
-      const settle = () => second.calls.settle(settlingOf(key));
-      const race = () => rival(first, key);
-
-      const [one, two] = await Promise.all(
-        round % 2 === 0 ? [settle(), race()] : [race(), settle()],
-      );
-
-      const isSettled = round % 2 === 0 ? one : two;
-      expect([one, two].filter(Boolean)).toHaveLength(1);
-      const found = await sentBy(second, key);
-      expect(found?.failure?.code === FAILURE.code).toBe(isSettled);
-    }
-  },
-});
-
-/** The settlement's races. */
-export const outboundSettleRaceCases = (rounds: number): ContractGroup<OutboundCallTarget> => ({
-  title: "a settlement's races",
-  cases: RIVALS.map((rival) => settleRaced(rival, rounds)),
 });

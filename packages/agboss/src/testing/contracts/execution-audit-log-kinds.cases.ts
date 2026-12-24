@@ -11,9 +11,9 @@ import {
   type ExecutionAuditLogRepository,
   type IdempotencyRunRecord,
   type OutboundCallEventRecord,
-  type OutboundCallSettledRecord,
 } from "../../infrastructure/execution-audit-log.repository.js";
 import { OutboundCallStatus } from "../../infrastructure/outbound-call.repository.js";
+import type { OutboundCallSettledRecord } from "../../infrastructure/outbound-call-record.js";
 import type { ContractCase, ContractGroup } from "./define.js";
 
 /**

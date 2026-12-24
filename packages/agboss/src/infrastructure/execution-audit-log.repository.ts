@@ -4,7 +4,7 @@ import { Injectable } from "../components/decorators.js";
 import { IN_MEMORY_DATABASE, treeKeyOf } from "./in-memory-database.js";
 import type { InMemoryDatabase } from "./in-memory-database.js";
 import type { FencedEffectOrigin } from "./fenced-effect.repository.js";
-import type { OutboundCallActor, OutboundCallSettledAs } from "./outbound-call-record.js";
+import type { OutboundCallSettledRecord } from "./outbound-call-record.js";
 import type { OutboundCallStatus } from "./outbound-call.repository.js";
 import type { ExecutionTree } from "./execution-tree.repository.js";
 
@@ -246,22 +246,6 @@ export interface OutboundCallClosedLease {
   readonly rootExecutionId: string;
   readonly leaseExecutionId: string;
   readonly token: number;
-}
-
-/**
- * An operator's word on a call of unknown outcome (`ExecutionAuditEventKind.OutboundCallSettled`, #1843):
- * the call, the outcome and who said so; never the reason or a result, which are kept with the call.
- */
-export interface OutboundCallSettledRecord extends ExecutionAuditEventBase {
-  readonly kind: ExecutionAuditEventKind.OutboundCallSettled;
-  readonly name: string;
-  readonly target: string;
-  readonly operation: string;
-  readonly idempotencyKey: string;
-  readonly attempt: number;
-  readonly settledAs: OutboundCallSettledAs;
-  /** The operator's pseudonym, and their organisation's; none without a key to make them. */
-  readonly actor?: OutboundCallActor;
 }
 
 /** One row of the audit log. */

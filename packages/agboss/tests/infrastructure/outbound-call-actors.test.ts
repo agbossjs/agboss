@@ -22,7 +22,7 @@ import { SqliteOutboundCallRepository } from "../../src/infrastructure/sqlite/sq
 import { keyOf, leaseOf } from "../../src/testing/contracts/fenced-effect-data.js";
 import { withTarget } from "../../src/testing/contracts/instance-context.js";
 import { intentOf, recorded } from "../../src/testing/contracts/outbound-call-data.js";
-import { settlingOf } from "../../src/testing/contracts/outbound-call-settle.cases.js";
+import { settlingOf } from "../../src/testing/contracts/outbound-call-settle-data.js";
 import { storeClockOf } from "../helpers/store-clock.js";
 import { storeTargets } from "./contracts/store-kinds.js";
 

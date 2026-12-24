@@ -59,7 +59,7 @@ describe("#1843: the gauges of the calls of unknown outcome", () => {
     found.calls = { count: 1, oldest: callOf({ recordedAt: at(hours(1)) }) };
     expect(valueOf(await collect(meter), OLDEST)).toBe(3600);
     // the store's clock is ahead of this instance's
-    found.calls = { count: 1, oldest: callOf({ attemptStartedAt: at(-hours(1)) }) };
+    found.calls = { count: 1, oldest: callOf({ attemptStartedAt: at(0 - hours(1)) }) };
     expect(valueOf(await collect(meter), OLDEST)).toBe(0);
   });
 

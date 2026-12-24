@@ -6,7 +6,8 @@ import { CanaryLedger, type ErasureStores, type Subject } from "./erasure-data.j
 import { keyOf } from "./fenced-effect-data.js";
 import { intentOf } from "./outbound-call-data.js";
 import { actorOf } from "./erasure-plant-records.js";
-import { settlingOf } from "./outbound-call-settle.cases.js";
+import { settledBecause, settlingOf } from "./outbound-call-settle-data.js";
+import type { OutboundCallRepository } from "../../infrastructure/outbound-call.repository.js";
 
 /**
  * What the erasure contract plants through the effect stores and the checkpoint saver (#1472): a fenced effect's result and
@@ -84,7 +85,16 @@ export async function plantOutboundCalls(
     { name: "Error", code: "declined", message: ledger.of(subject, "outboundCalls.failure") },
     null,
   );
-  // one by a person nothing else names (gone with their call's data), one by an actor of the plan
+  await plantSettledCalls(calls, subject, lease, ledger);
+}
+
+/** Two calls settled by an operator: a person nothing else names (gone with their call's data), and an actor of the plan. */
+async function plantSettledCalls(
+  calls: OutboundCallRepository,
+  subject: Subject,
+  lease: ExecutionLease,
+  ledger: CanaryLedger,
+): Promise<void> {
   const operators = {
     settled: ledger.of(subject, "outboundCalls.settledBy"),
     "settled-by-actor": actorOf(subject.tenantId, "x"),
@@ -92,16 +102,8 @@ export async function plantOutboundCalls(
   for (const [name, id] of Object.entries(operators)) {
     const settled = effectKeyForTesting(keyOf(lease, name), scopedOf(subject));
     await calls.saveIfAbsent(settled, intentOf(settled));
-    await calls.settle(
-      settlingOf(settled, {
-        settlement: {
-          outcome: "not-executed",
-          settledAt: "2026-01-01T00:00:00.000Z",
-          actor: { id },
-          reason: ledger.of(subject, "outboundCalls.settledFor"),
-        },
-      }),
-    );
+    const why = ledger.of(subject, "outboundCalls.settledFor");
+    await calls.settle(settlingOf(settled, settledBecause(why, { id })));
   }
 }
 

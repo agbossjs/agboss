@@ -15,13 +15,13 @@ export {
   type IdempotencyRunRecord,
   OutboundCallEventOutcome,
   type OutboundCallEventRecord,
-  type OutboundCallSettledRecord,
   type OutboundCallClosedLease,
   type AuditEventStep,
   type LeaseTakeoverRecord,
   type StepHandedOverRecord,
   type EndedTree,
 } from "../infrastructure/execution-audit-log.repository.js";
+export type { OutboundCallSettledRecord } from "../infrastructure/outbound-call-record.js";
 export {
   routeSignatureOf,
   type ExecutionHistorySearch,
