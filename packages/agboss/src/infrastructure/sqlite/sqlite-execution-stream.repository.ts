@@ -15,8 +15,8 @@ import type { ExecutionTree } from "../execution-tree.repository.js";
 import { lazyLoad } from "../clock.js";
 import { stepOf } from "../in-memory-step.js";
 import { eventOf, HeadRow, TreeRow } from "./sqlite-execution-stream-rows.js";
-import { refusedIfErased } from "./sqlite-erasure-late.js";
-import { erasingOn } from "./sqlite-erase-by-map.js";
+import { refusedIfErased, refusedIfGone } from "./sqlite-erasure-late.js";
+import { erasingOn, probingOn } from "./sqlite-erase-by-map.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
 import { scrubbingOn } from "./sqlite-scrub.js";
 
@@ -58,7 +58,7 @@ export class SqliteExecutionStreamRepository extends ExecutionStreamRepository {
     options: ExecutionStreamAppendOptions,
   ): number {
     const { database } = this.connection;
-    refusedIfErased(database, tree, "appendExecutionStream");
+    refusedIfGone(database, tree, "appendExecutionStream");
     const head = database
       .prepare(
         "SELECT first_seq, last_seq, is_terminal FROM execution_stream_heads WHERE tenant_id = ? AND root_execution_id = ?",
@@ -168,7 +168,13 @@ export class SqliteExecutionStreamRepository extends ExecutionStreamRepository {
   async deleteExpired(cutoff: Date, isEnded: EndedTree): Promise<number> {
     // the streams of trees already erased first, whatever the cutoff: an older release's erasure left them
     const { markedStreamsErased } = await lazyLoad(import("./sqlite-erase-marked.js"));
-    let removed = await markedStreamsErased(this.connection);
+    let removed = await markedStreamsErased({
+      step: (batch) =>
+        this.connection.serve(() =>
+          this.connection.transaction(() => batch(this.connection.database)),
+        ),
+      scrub: this.scrubStorage,
+    });
     const trees = await this.connection.serve(() =>
       this.connection.database
         .prepare(
@@ -211,6 +217,9 @@ export class SqliteExecutionStreamRepository extends ExecutionStreamRepository {
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
   readonly eraseData = erasingOn(() => this.connection, EXECUTION_STREAM_DATA_MAP);
+
+  /** Whether the file still holds data of an ended tree (#1689): its data map's keys, one read. */
+  readonly holdsDataOf = probingOn(() => this.connection, EXECUTION_STREAM_DATA_MAP);
 
   /** Clears the file's write-ahead log of what an erasure overwrote (#1471 AC7). */
   readonly scrubStorage = scrubbingOn(() => this.connection);

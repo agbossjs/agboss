@@ -56,6 +56,14 @@ export class InMemoryDatabase {
   readonly executionIds = new Map<string, string>();
   /** The tenant of each tree whose root an id was claimed for (#1471): what a tenant erasure reads where a tree has no fence row. */
   readonly rootTenants = new Map<string, string>();
+  /**
+   * What the GC of ended trees left of a lease key (#1689 review), by `tenantId` + its execution id, never removed: the last
+   * token of the lease the sweep removed (the key is never taken again) and whether the tree's fence row went too.
+   */
+  readonly treeEnds = new Map<
+    string,
+    { readonly endedToken?: number; readonly collectedBy?: number }
+  >();
   /** The status history of each thread (#1341d), by `tenantId` + `threadId`, oldest first. */
   readonly statusTransitions = new Map<string, ThreadStatusTransition[]>();
   /** The keys of each tree, by `tenantId` + `rootExecutionId`. */
@@ -308,6 +316,8 @@ export interface TreeFenceRow {
   readonly holdEpoch?: number;
   /** The operator's pending directive (#1529, `app.steer`): no actor; cleared by an erasure of the tree. */
   readonly pendingSteer?: PendingSteer;
+  /** When the tree's lease ended (#1689, ms), stamped as the sweep removed its lease row: the GC of fence rows counts from it. */
+  readonly leaseEndedAt?: number;
 }
 
 /** The row key of a tree: its tenant and its root execution (`\u0000` never occurs in an id). */

@@ -225,6 +225,9 @@ export class GatedExecutionLeaseRepository extends ExecutionLeaseRepository {
     return this.repository.markErased(tree);
   }
 
+  readonly treeGoneOf: ExecutionLeaseRepository["treeGoneOf"] = (execution) =>
+    this.repository.treeGoneOf(execution);
+
   override markedOf(tree: ExecutionTree): Promise<TreeMarks> {
     return this.repository.markedOf(tree);
   }

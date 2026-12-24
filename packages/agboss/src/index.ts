@@ -74,6 +74,7 @@ export type {
   ModelProviderOverlay,
   OverlayPartial,
   PromptOverride,
+  QueueFairnessOverlay,
   WorkflowConfig,
   WorkflowOverlay,
 } from "./config/overlay-types.js";

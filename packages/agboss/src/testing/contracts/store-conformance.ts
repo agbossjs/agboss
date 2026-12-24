@@ -44,6 +44,7 @@ import { registerInterleavings, type InterleavingOptions } from "./explorer/regi
 import { registerInterleavingsOff } from "./explorer/floor.js";
 import { erasedTreesFinishedContract } from "./erased-trees-finished.contract.js";
 import { erasureContract } from "./erasure.contract.js";
+import { treeDataProbeContract } from "./tree-data-probe.contract.js";
 import type { ErasureContractTarget } from "./erasure-data.js";
 import { snapshotSweepContract } from "./snapshot-sweep.contract.js";
 import { registerStoreSet } from "./store-set.cases.js";
@@ -159,6 +160,8 @@ function registerErasure(target: ErasureContractTarget | undefined): void {
     snapshotSweepContract(target);
     // the target gives the fence rows and the queue and stream rows of one backing store
     erasedTreesFinishedContract(target);
+    // #1689: the same world proves every store's tree-data probe and the GC of fence rows built on it
+    treeDataProbeContract(target);
     return;
   }
   it("erasure is not proven: no erasure target given", (context) => {

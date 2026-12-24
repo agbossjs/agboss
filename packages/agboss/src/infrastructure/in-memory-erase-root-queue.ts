@@ -1,4 +1,4 @@
-import type { ErasureScope, StoreErasure } from "./execution-erasure.js";
+import { ErasureKind, type ErasureScope, type StoreErasure } from "./execution-erasure.js";
 import { ExecutionRecordStatus } from "./execution-record-status.js";
 import type { InMemoryDatabase } from "./in-memory-database.js";
 import { inScopeOf } from "./in-memory-erase.js";

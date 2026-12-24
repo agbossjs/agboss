@@ -7,9 +7,11 @@ import {
 } from "./execution-erasure.js";
 import { threadOfStatusKey, type InMemoryDatabase } from "./in-memory-database.js";
 import { scopeKeysOf } from "./in-memory-erase.js";
-import { erasedByMap, type ScopeKeys } from "./sqlite/sqlite-erase-by-map.js";
+import { erasedByMap, sqliteHoldsDataOf, type ScopeKeys } from "./sqlite/sqlite-erase-by-map.js";
 import { EXECUTION_RECORD_DATA_MAP } from "./store-data-maps.js";
 import type { TurnStore } from "../turns/index.js";
+import { isRowOf, statusHistoryRows } from "./in-memory-tree-probe.js";
+import type { ProbedTree } from "./tree-data-probe.js";
 
 /** The erasure of a Turn store's tables (#1471, ADR-0037): the record map's actions on the store's own database. */
 export function erasedTurns(
@@ -99,3 +101,19 @@ export function reachedRuns(
       : { items: shown },
   );
 }
+
+/** Whether a Turn store's tables hold data of an ended tree (#1689), by the record map's keys; a store it cannot read holds. */
+export function heldInTurns(
+  store: Pick<TurnStore, "onDatabase">,
+  tree: ProbedTree,
+): Promise<boolean> {
+  const { onDatabase } = store;
+  if (onDatabase === undefined) return Promise.resolve(true);
+  return Promise.resolve(
+    onDatabase((database) => sqliteHoldsDataOf(database, EXECUTION_RECORD_DATA_MAP, tree)),
+  );
+}
+
+/** Whether the in-memory thread status history beside a Turn store holds the thread asked (#1689). */
+export const heldInStatusHistory = (database: InMemoryDatabase, tree: ProbedTree): boolean =>
+  [...statusHistoryRows(database)].some((row) => isRowOf(row, tree));

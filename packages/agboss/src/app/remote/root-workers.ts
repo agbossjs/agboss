@@ -224,6 +224,10 @@ class Workers implements RootWorkers {
         this.#pacing.refused(key);
         await this.#requeue(row);
         return;
+      case "unstarted":
+        this.#refused(row, key, `a store did not answer before root ${executionId} began`);
+        await this.#requeue(row);
+        return;
       case "unreadable":
         this.#refused(
           row,

@@ -1,9 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import { erasureFinished } from "../erasure-finished.js";
-import type { SqliteConnection } from "./sqlite-connection.js";
+import type { ScrubbableStore } from "../execution-erasure.js";
 import { tombstoneOf } from "./sqlite-erase-by-map.js";
 import { TreeRow } from "./sqlite-execution-stream-rows.js";
-import { scrubbingOn } from "./sqlite-scrub.js";
 
 /**
  * The rows of trees whose fence is marked erased that their erasure left behind (an instance of a release that does not know the
@@ -29,16 +28,21 @@ const MARKED_STREAMS = `SELECT h.tenant_id, h.root_execution_id, h.thread_id, h.
     ON f.tenant_id = h.tenant_id AND f.root_execution_id = h.root_execution_id AND f.erased_at IS NOT NULL
   LIMIT ?`;
 
-/** Runs `batch` in a transaction of its own until it comes back short; what it erased in all. */
-async function drained(
-  connection: SqliteConnection,
-  batch: (database: DatabaseSync) => number,
-): Promise<number> {
+/** One batch of a sweep on the file's database; how much it erased. */
+type Batch = (database: DatabaseSync) => number;
+
+/** What a sweep runs on. It has no connection of its own, so each of its statements is in a group the store serves (#1317). */
+export interface MarkedSweep {
+  /** Runs one batch in a transaction of its own, served by the connection. */
+  readonly step: (batch: Batch) => Promise<number>;
+  readonly scrub: ScrubbableStore["scrubStorage"];
+}
+
+/** Runs `batch` until it comes back short; what it erased in all. */
+async function drained(step: MarkedSweep["step"], batch: Batch): Promise<number> {
   let count = 0;
   for (;;) {
-    const erased = await connection.serve(() =>
-      connection.transaction(() => batch(connection.database)),
-    );
+    const erased = await step(batch);
     count += erased;
     if (erased < MARKED_BATCH) return count;
   }
@@ -49,29 +53,31 @@ async function drained(
  * held the log when this process, or one that is gone, erased.
  */
 async function finished(
-  connection: SqliteConnection,
+  scrub: MarkedSweep["scrub"],
   count: number,
   of: "rows" | "streams",
   table: string,
 ): Promise<number> {
-  await scrubbingOn(() => connection)();
+  await scrub();
   erasureFinished(count, of, table);
   return count;
 }
 
-const changesOf = (sql: string) => (database: DatabaseSync) =>
-  Number(database.prepare(sql).run(MARKED_BATCH).changes);
+const changesOf =
+  (sql: string): Batch =>
+  (database) =>
+    Number(database.prepare(sql).run(MARKED_BATCH).changes);
 
 /** The queued roots of erased trees erased: one with a business key is tombstoned, any other deleted; how many. */
-export async function markedRootsErased(connection: SqliteConnection): Promise<number> {
-  const plain = await drained(connection, changesOf(DELETE_PLAIN));
-  const keyed = await drained(connection, changesOf(TOMBSTONE_KEYED));
-  return finished(connection, plain + keyed, "rows", "root_execution_queue");
+export async function markedRootsErased({ step, scrub }: MarkedSweep): Promise<number> {
+  const plain = await drained(step, changesOf(DELETE_PLAIN));
+  const keyed = await drained(step, changesOf(TOMBSTONE_KEYED));
+  return finished(scrub, plain + keyed, "rows", "root_execution_queue");
 }
 
 /** The streams of erased trees erased, heads and events; how many streams. */
-export async function markedStreamsErased(connection: SqliteConnection): Promise<number> {
-  const count = await drained(connection, (database) => {
+export async function markedStreamsErased({ step, scrub }: MarkedSweep): Promise<number> {
+  const count = await drained(step, (database) => {
     const trees = database
       .prepare(MARKED_STREAMS)
       .all(MARKED_BATCH)
@@ -84,5 +90,5 @@ export async function markedStreamsErased(connection: SqliteConnection): Promise
     }
     return trees.length;
   });
-  return finished(connection, count, "streams", "execution_stream_heads");
+  return finished(scrub, count, "streams", "execution_stream_heads");
 }

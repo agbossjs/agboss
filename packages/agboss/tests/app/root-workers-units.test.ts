@@ -423,21 +423,24 @@ describe("#1614 AC3: a root this instance leaves to another", () => {
     expect(made.warnings).toHaveLength(1);
   });
 
-  it("AC3: a root whose payload this instance cannot open goes back, told once with its id", async () => {
-    const made = started(
-      rig({
-        claims: [rowOf("r-1")],
-        runner: () => Promise.resolve({ kind: "unreadable" }),
-      }),
-    );
+  it.each([
+    ["unreadable", "the payload of root r-1 cannot be opened by this instance"],
+    ["unstarted", "a store did not answer before root r-1 began"],
+  ] as const)(
+    "AC3: a root that is %s here goes back, told once with its id",
+    async (kind, told) => {
+      const made = started(
+        rig({ claims: [rowOf("r-1")], runner: () => Promise.resolve({ kind }) }),
+      );
 
-    await vi.waitFor(() => {
-      expect(made.queue.requeueIfClaimed).toHaveBeenCalledWith("default", "r-1", T0);
-    });
-    expect(made.warnings.map(([code, text]) => [code, text])).toEqual([
-      ["root-queue.refused", "the payload of root r-1 cannot be opened by this instance"],
-    ]);
-  });
+      await vi.waitFor(() => {
+        expect(made.queue.requeueIfClaimed).toHaveBeenCalledWith("default", "r-1", T0);
+      });
+      expect(made.warnings.map(([code, text]) => [code, text])).toEqual([
+        ["root-queue.refused", told],
+      ]);
+    },
+  );
 
   it("AC3: a root whose tree's lease is another's goes back without a word, and a look asked meanwhile waits a second", async () => {
     let wake: () => void = () => undefined;

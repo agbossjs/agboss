@@ -247,3 +247,5 @@ export const erasing =
   ) =>
   (target: ErasureTarget): Promise<StoreErasure> =>
     Promise.resolve(erase(database(), target.scope));
+// #1689: the probes of the stores whose erasure lives here, beside it
+export { childQueueProbe, directMessageProbe } from "./in-memory-tree-probe.js";
