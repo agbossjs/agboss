@@ -1,4 +1,5 @@
 import { StoreError, StoreErrorKind } from "../core/error-families/store-errors.js";
+import { ConfigError } from "../core/error-families/config-errors.js";
 import type { AGBossError } from "../core/errors.js";
 import { MigrationRefusal, MigrationRefusedError } from "./migration-refused.js";
 import { driverOf, resolvedStorageOf, type AssembledStorage } from "./storage-assembly.js";
@@ -37,6 +38,20 @@ const noSettings = (): StoreError =>
   });
 
 /**
+ * The report, its steps consistent (ADR-0044): a step that stops the older builds names no older build as a reader, or one of them
+ * would open the database after it. A driver's own mistake, refused before anything is applied.
+ */
+function checkedReport(report: StorageSchemaReport): StorageSchemaReport {
+  const wrong = [...report.applied, ...report.pending].find(
+    (step) => step.safety === MigrationSafety.StopRequired && step.minReaderVersion < step.version,
+  );
+  if (wrong === undefined) return report;
+  throw new ConfigError.Option({
+    message: `the ${report.backend} storage driver's step ${wrong.name} is stop-required at version ${String(wrong.version)} and lets a reader of version ${String(wrong.minReaderVersion)} open the database: its minReaderVersion must be its own version`,
+  });
+}
+
+/**
  * What the application's database driver says of its schema (#1624), read without changing it: `undefined` for an
  * application with no database storage or a driver that cannot inspect (`inspectSchema` absent).
  */
@@ -47,7 +62,7 @@ export async function inspectedDatabaseOf(
   const found = databaseOf(storage, processEnv);
   if (found?.driver.inspectSchema === undefined) return undefined;
   if (found.settings === undefined) throw noSettings();
-  return found.driver.inspectSchema(found.settings);
+  return checkedReport(await found.driver.inspectSchema(found.settings));
 }
 
 /** The refusal of a schema this build cannot go on with, whatever is live: newer, unknown or half migrated. */
@@ -121,7 +136,7 @@ export function refusalOfMigration(
  * Runs the migration of the application's `@DatabaseStorage` driver on its resolved settings
  * (#1321f): the settings are read from `processEnv` here, once, with the profile's config already
  * loaded by the caller. `undefined` when the application has no database storage or its driver
- * migrates nothing (SQLite makes its schema at open); the driver's own refusal
+ * migrates nothing; the driver's own refusal
  * (`StoreError.LiveLeases`) passes as it is. A driver that can inspect its schema (#1624) is read first and
  * refused by `refusalOfMigration` before any step is applied; `dryRun` applies nothing.
  */
@@ -146,7 +161,8 @@ async function migratedOn(
   options: StorageMigrationOptions,
 ): Promise<DatabaseMigrationRun> {
   const { driver, migrate, settings } = database;
-  const report = await driver.inspectSchema?.(settings);
+  const inspected = await driver.inspectSchema?.(settings);
+  const report = inspected === undefined ? undefined : checkedReport(inspected);
   const refusal = report === undefined ? undefined : refusalOfMigration(report, options);
   if (refusal !== undefined) throw refusal;
   const dryRun = options.dryRun === true;

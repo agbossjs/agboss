@@ -94,6 +94,34 @@ function isCurrent(database: DatabaseSync, applied: number): boolean {
   return true;
 }
 
+/**
+ * The leases of the file their holder has not released: what a migration that stops the readers waits for. SQLite
+ * carries no clock of its own (time comes only from the framework's, #265), so a lease that ran out and was never
+ * released counts too: the count never says "none" while one may live (`--allow-live-leases` passes it).
+ */
+export function liveLeasesOf(database: DatabaseSync): number {
+  const table = database
+    .prepare(
+      "SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = 'execution_leases'",
+    )
+    .get();
+  if (table === undefined) return 0;
+  const row = database
+    .prepare("SELECT COUNT(*) AS live FROM execution_leases WHERE released = 0")
+    .get();
+  const live = (row as { readonly live?: unknown } | undefined)?.live;
+  return typeof live === "number" ? live : 0;
+}
+
+/** The refusal of the first open of a file whose builds do not read what this one stamps, while one of them may still run. */
+function assertNoLiveLeases(database: DatabaseSync): void {
+  const live = liveLeasesOf(database);
+  if (live === 0) return;
+  throw StoreError.of(StoreErrorKind.LiveLeases, {
+    message: `the SQLite file was written by an older @agboss/core and holds ${String(live)} execution lease${live === 1 ? "" : "s"} no process released: stop every instance of that version, then start again; if none runs any more (one was killed), run agboss db migrate --allow-live-leases once`,
+  });
+}
+
 /** The refusal of a file that predates the 0.1.2 baseline: no stamp, or an older one, beside tables. Names no value of the file. */
 function predatesBaseline(): StoreError.SchemaMissing {
   return StoreError.of(StoreErrorKind.SchemaMissing, {
@@ -120,29 +148,43 @@ export function holdsAgbossTables(database: DatabaseSync): boolean {
  * only read (no write lock), and the database is closed when it is refused; the stamp is set inside
  * `BEGIN IMMEDIATE` after reading again, so two builds racing neither lower a stamp nor miss a newer
  * one. The stamp comes before the baseline DDL, which is keyed by the file's shape, never by the
- * stamp, so a crash between them is finished by the next open.
+ * stamp, so a crash between them is finished by the next open. A file of a build that does not read what this one stamps
+ * is `stop-required` (ADR-0044): `StoreError.LiveLeases` while a lease in it is not released, unless `allowLiveLeases`.
  */
-export function checkedSchemaVersion(database: DatabaseSync): void {
+export function checkedSchemaVersion(database: DatabaseSync, options: MigratedOpen = {}): void {
   try {
-    stampedOrRefused(database);
+    stampedOrRefused(database, options.allowLiveLeases === true);
   } catch (error) {
     database.close();
     throw error;
   }
 }
 
-function stampedOrRefused(database: DatabaseSync): void {
+/** How a file is opened that a migration may change. */
+export interface MigratedOpen {
+  /** `agboss db migrate --allow-live-leases`: the operator knows that no older process runs. Never an application's own open. */
+  readonly allowLiveLeases?: boolean | undefined;
+}
+
+function stampedOrRefused(database: DatabaseSync, allowLiveLeases: boolean): void {
   if (isCurrent(database, stampOf(database))) return;
   database.exec("BEGIN IMMEDIATE");
   try {
     const applied = stampOf(database);
-    if (!isCurrent(database, applied)) stamped(database, applied);
+    if (!isCurrent(database, applied)) {
+      if (isStopRequired(applied) && !allowLiveLeases) assertNoLiveLeases(database);
+      stamped(database, applied);
+    }
     database.exec("COMMIT");
   } catch (error) {
     if (database.isTransaction) database.exec("ROLLBACK");
     throw error;
   }
 }
+
+/** A migrated file whose own builds are below the min reader it gets: they stop before it is migrated (ADR-0044). */
+const isStopRequired = (applied: number): boolean =>
+  applied >= MIGRATED_FROM && applied < SQLITE_MIN_READER_VERSION;
 
 /** The stamp of a file below this build's: refused when it predates the baseline, else the column and the stamp written. */
 function stamped(database: DatabaseSync, applied: number): void {

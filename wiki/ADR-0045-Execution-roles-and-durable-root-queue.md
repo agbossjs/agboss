@@ -85,8 +85,8 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
 
 - Satellite stores implement `RootExecutionQueueRepository` and `ExecutionRecordRepository.appendIfRunAbsent` and pass the contract suites
   (#1628).
-- SQLite stamps 107 and 108 migrate to 109 (`root_execution_queue`, `agboss_build_instances.is_worker`, default `1`): both are online-safe
-  for an `N-1` instance (ADR-0044).
+- SQLite stamps 107 and 108 migrate to 109 (`root_execution_queue`, `agboss_build_instances.is_worker`, default `1`): both are
+  stop-required (ADR-0044): a 0.1.3 instance does not know the queue, so its erasure would leave the queued roots.
 - A deployment with `Ingress` fronts needs workers on the same database: an enqueued root waits otherwise, visible in the two cluster gauges.
 - A root claimed by a dead worker is requeued after the lease and the next sweep (up to about 60 s).
 - Fairness between tenants is not in this ADR (#1616); a claim takes the longest-waiting root.

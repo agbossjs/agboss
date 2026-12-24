@@ -35,7 +35,7 @@ const step = (name: string, safety: MigrationSafety) => ({
   version: 2,
   name,
   safety,
-  minReaderVersion: 1,
+  minReaderVersion: safety === MigrationSafety.StopRequired ? 2 : 1,
 });
 
 /** A report with what a test names; the rest is a database at version 1 of 2. */
@@ -199,6 +199,19 @@ describe("AC5: the report gates the migration", () => {
     expect(inspectSchema).toHaveBeenCalledExactlyOnceWith({ kind: "fake-sql", url: "fake://db" });
     expect(migrate).not.toHaveBeenCalled();
     expect(await inspectedDatabaseOf(undefined, {})).toBeUndefined();
+  });
+
+  it("ADR-0044: a stop-required step that names an older reader is a driver's mistake, refused before any step", async () => {
+    migrate.mockClear();
+    const wrong = { ...step("0002_drop_old", MigrationSafety.StopRequired), minReaderVersion: 1 };
+    const message =
+      "the fake-sql storage driver's step 0002_drop_old is stop-required at version 2 and lets a reader of version 1 open the database: its minReaderVersion must be its own version";
+    for (const steps of [{ pending: [wrong] }, { pending: [], applied: [wrong] }]) {
+      current = reportOf({ rollout: "stop-required", ...steps });
+      await expect(run({ allowLiveLeases: true })).rejects.toThrow(message);
+      await expect(inspectedDatabaseOf(storage, processEnv)).rejects.toThrow(message);
+    }
+    expect(migrate).not.toHaveBeenCalled();
   });
 
   it("AC5: refusalOfMigration is none for a current database", () => {

@@ -60,7 +60,7 @@ const BASELINE_DDL: readonly string[] = [
   ROOT_QUEUE_SCHEMA,
   EXECUTION_HISTORY_SCHEMA,
   EXECUTION_TREE_SCHEMA,
-  // #1613: pure additions, so a 0.1.3 file opens with no stamp change (online-safe, #1617)
+  // #1613: under the stamp of #1614 and stop-required with it: 0.1.3 would leave these rows behind an erasure (ADR-0044)
   EXECUTION_STREAM_SCHEMA,
   MESH_REQUESTS_SCHEMA,
   RATE_LIMIT_SLOTS_SCHEMA,

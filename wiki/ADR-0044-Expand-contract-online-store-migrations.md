@@ -14,14 +14,21 @@ also could not see an **idle** old pod, which holds no lease.
 ## Decision
 
 - **Every step of a store's migration is classified** (`MigrationStepInfo.safety`):
-  - `MigrationSafety.OnlineSafe` (expand): adds a table, a nullable or defaulted column, an index. The previous build (N-1)
+  - `MigrationSafety.OnlineSafe` (expand): adds a table, a nullable or defaulted column, an index, **and the previous build (N-1)
+    stays correct beside it**: its erasures complete, its fences hold, it stops and starts again cleanly. That it does not
+    fail is not enough. A new table that holds personal data is therefore no expand for a build that does not know it: that
+    build's erasure would report `completed` and leave the rows. The previous build
     keeps every guarantee P1–P9 on the executions it touches while the step is applied and after, because it neither
     writes nor reads what the step added, and the build sequence (#1465, R11) keeps it from claiming, resuming or recovering
     what N started. It only adds: an online-safe step never drops, renames or replaces a table, a column, an index or a
     trigger, because the previous build still runs its own `CREATE … IF NOT EXISTS` when it opens the store and would put
     the old one back.
   - `MigrationSafety.StopRequired` (contract): drops or renames a column, tightens a constraint, or changes a shared fence
-    (`agboss_tree_fences`). A step that is not annotated is `StopRequired` (fail-closed).
+    (`agboss_tree_fences`), or adds what the previous build would have to know to stay correct (above). A step that is not
+    annotated is `StopRequired` (fail-closed).
+  - **`minReaderVersion` follows from it.** A `StopRequired` step's is its own version, so an older build refuses the database at its
+    next start. Only an `OnlineSafe` step keeps a smaller one. The core refuses a driver's report that says otherwise
+    (`ConfigError.Option`) before any step is applied.
 - **`agboss db migrate --online-only`** applies a migration whose pending steps are all `OnlineSafe`, whatever leases and
   instances are live (`rollout: "online-safe"` → `"current"`). With a `StopRequired` step pending it is refused before any
   step is applied: `MigrationRefusedError`, `reason: "stop-required"` (`store.migration-refused`). A plain `migrate` with a
@@ -47,6 +54,13 @@ also could not see an **idle** old pod, which holds no lease.
 
 - A rolling update across an `OnlineSafe` release needs no downtime and a rollback to N-1 needs no restore, for builds from
   `0.1.4`: the step from 0.1.3 to 0.1.4 on SQLite is itself a stop. An upgrade across a `StopRequired` step is unchanged from ADR-0034: stop, migrate, start.
+- **0.1.3 → 0.1.4 is `stop-required` in every store** (SQLite, PostgreSQL, MySQL, MongoDB): 0.1.3 knows neither the root queue nor the
+  execution streams. Stop every 0.1.3 instance, migrate, start 0.1.4. Rolling updates start from 0.1.4. The sweeps of 0.1.4 still
+  finish an erasure an older instance left, as a second line of defence.
+- **SQLite migrates at its first open, by the same rule**: a file of a build below the min reader is refused (`StoreError.LiveLeases`)
+  while a lease in it is not released, and is left as it was. SQLite has no clock, so the lease of a killed process counts too:
+  `agboss db migrate --allow-live-leases` is the way on. An idle older process that has the file open holds no lease and is not
+  seen; it is refused only when it opens the file again.
 - `agboss db status` and `agboss db check` read the report, so they say what a database needs before the roll.
 - The satellite stores (#1628) classify their steps and implement `inspectSchema`; a store that does not is migrated
   as before, and every step it has is `StopRequired`.
