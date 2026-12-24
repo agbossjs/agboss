@@ -2053,8 +2053,9 @@ class Orders {}
 - **The cap of one instance.** `maxConcurrentPerTenantOnInstance` counts the same way what this instance claimed from the queues, and
   leaves the tenants at the cap out of its claims. A tree the instance continues after a pause or a crash is not in it.
 - **When a worker looks again.** A look that finds rows held by a cap claims none. The next one comes at once when a claim of this process
-  ends, its run begins to wait for children, or a row is queued. Nobody tells it of a place that *another* process freed, so while rows
-  wait and `maxConcurrentPerTenant` is set the instance also looks again after `lookAgainAfter`, 5 seconds by default. A shorter time
+  ends, its run begins to wait for children, or a row is queued. The end of a run in *another* process
+  wakes it only on SQLite, whose watch sees every write to the file. So while rows wait and `maxConcurrentPerTenant` is set the instance
+  also looks again after `lookAgainAfter`, 5 seconds by default. A shorter time
   starts the row sooner and costs each instance a few more reads; above 30 seconds the sweep is first.
   `agboss.instance.queue.quota_skips` counts the looks at which a cap held every waiting row, these included.
 - **What a claim costs.** With 10 000 waiting tenants a claim of the SQLite queues takes 0.2 to 1.5 ms, but about 13 ms under
