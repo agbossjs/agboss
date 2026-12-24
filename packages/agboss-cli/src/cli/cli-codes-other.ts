@@ -109,6 +109,11 @@ export const OTHER_CODES: readonly CliCode[] = [
       "an erasure waits: an execution has not drained its undo, nothing was erased and the block stays",
     ],
     [
+      "erase.trees-failed",
+      "some executions of an erasure could not be cancelled, read or marked (details.jobId, details.executionIds): the request is not finished and its block stays",
+      "cure what they fail on and run the same command again; --abandon-undo goes past a cancel or a read that fails, never past a mark",
+    ],
+    [
       "erase.running",
       "another instance runs this erasure request",
       "check it with agboss erase status <job-id>",
