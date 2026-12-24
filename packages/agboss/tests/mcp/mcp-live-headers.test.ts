@@ -27,7 +27,8 @@ const ctx = { signal: new AbortController().signal, reportCost: () => undefined 
 /** A step of an application: its calls carry `_meta.callId`. */
 const inMesh = () => {
   const frame = testFrame();
-  const chain = [{ application: "caller-application", start: "caller-workflow-start" }];
+  const hop = { application: "caller-application", start: "caller-workflow-start" };
+  const chain = [{ ...hop, executionId: "caller-execution" }];
   return { ...frame, execution: { ...frame.execution, mesh: { chain } } };
 };
 
