@@ -755,6 +755,8 @@ Both tables are in both data maps. A tenant's erasure deletes its rows of the fi
 
 `W` may be counted at each claim or kept as a sum in the transactions that queue and claim. With 128 waiting tenants or more at a level it may also
 be kept for some claims, at most one in 64 of the number of tenants, as the core's SQLite queues do; below that the contracts expect it exact.
+The price: when many tenants leave at once `V` moves too slowly until the next count, and a tenant can wait longer than the bound below by the
+tenants last counted divided by 64, once: 157 claims after 10 000 left together.
 
 `deleteExpiredBefore` of the root queue also deletes, uncounted, every level with `updated_at < cutoff` and nothing queued at it, with all its tenant
 rows, and of the other levels the tenant rows with `updated_at < cutoff` and `virtual_time <= V` of the level. A child queue in another database than
@@ -765,8 +767,14 @@ database's own time in production, the test's in a contract run), and `claimed_a
 the lock is held: PostgreSQL's `now()` is the start of the transaction, so a claim that waited would count leases that ran out meanwhile; use
 `clock_timestamp()`, in MySQL `SYSDATE(3)`, not `NOW(3)`.
 
-**A bound of the numbers.** `V` grows by at most 1 000 000 a claim. A client that reads 64-bit integers as doubles is exact up to 2^53, which takes nine
-billion claims of one level made while one tenant alone waited: 285 years at one a second. SQLite refuses the claims after that.
+**A bound of the numbers.** `V` grows by at most 1 000 000 a claim. One tenant alone at a level that is claimed from 1 000 times a second brings it to
+2^53, above which a double is not exact, in 104 days; `n` equal tenants that always wait, in `n` times as long. So do one of two:
+
+- calculate in the database, in its 64-bit integers, and never read a virtual time into the client: 292 years at that rate;
+- or do as the core's queues do, and as a Redis script must, whose numbers are doubles: a claim that finds `V` at 2^52 or above first sets every
+  `virtual_time` of the level to `GREATEST(virtual_time - V, 0)`, in its own transaction, and goes on with `V = 0`. The order stays as it was.
+
+No contract case can claim that often: test it with the two tables written by hand.
 
 **What it guarantees.** For the claims of one level, whatever is claimed at the others, among tenants with room under their cap: while a tenant of weight `w` waits,
 the sum of `w / W` over the claims stays within `N + 1` and two claims' shares. `N` is the number of tenants whose rows were already older when it

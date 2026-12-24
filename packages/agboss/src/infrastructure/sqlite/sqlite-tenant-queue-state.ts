@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { EXECUTION_LEASE } from "../../app/lease-fence.js";
 import { ExecutionRecordStatus } from "../execution-record.repository.js";
 import {
+  REBASE_FROM,
   advancedTime,
   chargeOf,
   chargedState,
@@ -100,6 +101,18 @@ const numberOf = (
   ...params: readonly (string | number)[]
 ): number => Number(Object.values(database.prepare(sql).get(...params) ?? {})[0] ?? 0);
 
+/** The level's `V` for a claim to charge by; once it is `REBASE_FROM`, 0, and taken off the level's tenants (`rebasedTime`). */
+function systemTimeOf(database: DatabaseSync, { queue, depth }: QueueLevel): number {
+  const systemTime = numberOf(database, `SELECT ${systemTimeSql(queue, "?")}`, depth);
+  if (systemTime < REBASE_FROM) return systemTime;
+  database
+    .prepare(
+      "UPDATE tenant_queue_state SET virtual_time = MAX(virtual_time - ?, 0) WHERE queue = ? AND depth = ?",
+    )
+    .run(systemTime, queue, depth);
+  return 0;
+}
+
 /**
  * The claim of a row at `level` charged to its tenant (`chargedState`): its next one there starts the charge later, and the level's
  * virtual time moves on (`advancedTime`) by the shares of the tenants that wait at it, the claimed row still queued — only for a strategy
@@ -117,12 +130,13 @@ export function chargedTenant(
   const { tenantId } = claimed;
   const { queue, depth } = level;
   const charge = chargeOf(fairness.strategy, claimed.tenantWeight);
+  // before the tenant's own time is read: it may take `V` off that too
+  const systemTime = systemTimeOf(database, level);
   const virtualTime = numberOf(
     database,
     "SELECT virtual_time FROM tenant_queue_state WHERE tenant_id = ? AND queue = ? AND depth = ?",
     ...[tenantId, queue, depth],
   );
-  const systemTime = numberOf(database, `SELECT ${systemTimeSql(queue, "?")}`, depth);
   const stored = { virtualTime, claimedTotal: 0, updatedAt: new Date(at) };
   const next = chargedState(stored, systemTime, charge, stored.updatedAt);
   const waiting = waitingSharesOf(database, level, fairness);

@@ -31,6 +31,12 @@ const SHARES: Record<keyof typeof WRONG_SHARES, Refusal> = {
   "counts every depth in W": {
     children: ["only the tenants that wait at a depth share its claims"],
   },
+  "counts the tenants of both queues in W": {
+    shared: [
+      "the children that wait share none of the claims of the root queue",
+      "the roots that wait share none of the claims of the child queue",
+    ],
+  },
   "counts rows in W, not tenants": inBoth(
     "a new tenant before every claim does not starve one that waits",
   ),
@@ -108,6 +114,10 @@ const PAIRS: Record<keyof typeof WRONG_PAIRS, Refusal> = {
       "the retention of ended roots leaves the turns where they were: a tenant ahead of the others stays ahead",
     ],
   },
+  "forgets in its retention the virtual time of an idle level, not its tenants'": ofEach(
+    (kind) =>
+      `the retention that ends an idle level of the ${kind} queue takes its tenants too: all start level again`,
+  ),
   "forgets in its retention a level something waits at": {
     queue: [
       "the retention of ended roots leaves the turns where they were: a tenant ahead of the others stays ahead",

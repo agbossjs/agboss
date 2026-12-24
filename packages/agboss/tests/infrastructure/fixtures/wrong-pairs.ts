@@ -42,7 +42,12 @@ interface Changed {
     queue: QueueKind,
     fairness: QueueClaimFairness,
   ) => boolean;
-  readonly retention?: (rows: InMemoryDatabase, cutoff: Date) => void;
+  /** `levels` are those kept before the retention. */
+  readonly retention?: (
+    rows: InMemoryDatabase,
+    cutoff: Date,
+    levels: InMemoryDatabase["queueLevels"],
+  ) => void;
 }
 
 /** A row of one of the queues, read again at each use. */
@@ -106,8 +111,9 @@ const rootsWith = (changed: Changed): WrongPair["Roots"] =>
     }
 
     override async deleteExpiredBefore(cutoff: Date): Promise<number> {
+      const levels = new Map(this.rows.queueLevels);
       const count = await super.deleteExpiredBefore(cutoff);
-      changed.retention?.(this.rows, cutoff);
+      changed.retention?.(this.rows, cutoff, levels);
       return count;
     }
   };
@@ -251,6 +257,12 @@ export const WRONG_PAIRS = {
         for (const [tenantId, { updatedAt, virtualTime }] of [...tenants])
           if (updatedAt < cutoff && virtualTime < systemTime + CLAIM_CHARGE)
             tenants.delete(tenantId);
+    },
+  }),
+  "forgets in its retention the virtual time of an idle level, not its tenants'": both({
+    retention: (rows, _cutoff, levels) => {
+      for (const [key, level] of levels)
+        if (!rows.queueLevels.has(key)) rows.queueLevels.set(key, { ...level, systemTime: 0 });
     },
   }),
   "forgets in its retention a level something waits at": both({

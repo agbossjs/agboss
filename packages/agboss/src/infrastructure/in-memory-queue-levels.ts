@@ -2,10 +2,12 @@ import { ErasureKind, type ErasureScope } from "./execution-erasure.js";
 import { ExecutionRecordStatus } from "./execution-record-status.js";
 import type { InMemoryDatabase } from "./in-memory-database.js";
 import {
+  REBASE_FROM,
   ROOT_LEVEL,
   advancedTime,
   chargeOf,
   chargedState,
+  rebasedTime,
   virtualStartOf,
   type QueueClaimFairness,
   type QueueKind,
@@ -34,6 +36,19 @@ export function startIn(database: InMemoryDatabase, level: QueueLevel, tenantId:
   return virtualStartOf(state?.tenants.get(tenantId), state?.systemTime ?? 0);
 }
 
+/** The level as a claim charges it: its times small again once `V` is `REBASE_FROM`. */
+function rebasedLevel(level: QueueLevelState | undefined): {
+  readonly systemTime: number;
+  readonly tenants: Map<string, TenantQueueState>;
+} {
+  if (level === undefined) return { systemTime: 0, tenants: new Map<string, TenantQueueState>() };
+  const { systemTime, tenants } = level;
+  if (systemTime < REBASE_FROM) return level;
+  for (const [tenantId, state] of tenants)
+    tenants.set(tenantId, { ...state, virtualTime: rebasedTime(state.virtualTime, systemTime) });
+  return { systemTime: 0, tenants };
+}
+
 /** The claimed row's tenant charged for it, and the level's virtual time moved on; what it was charged. */
 export function chargedIn(
   database: InMemoryDatabase,
@@ -43,8 +58,7 @@ export function chargedIn(
 ): number {
   const { fairness, now, waiting } = claim;
   const key = levelKeyOf(level);
-  const { systemTime = 0, tenants = new Map<string, TenantQueueState>() } =
-    database.queueLevels.get(key) ?? {};
+  const { systemTime, tenants } = rebasedLevel(database.queueLevels.get(key));
   const state = tenants.get(row.tenantId);
   const charge = chargeOf(fairness.strategy, row.tenantWeight);
   tenants.set(row.tenantId, chargedState(state, systemTime, charge, now));
