@@ -81,11 +81,6 @@ describe.each(FORMS)("a sensitive value in a text written as %s", (_name, form) 
     }
   });
 
-  it("refuses the call under a block rule", async () => {
-    for (const value of VALUES)
-      expect((await sent(setOf(value, PiiAction.block()), around(value))).blocked).toHaveLength(1);
-  });
-
   it("shown in part is written as the text is, so JSON stays JSON", async () => {
     const value = 'Robert "Bob" Smi\nth"';
     const { text } = await sent(setOf(value, PiiAction.mask({ keepLast: 3 })), around(value));
@@ -171,6 +166,14 @@ describe("a value the detection model names as it reads it", () => {
     const set = policyOf(VALUE, PiiKind.StreetAddress.mask());
     expect((await sent(set, form(`Home: ${VALUE}.`))).text).toBe(form("Home: <street-address>."));
   });
+
+  it.each(FORMS)(
+    "refuses the call under a block rule in a text written as %s",
+    async (_name, form) => {
+      const set = policyOf(VALUE, PiiKind.StreetAddress.block());
+      expect((await sent(set, form(`Home: ${VALUE}.`))).blocked).toHaveLength(1);
+    },
+  );
 
   it.each([
     ["in other letters", VALUE.toUpperCase()],
