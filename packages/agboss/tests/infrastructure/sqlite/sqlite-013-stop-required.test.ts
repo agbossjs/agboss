@@ -385,7 +385,12 @@ describe("a start over a 0.1.3 file waits for the old leases to lapse", () => {
     const starting = builtApplicationOf(
       applicationOver(path),
       { handleSignals: false },
-      { clock, storeClock: new StoreClock(StoreTimeSource.Test, clock), quiet: true },
+      {
+        registersBuild: true,
+        clock,
+        storeClock: new StoreClock(StoreTimeSource.Test, clock),
+        quiet: true,
+      },
     );
 
     // the assembly comes before the wait: advance only once the start sleeps
