@@ -132,6 +132,7 @@ export const BASELINE_TABLES: readonly string[] = [
   "agboss_actor_rewrites",
   "agboss_erasure_blocks",
   "agboss_erasure_jobs",
+  "agboss_schedule_erased_tenants",
   "agboss_schedule_fires",
   "agboss_schedules",
   "agboss_tree_fences",
