@@ -238,5 +238,7 @@ describe("#1763: a cancelled tree whose undo cannot go on", () => {
 
     const kept = await keptOf(app, output.executionId);
     expect(kept).toMatchObject({ status: "stopped", compensations: LEFT_BOOKED });
+    // steps the stop left are told as not undone; none of them is an undo that ran and failed (#1860)
+    expect(JSON.stringify(kept)).not.toContain("execution.compensation-failed");
   });
 });

@@ -1,5 +1,4 @@
 import { isExecutionCancelled } from "../../core/execution-cancelled.js";
-import { ExecutionError } from "../../core/error-families/run-errors.js";
 import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
 import type { BaseCheckpointSaver } from "../../langchain-adapter/checkpoints.js";
 import type { BudgetMeter } from "../../budgets/execution-budgets.js";
@@ -16,11 +15,11 @@ import type { ChildGraph } from "./child.js";
 import {
   childFailureOf,
   childRecordOf,
-  isRecordedAs,
   ownUsageOf,
   type ChildFailure,
   type EndedChild,
 } from "./child-exit.js";
+import { isFailedUndo } from "./failed-undo.js";
 import type { ExecutionStateType } from "./state.js";
 import { handedOverOf, recordedHandOver } from "../../app/handed-over.js";
 import { HandOverSite } from "../../infrastructure/execution-audit-log.repository.js";
@@ -133,11 +132,7 @@ async function keptForParent(
   raised: unknown,
 ): Promise<void> {
   for (const record of failure.reported) parent.frame.services.reportUsage?.(record);
-  if (
-    raised instanceof ExecutionError.CompensationFailed ||
-    isRecordedAs(raised, ExecutionError.CompensationFailed.code)
-  )
-    await parent.undo.budgets?.record(failure.usage);
+  if (isFailedUndo(raised)) await parent.undo.budgets?.record(failure.usage);
 }
 
 /** A child that threw: undone, its record and spend kept, its error event, its failure as the parent sees it. */

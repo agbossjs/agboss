@@ -9,6 +9,7 @@ import {
   type CompensationEntry,
   type CompensationRecord,
 } from "../../flow/compensation.js";
+import type { ChildIdentityRecord } from "../../flow/runtime/child-records.js";
 import { entriesInCheckpoint } from "../../flow/runtime/compensation/checkpoint-entries.js";
 import { mergedEntries, unwound } from "../../flow/runtime/compensation/unwind.js";
 import {
@@ -32,6 +33,7 @@ import type { AppDeps } from "../app-deps.js";
 import { treeStateOf, type TreeState as CheckpointState } from "../pause-frame.js";
 import { treeOf } from "../tree-ends.js";
 import type { TreeState } from "../tree-move-types.js";
+import { treeErrorOf } from "./tree-failures.js";
 import { undoSiteOf, type TreeUndoSites } from "./tree-undo-sites.js";
 
 /**
@@ -43,7 +45,7 @@ import { undoSiteOf, type TreeUndoSites } from "./tree-undo-sites.js";
  * root's, and a descendant's no child node undid here (a paused child) — is undone newest first,
  * from its checkpoint (pending writes applied, Q-C) merged with the instance registry (S2); the
  * tree is sealed for a body that returns later (Q-B). The undo's spend is written to the ledger at
- * once. A failing undo makes the tree's error `ExecutionError.CompensationFailed` (its cause the original).
+ * once. A failing undo, a child's own among them (`treeErrorOf`), makes the tree's error `ExecutionError.CompensationFailed` (its cause the original).
  * Durable (#340 PR 4): `@agboss/unwinding` is written before the undo starts and
  * `@agboss/compensated/<key>` after each success — an instance that takes the tree over finishes the
  * rest, the undos marked done skipped (`withUndoneMarks`).
@@ -64,24 +66,29 @@ export interface TreeUnwound<TCause> {
   readonly compensations: readonly CompensationRecord[];
 }
 
-/** Every entry a tree's checkpoint holds (its root's and its descendants'), with their namespaces. */
+/** Every entry a tree's checkpoint holds (its root's and its descendants'), with their namespaces and identities. */
 interface StoredEntries {
   readonly entries: readonly CompensationEntry[];
   readonly namespaces: ReadonlyMap<string, string>;
+  readonly children: ReadonlyMap<string, ChildIdentityRecord>;
 }
 
 /** The entries of the tree's checkpoint; none without a saver. */
 export async function checkpointOf(deps: AppDeps, state: TreeState): Promise<StoredEntries> {
   const namespaces = new Map<string, string>();
+  const children = new Map<string, ChildIdentityRecord>();
   const saver = deps.pause?.checkpointer;
-  if (saver === undefined) return { entries: [], namespaces };
+  if (saver === undefined) return { entries: [], namespaces, children };
   const found = await entriesInCheckpoint(
     saver,
     runConfig(state.runId, state.tenantId),
     state.runId,
   );
-  for (const each of found) namespaces.set(each.executionId, each.namespace);
-  return { entries: found.flatMap((each) => each.entries), namespaces };
+  for (const { executionId, namespace, child } of found) {
+    namespaces.set(executionId, namespace);
+    if (child !== undefined) children.set(executionId, child);
+  }
+  return { entries: found.flatMap((each) => each.entries), namespaces, children };
 }
 
 /** Whether a workflow of the tree (its own, or a child's at any depth) declares an undo. */
@@ -191,6 +198,7 @@ export async function unwoundTree<TCause>(
     ...{ deps, state, checkpoint, ownerId: owner?.owner, signal: call.signal, lease: call.lease },
     reason: reasonOfCause(call.cause),
     namespaces: stored.namespaces,
+    children: stored.children,
   };
   const record = (usage: readonly UsageRecord[]): Promise<void> =>
     recordAtOnce(deps, checkpoint, usage);
@@ -210,9 +218,8 @@ export async function unwoundTree<TCause>(
   });
   await record(done.usage);
   const compensations = recordsOf(state, mergedEntries(known, mirrored), done.closed);
-  const error =
-    done.failures.length === 0
-      ? call.cause
-      : new ExecutionError.CompensationFailed({ failures: done.failures, cause: call.cause });
-  return { error, compensations };
+  // read again: a child's own undo may have ended while this one ran
+  const ended = deps.compensation?.registry.entriesOf(tree, () => true) ?? [];
+  const entries = mergedEntries(known, ended, done.closed);
+  return { error: treeErrorOf(call.cause, entries, done.failures), compensations };
 }

@@ -124,7 +124,10 @@ function frameOf(site: UndoSite, entry: CompensationEntry, signal: AbortSignal):
     validationAttempts: 0,
     compensates: entry.compensated,
   };
-  return { execution: Object.freeze({ ...site.execution, signal }), step: Object.freeze(step) };
+  // what the undo stores of its calls is masked by the policies of the workflow the undo belongs to, as its step's was (#505)
+  const observability = site.pii?.observability ?? site.execution.observability;
+  const execution = Object.freeze({ ...site.execution, signal, observability });
+  return { execution, step: Object.freeze(step) };
 }
 
 /** Runs the undo action and reports it; what it threw, or `undefined` when it returned. */

@@ -57,6 +57,7 @@ vi.mock("../../../src/flow/runtime/compensation/checkpoint-entries.js", () => ({
 }));
 vi.mock("../../../src/flow/runtime/workflow-keys.js", () => ({
   joinKeysOf: () => ({ components: new Map(), configHash: "hash" }),
+  recordOfNode: (_records: unknown, name: string) => ({ name }),
   workflowIdentityOf: (deps: { config: { name: string; version?: string } }) => ({
     type: Object,
     name: deps.config.name,

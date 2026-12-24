@@ -9,6 +9,8 @@ import {
   type CompensationEntry,
 } from "../../compensation.js";
 import { tenantAndRootOf } from "../../../infrastructure/checkpoint-threads.js";
+import { identityOf } from "../child-identity.js";
+import type { ChildIdentityRecord } from "../child-records.js";
 import { childThreadIn } from "../child-thread.js";
 
 /**
@@ -29,6 +31,8 @@ export interface CheckpointEntries {
   readonly entries: readonly CompensationEntry[];
   /** The checkpoint they were read from. */
   readonly at: RunnableConfig;
+  /** Its identity as a child (#1860): the execution and step that launched it; `undefined` for the root. */
+  readonly child?: ChildIdentityRecord | undefined;
 }
 
 /** The state channel of the undoable actions. */
@@ -110,7 +114,13 @@ export async function entriesInCheckpoint(
     const entries = entriesOf(tuple).filter(
       (entry) => entry.executionId === executionId || entry.heldBy === executionId,
     );
-    found.push({ namespace, executionId, entries, at: tuple.config });
+    found.push({
+      namespace,
+      executionId,
+      entries,
+      at: tuple.config,
+      child: identityOf(values.child),
+    });
   }
   return found;
 }

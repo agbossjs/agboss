@@ -12,6 +12,7 @@ import { extractRunContext } from "../../../core/run-context.js";
 import { heldEntriesUndone, withHeldUndone } from "../compensation/held-on-error.js";
 import type { StepErrorSite } from "../compensation/step-error-undo.js";
 import { stepFrameAt } from "../step-frame.js";
+import { firstFailedOf } from "./branch-end.js";
 import { isSkippedBranch } from "./branch-skip.js";
 import { errorHandlerOf } from "../graph-model.js";
 import { sidePathEntered } from "../limits.js";
@@ -220,7 +221,7 @@ export async function failedQuorum(
 }
 
 /**
- * The record the launch fails with: the first `Failed` branch — or, in a plain `.join()` whose
+ * The record the launch fails with: the first `Failed` branch, a failed undo's first — or, in a plain `.join()` whose
  * branch no `skip()` names, an `Expired` one (#945); under a quorum or a `skip()` an expired branch
  * is no failure.
  */
@@ -229,7 +230,7 @@ export function failingRecordOf(
   ticket: LaunchTicket,
   records: readonly BranchOutcomeRecord[],
 ): BranchOutcomeRecord | undefined {
-  const failed = records.find((record) => record.status === BranchStatus.Failed);
+  const failed = firstFailedOf(records);
   if (failed !== undefined || launch.quorum !== undefined) return failed;
   return records.find(
     (record) =>
