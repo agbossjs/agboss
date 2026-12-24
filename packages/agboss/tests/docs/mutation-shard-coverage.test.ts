@@ -60,10 +60,30 @@ const sourcesOf = (dir: string): string[] =>
 /** A shard's pattern as a glob: a part of a file (`file:12-40`, `stryker-ranges.mjs`) is its file. */
 const globOf = (pattern: string): string => pattern.replace(/:\d+-\d+$/, "");
 
-/** Whether `patterns` (Stryker's `mutate`: globs, `!` leaves a file out) mutate `file`. */
-const mutated = (file: string, patterns: readonly string[]): boolean =>
-  patterns.some((pattern) => !pattern.startsWith("!") && matchesGlob(file, globOf(pattern))) &&
-  !patterns.some((pattern) => pattern.startsWith("!") && matchesGlob(file, pattern.slice(1)));
+/** The directory a glob's matches are in: what it says before its first wildcard. */
+const directoryOf = (glob: string): string =>
+  glob.slice(0, glob.search(/[*?[\]{}()!]/u)).replace(/[^/]*$/u, "");
+
+/** What `globs` match. `matchesGlob` builds its expression anew at every call: only a glob of the file's directory is asked. */
+function matcherOf(globs: Iterable<string>): (file: string) => boolean {
+  const all = [...new Set(globs)];
+  const files = new Set(all.filter((glob) => !/[*?[\]{}()!]/u.test(glob)));
+  const wild = all
+    .filter((glob) => !files.has(glob))
+    .map((glob) => [directoryOf(glob), glob] as const);
+  return (file) =>
+    files.has(file) ||
+    wild.some(([directory, glob]) => file.startsWith(directory) && matchesGlob(file, glob));
+}
+
+/** Whether `patterns` (Stryker's `mutate`: globs, `!` leaves a file out) mutate a file. */
+function mutatedBy(patterns: readonly string[]): (file: string) => boolean {
+  const isIn = matcherOf(patterns.filter((pattern) => !pattern.startsWith("!")).map(globOf));
+  const isOut = matcherOf(
+    patterns.filter((pattern) => pattern.startsWith("!")).map((pattern) => pattern.slice(1)),
+  );
+  return (file) => isIn(file) && !isOut(file);
+}
 
 /** Whether `entry` of `NON_SHARDED_SRC` names `file`: the file itself, or the directory it is in (`dir/**`). */
 const names = (entry: string, file: string): boolean =>
@@ -73,9 +93,8 @@ const reviewedAs = (file: string): string[] =>
   Object.keys(NON_SHARDED_SRC).filter((entry) => names(entry, file));
 
 /**
- * `items` that `keep` holds, the event loop given back after each one (#1587). Matching every file against every pattern is
- * ~6 s of one synchronous loop here and 35-43 s on a CI runner: a loop that holds the fork's event loop 60 s makes vitest's
- * worker→main RPC (`onTaskUpdate`, 60 s, not configurable) time out with every test green.
+ * `items` that `keep` holds, the event loop given back after each one (#1587): a loop that holds the fork's event loop 60 s makes
+ * vitest's worker→main RPC (`onTaskUpdate`, 60 s, not configurable) time out with every test green.
  */
 async function filterYielding<T>(items: readonly T[], keep: (item: T) => boolean): Promise<T[]> {
   const kept: T[] = [];
@@ -86,15 +105,15 @@ async function filterYielding<T>(items: readonly T[], keep: (item: T) => boolean
   return kept;
 }
 
-// matching every file against every pattern: ~6 s here, ~30 s on a CI runner under coverage
 describe("#1356: the mutation shards cover src/", { timeout: 120_000 }, () => {
   const sources = sourcesOf("src");
 
   it("every file of src/ is mutated by a shard or reviewed as not", async () => {
     const shards = await shardPatterns;
+    const mutated = mutatedBy(shards);
     const loose = await filterYielding(
       sources,
-      (file) => !mutated(file, shards) && reviewedAs(file).length === 0,
+      (file) => !mutated(file) && reviewedAs(file).length === 0,
     );
 
     expect(loose).toEqual([]);
@@ -105,18 +124,20 @@ describe("#1356: the mutation shards cover src/", { timeout: 120_000 }, () => {
     const stale = Object.keys(NON_SHARDED_SRC).filter(
       (entry) => !sources.some((file) => names(entry, file)),
     );
+    const mutated = mutatedBy(shards);
     const sharded = await filterYielding(
       sources,
-      (file) => reviewedAs(file).length > 0 && mutated(file, shards),
+      (file) => reviewedAs(file).length > 0 && mutated(file),
     );
 
     expect({ stale, sharded }).toEqual({ stale: [], sharded: [] });
   });
 
   it("every pattern of a shard matches a file", async () => {
+    const globs = (await shardPatterns).filter((pattern) => !pattern.startsWith("!")).map(globOf);
     const empty = await filterYielding(
-      (await shardPatterns).filter((pattern) => !pattern.startsWith("!")),
-      (pattern) => !sources.some((file) => matchesGlob(file, globOf(pattern))),
+      [...new Set(globs)],
+      (glob) => !sources.some(matcherOf([glob])),
     );
 
     expect(empty).toEqual([]);
@@ -255,9 +276,9 @@ describe("#1356: the readers", () => {
   it("a negated pattern and a range leave the file as the shard's config reads it", () => {
     const patterns = ["src/a/**/*.ts", "!src/a/x.ts", "src/b/y.ts:10-20"];
 
-    expect(mutated("src/a/z.ts", patterns)).toBe(true);
-    expect(mutated("src/a/x.ts", patterns)).toBe(false);
-    expect(mutated("src/b/y.ts", patterns)).toBe(true);
-    expect(mutated("src/b/other.ts", patterns)).toBe(false);
+    expect(mutatedBy(patterns)("src/a/z.ts")).toBe(true);
+    expect(mutatedBy(patterns)("src/a/x.ts")).toBe(false);
+    expect(mutatedBy(patterns)("src/b/y.ts")).toBe(true);
+    expect(mutatedBy(patterns)("src/b/other.ts")).toBe(false);
   });
 });
