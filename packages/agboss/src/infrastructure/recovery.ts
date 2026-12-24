@@ -10,15 +10,11 @@ import {
   type ExecutionRecordRepository,
 } from "./execution-record.repository.js";
 import type { FrameworkLog } from "./logger.js";
-import { ProblemLog } from "./problem-log.js";
+import { ProblemLog, type FailedRemoval } from "./problem-log.js";
 import type { ExecutionObserverManager } from "../core/observer-manager.js";
 import { claimRoomOf, type StepCapacity } from "../app/step-slots.js";
 import { ErasureLooks, type ErasureResume } from "./erasure-look.js";
-import {
-  removeAndTellExpired,
-  type FailedRemoval,
-  type RetentionSources,
-} from "./retention-sweep.js";
+import { removeAndTellExpired, type RetentionSources } from "./retention-sweep.js";
 import { RootWakes, type AnsweredRoot, type StartedRecovery } from "./root-wakes.js";
 
 export { removeExpired, type RetentionSources } from "./retention-sweep.js";

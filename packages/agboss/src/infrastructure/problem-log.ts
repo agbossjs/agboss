@@ -1,6 +1,14 @@
 import type { RecoveryProblem } from "../app/recover-root.js";
 import type { FrameworkLog } from "./logger.js";
 
+/** What a removal of old rows that failed is told with, beside its text. */
+export interface FailedRemoval {
+  /** The kind of rows and of failure: the same at every look, whatever the text names. */
+  readonly about: string;
+  /** Whether the look only waits to try again what an earlier one named. */
+  readonly isKnown: boolean;
+}
+
 /** How many problems an instance remembers it told: past it, the one unseen for longest is forgotten and told again. */
 const MOST_REMEMBERED = 10_000;
 

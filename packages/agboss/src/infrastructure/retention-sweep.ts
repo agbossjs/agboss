@@ -1,4 +1,3 @@
-import type { ExecutionObserverManager } from "../core/observer-manager.js";
 import type { Expiry } from "./expiry.js";
 import type { PausedExecutionRepository } from "./paused-execution.repository.js";
 import type { PauseAnswerLog } from "./pause-answer-log.js";
@@ -24,6 +23,7 @@ import { observedFailureOf, type ObservedFailure } from "../flow/observers/failu
 import { endedTreeExpiries, type EndedTreeSources } from "./ended-tree-gc.js";
 import { budgetOf, drained, noteLook } from "./retention-drain.js";
 import { isUntried } from "./unreadable-records.js";
+import type { FailedRemoval } from "./problem-log.js";
 
 /**
  * What every look of the recovery sweep removes once its retention is over, on the `Clock`: the
@@ -207,14 +207,6 @@ export interface SweptRows {
   readonly removed: number | undefined;
   /** Why the store could not remove them (asked again at the next look). */
   readonly failure?: ObservedFailure;
-}
-
-/** What `report` hears beside the text of a failure. */
-export interface FailedRemoval {
-  /** The kind of rows and of failure: the same at every look, whatever the text names. */
-  readonly about: string;
-  /** Whether the look only waits to try again what an earlier one named. */
-  readonly isKnown: boolean;
 }
 
 /**
