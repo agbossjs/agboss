@@ -45,10 +45,10 @@ describe("#1626: a suggested command names the application of the call", () => {
   describe("agboss run with AGBOSS_REMOTE_URL set", () => {
     const app = fixture("cli/headless-pause/headless-pause.workflow.ts");
     const start = ["--start", "owner-limit-workflow-start", "--input", '{"item":"one"}'];
-    const paused = async (env: NodeJS.ProcessEnv) => {
+    const paused = async (env: NodeJS.ProcessEnv, flags: readonly string[] = []) => {
       const cwd = mkdtempSync(join(tmpdir(), "agboss-1626-"));
       onTestFinished(() => rmSync(cwd, { recursive: true, force: true }));
-      const argv = ["run", "--application", app, ...start, "--json"];
+      const argv = ["run", "--application", app, ...start, ...flags, "--json"];
       const call = await agboss(argv, cwd, env);
       expect(call.code, call.stderr).toBe(0);
       return call;
@@ -76,6 +76,7 @@ describe("#1626: a suggested command names the application of the call", () => {
       expect(call.stderr).not.toMatch(/secret|hidden/u);
       expect(call.stdout).not.toMatch(/AGBOSS_REMOTE_URL|ops\.example/u);
       expect((await paused({})).stderr).not.toContain("AGBOSS_REMOTE_URL");
+      expect((await paused({ AGBOSS_REMOTE_URL: url }, ["--quiet"])).stderr).toBe("");
     });
   });
 

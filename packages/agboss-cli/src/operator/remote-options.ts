@@ -141,14 +141,15 @@ export function placePartsOf(context: CommandContext): readonly CommandPart[] {
 /**
  * Says on stderr that a command which always acts locally ignores a set `AGBOSS_REMOTE_URL`: whoever set it may think of
  * production. `acts` is what it does instead, `hint` how to go remote. The URL is shown without its credentials, query and fragment.
+ * `--quiet` drops the line, as it does every diagnostic one.
  */
-export function tellIgnoredRemote({ command, io }: CommandContext, acts: string, hint = ""): void {
-  const given = trustedEnvOf(io).AGBOSS_REMOTE_URL ?? "";
+export function tellIgnoredRemote(context: CommandContext, acts: string, hint = ""): void {
+  const given = trustedEnvOf(context.io).AGBOSS_REMOTE_URL ?? "";
   if (given === "") return;
   const url = httpUrlOf(given);
   const shown = url === undefined ? "" : ` (${url.origin}${url.pathname})`;
-  io.stderr.write(
-    `agboss ${command}: AGBOSS_REMOTE_URL${shown} is set and ignored: ${acts} on this project's own application${hint}\n`,
+  context.warn(
+    `agboss ${context.command}: AGBOSS_REMOTE_URL${shown} is set and ignored: ${acts} on this project's own application${hint}`,
   );
 }
 
