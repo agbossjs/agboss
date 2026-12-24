@@ -74,7 +74,7 @@ class Workers implements ChildWorkers {
     const unq = remoteChildSignals.onQueued(this.#onQueued);
     const unp = parts.fairness?.whenPlaceFreed(this.#onQueued);
     const unr = remoteChildSignals.onRunning((row) => void this.#reclaim(row));
-    const unw = whenRoomIsLeft(parts.capacity, this.#running, this.#onQueued);
+    const unw = whenRoomIsLeft(parts.capacity, this.#running, () => void this.#look(true));
     this.#unsubscribe = () => {
       unq();
       unp?.();
@@ -105,7 +105,10 @@ class Workers implements ChildWorkers {
     return childRoomOf(this.parts.capacity, this.#running);
   }
 
-  /** A look now, or — within the backoff of a refused take — one when it ends (a wake-up is never skipped). */
+  /**
+   * A look now, or — within the backoff of a refused take — one when it ends (a wake-up is never skipped). `force`: this instance has room
+   * again, a child of its own ended or began to wait. That is told once for each, so no two instances wake each other without end.
+   */
   #look(force = false): Promise<void> {
     const deferred = force ? undefined : this.#pacing.deferred(() => this.#look());
     if (deferred !== undefined) return deferred;
@@ -158,7 +161,7 @@ class Workers implements ChildWorkers {
       this.#running.delete(key);
       this.parts.fairness?.left(row);
       remoteChildSignals.ended(key);
-      if (ran) void this.#look();
+      if (ran) void this.#look(true);
     };
     const done = this.#run(row, stopClaiming).then(finish, () => {
       finish(false);

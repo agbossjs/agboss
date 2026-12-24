@@ -7,6 +7,7 @@ import { ChildExecutionQueueRepository } from "../../src/index.js";
 import { seconds } from "../../src/units/index.js";
 import { TestConcurrency, testWith } from "../../src/testing/index.js";
 import { execute } from "../helpers/flow.js";
+import { passLive } from "../helpers/live-time.js";
 import { settle } from "./fixtures/fence-takeover.js";
 import { untilSettled, watched } from "../metrics/support/runs.js";
 import {
@@ -54,7 +55,7 @@ describe("a child that waits for its children leaves them the instance's step sl
     await vi.waitFor(async () => {
       expect(await queue.countByStatus()).toMatchObject({ running: 2, queued: 5 });
     });
-    for (let look = 0; look < 3; look += 1) await clock.advance(seconds(31));
+    await passLive(clock, seconds(93));
 
     // two parents wait here, each with its child queued; the other three are for other instances
     await vi.waitFor(async () => {
@@ -63,8 +64,8 @@ describe("a child that waits for its children leaves them the instance's step sl
     // nobody comes for the children: each pair of parents fails at the claim timeout, and the next is claimed; none waits for ever
     const all = Promise.allSettled(calls);
     const progress = watched(all);
-    for (let look = 0; look < 120 && !progress.isSettled(); look += 1) {
-      await clock.advance(seconds(10));
+    for (let look = 0; look < 200 && !progress.isSettled(); look += 1) {
+      await passLive(clock, seconds(7));
       await settle();
     }
     expect(progress.isSettled()).toBe(true);

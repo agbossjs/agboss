@@ -30,11 +30,18 @@ export async function save(
 const tenantOf = (id: string): string => id.slice(0, 1);
 
 /** The targeted claim of a fork; the id of the row it got. */
-export const claimIsolated = async (store: Store, id: string, fairness: QueueClaimFairness) =>
+export const claimIsolated = async (
+  store: Store,
+  id: string,
+  fairness: QueueClaimFairness,
+): Promise<string | undefined> =>
   (await store.claimIsolatedWorkerByTenantIdAndExecutionId(tenantOf(id), id, undefined, fairness))
     ?.executionId;
 
-export const claimGeneral = async (store: Store, fairness: QueueClaimFairness) =>
+export const claimGeneral = async (
+  store: Store,
+  fairness: QueueClaimFairness,
+): Promise<string | undefined> =>
   (await store.claimFirstByStatusQueuedOrderByDepthDesc(undefined, fairness))?.executionId;
 
 export const end = (store: Store, id: string): Promise<boolean> =>

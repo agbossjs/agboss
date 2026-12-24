@@ -11,8 +11,7 @@ import {
 import type { ContractCase } from "./define.js";
 import { ROUND_ROBIN, cappedAt, neededOf } from "./queue-fairness-subject.js";
 
-/** #1616: what a supervisor starts processes by — the queued `IsolatedWorker` children that may run now, in their tenants' turns. A read. */
-export const ISOLATED_LIST_CASES: readonly ContractCase<Store>[] = [
+const LIST_CASES: readonly ContractCase<Store>[] = [
   {
     name: "fair claim (#1616): the isolated children listed are those with a place under the cap, as many as there are places",
     run: async ({ first }) => {
@@ -77,3 +76,6 @@ export const ISOLATED_LIST_CASES: readonly ContractCase<Store>[] = [
     },
   },
 ];
+
+/** #1616: what a supervisor starts processes by — the queued `IsolatedWorker` children that may run now, in their tenants' turns. A read. */
+export const ISOLATED_LIST_CASES: readonly ContractCase<Store>[] = [...LIST_CASES];

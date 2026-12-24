@@ -351,6 +351,8 @@ async function start(id: string, depth: number): Promise<RecordedFork> {
   await claimed(id);
   const fork = rig.forks.find((one) => one.spec.executionId === id);
   if (fork === undefined) throw new Error(`no process was started for ${id}`);
+  // or it is ended after the start timeout, as one that hangs
+  fork.listener.onClaimed("instance-1");
   return fork;
 }
 
