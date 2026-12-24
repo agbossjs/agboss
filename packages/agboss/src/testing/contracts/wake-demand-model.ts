@@ -59,7 +59,7 @@ function isPendingDue(tree: TreePlan, pause: PausePlan, query: DemandQuery): boo
     // a running tree's expiry is its holder's; a frozen one's waits for the lift
     (isExpired && tree.record === "paused" && !isFrozen(tree) && !isLeft(WakeRefusalKind.Expiry)) ||
     // a reminder moves nothing of the tree: only the framework's hold defers it
-    (pause.reminder === "due" && !tree.isHeld) ||
+    (pause.reminder === "due" && !tree.isHeld && !isLeft(WakeRefusalKind.Reminder)) ||
     // a poll past the deadline is the expiry's
     (pause.poll === "due" &&
       !isExpired &&

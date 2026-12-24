@@ -39,6 +39,7 @@ export const REFUSALS = [
   WakeRefusalKind.QueuedRoot,
   WakeRefusalKind.QueuedChild,
   WakeRefusalKind.Expiry,
+  WakeRefusalKind.Reminder,
   WakeRefusalKind.Poll,
   WakeRefusalKind.Resend,
   WakeRefusalKind.Notice,

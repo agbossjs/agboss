@@ -34,6 +34,7 @@ export const VERSION_SQL: Readonly<Record<WakeRefusalKind, string>> = {
   [WakeRefusalKind.QueuedRoot]: "CAST(q.queued_at AS TEXT)",
   [WakeRefusalKind.QueuedChild]: "CAST(c.queued_at AS TEXT)",
   [WakeRefusalKind.Expiry]: msOf("p.expires_at"),
+  [WakeRefusalKind.Reminder]: msOf("p.remind_at"),
   [WakeRefusalKind.Poll]: msOf("p.next_poll_at"),
   [WakeRefusalKind.Resend]: msOf(
     "(CASE WHEN json_valid(p.pause) THEN json_extract(p.pause, '$.askedAt') END)",
@@ -52,6 +53,7 @@ const ROW_SQL: Readonly<Record<WakeRefusalKind, string>> = {
   [WakeRefusalKind.QueuedChild]:
     "SELECT 1 FROM child_execution_queue c WHERE c.tenant_id = ? AND c.execution_id = ?",
   [WakeRefusalKind.Expiry]: "SELECT 1 FROM pauses p WHERE p.tenant_id = ? AND p.pause_id = ?",
+  [WakeRefusalKind.Reminder]: "SELECT 1 FROM pauses p WHERE p.tenant_id = ? AND p.pause_id = ?",
   [WakeRefusalKind.Poll]: "SELECT 1 FROM pauses p WHERE p.tenant_id = ? AND p.pause_id = ?",
   [WakeRefusalKind.Resend]: "SELECT 1 FROM pauses p WHERE p.tenant_id = ? AND p.pause_id = ?",
   [WakeRefusalKind.Notice]:

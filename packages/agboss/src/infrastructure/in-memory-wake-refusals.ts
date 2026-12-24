@@ -48,6 +48,8 @@ export function versionIn(database: InMemoryDatabase, row: WakeRow): string | un
       return msOf(database.childQueue.get(key)?.queuedAt);
     case WakeRefusalKind.Expiry:
       return msOf(pause()?.expiresAt);
+    case WakeRefusalKind.Reminder:
+      return msOf(pause()?.remindAt);
     case WakeRefusalKind.Poll:
       return msOf(pause()?.nextPollAt);
     case WakeRefusalKind.Resend:

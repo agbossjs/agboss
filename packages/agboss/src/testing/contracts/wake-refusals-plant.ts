@@ -29,6 +29,7 @@ export const rowsOf = (
     [WakeRefusalKind.QueuedRoot]: of(WakeRefusalKind.QueuedRoot, id),
     [WakeRefusalKind.QueuedChild]: of(WakeRefusalKind.QueuedChild, `child-${id}`),
     [WakeRefusalKind.Expiry]: of(WakeRefusalKind.Expiry, `pause-${id}`),
+    [WakeRefusalKind.Reminder]: of(WakeRefusalKind.Reminder, `pause-${id}`),
     [WakeRefusalKind.Poll]: of(WakeRefusalKind.Poll, `pause-${id}`),
     [WakeRefusalKind.Resend]: of(WakeRefusalKind.Resend, `pause-${id}`),
     [WakeRefusalKind.Notice]: of(

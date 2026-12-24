@@ -40,6 +40,7 @@ const WORK: readonly (readonly [WakeRefusalKind, Fields])[] = [
   [WakeRefusalKind.QueuedRoot, QUEUED],
   [WakeRefusalKind.QueuedChild, { record: "running", lease: "held", childRow: "queued" }],
   [WakeRefusalKind.Expiry, at({ expiry: "due" })],
+  [WakeRefusalKind.Reminder, at({ reminder: "due" })],
   [WakeRefusalKind.Poll, at({ poll: "due" })],
   [WakeRefusalKind.Resend, at({ resend: "old" })],
   [WakeRefusalKind.Notice, at({ notice: "due" })],

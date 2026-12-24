@@ -139,18 +139,20 @@ function pendingDueOf(now: Date, query: DemandQuery): Clause {
   const row = { tenant: "p.tenant_id", row: "p.pause_id" };
   const left = (kind: WakeRefusalKind): Clause => notRefused(kind, row, query, now.getTime());
   const expiry = left(WakeRefusalKind.Expiry);
+  const reminder = left(WakeRefusalKind.Reminder);
   const poll = left(WakeRefusalKind.Poll);
   const resend = left(WakeRefusalKind.Resend);
   return {
     sql: `p.status = 'pending' AND (
   (p.expires_at <= ? AND r.status = 'paused' AND NOT ${FROZEN}${expiry.sql})
-  OR (p.remind_at <= ? AND f.hold_reason IS NULL)
+  OR (p.remind_at <= ? AND f.hold_reason IS NULL${reminder.sql})
   OR (p.next_poll_at <= ? AND (p.poll_claimed_until IS NULL OR p.poll_claimed_until <= ?)
     AND (p.expires_at IS NULL OR p.expires_at > ?) AND NOT ${FROZEN} AND NOT ${ENDING}${poll.sql})
   OR (p.is_sent = 0 AND ${pauseField("reassignedFrom")} IS NOT NULL AND ${pauseField("askedAt")} < ?${resend.sql}))`,
     values: [
       ...[at, ...expiry.values],
-      ...[at, at, at, at, ...poll.values],
+      ...[at, ...reminder.values],
+      ...[at, at, at, ...poll.values],
       ...[resendBefore, ...resend.values],
     ],
   };
@@ -167,7 +169,7 @@ function duePausesOf(database: DatabaseSync, now: Date, query: DemandQuery): num
   WHERE p.status IN ('pending', 'resolved') AND f.erased_at IS NULL AND (
     (r.status NOT IN ('queued', 'running', 'paused')${left.sql})
     OR (p.status = 'resolved' AND r.status = 'paused' AND NOT ${FROZEN}${left.sql})
-    OR (${due.sql}))${asked.sql}`,
+    OR (r.status IN ('queued', 'running', 'paused') AND ${due.sql}))${asked.sql}`,
     [...left.values, ...left.values, ...due.values, ...asked.values],
   );
 }

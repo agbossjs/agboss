@@ -18,6 +18,8 @@ export enum WakeRefusalKind {
   QueuedChild = "queued-child",
   /** A pause past its deadline that this build may not expire. */
   Expiry = "expiry",
+  /** A reminder of a pause that this build may not continue. */
+  Reminder = "reminder",
   /** A poll of a channel that polls no more. */
   Poll = "poll",
   /** A reassigned pause that could not be sent. */
