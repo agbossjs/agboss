@@ -202,3 +202,9 @@ export function awsMember(
 /** The import the signing needs. */
 export const AWS_IMPORT =
   'import { awsCredentialSourceOf, signAwsRequest } from "@agboss/core/cloud";';
+
+/** What a signed call reads of a refusal: AWS answers a bad signature with the request it expected, the session token in it. */
+export const AWS_REFUSAL = `      // a refused signature is answered with the signed request, its session token too
+      const token = headers["x-amz-security-token"];
+      const said = token === undefined ? text : text.replaceAll(token, "[session token]");
+`;
