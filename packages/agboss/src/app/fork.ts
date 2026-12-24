@@ -2,7 +2,10 @@ import { ForkError } from "../core/error-families/fork-errors.js";
 import { tenantRead } from "../flow/context/context-values.js";
 import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
 import type { ExecutionHistoryRepository } from "../infrastructure/execution-history.repository.js";
-import type { ExecutionHistoryRecord } from "../infrastructure/execution-history-types.js";
+import {
+  ExecutionHistoryStatus,
+  type ExecutionHistoryRecord,
+} from "../infrastructure/execution-history-types.js";
 import type { Class } from "../components/injection.js";
 import { ForkRun, FORK_RUN_KEY } from "../run/fork-run.js";
 import type { BuiltApp } from "./create-app.js";
@@ -30,17 +33,36 @@ export interface ForkSources {
   ) => Promise<ExecutionOutput>;
 }
 
-/** The record to fork from: an exported one the caller gives, else the history's; none → `fork.source-not-found`. */
+/** A row that keeps no contexts — still running, compacted, unreadable: `rehydrate` refuses it before anything runs. */
+const hasNoContexts = (record: ExecutionHistoryRecord): boolean =>
+  record.status === ExecutionHistoryStatus.Running ||
+  record.payloadCompacted === true ||
+  record.checkpointUnreadable === true;
+
+/** Whether both tenant fields of a record name `tenantId`: its own, and its contexts' (absent: the default tenant). */
+const isOfTenant = (record: ExecutionHistoryRecord, tenantId: string): boolean =>
+  record.tenantId === tenantId &&
+  (hasNoContexts(record) || (record.contexts.tenant.tenantId ?? DEFAULT_TENANT_ID) === tenantId);
+
+/**
+ * The record to fork from: an exported one the caller gives, else the history's. One that is not of the tenant the
+ * call was allowed for is `fork.source-not-found`, as an unknown one is: a record is data the caller hands in, so what
+ * it says of its tenant is never taken for a permission. A given one that is refused is not replaced by the history's.
+ */
 async function sourceOf(
   sources: ForkSources,
   request: ForkExecutionRequest,
   tenantId: string,
 ): Promise<{ readonly record: ExecutionHistoryRecord; readonly isExported: boolean }> {
-  const given = request.records?.find((one) => one.executionId === request.executionId);
-  const found =
-    given ?? (await sources.history.findByTenantIdAndExecutionId(tenantId, request.executionId));
-  if (found === undefined) throw new ForkError.SourceNotFound({ executionId: request.executionId });
-  return { record: found, isExported: given !== undefined };
+  const { executionId } = request;
+  const given = request.records?.filter((one) => one.executionId === executionId) ?? [];
+  const isExported = given.length > 0;
+  const candidates = isExported
+    ? given
+    : [await sources.history.findByTenantIdAndExecutionId(tenantId, executionId)];
+  const record = candidates.find((one) => one !== undefined && isOfTenant(one, tenantId));
+  if (record === undefined) throw new ForkError.SourceNotFound({ executionId });
+  return { record, isExported };
 }
 
 /** The mocks a request lays over a dry run, by `group.name`. */
@@ -79,7 +101,8 @@ export async function forkIn(
       throw new ForkError.UnknownStep({ nodeId: record.start.name, targets: [] });
     const options: ExecutionOptions = {
       dryRun: dryRunOf(request),
-      tenant: { ...record.contexts.tenant },
+      // last, so the run is never another tenant's than the one the call was allowed for
+      tenant: { ...record.contexts.tenant, tenantId },
       execution: { ...record.contexts.execution },
       configurable: { [FORK_RUN_KEY]: new ForkRun(record.executionId, state) },
       ...(request.signal === undefined ? {} : { signal: request.signal }),
