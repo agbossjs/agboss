@@ -7,6 +7,7 @@ import type { ModelBinding } from "../../llm/registry.js";
 import { piiDetectionInstructions } from "../../prompts/pii.js";
 import { SILENT_LOG, type FrameworkLog } from "../../infrastructure/logger.js";
 import { PiiKind } from "../kinds.js";
+import { namedPlacesOf, readingsOf } from "../written-text.js";
 import type { ModelDetection, ModelFoundRange } from "../runtime-policy.js";
 import { chargedCall, reportToFrame } from "../../finops/charged-call.js";
 
@@ -49,26 +50,29 @@ function parsedAnswer(content: unknown): z.infer<typeof Answer> | undefined {
 /**
  * Every occurrence of each found text. A kind of no id is no kind (masked as `<pii>`, said once per
  * answer and kind on the log): the model found a value, and what the policy cannot place is never
- * let through (#1301).
+ * let through (#1301). A value the text does not hold, however it writes it, is a failure for the same
+ * reason (#1774): the model found something, and nobody knows what stays in the text. `undefined` tells it.
  */
 function rangesOf(
   text: string,
   answer: z.infer<typeof Answer>,
   warnUnknown: (raw: string) => void,
-): ModelFoundRange[] {
+): ModelFoundRange[] | undefined {
   const warned = new Set<string>();
-  return answer.found.flatMap((item) => {
-    if (item.text.trim() === "") return [];
+  const readings = [...readingsOf(text)];
+  const found: ModelFoundRange[] = [];
+  for (const item of answer.found) {
+    if (item.text.trim() === "") continue;
     const kind = PiiKind.fromId(item.kind);
     if (kind === undefined && !warned.has(item.kind)) {
       warned.add(item.kind);
       warnUnknown(item.kind);
     }
-    const ranges: ModelFoundRange[] = [];
-    for (let at = text.indexOf(item.text); at >= 0; at = text.indexOf(item.text, at + 1))
-      ranges.push({ start: at, end: at + item.text.length, kind });
-    return ranges;
-  });
+    const places = namedPlacesOf(text, readings, item.text);
+    if (places.length === 0) return undefined;
+    found.push(...places.map((place) => ({ ...place, kind })));
+  }
+  return found;
 }
 
 /** The model detection of one policy on its binding; `log` hears of a kind of no id. */
@@ -114,6 +118,12 @@ export function modelDetectionOf(
             usage,
           });
         const ranges = rangesOf(text, answer, warnUnknown);
+        // never the value: the error reaches the caller
+        if (ranges === undefined)
+          throw new PiiError.DetectionFailed({
+            message: `${policy}: the PII detection model named a value that the text does not hold`,
+            usage,
+          });
         // counts only: what was found is the text's, and never goes on a span
         span.setOutput({ matchedCount: ranges.length });
         span.setUsage(usage[0] ?? {});

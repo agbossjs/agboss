@@ -1,4 +1,5 @@
 import { PiiKind } from "../kinds.js";
+import { openWrittenAt, readingsOf } from "../written-text.js";
 import { runStart, SPACE, startAfter } from "./boundary.js";
 import { PASSWORD_NAME } from "./formats.js";
 import { openPrivateKeyAt } from "./private-key.js";
@@ -61,13 +62,6 @@ const OPEN_AT: ReadonlyMap<PiiKind, (text: string) => number> = new Map<
   [PiiKind.GeoCoordinates, (text) => text.search(OPEN_COORDINATES)],
 ]);
 
-/** Where `text` may end inside the known value `value`: the longest end of the text the value begins with. */
-function openValueAt(text: string, value: string): number {
-  for (let at = Math.max(0, text.length - value.length + 1); at < text.length; at += 1)
-    if (value.startsWith(text.slice(at))) return at;
-  return text.length;
-}
-
 /**
  * Where the first value begins that `text` may end inside and that cannot be told yet: a format of `kinds`, or one of the
  * known `values` said in part; the text's length when there is none. What a project's own detector has yet to tell is not
@@ -82,5 +76,8 @@ export function openAtOf(
     const at = kinds.has(kind) ? openAt(text) : -1;
     return at < 0 ? [] : [at];
   });
-  return Math.min(text.length, ...formats, ...values.map(({ value }) => openValueAt(text, value)));
+  if (values.length === 0) return Math.min(text.length, ...formats);
+  const readings = [...readingsOf(text, true)];
+  const known = values.map(({ value }) => openWrittenAt(text, readings, value));
+  return Math.min(text.length, ...formats, ...known);
 }

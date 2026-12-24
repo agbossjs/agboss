@@ -16,7 +16,7 @@ export function piiShard() {
       // the keys and tokens; the hashing, the masking and the spend of the policies' model detectors, taken up by a search
       // and carried by a refusal; #1713: an embedding's placeholders (no token), what an action's model calls read through;
       // review 0.1.4: what an observer's walk reads of a value, the keys kept apart and the parts of overlapping values
-      "src/pii/{key-hierarchy,tokens,policy-set,policy-hash,placeholder-reading,action-reading,value-findings,observed-walk,opaque-value,framework-fields,free-keys,overlaps,overlap-actions}.ts",
+      "src/pii/{key-hierarchy,tokens,policy-set,policy-hash,placeholder-reading,action-reading,value-findings,written-text,observed-walk,opaque-value,framework-fields,free-keys,overlaps,overlap-actions}.ts",
       // spec answer r2 (#1774): what makes a sensitive number shown nowhere, a key of an object refuse the call, and a line of the
       // framework's log wait for its detectors; review r3: a refused call loses its arguments, a stuck detector is not asked for a while
       "src/pii/{sensitive-shapes,sensitive-text,object-keys,key-refusal,key-surrogates,mask-failed-log}.ts",

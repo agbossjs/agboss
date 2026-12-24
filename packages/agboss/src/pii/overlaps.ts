@@ -54,6 +54,8 @@ const partOf = (finding: PiiFinding, { start, end }: PiiMatch): PiiFinding =>
         ...finding,
         start,
         end,
+        // what the whole value reads as is not told of a part
+        written: undefined,
         action: finding.action.kind === PiiActionKind.MaskPart ? PiiAction.mask() : finding.action,
       };
 

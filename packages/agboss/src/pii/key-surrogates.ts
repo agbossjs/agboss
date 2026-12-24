@@ -48,9 +48,10 @@ function rootOf(set: PiiPolicySet, { policy: name, key }: PiiFinding): string {
 
 /** Whether the masked form alone tells the key from every other: tokens of values written the one way a token stands for. */
 const isTokenAlone = (key: string, findings: readonly PiiFinding[]): boolean =>
-  findings.every(({ action, label, start, end }) => {
+  findings.every(({ action, label, start, end, written }) => {
     const value = key.slice(start, end);
-    return action.kind === PiiActionKind.Tokenize && value === normalisedValue(label, value);
+    const isAsWritten = written === undefined && value === normalisedValue(label, value);
+    return action.kind === PiiActionKind.Tokenize && isAsWritten;
   });
 
 /** `value` with its keys as `shown` tells, at any depth; the keys that stay take their names first, so none of them changes. */

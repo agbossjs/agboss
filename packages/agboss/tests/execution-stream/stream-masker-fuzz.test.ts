@@ -28,6 +28,8 @@ const letters = (next: Next, length: number): string =>
   Array.from({ length }, () => LETTERS.charAt(next(LETTERS.length))).join("");
 
 const NAME = "Zebulon Q. Xanthopoulos-Featherstonehaugh";
+/** A known value of characters JSON writes with escapes. */
+const HOUSE = 'Robert "Kestrel" O\\Neil\n12 Rue Zoé\tLot 7';
 const PHRASE = `Vault phrase: ${"correct horse. battery staple! ".repeat(8)}end`;
 
 /** What a password in quotes may hold between its first and last letters. */
@@ -45,6 +47,18 @@ const IN_PASSWORD = [
   "日本",
   "\u{1f600}",
 ];
+
+/** `text` as JSON of any sort writes it, up to three strings deep: its quotes and its letters beyond ASCII perhaps as codes. */
+function written(text: string, next: Next): string {
+  let json = text;
+  for (let depth = next(4); depth > 0; depth -= 1) {
+    json = JSON.stringify(json).slice(1, -1);
+    if (next(3) === 0) json = json.replaceAll('\\"', String.raw`\u0022`);
+    if (next(3) === 0) json = json.replace(/[\u0080-\uffff]/g, codeOf);
+  }
+  return json;
+}
+const codeOf = (char: string): string => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`;
 
 /** What one text may hold: a value and the pieces of it that must not be shown. */
 const SECRETS: readonly ((next: Next) => readonly [string, readonly string[]])[] = [
@@ -103,6 +117,7 @@ const SECRETS: readonly ((next: Next) => readonly [string, readonly string[]])[]
   (next) => [`password: sk-${letters(next, 40 + next(200))}!Tail9xSecret`, ["Tail9xSecret"]],
   () => [NAME, ["Xanthopoulos"]],
   () => [PHRASE, ["battery staple"]],
+  (next) => [written(HOUSE, next), ["Kestrel", "Neil", "12 Rue"]],
   () => ["Dr. Alice Smithson", ["Smithson"]],
 ];
 const WORDS = [
@@ -130,7 +145,7 @@ function corpusText(next: Next): { readonly text: string; readonly hidden: reado
     hidden.push(...pieces);
     text += `${oneOf(next, [" ", "\n", "\r\n", ": ", "("])}${value}${oneOf(next, [" ", "\n", ". ", ", ", ") "])}${words()}`;
   }
-  return { text: next(2) === 0 ? text : JSON.stringify({ text }), hidden };
+  return { text: next(2) === 0 ? text : `{"text":"${written(text, next)}"}`, hidden };
 }
 
 const names = (text: string): PiiMatch[] =>
@@ -158,6 +173,7 @@ const custom = (isLater: boolean, bound: { readonly maxMatchLength?: number }): 
 const VALUES = [
   { label: "name", value: NAME, action: PiiAction.mask() },
   { label: "phrase", value: PHRASE, action: PiiAction.mask() },
+  { label: "house", value: HOUSE, action: PiiAction.mask() },
 ];
 const maskOf = (...policies: RuntimePiiPolicy[]) =>
   observabilityMaskOf(new PiiPolicySet([formats, ...policies], "field-key", VALUES));

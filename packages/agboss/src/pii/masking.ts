@@ -2,6 +2,7 @@ import { PiiActionKind, type AnyPiiAction } from "./actions.js";
 import type { PiiKind } from "./kinds.js";
 import type { PiiMatch } from "./pii-policy.decorator.js";
 import { kindPlaceholder, partReplaced } from "./replacement.js";
+import { writtenAs, type WrittenValue } from "./written-text.js";
 import { tokenOf, type PiiTokenMap } from "./tokens.js";
 
 /**
@@ -19,6 +20,8 @@ export interface PiiFinding extends PiiMatch {
   readonly previousKey?: string | undefined;
   /** Found in the name of an object's field: its refusal names the rule, never the key (`keyRefusalOf`). */
   readonly isInKey?: true;
+  /** The value itself, when the text writes it with escapes: a token stands for the value, not for its spelling. */
+  readonly written?: WrittenValue | undefined;
   /** The more specific detector wins a tie (lower first). */
   readonly rank: number;
 }
@@ -46,7 +49,9 @@ function replacementOf(
       return { text: token, token };
     }
     case PiiActionKind.MaskPart:
-      return { text: partReplaced(value, finding.action.part) };
+      return {
+        text: writtenAs(partReplaced(value, finding.action.part), finding.written?.depth ?? 0),
+      };
     case PiiActionKind.Mask:
     case PiiActionKind.Block:
       return { text: kindPlaceholder(finding.label) };
@@ -68,7 +73,7 @@ export function maskedText(
   const blocked = findings.filter((item) => item.action.kind === PiiActionKind.Block);
   let masked = text;
   for (const finding of [...findings].sort((first, second) => second.start - first.start)) {
-    const value = text.slice(finding.start, finding.end);
+    const value = finding.written?.value ?? text.slice(finding.start, finding.end);
     const replacement = replacementOf(finding, value, all, isPlaceholder);
     if (replacement.token !== undefined) {
       tokens[replacement.token] = value;

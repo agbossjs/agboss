@@ -7,6 +7,7 @@ import { findFormatRanges } from "./detectors/find.js";
 import { MODEL_ONLY_KINDS, type PiiKind } from "./kinds.js";
 import { checkedMatches, plainMatchesOf } from "./match-bound.js";
 import type { PiiFinding } from "./masking.js";
+import type { WrittenValue } from "./written-text.js";
 import { kindActionsOf } from "./policy-rules.js";
 import {
   DEFAULT_PII_DETECTOR_TIMEOUT,
@@ -38,6 +39,8 @@ export enum DetectionMode {
  * place is never let through (#1301).
  */
 export interface ModelFoundRange extends PiiMatch {
+  /** The value itself, when the text writes it with escapes. */
+  readonly written?: WrittenValue;
   readonly kind?: PiiKind | undefined;
 }
 
@@ -213,9 +216,9 @@ function declarativeFindingOf(
   range: ModelFoundRange & { readonly rank?: number },
   { meta, actions, key, previousKey }: DeclarativeFinding,
 ): PiiFinding {
-  const { start, end, kind } = range;
+  const { start, end, kind, written } = range;
   const rank = range.rank ?? 99;
-  const keys = { policy: meta.name, key, ...previousOf(previousKey), rank };
+  const keys = { policy: meta.name, key, ...previousOf(previousKey), rank, written };
   if (kind === undefined)
     return { start, end, label: UNKNOWN_KIND_LABEL, action: UNKNOWN_KIND_ACTION, ...keys };
   // a kind the policy names none of (the model's answer beyond what it was asked): masked

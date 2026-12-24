@@ -353,6 +353,12 @@ cannot tell a word from a weak password: `"password": "required"` in a schema's 
 `block` rule refuses it; `"password": { … }`, a number and an empty string stay. An object's own field named `password` is no text: mark such
 a field `sensitive`.
 
+Not found: a card right after another group of four digits (`order 1234 4111 1111 1111 1111`, `Exp 2027 4111 …`) — trying each group in turn
+would take one run of digits in ten for a card, so put a word or a sign between them (`Exp 2027, card 4111 …`); a value whose own letters
+are written as codes (`\u0040` for `@`, `%40`, `&#64;`); and one right after a line break whose backslash is itself a code (`\u005cn`). A value
+known by itself — a `sensitive` one, one a detection model names — has no such limits in JSON: it is looked for in what the text reads as
+when its escapes are undone.
+
 | Group (`PiiGroup`) | Kinds (`PiiKind`)                                                                               |
 | ------------------ | ----------------------------------------------------------------------------------------------- |
 | `Contact`          | `Email`, `Phone`, `StreetAddress`\*, `PostalCode`                                               |
@@ -368,7 +374,8 @@ prefixes, IPv4 octets, coordinate ranges, SWIFT country codes. The kinds marked 
 in free text only the policy's `model` (a chat model; its calls are `pii:<policy>` in the spend, every
 model checked against the providers' `serves`) finds them, and a rule naming one without it is
 `[pii.kind-needs-model]`. A detection answer that is not the JSON asked for fails closed
-(`PiiError.DetectionFailed`, `pii.detection-failed`): nothing goes to the model unmasked.
+(`PiiError.DetectionFailed`, `pii.detection-failed`): nothing goes to the model unmasked. So does a value the model names that the text does
+not hold, whatever its escapes, whitespace and letter size: the model found something, and nobody could say what stays in the text.
 
 ### Actions
 
@@ -530,7 +537,8 @@ the checkpoint) — branches merge it by key, and it survives a pause, a resume 
 `sensitive: PiiAction.…` on a DTO field applies one masking action to a field without a format of
 its own (`WorkflowStartTextDto.author` is `mask()`); on the identity fields of a
 `TenantContext` / `ExecutionContext` subclass the values are masked wherever they appear in what a
-model reads ([Context and authorization](Context-And-Authorization)). A channel shows a token or a
+model reads ([Context and authorization](Context-And-Authorization)), also written with the escapes of JSON — a line break, a quote, a
+backslash or an accented letter of the value, in JSON inside JSON too; its token stands for the value itself. A channel shows a token or a
 kind field as `<field-name>`.
 
 A `sensitive` field may be a number (`@Integer`, `@Float`) or a `bigint`: it is hidden everywhere the framework shows or sends it. No

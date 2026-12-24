@@ -17,6 +17,11 @@ issue: 1774
   however deep the JSON is in other strings; one cut off is masked to the end of the text. A word under that name (`"password": "required"`
   in a form's description) is masked too, and a `block` rule refuses it. A password with no quotes ends where the name comes again
   (`password=a,password=b` is two).
+- A `sensitive` value, or one a detection model names, that holds a line break, a quote, a backslash or an accented letter is found in JSON too,
+  where they are written as escapes, once or in JSON inside JSON, in a request, a log line and the stream; before, it went in clear.
+- **Breaking:** a value that a policy's detection model names and the text does not hold refuses the call with `PiiError.DetectionFailed`;
+  before, it was passed over. The letters' size, whitespace and escapes of the answer do not matter. Migration: a detection model that names
+  values of its own is no fit for the policy; take another one.
 - A `sensitive` field that holds a number or a `bigint` is hidden in events, spans, records, history, log lines and requests to a model.
   No detector reads numbers: store cards, identity numbers and phones as strings, or mark the numeric field `sensitive`.
 - A line the framework writes to the log waits for a detector that answers later, in the order of the lines and within the detector's
