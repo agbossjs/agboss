@@ -10,6 +10,9 @@ export function storageMigrationsShard() {
     mutate: [
       "src/infrastructure/sqlite/sqlite-schema-version.ts",
       "src/storage/sqlite-schema-standing.ts",
+      "src/storage/sqlite-migrate.ts",
+      "src/infrastructure/sqlite/sqlite-lease-wait.ts",
+      "src/infrastructure/sqlite/sqlite-old-leases.ts",
     ],
   };
 }

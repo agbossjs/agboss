@@ -31,6 +31,7 @@ import {
   type QueuedRootExecution,
   type QueuedRootsOfThread,
 } from "./root-execution-queue.repository.js";
+import { markedRootsErased } from "./in-memory-erase-marked.js";
 import { ROOT_EXECUTION_QUEUE_DATA_MAP } from "./service-data-maps.js";
 import type { ChildExecutionQueueWatch } from "./child-queue-results.js";
 
@@ -193,7 +194,7 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
   }
 
   deleteExpiredBefore(cutoff: Date): Promise<number> {
-    return stepOf(() => expiredDroppedIn(this.database, cutoff));
+    return stepOf(() => markedRootsErased(this.database) + expiredDroppedIn(this.database, cutoff));
   }
 
   countByStatus(): Promise<RootExecutionQueueCounts> {

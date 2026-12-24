@@ -2,7 +2,7 @@ import { forgetting } from "./builds-forget.js";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import type { BuildDrift, BuildRegistration, BuildStore, LiveBuild } from "./build-types.js";
-import { buildExecutionMethods } from "./builds-executions.js";
+import { buildExecutionMethods, type QueuedSnapshots } from "./builds-executions.js";
 import { BuildRow, buildOf, inTransaction, refOf } from "./builds-rows.js";
 import type { ErasedWriteGuard } from "./types.js";
 
@@ -186,13 +186,14 @@ function liveness(
 export function buildMethods(
   db: DatabaseSync,
   now: () => Date,
+  queued: QueuedSnapshots,
   refuseErased: ErasedWriteGuard,
 ): BuildStore {
   return {
     ...registrations(db, now),
     ...ranks(db),
     ...liveness(db),
-    ...buildExecutionMethods(db, refuseErased),
+    ...buildExecutionMethods(db, queued, refuseErased),
     ...forgetting(db),
   };
 }

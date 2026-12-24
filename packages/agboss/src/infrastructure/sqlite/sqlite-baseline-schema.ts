@@ -62,9 +62,9 @@ const BASELINE_DDL: readonly string[] = [
   ROOT_QUEUE_SCHEMA,
   EXECUTION_HISTORY_SCHEMA,
   EXECUTION_TREE_SCHEMA,
-  // #1613: pure additions, so a 0.1.3 file opens with no stamp change (online-safe, #1617)
+  // #1613: under the stamp of #1614 and stop-required with it: 0.1.3 would leave these rows behind an erasure (ADR-0044)
   EXECUTION_STREAM_SCHEMA,
-  // #1615: pure additions too
+  // #1615: under the same stamp: no released build knows these tables
   SCHEDULES_SCHEMA,
   MESH_REQUESTS_SCHEMA,
   RATE_LIMIT_SLOTS_SCHEMA,
@@ -76,26 +76,32 @@ const BASELINE_DDL: readonly string[] = [
   BASELINE_ACTOR_TRIGGERS,
 ];
 
+/** Each column a later release added to a baseline table. */
+const ADDED_COLUMNS: readonly (readonly [table: string, column: string, type: string])[] = [
+  ["agboss_tree_fences", "pending_steer", "TEXT"],
+  // #1689: the trees' ends, under the stamp 111 — an older build refuses the file rather than ignore them
+  ["agboss_tree_fences", "lease_ended_at", "INTEGER"],
+  // #1689 review: a collected tree's last token and its collected fence row, on its id's row (never removed)
+  ["execution_ids", "ended_token", "INTEGER"],
+  ["execution_ids", "fence_collected", "INTEGER"],
+  // #1689: the codec id of a queued payload, in the clear beside the sealed bytes
+  ["root_execution_queue", "payload_codec", "TEXT"],
+];
+
+const hasColumn = (database: DatabaseSync, table: string, column: string): boolean =>
+  database
+    .prepare(`PRAGMA table_info(${table})`)
+    .all()
+    .some((row) => row.name === column);
+
 /**
- * Each column a later release added to a baseline table that the file's table lacks, added: keyed by
- * `PRAGMA table_info`, never by the stamp (#1529: `pending_steer` of a 0.1.2 file).
+ * Each column of `ADDED_COLUMNS` that the file's table lacks, added: keyed by `PRAGMA table_info`, never by the stamp
+ * (#1529: `pending_steer` of a 0.1.2 file).
  */
 function addedColumns(database: DatabaseSync): void {
-  const added: readonly (readonly [table: string, column: string, type: string])[] = [
-    ["agboss_tree_fences", "pending_steer", "TEXT"],
-    // #1689: the trees' ends, under the stamp 111 — an older build refuses the file rather than ignore them
-    ["agboss_tree_fences", "lease_ended_at", "INTEGER"],
-    // #1689 review: a collected tree's last token and its collected fence row, on its id's row (never removed)
-    ["execution_ids", "ended_token", "INTEGER"],
-    ["execution_ids", "fence_collected", "INTEGER"],
-    // #1689: the codec id of a queued payload, in the clear beside the sealed bytes
-    ["root_execution_queue", "payload_codec", "TEXT"],
-  ];
-  for (const [table, column, type] of added) {
-    const columns = database.prepare(`PRAGMA table_info(${table})`).all();
-    if (!columns.some((row) => row.name === column))
+  for (const [table, column, type] of ADDED_COLUMNS)
+    if (!hasColumn(database, table, column))
       database.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
-  }
   database.exec(EXECUTION_LEASES_ENDED_INDEX);
   // the GC of fence rows reads its candidates in the order of their lease's end (#1689): after the column exists
   database.exec(`CREATE INDEX IF NOT EXISTS agboss_tree_fences_lease_ended
@@ -164,3 +170,20 @@ export const BASELINE_TABLES: readonly string[] = [
   "root_execution_queue",
   "thread_status_transitions",
 ];
+
+/**
+ * Whether the file has every table and column of the baseline. A stamp alone does not say it: the stamp is written first, in a
+ * transaction of its own, so a process killed between the two leaves a stamped file without them; the next open adds them.
+ */
+export function hasWholeBaseline(database: DatabaseSync): boolean {
+  const tables = new Set(
+    database
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+      .all()
+      .map((row) => row.name),
+  );
+  return (
+    BASELINE_TABLES.every((table) => tables.has(table)) &&
+    ADDED_COLUMNS.every(([table, column]) => hasColumn(database, table, column))
+  );
+}
