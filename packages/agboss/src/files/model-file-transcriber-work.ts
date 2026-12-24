@@ -1,7 +1,13 @@
-import { HumanMessage, SystemMessage } from "../langchain-adapter/messages.js";
+import { HumanMessage, SystemMessage, type AIMessage } from "../langchain-adapter/messages.js";
 import type { ModelBinding } from "../llm/registry.js";
 import { contentOf, type ModelBlobPart } from "../models/content.js";
-import { FinishReason, unfinishedReasonOf } from "../models/finish-reason.js";
+import {
+  FinishReason,
+  saysWhyItStopped,
+  stopWordOf,
+  unfinishedReasonOf,
+} from "../models/finish-reason.js";
+import { SILENT_LOG, type FrameworkLog } from "../infrastructure/logger.js";
 import type { FileContent } from "./file-bytes.js";
 import type { TranscribeOptions, TranscriptionResult } from "./file-transcriber.js";
 import { answeredUsageOf, reportedCall, reportToFrame } from "../finops/charged-call.js";
@@ -22,6 +28,14 @@ const INCOMPLETE: Readonly<Record<NonNullable<ReturnType<typeof unfinishedReason
   [FinishReason.Stop]: "the model stopped",
   unknown: "the model stopped for a reason the framework does not know",
 };
+
+export const NO_REASON_CODE = "files.transcription-end-unknown";
+
+/** Why the text is not whole; for a reason the framework does not know, the provider's own word too. */
+function incompleteOf(unfinished: keyof typeof INCOMPLETE, response: AIMessage): string {
+  const word = unfinished === "unknown" ? stopWordOf(response) : undefined;
+  return word === undefined ? INCOMPLETE[unfinished] : `${INCOMPLETE[unfinished]}: ${word}`;
+}
 
 /** The file as the one part its model reads: an image, a PDF, an audio or a video. */
 function partOf(file: FileContent): ModelBlobPart {
@@ -45,6 +59,7 @@ export async function transcribed(
   binding: ModelBinding,
   file: FileContent,
   options: TranscribeOptions,
+  log: FrameworkLog = SILENT_LOG,
 ): Promise<TranscriptionResult> {
   const messages = [
     new SystemMessage(TRANSCRIBER_SYSTEM),
@@ -56,9 +71,14 @@ export async function transcribed(
     binding.model.invoke(messages, { signal: options.signal, callbacks }),
   );
   const unfinished = unfinishedReasonOf(response);
+  if (!saysWhyItStopped(response))
+    log.warn(
+      NO_REASON_CODE,
+      `${settings.model}: its provider gave no reason for the end of a transcription — taken as whole, a cut one would not be noticed`,
+    );
   return {
     text: response.text,
-    ...(unfinished === undefined ? {} : { incomplete: INCOMPLETE[unfinished] }),
+    ...(unfinished === undefined ? {} : { incomplete: incompleteOf(unfinished, response) }),
     usage: answeredUsageOf({ caller, settings, sink: reportToFrame }, response),
   };
 }

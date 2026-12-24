@@ -32,13 +32,24 @@ export const transcriptKeyOf = (
   `${content.sha256}:${runtime.transcriberKey()}:${String(runtime.settings.transcriptionMaxTokens ?? "inherited")}:${policyHash}`;
 
 /** What one file in one view gave; what it cost is counted by the batch as it is made (`tallySpend`). */
-interface ViewResult {
+export interface ViewResult {
   readonly pieces: readonly FilePiece[];
-  readonly viewed: FileContent;
+  /** The file as the model saw it; none when only its descriptor is shown. */
+  readonly viewed?: FileContent;
   /** What was newly made for the cache (a masked text, a redacted copy), and the key it is kept under. */
   readonly made?: MadeEntry;
   readonly tokens: PiiTokenMap;
 }
+
+/** Whether showing the file in `view` calls the transcriber: no text of its own, none made in this execution. */
+export const needsTranscriber = (
+  { runtime, mask, cache }: Pick<FileBatch, "runtime" | "mask" | "cache">,
+  content: FileContent,
+  view: FileView,
+): boolean =>
+  view === FileView.Transcription &&
+  ownTranscriptOf(content) === undefined &&
+  cache[transcriptKeyOf(runtime, content, mask?.policyHash ?? "")] === undefined;
 
 /** A transcription as a file: the masked text, `text/plain`. */
 function transcriptFile(content: FileContent, text: string): FileContent {

@@ -11,6 +11,7 @@ import { transcribed } from "../../src/files/model-file-transcriber-work.js";
 import { FileSource, FileView, ModelFiles } from "../../src/files/model-files.js";
 import { Injectable } from "../../src/index.js";
 import { InMemoryCostLedgerRepository } from "../../src/infrastructure/cost-ledger.repository.js";
+import { SILENT_LOG } from "../../src/infrastructure/logger.js";
 import { AIMessage } from "../../src/langchain-adapter/messages.js";
 import { FakeListChatModel } from "../../src/langchain-adapter/testing.js";
 import { callTool, replyWith, testWith } from "../../src/testing/index.js";
@@ -111,7 +112,10 @@ describe("#899: the built-in transcriber says when its model did not finish", ()
       Promise.resolve(new AIMessage({ content: "TEXT", response_metadata }) as never);
     const file = { mediaType: "image/png", bytes: PNG_BYTES, sha256: sha256Of(PNG_BYTES) };
     const options = { signal: new AbortController().signal, tenantId: "t" };
-    return (await transcribed({ model, settings }, file, options)).incomplete;
+    const warnings: string[] = [];
+    const log = { ...SILENT_LOG, warn: (code: string) => void warnings.push(code) };
+    const { incomplete } = await transcribed({ model, settings }, file, options, log);
+    return { incomplete, warnings };
   };
 
   it.each([
@@ -120,13 +124,29 @@ describe("#899: the built-in transcriber says when its model did not finish", ()
     [{ finish_reason: "tool_calls" }, "call a tool"],
     [{ stop_reason: "pause_turn" }, "does not know"],
   ])("%j", async (metadata, said) => {
-    expect(await incompleteAfter(metadata)).toContain(said);
+    const { incomplete, warnings } = await incompleteAfter(metadata);
+    expect(incomplete).toContain(said);
+    expect(warnings).toEqual([]);
   });
 
-  it.each([[{ finish_reason: "stop" }], [{ finish_reason: "end_turn" }], [{}]])(
+  it.each([[{ finish_reason: "stop" }], [{ finish_reason: "end_turn" }]])(
     "%j is whole",
     async (metadata) => {
-      expect(await incompleteAfter(metadata)).toBeUndefined();
+      expect(await incompleteAfter(metadata)).toEqual({ incomplete: undefined, warnings: [] });
     },
   );
+
+  it("takes a text with no reason as whole, and says so in the log", async () => {
+    expect(await incompleteAfter({})).toEqual({
+      incomplete: undefined,
+      warnings: ["files.transcription-end-unknown"],
+    });
+  });
+
+  it("names the provider's own word when it is one, never a text", async () => {
+    const word = await incompleteAfter({ stop_reason: "pause_turn" });
+    expect(word.incomplete).toMatch(/does not know: pause_turn$/u);
+    const text = await incompleteAfter({ finish_reason: "the card is 4111 1111" });
+    expect(text.incomplete).toMatch(/does not know$/u);
+  });
 });

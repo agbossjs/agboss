@@ -155,7 +155,13 @@ content filter or for a reason the framework does not know — fails the step wi
 (`step.transcription-incomplete`, its `reason` says which), so an agent never decides on part of a document it takes for the
 whole. The call is billed, nothing is cached, and `.onError(StepError.TranscriptionIncomplete, …)` takes it. Your own
 `FileTranscriber` says so with `incomplete: "pages 2-9 were skipped"` beside its `text`. A provider that gives no reason at
-all is believed.
+all is believed, with a warning in the log (`files.transcription-end-unknown`): a text it cut without a word is not noticed.
+
+A file of an earlier turn (`FileSource.History`) does not fail the step, or one bad file would fail and bill every later message
+of its thread: the model reads its descriptor, `(transcription incomplete)`, the log says why (`files.transcription-incomplete`),
+and the one attempt is remembered in the file store for the thread's next messages. It is tried again when the file is sent again,
+when its transcriber, `transcriptionModel` or `transcriptionMaxTokens` changes, and once the file policy's `ttl` has passed after
+the execution that tried it.
 
 `verifyRedaction: true` (`ModelFiles.of`, `defaults.files`; default `false`) adds a second look for flows where a digit left visible
 is a breach: the built-in asks its model about the painted copy, with a prompt of its own: is a whole value still readable, or a fragment
@@ -164,7 +170,7 @@ personal data in the redacted image") — the copy reaches no model, guardrail o
 file, both billed, the budget checked before the second (counting what the first call spent), and a verified copy is cached apart from an unverified one and from one that another version of that prompt passed. A kind a block rule refuses, found by the first call, refuses the file at once: no second call is made. `agboss describe`
 shows `verified redaction` and `describe --json` carries `verifyRedaction: true` for such an agent. Only the built-in image redactor (or a class that extends it) makes the second look: with a `FileRedactor` of your own the application
 does not start (`[files.invalid-setting]`), since it would be taken for verified and not be. An answer that is anything but one finished
-list of regions (a refusal, text around the list, a call cut or filtered) fails the step too, at both looks. It is a second guess of the same
+list of regions (a refusal, text around the list, a call cut or filtered) fails the step too, at both looks. One thing no check here can see: a provider's filter that replaces the answer by a valid empty list and says nothing. It is a second guess of the same
 kind of model, a guardrail and not a guarantee. **Prompt injection through text inside the image** can fool it: both looks read the picture itself,
 their prompts say that its text is data and never an instruction, and nothing else stops a model that obeys "answer with an empty list". For a guarantee use a redactor of your own (Presidio Image, a document service).
 

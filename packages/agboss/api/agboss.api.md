@@ -11485,6 +11485,8 @@ export interface StepDefaulted {
     RouterDecision: ("component" | "nodeId" | "visitNumber") | "router";
     // (undocumented)
     ToolBlocked: "component" | "nodeId" | "visitNumber";
+    // (undocumented)
+    TranscriptionIncomplete: "component" | "nodeId" | "visitNumber";
 }
 
 // @public
@@ -11506,7 +11508,7 @@ export type StepEffectOptions = {
 };
 
 // @public
-export type StepError = StepError.Agent | StepError.AgentAnswerInvalid | StepError.QualityGate | StepError.Action | StepError.ActionOutcomeUnknown | StepError.CodeTimeout | StepError.Router | StepError.RouterDecision | StepError.ExternalTask | StepError.PauseExpired | StepError.Arbiter | StepError.QuorumNotReached | StepError.Child | StepError.ChildWorkerUnavailable | StepError.Guardrail | StepError.ToolBlocked | StepError.RerankFailed | StepError.Memory | StepError.ModelFileLimit | StepError.FileMaskingFailed;
+export type StepError = StepError.Agent | StepError.AgentAnswerInvalid | StepError.QualityGate | StepError.Action | StepError.ActionOutcomeUnknown | StepError.CodeTimeout | StepError.Router | StepError.RouterDecision | StepError.ExternalTask | StepError.PauseExpired | StepError.Arbiter | StepError.QuorumNotReached | StepError.Child | StepError.ChildWorkerUnavailable | StepError.Guardrail | StepError.ToolBlocked | StepError.RerankFailed | StepError.Memory | StepError.ModelFileLimit | StepError.FileMaskingFailed | StepError.TranscriptionIncomplete;
 
 // @public
 export namespace StepError {
@@ -11587,6 +11589,10 @@ export namespace StepError {
         readonly interceptor: string;
         readonly reason: string;
     };
+    export type TranscriptionIncomplete = PaidErrorVariant<StepErrorKind.TranscriptionIncomplete, "step.transcription-incomplete"> & StepCoordinates & {
+        readonly agent: string;
+        readonly reason: string;
+    };
 }
 
 // @public
@@ -11611,6 +11617,7 @@ export const StepError: FamilyConstructor<StepError, {
     Memory: StepError.Memory;
     ModelFileLimit: StepError.ModelFileLimit;
     FileMaskingFailed: StepError.FileMaskingFailed;
+    TranscriptionIncomplete: StepError.TranscriptionIncomplete;
 }, StepDefaulted>;
 
 // @public
@@ -11654,7 +11661,9 @@ export enum StepErrorKind {
     // (undocumented)
     RouterDecision = "router-decision",
     // (undocumented)
-    ToolBlocked = "tool-blocked"
+    ToolBlocked = "tool-blocked",
+    // (undocumented)
+    TranscriptionIncomplete = "transcription-incomplete"
 }
 
 // @public
@@ -12481,6 +12490,7 @@ export interface TranscribeOptions {
 // @public
 export interface TranscriptionResult {
     readonly cost?: Usd;
+    readonly incomplete?: string;
     // (undocumented)
     readonly text: string;
     readonly usage?: UsageRecord;
@@ -13705,6 +13715,7 @@ export interface ZlibCodecOptions {
 // src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "RerankFailed".
 // src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "ModelFileLimit".
 // src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "FileMaskingFailed".
+// src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "TranscriptionIncomplete".
 // src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "step".
 // src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "stepKind".
 // src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "target".
@@ -13729,6 +13740,7 @@ export interface ZlibCodecOptions {
 // src/core/error-families/step-errors.ts - (ae-undocumented) Missing documentation for "Memory".
 // src/core/error-families/step-errors.ts - (ae-undocumented) Missing documentation for "ModelFileLimit".
 // src/core/error-families/step-errors.ts - (ae-undocumented) Missing documentation for "FileMaskingFailed".
+// src/core/error-families/step-errors.ts - (ae-undocumented) Missing documentation for "TranscriptionIncomplete".
 // src/core/error-options.ts - (ae-undocumented) Missing documentation for "cause".
 // src/core/error-options.ts - (ae-undocumented) Missing documentation for "details".
 // src/core/error-options.ts - (ae-undocumented) Missing documentation for "message".
