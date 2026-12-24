@@ -89,11 +89,11 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
 
 - **What you see.** Two effects:
   - After `app.pause` or `app.stop`, a child workflow that waits in the queue still starts, and one that is at work can start further steps. It can
-    make a payment while its run is paused or stopped.
+    make a payment while its run is paused or stopped. After a pause in the `Immediate` mode, a step can start again and again.
   - `app.stop` promises that nothing is undone. With such a child it can run undo steps, so a payment is refunded that nobody asked to
     refund. The run can also end `failed` instead of `stopped`.
-- **Who is affected.** Runs with a child workflow on `AnyWorker`, `OtherWorker` or `IsolatedWorker`. This was shown on a later version; the code in question
-  is the same in 0.1.1 to 0.1.3.
+- **Who is affected.** Runs with a child workflow on `AnyWorker`, `OtherWorker` or `IsolatedWorker`. The unwanted undo
+  after a stop was shown on a later version; the code in question is the same in 0.1.1 to 0.1.3.
 - **Until 0.1.4.** When the work must end, use `app.cancel`. A child that is claimed after the cancel starts no step. **A cancel runs
   the undo steps**, so use it only if refunds are acceptable. A child at work can take up to 10 seconds to see the cancel, and its next step can start in this
   time. A call through `Idempotency` is then refused, a plain outside call is not. So make outside calls through `Idempotency`. See also
