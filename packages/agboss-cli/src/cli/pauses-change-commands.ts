@@ -13,6 +13,10 @@ export const CALLER: readonly OptionSpec[] = [
     'who answers a channel\'s pause: an id, or {"id":"…","orgId":"…"} JSON',
   ),
   ORG,
+  flag(
+    "any-assignee",
+    "act on a pause assigned to someone else, as the operator --answered-by names",
+  ),
 ];
 
 const CONFIRM: readonly OptionSpec[] = [
@@ -37,7 +41,7 @@ export const PAUSE_CHANGE_COMMANDS: Readonly<Record<string, LeafCommandSpec>> = 
     summary:
       "move an open pause to other assignees, another channel or another target, by name; its chain of custody keeps who, when and why",
     usage:
-      "agboss pauses reassign <pauseId> [--assignee <id>…] [--release] [--target <name>] [--channel <name>] [--timeout <duration>] [--reason <text>] (--dry-run | --yes) [--answered-by <actor> | --owner <ownerId>] [--tenant <id>] [--profile <list>] [--application <path>]",
+      "agboss pauses reassign <pauseId> [--assignee <id>…] [--release] [--target <name>] [--channel <name>] [--timeout <duration>] [--reason <text>] (--dry-run | --yes) [--answered-by <actor> [--any-assignee] | --owner <ownerId>] [--tenant <id>] [--profile <list>] [--application <path>]",
     positionals: "<pauseId>",
     options: [
       text(
@@ -91,7 +95,7 @@ export const PAUSE_CHANGE_COMMANDS: Readonly<Record<string, LeafCommandSpec>> = 
     category: "Runtime & Operations",
     summary: "give an open pause a new deadline (--timeout) or take its deadline away (--clear)",
     usage:
-      "agboss pauses timeout <pauseId> (--timeout <duration> | --clear) [--reason <text>] (--dry-run | --yes) [--answered-by <actor> | --owner <ownerId>] [--tenant <id>] [--profile <list>] [--application <path>]",
+      "agboss pauses timeout <pauseId> (--timeout <duration> | --clear) [--reason <text>] (--dry-run | --yes) [--answered-by <actor> [--any-assignee] | --owner <ownerId>] [--tenant <id>] [--profile <list>] [--application <path>]",
     positionals: "<pauseId>",
     options: [
       text(

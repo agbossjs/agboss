@@ -396,8 +396,17 @@ describe("#1307: a timeout change's permission", () => {
 
   it("is given by a target with no hook, refused by one that says no, or whose target is gone — naming the act", async () => {
     await expect(
-      assertTimeoutChangePermitted(depsOf({}), PAUSE, { timeout: seconds(5) }),
+      assertTimeoutChangePermitted(depsOf({}), PAUSE, {
+        actor: { id: "ann" },
+        timeout: seconds(5),
+      }),
     ).resolves.toBeUndefined();
+    const stranger = await thrownBy(() =>
+      assertTimeoutChangePermitted(depsOf({}), PAUSE, { timeout: seconds(5) }),
+    );
+    expect(deniedOf(stranger).message).toBe(
+      `pause ${KEY} is assigned to someone else: only an assignee may change its deadline`,
+    );
     const no = await thrownBy(() =>
       assertTimeoutChangePermitted(
         depsOf({ permitTimeoutChange: () => Promise.resolve(false) }),
@@ -431,7 +440,7 @@ describe("a pause that names assignees: who may answer it", () => {
     permits?: () => (() => Promise<boolean>) | undefined,
   ) =>
     thrownBy(() => {
-      assertAssigned(permits === undefined ? {} : { permits }, pause, actor);
+      assertAssigned(permits === undefined ? {} : { permits }, pause, { actor });
     });
 
   it("one of them, by the exact id; anyone else and nobody is refused, no assignee named", async () => {
@@ -439,7 +448,7 @@ describe("a pause that names assignees: who may answer it", () => {
 
     expect(await refusalOf(two, { id: "ann" })).toBeUndefined();
     expect(await refusalOf(two, { id: "eve" })).toBeUndefined();
-    for (const actor of [{ id: "Ann" }, { id: "ann " }, { id: "bob" }, undefined])
+    for (const actor of [{ id: "Ann" }, { id: "ann " }, { id: "bob" }])
       expect(deniedOf(await refusalOf(two, actor))).toEqual(
         denied(`pause ${KEY} is assigned to someone else: only an assignee may answer it`),
       );

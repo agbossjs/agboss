@@ -1,7 +1,6 @@
 import { ComponentKind } from "../flow/runtime/records.js";
-import type { CodeBound } from "../infrastructure/code-timeout.js";
+import { codeBoundOf, permittedAsk } from "./permitted-ask.js";
 import { hookOf, selectOf } from "./pause-code.js";
-import type { Milliseconds } from "../units/index.js";
 import { channelsOf, checkChannels } from "../channels/channel-rules.js";
 import { channelSelectorOf } from "../channels/channel-selector.js";
 import { pauseCalendarOf } from "../calendar/calendar-source.js";
@@ -153,10 +152,7 @@ function pauseTargetOfClass(
   const container = containerFor(bundle, services);
   const holder = instanceOf(cls, container);
   const [selector] = selectorsOf(cls, modules);
-  const bound: CodeBound = {
-    timeout: bundle.defaults.actions?.timeout as Milliseconds | undefined,
-    clock: services.clock,
-  };
+  const bound = codeBoundOf(bundle, services);
   const select =
     selector === undefined ? undefined : selectOf(selector, (one) => container.get(one), bound);
   // a profile's deadline and reminder (`toolApprovals` / `externalTasks`) over the target's own
@@ -196,7 +192,8 @@ export function channelPartsOf(
       new Map(
         targets.map((cls) => {
           const target = pauseTargetOfClass(cls, bundle, services, modules);
-          return [target.name, target];
+          const bound = codeBoundOf(bundle, services);
+          return [target.name, permittedAsk(target, tools.askMissingInput, bound)];
         }),
       ),
   };

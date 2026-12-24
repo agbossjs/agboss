@@ -595,7 +595,7 @@ describe("a reassignment applies only to the pause the permit saw (#1307)", () =
       .catch((error: unknown) => error);
     await until(() => told.permitCalls === 1);
 
-    await app.setPauseTimeout({ pauseId, timeout: hours(30) }, operator);
+    await app.setPauseTimeout({ pauseId, timeout: hours(30) }, { actor: { id: "on-duty-1" } });
     release(true);
 
     expect(await held).toBeInstanceOf(PauseError.UpdateContended);

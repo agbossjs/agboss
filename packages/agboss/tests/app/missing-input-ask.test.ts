@@ -133,7 +133,7 @@ describe("#1571: the channel's poll answers the ask", () => {
     recoverApp,
   }) => {
     const { restarted, executionId } = await askedAtPayer(file.path, app, recoverApp);
-    asked.pollOutcome = () => ChannelOutcome.decided(ANSWER);
+    asked.pollOutcome = () => ChannelOutcome.decided(ANSWER, BY_DESK);
 
     await restarted.ready();
     await clock.advance(span(minutes(2), seconds(10)));
@@ -143,6 +143,26 @@ describe("#1571: the channel's poll answers the ask", () => {
     const [ask] = await askPausesOf(restarted, executionId);
     expect(ask?.resolution).toBe(PauseResolution.DecidedOnPoll);
     expect(asked.sent).toHaveLength(1);
+  });
+
+  test("a poll that decides and names nobody answers no ask that is assigned: it waits on", async ({
+    app,
+    clock,
+    recoverApp,
+  }) => {
+    const { restarted, executionId } = await askedAtPayer(file.path, app, recoverApp);
+    asked.pollOutcome = () => ChannelOutcome.decided(ANSWER);
+
+    await restarted.ready();
+    await clock.advance(span(minutes(2), seconds(10)));
+    await until(() => asked.polled === 1);
+    await clock.advance(span(minutes(2), seconds(10)));
+    await until(() => asked.polled === 2);
+
+    expect(asked.paid).toEqual([]);
+    const [ask] = await askPausesOf(restarted, executionId);
+    expect(ask?.status).toBe(PauseStatus.Pending);
+    expect(ask?.answer).toBeUndefined();
   });
 });
 

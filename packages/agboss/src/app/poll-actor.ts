@@ -1,5 +1,6 @@
 import { PauseError } from "../core/error-families/pause-errors.js";
 import { KEY_TEXT_RULE_TEXT, keyTextRuleOf } from "../core/key-text-rule.js";
+import { isPersonRefused, isReplyRefused } from "./answer-verdict.js";
 import type { PauseActor } from "../channels/pause-contexts.js";
 import { pauseKeyOf, type PauseRecord } from "../infrastructure/pause-record.js";
 import { PauseRespondent } from "../pause/respondent.js";
@@ -61,6 +62,9 @@ export function polledActorOf(pause: PauseRecord, outcome: object): PauseActor |
   return orgId === undefined ? { id } : { id, orgId };
 }
 
-/** Whether a poll's answer was refused (who answered, or what the reply said): told as `pause.poll-rejected`, the pause left pending. */
+/**
+ * Whether a poll's answer was refused (who answered, or what the reply said): told as `pause.poll-rejected`, the pause left
+ * pending, its candidate not asked about again. A check that failed (a hook, an interpreter's service) refused nothing.
+ */
 export const isPollRejection = (error: unknown): boolean =>
-  error instanceof PauseError.PermissionDenied || error instanceof PauseError.UninterpretableReply;
+  isPersonRefused(error) || isReplyRefused(error);

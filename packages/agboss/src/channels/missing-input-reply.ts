@@ -1,11 +1,18 @@
 import { ValidationError } from "../core/error-families/effect-errors.js";
 import type { FieldSpec } from "../dto/types.js";
-import { scalarAnswerOf, type MissingInputField } from "./missing-input-format.js";
+import {
+  kindText,
+  scalarAnswerOf,
+  takesAnyText,
+  type MissingInputField,
+} from "./missing-input-format.js";
+import { exactJsonOf, exactNumberOf, isGrouped } from "./spelled-reply.js";
 
 /**
  * A free-text reply to the ask for missing inputs read without a model: the JSON object the ask is answered with, or the
  * plain value when one plain value is all it waits for. The text is taken literally — nothing in it is guessed — and the
- * answer it gives is validated like a typed decision.
+ * answer it gives is validated like a typed decision. A field that takes any text cannot refuse a question or a "wait", so its
+ * value is one the person says it is: `field: value`.
  */
 
 /** What the text gave: the validated answer, or why it is none. */
@@ -18,12 +25,9 @@ const unread = (cause: unknown): PlainReading => ({ kind: "unread", cause });
 const INTEGER = /^[+-]?\d+$/u;
 const DECIMAL = /^[+-]?\d+(?:\.\d+)?$/u;
 
-/** The number the whole text spells; the text itself when it spells none, which its DTO refuses. */
-function numberOf(text: string, spelling: RegExp): unknown {
-  const value = Number(text);
-  // past the safe range the number is no longer what the person wrote
-  return spelling.test(text) && Math.abs(value) <= Number.MAX_SAFE_INTEGER ? value : text;
-}
+/** The number the whole text spells; the text itself when it spells none exactly, which its DTO refuses. */
+const numberOf = (text: string, spelling: RegExp): unknown =>
+  spelling.test(text) ? (exactNumberOf(text) ?? text) : text;
 
 /** A plain text as the value of a field of this kind: a number, `true` / `false`, or the text itself. */
 function scalarOf(spec: FieldSpec, text: string): unknown {
@@ -36,17 +40,31 @@ function scalarOf(spec: FieldSpec, text: string): unknown {
       const word = text.toLowerCase();
       return word === "true" ? true : word === "false" ? false : text;
     }
+    case "decimal-string":
+      if (isGrouped(text)) throw new SyntaxError("the number can be read in two ways");
+      return text;
     default:
       return text;
   }
 }
 
-/** The answer the text spells, before validation; a `SyntaxError` for a text that is no JSON where JSON is needed. */
+/** What follows `field:` in the reply; a `SyntaxError` when it does not say so, or says only what the card showed. */
+function saidValueOf(spec: FieldSpec, text: string): string {
+  const label = `${spec.name}:`;
+  const value = text.startsWith(label) ? text.slice(label.length).trim() : "";
+  if (value === "" || value === kindText(spec.kind))
+    throw new SyntaxError(`the reply does not say what ${spec.name} is`);
+  return value;
+}
+
+/** The answer the text spells, before validation; a `SyntaxError` for a text that spells none, or two. */
 function answerIn(fields: readonly MissingInputField[], text: string): unknown {
   const scalar = scalarAnswerOf(fields);
   // a text that opens an object is meant as one: never taken as a plain text by accident
-  if (scalar === undefined || text.startsWith("{")) return JSON.parse(text) as unknown;
-  return { [scalar.field]: { [scalar.spec.name]: scalarOf(scalar.spec, text) } };
+  if (scalar === undefined || text.startsWith("{")) return exactJsonOf(text);
+  const { field, spec } = scalar;
+  const value = takesAnyText(spec) ? saidValueOf(spec, text) : scalarOf(spec, text);
+  return { [field]: { [spec.name]: value } };
 }
 
 /** `reply` read as the answer to the missing `fields`; `validate` has the last word. */

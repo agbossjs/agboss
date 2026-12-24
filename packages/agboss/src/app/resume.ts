@@ -29,7 +29,7 @@ import { pauseClosed } from "./pause-closed.js";
 import { recordedOnStore } from "./answer-write.js";
 import { actorOf } from "./pause-respondent.js";
 import type { PauseActor } from "../channels/pause-contexts.js";
-import { assertAssigned } from "./answer-assignee.js";
+import { anyAssigneeOf, assertAssigned, type ActingPerson } from "./answer-assignee.js";
 import { assertAnswerPermitted, isPersonsAnswer } from "./answer-permit.js";
 import type { InlineFiles } from "../files/inline-offload.js";
 import type { PermitAnswer } from "../channels/pause-contexts.js";
@@ -167,7 +167,9 @@ export async function recordAnswer(
   request: ResumeRequest,
   call: ResumeOptions,
 ): Promise<RecordedAnswer> {
-  return recordedAnswer(parts, pause, request, await actorOf(parts, pause, call));
+  const override = anyAssigneeOf("ResumeOptions", call);
+  const actor = await actorOf(parts, pause, call);
+  return recordedAnswer(parts, pause, request, { actor, ...override });
 }
 
 /** The answer a pause keeps: the decision, who gave it, a delegate channel's own mark (#1197), what it cost. */
@@ -207,7 +209,7 @@ export async function recordedAnswer(
   parts: AnswerParts,
   pause: PauseRecord,
   request: ResumeRequest,
-  actor: PauseActor | undefined,
+  by: ActingPerson,
   source: AnswerSource = PauseResolution.Replied,
   /** The token of the poll's claim: the record of a `DecidedOnPoll` answer applies only while it is the pause's. */
   claimToken?: string,
@@ -217,9 +219,11 @@ export async function recordedAnswer(
   const isDue = isDeadlineDue(pause.expiresAt, parts.clock.now());
   if (pause.status !== PauseStatus.Pending || isDue)
     throw await pauseClosed(parts.pauses, pause, parts.clock.now());
+  const { actor } = by;
   const isPersons = isPersonsAnswer(source, actor);
-  // who may answer an assigned pause, before the answer is read: a stranger's text reaches no interpreter (#1520)
-  if (isPersons) assertAssigned(parts, pause, actor);
+  // who may answer an assigned pause, before the answer is read: a stranger's text reaches no interpreter, and what a poll
+  // found with nobody's name is refused (#1520)
+  if (source !== PauseResolution.Decided) assertAssigned(parts, pause, by);
   const { read, run } = await decisionOf(parts, pause, answerGivenBy(request));
   // a person's answer is permitted by its target before anything is marked or recorded (#1307c) — a
   // poll's answer too when it names who gave it (#1520); a channel's own decision is the application's

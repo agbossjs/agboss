@@ -26,6 +26,7 @@ import { toldReassigned } from "./pause-change-events.js";
 import { assertPauseOpen } from "./pause-closed.js";
 import type { AnswerParts } from "./resume.js";
 import { actorOf, pauseOf } from "./resume.js";
+import { anyAssigneeOf } from "./answer-assignee.js";
 import { assertReassignPermitted } from "./answer-permit.js";
 import type { PauseTarget } from "../flow/runtime/pause-channel.js";
 import { namedClassesOf } from "./pause-reassign-names.js";
@@ -80,6 +81,7 @@ export const reassignPauseOf =
     parts.accepting();
     const tenantId = call.tenantId ?? DEFAULT_TENANT_ID;
     checkedCallers("PauseCallerOptions", { ...call, tenantId });
+    const { anyAssignee } = anyAssigneeOf("PauseCallerOptions", call);
     const request = checked(given);
     const pause = await pauseOf(parts.pauses, request, tenantId);
     await assertNotHeld(parts.leases, { tenantId, rootExecutionId: pause.rootExecutionId });
@@ -87,7 +89,7 @@ export const reassignPauseOf =
     await assertPauseOpen(parts, pause);
     const from = ownTargetOf(parts.deps, pause);
     assertNotInFirstSend(pause, from);
-    const plan = await permittedPlan(parts, { pause, request, actor }, from);
+    const plan = await permittedPlan(parts, { pause, request, actor, anyAssignee }, from);
     return appliedReassignment(parts, { pause, plan });
   };
 
@@ -138,6 +140,7 @@ async function permittedPlan(
     readonly pause: PauseRecord;
     readonly request: ReassignPauseRequest;
     readonly actor: PauseActor | undefined;
+    readonly anyAssignee?: true | undefined;
   },
   from: PauseTarget,
 ): Promise<ReassignPlan> {
@@ -149,6 +152,7 @@ async function permittedPlan(
   const reason = await maskedReason(parts.deps, pause, request.reason);
   const asked = {
     actor,
+    anyAssignee: call.anyAssignee,
     assignees: request.assignees,
     reason,
     toTarget: request.target,

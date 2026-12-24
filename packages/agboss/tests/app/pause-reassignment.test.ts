@@ -818,7 +818,7 @@ describe("#946 AC3: the deadline, and the races", () => {
 
       await app.reassignPause(
         { pauseId: second, channel: ExtendManagerChannel, assignees: ["deputy-2"] },
-        manager,
+        { actor: { id: "deputy-1" } },
       );
 
       const third = told.sent.find((ask) => ask.replaces?.pauseId === second);

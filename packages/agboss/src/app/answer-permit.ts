@@ -4,6 +4,7 @@ import { trailOf } from "../flow/runtime/pause-chain.js";
 import type { PauseTarget } from "../flow/runtime/pause.js";
 import { pauseKeyOf, PauseResolution, type PauseRecord } from "../infrastructure/pause-record.js";
 import { PauseError } from "../core/error-families/pause-errors.js";
+import { assertAssignedForAct } from "./answer-assignee.js";
 import type { AnswerParts } from "./resume.js";
 import { ownDepsOf } from "./own-deps.js";
 import { definedFields } from "../core/defined-fields.js";
@@ -113,6 +114,8 @@ export function assertAnswerPermitted(
 /** What a reassignment asks of `permitReassign`: where to, and why. */
 export interface ReassignAsk {
   readonly actor?: PauseActor | undefined;
+  /** The call's explicit override of the assignee rule. */
+  readonly anyAssignee?: boolean | undefined;
   readonly assignees?: readonly string[] | undefined;
   readonly reason?: string | undefined;
   /** The target and channel classes the call names, and the wait it asks for. */
@@ -138,7 +141,11 @@ export function assertReassignPermitted(
   ask: ReassignAsk,
   target?: PauseTarget,
 ): Promise<void> {
-  if (target === undefined) assertNotAnswerGuarded(deps, pause, "permitReassign", "a reassignment");
+  if (target === undefined) {
+    assertNotAnswerGuarded(deps, pause, "permitReassign", "a reassignment");
+    const hasHook = (): boolean => reassignPermitsOf(deps)(pause) !== undefined;
+    assertAssignedForAct(pause, ask, hasHook, "reassign it");
+  }
   return assertPermitted(
     pause,
     "reassignment",
@@ -210,6 +217,8 @@ export function assertDeadlineNotGuarded(
 /** What a timeout change asks of `permitTimeoutChange`: how long, and why. */
 export interface TimeoutChangeAsk {
   readonly actor?: PauseActor | undefined;
+  /** The call's explicit override of the assignee rule. */
+  readonly anyAssignee?: boolean | undefined;
   readonly timeout: Milliseconds | WorkingDuration | Timeout;
   readonly reason?: string | undefined;
 }
@@ -224,6 +233,8 @@ export function assertTimeoutChangePermitted(
   pause: PauseRecord,
   ask: TimeoutChangeAsk,
 ): Promise<void> {
+  const hasHook = (): boolean => targetOfPause(deps, pause).permitTimeoutChange !== undefined;
+  assertAssignedForAct(pause, ask, hasHook, "change its deadline");
   return assertPermitted(
     pause,
     "timeout change",

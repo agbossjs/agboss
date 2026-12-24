@@ -17,6 +17,7 @@ import { pauseTallyOf } from "../pause/pause-tally.js";
 import { Timeout } from "../units/index.js";
 import { definedFields } from "../core/defined-fields.js";
 import type { PauseActor } from "../channels/pause-contexts.js";
+import { anyAssigneeOf } from "./answer-assignee.js";
 import {
   assertDeadlineNotGuarded,
   assertTimeoutChangePermitted,
@@ -106,6 +107,7 @@ export const setPauseTimeoutOf =
     parts.accepting();
     const tenantId = call.tenantId ?? DEFAULT_TENANT_ID;
     checkedCallers("PauseCallerOptions", { ...call, tenantId });
+    const override = anyAssigneeOf("PauseCallerOptions", call);
     const request = checked(given);
     let pause = await pauseOf(parts.pauses, request, tenantId);
     await assertNotHeld(parts.leases, { tenantId, rootExecutionId: pause.rootExecutionId });
@@ -113,7 +115,8 @@ export const setPauseTimeoutOf =
     // what the hook already said yes to: asked again only when the pause is no longer that
     const permitted: { seen?: PauseSeen } = {};
     for (let attempt = 1; attempt <= MAX_TIMEOUT_ATTEMPTS; attempt += 1) {
-      const changed = await changedOnce(parts, { pause, request, tenantId, actor, permitted });
+      const asked = { pause, request, tenantId, actor, permitted, ...override };
+      const changed = await changedOnce(parts, asked);
       if (changed !== undefined) return changed;
       // lost the compare-and-set: the expiry, an answer, a cancel or another change won — read what it left
       pause = await pauseOf(parts.pauses, request, tenantId);
@@ -173,6 +176,7 @@ async function permittedTarget(
     readonly pause: PauseRecord;
     readonly request: SetPauseTimeoutRequest;
     readonly actor: PauseActor | undefined;
+    readonly anyAssignee?: true | undefined;
     readonly permitted: { seen?: PauseSeen };
   },
 ): Promise<PauseTarget> {
@@ -183,6 +187,7 @@ async function permittedTarget(
   if (!isSeenAs(pause, permitted.seen)) {
     await assertTimeoutChangePermitted(parts.deps, pause, {
       actor,
+      anyAssignee: call.anyAssignee,
       timeout: request.timeout,
       reason: request.reason,
     });
@@ -208,6 +213,7 @@ async function changedOnce(
     readonly request: SetPauseTimeoutRequest;
     readonly tenantId: string;
     readonly actor: PauseActor | undefined;
+    readonly anyAssignee?: true | undefined;
     readonly permitted: { seen?: PauseSeen };
   },
 ): Promise<PauseTimeoutChangeResult | undefined> {

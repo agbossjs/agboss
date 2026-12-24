@@ -1,4 +1,5 @@
 import { ValidationError } from "../../core/error-families/effect-errors.js";
+import { droppedKeysOf } from "../../dto/dropped-keys.js";
 import { invalidDto, pathOf, type DtoIssue } from "../../dto/errors.js";
 import { strictMatchOf, validate } from "../../dto/schema.js";
 import type { DtoClass } from "../../dto/types.js";
@@ -18,10 +19,24 @@ import type { VariantElement } from "./records.js";
 const listLabel = (list: ListWrapper): string =>
   `listOf(${list.variants.map((dto) => dto.name).join(", ")})`;
 
+/**
+ * `value` as `dto` has it, every key kept (#688, #1571): a key the DTO does not have, at any depth, is refused — dropped, a
+ * misspelt `currency` would leave the default to be paid.
+ */
+function wholeValueOf(dto: DtoClass, value: unknown, at: readonly number[] = []): unknown {
+  const valid = validate(dto, value);
+  const dropped = droppedKeysOf(value, valid, at);
+  if (dropped.length === 0) return valid;
+  throw invalidDto({
+    dto: dto.name,
+    issues: dropped.map((path) => ({ path: pathOf(path), reason: "is no field of it" })),
+  });
+}
+
 /** One item of a list as the scope keeps it: the item validated as its class, wrapped when the list is polymorphic. */
 function itemOf(list: ListWrapper, item: unknown, index: number): unknown {
   const [only, ...others] = list.variants;
-  if (others.length === 0) return validate(only, item);
+  if (others.length === 0) return wholeValueOf(only, item, [index]);
   const dto: DtoClass | undefined = strictMatchOf(list.variants, item);
   if (dto === undefined)
     throw invalidDto({
@@ -33,7 +48,7 @@ function itemOf(list: ListWrapper, item: unknown, index: number): unknown {
         },
       ],
     });
-  const element: VariantElement = { variant: dto.name, value: validate(dto, item) };
+  const element: VariantElement = { variant: dto.name, value: wholeValueOf(dto, item, [index]) };
   return element;
 }
 
@@ -52,10 +67,10 @@ function listValueOf(list: ListWrapper, decision: unknown): readonly unknown[] {
  * when the answer does not fit it.
  */
 export function missingInputValueOf(shape: InputFieldShape, decision: unknown): unknown {
-  if (typeof shape === "function") return validate(shape, decision);
+  if (typeof shape === "function") return wholeValueOf(shape, decision);
   switch (shape.kind) {
     case Wrapper.History:
-      return validate(shape.dto, decision);
+      return wholeValueOf(shape.dto, decision);
     case Wrapper.Optional:
       return missingInputValueOf(shape.inner, decision);
     default:

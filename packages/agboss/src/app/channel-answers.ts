@@ -4,6 +4,7 @@ import { LimitError } from "../core/error-families/limit-errors.js";
 import { PauseError } from "../core/error-families/pause-errors.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import type { PauseClosedReason } from "../infrastructure/pause-record.js";
+import { isPersonRefused, isReplyRefused } from "./answer-verdict.js";
 import { channelSeamOf } from "./channel-seam.js";
 
 /**
@@ -45,7 +46,7 @@ function pauseRefusalOf(error: unknown): ChannelRefusal | undefined {
   if (error instanceof PauseError.Closed)
     return { reason: ChannelRefusalReason.Closed, closedAs: error.reason };
   if (error instanceof PauseError.UnknownPause) return refusedAs(ChannelRefusalReason.UnknownPause);
-  if (error instanceof PauseError.UninterpretableReply)
+  if (isReplyRefused(error))
     return error.expected === undefined
       ? refusedAs(ChannelRefusalReason.NotUnderstood)
       : { reason: ChannelRefusalReason.NotUnderstood, expected: error.expected };
@@ -54,15 +55,14 @@ function pauseRefusalOf(error: unknown): ChannelRefusal | undefined {
   return isWrongPerson(error) ? refusedAs(ChannelRefusalReason.WrongPerson) : undefined;
 }
 
-/** A refusal with a cause is a check that could not be made (a hook that threw): no verdict on the person. */
 const isWrongPerson = (error: unknown): boolean =>
-  (error instanceof PauseError.PermissionDenied && error.cause === undefined) ||
+  isPersonRefused(error) ||
   error instanceof PauseError.WrongRespondent ||
   error instanceof ExecutionError.ThreadOwnerMismatch;
 
 /**
  * Why `app.enqueueResume` refused an answer for good; `undefined` for every other failure (a store that is down, an instance
- * that stops, a pause changed meanwhile, a build that may not continue it): the same delivery may succeed later, so the
+ * that stops, a pause changed meanwhile, an interpreter whose service is down, a build that may not continue it): the same delivery may succeed later, so the
  * transport answers a 5xx and records nothing about the delivery.
  *
  * **For channel transport packages only.** A pause's message or id is never part of it.

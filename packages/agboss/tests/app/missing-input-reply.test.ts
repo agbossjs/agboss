@@ -3,7 +3,8 @@
  * plain value is missing, the JSON object of the missing fields else, and what the policy's interpreter reads out of
  * anything else. A text nobody can read is `PauseError.UninterpretableReply` that says what to write; the pause waits on.
  */
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { channelRefusalOf } from "../../src/channel-transport.js";
 import { ChannelOutcome } from "../../src/channels/channel-outcome.js";
 import { Nested } from "../../src/dto/index.js";
 import { PauseError } from "../../src/core/error-families/pause-errors.js";
@@ -28,6 +29,7 @@ import {
 } from "./fixtures/missing-input-ask.fixture.js";
 import {
   AskCodeApplication,
+  AskCodeInterpreter,
   AskModelApplication,
   AskModelInterpreter,
   AskPlainApplication,
@@ -77,7 +79,7 @@ async function askOf(app: TestApp, recoverApp: () => Promise<TestApp>, slots?: r
 describe("a reply to the ask, with no interpreter", () => {
   const test = testWith(AskE2eApplication);
 
-  test("one plain value is missing: the reply is the value, and the card can say so", async ({
+  test("one text is missing: the reply says it is the value, as the card shows; anything else a person writes is none", async ({
     app,
     recoverApp,
   }) => {
@@ -85,10 +87,18 @@ describe("a reply to the ask, with no interpreter", () => {
     expect(asked.sent[0]?.input).toMatchObject({
       fields: ["note"],
       expected: [{ field: "note", description: "note: a note to the payer" }],
-      expectedReply: "a plain value: <text>",
+      expectedReply: "a line: note: <text>",
     });
 
-    const done = await ask.reply("  asked of the desk\n");
+    for (const said of ["wait, do NOT pay yet - which order is this?", "yes", "0"]) {
+      const refused = await ask.refusal(said);
+      expect(refused).toBeInstanceOf(PauseError.UninterpretableReply);
+      expect(refused).toMatchObject({ expected: "a line: note: <text>" });
+    }
+    expect(await ask.status()).toBe(PauseStatus.Pending);
+    expect(asked.paid).toEqual([]);
+
+    const done = await ask.reply("  note: asked of the desk\n");
 
     expect(done.status).toBe(ExecutionStatus.Finished);
     expect(asked.paid).toMatchObject([{ note: NOTE }]);
@@ -136,7 +146,7 @@ describe("a reply to the ask, with no interpreter", () => {
     recoverApp,
   }) => {
     const ask = await askOf(app, recoverApp, ["AskNoteDto"]);
-    asked.pollOutcome = () => ChannelOutcome.replied("from the poll", { actor: DESK.actor });
+    asked.pollOutcome = () => ChannelOutcome.replied("note: from the poll", { actor: DESK.actor });
 
     await ask.restarted.ready();
     await clock.advance(span(minutes(2), seconds(10)));
@@ -163,6 +173,53 @@ describe("a reply to the ask, with the policy's code interpreter", () => {
     expect(done.status).toBe(ExecutionStatus.Finished);
     expect(asked.paid).toMatchObject([{ order: ORDER, note: NOTE }]);
     expect(interpreted).toEqual(["whatever", "pay 7 for o-1, asked of the desk"]);
+  });
+
+  test("a free text goes to it, never straight to the step: what it does not understand is refused", async ({
+    app,
+    recoverApp,
+  }) => {
+    const ask = await askOf(app, recoverApp, ["AskNoteDto"]);
+    const said = "wait, do NOT pay yet - which order is this?";
+
+    expect(await ask.refusal(said)).toBeInstanceOf(PauseError.UninterpretableReply);
+
+    expect(interpreted).toEqual([said]);
+    expect(asked.paid).toEqual([]);
+    expect(await ask.status()).toBe(PauseStatus.Pending);
+  });
+
+  test("one whose service is down has read nothing: the answer is delivered again, or polled again, and then recorded", async ({
+    app,
+    clock,
+    recoverApp,
+  }) => {
+    const ask = await askOf(app, recoverApp);
+    const said = "pay 7 for o-1, asked of the desk";
+    const interpret = vi
+      .spyOn(AskCodeInterpreter.prototype, "interpret")
+      .mockRejectedValue(new Error("ECONNREFUSED"));
+    onTestFinished(() => {
+      interpret.mockRestore();
+    });
+
+    expect(channelRefusalOf(await ask.refusal(said))).toBeUndefined();
+    const refused: unknown[] = [];
+    asked.pollOutcome = (poll) => {
+      refused.push(...(poll?.refusedCandidateIds ?? []));
+      return ChannelOutcome.replied(said, { actor: DESK.actor, candidateId: "comment-1" });
+    };
+    await ask.restarted.ready();
+    await clock.advance(span(minutes(2), seconds(10)));
+    await until(() => asked.polled === 1);
+    expect(await ask.status()).toBe(PauseStatus.Pending);
+
+    interpret.mockRestore();
+    await clock.advance(minutes(10));
+    await until(() => asked.paid.length === 1);
+
+    expect(refused).toEqual([]);
+    expect(asked.paid).toMatchObject([{ order: ORDER, note: NOTE }]);
   });
 
   test("the JSON object is read without it", async ({ app, recoverApp }) => {

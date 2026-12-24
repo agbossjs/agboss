@@ -1,3 +1,5 @@
+import type { HoldMissingInputTask } from "../channels/hold-targets.js";
+import type { AnswerPermissionContext } from "../channels/pause-contexts.js";
 import type { Class } from "../components/injection.js";
 import { HoldReason } from "../infrastructure/execution-hold.js";
 import { hours, type Milliseconds } from "../units/index.js";
@@ -75,6 +77,13 @@ export interface AskMissingInputPolicy {
    * else is refused with `PauseError.PermissionDenied`. Left out: whoever the channel lets answer.
    */
   readonly assignees?: readonly string[];
+  /**
+   * Who may answer, decided by code — a pause target's `permitAnswer`, for the ask: only `true` lets the answer through. Named,
+   * it alone decides, so `assignees` may be a team or a directory id it looks the person up in.
+   */
+  readonly permitAnswer?: (
+    ctx: AnswerPermissionContext<typeof HoldMissingInputTask>,
+  ) => boolean | Promise<boolean>;
   /**
    * The `@ChannelInterpreter` that reads a free-text reply no one can read as it is. A reply that is the JSON object of
    * the missing fields, or the plain value of a single one, never needs it.
@@ -226,6 +235,8 @@ export interface ResolvedAskMissingInput {
   readonly enabled: boolean;
   readonly channel?: Class | undefined;
   readonly assignees: readonly string[];
+  /** Who may answer, decided by code; absent: the assignees. */
+  readonly permitAnswer?: AskMissingInputPolicy["permitAnswer"];
   /** Who reads a reply that is neither the JSON object nor the plain value. */
   readonly channelInterpreter?: Class | undefined;
   /** How long it waits; absent: the target's own (`hours(24)`, or a profile's). */
@@ -293,6 +304,7 @@ export function resolvedAskMissingInput(
     channel: told.channel,
     assignees: told.assignees ?? [],
     timeout: told.timeout,
+    ...(told.permitAnswer === undefined ? {} : { permitAnswer: told.permitAnswer }),
     ...(told.channelInterpreter === undefined
       ? {}
       : { channelInterpreter: told.channelInterpreter }),

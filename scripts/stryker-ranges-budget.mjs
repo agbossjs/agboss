@@ -96,6 +96,7 @@ export function channelAnswersShard() {
       "src/channels/missing-input-dto.ts",
       "src/channels/missing-input-format.ts",
       "src/channels/missing-input-reply.ts",
+      "src/channels/spelled-reply.ts",
     ],
   };
 }
@@ -217,6 +218,7 @@ export function assemblyBoundsShard() {
       "src/describe/worst-bounds.ts",
       "src/infrastructure/code-timeout.ts",
       "src/components/pause-code.ts",
+      "src/components/permitted-ask.ts",
       "src/graph/agent-loop/judge-failure.ts",
     ],
   };

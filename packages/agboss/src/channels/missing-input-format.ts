@@ -54,7 +54,7 @@ export function scalarAnswerOf(fields: readonly MissingInputField[]): ScalarAnsw
 }
 
 /** A plain value as a person is told it. */
-const kindText = (kind: FieldKind): string => {
+export const kindText = (kind: FieldKind): string => {
   switch (kind) {
     case "integer":
       return "<whole number>";
@@ -104,10 +104,26 @@ function shapeText(shape: InputFieldShape): string {
   return isList ? `[${text}]` : text;
 }
 
-/** What the reply must look like: `a plain value: <whole number>`, or the JSON object keyed by the missing fields. */
+const FREE_TEXT: ReadonlySet<FieldKind> = new Set<FieldKind>(["text", "key-text"]);
+
+/** Whether the field takes whatever is written: a text with no `pattern` refuses neither "yes" nor "wait, which order?". */
+export const takesAnyText = ({ kind, settings }: FieldSpec): boolean =>
+  FREE_TEXT.has(kind) && settings.pattern === undefined;
+
+/** The one plain value a reply is, as it is written: a choice has no quotes. */
+const scalarText = (spec: FieldSpec): string =>
+  spec.kind === "one-of" ? (spec.settings.values ?? []).join(" or ") : valueText(spec);
+
+/**
+ * What the reply must look like: `a plain value: <whole number>`, `a line: note: <text>` for a field that takes any text, or the
+ * JSON object keyed by the missing fields.
+ */
 export function expectedReplyOf(fields: readonly MissingInputField[]): string {
   const scalar = scalarAnswerOf(fields);
-  if (scalar !== undefined) return `a plain value: ${valueText(scalar.spec)}`;
+  if (scalar !== undefined)
+    return takesAnyText(scalar.spec)
+      ? `a line: ${scalar.spec.name}: ${scalarText(scalar.spec)}`
+      : `a plain value: ${scalarText(scalar.spec)}`;
   const keys = fields.map(({ name, shape }) => `${JSON.stringify(name)}: ${shapeText(shape)}`);
   return `a JSON object: {${keys.join(", ")}}`;
 }
