@@ -2019,13 +2019,14 @@ waiting for `AnyWorker` children never deadlocks behind roots.
   `IdempotencyError.KeyConflict`; so is a key reused by another owner or on another named thread. It needs `idempotencySecret` (#825).
 - **When `app.enqueue` rejects.** With an `idempotencyKey` a rejection does not mean that nothing was queued: a failure after the root
   was saved leaves a root that runs. Retry under the same key until the call is answered — it answers that root, never a second one —
-  or cancel it by the `threadId` you named. `ExecutionError.ThreadOwnerMismatch` and `ExecutionError.UnknownThread` (the id is a thread
-  you may not use: another owner's, or another workflow's) are final: that root never runs, and its key is free for a retry on another thread. Without a key a rejection means that nothing runs, except for `StoreError.OutcomeUnknown` and
-  `StoreError.CallTimeout`: the root is marked cancelled unless it was accepted (`details.wasAccepted`), but one whose save landed late
-  and that a worker started before the mark was written runs beside your retry. Use a key where a second run costs. The other exception
-  is a refusal with `details.wasAccepted`, with a key or without: the call stood still for so long that its root was accepted and may
-  have run. `ExecutionError.AlreadyTerminal` knows that the root has ended and is no longer kept, `StoreError.OutcomeUnknown` does not
-  know what became of it. Do not repeat either: that could be a second execution.
+  or cancel it by the `threadId` you named. `ExecutionError.ThreadOwnerMismatch` and `ExecutionError.UnknownThread` (the id is a
+  thread you may not use: another owner's, or another workflow's) are final: that root never runs, and its key is free for a retry
+  on another thread. Without a key a rejection means that nothing runs, except for `StoreError.OutcomeUnknown` and
+  `StoreError.CallTimeout`: the root is marked cancelled unless it was accepted (`details.wasAccepted`), but one whose save landed
+  late and that a worker started before the mark was written runs beside your retry. Use a key where a second run costs. The other
+  exception is a refusal with `details.wasAccepted`, with a key or without: the call stood still for so long that its root was
+  accepted and may have run. `ExecutionError.AlreadyTerminal` knows that the root has ended and is no longer kept,
+  `StoreError.OutcomeUnknown` does not know what became of it. Do not repeat either: that could be a second execution.
 - **`app.enqueueResume(request, options)`** records an answer to a pause (the permission check, the reply interpreter, the atomic
   `Pending → Resolved`); a worker continues the tree. It is what a channel webhook calls on an `Ingress` instance. The answer stands once the call resolves.
   An instance that recorded the answer and also runs the background (`All`, `Worker`) continues that tree at once, in process, under its

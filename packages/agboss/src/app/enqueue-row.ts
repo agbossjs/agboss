@@ -142,7 +142,8 @@ export const closedUnused = (
 
 /**
  * The root's id claimed, its budgets checked, its inline files offloaded under the id, and its row built — nothing of it
- * queued yet. A refusal before the offload leaves no blob; the checks that come after it are none. Any refusal closes the id.
+ * queued yet. A refusal before the offload leaves no blob; the checks that come after it are none. Any refusal closes the id,
+ * but one a transport reserved: another call may be queueing that root.
  */
 export async function openedRoot(
   parts: EnqueueParts,
