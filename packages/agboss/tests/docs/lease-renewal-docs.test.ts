@@ -33,6 +33,8 @@ const STATEMENTS = [
   new RegExp(String.raw`\brenew(?:ed|s)\s+[a-z ]{0,30}?\bevery\s+${NUMBER}`, "g"),
   // "within one lease renewal (7.5 s, or …)", "lease renewal (every 7.5 s"
   new RegExp(String.raw`\blease renewal \((?:every\s+)?${NUMBER}`, "g"),
+  // "a holder that has not yet seen the request at a renewal (up to 7.5 s)": Guarantees P7 said 10 s with this wording
+  new RegExp(String.raw`\bat a renewal \((?:up to\s+)?${NUMBER}`, "g"),
 ];
 
 /** Every interval a doc states for the lease renewal: the figure and the doc it is in. */
@@ -55,7 +57,7 @@ describe("#1647 AC1: the docs state the lease renewal interval of the code", () 
     const stated = statedIntervals();
 
     // the scan finds the statements the docs have today, so a pattern that stopped matching fails here
-    expect(stated.length).toBeGreaterThanOrEqual(10);
+    expect(stated.length).toBeGreaterThanOrEqual(11);
     const wrong = stated.filter(({ seconds }) => seconds * 1_000 !== Number(RENEW_EVERY));
     expect(wrong).toEqual([]);
   });
