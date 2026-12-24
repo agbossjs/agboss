@@ -128,6 +128,7 @@ describe("#1366: a finished run's turn", () => {
       status: ExecutionStatus.Finished,
       start: "chat",
       startInput: { text: "hi" },
+      contexts: {},
       path: ["chat", "alpha"],
       budgetUsd: 2,
       cost: CostReport.fromUsage([record(0.5)]),

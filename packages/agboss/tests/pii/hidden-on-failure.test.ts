@@ -79,7 +79,7 @@ describe("#1763: what cannot be hidden is shown as nothing of it", () => {
       scope: [{ value: NOT_HIDDEN, field: "card" }],
       actionCalls: [{ action: "charge", input: NOT_HIDDEN }],
       a2aCalls: [{ agent: "desk-agent", input: expect.any(String), output: expect.any(String) }],
-      steps: [{ nodeId: "charge", error: { name: "Error" } }],
+      steps: [{ nodeId: "charge", error: { name: NOT_HIDDEN, message: NOT_HIDDEN } }],
     });
   });
 
