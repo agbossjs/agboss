@@ -875,6 +875,38 @@
     {
       "id": 31,
       "type": "timeseries",
+      "title": "agboss.cluster.queue.tenants_active",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "max (agboss_cluster_queue_tenants_active)",
+          "legendFormat": "agboss.cluster.queue.tenants_active",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          }
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 109
+      }
+    },
+    {
+      "id": 32,
+      "type": "timeseries",
       "title": "agboss.cluster.roots.oldest_queued.age",
       "datasource": {
         "type": "prometheus",
@@ -900,12 +932,12 @@
       "gridPos": {
         "h": 8,
         "w": 12,
-        "x": 12,
-        "y": 109
+        "x": 0,
+        "y": 117
       }
     },
     {
-      "id": 32,
+      "id": 33,
       "type": "timeseries",
       "title": "agboss.cluster.roots.queued",
       "datasource": {
@@ -932,12 +964,12 @@
       "gridPos": {
         "h": 8,
         "w": 12,
-        "x": 0,
+        "x": 12,
         "y": 117
       }
     },
     {
-      "id": 33,
+      "id": 34,
       "type": "timeseries",
       "title": "agboss.cluster.roots.unclaimable",
       "datasource": {
@@ -964,12 +996,12 @@
       "gridPos": {
         "h": 8,
         "w": 12,
-        "x": 12,
-        "y": 117
+        "x": 0,
+        "y": 125
       }
     },
     {
-      "id": 34,
+      "id": 35,
       "type": "timeseries",
       "title": "agboss.cluster.roots.unleased",
       "datasource": {
@@ -996,12 +1028,12 @@
       "gridPos": {
         "h": 8,
         "w": 12,
-        "x": 0,
+        "x": 12,
         "y": 125
       }
     },
     {
-      "id": 35,
+      "id": 36,
       "type": "timeseries",
       "title": "agboss.cluster.wake_demand",
       "datasource": {
@@ -1028,12 +1060,12 @@
       "gridPos": {
         "h": 8,
         "w": 12,
-        "x": 12,
-        "y": 125
+        "x": 0,
+        "y": 133
       }
     },
     {
-      "id": 36,
+      "id": 37,
       "type": "timeseries",
       "title": "agboss.cluster.work.refused",
       "datasource": {
@@ -1060,7 +1092,7 @@
       "gridPos": {
         "h": 8,
         "w": 12,
-        "x": 0,
+        "x": 12,
         "y": 133
       }
     }

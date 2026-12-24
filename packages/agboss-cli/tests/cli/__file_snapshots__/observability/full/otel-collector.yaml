@@ -27,6 +27,7 @@ processors:
           - agboss.cluster.outbound_calls.pending
           - agboss.cluster.pauses.notices.dead
           - agboss.cluster.pauses.notices.waiting
+          - agboss.cluster.queue.tenants_active
           - agboss.cluster.roots.oldest_queued.age
           - agboss.cluster.roots.queued
           - agboss.cluster.roots.unclaimable
@@ -67,6 +68,7 @@ processors:
           - agboss.instance.pauses.reassigned
           - agboss.instance.pauses.time_to_answer
           - agboss.instance.pauses.timeout_changed
+          - agboss.instance.queue.quota_skips
           - agboss.instance.rag.rerank.duration
           - agboss.instance.rag.reranks
           - agboss.instance.rag.retrieval.duration
