@@ -57,6 +57,7 @@ function collected(
       ]),
     ),
     decisions: {},
+    prepared: {},
     callRecords: {},
     usage: [],
     from: { usage: 0 },

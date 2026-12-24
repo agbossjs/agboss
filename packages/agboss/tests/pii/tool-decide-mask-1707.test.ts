@@ -208,12 +208,12 @@ describe("#1707 AC2: what the policy does not mask goes as it is", () => {
 });
 
 describe("#1707 AC3: a detector that fails refuses the call; nothing is sent unmasked", () => {
-  it("AC3: a detector that throws refuses the call with its error, as at the agent's boundary", async () => {
+  it("AC3: a detector that throws refuses the call with an error that names its policy, as at the agent's boundary", async () => {
     const service = answering();
     const failing: Finder = () => Promise.reject(new Error("detector down"));
 
     await expect(askInTool(service, revealing(), readingOf(failing))).rejects.toThrow(
-      "detector down",
+      "email-pii-policy: the PII policy failed",
     );
     expect(service).not.toHaveBeenCalled();
   });

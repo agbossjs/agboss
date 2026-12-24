@@ -160,13 +160,13 @@ describe("#1713 AC1: fail closed — nothing is embedded unmasked", () => {
     expect(sent).toStrictEqual([]);
   });
 
-  it("#1713 a detector that throws refuses with its error; the provider is never asked", async () => {
+  it("#1713 a detector that throws refuses with an error that names its policy, not with its own; the provider is never asked", async () => {
     const { fetch, sent } = server();
     const failing: Finder = () => Promise.reject(new Error("detector down"));
 
     await expect(
       embedUnder(serviceOver([OpenAiEmbeddingsProvider], fetch), setOf(failing), [EMAIL]),
-    ).rejects.toThrow("detector down");
+    ).rejects.toThrow("the PII policy failed");
     expect(sent).toStrictEqual([]);
   });
 
