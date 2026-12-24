@@ -24,6 +24,7 @@ import type { SetPauseTimeoutRequest, PauseTimeoutChangeResult } from "./timeout
 import type { PauseReassignment, ReassignPauseRequest } from "./reassign-types.js";
 import type { Page, PageQuery } from "./page.js";
 import type { ExecutionFeedbackRequest } from "./feedback-request.js";
+import type { ForkExecutionOutput, ForkExecutionRequest } from "./fork-types.js";
 import type { ExecutionsQuery } from "./executions-query.js";
 import type {
   TenantContextBranded,
@@ -479,6 +480,15 @@ export interface App<TApp = unknown> extends AppCommands<TApp> {
    * `ValidationError.TenantRequired` before any store is read.
    */
   recordFeedback(...request: TenantRequestArgs<TApp, ExecutionFeedbackRequest>): Promise<boolean>;
+  /**
+   * Time-travel (#1621): a new execution that starts right before `fromStep` (`"<nodeId>"` or `"<nodeId>:<visit>"`) of a
+   * kept one, on the state its earlier steps left — they run again never, so none is paid for or written twice. It is a dry
+   * run: no write is made, and `dryRun: false` is `fork.needs-dry-run`. A masked value of the source is stood for by a
+   * surrogate, and `result.fork` names it. The fork has an execution id and a thread of its own and never moves the source.
+   * Rejects with `ForkError` (`fork.*`) before any model call: no kept record or one that is not whole, an unknown or
+   * ambiguous step, a step inside a parallel launch, a compacted, unreadable or still running record.
+   */
+  fork(...request: TenantRequestArgs<TApp, ForkExecutionRequest>): Promise<ForkExecutionOutput>;
   /** Resolves a service or component from the app's internal container. */
   resolve<T>(token: Class<T>): T;
   /** Whether the workflow uses a tool of this name (local, MCP or knowledge-base search). */
