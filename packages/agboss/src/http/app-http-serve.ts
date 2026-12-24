@@ -45,14 +45,37 @@ function literalPathOf(target: string | undefined): string | undefined {
   return URL.parse(path, "http://adapter")?.pathname === path ? path : undefined;
 }
 
-/** The request is over: its response closed, finished or destroyed. */
-const answered = (res: ServerResponse): Promise<void> =>
-  res.writableFinished || res.destroyed
-    ? Promise.resolve()
-    : new Promise((resolve) => {
-        res.once("close", resolve);
-        res.once("finish", resolve);
-      });
+/** What waits for a connection to close, under one listener of its socket however many requests are on it. */
+const awaitingClose = new WeakMap<IncomingMessage["socket"], Set<() => void>>();
+
+function closeWaitersOf(socket: IncomingMessage["socket"]): Set<() => void> {
+  const known = awaitingClose.get(socket);
+  if (known !== undefined) return known;
+  const waiters = new Set<() => void>();
+  awaitingClose.set(socket, waiters);
+  socket.once("close", () => {
+    for (const waiter of [...waiters]) waiter();
+  });
+  return waiters;
+}
+
+/**
+ * The answer is over: its last byte has left the process, or it is destroyed, or its connection is — which the answer to a request sent behind
+ * another on the same connection is not told of.
+ */
+export function answered({ socket }: IncomingMessage, res: ServerResponse): Promise<void> {
+  if (res.writableFinished || res.destroyed || socket.destroyed) return Promise.resolve();
+  const waiters = closeWaitersOf(socket);
+  return new Promise((resolve) => {
+    const over = (): void => {
+      waiters.delete(over);
+      resolve();
+    };
+    waiters.add(over);
+    res.once("close", over);
+    res.once("finish", over);
+  });
+}
 
 /** Serves a probe: `GET` and `HEAD` only, the answer of the probe the path names. */
 async function serveProbe(
@@ -80,7 +103,7 @@ async function serveProbe(
   writeJson(res, answer);
 }
 
-/** Serves one request: the probe, the webhook or the node handler its path names, or `404`; resolves when it is answered and its handler
+/** Serves one request: the probe, the webhook or the node handler its path names, or `404`; resolves when its handler
  * is done, rejects when its handler did. */
 export async function serveRequest(
   serving: Serving,
@@ -107,5 +130,4 @@ export async function serveRequest(
       serving.failed(error, req);
     });
   else await target.handler(req, res);
-  await answered(res);
 }

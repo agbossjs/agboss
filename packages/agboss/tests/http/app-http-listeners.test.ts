@@ -268,6 +268,7 @@ describe("#1617 AC1: a target the URL parser refuses", () => {
     const handler = createAppHttpHandler(fakeApp().app, { onError: (error) => told.push(error) });
     const answered: number[] = [];
     const res = {
+      writableFinished: true,
       writeHead: (status: number) => {
         answered.push(status);
         return { end: () => undefined };

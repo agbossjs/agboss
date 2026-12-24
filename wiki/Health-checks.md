@@ -180,11 +180,16 @@ adapter as `(request: Request) => Promise<Response>` for a runtime that speaks t
 
 **The drain.** `close()` — and the first `SIGTERM` or `SIGINT` — runs in this order: `/readyz` is `503` with `"reason":
 "stopping"` at once (no store is asked), the connections stay open for `preStopDrainDelay` (the balancer is
-still taking the pod out), then the server stops listening and closes its idle connections, every answer from then on
-says `Connection: close`, the requests in flight and every mount's `settled()` are awaited, then the connections
-left — an SSE stream, a blocking call, a client that connected and sent nothing — are closed, and last `app.close(options)` runs. A webhook's background dispatch (Slack's `ackWithin`) is
+still taking the pod out), then the server stops listening and closes its idle connections, the last answer of every other
+connection says `Connection: close`, the requests in flight and every mount's `settled()` are awaited — an answer until its last byte has left,
+however slowly the client reads —, then the connections left — a client that connected and sent nothing, and at the deadline an SSE stream, a blocking
+call, a client that does not read — are closed, and last `app.close(options)` runs. A webhook's background dispatch (Slack's `ackWithin`) is
 finished before the stores close. A second signal does not kill the process in the middle of it: it cuts the wait
-and has `app.close` interrupt the running steps at once, as `createApp({ handleSignals: true })` does.
+and has `app.close` interrupt the running steps at once, as `createApp({ handleSignals: true })` does. The process is kept alive until all of it is done.
+
+**The exit code** of a stop by a signal is `0` when everything ended by itself or a second signal cut the wait, and `1` when `drainTimeout` passed with work left
+(a warning `http.drain-cut-short`; `app.close` ran all the same) or `app.close` failed (an error `http.close-failed`). An SSE stream that is open at every
+rollout therefore ends in `1`: end it in its handler's own time, or do not judge a rollout by that code.
 
 All of the HTTP part, `preStopDrainDelay` included, takes at most `drainTimeout` (default `seconds(10)`), and
 `app.close` then has the whole of its own `shutdownTimeout` (default `seconds(25)`). So the platform's grace
