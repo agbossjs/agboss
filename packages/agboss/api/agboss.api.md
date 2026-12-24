@@ -4901,7 +4901,7 @@ export interface ExternalTaskOptions<TDeps extends readonly Token[] = readonly T
 }
 
 // @public
-type ExtraRuleCode = A2AEndpointRuleCode | "effect.simulate-on-read-only" | "effect.simulate-writes" | "limits.loop-policy-invalid" | "limits.max-concurrent-per-tenant-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | "rag.invalid-retrieval" | "rag.invalid-fusion" | "rag.unsupported-capability" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | "hold-policy.invalid-assignees" | "ask.channel-ignored" | "limits.max-answer-takes-invalid" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | RunTtlRuleCode | ScheduleRuleCode | StorageRuleCode;
+type ExtraRuleCode = A2AEndpointRuleCode | "effect.simulate-on-read-only" | "effect.simulate-writes" | "limits.loop-policy-invalid" | "limits.max-concurrent-per-tenant-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | "rag.invalid-retrieval" | "rag.invalid-fusion" | "rag.unsupported-capability" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.action-on-unrecognised" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | "hold-policy.invalid-assignees" | "ask.channel-ignored" | "limits.max-answer-takes-invalid" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | RunTtlRuleCode | ScheduleRuleCode | StorageRuleCode;
 
 // @public
 export interface FailedHealthCheckResult {
@@ -5658,14 +5658,12 @@ export type ForkWorkflowVersion = Pick<WorkflowRecord, "version" | "configHash">
 export function formatLogEntry(entry: LogEntry): string;
 
 // @public
-export interface FrameworkHold {
+export interface FrameworkHold extends ReadHoldReason {
     readonly heldAt: number;
     // (undocumented)
     readonly heldByBuildId?: string | undefined;
     readonly holdEpoch: number;
     readonly liftAt: number | null;
-    // (undocumented)
-    readonly reason: HoldReason;
 }
 
 // @public
@@ -6057,6 +6055,7 @@ export interface HeldExecution {
     readonly liftAt?: Date | undefined;
     // (undocumented)
     readonly reason: HoldReason;
+    readonly recordedReason?: string | undefined;
     // (undocumented)
     readonly tenantId: string;
     readonly threadId?: string | undefined;
@@ -6282,6 +6281,7 @@ export interface HoldPolicy {
     readonly [HoldReason.RequiredInputMissing]?: RequiredInputMissingHoldPolicy;
     readonly [HoldReason.RestoredValueInvalid]?: HoldReasonPolicy;
     readonly escalation?: HoldEscalationPolicy;
+    readonly [HoldReason.Unrecognised]?: UnrecognisedHoldPolicy;
 }
 
 // @public
@@ -6291,7 +6291,8 @@ export enum HoldReason {
     ModelSnapshotMismatch = "model-snapshot-mismatch",
     NoCompatibleBuild = "no-compatible-build",
     RequiredInputMissing = "required-input-missing",
-    RestoredValueInvalid = "restored-value-invalid"
+    RestoredValueInvalid = "restored-value-invalid",
+    Unrecognised = "unrecognised"
 }
 
 // @public
@@ -10211,6 +10212,13 @@ export interface ReachedRun {
 }
 
 // @public
+export interface ReadHoldReason {
+    // (undocumented)
+    readonly reason: HoldReason;
+    readonly recordedReason?: string | undefined;
+}
+
+// @public
 export interface ReassignExpiration {
     readonly anyOrg?: true;
     readonly assignees?: readonly PauseAssignee[];
@@ -13397,6 +13405,12 @@ export interface UnprotectedWriteFacts {
 // @public
 export interface UnreadableHoldPolicy extends Omit<HoldReasonPolicy, "ttl"> {
     // (undocumented)
+    readonly ttl?: never;
+}
+
+// @public
+export interface UnrecognisedHoldPolicy extends Pick<HoldReasonPolicy, "escalation"> {
+    readonly autoLift?: never;
     readonly ttl?: never;
 }
 
