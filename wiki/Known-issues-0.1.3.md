@@ -57,12 +57,15 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
 ### A cancel can miss the undo of a running action
 
 - **What you see.** The run ends `cancelled`, but one finished action is not undone, for example a payment without its refund.
-- **Who is affected.** Runs that are cancelled while an action with `compensateWith` is at work and still completes, in two cases:
+- **Who is affected.** Runs that are cancelled or paused while an action with `compensateWith` is at work and still completes. Three cases:
   - The action is in a child workflow on another instance or process (`AnyWorker`, `OtherWorker`, `IsolatedWorker`). Nothing is logged.
   - The action is in the process that cancels, and it goes on for longer than `compensationTimeout` (15 seconds by default) after the cancel. The log
     says `compensation.step-still-running`. The process undoes the action when it returns, but if the process ends before that, the undo is lost.
+  - The run is paused with `app.pause` in the `Immediate` mode while the action is at work, and is cancelled later. The action can stay without
+    its undo, with or without a child workflow. After a restart between the pause and the cancel it always does.
 - **Until 0.1.4.** Keep children with such actions on `CurrentProcess`, the default. Let the actions stop when
-  `ExecutionContext.signal` aborts. After you cancel a run while such an action is at work, check the outside system and undo by hand what is left.
+  `ExecutionContext.signal` aborts. Pause with `AfterStep`, the default, and not with `Immediate`: the action then finishes and its undo is
+  kept. After you cancel a run at such a moment, check the outside system and undo by hand what is left.
 - **After the upgrade.** Check the runs that were cancelled at such a moment. The upgrade does not undo their actions.
 
 ### An unpause ends a run that has a child or a parallel launch
