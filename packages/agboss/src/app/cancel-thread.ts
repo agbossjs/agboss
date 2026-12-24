@@ -1,5 +1,6 @@
 import type { ThreadKey } from "./live-runs.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
+import { withinChange } from "../core/made-change.js";
 import { ExecutionOperation } from "../core/observability.js";
 import { keyTextRuleOf } from "../core/errors.js";
 import { namedTenantId } from "../flow/context/tenant-context.js";
@@ -57,28 +58,44 @@ export async function cancelThread(
     reason,
   });
   const command = { ...options, ownerId: caller.audit, reason };
+  // what fails from here on may have marked a tree already
+  return withinChange(() =>
+    cancelledEverywhere(parts, thread, { transition, command, access: accessOf(thread, caller) }),
+  );
+}
+
+/** The thread's trees and its queued roots cancelled, as far as this instance's role reaches. */
+async function cancelledEverywhere(
+  parts: CancelThreadParts,
+  thread: ThreadKey,
+  call: TreeCancel & { readonly access: ThreadAccess },
+): Promise<CancelOutput> {
+  const { access, command } = call;
   // an ingress holds no lease and runs no undo (#1614): its queued roots are settled, the request written on the rest
   if (!runsForeground(parts.role ?? DEFAULT_EXECUTION_ROLE)) {
-    const queued = await queuedCancelled(parts, accessOf(thread, caller), command);
+    const queued = await queuedCancelled(parts, access, command);
     const { markedOnly } = await lazyLoad(import("./cancel-marked.js"));
     return { cancelled: (await markedOnly(parts, thread, command)) || queued };
   }
   // the thread's trees and its queued roots (#1614) are two stores' business: asked together, so a cancel answers when it did before the queue
   const [isTreeCancelled, isQueued] = await Promise.all([
-    cancelledTrees(parts, thread, { transition, command }),
-    queuedCancelled(parts, accessOf(thread, caller), command),
+    cancelledTrees(parts, thread, call),
+    queuedCancelled(parts, access, command),
   ]);
   return { cancelled: isTreeCancelled || isQueued };
+}
+
+/** A cancel as it is written: its history row and its command. */
+interface TreeCancel {
+  readonly transition: ReturnType<typeof cancelTransitionOf>;
+  readonly command: CancelCommand;
 }
 
 /** The trees of the thread this instance moves or can reach: marked, aborted, ended when paused, or asked of their holder elsewhere. */
 async function cancelledTrees(
   parts: CancelThreadParts,
   thread: ThreadKey,
-  call: {
-    readonly transition: ReturnType<typeof cancelTransitionOf>;
-    readonly command: CancelCommand;
-  },
+  call: TreeCancel,
 ): Promise<boolean> {
   const { live, paused } = parts;
   const { transition, command } = call;

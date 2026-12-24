@@ -1,10 +1,11 @@
+import { inMemoryProbing, streamRows } from "./in-memory-tree-probe.js";
 import type { DataMap } from "./data-map.js";
 import { EXECUTION_STREAM_DATA_MAP } from "./execution-stream-data-map.js";
 import { Injectable } from "../components/decorators.js";
 import { IN_MEMORY_DATABASE, treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
 import type { EndedTree } from "./execution-audit-log.repository.js";
 import type { ExecutionTree } from "./execution-tree.repository.js";
-import { refusedIfErasedInMemory } from "./in-memory-erasure-late.js";
+import { refusedIfErasedInMemory, refusedIfGoneInMemory } from "./in-memory-erasure-late.js";
 import { erasing, erasedExecutionStreams } from "./in-memory-erase.js";
 import { stepOf } from "./in-memory-step.js";
 import type {
@@ -147,7 +148,7 @@ export class InMemoryExecutionStreamRepository extends ExecutionStreamRepository
   ): Promise<number> {
     return stepOf(() => {
       const max = checkedMaxEvents(options.maxEventsPerTree);
-      refusedIfErasedInMemory(this.database, tree, "appendExecutionStream");
+      refusedIfGoneInMemory(this.database, tree, "appendExecutionStream");
       const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
       const grown = grownStream(
         this.database.executionStreams.get(key),
@@ -214,4 +215,7 @@ export class InMemoryExecutionStreamRepository extends ExecutionStreamRepository
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
   readonly eraseData = erasing(() => this.database, erasedExecutionStreams);
+
+  /** Whether the store holds data of an ended tree (#1689): the rows its erasure selects, by the same keys. */
+  readonly holdsDataOf = inMemoryProbing(() => this.database, streamRows);
 }

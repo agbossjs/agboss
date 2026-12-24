@@ -1,6 +1,6 @@
-import { refusedIfErased } from "./sqlite-erasure-late.js";
+import { refusedIfGone } from "./sqlite-erasure-late.js";
 import { scrubbingOn } from "./sqlite-scrub.js";
-import { erasingOn } from "./sqlite-erase-by-map.js";
+import { erasingOn, probingOn } from "./sqlite-erase-by-map.js";
 import type { DataMap } from "../data-map.js";
 import { CHECKPOINT_DATA_MAP } from "../store-data-maps.js";
 import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
@@ -125,7 +125,7 @@ export class SqliteCheckpointSaver
     // after the serde's await the gate no longer covers this call: the write is served again
     await this.connection.serve(() => {
       this.connection.transaction(() => {
-        refusedIfErased(
+        refusedIfGone(
           this.connection.database,
           { tenantId, rootExecutionId: rootId },
           "putCheckpoint",
@@ -171,7 +171,7 @@ export class SqliteCheckpointSaver
     // after the serde's await: served again, never inside another's open runOnce
     await this.connection.serve(() => {
       this.connection.transaction(() => {
-        refusedIfErased(database, { tenantId, rootExecutionId: rootId }, "putCheckpointWrites");
+        refusedIfGone(database, { tenantId, rootExecutionId: rootId }, "putCheckpointWrites");
         for (const write of dumped) {
           // a regular write is kept as first written; a special one (an error, …) replaces its own
           const conflict =
@@ -228,6 +228,9 @@ export class SqliteCheckpointSaver
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
   readonly eraseData = erasingOn(() => this.connection, CHECKPOINT_DATA_MAP);
+
+  /** Whether the file still holds data of an ended tree (#1689): its data map's keys, one read. */
+  readonly holdsDataOf = probingOn(() => this.connection, CHECKPOINT_DATA_MAP);
 
   /** Clears the file's write-ahead log of what an erasure overwrote (#1471 AC7). */
   readonly scrubStorage = scrubbingOn(() => this.connection);

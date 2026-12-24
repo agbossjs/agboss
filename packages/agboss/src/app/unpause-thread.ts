@@ -1,4 +1,5 @@
 import { accessOf, operatorCallerOf } from "./operator-caller.js";
+import { withinChange } from "../core/made-change.js";
 import { ExecutionOperation } from "../core/observability.js";
 import { keyTextRuleOf } from "../core/errors.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
@@ -62,12 +63,11 @@ export async function unpauseThread(
     startedVersion: record.configVersion ?? deps.config.version,
   };
   const call = { ...options, ownerId: caller.ownerId };
-  const result = await moves.unpaused(state, call, {
-    ownerId: caller.audit,
-    // kept in the status history: masked by the workflow's PII policy
-    reason: await maskedOperatorReason(deps, options.reason),
-  });
-  return maskedRecordOf(result, deps);
+  // kept in the status history: masked by the workflow's PII policy
+  const reason = await maskedOperatorReason(deps, options.reason);
+  return withinChange(async () =>
+    maskedRecordOf(await moves.unpaused(state, call, { ownerId: caller.audit, reason }), deps),
+  );
 }
 
 const notPaused = (threadId: string): PauseError.NotPaused =>

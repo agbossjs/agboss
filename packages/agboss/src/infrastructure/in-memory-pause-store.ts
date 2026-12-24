@@ -1,4 +1,4 @@
-import { refusedIfErasedInMemory } from "./in-memory-erasure-late.js";
+import { refusedIfGoneInMemory } from "./in-memory-erasure-late.js";
 import { InMemoryPauseBook } from "./in-memory-pause-book.js";
 import { stepOf } from "./in-memory-step.js";
 import { copiedPause } from "./pause-copies.js";
@@ -43,7 +43,7 @@ export class InMemoryPauseStore extends InMemoryPausePollStore {
 
   findOrCreateByStepKey(pause: PauseRecord): Promise<PauseRecord> {
     return stepOf(() => {
-      if (this.database !== undefined) refusedIfErasedInMemory(this.database, pause, "openPause");
+      if (this.database !== undefined) refusedIfGoneInMemory(this.database, pause, "openPause");
       const found = pauseAtStepKey(
         this.pauses(),
         pause.tenantId,

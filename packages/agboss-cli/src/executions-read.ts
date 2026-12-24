@@ -5,7 +5,7 @@ import { flagOption, textOption, type CommandContext, type CommandOutcome } from
 import { idArgument, scopeOf, tenantOf } from "./cli/operator-options.js";
 import { COMMAND, limitOf, notFound, refusalOf, type Plan } from "./executions-shared.js";
 import { feedback, pendingOutbound, treeRead } from "./executions-tree.js";
-import { openLocalOperatorSurface } from "./operator/local-surface.js";
+import { openOperatorSurface } from "./operator/open-surface.js";
 import { compactExecutionOf } from "./operator/compact-execution.js";
 
 /**
@@ -101,7 +101,7 @@ export const isRead = (verb: string | undefined): boolean => verb !== undefined 
 
 export async function executionsRead(context: CommandContext): Promise<CommandOutcome> {
   const plan = (VERBS[context.positionals[0] ?? ""] as (context: CommandContext) => Plan)(context);
-  const surface = await openLocalOperatorSurface(context, { registersBuild: false });
+  const surface = await openOperatorSurface(context, { registersBuild: false });
   try {
     return await plan.run(surface);
   } catch (error) {

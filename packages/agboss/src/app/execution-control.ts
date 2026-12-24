@@ -15,7 +15,11 @@ import type { AnyTenantApp } from "./types.js";
 export interface ExecutionTreeOfThread {
   readonly tenantId: string;
   readonly rootExecutionId: string;
-  readonly threadId: string;
+  /**
+   * Its thread; `undefined` when the caller knows of none — a start refused or lost after its id was claimed never had one
+   * (#1471). Said, never left out, and never an empty text: that is no thread's id and is refused.
+   */
+  readonly threadId: string | undefined;
 }
 
 /** A cancel of one execution tree: who asks (`ownerId`, kept with the request). */

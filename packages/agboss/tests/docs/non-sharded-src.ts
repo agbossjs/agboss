@@ -961,6 +961,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/core/error-families/history-errors.ts",
     ],
   ),
+  ...reviewed(
+    "the arguments of the lease store's `requestCancel` (#1552): type declarations, no runtime code; the stores that read them are in the cancel shards",
+    ["src/infrastructure/cancel-request.ts"],
+  ),
   ...reviewed("the exports", ["src/index.ts"]),
   ...reviewed(
     "the in-memory stores of history, audit and files, and their helpers: no spend, lease or cancel state",
@@ -1297,6 +1301,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed("the public entry points: exports", [
     "src/public/app.ts",
     "src/public/build-store-types.ts",
+    "src/public/ended-trees.ts",
     "src/public/execution-roles.ts",
     "src/public/root-queue.ts",
     "src/public/calendar.ts",

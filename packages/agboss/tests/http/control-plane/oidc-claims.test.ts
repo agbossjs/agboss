@@ -11,7 +11,7 @@ import {
   OidcJwtControlPlaneAuthenticator,
   type OidcJwtControlPlaneOptions,
 } from "../../../src/http/control-plane/oidc-jwt.js";
-import { seconds } from "../../../src/units/index.js";
+import { hours, minutes, seconds } from "../../../src/units/index.js";
 import { VirtualClock } from "../../../src/testing/index.js";
 import {
   AUDIENCE,
@@ -214,6 +214,17 @@ describe("#1626: the settings of the OIDC authenticator", () => {
     expect(make({ clockTolerance: -1 })).toThrow("clockTolerance is not negative");
     expect(make({ clockTolerance: 0 })).not.toThrow();
     expect(make({ clockTolerance: Number.NaN })).toThrow("clockTolerance");
+  });
+
+  it("refuses a tolerance or a ttl that never ends: an expired token or a revoked key would be taken for ever", () => {
+    const make = (extra: object) => () =>
+      new OidcJwtControlPlaneAuthenticator({ ...base, trustRawRoleNames: true, ...extra });
+    for (const clockTolerance of [Number.POSITIVE_INFINITY, minutes(5) + 1])
+      expect(make({ clockTolerance })).toThrow("clockTolerance is at most 5 minutes");
+    expect(make({ clockTolerance: minutes(5) })).not.toThrow();
+    for (const jwksCacheTtl of [Number.POSITIVE_INFINITY, hours(24) + 1])
+      expect(make({ jwksCacheTtl })).toThrow("jwksCacheTtl is at most 24 hours");
+    expect(make({ jwksCacheTtl: hours(24) })).not.toThrow();
   });
 
   it("checks the typ header and the azp claim only when asked", async () => {

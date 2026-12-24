@@ -80,7 +80,16 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
    whether its record was written or not, and a look that fails deletes nothing.
 
    The thread (`createThread` with `rootExecutionId`), the record and the build stamp each refuse a tree whose fence is erased, under
-   the fence row's lock for their transaction (ADR-0037), whoever writes them: nothing of an erased root comes back.
+   the fence row's lock for their transaction (ADR-0037), whoever writes them: nothing of an erased root comes back. They refuse a
+   tree that ended and was collected the same way (#1689): an `enqueue` that stood still past the whole horizon after its row was
+   saved, while its root ran, rejects with `ExecutionError.Erased`; a retry under its business key is answered the root as long as
+   the queue keeps the row.
+
+   The sweep that ends a tree for good asks the queue first when the tree has no record: a `Queued` or `Running` row is a live root,
+   and so is one the queue could not be asked about. The queue may be in another database than the leases, so this is a look and
+   then a close, not one transaction: the lease store closes the tree only while its lease is as it was looked at, so a worker that
+   took the root meanwhile keeps it. What remains is a save that lands between the look and the close, for a tree whose lease was
+   released longer ago than the horizon: that root is refused to every worker.
 
 6. **The payload is sealed for exactly its row.** `{ input, contexts }` (the contexts carry the absolute deadline and the mesh
    data; more top-level keys are kept, for `traceparent` of #1611) is sealed under `piiSecret`, its AAD the JSON array

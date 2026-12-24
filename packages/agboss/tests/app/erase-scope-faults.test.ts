@@ -68,8 +68,13 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
         const backend = make();
         await seed(backend);
         const leases = dying(backend.leases, "requestCancel", crashAt);
+        // a cancel that fails is asked for again after a wait: an instance that is gone never wakes from it
+        const clock = {
+          now: () => backend.clock.now(),
+          sleep: () => Promise.reject(new Error("the instance died")),
+        };
         await expect(
-          eraseDataIn(surfaceOver(backend, { leases }), { ownerId: "u-1" }),
+          eraseDataIn(surfaceOver(backend, { leases, clock }), { ownerId: "u-1" }),
         ).rejects.toThrow("the instance died");
         const [job] = await backend.leases.unfinishedErasures(5);
         expect(job?.status).toBe("blocked");
