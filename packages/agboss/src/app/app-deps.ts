@@ -107,9 +107,10 @@ export interface AppDeps extends AgentExecutionDeps<string>, EndedRunObservers {
 
 /** The instance's parts a workflow takes only when it has them: its expectations (#1550) and its stream recording (#1613). */
 const optionalPartsOf = (
-  parts: Pick<WorkflowDepsParts, "expectations" | "streamRecording">,
-): Pick<AppDeps, "expectations" | "streamRecording"> => ({
+  parts: Pick<WorkflowDepsParts, "expectations" | "reflection" | "streamRecording">,
+): Pick<AppDeps, "expectations" | "reflection" | "streamRecording"> => ({
   ...(parts.expectations === undefined ? {} : { expectations: parts.expectations }),
+  ...(parts.reflection === undefined ? {} : { reflection: parts.reflection }),
   ...(parts.streamRecording === undefined ? {} : { streamRecording: parts.streamRecording }),
 });
 
@@ -191,6 +192,8 @@ export interface WorkflowDepsParts {
   readonly ownBuild?: OwnBuild;
   /** The instance's window of ended executions and its soft limits (#1550). */
   readonly expectations?: EndedRunObservers["expectations"];
+  /** What records the ended runs for reflection (#1664); absent when the application records nothing. */
+  readonly reflection?: EndedRunObservers["reflection"];
   /** What records the execution streams (#1613): only an application that opted in has one. */
   readonly streamRecording?: StreamRecording | undefined;
   readonly infrastructure: Infrastructure;

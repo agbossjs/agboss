@@ -1,3 +1,4 @@
+import { ReflectionService } from "../reflection/service.js";
 import { ExecutionRole } from "../app/execution-role.js";
 import { foregroundOf } from "./foreground-calls.js";
 import type { ExpectationRecorder } from "./expectation-reservoir.js";
@@ -69,7 +70,12 @@ export interface InstanceSurface
   extends
     Pick<
       Infrastructure,
-      "pausedExecutions" | "executionHistory" | "records" | "executionLeases" | "clock"
+      | "pausedExecutions"
+      | "executionHistory"
+      | "records"
+      | "executionLeases"
+      | "clock"
+      | "reflectionRollups"
     >,
     EraseStores,
     Pick<InstanceParts, "ownBuild" | "role"> {
@@ -185,6 +191,7 @@ export function composeApp(
     ...instanceReadsOf(surface),
     listPauses: async (query) => listPausesOf(workflows, ofThread, surface.pausedExecutions)(query),
     ...feedbackCallOf({ history: surface.executionHistory, workflows }),
+    reflection: new ReflectionService(surface.reflectionRollups),
     ...operatorCallsOf(surface, ofThread, ofPause, () => app),
     resolve: (token) => first.app.resolve(token),
     hasTool: (name) => workflows.some((workflow) => workflow.app.hasTool(name)),

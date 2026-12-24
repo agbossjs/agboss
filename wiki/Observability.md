@@ -547,6 +547,48 @@ woken and told. See [Erasure](Erasure#the-execution-stream-1613).
 The inspector (`agboss dev --inspect`, `agboss hub ui --live`) is a server on 127.0.0.1 only behind a random token, read-only
 and with no CORS header. It follows an execution you name, or one picked from the kept executions of a tenant (`/api/executions`, read like `agboss executions list`: it needs `retention.executionRecords`).
 
+## Reflection: what the runs add up to (#1664)
+
+An application counts its own runs, at no model cost, and keeps the counters after `historyTtl` took the runs' records: per hour,
+workflow, build and profile the runs that succeeded, failed or were cancelled, feedback, judge verdicts, tokens, cached tokens, spend,
+a duration histogram and the error codes, and per node its visits, errors, judge retries, tool spins, `maxVisits` hits and guardrail
+blocks. Beside them it keeps a few **samples** of the runs that went wrong (a tool spin, a saturated cycle, an incident, a negative feedback, a
+judge a person disagreed with): the names on the run's path, its status and its codes — no input, no answer, no free text.
+
+It is on by default. `@Application({ reflection })` changes or stops it:
+
+```ts
+import { Reflection } from "@agboss/core";
+import { days } from "@agboss/core/units";
+
+// @Application({ …, reflection })
+export const reflection = Reflection.periodic({
+  rollupTtl: days(90), // default days(30)
+  bucketWindow: "1d", // default "1h"
+  anomalyReservoirPerBucket: 50, // 0 to 200 per tenant, workflow, kind and slice; default 25; 0 keeps no sample
+  anomalyTtl: days(14), // the default
+});
+```
+
+A slice is an experiment's variant, the shadow runs, or the primary runs: each has a ring of its own, so a canary's samples never push out
+a primary one.
+
+`Reflection.disabled()`, or `rollupTtl: Ttl.None`, records nothing. A TTL that is not finite is refused at the assembly
+(`reflection.unbounded-ttl`), as are a reservoir outside 0 to 200 (`reflection.invalid-reservoir`) and another window
+(`reflection.invalid-window`). The retention sweep removes what is past its TTL, also after recording was stopped. A dry run
+(`app.simulate`) is never counted, and a failed write is a warning in the log (`reflection.failed`), never the run's failure.
+
+**Reading it.** `app.reflection`, or `deps: [ReflectionService]` in an `@Action` of a reflection workflow of your own:
+
+- `summarize({ tenantId, sinceMs?, untilMs?, workflow?, buildId? })` — the totals, `p50` and `p95`, and each workflow with its nodes;
+- `detectHotspots(request, thresholds?)` — the places worth a look, the most severe first, by fixed rules over the counters, each with
+  what to discuss and the runs that show it; `judgeFirstBlocked` says a judge of that workflow is disagreed with, so calibrate it first;
+- `listAnomalies({ tenantId, bucketKind?, limit })` and `getSample({ tenantId, executionId })` — the samples.
+
+Every read is of one tenant and names it (`validation.tenant-required`). The rows are in the store of
+[`ReflectionRollupRepository`](App); [`app.eraseData`](Erasure) deletes a tenant's counters and samples, and an owner's or a thread's samples. A write for keys an
+unfinished erasure blocks is refused, so no sample of an erased person is written behind it.
+
 ## Registering an observer
 
 1. A class decorated with `@Injectable()` (its `deps` injected like any component).

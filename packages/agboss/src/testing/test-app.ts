@@ -1,5 +1,6 @@
 import { expectationsProbeOf } from "./test-app-expectations.js";
 import { intakeOf } from "./test-app-intake.js";
+import { reflectionOf } from "./test-app-reflection.js";
 import { ExecutionRole } from "../app/execution-role.js";
 import { simulatesOf } from "./test-app-simulate.js";
 import { rememberExecutionControl } from "../app/execution-control.js";
@@ -62,6 +63,7 @@ export interface TestApp extends Pick<
   | "pendingOutboundCallsOf"
   | "listPauses"
   | "recordFeedback"
+  | "reflection"
   | "listHeld"
   | "liftHold"
   | "cancelHeld"
@@ -207,6 +209,7 @@ export function createTestApp(environment: TestEnvironment): TestApp {
     ...probesOf(environment, probed),
     watchExecution: watchOf(probed),
     ...expectationsProbeOf(environment, probed),
+    reflection: reflectionOf(environment, probed),
     ...erasureProbesOf((work) => checked(environment, work), probed),
     ready: () =>
       checked(environment, async () => {

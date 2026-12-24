@@ -36,6 +36,8 @@ import { withChildWorkflows } from "../flow/analyse/child-workflow.js";
 import { decoratedHealthChecksOf } from "../health/health-check.js";
 import type { ApplicationAssembly } from "./assembly-options.js";
 import type { ProfileSelection } from "../config/profile-names.js";
+import { reflectionPolicyViolations, reflectionSettingsOf } from "../reflection/policy.js";
+import type { ReflectionSettings } from "../reflection/run-facts.js";
 import { meshOptionsOf } from "../mesh/mesh-assembly.js";
 import type { MeshMeta } from "../mesh/mesh.decorator.js";
 import { OutboundMasking } from "../app/outbound-masking.js";
@@ -91,6 +93,8 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
   readonly executionStreamRetention?: ExecutionStreamRetention | undefined;
   /** The ring buffer of a tree's execution stream (`retention.maxStreamEventsPerTree`, #1613). */
   readonly maxStreamEventsPerTree: number;
+  /** What the instance records for reflection (`@Application({ reflection })`, #1664); unset = nothing. */
+  readonly reflection?: ReflectionSettings | undefined;
   /** How long a trusted mesh request's answer is kept (`@Mesh({ deduplicationTtl })`, #398). */
   readonly meshAnswerRetention: Milliseconds;
   /** Each automatic undo action's bound (`@Application({ executionLimits: { compensationTimeout } })`, #340). */
@@ -211,6 +215,7 @@ async function ownViolationsOf(
     ...unknownOptionViolations([application]),
     ...applicationRuleViolations(application, options, budgetOverlays),
     ...holdPolicyViolations(options),
+    ...reflectionPolicyViolations(options.name, options.reflection),
   ];
 }
 
@@ -247,6 +252,7 @@ export async function applicationOf(
     ...limitFieldsOf(options),
     deployment: deploymentOf(options.deployment),
     ...assembledRetentionsOf(retentionOf(options.retention)),
+    reflection: reflectionSettingsOf(options.reflection),
     ...storageFieldsOf(options.storage),
     outboundMasking: new OutboundMasking({ requiresMask: hasPiiPolicies(options, assembled) }),
     ...childFieldsOf(options),

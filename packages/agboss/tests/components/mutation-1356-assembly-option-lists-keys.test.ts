@@ -82,9 +82,19 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
       "toolInterceptors",
       "defaults",
       "holdPolicy",
+      "reflection",
     ],
     nested: {
       holdPolicy: HOLD_POLICY,
+      reflection: {
+        keys: [
+          "enabled",
+          "rollupTtl",
+          "bucketWindow",
+          "anomalyReservoirPerBucket",
+          "anomalyTtl",
+        ],
+      },
       deployment: {
         keys: ["heartbeatInterval", "livenessTtl", "scaleToZero", "allowScaledToZeroOlderBuilds"],
       },

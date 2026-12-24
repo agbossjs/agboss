@@ -1,20 +1,17 @@
-import { parsedStoredJson } from "../core/stored-json.js";
-import type { ReflectionRollupRepository } from "../infrastructure/reflection-rollup.repository.js";
+import { checkedTenant, TenantOperation } from "../app/tenant-gate.js";
+import { Injectable } from "../components/decorators.js";
+import { checkedTenantId } from "../flow/context/context-values.js";
+import { lazyLoad } from "../infrastructure/clock.js";
+import { ReflectionRollupRepository } from "../infrastructure/reflection-rollup.repository.js";
 import type {
   AnomalyBucketKind,
   ReflectionAnomalySample,
   ReflectionBucketMetrics,
   ReflectionScope,
 } from "../infrastructure/reflection-rollup-types.js";
-import { hotspotsOf, type HotspotThresholds, type ReflectionHotspot } from "./hotspot-detector.js";
-import { ADVICE } from "./hotspot-advice.js";
-import {
-  percentilesOf,
-  totalOf,
-  workflowsOf,
-  type Percentiles,
-  type WorkflowSummary,
-} from "./summary.js";
+import type { HotspotThresholds, ReflectionHotspot } from "./hotspot-detector.js";
+import type * as Reads from "./service-reads.js";
+import type { Percentiles, WorkflowSummary } from "./summary.js";
 
 export type { HotspotThresholds, ReflectionHotspot } from "./hotspot-detector.js";
 export type { NodeSummary, Percentiles, WorkflowSummary } from "./summary.js";
@@ -67,63 +64,34 @@ export interface ReflectionSampleReport extends ReflectionAnomalyEntry {
   readonly structure: unknown;
 }
 
-/** The slices a summary reads: the ones asked for; naming an experiment or a variant is asking for the canaries. */
-const scopeOf = (request: ReflectionSummaryRequest): ReflectionScope =>
-  request.scope ??
-  (request.experimentId === undefined && request.variantId === undefined
-    ? "primary"
-    : "include-canaries");
+/** The execution a sample is read of. */
+export interface ReflectionSampleRequest {
+  readonly tenantId: string;
+  readonly executionId: string;
+}
 
-const entryOf = (sample: ReflectionAnomalySample): ReflectionAnomalyEntry => ({
-  tenantId: sample.tenantId,
-  anomalyId: sample.anomalyId,
-  executionId: sample.executionId,
-  threadId: sample.threadId,
-  ownerId: sample.ownerId,
-  workflow: sample.workflow,
-  buildId: sample.buildId,
-  profile: sample.profile,
-  experimentId: sample.experimentId,
-  variantId: sample.variantId,
-  isShadowDryRun: sample.isShadowDryRun === true,
-  bucketKind: sample.bucketKind,
-  recordedAt: sample.recordedAt,
-  primaryNode: sample.primaryNode,
-  errorCode: sample.errorCode,
-  spinPattern: sample.spinPattern,
-  spendMicros: sample.spendMicros,
-  durationMs: sample.durationMs,
-});
+/**
+ * The reads, loaded on the first one, for a request that names its tenant: a JS caller that names none is refused
+ * (`validation.tenant-required`) — the store reads every tenant's buckets for a filter without one.
+ */
+async function readsFor(request: { readonly tenantId: string }): Promise<typeof Reads> {
+  checkedTenant(true, TenantOperation.Reflection, request.tenantId);
+  checkedTenantId(request.tenantId);
+  return lazyLoad(import("./service-reads.js"));
+}
 
-/** The samples read per kind of a workflow — a ring's most, so all of them — and the runs a hotspot names. */
-const RING_AT_MOST = 200;
-const RUNS_NAMED = 5;
-
-/** Whether `sample` is one of the slice and the window `request` covers; the store filtered the scope. */
-const isOf = (request: ReflectionSummaryRequest, sample: ReflectionAnomalySample): boolean =>
-  (["buildId", "experimentId", "variantId"] as const).every(
-    (field) => request[field] === undefined || request[field] === sample[field],
-  ) &&
-  (request.untilMs === undefined || sample.recordedAt.getTime() < request.untilMs);
-
-/** Reads the rollups: injectable in a reflection workflow's `deps` (#1664). */
+/**
+ * Reads the reflection rollups of the application (#1664): `deps: [ReflectionService]` in an `@Action` or a service — no
+ * provider to list — or `app.reflection`. Each read is of one tenant.
+ */
+@Injectable({ deps: [ReflectionRollupRepository], effect: "reads" })
 export class ReflectionService {
+  /** @internal The container injects the application's rollup store: left out of the declarations. */
   constructor(private readonly store: ReflectionRollupRepository) {}
 
   /** The totals and the workflows of the buckets a request selects. */
   async summarize(request: ReflectionSummaryRequest): Promise<ReflectionSummary> {
-    const scope = scopeOf(request);
-    const buckets = await this.store.queryBuckets({ ...request, scope });
-    const totals = totalOf(buckets);
-    return {
-      window: { sinceMs: request.sinceMs, untilMs: request.untilMs },
-      scope,
-      totals,
-      durationMs: percentilesOf(totals.durationBuckets),
-      queueWaitMs: percentilesOf(totals.queueWaitBuckets),
-      errorCodeCounts: totals.errorCodeCounts,
-      workflows: workflowsOf(buckets),
-    };
+    return (await readsFor(request)).summaryIn(this.store, request);
   }
 
   /**
@@ -134,61 +102,21 @@ export class ReflectionService {
     request: ReflectionSummaryRequest,
     thresholds: Partial<HotspotThresholds> = {},
   ): Promise<readonly ReflectionHotspot[]> {
-    const { workflows } = await this.summarize(request);
-    const hotspots: ReflectionHotspot[] = [];
-    for (const hotspot of hotspotsOf(workflows, thresholds))
-      hotspots.push({
-        ...hotspot,
-        buildId: request.buildId,
-        sampleExecutionIds: await this.#runsOf(hotspot, request),
-      });
-    return hotspots;
-  }
-
-  /** The newest runs the reservoir kept of `hotspot`'s kind and node. */
-  async #runsOf(
-    { kind, workflow, node }: ReflectionHotspot,
-    request: ReflectionSummaryRequest,
-  ): Promise<readonly string[]> {
-    const bucketKind = ADVICE[kind].samples;
-    if (bucketKind === undefined) return [];
-    const samples = await this.store.listAnomalies({
-      tenantId: request.tenantId,
-      workflow,
-      bucketKind,
-      sinceMs: request.sinceMs,
-      scope: scopeOf(request),
-      limit: RING_AT_MOST,
-    });
-    return samples
-      .filter((sample) => isOf(request, sample))
-      .filter((sample) => node === undefined || sample.primaryNode === node)
-      .slice(0, RUNS_NAMED)
-      .map((sample) => sample.executionId);
+    return (await readsFor(request)).hotspotsIn(this.store, request, thresholds);
   }
 
   /** The samples a request selects, newest first. */
   async listAnomalies(
     request: ReflectionAnomalyRequest,
   ): Promise<readonly ReflectionAnomalyEntry[]> {
-    const samples = await this.store.listAnomalies(request);
-    return samples.map(entryOf);
+    return (await readsFor(request)).anomaliesIn(this.store, request);
   }
 
   /** The newest sample of an execution with the structure of its run; no preview, no text. */
-  async getSample(request: {
-    readonly tenantId: string;
-    readonly executionId: string;
-  }): Promise<ReflectionSampleReport | undefined> {
-    const sample = await this.store.findAnomalyByExecutionId(request.tenantId, request.executionId);
-    if (sample === undefined) return undefined;
-    return {
-      ...entryOf(sample),
-      structure: parsedStoredJson({
-        what: "reflection anomaly sample",
-        text: sample.structuralSummaryJson,
-        ids: { execution: sample.executionId },
-      }),
-    };
+  async getSample(request: ReflectionSampleRequest): Promise<ReflectionSampleReport | undefined> {
+    return (await readsFor(request)).sampleIn(this.store, request);
   }
 }
+
+/** The reads of {@link ReflectionService}, as `app.reflection` gives them. */
+export type ReflectionReads = Pick<ReflectionService, keyof ReflectionService>;

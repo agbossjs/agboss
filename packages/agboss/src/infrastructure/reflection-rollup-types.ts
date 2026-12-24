@@ -178,6 +178,9 @@ export interface ReflectionAnomalyFilter {
   readonly tenantId: string;
   readonly workflow?: string | undefined;
   readonly bucketKind?: AnomalyBucketKind | undefined;
+  /** An equality filter on top of `scope`, as a bucket's: one experiment's samples. */
+  readonly experimentId?: string | undefined;
+  readonly variantId?: string | undefined;
   /** Samples recorded at or after it. */
   readonly sinceMs?: number | undefined;
   /** Default `"primary"`: a canary's or a shadow run's anomaly never enters the baseline's diagnosis unasked. */

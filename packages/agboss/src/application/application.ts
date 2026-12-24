@@ -12,6 +12,7 @@ import type { ExecutionContextClass, TenantContextClass } from "../flow/context/
 import { withChildWorkflows } from "../flow/analyse/child-workflow.js";
 import type { ExecutionObserver } from "../core/observer-hooks.js";
 import type { ApplicationDeploymentOptions } from "./deployment.js";
+import type { ReflectionPolicyConfig } from "../reflection/policy.js";
 import type { HoldPolicy } from "./hold-policy.js";
 import type { RetentionOptions } from "./retention.js";
 import { withStorageProviders, type ApplicationStorage } from "../storage/storage-assembly.js";
@@ -218,6 +219,12 @@ export interface ApplicationOptions {
    * undo. Safe defaults when unset: never a cancel. A workflow's own `holdPolicy` wins field by field. See `HoldPolicy`.
    */
   readonly holdPolicy?: HoldPolicy;
+  /**
+   * What the application records for reflection (#1664): hourly counters of its ended runs and a bounded ring of anomaly
+   * samples, kept past `historyTtl`, at no model cost. Unset: `Reflection.periodic()` — the rollups 30 days, 25 samples per
+   * workflow, kind and slice (primary, an experiment's variant, shadow) 14 days. `Reflection.disabled()`, or `rollupTtl: Ttl.None`, records nothing.
+   */
+  readonly reflection?: ReflectionPolicyConfig;
 }
 
 /** What `@Application` recorded: its options and the file it is declared in. */

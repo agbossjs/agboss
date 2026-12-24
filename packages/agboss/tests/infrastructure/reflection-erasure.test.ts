@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { keysOf } from "../../src/app/erase-scope.js";
+import { ErasureInProgressError } from "../../src/core/erasure-errors.js";
 import { applicationContextOf } from "../../src/flow/context/application-context.js";
 import { ErasureKind, type ErasureScope } from "../../src/infrastructure/execution-erasure.js";
 import {
@@ -192,5 +193,71 @@ describe.each([
     await stack.store.recordRunDelta(deltaOf({ rootExecutionId: "run-1" }), sampleOf("kept", 0));
 
     expect(await samplesOf(stack, "acme")).toEqual(["kept"]);
+  });
+
+  it.each([
+    ["the owner", { kind: ErasureKind.Owner, tenantId: "acme", ownerId: "u-1" }],
+    ["the thread", { kind: ErasureKind.Thread, tenantId: "acme", threadId: "t-1" }],
+    ["the tenant", { kind: ErasureKind.Tenant, tenantId: "acme" }],
+  ] as const)(
+    "refuses a delta and its sample while an unfinished erasure blocks %s, and writes them once it is over",
+    async (_what, selector) => {
+      const stack = make();
+      await stack.leases.openErasure({ jobId: "job-1", selector, options: "{}" });
+      const sample = sampleOf("s", 0, { ownerId: "u-1", threadId: "t-1" });
+
+      await expect(stack.store.recordRunDelta(deltaOf(), sample)).rejects.toBeInstanceOf(
+        ErasureInProgressError,
+      );
+      await expect(stack.store.recordFeedbackDelta(feedbackOf(), sample)).rejects.toBeInstanceOf(
+        ErasureInProgressError,
+      );
+      expect(await bucketsOf(stack)).toBe(0);
+      expect(await samplesOf(stack, "acme")).toEqual([]);
+
+      await stack.leases.cancelErasure("job-1");
+      await stack.store.recordRunDelta(deltaOf(), sample);
+      expect(await samplesOf(stack, "acme")).toEqual(["s"]);
+    },
+  );
+
+  it("refuses a sample that names no owner while an erasure blocks the owner its tree was started for", async () => {
+    const stack = make();
+    await stack.leases.claimExecutionId({
+      executionId: "run-1",
+      tenantId: "acme",
+      ownerId: "u-1",
+      threadId: "t-1",
+    });
+    await stack.leases.openErasure({
+      jobId: "job-1",
+      selector: { kind: ErasureKind.Owner, tenantId: "acme", ownerId: "u-1" },
+      options: "{}",
+    });
+
+    await expect(
+      stack.store.recordRunDelta(deltaOf(), sampleOf("s", 0, { threadId: "t-1" })),
+    ).rejects.toBeInstanceOf(ErasureInProgressError);
+
+    expect(await bucketsOf(stack)).toBe(0);
+  });
+
+  it("keeps counting, under an owner's erasure, a run with no sample (it names nobody) and another owner's run and sample", async () => {
+    const stack = make();
+    await stack.leases.openErasure({
+      jobId: "job-1",
+      selector: { kind: ErasureKind.Owner, tenantId: "acme", ownerId: "u-1" },
+      options: "{}",
+    });
+
+    await stack.store.recordRunDelta(deltaOf());
+    await stack.store.recordRunDelta(
+      deltaOf({ rootExecutionId: "run-2" }),
+      sampleOf("other", 0, { ownerId: "u-2", threadId: "t-3" }),
+    );
+
+    expect(await samplesOf(stack, "acme")).toEqual(["other"]);
+    const [bucket] = await stack.store.queryBuckets({ scope: "primary" });
+    expect(bucket?.totalRuns).toBe(2);
   });
 });

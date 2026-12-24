@@ -1,3 +1,4 @@
+import type { ReflectionReads } from "../reflection/service.js";
 import type { ExpectationQuery, StartExpectationStats } from "../describe/expected-bounds.js";
 import type {
   PauseExecutionOptions,
@@ -469,6 +470,12 @@ export interface App<TApp = unknown> extends AppCommands<TApp> {
    * `ValidationError.TenantRequired` before any store is read.
    */
   recordFeedback(...request: TenantRequestArgs<TApp, ExecutionFeedbackRequest>): Promise<boolean>;
+  /**
+   * What the application recorded of its own runs (#1664, `@Application({ reflection })`): `summarize`, `detectHotspots`,
+   * `listAnomalies` and `getSample`, at no model cost and with no text of a person. Read from the store, so it covers every
+   * instance and outlives `historyTtl`. A read always names its tenant (`ValidationError.TenantRequired`).
+   */
+  readonly reflection: ReflectionReads;
   /** Resolves a service or component from the app's internal container. */
   resolve<T>(token: Class<T>): T;
   /** Whether the workflow uses a tool of this name (local, MCP or knowledge-base search). */

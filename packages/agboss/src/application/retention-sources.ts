@@ -12,6 +12,9 @@ import type { AssembledApplication } from "./assemble.js";
  * What every look of the recovery sweep removes once its retention is over, and where a closed
  * pause's answer is logged before its record goes (#939): the application's stores and retentions.
  */
+/** How many expired reflection rows one removal takes: the sweep asks again within its budget (#1661). */
+const REFLECTION_PER_REMOVAL = 500;
+
 /** `runTtl: Ttl.None`: a thread is idle as soon as no run of it is live. */
 const NO_KEEPING: Milliseconds = ms(0);
 
@@ -90,6 +93,14 @@ export const retentionSourcesOf = (
       what: "the ended roots of the root queue",
       remove: (cutoff) => infrastructure.rootQueue.deleteExpiredBefore(cutoff),
       retention: assembled.pauseRecordRetention,
+    },
+    // the reflection rollups and samples (#1664) carry their own expiry: swept though the application records none any more
+    {
+      what: "the expired reflection rollups and samples",
+      batch: REFLECTION_PER_REMOVAL,
+      remove: (now) =>
+        infrastructure.reflectionRollups.deleteExpiredBefore(now, REFLECTION_PER_REMOVAL),
+      retention: ms(0),
     },
     ...a2aExpiriesOf(infrastructure, assembled.endpoints, assembled.componentOptions),
     fileExpiryOf({

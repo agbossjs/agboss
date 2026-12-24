@@ -20,6 +20,7 @@ import type {
 import type { SoftLimitOptions } from "../../application/soft-limits.js";
 import type { HoldPolicy } from "../../application/hold-policy.js";
 import { HoldReason } from "../../infrastructure/execution-hold.js";
+import type { ReflectionPolicyConfig } from "../../reflection/policy.js";
 import { optionKeys } from "../option-keys.js";
 import { LOOP_POLICY_KEYS } from "./flow.js";
 
@@ -132,9 +133,17 @@ export const APPLICATION_KEYS = optionKeys<ApplicationOptions>()(
     "toolInterceptors",
     "defaults",
     "holdPolicy",
+    "reflection",
   ],
   {
     holdPolicy: HOLD_POLICY_KEYS,
+    reflection: optionKeys<ReflectionPolicyConfig>()([
+      "enabled",
+      "rollupTtl",
+      "bucketWindow",
+      "anomalyReservoirPerBucket",
+      "anomalyTtl",
+    ]),
     executionLimits: optionKeys<ApplicationExecutionLimits>()([
       "childClaimTimeout",
       "shutdownTimeout",

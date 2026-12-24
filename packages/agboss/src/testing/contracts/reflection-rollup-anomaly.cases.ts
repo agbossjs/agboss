@@ -11,8 +11,8 @@ import {
 } from "./reflection-rollup-data.js";
 
 /**
- * The reflection rollup contract's reservoir (#1664): a sample is kept as given, each
- * `(tenant, workflow, bucketKind)` ring holds its newest `anomalyReservoirPerBucket`, however many
+ * The reflection rollup contract's reservoir (#1664): a sample is kept as given, each ring — of a tenant, workflow and
+ * kind, and of one experiment, variant and shadow flag — holds its newest `anomalyReservoirPerBucket`, however many
  * instances write at once, and `0` keeps none.
  */
 
@@ -78,6 +78,60 @@ const REFLECTION_ANOMALY_CASES: readonly ContractCase<ReflectionRollupRepository
 
       expect(await idsOf(first)).toEqual(["e", "c", "b"]);
       expect(await idsOf(first, { tenantId: "globex" })).toEqual(["d"]);
+    },
+  },
+  {
+    name: "a canary's and a shadow run's samples have rings of their own: they never push out a primary one, nor each other's",
+    run: async ({ first, second }) => {
+      const size = { anomalyReservoirPerBucket: 2 };
+      await first.recordRunDelta(deltaOf(size), sampleOf("p-1", 1));
+      // no experiment and the empty one are the same slice
+      await first.recordRunDelta(deltaOf(size), sampleOf("p-2", 2, { experimentId: "" }));
+      for (const [slice, over] of [
+        ["b", { experimentId: "exp-1", variantId: "b" }],
+        ["c", { experimentId: "exp-1", variantId: "c" }],
+        ["x", { experimentId: "exp-2", variantId: "b" }],
+        ["m", { experimentId: "exp-1", variantId: "b", isShadowDryRun: true }],
+        ["s", { isShadowDryRun: true }],
+      ] as const)
+        for (const minute of [3, 4, 5])
+          await second.recordRunDelta(
+            deltaOf(size),
+            sampleOf(`${slice}-${String(minute)}`, minute, over),
+          );
+
+      expect(await idsOf(first, { scope: "primary" })).toEqual(["p-2", "p-1"]);
+      expect([...(await idsOf(first))].sort()).toEqual(
+        ["b-4", "b-5", "c-4", "c-5", "p-1", "p-2", "x-4", "x-5"],
+      );
+      expect([...(await idsOf(first, { scope: "shadow-only" }))].sort()).toEqual(
+        ["m-4", "m-5", "s-4", "s-5"],
+      );
+      await first.recordRunDelta(deltaOf(size), sampleOf("p-3", 6));
+      expect(await idsOf(first, { scope: "primary" })).toEqual(["p-3", "p-2"]);
+    },
+  },
+  {
+    name: "an experiment and a variant select the samples of their slice",
+    run: async ({ first }) => {
+      await first.recordRunDelta(deltaOf(), sampleOf("p", 1));
+      await first.recordRunDelta(
+        deltaOf(),
+        sampleOf("b", 2, { experimentId: "exp-1", variantId: "b" }),
+      );
+      await first.recordRunDelta(
+        deltaOf(),
+        sampleOf("c", 3, { experimentId: "exp-1", variantId: "c" }),
+      );
+      await first.recordRunDelta(
+        deltaOf(),
+        sampleOf("x", 4, { experimentId: "exp-2", variantId: "b" }),
+      );
+
+      expect(await idsOf(first, { experimentId: "exp-1" })).toEqual(["c", "b"]);
+      expect(await idsOf(first, { variantId: "b" })).toEqual(["x", "b"]);
+      expect(await idsOf(first, { experimentId: "exp-1", variantId: "b" })).toEqual(["b"]);
+      expect(await idsOf(first, { experimentId: "exp-1", scope: "primary" })).toEqual([]);
     },
   },
   {

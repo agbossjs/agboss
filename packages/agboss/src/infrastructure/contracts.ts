@@ -58,6 +58,7 @@ import { FileTranscriber, ModelFileTranscriber } from "../files/file-transcriber
 import { Files } from "../a2a/files/files.service.js";
 import { StepLogger } from "../logging/step-logger.js";
 import { LogPipeline } from "../logging/log-pipeline.js";
+import { ReflectionService } from "../reflection/service.js";
 import { OrderedCheckpointSaver } from "../app/leased-checkpointer.js";
 
 /**
@@ -116,6 +117,8 @@ const CORE_SERVICES: readonly (readonly [Class, Class])[] = [
   // #1610: what a component logs with — stamped with its step, masked, in the order of the calls
   [StepLogger, StepLogger],
   [LogPipeline, LogPipeline],
+  // #1664: the reads of the reflection rollups, for a project's own reflection workflow
+  [ReflectionService, ReflectionService],
 ];
 
 /** What an application's container creates when nothing listed provides it. */

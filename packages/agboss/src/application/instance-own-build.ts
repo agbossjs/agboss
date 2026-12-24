@@ -13,6 +13,7 @@ import type { Infrastructure } from "../infrastructure/contracts.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
 import type { AssembledApplication } from "./assemble.js";
+import type { ReflectionRecorder } from "../reflection/recorder.js";
 import { applicationDeclarationOf } from "./application.js";
 import type { InstanceParts } from "./graceful-stop.js";
 import type { ExecutionRole } from "../app/execution-role.js";
@@ -89,6 +90,16 @@ export const expectationsOf = async (
 ): Promise<ExpectationRecorder> =>
   (await lazyLoad(import("./instance-expectations.js"))).expectationsOf(assembled, parts);
 
+/** What records the instance's ended runs for reflection (#1664), its module loaded when the instance is built; none when the application records nothing. */
+const reflectionOf = async (
+  { reflection }: AssembledApplication,
+  { infrastructure, log }: { readonly infrastructure: Infrastructure; readonly log: FrameworkLog },
+): Promise<ReflectionRecorder | undefined> => {
+  if (reflection === undefined) return undefined;
+  const { ReflectionRecorder: Recorder } = await lazyLoad(import("../reflection/recorder.js"));
+  return new Recorder(infrastructure.reflectionRollups, reflection, log);
+};
+
 /** The instance's build (#1465), its expectations (#1550) and its hold policy with its metric (#1552: `@Application({ holdPolicy })` as declared, no profile changes it). */
 export async function buildPartsOf(
   assembled: AssembledApplication,
@@ -107,6 +118,7 @@ export async function buildPartsOf(
   Pick<InstanceParts, "holdPolicy" | "onHoldPolicyAction"> & {
     ownBuild: OwnBuild | undefined;
     expectations: ExpectationRecorder;
+    reflection: ReflectionRecorder | undefined;
     streamRecording: StreamRecording | undefined;
   }
 > {
@@ -119,6 +131,7 @@ export async function buildPartsOf(
       ownBuild,
       ...observed.expectationMeters,
     }),
+    reflection: await reflectionOf(assembled, parts),
     holdPolicy: applicationDeclarationOf(assembled.application)?.options.holdPolicy,
     onHoldPolicyAction: observed.onHoldPolicyAction,
     streamRecording: observed.streamRecording,

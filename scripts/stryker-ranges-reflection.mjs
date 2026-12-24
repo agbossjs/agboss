@@ -17,7 +17,7 @@ export function reflectionShard() {
       "src/reflection/feedback-delta.ts",
       "src/reflection/recorder.ts",
       "src/reflection/summary.ts",
-      "src/reflection/service.ts",
+      "src/reflection/service{,-reads}.ts",
       "src/reflection/policy.ts",
       "src/reflection/hotspot-{detector,rules,advice}.ts",
       "src/reflection/record-facts.ts",

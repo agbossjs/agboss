@@ -5,7 +5,7 @@ issue: 1664
 
 **The reflection rollup store** (#1664): `ReflectionRollupRepository` keeps `$0` structural telemetry that outlives `historyTtl` — hourly
 buckets of counters, latency histograms, per-node metrics and error codes, keyed by tenant, start, width, workflow, build, profile, experiment,
-variant and shadow flag, and a bounded reservoir of anomaly samples (a ring per tenant, workflow and kind). In-memory (the default) and
+variant and shadow flag, and a bounded reservoir of anomaly samples (a ring per tenant, workflow, kind, experiment, variant and shadow flag). In-memory (the default) and
 SQLite (tables `agboss_reflection_rollups` and `agboss_reflection_anomalies`, a pure addition: no stamp change) stores are built in; a
 store of your own proves itself with `reflectionRollupContract` (`@agboss/core/testing/contracts`, key `reflectionRollup` of
 `storeConformance`). Erasure by tenant (and, for samples, owner, thread and root) deletes the rows, and `app.eraseData` reaches the store. A read's `scope` is
@@ -23,4 +23,4 @@ its thresholds are a parameter with documented defaults, and a judge people disa
 `judgeFirstBlocked`. `Reflection.periodic(...)` and `Reflection.disabled()` are the policy: `rollupTtl: Ttl.None` disables the rollups, an
 unbounded TTL, a ring outside 0 to 200 or an unknown bucket window is refused (`reflection.unbounded-ttl`, `reflection.invalid-reservoir`,
 `reflection.invalid-window`). The recorder is called from the history's save of an ended
-run and from `app.recordFeedback`, and is not enabled yet: the `@Application` setting and `agboss reflect` follow.
+run and from `app.recordFeedback`.
