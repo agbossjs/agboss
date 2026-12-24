@@ -8,16 +8,19 @@ import { erasedRootQueue } from "./in-memory-erase-root-queue.js";
 import { IN_MEMORY_DATABASE, treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
 import { stepOf } from "./in-memory-step.js";
 import {
+  byBytes,
   claimableIn,
   codecBlockedIn,
   enqueuedIn,
+  expiredDroppedIn,
   withdrawnOfThreadIn,
+  openOfThreadIn,
+  releasedKeyIn,
   withdrawnRootIn,
 } from "./in-memory-root-queue-ops.js";
 import type { CodecBlocked, RootClaimCodecs, RootClaimEligibility } from "./root-claim.js";
 import {
   claimedRoot,
-  isKeyExpired,
   rootClaimOrder,
   rootCountsOf,
   type EnqueueRootOutcome,
@@ -27,14 +30,10 @@ import {
 import {
   RootExecutionQueueRepository,
   type QueuedRootExecution,
+  type QueuedRootsOfThread,
 } from "./root-execution-queue.repository.js";
 import { ROOT_EXECUTION_QUEUE_DATA_MAP } from "./service-data-maps.js";
 import type { ChildExecutionQueueWatch } from "./child-queue-results.js";
-
-/** Whether the key of an in-memory row is one of a queued row the claim may take. */
-/** Two texts as a store compares them: by their UTF-8 bytes, the order of the cursor and of the page alike. */
-const byBytes = (first: string, second: string): number =>
-  Buffer.compare(Buffer.from(first), Buffer.from(second));
 
 /**
  * The built-in default: the queue in this instance's memory — every operation is one synchronous step, so it is atomic.
@@ -148,19 +147,24 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
     });
   }
 
-  withdrawQueuedByThread(
-    tenantId: string,
-    threadId: string,
-  ): Promise<readonly QueuedRootExecution[]> {
-    return stepOf(() =>
-      withdrawnOfThreadIn(this.database, this.clock.now(), { tenantId, threadId }),
-    );
+  withdrawQueuedByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]> {
+    return stepOf(() => withdrawnOfThreadIn(this.database, this.clock.now(), roots));
   }
 
   withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean> {
     return stepOf(() =>
       withdrawnRootIn(this.database, this.clock.now(), { tenantId, executionId }),
     );
+  }
+
+  findOpenByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]> {
+    return stepOf(() => openOfThreadIn(this.database, roots));
+  }
+
+  releaseKey(tenantId: string, executionId: string): Promise<void> {
+    return stepOf(() => {
+      releasedKeyIn(this.database, { tenantId, executionId });
+    });
   }
 
   releasePinnedBuildForExperiment(experimentId: string): Promise<number> {
@@ -194,17 +198,7 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
   }
 
   deleteExpiredBefore(cutoff: Date): Promise<number> {
-    return stepOf(() => {
-      let count = 0;
-      for (const [key, root] of [...this.database.rootQueue]) {
-        const isEnded = root.endedAt !== undefined && root.endedAt.getTime() < cutoff.getTime();
-        const isKept = root.idempotencyKeyDigest !== undefined && !isKeyExpired(root, cutoff);
-        if (!isEnded || isKept) continue;
-        this.database.rootQueue.delete(key);
-        count += 1;
-      }
-      return count;
-    });
+    return stepOf(() => expiredDroppedIn(this.database, cutoff));
   }
 
   countByStatus(): Promise<RootExecutionQueueCounts> {

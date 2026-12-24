@@ -10,6 +10,6 @@ export default defineConfig({
     hookTimeout: 20_000,
     expect: { requireAssertions: true },
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
-    include: ["tests/http/control-plane/*.test.ts"],
+    include: ["tests/http/control-plane/*.test.ts", "tests/core/made-change.test.ts"],
   },
 });

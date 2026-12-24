@@ -38,7 +38,7 @@ function workflowOf(
   name: string,
   threads: readonly string[],
   asked: string[],
-  recorded?: string,
+  known: { readonly queued?: string; readonly recorded?: string } = {},
 ): ControlledWorkflow {
   return {
     deps: {
@@ -51,7 +51,9 @@ function workflowOf(
         findByTenantIdAndRunId: (tenantId: string, runId: string) => {
           asked.push(`${name} looks up ${tenantId} ${runId}`);
           return Promise.resolve(
-            recorded === undefined ? undefined : asFixture<Turn>({ threadId: recorded }),
+            known.recorded === undefined
+              ? undefined
+              : asFixture<Turn>({ threadId: known.recorded }),
           );
         },
       },
@@ -65,6 +67,10 @@ function workflowOf(
         asked.push(`${name} reads ${tree.rootExecutionId} of ${String(tree.threadId)}`);
         return Promise.resolve({ status: DurableExecutionStatus.Running });
       },
+    },
+    queuedWorkflowOf: ({ tenantId, rootExecutionId }) => {
+      asked.push(`${name} looks for the row of ${tenantId} ${rootExecutionId}`);
+      return Promise.resolve(known.queued);
     },
     reservedIds: {
       claim: (identity: { readonly executionId: string }) => {
@@ -95,6 +101,7 @@ describe("#807: an instance's trees by id", () => {
       "b cancels task-1 of t-b",
       "a has a acme t-new",
       "b has b acme t-new",
+      "a looks for the row of acme task-1",
       "a reads task-1 of t-new",
     ]);
   });
@@ -103,7 +110,7 @@ describe("#807: an instance's trees by id", () => {
     const bare = { tenantId: "acme", rootExecutionId: "task-1", threadId: undefined };
     const asked: string[] = [];
     const known = instanceExecutionControlOf([
-      workflowOf("a", ["t-a"], asked, "t-b"),
+      workflowOf("a", ["t-a"], asked, { recorded: "t-b" }),
       workflowOf("b", ["t-b"], asked),
     ]);
     await known.cancelExecution(bare);
@@ -123,6 +130,41 @@ describe("#807: an instance's trees by id", () => {
       "a cancels task-1 of undefined",
       "a looks up acme task-1",
       "a reads task-1 of undefined",
+    ]);
+  });
+
+  it("#1471 x #1609: with no thread and no record, a root that waits in the queue is its row's workflow's", async () => {
+    const asked: string[] = [];
+    const control = instanceExecutionControlOf([
+      workflowOf("a", [], asked, { queued: "b" }),
+      workflowOf("b", [], asked),
+    ]);
+
+    await control.cancelExecution({
+      tenantId: "acme",
+      rootExecutionId: "task-1",
+      threadId: undefined,
+    });
+
+    expect(asked).toEqual([
+      "a looks up acme task-1",
+      "a looks for the row of acme task-1",
+      "b cancels task-1 of undefined",
+    ]);
+  });
+
+  it("#1609: a root that waits in the queue with no thread yet is its row's workflow's", async () => {
+    const asked: string[] = [];
+    const control = instanceExecutionControlOf([
+      workflowOf("a", [], asked, { queued: "b" }),
+      workflowOf("b", [], asked),
+    ]);
+
+    await control.cancelExecution(tree("t-new"));
+
+    expect(asked.slice(2)).toEqual([
+      "a looks for the row of acme task-1",
+      "b cancels task-1 of t-new",
     ]);
   });
 

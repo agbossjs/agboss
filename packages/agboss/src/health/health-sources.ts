@@ -47,4 +47,6 @@ export interface HealthSources {
   readonly expectations?: ExpectationRecorder | undefined;
   /** Which duties the instance runs (#1614); absent = `All`. An `Ingress` or `Api` one has no `recovery-loop` or `pause-timers` component. */
   readonly role?: ExecutionRole | undefined;
+  /** Why the instance's background workers did not start (#1609); `undefined` while they did. Absent = none reported. */
+  readonly workerFailure?: (() => string | undefined) | undefined;
 }

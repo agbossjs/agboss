@@ -6,6 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { InterruptMode } from "../../src/app/interrupt-types.js";
+import { ValidationError } from "../../src/core/error-families/effect-errors.js";
 import { applicationContextOf } from "../../src/flow/context/application-context.js";
 import { InMemoryExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
 import type { ExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
@@ -105,6 +106,25 @@ describe.each([
     await leases.unpause(TREE);
     await leases.requestPause(TREE, { mode: InterruptMode.AfterStep });
     expect(await leases.pauseOf(TREE)).toStrictEqual({ pause: { mode: InterruptMode.AfterStep } });
+  });
+
+  it("#1626 F1: a mode that is no InterruptMode is refused and nothing is written: the operator's next stop and every read of the marks go on", async () => {
+    const { leases, history, isInterrupted } = make();
+    const stopped = change(ThreadStatus.Stopping, StatusTrigger.Stop);
+
+    for (const mode of ["graceful", "after_step", "Immediate", "", undefined, null] as never[]) {
+      await expect(leases.requestStop(TREE, mode, stopped)).rejects.toBeInstanceOf(
+        ValidationError.DtoInvalid,
+      );
+      await expect(leases.requestPause(TREE, { mode }, stopped)).rejects.toBeInstanceOf(
+        ValidationError.DtoInvalid,
+      );
+    }
+
+    expect(await leases.markedOf(TREE)).toStrictEqual({ isCancelRequested: false });
+    expect([isInterrupted(), history()]).toEqual([false, []]);
+    await leases.requestStop(TREE, InterruptMode.Immediate, stopped);
+    expect(await leases.stopOf(TREE)).toEqual({ mode: InterruptMode.Immediate });
   });
 
   it("an Immediate pause fences the row's token (0 of a tree never held) and unpause keeps the fence", async () => {

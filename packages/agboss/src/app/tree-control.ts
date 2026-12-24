@@ -11,8 +11,8 @@ import {
 import {
   rememberExecutionControl,
   type ExecutionControl,
-  type WorkflowExecutionControl,
   type ExecutionTreeOfThread,
+  type WorkflowExecutionControl,
 } from "./execution-control.js";
 import type { AnyTenantApp } from "./types.js";
 import type { ExecutionTreeParts } from "./execution-trees.js";
@@ -83,6 +83,11 @@ export interface TreeControl {
   readonly control: WorkflowExecutionControl;
   /** The ids transports reserve for its executions, kept where minted ids are. */
   readonly reservedIds: ReservedExecutionIds;
+  /** The workflow whose root waits in the durable queue under a tree's id (#1609): it is known before the thread is. */
+  readonly queuedWorkflowOf: (tree: {
+    readonly tenantId: string;
+    readonly rootExecutionId: string;
+  }) => Promise<string | undefined>;
 }
 
 export const treeControlOf = (
@@ -94,6 +99,8 @@ export const treeControlOf = (
     executionStateOf: async (tree) => (await executionTrees()).executionStateOf(parts, tree),
   },
   reservedIds: reservedExecutionIdsOf(idGenerator, executionLeases),
+  queuedWorkflowOf: async ({ tenantId, rootExecutionId }) =>
+    (await parts.rootQueue.findByTenantIdAndExecutionId(tenantId, rootExecutionId))?.workflow,
 });
 
 /**
@@ -126,7 +133,8 @@ export interface ControlledWorkflow extends TreeControl {
 
 /**
  * One tree of an instance by its root execution id (#807): handled by the workflow its thread
- * belongs to — a thread not created yet (an execution not started) by the first, whose stores are
+ * belongs to — a thread not created yet by the workflow whose queued root it is (#1609: a cancel writes the thread and the
+ * record of that root, which are its workflow's), else (an execution not started) by the first, whose stores are
  * the instance's, so a request it saves is the one the execution reads when it starts. `workflows`
  * is read at each call: the instance's, as they are built. A tree asked for with no thread is looked up by its record first
  * (#1471: an id claimed with no key at all may have run since); with no record either, it is one that never started.
@@ -142,13 +150,21 @@ export function instanceExecutionControlOf(
     const record = await turns.findByTenantIdAndRunId(tree.tenantId, tree.rootExecutionId);
     return { ...tree, threadId: record?.threadId };
   };
-  const ofTree = async ({ tenantId, threadId }: ExecutionTreeOfThread): Promise<TreeControl> => {
-    if (threadId === undefined) return first();
+  const ofThread = async (tenantId: string, threadId: string): Promise<TreeControl | undefined> => {
     for (const workflow of workflows) {
       const { turns, config } = workflow.deps;
       if (await turns.hasThread(config.name, tenantId, threadId)) return workflow;
     }
-    return first();
+    return undefined;
+  };
+  const ofTree = async (tree: ExecutionTreeOfThread): Promise<TreeControl> => {
+    const { tenantId, threadId } = tree;
+    const own = threadId === undefined ? undefined : await ofThread(tenantId, threadId);
+    if (own !== undefined) return own;
+    // no thread, or none yet: its row in the durable queue says whose root it is
+    if (workflows.length === 1) return first();
+    const queued = await first().queuedWorkflowOf(tree);
+    return workflows.find((workflow) => workflow.deps.config.name === queued) ?? first();
   };
   return {
     cancelExecution: async (request) => {
