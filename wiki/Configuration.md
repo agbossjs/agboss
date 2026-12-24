@@ -376,7 +376,9 @@ The sweep drains the rows past their retention in batches (250 ended trees, 100 
 again while a batch comes back full and yielding the event loop between asks, until it is caught up or `sweepBudgetPerTick` is
 spent; five looks in a row that spend all of it log `retention.sweep-budget-saturated`. Once a tree has ended and is older than the longest of its run TTLs and the execution record, audit log and ledger-entry
 retentions (never less than two leases), its lease row is removed — never while the tree is held or
-live, never while one of its pauses is open (the recovery sweep closes it first, #1876), never an erased tree, never one that is not provably this application's own ([Several instances](Several-instances#two-applications-on-one-lease-store)). Its fence row (the owner and thread keys, the `erased_at` tombstone) is how `eraseData` by owner or
+live, never while one of its pauses is open (the recovery sweep closes it first, #1876; a tree whose pause it can never close, since its
+workflow is no longer in the application or the close fails each time, keeps its lease row and its record, which `recovery.failed` tells once per process: run a build that has the
+workflow once, or repair what the log names, and the next look removes them; `eraseData` removes the tree's data in any case), never an erased tree, never one that is not provably this application's own ([Several instances](Several-instances#two-applications-on-one-lease-store)). Its fence row (the owner and thread keys, the `erased_at` tombstone) is how `eraseData` by owner or
 thread finds a tree's data, so it stays while any store holds data of the tree or, for the last row of a thread, of the thread;
 after that it goes too, and the tree's build identity after it, erased and held trees' rows aside (#1689, [Your own store](Your-own-store#ended-trees-fence-rows-holdsdataof-1689)).
 Its execution ids stay for good. With leases in a cluster (Redis) neither row is ever removed.

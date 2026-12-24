@@ -123,9 +123,10 @@ describe("#939: the orphan look", () => {
     expect(report).not.toHaveBeenCalled();
   });
 
-  it("a root with no record, or of a workflow this instance does not build, is skipped", async () => {
+  it("a root with no record, or of a workflow this instance does not build, is skipped; an ended tree nobody here can close is told", async () => {
     const pauses = await openPauses(2);
     const visited: string[] = [];
+    const report = vi.fn();
     const look = new OrphanLook({
       pauses,
       records: {
@@ -141,12 +142,13 @@ describe("#939: the orphan look", () => {
           },
         ],
       ]),
-      report: vi.fn(),
+      report,
     });
 
     await look.look(() => false);
 
     expect(visited).toEqual([]);
+    expect(report.mock.calls).toEqual([[expect.stringMatching(/run-1 .*pause.*workflow other/)]]);
   });
 
   it("a tree whose end fails is reported by its id and the others still end", async () => {

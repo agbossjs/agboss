@@ -9,6 +9,10 @@ import { EraseStatus } from "../../src/app/erase-types.js";
 import { StoreError } from "../../src/core/error-families/store-errors.js";
 import { ErasureKind, type StoreErasure } from "../../src/infrastructure/execution-erasure.js";
 import { hours, minutes, type Milliseconds } from "../../src/units/index.js";
+import { leaveErasureOf } from "../../src/application/left-work.js";
+import { wakeRefuserOf } from "../../src/application/wake-refuser.js";
+import type { FrameworkLog } from "../../src/infrastructure/logger.js";
+import { asFixture } from "../helpers/as-fixture.js";
 import { BACKENDS, swept, type ActorBackend } from "./erase-actor.fixture.js";
 
 const UNREADABLE = new StoreError.UnreadableRecord({
@@ -75,6 +79,37 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
 
       expect(asked).toEqual([0, 5, 15, 35, 75, 155, 315, 635, 995, 1355]);
     });
+
+    it.each([
+      ["six hours", {}],
+      ["the application's twelve minutes", { maxRetryPause: minutes(12) }],
+    ])(
+      "#786: it is demand for a worker exactly when this one takes it, and none while it is left alone: up to %s",
+      async (_longest, state) => {
+        const backend = make();
+        await opened(backend);
+        const store = new Failing(UNREADABLE);
+        const log = asFixture<FrameworkLog>({ warn: () => undefined });
+        const onLeft = leaveErasureOf(wakeRefuserOf(backend.leases, undefined, log));
+        const surface = backend.surface({ stores: { store } });
+        const kept = { ...memory(), ...state, onLeft };
+        const wrong: string[] = [];
+        for (let minute = 0; minute <= hours(24) / minutes(1); minute += 1) {
+          const demand = await backend.leases.countUnfinishedErasures?.();
+          const before = store.calls;
+          await swept(surface, kept);
+          const taken = store.calls - before;
+          if (demand !== taken)
+            wrong.push(
+              `minute ${String(minute)}: demand ${String(demand)}, taken ${String(taken)}`,
+            );
+          await backend.clock.advance(minutes(1));
+        }
+
+        expect(wrong).toEqual([]);
+        expect(store.calls).toBeGreaterThan(9);
+      },
+    );
 
     it("waits as long as the application says at most", async () => {
       const backend = make();

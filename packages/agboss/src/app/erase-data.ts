@@ -3,7 +3,7 @@ import {
   type ErasureJob,
   type ErasureScope,
 } from "../infrastructure/execution-erasure.js";
-import { WakeRefusalReason } from "../infrastructure/wake-refusals.js";
+import { WakeRefusalReason, type RefusalWait } from "../infrastructure/wake-refusals.js";
 import type { ErasureLook } from "../infrastructure/erasure-look.js";
 import { StoreError } from "../core/error-families/store-errors.js";
 import { FIRST_RETRY_PAUSE, grownPause, type LeftAlone } from "../infrastructure/record-pauses.js";
@@ -141,11 +141,19 @@ function pauseAfter(error: unknown, before: LeftAlone | undefined, state: SweepS
   return grownPause(before, state.maxRetryPause);
 }
 
+/** The same growing pause as the wait of the refusal kept for the job (#786): it wakes no pool while the worker leaves it alone. */
+const waitAfter = (error: unknown, state: SweepState): Pick<ErasureLeft, "wait"> =>
+  error instanceof StoreError.UnreadableRecord
+    ? { wait: { first: FIRST_RETRY_PAUSE, most: state.maxRetryPause } }
+    : {};
+
 /** Why a look left a job unfinished. */
 export interface ErasureLeft {
   readonly reason: WakeRefusalReason;
   /** The actor is sealed under a key this instance does not hold: one that holds it may finish the job at once. */
   readonly isKeyMissing?: boolean;
+  /** How long this look leaves the job alone after each failure; none: as long as any erasure's refusal lasts. */
+  readonly wait?: RefusalWait;
 }
 
 /** Whether an actor's job is sealed, and under no key of this instance; one with no seal is read by nobody. */
@@ -192,7 +200,7 @@ async function lookedAt(
       job,
       isKeyMissing(surface, job)
         ? { reason: WakeRefusalReason.Blocked, isKeyMissing: true }
-        : { reason: WakeRefusalReason.Failed },
+        : { reason: WakeRefusalReason.Failed, ...waitAfter(error, state) },
     );
   }
   return isTaken;

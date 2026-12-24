@@ -58,6 +58,10 @@ interface PauseRoot {
   readonly rootExecutionId: string;
 }
 
+/** What is told of an ended tree this instance cannot close (#1876): retention keeps it until its pause is closed. */
+const unclosableOf = ({ rootExecutionId }: PauseRoot, workflow: string): string =>
+  `execution ${rootExecutionId} ended with an open pause that this instance cannot close: workflow ${workflow} is not in it. Its record and its lease are kept until an application with that workflow runs on this store`;
+
 const rootKeyOf = (root: PauseRoot): string => `${root.tenantId}\0${root.rootExecutionId}`;
 
 /** One instance's look: its cursor, and one page of open pauses per call. */
@@ -157,7 +161,10 @@ export class OrphanLook {
     const record = await records.findByTenantIdAndRunId(root.tenantId, root.rootExecutionId);
     if (record === undefined) return;
     if (isEnded(record.status)) {
-      await orphans.get(record.workflow)?.(record);
+      const close = orphans.get(record.workflow);
+      // told once per tree: the sweep's log knows the text again
+      if (close === undefined) this.sources.report(unclosableOf(root, record.workflow));
+      await close?.(record);
       return;
     }
     if (record.status !== RESTING) return;

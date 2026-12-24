@@ -133,7 +133,7 @@ export interface HeldLeases {
 /** The refusal of a wait for a lease that nobody can take any more (#1876). */
 const leaseRemovedError = ({ tenantId, rootExecutionId }: ExecutionTree): Error =>
   new ExecutionError.AlreadyTerminal({
-    message: `execution ${rootExecutionId} has ended and its lease was removed after its retention: nothing can continue or change it any more`,
+    message: `execution ${rootExecutionId} is over: its lease was removed, after its retention or because nothing ever ran under its id. Nothing can continue or change it any more`,
     details: { tenantId, executionId: rootExecutionId },
   });
 

@@ -282,7 +282,7 @@ export abstract class ExecutionLeaseRepository extends WakeDemandLeases {
    * removed the lease row, or the fence row of the tree the execution belongs to. `false` for any other key: a free, held or
    * retired lease, and an id the tenant never claimed. A call that waits for a lease asks it after each `acquire` that gave
    * none, and is refused (`ExecutionError.AlreadyTerminal`) instead of waiting for ever. A store that removes leases
-   * (`deleteEndedTreeMetadataBefore`) has it; one that keeps them all may leave it out.
+   * (`deleteEndedTreeMetadataBefore`) must have it; only one that keeps them all may leave it out.
    */
   isLeaseRemoved?(tree: ExecutionTree): Promise<boolean>;
 
