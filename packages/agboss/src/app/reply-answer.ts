@@ -128,9 +128,11 @@ export function replyAnsweringOf(parts: ReplyAnsweringParts, reader: ReplyReader
     const observer = parts.observerOf?.(pause);
     const call = { pause, reply, validate, beforeModelCall, callbacks, frame, pii, observer };
     const reading = await reader(call);
-    await meter?.record(reading.usage);
+    // marked with its ledger id (#727): a later pass that meets it in a child's own state never writes it again
+    const usage = meter?.tally(reading.usage) ?? reading.usage;
+    await meter?.settled();
     if (reading.kind === "unreadable") throw reading.error;
-    return { decision: reading.decision, usage: reading.usage };
+    return { decision: reading.decision, usage };
   };
 }
 

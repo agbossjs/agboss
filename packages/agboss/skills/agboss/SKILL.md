@@ -249,7 +249,8 @@ export class OrderStatusTool {
 ## Held executions: the hold policy (#1552)
 
 A tree the framework cannot continue safely is **held** (`HoldReason`: `restored-value-invalid`,
-`no-compatible-build`, `checkpoint-unreadable`, `required-input-missing`, `model-snapshot-mismatch`), never failed.
+`no-compatible-build`, `checkpoint-unreadable`, `required-input-missing`, `model-snapshot-mismatch`,
+`answer-not-taken`), never failed.
 `@Application({ holdPolicy })` / `@Workflow({ holdPolicy })` say what the framework does on its own, per reason:
 
 - leave the defaults unless asked — they lift only onto a build proven to continue the tree, escalate every reason
