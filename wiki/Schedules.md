@@ -96,10 +96,22 @@ them. When version 2 has no live worker left, version 1 takes them back **with i
 `schedule.build-rollback-takeover`, and `takeover` on the schedule's row until another build declares it. Slots that fired
 stay fired. A schedule that the owning build does not list is disabled.
 
+A slot that had come when a deployment changed the schedule, and that no instance had looked at yet, does not disappear:
+
+| The deployment | The slot |
+| --- | --- |
+| changed the cadence, the time zone or the calendar | fires if the new definition has it too, under the new policies; else it is counted as missed |
+| disabled the schedule, no longer lists it, or moved it to another tenant | does not fire: the warning `schedule.slot-dropped` names it, and the row keeps the latest (`droppedSlotAt`) |
+| changed `BufferOne` to another policy | the buffered slot does not fire, with the same warning |
+
+A slot whose run was being started at that moment is settled first: a run that is in the queue is written down as fired, for
+the tenant it was started for, and one that is not is cancelled.
+
 ## A pause that is lifted
 
 The slots that came due during an operator's pause are passed over by default: the schedule goes on with the next one. A
-resume that asks for a catch-up fires the latest missed slot, once, whatever its age.
+resume that asks for a catch-up fires the latest missed slot, once, whatever its age. A pause ends an evaluation under way; a
+run it had already put in the queue goes on.
 
 ## An erased tenant
 
