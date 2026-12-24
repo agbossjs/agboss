@@ -70,6 +70,19 @@ describe("#1617 AC2: agboss deploy generate", () => {
     }
   }, 120_000);
 
+  it("--with-api adds the api workload to a split topology, and is refused beside a unified one", async () => {
+    const dir = dirOf();
+    const argv = ["generate", "--target", "kubernetes", "--output", dir, "--with-api"];
+    const unified = await shared(...argv);
+    expect([unified.code, unified.body.error?.code]).toEqual([2, "usage.option-value"]);
+    expect(readdirSync(dir)).toEqual([]);
+
+    const made = await shared(...argv, "--topology", "split");
+    expect(made.code).toBe(0);
+    expect(made.body.result?.files).toContain("api-deployment.yaml");
+    expect((await shared("check", dir)).code).toBe(0);
+  }, 60_000);
+
   it("--drain-timeout is part of the grace that is written and of the one that is asked for", async () => {
     const dir = dirOf();
     await shared("generate", "--target", "kubernetes", "--output", dir, "--drain-timeout", "3");
@@ -303,7 +316,7 @@ describe("#1617 AC2: agboss deploy check and agboss check --deployment", () => {
     expect([checked.code, checked.body.error?.code]).toEqual([3, "deploy.sqlite-without-volume"]);
   }, 60_000);
 
-  it("what is not verified is exit 9 in both commands, neither a pass nor a broken rule", async () => {
+  it("what is not verified is exit 10 in both commands, neither a pass nor a broken rule", async () => {
     const dir = dirOf();
     await generate("kubernetes", dir);
     mkdirSync(join(dir, "more.yaml"));
@@ -312,16 +325,16 @@ describe("#1617 AC2: agboss deploy check and agboss check --deployment", () => {
       "kind: CronJob\nspec: { jobTemplate: { spec: { template: { spec: { containers: [{ name: a }] } } } } }\n",
     );
     const checked = await run(["deploy", "check", dir]);
-    expect(checked.code).toBe(9);
+    expect(checked.code).toBe(10);
     expect(checked.body).toMatchObject({
       ok: false,
       warnings: [],
-      error: { code: "deploy.workload-not-checked", exitCode: 9 },
+      error: { code: "deploy.workload-not-checked", exitCode: 10 },
       result: { verdict: "unverified" },
     });
     expect(checked.body.error?.message).toContain("no rule is broken, but 2 point(s)");
     const viaCheck = await run(["check", "--deployment", dir]);
-    expect([viaCheck.code, viaCheck.body.error?.code]).toEqual([9, "deploy.workload-not-checked"]);
+    expect([viaCheck.code, viaCheck.body.error?.code]).toEqual([10, "deploy.workload-not-checked"]);
     const text = await agboss(["deploy", "check", dir, "--application", DESK], FLOW_PATTERNS);
     expect(text.stdout).toContain(
       "not verified: [deploy.workload-not-checked] CronJob CronJob runs containers",

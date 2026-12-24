@@ -8,7 +8,7 @@ release says; the shapes below are the ones the issues state, not a finished for
 Every command is run as `agboss <domain> <verb>`; in this page its domain and verb are written alone.
 
 - [The three kinds of guarantees](#the-three-kinds-of-guarantees)
-- [Exit codes 0–9](#exit-codes-09)
+- [Exit codes 0–10](#exit-codes-010)
 - [One build, three identities](#one-build-three-identities)
 - [What a case says: expected, observed, variants](#what-a-case-says-expected-observed-variants)
 - [Cohorts and slices](#cohorts-and-slices)
@@ -44,7 +44,7 @@ check --against <snapshots> -> compatibility (exit 6)
 gate check / gate run       -> behaviour, and the project's own rules (exit 7, 5, 8)
 ```
 
-## Exit codes 0–9
+## Exit codes 0–10
 
 One table for the whole CLI, with no collision (#1453 decision 49; #1464, #1480). The exit code is the
 layer: a script or an agent reads it first.
@@ -60,7 +60,8 @@ layer: a script or an agent reads it first.
 | `6` | compatibility | `check --against` |
 | `7` | project gate | `gate check`; promoted warnings; the `models`, `supply-chain`, `tests.command`, `build` and `attest` failures inside `gate run` |
 | `8` | eval-blocked | `judge-unreliable`, `judge-changed`, `budget-exceeded`, `holdout-unavailable`, `eval.simulator-invalid`, `Inconclusive` |
-| `9` | unverified | `deploy check`, `check --deployment`: no rule is broken, but the manifests leave open something a rule needs — not a pass (#1617) |
+| `9` | — | kept for `remote.outcome-unknown` (#1626): no command of this release ends with it |
+| `10` | unverified | `deploy check`, `check --deployment`: no rule is broken, but the manifests leave open something a rule needs — not a pass (#1617) |
 
 Inside `gate run <trigger>` the stages run fail-fast and keep each layer's own code (decisions 58 and 66):
 
@@ -291,7 +292,7 @@ or is interactive, whether it is `humanOnly`, its exit codes and its environment
 
 - A limit **in tokens** beside every limit in **spend**: a provider with no price never reaches a spend limit.
 - A provider with **every model flag**: 0.1.1 has no default provider.
-- `--json` on every command that reports; the exit code is the layer ([Exit codes 0–9](#exit-codes-09)).
+- `--json` on every command that reports; the exit code is the layer ([Exit codes 0–10](#exit-codes-010)).
 - State files live in the project's gitignored `.agboss/` (`cli.sqlite`, `eval-cache/`, `types.d.ts`,
   `schemas/`), with `--ephemeral` and `--state-dir`; tracking `.agboss/` state or cache in git fails
   `gate check` (decision 53). Eval data lives in `eval/` and `eval-suites/`.

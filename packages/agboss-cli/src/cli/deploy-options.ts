@@ -60,9 +60,18 @@ export function deployRequestOf(context: CommandContext, facts: DeployFacts): De
       "usage.option-value",
       `--min-replicas ${String(minReplicas)} is above --max-replicas ${String(maxReplicas)}`,
     );
+  const topology = textOption(context.values, "topology") === "split" ? "split" : "unified";
+  const withApi = flagOption(context.values, "with-api");
+  if (withApi && topology !== "split")
+    throw usageError(
+      context.command,
+      "usage.option-value",
+      "option --with-api needs --topology split: the one workload of a unified topology already answers execute and resume",
+    );
   return {
     target: targetOption(context),
-    topology: textOption(context.values, "topology") === "split" ? "split" : "unified",
+    topology,
+    withApi,
     minReplicas,
     maxReplicas,
     image: textOption(context.values, "image") ?? defaultImageOf(facts),

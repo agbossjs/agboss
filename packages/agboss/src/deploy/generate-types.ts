@@ -4,8 +4,10 @@ import type { DeployFacts, DeployProblem, DeployRole, DeployTarget } from "./dep
 /** What `agboss deploy generate` is asked for (#1617). */
 export interface DeployRequest {
   readonly target: DeployTarget;
-  /** `unified`: one workload of every duty; `split`: `ingress` and `worker`. */
+  /** `unified`: one workload of every duty; `split`: `ingress` and `worker`, and `api` when it is asked for. */
   readonly topology: "unified" | "split";
+  /** `split` only: also a workload of `ExecutionRole.Api`, whose callers wait for an answer (`execute`, `resume`). */
+  readonly withApi?: boolean | undefined;
   readonly minReplicas: number;
   readonly maxReplicas: number;
   readonly image: string;
@@ -52,10 +54,11 @@ export const CLOUD_RUN_ROLE_LABEL = "agboss-role";
 export const MIN_REPLICAS_LABEL = "agboss.dev/min-replicas";
 export const MAX_REPLICAS_LABEL = "agboss.dev/max-replicas";
 
-export const rolesOf = (request: DeployRequest): readonly ExecutionRole[] =>
-  request.topology === "split"
-    ? [ExecutionRole.Ingress, ExecutionRole.Worker]
-    : [ExecutionRole.All];
+export function rolesOf(request: DeployRequest): readonly ExecutionRole[] {
+  if (request.topology !== "split") return [ExecutionRole.All];
+  const api = request.withApi === true ? [ExecutionRole.Api] : [];
+  return [ExecutionRole.Ingress, ...api, ExecutionRole.Worker];
+}
 
 /** `--role <role>` for a split workload; the default role (`all`) takes none. */
 export const argsOf = (role: DeployRole): readonly string[] =>

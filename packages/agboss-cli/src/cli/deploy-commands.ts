@@ -23,7 +23,7 @@ export const DEPLOY_COMMAND: CommandSpec = {
       category: "Runtime & Operations",
       summary: "write the manifests of the application for --target, the same bytes on every run",
       usage:
-        "agboss deploy generate --target <kubernetes|cloud-run|ecs> [--topology <unified|split>] [--min-replicas <n>] [--max-replicas <n>] [--max-db-connections <n>] [--image <ref>] [--drain-timeout <seconds>] [--keda] [--output <dir>] [--force] [--profile <list>] [--application <path>] [--json]",
+        "agboss deploy generate --target <kubernetes|cloud-run|ecs> [--topology <unified|split>] [--with-api] [--min-replicas <n>] [--max-replicas <n>] [--max-db-connections <n>] [--image <ref>] [--drain-timeout <seconds>] [--keda] [--output <dir>] [--force] [--profile <list>] [--application <path>] [--json]",
       options: [
         text("target", "<platform>", "kubernetes, cloud-run or ecs", {
           required: true,
@@ -34,6 +34,10 @@ export const DEPLOY_COMMAND: CommandSpec = {
           "<topology>",
           "unified: one workload that runs every duty (default); split: an ingress that takes work in and a worker that runs it",
           { choices: ["unified", "split"], default: "unified" },
+        ),
+        flag(
+          "with-api",
+          "with --topology split: also an api workload, for callers that wait for the answer (execute, resume)",
         ),
         text("min-replicas", "<n>", "replicas at rest (default 1)"),
         text("max-replicas", "<n>", "replicas at the most (default 4; 1 for SQLite)"),
@@ -79,7 +83,7 @@ export const DEPLOY_COMMAND: CommandSpec = {
       positionals: "<path>",
       options: [MAX_DB, DRAIN_TIMEOUT, APPLICATION, ...PROFILE_OPTIONS],
       description:
-        "Reads the manifests of <path> (a file, or the .yaml, .yml and .json of a folder, its subfolders not: Kubernetes Deployment, StatefulSet, ScaledObject, HorizontalPodAutoscaler, Job and List, Cloud Run Service, WorkerPool and Job, ECS task definitions) and proves them against the application. Exit 3 with [deploy.grace-period-too-short], [deploy.fargate-grace-above-platform-cap], [deploy.cloud-run-grace-exceeded], [deploy.liveness-shorter-than-takeover], [deploy.probe-path-mismatch], [deploy.probe-missing], [deploy.sqlite-shared-across-pods], [deploy.sqlite-without-volume], [deploy.sqlite-path-relative], [deploy.sqlite-rolling-update], [deploy.request-billing-on-worker], [deploy.scale-to-zero-without-app-flag], [deploy.scale-to-zero-missing-store-trigger] and, with --max-db-connections, [deploy.connection-budget-exceeded]; [deploy.manifest-unreadable] for what is not YAML 1.2 or JSON, [deploy.field-unreadable] for a value no rule can be proved with, and [deploy.no-workload]. Exit 0 is only for what it understood. When no rule is broken but the manifests leave open something a rule needs, the verdict is unverified, exit 9: [deploy.role-not-verified] (the role is that of the process the command runs, not of a label), [deploy.replicas-not-verified], [deploy.grace-not-verified], [deploy.pre-stop-not-timed], [deploy.sqlite-path-unknown], [deploy.probe-not-checked], [deploy.wake-query-not-verified] (a KEDA trigger asks the database something else than the wake query of the application's driver), [deploy.overrides-not-applied] (a Kustomization, a HelmRelease: render it first) and [deploy.workload-not-checked] (another kind or folder, a container that may be an instance too). In --json result.verdict is agrees, unverified or broken. [deploy.keda-threshold-mismatch] is a warning. Without --drain-timeout it says which drain it counted with. agboss check can run this check beside the language's.",
+        "Reads the manifests of <path> (a file, or the .yaml, .yml and .json of a folder, its subfolders not: Kubernetes Deployment, StatefulSet, ScaledObject, HorizontalPodAutoscaler, Job and List, Cloud Run Service, WorkerPool and Job, ECS task definitions) and proves them against the application. Exit 3 with [deploy.grace-period-too-short], [deploy.fargate-grace-above-platform-cap], [deploy.cloud-run-grace-exceeded], [deploy.liveness-shorter-than-takeover], [deploy.probe-path-mismatch], [deploy.probe-missing], [deploy.sqlite-shared-across-pods], [deploy.sqlite-without-volume], [deploy.sqlite-path-relative], [deploy.sqlite-rolling-update], [deploy.request-billing-on-worker], [deploy.scale-to-zero-without-app-flag], [deploy.scale-to-zero-missing-store-trigger] and, with --max-db-connections, [deploy.connection-budget-exceeded]; [deploy.manifest-unreadable] for what is not YAML 1.2 or JSON, [deploy.field-unreadable] for a value no rule can be proved with, and [deploy.no-workload]. Exit 0 is only for what it understood. When no rule is broken but the manifests leave open something a rule needs, the verdict is unverified, exit 10: [deploy.role-not-verified] (the role is that of the process the command runs, not of a label), [deploy.replicas-not-verified], [deploy.grace-not-verified], [deploy.pre-stop-not-timed], [deploy.sqlite-path-unknown], [deploy.probe-not-checked], [deploy.wake-query-not-verified] (a KEDA trigger asks the database something else than the wake query of the application's driver), [deploy.overrides-not-applied] (a Kustomization, a HelmRelease: render it first) and [deploy.workload-not-checked] (another kind or folder, a container that may be an instance too). In --json result.verdict is agrees, unverified or broken. [deploy.keda-threshold-mismatch] is a warning. Without --drain-timeout it says which drain it counted with. agboss check can run this check beside the language's.",
       examples: [
         { command: "agboss deploy check deploy/k8s --max-db-connections 100" },
         { command: "agboss deploy check deploy/run/worker-service.yaml --json" },

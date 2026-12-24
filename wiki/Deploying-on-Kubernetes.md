@@ -163,13 +163,14 @@ See [Metrics](Metrics) and [CLI](CLI#observability-1612).
 
 ## Generated manifests and their check (#1617)
 
-`agboss deploy generate --target <kubernetes|cloud-run|ecs> [--topology <unified|split>] --output deploy/` assembles the application (no key, no
+`agboss deploy generate --target <kubernetes|cloud-run|ecs> [--topology <unified|split>] [--with-api] --output deploy/` assembles the application (no key, no
 store) and writes a manifest per workload — a Kubernetes `Deployment`, a Cloud Run `Service`, an ECS Fargate task definition — made of what
 the application declares: `terminationGracePeriodSeconds` / `stopTimeout` = the pre-stop wait (5 s on Kubernetes, none elsewhere) + the
 `drainTimeout` of `serveAppHttp` (10 s; `--drain-timeout` when the host gives another) + `shutdownTimeout` + 10 s to exit, liveness `/livez` every 10 s with 9 misses (90 s, longer than the 60 s a lease takes to be taken over),
 readiness `/readyz` every 5 s with 2 misses — the paths [`@agboss/core/http`](Health-checks) answers. `unified` is one workload that runs
 every duty; `split` is an `ingress` and a `worker` ([above](#an-ingress-and-a-worker-deployment-1614)) started with `--role ingress` /
-`--role worker` — the image's entry point hands it to `createApp(App, { role })`. On Cloud Run the ingress is billed by request and the
+`--role worker` — the image's entry point hands it to `createApp(App, { role })`. `--with-api` adds a third, `--role api`,
+for callers that wait for the answer (`execute`, `resume`). On Cloud Run the ingress is billed by request and the
 worker keeps its CPU. Unless the database is SQLite, a one-shot Job (or task) `agboss db migrate --online-only` is written to run before the
 rollout ([ADR-0044](ADR-0044-Expand-contract-online-store-migrations)); the Kubernetes Job is named for its release (the version and a digest of
 it and the image: a Job cannot be changed, so the last release's would refuse this one) and is deleted a day after it ran. The files are the same
@@ -208,10 +209,10 @@ the only one with a probe. A value it cannot interpret is an error, and what it 
 | `deploy.no-workload` | nothing that serves in the manifests: a migration Job alone is no deployment |
 | `deploy.sqlite-path-relative` | R2: the SQLite path is relative and the manifest says no `workingDir` |
 
-`check` answers `0` only for what it understood. When no rule is broken but the manifests leave open something a rule needs, it is **exit 9**,
+`check` answers `0` only for what it understood. When no rule is broken but the manifests leave open something a rule needs, it is **exit 10**,
 `unverified` — neither a pass nor a broken rule, so a pipeline decides what it does with it:
 
-| Code (exit 9) | What is not established |
+| Code (exit 10) | What is not established |
 | --- | --- |
 | `deploy.role-not-verified` | the role is the `--role` of the process the command really runs (`sh -c "… && exec …"` read through); a label alone does not say it, a script with an expansion hides it. Held to the rules of every role |
 | `deploy.replicas-not-verified` | a `Deployment` with no `replicas` and no autoscaler, an ECS definition with no `agboss.dev/min-replicas` and `agboss.dev/max-replicas` tags, a `WorkerPool` with no manual count |
