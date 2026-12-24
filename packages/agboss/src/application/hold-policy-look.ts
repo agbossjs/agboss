@@ -1,7 +1,8 @@
 import { HoldEscalationStage } from "../channels/hold-targets.js";
 import { leasingOf } from "../infrastructure/contracts.js";
 import { HoldReason, type HeldTree } from "../infrastructure/execution-hold.js";
-import { sentNotice, NoticeOutcome } from "./hold-notices.js";
+import { noticeKeyOf, sentNotice, NoticeOutcome } from "./hold-notices.js";
+import { treeKeyOf } from "../infrastructure/in-memory-database.js";
 import { resolvedHoldPolicy } from "./hold-policy.js";
 import { nextHoldActionAt, retryAt, type LookedOutcome } from "./hold-action-plan.js";
 import {
@@ -58,16 +59,48 @@ const UNCOUNTED: ReadonlySet<NoticeOutcome> = new Set([
   NoticeOutcome.Gone,
 ]);
 
+/** Nothing is left to do for the notice: told, or given up. */
+const SETTLED: ReadonlySet<NoticeOutcome> = new Set([
+  NoticeOutcome.Sent,
+  NoticeOutcome.Logged,
+  NoticeOutcome.Already,
+]);
+/** How many settled notices an instance remembers: one it forgot costs one take of the tree's lease, never a second notice. */
+const SETTLED_KEPT = 10_000;
+
+/**
+ * The notices this instance found settled, by the hold (tree and epoch) and the stage. Without them every tick of every instance would take
+ * the lease of every held tree, a new token each time, only to read under it that the notice was told long ago.
+ */
+export class SettledNotices {
+  readonly #keys = new Set<string>();
+
+  constructor(private readonly kept = SETTLED_KEPT) {}
+
+  has(key: string): boolean {
+    return this.#keys.has(key);
+  }
+
+  add(key: string): void {
+    this.#keys.add(key);
+    const [oldest] = this.#keys;
+    if (this.#keys.size > this.kept && oldest !== undefined) this.#keys.delete(oldest);
+  }
+}
+
 /** Tells the due notices, each once across the cluster; `true` when one is still owed (busy, or failed and tried again). */
 async function escalated(
   sources: HoldPolicySources,
   looked: Looked,
   isForced: boolean,
+  settled: SettledNotices,
 ): Promise<boolean> {
   const { escalation } = looked.policy;
   if (!escalation.enabled) return false;
   let isOwed = false;
   for (const stage of stagesDue(looked, isForced)) {
+    const settledKey = treeKeyOf(looked.tree.tenantId, noticeKeyOf(looked.tree, stage));
+    if (settled.has(settledKey)) continue;
     const isSecond = stage === HoldEscalationStage.Escalated;
     const target = isSecond ? escalation.escalateTo : escalation;
     const channelClass = target.channel;
@@ -86,6 +119,7 @@ async function escalated(
       { tree: looked.tree, record: looked.record, stage, channel, assignees: target.assignees },
     );
     isOwed ||= OWED.has(outcome);
+    if (SETTLED.has(outcome)) settled.add(settledKey);
     if (!UNCOUNTED.has(outcome))
       counted(sources, looked, HoldPolicyAction.Escalation, `${stage}-${outcome}`);
   }
@@ -143,7 +177,11 @@ function probeIn(
 }
 
 /** One held tree: lift, else the timed cancel, else (and after a blocked undo) the notices. */
-async function lookedAt(sources: HoldPolicySources, tree: HeldTree): Promise<void> {
+async function lookedAt(
+  sources: HoldPolicySources,
+  tree: HeldTree,
+  settled: SettledNotices,
+): Promise<void> {
   const { infrastructure } = sources;
   const record = await infrastructure.records.findByTenantIdAndRunId(
     tree.tenantId,
@@ -164,7 +202,7 @@ async function lookedAt(sources: HoldPolicySources, tree: HeldTree): Promise<voi
   if (await autoLifted(sources, looked)) return;
   const ttl = await ttlCancelled(sources, looked);
   if (ttl === TtlOutcome.Ended) return;
-  const isNoticeOwed = await escalated(sources, looked, ttl === TtlOutcome.UndoBlocked);
+  const isNoticeOwed = await escalated(sources, looked, ttl === TtlOutcome.UndoBlocked, settled);
   await planned(sources, looked, { ttl, isNoticeOwed });
 }
 
@@ -174,6 +212,7 @@ export function holdPolicyLookOf(sources: HoldPolicySources): {
   readonly run: () => Promise<void>;
 } {
   let cursor: string | undefined;
+  const settled = new SettledNotices();
   return {
     name: "hold-policy",
     run: async () => {
@@ -186,7 +225,7 @@ export function holdPolicyLookOf(sources: HoldPolicySources): {
       cursor = page.next;
       for (const tree of page.items) {
         try {
-          await lookedAt(sources, tree);
+          await lookedAt(sources, tree, settled);
         } catch (error) {
           sources.log.error(
             "hold.policy-failed",
