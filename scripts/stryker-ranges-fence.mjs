@@ -7,6 +7,7 @@ export function takeoverShard() {
     mutate: [
       "src/app/lease-yields.ts",
       "src/app/execution-leases.ts",
+      "src/app/audit-log-writer.ts",
       "src/app/head-checkpoint.ts",
       "src/app/handed-over.ts",
       // #1614: the hand-over and fenced-refusal guards, a leaf the interrupt cleanups import without a cycle

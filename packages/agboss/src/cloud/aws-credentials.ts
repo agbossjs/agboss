@@ -2,15 +2,15 @@ import { ConfigError } from "../core/error-families/config-errors.js";
 import { systemClock, type Clock } from "../infrastructure/clock.js";
 import type { Milliseconds } from "../units/index.js";
 import {
-  checkedKeys,
   ecsCredentials,
   environmentKeysOf,
+  givenKeysOf,
   instanceCredentials,
   podIdentityCredentials,
   type MetadataIo,
 } from "./aws-metadata.js";
 import { signAwsRequest, type AwsTemporaryCredentials } from "./aws-sigv4.js";
-import { awsHostOf, isRegionName } from "./aws-region.js";
+import { stsEndpointOf } from "./aws-region.js";
 import { credentialsOfStsXml, refusalOfStsXml } from "./aws-sts-xml.js";
 import {
   credentialFetchOf,
@@ -86,6 +86,8 @@ interface AssumedRole {
   readonly roleSessionName?: string | undefined;
 }
 
+export { stsEndpointOf } from "./aws-region.js";
+
 const STS_VERSION = "2011-06-15";
 const DEFAULT_SESSION = "agboss";
 const FOREVER = Number.POSITIVE_INFINITY;
@@ -93,27 +95,11 @@ const FOREVER = Number.POSITIVE_INFINITY;
 const refused = (what: string): ConfigError.ModelProvider =>
   new ConfigError.ModelProvider({ message: `AWS credentials: ${what}` });
 
-/**
- * The STS endpoint of a region (China's partition has its own suffix). The last guard of what goes there: anything but a
- * region's name would send a workload's identity token to a host of its own.
- */
-export function stsEndpointOf(region: string): string {
-  if (!isRegionName(region)) throw refused("the region is not a region name (us-east-1)");
-  return `https://${awsHostOf("sts", region)}/`;
-}
-
 /** What to set when there are no credentials at all (review 0.1.4 M-5). */
 const ADVICE =
   "set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, give the driver AwsAuth.credentials(...), or AwsAuth.iam() on a cloud host";
 
 const isSet = (value: string | undefined): value is string => value !== undefined && value !== "";
-
-/** The keys an application gave, fit for a header. */
-const givenKeysOf = (keys: AwsTemporaryCredentials): AwsTemporaryCredentials =>
-  checkedKeys(keys, {
-    accessKeyId: "AwsAuth.credentials accessKeyId",
-    sessionToken: "AwsAuth.credentials sessionToken",
-  });
 
 export class AwsCredentialSource {
   readonly #options: AwsCredentialSourceOptions;

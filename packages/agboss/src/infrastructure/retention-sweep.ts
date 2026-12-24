@@ -6,7 +6,7 @@ import type { MeshRequestRepository } from "./mesh-request.repository.js";
 import type { FencedEffectRepository } from "./fenced-effect.repository.js";
 import type { ExecutionAuditLogRepository } from "./execution-audit-log.repository.js";
 import type { ExecutionStreamRepository } from "./execution-stream.repository.js";
-import { streamsExpiry } from "./retention-streams.js";
+import { auditLogExpiry, streamsExpiry } from "./retention-streams.js";
 import type { OutboundCallRepository } from "./outbound-call.repository.js";
 import type { ExecutionHistoryRepository } from "./execution-history.repository.js";
 import type { CostLedgerRepository } from "./cost-ledger.repository.js";
@@ -15,7 +15,6 @@ import type { Clock } from "./clock.js";
 import type { FrameworkLog } from "./logger.js";
 import type { ExecutionObserverManager } from "../core/observer-manager.js";
 import { pauseKeyOf } from "./pause-record.js";
-import { endedOrSweptTreeOf } from "./ended-tree.js";
 import { idleThreadsExpiry } from "./retention-idle-threads.js";
 import { runningHeadersExpiry } from "./running-headers.js";
 import type { Milliseconds } from "../units/index.js";
@@ -131,22 +130,6 @@ const payloadCompactionExpiry = ({
     executionHistory &&
     ((cutoff) => executionHistory.compactPayloadsBefore(cutoff, PAYLOAD_COMPACTION_PER_LOOK)),
   retention: fullPayloadGraceWindow,
-});
-
-/** The audit log's old rows of the trees that ended; with no records to tell it by, none (#1321b). */
-const auditLogExpiry = ({
-  auditLog,
-  treeRecords,
-  auditLogRetention,
-  clock,
-}: RetentionSources): Expiry => ({
-  what: "the audit log's old rows",
-  remove:
-    auditLog &&
-    treeRecords &&
-    ((cutoff) =>
-      auditLog.deleteExpired(cutoff, endedOrSweptTreeOf(treeRecords, auditLog, clock, cutoff))),
-  retention: auditLogRetention,
 });
 
 const expiriesOf = (sources: RetentionSources): readonly Expiry[] => {

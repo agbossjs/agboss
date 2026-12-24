@@ -78,7 +78,9 @@ class WeekWorkflowFinish {}
   runTtl: hours(1),
   historyTtl: hours(1),
   defaults: { models: { maxTokens: 100, temperature: 0 }, tools: { maxToolCalls: 8 } },
-  flow: [onStart(WeekWorkflowStart).toAgent(WeekClerk).toFinish(WeekWorkflowFinish)],
+  flow: [onStart(WeekWorkflowStart)
+    .toAgent(WeekClerk)
+    .toFinish(WeekWorkflowFinish)],
 })
 class WeekWorkflow {}
 

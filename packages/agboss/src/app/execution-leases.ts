@@ -8,18 +8,11 @@ import {
   type RootThreadConfig,
 } from "./head-checkpoint.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
+import type { AuditLogWriter } from "./audit-log-writer.js";
 import { leaseMarksOf } from "./lease-marks.js";
 import type { TreeMarkOps } from "./hold-marks.js";
 import { scopeKeyOf } from "./lease-lost.js";
-import type * as AuditLog from "./audit-log.js";
-import type { ObservabilityMask } from "../pii/observability-mask.js";
-import type { FrameworkLog } from "../infrastructure/logger.js";
-import type { Infrastructure } from "../infrastructure/contracts.js";
-import type { EventMask, ExecutionObserverManager } from "../core/observer-manager.js";
-import {
-  LeaseTakeoverReason,
-  type ExecutionAuditLogRepository,
-} from "../infrastructure/execution-audit-log.repository.js";
+import { LeaseTakeoverReason } from "../infrastructure/execution-audit-log.repository.js";
 import type {
   ExecutionLease,
   ExecutionLeaseRepository,
@@ -27,7 +20,7 @@ import type {
 import { treeKeyOf } from "../infrastructure/in-memory-database.js";
 import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
 import type { CancelRequestArgs } from "../infrastructure/execution-lease-contract.js";
-import { lazyLoad, type Clock } from "../infrastructure/clock.js";
+import type { Clock } from "../infrastructure/clock.js";
 import { seconds, type Milliseconds } from "../units/index.js";
 import type { FrameLease } from "../flow/context/frame.js";
 import { HeldLease } from "./held-lease.js";
@@ -36,6 +29,7 @@ import { leaseReleases } from "./lease-releases.js";
 
 /** The audit events a held lease records (#501), in `lease-yields.ts` beside its other parts. */
 export { AuditLogReports } from "./lease-yields.js";
+export { auditLogWriterOf, type AuditLogParts, type AuditLogWriter } from "./audit-log-writer.js";
 
 /**
  * Who moves an execution tree (#265, Q58): `app.execute` / `app.resume` hold the tree's lease
@@ -205,45 +199,6 @@ const isOver = async (take: LeaseTake | undefined): Promise<boolean> =>
  * recording itself (`audit-log.ts`) is not in the root import: an instance starts loading it
  * when it builds its audit log, so a takeover never waits for a module.
  */
-
-/** What an instance records its audit events with. */
-export interface AuditLogWriter {
-  readonly repository: ExecutionAuditLogRepository;
-  /** The application's observers, unmasked: they get the event as `mask` shows it. */
-  readonly observer: ExecutionObserverManager;
-  /** What an event and its row show (the application's PII observability mask). */
-  readonly mask: EventMask;
-  readonly log: FrameworkLog;
-  readonly clock: Clock;
-  /** The recording (`audit-log.ts`), loading since the instance was built. */
-  readonly recording: Promise<typeof AuditLog>;
-  /** The instance's count of the leases it holds (#485); absent = not counted. */
-  readonly heldLeases?: HeldLeases | undefined;
-}
-
-/** What an instance's audit log is made of besides its infrastructure. */
-export interface AuditLogParts {
-  readonly observer: ExecutionObserverManager;
-  /** The application's PII observability mask. */
-  readonly mask: ObservabilityMask;
-  readonly log: FrameworkLog;
-  /** The instance's count of held leases (#485). */
-  readonly heldLeases?: HeldLeases | undefined;
-}
-
-/** The instance's audit log: its store and clock, its observers, the application's mask. */
-export const auditLogWriterOf = (
-  infrastructure: Pick<Infrastructure, "auditLog" | "clock">,
-  { observer, mask, log, heldLeases }: AuditLogParts,
-): AuditLogWriter => ({
-  heldLeases,
-  repository: infrastructure.auditLog,
-  observer,
-  mask: (event) => mask.value(event),
-  log,
-  clock: infrastructure.clock,
-  recording: lazyLoad(import("./audit-log.js")),
-});
 
 /**
  * Why a site takes a tree's lease, for the audit log (#501): a take is reported as a takeover when

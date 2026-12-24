@@ -1,5 +1,5 @@
 import { checkedTimer, MAX_TIMEOUT } from "../units/timer-limits.js";
-import { ApplicationStoppingError } from "../core/errors.js";
+import { interruptionOf, shutdownGraceOf } from "./shutdown-grace.js";
 import type { BuiltApp } from "../app/create-app.js";
 import type { CloseOptions } from "../app/types.js";
 import { stopComponents } from "../components/container/lifecycle.js";
@@ -9,7 +9,7 @@ import { leasingOf, type Infrastructure } from "../infrastructure/contracts.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { AssembledApplication } from "./assemble.js";
 import { waitOf, type Clock } from "../infrastructure/clock.js";
-import { seconds, type Milliseconds } from "../units/index.js";
+import type { Milliseconds } from "../units/index.js";
 import type { StepHolds } from "../app/step-slots.js";
 import type { StepsAtStop } from "./instance-steps.js";
 import type { AuditLogWriter } from "../app/execution-leases.js";
@@ -44,16 +44,7 @@ import { runsBackground, ExecutionRole } from "../app/execution-role.js";
  * interrupts sooner and ends sooner (`close({ timeout: 0 })`: stops waiting for the bodies at once).
  */
 
-/** The most a stop keeps for the interrupted step bodies (#367 S3). */
-const MAX_SHUTDOWN_GRACE: Milliseconds = seconds(5);
-
-/**
- * The part of a shutdown timeout kept for the step bodies its interrupted executions left running
- * (#367 S3): `min(seconds(5), 20 % of timeout)` — `seconds(25)` → `seconds(5)`, `seconds(10)` →
- * `seconds(2)`; the executions are interrupted at `timeout − grace`.
- */
-export const shutdownGraceOf = (timeout: Milliseconds): Milliseconds =>
-  waitOf(Math.min(MAX_SHUTDOWN_GRACE, Math.floor(timeout / 5)));
+export { shutdownGraceOf } from "./shutdown-grace.js";
 
 /** What the stop of one instance works on. */
 export interface GracefulStopParts {
@@ -79,11 +70,6 @@ export interface GracefulStop {
   /** Resolves when the stop has finished (createApp removes its signal listeners then). */
   readonly closed: Promise<void>;
 }
-
-const interruptionOf = (timeout: Milliseconds): ApplicationStoppingError =>
-  new ApplicationStoppingError({
-    message: `the app is stopping and its shutdown timeout (${String(timeout)} ms) is ending: the execution is interrupted — it stays running: the next take of its lease continues it (another instance, or this application once it starts again)`,
-  });
 
 /**
  * Until the sweep and the executions ended, then the bodies their passes left running (#367) up to

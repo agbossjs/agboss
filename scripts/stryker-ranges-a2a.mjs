@@ -83,6 +83,7 @@ export function a2aClientShard() {
     mutate: [
       "src/a2a/client/a2a-accept.ts",
       "src/a2a/client/a2a-message.ts",
+      "src/a2a/client/a2a-accepted.ts",
       "src/a2a/client/a2a-reconcile.ts",
       // #1619: which refused request may go out again
       "src/a2a/client/a2a-repeat.ts",
