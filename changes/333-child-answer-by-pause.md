@@ -8,5 +8,7 @@ two branches that wait, both answered at the same moment on two instances, no lo
 a run three levels deep in one process whose instance stopped after an answer was taken is continued by the next instance, when the child
 that was cut short waits at nothing else. If a branch beside it still waits, the branch that was cut short goes on once that one is answered.
 An answer to a pause that was given to another person (`app.reassignPause`) is recognised by any id the pause has had, so a child already queued
-when a deployment is updated takes it too. And an answer that no step took stays recorded for the next pass, with the warning
-`pause.answer-not-taken` in the log: it is never marked taken while the step it is for still waits.
+when a deployment is updated takes it too. And an answer that no step took is
+never marked taken: it stays recorded, with the warning `pause.answer-not-taken` in the log. If the pass moved none of the answers it had, the
+execution is **held** with the new reason `HoldReason.AnswerNotTaken` (`answer-not-taken`): the same pass would tell the observers and write its
+rows again at every look. No step, tool or model call ran twice in it. `agboss holds list` shows it, and a lift tries the answer once more.

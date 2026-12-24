@@ -1,6 +1,6 @@
 /**
  * #333: the answers a pass took are marked `Taken` when it returned; after a pass that rests, an answer whose interrupt still
- * waits was given to no step: it stays `Resolved` for the next pass, and the log says so.
+ * waits was given to no step: it stays `Resolved`, and the log says so. A pass that moved none of its answers says that too.
  */
 import { describe, expect, it, vi } from "vitest";
 import { markTaken } from "../../src/app/tree-resume.js";
@@ -48,13 +48,13 @@ async function after(
   if (resume === undefined) throw new Error("no answer to take");
   for (const id of takenByStep) await pauses.markTakenByTenantIdAndPauseId("default", id);
   const warn = vi.fn();
-  await markTaken({ pause: { pauses }, log: { warn } } as never, resume, rests);
+  const isUnmoved = await markTaken({ pause: { pauses }, log: { warn } } as never, resume, rests);
   const statuses = await Promise.all(
     ["p-1", "p-2"].map(
       async (id) => (await pauses.findByTenantIdAndPauseId("default", id))?.status,
     ),
   );
-  return { statuses, warn };
+  return { statuses, warn, isUnmoved };
 }
 
 const { Taken, Resolved } = PauseStatus;
@@ -84,5 +84,28 @@ describe("the answers a pass took", () => {
 
     expect(statuses).toEqual([Taken, Taken]);
     expect(mocks.reads).toEqual([]);
+  });
+
+  it("a pass moved nothing only when every answer it took still waits, and no step took one", async () => {
+    const all = ["p-1", "p-2"];
+
+    expect((await after(all, true)).isUnmoved).toBe(true);
+    expect((await after(["p-2"], true)).isUnmoved).toBe(false);
+    expect((await after(all, true, ["p-1"])).isUnmoved).toBe(false);
+    expect((await after([], true)).isUnmoved).toBe(false);
+    expect((await after(all, false)).isUnmoved).toBe(false);
+  });
+
+  it("a withdrawn pause its step took is a move; a pass that took no answer has none to leave over", async () => {
+    const left = { ...pauseOf("p-1", "run-1:s:1:p-1"), status: Resolved };
+    const pauses = { findAllByTenantIdAndRootExecutionId: () => Promise.resolve([left]) };
+    const deps = { pause: { pauses }, log: { warn: vi.fn() } } as never;
+    mocks.waiting = [at("p-1")];
+    const resume = treeResumeOf([at("p-1")], [left]);
+    if (resume === undefined) throw new Error("no answer to take");
+
+    expect(await markTaken(deps, resume, true)).toBe(true);
+    expect(await markTaken(deps, { ...resume, pauseIds: ["p-1", "closed"] }, true)).toBe(false);
+    expect(await markTaken(deps, { ...resume, taken: [] }, true)).toBe(false);
   });
 });

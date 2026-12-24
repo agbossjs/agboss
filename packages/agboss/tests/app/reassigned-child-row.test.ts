@@ -1,7 +1,7 @@
 /**
  * #333, #946: the answer of a reassigned pause, given to a child on any instance. Its queue row may name the pause by any id
  * of its chain — a row written earlier names the live one, the child's interrupt the first —: it is the same answer at any
- * depth. And an answer that matches nothing the child waits at is never marked taken: the tree keeps it for its next pass.
+ * depth.
  */
 import { describe, expect, vi } from "vitest";
 import type { Class } from "../../src/components/injection.js";
@@ -11,9 +11,7 @@ import { PauseStatus } from "../../src/infrastructure/pause-record.js";
 import { PausedExecutionRepository } from "../../src/infrastructure/paused-execution.repository.js";
 import { testWith } from "../../src/testing/index.js";
 import type { TestApp } from "../../src/testing/test-app.js";
-import { seconds } from "../../src/units/index.js";
 import { execute } from "../helpers/flow.js";
-import { passLive } from "../helpers/live-time.js";
 import { sqliteFilePerTest } from "../infrastructure/sqlite/fixtures/sqlite.workflow.js";
 import {
   DeskTwoChannel,
@@ -80,21 +78,4 @@ describe("the answer of a reassigned pause of a child on any instance", () => {
         expect(ended.status).toBe(ExecutionStatus.Finished);
         expect(await statusOfLive()).toBe(PauseStatus.Taken);
       });
-
-  test("an answer its row names by no pause of the tree stays recorded, and a later pass takes it", async ({
-    app,
-    clock,
-  }) => {
-    const { first, live, statusOfLive } = await moved(app, MovedRootStart);
-    const { seen, stop } = rowsNaming(app, first, "no-such-pause");
-
-    const rested = await app.resume({ pauseId: live, decision: { isApproved: true } }, DESK);
-
-    expect(seen.count).toBe(1);
-    expect(rested.status).toBe(ExecutionStatus.Paused);
-    expect(await statusOfLive()).toBe(PauseStatus.Resolved);
-    stop();
-    for (let look = 0; look < 4; look += 1) await passLive(clock, seconds(31));
-    expect(await statusOfLive()).toBe(PauseStatus.Taken);
-  });
 });
