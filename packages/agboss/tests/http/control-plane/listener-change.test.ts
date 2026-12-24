@@ -3,8 +3,9 @@
  * the body says, a body with a field the route does not take is refused, and each change leaves one audit entry.
  */
 import { request } from "node:http";
+import { connect } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { Timeout } from "../../../src/units/index.js";
+import { seconds, Timeout } from "../../../src/units/index.js";
 import {
   fakeApp,
   get,
@@ -12,11 +13,11 @@ import {
   serve,
   TOKENS,
   type FakeApp,
-  type Served,
+  type ServedWithConnections,
 } from "./listener-fixture.js";
 
 let fake: FakeApp;
-let served: Served;
+let served: ServedWithConnections;
 beforeEach(async () => {
   fake = fakeApp();
   served = await serve(fake);
@@ -189,6 +190,92 @@ describe("#1626: the roles and the changing routes", () => {
       200,
     );
     expect(only("cancel")).toHaveLength(2);
+  });
+
+  it("413 half-closes cleanly for a slow reader and destroys a stalled socket within a bounded time", async () => {
+    const max = 256 * 1024;
+    // Slow reader with body still arriving: pauses reading briefly, still gets full 413 + Connection: close, then EOF
+    const raw = await new Promise<{ text: string; closed: boolean }>((resolve, reject) => {
+      const url = new URL(served.origin);
+      const socket = connect(Number(url.port), url.hostname, () => {
+        socket.write(
+          `POST /control/v1/threads/t1/cancel HTTP/1.1\r\n` +
+            `Host: ${url.host}\r\n` +
+            `Authorization: Bearer ${TOKENS.admin}\r\n` +
+            `Content-Type: application/json\r\n` +
+            `Content-Length: ${String(max * 10)}\r\n\r\n` +
+            `{"reason":"`,
+        );
+        socket.pause();
+        setTimeout(() => {
+          socket.resume();
+        }, 100);
+      });
+      let text = "";
+      socket.on("data", (chunk: Buffer) => {
+        text += chunk.toString("utf8");
+      });
+      socket.on("error", () => {
+        // tolerate reset if server forcibly closes after streaming continues
+        resolve({ text, closed: true });
+      });
+      socket.on("close", () => {
+        resolve({ text, closed: true });
+      });
+      setTimeout(() => {
+        socket.destroy();
+        reject(new Error("socket did not close in time"));
+      }, 5_000).unref();
+    });
+    expect(raw.text).toContain("HTTP/1.1 413");
+    expect(raw.text.toLowerCase()).toContain("connection: close");
+    expect(raw.text).toContain("control.body-too-large");
+    expect(raw.closed).toBe(true);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(await served.connections()).toBe(0);
+
+    // Peer keeps its write side open after receiving 413: clock advance destroys the server socket cleanly
+    const stalled = await new Promise<{ text: string; connections: number }>((resolve, reject) => {
+      const url = new URL(served.origin);
+      let text = "";
+      let done = false;
+      const socket = connect({ port: Number(url.port), host: url.hostname, allowHalfOpen: true });
+      const finish = (connections: number): void => {
+        if (done) return;
+        done = true;
+        socket.destroy();
+        resolve({ text, connections });
+      };
+      socket.on("connect", () => {
+        socket.write(
+          `POST /control/v1/threads/t1/cancel HTTP/1.1\r\n` +
+            `Host: ${url.host}\r\n` +
+            `Authorization: Bearer ${TOKENS.admin}\r\n` +
+            `Content-Type: application/json\r\n` +
+            `Content-Length: ${String(max * 10)}\r\n\r\n`,
+        );
+      });
+      socket.on("data", (chunk: Buffer) => {
+        text += chunk.toString("utf8");
+        if (!done && text.includes("control.body-too-large")) {
+          // Keep pushing bytes on the half-open socket, then advance clock so the server destroys it.
+          socket.write('{"reason":"more-data"}');
+          void fake.clock
+            .advance(seconds(2))
+            .then(() => served.connections())
+            .then(finish, reject);
+        }
+      });
+      socket.on("error", () => {
+        void served.connections().then(finish, reject);
+      });
+      socket.on("close", () => {
+        void served.connections().then(finish, reject);
+      });
+    });
+    expect(stalled.text).toContain("HTTP/1.1 413");
+    expect(stalled.connections).toBe(0);
+    expect(await served.connections()).toBe(0);
   });
 
   it("refuses a body over its bound with 413, and takes a body at it", async () => {

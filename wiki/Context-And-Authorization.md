@@ -462,8 +462,9 @@ fills one in. A parameter in the query of a change is `400` too: `?dryRun=true` 
 A refusal of the application (an owner that does not match, a pause that is closed) is `409` — or `404` for something it did not
 find, or `500` when the instance lacks or cannot match an actor anonymisation key (`erasure.actor-key-missing`,
 `erasure.actor-key-mismatch`) — with the error's code and a fixed text: nothing was changed. A request whose `Content-Length`
-exceeds the body bound is refused `413` with `Connection: close` before the rest of the body is read, and the connection closes
-once the answer is flushed; `GET /executions/:id/stream` streams with `view: "operator"`.
+exceeds the body bound (declared `Content-Length` or chunked stream) is refused `413` with `Connection: close`, half-closes after
+the answer is flushed, and closes via a bounded `unref()`'d timer if a slow reader or continuing sender keeps it open (pipelined
+requests on that socket are dropped); `GET /executions/:id/stream` streams with `view: "operator"`.
 An error that is not known to come before the change — a step that failed after
 the answer that woke it, an undo that failed in a cancel — is `500` with the error's code and `"mayHaveRun": true` next to it.
 An erasure that stopped at some executions (`500 erasure.trees-failed`) stays open: the error also has its `jobId`, the first 100 `executionIds` it

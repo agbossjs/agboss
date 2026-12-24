@@ -205,10 +205,14 @@ export interface Served {
   readonly stop: () => Promise<void>;
 }
 
+export interface ServedWithConnections extends Served {
+  readonly connections: () => Promise<number>;
+}
+
 export async function serve(
   fake: FakeApp,
   options: Partial<ControlPlaneHttpOptions> = {},
-): Promise<Served> {
+): Promise<ServedWithConnections> {
   const listener = controlPlaneHttpListener(fake.app, {
     authenticator: bearerAuthenticator(),
     ...options,
@@ -217,6 +221,13 @@ export async function serve(
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   return {
     origin: `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`,
+    connections: () =>
+      new Promise<number>((resolve, reject) => {
+        server.getConnections((error, count) => {
+          if (error !== null) reject(error);
+          else resolve(count);
+        });
+      }),
     stop: () =>
       new Promise<void>((resolve) =>
         server.close(() => {

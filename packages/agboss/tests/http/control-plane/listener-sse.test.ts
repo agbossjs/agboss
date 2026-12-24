@@ -20,27 +20,29 @@ describe("#1626: unmocked control-plane SSE stream", () => {
     const sent = new Promise<void>((resolve) => {
       firstSent = resolve;
     });
-    (fake.app as unknown as Record<string, unknown>).watchExecution = (
-      _id: string,
-      options: { readonly view?: string; readonly signal: AbortSignal },
-    ) => {
-      seenView = options.view;
-      return (async function* () {
-        yield {
-          sequence: 1,
-          executionId: "e1",
-          at: "2026-01-01T00:00:00.000Z",
-          event: { kind: "execution.started" },
-        };
-        firstSent();
-        await new Promise<void>((resolve) => {
-          options.signal.addEventListener("abort", () => {
-            watchAborted = true;
-            resolve();
+    Object.assign(fake.app, {
+      watchExecution: (
+        _id: string,
+        options: { readonly view?: string; readonly signal: AbortSignal },
+      ) => {
+        seenView = options.view;
+        return (async function* () {
+          yield {
+            sequence: 1,
+            executionId: "e1",
+            at: "2026-01-01T00:00:00.000Z",
+            event: { kind: "execution.started" },
+          };
+          firstSent();
+          await new Promise<void>((resolve) => {
+            options.signal.addEventListener("abort", () => {
+              watchAborted = true;
+              resolve();
+            });
           });
-        });
-      })();
-    };
+        })();
+      },
+    });
     served = await serve(fake);
 
     const controller = new AbortController();

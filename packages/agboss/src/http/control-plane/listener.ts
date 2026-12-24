@@ -114,7 +114,7 @@ export function controlPlaneHttpListener(
         notifyHost(options.onError, refusal.cause ?? error, req);
         serving.log.error("control.failed", "a control-plane request failed");
       }
-      if (!res.headersSent) sendRefusal(res, refusal);
+      if (!res.headersSent) sendRefusal(res, refusal, serving.audit.clock);
       else res.destroy();
     });
   };

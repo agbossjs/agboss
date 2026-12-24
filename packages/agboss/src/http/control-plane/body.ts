@@ -13,20 +13,45 @@ const invalid = (message: string): ControlPlaneRefusal =>
 const tooLarge = (): ControlPlaneRefusal =>
   new ControlPlaneRefusal(413, "control.body-too-large", "the request body is too large");
 
-/** The request's body as text; `413` if `Content-Length` or the stream exceeds `max` bytes (the rest is not read; sender closes with `413`). */
-async function textOf(req: IncomingMessage, max: number): Promise<string> {
+/** The request's body as text; `413` if `Content-Length` or the stream exceeds `max` bytes (stops reading without destroying `req` early). */
+function textOf(req: IncomingMessage, max: number): Promise<string> {
   const header = req.headers["content-length"];
   const declared =
     typeof header === "string" && /^\d+$/u.test(header.trim()) ? Number(header) : undefined;
-  if (declared !== undefined && declared > max) throw tooLarge();
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of req as AsyncIterable<Buffer>) {
-    size += chunk.length;
-    if (size > max) throw tooLarge();
-    chunks.push(chunk);
+  if (declared !== undefined && declared > max) {
+    req.pause();
+    return Promise.reject(tooLarge());
   }
-  return Buffer.concat(chunks).toString("utf8");
+  return new Promise<string>((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    const cleanup = (): void => {
+      req.off("data", onData);
+      req.off("end", onEnd);
+      req.off("error", onError);
+    };
+    const onData = (chunk: Buffer): void => {
+      size += chunk.length;
+      if (size > max) {
+        cleanup();
+        req.pause();
+        reject(tooLarge());
+        return;
+      }
+      chunks.push(chunk);
+    };
+    const onEnd = (): void => {
+      cleanup();
+      resolve(Buffer.concat(chunks).toString("utf8"));
+    };
+    const onError = (error: Error): void => {
+      cleanup();
+      reject(error);
+    };
+    req.on("data", onData);
+    req.on("end", onEnd);
+    req.on("error", onError);
+  });
 }
 
 /** Whether the request says its body is JSON: `application/json`, with any parameters. A cross-site form cannot say it without a preflight. */
