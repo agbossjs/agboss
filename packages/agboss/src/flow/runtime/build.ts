@@ -172,6 +172,10 @@ function childGraphsOf(
   return children;
 }
 
+/** Where a run enters: a fork (#1621) at the visit it forks from, with the state rebuilt before it; any other at its start. */
+const entryOf = ({ start, forkEntry }: ExecutionStateType): string =>
+  forkEntry === "" ? start : forkEntry;
+
 /** Where a node's visit goes: the node it chose, the end, or one `Send` per branch of its launch. */
 function nextOf(state: ExecutionStateType): string | Send[] {
   if (state.next === LAUNCH_NEXT)
@@ -214,12 +218,7 @@ function compile(
   for (const launch of deps.graph.launches)
     graph.addNode(launch.joinNodeId, failureNoted(joinNode(launch, launchDeps)));
   const ids = [...nodes.map((node) => node.id), ...deps.graph.launches.map((l) => l.joinNodeId)];
-  // a fork (#1621) enters at the visit it forks from, with the state rebuilt before it; any other run at its start
-  graph.addConditionalEdges(
-    START,
-    (state) => (state.forkEntry === "" ? state.start : state.forkEntry),
-    [...deps.graph.starts, ...ids],
-  );
+  graph.addConditionalEdges(START, entryOf, [...deps.graph.starts, ...ids]);
   for (const id of ids) graph.addConditionalEdges(id, nextOf, [...ids, END]);
   const recursionLimit = (deps.maxSteps + ids.length) * RECURSION_SAFETY_FACTOR;
   const compiled = graph.compile(checkpointer === undefined ? {} : { checkpointer });

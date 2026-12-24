@@ -50,7 +50,8 @@ export const TIMEOUTS_MS = {
   stream: 130_000,
   "store-bound": 120_000,
   "a2a-files": 160_000,
-  "files-pii": 170_000,
+  files: 170_000,
+  pii: 120_000,
   trust: 120_000,
   manifest: 120_000,
   anthropic: 120_000,
@@ -61,6 +62,8 @@ export const TIMEOUTS_MS = {
   resume: 120_000,
   "effect-guard": 120_000,
   "dry-run": 120_000,
+  // #1621: the floor; the first run of the shard (deferred to the release) sets it from its overhead
+  fork: 120_000,
   "flow-compensation": 120_000,
   "scope-runtime": 120_000,
   dto: 120_000,

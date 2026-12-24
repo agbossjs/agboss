@@ -16,6 +16,7 @@ export function forkShard() {
       "src/app/fork-rehydrate.ts",
       "src/app/fork.ts",
       "src/run/fork-run.ts",
+      "src/application/kept-execution-calls.ts",
     ],
   };
 }

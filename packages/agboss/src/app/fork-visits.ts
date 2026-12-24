@@ -1,5 +1,5 @@
 import { ForkError } from "../core/error-families/fork-errors.js";
-import { errorHandlerOf } from "../flow/runtime/graph-model.js";
+import { errorHandlerOf, type NodeExits } from "../flow/runtime/graph-model.js";
 import { ExecutionHistoryStatus } from "../infrastructure/execution-history-types.js";
 import type { ForkGraph, ForkSource, ForkStepTarget, ForkVisit } from "./fork-types.js";
 
@@ -11,7 +11,7 @@ import type { ForkGraph, ForkSource, ForkStepTarget, ForkVisit } from "./fork-ty
 
 /** `<nodeId>:<visit>`, the way a target is listed and named. */
 export const targetText = (visit: Pick<ForkVisit, "nodeId" | "visitNumber">): string =>
-  `${visit.nodeId}:${visit.visitNumber}`;
+  `${visit.nodeId}:${String(visit.visitNumber)}`;
 
 const isJoin = (graph: ForkGraph, nodeId: string): boolean =>
   graph.launches.some((launch) => launch.joinNodeId === nodeId);
@@ -33,6 +33,16 @@ export function stepTargetOf(fromStep: string | ForkStepTarget): ForkStepTarget 
     : { nodeId: fromStep };
 }
 
+/** The node a step's decision leads to: a route names it, a variant its branch, anything else the plain next; a launch has none. */
+function decidedNodeOf(exits: NodeExits, decision: string): string | undefined {
+  if (decision.startsWith("launch:")) return undefined;
+  if (decision.startsWith("route:")) return decision.slice("route:".length);
+  const branch = decision.startsWith("variant:")
+    ? exits.cases.get(decision.slice("variant:".length))
+    : undefined;
+  return (branch ?? exits.next)?.to;
+}
+
 /** The node the source would have entered after its last ended step: where an ended-early run stopped. */
 function frontierNodeOf(source: ForkSource, graph: ForkGraph): string | undefined {
   const last = source.steps.at(-1);
@@ -40,12 +50,7 @@ function frontierNodeOf(source: ForkSource, graph: ForkGraph): string | undefine
   const exits = graph.nodes.get(last.step.nodeId)?.exits;
   if (exits === undefined) return undefined;
   if (last.error !== undefined) return errorHandlerOf(exits, last.error)?.to;
-  const decision = last.decision ?? "";
-  if (decision.startsWith("launch:")) return undefined;
-  if (decision.startsWith("route:")) return decision.slice("route:".length);
-  if (decision.startsWith("variant:"))
-    return exits.cases.get(decision.slice("variant:".length))?.to ?? exits.next?.to;
-  return exits.next?.to;
+  return decidedNodeOf(exits, last.decision ?? "");
 }
 
 const ENDED_EARLY = new Set<ExecutionHistoryStatus>([

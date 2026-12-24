@@ -5,7 +5,7 @@
  */
 import { describe, expect } from "vitest";
 import { ForkError } from "../../../src/core/error-families/fork-errors.js";
-import { testWith } from "../../../src/testing/index.js";
+import { testWith, type WorkflowFixtures } from "../../../src/testing/index.js";
 import { execute } from "../../helpers/flow.js";
 import { asFixture } from "../../helpers/as-fixture.js";
 import {
@@ -26,10 +26,9 @@ import {
 } from "./fork-fixture.js";
 
 const test = testWith(ForkLoopApplication);
-type Run = Parameters<Parameters<typeof test>[1]>[0];
 
 /** A finished loop (draft, review, edit, review, edit, review) and the agents' stubs that ran it. */
-async function ranLoop({ app, mockModel }: Pick<Run, "app" | "mockModel">) {
+async function ranLoop({ app, mockModel }: Pick<WorkflowFixtures, "app" | "mockModel">) {
   const draft = mockModel(DraftKitAgent).thenReturn(draftReply("d1"));
   const review = mockModel(ReviewKitAgent).thenReturn(
     changesReply("c1"),
@@ -143,7 +142,7 @@ describe("#1621 AC3: the refusals come before any model call", () => {
     app,
     mockModel,
   }) => {
-    const { source, review } = await ranLoop({ app, mockModel });
+    const { source } = await ranLoop({ app, mockModel });
 
     await expect(
       app.fork({ executionId: source.executionId, fromStep: "review-kit-agent" }),
@@ -160,7 +159,7 @@ describe("#1621 AC3: the refusals come before any model call", () => {
     app,
     mockModel,
   }) => {
-    const { source, review } = await ranLoop({ app, mockModel });
+    const { source } = await ranLoop({ app, mockModel });
 
     await expect(
       app.fork({
