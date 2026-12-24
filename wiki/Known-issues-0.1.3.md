@@ -199,7 +199,8 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
      [can miss calls](#the-list-of-pending-outbound-calls-can-miss-calls).
   2. Stop all instances.
   3. Set the new secret as `idempotencySecret` and the old one as `previousIdempotencySecret`. Without the old one a call can be sent twice.
-  4. Start the instances again. Keep the previous secret as long as keys made with it live.
+  4. Start the instances again. Keep the previous secret until nothing stored under it is left, pending calls included. A row
+     whose secret is gone is not found, and its call is sent again.
 - **After the upgrade.** Change the secret only when every instance runs 0.1.4, and in two steps: first all instances know both
   secrets, then they write with the new one. Changing it in one step will still not be safe. If you changed the secret in a rolling
   deployment, look for repeated calls from that time in the outside system.
