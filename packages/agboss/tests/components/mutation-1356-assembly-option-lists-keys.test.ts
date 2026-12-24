@@ -700,6 +700,7 @@ const PAUSES: Readonly<Record<string, Shape>> = {
       "calendar",
       "whenNonWorking",
       "calendarSearchWindow",
+      "maxCalendarProbes",
       "overlapPolicy",
       "misfirePolicy",
       "misfireGrace",

@@ -138,7 +138,7 @@ export interface ApplicationOptions {
   readonly healthChecks?: readonly Class[];
   /**
    * The recurring starts of the application (#1615): `@Schedule` classes, the only place they are listed — created by the
-   * container. Each due slot starts one root execution across every instance that shares the storage.
+   * container. This version declares and checks them and has no scheduler: an instance with an enabled one refuses to start.
    */
   readonly schedules?: readonly Class[];
   /**

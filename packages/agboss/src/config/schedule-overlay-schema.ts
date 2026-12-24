@@ -14,6 +14,7 @@ export const ScheduleOverlaySchema = z
     timeZone: z.string().min(1).optional(),
     whenNonWorking: z.enum(ScheduleCalendarPolicy).optional(),
     calendarSearchWindow: z.number().positive().optional(),
+    maxCalendarProbes: z.number().int().positive().optional(),
     overlapPolicy: z.enum(ScheduleOverlapPolicy).optional(),
     misfirePolicy: z.enum(ScheduleMisfirePolicy).optional(),
     misfireGrace: z.number().positive().optional(),

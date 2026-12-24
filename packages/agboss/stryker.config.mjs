@@ -120,7 +120,7 @@ export const SHARDS = {
   schedules: {
     configFile: "vitest.mutation-schedules.config.ts",
     mutate: [
-      "src/schedules/{cron-parser,cron-slots,schedule-calendar,interval-slots,misfire-plan,schedule-policies,schedule.decorator,schedule-overlay,schedule-cadence,schedule-rules,schedule-input-rules,schedule-tick.dto}.ts",
+      "src/schedules/{cron-parser,cron-slots,calendar-probes,schedule-calendar,interval-slots,schedule-policies,schedule.decorator,schedule-overlay,schedule-cadence,schedule-rules,schedule-option-rules,schedule-input-rules,schedule-tick.dto}.ts",
       "src/application/schedule-warnings.ts",
       "src/describe/schedules.ts",
     ],

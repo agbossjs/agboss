@@ -4,7 +4,8 @@ A `@Schedule` starts a workflow again and again: at the times of a cron, or ever
 project, listed in `@Application({ schedules })`, checked with the rest of the application at assembly.
 
 **Status:** this page describes the declaration, its rules, its profile settings and `agboss describe`. The scheduler that
-fires the slots is a later part of #1615: until it is in, a listed schedule starts nothing.
+fires the slots is a later part of #1615: until it is in, an application with an enabled schedule refuses to start
+(`ConfigError.Option`, naming the schedules), so nobody counts on a run that never comes. `enabled: false` lets it start.
 
 ```ts no-check: needs the project's own workflow
 // src/reports/schedules/morning-digest.schedule.ts
@@ -38,7 +39,8 @@ export class MorningDigestSchedule {}
 | `input` | — | the same input for every slot; or a `buildInput(tick)` method, never both |
 | `tenant` | the built-in tenant | whose runs they are; required when the application declares a `tenantContext` |
 | `calendar`, `whenNonWorking` | none, `Skip` | the working time a slot must fall in, and what happens to one outside it |
-| `calendarSearchWindow` | `days(365)` | how far past a closed slot an open one is looked for |
+| `calendarSearchWindow` | `days(366)` | how far past a closed slot an open one is looked for |
+| `maxCalendarProbes` | `1_000` | how often one evaluation may ask the calendar; a longer search goes on at the next one |
 | `overlapPolicy` | `Skip` | a slot that comes due while the previous run is not over: `Skip`, `BufferOne`, `AllowParallel` |
 | `misfirePolicy`, `misfireGrace` | `FireLatestWithinGrace`, `minutes(15)` | what happens to slots missed in an outage; the grace is at least `seconds(10)` |
 | `enabled` | `true` | `false`: listed, never fired |
@@ -53,7 +55,8 @@ A **cron** has five fields: minute, hour, day of month, month, day of week. Each
 - When both the day of month and the day of week are restricted, a date matches if **either** does, as in Vixie cron. A
   field that starts with `*` counts as unrestricted, so `*/2` in the day of month with `MON` means Mondays that are also odd days.
 - Clocks going forward: a slot in the missing hour fires once, at the instant the clock jumps. Clocks going back: a slot in
-  the repeated hour fires once, on its first pass.
+  the repeated hour fires once, on its first pass. So `*/5` is silent for 65 minutes that night; an interval
+  (`every: minutes(5)`) is not.
 - A cron that no date can match (`0 0 30 2 *`) is refused at assembly.
 
 An **interval** (`every: minutes(30)`) is counted from 1970-01-01T00:00Z, not from the start of a process, so every instance
@@ -74,7 +77,13 @@ than once for one slot. A schedule has no caller, so an application whose `execu
 
 When the calendar closes every slot, the schedule is **dormant**. The search starts at the first slot of the cadence and
 goes `calendarSearchWindow` further, so a cron whose next date is years away is not dormant for that alone. A dormant
-schedule is not an error: `agboss describe` says it and names the window.
+schedule is not an error: `agboss describe` says it and names the window. It is looked at again after a change of the
+schedule or of its calendar, or a resume; the same holds, at once, when a calendar of your own answers an instant before the
+one it was asked about.
+
+One evaluation asks the calendar at most `maxCalendarProbes` times. A closed night or weekend costs one question however many
+slots it holds, so only a calendar that closes many slots one by one comes near it. Then the search keeps its place and goes
+on at the next evaluation: the bound never makes a schedule dormant.
 
 ## Profiles
 
@@ -113,6 +122,7 @@ a class of the project is not asked: the line then shows the slots before the ca
 | `[schedule.interval-invalid]` | `every` out of its bounds, or not whole milliseconds |
 | `[schedule.input-missing]`, `[schedule.input-conflict]`, `[schedule.input-invalid]` | an input or a tenant that is missing, given twice, or refused by its class |
 | `[schedule.misfire-grace-invalid]`, `[schedule.calendar-search-window-invalid]` | a duration out of its bounds |
+| `[schedule.option-invalid]` | a policy that does not exist, an `enabled` that is no boolean, a `maxCalendarProbes` that is no whole number from 1 |
 | `[schedule.misfire-grace-too-short-for-scale-to-zero]` (a warning) | a grace under 2 minutes on an application that scales to zero |
 
 The calendar's own rules are `[working-calendar.invalid]` ([Pauses](Pauses)), and a `timeout` out of its bounds is
