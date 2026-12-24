@@ -12,6 +12,8 @@ import { ExecutionLeaseLostError } from "../../src/app/lease-lost.js";
 import { damagedCall } from "../../src/app/hold-reason.js";
 import { orphanEndsOf } from "../../src/app/orphan-tree.js";
 import { RecordedError, errorRecordOf } from "../../src/core/error-record.js";
+import { stepScopeOf } from "../../src/flow/runtime/carried-scope.js";
+import { unrecordedSpendOf } from "../../src/flow/runtime/carried-spend.js";
 import { assertAnnouncing, eventOf, failedChild } from "../../src/flow/runtime/child-failure.js";
 import { HandOverSite } from "../../src/infrastructure/execution-audit-log.repository.js";
 import { ChildExecutionStatus } from "../../src/flow/runtime/child-records.js";
@@ -588,12 +590,13 @@ describe("#1366: failedChild", () => {
     expect(event?.error.message).toBe("Error: the child's own");
   });
 
-  it("an undo cut by a hold: what the child spent is written to the ledger, the hold rises as it is", async () => {
+  it("an undo cut by a hold: the hold rises as it is with what the child spent, whatever the ledger does", async () => {
     const held = damagedCall(new Error("the row is damaged"));
     mocks.hasUndoableActions.mockReturnValue(true);
     mocks.unwoundChild.mockRejectedValue(held);
     const { frame, services } = frameOf({ assertHeld: vi.fn() });
-    const { parent, record } = parentOf(frame);
+    const budgets = { record: vi.fn(() => Promise.reject(new Error("the ledger is down"))) };
+    const { parent } = parentOf(frame, { budgets });
     const spend = [{ costUsd: usd(1) }];
 
     const thrown = await failed(parent, new Error("x"), true, stateOf(spend)).catch(
@@ -601,7 +604,7 @@ describe("#1366: failedChild", () => {
     );
 
     expect(thrown).toBe(held);
-    expect(record).toHaveBeenCalledExactlyOnceWith(spend);
+    expect(unrecordedSpendOf(held, stepScopeOf(frame))).toEqual(spend);
     expect(services.recordChild).not.toHaveBeenCalled();
   });
 

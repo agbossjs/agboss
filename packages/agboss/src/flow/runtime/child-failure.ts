@@ -4,7 +4,8 @@ import type { BaseCheckpointSaver } from "../../langchain-adapter/checkpoints.js
 import type { BudgetMeter } from "../../budgets/execution-budgets.js";
 import type { RunContext } from "../../core/run-context.js";
 import type { GraphDeps } from "../../graph/deps.js";
-import { executionScopeOf } from "./carried-scope.js";
+import { executionScopeOf, stepScopeOf } from "./carried-scope.js";
+import { carrySpend } from "./carried-spend.js";
 import { carriedRecordsOf, takeCarriedRecords } from "./carried-records.js";
 import { compensationRecordsOf, type CompensationRecord } from "../compensation.js";
 import { canHoldEntries, isChildsEntry } from "./compensation/held-entries.js";
@@ -165,9 +166,9 @@ export async function failedChild(
   );
   rememberQuoted(error, childValuesHidden(ended, last, own));
   const undone = await undoneChild(parent, ended, failure.thrown, { last, config, error }).catch(
-    async (met: unknown) => {
-      // a hold or a hand-over cut the undo: no error carries the child's spend, so the ledger has it now
-      await parent.undo.budgets?.record(failure.usage);
+    (met: unknown) => {
+      // a hold or a hand-over cut the undo: it takes up what the child spent, as one of the child's own does
+      carrySpend(met, failure.usage, stepScopeOf(frame));
       throw met;
     },
   );
