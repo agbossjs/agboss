@@ -1,9 +1,9 @@
-import type { Class, ServiceEntry } from "../components/injection.js";
+import type { Class } from "../components/injection.js";
 import type { ProfileSelection } from "../config/profile-names.js";
 import { verifyWorkflowRecovery, type WorkflowRecoveryRun } from "./chaos/workflow-recovery.js";
 import { defined } from "./defined.js";
 import { detachedApplicationOf } from "./detached-application.js";
-import { detachedPartsOf } from "./detached-workflow.js";
+import { detachedPartsOf, type DetachedParts } from "./detached-workflow.js";
 import { TestEnvironment } from "./environment.js";
 import { fuzzSummaryOf, type FuzzSummary } from "./fuzz/fuzz-summary.js";
 import { fuzzWorkflowPaths } from "./fuzz/fuzz-workflow-paths.js";
@@ -54,13 +54,13 @@ async function detached(
   application: Class,
   workflow: Class,
   profile: ProfileSelection | undefined,
-): Promise<{ readonly application: Class; readonly services: readonly ServiceEntry[] }> {
+): Promise<Omit<DetachedParts, "storage"> & { readonly application: Class }> {
   const bare = detachedApplicationOf(application);
   const { assembled } = await TestEnvironment.of(bare, { only: [workflow], profile });
-  const { storage, services } = detachedPartsOf(assembled);
+  const { storage, ...parts } = detachedPartsOf(assembled);
   return {
     application: storage === undefined ? bare : detachedApplicationOf(application, storage),
-    services,
+    ...parts,
   };
 }
 
@@ -91,10 +91,8 @@ export async function recoverWorkflow(
   profile?: ProfileSelection,
 ): Promise<readonly WorkflowRecoveryRun[]> {
   const own = await detached(application, workflow, profile);
-  return verifyWorkflowRecovery(own.application, workflow, seed, {
-    profile,
-    services: own.services,
-  });
+  const test = { profile, services: own.services };
+  return verifyWorkflowRecovery(own.application, workflow, seed, test, own.hasSeams);
 }
 
 /** What the module gives the CLI. */

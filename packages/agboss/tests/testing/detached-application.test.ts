@@ -171,8 +171,31 @@ describe("the proofs replace every store an application lists", () => {
   });
 });
 
+/** A workflow of one action that has `deps` and calls none of them. */
+function quietWorkflow(name: string, deps: readonly Class[]): Class {
+  @Action({
+    name: `${name}-action`,
+    description: "Reads",
+    input: { order: OrderDto },
+    output: OrderDto,
+    timeout: seconds(10),
+    effect: deps.length === 0 ? "read-only" : "idempotent",
+    deps: [...deps],
+  })
+  class QuietAction {
+    execute(input: { readonly order: OrderDto }): OrderDto {
+      return input.order;
+    }
+  }
+  return workflowOf(name, QuietAction, deps);
+}
+
 /** A workflow of one action, `deps` of which are constructed for it. */
-function workflowWith(name: string, deps: readonly Class[], run: (...given: never[]) => unknown) {
+function workflowWith(
+  name: string,
+  deps: readonly Class[],
+  run: (...given: never[]) => unknown,
+): Class {
   @Action({
     name: `${name}-action`,
     description: "Does it",
@@ -202,6 +225,10 @@ function workflowWith(name: string, deps: readonly Class[], run: (...given: neve
       return input.order;
     }
   }
+  return workflowOf(name, OwnAction, deps);
+}
+
+function workflowOf(name: string, action: Class, deps: readonly Class[]): Class {
   @WorkflowStart({ name: `${name}-workflow-start`, description: "An order", input: OrderDto })
   class OwnStart {}
   @WorkflowFinish({ name: `${name}-workflow-finish`, description: "Done", output: OrderDto })
@@ -213,7 +240,7 @@ function workflowWith(name: string, deps: readonly Class[], run: (...given: neve
     historyTtl: Ttl.Forever,
     name: `${name}-workflow`,
     providers: [...deps],
-    flow: [onStart(OwnStart).toAction(OwnAction).toFinish(OwnFinish)],
+    flow: [onStart(OwnStart).toAction(action).toFinish(OwnFinish)],
   })
   class OwnWorkflow {}
   return OwnWorkflow;
@@ -268,6 +295,25 @@ describe("a project's own table on the framework's SQLite connection (R10)", () 
     await expect(
       proofs.verifyWorkflowRecovery(applicationOf({}, workflow), workflow, 3),
     ).rejects.toThrow(/no such table: migrated_rows .*ensureSchema/su);
+  });
+});
+
+describe("a workflow and its seams", () => {
+  it("one whose seam the run did not reach is a violation; one that has none, nothing to verify", async () => {
+    @Injectable({ deps: [Idempotency] })
+    class SeldomService {
+      constructor(readonly idempotency: Idempotency) {}
+    }
+    const [seldom, never] = [[SeldomService], []].map((deps, at) =>
+      quietWorkflow(`quiet-${String(at)}`, deps),
+    ) as [Class, Class];
+    const application = applicationOf({ workflows: [seldom, never] });
+
+    const unreached = await proofs.verifyWorkflowRecovery(application, seldom, 1);
+    const none = await proofs.verifyWorkflowRecovery(application, never, 1);
+
+    expect(unreached).toMatchObject([{ violations: [{ code: "chaos.no-idempotency-seams" }] }]);
+    expect(none).toMatchObject([{ seams: 0, violations: [], nothingToVerify: true }]);
   });
 });
 

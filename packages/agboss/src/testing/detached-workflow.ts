@@ -1,4 +1,5 @@
 import { workflowModules, type AssembledApplication } from "../application/assemble.js";
+import { Idempotency } from "../app/idempotency.js";
 import { depsOf } from "../components/container/container.js";
 import { Registrations, type ProviderModule } from "../components/container/registrations.js";
 import { Injectable } from "../components/decorators.js";
@@ -102,6 +103,8 @@ export interface DetachedParts {
   readonly storage: Class | undefined;
   /** What stands for classes the application's containers would construct, as the `services` of a test. */
   readonly services: readonly Class[];
+  /** Whether a component of the workflow injects `Idempotency`: what holds the seams of a recovery. */
+  readonly hasSeams: boolean;
 }
 
 /** What the proof of `assembled`'s one workflow (and its children) replaces; refused when something it reaches cannot be. */
@@ -126,5 +129,6 @@ export function detachedPartsOf(assembled: AssembledApplication): DetachedParts 
   return {
     storage: reached.has(SqliteConnection) ? ProofDatabaseStorage : undefined,
     services: [ProofSqliteConnection, ...absent.map(absentFor)],
+    hasSeams: reached.has(Idempotency),
   };
 }

@@ -52,14 +52,21 @@ describe("verifyWorkflowRecovery", () => {
     ]);
   });
 
-  it("a workflow that reaches no seam fails closed, naming the workflow and the seed", async () => {
+  it("a workflow known to have no seam has nothing to verify: no violation, and it says so", async () => {
+    const [run] = await verifyWorkflowRecovery(ChaosShopApplication, LookWorkflow, 5, {}, false);
+
+    expect(run).toMatchObject({ seams: 0, scenarios: 0, violations: [], nothingToVerify: true });
+  });
+
+  it("a workflow whose seams the run did not reach fails closed, naming the workflow and the seed", async () => {
     const [run, ...others] = await verifyWorkflowRecovery(ChaosShopApplication, LookWorkflow, 5);
 
     expect(others).toEqual([]);
     expect(run).toMatchObject({ seams: 0, scenarios: 0 });
     expect(run?.violations).toHaveLength(1);
     expect(run?.violations[0]?.code).toBe("chaos.no-idempotency-seams");
-    expect(run?.violations[0]?.detail).toMatch(/chaos-look-workflow .* seed 5/u);
+    expect(run?.violations[0]?.detail).toMatch(/chaos-look-workflow .* seed 5.*--seed/u);
+    expect(run).not.toHaveProperty("nothingToVerify");
   });
 
   it("the undo of a step runs its own code too", async () => {

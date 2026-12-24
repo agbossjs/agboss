@@ -80,6 +80,12 @@ export const provedNamesOf = ({ fuzz, chaos }: Summaries): ProvedNames => ({
   chaos: namesIn(chaos),
 });
 
+/** The workflows whose every recovery run met no Idempotency seam: neither proved nor failed. */
+export function unverifiedOf(chaos: readonly object[]): readonly string[] {
+  const verified = new Set(namesIn(chaos.filter((run) => field(run, "nothingToVerify") !== true)));
+  return [...new Set(namesIn(chaos))].filter((name) => !verified.has(name));
+}
+
 /** Which of the proofs asked for the summaries hold no run of, whatever its workflow. */
 export const missingOf = (asked: Asked, found: Summaries): Asked => ({
   fuzz: asked.fuzz && found.fuzz.length === 0,

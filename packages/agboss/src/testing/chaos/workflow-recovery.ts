@@ -103,12 +103,16 @@ async function verifyStart(
 const isUnverified = (runs: readonly WorkflowRecoveryRun[]): boolean =>
   runs.every((run) => run.seams === 0);
 
-/** Every start of `workflow` verified, in order; a workflow none of whose starts reaches a seam fails closed. */
+/**
+ * Every start of `workflow` verified, in order. When none reaches a seam nothing was verified: a workflow that has one
+ * (`hasSeams`: a component of it injects `Idempotency`) fails closed, and one that has none has nothing to verify.
+ */
 export async function verifyWorkflowRecovery(
   application: Class,
   workflow: Class,
   givenSeed?: number,
   test: RecoveryTestOptions = {},
+  hasSeams = true,
 ): Promise<readonly WorkflowRecoveryRun[]> {
   const seed = fuzzSeedOf(givenSeed);
   const environment = await TestEnvironment.of(application, { ...test, only: [workflow] });
@@ -117,12 +121,14 @@ export async function verifyWorkflowRecovery(
   const runs: WorkflowRecoveryRun[] = [];
   const verifying = { application, graph, graphs, seed, test };
   for (const start of graph.starts) runs.push(await verifyStart(verifying, start));
-  if (!isUnverified(runs)) return runs;
+  if (!hasSeams || !isUnverified(runs)) return runs;
   const none = new CrashRecoveryViolationError({
     code: "chaos.no-idempotency-seams",
-    detail: `no start of ${graph.workflow} reached an Idempotency seam with seed ${String(seed)}: nothing was verified — protect its effects with Idempotency.runOnce / sendOnce, or script the path that does in a test with verifyCrashRecovery`,
+    detail: `no start of ${graph.workflow} reached an Idempotency seam with seed ${String(seed)}: nothing was verified, though a component of it injects Idempotency — take another path with --seed, or script the path that does in a test with verifyCrashRecovery`,
   });
-  return runs.map((run, at) =>
-    at === 0 ? { ...run, violations: chaosViolationOf(none, run.workflows).violations } : run,
-  );
+  const { violations } = chaosViolationOf(none, [graph.workflow]);
+  return runs.map(({ start, workflows }, at) => ({
+    ...{ workflow: graph.workflow, start, seed, workflows, seams: 0, scenarios: 0 },
+    violations: at === 0 ? violations : [],
+  }));
 }

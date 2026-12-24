@@ -56,7 +56,7 @@ describe("AC5: the proofs of a workflow with no test", () => {
     });
   });
 
-  it("AC5: both proofs of every workflow named, a violation in its run", async () => {
+  it("AC5: both proofs of every workflow named; one with no seam has nothing to verify, and says so", async () => {
     const { fuzz, chaos, failures } = await proveHere({
       targets: [pay, look],
       fuzz: true,
@@ -64,10 +64,15 @@ describe("AC5: the proofs of a workflow with no test", () => {
     });
 
     expect(fuzz.map((run) => run.workflow)).toEqual(["pay-workflow", "look-workflow"]);
-    expect(chaos.map((run) => [run.workflow, run.violations.map((one) => one.code)])).toEqual([
-      ["pay-workflow", []],
-      ["look-workflow", ["chaos.no-idempotency-seams"]],
+    expect(chaos).toMatchObject([
+      { workflow: "pay-workflow", seams: 1, violations: [] },
+      { workflow: "look-workflow", seams: 0, violations: [], nothingToVerify: true },
     ]);
+    expect(chaos[0]).not.toHaveProperty("nothingToVerify");
+    const lines = linesOf({ fuzz, chaos, failures });
+    expect(lines).toContain(
+      "chaos look-workflow from look-workflow-start: nothing to verify, no Idempotency seam (seed 10924117)",
+    );
     expect(failures).toEqual([]);
   });
 

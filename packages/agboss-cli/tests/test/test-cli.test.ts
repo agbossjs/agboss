@@ -319,12 +319,14 @@ describe("AC5: --fuzz and --chaos when the tests that ran make no proof", () => 
   }, 120_000);
 
   describe("AC5: --profile", () => {
-    /** `tested` with a profile that lets the paying workflow take no step. */
+    /** `tested` with two profiles: `tight` lets the paying workflow take no step, which it needs; `calm` lets it take five. */
     function limited(test: string): string {
       const root = tested(test);
+      const stepsOf = (maxSteps: number): string =>
+        `workflows:\n  pay-workflow:\n    executionLimits:\n      maxSteps: ${String(maxSteps)}\n`;
       writeFiles(root, {
-        "config/tight.config.yaml":
-          "workflows:\n  pay-workflow:\n    executionLimits:\n      maxSteps: 0\n",
+        "config/tight.config.yaml": stepsOf(0),
+        "config/calm.config.yaml": stepsOf(5),
       });
       return root;
     }
@@ -336,31 +338,28 @@ describe("AC5: --fuzz and --chaos when the tests that ran make no proof", () => 
       const root = limited(COVERS);
 
       const usual = await agboss(["test", ...PROOFS], root);
+      const calm = await agboss(["test", ...PROOFS, "--profile", "calm"], root);
       const tight = await agboss(["test", ...PROOFS, "--profile", "tight"], root);
 
-      expect([usual.code, tight.code], usual.stderr + tight.stderr).toEqual([0, 7]);
-      expect([resultOf(usual).profile, resultOf(tight).profile]).toEqual(["test", "tight"]);
-      expect(JSON.parse(tight.stdout)).toMatchObject({
-        result: {
-          fuzz: { runs: [{ violations: [{ code: "fuzz.unexpected-runtime-error" }] }] },
-          failures: [{ test: "pay-workflow --chaos" }],
-        },
-      });
+      expect([usual.code, calm.code], usual.stderr + calm.stderr).toEqual([0, 0]);
+      expect([resultOf(usual).profile, resultOf(calm).profile]).toEqual(["test", "calm"]);
+      expect(tight.code, tight.stderr).toBe(3);
+      expect(tight.stderr).toContain("[limits.max-steps-too-low] pay-workflow");
     }, 120_000);
 
     it("AC5: a suite chooses its own profile, so its proof does not answer for the one named", async () => {
       const root = limited(PROVES("fuzz", "pay-workflow", "look-workflow", "break-workflow"));
 
       const named = await agboss(
-        ["test", "pay-workflow", "--fuzz", "--profile", "tight", "--json"],
+        ["test", "pay-workflow", "--fuzz", "--profile", "calm", "--json"],
         root,
       );
       const file = await agboss(
-        ["test", "tests/pay.test.ts", "--fuzz", "--profile", "tight", "--json"],
+        ["test", "tests/pay.test.ts", "--fuzz", "--profile", "calm", "--json"],
         root,
       );
 
-      expect(named.code, named.stderr).toBe(7);
+      expect(named.code, named.stderr).toBe(0);
       expect(provedBy(named)).toEqual(["by the suite", "pay-workflow"]);
       expect(toldBy(file).error?.code).toBe("test.unproven");
     }, 120_000);
@@ -425,24 +424,29 @@ describe("AC5: --fuzz and --chaos on a workflow no test covers", () => {
     expect(run.stderr).toContain("printed by the action");
   }, 120_000);
 
-  it("AC5: a violation is exit 7 with the runs in the details; the project's own error is a failed test", async () => {
-    const unproven = await test("look-workflow", "--chaos");
+  it("AC5: the project's own error is a failed test, exit 7", async () => {
     const broken = await test("break-workflow", "--chaos");
 
-    expect([unproven.code, broken.code], unproven.stderr + broken.stderr).toEqual([7, 7]);
-    expect(envelopeOf(unproven).error).toMatchObject({
-      code: "tests.failed",
-      message: "1 fuzz or chaos violations",
-      details: {
-        chaos: [
-          { workflow: "look-workflow", violations: [{ code: "chaos.no-idempotency-seams" }] },
-        ],
-      },
-    });
+    expect(broken.code, broken.stderr).toBe(7);
     expect(envelopeOf(broken)).toMatchObject({
       result: { totals: { failed: 1 }, failures: [{ test: "break-workflow --chaos" }] },
       error: { code: "tests.failed", message: "1 tests failed" },
     });
+  }, 120_000);
+
+  it("AC5: a workflow with no Idempotency seam has nothing to verify: exit 0, and neither the result nor the output calls it held", async () => {
+    const look = await test("look-workflow", "--chaos");
+
+    expect(look.code, look.stderr).toBe(0);
+    const { result, warnings, error } = envelopeOf(look);
+    expect(error).toBeUndefined();
+    expect(result.chaos).toMatchObject({
+      runs: [{ workflow: "look-workflow", seams: 0, violations: [], nothingToVerify: true }],
+    });
+    expect(warnings).toContainEqual(
+      expect.stringMatching(/--chaos verified nothing of look-workflow: .*Idempotency/u),
+    );
+    expect(look.stderr).not.toContain("held");
   }, 120_000);
 
   it("AC5: an application that does not run the workflow is exit 2; proofs past --timeout are tests.failed", async () => {
