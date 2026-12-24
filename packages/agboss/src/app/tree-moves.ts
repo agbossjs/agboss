@@ -1,6 +1,6 @@
 import { ResumeReason } from "../core/observability.js";
 import { recoveryPassOf, RootCalls, takenPassOf } from "./recovery-pass.js";
-import { recoveryTakeOf } from "./recovery-take.js";
+import { recoveryTakeOf, warnedOfRecovery } from "./recovery-take.js";
 import type {
   PlannedPass,
   TreeCall,
@@ -140,9 +140,7 @@ class TreeMover implements TreeMoves {
       await lease.release();
       return undefined;
     }
-    const text = `execution ${state.runId} is recovered: it continues from its last checkpoint`;
-    const subject = { executionId: state.runId, tenantId: state.tenantId };
-    this.parts.deps.log.warn("execution.recovered", text, subject);
+    warnedOfRecovery(this.parts.deps, state, recovery, taken.at);
     await this.announce(ResumeReason.Recovered, recovery.resume, state);
     return this.drained(state, call, lease, recovery);
   }

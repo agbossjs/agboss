@@ -1067,8 +1067,9 @@ An instance that caps its steps (`@Application({ executionLimits: { maxConcurren
 many recoveries per look as it has free step slots, and none while it is full
 ([An instance's cap on steps](#an-instances-cap-on-steps-332)).
 
-Each recovery is logged (`execution.recovered`, a warning in the application's
-[log](Observability#the-frameworks-log) with its `executionId` and `tenantId`; a root left to a
+Each recovery of an execution somebody lost is logged (`execution.recovered`, a warning in the application's
+[log](Observability#the-frameworks-log) with its `executionId` and `tenantId`; a worker that takes a recorded answer
+from an execution at rest logs nothing, it is ordinary work; a root left to a
 compatible instance is `recovery.incompatible`, a failed one `recovery.failed`) and traced, and
 observers get `onExecutionResume` with `reason: ResumeReason.Recovered` (`decision` when it took a
 recorded one), then `onExecutionEnd` / `onExecutionPause` / `onExecutionError` as for any pass.

@@ -11,6 +11,7 @@ import { testWith } from "../../src/testing/index.js";
 import type { TestApp } from "../../src/testing/test-app.js";
 import { seconds } from "../../src/units/index.js";
 import { execute } from "../helpers/flow.js";
+import { logged } from "../helpers/log.js";
 import { sqliteFilePerTest } from "../infrastructure/sqlite/fixtures/sqlite.workflow.js";
 import { resetWorld, ReviewStart, STORES, world } from "./fixtures/channel-answers.fixture.js";
 
@@ -25,6 +26,9 @@ async function askedOn(app: TestApp): Promise<string> {
   expect(paused.status).toBe(ExecutionStatus.Paused);
   return world.sent.at(-1)?.pauseId ?? "";
 }
+
+/** The recoveries the log warned of: an answer somebody gave is none. */
+const recoveries = () => logged.filter(({ code }) => code === "execution.recovered");
 
 const statusOf = async (app: TestApp, pauseId: string) =>
   (await app.resolve(PausedExecutionRepository).findByTenantIdAndPauseId("default", pauseId))
@@ -44,6 +48,7 @@ describe.each(STORES)("a recorded answer on the $store store", ({ application })
       await expect.poll(() => world.shipped).toEqual(["o-1"]);
       await expect.poll(() => statusOf(app, pauseId)).toBe(PauseStatus.Taken);
       expect(clock.now()).toEqual(before);
+      expect(recoveries()).toEqual([]);
     });
   });
 
@@ -73,5 +78,6 @@ describe.each(STORES)("a recorded answer on the $store store", ({ application })
     await clock.advance(seconds(31));
 
     await expect.poll(() => world.shipped).toEqual(["o-1"]);
+    expect(recoveries()).toEqual([]);
   });
 });
