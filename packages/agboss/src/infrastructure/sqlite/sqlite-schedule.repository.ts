@@ -4,19 +4,16 @@ import type { DataMap } from "../data-map.js";
 import { ErasureKind, type ErasureTarget, type StoreErasure } from "../execution-erasure.js";
 import { stepOf } from "../in-memory-step.js";
 import { SCHEDULE_DATA_MAP } from "../schedule-data-map.js";
+import { erasedRow, isClaimable, isDueAt } from "../schedule-row.js";
 import {
-  byDueTime,
-  claimedRow,
-  declaredRow,
-  erasedRow,
-  evaluatedRow,
-  isClaimable,
-  isDueAt,
-  pausedRow,
-  removedRow,
-  reservedRow,
-  type ScheduleRow,
-} from "../schedule-row.js";
+  claimStep,
+  commitStep,
+  declareStep,
+  pauseStep,
+  reserveStep,
+  resumeStep,
+  type ScheduleTables,
+} from "../schedule-steps.js";
 import {
   ScheduleRepository,
   type ClaimedSchedule,
@@ -24,24 +21,22 @@ import {
   type PauseScheduleOutcome,
   type ReservedFire,
   type ReserveFireOutcome,
+  type ResumeScheduleOutcome,
   type ScheduleBuild,
   type ScheduleClaim,
   type ScheduleClaimOptions,
+  type ScheduleDeclareOptions,
+  type ScheduleDeclareOutcome,
   type ScheduleDefinition,
   type ScheduleEvaluation,
   type ScheduleKey,
   type ScheduleRecord,
+  type ScheduleResumption,
 } from "../schedule.repository.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
 import { erasedByMap } from "./sqlite-erase-by-map.js";
-import {
-  firedExecutionOf,
-  savedFire,
-  savedSchedule,
-  scheduleRowAt,
-  scheduleRowOf,
-  scheduleRowsOf,
-} from "./sqlite-schedule-rows.js";
+import { scheduleRowOf } from "./sqlite-schedule-rows.js";
+import { savedErasedTenant, savedSchedule, scheduleTablesOn } from "./sqlite-schedule-tables.js";
 import { scrubbingOn } from "./sqlite-scrub.js";
 
 /**
@@ -66,48 +61,30 @@ export class SqliteScheduleRepository extends ScheduleRepository {
     return this.connection.ping();
   }
 
+  #tables(): ScheduleTables {
+    return scheduleTablesOn(this.connection.database);
+  }
+
   /** One transaction as a promise. */
-  #step<T>(work: () => T): Promise<T> {
-    return stepOf(() => this.connection.transaction(work));
-  }
-
-  #save(row: ScheduleRow): void {
-    savedSchedule(this.connection.database, row);
-  }
-
-  /** The claim's row while the claim holds it. */
-  #heldBy(claim: ScheduleClaim): ScheduleRow | undefined {
-    const row = scheduleRowAt(this.connection.database, claim);
-    return row?.token === claim.token ? row : undefined;
+  #step<T>(work: (tables: ScheduleTables) => T): Promise<T> {
+    return stepOf(() => this.connection.transaction(() => work(this.#tables())));
   }
 
   declare(
     application: string,
     definitions: readonly ScheduleDefinition[],
     build?: ScheduleBuild,
-  ): Promise<void> {
-    return this.#step(() => {
-      const stored = new Map(
-        scheduleRowsOf(this.connection.database, application).map((row) => [
-          row.record.schedule,
-          row,
-        ]),
-      );
-      for (const definition of definitions) {
-        const next = declaredRow(application, stored.get(definition.schedule), definition, build);
-        stored.delete(definition.schedule);
-        if (next !== undefined) this.#save(next);
-      }
-      for (const row of stored.values()) {
-        const next = removedRow(row, build);
-        if (next !== undefined) this.#save(next);
-      }
-    });
+    { rolledBack = [] }: ScheduleDeclareOptions = {},
+  ): Promise<ScheduleDeclareOutcome> {
+    const declarer = { application, build, rolledBack, now: this.clock.now() };
+    return this.#step((tables) => declareStep(tables, declarer, definitions));
   }
 
   list(application: string): Promise<readonly ScheduleRecord[]> {
     return stepOf(() =>
-      scheduleRowsOf(this.connection.database, application).map(({ record }) => record),
+      this.#tables()
+        .rowsOf(application)
+        .map(({ record }) => record),
     );
   }
 
@@ -116,66 +93,38 @@ export class SqliteScheduleRepository extends ScheduleRepository {
     options: ScheduleClaimOptions,
   ): Promise<readonly ClaimedSchedule[]> {
     return stepOf(() => {
-      const claimable = () =>
-        scheduleRowsOf(this.connection.database, application).filter((row) =>
-          isClaimable(row, options),
-        );
+      const rows = this.#tables().rowsOf(application);
       // most looks find nothing: they never take the file's write lock
-      if (claimable().length === 0) return [];
-      return this.connection.transaction(() =>
-        [...claimable()]
-          .sort(byDueTime)
-          .slice(0, options.limit)
-          .map((row) => {
-            const claimed = claimedRow(row, options);
-            this.#save(claimed);
-            const { schedule } = row.record;
-            return {
-              record: row.record,
-              claim: { application, schedule, token: claimed.token },
-            };
-          }),
-      );
+      if (!rows.some((row) => isClaimable(row, options))) return [];
+      return this.connection.transaction(() => claimStep(this.#tables(), application, options));
     });
   }
 
   reserveFire(claim: ScheduleClaim, fire: ReservedFire): Promise<ReserveFireOutcome> {
-    return this.#step((): ReserveFireOutcome => {
-      const row = this.#heldBy(claim);
-      if (row === undefined) return { kind: "claim-lost" };
-      const executionId = firedExecutionOf(this.connection.database, claim, fire.slotAt);
-      if (executionId !== undefined) return { kind: "already-fired", executionId };
-      const next = reservedRow(row, fire);
-      if (next === undefined) return { kind: "stopped" };
-      this.#save(next);
-      return { kind: "reserved" };
-    });
+    return this.#step((tables) => reserveStep(tables, claim, fire));
   }
 
   commitEvaluation(
     claim: ScheduleClaim,
     evaluation: ScheduleEvaluation,
   ): Promise<CommitEvaluationOutcome> {
-    return this.#step((): CommitEvaluationOutcome => {
-      const row = this.#heldBy(claim);
-      if (row === undefined) return "claim-lost";
-      const { fired } = evaluation;
-      if (fired !== undefined) savedFire(this.connection.database, row.record, fired);
-      this.#save(evaluatedRow(row, evaluation));
-      return "committed";
-    });
+    return this.#step((tables) => commitStep(tables, claim, evaluation));
   }
 
-  setPaused(
-    key: ScheduleKey,
-    pause: { readonly isPaused: boolean; readonly reason?: string | undefined },
-  ): Promise<PauseScheduleOutcome> {
-    return this.#step((): PauseScheduleOutcome => {
-      const row = scheduleRowAt(this.connection.database, key);
-      if (row === undefined) return "unknown";
-      if (row.record.erasedAt !== undefined) return "erased";
-      this.#save(pausedRow(row, pause.isPaused, pause.reason));
-      return "updated";
+  pause(key: ScheduleKey, reason?: string): Promise<PauseScheduleOutcome> {
+    return this.#step((tables) => pauseStep(tables, key, reason));
+  }
+
+  resume(key: ScheduleKey, resumption: ScheduleResumption): Promise<ResumeScheduleOutcome> {
+    return this.#step((tables) => resumeStep(tables, key, resumption));
+  }
+
+  readmitTenant(tenantId: string): Promise<boolean> {
+    return stepOf(() => {
+      const { changes } = this.connection.database
+        .prepare("DELETE FROM agboss_schedule_erased_tenants WHERE tenant_id = ?")
+        .run(tenantId);
+      return Number(changes) > 0;
     });
   }
 
@@ -201,6 +150,7 @@ export class SqliteScheduleRepository extends ScheduleRepository {
         const { database } = connection;
         const done = erasedByMap(database, SCHEDULE_DATA_MAP, scope);
         if (scope.kind !== ErasureKind.Tenant) return done;
+        savedErasedTenant(database, scope.tenantId, this.clock.now());
         const rows = database
           .prepare("SELECT * FROM agboss_schedules WHERE tenant_id = ?")
           .all(scope.tenantId);

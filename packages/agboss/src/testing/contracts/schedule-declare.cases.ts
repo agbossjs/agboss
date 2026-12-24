@@ -50,7 +50,7 @@ const DECLARE_CASES: readonly ContractCase<ScheduleRepository>[] = [
         activeExecutionId: "e-1",
         bufferedSlotAt: at(0),
       });
-      await first.setPaused(KEY, { isPaused: true, reason: "a holiday" });
+      await first.pause(KEY, "a holiday");
 
       await declared(second, { nextFireAt: at(9) });
 
@@ -61,6 +61,35 @@ const DECLARE_CASES: readonly ContractCase<ScheduleRepository>[] = [
         isPaused: true,
         pauseReason: "a holiday",
       });
+    },
+  },
+  {
+    name: "an earlier next slot of the same cadence is taken — a calendar that opens earlier —, one looked at already is not",
+    run: async ({ first }) => {
+      await declared(first, { nextFireAt: at(9) });
+      await declared(first, { nextFireAt: at(3) });
+      expect((await recordIn(first)).nextFireAt).toEqual(at(3));
+
+      const { claim } = await claimedAt(first, at(3));
+      await first.commitEvaluation(claim, {
+        nextFireAt: at(9),
+        lastSlotAt: at(3),
+        activeExecutionId: undefined,
+        bufferedSlotAt: undefined,
+      });
+      await declared(first, { nextFireAt: at(3) });
+      expect((await recordIn(first)).nextFireAt).toEqual(at(9));
+      await declared(first, { nextFireAt: undefined });
+      expect((await recordIn(first)).nextFireAt).toEqual(at(9));
+
+      const last = await claimedAt(first, at(9));
+      await first.commitEvaluation(last.claim, {
+        nextFireAt: undefined,
+        activeExecutionId: undefined,
+        bufferedSlotAt: undefined,
+      });
+      await declared(first, { nextFireAt: at(4) });
+      expect((await recordIn(first)).nextFireAt).toEqual(at(4));
     },
   },
   {
@@ -149,7 +178,7 @@ const DECLARE_CASES: readonly ContractCase<ScheduleRepository>[] = [
         activeExecutionId: "e-1",
         bufferedSlotAt: at(0),
       });
-      await first.setPaused(KEY, { isPaused: true, reason: "a holiday" });
+      await first.pause(KEY, "a holiday");
 
       await declared(first, { tenantId: "t-2", nextFireAt: at(3) });
 

@@ -35,6 +35,20 @@ export interface ReservedFire {
   readonly executionId: string;
 }
 
+/** How a row came to a build of a lower sequence (#1615): the newer build that declared it had no live worker left. */
+export interface ScheduleTakeover {
+  /** The build it was taken from. */
+  readonly from: ScheduleBuild;
+  readonly at: Date;
+}
+
+/** A pause that was lifted, until the next evaluation has read it. */
+export interface ScheduleResumption {
+  readonly at: Date;
+  /** `true`: the latest slot missed by `at` fires, whatever its age; `false`: none of them does. */
+  readonly catchesUp: boolean;
+}
+
 /** A schedule as the store holds it. */
 export interface ScheduleRecord extends ScheduleKey, Omit<ScheduleDefinition, "schedule"> {
   readonly isPaused: boolean;
@@ -48,8 +62,27 @@ export interface ScheduleRecord extends ScheduleKey, Omit<ScheduleDefinition, "s
   readonly bufferedSlotAt?: Date | undefined;
   readonly reserved?: ReservedFire | undefined;
   readonly build?: ScheduleBuild | undefined;
+  /** Set while an older build runs it after a rollback; gone with the next declaration of another build. */
+  readonly takeover?: ScheduleTakeover | undefined;
+  readonly resumed?: ScheduleResumption | undefined;
   /** The tenant was erased: it never fires again. */
   readonly erasedAt?: Date | undefined;
+}
+
+export interface ScheduleDeclareOptions {
+  /**
+   * The builds of a higher sequence that have no live worker (a rollback): the declaration writes over their rows, and over
+   * no other build's. A build that is alive is never named here.
+   */
+  readonly rolledBack?: readonly ScheduleBuild[] | undefined;
+}
+
+/** What a declaration did besides writing what it says. */
+export interface ScheduleDeclareOutcome {
+  /** The rows it took over from a build of `rolledBack`. */
+  readonly takenOver: readonly { readonly schedule: string; readonly from: ScheduleBuild }[];
+  /** The schedules of an erased tenant: not written, and stopped where a row was there. */
+  readonly refused: readonly string[];
 }
 
 /** The right to evaluate one schedule: a newer claim, a changed definition or an erasure ends it. */
@@ -68,10 +101,15 @@ export interface ScheduleClaimOptions {
   readonly build?: ScheduleBuild | undefined;
   /** What is due at this instant, and whose claims are over. */
   readonly now: Date;
-  /** When the claim is over by itself: a crashed instance's schedule is taken again. */
-  readonly until: Date;
+  /**
+   * When the claim of a schedule is over by itself, by the schedule's name: a crashed instance's schedule is taken again. A
+   * schedule whose evaluation may take long is held longer, and no other one with it.
+   */
+  readonly until: (schedule: string) => Date;
   /** At most this many, the longest due first. */
   readonly limit: number;
+  /** Schedules left alone: those the claimer looked at a moment ago, a buffered slot being due at every look. */
+  readonly except?: readonly string[] | undefined;
 }
 
 /** What came of asking to fire a slot. */
@@ -79,6 +117,8 @@ export type ReserveFireOutcome =
   | { readonly kind: "reserved" }
   /** The slot fired already, as this execution: nothing was written. */
   | { readonly kind: "already-fired"; readonly executionId: string }
+  /** Another fire is reserved and nothing says what came of it: it is finished or given up first. */
+  | { readonly kind: "reservation-open"; readonly reserved: ReservedFire }
   /** It was paused or disabled since it was claimed. */
   | { readonly kind: "stopped" }
   /** Another instance took it, its definition changed, or its tenant was erased. */
@@ -91,10 +131,24 @@ export interface ScheduleEvaluation {
   readonly lastSlotAt?: Date | undefined;
   readonly activeExecutionId: string | undefined;
   readonly bufferedSlotAt: Date | undefined;
+  /** The lifted pause while it is not read to its end (a reserved fire is settled first); absent = it was. */
+  readonly resumed?: ScheduleResumption | undefined;
   /** The slot whose execution is in the root queue. */
   readonly fired?: (ReservedFire & { readonly firedAt: Date }) | undefined;
+  /**
+   * The reserved fire that never will be: its execution was cancelled first, durably, so that a worker that stalled before
+   * the enqueue starts nothing when it wakes.
+   */
+  readonly givenUp?: ReservedFire | undefined;
 }
 
-export type CommitEvaluationOutcome = "committed" | "claim-lost";
+export type CommitEvaluationOutcome =
+  | "committed"
+  | "claim-lost"
+  /** A fire is reserved, and the evaluation neither fired its slot nor gave it up: nothing was written. */
+  | "reservation-open";
+
+/** `not-paused`: there was no pause to lift, and nothing was written. */
+export type ResumeScheduleOutcome = "updated" | "not-paused" | "unknown" | "erased";
 
 export type PauseScheduleOutcome = "updated" | "unknown" | "erased";

@@ -45,14 +45,18 @@ export const claimAt = (
 ): ScheduleClaimOptions => ({
   instanceId: "instance-1",
   now,
-  until: new Date(now.getTime() + 60_000),
+  until: () => new Date(now.getTime() + 60_000),
   limit: 10,
   ...more,
 });
 
-/** The one schedule that is due at `now`, claimed. */
-export async function claimedAt(store: ScheduleRepository, now: Date): Promise<ClaimedSchedule> {
-  const [claimed] = await store.claimDue(APPLICATION, claimAt(now));
+/** The one schedule that is due at `now`, claimed; by an instance of `build`. */
+export async function claimedAt(
+  store: ScheduleRepository,
+  now: Date,
+  build?: ScheduleBuild,
+): Promise<ClaimedSchedule> {
+  const [claimed] = await store.claimDue(APPLICATION, claimAt(now, { build }));
   return definedOf(claimed, "the contract's schedule is due");
 }
 
