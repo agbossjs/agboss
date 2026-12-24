@@ -38,6 +38,23 @@ export function refuserOf(error: unknown): string | undefined {
   return undefined;
 }
 
+/**
+ * Runs until no agent refuses its files: which agent reads one is known only when the run has taken its way. Each run
+ * again has files for the agent that refused as well; one that refuses those too ends it. `errorOf` reads what a run failed with.
+ */
+export async function untilTaken<T>(
+  run: (agents: readonly string[]) => Promise<T>,
+  errorOf: (ended: T) => unknown,
+): Promise<T> {
+  const agents: string[] = [];
+  for (;;) {
+    const ended = await run([...agents]);
+    const refuser = refuserOf(errorOf(ended));
+    if (refuser === undefined || agents.includes(refuser)) return ended;
+    agents.push(refuser);
+  }
+}
+
 /** What the violation of a refused file that was read says; undefined when none was. */
 export function readRefusalOf(
   { readRefused }: Pick<PathRunOutcome, "readRefused">,

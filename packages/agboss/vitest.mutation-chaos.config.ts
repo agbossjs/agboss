@@ -17,6 +17,7 @@ export default defineConfig({
       "tests/testing/chaos/chaos-summary.test.ts",
       "tests/testing/chaos/scenario-path.test.ts",
       "tests/testing/chaos/workflow-recovery.test.ts",
+      "tests/testing/chaos/workflow-recovery-files.test.ts",
     ],
   },
 });

@@ -1606,6 +1606,7 @@ proved it, the application is loaded in a process of its own and the workflow is
 - `--chaos` is `verifyCrashRecovery` on each of its starts: a generated input, generated answers of its agents and model routers, and
   **the actions' and code routers' own code**, which holds the `Idempotency` seams. An action that needs what a test would mock (a
   provider's client) fails the run, and that is a failure in `result.failures` named `billing-workflow --chaos`: write the test.
+- A `FileDto` it generates is one the agents on the way take, as under `--fuzz`; the built-in redactor and transcriber answer with no model.
 - One path per start, out of every loop and never down an error path; `--seed` picks another. A workflow no component of which
   injects `Idempotency` has **nothing to verify**: its run has `nothingToVerify: true`, a warning names it, and it is neither held nor a
   failure, so a run of such workflows alone is exit 0. One that has a seam the run did not reach is `chaos.no-idempotency-seams`, exit 7:

@@ -8,7 +8,7 @@ import { traversedEdgesOf, undoViolations, type PathPlace } from "./path-checks.
 import { PathDirector } from "./path-director.js";
 import { runPath, type PathRunOutcome, type PathRunSetup } from "./path-run.js";
 import type { FileChoice, RefusedFile } from "./file-values.js";
-import { refuserOf, readRefusalOf, type TakenPath } from "./refused-files.js";
+import { refuserOf, readRefusalOf, untilTaken, type TakenPath } from "./refused-files.js";
 import { defined } from "../defined.js";
 
 /** One path of a workflow (#1623): run, its edges read, its invariants checked. */
@@ -55,7 +55,7 @@ interface SteeredRun {
   readonly outcome: PathRunOutcome;
 }
 
-/** Runs the path once, with the files of the choice `files`: a steered route is the same whatever they are. */
+/** Runs the path once, with the files of the choice `files`. */
 async function runSteered(
   setup: WorkflowFuzzSetup,
   pathIndex: number,
@@ -79,23 +79,16 @@ async function runSteered(
   return { start, director, outcome };
 }
 
-/**
- * Runs the path until no agent on it refuses its files: which agent reads one is known only when the path has taken its
- * route. Each run again has files for the agent that refused as well; one that refuses those too ends it.
- */
-async function runWithFiles(
+/** Runs the path until no agent on it refuses its files: a steered route is the same whatever they are. */
+const runWithFiles = (
   setup: WorkflowFuzzSetup,
   pathIndex: number,
   steered: Pick<TakenPath, "pathIndex" | "covered">,
-): Promise<SteeredRun> {
-  const agents: string[] = [];
-  for (;;) {
-    const run = await runSteered(setup, pathIndex, steered, undefined, { agents, turn: pathIndex });
-    const refuser = refuserOf(run.outcome.error);
-    if (refuser === undefined || agents.includes(refuser)) return run;
-    agents.push(refuser);
-  }
-}
+): Promise<SteeredRun> =>
+  untilTaken(
+    (agents) => runSteered(setup, pathIndex, steered, undefined, { agents, turn: pathIndex }),
+    (run) => run.outcome.error,
+  );
 
 /** Runs path `pathIndex` of the workflow, steering towards edges `covered` does not hold yet, or as `again` was. */
 export async function fuzzOnePath(

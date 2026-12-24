@@ -4,7 +4,7 @@ import { seconds } from "../../units/index.js";
 import { withTestNetwork } from "../network-guard.js";
 import { CrashRecoveryViolationError } from "./chaos-errors.js";
 import { openRun, REAL_WAIT, settle, until, type ChaosRun } from "./chaos-run.js";
-import type { VerifyCrashRecoveryOptions } from "./chaos-types.js";
+import type { ChaosRunOptions } from "./chaos-types.js";
 import type { ArmedSeam } from "./seam-gate.js";
 
 /**
@@ -46,7 +46,7 @@ async function takeOver(run: ChaosRun): Promise<void> {
 /** Runs `armed` against a fresh run; its close lets the primary go and thaws it, and its end is settled before it is read. */
 export async function runScenario(
   application: Class,
-  options: VerifyCrashRecoveryOptions,
+  options: ChaosRunOptions,
   armed: ArmedSeam,
   realWait = REAL_WAIT,
 ): Promise<ScenarioRun> {

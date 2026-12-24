@@ -76,13 +76,8 @@ function patchCompensator(instance: Patched, component: Class, driving: Driving)
     Promise.resolve(outputValueOf(declaration.options.output, driving.rng, driving.dto).value);
 }
 
-/**
- * The container's look at each instance it creates: an action's `execute` and a code router's
- * `route` answer by the path's orders; a class of `real` keeps its own.
- */
-export function patchInstance(instance: unknown, driving: Driving, real: ReadonlySet<Class>): void {
-  const component = (instance as object).constructor as Class;
-  if (real.has(component)) return;
+/** The built-in readers of a file, which ask a model: they answer with none, since a generated file has nothing in it. */
+export function patchFileModels(instance: unknown): void {
   const patched = instance as Patched;
   if (instance instanceof ModelImageRedactor)
     // the copy of a generated file: there is nothing personal in it, and no image to decode
@@ -91,6 +86,17 @@ export function patchInstance(instance: unknown, driving: Driving, real: Readonl
   if (instance instanceof ModelFileTranscriber)
     patched.transcribeWith = () =>
       Promise.resolve({ text: "a transcription the path fuzzer gave" });
+}
+
+/**
+ * The container's look at each instance it creates: an action's `execute` and a code router's
+ * `route` answer by the path's orders; a class of `real` keeps its own.
+ */
+export function patchInstance(instance: unknown, driving: Driving, real: ReadonlySet<Class>): void {
+  const component = (instance as object).constructor as Class;
+  if (real.has(component)) return;
+  patchFileModels(instance);
+  const patched = instance as Patched;
   const node = nodeOfClass(driving.graphs, component);
   if (node === undefined) {
     patchCompensator(patched, component, driving);

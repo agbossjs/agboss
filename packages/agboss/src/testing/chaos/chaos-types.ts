@@ -55,3 +55,9 @@ export interface VerifyCrashRecoveryOptions {
   /** Whether a run that reaches no seam passes (default `false`: `[chaos.no-idempotency-seams]`). */
   readonly allowZeroSeams?: boolean;
 }
+
+/** The options with what a run nobody wrote a scenario for adds (#1871); not for a project's own suites. */
+export interface ChaosRunOptions extends VerifyCrashRecoveryOptions {
+  /** Told each instance the containers create. */
+  readonly onCreate?: (instance: unknown) => void;
+}
