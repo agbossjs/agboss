@@ -1,7 +1,7 @@
-import { AsyncResource } from "node:async_hooks";
 import { remoteChildSignals } from "../../flow/runtime/remote/remote-child-signals.js";
 import type { FrameworkLog } from "../../infrastructure/logger.js";
 import { ChildQueueWatch, type WatchableQueue } from "./child-queue-watch.js";
+import { inNobodysCall } from "./nobodys-call.js";
 
 /**
  * What wakes the root claims of one instance between two sweeps (#1865): a root queued in this process, at once and whatever
@@ -15,7 +15,7 @@ export class RootQueueWatch extends ChildQueueWatch {
   readonly #unsubscribe: () => void;
 
   constructor(queue: WatchableQueue, onQueued: () => void, log: FrameworkLog) {
-    const wake = AsyncResource.bind(onQueued);
+    const wake = inNobodysCall(onQueued);
     super(queue, wake, log, "root");
     this.#unsubscribe = remoteChildSignals.onRootQueued(wake);
   }
