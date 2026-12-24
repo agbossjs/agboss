@@ -20,12 +20,14 @@ import type {
 } from "../flow/observers/audit-log.js";
 import { ToolCallStatus } from "../flow/runtime/tool-calls.js";
 import type { ExecutionTimelineEvent } from "../infrastructure/execution-stream.repository.js";
-import type { RecordedTree, StreamRecording } from "./stream-recording.js";
+import type { RecordedTree } from "./stream-recorder.js";
+import type { StreamRecording } from "./stream-recording.js";
 
 /**
  * The execution stream's other events (#1613): what the application's observers hear — already masked like every observer
  * event, never an actor, never a payload — told as the timeline's events. It is the framework's own observer, added only when
- * the application records. A root's pause or end closes the recorder of that tree on this instance.
+ * the application records. A root's pause or end closes the recorder of that tree on this instance, and so does the last of its executions
+ * that stops here (a child on a worker, a run handed over).
  */
 
 const treeOf = (event: ExecutionEvent): RecordedTree => ({
@@ -58,12 +60,19 @@ export class ExecutionStreamObserver implements ExecutionObserver {
     });
   }
 
-  /** The tree's events written now and its recorder let go: it paused, or its root ended. */
+  /**
+   * The execution stopped on this instance (it paused, ended, failed or was handed over): the steps it began and never ended
+   * are forgotten, and the tree's recorder is let go with its root or with the last execution of the tree that runs here.
+   */
   async #closed(event: ExecutionEvent): Promise<void> {
-    if (event.executionId === event.rootExecutionId) await this.recording.closed(treeOf(event));
+    const prefix = `${event.executionId}\u0000`;
+    for (const key of this.#started.keys()) if (key.startsWith(prefix)) this.#started.delete(key);
+    const isRoot = event.executionId === event.rootExecutionId;
+    await this.recording.left(treeOf(event), event.executionId, isRoot);
   }
 
   async onExecutionStart(event: ExecutionStartEvent): Promise<void> {
+    this.recording.began(treeOf(event), event.executionId);
     await this.#record(event, {
       kind: "execution-started",
       start: event.workflow.name,
@@ -82,6 +91,7 @@ export class ExecutionStreamObserver implements ExecutionObserver {
   }
 
   async onExecutionResume(event: ExecutionResumeEvent): Promise<void> {
+    this.recording.began(treeOf(event), event.executionId);
     await this.#record(event, {
       kind: "execution-resumed",
       reason: event.reason,
@@ -215,17 +225,15 @@ export class ExecutionStreamObserver implements ExecutionObserver {
   }
 
   async onStepHandedOver(event: StepHandedOverEvent): Promise<void> {
+    const { nodeId, visitNumber, idempotencyKey } = event.step;
     await this.#record(event, {
       kind: "step-handed-over",
-      step: {
-        nodeId: event.step.nodeId,
-        visitNumber: event.step.visitNumber,
-        idempotencyKey: event.step.idempotencyKey,
-      },
+      step: { nodeId, visitNumber, idempotencyKey },
       token: event.token,
       holderInstanceId: event.holderInstanceId,
       reason: event.reason,
       site: event.site,
     });
+    await this.#closed(event);
   }
 }

@@ -121,7 +121,12 @@ function budgetsOf(log: BudgetCall[] = [], tallied: (readonly UsageRecord[])[] =
     },
     tally: (records) => {
       tallied.push(records);
-      return records.map((record) => ({ ...record, caller: `tallied:${record.caller}` }));
+      // a record counted already is given back as it is, as the meter does
+      return records.map((record) =>
+        record.caller.startsWith("tallied:")
+          ? record
+          : { ...record, caller: `tallied:${record.caller}` },
+      );
     },
     exhausted: new AbortController().signal,
   };
@@ -168,6 +173,7 @@ const run = (over: Partial<Parameters<typeof toolFilesOf>[3]> = {}) => ({
   tally: NO_FILES,
   cache: {},
   beforeModelCall: () => undefined,
+  tallySpend: (records: readonly UsageRecord[]) => records,
   ...over,
 });
 
@@ -258,7 +264,7 @@ describe("taskFilesOf: the read", () => {
     expect(Object.values(files.transcripts ?? {})).toEqual(["the scan"]);
     expect(files.tokens).toEqual({});
     expect(Object.values(bare.transcripts ?? {})).toEqual(["the scan"]);
-    expect(callersOf(files.usage)).toEqual(["transcriber"]);
+    expect(callersOf(files.usage)).toEqual(["tallied:transcriber"]);
   });
 
   it("checks the budgets with the task's own before a model call, and only where it has them", async () => {
@@ -319,7 +325,7 @@ describe("taskFilesOf: the input guardrails on the files", () => {
     expect(asked).toMatchObject([
       { text: "", component: { name: "the-agent" }, side: "input", files: [{ pieces: [{}] }] },
     ]);
-    expect(callersOf(files.usage)).toEqual(["transcriber", "guard"]);
+    expect(callersOf(files.usage)).toEqual(["tallied:transcriber", "guard"]);
     expect(files.decisions).toMatchObject([{ side: "input", isBlocked: false, probability: 0 }]);
     expect(files.refused).toBeUndefined();
     expect(files.files?.count).toBe(1);
@@ -336,7 +342,7 @@ describe("taskFilesOf: the input guardrails on the files", () => {
     expect(files.refused?.content).toBe("Tool error: the call was refused: not these files");
     expect(files.refused?.error.name).toBe("GuardrailError.Blocked");
     expect(files.files).toBeUndefined();
-    expect(callersOf(files.usage)).toEqual(["transcriber", "guard"]);
+    expect(callersOf(files.usage)).toEqual(["tallied:transcriber", "guard"]);
     expect(files.decisions).toMatchObject([{ isBlocked: true, probability: 1 }]);
     expect(Object.values(files.transcripts ?? {})).toEqual(["the scan"]);
   });
@@ -356,7 +362,7 @@ describe("taskFilesOf: the input guardrails on the files", () => {
     );
 
     for (const files of [none, empty]) {
-      expect(callersOf(files.usage)).toEqual(["transcriber"]);
+      expect(callersOf(files.usage)).toEqual(["tallied:transcriber"]);
       expect(files).not.toHaveProperty("decisions");
       expect(files).not.toHaveProperty("refused");
     }
@@ -399,7 +405,7 @@ describe("withFiles", () => {
     isTruncated: false,
   });
 
-  it("tallies the tool's spend and the files' together, in that order, and keeps the tallied records", async () => {
+  it("tallies the files' spend as it is made, then the tool's, and keeps each tallied record once", async () => {
     const tallied: (readonly UsageRecord[])[] = [];
     const deps = depsOf({
       budgets: budgetsOf([], tallied),
@@ -411,7 +417,7 @@ describe("withFiles", () => {
       output: okOf({ file: PDF }),
     });
 
-    expect(tallied.map(callersOf)).toEqual([["tool", "transcriber"]]);
+    expect(tallied.map(callersOf)).toEqual([["transcriber"], ["tool", "tallied:transcriber"]]);
     expect(callersOf(result.closed.usage)).toEqual(["tallied:tool", "tallied:transcriber"]);
     expect(result.closed.content).toBe("the result");
     expect(result.closed).not.toHaveProperty("refusal");

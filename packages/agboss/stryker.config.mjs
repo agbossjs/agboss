@@ -146,6 +146,8 @@ export const SHARDS = {
   "budget-loop": ranges.budgetLoopShard(),
   "budget-flow": ranges.budgetFlowShard(),
   "budget-reply": ranges.budgetReplyShard(),
+  // #1520, #1571: what a channel's message is matched to and what a person's reply is read as
+  "channel-answers": ranges.channelAnswersShard(),
   // the assembly's rules on a limit or a price, mutated whole (#1366)
   "assembly-rules": ranges.assemblyRulesShard(),
   // the rest of what `assembly-rules` held before its cold run hit the job's 4 h limit (#1356)

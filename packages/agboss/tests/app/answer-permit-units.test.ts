@@ -4,6 +4,7 @@
  * target, a throw, a rejection and any value but `true` refuse — with the message that names the pause and never the hook's
  * text — and when an operator act is refused because the target guards answers but not that act.
  */
+import { OtherBuildError } from "../../src/app/answer-verdict.js";
 import { describe, expect, it, vi } from "vitest";
 import {
   assertAnswerPermitted,
@@ -11,12 +12,20 @@ import {
   assertNotAnswerGuarded,
   assertReassignPermitted,
   assertTimeoutChangePermitted,
-  permitsOf,
   reassignPermitsOf,
-  targetOfPause,
 } from "../../src/app/answer-permit.js";
+import {
+  channelOfPause,
+  permitsOf,
+  goneChannelIn,
+  targetOfPause,
+  verifiesOf,
+} from "../../src/app/answer-target.js";
+import { assertAssigned } from "../../src/app/answer-assignee.js";
+import type { ChannelVerifies } from "../../src/channels/channel-handler.js";
 import { PauseError } from "../../src/core/error-families/pause-errors.js";
 import { pauseKeyOf, type PauseRecord } from "../../src/infrastructure/pause-record.js";
+import { PauseRespondent } from "../../src/pause/respondent.js";
 import { pauseOf } from "../../src/testing/contracts/paused-execution-data.js";
 import { seconds } from "../../src/units/index.js";
 
@@ -35,14 +44,22 @@ const BARE: PauseRecord = {
 const KEY = pauseKeyOf(PAUSE.tenantId, PAUSE.pauseId);
 const ACTOR = { id: "manager-17", orgId: "hq" };
 
+const warned = vi.fn();
+
+/** The pause's channel, which verifies nothing: what a target has unless a test gives its own `channels`. */
+const CHANNELS = new Map([[PAUSE.channel, { name: PAUSE.channel, sender: {} }]]);
+
 /** The deps of the pause's workflow, whose target of the pause's name is `target`. */
-const depsOf = (target: unknown, workflow = PAUSE.workflow) =>
+const depsOf = (target: object | undefined, workflow = PAUSE.workflow) =>
   ({
     config: { name: workflow },
     graph: { nodes: new Map() },
+    log: { warn: warned },
     targetOf: (name: string) => {
       if (name !== PAUSE.target) throw new Error(`Unknown pause target: ${name}`);
-      return target;
+      return target === undefined || "channels" in target
+        ? target
+        : Object.assign(target, { channels: CHANNELS });
     },
   }) as never;
 
@@ -67,7 +84,7 @@ const deniedOf = (error: unknown) => ({
 });
 
 describe("#1307c: the target a pause asks", () => {
-  it("is its workflow's target of the pause's name; none of a workflow without targets is a TypeError naming it", () => {
+  it("is its workflow's target of the pause's name; none of a workflow without targets is another build's, and named", () => {
     const target = { permitAnswer: () => Promise.resolve(true) };
 
     expect(targetOfPause(depsOf(target), PAUSE)).toBe(target);
@@ -77,12 +94,12 @@ describe("#1307c: the target a pause asks", () => {
         { config: { name: PAUSE.workflow }, graph: { nodes: new Map() } } as never,
         PAUSE,
       ),
-    ).toThrow(new TypeError("no pause target refund-tool-approval"));
+    ).toThrow(new OtherBuildError("no pause target refund-tool-approval"));
     expect(() => targetOfPause(depsOf(undefined), PAUSE)).toThrow(
-      new TypeError("no pause target refund-tool-approval"),
+      new OtherBuildError("no pause target refund-tool-approval"),
     );
     expect(() => targetOfPause(depsOf(target), { ...PAUSE, target: "gone" })).toThrow(
-      "Unknown pause target: gone",
+      new OtherBuildError("no pause target gone"),
     );
   });
 });
@@ -192,10 +209,6 @@ describe("#1307c: an answer's permission", () => {
       denied(`pause ${KEY}: its target cannot be resolved, the answer is refused`, failure),
     );
   });
-
-  it("is given when the application has no permits at all", async () => {
-    await expect(assertAnswerPermitted({}, PAUSE, ACTOR, 1)).resolves.toBeUndefined();
-  });
 });
 
 describe("#1307d: a reassignment's permission", () => {
@@ -217,7 +230,7 @@ describe("#1307d: a reassignment's permission", () => {
     const target = { permitReassign: hook };
 
     await assertReassignPermitted(depsOf(target), PAUSE, ask);
-    await assertReassignPermitted(depsOf(target), BARE, {});
+    await assertReassignPermitted(depsOf({ ...target, channels: new Map() }), BARE, {});
 
     expect(hook.mock.calls[0]?.[0]).toStrictEqual({
       actor: ACTOR,
@@ -282,13 +295,23 @@ describe("#1307d: a reassignment's permission", () => {
       assertReassignPermitted(depsOf({}), { ...PAUSE, target: "gone" }, ask),
     );
 
-    expect(deniedOf(error)).toEqual(
-      denied(
-        `pause ${KEY}: its target cannot be resolved, the reassignment is refused`,
-        (error as Error).cause,
+    expect(deniedOf(error).isDenied).toBe(true);
+    expect(deniedOf(error).message).toMatch(/: its target gone .* is not in this build/);
+    expect((error as Error).cause).toHaveProperty("message", "no pause target gone");
+    // the override asks nothing of the channel, and the target itself still has to be there
+    const overridden = await thrownBy(() =>
+      assertReassignPermitted(
+        depsOf({}),
+        { ...PAUSE, target: "gone" },
+        { ...ask, anyAssignee: true },
       ),
     );
-    expect((error as Error).cause).toHaveProperty("message", "Unknown pause target: gone");
+    expect(deniedOf(overridden)).toEqual(
+      denied(
+        `pause ${KEY}: its target cannot be resolved, the reassignment is refused`,
+        (overridden as Error).cause,
+      ),
+    );
   });
 });
 
@@ -369,7 +392,9 @@ describe("#1307: a timeout change's permission", () => {
       timeout: seconds(90),
       reason: "needs more time",
     });
-    await assertTimeoutChangePermitted(depsOf(target), BARE, { timeout: seconds(5) });
+    await assertTimeoutChangePermitted(depsOf({ ...target, channels: new Map() }), BARE, {
+      timeout: seconds(5),
+    });
 
     expect(hook.mock.calls[0]?.[0]).toStrictEqual({
       actor: ACTOR,
@@ -394,8 +419,17 @@ describe("#1307: a timeout change's permission", () => {
 
   it("is given by a target with no hook, refused by one that says no, or whose target is gone — naming the act", async () => {
     await expect(
-      assertTimeoutChangePermitted(depsOf({}), PAUSE, { timeout: seconds(5) }),
+      assertTimeoutChangePermitted(depsOf({}), PAUSE, {
+        actor: { id: "ann" },
+        timeout: seconds(5),
+      }),
     ).resolves.toBeUndefined();
+    const stranger = await thrownBy(() =>
+      assertTimeoutChangePermitted(depsOf({}), PAUSE, { timeout: seconds(5) }),
+    );
+    expect(deniedOf(stranger).message).toBe(
+      `pause ${KEY} is assigned to someone else: only an assignee may change its deadline`,
+    );
     const no = await thrownBy(() =>
       assertTimeoutChangePermitted(
         depsOf({ permitTimeoutChange: () => Promise.resolve(false) }),
@@ -409,7 +443,7 @@ describe("#1307: a timeout change's permission", () => {
       assertTimeoutChangePermitted(
         depsOf({}),
         { ...PAUSE, target: "gone" },
-        { timeout: seconds(5) },
+        { timeout: seconds(5), anyAssignee: true },
       ),
     );
 
@@ -419,5 +453,140 @@ describe("#1307: a timeout change's permission", () => {
     expect(deniedOf(gone).message).toBe(
       `pause ${KEY}: its target cannot be resolved, the timeout change is refused`,
     );
+  });
+});
+
+describe("a pause that names assignees: who may answer it", () => {
+  const refusalOf = (
+    pause: PauseRecord,
+    actor?: { readonly id: string },
+    permits: () => (() => Promise<boolean>) | undefined = () => undefined,
+    verifies: () => ChannelVerifies = () => ({}),
+  ) =>
+    thrownBy(() => {
+      assertAssigned({ permits, verifies }, pause, { actor });
+    });
+
+  it("one of them, by the exact id; anyone else and nobody is refused, no assignee named", async () => {
+    const two = { ...PAUSE, assignees: ["ann", "eve"] };
+
+    expect(await refusalOf(two, { id: "ann" })).toBeUndefined();
+    expect(await refusalOf(two, { id: "eve" })).toBeUndefined();
+    for (const actor of [{ id: "Ann" }, { id: "ann " }, { id: "bob" }])
+      expect(deniedOf(await refusalOf(two, actor))).toEqual(
+        denied(`pause ${KEY} is assigned to someone else: only an assignee may answer it`),
+      );
+  });
+
+  it("no assignee, an empty list and an owner's pause leave it to the other checks", async () => {
+    const bob = { id: "bob" };
+
+    expect(await refusalOf({ ...PAUSE, assignees: undefined }, bob)).toBeUndefined();
+    expect(await refusalOf({ ...PAUSE, assignees: [] }, bob)).toBeUndefined();
+    expect(
+      await refusalOf({ ...PAUSE, respondent: PauseRespondent.Owner }, { id: "owner-1" }),
+    ).toBeUndefined();
+  });
+
+  it("a target's permitAnswer alone decides; one that cannot be resolved refuses", async () => {
+    const cause = new Error("container closed");
+
+    expect(
+      await refusalOf(PAUSE, { id: "bob" }, () => () => Promise.resolve(true)),
+    ).toBeUndefined();
+    expect(deniedOf(await refusalOf(PAUSE, { id: "bob" }, () => undefined)).isDenied).toBe(true);
+    expect(
+      deniedOf(
+        await refusalOf(PAUSE, { id: "ann" }, () => {
+          throw cause;
+        }),
+      ),
+    ).toEqual(denied(`pause ${KEY}: its target cannot be resolved, the answer is refused`, cause));
+  });
+
+  it("a channel that is not found refuses whoever acts, on a pause for nobody too; one that verifies nothing does not", async () => {
+    const cause = new TypeError("channel gone is not in this build");
+    const unknown = () => {
+      throw cause;
+    };
+    for (const pause of [PAUSE, { ...PAUSE, assignees: undefined }]) {
+      const refused = deniedOf(await refusalOf(pause, { id: "ann" }, undefined, unknown));
+      expect(refused.isDenied).toBe(true);
+      expect(refused.message).toMatch(/is not in this build.*the pause stays open/);
+      expect(await refusalOf(pause, { id: "ann" })).toBeUndefined();
+    }
+    // an override that says so, and the thread's owner, ask nothing of the channel
+    const by = { actor: { id: "op" }, anyAssignee: true };
+    const parts = { permits: () => undefined, verifies: unknown };
+    expect(() => {
+      assertAssigned(parts, PAUSE, by);
+      assertAssigned(parts, { ...PAUSE, respondent: PauseRespondent.Owner }, { actor: ACTOR });
+    }).not.toThrow();
+  });
+
+  it("nobody's name is refused on an assigned pause whatever the hook or the override says", async () => {
+    const allows = () => () => Promise.resolve(true);
+    expect(deniedOf(await refusalOf(PAUSE, undefined, allows))).toEqual(
+      denied(`pause ${KEY} is assigned: an answer that names nobody is refused`),
+    );
+    const parts = { permits: allows, verifies: () => ({}) };
+    expect(() => {
+      assertAssigned(parts, PAUSE, { anyAssignee: true });
+    }).toThrow(PauseError.PermissionDenied);
+  });
+});
+
+describe("#1520: the target and the channel of a pause in this build", () => {
+  const channel = { name: PAUSE.channel, sender: { verifies: { orgs: true } } };
+  const channels = new Map([[PAUSE.channel, channel]]);
+
+  it("are found by their names; what the channel says it verifies is read, nothing for one that says none", () => {
+    expect(channelOfPause(depsOf({ channels }), PAUSE)).toBe(channel);
+    expect(verifiesOf(depsOf({ channels }))(PAUSE)).toEqual({ orgs: true });
+    const silent = new Map([[PAUSE.channel, { ...channel, sender: {} }]]);
+    expect(verifiesOf(depsOf({ channels: silent }))(PAUSE)).toEqual({});
+  });
+
+  it("a pause of a target with no channel asks nothing; one that recorded none where there are some is unknown", () => {
+    expect(channelOfPause(depsOf({ channels: new Map() }), BARE)).toBeUndefined();
+    expect(verifiesOf(depsOf({ channels: new Map() }))(BARE)).toEqual({});
+    expect(() => channelOfPause(depsOf({ channels }), BARE)).toThrow(/none recorded/);
+  });
+
+  it.each([
+    ["channel", { ...PAUSE, channel: "gone-channel" }],
+    ["target", { ...PAUSE, target: "gone-target" }],
+    [
+      "workflow, though another one has a target of that name",
+      { ...PAUSE, workflow: "gone-workflow" },
+    ],
+  ])("a %s that is not found throws and is logged, with no pause id", (_what, pause) => {
+    const deps = depsOf({ channels });
+    warned.mockClear();
+    expect(() => verifiesOf(deps)(pause)).toThrow(OtherBuildError);
+    expect(warned).toHaveBeenCalledExactlyOnceWith(
+      "pause.channel-not-found",
+      expect.stringContaining("is not in this build"),
+      { tenantId: pause.tenantId, executionId: pause.rootExecutionId },
+    );
+    expect(JSON.stringify(warned.mock.calls)).not.toContain(PAUSE.pauseId);
+  });
+
+  it("of an application's workflows only the pause's own can say its channel is gone", () => {
+    const own = depsOf({ channels: new Map() });
+    const other = { config: { name: "other-workflow" }, graph: { nodes: new Map() } } as never;
+    const said = (...workflows: never[]) => goneChannelIn(workflows, PAUSE, "new-channel");
+    warned.mockClear();
+
+    // no workflow of that name: another application's pause
+    expect(said()).toBeUndefined();
+    expect(said(other)).toBeUndefined();
+    // one of them has the channel
+    expect(said(own, depsOf({ channels }))).toBeUndefined();
+    expect(warned).not.toHaveBeenCalled();
+    // its channel, or its whole target, is gone
+    for (const gone of [own, depsOf(undefined)])
+      expect(said(other, gone)).toBeInstanceOf(PauseError.PermissionDenied);
+    expect(warned).toHaveBeenCalledTimes(2);
   });
 });

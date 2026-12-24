@@ -90,7 +90,7 @@ describe("#941: PauseExpiration and PauseExpiryHandler", () => {
 
   it("#1310: the channel is gone from ReassignExpiration; the imperative reassignPause keeps it", () => {
     expectTypeOf<keyof ReassignExpiration>().toEqualTypeOf<
-      "kind" | "target" | "assignees" | "timeout" | "reason"
+      "kind" | "target" | "assignees" | "anyOrg" | "timeout" | "reason"
     >();
     expectTypeOf<Parameters<App["reassignPause"]>[0]>().toHaveProperty("channel");
   });

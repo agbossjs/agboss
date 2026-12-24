@@ -107,14 +107,21 @@ beforeEach(() => {
 });
 
 describe("#1366: the input's spend is counted at once", () => {
-  it("knowledge, guardrails and files are tallied together on the flow path; what the budgets give back is the loop's", async () => {
+  it("knowledge is tallied before a file is read, then all of it together, on the flow path; what the budgets give back is the loop's", async () => {
     const { node, tally } = setup({ withRuntime: true });
 
     const out = await node(stateOf({ inputFiles: [file] }), undefined);
 
-    expect(tally).toHaveBeenCalledOnce();
-    expect(tally.mock.calls[0]?.[0].map((u) => u.caller)).toEqual(["rag", "file"]);
-    expect(tally.mock.calls[0]?.[1]).toEqual(["a"]);
+    expect(tally.mock.calls.map(([records]) => records.map((u) => u.caller))).toEqual([
+      ["rag"],
+      ["rag", "file"],
+    ]);
+    expect(tally.mock.calls.map(([, path]) => path)).toEqual([["a"], ["a"]]);
+    // the second time as the first gave it back: a counted record is counted once
+    expect(tally.mock.calls[1]?.[0][0]).toMatchObject({ tallied: true });
+    expect(tally.mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(filePiecesOf).mock.invocationCallOrder[0] ?? 0,
+    );
     expect(listOf(out.usage).map((u) => u.costUsd)).toEqual([0.125, 0.25]);
     expect(listOf(out.usage).every((u) => (u as { tallied?: boolean }).tallied === true)).toBe(
       true,
@@ -334,7 +341,7 @@ describe("#1366: the request the input step builds", () => {
     expect(out.guardrailDecisions).toEqual(["d1"]);
     expect(out.piiMasked).toEqual({ "key:hello:true": "masked", "file:x": "x" });
     expect(out.piiTokens).toEqual({ t: "1", f: "1" });
-    expect(tally.mock.calls[0]?.[0].map((u) => u.caller)).toEqual([
+    expect(tally.mock.calls[1]?.[0].map((u) => u.caller)).toEqual([
       "rag",
       "masking",
       "views",
@@ -361,6 +368,6 @@ describe("#1366: the request the input step builds", () => {
     expect(out.piiMasked).toEqual({});
     expect(vi.mocked(runGuardrails).mock.calls[0]?.[1]).toMatchObject({ text: "hello" });
     // what the guardrails and the views cost is all the input spends of its own, besides the knowledge
-    expect(tally.mock.calls[0]?.[0].map((u) => u.caller)).toEqual(["rag"]);
+    expect(tally.mock.calls[1]?.[0].map((u) => u.caller)).toEqual(["rag"]);
   });
 });

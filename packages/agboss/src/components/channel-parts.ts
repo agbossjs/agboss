@@ -1,7 +1,6 @@
 import { ComponentKind } from "../flow/runtime/records.js";
-import type { CodeBound } from "../infrastructure/code-timeout.js";
+import { codeBoundOf, permittedAsk } from "./permitted-ask.js";
 import { hookOf, selectOf } from "./pause-code.js";
-import type { Milliseconds } from "../units/index.js";
 import { channelsOf, checkChannels } from "../channels/channel-rules.js";
 import { channelSelectorOf } from "../channels/channel-selector.js";
 import { pauseCalendarOf } from "../calendar/calendar-source.js";
@@ -26,6 +25,8 @@ import {
   replyInterpretersOf,
   type AssembledReplyInterpreter,
 } from "../channels/discovery.js";
+import { askInterpretersOf, askInterpreterViolations } from "../channels/ask-interpreters.js";
+import type { HoldPolicy } from "../application/hold-policy.js";
 import type { PromptLoader } from "./prompt-render.js";
 import type { ModelResolver } from "../models/model-resolver.js";
 import { codeClassesOf, type RuntimeGraph } from "../flow/runtime/graph-model.js";
@@ -151,10 +152,7 @@ function pauseTargetOfClass(
   const container = containerFor(bundle, services);
   const holder = instanceOf(cls, container);
   const [selector] = selectorsOf(cls, modules);
-  const bound: CodeBound = {
-    timeout: bundle.defaults.actions?.timeout as Milliseconds | undefined,
-    clock: services.clock,
-  };
+  const bound = codeBoundOf(bundle, services);
   const select =
     selector === undefined ? undefined : selectOf(selector, (one) => container.get(one), bound);
   // a profile's deadline and reminder (`toolApprovals` / `externalTasks`) over the target's own
@@ -194,7 +192,8 @@ export function channelPartsOf(
       new Map(
         targets.map((cls) => {
           const target = pauseTargetOfClass(cls, bundle, services, modules);
-          return [target.name, target];
+          const bound = codeBoundOf(bundle, services);
+          return [target.name, permittedAsk(target, tools.askMissingInput, bound)];
         }),
       ),
   };
@@ -207,13 +206,17 @@ export function channelPartsOf(
 export async function checkedChannelsOf(
   workflow: Class,
   modules: readonly ProviderModule[],
-  owner: { readonly patch?: WorkflowPatch } | undefined,
+  owner: { readonly patch?: WorkflowPatch; readonly holdPolicy?: HoldPolicy } | undefined,
   loader: PromptLoader,
   resolver?: ModelResolver,
 ): Promise<readonly AssembledReplyInterpreter[]> {
   // a workflow on its own is standalone
-  checkChannels(workflow, modules, optionsOf(owner?.patch), owner === undefined);
-  return replyInterpretersOf(workflow, loader, resolver);
+  const asks = askInterpreterViolations(workflow, owner?.holdPolicy);
+  checkChannels(workflow, modules, optionsOf(owner?.patch), owner === undefined, asks);
+  return [
+    ...(await replyInterpretersOf(workflow, loader, resolver)),
+    ...(await askInterpretersOf(workflow, owner?.holdPolicy, loader, resolver)),
+  ];
 }
 
 /**

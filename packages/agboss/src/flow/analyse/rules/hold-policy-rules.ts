@@ -17,7 +17,11 @@ import type { WorkflowOptions } from "../../decorators/workflow.js";
 import type { FlowPath } from "../../ast.js";
 import { ComponentKind } from "../../runtime/records.js";
 import { flowClassesOf, withChildWorkflows } from "../child-workflow.js";
-import { askChannelProblems, askDurationProblems } from "./hold-policy-ask-rules.js";
+import {
+  askAssigneesProblems,
+  askChannelProblems,
+  askDurationProblems,
+} from "./hold-policy-ask-rules.js";
 
 /**
  * The assembly rules of `holdPolicy` (#1552), on `@Application` and on every `@Workflow` of it (a child's too):
@@ -31,6 +35,7 @@ import { askChannelProblems, askDurationProblems } from "./hold-policy-ask-rules
  *   an ask (#1571) that is on and has no channel, or whose channel is not a listed `@Channel` of `HoldMissingInputTask`;
  * - `[hold-policy.invalid-duration]` — a `ttl` or `escalateAfter` that is no positive duration, a negative `minHoldAge`,
  *   an ask's `timeout` shorter than a second;
+ * - `[hold-policy.invalid-assignees]` — an ask's `assignees` that is empty, or names what is no person or group;
  * - `[limits.count-invalid]` — an `autoLift.maxAttempts` that is no whole number from 1.
  *
  * Loaded with the assembly, never by the root import. Messages name classes and fields, never a value.
@@ -201,6 +206,7 @@ function problemsOf(
   const found = [
     ...at("hold-policy.invalid-duration", durationProblems(policy)),
     ...at("limits.count-invalid", countProblems(policy)),
+    ...at("hold-policy.invalid-assignees", askAssigneesProblems(policy)),
     ...at("hold-policy.invalid-channel", [
       ...channelProblems(policy, listed),
       ...askChannelProblems(policy, listed, declared.workflows, application),

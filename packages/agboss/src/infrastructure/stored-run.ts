@@ -1,8 +1,9 @@
+import { assignmentOf } from "../channels/pause-assignment.js";
 import { StoredRagCall } from "./stored-rag-call.js";
 import { z } from "zod";
 import { ExecutionStatus } from "../app/types.js";
 import { CompensationEntryStatus } from "../flow/compensation.js";
-import type { CompensationEntry } from "../flow/compensation.js";
+import type { CompensationEntry, EntryLaunch } from "../flow/compensation.js";
 import type { HandledErrorRecord } from "../flow/runtime/child-records.js";
 import { BranchStatus, BranchVerdict, type LaunchRecord } from "../flow/runtime/launch/records.js";
 import type { ScopeRecords } from "../flow/runtime/records.js";
@@ -65,6 +66,13 @@ const StoredHandledError: z.ZodType<HandledErrorRecord> = z.object({
 
 const StoredScope: z.ZodType<ScopeRecords> = z.record(text, StoredScopeValue);
 
+const StoredEntryLaunch: z.ZodType<EntryLaunch> = z.object({
+  executionId: text,
+  nodeId: text,
+  visitNumber: count,
+  itemIndex: count.optional(),
+});
+
 const StoredCompensationEntry: z.ZodType<CompensationEntry> = z.object({
   key: text,
   executionId: text,
@@ -77,6 +85,7 @@ const StoredCompensationEntry: z.ZodType<CompensationEntry> = z.object({
   branchIndex: count.optional(),
   heldBy: text.optional(),
   childPath: z.array(text).optional(),
+  launchedBy: z.array(StoredEntryLaunch).optional(),
   input: StoredScope,
   status: z.enum(CompensationEntryStatus),
   undo: StoredCompensation.optional(),
@@ -125,6 +134,8 @@ const StoredWaiting = z
     input: z.record(text, z.unknown()),
     toolCall: StoredPauseToolCall.optional(),
     assignees: z.array(text).optional(),
+    assigneeGroups: z.array(text).optional(),
+    assigneeOrgId: text.optional(),
     externalRef: text.optional(),
     // the deadline it was asked with, as `JSON.stringify` wrote it (`toISOString()`); a pause without one has none
     expiresAt: StoredInstant.optional(),
@@ -141,7 +152,7 @@ const StoredWaiting = z
       childExecutionId: stored.childExecutionId,
       itemIndex: stored.itemIndex,
       input: stored.input,
-      ...(stored.assignees === undefined ? {} : { assignees: stored.assignees }),
+      ...assignmentOf(stored),
       ...(stored.externalRef === undefined ? {} : { externalRef: stored.externalRef }),
       ...(stored.expiresAt === undefined ? {} : { expiresAt: stored.expiresAt }),
       trail: stored.trail,

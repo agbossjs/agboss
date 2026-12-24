@@ -594,11 +594,9 @@ export type AnswerJudgement<This, TTargets extends readonly Class[]> = (this: Th
 export type AnswerOf<Q> = Q extends ChoiceQuestion<infer O> ? ChoiceAnswer<O> : Q extends BooleanQuestion ? BooleanAnswer : Q extends ScoreQuestion ? ScoreAnswer : never;
 
 // @public
-export interface AnswerPermissionContext<TTarget> {
+export interface AnswerPermissionContext<TTarget> extends PauseAssignment {
     // (undocumented)
     readonly actor?: PauseActor;
-    // (undocumented)
-    readonly assignees?: readonly string[];
     // (undocumented)
     readonly externalRef?: string;
     // (undocumented)
@@ -887,9 +885,11 @@ export type AskedDecision = DecisionRequest | FeatureRequest;
 
 // @public
 export interface AskMissingInputPolicy {
-    readonly assignees?: readonly string[];
+    readonly assignees?: readonly PauseAssignee[];
     readonly channel?: Class;
+    readonly channelInterpreter?: Class;
     readonly enabled?: boolean;
+    readonly permitAnswer?: (ctx: AnswerPermissionContext<typeof HoldMissingInputTask>) => boolean | Promise<boolean>;
     readonly timeout?: Milliseconds;
 }
 
@@ -1393,7 +1393,7 @@ export function Channel<const D extends readonly Token[] = []>(options: ChannelO
 }>(value: C) => C;
 
 // @public
-export interface ChannelAsk<TTarget> {
+export interface ChannelAsk<TTarget> extends PauseAssignment {
     readonly assignees?: readonly string[];
     readonly expiresAt?: Date;
     readonly input: PauseInputOf<TTarget>;
@@ -1419,6 +1419,7 @@ export interface ChannelHandler<TTarget> {
     readonly poll?: (ask: ChannelPollAsk<TTarget>) => Promise<ChannelPollOutcome<TTarget>>;
     // (undocumented)
     readonly send: (ask: ChannelAsk<TTarget>) => Promise<ChannelOutcome<TTarget>>;
+    readonly verifies?: ChannelVerifies;
 }
 
 // @public
@@ -1520,10 +1521,9 @@ export interface ChannelListenerClosedEvent extends ChannelListenerEventBase {
 }
 
 // @public
-export interface ChannelListenerEventBase extends PauseDeliveredEvent {
+export interface ChannelListenerEventBase extends PauseDeliveredEvent, PauseAssignment {
     // (undocumented)
     readonly askedAt: Date;
-    readonly assignees?: readonly string[];
     readonly channel?: string;
     readonly executionId: string;
     // (undocumented)
@@ -1596,6 +1596,7 @@ export interface ChannelListenerOptions<TDeps extends readonly Token[] = readonl
 // @public
 export interface ChannelListenerReassignedEvent extends ChannelListenerEventBase {
     readonly actor?: PauseActor;
+    readonly previousAssigneeGroups?: readonly string[];
     // (undocumented)
     readonly previousAssignees?: readonly string[];
     // (undocumented)
@@ -1715,9 +1716,8 @@ export interface ChannelPauseJoinFailedEvent<TTarget> extends PauseDeliveredEven
 }
 
 // @public
-export interface ChannelPauseReassignedEvent<TTarget> extends PauseDeliveredEvent {
+export interface ChannelPauseReassignedEvent<TTarget> extends PauseDeliveredEvent, PauseAssignment {
     readonly actor?: PauseActor;
-    readonly assignees?: readonly string[];
     // (undocumented)
     readonly channel: string;
     readonly expiresAt?: Date;
@@ -1725,6 +1725,7 @@ export interface ChannelPauseReassignedEvent<TTarget> extends PauseDeliveredEven
     readonly input: PauseInputOf<TTarget>;
     // (undocumented)
     readonly pauseId: string;
+    readonly previousAssigneeGroups?: readonly string[];
     readonly previousAssignees?: readonly string[];
     // (undocumented)
     readonly previousChannel: string;
@@ -1768,9 +1769,7 @@ export interface ChannelPollAsk<TTarget> {
 export type ChannelPollOutcome<TTarget> = ChannelOutcome<TTarget> | RepliedOutcome;
 
 // @public
-export interface ChannelSelectContext<TTarget> {
-    // (undocumented)
-    readonly assignees?: readonly string[];
+export interface ChannelSelectContext<TTarget> extends PauseAssignment {
     // (undocumented)
     readonly expiresAt?: Date;
     // (undocumented)
@@ -1802,6 +1801,13 @@ export interface ChannelSelectorOptions<TDeps extends readonly Token[] = readonl
 
 // @public
 export type ChannelStartEvent = StartEvent<unknown>;
+
+// @public
+export interface ChannelVerifies {
+    readonly groups?: boolean;
+    readonly orgId?: string;
+    readonly orgs?: boolean;
+}
 
 // @public
 type CheckClaims<TClaims extends readonly unknown[], TVariants, TSeen = never, TLoose extends readonly unknown[] = []> = TClaims extends readonly [infer TFirst, ...infer TRest] ? [TFirst] extends [never] ? CheckClaims<TRest, TVariants, TSeen, [...TLoose, unknown]> : true extends IsUnion<TFirst> ? OneOfError<"a branch reads several variants of the oneOf — a branch takes exactly one"> : [Extract<TSeen, TFirst>] extends [never] ? CheckClaims<TRest, TVariants, TSeen | TFirst, TLoose> : OneOfError<"two branches read one variant of the oneOf — a variant has one branch"> : [Exclude<TVariants, TSeen>] extends [never] ? TLoose extends readonly [] ? unknown : OneOfError<"a branch reads no variant and none is left — one branch may read none"> : TLoose extends readonly [unknown] ? true extends IsUnion<Exclude<TVariants, TSeen>> ? OneOfError<"the oneOf is not exhaustive — a variant has no branch"> : unknown : OneOfError<"the oneOf is not exhaustive — a variant has no branch">;
@@ -2208,6 +2214,12 @@ export interface CompensationEntry {
     readonly heldBy?: string;
     readonly input: ScopeRecords;
     readonly key: string;
+    readonly launchedBy?: readonly {
+        readonly executionId: string;
+        readonly nodeId: string;
+        readonly visitNumber: number;
+        readonly itemIndex?: number;
+    }[];
     readonly launchId?: string;
     readonly sequence: number;
     // (undocumented)
@@ -3068,6 +3080,7 @@ export function defineFeatures<const F extends DecisionQuestions>(options: Featu
 // @public
 export interface DelegatePauseOptions {
     readonly actor: PauseActor;
+    readonly anyAssignee?: boolean | undefined;
     // (undocumented)
     readonly ownerId?: never;
     // (undocumented)
@@ -4746,10 +4759,8 @@ export interface ExpectedThread {
 }
 
 // @public
-export interface ExpiredContext<TTarget> {
+export interface ExpiredContext<TTarget> extends PauseAssignment {
     readonly askedAt: Date;
-    // (undocumented)
-    readonly assignees?: readonly string[];
     readonly expiresAt: Date;
     // (undocumented)
     readonly externalRef?: string;
@@ -4816,7 +4827,7 @@ export interface ExternalTaskOptions<TDeps extends readonly Token[] = readonly T
 }
 
 // @public
-type ExtraRuleCode = A2AEndpointRuleCode | "effect.simulate-on-read-only" | "effect.simulate-writes" | "limits.loop-policy-invalid" | "limits.max-concurrent-per-tenant-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | "rag.invalid-retrieval" | "rag.invalid-fusion" | "rag.unsupported-capability" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | "ask.channel-ignored" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | RunTtlRuleCode | StorageRuleCode;
+type ExtraRuleCode = A2AEndpointRuleCode | "effect.simulate-on-read-only" | "effect.simulate-writes" | "limits.loop-policy-invalid" | "limits.max-concurrent-per-tenant-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | "rag.invalid-retrieval" | "rag.invalid-fusion" | "rag.unsupported-capability" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | "hold-policy.invalid-assignees" | "ask.channel-ignored" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | RunTtlRuleCode | StorageRuleCode;
 
 // @public
 export interface FailedHealthCheckResult {
@@ -5985,6 +5996,7 @@ export enum HoldEscalationStage {
 export class HoldMissingInputAskDto {
     // (undocumented)
     expected: HoldMissingInputFieldDto[];
+    expectedReply: string;
     // (undocumented)
     fields: string[];
     // (undocumented)
@@ -5995,6 +6007,8 @@ export class HoldMissingInputAskDto {
 
 // @public
 export class HoldMissingInputFieldDto {
+    // (undocumented)
+    description: string;
     // (undocumented)
     dtoName: string;
     // (undocumented)
@@ -6016,6 +6030,7 @@ export class HoldMissingInputTask {
 
 // @public
 export interface HoldPolicy {
+    readonly [HoldReason.AnswerNotTaken]?: HoldReasonPolicy;
     readonly [HoldReason.CheckpointUnreadable]?: UnreadableHoldPolicy;
     readonly [HoldReason.ModelSnapshotMismatch]?: HoldReasonPolicy;
     readonly [HoldReason.NoCompatibleBuild]?: HoldReasonPolicy;
@@ -6026,6 +6041,7 @@ export interface HoldPolicy {
 
 // @public
 export enum HoldReason {
+    AnswerNotTaken = "answer-not-taken",
     CheckpointUnreadable = "checkpoint-unreadable",
     ModelSnapshotMismatch = "model-snapshot-mismatch",
     NoCompatibleBuild = "no-compatible-build",
@@ -7735,6 +7751,7 @@ export interface ModelFilesOptions {
     readonly maxFileSize?: Bytes;
     readonly maxTotalFileSize?: Bytes;
     readonly sources?: readonly FileSource[];
+    readonly verifyRedaction?: boolean;
     readonly views?: readonly FileView[];
 }
 
@@ -8294,7 +8311,7 @@ export namespace OutboundCallError {
         readonly operation: string;
     } & {
         readonly idempotencyKey: string;
-        readonly reason: "reconcile.unknown" | "reconcile.threw" | "reconcile.no-verdict" | "key-retention.passed";
+        readonly reason: "reconcile.unknown" | "reconcile.threw" | "reconcile.no-verdict" | "key-retention.passed" | "earlier-attempt.unknown";
         readonly detail: string;
     };
 }
@@ -8573,6 +8590,8 @@ export type OverlayPartial<TValue> = TValue extends readonly unknown[] ? TValue 
 export interface OwnerPauseOptions {
     // (undocumented)
     readonly actor?: never;
+    // (undocumented)
+    readonly anyAssignee?: never;
     readonly ownerId?: string | undefined;
     // (undocumented)
     readonly tenantId?: string | undefined;
@@ -8666,10 +8685,9 @@ export interface PauseActor {
 }
 
 // @public
-export interface PauseAnswerRecord {
+export interface PauseAnswerRecord extends PauseAssignment {
     readonly actor: PauseActor | undefined;
     readonly askedAt: Date;
-    readonly assignees?: readonly string[];
     readonly channel?: string;
     readonly decision: unknown;
     readonly executionId: string;
@@ -8686,6 +8704,24 @@ export interface PauseAnswerRecord {
     readonly target: string;
     readonly toolCall?: unknown;
     readonly trail: readonly PauseTrailEntry[];
+}
+
+// @public
+export type PauseAssignee = string | {
+    readonly id: string;
+    readonly orgId?: string;
+    readonly group?: undefined;
+} | {
+    readonly group: string;
+    readonly orgId?: string;
+    readonly id?: undefined;
+};
+
+// @public
+export interface PauseAssignment {
+    readonly assigneeGroups?: readonly string[];
+    readonly assigneeOrgId?: string;
+    readonly assignees?: readonly string[];
 }
 
 // @public
@@ -8815,6 +8851,7 @@ export namespace PauseError {
     export type StepKeyMismatch = ErrorVariant<PauseErrorKind.StepKeyMismatch, "pause.step-key-mismatch">;
     export type UninterpretableReply = ErrorVariant<PauseErrorKind.UninterpretableReply, "pause.uninterpretable-reply"> & {
         readonly reason?: string | undefined;
+        readonly expected?: string | undefined;
     };
     export type UnknownPause = ErrorVariant<PauseErrorKind.UnknownPause, "pause.unknown-pause">;
     export type UpdateContended = ErrorVariant<PauseErrorKind.UpdateContended, "pause.update-contended"> & {
@@ -8908,7 +8945,8 @@ export const PauseExpiration: {
     readonly decide: <TAnswer>(answer: TAnswer) => DecideExpiration<TAnswer>;
     readonly reassign: (options: {
         readonly target?: Class;
-        readonly assignees?: readonly string[];
+        readonly assignees?: readonly PauseAssignee[];
+        readonly anyOrg?: true;
         readonly timeout?: Milliseconds | WorkingDuration;
         readonly reason?: string;
     }) => ReassignExpiration;
@@ -8993,7 +9031,7 @@ export abstract class PausePollRepository {
     abstract findDuePolls(at: Date, limit: number, after?: PauseScanAfter): Promise<readonly PauseRecord[]>;
     abstract releasePoll(tenantId: string, pauseId: string, claimToken: string): Promise<boolean>;
     abstract reschedulePoll(tenantId: string, pauseId: string, claimToken: string, schedule: PollSchedule): Promise<boolean>;
-    abstract resolveOnPollByTenantIdAndPauseId(tenantId: string, pauseId: string, answer: PauseAnswer, at: Date, recipients: PauseRecipients, claimToken: string, actor?: PauseActor): Promise<PauseRecord | undefined>;
+    abstract resolveOnPollByTenantIdAndPauseId(tenantId: string, pauseId: string, answer: PauseAnswer, at: Date, recipients: PauseRecipients, claimToken: string, actor: PauseActor | undefined, seen: PauseSeen): Promise<PauseRecord | undefined>;
 }
 
 // @public
@@ -9004,8 +9042,7 @@ export interface PauseReassignedEvent extends PauseChange {
 }
 
 // @public
-export interface PauseReassignment {
-    readonly assignees?: readonly string[];
+export interface PauseReassignment extends PauseAssignment {
     readonly channel?: string;
     readonly expiresAt?: Date;
     readonly pauseKey: string;
@@ -9013,10 +9050,9 @@ export interface PauseReassignment {
 }
 
 // @public
-export interface PauseRecord extends PauseSite, PausePollFields {
+export interface PauseRecord extends PauseSite, PausePollFields, PauseAssignment {
     readonly answer?: PauseAnswer;
     readonly askedAt: Date;
-    readonly assignees?: readonly string[];
     readonly boundAt?: Date;
     readonly channel?: string;
     readonly closedFirst?: PauseFirstClose;
@@ -9120,7 +9156,7 @@ export interface PauseTargetBaseOptions<TDeps extends readonly Token[] = readonl
 // @public
 interface PauseTargetHooks {
     // (undocumented)
-    readonly assign?: (ctx: never) => readonly string[] | undefined | Promise<readonly string[] | undefined>;
+    readonly assign?: (ctx: never) => readonly PauseAssignee[] | undefined | Promise<readonly PauseAssignee[] | undefined>;
     readonly onExpired?: (ctx: never) => AnyPauseExpiration | Promise<AnyPauseExpiration>;
     // (undocumented)
     readonly permitAnswer?: (ctx: never) => boolean | Promise<boolean>;
@@ -9164,13 +9200,11 @@ export interface PauseToolCallSummary {
 }
 
 // @public
-export interface PauseTrailEntry {
+export interface PauseTrailEntry extends PauseAssignment {
     // (undocumented)
     readonly action: "opened" | "reassigned" | "timeout-changed" | "escalated";
     // (undocumented)
     readonly actor?: PauseActor;
-    // (undocumented)
-    readonly assignees?: readonly string[];
     // (undocumented)
     readonly at: Date;
     // (undocumented)
@@ -9215,8 +9249,7 @@ export interface PendingOutboundCallsQuery {
 export type PendingPause = PendingApproval | PendingQuestion;
 
 // @public
-export interface PendingPauseBase {
-    readonly assignees?: readonly string[];
+export interface PendingPauseBase extends PauseAssignment {
     readonly channel?: string;
     readonly childExecutionId: string | undefined;
     readonly expiresAt?: Date;
@@ -9898,7 +9931,8 @@ export interface ReachedRun {
 
 // @public
 export interface ReassignExpiration {
-    readonly assignees?: readonly string[];
+    readonly anyOrg?: true;
+    readonly assignees?: readonly PauseAssignee[];
     // (undocumented)
     readonly kind: PauseExpirationKind.Reassign;
     readonly reason?: string;
@@ -9908,7 +9942,8 @@ export interface ReassignExpiration {
 
 // @public
 export interface ReassignPauseRequest {
-    readonly assignees?: readonly string[];
+    readonly anyOrg?: true;
+    readonly assignees?: readonly PauseAssignee[];
     readonly channel?: Class | string;
     readonly pauseId: string;
     readonly reason?: string;
@@ -9917,11 +9952,9 @@ export interface ReassignPauseRequest {
 }
 
 // @public
-export interface ReassignPermissionContext<TTarget> {
+export interface ReassignPermissionContext<TTarget> extends PauseAssignment {
     // (undocumented)
     readonly actor?: PauseActor;
-    // (undocumented)
-    readonly assignees?: readonly string[];
     // (undocumented)
     readonly channel?: string;
     // (undocumented)
@@ -9934,8 +9967,9 @@ export interface ReassignPermissionContext<TTarget> {
     readonly target: string;
     // (undocumented)
     readonly timeout?: WorkingDuration | Milliseconds;
+    readonly toAnyOrg?: boolean;
     // (undocumented)
-    readonly toAssignees?: readonly string[];
+    readonly toAssignees?: readonly PauseAssignee[];
     // (undocumented)
     readonly toChannel?: Class;
     // (undocumented)
@@ -10139,6 +10173,7 @@ export interface ResolvedModelFiles {
     transcriptionMaxTokens?: number | undefined;
     // (undocumented)
     transcriptionModel: string;
+    verifyRedaction: boolean;
     // (undocumented)
     views: FileView[];
 }
@@ -12179,11 +12214,9 @@ export enum Timeout {
 }
 
 // @public
-export interface TimeoutPermissionContext<TTarget> {
+export interface TimeoutPermissionContext<TTarget> extends PauseAssignment {
     // (undocumented)
     readonly actor?: PauseActor;
-    // (undocumented)
-    readonly assignees?: readonly string[];
     readonly currentExpiresAt?: Date;
     // (undocumented)
     readonly externalRef?: string;
@@ -12199,9 +12232,7 @@ export interface TimeoutPermissionContext<TTarget> {
 }
 
 // @public
-export interface TimeoutResolveContext<TTarget> {
-    // (undocumented)
-    readonly assignees?: readonly string[];
+export interface TimeoutResolveContext<TTarget> extends PauseAssignment {
     // (undocumented)
     readonly input: PauseInputOf<TTarget>;
     // (undocumented)
@@ -13125,9 +13156,8 @@ export interface WorkingCalendarCommon {
 }
 
 // @public
-export interface WorkingCalendarContext {
+export interface WorkingCalendarContext extends PauseAssignment {
     readonly amount: WorkingDuration;
-    readonly assignees?: readonly string[];
     readonly from: Date;
     readonly target?: string;
     // (undocumented)
@@ -13350,6 +13380,7 @@ export interface ZlibCodecOptions {
 // src/app/types.ts - (ae-undocumented) Missing documentation for "decision".
 // src/app/types.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/app/types.ts - (ae-undocumented) Missing documentation for "actor".
+// src/app/types.ts - (ae-undocumented) Missing documentation for "anyAssignee".
 // src/app/types.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/app/types.ts - (ae-undocumented) Missing documentation for "ownerId".
 // src/app/types.ts - (ae-undocumented) Missing documentation for "tenantId".
@@ -13441,6 +13472,7 @@ export interface ZlibCodecOptions {
 // src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "field".
 // src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "slot".
 // src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "dtoName".
+// src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "description".
 // src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "producers".
 // src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "workflow".
 // src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "node".
@@ -13456,7 +13488,6 @@ export interface ZlibCodecOptions {
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "actor".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "target".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "channel".
-// src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "assignees".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "expiresAt".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "externalRef".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "reason".
@@ -13470,18 +13501,15 @@ export interface ZlibCodecOptions {
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "toolCall".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "trail".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "input".
-// src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "assignees".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "toolCall".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "trail".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "actor".
-// src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "assignees".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "input".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "output".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "toolCall".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "externalRef".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "trail".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "actor".
-// src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "assignees".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "input".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "reason".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "toolCall".
@@ -13489,7 +13517,6 @@ export interface ZlibCodecOptions {
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "trail".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "actor".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "input".
-// src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "assignees".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "target".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "channel".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "toAssignees".
@@ -13501,12 +13528,10 @@ export interface ZlibCodecOptions {
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "externalRef".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "trail".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "input".
-// src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "assignees".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "toolCall".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "externalRef".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "trail".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "input".
-// src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "assignees".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "expiresAt".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "toolCall".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "trail".

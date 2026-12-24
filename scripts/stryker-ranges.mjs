@@ -189,7 +189,7 @@ export function cancelShard() {
     mutate: [
       "src/app/cancel-{marks,paused,remote,requests,resting,thread,watch}.ts",
       // #1341b: a stop is a cancel that undoes nothing — its requests, thread call and lease marks
-      "src/app/{interrupt-controls,interrupt-requests,stop-requests,stop-thread,lease-marks,interrupt-mode,request-checks,external-pause,take-end}.ts",
+      "src/app/{interrupt-controls,interrupt-requests,stop-requests,stop-thread,lease-marks,interrupt-mode,request-checks,external-pause,take-end,lease-guard}.ts",
       "src/app/{lease-lost,lease-stopped,lease-releases,lease-reporting}.ts",
       // #1325b: a write refused after its tree's cancel, and the one test of what ends a tree as cancelled
       "src/app/cancel-fenced.ts",
@@ -238,14 +238,17 @@ export function pausesShard() {
       // #1307: a refused decision at once marks the pause sent, so its listeners and channel are told
       "src/flow/runtime/pause-asked.ts",
       // #1307c: an answer is recorded only once its target's permitAnswer said true; fails closed
-      "src/app/{answer-permit,answer-parts,answer-write,pause-expiry-reassign}.ts",
+      "src/app/{answer-assignee,answer-permit,answer-target,answer-parts,answer-verdict,answer-write,pause-expiry-reassign}.ts",
+      // #1520: whom a pause is for, what its channel verifies of a person, and an ask nobody could answer
+      "src/channels/{pause-assignment,verified-actor}.ts",
+      "src/flow/runtime/pause-answerable.ts",
       // #1307, Q-D: where the limits are first written (the opening's deadline, cap and counts), read back (the expiry's context) and fail closed (the strict stored record)
       "src/flow/runtime/pause-record-made.ts:182-270",
       "src/flow/runtime/pause-open.ts",
       "src/app/pause-expiry.ts:121-138",
       "src/infrastructure/stored-pause.ts",
       // #1307, #1310: the limits and the permission of a reassignment and a timeout change — the chain's counts and total wait, the destination, the deadline a change sets, the request's checks
-      "src/app/{timeout-request,pause-timeout,pause-limits,pause-reassign-deadline,pause-reassign-names,pause-reassign-plan,pause-reassign-support}.ts",
+      "src/app/{timeout-request,pause-timeout,pause-limits,pause-reassign-deadline,pause-reassign-assignment,pause-reassign-names,pause-reassign-plan,pause-reassign-support}.ts",
     ],
   };
 }

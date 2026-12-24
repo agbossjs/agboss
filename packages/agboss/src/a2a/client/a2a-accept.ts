@@ -23,7 +23,7 @@ import {
   type Accepted,
   type AcceptResult,
 } from "./a2a-message.js";
-import { isDefiniteSendFailure } from "./a2a-wire-errors.js";
+import { isDefiniteSendFailure, isUnconnected } from "./a2a-wire-errors.js";
 
 /**
  * The accept round trip (#809, design §4.3.1): one `SendMessage` with `returnImmediately`, made
@@ -81,19 +81,24 @@ export const callNameOf = (call: AcceptCall): string =>
   ].join(".");
 
 /**
- * Runs `attempt` up to `attempts` times while it fails of unknown outcome (`isAmbiguous`), waiting
- * `RETRY_DELAY` × the attempt on the `Clock` between them; any other failure, or the last, is thrown.
+ * Runs `attempt` up to `attempts` times while it fails of unknown outcome (`isAmbiguous`) or cannot connect, waiting
+ * `RETRY_DELAY` × the attempt on the `Clock` between them; any other failure, or the last, is thrown —
+ * but one that did nothing after a send of unknown outcome as that outcome: the message may have arrived.
  */
 async function withRetries<T>(
   call: AcceptCall,
   attempts: number,
   attempt: () => Promise<T>,
 ): Promise<T> {
+  let earlier: unknown;
   for (let made = 1; ; made += 1) {
     try {
       return await attempt();
     } catch (error) {
-      if (made >= attempts || !isAmbiguous(error)) throw error;
+      // that this send did nothing says nothing of an earlier one, which may have arrived (#1843)
+      if (made >= attempts || !(isAmbiguous(error) || isUnconnected(error)))
+        throw isDefiniteSendFailure(error) ? (earlier ?? error) : error;
+      if (isAmbiguous(error)) earlier = error;
       await call.clock.sleep((RETRY_DELAY * made) as Milliseconds, call.signal);
       // the Clock's sleep ends early, without an error, when the signal aborts
       call.signal?.throwIfAborted();

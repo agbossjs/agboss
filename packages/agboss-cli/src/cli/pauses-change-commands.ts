@@ -13,6 +13,10 @@ export const CALLER: readonly OptionSpec[] = [
     'who answers a channel\'s pause: an id, or {"id":"…","orgId":"…"} JSON',
   ),
   ORG,
+  flag(
+    "any-assignee",
+    "act on a pause assigned to someone else, as the operator --answered-by names",
+  ),
 ];
 
 const CONFIRM: readonly OptionSpec[] = [
@@ -38,18 +42,33 @@ export const PAUSE_CHANGE_COMMANDS: Readonly<Record<string, LeafCommandSpec>> = 
     summary:
       "move an open pause to other assignees, another channel or another target, by name; its chain of custody keeps who, when and why",
     usage:
-      "agboss pauses reassign <pauseId> [--assignee <id>…] [--release] [--target <name>] [--channel <name>] [--timeout <duration>] [--reason <text>] (--dry-run | --yes) [--answered-by <actor> | --owner <ownerId>] [--tenant <id>] [--profile <list>] [--application <path>]",
+      "agboss pauses reassign <pauseId> [--assignee <id>…] [--assignee-group <id>…] [--release] [--any-org] [--target <name>] [--channel <name>] [--timeout <duration>] [--reason <text>] (--dry-run | --yes) [--answered-by <actor> [--any-assignee] | --owner <ownerId>] [--tenant <id>] [--profile <list>] [--application <path>]",
     positionals: "<pauseId>",
     options: [
       text(
         "assignee",
         "<id>",
-        "who the pause is for now: an assignee of the channel; repeat for several",
+        "who the pause is for now: a person, as the channel names them; repeat for several",
         {
           multiple: true,
         },
       ),
-      flag("release", "release the pause back to nobody in particular (instead of --assignee)"),
+      text(
+        "assignee-group",
+        "<id>",
+        "a group the pause is for now (a chat, a channel, a team): whoever its channel verified as a member may answer; repeat for several",
+        {
+          multiple: true,
+        },
+      ),
+      flag(
+        "release",
+        "release the pause back to nobody in particular (instead of --assignee and --assignee-group)",
+      ),
+      flag(
+        "any-org",
+        "the pause is for no organisation in particular any more; without it the organisation it was assigned with stays with it",
+      ),
       text("target", "<name>", "the pause target it waits under from now on, by its name"),
       text("channel", "<name>", "the channel that carries it from now on, by its name"),
       text(
@@ -92,7 +111,7 @@ export const PAUSE_CHANGE_COMMANDS: Readonly<Record<string, LeafCommandSpec>> = 
     category: "Runtime & Operations",
     summary: "give an open pause a new deadline (--timeout) or take its deadline away (--clear)",
     usage:
-      "agboss pauses timeout <pauseId> (--timeout <duration> | --clear) [--reason <text>] (--dry-run | --yes) [--answered-by <actor> | --owner <ownerId>] [--tenant <id>] [--profile <list>] [--application <path>]",
+      "agboss pauses timeout <pauseId> (--timeout <duration> | --clear) [--reason <text>] (--dry-run | --yes) [--answered-by <actor> [--any-assignee] | --owner <ownerId>] [--tenant <id>] [--profile <list>] [--application <path>]",
     positionals: "<pauseId>",
     options: [
       text(

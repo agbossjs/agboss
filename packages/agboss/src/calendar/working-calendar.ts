@@ -1,3 +1,4 @@
+import type { PauseAssignment } from "../channels/pause-contexts.js";
 import { recordOptionKeys } from "../components/option-keys.js";
 import { WORKING_CALENDAR_KEYS } from "../components/decorator-options.js";
 import type { Class, ResolvedAll, Token } from "../components/injection.js";
@@ -16,7 +17,7 @@ import type { WorkingWeekOptions } from "./working-week.js";
  */
 
 /** What a calendar is asked: the working time to add to a start, for whom. */
-export interface WorkingCalendarContext {
+export interface WorkingCalendarContext extends PauseAssignment {
   /** The pause's `askedAt` (an extension: now), on the application's `Clock`. */
   readonly from: Date;
   /**
@@ -28,8 +29,6 @@ export interface WorkingCalendarContext {
   readonly tenantId: string;
   /** The pause target (`@ToolApproval` / `@ExternalTask`) the deadline is for; none for a quorum's. */
   readonly target?: string;
-  /** Whom the pause is assigned to: the schedule of a dynamic calendar is theirs. */
-  readonly assignees?: readonly string[];
 }
 
 /** What a `@WorkingCalendar` class with its own arithmetic implements, and what `WorkingWeek.of(…)` gives. */
