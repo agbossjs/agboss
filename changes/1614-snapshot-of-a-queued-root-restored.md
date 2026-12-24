@@ -9,4 +9,4 @@ still waits, and a worker that stalled and then queues a child. A worker whose l
 `livenessTtl` checks at its next beat. If the check fails, the root stays accepted and the log says so (`root-queue.snapshot-unsaved`).
 An `Ingress` instance makes one more call to the store for each root it accepts. **A build store of your own needs the new
 `BuildStore.ensureSnapshot`**: it saves the snapshot if it is absent and waits for a sweep in progress. `storeConformance` checks it, and with
-`holdSnapshotSweep` of the `erasure` target's world also a root queued while a sweep is held open.
+`snapshotSweep` of the `erasure` target's world also a root queued while a sweep is held open; a world that cannot hold one says why.

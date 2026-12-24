@@ -20,7 +20,7 @@ const UNNAMED = "snapshot-unnamed";
 export interface SnapshotSweepCase {
   readonly name: string;
   readonly needs: "rootQueue" | "childQueue";
-  /** Whether the case holds a sweep open: skipped for a world that gives no `holdSnapshotSweep`. */
+  /** Whether the case holds a sweep open: a world says how (`snapshotSweep`), or declines it with the reason. */
   readonly holdsSweep?: boolean;
   readonly run: (world: Case) => Promise<void>;
 }
@@ -151,8 +151,12 @@ const CASES: readonly SnapshotSweepCase[] = [
       const { builds } = storeOf(world, "records");
       await twoBuilds(world);
       const since = world.clock.now().getTime() + 3_600_000;
-      const held = await world.world.holdSnapshotSweep?.(APP, since);
-      if (held === undefined) throw new Error("the world holds no sweep");
+      const { snapshotSweep } = world.world;
+      if (snapshotSweep === undefined || "declined" in snapshotSweep)
+        throw new Error(
+          "the erasure target's world has records and a root queue and no snapshotSweep: give its hold, or { declined: why }",
+        );
+      const held = await snapshotSweep.hold(APP, since);
 
       const queued = queuedAndEnsured(world, "r-1");
       // either the call waits for the sweep, or it is over before the sweep commits
@@ -180,9 +184,10 @@ export const snapshotSweepCases = (
         const lacking = (["records", one.needs] as const).find(
           (key) => world.world.stores[key] === undefined,
         );
+        const { snapshotSweep: sweep } = world.world;
         if (lacking !== undefined) skip(`the erasure target's world has no ${lacking}`);
-        else if (one.holdsSweep === true && world.world.holdSnapshotSweep === undefined)
-          skip("the erasure target's world has no holdSnapshotSweep: its sweep is one step");
+        else if (one.holdsSweep === true && sweep !== undefined && "declined" in sweep)
+          skip(`declined: ${sweep.declined}`);
         else await one.run(world);
       }),
   }));

@@ -39,6 +39,7 @@ export type {
   ErasureContractTarget,
   ErasureWorld,
   HeldSnapshotSweep,
+  SnapshotSweepHold,
   RawRow,
 } from "./erasure-data.js";
 export { checkpointSaverContract } from "./checkpoint-saver.contract.js";

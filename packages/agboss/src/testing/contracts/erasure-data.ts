@@ -55,6 +55,12 @@ export interface RawRow {
   readonly cells: Readonly<Record<string, string>>;
 }
 
+/** Holds the store's own sweep of the snapshots open. */
+export interface SnapshotSweepHold {
+  /** Starts `records.builds.sweepSnapshots(application, since)` and resolves once it has read the queues, its removal not committed. */
+  hold(application: string, since: number): Promise<HeldSnapshotSweep>;
+}
+
 /** A sweep of the snapshots held between its read of the queues and its commit. */
 export interface HeldSnapshotSweep {
   /** Resolves once another call of the stores waits for this sweep (its lock); a backend that makes nobody wait never resolves it. */
@@ -72,11 +78,11 @@ export interface ErasureWorld {
    */
   rawRows(): Promise<readonly RawRow[]>;
   /**
-   * Starts the store's own `records.builds.sweepSnapshots(application, since)` and holds it once it has read the queues, its
-   * removal not committed. For a store whose sweep and `ensureSnapshot` are separate transactions of a server; a store that does
-   * each in one step gives none, and the case that needs it is shown as skipped.
+   * How a sweep of the snapshots is held open for the case that queues a root meanwhile. A world with `records` and `rootQueue`
+   * gives it, or declines it with the reason (the store does the whole sweep in one step), which the skipped case shows;
+   * with neither the case fails.
    */
-  holdSnapshotSweep?(application: string, since: number): Promise<HeldSnapshotSweep>;
+  readonly snapshotSweep?: SnapshotSweepHold | { readonly declined: string };
   /** After the test: close what the world opened. */
   close?(): void | Promise<void>;
 }
