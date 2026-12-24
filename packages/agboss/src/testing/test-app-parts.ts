@@ -170,6 +170,7 @@ export const probesOf = (
   | "auditLogOf"
   | "outboundCallsOf"
   | "pendingOutboundCallsOf"
+  | "settleOutboundCall"
   | "listPauses"
   | "listHeld"
   | "liftHold"
@@ -192,6 +193,8 @@ export const probesOf = (
     checked(environment, async () => (await probed()).app.outboundCallsOf(tree)),
   pendingOutboundCallsOf: (query) =>
     checked(environment, async () => (await probed()).app.pendingOutboundCallsOf(query)),
+  settleOutboundCall: (request) =>
+    checked(environment, async () => (await probed()).app.settleOutboundCall(request)),
   listPauses: (query) => checked(environment, async () => (await probed()).app.listPauses(query)),
 });
 

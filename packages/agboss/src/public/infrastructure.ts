@@ -15,6 +15,7 @@ export {
   type IdempotencyRunRecord,
   OutboundCallEventOutcome,
   type OutboundCallEventRecord,
+  type OutboundCallSettledRecord,
   type OutboundCallClosedLease,
   type AuditEventStep,
   type LeaseTakeoverRecord,
@@ -181,6 +182,9 @@ export {
   type OutboundCallIntent,
   type OutboundCallPage,
   type OutboundCallRecord,
+  type OutboundCallActor,
+  type OutboundCallSettledAs,
+  type OutboundCallSettlement,
   type OutboundCallStep,
 } from "../infrastructure/outbound-call.repository.js";
 export { InMemoryOutboundCallRepository } from "../infrastructure/in-memory-outbound-call.repository.js";

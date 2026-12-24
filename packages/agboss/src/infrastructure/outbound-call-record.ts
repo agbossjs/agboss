@@ -48,6 +48,8 @@ export interface OutboundCallIntent {
    * made outside the call — an operator's, a late answer's — reads it here; none recorded: kept for good.
    */
   readonly ttl?: number | null;
+  /** How long one attempt may take, in milliseconds: until then nobody settles it from outside the call. */
+  readonly timeout?: number;
 }
 
 /** What an operator says became of a call whose outcome nobody knew. */
@@ -118,13 +120,13 @@ export interface OutboundCallLease {
   readonly token: number;
 }
 
-/** An intent's state as a caller read it: what `markPending` compares before it moves it. */
 /** A new attempt as its caller claims it: its number and the owner id the caller minted. */
 export interface OutboundCallClaim {
   readonly attempt: number;
   readonly attemptOwner: string;
 }
 
+/** An intent's state as a caller read it: what `markPending` compares before it moves it. */
 export interface OutboundCallState {
   readonly status: OutboundCallStatus;
   readonly attempt: number;

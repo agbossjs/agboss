@@ -4,6 +4,7 @@ import { Injectable } from "../components/decorators.js";
 import { IN_MEMORY_DATABASE, treeKeyOf } from "./in-memory-database.js";
 import type { InMemoryDatabase } from "./in-memory-database.js";
 import type { FencedEffectOrigin } from "./fenced-effect.repository.js";
+import type { OutboundCallActor, OutboundCallSettledAs } from "./outbound-call-record.js";
 import type { OutboundCallStatus } from "./outbound-call.repository.js";
 import type { ExecutionTree } from "./execution-tree.repository.js";
 
@@ -28,6 +29,8 @@ export enum ExecutionAuditEventKind {
   IdempotencyRun = "idempotency-run",
   /** A step's call that leaves the system (#505) moved: recorded, sent, reconciled… (`onOutboundCall`). */
   OutboundCall = "outbound-call",
+  /** An operator settled a call of unknown outcome (`app.settleOutboundCall`, #1843). */
+  OutboundCallSettled = "outbound-call-settled",
 }
 
 /** What happened to a call that leaves the system (#505), as the audit log keeps it. */
@@ -69,6 +72,11 @@ export enum OutboundCallEventOutcome {
    * attempt 0 and a `Pending` status: no intent or attempt was made.
    */
   Cancelled = "cancelled",
+  /**
+   * Answered after an operator had settled it (#1843): what the other system said replaces the operator's
+   * word when it was carried out; an entry in the log either way.
+   */
+  AnsweredAfterSettlement = "answered-after-settlement",
 }
 
 /** The state of the lease that wrote a pending intent, as `leaseStateOf` finds it (#508). */
@@ -240,9 +248,29 @@ export interface OutboundCallClosedLease {
   readonly token: number;
 }
 
+/**
+ * An operator's word on a call of unknown outcome (`ExecutionAuditEventKind.OutboundCallSettled`, #1843):
+ * the call, the outcome and who said so; never the reason or a result, which are kept with the call.
+ */
+export interface OutboundCallSettledRecord extends ExecutionAuditEventBase {
+  readonly kind: ExecutionAuditEventKind.OutboundCallSettled;
+  readonly name: string;
+  readonly target: string;
+  readonly operation: string;
+  readonly idempotencyKey: string;
+  readonly attempt: number;
+  readonly settledAs: OutboundCallSettledAs;
+  /** The operator's pseudonym, and their organisation's; none without a key to make them. */
+  readonly actor?: OutboundCallActor;
+}
+
 /** One row of the audit log. */
 export type ExecutionAuditEventRecord =
-  LeaseTakeoverRecord | StepHandedOverRecord | IdempotencyRunRecord | OutboundCallEventRecord;
+  | LeaseTakeoverRecord
+  | StepHandedOverRecord
+  | IdempotencyRunRecord
+  | OutboundCallEventRecord
+  | OutboundCallSettledRecord;
 
 /** The outcomes a row written before #825 names by their old values. */
 const RENAMED_OUTCOMES: Readonly<Record<string, OutboundCallEventOutcome>> = {

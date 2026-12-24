@@ -43,6 +43,7 @@ describe("#890 AC3: literal codes and closed reasons", () => {
       | "outbound-call.payload-too-large"
       | "outbound-call.unmasked"
       | "outbound-call.result-unstorable"
+      | "outbound-call.settled-without-result"
     >();
     expectTypeOf<OutboundCallResultNotStoredReason>().toEqualTypeOf<
       OutboundCallError.ResultNotStored["reason"]

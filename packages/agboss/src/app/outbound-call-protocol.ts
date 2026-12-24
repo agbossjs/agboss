@@ -30,10 +30,17 @@ import {
   type OutboundCallRun,
   type OutboundCallUnreconciledReason,
 } from "./outbound-call-types.js";
+import { Ttl } from "../units/index.js";
 import { isReconciliation, ReconciliationVerdict } from "./outbound-recovery.js";
 
 import { attemptStartedAtOf, keyAgeOf, keyRetentionRefusalOf } from "./outbound-call-ambiguity.js";
-import { cancelledBy, leaseClosed, replayed, unreconciledOf } from "./outbound-call-endings.js";
+import {
+  cancelledBy,
+  leaseClosed,
+  refuseSettled,
+  replayed,
+  unreconciledOf,
+} from "./outbound-call-endings.js";
 import { joinedOrMade, owning } from "./outbound-call-join.js";
 import { sendNow } from "./outbound-call-attempt.js";
 
@@ -147,6 +154,8 @@ async function recordedAndSent<TRequest, TResult>(
       attempt: 1,
       attemptOwner: owner,
       step: { nodeId: frame.step.nodeId, visitNumber: frame.step.visitNumber },
+      ttl: options.ttl === Ttl.Forever ? null : options.ttl,
+      timeout: options.timeout,
     });
     if (!isSaved) throw inFlight(run); // another call recorded the same key at the same moment
     told(run, OutboundCallEventOutcome.Recorded, [OutboundCallStatus.Pending, 1]);
@@ -173,7 +182,10 @@ async function settled<TRequest, TResult>(
   if ((await checkedCall(pinned, found)) === OutboundCallLeaseState.LeaseClosed)
     leaseClosed(pinned, found);
   if (found.status === OutboundCallStatus.Completed) return replayed(pinned, found);
-  if (found.status === OutboundCallStatus.Failed) return movedAndSent(pinned, found, false);
+  if (found.status === OutboundCallStatus.Failed) {
+    refuseSettled(pinned, found);
+    return movedAndSent(pinned, found, false);
+  }
   if (read > 1) throw inFlight(pinned);
   return reconciled(pinned, found, readStarted);
 }

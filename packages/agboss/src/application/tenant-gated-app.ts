@@ -136,6 +136,10 @@ const readsOf = (app: AnyTenantApp, need: Need): Partial<AnyTenantApp> => ({
     need(TenantOperation.EraseData, tenantIdOf(selection));
     return app.eraseData(selection, options);
   },
+  settleOutboundCall: async (request) => {
+    need(TenantOperation.SettleOutboundCall, tenantIdOf(request));
+    return app.settleOutboundCall(request);
+  },
   auditLogOf: async (tree) => {
     need(TenantOperation.AuditLogOf, tenantIdOf(tree));
     return app.auditLogOf(tree);

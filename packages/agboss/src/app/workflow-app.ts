@@ -1,6 +1,7 @@
 import type { BuildCommands } from "./build-types.js";
 import type { EraseCommands } from "./erase-types.js";
 import type { HoldCommands } from "./hold-types.js";
+import type { SettleCommands } from "./settle-types.js";
 import type { AnyTenantApp } from "./types.js";
 
 /**
@@ -26,5 +27,6 @@ export type WorkflowApp = Omit<
   | "simulate"
   | keyof HoldCommands<unknown>
   | keyof EraseCommands
+  | keyof SettleCommands<unknown>
   | keyof BuildCommands
 >;

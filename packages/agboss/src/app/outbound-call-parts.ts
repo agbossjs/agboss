@@ -168,6 +168,7 @@ const NOT_STORED_REASONS: readonly OutboundCallResultNotStoredReason[] = [
   "outbound-call.payload-too-large",
   "outbound-call.unmasked",
   "outbound-call.result-unstorable",
+  "outbound-call.settled-without-result",
 ];
 
 /** Why a failure to store a result kept it from being stored: its code, else `result-unstorable`. */

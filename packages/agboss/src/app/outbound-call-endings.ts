@@ -11,6 +11,7 @@ import {
 } from "../infrastructure/outbound-call.repository.js";
 import { replayedFromOf } from "./outbound-call-business.js";
 import {
+  notExecutedError,
   supersededError,
   unreconciledError,
   resultNotStoredError,
@@ -164,6 +165,24 @@ export async function unreconciledOf<TRequest, TResult>(
     reason,
     detail,
     cause,
+  });
+}
+
+/**
+ * `found` was settled as not carried out by an operator (#1843): the step that made it fails with their word,
+ * however often it runs again; another step or execution under the same business key may make the call.
+ */
+export function refuseSettled<TRequest, TResult>(
+  run: CallRun<TRequest, TResult>,
+  found: OutboundCallRecord,
+): void {
+  if (found.settlement === undefined || replayedFromOf(run.key, found) !== undefined) return;
+  const { target, operation } = run.options;
+  throw notExecutedError({
+    call: run.key.name,
+    target,
+    operation,
+    idempotencyKey: run.idempotencyKey,
   });
 }
 
