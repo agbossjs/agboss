@@ -8,6 +8,7 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { ALIASES, COMMANDS, COMMON_OPTIONS, commandName } from "../../src/cli/commands.js";
 import type { CommandSpec, LeafCommandSpec } from "../../src/cli/command-spec.js";
+import { EXIT_CODES } from "../../src/cli/errors.js";
 import { parseCommand } from "../../src/cli/parse.js";
 import type { EnvelopeError } from "../../src/cli/envelope.js";
 import { optionsOf } from "../../src/cli/options.js";
@@ -58,14 +59,17 @@ describe("#1494: every command documents itself", () => {
     }
   });
 
-  it("every leaf has examples, exit codes from the table 0-9, and no duplicate exit code", () => {
+  it("every leaf has examples, exit codes from the one table (`EXIT_CODES`), and no duplicate exit code", () => {
+    const table = new Set([0, ...Object.values(EXIT_CODES)]);
     for (const [name, leaf] of leaves()) {
       expect(leaf.examples.length, name).toBeGreaterThan(0);
       const codes = leaf.exitCodes.map((one) => one.code);
       expect(codes, name).toContain(0);
       expect(new Set(codes).size, name).toBe(codes.length);
-      for (const code of codes)
-        expect(code >= 0 && code <= 9, `${name} ${String(code)}`).toBe(true);
+      expect(
+        codes.filter((code) => !table.has(code)),
+        name,
+      ).toEqual([]);
     }
   });
 
