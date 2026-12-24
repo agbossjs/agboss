@@ -2,8 +2,8 @@ import { defineConfig } from "vitest/config";
 
 /**
  * The tests Stryker runs on the slots of a `@Schedule` (#1615, shard `schedules` of `stryker.config.mjs`): the cron
- * grammar, the slots around daylight-saving changes and the working-calendar filter. Pure functions of an instant:
- * one process, no clock, no store, no pods.
+ * grammar, the slots around daylight-saving changes, the working-calendar filter, what a look decides, and the firing itself
+ * on the stores in memory and on SQLite, under a virtual clock. The random search and the killed processes are left out.
  */
 export default defineConfig({
   test: {
@@ -21,6 +21,12 @@ export default defineConfig({
       "tests/schedules/schedule-rules.test.ts",
       "tests/schedules/schedule-describe.test.ts",
       "tests/schedules/schedule-sync.test.ts",
+      "tests/schedules/schedule-plan.test.ts",
+      "tests/schedules/schedule-plan-search.test.ts",
+      "tests/schedules/schedule-firing.test.ts",
+      "tests/schedules/schedule-reservation.test.ts",
+      "tests/schedules/scheduled-root.test.ts",
+      "tests/schedules/scheduler.test.ts",
       "tests/config/schedule-shelf.test.ts",
       "tests/infrastructure/store-conformance.{in-memory,sqlite}.test.ts",
       "tests/infrastructure/sqlite/sqlite-schedule.test.ts",

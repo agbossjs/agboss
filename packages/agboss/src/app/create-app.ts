@@ -21,7 +21,6 @@ import { pausedRunBook } from "./paused-runs.js";
 import { knows } from "./parts.js";
 import { LiveRuns, runOptionsOf } from "./live-runs.js";
 import { executionLeasesOf } from "./execution-leases.js";
-import { lazyLoad } from "../infrastructure/clock.js";
 import { businessClockOf, leasingOf } from "../infrastructure/contracts.js";
 import { treeMovesOf } from "./tree-moves.js";
 import { contextValuesOf, contextsOutsideExecution } from "../flow/context/runtime-contexts.js";
@@ -34,7 +33,7 @@ import { ApplicationStoppingError } from "../core/errors.js";
 import { orphanEndsOf, type OrphanEnds } from "./orphan-tree.js";
 import { treeToolsOf, treeQuestionAnswersOf, treeMissingInputAnswersOf } from "./child-deps.js";
 import { rootMovesOf, type RootMoves } from "./root-moves.js";
-import { enqueuePartsOf, intakeCallsOf } from "./intake-calls.js";
+import { intakeCallsOf, scheduledCallOf } from "./intake-calls.js";
 import type { ScheduledRoots } from "./scheduled-root.js";
 import { answerPartsOf } from "./answer-parts.js";
 import { setPauseTimeoutOf } from "./pause-timeout.js";
@@ -226,9 +225,6 @@ export async function buildApp(
     ...rootMovesOf({ ...gate, deps, moves, current, policy, cancel: cancelParts }),
     ...timerLooksOf(resends, leasing.repository),
     ...byId,
-    scheduled: async () => {
-      const { scheduledRootsOf } = await lazyLoad(import("./scheduled-root.js"));
-      return scheduledRootsOf({ ...enqueuePartsOf(intake), interrupt: cancelParts });
-    },
+    scheduled: scheduledCallOf(intake, cancelParts),
   };
 }

@@ -6,13 +6,36 @@
 import { describe, expect, it } from "vitest";
 import { everySlots } from "../../src/schedules/interval-slots.js";
 import type { RawSlots } from "../../src/schedules/raw-slots.js";
-import { planMisfire } from "../../src/schedules/misfire-plan.js";
+import { schedulePlanOf } from "../../src/schedules/schedule-plan.js";
 import {
   DEFAULT_MISFIRE_GRACE,
   ScheduleMisfirePolicy,
 } from "../../src/schedules/schedule-policies.js";
+import { ms } from "../../src/units/index.js";
+import { EVERY_MINUTE, PLAN_META, recordOf } from "./support/plan-data.js";
 
 const MINUTE = 60_000;
+
+/** The plan of a row whose next slot is `dueAt`, as the numbers these cases are about. */
+async function planMisfire(input: {
+  readonly slots: RawSlots;
+  readonly dueAt: number;
+  readonly now: number;
+  readonly grace: number;
+  readonly policy: ScheduleMisfirePolicy;
+}): Promise<{ fire?: number; missed: number; next: number | undefined }> {
+  const { slots, dueAt, now, grace, policy } = input;
+  const { fire, skipped, nextFireAt } = await schedulePlanOf({
+    record: recordOf({ nextFireAt: new Date(dueAt) }),
+    meta: { ...PLAN_META, misfireGrace: ms(grace), misfirePolicy: policy },
+    options: { ...EVERY_MINUTE, slots },
+    ...{ now, isActive: false },
+  });
+  return {
+    ...(fire === undefined ? {} : { fire: fire.slotAt }),
+    ...{ missed: skipped.misfire ?? 0, next: nextFireAt },
+  };
+}
 
 describe("#1615 interval slots", () => {
   it("are the multiples of the interval since the epoch, strictly after the instant", () => {
@@ -33,8 +56,8 @@ describe("#1615 misfire plan", () => {
     expect(DEFAULT_MISFIRE_GRACE).toBe(15 * MINUTE);
   });
 
-  it("fires a slot that is due on time, and goes on from the next", () => {
-    const plan = planMisfire({
+  it("fires a slot that is due on time, and goes on from the next", async () => {
+    const plan = await planMisfire({
       ...base,
       dueAt: 10 * MINUTE,
       now: 10 * MINUTE + 5,
@@ -44,11 +67,11 @@ describe("#1615 misfire plan", () => {
     expect(plan).toEqual({ fire: 10 * MINUTE, missed: 0, next: 11 * MINUTE });
   });
 
-  it("fires one run after a 12 hour outage of a 1-minute schedule, never 721", () => {
+  it("fires one run after a 12 hour outage of a 1-minute schedule, never 721", async () => {
     const dueAt = 60 * MINUTE;
     const now = dueAt + 12 * 60 * MINUTE + 20_000;
 
-    const plan = planMisfire({
+    const plan = await planMisfire({
       ...base,
       dueAt,
       now,
@@ -58,11 +81,11 @@ describe("#1615 misfire plan", () => {
     expect(plan).toEqual({ fire: dueAt + 720 * MINUTE, missed: 720, next: dueAt + 721 * MINUTE });
   });
 
-  it("fires none when even the latest missed slot is older than the grace (a half-hourly schedule, 12 h 20 min down)", () => {
+  it("fires none when even the latest missed slot is older than the grace (a half-hourly schedule, 12 h 20 min down)", async () => {
     const dueAt = 30 * MINUTE;
     const now = dueAt + 12 * 60 * MINUTE + 20 * MINUTE;
 
-    const plan = planMisfire({
+    const plan = await planMisfire({
       ...base,
       slots: everySlots(30 * MINUTE),
       dueAt,
@@ -73,11 +96,11 @@ describe("#1615 misfire plan", () => {
     expect(plan).toEqual({ missed: 25, next: dueAt + 12 * 60 * MINUTE + 30 * MINUTE });
   });
 
-  it("fires the latest missed slot when it is within the grace even after a long outage", () => {
+  it("fires the latest missed slot when it is within the grace even after a long outage", async () => {
     const dueAt = 60 * MINUTE;
     const now = dueAt + 12 * 60 * MINUTE + 2 * MINUTE + 20_000; // the latest slot is 2 minutes + 20 s old
 
-    const plan = planMisfire({
+    const plan = await planMisfire({
       ...base,
       dueAt,
       now,
@@ -91,7 +114,7 @@ describe("#1615 misfire plan", () => {
     });
   });
 
-  it("takes the grace inclusively", () => {
+  it("takes the grace inclusively", async () => {
     const at = (age: number) =>
       planMisfire({
         ...base,
@@ -101,16 +124,21 @@ describe("#1615 misfire plan", () => {
         policy: ScheduleMisfirePolicy.FireLatestWithinGrace,
       });
 
-    expect(at(15 * MINUTE).fire).toBe(20 * MINUTE);
-    expect(at(15 * MINUTE + 1).fire).toBeUndefined();
-    expect(at(15 * MINUTE + 1).missed).toBe(1);
+    expect((await at(15 * MINUTE)).fire).toBe(20 * MINUTE);
+    expect((await at(15 * MINUTE + 1)).fire).toBeUndefined();
+    expect((await at(15 * MINUTE + 1)).missed).toBe(1);
   });
 
-  it("CatchUpOne fires the latest missed slot however late, and counts the rest", () => {
+  it("CatchUpOne fires the latest missed slot however late, and counts the rest", async () => {
     const dueAt = 60 * MINUTE;
     const now = dueAt + 5 * 60 * MINUTE + 30_000;
 
-    const plan = planMisfire({ ...base, dueAt, now, policy: ScheduleMisfirePolicy.CatchUpOne });
+    const plan = await planMisfire({
+      ...base,
+      dueAt,
+      now,
+      policy: ScheduleMisfirePolicy.CatchUpOne,
+    });
 
     expect(plan).toEqual({
       fire: dueAt + 5 * 60 * MINUTE,
@@ -119,13 +147,13 @@ describe("#1615 misfire plan", () => {
     });
   });
 
-  it("ends at the last slot of a cadence that has no more", () => {
+  it("ends at the last slot of a cadence that has no more", async () => {
     const finite: RawSlots = {
       next: (after) => (after < 30 * MINUTE ? 30 * MINUTE : undefined),
       within: () => ({ count: 0, latest: undefined }),
     };
 
-    const plan = planMisfire({
+    const plan = await planMisfire({
       slots: finite,
       grace: 30_000,
       dueAt: 30 * MINUTE,
@@ -136,8 +164,8 @@ describe("#1615 misfire plan", () => {
     expect(plan).toEqual({ missed: 1, next: undefined });
   });
 
-  it("counts a slot exactly at now as due", () => {
-    const plan = planMisfire({
+  it("counts a slot exactly at now as due", async () => {
+    const plan = await planMisfire({
       ...base,
       dueAt: 10 * MINUTE,
       now: 12 * MINUTE,

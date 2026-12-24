@@ -29,7 +29,9 @@ function openedAt(end: unknown, at: number): number {
   if (!(end instanceof Date) || Number.isNaN(end.getTime()))
     throw new TypeError("its working calendar answered no valid Date");
   if (end.getTime() <= at)
-    throw new RangeError("its working calendar answered an instant that is not after the one asked");
+    throw new RangeError(
+      "its working calendar answered an instant that is not after the one asked",
+    );
   return end.getTime() - 1;
 }
 

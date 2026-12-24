@@ -19,7 +19,6 @@ export {
 } from "./schedules/schedule-calendar.js";
 export { everySlots } from "./schedules/interval-slots.js";
 export type { RawSlots, SlotSpan } from "./schedules/raw-slots.js";
-export { planMisfire, type MisfireInput, type MisfirePlan } from "./schedules/misfire-plan.js";
 export {
   DEFAULT_CALENDAR_SEARCH_WINDOW,
   DEFAULT_MISFIRE_GRACE,

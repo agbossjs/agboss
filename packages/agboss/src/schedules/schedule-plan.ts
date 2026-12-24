@@ -156,15 +156,24 @@ function chosen(
     : { dropped: isBothThere ? 2 : 1 };
 }
 
+/** The latest slot that came due, while it may still fire, and how many are too late. */
+function latestOf(
+  input: SchedulePlanInput,
+  look: DueLook | undefined,
+): { readonly due: number | undefined; readonly missed: number } {
+  if (look === undefined) return { due: undefined, missed: 0 };
+  const { latest, passed, closed } = look;
+  const due = latest !== undefined && isInTime(input, latest.dueAt) ? latest.slotAt : undefined;
+  return { due, missed: passed - closed - (due === undefined ? 0 : 1) };
+}
+
 /** The plan of a schedule without a reserved fire at `now`. */
 export async function schedulePlanOf(input: SchedulePlanInput): Promise<SchedulePlan> {
   const { record, now } = input;
   const past = await pastPause(input);
   const come = await comeBy(input, past, now);
-  const { look, next } = come;
-  const latest = look?.latest;
-  const due = latest !== undefined && isInTime(input, latest.dueAt) ? latest.slotAt : undefined;
-  const missed = look === undefined ? 0 : look.passed - look.closed - (due === undefined ? 0 : 1);
+  const { next } = come;
+  const { due, missed } = latestOf(input, come.look);
   const isKept = record.resumed === undefined || record.resumed.catchesUp;
   const { dropped, ...choice } = chosen(
     input,
@@ -185,28 +194,34 @@ export async function schedulePlanOf(input: SchedulePlanInput): Promise<Schedule
   };
 }
 
+/** The last slot looked at once the reserved one is settled, and the kept slot that is newer than it. */
+const keptPast = (
+  { lastSlotAt, bufferedSlotAt }: ScheduleRecord,
+  slotAt: number,
+): Pick<SchedulePlan, "lastSlotAt" | "bufferedSlotAt"> => ({
+  lastSlotAt: Math.max(slotAt, lastSlotAt?.getTime() ?? slotAt),
+  bufferedSlotAt: [bufferedSlotAt?.getTime()].find((at) => at !== undefined && at > slotAt),
+});
+
 /** What came of a schedule once its reserved slot is settled: its own next slot, or the first past the settled one. */
 export async function planPastReserved(
   { record, options, meta }: Pick<SchedulePlanInput, "record" | "options" | "meta">,
   slotAt: number,
 ): Promise<SchedulePlan> {
   const nextFireAt = record.nextFireAt?.getTime();
-  const lastSlotAt = Math.max(slotAt, record.lastSlotAt?.getTime() ?? slotAt);
-  const bufferedAt = record.bufferedSlotAt?.getTime();
-  const bufferedSlotAt = bufferedAt === undefined || bufferedAt <= slotAt ? undefined : bufferedAt;
+  const kept = keptPast(record, slotAt);
   const stood =
     nextFireAt === undefined
       ? undefined
       : rawSlotOf(options.slots, nextFireAt, meta.calendarSearchWindow);
   // a buffered slot fires after the schedule has gone on: what is due next stands
   if (nextFireAt === undefined || stood === undefined || stood > slotAt)
-    return { nextFireAt, lastSlotAt, bufferedSlotAt, skipped: {} };
+    return { nextFireAt, ...kept, skipped: {} };
   const next = await nextDueSlot(options, slotAt);
   const between = options.slots.within(stood - 1, slotAt - 1).count;
   return {
     nextFireAt: nextFireAtOf(next),
-    lastSlotAt,
-    bufferedSlotAt,
+    ...kept,
     skipped: added({}, ScheduleSkipReason.Misfire, between),
     ...(isDueSlot(next) ? {} : { dormant: next }),
   };

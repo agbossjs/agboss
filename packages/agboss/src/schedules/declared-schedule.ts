@@ -20,6 +20,8 @@ export interface DeclaredSchedule {
   inputOf(tick: ScheduleTick): Promise<unknown>;
   /** What it says to the store, its next slot counted from `now`. */
   definitionAt(now: Date, time: Pick<EvaluationTime, "run">): Promise<ScheduleDefinition>;
+  /** The same with the next slot of the cadence alone, for when the calendar cannot be asked. */
+  definitionBeforeCalendar(now: Date): ScheduleDefinition;
   /** Whether a row says what this build declares. */
   isAsStored(record: ScheduleRecord): boolean;
 }
@@ -95,6 +97,10 @@ export function declaredScheduleOf(source: DeclaredScheduleSource): DeclaredSche
         now.getTime(),
       );
       const at = nextFireAtOf(next);
+      return { ...row, nextFireAt: at === undefined ? undefined : new Date(at) };
+    },
+    definitionBeforeCalendar(now) {
+      const at = slots.next(now.getTime());
       return { ...row, nextFireAt: at === undefined ? undefined : new Date(at) };
     },
     isAsStored: (record) =>

@@ -7,7 +7,10 @@ import type { ResumeParts } from "./resume.js";
 import { enqueueResumeOf, resumeOf } from "./resume-calls.js";
 import { runIdOf, type TreeControl } from "./tree-control.js";
 import type { EnqueueParts } from "./enqueue-parts.js";
+import type { QueuedInterruptParts } from "./cancel-queued.js";
+import type { ScheduledRoots } from "./scheduled-root.js";
 import type { WorkflowApp } from "./workflow-app.js";
+import { lazyLoad } from "../infrastructure/clock.js";
 
 /** What the calls that take work in are made of: the workflow's deps and its parts of the instance. */
 export interface IntakeParts extends Pick<
@@ -57,3 +60,11 @@ export function intakeCallsOf(
     resume: resumeOf(resuming),
   };
 }
+
+/** The roots the schedules start (#1615), loaded with the first one. */
+export const scheduledCallOf =
+  (intake: Omit<IntakeParts, "resuming">, interrupt: QueuedInterruptParts) =>
+  async (): Promise<ScheduledRoots> => {
+    const { scheduledRootsOf } = await lazyLoad(import("./scheduled-root.js"));
+    return scheduledRootsOf({ ...enqueuePartsOf(intake), interrupt });
+  };

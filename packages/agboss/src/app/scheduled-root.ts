@@ -136,10 +136,7 @@ async function enqueuedScheduled(
   }
 }
 
-async function givenUp(
-  parts: ScheduledRootParts,
-  root: NamedRoot,
-): Promise<"given-up" | "queued"> {
+async function givenUp(parts: ScheduledRootParts, root: NamedRoot): Promise<"given-up" | "queued"> {
   const { tenantId, executionId } = root;
   const tree = { tenantId, rootExecutionId: executionId };
   await writeCancelRequest(parts.cancel, tree, {

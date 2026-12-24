@@ -28,7 +28,6 @@ export const SCHEDULE_DATA_MAP: DataMap = {
     ),
     agboss_schedule_fires: collection(
       Delete,
-      Keep,
       { [Tenant]: "tenant_id", [Root]: "execution_id" },
       {
         [None]: "application_name, schedule_name, slot_at, tenant_id, execution_id, fired_at",

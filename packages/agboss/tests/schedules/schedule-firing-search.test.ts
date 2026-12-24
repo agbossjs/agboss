@@ -1,0 +1,72 @@
+/**
+ * #1615 AC1, AC2: a seeded random search over the crashes and interleavings of a fire. Three workers, their clocks apart, over one
+ * set of stores, in memory and on SQLite; every call on the way of a fire may be refused, lose its answer, land late or stall past its claim;
+ * outages, runs that last, pauses and an erasure in between. One slot starts one execution, no slot vanishes unsaid, a slot
+ * given up never runs, and once the faults end the schedule is alive.
+ *
+ * A failure names its seed. `FIRING_SEARCH_SEED=<seed>` runs that one alone; `FIRING_SEARCH_FROM` and `FIRING_SEARCH_TRIALS`
+ * search another range (per store).
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { testWith } from "../../src/testing/index.js";
+import { drawsOf } from "../app/support/root-queue-search-stores.js";
+import { RecordingLogger, resetLogged } from "../helpers/log.js";
+import { resetRuns, scheduledApplication, scheduleWith } from "./fixtures/firing.application.js";
+import { firingProblemsOf } from "./support/firing-search-problems.js";
+import { FAULTS, reached } from "./support/firing-search-stores.js";
+import { firingTrialOf, policiesOf, workersOf } from "./support/firing-search-trial.js";
+
+beforeEach(() => {
+  resetRuns();
+  resetLogged();
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+const { FIRING_SEARCH_SEED, FIRING_SEARCH_FROM, FIRING_SEARCH_TRIALS } = process.env;
+
+function seeds(): readonly number[] {
+  if (FIRING_SEARCH_SEED !== undefined) return [Number(FIRING_SEARCH_SEED)];
+  const from = Number(FIRING_SEARCH_FROM ?? 1);
+  return Array.from({ length: Number(FIRING_SEARCH_TRIALS ?? 25) }, (_, trial) => from + trial);
+}
+
+for (const storage of ["memory", "sqlite"] as const)
+  describe(`#1615: random crashes and interleavings of a schedule's fires (${storage})`, () => {
+    for (const seed of seeds()) {
+      const draws = drawsOf(seed);
+      const policies = policiesOf(draws);
+      testWith(scheduledApplication(storage, [scheduleWith(policies)], [RecordingLogger]), {
+        instances: workersOf(draws),
+      })(`seed ${String(seed)}`, async ({ apps, clock }) => {
+        const trial = await firingTrialOf(draws, { apps, clock });
+        const [app] = apps;
+        if (app === undefined) throw new Error("a trial runs three instances");
+
+        const problems = await firingProblemsOf(app, trial, policies);
+
+        const story = `\nFIRING_SEARCH_SEED=${String(seed)} (${storage}) ${JSON.stringify(policies)}\n${trial.stores.story.join("\n")}`;
+        expect(problems, problems.length === 0 ? "" : story).toEqual([]);
+      });
+    }
+  });
+
+describe("#1615: what the random search reached", () => {
+  it.skipIf(FIRING_SEARCH_SEED !== undefined)(
+    "every fault of every call of a fire, a lost claim, a slot fired before, one given up, a root queued before",
+    () => {
+      const faults = ["claimDue", "reserveFire", "enqueue", "commitEvaluation"].flatMap((op) =>
+        FAULTS.map((fault) => `${fault} ${op}`),
+      );
+      const outcomes = [
+        "reserveFire: claim-lost",
+        "reserveFire: already-fired",
+        "commitEvaluation: claim-lost",
+        "commitEvaluation: committed, given up",
+        "enqueue: replayed",
+      ];
+      expect([...faults, ...outcomes].filter((one) => !reached.has(one))).toEqual([]);
+    },
+  );
+});
