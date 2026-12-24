@@ -369,6 +369,14 @@ export function anonymisingMap(ring: ActorGuardKeys, tenantId: string, actor: {
 } & RewriteRow): ActorMap;
 
 // @public
+export interface AnsweredRoot {
+    // (undocumented)
+    readonly rootExecutionId: string;
+    // (undocumented)
+    readonly tenantId: string;
+}
+
+// @public
 export interface ApplicationRecord {
     // (undocumented)
     readonly instanceId: string;
@@ -2571,12 +2579,13 @@ export abstract class PausedExecutionRepository extends PausePollRepository {
     abstract reassignByTenantIdAndPauseId(tenantId: string, pauseId: string, replacement: PauseReassignmentChange, at: Date, recipients: PauseRecipients): Promise<PauseRecord | undefined>;
     abstract remindByTenantIdAndPauseId(tenantId: string, pauseId: string, at: Date, recipients: PauseRecipients): Promise<boolean>;
     abstract renewNotice(claim: PauseNoticeClaim, at: Date, claimFor: Milliseconds): Promise<PauseNoticeClaim | undefined>;
-    abstract resolveByTenantIdAndPauseId(tenantId: string, pauseId: string, answer: PauseAnswer, at: Date, recipients: PauseRecipients, seen?: PauseSeen): Promise<PauseRecord | undefined>;
+    abstract resolveByTenantIdAndPauseId(tenantId: string, pauseId: string, answer: PauseAnswer, at: Date, recipients: PauseRecipients, seen?: PauseSeen, isForWorkers?: boolean): Promise<PauseRecord | undefined>;
     abstract retryNotice(claim: PauseNoticeClaim, nextAttemptAt: Date, problem: string): Promise<boolean>;
     abstract save(paused: PausedExecution): Promise<void>;
     abstract setAsideNotices(claim: PauseNoticeClaim, at: Date, problem: string): Promise<boolean>;
     abstract setAsideStaleNoticesBefore(writtenBefore: Date, at: Date, problem: string, limit: number): Promise<readonly SetAsideMailbox[]>;
     abstract shiftForHoldByTenantIdAndPauseId(tenantId: string, pauseId: string, shift: HoldShift): Promise<PauseRecord | undefined>;
+    watchAnswered?(onAnswered: (root: AnsweredRoot) => void, onBroken?: (error: unknown) => void): Promise<ChildExecutionQueueWatch>;
 }
 
 // @public
@@ -4497,6 +4506,8 @@ export interface WrittenTree {
 // src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "isShadowDryRun".
 // src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "items".
 // src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "nextCursor".
+// src/infrastructure/root-wakes.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/root-wakes.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
 // src/infrastructure/sqlite/sqlite-a2a-direct-message.repository.ts - (ae-undocumented) Missing documentation for "store".
 // src/infrastructure/sqlite/sqlite-a2a-direct-message.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/infrastructure/sqlite/sqlite-a2a-direct-message.repository.ts - (ae-undocumented) Missing documentation for "saveIfAbsent".
