@@ -403,7 +403,7 @@ describe("#1843: a call settled outside its lease is sealed as any other", () =>
     const found = await other.findByTenantIdAndIdempotencyKey(it.key.tenantId, it.idempotencyKey);
     expect(found).toMatchObject(marked);
     expect(found?.request).toMatch(/^<unreadable: /u);
-    const stale = await other.pendingSince(new Date(8_640_000_000_000_000));
+    const stale = await other.pendingSince(new Date("2999-01-01T00:00:00.000Z"));
     expect(stale).toMatchObject({ count: 1, oldest: marked });
     expect(await it.settle(EXECUTED, other)).toBe(true);
     expect(it.rows()[0]?.status).toBe(OutboundCallStatus.Completed);
@@ -411,7 +411,7 @@ describe("#1843: a call settled outside its lease is sealed as any other", () =>
 
   it("the look at the pending calls opens the oldest, and names none when there is none", async () => {
     const { calls, settle } = await pending();
-    const later = new Date(8_640_000_000_000_000);
+    const later = new Date("2999-01-01T00:00:00.000Z");
 
     expect(await calls.pendingSince(later)).toMatchObject({
       count: 1,
