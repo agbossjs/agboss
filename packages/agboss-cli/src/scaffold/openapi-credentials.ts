@@ -57,30 +57,38 @@ export function authLines(auth: AuthModel): readonly string[] {
 }
 
 const HELPERS = `
-/** \`text\` as JSON writers write it: most as it is, some with \`\\/\` for a slash or with ASCII alone. */
-const inJson = (text: string): readonly string[] => {
-  const json = JSON.stringify(text).slice(1, -1);
-  const ascii = Array.from({ length: json.length }, (_, at) => json.charCodeAt(at))
-    .map((unit) =>
-      unit < 127 ? String.fromCharCode(unit) : \`\\\\u\${unit.toString(16).padStart(4, "0")}\`,
-    )
-    .join("");
-  return [json, ascii].flatMap((one) => [one, one.replaceAll("/", "\\\\/")]);
-};
+/** The backslashes before one sign, however many strings deep; bounded, so that an answer full of them costs no time. */
+const ESCAPED = "\\\\\\\\{1,16}";
 
-/** \`text\` without the credentials of the call, as they are, in a URL, in JSON or in JSON within JSON: an API may answer with the request it refused. */
+/** \`text\` as a pattern that finds it as it is and in JSON, where a writer may put any sign as a code (\`u002B\`) or behind a backslash. */
+const written = (text: string): string =>
+  (text.match(/\\\\+|[^\\\\]/gu) ?? [])
+    .map((sign) => {
+      const codes = sign
+        .split("")
+        .map((unit) => \`\${ESCAPED}u\${unit.charCodeAt(0).toString(16).padStart(4, "0")}\`)
+        .join("");
+      const bounds = [sign.length, 16 * sign.length].join();
+      if (sign.startsWith("\\\\")) return \`(?:\\\\\\\\{\${bounds}}|\${codes})\`;
+      const letter = /^\\\\([bfnrt])$/u.exec(JSON.stringify(sign).slice(1, -1))?.[1];
+      const plain = sign.replace(/[$()*+.?[\\]^{|}/]/u, "\\\\$&");
+      const forms = [\`(?:\${ESCAPED})?\${plain}\`, codes];
+      if (letter !== undefined) forms.push(ESCAPED + letter);
+      return \`(?:\${forms.join("|")})\`;
+    })
+    .join("");
+
+/** \`text\` without the credentials of the call, as they are, in a URL or in JSON: an API may answer with the request it refused. */
 const withoutCredentials = (text: string, credentials: readonly string[]): string => {
   const forms = credentials
     .filter((one) => one !== "")
     .flatMap((one) => [
       one,
-      ...inJson(one),
-      ...inJson(one).flatMap(inJson),
       encodeURIComponent(one),
       new URLSearchParams([["", one]]).toString().slice(1),
     ])
     .sort((a, b) => b.length - a.length)
-    .map((form) => form.replace(/[$()*+.?[\\\\\\]^{|}]/gu, "\\\\$&"));
+    .map(written);
   return forms.length === 0
     ? text
     : text.replace(new RegExp(forms.join("|"), "giu"), "[credential]");

@@ -130,6 +130,15 @@ const forms = [
   btoa(`user:${KEY}`),
 ];
 
+/** `json` with each unit of the signs `which` finds written as a code. */
+const codes = (json: string, which: RegExp, hexOf = (hex: string) => hex): string =>
+  json.replace(which, (sign) =>
+    sign
+      .split("")
+      .map((unit) => `\\u${hexOf(unit.charCodeAt(0).toString(16).padStart(4, "0"))}`)
+      .join(""),
+  );
+
 describe("the error of a refused call holds no credential", () => {
   it.each([...Object.keys(schemes), "token"])("%s", async (scheme) => {
     const quotes: readonly ((url: string, init: Sent) => string)[] = [
@@ -150,10 +159,16 @@ describe("the error of a refused call holds no credential", () => {
 
   it.each([
     ["PHP, which escapes a slash", (json: string) => json.replaceAll("/", "\\/")],
+    ["a writer of ASCII alone", (json: string) => codes(json, /[^ -~]/gu)],
     [
-      "a writer of ASCII alone",
+      ".NET, which writes more signs as codes",
       (json: string) =>
-        json.replace(/[^ -~]/gu, (one) => `\\u${one.charCodeAt(0).toString(16).padStart(4, "0")}`),
+        codes(json.replaceAll('\\"', "\\u0022"), /[^ -~]|[+&<>'`]/gu, (hex) => hex.toUpperCase()),
+    ],
+    ["Go, which writes the signs of HTML as codes", (json: string) => codes(json, /[&<>]/gu)],
+    [
+      "Go's JSON within its JSON",
+      (json: string) => codes(JSON.stringify(codes(json, /[&<>]/gu)), /[&<>]/gu),
     ],
     ["JSON within JSON", (json: string) => JSON.stringify({ request: json })],
     [
@@ -164,10 +179,20 @@ describe("the error of a refused call holds no credential", () => {
     const message = await refusalOf(
       "inHeader",
       (__, { headers }) => written(JSON.stringify(headers)),
-      'k/é"\\y',
+      `k/é"\\y+&<>'🔑=`,
     );
 
     expect(message).toMatch(/x-api-key\\*":\\*"\[credential\]\\*"/u);
+  });
+
+  it("an answer of nothing but backslashes is read in no time, also for a key with some", async () => {
+    const run = "\\".repeat(200_000);
+    const started = performance.now();
+
+    const message = await refusalOf("inHeader", () => run, `k${"\\".repeat(12)}y`);
+
+    expect(message).toContain("\\\\");
+    expect(performance.now() - started).toBeLessThan(5000);
   });
 
   it("a token answer that is no JSON is not quoted", async () => {
