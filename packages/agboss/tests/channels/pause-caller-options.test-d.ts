@@ -48,6 +48,8 @@ describe("#946: app.reassignPause takes PauseCallerOptions too", () => {
       readonly target: string;
       readonly channel?: string;
       readonly assignees?: readonly string[];
+      readonly assigneeGroups?: readonly string[];
+      readonly assigneeOrgId?: string;
       readonly expiresAt?: Date;
     }>();
   });

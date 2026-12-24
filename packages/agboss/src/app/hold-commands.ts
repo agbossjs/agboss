@@ -104,6 +104,26 @@ const tenantOf = (
   selection: HeldSelection & { readonly tenantId?: string; readonly allTenants?: true },
 ) => (selection.allTenants === true ? undefined : (selection.tenantId ?? "default"));
 
+/** Whether a held tree is what every given field of the selection names: a filter next to an id narrows it. */
+const matchesOf =
+  ({ executionId, reason, heldByBuildId }: ListHeldQuery) =>
+  ({ rootExecutionId, hold }: HeldTree): boolean =>
+    (executionId === undefined || rootExecutionId === executionId) &&
+    (reason === undefined || hold.reason === reason) &&
+    (heldByBuildId === undefined || hold.heldByBuildId === heldByBuildId);
+
+/** The held trees of the one thread or the one execution a selection names in a tenant; `undefined` when it names neither. */
+async function namedTrees(
+  surface: HoldSurface,
+  selection: ListHeldQuery,
+  tenantId: string,
+): Promise<readonly HeldTree[] | undefined> {
+  if (selection.threadId !== undefined) return heldOfThread(surface, tenantId, selection.threadId);
+  if (selection.executionId === undefined) return undefined;
+  const one = await heldOf(surface, tenantId, selection.executionId);
+  return one === undefined ? [] : [one];
+}
+
 /** One page of the held trees the selection matches. */
 export async function selectedPage(
   surface: HoldSurface,
@@ -111,12 +131,9 @@ export async function selectedPage(
   limit: number,
 ): Promise<{ readonly trees: readonly HeldTree[]; readonly next?: string | undefined }> {
   const tenantId = tenantOf(selection);
-  if (selection.executionId !== undefined && tenantId !== undefined) {
-    const one = await heldOf(surface, tenantId, selection.executionId);
-    return { trees: one === undefined ? [] : [one] };
-  }
-  if (selection.threadId !== undefined && tenantId !== undefined)
-    return { trees: await heldOfThread(surface, tenantId, selection.threadId) };
+  const matches = matchesOf(selection);
+  const named = tenantId === undefined ? undefined : await namedTrees(surface, selection, tenantId);
+  if (named !== undefined) return { trees: named.filter(matches) };
   // a selection by thread needs the tenant its records are in; one by execution is a filter of the listing
   if (selection.threadId !== undefined)
     throw new HeldArgumentError("a thread is selected within one tenant, not with allTenants");
@@ -127,10 +144,7 @@ export async function selectedPage(
     ...(selection.reason === undefined ? {} : { reason: selection.reason }),
     ...(selection.heldByBuildId === undefined ? {} : { heldByBuildId: selection.heldByBuildId }),
   });
-  const trees = page.items.filter(
-    (one) => selection.executionId === undefined || one.rootExecutionId === selection.executionId,
-  );
-  return { trees, next: page.next };
+  return { trees: page.items.filter(matches), next: page.next };
 }
 
 /** `app.listHeld`: the held executions a page at a time, by reason and build. */

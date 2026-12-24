@@ -319,6 +319,39 @@ describe("#633: a recovery's take", () => {
     );
   });
 
+  it("#1614: an answer it takes from a tree nobody held is what was asked of it: no warning", async () => {
+    const { moves, warn } = partsOf();
+    mocks.recoveryPassOf.mockResolvedValue({
+      pass: () => Promise.resolve(),
+      resume: { pauseIds: [], decisions: [], actors: [], reasons: [] },
+    });
+
+    expect(await moves.recovered(INTERRUPTED, call)).toMatchObject({
+      status: ExecutionStatus.Finished,
+    });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("#1614: an answer it takes from a holder whose lease ran out is a recovery: warned", async () => {
+    const { moves, warn, leases } = partsOf();
+    leases.tryHold.mockImplementation(((_tree: unknown, take: unknown) => {
+      (take as { onTaken: (at: unknown) => void }).onTaken({ token: 6, previousToken: 5 });
+      return Promise.resolve(leaseOf());
+    }) as never);
+    mocks.recoveryPassOf.mockResolvedValue({
+      pass: () => Promise.resolve(),
+      resume: { pauseIds: [], decisions: [], actors: [], reasons: [] },
+    });
+
+    await moves.recovered(INTERRUPTED, call);
+
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      "execution.recovered",
+      "execution root-1 is recovered: it continues from its last checkpoint",
+      { executionId: ROOT, tenantId: "acme" },
+    );
+  });
+
   it("#1611: the pass is given why it took the lease, its token and the one it took over from", async () => {
     const { moves, leases } = partsOf();
     leases.tryHold.mockImplementation(((_tree: unknown, take: unknown) => {

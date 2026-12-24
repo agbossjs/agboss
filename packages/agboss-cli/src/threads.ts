@@ -15,7 +15,8 @@ import {
 import { usageError } from "./cli/errors.js";
 import { actorOf, assertConfirmed, idArgument, tenantOf } from "./cli/operator-options.js";
 import { checkedKeyOption } from "./cli/run-context.js";
-import { openLocalOperatorSurface } from "./operator/local-surface.js";
+import { openOperatorSurface } from "./operator/open-surface.js";
+import { isRemote } from "./operator/remote-options.js";
 import type { OperatorSurface } from "./operator/operator-surface.js";
 import { operatorErrorOf } from "./operator/refusals.js";
 
@@ -31,6 +32,25 @@ const MODE_BY_TEXT = new Map<string, InterruptMode>(
   Object.values(InterruptMode).map((one) => [one, one]),
 );
 
+/** `--any-owner` is an audited operator's: it needs one, and names no owner. */
+function checkAnyOwner(
+  command: string,
+  { isNamed, hasOwner }: { readonly isNamed: boolean; readonly hasOwner: boolean },
+): void {
+  if (!isNamed)
+    throw usageError(
+      command,
+      "usage.option-value",
+      "option --any-owner needs --actor <id>: name the operator",
+    );
+  if (hasOwner)
+    throw usageError(
+      command,
+      "usage.option-value",
+      "pass --owner <ownerId> or --any-owner, not both",
+    );
+}
+
 /** What every call carries: the thread's tenant, and who asks — an owner, or an audited operator. */
 function callerOf(context: CommandContext, command: string) {
   const tenantId = tenantOf(context, command);
@@ -38,18 +58,12 @@ function callerOf(context: CommandContext, command: string) {
   const actor = actorOf(context, command);
   const anyOwner = flagOption(context.values, "any-owner");
   // refused here, before the application starts, as the application refuses it before any store is read
-  if (anyOwner && actor === undefined)
-    throw usageError(
-      command,
-      "usage.option-value",
-      "option --any-owner needs --actor <id>: name the operator",
-    );
-  if (anyOwner && owner !== undefined)
-    throw usageError(
-      command,
-      "usage.option-value",
-      "pass --owner <ownerId> or --any-owner, not both",
-    );
+  // remotely the operator is the token's: --actor is only what the user expects to be
+  if (anyOwner)
+    checkAnyOwner(command, {
+      isNamed: actor !== undefined || isRemote(context),
+      hasOwner: owner !== undefined,
+    });
   const reason = textOption(context.values, "reason");
   return {
     ...(tenantId === undefined ? {} : { tenantId }),
@@ -170,7 +184,7 @@ export const handle: CommandHandler = async (context) => {
     );
   const threadId = idArgument(context, `${COMMAND} ${name}`, "threadId");
   const plan = verb(context);
-  const surface = await openLocalOperatorSurface(context, { registersBuild: plan.registersBuild });
+  const surface = await openOperatorSurface(context, { registersBuild: plan.registersBuild });
   try {
     return await plan.run(surface, threadId);
   } catch (error) {

@@ -177,11 +177,14 @@ export function checkChannels(
   modules: readonly ProviderModule[],
   options: ComponentOptions,
   isStandalone: boolean,
+  /** What else of the workflow's channels is wrong: reported with the rest. */
+  others: readonly RuleViolation[] = [],
 ): void {
   const uses = channelUsesOf([workflow]);
   const violations = [
     ...channelRuleViolations(uses, modules, options),
     ...(isStandalone ? sharedInterpreterViolations(uses) : []),
+    ...others,
   ];
   if (violations.length > 0) throw new ConfigError.GraphRules({ violations });
 }

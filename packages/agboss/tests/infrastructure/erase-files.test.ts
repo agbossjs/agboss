@@ -119,10 +119,35 @@ describe.each([
   const has = async (store: FileRepository, tenantId: string, fileId: string) =>
     (await store.findMetadata({ tenantId, fileId })) !== undefined;
 
+  it("#1689: it holds a tree's data while a file is owned by one of its executions, of its own tenant only", async () => {
+    const store = (await seeded()) as FileRepository & {
+      holdsDataOf(tree: {
+        tenantId: string;
+        rootExecutionId: string;
+        executionIds: readonly string[];
+      }): Promise<boolean>;
+    };
+    const tree = (tenantId: string, rootExecutionId: string, executionIds: string[] = []) => ({
+      tenantId,
+      rootExecutionId,
+      executionIds,
+    });
+
+    expect(await store.holdsDataOf(tree("acme", "run-1"))).toBe(true);
+    expect(await store.holdsDataOf(tree("acme", "root-x", ["run-2"]))).toBe(true);
+    expect(await store.holdsDataOf(tree("acme", "root-x", ["run-9"]))).toBe(false);
+    expect(await store.holdsDataOf(tree("initech", "run-1"))).toBe(false);
+  });
+
   it("an owner's trees' files go, no other owner's, no other tenant's", async () => {
     const store = await seeded();
     const done = await store.eraseData(target(owner("u-1"), ["run-1"]));
-    expect(done.erased).toStrictEqual({ files: 2 });
+    expect(done).toStrictEqual({
+      erased: { files: 2 },
+      tombstoned: {},
+      cleared: {},
+      notSelected: [],
+    });
     expect(await has(store, "acme", "f-1")).toBe(false);
     expect(await has(store, "acme", "f-2")).toBe(false);
     expect(await has(store, "acme", "f-3")).toBe(true);

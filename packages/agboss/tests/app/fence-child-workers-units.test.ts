@@ -684,6 +684,27 @@ describe("#1366: a running child's reclaim", () => {
     expect(s.queue.claimFirstByStatusQueuedOrderByDepthDesc).toHaveBeenCalledTimes(claimsBefore);
   });
 
+  it("#1609: a queue that fails to put the claim back: the lease taken goes back and a warning says it, no rejection is left", async () => {
+    const held = lease();
+    const s = setup({ held: [held] });
+    s.queue.findByTenantIdAndExecutionId.mockResolvedValue(running);
+    s.queue.saveIfAbsent.mockRejectedValue(new Error("the queue is down"));
+    s.start();
+    await until(() => s.sleeps.length === 1);
+
+    remoteChildSignals.running(running);
+    await until(() => s.log.warn.mock.calls.length > 0);
+
+    expect(held.release).toHaveBeenCalledTimes(1);
+    expect(s.log.warn.mock.calls).toEqual([
+      [
+        "child-queue.failed",
+        `the running child ${running.executionId} could not be reclaimed: Error: the queue is down`,
+        { executionId: running.executionId, tenantId: "acme" },
+      ],
+    ]);
+  });
+
   it("a lease kept for a look that did not start the child is given back after the look", async () => {
     const held = lease();
     const s = setup({ held: [held] });

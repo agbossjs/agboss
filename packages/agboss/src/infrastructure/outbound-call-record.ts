@@ -94,6 +94,8 @@ export interface OutboundCallLease {
   readonly tenantId: string;
   readonly leaseExecutionId: string;
   readonly token: number;
+  /** The lease's holder when the caller names one (#1689): the lease at `token` of another holder is not this one. */
+  readonly holderInstanceId?: string | undefined;
 }
 
 /** An intent's state as a caller read it: what `markPending` compares before it moves it. */

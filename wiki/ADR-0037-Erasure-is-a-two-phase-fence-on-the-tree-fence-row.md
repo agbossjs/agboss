@@ -26,7 +26,8 @@ it from the start, and the schema is not reshaped twice.
    A2A and MCP starts for the selector; every live tree in scope gets `cancel_requested_at`, its pauses are
    withdrawn and open undos run within `undoDrainTimeout` (fail closed by default; `abandonUndo: true` proceeds
    and reports them). Phase 2 commits `erased_at` on each tree's row in a standalone single-row transaction
-   touching `agboss_tree_fences` only, and only then erases by the data map.
+   touching `agboss_tree_fences` only, and only then erases by the data map. A tree that cannot be marked fails the request before any
+   store erases, `abandonUndo` included (`erasure.trees-failed`).
 4. **After `erased_at`, the fence refuses every payload write for the tree**, including `isCompensation` writes,
    `OutboundCallRepository.markCompleted` / `markFailed`, `A2ADirectMessageRepository.markCompleted`, the
    direct transactional `PostgresCheckpointSaver` (it reads `erased_at FOR SHARE` in the same transaction as

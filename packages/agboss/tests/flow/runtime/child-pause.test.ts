@@ -24,7 +24,7 @@ import {
 
 const test = testWith(ChildrenApplication);
 const who = { tenant: { tenantId: "acme", plan: "pro" }, execution: { userId: "u1" } };
-const approve = { approved: true, by: "dana" };
+const approve = { approved: true };
 /** The answer to the one pause a paused execution lists (a thread owner's: its id is listed). */
 const answerOf = (paused: { readonly pending: readonly { readonly pauseId?: string }[] }) => ({
   pauseId: paused.pending[0]?.pauseId ?? "",

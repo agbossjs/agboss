@@ -1,3 +1,4 @@
+import { assignmentOf } from "../channels/pause-assignment.js";
 import { z } from "zod";
 import { parseTraceparent } from "../tracing/w3c-trace-context.js";
 import { CostSource } from "../finops/usage.js";
@@ -123,6 +124,8 @@ export const StoredPause = z
       .optional(),
     // #946: who a reassigned pause is for, the pause it replaced, the pause that replaced it
     assignees: z.array(z.string()).min(1).optional(),
+    assigneeGroups: z.array(z.string()).min(1).optional(),
+    assigneeOrgId: z.string().optional(),
     assignee: z.never().optional(),
     externalRef: z.string().optional(),
     trail: z.array(StoredTrailEntry).min(1),
@@ -147,6 +150,8 @@ export const StoredPause = z
       itemIndex,
       toolCall,
       assignees,
+      assigneeGroups,
+      assigneeOrgId,
       externalRef,
       channel,
       traceparent,
@@ -168,7 +173,7 @@ export const StoredPause = z
       ...(linked === undefined ? {} : { traceparent: linked }),
       ...(channel === undefined ? {} : { channel }),
       ...(toolCall === undefined ? {} : { toolCall }),
-      ...(assignees === undefined ? {} : { assignees }),
+      ...assignmentOf({ assignees, assigneeGroups, assigneeOrgId }),
       ...(externalRef === undefined ? {} : { externalRef }),
       ...(branchKeys === undefined ? {} : { branchKeys }),
     };

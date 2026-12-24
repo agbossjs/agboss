@@ -22,6 +22,8 @@ const StoredNotice = z.object({
   changeReason: z.string().optional(),
   previousAssignees: z.array(z.string()).optional(),
   assignees: z.array(z.string()).optional(),
+  previousAssigneeGroups: z.array(z.string()).optional(),
+  assigneeGroups: z.array(z.string()).optional(),
   previousTarget: z.string().optional(),
   previousChannel: z.string().optional(),
   previousExternalRef: z.string().optional(),

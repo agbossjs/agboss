@@ -1,0 +1,110 @@
+import { expect } from "vitest";
+import type { ExecutionLeaseRepository } from "../../infrastructure/execution-lease.repository.js";
+import { TreeGone } from "../../infrastructure/tree-gone.js";
+import { days } from "../../units/index.js";
+import type { ContractCase } from "./define.js";
+import {
+  TENANT,
+  collect,
+  endedTree,
+  leasesSwept,
+  rootsOf,
+  type Instances,
+} from "./execution-lease-fence-gc.cases.js";
+
+/**
+ * What bounds the two sweeps of ended trees (#1689 re-review): the lease sweep removes no more than it was asked for and, cut
+ * short by its budget, goes on behind the trees it kept; a store that fails while it is asked leaves no mark. And what a store
+ * outside the lease store's transaction reads of those marks (`treeGoneOf`).
+ */
+
+/** Four ended trees, their leases released in this order. */
+async function endedInOrder({ first, clock }: Instances): Promise<void> {
+  for (const root of ["kept-1", "kept-2", "kept-3", "over"]) {
+    await endedTree(first, root);
+    await clock.advance(days(1));
+  }
+}
+
+const goneOf = (store: ExecutionLeaseRepository, executionId: string) =>
+  store.treeGoneOf({ tenantId: TENANT, executionId });
+
+export const LEASE_ENDED_TREE_BOUND_CASES: readonly ContractCase<ExecutionLeaseRepository>[] = [
+  {
+    name: "#1689: the lease sweep removes at most `limit` leases an ask, the rest at the next ones",
+    run: async (instances: Instances): Promise<void> => {
+      const { clock, second } = instances;
+      await endedInOrder(instances);
+      const ask = () =>
+        second.deleteEndedTreeMetadataBefore(clock.now(), 3, () => Promise.resolve(true));
+
+      const firstAsk = await ask();
+      const nextAsk = await ask();
+
+      expect(firstAsk).toHaveLength(3);
+      expect(rootsOf([...firstAsk, ...nextAsk])).toEqual(["kept-1", "kept-2", "kept-3", "over"]);
+    },
+  },
+  {
+    name: "#1689: a lease sweep whose budget is over goes on behind the trees it kept at the next ask — they never starve the ones after them",
+    run: async (instances: Instances): Promise<void> => {
+      const { clock, second } = instances;
+      await endedInOrder(instances);
+      const gone: string[] = [];
+
+      // each ask decides one candidate at least, so four reach the last one
+      for (let ask = 0; ask < 4; ask += 1)
+        gone.push(
+          ...rootsOf(
+            await second.deleteEndedTreeMetadataBefore(
+              clock.now(),
+              10,
+              (tree) => Promise.resolve(tree.rootExecutionId === "over"),
+              () => true,
+            ),
+          ),
+        );
+
+      expect(gone).toEqual(["over"]);
+    },
+  },
+  {
+    name: "#1689: a store that fails while it is asked fails the ask and leaves no mark: the row stays, the tree's writes are taken again",
+    run: async (instances: Instances): Promise<void> => {
+      const { clock, first, second } = instances;
+      await endedTree(first, "probe-fails");
+      await leasesSwept(instances);
+
+      await expect(
+        collect(second, clock.now(), 10, () => Promise.reject(new Error("a store failed"))),
+      ).rejects.toThrow("a store failed");
+
+      expect(await goneOf(first, "probe-fails")).toBeUndefined();
+      expect(rootsOf(await collect(first, clock.now(), 10, () => Promise.resolve(false)))).toEqual([
+        "probe-fails",
+      ]);
+    },
+  },
+  {
+    name: "#1689 treeGoneOf: a tree is said to be collecting while the stores are asked, collected once its row went — by any id of the tree — and neither when a store holds it",
+    run: async (instances: Instances): Promise<void> => {
+      const { clock, first, second } = instances;
+      await endedTree(first, "goes");
+      await endedTree(first, "stays");
+      await leasesSwept(instances);
+      expect(await goneOf(first, "goes")).toBeUndefined();
+      const during: unknown[] = [];
+
+      await collect(second, clock.now(), 10, async ({ rootExecutionId }) => {
+        during.push(await goneOf(first, `${rootExecutionId}/child`));
+        return rootExecutionId === "stays";
+      });
+
+      expect(during).toEqual([TreeGone.Collecting, TreeGone.Collecting]);
+      expect(await goneOf(first, "goes")).toBe(TreeGone.Collected);
+      expect(await goneOf(first, "goes/child")).toBe(TreeGone.Collected);
+      expect(await goneOf(first, "stays")).toBeUndefined();
+      expect(await first.treeGoneOf({ tenantId: "other", executionId: "goes" })).toBeUndefined();
+    },
+  },
+];
