@@ -23,7 +23,7 @@ import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
 import { eligibleRootSql, rootOf, unreadRootSql } from "./sqlite-root-queue-rows.js";
 import { releasedKey, savedRoot } from "./sqlite-root-queue-save.js";
 import { codecBlockedOf, countsOf, runningPageOf } from "./sqlite-root-queue-reads.js";
-import { openOfThread, withdrawnRoot } from "./sqlite-root-queue-withdraw.js";
+import { openOfThread, unpinnedOfExperiment, withdrawnRoot } from "./sqlite-root-queue-withdraw.js";
 
 /**
  * `RootExecutionQueueRepository` on the application's SQLite file (#1614): one row per accepted root. A claim reads the
@@ -168,23 +168,7 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
   }
 
   releasePinnedBuildForExperiment(experimentId: string): Promise<number> {
-    const { database } = this.connection;
-    return Promise.resolve(
-      this.connection.transaction(() => {
-        const queued = [experimentId, ExecutionRecordStatus.Queued] as const;
-        const shadows = database
-          .prepare(
-            "DELETE FROM root_execution_queue WHERE experiment_id = ? AND status = ? AND is_shadow_dry_run = 1",
-          )
-          .run(...queued).changes;
-        const pinned = database
-          .prepare(
-            "UPDATE root_execution_queue SET target_build_id = NULL WHERE experiment_id = ? AND status = ?",
-          )
-          .run(...queued).changes;
-        return Number(shadows) + Number(pinned);
-      }),
-    );
+    return Promise.resolve(unpinnedOfExperiment(this.connection, experimentId));
   }
 
   findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage> {

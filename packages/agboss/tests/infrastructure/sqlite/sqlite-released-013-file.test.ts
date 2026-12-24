@@ -11,7 +11,7 @@ import { SQLITE_SCHEMA_VERSION } from "../../../src/infrastructure/sqlite/sqlite
 import { SqliteDriver } from "../../../src/storage/drivers.js";
 import { assembledStorageOf } from "../../../src/storage/storage-assembly.js";
 import { inspectedDatabaseOf, migratedDatabaseOf } from "../../../src/storage/storage-migrate.js";
-import { migrateTurnDatabase } from "../../../src/turns/schema.js";
+import { migrateTurnDatabase } from "../../../src/turns/index.js";
 import { days } from "../../../src/units/index.js";
 import { connectionTo, temporarySqlitePath } from "../contracts/store-kinds.js";
 

@@ -4,7 +4,7 @@ import {
   type MigrationStepInfo,
   type SchemaRolloutState,
 } from "./storage-driver.js";
-import { hasPendingTurnMigration } from "../turns/schema.js";
+import { hasPendingTurnMigration } from "../turns/index.js";
 import { hasWholeBaseline } from "../infrastructure/sqlite/sqlite-baseline-schema.js";
 import {
   holdsAgbossTables,
