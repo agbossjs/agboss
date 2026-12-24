@@ -4,6 +4,8 @@
  */
 import { connect, type Socket } from "node:net";
 import type { ServerResponse } from "node:http";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { afterEach, describe, expect, it } from "vitest";
 import { serveAppHttp } from "../../src/http/app-http-server.js";
 import type { RunningAppHttpServer, ServeAppHttpOptions } from "../../src/http/app-http-types.js";
@@ -30,16 +32,12 @@ async function until(done: () => boolean): Promise<void> {
   while (!done()) await turn();
 }
 
-/** The chunks of a stream, each given when the last was taken. */
-async function streamed(res: ServerResponse): Promise<void> {
-  const chunk = "z".repeat(SIZE / 24);
-  for (let i = 0; i < 24; i++)
-    if (!res.write(chunk))
-      await new Promise<void>((resolve) => {
-        res.once("drain", resolve).once("close", resolve);
-      });
-  res.end();
-}
+/** An answer in 24 chunks, each given when the last was taken; the client may go away meanwhile. */
+const streamed = (res: ServerResponse): Promise<void> =>
+  pipeline(
+    Readable.from(Array.from({ length: 24 }, () => Buffer.alloc(SIZE / 24, "z"))),
+    res,
+  ).catch(() => undefined);
 
 async function serve() {
   let given = 0;
@@ -93,7 +91,16 @@ async function serve() {
   };
   const server = await serveAppHttp(fake.app, options);
   running.push(server);
-  return { fake, server, work: { resolve: () => { work.resolve(undefined); } }, given: () => given };
+  return {
+    fake,
+    server,
+    work: {
+      resolve: () => {
+        work.resolve(undefined);
+      },
+    },
+    given: () => given,
+  };
 }
 
 const requestTo = (path: string): string =>
@@ -117,13 +124,19 @@ async function lazyClient(server: RunningAppHttpServer, first: string) {
   socket.write(first);
   return {
     socket,
-    read: async (): Promise<{ readonly bytes: number; readonly heads: number; readonly closes: number }> => {
+    read: async (): Promise<{
+      readonly bytes: number;
+      readonly heads: number;
+      readonly closes: number;
+    }> => {
       let heads = 0;
       let closes = 0;
       socket.on("data", (chunk: Buffer) => {
         const text = head + chunk.toString("latin1");
         heads += text.split("HTTP/1.1 200").length - 1;
-        closes += (chunk.length < 65_536 ? chunk.toString("latin1").split("Connection: close").length : 1) - 1;
+        closes +=
+          (chunk.length < 65_536 ? chunk.toString("latin1").split("Connection: close").length : 1) -
+          1;
         head = text.slice(-11);
         bytes += chunk.length;
       });
