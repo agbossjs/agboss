@@ -160,6 +160,7 @@ export function fakeApp(): FakeApp {
     "cancelErasure",
     "activateBuild",
   ];
+  const reflectionReads = ["summarize", "detectHotspots", "listAnomalies", "getSample"];
   const history = {
     query: (query: unknown) => {
       calls.push({ method: "history.query", args: [query] });
@@ -175,12 +176,14 @@ export function fakeApp(): FakeApp {
       return token === ExecutionHistoryRepository ? history : undefined;
     },
   };
-  for (const method of methods)
-    app[method] = vi.fn((...args: unknown[]) => {
+  const recorded = (method: string) =>
+    vi.fn((...args: unknown[]) => {
       calls.push({ method, args });
       const outcome = outcomes.has(method) ? outcomes.get(method) : { method };
       return outcome instanceof Error ? Promise.reject(outcome) : Promise.resolve(outcome);
     });
+  for (const method of methods) app[method] = recorded(method);
+  app.reflection = Object.fromEntries(reflectionReads.map((name) => [name, recorded(name)]));
   return {
     app: app as never,
     calls,

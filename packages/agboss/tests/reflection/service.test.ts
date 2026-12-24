@@ -22,6 +22,24 @@ function world() {
 }
 
 describe("ReflectionService.summarize (#1664)", () => {
+  it("adds up every tenant's runs only when asked for allTenants, and refuses a request that names neither or both", async () => {
+    const { recorder, service } = world();
+    await recordNow(recorder, runOf([visit("a", 1)]));
+    await recordNow(recorder, runOf([visit("a", 1)], { executionId: "r2", tenantId: "globex" }));
+
+    expect((await service.summarize({ allTenants: true })).totals.totalRuns).toBe(2);
+    expect((await service.summarize({ tenantId: "acme" })).totals.totalRuns).toBe(1);
+    for (const request of [{}, { allTenants: false }, { allTenants: "yes" }])
+      await expect(
+        service.summarize(asFixture<ReflectionSummaryRequest>(request)),
+      ).rejects.toMatchObject({ code: "validation.tenant-required" });
+    await expect(
+      service.summarize(
+        asFixture<ReflectionSummaryRequest>({ allTenants: true, tenantId: "acme" }),
+      ),
+    ).rejects.toBeInstanceOf(TypeError);
+  });
+
   it("adds the buckets of the window into totals and per workflow, with p50 and p95 of the durations", async () => {
     const { recorder, service } = world();
     await recordNow(
