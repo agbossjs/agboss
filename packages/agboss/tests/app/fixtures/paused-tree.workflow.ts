@@ -229,10 +229,15 @@ class NestedWorkflow {}
 })
 class BriefWorkflow {}
 export const TimedStart = startOf("timed");
+const TimedFinish = finishOf("timed");
 @Workflow({
   ...settings,
   name: "timed-workflow",
-  flow: [onStart(TimedStart).toWorkflow(BriefWorkflow).toFinish(finishOf("timed"))],
+  flow: [
+    onStart(TimedStart)
+      .toWorkflow(BriefWorkflow)
+      .toFinish(TimedFinish),
+  ],
 })
 class TimedWorkflow {}
 
@@ -273,13 +278,18 @@ class QueueWorkflow {}
 
 export const GuardedStart = startOf("guarded");
 const GuardedFinish = finishOf("guarded");
+const FallbackAction = stepOf("fallback");
 @Workflow({
   ...settings,
   name: "guarded-workflow",
   flow: [
     onStart(GuardedStart)
       .toWorkflow(LeafWorkflow)
-      .onError(StepError, toAction(stepOf("fallback")).toFinish(GuardedFinish))
+      .onError(
+        StepError,
+        toAction(FallbackAction)
+          .toFinish(GuardedFinish),
+      )
       .toFinish(GuardedFinish),
   ],
 })

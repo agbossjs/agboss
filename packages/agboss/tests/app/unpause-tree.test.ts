@@ -96,8 +96,9 @@ const run = (app: TestedApp, start: Class, input: unknown = NOTE): Promise<unkno
 
 /** Once, as LangGraph writes a step's failure: the step has failed, its run is not told yet. */
 function atErrorWrite(act: () => Promise<unknown>): void {
-  type PutWrites = LeasedCheckpointSaver["putWrites"];
-  const { putWrites }: { readonly putWrites: PutWrites } = LeasedCheckpointSaver.prototype;
+  type PutWrites = (...args: Parameters<LeasedCheckpointSaver["putWrites"]>) => Promise<void>;
+  const saver: { readonly prototype: { readonly putWrites: PutWrites } } = LeasedCheckpointSaver;
+  const original = saver.prototype.putWrites;
   let isArmed = true;
   vi.spyOn(LeasedCheckpointSaver.prototype, "putWrites").mockImplementation(async function (
     this: LeasedCheckpointSaver,
@@ -107,7 +108,7 @@ function atErrorWrite(act: () => Promise<unknown>): void {
       isArmed = false;
       await act();
     }
-    return putWrites.apply(this, args);
+    return original.apply(this, args);
   });
 }
 
@@ -300,7 +301,7 @@ describe("#1341c: what a pause meets stays what it is", () => {
       await aborted;
     });
 
-    await expect(run(app, TimedStart)).rejects.toThrow(StepError);
+    await expect(run(app, TimedStart)).rejects.toBeInstanceOf(StepError);
     expect(tree.ran).toEqual(["pay", "brief", "refund"]);
     expect((await keptOf(app)).status).toBe("failed");
   });

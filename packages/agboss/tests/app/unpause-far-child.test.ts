@@ -39,16 +39,16 @@ async function settledIn(
   call: Promise<unknown>,
   steps = 12,
 ): Promise<unknown> {
-  let isSettled = false;
+  const seen = { isSettled: false };
   const done = (): void => {
-    isSettled = true;
+    seen.isSettled = true;
   };
   call.then(done, done);
-  for (let step = 0; step < steps && !isSettled; step += 1) {
+  for (let step = 0; step < steps && !seen.isSettled; step += 1) {
     await clock.advance(seconds(10));
     await settle();
   }
-  if (!isSettled) throw new Error(`not settled; ran ${tree.ran.join()}`);
+  if (!seen.isSettled) throw new Error(`not settled; ran ${tree.ran.join()}`);
   return call;
 }
 

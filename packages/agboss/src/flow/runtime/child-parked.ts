@@ -32,10 +32,11 @@ export function childEndCauseOf(thrown: unknown, signal: AbortSignal): unknown {
 }
 
 /** The pause the child stopped for: it refused the child's next step, or (`Immediate`) aborted the run. */
-function pauseOf(error: unknown, signal: AbortSignal): unknown {
+function pauseOf(error: unknown, signal: AbortSignal): Error | undefined {
   if (isGraphInterrupt(error) || handedOverOf(error, signal) !== undefined) return undefined;
-  if (isPause(error)) return error;
-  return signal.aborted && isPause(signal.reason) ? signal.reason : undefined;
+  // the pause the run was refused by comes before the one it was aborted by
+  const candidates: readonly unknown[] = signal.aborted ? [error, signal.reason] : [error];
+  return candidates.filter((met) => met instanceof Error).find(isPause);
 }
 
 /**
