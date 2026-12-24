@@ -1,6 +1,7 @@
 import { expect, vi, type TestAPI } from "vitest";
 import { ExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
 import { ExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
+import { Logger } from "../../src/infrastructure/logger.js";
 import { RootExecutionQueueRepository } from "../../src/infrastructure/root-execution-queue.repository.js";
 import { replyWith, type WorkflowFixtures } from "../../src/testing/index.js";
 import { seconds } from "../../src/units/index.js";
@@ -216,6 +217,8 @@ export function enqueueCommitPointCases(makeTest: () => TestAPI<WorkflowFixtures
         "claimNextQueued",
       );
 
+      const log = vi.spyOn(Object.getPrototypeOf(ingress.resolve(Logger)) as Logger, "write");
+
       await worker.ready();
       await clock.advance(seconds(31));
 
@@ -223,6 +226,17 @@ export function enqueueCommitPointCases(makeTest: () => TestAPI<WorkflowFixtures
         async () => (await queue.findByTenantIdAndExecutionId("default", root.executionId))?.status,
       ).toBe("failed");
       await clock.advance(seconds(61));
+      const told = log.mock.calls.filter(([{ code }]) => code === "root-queue.ended-unrun");
+      expect(told).toMatchObject([
+        [
+          {
+            executionId: root.executionId,
+            message: expect.stringContaining(
+              "its tree is erased, or ended and collected",
+            ) as string,
+          },
+        ],
+      ]);
       const ofRoot = claims.mock.settledResults.filter(
         ({ value }) =>
           (value as { readonly executionId?: string } | undefined)?.executionId ===

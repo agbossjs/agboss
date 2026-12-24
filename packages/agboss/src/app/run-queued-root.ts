@@ -1,6 +1,6 @@
 import type { ExecutionContextValues } from "../flow/context/context-values.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
-import { unreadableFor } from "./queued-unreadable.js";
+import { TREE_OVER, unreadableFor } from "./queued-unreadable.js";
 import { startNamed, validStartInput } from "../flow/runtime/start-input.js";
 import type { HeldExecutionLease } from "./execution-leases.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record-status.js";
@@ -39,8 +39,12 @@ import { ExecutionStatus } from "./types.js";
 
 /** What the worker does with the queue row after it ran. */
 export type QueuedRootEnd =
-  /** The root ended or rests: the row gets this status. */
-  | { readonly kind: "ended"; readonly status: ExecutionRecordStatus }
+  /** The root ended or rests: the row gets this status. `unrecorded` says why when no record is left that could. */
+  | {
+      readonly kind: "ended";
+      readonly status: ExecutionRecordStatus;
+      readonly unrecorded?: string;
+    }
   /** The tree's lease is another's: the row goes back to the queue. */
   | { readonly kind: "locked" }
   /** A store did not answer before the root began: no step ran, the row goes back to the queue (#1609). */
@@ -175,7 +179,7 @@ async function preparedRoot(
   } catch (error) {
     // its tree is over for good (#1689): erased, or ended and collected. No worker can run the row, so it ends, and its business
     // key stays used: the root may have run before, and a repeat under the key must not run it again
-    if (error instanceof ExecutionError.Erased) return failed;
+    if (error instanceof ExecutionError.Erased) return TREE_OVER;
     // another owner's thread is never adopted (two owners raced one id): the root is refused
     if (!(error instanceof ExecutionError.ThreadOwnerMismatch)) throw error;
     // it can never run: its business key is given back (#1609), as the ingress that queued it would have

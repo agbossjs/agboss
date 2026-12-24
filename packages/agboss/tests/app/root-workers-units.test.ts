@@ -438,6 +438,32 @@ describe("#1614 AC3: a root this instance leaves to another", () => {
     },
   );
 
+  it("#1689: a root that ends with no record left to say why ends its row once, and the log says why", async () => {
+    const status = ExecutionRecordStatus.Failed;
+    const made = started(
+      rig({
+        claims: [rowOf("r-1")],
+        runner: () => Promise.resolve({ kind: "ended", status, unrecorded: "its tree is erased" }),
+      }),
+    );
+
+    await vi.waitFor(() => {
+      expect(made.warnings).toEqual([
+        [
+          "root-queue.ended-unrun",
+          "root r-1 was not run by this worker; it may have run before. Its row ended failed: its tree is erased",
+          { executionId: "r-1", tenantId: "default" },
+        ],
+      ]);
+    });
+    expect(made.queue.completeByTenantIdAndExecutionId).toHaveBeenCalledExactlyOnceWith(
+      "default",
+      "r-1",
+      status,
+    );
+    expect(made.queue.requeueIfClaimed).not.toHaveBeenCalled();
+  });
+
   it("AC3: a root whose tree's lease is another's goes back without a word, and a look asked meanwhile waits a second", async () => {
     let wake: () => void = () => undefined;
     const made = started(
