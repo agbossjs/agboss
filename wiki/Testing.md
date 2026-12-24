@@ -231,6 +231,9 @@ its `storage` (database, cluster and objects) and each store in `providers`. The
 `@DatabaseStorage` still apply. No connection string is read and no database is opened. What the listed
 drivers themselves must hold is checked by `agboss check`, not by such a test.
 
+**A green `testWith` run therefore says nothing about your database**, also when the application lists PostgreSQL: its queries, its
+transactions and its migrations are tested only with `storage: "listed"`.
+
 | The test needs | Write |
 | --- | --- |
 | its own rows, shared with no other test | nothing: that is the default, for two tests of one file too |

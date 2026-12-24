@@ -23,6 +23,8 @@ export default defineConfig({
       "./tests/setup/private-tmpdir.ts",
       // #1587: names a test that holds the event loop near vitest's fixed 60 s worker RPC deadline
       "./tests/setup/loop-stall-report.ts",
+      // #1625: a testWith that would replace listed stores without a word is refused
+      "./tests/setup/named-storage.ts",
     ],
     projects: [
       {

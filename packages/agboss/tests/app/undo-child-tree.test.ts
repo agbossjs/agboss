@@ -94,7 +94,7 @@ for (const store of ["memory", "sqlite"] as const) {
   const { application, starts } = undoApplicationOf(name, "none", store === "sqlite");
 
   describe(`an undo in its tree, ${store}`, () => {
-    const test = testWith(application);
+    const test = testWith(application, { storage: "listed" });
 
     for (const part of PARTS) {
       test(`${part}: it knows its place in the tree`, async ({ app }) => {

@@ -14,7 +14,7 @@ import { Clerk, ReceiptDto, resetSeen, Start } from "./fixtures/run-context.work
 
 sqliteFilePerTest();
 beforeEach(resetSeen);
-const test = testWith(SqliteCheckoutApplication);
+const test = testWith(SqliteCheckoutApplication, { storage: "listed" });
 
 /** After every lease end a test writes. */
 const LATER = new Date(8.64e15);

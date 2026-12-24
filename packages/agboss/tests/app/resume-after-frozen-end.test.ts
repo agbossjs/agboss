@@ -33,7 +33,7 @@ import {
 } from "../infrastructure/fixtures/lease.workflow.js";
 
 const THREAD = "t-1609";
-const test = testWith(LeaseApplication, { instances: 2 });
+const test = testWith(LeaseApplication, { storage: "listed", instances: 2 });
 
 beforeEach(resetLease);
 

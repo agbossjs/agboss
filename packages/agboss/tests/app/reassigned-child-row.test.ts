@@ -63,7 +63,7 @@ async function moved(app: TestApp, start: Class) {
 }
 
 describe("the answer of a reassigned pause of a child on any instance", () => {
-  const test = testWith(MovedApplication);
+  const test = testWith(MovedApplication, { storage: "listed" });
 
   for (const [where, start] of [
     ["the child", MovedRootStart],

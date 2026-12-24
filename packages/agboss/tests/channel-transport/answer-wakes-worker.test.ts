@@ -36,7 +36,7 @@ const statusOf = async (app: TestApp, pauseId: string) =>
 
 describe.each(STORES)("a recorded answer on the $store store", ({ application }) => {
   describe.each([ExecutionRole.All, ExecutionRole.Worker])("recorded by a %s instance", (role) => {
-    const test = testWith(application, { instances: [{ role }] });
+    const test = testWith(application, { storage: "listed", instances: [{ role }] });
 
     test("is continued at once by the same instance, before any sweep", async ({ app, clock }) => {
       const pauseId = await askedOn(app);
@@ -53,6 +53,7 @@ describe.each(STORES)("a recorded answer on the $store store", ({ application })
   });
 
   const test = testWith(application, {
+    storage: "listed",
     instances: [
       { role: ExecutionRole.Api },
       { role: ExecutionRole.Ingress },

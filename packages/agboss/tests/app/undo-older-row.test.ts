@@ -42,8 +42,8 @@ beforeEach(() => {
 
 const THREAD = "t-undo";
 const { application, starts } = undoApplicationOf("older", "none", true);
-const pair = testWith(application, { instances: 2 });
-const single = testWith(application);
+const pair = testWith(application, { storage: "listed", instances: 2 });
+const single = testWith(application, { storage: "listed" });
 
 const queryOf = <T>(run: (database: DatabaseSync) => T): T => {
   const database = new DatabaseSync(file.path);

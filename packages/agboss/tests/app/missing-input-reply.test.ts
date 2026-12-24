@@ -77,7 +77,7 @@ async function askOf(app: TestApp, recoverApp: () => Promise<TestApp>, slots?: r
 }
 
 describe("a reply to the ask, with no interpreter", () => {
-  const test = testWith(AskE2eApplication);
+  const test = testWith(AskE2eApplication, { storage: "listed" });
 
   test("one text is missing: the reply says it is the value, as the card shows; anything else a person writes is none", async ({
     app,
@@ -157,7 +157,7 @@ describe("a reply to the ask, with no interpreter", () => {
 });
 
 describe("a reply to the ask, with the policy's code interpreter", () => {
-  const test = testWith(AskCodeApplication);
+  const test = testWith(AskCodeApplication, { storage: "listed" });
 
   test("it reads what is no JSON object; a JSON object never reaches it", async ({
     app,
@@ -237,7 +237,7 @@ describe("a reply to the ask, with the policy's code interpreter", () => {
 });
 
 describe("a reply to the ask, with the policy's model interpreter", () => {
-  const test = testWith(AskModelApplication);
+  const test = testWith(AskModelApplication, { storage: "listed" });
 
   test("the model answers with the missing fields; its answer is validated too", async ({
     app,

@@ -40,7 +40,10 @@ for (const storage of ["memory", "sqlite"] as const)
   describe(`review 0.1.4 A5: the status of a replayed enqueue (${storage})`, () => {
     // one application, and on SQLite one file, per case
     const test = () =>
-      testWith(sealedJobSearchApplication(storage), { instances: ERASURE_INSTANCES });
+      testWith(sealedJobSearchApplication(storage), {
+        storage: "listed",
+        instances: ERASURE_INSTANCES,
+      });
 
     test()(
       "A5: a root whose first pass rested paused and that was answered since replays answered",
