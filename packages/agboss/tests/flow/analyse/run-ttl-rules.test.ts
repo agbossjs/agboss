@@ -56,6 +56,8 @@ const memoryOf = (options: {
 interface WorkflowSpec {
   readonly runTtl?: unknown;
   readonly memory?: Class;
+  /** A memory of the workflow's agent only: the workflow itself declares none. */
+  readonly agentMemory?: Class;
 }
 
 /** A workflow of one agent, with the `runTtl` and the memory a test gives it (a JavaScript caller may give anything). */
@@ -79,6 +81,7 @@ const workflowOf = (spec: WorkflowSpec): Class => {
     description: "Answers",
     prompt: inline("Answer."),
     model: "test/chat",
+    ...(spec.agentMemory === undefined ? {} : { memory: spec.agentMemory }),
   })
   class Replier {}
   @Workflow({
@@ -195,6 +198,23 @@ describe("#1661 AC2: [limits.run-ttl-conflicts-with-memory]", () => {
     expect(rest).toEqual([]);
     expect(found?.code).toBe("limits.run-ttl-conflicts-with-memory");
     expect(found?.message).toMatch(/^run-ttl-\d+-workflow has a @Memory/);
+  });
+
+  it("C2: the application's Ttl.None is refused for a workflow whose memory is on its agent only", async () => {
+    const workflow = workflowOf({ agentMemory: memoryOf({ ttl: hours(1) }) });
+
+    const [found, ...rest] = await refusalOf(applicationWith([workflow], { runTtl: Ttl.None }));
+
+    expect(rest).toEqual([]);
+    expect(found?.code).toBe("limits.run-ttl-conflicts-with-memory");
+    expect(found?.message).toMatch(/^run-ttl-\d+-workflow has a @Memory/);
+    expect(found?.message).toContain("retention.runTtl");
+  });
+
+  it("C2: the application's Ttl.None stays fine for a stateless workflow beside the stateful one", async () => {
+    const stateless = workflowOf({});
+
+    expect(await refusalOf(applicationWith([stateless], { runTtl: Ttl.None }))).toEqual([]);
   });
 
   it("AC2: a duration beside a @Memory is no conflict: the memory's ttl wins", async () => {

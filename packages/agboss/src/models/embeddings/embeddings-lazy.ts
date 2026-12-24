@@ -1,3 +1,4 @@
+import type { GcpAuth } from "../../cloud/auth-descriptors.js";
 import { lazyLoad } from "../../infrastructure/clock.js";
 import type { ModelCapabilities } from "../capabilities.js";
 import type {
@@ -20,12 +21,20 @@ export class LazyEmbeddingsHandler implements ProviderHandler {
     private readonly flavour: EmbeddingsFlavourName,
     private readonly requestFields: Readonly<Record<string, unknown>>,
     private readonly knownModels: readonly string[] | undefined,
+    /** How a Vertex driver signs in (#1618); the others have none. */
+    private readonly vertexAuth?: GcpAuth,
   ) {}
 
   /** The real handler, made once. */
   #load(): Promise<EmbeddingsHandler> {
     this.#real ??= lazyLoad(import("./embeddings-handler.js")).then(
-      (module) => new module.EmbeddingsHandler(this.flavour, this.requestFields, this.knownModels),
+      (module) =>
+        new module.EmbeddingsHandler(
+          this.flavour,
+          this.requestFields,
+          this.knownModels,
+          this.vertexAuth,
+        ),
     );
     return this.#real;
   }

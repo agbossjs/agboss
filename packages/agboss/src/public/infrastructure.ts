@@ -64,6 +64,7 @@ export {
   type TreeKeys,
 } from "../infrastructure/execution-erasure.js";
 export { ActorKeyring, type ActorKeyRoots } from "../infrastructure/actor-keys.js";
+export * from "./ended-trees.js";
 // the framework's hold on a tree (#1458)
 export {
   heldCursorOf,
@@ -136,6 +137,7 @@ export { InMemoryFencedEffectRepository } from "../infrastructure/in-memory-fenc
 // every type an infrastructure contract's members name (#511 AC4, tests/public-api/contract-types):
 // a store outside the core implements the contract with these, never derives them from the class
 export type {
+  ExpectedThread,
   NewSummary,
   NewTurn,
   PinnedRun,

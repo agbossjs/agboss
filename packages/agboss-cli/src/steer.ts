@@ -9,6 +9,7 @@ import {
   type CommandOutcome,
 } from "./cli/context.js";
 import { CliError, tenantOptionOf, usageError } from "./cli/errors.js";
+import { refuseRemote } from "./operator/remote-options.js";
 
 /**
  * `agboss steer <threadId> "<instruction>" --actor <id>` (#1529): the application started as `agboss run`
@@ -85,6 +86,7 @@ function refusalOf(error: unknown): CliError | undefined {
 }
 
 export const handle: CommandHandler = async (context): Promise<CommandOutcome> => {
+  refuseRemote(context);
   const { threadId, instruction } = positionalsOf(context);
   const options = optionsOf(context, instruction);
   const { application } = await loadCliApplication(context);

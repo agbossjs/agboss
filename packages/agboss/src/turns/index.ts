@@ -40,6 +40,7 @@ export type {
 export {
   TURN_STATUSES,
   type NewTurn,
+  type ExpectedThread,
   type Turn,
   type TurnStatus,
   type TurnStep,
@@ -54,6 +55,7 @@ export {
   type PauseAnswerEntry,
   type TurnRecords,
   type TurnTree,
+  type ErasedWriteGuard,
 } from "./types.js";
 export {
   NonJsonValueError,

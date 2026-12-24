@@ -19,6 +19,7 @@ import {
 } from "./cli/context.js";
 import { CliError, usageError } from "./cli/errors.js";
 import { reasonOf } from "./operator/redact.js";
+import { refuseRemote } from "./operator/remote-options.js";
 
 /**
  * `agboss db status | check | migrate` (#1624, #1617): the application's database schema read, judged and migrated
@@ -152,6 +153,7 @@ const VERBS: Readonly<Record<string, (context: CommandContext) => Promise<Comman
 };
 
 export const handle: CommandHandler = async (context) => {
+  refuseRemote(context);
   const verb = VERBS[String(context.positionals[0])];
   if (verb === undefined || context.positionals.length > 1)
     throw usageError(

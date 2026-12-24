@@ -77,6 +77,7 @@ function pipelineOf(
   mask: ObservabilityMask,
   build?: { status: BuildStatus; buildId?: string },
   clock: VirtualClock = new VirtualClock(),
+  refuse: () => boolean = () => false,
 ): {
   readonly pipeline: LogPipeline;
   readonly written: LogEntry[];
@@ -84,6 +85,7 @@ function pipelineOf(
   const written: LogEntry[] = [];
   class Keeping extends Logger {
     write(entry: LogEntry): void {
+      if (refuse()) throw new Error("the sink is down");
       written.push(entry);
     }
   }
@@ -540,5 +542,78 @@ describe("AC2: a stuck detector never holds the pipeline", () => {
     await pipeline.close(AbortSignal.abort());
 
     expect(written.map((entry) => entry.message)).toEqual([MASK_FAILED]);
+  });
+});
+
+describe("#1626 F5b: an entry whose writer must know that it was taken", () => {
+  const plain = (isSyncOnly: boolean): ObservabilityMask => ({
+    isSyncOnly,
+    valueNow: (value) => value,
+    value: (value) => Promise.resolve(value),
+    text: (text) => text,
+    traceData: (value) => Promise.resolve(value),
+  });
+  const entry = { level: LogLevel.Info, code: "control.audit", message: "m" };
+
+  it.each([true, false])(
+    "is true once the logger took it and false when the logger threw (a mask that answers at once: %s)",
+    async (isSyncOnly) => {
+      let isDown = false;
+      const { pipeline, written } = pipelineOf(
+        plain(isSyncOnly),
+        undefined,
+        undefined,
+        () => isDown,
+      );
+
+      expect(await pipeline.taken(entry)).toBe(true);
+      isDown = true;
+      expect(await pipeline.taken(entry)).toBe(false);
+      isDown = false;
+      expect(await pipeline.taken(entry)).toBe(true);
+      expect(written.map((one) => one.code)).toEqual(["control.audit", "control.audit"]);
+    },
+  );
+
+  const broken = (over: Partial<ObservabilityMask>): ObservabilityMask => ({
+    ...plain(false),
+    ...over,
+  });
+  it.each([
+    [
+      "a mask that throws at once",
+      broken({
+        isSyncOnly: true,
+        valueNow: () => {
+          throw new Error("down");
+        },
+      }),
+    ],
+    ["a detector that rejects", broken({ value: () => Promise.reject(new Error("down")) })],
+  ])(
+    "#1626 G1: is false when its mask failed (%s), and what the writer vouches for is written",
+    async (_, mask) => {
+      const { pipeline, written } = pipelineOf(mask);
+      const call = { ...entry, attributes: { note: "secret" }, own: { actorId: "a@b.c" } };
+      expect(await pipeline.taken(call)).toBe(false);
+      expect(written).toMatchObject([
+        { message: MASK_FAILED, attributes: { maskedError: MASK_FAILED, actorId: "a@b.c" } },
+      ]);
+      expect(JSON.stringify(written)).not.toContain("secret");
+    },
+  );
+
+  it("#1626 G4: masks the attributes and not what the writer vouches for", async () => {
+    const mask = broken({
+      value: () => Promise.resolve({ message: "m", attributes: { note: "*" } }),
+    });
+    const { pipeline, written } = pipelineOf(mask);
+    const call = { ...entry, attributes: { note: "x" }, own: { actorId: "a@b.c" } };
+    expect(await pipeline.taken(call)).toBe(true);
+    expect(written[0]?.attributes).toEqual({ note: "*", actorId: "a@b.c" });
+  });
+
+  it("is false of a pipeline no application bound: nothing was written", async () => {
+    expect(await new LogPipeline().taken(entry)).toBe(false);
   });
 });
