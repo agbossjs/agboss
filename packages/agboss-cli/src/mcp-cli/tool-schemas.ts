@@ -1,5 +1,7 @@
 import type { CommandSpec, LeafCommandSpec } from "../cli/command-spec.js";
 import type { OptionSpec } from "../cli/options.js";
+import { REMOTE_OPTIONS } from "../cli/operator-option-specs.js";
+import { isStrings, optionProblem, positionalsProblem } from "./argument-values.js";
 import { isPaid, refusedOptionsOf } from "./refused-options.js";
 
 /**
@@ -31,6 +33,14 @@ const READ_ONLY_RESTRICTED: ReadonlySet<string> = new Set(["agboss_test"]);
  * track adds too, runs in a fresh process: a module loaded once stays what it was, whatever the file says by then.
  */
 const IN_SERVER: ReadonlySet<string> = new Set(["explain", "help"]);
+
+/**
+ * The options that say where a command goes and who it says it is (#1626): never a tool's argument. A call that could name `--remote` and
+ * `--token-env` would send any variable of the server's environment to any host. The remote is the server's start's, not a call's.
+ */
+export const REMOTE_OPTION_NAMES: ReadonlySet<string> = new Set(
+  REMOTE_OPTIONS.map((option) => option.name),
+);
 
 /** The only cassette mode a read-only server runs a restricted command in. */
 export const READ_ONLY_VCR = "replay";
@@ -84,14 +94,18 @@ function inputSchemaOf(
   spec: LeafCommandSpec,
   { restricted, refused }: Pick<ToolEntry, "restricted" | "refused">,
 ): Pick<ToolEntry["tool"], "inputSchema"> & { readonly names: ReadonlyMap<string, OptionSpec> } {
-  const names = new Map(spec.options.map((option) => [option.name, option] as const));
+  const names = new Map(
+    spec.options
+      .filter((option) => !REMOTE_OPTION_NAMES.has(option.name))
+      .map((option) => [option.name, option] as const),
+  );
   const properties: Record<string, unknown> = {
     cwd: {
       type: "string",
       description: "the working directory of the call (default: the folder mcp-cli was started in)",
     },
   };
-  for (const option of spec.options)
+  for (const option of names.values())
     if (!refused.has(option.name)) properties[option.name] = propertyOf(option, restricted);
   if (spec.positionals !== undefined)
     properties.args = {
@@ -182,28 +196,6 @@ export function toolSchemasOf(
   return toolEntriesOf(commands, options).map((one) => one.tool);
 }
 
-function isStrings(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every((one) => typeof one === "string");
-}
-
-/** What is wrong with the value of an option, against its spec; nothing when it fits. */
-function optionProblem(key: string, option: OptionSpec, value: unknown): string | undefined {
-  if (option.type === "boolean")
-    return typeof value === "boolean" ? undefined : `${key} is a boolean`;
-  if (option.multiple === true)
-    return isStrings(value) ? undefined : `${key} is an array of strings`;
-  return typeof value === "string" ? undefined : `${key} is a string`;
-}
-
-/** What is wrong with `args`, the positionals; nothing when they fit. */
-function positionalsProblem(entry: ToolEntry, value: unknown): string | undefined {
-  if (entry.spec.positionals === undefined) return "args: the command takes none";
-  if (!isStrings(value)) return "args is an array of strings";
-  return value.some((one) => one.startsWith("-"))
-    ? "args: an argument starting with - is no positional; use the option"
-    : undefined;
-}
-
 /** What is wrong with one argument of a call; nothing when it fits. */
 function argumentProblem(
   entry: ToolEntry,
@@ -215,6 +207,8 @@ function argumentProblem(
     return typeof value === "string" && value !== "" ? undefined : "cwd is a non-empty string";
   if (key === "args") return positionalsProblem(entry, value);
   const option = names.get(key);
+  if (REMOTE_OPTION_NAMES.has(key))
+    return `${key}: a call does not say where a command goes; the server's own start does`;
   return option === undefined ? `${key}: no such option` : optionProblem(key, option, value);
 }
 
@@ -255,7 +249,7 @@ export function argvOf(entry: ToolEntry, args: Readonly<Record<string, unknown>>
   // a read-only server never lets a call decide the mode: replay, whatever (or nothing) was asked
   const forced = entry.restricted ? [`--vcr=${READ_ONLY_VCR}`] : [];
   const options = entry.spec.options
-    .filter((option) => !(entry.restricted && option.name === "vcr"))
+    .filter(({ name }) => !REMOTE_OPTION_NAMES.has(name) && !(entry.restricted && name === "vcr"))
     .flatMap((option) => optionArgv(option, args[option.name]));
   const positionals = isStrings(args.args) && args.args.length > 0 ? ["--", ...args.args] : [];
   return [...entry.words, ...options, ...forced, "--json", "--quiet", ...positionals];

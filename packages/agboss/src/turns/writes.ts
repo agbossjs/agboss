@@ -5,8 +5,16 @@ import type { StatusLog } from "./status-log.js";
 import { recordTransitionOf, type StatusContext } from "./status-transition.js";
 import { storedTextOf, toTurn } from "./schema.js";
 import { checkedThread } from "./threads.js";
-import type { ExpectedThread, Turn, TurnOutcome, TurnStore, TurnTree } from "./types.js";
+import type {
+  ErasedWriteGuard,
+  ExpectedThread,
+  Turn,
+  TurnOutcome,
+  TurnStore,
+  TurnTree,
+} from "./types.js";
 import type { TurnStatus } from "./types.js";
+import { inWriteTransaction } from "./write-transaction.js";
 
 /** The current time (the application's clock, given by the caller). */
 type Now = () => Date;
@@ -18,25 +26,6 @@ const COMPLETE = `UPDATE terns SET replyWith = ?, status = ?, stop_reason = ?, r
 const TOUCH_THREAD = `UPDATE threads SET last_active_at = ? WHERE tenant_id = ? AND id = ? AND is_swept = 0`;
 const TOUCH_THREAD_OF_TURN = `UPDATE threads SET last_active_at = ? WHERE (tenant_id, id) =
   (SELECT tenant_id, thread_id FROM terns WHERE id = ?)`;
-
-/**
- * Runs `write` in one write transaction, so a Turn's outcome and its thread's activity land together
- * (the idle sweep never sees a finished Turn on a thread that looks idle): `BEGIN IMMEDIATE`, unless
- * the connection already is in a transaction.
- */
-function inWriteTransaction<T>(db: DatabaseSync, write: () => T): T {
-  const isOpen = (): boolean => db.isTransaction;
-  if (isOpen()) return write();
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    const result = write();
-    db.exec("COMMIT");
-    return result;
-  } catch (error) {
-    if (isOpen()) db.exec("ROLLBACK");
-    throw error;
-  }
-}
 
 const outcomeParams = (o: TurnOutcome): SQLInputValue[] => [
   storedTextOf(o.replyWith),
@@ -200,11 +189,15 @@ export function turnWrites(
   };
 }
 
-/** `appendIfRunAbsent` (#1614): a run's record written once, whoever of the ingress and the worker comes first. */
+/**
+ * `appendIfRunAbsent` (#1614): a run's record written once, whoever of the ingress and the worker comes first — never for a
+ * tree that was erased (`refuseErased`, first in the transaction): a late writer brings back no record of it.
+ */
 export function appendOnceWrites(
   db: DatabaseSync,
   now: Now,
   log: StatusLog,
+  refuseErased: ErasedWriteGuard,
 ): Pick<TurnStore, "appendIfRunAbsent"> {
   return {
     // the check and the insert are one write transaction: of two instances exactly one inserts
@@ -212,6 +205,11 @@ export function appendOnceWrites(
       new Promise((resolve) => {
         resolve(
           inWriteTransaction(db, () => {
+            if (turn.runId !== null)
+              refuseErased(
+                { tenantId: turn.tenantId, rootExecutionId: turn.runId },
+                "appendIfRunAbsent",
+              );
             const found = runRecordOf(db, turn.tenantId, turn.runId);
             if (found !== undefined) return { turn: found, isNew: false };
             const t: Turn = { ...turn, id: randomUUID(), createdAt: now().toISOString() };

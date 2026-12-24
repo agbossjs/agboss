@@ -209,11 +209,15 @@ class SelectThenCloseCalls extends InMemoryOutboundCallRepository {
     super(seam.storeClock, seam.database, leases);
   }
 
-  override async leaseStateOf({ tenantId, leaseExecutionId, token }: OutboundCallLease) {
+  override async leaseStateOf(lease: OutboundCallLease) {
+    const { tenantId, leaseExecutionId, token, holderInstanceId } = lease;
     const rows = this.seam.database.executionLeases;
     const key = treeKeyOf(tenantId, leaseExecutionId);
     const read = rows.get(key);
-    if (read === undefined || read.released || read.lease.token !== token)
+    // the one fault is the close's race: a named holder is compared as the real store does (#1689)
+    const isOther =
+      holderInstanceId !== undefined && read?.lease.holderInstanceId !== holderInstanceId;
+    if (read === undefined || read.released || read.lease.token !== token || isOther)
       return OutboundCallLeaseState.Ended;
     if (read.lease.expiresAt > this.seam.storeClock.now()) return OutboundCallLeaseState.Live;
     await roundTrip();

@@ -1,3 +1,4 @@
+import { assignmentOf } from "../../channels/pause-assignment.js";
 import type { ChannelSenderSend } from "../../channels/channel-sender.js";
 import type { PausedExecutionRepository } from "../../infrastructure/paused-execution.repository.js";
 import { AGBossError, type MessageErrorOptions } from "../../core/errors.js";
@@ -30,7 +31,7 @@ export const askOfPause = (pause: PauseRecord): ChannelSenderSend => ({
   input: pause.input,
   ...(pause.toolCall === undefined ? {} : { toolCall: pause.toolCall }),
   ...(pause.expiresAt === undefined ? {} : { expiresAt: copyOf(pause.expiresAt) }),
-  ...(pause.assignees === undefined ? {} : { assignees: pause.assignees }),
+  ...assignmentOf(pause),
   trail: trailOf(pause),
   ...(pause.reassignedFrom === undefined ? {} : { replaces: { pauseId: pause.reassignedFrom } }),
 });
@@ -52,6 +53,24 @@ export async function livePauseAfter(
   return (
     livePauseOf(new Map(records.map((record) => [record.pauseId, record])), pause.pauseId) ?? pause
   );
+}
+
+/**
+ * Whether two ids name one pause (#946): the same, or two of one chain of reassignments — an interrupt keeps the id its pause
+ * had when the step stopped, an answer may name the pause by a later one. A pause that ended before it is another chain's.
+ */
+export async function isSamePause(
+  pauses: PausedExecutionRepository,
+  tenantId: string,
+  ids: readonly [string, string],
+): Promise<boolean> {
+  const [one, other] = await Promise.all(
+    ids.map(async (id) => {
+      const found = await pauses.findByTenantIdAndPauseId(tenantId, id);
+      return found === undefined ? undefined : (await livePauseAfter(pauses, found)).pauseId;
+    }),
+  );
+  return one !== undefined && one === other;
 }
 
 /**

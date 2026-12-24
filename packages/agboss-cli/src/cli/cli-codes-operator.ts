@@ -1,3 +1,4 @@
+import { DATABASE_CODES } from "./cli-codes-db.js";
 import type { CliCode } from "./cli-codes.js";
 import type { CliErrorKind } from "./errors.js";
 
@@ -74,40 +75,98 @@ export const OPERATOR_CODES: readonly CliCode[] = [
       "stop the instances, or pass --allow-live-leases",
     ],
   ]),
-  ...of("compatibility", [
+  ...DATABASE_CODES,
+  ...of("usage", [
     [
-      "db.migration-pending",
-      "the database is behind this build: a migration is pending",
-      "agboss db migrate, or agboss db check --online-only when every pending step may run beside the previous build",
+      "remote.url-invalid",
+      "--remote is not an http(s) URL, or holds a credential, a query or a fragment",
+      "agboss health --remote https://agents.acme.internal; the token goes by --token-env, --token-file or --token-stdin",
     ],
     [
-      "db.stop-required",
-      "a pending migration step needs the instances stopped (--online-only refuses it)",
-      "stop the instances, then agboss db migrate",
+      "remote.insecure-url",
+      "--remote is plain http to a host that is not this machine: the token would travel in the clear",
+      "use https, or --allow-insecure-http on a private network",
     ],
     [
-      "db.schema-missing",
-      "the database is not there, or its schema is not one this command may read; a read-only server neither creates nor migrates one",
-      "agboss db status says what it is at; the application's own start or agboss db migrate brings it to this build's schema",
+      "remote.local-option-unsupported",
+      "--profile, --application or --ephemeral boot a local application: a remote call has none",
+      "drop it, or drop --remote",
     ],
     [
-      "db.schema-too-new",
-      "a newer build migrated the database: deploy that build, a migration is not rolled back",
+      "remote.token-missing",
+      "no bearer token for the control plane",
+      "set AGBOSS_REMOTE_TOKEN (or the variable --token-env names), or pass --token-file or --token-stdin",
     ],
     [
-      "db.deployment-unsupported",
-      "the store cannot be used as it is deployed: its server is of a kind or version agboss does not support, or this process may not read the database file or write to its folder",
-      "the message names the cause; give the user of the process access, or run the command as the application's user",
+      "remote.token-ambiguous",
+      "more than one of --token-env, --token-file and --token-stdin was given",
+    ],
+    ["remote.token-invalid", "the token is not a bearer token: printable characters, no spaces"],
+    [
+      "remote.token-file-unsafe",
+      "--token-file is not a regular file, or others than its owner can read it",
+      "chmod 600 the file",
     ],
     [
-      "db.schema-incompatible",
-      "the database's schema is not one this build can migrate",
-      "recreate or restore it",
+      "remote.unauthenticated",
+      "the control plane did not accept the token",
+      "check AGBOSS_REMOTE_TOKEN: it may have expired or be for another instance",
     ],
     [
-      "db.migration-incomplete",
-      "a migration stopped half way",
-      "agboss db migrate finishes it where the driver can, else repair it by hand",
+      "remote.forbidden",
+      "the token's role or tenants do not reach what was asked",
+      "ask for a token whose roles and tenants do",
+    ],
+    [
+      "control.capability-forbidden",
+      "the token's role lacks what the call needs (a pause's id needs operator or admin)",
+    ],
+    [
+      "control.actor-mismatch",
+      "--actor is not the identity of the token: remotely the actor is always the token's",
+    ],
+    [
+      "remote.owner-unsupported",
+      "--owner is not taken remotely: a pause is changed as the operator the token names",
+      "drop --owner",
+    ],
+    [
+      "remote.command-unsupported",
+      "the command is not on a remote control plane yet and a remote is named (AGBOSS_REMOTE_URL)",
+      "unset AGBOSS_REMOTE_URL to run it on this project's application",
+    ],
+    ["remote.request-invalid", "the control plane found the request not valid"],
+  ]),
+  ...of("conflict", [
+    [
+      "remote.rate-limited",
+      "the control plane's rate limit for this token is spent",
+      "retry after a moment",
+    ],
+    ["remote.refused", "the control plane refused the request: details.code names why"],
+  ]),
+  ...of("internal", [
+    [
+      "remote.unreachable",
+      "the control plane could not be reached",
+      "check --remote and the network (a port-forward, a VPN)",
+    ],
+    [
+      "remote.answer-too-large",
+      "the control plane's answer was over the bound or did not arrive in time",
+    ],
+    ["remote.server-error", "the control plane failed to answer: its own logs say why"],
+    [
+      "remote.audit-unavailable",
+      "the control plane could not write the audit entry of the change, so nothing was changed",
+      "see to the instance's Logger; threads stop, pause and cancel run without it",
+    ],
+  ]),
+  ...of("outcome-unknown", [
+    [
+      "remote.outcome-unknown",
+      "a change was sent to the control plane and its answer was lost: it may have run, and it is not retried",
+      "read the state with the nextCommand first: steering and feedback are recorded again when asked twice",
     ],
   ]),
 ];

@@ -14,6 +14,15 @@ const ATTEST_KEY = text(
   "CI's own attester key (default: AGBOSS_ATTESTER_KEY_PATH): signs the build manifest in the build-attestation namespace, no hardware key",
 );
 
+const SUMMARY_OPTIONS = [
+  text(
+    "summary",
+    "<file>",
+    "write the gate's Markdown verdict summary (stages, attribution counts, failing cases and next commands; no case or model text) to <file> (relative to where agboss was run, appended); when omitted and GITHUB_STEP_SUMMARY is set in the process's environment, appends to it automatically",
+  ),
+  flag("no-summary", "do not append the verdict summary to GITHUB_STEP_SUMMARY automatically"),
+];
+
 const BASE = text(
   "base",
   "<ref>",
@@ -119,9 +128,18 @@ export const GATE_COMMAND: CommandSpec = {
       description:
         "Runs the stages the trigger declares in gates.yaml in one process, in a fixed order: the language (agboss check), the compatibility stage (compatibility.against), then gate check, then — on a protected ref or a release — supply-chain (every @agboss/* package of the lockfile verified against npm's Sigstore provenance, before any test or eval runs; the one stage that asks the network), then the tests, then build and attest (the manifest of the profiles the trigger attests, signed with the attester's key). A stage this version does not run yet is named in result.pending, never silently passed. Accepts no report committed to the repository as evidence. With --pr the gate runs from a trusted checkout of the base branch and reads the pull request's tree as data: only the trust checks run, and the stages that load its code (language, compatibility, tests, build) are named in result.deferred, to run in its own checkout afterwards (ADR-0038). The model-switch gate (#726) compares --base-profile with --candidate-profile: the candidate's shadow replay of production first (shadow:, $0), then the suites under both profiles on one meter (eval matrix's machinery, no replay cache); a regression is exit 5. Where gates.yaml limits the evals per period (maxSpendPerPeriod, with a spendStore) the stage's limits are clamped to what the window has left, and nothing left is exit 8 at $0. A gate with notify: tells its channel of a failure (exit 8 never: an inconclusive run is no regression).",
       usage:
-        "agboss gate run <trigger> [--base-profile <A> --candidate-profile <B> [--shadow-report <file.json>]] [--pr <dir>] [--base <ref>] [--project <dir>] [--attest-key <file>] [--profile <list>] [--application <path>] [--json]",
+        "agboss gate run <trigger> [--base-profile <A> --candidate-profile <B> [--shadow-report <file.json>]] [--pr <dir>] [--base <ref>] [--project <dir>] [--attest-key <file>] [--summary <file> | --no-summary] [--profile <list>] [--application <path>] [--json]",
       positionals: TRIGGER,
-      options: [APPLICATION, ATTEST_KEY, PR, BASE, PROJECT, PROFILE, ...SWITCH_OPTIONS],
+      options: [
+        APPLICATION,
+        ATTEST_KEY,
+        PR,
+        BASE,
+        PROJECT,
+        PROFILE,
+        ...SUMMARY_OPTIONS,
+        ...SWITCH_OPTIONS,
+      ],
       examples: [
         { command: "agboss gate run pull-request --json" },
         {
@@ -161,6 +179,11 @@ export const GATE_COMMAND: CommandSpec = {
           description: "the bot token of a gate's telegram channel",
         },
         { name: "AGBOSS_NOTIFY_TELEGRAM_CHAT", description: "the chat that channel writes to" },
+        {
+          name: "GITHUB_STEP_SUMMARY",
+          description:
+            "the GitHub Actions job summary file: the gate appends its Markdown verdict to it unless --no-summary or --summary <file> (read from the process's own environment, never the project's .env)",
+        },
       ],
       seeAlso: [
         "agboss gate check <trigger>",

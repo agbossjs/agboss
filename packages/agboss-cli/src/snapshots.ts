@@ -9,6 +9,7 @@ import {
   type CommandOutcome,
 } from "./cli/context.js";
 import { CliError, usageError } from "./cli/errors.js";
+import { refuseRemote } from "./operator/remote-options.js";
 
 /**
  * `agboss snapshots export | activate` (#1465, ADR-0043): the application started as `agboss run` starts it — but
@@ -50,6 +51,7 @@ const activationLine = (activation: BuildActivation): string =>
   `${activation.dryRun ? "would activate" : "activated"} build ${activation.buildId}: rank ${String(activation.previousSequence)} → ${String(activation.buildSequence)}`;
 
 export const handle: CommandHandler = async (context) => {
+  refuseRemote(context);
   const [subcommand] = context.positionals;
   if (subcommand !== "export" && subcommand !== "activate")
     throw usageError(

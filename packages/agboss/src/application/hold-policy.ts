@@ -1,3 +1,5 @@
+import type { HoldMissingInputTask } from "../channels/hold-targets.js";
+import type { AnswerPermissionContext, PauseAssignee } from "../channels/pause-contexts.js";
 import type { Class } from "../components/injection.js";
 import { HoldReason } from "../infrastructure/execution-hold.js";
 import { hours, type Milliseconds } from "../units/index.js";
@@ -70,8 +72,24 @@ export interface AskMissingInputPolicy {
   readonly enabled?: boolean;
   /** The listed `@Channel({ target: HoldMissingInputTask })` the ask goes through. Required when `enabled` is `true`. */
   readonly channel?: Class;
-  /** Who the ask is for, as the channel's `assignees`. */
-  readonly assignees?: readonly string[];
+  /**
+   * Who may answer the ask, as the channel names a person (`actor.id`: a Slack member id, a Telegram user id): anyone
+   * else is refused with `PauseError.PermissionDenied`; `{ group }`: whoever the channel verified as its member. Left out:
+   * whoever the channel lets answer; an empty list is an error.
+   */
+  readonly assignees?: readonly PauseAssignee[];
+  /**
+   * Who may answer, decided by code — a pause target's `permitAnswer`, for the ask: only `true` lets the answer through. Named,
+   * it alone decides, so `assignees` may be a team or a directory id it looks the person up in.
+   */
+  readonly permitAnswer?: (
+    ctx: AnswerPermissionContext<typeof HoldMissingInputTask>,
+  ) => boolean | Promise<boolean>;
+  /**
+   * The `@ChannelInterpreter` that reads a free-text reply no one can read as it is. A reply that is the JSON object of
+   * the missing fields, or the plain value of a single one, never needs it.
+   */
+  readonly channelInterpreter?: Class;
   /** How long the ask waits before the tree is held. Default `hours(24)`. */
   readonly timeout?: Milliseconds;
 }
@@ -99,6 +117,8 @@ export interface HoldPolicy {
   readonly [HoldReason.RequiredInputMissing]?: RequiredInputMissingHoldPolicy;
   /** A provider served another model snapshot: lifted by default onto an attested or overridden build. */
   readonly [HoldReason.ModelSnapshotMismatch]?: HoldReasonPolicy;
+  /** A recorded answer reached no step: escalated by default; a lift tries the answer once more. */
+  readonly [HoldReason.AnswerNotTaken]?: HoldReasonPolicy;
 }
 
 /** How long after the first notice a tree still held is told again. */
@@ -217,7 +237,12 @@ export interface ResolvedAskMissingInput {
   /** Whether a person is asked: enabled, and a channel to ask through. */
   readonly enabled: boolean;
   readonly channel?: Class | undefined;
-  readonly assignees: readonly string[];
+  /** Absent: nobody in particular. */
+  readonly assignees?: readonly PauseAssignee[] | undefined;
+  /** Who may answer, decided by code; absent: the assignees. */
+  readonly permitAnswer?: AskMissingInputPolicy["permitAnswer"];
+  /** Who reads a reply that is neither the JSON object nor the plain value. */
+  readonly channelInterpreter?: Class | undefined;
   /** How long it waits; absent: the target's own (`hours(24)`, or a profile's). */
   readonly timeout?: Milliseconds | undefined;
   /** The levels that named a `channel` beside `enabled: false` (`[ask.channel-ignored]`): off won there. */
@@ -281,8 +306,12 @@ export function resolvedAskMissingInput(
   return {
     enabled: told.channel !== undefined && told.enabled === true,
     channel: told.channel,
-    assignees: told.assignees ?? [],
+    assignees: told.assignees,
     timeout: told.timeout,
+    ...(told.permitAnswer === undefined ? {} : { permitAnswer: told.permitAnswer }),
+    ...(told.channelInterpreter === undefined
+      ? {}
+      : { channelInterpreter: told.channelInterpreter }),
     ...(ignored.length === 0 ? {} : { channelIgnoredAt: ignored }),
   };
 }

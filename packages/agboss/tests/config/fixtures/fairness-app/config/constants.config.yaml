@@ -1,0 +1,3 @@
+queueFairness:
+  balancing: tenant-least-in-flight
+  maxConcurrentPerTenant: 2

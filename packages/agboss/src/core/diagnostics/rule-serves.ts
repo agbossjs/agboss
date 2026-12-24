@@ -73,7 +73,7 @@ assumption:
   state.instance-field state.module-binding state.static-field
 shape:
   rag.invalid-dimensions rag.invalid-retrieval rag.invalid-fusion rag.unsupported-capability
-  hold-policy.invalid-channel hold-policy.invalid-duration
+  hold-policy.invalid-channel hold-policy.invalid-duration hold-policy.invalid-assignees
   a2a.cost-per-call-invalid a2a.endpoint-description-required a2a.file-options-invalid
   a2a.message-skill-child a2a.nested-file-field a2a.skill-file-policy-exceeds-workflow
   a2a.ttl-invalid a2a.unknown-finish a2a.unknown-skill-option agent.dynamic-options
@@ -93,7 +93,7 @@ shape:
   guardrail.threshold-invalid input.history-max-previous judge.bad-prompt judge.bad-threshold
   judge.declarative-with-deps judge.declarative-with-judge judge.threshold-without-prompt
   judge.wrong-output launch.branch-continued limits.history-ttl-invalid limits.history-ttl-required
-  limits.max-steps-unused limits.run-ttl-conflicts-with-memory limits.run-ttl-invalid
+  limits.max-concurrent-per-tenant-invalid limits.max-steps-unused limits.run-ttl-conflicts-with-memory limits.run-ttl-invalid
   limits.run-ttl-required memory.conflicting-compaction memory.invalid-setting
   memory.uncompacted-turns-invalid mesh.invalid-key mesh.limit-invalid mesh.not-a-mesh
   mesh.peer-without-keys model.no-tool-calling observer.no-hooks observer.not-an-observer

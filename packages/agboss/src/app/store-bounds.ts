@@ -1,8 +1,10 @@
 import type { Class } from "../components/injection.js";
-import type { Clock } from "../infrastructure/clock.js";
+import { lazyLoad, type Clock } from "../infrastructure/clock.js";
 import { boundedContractOf } from "../infrastructure/contracts.js";
+import { ExecutionLeaseRepository } from "../infrastructure/execution-lease.repository.js";
+import { FileRepository, type NewFile } from "../infrastructure/file.repository.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
-import { boundedStoreOf, type StoreCallParts } from "./store-call-bound.js";
+import { boundedStoreOf, type StoreCallGuard, type StoreCallParts } from "./store-call-bound.js";
 
 /**
  * The bounds of one application instance's store calls (#928): its clock now, its log and its
@@ -14,7 +16,21 @@ export class StoreBounds implements StoreCallParts {
   /** Set for the application's own stores: a dry run (#1620) answers them from overlays. */
   routesDryRun = false;
 
+  /** The application's lease store: what says whether a tree still takes a file. */
+  #leases: ExecutionLeaseRepository | undefined;
+
   constructor(readonly clock: Clock) {}
+
+  /** A file's save looks at its tree's marks once it landed (#1689, `file-save-guard.ts`); every other call is as it is. */
+  readonly guardOf = (contract: Class, operation: string): StoreCallGuard | undefined => {
+    const leases = this.#leases;
+    if (contract !== FileRepository || operation !== "save" || leases === undefined)
+      return undefined;
+    return (files, [file], save) =>
+      lazyLoad(import("./file-save-guard.js")).then(({ guardedSave }) =>
+        guardedSave(leases, files as FileRepository, file as NewFile, save),
+      );
+  };
 
   /** The instance's log and counter of another bound, shared: an overlay's calls are reported alike. */
   adopt(other: StoreBounds): void {
@@ -33,6 +49,7 @@ export class StoreBounds implements StoreCallParts {
     const contract = boundedContractOf(cls);
     if (contract === undefined || typeof instance !== "object" || instance === null)
       return instance;
+    if (instance instanceof ExecutionLeaseRepository) this.#leases = instance;
     return boundedStoreOf(contract, instance, this);
   };
 }

@@ -4,6 +4,24 @@ Use this playbook to evaluate new model generations cleanly via profiles, upgrad
 re-running agents, and run periodic Prompt Diets that shrink tokens and latency without regressing
 cohorts or the external holdout (`#997`, `#1031`, `#1461`, `#1468`).
 
+## Quiz checkpoint — which candidate and how much to spend
+
+A candidate model or a spend cap the person has not named is a policy: follow
+`.agents/skills/agboss/references/00-quiz-protocol.md` (gate G4) before any paid command, and preview
+every cost with `npx agboss eval plan --all --json` first.
+
+```question
+Situation: your refund agent runs on a model that will be retired next month, and a cheaper candidate is available.
+Why it matters: a paid comparison with no cap can cost more than the saving, and a switch with no comparison can quietly lower answer quality.
+Words: an eval run replays your saved test cases on a model and scores the answers; the spend cap stops it when the money is gone.
+Sets off: I will run the comparison under the cap you pick and show the result; no model is switched by this step.
+Question: how much may the comparison spend?
+Options:
+1. Eight dollars across all suites (Recommended) — 👍 enough for every suite on both models · 👎 a very large suite may stop early
+2. Two dollars, one suite only — 👍 cheap · 👎 says little about the other suites
+3. No cap — 👍 never stops · 👎 the bill is the only limit
+```
+
 ## 1. Model Upgrades via Cross-Family Profiles
 
 Never edit base decorators speculatively during a model trial. Create a candidate profile under

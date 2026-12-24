@@ -1,3 +1,4 @@
+import type { PauseAssignee } from "../../channels/pause-contexts.js";
 import type { Class } from "../../components/injection.js";
 import { nameOf } from "../../components/name-of.js";
 import type { ClockDuration } from "../../testing/clock.js";
@@ -29,7 +30,7 @@ export interface EvalReassignOptions extends EvalPauseOptions {
   /** The channel that carries it from now on. */
   readonly channel?: Class;
   /** Who it is for now. */
-  readonly assignees?: readonly string[];
+  readonly assignees?: readonly PauseAssignee[];
   /** How long it waits from now (virtual time: `hours(4)`, `workHours(8)`). */
   readonly timeout?: Milliseconds | WorkingDuration;
   /** Why, as the pause's chain of custody keeps it. */

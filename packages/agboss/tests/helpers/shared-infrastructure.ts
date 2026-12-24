@@ -67,6 +67,11 @@ export class SharedCheckpointSaver extends MemorySaver {
     this.storage = database.checkpoints.storage;
     this.writes = database.checkpoints.writes;
   }
+
+  /** A durable test double holds every tree's data (#1689): its fence rows are never collected. */
+  holdsDataOf(): Promise<boolean> {
+    return Promise.resolve(true);
+  }
 }
 
 /** The arguments of a pause store's method: what the shared store hands on unchanged. */
@@ -75,6 +80,11 @@ type Args<K extends keyof PausedExecutionRepository> = Parameters<PausedExecutio
 @Injectable()
 export class SharedPausedExecutionRepository extends PausedExecutionRepository {
   static readonly dataMap: DataMap = PAUSED_EXECUTION_DATA_MAP;
+
+  /** A durable test double holds every tree's data (#1689): its fence rows are never collected. */
+  holdsDataOf(): Promise<boolean> {
+    return Promise.resolve(true);
+  }
 
   ping(): Promise<void> {
     return Promise.resolve();

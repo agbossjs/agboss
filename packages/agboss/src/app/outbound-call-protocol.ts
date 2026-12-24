@@ -9,6 +9,7 @@ import {
   OutboundCallStatus,
   type OutboundCallRecord,
 } from "../infrastructure/outbound-call.repository.js";
+import { NotSentTrust } from "./outbound-call-contract.js";
 import { checkedCall, keyedByRequest, stateOf } from "./outbound-call-business.js";
 import { pinnedTo } from "./outbound-call-keys.js";
 import { callKeyDigestOf } from "../infrastructure/business-key-digest.js";
@@ -69,12 +70,14 @@ async function movedAndSent<TRequest, TResult>(
   isNotSent: boolean,
 ): Promise<OutboundCallOutcome<TResult> | undefined> {
   const claim = { attempt: found.attempt + 1, attemptOwner: randomUUID() };
+  // resent on the other system's replay of the key: whether the earlier attempt arrived stays unknown
+  const isEarlierUnknown = isNotSent && run.options.notSent.trust === NotSentTrust.KeyReplay;
   const { attempt, attemptOwner } = claim;
   return owning(run, attemptOwner, async () => {
     if (!(await run.parts.repository.markPending(run.key, stateOf(found), claim))) return undefined;
     if (isNotSent)
       told(run, OutboundCallEventOutcome.NotSent, [OutboundCallStatus.Pending, attempt]);
-    return sendNow(run, attempt, attemptOwner);
+    return sendNow(run, { attempt, owner: attemptOwner, isEarlierUnknown });
   });
 }
 
@@ -147,7 +150,7 @@ async function recordedAndSent<TRequest, TResult>(
     });
     if (!isSaved) throw inFlight(run); // another call recorded the same key at the same moment
     told(run, OutboundCallEventOutcome.Recorded, [OutboundCallStatus.Pending, 1]);
-    return sendNow(run, 1, owner);
+    return sendNow(run, { attempt: 1, owner, isEarlierUnknown: false });
   });
 }
 

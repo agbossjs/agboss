@@ -3,6 +3,7 @@ import { LimitError } from "../../src/core/error-families/limit-errors.js";
 import { ConfigError } from "../../src/core/error-families/config-errors.js";
 import { describe, expect, it } from "vitest";
 import * as a2a from "../../src/a2a/index.js";
+import * as channelTransport from "../../src/channel-transport.js";
 import * as cloud from "../../src/cloud/index.js";
 import * as dto from "../../src/dto/index.js";
 import * as evals from "../../src/eval/index.js";
@@ -30,6 +31,7 @@ const ENTRIES: Readonly<Record<string, object>> = {
   "./eval": evals,
   "./stores": stores,
   "./cloud": cloud,
+  "./channel-transport": channelTransport,
   "./internal": internal,
 };
 
@@ -174,6 +176,12 @@ describe("#272 AC8: the path grammar replaces the old flow DSL in every entry", 
         "variant",
       ].sort(),
     );
+  });
+
+  it("no public entry gives a channel message's reference unmasked: only the channel transports' does (#1520)", () => {
+    const giving = Object.entries(ENTRIES).filter(([, exports]) => "findChannelPauses" in exports);
+
+    expect(giving.map(([entry]) => entry)).toEqual(["./channel-transport"]);
   });
 
   it("export the unit helpers", () => {

@@ -1,4 +1,4 @@
-import type { PauseActor } from "../channels/pause-contexts.js";
+import type { PauseActor, PauseAssignment } from "../channels/pause-contexts.js";
 import type { PauseRespondent } from "../pause/respondent.js";
 import type { PauseLimitsOffer } from "./pause-limits-stored.js";
 import type {
@@ -55,8 +55,12 @@ export interface PauseNotice {
   readonly previousExpiresAt?: Date;
   /** `reassigned`: who the pause was for before (absent: nobody in particular). */
   readonly previousAssignees?: readonly string[];
-  /** `reassigned`: who it is for now (absent: nobody in particular). */
+  /** `reassigned`: the persons it is for now (absent: none is named). */
   readonly assignees?: readonly string[];
+  /** `reassigned`: the groups the pause was for before (absent: none). */
+  readonly previousAssigneeGroups?: readonly string[];
+  /** `reassigned`: the groups it is for now (absent: none). */
+  readonly assigneeGroups?: readonly string[];
   /** `timeout-changed`: who changed it — written with the notice, so a late delivery names its own change. */
   readonly actor?: PauseActor;
   /** `timeout-changed`: why, already masked by the pause's workflow's PII policy. */
@@ -191,11 +195,9 @@ export interface PauseTimeoutChange {
  * `previousExpiresAt` is for an extension — so a reassignment that ran between the permit and the
  * write is never overwritten with a plan made for the older state.
  */
-export interface PauseSeen {
+export interface PauseSeen extends PauseAssignment {
   /** How many entries the chain of custody held: any reassignment, extension or move adds one. */
   readonly trailLength: number;
-  /** Who the pause was for; absent: nobody in particular. */
-  readonly assignees?: readonly string[];
   /** The deadline the pause had; absent: none. */
   readonly expiresAt?: Date;
   /**
@@ -219,13 +221,11 @@ export interface PauseDeadlineSet {
  * its `externalRef` kept — a queue claim or release, a new pool, a new deadline. Told to its channel
  * as `onPauseReassigned`. A `reassign…` call takes this when it has no `pauseId`.
  */
-export interface PauseInPlaceReassignment {
+export interface PauseInPlaceReassignment extends PauseAssignment {
   /** The state the change was planned against: applied only while the pause is still exactly this (required, #1307). */
   readonly seen: PauseSeen;
   /** None: the pause keeps its own. */
   readonly pauseId?: never;
-  /** Who the pause is for now (one to 100 key's texts, none twice); absent: nobody in particular (released). */
-  readonly assignees?: readonly string[];
   readonly actor?: PauseActor;
   /** Why, already masked by the pause's workflow's PII policy: kept in the chain of custody. */
   readonly reason?: string;
@@ -245,13 +245,11 @@ export interface PauseInPlaceReassignment {
 }
 
 /** The replacement a `reassign…` makes (#946): its id and the addressee; the store copies the rest from the old pause. */
-export interface PauseReplacement {
+export interface PauseReplacement extends PauseAssignment {
   /** As `PauseInPlaceReassignment.seen`. */
   readonly seen: PauseSeen;
   /** The new pause's id: a random 128-bit token the caller made (`newPauseId()`), never the old one's. */
   readonly pauseId: string;
-  /** The addressees (key's texts, #589; one to 100, none twice): who the channel asks now; absent: nobody in particular. */
-  readonly assignees?: readonly string[];
   /** Who reassigned it; absent for the framework's own (an expiry). */
   readonly actor?: PauseActor;
   /** Why, already masked by the pause's workflow's PII policy: kept in the chain of custody. */

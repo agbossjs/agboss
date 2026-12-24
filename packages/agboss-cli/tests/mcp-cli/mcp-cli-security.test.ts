@@ -327,6 +327,31 @@ describe("AC6: a read-only server never lets a call decide the cassette mode", (
     expect(trusted.AGBOSS_VCR_TARGETS).toBe("refund-agent");
   });
 
+  it.each([true, false])(
+    "#1626: a call never sees the control plane the server's environment names, nor its token (readOnly: %s)",
+    async (readOnly) => {
+      const seen: { argv: string[]; io: CliIo }[] = [];
+      const remote = {
+        AGBOSS_REMOTE_URL: "https://control.example",
+        AGBOSS_REMOTE_TOKEN: "operator-token-0123456789-0123456789",
+      };
+
+      await talk(
+        [call(1, "agboss_health", {}), call(2, "agboss_test", {})],
+        { cwd: root, readOnly, run: recordingRun(seen) },
+        [],
+        { ...remote, HOME: "/h" },
+      );
+
+      expect(seen).toHaveLength(2);
+      for (const { io } of seen)
+        for (const name of Object.keys(remote)) {
+          expect(io.env).not.toHaveProperty(name);
+          expect(io.trustedEnv).not.toHaveProperty(name);
+        }
+    },
+  );
+
   it("AC6: a server that is not read-only passes what the call says and sets nothing", async () => {
     const seen: { argv: string[]; io: CliIo }[] = [];
 

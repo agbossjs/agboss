@@ -2,6 +2,7 @@ import type {
   PauseActor,
   PauseToolCallSummary,
   PauseTrailEntry,
+  PauseAssignment,
 } from "../channels/pause-contexts.js";
 import type { PauseOutputOf, PauseInputOf } from "../flow/generated-types.js";
 import type { PauseClosedReason, PauseKind } from "../infrastructure/pause-record.js";
@@ -132,7 +133,7 @@ export interface ChannelPauseJoinFailedEvent<TTarget> extends PauseDeliveredEven
 }
 
 /** What a listener reads of every pause: the full safe context. */
-export interface ChannelListenerEventBase extends PauseDeliveredEvent {
+export interface ChannelListenerEventBase extends PauseDeliveredEvent, PauseAssignment {
   /** Correlation, answers nothing: `pauseKeyOf(tenantId, pauseId)`. */
   readonly pauseKey: string;
   /**
@@ -160,8 +161,6 @@ export interface ChannelListenerEventBase extends PauseDeliveredEvent {
   readonly input: Readonly<Record<string, unknown>>;
   /** The tool call an approval waits on, masked. */
   readonly toolCall?: PauseToolCallSummary;
-  /** Who it is for, masked. */
-  readonly assignees?: readonly string[];
   /** The id its channel's system gave it, masked. */
   readonly externalRef?: string;
   /** Its chain of custody, newest last, masked. */
@@ -222,6 +221,8 @@ export interface ChannelListenerReassignedEvent extends ChannelListenerEventBase
   readonly previousTarget: string;
   readonly previousChannel?: string;
   readonly previousAssignees?: readonly string[];
+  /** The groups it was for before, masked. */
+  readonly previousAssigneeGroups?: readonly string[];
   readonly previousExternalRef?: string;
   readonly previousExpiresAt?: Date;
   readonly reason?: string;
@@ -230,7 +231,7 @@ export interface ChannelListenerReassignedEvent extends ChannelListenerEventBase
 }
 
 /** A pause this channel sent was reassigned in place, on the same channel (#1307d). */
-export interface ChannelPauseReassignedEvent<TTarget> extends PauseDeliveredEvent {
+export interface ChannelPauseReassignedEvent<TTarget> extends PauseDeliveredEvent, PauseAssignment {
   readonly pauseId: string;
   /** What it asked, as `send` got it. */
   readonly input: PauseInputOf<TTarget>;
@@ -239,10 +240,10 @@ export interface ChannelPauseReassignedEvent<TTarget> extends PauseDeliveredEven
   readonly previousTarget: string;
   readonly previousChannel: string;
   readonly channel: string;
-  /** Who it is for now; absent: nobody in particular. */
-  readonly assignees?: readonly string[];
-  /** Who it was for before. */
+  /** The persons it was for before. */
   readonly previousAssignees?: readonly string[];
+  /** The groups it was for before. */
+  readonly previousAssigneeGroups?: readonly string[];
   /** The id the channel's system gave it (`send`'s `externalRef`): kept by an in-place reassignment; absent when it had none. */
   readonly externalRef?: string;
   /** The deadline now. */

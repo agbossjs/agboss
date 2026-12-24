@@ -231,6 +231,9 @@ its `storage` (database, cluster and objects) and each store in `providers`. The
 `@DatabaseStorage` still apply. No connection string is read and no database is opened. What the listed
 drivers themselves must hold is checked by `agboss check`, not by such a test.
 
+**A green `testWith` run therefore says nothing about your database**, also when the application lists PostgreSQL: its queries, its
+transactions and its migrations are tested only with `storage: "listed"`.
+
 | The test needs | Write |
 | --- | --- |
 | its own rows, shared with no other test | nothing: that is the default, for two tests of one file too |
@@ -781,7 +784,8 @@ test("reminded on Sunday, reassigned, answered in words", async ({ app, channelS
 });
 ```
 
-`decide(card | Target, decision, { actor })` clicks a button and `reply(…, text, { actor })` writes free text (`app.resume`);
+`decide(card | Target, decision, { actor, groups? })` clicks a button and `reply(…, text, { actor, groups? })` writes free text
+(`app.resume`), `groups` being what the channel verified the person in, for a pause assigned to a `{ group }`;
 `setTimeout(…, ttl | null)` changes the deadline; `advancePastDeadline(…)` expires the pause; `enqueuePoll(Target, outcome)`
 is what the runtime's next `poll` of that channel gets. A card is a snapshot (`open`, `buttonsEnabled`, `status`, `notices`
 told once per `deliveryId`, `replacesPauseId`); clicking a closed or replaced card is `test.simulated-card-closed`, a target

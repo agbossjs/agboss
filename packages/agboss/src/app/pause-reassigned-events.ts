@@ -1,3 +1,4 @@
+import { assignmentOf } from "../channels/pause-assignment.js";
 import { definedFields } from "../core/defined-fields.js";
 import { copyOfOptional } from "../infrastructure/instants.js";
 import type { PauseRecord } from "../infrastructure/pause-record.js";
@@ -23,7 +24,8 @@ export function channelReassignedOf(sources: EventSources): ChannelSenderReassig
     previousChannel: notice.previousChannel ?? pause.channel ?? "",
     channel: pause.channel ?? "",
     ...definedFields({
-      assignees: pause.assignees,
+      ...assignmentOf(pause),
+      previousAssigneeGroups: notice.previousAssigneeGroups,
       previousAssignees: notice.previousAssignees,
       expiresAt: copyOfOptional(notice.expiresAt),
       previousExpiresAt: copyOfOptional(notice.previousExpiresAt),
@@ -44,14 +46,20 @@ export async function listenerReassignedOf(
   const entry = lastEntryOf(pause);
   const previous = (await sources.masked({
     assignees: notice.previousAssignees,
+    groups: notice.previousAssigneeGroups,
     externalRef: notice.previousExternalRef,
-  })) as { assignees?: readonly string[]; externalRef?: string };
+  })) as {
+    assignees?: readonly string[];
+    groups?: readonly string[];
+    externalRef?: string;
+  };
   return {
     ...base,
     previousTarget: notice.previousTarget ?? pause.target,
     ...definedFields({
       previousChannel: notice.previousChannel,
       previousAssignees: previous.assignees,
+      previousAssigneeGroups: previous.groups,
       previousExternalRef: previous.externalRef,
       previousExpiresAt: copyOfOptional(notice.previousExpiresAt),
       reason: entry?.reason,

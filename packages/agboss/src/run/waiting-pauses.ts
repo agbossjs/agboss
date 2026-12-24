@@ -1,3 +1,4 @@
+import { assignmentOf } from "../channels/pause-assignment.js";
 import { z } from "zod";
 import type { ExecutionGraph } from "../flow/runtime/build.js";
 import {
@@ -108,7 +109,7 @@ export function waitingPauseOf(pause: PauseRecord): WaitingPause {
     childExecutionId: pause.executionId === pause.rootExecutionId ? undefined : pause.executionId,
     itemIndex: pause.itemIndex,
     input: pause.input,
-    ...(pause.assignees === undefined ? {} : { assignees: pause.assignees }),
+    ...assignmentOf(pause),
     ...(pause.externalRef === undefined ? {} : { externalRef: pause.externalRef }),
     trail: copiedTrail(pause.trail),
     ...(pause.expiresAt === undefined ? {} : { expiresAt: copyOf(pause.expiresAt) }),

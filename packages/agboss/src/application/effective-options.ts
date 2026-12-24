@@ -32,6 +32,10 @@ import type { ComponentOptions } from "../components/component-options.js";
 import { checkMemories, checkPauseTargets } from "./profile-checks.js";
 import { withIsolatedStorage } from "./isolated-storage.js";
 
+/** The options the assembly replaces: the ones it gives a value. */
+const replacementsOf = ({ replacements }: ApplicationAssembly) =>
+  Object.fromEntries(Object.entries(replacements ?? {}).filter(([, value]) => value !== undefined));
+
 /**
  * The application's options as the selected profiles leave them: the classes a profile replaces
  * (`storage`, `modelProvider`, `channels`, `observers`, `healthChecks`) in place of the declared ones.
@@ -43,9 +47,7 @@ async function effectiveOptionsOf(
   folded: FoldedConfig,
   assembly: ApplicationAssembly,
 ): Promise<ApplicationOptions> {
-  const own = Object.fromEntries(
-    Object.entries(assembly.replacements ?? {}).filter(([, value]) => value !== undefined),
-  );
+  const own = replacementsOf(assembly);
   // a profile that replaces `storage` is the application's own choice: no temporary file then — nor does an
   // eval attempt need one: its virtual worker runs an isolated child in place (#884)
   const placements = placementOverridesOf(folded, declaration.written.workflows);
@@ -54,7 +56,12 @@ async function effectiveOptionsOf(
     folded.replacements.storage === undefined && assembly.hasVirtualWorker !== true
       ? await withIsolatedStorage(declaration.written, placements, assembly.amend === undefined)
       : declaration.written;
-  const replaced = { ...written, ...folded.replacements, ...own };
+  // `queueFairness` is folded field by field over the declared one (#1616): a profile sets one field, the rest stays
+  const fairness =
+    folded.queueFairness === undefined
+      ? {}
+      : { queueFairness: { ...written.queueFairness, ...folded.queueFairness } };
+  const replaced = { ...written, ...folded.replacements, ...own, ...fairness };
   // the database storage and the mesh the profiles' shelves change: a derived class, the declared one untouched
   const changed = componentOptionsOf(replaced, folded);
   if (
@@ -62,6 +69,7 @@ async function effectiveOptionsOf(
     written === declaration.written &&
     Object.keys(folded.replacements).length === 0 &&
     Object.keys(own).length === 0 &&
+    Object.keys(fairness).length === 0 &&
     Object.keys(changed).length === 0
   )
     return declaration.options;

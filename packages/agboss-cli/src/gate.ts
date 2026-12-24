@@ -8,6 +8,7 @@ import { gateRun } from "./cli/gate-run.js";
 import { gateRunAsData } from "./cli/gate-run-data.js";
 import { switchProfilesOf } from "./cli/gate-model-switch-input.js";
 import { notified } from "./cli/gate-notify.js";
+import { summarized, summaryFlagsOf } from "./cli/gate-summary-write.js";
 import {
   GATES_FILE,
   isTrigger,
@@ -95,7 +96,9 @@ function run(
   trigger: Trigger,
   policy: GatesPolicy | undefined,
   asData: boolean,
+  invoked: CommandContext,
 ): Promise<CommandOutcome> {
+  summaryFlagsOf(invoked);
   if (policy === undefined)
     throw usageError(
       "gate run",
@@ -104,9 +107,10 @@ function run(
     );
   // the model-switch gate's profiles, read before anything runs: a usage error costs nothing
   switchProfilesOf(context, trigger);
-  return (asData ? gateRunAsData : gateRun)(context, trigger, policy).then((outcome) =>
-    notified(context, trigger, policy, outcome, asData),
-  );
+  // the summary is written once the outcome settled, from the invoking workspace: `context` is the pull request's under `--pr`
+  return (asData ? gateRunAsData : gateRun)(context, trigger, policy)
+    .then((outcome) => notified(context, trigger, policy, outcome, asData))
+    .then((outcome) => summarized(invoked, trigger, outcome, asData));
 }
 
 /** `agboss gate check <trigger> | run <trigger>` (#1464): the project gate. */
@@ -121,6 +125,6 @@ export const handle: CommandHandler = (invoked) => {
   const trigger = triggerOf(context, given, policy);
   const asData = pr !== undefined;
   return sub === "run"
-    ? run(context, trigger, policy, asData)
+    ? run(context, trigger, policy, asData, invoked)
     : check(context, trigger, policy, asData);
 };

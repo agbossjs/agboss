@@ -14,6 +14,7 @@ import { callTool, callTools, replyWith, testWith } from "../../../src/testing/i
 import type { ModelRequest } from "../../../src/testing/model-script.js";
 import { reminderAnnouncement } from "../../../src/prompts/agents.js";
 import { reminderTokenOf } from "../../../src/graph/agent-loop/deps.js";
+import { MAY_HAVE_RUN } from "../../../src/tools/mcp/call-failure.js";
 import { answerOf, execute } from "../../helpers/flow.js";
 import {
   BoardServer,
@@ -103,7 +104,7 @@ describe("#1527 AC1: trusted guides and untrusted tool data", () => {
         hook: "any",
         tool: "board-tool",
         kind: "error",
-        message: "the MCP server cannot be reached",
+        message: MAY_HAVE_RUN,
         isRemote: true,
       },
     ]);
