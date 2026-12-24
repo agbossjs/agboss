@@ -70,4 +70,27 @@ describe("a chain of isolated children longer than the instance's step slots", (
     expect(phasesOf(summary)).toBe("middle middle start done");
     expect(new Set(summary.lines.map((line) => line.pid)).size).toBe(3);
   }, 60_000);
+
+  it("two chains at once: never more processes work than there are slots, before and after their children", async () => {
+    const summary = await drive("chains");
+
+    expect(summary.status).toBe("finished finished");
+    let atWork = 0;
+    const counts = summary.lines.map(({ phase }) => {
+      if (phase === "work-start" || phase === "start") atWork += 1;
+      if (phase === "work-end" || phase === "done") atWork -= 1;
+      return atWork;
+    });
+    // each chain: two children that work before and after their own, and the last one's step
+    expect(summary.lines).toHaveLength(20);
+    expect(Math.max(...counts)).toBe(2);
+  }, 120_000);
+
+  it("a child whose one branch works keeps its slot while the other branch waits for a child", async () => {
+    const summary = await drive("branches");
+
+    expect(summary.status).toBe("finished");
+    expect(phasesOf(summary)).toBe("start start done done");
+    expect(new Set(summary.lines.map((line) => line.pid)).size).toBe(2);
+  }, 120_000);
 });

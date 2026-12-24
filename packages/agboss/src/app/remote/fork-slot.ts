@@ -3,8 +3,9 @@ import type { StepHolds } from "../step-slots.js";
 
 /**
  * The step slot of one isolated worker's process: held while the process works, given back while it only waits for its own children —
- * or a chain of processes longer than the instance's slots would wait for ever — and taken again when it goes on. The process does not
- * wait for that: until the next slot is free one process more than the instance has slots may be at work.
+ * or a chain of processes longer than the instance's slots would wait for ever — and taken again when that wait is over. The process starts
+ * its next step only once it is told of its slot (`ForkPermit`), so never more processes work than the instance has slots. Nobody waits for
+ * ever: whoever holds a slot is at work, and needs no other one to finish.
  */
 export class ForkSlot {
   readonly #gone = new AbortController();
@@ -22,13 +23,13 @@ export class ForkSlot {
     this.#hold = hold;
   }
 
-  /** The process says that it only waits for its children, or that it goes on; whether that freed a slot. */
-  waits(isWaiting: boolean): boolean {
+  /** The process says that it only waits for its children, or that the wait is over: `granted` once it has a slot again. Whether that freed a slot. */
+  waits(isWaiting: boolean, granted: () => void): boolean {
     if (this.slots === undefined || this.#gone.signal.aborted || isWaiting === this.#isWaiting)
       return false;
     this.#isWaiting = isWaiting;
     if (!isWaiting) {
-      void this.#takeBack(this.slots);
+      void this.#takeBack(this.slots, granted);
       return false;
     }
     this.#taking.abort();
@@ -48,14 +49,19 @@ export class ForkSlot {
     return hold !== undefined;
   }
 
-  async #takeBack(slots: StepHolds): Promise<void> {
+  async #takeBack(slots: StepHolds, granted: () => void): Promise<void> {
     const taking = new AbortController();
     this.#taking = taking;
     const unwanted = AbortSignal.any([taking.signal, this.#gone.signal]);
-    // before a new process: this one is at work already
+    // before a new process: this one has work begun
     const hold = await slots.take({ depth: this.depth, closesBranch: true }, unwanted);
-    if (unwanted.aborted) hold?.release();
-    else this.#hold = hold;
+    if (hold === undefined) return;
+    if (unwanted.aborted) {
+      hold.release();
+      return;
+    }
+    this.#hold = hold;
+    granted();
   }
 }
 

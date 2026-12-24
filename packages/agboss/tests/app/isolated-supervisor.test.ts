@@ -7,6 +7,7 @@
  */
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ForkHandle, ForkListener, ForkSpec } from "../../src/app/remote/fork-handle.js";
+import { ForkPermit } from "../../src/app/remote/fork-permit.js";
 import {
   startIsolatedSupervisor,
   type IsolatedSupervisor,
@@ -43,8 +44,26 @@ class RecordedFork implements ForkHandle {
     });
   }
 
+  /** The process's own side: whether its next step may start. */
+  readonly permit = new ForkPermit(({ isWaiting, wait }) => {
+    this.listener.onWaiting(isWaiting, wait);
+  });
+
   says(isWaiting: boolean): void {
-    this.listener.onWaiting(isWaiting);
+    this.permit.waits(isWaiting);
+  }
+
+  grant(wait: number): void {
+    this.permit.given(wait);
+  }
+
+  /** Whether a step of the process could start now. */
+  async mayWork(): Promise<boolean> {
+    const now = new AbortController();
+    const granted = this.permit.granted(now.signal);
+    await settle();
+    now.abort();
+    return granted;
   }
 
   terminateGroup(): void {
@@ -400,6 +419,60 @@ describe("a process that only waits for its own children leaves its step slot to
     expect(forked()).toEqual(["parent", "child", "other"]);
     await stopAll();
     expect(slots.busySlots()).toBe(0);
+  });
+
+  it("never more processes work than there are slots, however many waits end at once, and all of them end", async () => {
+    const slots = new StepSlots(2, rig.clock);
+    supervisor = rig.start({ slots });
+    await settle();
+    for (const depth of [2, 3])
+      for (const id of ["a", "b"]) (await start(`${id}${String(depth)}`, depth)).says(true);
+    for (const id of ["a4", "b4"]) await start(id, 4);
+    for (const fork of rig.forks.slice(0, 4)) fork.says(false);
+
+    const ended: string[] = [];
+    while (ended.length < 6) {
+      const working: RecordedFork[] = [];
+      for (const fork of rig.forks)
+        if (!ended.includes(fork.spec.executionId) && (await fork.mayWork())) working.push(fork);
+      expect(working.map((fork) => fork.spec.executionId)).toHaveLength(2);
+      // time alone gives nobody a slot
+      await rig.clock.advance(seconds(65));
+      for (const fork of working) {
+        ended.push(fork.spec.executionId);
+        fork.exit();
+      }
+      await settle();
+    }
+
+    expect([...ended].sort()).toEqual(["a2", "a3", "a4", "b2", "b3", "b4"]);
+    expect([slots.busySlots(), slots.waitingSteps()]).toEqual([0, 0]);
+    await stopAll();
+  });
+
+  it("a slot told late, for an earlier wait, starts no step of the next one", async () => {
+    const told: [boolean, number][] = [];
+    const permit = new ForkPermit(({ isWaiting, wait }) => void told.push([isWaiting, wait]));
+    const isGranted = async (): Promise<boolean> => {
+      const now = new AbortController();
+      const granted = permit.granted(now.signal);
+      await settle();
+      now.abort();
+      return granted;
+    };
+    expect(await isGranted()).toBe(true);
+    for (const isWaiting of [true, false, true, false]) permit.waits(isWaiting);
+    expect(told).toEqual([
+      [true, 1],
+      [false, 1],
+      [true, 2],
+      [false, 2],
+    ]);
+
+    permit.given(1);
+    expect(await isGranted()).toBe(false);
+    permit.given(2);
+    expect(await isGranted()).toBe(true);
   });
 
   it("one that waits again before it got a slot back asks for none, and one that ends meanwhile keeps none", async () => {

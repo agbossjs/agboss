@@ -22,14 +22,16 @@ export interface ForkHandle {
   terminateGroup(): void;
   /** Ends it and everything it started, now (SIGKILL). */
   kill(): void;
+  /** The process has its step slot again, asked for after its wait number `wait`: its next step may start. */
+  grant(wait: number): void;
   /** Asks whether it still works: `ForkListener.onAnswer` hears it if so. */
   ask(): void;
 }
 
 /** What a process tells its supervisor. */
 export interface ForkListener {
-  /** Its run begins to wait for its own children, or goes on. */
-  onWaiting(isWaiting: boolean): void;
+  /** Its run begins to wait for its own children, for the `wait`th time, or that wait is over: it asks for a slot (`ForkHandle.grant`). */
+  onWaiting(isWaiting: boolean, wait: number): void;
   /** It claimed its child, as `instanceId`. */
   onClaimed(instanceId: string): void;
   /** Its child's pass is over, or there was nothing to claim: it closes. */

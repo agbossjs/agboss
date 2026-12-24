@@ -1,3 +1,4 @@
+import type { ForkPermit } from "../app/remote/fork-permit.js";
 import type { StartedBuild } from "../manifest/build-status.js";
 import type { ExecutionObserver } from "../core/observer-hooks.js";
 import type { Class } from "../components/injection.js";
@@ -54,6 +55,8 @@ export interface InstanceSeams {
   readonly isolatedChild?: {
     readonly tenantId: string;
     readonly executionId: string;
+    /** Whether the process has its step slot (`maxConcurrentSteps`): its steps wait for it. Absent: it has. */
+    readonly permit?: Pick<ForkPermit, "granted">;
     readonly onClaimed?: (instanceId: string) => void;
     readonly onEnded: () => void;
   };

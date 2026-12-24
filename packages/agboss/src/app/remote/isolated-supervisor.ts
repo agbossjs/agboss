@@ -15,6 +15,7 @@ import type { QueueFairnessWiring } from "./queue-fairness-wiring.js";
 import { ChildQueueWatch } from "./child-queue-watch.js";
 import type { ForkHandle, ForkLauncher, ForkSpec } from "./fork-handle.js";
 import { ForkSlot, slotForFork } from "./fork-slot.js";
+import { queuedIsolatedRows } from "./queue-reads.js";
 import { ForkWatch } from "./fork-watch.js";
 
 /**
@@ -137,18 +138,7 @@ class Supervisor implements IsolatedSupervisor {
   }
 
   async #forkQueued(): Promise<void> {
-    const { queue, log } = this.parts;
-    let rows: readonly QueuedChildExecution[];
-    try {
-      rows = await queue.findQueuedIsolatedWorkerChildren(
-        LOOK_LIMIT,
-        await this.parts.eligibility?.(),
-        this.parts.fairness?.claim(),
-      );
-    } catch (error) {
-      log.warn("child-queue.failed", `the child queue could not be read: ${String(error)}`, {});
-      return;
-    }
+    const rows = await queuedIsolatedRows(this.parts, LOOK_LIMIT);
     for (const row of rows) {
       if (this.#stopped.signal.aborted) return;
       const key = treeKeyOf(row.tenantId, row.executionId);
@@ -218,8 +208,11 @@ class Supervisor implements IsolatedSupervisor {
       return this.parts.launch(
         { ...this.parts.spec, tenantId, executionId },
         {
-          onWaiting: (isWaiting) => {
-            if (slot.waits(isWaiting)) this.#slotFreed();
+          onWaiting: (isWaiting, wait) => {
+            const granted = (): void => {
+              watch().handle.grant(wait);
+            };
+            if (slot.waits(isWaiting, granted)) this.#slotFreed();
           },
           onClaimed: (instanceId) => {
             watch().claimed(instanceId);

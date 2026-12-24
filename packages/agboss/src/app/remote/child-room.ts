@@ -19,6 +19,23 @@ export function childRoomOf(capacity: StepCapacity | undefined, claimed: Claimed
   );
 }
 
+/**
+ * Whether as many claimed children of `depth` wait for their own children as the instance has slots: one more is left to other instances,
+ * or an instance whose children run elsewhere claims every such parent in the queue, each with a lease to renew. The bound is by depth, so
+ * a deeper child can always start here and none waits for ever.
+ */
+export function isDepthFull(
+  capacity: StepCapacity | undefined,
+  claimed: ReadonlyMap<string, { readonly depth: number }>,
+  depth: number,
+): boolean {
+  if (capacity === undefined) return false;
+  const waiting = [...claimed].filter(
+    ([key, child]) => child.depth === depth && remoteChildSignals.isParentWaiting(key),
+  );
+  return waiting.length >= capacity.maxConcurrentSteps;
+}
+
 /** Calls `look` when a claimed child begins to wait: its own child was queued before that, and a look then found no room. */
 export function whenRoomIsLeft(
   capacity: StepCapacity | undefined,

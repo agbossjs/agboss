@@ -509,7 +509,7 @@ export const anyInstancePaths = [
   everything it started (its process group: an MCP server over stdio, a tool's process), and starts another for the child. It logs
   `isolated-worker.ended-hung` with the reason:
   - _it lost its child's lease_: the child is queued again or another worker's. Two looks 5 s apart must agree, then SIGTERM, and SIGKILL 5 s
-    later: about 40 s from the hang to the new process. A process that is slow but renews its lease keeps its child and is left alone;
+    later, or at its exit for what is left of its group: about 40 s from the hang to the new process. A process that is slow but renews its lease keeps its child and is left alone;
   - _it did not claim its child in the start timeout_: `isolatedWorker: { entry, startTimeout }`, default one minute. Raise it when loading
     your modules and connecting takes longer;
   - _its child's pass ended, but the process did not_: SIGKILL 5 s after `executionLimits.shutdownTimeout`;

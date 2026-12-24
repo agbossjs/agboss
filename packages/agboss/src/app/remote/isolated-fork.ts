@@ -2,7 +2,7 @@ import { fork } from "node:child_process";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import { OWN_GROUP, signalGroup } from "../../infrastructure/process-group.js";
+import { killRestOf, OWN_GROUP, signalGroup } from "../../infrastructure/process-group.js";
 import type { ForkHandle, ForkLauncher, ForkListener, ForkSpec } from "./fork-handle.js";
 
 /**
@@ -39,7 +39,7 @@ export function forkMainPath(): string {
 
 /** What the process tells its supervisor (`ForkListener`). */
 const Told = z.union([
-  z.object({ isWaiting: z.boolean() }),
+  z.object({ isWaiting: z.boolean(), wait: z.number() }),
   z.object({ claimedAs: z.string() }),
   z.object({ hasEnded: z.literal(true) }),
   z.object({ isAnswer: z.literal(true) }),
@@ -50,7 +50,7 @@ type Told = z.infer<typeof Told>;
 const QUESTION = "agboss.isolated-worker.ask";
 
 function tell(told: Told, listener: ForkListener): void {
-  if ("isWaiting" in told) listener.onWaiting(told.isWaiting);
+  if ("isWaiting" in told) listener.onWaiting(told.isWaiting, told.wait);
   else if ("claimedAs" in told) listener.onClaimed(told.claimedAs);
   else if ("hasEnded" in told) listener.onEnded();
   else listener.onAnswer();
@@ -61,10 +61,15 @@ export function tellSupervisor(told: Told): void {
   if (process.connected) process.send?.(told, undefined, undefined, () => undefined);
 }
 
-/** Answers the supervisor's questions, as long as this process works. The listener alone does not keep the process alive. */
-export function answerSupervisor(): void {
+/** The supervisor's word that this process has its step slot again (`ForkHandle.grant`). */
+const Granted = z.object({ grantedWait: z.number() });
+
+/** Answers the supervisor's questions, as long as this process works, and hears of its slot. The listener alone does not keep the process alive. */
+export function answerSupervisor(granted: (wait: number) => void): void {
   process.on("message", (message) => {
     if (message === QUESTION) tellSupervisor({ isAnswer: true });
+    const told = Granted.safeParse(message);
+    if (told.success) granted(told.data.grantedWait);
   });
 }
 
@@ -95,10 +100,17 @@ export const launchFork: ForkLauncher = (spec, listener): ForkHandle => {
       child.kill("SIGTERM");
     },
     terminateGroup: () => {
+      // what it started may outlive it: a member of its group that ignores SIGTERM
+      child.once("exit", () => {
+        killRestOf(child);
+      });
       signalGroup(child, "SIGTERM");
     },
     kill: () => {
       signalGroup(child, "SIGKILL");
+    },
+    grant: (grantedWait) => {
+      if (child.connected) child.send({ grantedWait }, () => undefined);
     },
     ask: () => {
       if (child.connected) child.send(QUESTION, () => undefined);

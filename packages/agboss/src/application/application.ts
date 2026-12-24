@@ -62,8 +62,9 @@ export interface ApplicationExecutionLimits {
    * instances. Unset → no cap.
    *
    * Not a limit of memory where children run as `IsolatedWorker`: a process that only waits for its own children holds no slot but
-   * stays alive, so an instance has up to this many processes at each depth of a tree, and for a moment one more at work for each
-   * process that goes on before a slot is free.
+   * stays alive, so an instance has up to this many processes at each depth of a tree. Never more than this many are at work: one whose
+   * wait is over starts its next step once it has a slot again. An instance keeps at most as many `AnyWorker` children of one depth
+   * waiting for their own children, too, and leaves the next to other instances.
    */
   readonly maxConcurrentSteps?: number;
   /**

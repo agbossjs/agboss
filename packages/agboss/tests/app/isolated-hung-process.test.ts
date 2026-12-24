@@ -46,6 +46,10 @@ class HungFork implements ForkHandle {
     this.exit();
   }
 
+  grant(): void {
+    // it hears nothing
+  }
+
   ask(): void {
     if (this.isAnswering) this.tells.onAnswer();
   }

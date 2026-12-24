@@ -6637,6 +6637,7 @@ export const isAnonymisable: (store: unknown) => store is AnonymisableStore;
 // @public
 export interface IsolatedWorkerOptions {
     readonly entry: string;
+    readonly startTimeout?: Milliseconds;
 }
 
 // @public
@@ -9693,7 +9694,6 @@ export interface QueuedRootExecution {
 }
 
 // @public
-export type QueueFairnessOverlay = ApplicationQueueFairnessOptions;
 export interface QueuedRootsOfThread {
     readonly anyOwner?: true | undefined;
     readonly ownerId: string | undefined;
@@ -9703,6 +9703,9 @@ export interface QueuedRootsOfThread {
     readonly threadId: string;
     readonly workflow: string;
 }
+
+// @public
+export type QueueFairnessOverlay = ApplicationQueueFairnessOptions;
 
 // @public (undocumented)
 export type Quorum = CountQuorum | GroupsQuorum;

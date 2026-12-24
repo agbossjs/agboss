@@ -12,14 +12,14 @@ import { SWEEP_EVERY } from "../../infrastructure/recovery.js";
 import { remoteChildSignals } from "../../flow/runtime/remote/remote-child-signals.js";
 import { ChildPlacement } from "../../flow/child-placement.js";
 import type { StepCapacity } from "../step-slots.js";
-import { childRoomOf, whenRoomIsLeft } from "./child-room.js";
+import { childRoomOf, isDepthFull, whenRoomIsLeft } from "./child-room.js";
+import { claimedChild } from "./queue-reads.js";
 import { childTakeOf, isSameRunningClaim } from "./child-registry.js";
 import { executeClaimed } from "./claimed-child-run.js";
 import type { QueuedChildParts } from "./queued-child-run.js";
 import { ChildQueueWatch } from "./child-queue-watch.js";
 import { LookPacing, requeueIfStillClaimed } from "./look-pacing.js";
 import { releasedUnlessUsed, requeuedOf } from "./pre-held.js";
-import type { QueueClaimFairness } from "../../infrastructure/tenant-fairness.js";
 import type { QueueFairnessWiring } from "./queue-fairness-wiring.js";
 
 /**
@@ -51,20 +51,6 @@ export interface ChildWorkerParts extends QueuedChildParts {
 
 export interface ChildWorkers {
   stop(): Promise<void>;
-}
-
-/** One claim of a look: what the build may continue (#1465) and what the tenants' share asks (#1616) go to the store's one atomic claim. */
-async function claimedChild({
-  queue,
-  eligibility,
-  fairness,
-}: ChildWorkerParts): Promise<QueuedChildExecution | undefined> {
-  const mayClaim = await eligibility?.();
-  const claimWith = (share?: QueueClaimFairness) =>
-    queue.claimFirstByStatusQueuedOrderByDepthDesc(mayClaim, share);
-  const claimed = await (fairness?.claimed("child", claimWith) ?? claimWith());
-  if (claimed === undefined) await fairness?.skippedWhileWaiting("child", queue);
-  return claimed;
 }
 
 class Workers implements ChildWorkers {
@@ -141,22 +127,9 @@ class Workers implements ChildWorkers {
 
   async #claimAll(): Promise<void> {
     while (!this.#stopped.signal.aborted && this.#room() > 0) {
-      const claimed = await this.#claim();
+      const claimed = await claimedChild(this.parts);
       if (claimed === undefined) return;
       this.#start(claimed);
-    }
-  }
-
-  async #claim(): Promise<QueuedChildExecution | undefined> {
-    try {
-      return await claimedChild(this.parts);
-    } catch (error) {
-      this.parts.log.warn(
-        "child-queue.failed",
-        `the child queue could not be read: ${String(error)}`,
-        {},
-      );
-      return undefined;
     }
   }
 
@@ -182,8 +155,11 @@ class Workers implements ChildWorkers {
     let lease = this.#preHeld.get(key);
     this.#preHeld.delete(key);
     try {
-      const tree = { tenantId, rootExecutionId: executionId };
-      lease ??= await this.parts.leases.tryHold(tree, childTakeOf(this.parts.queue, row, false));
+      // too many of its depth wait here already: put back below, as a child whose lease is not free
+      if (lease === undefined && !isDepthFull(this.parts.capacity, this.#running, row.depth)) {
+        const tree = { tenantId, rootExecutionId: executionId };
+        lease = await this.parts.leases.tryHold(tree, childTakeOf(this.parts.queue, row, false));
+      }
     } finally {
       stopClaiming();
     }

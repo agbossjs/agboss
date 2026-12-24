@@ -120,11 +120,67 @@ export class WaitingSlotsRootStart {}
 })
 export class WaitingSlotsRootWorkflow {}
 
+@WorkflowStart({
+  name: "waiting-slots-elsewhere-workflow-start",
+  description: "One item",
+  input: ItemDto,
+})
+export class WaitingSlotsElsewhereStart {}
+
+@WorkflowStart({
+  name: "waiting-slots-parent-workflow-start",
+  description: "One item",
+  input: ItemDto,
+})
+export class WaitingSlotsParentStart {}
+
+@WorkflowStart({
+  name: "waiting-slots-parents-workflow-start",
+  description: "One item",
+  input: ItemDto,
+})
+export class WaitingSlotsParentsStart {}
+
+@Workflow({
+  ...options,
+  name: "waiting-slots-elsewhere-workflow",
+  placement: ChildPlacement.OtherWorker,
+  flow: [
+    onStart(WaitingSlotsElsewhereStart)
+      .toAction(WaitingSlotsAction)
+      .toFinish(WaitingSlotsWorkflowFinish),
+  ],
+})
+export class WaitingSlotsElsewhereWorkflow {}
+
+@Workflow({
+  ...options,
+  name: "waiting-slots-parent-workflow",
+  placement: AnyWorker,
+  flow: [
+    onStart(WaitingSlotsParentStart)
+      .toWorkflow(WaitingSlotsElsewhereWorkflow)
+      .toFinish(WaitingSlotsWorkflowFinish),
+  ],
+})
+export class WaitingSlotsParentWorkflow {}
+
+@Workflow({
+  ...options,
+  name: "waiting-slots-parents-workflow",
+  flow: [
+    onStart(WaitingSlotsParentsStart)
+      .toWorkflow(WaitingSlotsParentWorkflow)
+      .toFinish(WaitingSlotsWorkflowFinish),
+  ],
+})
+export class WaitingSlotsParentsWorkflow {}
+
 @Application({
   name: "waiting-slots-application",
   version: "1.0.0",
-  workflows: [WaitingSlotsRootWorkflow],
+  workflows: [WaitingSlotsRootWorkflow, WaitingSlotsParentsWorkflow],
   budgets: TEST_BUDGETS,
-  executionLimits: { maxConcurrentSteps: 2 },
+  executionLimits: { maxConcurrentSteps: 2, childClaimTimeout: hours(1) },
 })
 export class WaitingSlotsApplication {}

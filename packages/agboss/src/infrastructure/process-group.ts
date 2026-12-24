@@ -20,3 +20,16 @@ export function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
     child.kill(signal);
   }
 }
+
+/**
+ * Ends what is left of the group of `child`, at its `exit` event and not later: the group's id is not given to another while it has a
+ * member, and an empty one refuses the signal.
+ */
+export function killRestOf(child: ChildProcess): void {
+  if (child.pid === undefined || process.platform === "win32") return;
+  try {
+    process.kill(-child.pid, "SIGKILL");
+  } catch {
+    // nothing is left of it
+  }
+}

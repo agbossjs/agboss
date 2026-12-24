@@ -1,3 +1,4 @@
+import type { InstanceSeams } from "./instance-seams.js";
 import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
 import { pauseNoticeHubOf, type PauseNoticeHub } from "./pause-notice-hub.js";
 import type { StepSlots } from "../app/step-slots.js";
@@ -21,6 +22,8 @@ import { lazyLoad } from "../infrastructure/clock.js";
  * the running step bodies (#367): the registry, the stop's end, the warning for a body still running.
  */
 
+type ForkPermitRead = NonNullable<NonNullable<InstanceSeams["isolatedChild"]>["permit"]>;
+
 /**
  * The instance's step slots (#332), one for all its workflows — loaded only when the application
  * caps them (QUALITY.md → Design: the root import keeps only the option's type).
@@ -28,9 +31,14 @@ import { lazyLoad } from "../infrastructure/clock.js";
 async function stepSlotsOf(
   assembled: AssembledApplication,
   clock: Clock,
+  permit: ForkPermitRead | undefined,
 ): Promise<StepSlots | undefined> {
   const cap = assembled.maxConcurrentSteps;
   if (cap === undefined) return undefined;
+  if (permit !== undefined) {
+    const { ForkStepSlots } = await lazyLoad(import("../app/remote/fork-permit.js"));
+    return new ForkStepSlots(cap, clock, permit);
+  }
   const { StepSlots: Slots } = await lazyLoad(import("../app/step-slots.js"));
   return new Slots(cap, clock);
 }
@@ -69,6 +77,7 @@ export async function instancePartsOf(
   log: FrameworkLog,
   stores: InstanceStores,
   contexts: { readonly application: { readonly instanceId: string } },
+  seams: Pick<InstanceSeams, "isolatedChild"> = {},
 ): Promise<SharedInstanceParts> {
   const { executionTrees: trees, childQueue: queue, rateLimits } = stores;
   const { instanceId } = contexts.application;
@@ -81,7 +90,7 @@ export async function instancePartsOf(
     log,
     trees,
   };
-  const stepSlots = await stepSlotsOf(assembled, clock);
+  const stepSlots = await stepSlotsOf(assembled, clock, seams.isolatedChild?.permit);
   const remoteChildren = {
     queue,
     rateLimits,

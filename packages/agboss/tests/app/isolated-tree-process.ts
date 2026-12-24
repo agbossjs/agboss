@@ -4,6 +4,8 @@
  *   nested   — a child's child's child runs to its end.
  *   several  — a child waits for three children at once.
  *   slots    — the nested tree on an instance of two step slots, with no cap.
+ *   chains   — two trees of three depths at once, each child working before and after its own child, on two step slots.
+ *   branches — a child whose one branch works while the other waits for a child, on two step slots.
  *   crash    — the process of a child that waits for its child is killed; the tree goes on in a new one.
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -12,8 +14,14 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { IsolatedSlotsApplication } from "../infrastructure/sqlite/fixtures/isolated-slots.application.js";
 import { createAppWith } from "../../src/application/create-app.js";
+import type { Class } from "../../src/components/injection.js";
 import { report } from "../helpers/child-channel.js";
 import { execute } from "../helpers/flow.js";
+import {
+  IsolatedBranchesRootWorkflowStart,
+  IsolatedChainRootWorkflowStart,
+  IsolatedWorkApplication,
+} from "../infrastructure/sqlite/fixtures/isolated-work.application.js";
 import {
   IsolatedNestedRootWorkflowStart,
   IsolatedSeveralRootWorkflowStart,
@@ -60,11 +68,29 @@ async function until(condition: () => boolean): Promise<void> {
 }
 
 const item = (name: string) => ({ name, delay: 0, outcome: "ok" });
-const application = mode === "slots" ? IsolatedSlotsApplication : IsolatedTreesApplication;
+const APPLICATIONS: Readonly<Record<string, Class>> = {
+  slots: IsolatedSlotsApplication,
+  chains: IsolatedWorkApplication,
+  branches: IsolatedWorkApplication,
+};
+const application = APPLICATIONS[mode] ?? IsolatedTreesApplication;
 const app = await createAppWith(application, { processEnv: process.env });
 
 if (mode === "nested" || mode === "slots") {
   const out = await execute(app, IsolatedNestedRootWorkflowStart, item("a"));
+  await report({ status: out.status, lines: lines() });
+} else if (mode === "chains") {
+  const run = (name: string) =>
+    execute(app, IsolatedChainRootWorkflowStart, { ...item(name), delay: 200 });
+  const [one, other] = await Promise.all([run("a"), run("b")]);
+  await report({ status: `${one.status} ${other.status}`, lines: lines() });
+} else if (mode === "branches") {
+  const call = execute(app, IsolatedBranchesRootWorkflowStart, item("hold"));
+  const started = () => lines().filter((line) => line.phase === "start").length;
+  // both are at work before either may end
+  await Promise.race([call, until(() => started() === 2)]);
+  writeFileSync(join(dir, "release"), "");
+  const out = await call;
   await report({ status: out.status, lines: lines() });
 } else if (mode === "several") {
   const out = await execute(app, IsolatedSeveralRootWorkflowStart, ["a", "b", "c"].map(item));
