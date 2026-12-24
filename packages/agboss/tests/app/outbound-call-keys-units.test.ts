@@ -6,7 +6,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { callKeyIn } from "../../src/app/idempotency-keys.js";
-import { inRunOnce, outsideRunOnce, runOnceNameOf } from "../../src/app/idempotency-scope.js";
+import { inRunOnce, runOnceNameOf } from "../../src/app/idempotency-scope.js";
 import { OutboundCallSendStatus } from "../../src/app/outbound-call-types.js";
 import { ConfigError } from "../../src/core/error-families/config-errors.js";
 import { IdempotencyError } from "../../src/core/error-families/effect-errors.js";
@@ -179,16 +179,6 @@ describe("#1317: the scope of a runOnce, as a continuation of its work sees it",
       }),
     );
     expect(await late).toBeUndefined();
-  });
-
-  it("a work with no runOnce around it, inside one, is outside it", () => {
-    const names = inRunOnce("charge", () => [
-      runOnceNameOf(),
-      outsideRunOnce(() => runOnceNameOf()),
-      outsideRunOnce(() => "its own result"),
-    ]);
-
-    expect(names).toEqual(["charge", undefined, "its own result"]);
   });
 });
 

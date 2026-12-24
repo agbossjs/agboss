@@ -1,5 +1,4 @@
 import { expect, it } from "vitest";
-import { WorkflowFinishTextDto } from "@agboss/core/dto";
 import { testUnit } from "@agboss/core/testing";
 import { DeskAnswerJudge } from "../../../../src/desk/judges/desk-answer/desk-answer.judge.js";
 
@@ -7,7 +6,6 @@ it("testUnit: the eval suite's judge on a finish's output, with the metrics cali
   const runJudge = testUnit(DeskAnswerJudge);
   const answer = (text: string) =>
     runJudge({
-      variant: WorkflowFinishTextDto,
       output: { text },
       task: "Answer",
       attempt: 0,

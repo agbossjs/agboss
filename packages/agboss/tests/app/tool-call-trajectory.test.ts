@@ -14,7 +14,6 @@ import {
   ToolCallStatus,
   type ToolCallRecord,
 } from "../../src/index.js";
-import { PlainTextDto } from "../../src/dto/index.js";
 import { callTool, replyWith, testUnit, testWith } from "../../src/testing/index.js";
 import { execute } from "../helpers/flow.js";
 import {
@@ -226,7 +225,7 @@ const LOOKUP: ToolCallRecord = {
 };
 
 describe("testUnit", () => {
-  const reply = { variant: PlainTextDto, output: { text: "Shipped." }, task: "t", attempt: 0 };
+  const reply = { output: { text: "Shipped." }, task: "t", attempt: 0 };
 
   it("takes no toolCalls: the judge reads none", async () => {
     const { output } = await testUnit(LookedUpJudge)(reply);

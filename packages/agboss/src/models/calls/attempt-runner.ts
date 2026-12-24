@@ -1,3 +1,4 @@
+import { assertOutsideRunOnce } from "../../app/idempotency-scope.js";
 import { StepLocal } from "../../core/step-local.js";
 import { systemClock, type Clock } from "../../infrastructure/clock.js";
 import { waitOf } from "../../infrastructure/clock.js";
@@ -154,12 +155,17 @@ async function waitToRetry(
   throw abortErrorOf(caller);
 }
 
-/** One call through its carrier: open breaker → `model.circuit-open`, else attempts until an end. */
+/**
+ * One call through its carrier: open breaker → `model.circuit-open`, else attempts until an end. Every
+ * provider's call passes here, so one inside a `runOnce` is refused here too, before the breaker or the
+ * provider hears of it (#1317).
+ */
 export async function runModelCall<T>(
   options: ResilienceOptions,
   carrier: AttemptCarrier<T>,
   caller: AbortSignal | null | undefined,
 ): Promise<T> {
+  assertOutsideRunOnce(`a model call to ${options.provider}`);
   const clock = options.clock ?? systemClock;
   const limits = {
     gate: options.gate,

@@ -1,6 +1,6 @@
 import { LiveDecisionModel } from "../../src/components/decision-model.js";
 import { McpTransport } from "../../src/config/mcp-server-config.js";
-import { file } from "../../src/components/file.js";
+import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 import {
@@ -186,7 +186,7 @@ describe("components — errors at assembly", () => {
       class B {}
       return B;
     };
-    const prompt = file("./fixture/greeter.prompt.md");
+    const prompt = readFileSync(new URL("./fixture/greeter.prompt.md", import.meta.url), "utf-8");
 
     await expect(workflowOf(bundleWith(agent(prompt, [Plain])))).rejects.toThrow(
       /Plain in an agent's tools is not a @Tool/,

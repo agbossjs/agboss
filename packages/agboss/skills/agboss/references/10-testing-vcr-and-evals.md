@@ -1400,7 +1400,6 @@ it("testUnit: the output as a plain object of its DTO", async () => {
   const runJudge = testUnit(ReasonedVerdictJudge, { model: decideWith({ reasoned: 0.2 }) });
 
   const { output } = await runJudge({
-    variant: VerdictDto,
     output: { decision: "hire", reason: "n/a" },
     task: "Decide",
     attempt: 0,
@@ -1414,7 +1413,6 @@ it("testUnit of a code judge: no model script, no spend", async () => {
   const runJudge = testUnit(ShortReasonJudge); // a `model` here is a TestSetupError
 
   const { output, spend } = await runJudge({
-    variant: VerdictDto,
     output: { decision: "reject", reason: "" },
     task: "Decide",
     attempt: 0,

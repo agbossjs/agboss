@@ -16,7 +16,7 @@ interface RunOnceScope {
   isClosed: boolean;
 }
 
-const scopes = new AsyncLocalStorage<RunOnceScope | undefined>();
+const scopes = new AsyncLocalStorage<RunOnceScope>();
 
 /** The name of the `runOnce` the caller is inside of, or `undefined` outside any (a closed one is none). */
 export const runOnceNameOf = (): string | undefined => {
@@ -48,11 +48,6 @@ export function inRunOnce<TWork extends () => unknown>(
   return result.finally(close) as ReturnType<TWork>;
 }
 
-/** `work` with no `runOnce` around it: a branch or a child launched from inside one is not in its transaction. */
-export function outsideRunOnce<TValue>(work: () => TValue): TValue {
-  return scopes.run(undefined, work);
-}
-
 /** `IdempotencyError.NestedRunOnce` when called inside a `runOnce`: one transaction at a time. */
 export function assertNotNested(name: string): void {
   const outer = runOnceNameOf();
@@ -78,6 +73,13 @@ export const assertAppCallOutsideRunOnce = (name: string): void => {
  * `IdempotencyError.ExternalCallInTransaction` when `what` (a call to another system, a spend, a
  * `sendOnce`) is made inside a `runOnce`: do it before or after it, `sendOnce` for a call that must
  * happen once.
+ *
+ * The rule is the service's, never what stands behind it in this application (#1317): `Files.save` and
+ * `Files.read`, `RagSource.search`, `McpServerClient.call`, `A2AClient` and every model call are refused
+ * also when the files are on the local disk or in memory, the index is SQLite or an answer is cached. The
+ * same code on object storage or a vector database would hold the lock across the network, and an
+ * application would learn it in production only. What never leaves the process whatever is configured
+ * (`Files.fromUrl`: it only names an address) is allowed.
  */
 export function assertOutsideRunOnce(what: string, remedy = EXTERNAL_CALL): void {
   const outer = runOnceNameOf();
@@ -85,4 +87,13 @@ export function assertOutsideRunOnce(what: string, remedy = EXTERNAL_CALL): void
     throw new IdempotencyError.ExternalCallInTransaction({
       message: `${what} inside runOnce "${outer}": ${remedy}`,
     });
+}
+
+/** `call`, refused as `assertOutsideRunOnce` refuses `what`: as a rejection, before anything of it is read or sent. */
+export async function callRefusedInRunOnce<TAnswer>(
+  what: string,
+  call: () => Promise<TAnswer>,
+): Promise<TAnswer> {
+  assertOutsideRunOnce(what);
+  return call();
 }

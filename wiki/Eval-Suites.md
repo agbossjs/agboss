@@ -369,7 +369,7 @@ agboss eval run --suite refunds-eval-suite --runs 3 --mode stability --report .a
 - **A judge** (one of `judges`, the suite's or the case's) is created by the application's container
   and runs in the frame of the case's last execution: its services, an injected `ExecutionContext`
   (that execution's `executionId` and thread), the project's `TenantContext` / execution fields with
-  the case's values. It gets the finish's output as its DTO (`variant` = the finish's output class),
+  the case's values. It gets the finish's output as its DTO (an instance of the finish's output class),
   `task` (the last turn's start line), `attempt: 0` and the last turn's `toolCalls`. A run that ended
   at a finish the judge does not judge — or at none (a pause) — fails that check
   (`the run ended at hand-over-workflow-finish, whose output answer-grounded-judge does not judge`).

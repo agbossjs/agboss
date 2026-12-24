@@ -51,6 +51,8 @@ export default defineConfig({
       "tests/rag/hybrid-policy.test.ts",
       "tests/rag/composite-hybrid.test.ts",
       "tests/rag/hybrid-wiring.test.ts",
+      // #1317: inside a runOnce the call is refused before anything is sent
+      "tests/app/run-once-external-calls.test.ts",
     ],
   },
 });

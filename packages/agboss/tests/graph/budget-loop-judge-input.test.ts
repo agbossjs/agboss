@@ -9,6 +9,8 @@ import { usd } from "../../src/units/index.js";
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../src/finops/usage.js";
+import { Text } from "../../src/dto/index.js";
+import { registerDto } from "../../src/dto/metadata.js";
 import { PlainTextDto } from "../../src/dto/standard/framework.js";
 import { listOf, oneOf } from "../../src/flow/dto-wrappers.js";
 import { judgedFilesOf } from "../../src/graph/agent-loop/judge-files.js";
@@ -174,10 +176,10 @@ describe("#1366: what a judge reads of the answer", () => {
         attempt: 2,
         toolCalls: [{ call: 1 }],
         files: FILES,
-        variant: PlainTextDto,
         output: { text: "the reply" },
       },
     ]);
+    expect((asked[0] as { output: unknown }).output).toBeInstanceOf(PlainTextDto);
   });
 
   it("one value is read as its answer tool's class, and each judge reads its own copy", async () => {
@@ -190,9 +192,9 @@ describe("#1366: what a judge reads of the answer", () => {
       undefined,
     );
 
-    const [one] = first.asked as { variant: unknown; output: unknown }[];
+    const [one] = first.asked as { output: unknown }[];
     const [two] = second.asked as { output: unknown }[];
-    expect(one?.variant).toBe(ADto);
+    expect(one).not.toHaveProperty("variant");
     expect(one?.output).toEqual(value);
     expect(one?.output).not.toBe(value);
     expect(two?.output).not.toBe(one?.output);
@@ -226,7 +228,30 @@ describe("#1366: what a judge reads of the answer", () => {
       undefined,
     );
 
-    expect(asked[0]).toMatchObject({ variant: ADto, output: [{ n: 1 }, { n: 2 }] });
+    expect(asked[0]).toMatchObject({ output: [{ n: 1 }, { n: 2 }] });
+  });
+
+  it("#1290: a value and a list's items are instances of their class, the only sign of it", async () => {
+    class NoteDto {
+      @Text({ prompt: "the note" })
+      note!: string;
+    }
+    registerDto(NoteDto);
+    const tools = { tools: [{ name: "answer-note", dto: NoteDto }], hasVariants: false };
+    const one = judgeOf("j1", NoteDto);
+    const list = judgeOf("j2", listOf(NoteDto));
+
+    await nodeOf([one.judge], { ...tools, isList: false })(
+      stateOf({ answer: { value: { note: "a" } }, answeredWith: ["answer-note"] }),
+      undefined,
+    );
+    await nodeOf([list.judge], { ...tools, isList: true })(
+      stateOf({ answer: { value: [{ note: "b" }] }, answeredWith: ["answer-note"] }),
+      undefined,
+    );
+
+    expect((one.asked[0] as { output: unknown }).output).toBeInstanceOf(NoteDto);
+    expect((list.asked[0] as { output: unknown[] }).output[0]).toBeInstanceOf(NoteDto);
   });
 
   it("an answer that is no list has no items", async () => {
@@ -238,7 +263,7 @@ describe("#1366: what a judge reads of the answer", () => {
       undefined,
     );
 
-    expect(asked[0]).toMatchObject({ variant: ADto, output: [] });
+    expect(asked[0]).toMatchObject({ output: [] });
   });
 
   it("a list of several classes, judged as one class: the judge's own class, whether it names the list or the class", async () => {
@@ -250,8 +275,8 @@ describe("#1366: what a judge reads of the answer", () => {
       undefined,
     );
 
-    expect(byList.asked[0]).toMatchObject({ variant: ADto, output: [{ n: 1 }] });
-    expect(byClass.asked[0]).toMatchObject({ variant: ADto, output: [{ n: 1 }] });
+    expect(byList.asked[0]).toMatchObject({ output: [{ n: 1 }] });
+    expect(byClass.asked[0]).toMatchObject({ output: [{ n: 1 }] });
   });
 
   it("a list of several classes whose judge names no one class is refused", async () => {
@@ -277,7 +302,7 @@ describe("#1366: what a judge reads of the answer", () => {
       undefined,
     );
 
-    expect(asked[0]).toMatchObject({ variant: ADto, output: [{ n: 1 }, 7, null] });
+    expect(asked[0]).toMatchObject({ output: [{ n: 1 }, 7, null] });
   });
 
   it("a judge of a list of several classes reads each item with its own class", async () => {

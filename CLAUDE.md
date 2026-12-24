@@ -2308,22 +2308,20 @@ so `npm run types` needs no key. A base URL is
 ### Judges and decision models
 
 `@Agent({ judges: [AnswerGroundedJudge], executionLimits: { maxRetries: 1 } })` runs each `@Judge({ output, deps })` (a class with `judge(input)`, sync or async, no `implements`) on the agent's answer **as its DTO** (#262 S115):
-`judge({ variant, output, task, attempt }: JudgeInput<Self>)` gets the validated answer object —
+`judge({ output, task, attempt }: JudgeInput<Self>)` gets the validated answer object —
 `JudgeInput<T>` takes the judge class (its `output` is read from the generated `AGBossTypes.JudgeOutputs`) or the output type (`JudgeInput<PlainTextDto>`);
 `output` is a DTO class, `oneOf(A, B)` (`A | B`), `listOf(XDto)` (`readonly XDto[]`),
 `listOf(A, B)` (`readonly (A | B)[]`, each item an instance of its class) or
-`PlainTextDto` for a text agent (`{ text }`) — the shapes of `output`. `variant` (#262 S125) is the
+`PlainTextDto` for a text agent (`{ text }`) — the shapes of `output`. `output` is an instance of the
 class the answer validated as, from the answer tool the agent used (never guessed from its shape):
-`JudgeInput<A | B>` is a discriminated union on it (`input.variant === A`; `input.output instanceof A`
-narrows `output`; an item of a list by `item instanceof A`); a single DTO, `listOf(XDto)` or `PlainTextDto` judge has that one class; a
-`listOf(…)` judge has none of its own, only its items'. an agent whose `output` its judge does not judge (a
+`input.output instanceof A` narrows it, an item of a list by `item instanceof A`; the input has no field that names
+the class (#1290). An agent whose `output` its judge does not judge (a
 text agent with a DTO judge, a `oneOf` variant it does not cover, a list agent with a judge of one
 value or the other way round) fails assembly with `[judge.wrong-output]`. Verdicts are built only with
 `JudgeVerdict.passed({ metrics? })` / `JudgeVerdict.failed(reason, { metrics? })`; a failed one's
 `reason` goes back to the agent for its retry, and when retries are spent the run throws
-`StepError.QualityGate` (`rejections: [{ judge, reason }]`). `testUnit(Judge, …)({ variant, output,
-task, attempt })` takes `output` as a plain object, typed by the judge (a `variant` with another
-class's value does not compile). A judge's own model is a chat
+`StepError.QualityGate` (`rejections: [{ judge, reason }]`). `testUnit(Judge, …)({ output,
+task, attempt })` takes `output` as a plain object, typed by the judge (another shape does not compile). A judge's own model is a chat
 model (`judgeModel.invoke`, `deps: [JudgeChatModel]`) or a **decision model**
 (`judgeModel.decide({ state, questions })`, `deps: [JudgeDecisionModel]` — the token names the kind, and a provider of the other kind is `[model.incompatible-provider]` at assembly, #1463 — with
 `Decision.boolean` / `Decision.choice` / `Decision.score`, answers typed by the questions; `DECISION_MODELS`
@@ -2614,7 +2612,9 @@ ExecutionLeaseLostError`: `scopeKey`, `tenantId`, `leaseExecutionId`, `token`, `
   result, `execute` not run), then `execute()` (#730, #1317c: possibly more than once per call — an aborted attempt run again, as on MongoDB — handed no transaction: a repository writes through its connection's `requireTransaction()`, a guarded handle closed when the attempt ends or times out and poisoned by a failed statement, `IdempotencyError.OutsideTransaction` / `TransactionPoisoned` / `NestedTransaction`) and its result (`JsonValue<T>`, JSON within
   the call's `maxResultSize`, default `kilobytes(64)`, else
   `IdempotencyError.ResultTooLarge`); a throw rolls everything back; concurrent calls on one key of
-  one instance share the first's outcome (`Joined`), two instances serialize (`Replayed`). On SQLite
+  one instance share the first's outcome (`Joined`), two instances serialize (`Replayed`). Nothing in `execute` may leave the process:
+  `sendOnce`, `McpServerClient.call`, `A2AClient`, `Files.save` / `read`, a `@Rag`'s `search`, a model call and a recorded spend throw
+  `IdempotencyError.ExternalCallInTransaction` before anything is sent, whatever store or cache is behind them (`assertOutsideRunOnce`). On SQLite
   the `runOnce` transaction is held behind the file's mutex (#1317c: every operation of every `Sqlite*Repository` waits for it, a lease renewal is served ahead, the hold is capped at 15 s — `IdempotencyError.HoldTooLong`). A bad option rejects (never throws synchronously): `ConfigError.Option`. Results and marks are removed by the recovery sweep
   after their `ttl` (`expires_at`; the scope's mark keeps the latest of every key's, `Ttl.Forever` first). There is no application retention for them.
   Unit runners hold their lease in the
@@ -3043,7 +3043,7 @@ timeout: seconds(1) })` → `{ output, spend }` (a tool call's frame: `execution
   `testUnit` (a code router's `route()`, or a model router with `model: routeTo(X)`
   / `decideWith(…)`), `testUnit(A)(Agent, answer)`, `testUnit(R)(query, { topK })`,
   `testUnit(Interpreter, { model })` (#644: the target's `@ChannelInterpreter` on `{ ask, reply }` → `{ isUnderstood: true, answer }` | `{ isUnderstood: false, reason }`, as `app.resume({ reply })` reads it), `testUnit(I)` (#384: `.beforeToolCall(Tool, input)` → the `ToolCallDecision`,
-  `.afterToolCall(Tool, input, output)`), `testUnit(J, { model: decideWith(…) | replyWith(…) })` (`{ variant, reply, task, attempt }`, its `reply` a plain object of the judge's DTO), `testUnit(G, { model: decideWith({ blocks: 0.9 }) })(text, { element })` → `{ isBlocked,
+  `.afterToolCall(Tool, input, output)`), `testUnit(J, { model: decideWith(…) | replyWith(…) })` (`{ output, task, attempt }`, its `output` a plain object of the judge's DTO), `testUnit(G, { model: decideWith({ blocks: 0.9 }) })(text, { element })` → `{ isBlocked,
 probability, refusal? }`
   and `testUnit([Policies])` → `mask(text)` / `reveal(text)` (rules checked first);
   `run.clock` is the runner's `VirtualClock`; the calls run for `{ tenantContext, tenant,

@@ -158,13 +158,11 @@ describe("#396: testUnit on a code judge", () => {
     const run = testUnit(NoBannedWordsJudge, { tenant: { tenantId: "acme" } });
 
     const passed = await run({
-      variant: PlainTextDto,
       output: { text: "We will try." },
       task: "?",
       attempt: 0,
     });
     const failed = await run({
-      variant: PlainTextDto,
       output: { text: "We guarantee." },
       task: "?",
       attempt: 1,
@@ -189,7 +187,6 @@ describe("#396: testUnit on a code judge", () => {
     const run = testUnit(SecondOpinionJudge);
 
     const { output } = await run({
-      variant: PlainTextDto,
       output: { text: "x" },
       task: "?",
       attempt: 0,

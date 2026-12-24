@@ -1,5 +1,4 @@
 import { expect } from "vitest";
-import { PlainTextDto } from "@agboss/core/dto";
 import { callTool, replyWith, testUnit, testWith } from "@agboss/core/testing";
 import { DeskAgent } from "../../../../src/desk/agents/desk/desk.agent.js";
 import { QuotesLookupJudge } from "../../../../src/desk/judges/quotes-lookup/quotes-lookup.judge.js";
@@ -24,14 +23,12 @@ test("testUnit: a code judge on the tool calls of a real (scripted) visit", asyn
   const runJudge = testUnit(QuotesLookupJudge);
 
   const named = await runJudge({
-    variant: PlainTextDto,
     output: { text: "Order 7 shipped." },
     task: "Answer",
     attempt: 0,
     toolCalls,
   });
   const vague = await runJudge({
-    variant: PlainTextDto,
     output: { text: "It shipped." },
     task: "Answer",
     attempt: 0,

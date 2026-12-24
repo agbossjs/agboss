@@ -4,18 +4,15 @@ import { verdictOfJudge } from "../../judges/declarative-judge.js";
 import type {
   JudgedOutput,
   JudgeOutputOf,
+  JudgeOutputShape,
   JudgeVerdict,
   RunnableJudge,
 } from "../../components/judge-decorators.js";
 import { isCodeJudge } from "../../components/judge-decorators.js";
 import { checkedJudgeOf, loadedCriterionOf } from "../../components/judge-parts.js";
 import type { Class } from "../../components/injection.js";
-import { hydrated } from "../../dto/hydrate.js";
 import { strictMatchOf } from "../../dto/schema.js";
-import type { DtoClass } from "../../dto/types.js";
-import { isDtoClass } from "../../dto/metadata.js";
 import { hydratedForShape } from "../../flow/runtime/shape-hydration.js";
-import { Wrapper } from "../../flow/dto-wrappers.js";
 import { DEFAULT_MODEL_ALIAS } from "../../models/model-cascade.js";
 import { requireComponent } from "../../components/metadata.js";
 import { TestSetupError } from "../errors.js";
@@ -38,17 +35,15 @@ import type { UnitCallOptions, UnitClock, UnitModelOptions, UnitRun } from "./un
  * A judge's input with `toolCalls` (#395), `retrievals` and `history` (#887) and `files` (#899)
  * optional: `[]` when not given, so a unit test written before them needs no edit.
  */
-export type JudgeRunnerInput<TOutput> =
-  JudgedOutput<TOutput> extends infer TInput
-    ? TInput extends unknown
-      ? Omit<TInput, "toolCalls" | "retrievals" | "history" | "files"> & {
-          readonly toolCalls?: readonly ToolCallRecord[];
-          readonly retrievals?: readonly RagCallRecord[];
-          readonly history?: readonly HistoryTurn[];
-          readonly files?: readonly FileContent[];
-        }
-      : never
-    : never;
+export type JudgeRunnerInput<TOutput> = Omit<
+  JudgedOutput<TOutput>,
+  "toolCalls" | "retrievals" | "history" | "files"
+> & {
+  readonly toolCalls?: readonly ToolCallRecord[];
+  readonly retrievals?: readonly RagCallRecord[];
+  readonly history?: readonly HistoryTurn[];
+  readonly files?: readonly FileContent[];
+};
 
 /**
  * One judge on an agent's output: `await runJudge({ output, task, attempt })` → `{ output, spend }` —
@@ -60,24 +55,17 @@ export interface JudgeRunner<TOutput> extends UnitClock {
 }
 
 /**
- * The output a unit test gives, as the flow hands it to a judge: instances of their classes — by the
- * `variant` the input names, else (a polymorphic list) by each item's strict schema.
+ * The output a unit test gives, as the flow hands it to a judge: instances of the classes of the judge's
+ * `output`, told apart by their strict schemas. A value that fits none of them stays as given: the judge
+ * reads what it was told.
  */
-function hydratedOutput(
-  shape: unknown,
-  given: { readonly variant?: unknown; readonly output?: unknown },
-) {
-  const { variant, output } = given;
-  // a value that does not fit the class the input names stays as given (the judge reads what it was told)
-  const asClass = (dto: DtoClass, value: unknown): unknown =>
-    strictMatchOf([dto], value) === dto ? hydrated(dto, value) : value;
-  if (isDtoClass(variant))
-    return Array.isArray(output)
-      ? (output as readonly unknown[]).map((item) => asClass(variant, item))
-      : asClass(variant, output);
-  const isList =
-    typeof shape === "object" && shape !== null && "kind" in shape && shape.kind === Wrapper.List;
-  return isList ? hydratedForShape(shape as never, output) : output;
+function hydratedOutput(shape: JudgeOutputShape, output: unknown): unknown {
+  const classes = typeof shape === "function" ? [shape] : shape.variants;
+  const asClass = (value: unknown): unknown => {
+    const dto = strictMatchOf(classes, value);
+    return dto === undefined ? value : hydratedForShape(dto, value);
+  };
+  return Array.isArray(output) ? (output as readonly unknown[]).map(asClass) : asClass(output);
 }
 
 /** Whether the judge's own provider is a decisions one: its driver says it, no model name does. */
@@ -146,10 +134,7 @@ export function judgeUnit<
     // the judge reads the trajectory it would read at run time: none given → none (#395)
     const input = {
       ...given,
-      output: hydratedOutput(
-        meta.output,
-        given as { readonly variant?: unknown; readonly output?: unknown },
-      ),
+      output: hydratedOutput(meta.output, (given as { readonly output: unknown }).output),
       toolCalls: given.toolCalls ?? [],
       retrievals: given.retrievals ?? [],
       history: given.history ?? [],
