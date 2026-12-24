@@ -88,6 +88,10 @@ function unmigratable(report: StorageSchemaReport, where: string): AGBossError |
   return undefined;
 }
 
+/** What to do about live leases: the wait comes first, because it is all that a killed instance needs. */
+const LEASES_HINT =
+  "wait about 30 s and try again, since the lease of a stopped or killed instance runs out by itself. If they stay live, an instance still runs: stop it. Pass --allow-live-leases only when you made sure that none runs";
+
 /** The refusal of a step that stops the readers: `onlineOnly`, or what is live while it is applied. */
 function stopping(
   report: StorageSchemaReport,
@@ -106,7 +110,7 @@ function stopping(
   if (options.allowLiveLeases) return undefined;
   if (report.liveLeases > 0)
     return StoreError.of(StoreErrorKind.LiveLeases, {
-      message: `the ${where} holds ${String(report.liveLeases)} live execution leases: stop the instances, or pass --allow-live-leases`,
+      message: `the ${where} holds ${String(report.liveLeases)} live execution leases: ${LEASES_HINT}`,
     });
   if (report.liveInstances > 0)
     return new MigrationRefusedError({

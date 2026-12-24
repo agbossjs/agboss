@@ -68,11 +68,14 @@ also could not see an **idle** old pod, which holds no lease.
     runs, `agboss db migrate --allow-live-leases` migrates the file.
   - The time is the stores' own (`StoreClock`), the host's in production.
   - **Not seen:** an older process that holds no lease when the start looks, idle or between two executions (the blind spot ADR-0034
-    names). It is refused only when it opens the file again, so stop every one first.
+    names), and one that releases its last lease during the wait without a renewal before it. It is refused only when it opens the
+    file again, so stop every one first.
   - **No wait outside an application's start:** `agboss db migrate` and the commands that only open the stores (`agboss executions watch`,
     `agboss executions export`) refuse at once while a lease is live, and the latter migrate the file when none is.
   - **On a test's virtual clock** the wait moves only by `advance`, as every wait does.
-- `agboss db status` and `agboss db check` read the report, so they say what a database needs before the roll.
+- `agboss db status` and `agboss db check` read the report, so they say what a database needs before the roll. On SQLite the stamp is
+  written before the tables: when a process is killed between them, they report the step `finish-interrupted-migration`, not
+  `current`. The next start does it, and so does `agboss db migrate`.
 - The satellite stores (#1628) classify their steps and implement `inspectSchema`; a store that does not is migrated
   as before, and every step it has is `StopRequired`.
 - The refusal is one error with a reason, `MigrationRefusedError`, not one `StoreError` variant per cause.
