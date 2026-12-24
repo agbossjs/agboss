@@ -1,3 +1,4 @@
+import { asLogLine } from "../app/component-scope.js";
 import { Injectable } from "../components/decorators.js";
 import type { Clock } from "./clock.js";
 
@@ -178,7 +179,10 @@ export function frameworkLogOf(
 ): FrameworkLog {
   const write = (level: LogLevel, code: string, message: string, subject: LogSubject): void => {
     try {
-      logger.write({ level, code, message: mask(message), time: clock.now(), ...idsOf(subject) });
+      const entry = { level, code, message: mask(message), time: clock.now(), ...idsOf(subject) };
+      asLogLine(() => {
+        logger.write(entry);
+      });
     } catch (error) {
       // the log is best effort: an execution never fails because its logger did — but it is said,
       // once per logger, on the process (#825), never swallowed in silence

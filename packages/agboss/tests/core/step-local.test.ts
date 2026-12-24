@@ -10,7 +10,7 @@ const SRC = join(import.meta.dirname, "../../src");
 
 /** The contexts a call from inside a step keeps, and why each must reach the pass it starts. */
 const KEPT: Readonly<Record<string, string>> = {
-  "app/dry-run-scope.ts": "a pass a dry run starts would else write for real",
+  "app/component-scope.ts": "a pass a dry run starts would else write for real",
   "app/idempotency-scope.ts": "the transaction is still open: what it refuses stays refused",
   "eval/shadow/shadow-scope.ts": "a pass a shadow replay starts would else act for real",
   "flow/runtime/outside-step.ts": "the steps that asked, known on purpose",

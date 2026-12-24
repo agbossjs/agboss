@@ -35,7 +35,11 @@ call makes — had one statement for both.
    reading and a writing port is one instance, and each port sees its own statement; an `@McpServer` resolves
    `toolEffects[tool] ?? effect` per `call(tool, …)`. `pure` and unstated services get no proxy. A call checks
    two scopes: the component's (the step runner opens one around `execute` of an `idempotent` or `read-only`
-   tool, action and undo) and the innermost `Idempotency` scope.
+   tool, action and undo) and the innermost `Idempotency` scope. The component's scope covers its own code and
+   the services it calls. A call of a framework store or of the `Logger` leaves it, because that is the framework's
+   work (#1759): a project's own store or logger over a client that says `writes-db` serves an `idempotent` step. The
+   `execute` of `runOnce` runs inside the store and returns to the scope of the component that wrote it. A
+   `FileTranscriber` or `FileRedactor` is the project's code and stays under the rule.
 4. **The matrix** (what an `idempotent` component may call, by scope):
 
    | scope                         | permits                                                                     |

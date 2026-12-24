@@ -24,6 +24,7 @@ import {
   type LogPayload,
 } from "./log-payload.js";
 import { DEFAULT_PII_DETECTOR_TIMEOUT } from "../pii/pii-policy.decorator.js";
+import { asLogLine } from "../app/component-scope.js";
 import type { OtelLogSink } from "./otel-logs.js";
 import { MASK_FAILED } from "./log-payload.js";
 
@@ -225,7 +226,9 @@ export class LogPipeline {
   #emit(parts: LogPipelineParts, entry: LogEntry): boolean {
     let isTaken = true;
     try {
-      parts.logger.write(entry);
+      asLogLine(() => {
+        parts.logger.write(entry);
+      });
     } catch (error) {
       isTaken = false;
       warnLoggerFailed(parts.logger, entry.code, error);
