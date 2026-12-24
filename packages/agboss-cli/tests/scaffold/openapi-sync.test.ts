@@ -131,7 +131,7 @@ describe("AC4: AWS Signature Version 4 (#1625)", () => {
     expect(service).toContain(
       'import { awsCredentialSourceOf, signAwsRequest } from "@agboss/core/cloud";',
     );
-    expect(service).toContain("await this.signSigv4(headers, { method, url, body });");
+    expect(service).toContain("await this.signSigv4(headers, { method, url, body })");
     expect(service).toContain("this.config.gatewayAwsSecretAccessKey?.reveal()");
     expect(service).toContain("this.config.gatewayAwsSessionToken?.reveal()");
     expect(service).not.toContain("console.");

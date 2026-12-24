@@ -17,6 +17,7 @@ export function day2Shard() {
       "src/targets/component-targets.ts",
       "src/test/{direct-proofs,proof-failures,proof-process,prove,run-child,run-proofs,seal,seal-permissions,seal-sqlite,sealed-error,summaries,targets,vitest-json}.ts",
       "src/openapi-sync/{files,keep,provenance,removed,sync}.ts",
+      "src/scaffold/openapi-credentials.ts",
     ],
   };
 }
