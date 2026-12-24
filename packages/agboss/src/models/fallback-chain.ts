@@ -78,6 +78,17 @@ export function fallbackHopsOf(primary: Class, model: string): readonly Fallback
   }
 }
 
+/** A hop as part of a model's identity (#1461, #1466): who answers and as which model, never where it is reached. */
+export interface HopIdentity {
+  /** The hop's provider, by `name`. */
+  readonly provider: string;
+  readonly model: string;
+}
+
+/** The identities of the hops after `primary` for a call of `model`, in order: what a manifest and a judge's identity hold. */
+export const hopIdentitiesOf = (primary: Class, model: string): readonly HopIdentity[] =>
+  fallbackHopsOf(primary, model).map((hop) => ({ provider: hop.options.name, model: hop.model }));
+
 /** Every fallback provider reachable from `classes` (the chains), not including the classes. */
 export function fallbackClassesOf(classes: readonly Class[]): readonly Class[] {
   const found = new Set<Class>();

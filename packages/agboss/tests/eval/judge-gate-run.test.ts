@@ -3,7 +3,18 @@
  * the coverage check, and the judge's surface holding what really runs.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { inline } from "../../src/index.js";
+import { inline, Judge } from "../../src/index.js";
+import type { Class } from "../../src/components/injection.js";
+import type { JudgeRecord } from "../../src/components/judge-decorators.js";
+import { componentOf } from "../../src/components/metadata.js";
+import { judgeWorldsOf } from "../../src/eval/judge-gate/judge-world.js";
+import type { EvalSuiteMeta } from "../../src/eval/suite/eval-suite.decorator.js";
+import { applicationOf } from "../../src/internal.js";
+import { resolveSettings } from "../../src/llm/registry.js";
+import { ModelProvider, OpenAiCompatibleDriver } from "../../src/models/index.js";
+import { modelIdentityDigest, type ModelIdentity } from "../../src/trust/digests.js";
+import { minutes, seconds } from "../../src/units/index.js";
+import { asFixture } from "../helpers/as-fixture.js";
 import { DeskAnswerDto } from "../flow/fixtures/eval-desk.fixture.js";
 import { EvalSuite, evalCase } from "../../src/eval/index.js";
 import { DeskWorkflowStart } from "../flow/fixtures/eval-desk.fixture.js";
@@ -273,6 +284,92 @@ describe("the judge's world", () => {
 
     expect(worlds.get(AnswerGroundedJudge)?.modelIdentityDigest).toMatch(/^[0-9a-f]{64}$/);
     expect(worlds.get(AnswerGroundedJudge)?.renderedPrompt).toBeUndefined();
+  });
+});
+
+describe("the model identity of a judge", () => {
+  const common = {
+    timeout: seconds(5),
+    maxStreamDuration: minutes(5),
+    driver: OpenAiCompatibleDriver({ baseUrl: "http://x.test/v1" }),
+  };
+  @ModelProvider({ ...common, name: "judge-backup", models: { default: "backup/judge" } })
+  class JudgeBackup {}
+  @ModelProvider({
+    ...common,
+    name: "judge-main",
+    models: { default: "main/judge" },
+    fallback: JudgeBackup,
+  })
+  class JudgeMain {}
+  @ModelProvider({ ...common, name: "judge-solo", models: { default: "main/judge" } })
+  class JudgeSolo {}
+  const CHAIN = [{ provider: "judge-backup", model: "backup/judge" }];
+
+  @Judge({ output: DeskAnswerDto, prompt: inline("Is it so?"), modelProvider: JudgeMain })
+  class RoleJudge {}
+
+  /** The identity `judge` has in a suite of the desk, under a profile's entry for it. */
+  const identityOf = async (
+    judge: Class,
+    suite: Partial<EvalSuiteMeta> = {},
+    profiled?: { readonly model: string; readonly modelProvider?: string },
+  ) => {
+    const assembled = await applicationOf(EvalDeskApplication, {}, "test");
+    const name = asFixture<JudgeRecord>(componentOf(judge)?.meta).name;
+    const workflows = assembled.workflows.map((one) => ({
+      ...one,
+      modelProviders: [JudgeMain, JudgeSolo, JudgeBackup],
+      config: { ...one.config, judges: profiled === undefined ? {} : { [name]: profiled } },
+    }));
+    const meta = {
+      ...checkEvalSuite(EvalDeskApplication, GroundedEvalSuite),
+      judges: [judge],
+      ...suite,
+    };
+    const worlds = await judgeWorldsOf(
+      asFixture({ ...assembled, workflows }),
+      asFixture<EvalSuiteMeta>(meta),
+      {},
+    );
+    return worlds.get(judge)?.modelIdentityDigest;
+  };
+  const digestOf = async (parts: Omit<ModelIdentity, "generationParameters">) => {
+    const assembled = await applicationOf(EvalDeskApplication, {}, "test");
+    const defaults = assembled.workflows[0]?.config.defaults.models;
+    const { model: _model, ...generationParameters } = resolveSettings(
+      { model: parts.model },
+      asFixture<Parameters<typeof resolveSettings>[1]>(defaults ?? {}),
+    );
+    return modelIdentityDigest({ ...parts, generationParameters });
+  };
+
+  it("holds the hops its provider falls back to, and the vendor's model its role names", async () => {
+    expect(await identityOf(RoleJudge)).toBe(
+      await digestOf({ provider: "judge-main", model: "main/judge", fallbackChain: CHAIN }),
+    );
+  });
+
+  it("is another one when the suite's provider has a fallback and when it has none", async () => {
+    const withChain = await identityOf(AnswerGroundedJudge, { modelProvider: JudgeMain });
+    const without = await identityOf(AnswerGroundedJudge, { modelProvider: JudgeSolo });
+    expect(withChain).toBe(
+      await digestOf({
+        provider: "judge-main",
+        model: "test/judge",
+        fallbackChain: [{ provider: "judge-backup", model: "test/judge" }],
+      }),
+    );
+    expect(without).toBe(await digestOf({ provider: "judge-solo", model: "test/judge" }));
+  });
+
+  it("is what the profile resolves for a judge of the workflow: its model, its provider and that provider's hops", async () => {
+    expect(
+      await identityOf(RoleJudge, {}, { model: "main/other", modelProvider: "judge-solo" }),
+    ).toBe(await digestOf({ provider: "judge-solo", model: "main/other" }));
+    expect(
+      await identityOf(RoleJudge, {}, { model: "main/judge", modelProvider: "judge-main" }),
+    ).toBe(await digestOf({ provider: "judge-main", model: "main/judge", fallbackChain: CHAIN }));
   });
 });
 

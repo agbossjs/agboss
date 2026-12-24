@@ -7,7 +7,8 @@ import type { Class } from "../../components/injection.js";
 import { moduleOf } from "../../components/module.js";
 import { PromptLoader } from "../../components/prompt-render.js";
 import { resolveSettings } from "../../llm/registry.js";
-import { DEFAULT_MODEL_ALIAS } from "../../models/model-cascade.js";
+import { hopIdentitiesOf } from "../../models/fallback-chain.js";
+import { DEFAULT_MODEL_ALIAS, modelNamedBy } from "../../models/model-cascade.js";
 import { modelProviderOf } from "../../models/model-provider.decorator.js";
 import { modelIdentityDigest } from "../../trust/digests.js";
 import type { EvalSuiteMeta } from "../suite/eval-suite.decorator.js";
@@ -16,9 +17,9 @@ import type { JudgeWorld } from "../surface/context.js";
 /**
  * A judge as the workflow and the profile it is judged in resolve it (#871, #1466 decision 74): the
  * criterion rendered with the workflow's `promptVariables` over the application's (the bytes the model
- * reads), and the model identity the profile resolves — provider, model, the provider's `modelSnapshot`
- * and the generation parameters (never an endpoint). What a signature covers is what runs, not the
- * template and the declaration.
+ * reads), and the model identity the profile resolves — provider, model, the provider's `modelSnapshot`,
+ * the generation parameters and the fallback chain (never an endpoint). What a signature covers is what
+ * runs, not the template and the declaration.
  */
 
 /** The generation parameters the config resolves for a judge's model: everything but the model's name. */
@@ -34,16 +35,31 @@ function parametersOf(
   );
 }
 
-/** The model identity of a model judge: its own provider, else the suite's, else the application's. */
+/** The model a judge declares, as `provider` names it. */
+const declaredModelOf = (meta: JudgeRecord, provider: Class | undefined): string =>
+  (provider === undefined ? meta.model : modelNamedBy(modelProviderOf(provider), meta.model)) ??
+  DEFAULT_MODEL_ALIAS;
+
+/**
+ * The model identity of a model judge as its run binds it (`bindingOf`): the model and provider the profile resolves
+ * for a judge of the workflow, else the judge's own provider, the suite's or the application's and the name that
+ * provider gives its model — with the provider's fallback chain.
+ */
 function modelIdentityOf(
   meta: JudgeRecord,
   provider: Class | undefined,
   workflow: AssembledApplication["workflows"][number] | undefined,
 ): string {
-  const model = meta.model ?? DEFAULT_MODEL_ALIAS;
-  const snapshot = workflow?.config.judges?.[meta.name]?.modelSnapshot;
+  const profiled = workflow?.config.judges?.[meta.name];
+  const cls =
+    workflow?.modelProviders.find((one) => modelProviderOf(one).name === profiled?.modelProvider) ??
+    provider;
+  const model = profiled?.model ?? declaredModelOf(meta, cls);
+  const snapshot = profiled?.modelSnapshot;
   return modelIdentityDigest({
-    provider: provider === undefined ? "default" : modelProviderOf(provider).name,
+    ...(cls === undefined
+      ? { provider: "default" }
+      : { provider: modelProviderOf(cls).name, fallbackChain: hopIdentitiesOf(cls, model) }),
     model,
     ...(snapshot === undefined ? {} : { modelSnapshot: snapshot }),
     generationParameters: parametersOf(model, workflow),
