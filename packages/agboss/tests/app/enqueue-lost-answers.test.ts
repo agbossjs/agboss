@@ -100,7 +100,10 @@ for (const storage of ["memory", "sqlite"] as const)
   describe(`#1609: app.enqueue around a lost answer (${storage})`, () => {
     // one application, and on SQLite one file, per case
     const test = () =>
-      testWith(sealedJobSearchApplication(storage), { instances: ERASURE_INSTANCES });
+      testWith(sealedJobSearchApplication(storage), {
+        storage: "listed",
+        instances: ERASURE_INSTANCES,
+      });
 
     test()(
       "R1: a replay answered while the first call's thread write fails keeps its root: it runs, once, and the first call's retry replays it",

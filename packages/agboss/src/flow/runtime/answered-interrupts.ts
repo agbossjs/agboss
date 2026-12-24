@@ -78,6 +78,25 @@ export async function isWaitingAt(
   return false;
 }
 
+/**
+ * Whether a child behind one of `interrupts` was cut short, at any depth: it waits at nothing, so no answer moves it, though
+ * another branch beside it waits. Below a child on another instance nothing is looked at: its own worker continues what is there.
+ */
+export async function hasCutShort(
+  graph: ExecutionGraph,
+  config: RunnableConfig,
+  interrupts: readonly OpenInterrupt[],
+): Promise<boolean> {
+  for (const { value } of interrupts) {
+    const child = await childOf(graph, config, value);
+    if (child === undefined) continue;
+    if (!(await isWaitingAt(child.graph, config, child.interrupts))) return true;
+    if (waitingForOf(value)?.remote === true) continue;
+    if (await hasCutShort(child.graph, config, child.interrupts)) return true;
+  }
+  return false;
+}
+
 /** Whether `given`, an answer's pause id, names the pause an interrupt carries: its id, or another of its chain. */
 async function namesPause(
   config: RunnableConfig,

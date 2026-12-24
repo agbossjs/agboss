@@ -55,7 +55,7 @@ const INSTANCES = [
 for (const storage of ["memory", "sqlite"] as const)
   describe(`#1609: random interleavings of app.enqueue (${storage})`, () => {
     for (const seed of seeds())
-      testWith(sealedJobSearchApplication(storage), { instances: INSTANCES })(
+      testWith(sealedJobSearchApplication(storage), { storage: "listed", instances: INSTANCES })(
         `seed ${String(seed)}`,
         async ({ apps, clock, mockModel }) => {
           const trial = await trialOf(seed, { apps, clock, mockModel });

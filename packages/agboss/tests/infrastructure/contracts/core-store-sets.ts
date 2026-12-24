@@ -4,13 +4,15 @@ import { SqliteA2ADirectMessageRepository } from "../../../src/infrastructure/sq
 import { InMemoryFileRepository } from "../../../src/infrastructure/in-memory-file.repository.js";
 import { randomIdGenerator } from "../../../src/infrastructure/clock.js";
 import { InMemoryCheckpointSaver } from "../../../src/infrastructure/contracts.js";
-import { InMemoryChildExecutionQueueRepository } from "../../../src/infrastructure/child-execution-queue.repository.js";
+import { InMemoryChildExecutionQueueRepository } from "../../../src/infrastructure/in-memory-child-execution-queue.repository.js";
 import { InMemoryRootExecutionQueueRepository } from "../../../src/infrastructure/in-memory-root-execution-queue.repository.js";
 import { InMemoryCostLedgerRepository } from "../../../src/infrastructure/cost-ledger.repository.js";
 import { InMemoryExecutionHistoryRepository } from "../../../src/infrastructure/execution-history.repository.js";
 import { InMemoryExecutionAuditLogRepository } from "../../../src/infrastructure/execution-audit-log.repository.js";
 import { InMemoryExecutionLeaseRepository } from "../../../src/infrastructure/execution-lease.repository.js";
 import { InMemoryExecutionRecordRepository } from "../../../src/infrastructure/execution-record.repository.js";
+import { InMemoryScheduleRepository } from "../../../src/infrastructure/in-memory-schedule.repository.js";
+import { SqliteScheduleRepository } from "../../../src/infrastructure/sqlite/sqlite-schedule.repository.js";
 import { InMemoryExecutionStreamRepository } from "../../../src/infrastructure/execution-stream.repository.js";
 import { InMemoryExecutionTreeRepository } from "../../../src/infrastructure/execution-tree.repository.js";
 import { InMemoryMeshRequestRepository } from "../../../src/infrastructure/mesh-request.repository.js";
@@ -92,13 +94,19 @@ export const inMemoryStores = (): StoreSet => ({
   executionStream: inMemoryTarget(
     ({ database }) => new InMemoryExecutionStreamRepository(database),
   ),
+  schedule: inMemoryTarget(
+    ({ storeClock, database }) => new InMemoryScheduleRepository(database, storeClock),
+  ),
   executionTree: inMemoryTarget(({ database }) => new InMemoryExecutionTreeRepository(database)),
   fencedEffect: inMemoryTarget(inMemoryFencedEffects(false)),
   meshRequest: inMemoryTarget(({ database }) => new InMemoryMeshRequestRepository(database)),
   outboundCall: inMemoryTarget(inMemoryOutboundCalls),
-  pausedExecution: inMemoryTarget((seam) =>
-    sharedInMemory(seam, "paused", () => new InMemoryPausedExecutionRepository()),
-  ),
+  pausedExecution: {
+    ...inMemoryTarget((seam) =>
+      sharedInMemory(seam, "paused", () => new InMemoryPausedExecutionRepository()),
+    ),
+    capabilities: [StoreCapability.WatchAnswered],
+  },
   rateLimit: inMemoryTarget(
     ({ clock, application, database }) =>
       new InMemoryRateLimitRepository(clock, application, database),
@@ -149,6 +157,9 @@ export const sqliteStores = (): StoreSet => ({
   ),
   executionStream: sqliteTarget(
     ({ connection }) => new SqliteExecutionStreamRepository(connection()),
+  ),
+  schedule: sqliteTarget(
+    ({ storeClock, connection }) => new SqliteScheduleRepository(connection(), storeClock),
   ),
   executionTree: sqliteTarget(({ connection }) => new SqliteExecutionTreeRepository(connection())),
   fencedEffect: sqliteTarget(sqliteFencedEffects),

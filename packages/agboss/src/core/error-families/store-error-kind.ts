@@ -2,6 +2,7 @@
 export enum StoreErrorKind {
   OutcomeUnknown = "outcome-unknown",
   CallTimeout = "call-timeout",
+  Unavailable = "unavailable",
   UnreadableRecord = "unreadable-record",
   Mismatch = "mismatch",
   LiveLeases = "live-leases",

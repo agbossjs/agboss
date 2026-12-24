@@ -8,6 +8,8 @@ import { ExecutionLeaseLostError } from "../../../src/app/lease-lost.js";
 import { ExecutionPausedError, ExecutionStoppedError } from "../../../src/app/lease-stopped.js";
 import { ExecutionCancelledError } from "../../../src/core/errors.js";
 import { newRunContext, type RunContext } from "../../../src/core/run-context.js";
+import { executionScopeOf } from "../../../src/flow/runtime/carried-scope.js";
+import { carrySpend } from "../../../src/flow/runtime/carried-spend.js";
 import type { ChildParent } from "../../../src/flow/runtime/child-failure.js";
 import { assertNotParked, childEndCauseOf } from "../../../src/flow/runtime/child-parked.js";
 import { childUnwindingKeyOf } from "../../../src/flow/runtime/compensation/unwinding-marks.js";
@@ -63,6 +65,18 @@ describe("#1341c: the pause a child stopped for", () => {
     await expect(assertNotParked(parent, IDENTITY, met, calm)).rejects.toBe(met);
     expect(await marked()).toBeUndefined();
     expect(record).not.toHaveBeenCalled();
+  });
+
+  it("that carries what the refused step had spent: counted, once, and only the child's own", async () => {
+    const { parent, record } = parentOf();
+    const met = pause();
+    const usage = [recordToolCost("bank", 1)];
+    carrySpend(met, usage, executionScopeOf("child-1"));
+    carrySpend(met, [recordToolCost("other", 2)], executionScopeOf("child-2"));
+
+    await expect(assertNotParked(parent, IDENTITY, met, calm)).rejects.toBe(met);
+    await expect(assertNotParked(parent, IDENTITY, met, calm)).rejects.toBe(met);
+    expect(record.mock.calls).toEqual([[usage]]);
   });
 
   it("aborted the run: it rises for whatever error the abort surfaced as, whose spend is counted", async () => {

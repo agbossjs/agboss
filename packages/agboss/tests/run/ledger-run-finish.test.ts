@@ -5,6 +5,7 @@ import { usd } from "../../src/units/index.js";
  * finished turn, and the end a graph without a finish is refused.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ExecutionLeaseLostError } from "../../src/app/lease-lost.js";
 import { AGBossError } from "../../src/core/errors.js";
 import { ExecutionStatus } from "../../src/app/types.js";
 import { CostReport, CostSource, ZERO_USAGE, type UsageRecord } from "../../src/finops/usage.js";
@@ -65,7 +66,7 @@ const stateOf = (changes: Record<string, unknown> = {}) =>
 
 const setup = (options: { paused?: boolean; compacted?: unknown; pause?: boolean } = {}) => {
   const append = vi.fn(() => Promise.resolve({ id: "turn-new" }));
-  const complete = vi.fn(() => Promise.resolve());
+  const completeIfStatus = vi.fn((_id: string, _expected: string) => Promise.resolve(true));
   const completeUnlessInterrupted = vi.fn(() => Promise.resolve(true));
   const recorded = vi.fn(() => Promise.resolve());
   const pauses = { name: "pauses" };
@@ -75,7 +76,7 @@ const setup = (options: { paused?: boolean; compacted?: unknown; pause?: boolean
     deps: {
       config: { version: "9.9.9" },
       graph: { nodes: new Map() }, // no finish node declared: the stored output stays as it is (#1301)
-      turns: { append, complete, completeUnlessInterrupted },
+      turns: { append, completeIfStatus, completeUnlessInterrupted },
       ...(options.pause === false ? {} : { pause: { pauses, checkpointer } }),
     },
     graph,
@@ -93,7 +94,7 @@ const setup = (options: { paused?: boolean; compacted?: unknown; pause?: boolean
     ctx: ctx as never,
     raw: ctx,
     append,
-    complete,
+    completeIfStatus,
     completeUnlessInterrupted,
     recorded,
     pauses,
@@ -128,6 +129,7 @@ describe("#1366: a finished run's turn", () => {
       status: ExecutionStatus.Finished,
       start: "chat",
       startInput: { text: "hi" },
+      contexts: {},
       path: ["chat", "alpha"],
       budgetUsd: 2,
       cost: CostReport.fromUsage([record(0.5)]),
@@ -168,12 +170,12 @@ describe("#1366: a finished run's turn", () => {
   });
 
   it("is completed, not appended, when it had a record while it ran", async () => {
-    const { ctx, append, complete, completeUnlessInterrupted } = setup();
+    const { ctx, append, completeIfStatus, completeUnlessInterrupted } = setup();
 
     const out = await finishRun(ctx, stateOf(), "turn-running");
 
     expect(append).not.toHaveBeenCalled();
-    expect(complete).not.toHaveBeenCalled(); // a finish is written only while no stop or cancel is marked (#1341b)
+    expect(completeIfStatus).not.toHaveBeenCalled(); // a finish is written only while no stop or cancel is marked (#1341b)
     expect(completeUnlessInterrupted).toHaveBeenCalledWith(
       "turn-running",
       expect.objectContaining({ status: "answered", costUsd: usd(0.5) }),
@@ -189,7 +191,7 @@ describe("#1366: a finished run's turn", () => {
   });
 
   it("a stop or cancel mark that stands before the finish is written is the end of the run: nothing is written", async () => {
-    const { ctx, raw, append, complete, completeUnlessInterrupted } = setup();
+    const { ctx, raw, append, completeIfStatus, completeUnlessInterrupted } = setup();
     const mark = new Error("stopped by its mark");
     Object.assign(raw.deps, { compensation: { interrupted: vi.fn(() => Promise.resolve(mark)) } });
 
@@ -197,7 +199,7 @@ describe("#1366: a finished run's turn", () => {
     await expect(finishRun(ctx, stateOf(), "turn-running")).rejects.toBe(mark);
 
     expect(append).not.toHaveBeenCalled();
-    expect(complete).not.toHaveBeenCalled();
+    expect(completeIfStatus).not.toHaveBeenCalled();
     expect(completeUnlessInterrupted).not.toHaveBeenCalled();
   });
 
@@ -237,10 +239,29 @@ describe("#1366: a finished run's turn", () => {
       (error: unknown) => error,
     );
 
-    expect(refusal).toBeInstanceOf(AGBossError);
-    expect((refusal as Error).message).toBe(
+    // handed over, never a failure: a failure would undo what a stop leaves as it is (#1152)
+    expect(refusal).toBeInstanceOf(ExecutionLeaseLostError);
+    expect(((refusal as Error).cause as Error).message).toBe(
       "execution run-1 is being stopped or cancelled: its finish is not recorded over the request",
     );
+  });
+
+  it("#1152: a mark nobody can read: the look before the write goes on to the write, a refused write is handed over with the store's error", async () => {
+    const failure = new Error("connection reset");
+    const compensation = { interrupted: () => Promise.reject(failure) };
+    const written = setup();
+    Object.assign(written.raw.deps, { compensation });
+    const refused = setup();
+    Object.assign(refused.raw.deps, { compensation });
+    refused.completeUnlessInterrupted.mockResolvedValueOnce(false);
+
+    await finishRun(written.ctx, stateOf(), "turn-running");
+    expect(written.completeUnlessInterrupted).toHaveBeenCalledOnce();
+    const refusal = await finishRun(refused.ctx, stateOf(), "turn-running").catch(
+      (error: unknown) => error,
+    );
+    expect(refusal).toBeInstanceOf(ExecutionLeaseLostError);
+    expect((refusal as Error).cause).toBe(failure);
   });
 
   it("writes the finish line through the observability mask of the workflow's PII, none without", async () => {
@@ -365,7 +386,7 @@ describe("#1366: a paused run", () => {
 
     const out = await finishRun(made.ctx, stateOf({ finish: "" }), "turn-running");
 
-    expect(made.complete).toHaveBeenCalledWith("turn-running", {
+    expect(made.completeIfStatus).toHaveBeenCalledWith("turn-running", "running", {
       replyWith: "",
       status: "paused",
       stopReason: "waiting for approval",
@@ -386,11 +407,63 @@ describe("#1366: a paused run", () => {
 
     const out = await finishRun(made.ctx, stateOf(), "tt");
 
-    expect(made.complete).toHaveBeenCalledWith(
+    expect(made.completeIfStatus).toHaveBeenCalledWith(
       "tt",
+      "running",
       expect.objectContaining({ replyWith: "", status: "paused" }),
     );
     expect(Object.keys(out)).not.toContain("finish");
+  });
+
+  it("a record that still says paused, of a pass that rests again, is written too", async () => {
+    const made = paused([]);
+    made.completeIfStatus.mockImplementation((_id, expected) =>
+      Promise.resolve(expected === "paused"),
+    );
+
+    const out = await finishRun(made.ctx, stateOf({ finish: "" }), "t");
+
+    expect(out.status).toBe(ExecutionStatus.Paused);
+    expect(made.completeIfStatus.mock.calls.map(([, expected]) => expected)).toEqual([
+      "running",
+      "paused",
+    ]);
+  });
+
+  it("a record an answer moved from paused to running between the two questions is written all the same", async () => {
+    const made = paused([]);
+    let record = "paused";
+    made.completeIfStatus.mockImplementation((_id, expected) => {
+      const isWritten = expected === record;
+      // an answer on another instance marks the record right after the first question
+      record = "running";
+      return Promise.resolve(isWritten);
+    });
+
+    const out = await finishRun(made.ctx, stateOf({ finish: "" }), "t");
+
+    expect(out.status).toBe(ExecutionStatus.Paused);
+  });
+
+  it("over a tree that ended meanwhile a rest is refused: the run is handed over, nothing is written", async () => {
+    const made = paused([]);
+    made.completeIfStatus.mockResolvedValue(false);
+
+    await expect(finishRun(made.ctx, stateOf({ finish: "" }), "t")).rejects.toThrow(
+      ExecutionLeaseLostError,
+    );
+  });
+
+  it("a holder whose lease ran out writes no rest", async () => {
+    const made = paused([]);
+    const lost = new ExecutionLeaseLostError({ rootExecutionId: "run-1" });
+    const assertHeld = vi.fn(() => {
+      throw lost;
+    });
+    Object.assign(made.raw.deps, { lease: { assertHeld } });
+
+    await expect(finishRun(made.ctx, stateOf({ finish: "" }), "t")).rejects.toBe(lost);
+    expect(made.completeIfStatus).not.toHaveBeenCalled();
   });
 
   it("with no pending pause its path is the visited one", async () => {

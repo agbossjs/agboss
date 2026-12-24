@@ -1,3 +1,4 @@
+import { PiiError } from "../../../core/error-families/limit-errors.js";
 import type { ModelReadingMask } from "../../../pii/model-boundary.js";
 import type { RouterModel } from "../../../config/types.js";
 import type { UsageRecord } from "../../../finops/usage.js";
@@ -92,6 +93,12 @@ async function readQuestion(
   return { input, instructions, criterion, usage: read.usage };
 }
 
+/** A reading the policies refused or could not make: the judging failed, with what the reading cost. */
+function refusedReading(cause: unknown): Extract<ArbiterVerdict, { kind: "failed" }> {
+  if (!(cause instanceof PiiError)) throw cause;
+  return { kind: "failed", reason: cause.message, cause, usage: cause.usage };
+}
+
 /** The declarative model arbiter `name` on its model. */
 export function createArbiterModel(
   name: string,
@@ -101,7 +108,8 @@ export function createArbiterModel(
   const decider = createYesNoDecider(voiceOf(name), model, deps);
   return {
     judge: async (question, reading) => {
-      const read = await readQuestion(question, reading);
+      const read = await readQuestion(question, reading).catch(refusedReading);
+      if ("kind" in read) return read;
       const outcome = await decider.decide({
         input: read.input,
         instructions: read.instructions,

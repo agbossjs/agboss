@@ -1,6 +1,6 @@
 import { StepError } from "../../../src/core/error-families/step-errors.js";
 import { afterEach, beforeEach, describe, expect, vi } from "vitest";
-import { InMemoryChildExecutionQueueRepository } from "../../../src/infrastructure/child-execution-queue.repository.js";
+import { InMemoryChildExecutionQueueRepository } from "../../../src/infrastructure/in-memory-child-execution-queue.repository.js";
 import { testWith } from "../../../src/testing/index.js";
 import { execute } from "../../helpers/flow.js";
 import {

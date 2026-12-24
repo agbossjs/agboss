@@ -42,6 +42,7 @@ const OPTIONAL: readonly (keyof ErasureStores)[] = [
   "childQueue",
   "rootQueue",
   "executionStreams",
+  "schedules",
   "fencedEffects",
   "outboundCalls",
 ];

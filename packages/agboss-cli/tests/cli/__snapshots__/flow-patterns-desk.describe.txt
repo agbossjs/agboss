@@ -26,6 +26,7 @@ implementations
   ExecutionAuditLogRepository → SqliteExecutionAuditLogRepository (provided by the storage's driver)
   OutboundCallRepository → SqliteOutboundCallRepository (provided by the storage's driver)
   ExecutionStreamRepository → SqliteExecutionStreamRepository (provided by the storage's driver)
+  ScheduleRepository → SqliteScheduleRepository (provided by the storage's driver)
   FileTranscriber → ModelFileTranscriber (built-in default: none listed)
   FileRedactor → ModelImageRedactor (built-in default: none listed)
 data map
@@ -92,6 +93,10 @@ data map
   ExecutionStreamRepository → SqliteExecutionStreamRepository
     execution_stream_heads: holds none; erasure delete; keys tenant=tenant_id, root=root_execution_id, thread=thread_id, owner=owner_id
     execution_stream_events: holds payload; erasure delete; keys tenant=tenant_id, root=root_execution_id, thread=thread_id, owner=owner_id
+  ScheduleRepository → SqliteScheduleRepository
+    agboss_schedules: holds payload; erasure clear-field; keys tenant=tenant_id
+    agboss_schedule_fires: holds none; erasure delete; keys tenant=tenant_id, root=execution_id
+    agboss_schedule_erased_tenants: holds none; erasure keep; keys tenant=tenant_id
   RagSource → ShippingPolicyRag
     shipping-policy-rag: holds none; erasure keep; keys none
 model providers

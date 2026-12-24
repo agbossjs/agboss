@@ -30,7 +30,7 @@ const pauseIn = (app: TestApp, pauseId: string) =>
   app.resolve(PausedExecutionRepository).findByTenantIdAndPauseId("default", pauseId);
 
 describe.each(STORES)("a pause that names assignees on the $store store", ({ application }) => {
-  const test = testWith(application);
+  const test = testWith(application, { storage: "listed" });
 
   test("somebody else's click and reply are refused by every way in, the pause pending; an assignee's is taken", async ({
     app,

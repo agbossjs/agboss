@@ -24,7 +24,7 @@ export type Category = TopCategory | EvalCategory;
 export type CommandLayer =
   "language" | "compatibility" | "project-gate" | "eval" | "scaffold" | "runtime" | "operations";
 
-/** One exit code a command can end with, and what it means for this command (#1480's table, a subset of 0-9). */
+/** One exit code a command can end with, and what it means for this command (#1480's table, a subset of 0-10). */
 export interface ExitCodeDoc {
   readonly code: number;
   readonly meaning: string;
@@ -111,5 +111,10 @@ export const EXIT = {
     code: 9,
     meaning:
       "outcome unknown: remote.outcome-unknown, a change sent with --remote whose answer was lost — it may have run (nextCommand reads the state)",
+  },
+  unverified: {
+    code: 10,
+    meaning:
+      "unverified: no rule is broken, but the manifests leave open something a rule needs (deploy check)",
   },
 } as const satisfies Record<string, ExitCodeDoc>;

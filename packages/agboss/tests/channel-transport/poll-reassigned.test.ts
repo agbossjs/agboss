@@ -20,7 +20,7 @@ beforeEach(resetAsked);
 const DESK = { actor: { id: "desk" } };
 
 describe("an answer a poll found for the one the pause was assigned to", () => {
-  const test = testWith(AskE2eApplication);
+  const test = testWith(AskE2eApplication, { storage: "listed" });
 
   test("is not recorded once the pause is assigned to someone else; that person's is", async ({
     app,

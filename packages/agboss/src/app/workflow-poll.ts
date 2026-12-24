@@ -29,7 +29,7 @@ export const workflowPollOf = (
   // the poll's code is loaded with the first poll (#205, #1520: the root import stays lean, like reply reading)
   return async (pause, signal, onClaimed) => {
     const { pollOf } = await lazyLoad(import("./pause-poll.js"));
-    await pollOf(pollParts)(pause, signal, onClaimed);
+    return pollOf(pollParts)(pause, signal, onClaimed);
   };
 };
 

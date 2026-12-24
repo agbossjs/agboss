@@ -1,4 +1,4 @@
-import type { Clock } from "../infrastructure/clock.js";
+import { lazyLoad, StoreClock, StoreTimeSource, type Clock } from "../infrastructure/clock.js";
 import { STORE_CONTRACTS } from "../infrastructure/contracts.js";
 import { FileRepository } from "../infrastructure/file.repository.js";
 import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
@@ -66,3 +66,20 @@ export const sourcesOf = (
     componentOptions: assembled.componentOptions,
   };
 };
+
+/**
+ * Waits, before the container opens a SQLite file, for an older build's leases in it to lapse (ADR-0044): the open itself is
+ * synchronous and cannot wait. Loaded for an application on SQLite only.
+ */
+export async function oldLeasesLapsed({
+  storage,
+  clock,
+  storeClock = new StoreClock(StoreTimeSource.Database, clock),
+}: Pick<ApplicationContainerSources, "storage" | "clock" | "storeClock">): Promise<void> {
+  const database = storage?.database;
+  if (database?.kind !== "sqlite") return;
+  const { sqliteLeasesLapsed } = await lazyLoad(
+    import("../infrastructure/sqlite/sqlite-lease-wait.js"),
+  );
+  await sqliteLeasesLapsed(database, { clock, storeClock });
+}

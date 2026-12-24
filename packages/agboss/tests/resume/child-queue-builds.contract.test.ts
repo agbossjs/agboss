@@ -2,7 +2,7 @@
 // racing, a requeue by another build) with every case before them — on the in-memory and the SQLite queue, so the
 // mutation shard of the resume reads what the claim's filter must do.
 import { childExecutionQueueContract, StoreCapability } from "../../src/testing/contracts/index.js";
-import { InMemoryChildExecutionQueueRepository } from "../../src/infrastructure/child-execution-queue.repository.js";
+import { InMemoryChildExecutionQueueRepository } from "../../src/infrastructure/in-memory-child-execution-queue.repository.js";
 import { SqliteChildExecutionQueueRepository } from "../../src/infrastructure/sqlite/sqlite-child-execution-queue.repository.js";
 import { inMemoryTarget, sqliteTarget } from "../infrastructure/contracts/store-kinds.js";
 

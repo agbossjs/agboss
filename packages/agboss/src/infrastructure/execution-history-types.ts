@@ -159,6 +159,11 @@ export interface ExecutionHistoryRecord extends ExecutionRecord {
    */
   readonly outboundCalls?: readonly OutboundCallRecord[];
   /**
+   * `true` when its tree's outbound calls could not be unsealed (#1763: the PII secret they were sealed under is
+   * lost) as the record was saved: `outboundCalls` is then absent, which does not say that no call was made.
+   */
+  readonly outboundCallsUnreadable?: true;
+  /**
    * What people said of it (#1030), oldest first. Written only by `appendFeedback`: a `save` keeps
    * the entries the row already has, so none is lost to a save of the same execution.
    */

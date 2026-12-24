@@ -1,5 +1,5 @@
 import { cancelFencedOf } from "../../src/app/cancel-fenced.js";
-import type { StoreOutcomeUnknown } from "../../src/infrastructure/store-call-timeout.js";
+import type { StoreWithoutVerdict } from "../../src/infrastructure/store-call-timeout.js";
 import { StoreError } from "../../src/core/error-families/store-errors.js";
 import { fencedRefusalOf } from "../../src/app/lease-lost.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
@@ -31,13 +31,13 @@ class Ledger {
 
 /** What a lease says to the proxy, and what the proxy did to it. */
 interface FakeLease extends FrameLease {
-  readonly abandoned: StoreOutcomeUnknown[];
+  readonly abandoned: StoreWithoutVerdict[];
   readonly lose: (reason: Error) => void;
 }
 
 function fakeLease(left: number): FakeLease {
   const lost = new AbortController();
-  const abandoned: StoreOutcomeUnknown[] = [];
+  const abandoned: StoreWithoutVerdict[] = [];
   return {
     ...{ tenantId: "acme", leaseExecutionId: "root-1", scopeKey: "acme:root-1", token: 1 },
     ...{ trustedUntil: 0, isYielded: false, left, signal: lost.signal, abandoned },

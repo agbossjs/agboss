@@ -105,7 +105,7 @@ const lines = (context: CommandContext, report: EraseReport): void => {
   const { actorPseudonym } = report.selector;
   context.say(
     actorPseudonym === undefined
-      ? `${report.status === EraseStatus.DryRun ? "would erase" : "erased"}: ${String(report.trees.total)} execution tree(s), ${String(report.trees.cancelled)} cancelled live`
+      ? `${report.status === EraseStatus.DryRun ? "would erase" : "erased"}: ${String(report.trees.total)} execution tree(s), ${String(report.trees.cancelled)} cancelled or already over`
       : `${report.status === EraseStatus.DryRun ? "would pseudonymise" : "pseudonymised"} the actor as ${actorPseudonym} (keyed HMAC; irreversible once the key is rotated out and destroyed)`,
   );
   for (const [store, done] of Object.entries(report.stores))

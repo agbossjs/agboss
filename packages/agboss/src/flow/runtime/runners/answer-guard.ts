@@ -4,7 +4,7 @@ import type { AnswerFileReading } from "../../../files/file-runtime.js";
 import { fileMaskOf, type FileMask } from "../../../files/file-mask.js";
 import { guardedFilesOf } from "../../../files/guarded-files.js";
 import { lazyLoad } from "../../../infrastructure/clock.js";
-import { billedOnFailure } from "../../../finops/charged-call.js";
+import { keepingSpend } from "../../../finops/report-to-frame.js";
 import type { UsageRecord } from "../../../finops/usage.js";
 import type { LoopPii, LoopResult } from "../../../graph/agent-loop/runner.js";
 import type { GraphDeps } from "../../../graph/deps.js";
@@ -62,8 +62,9 @@ export async function answerFilesViewed(
     },
     tallySpend: (records) => reading.budgets.tally(records, path),
   });
-  const guarded = await billedOnFailure(built.usage, () =>
-    guardedFilesOf(built.viewed, runtime.maxResultSize, context.mask),
+  const guarded = await keepingSpend(
+    () => built.usage,
+    () => guardedFilesOf(built.viewed, runtime.maxResultSize, context.mask),
   );
   return { files: guarded.files, usage: [...built.usage, ...guarded.usage] };
 }
@@ -94,6 +95,17 @@ async function maskedForStream(
   };
 }
 
+/** An output guardrail blocked the answer: the visit's records go with its failure (#395 S6). */
+function blockedWith(error: unknown, result: LoopResult): never {
+  const { toolCalls, retrievals, judgeVerdicts, guardrailDecisions } = result;
+  carryRecords(
+    error,
+    { toolCalls, retrievals, judgeVerdicts, guardrailDecisions },
+    CarriedOrder.Before,
+  );
+  throw error;
+}
+
 /**
  * The agent's output guardrails (#120) on its answer — its text, or its answer's JSON with its files shown as
  * metadata — masked by its PII policies as its model would read it, and the files of the answer in the views
@@ -121,8 +133,9 @@ export async function guardedAnswer(
       ? { text: result.reply, usage: [] }
       : await maskedModelText(set, result.reply, pii.tokens);
   const mask = fileMaskOf(set, pii.tokens);
-  const viewed = await billedOnFailure(masked.usage, () =>
-    answerFilesViewed(name, result, { ...files, mask }),
+  const viewed = await keepingSpend(
+    () => masked.usage,
+    () => answerFilesViewed(name, result, { ...files, mask }),
   );
   const spent = [...masked.usage, ...viewed.usage];
   const checked = {
@@ -131,18 +144,10 @@ export async function guardedAnswer(
     side: GuardrailSide.Output,
     files: viewed.files,
   };
-  const passed = await billedOnFailure(spent, () =>
-    runGuardrails(guardrails, checked, deps.observer),
-  ).catch((error: unknown) => {
-    // an output guardrail blocked the answer: the visit's records go with its failure (#395 S6)
-    const { toolCalls, retrievals, judgeVerdicts, guardrailDecisions } = result;
-    carryRecords(
-      error,
-      { toolCalls, retrievals, judgeVerdicts, guardrailDecisions },
-      CarriedOrder.Before,
-    );
-    throw error;
-  });
+  const passed = await keepingSpend(
+    () => spent,
+    () => runGuardrails(guardrails, checked, deps.observer),
+  ).catch((error: unknown) => blockedWith(error, result));
   return {
     usage: [...spent, ...passed.usage],
     decisions: passed.decisions,

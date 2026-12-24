@@ -122,8 +122,8 @@ for (const on of ["memory", "sqlite"] as const)
       const { read, isReleaseLost } = one;
       const how = `the ${read}${isReleaseLost ? ", then the release" : ""}`;
       // a store set per test: no row or id of another test in it
-      const resumed = testWith(leaseApplicationOn(on), { instances: 2 });
-      const swept = testWith(leaseApplicationOn(on), { instances: 2 });
+      const resumed = testWith(leaseApplicationOn(on), { storage: "listed", instances: 2 });
+      const swept = testWith(leaseApplicationOn(on), { storage: "listed", instances: 2 });
 
       resumed(
         `app.resume: ${how} -> the read's error, the approval taken once by the next take`,

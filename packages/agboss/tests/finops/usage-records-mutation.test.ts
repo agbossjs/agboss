@@ -89,6 +89,15 @@ describe("#1356: the mark a fallback leaves in a response", () => {
     ).toStrictEqual({ provider: "p", earlier, model: "m", priced: true, unpriced: true });
   });
 
+  it("names the price field the fallback's table lacks, when it lacks one", () => {
+    const missingOf = (missing: unknown) => fallbackMarkOf(usageOf({ model: "m", missing }));
+
+    expect(missingOf("cacheWrite1hPerMillion")).toMatchObject({
+      missing: "cacheWrite1hPerMillion",
+    });
+    expect(missingOf(5)).not.toHaveProperty("missing");
+  });
+
   it("a field that is not what it should be reads as none: no provider, no earlier shares, not priced, not unpriced", () => {
     expect(
       fallbackMarkOf(

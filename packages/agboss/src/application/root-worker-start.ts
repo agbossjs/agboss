@@ -1,5 +1,6 @@
 import type { BuiltApp } from "../app/create-app.js";
 import { lazyLoad } from "../infrastructure/clock.js";
+import { leaveRootOf } from "./left-work.js";
 import type { WorkerParts } from "./instance-workers.js";
 
 /** The root workers: their stop, and why they did not start when they did not (#1609: the instance's probes report it). */
@@ -41,6 +42,8 @@ export function rootWorkersOf(
         runners: new Map(workflows.map((one) => [one.deps.config.name, one.runQueued])),
         eligibility: eligible.rootEligibilityOf(parts.ownBuild),
         codec: infrastructure.payloadCodec,
+        onLeft: leaveRootOf(parts.refuser),
+        heldRoots: parts.auditLog?.heldLeases?.roots,
       }),
     )
     .catch((error: unknown) => {

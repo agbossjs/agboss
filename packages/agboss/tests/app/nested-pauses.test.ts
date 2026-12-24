@@ -155,7 +155,7 @@ describe.each([
   ["on any instance", NestedFarApplication],
   ["in its parent's process", NestedNearApplication],
 ] as readonly Case[])("a child %s that pauses twice", (_place, application) => {
-  const test = testWith(application, { instances: 2 });
+  const test = testWith(application, { storage: "listed", instances: 2 });
 
   describe.each(ROOTS)("below %s", (_name, start) => {
     test("in two steps: one pass of each child an answer, each reply counted once", async ({
@@ -275,7 +275,7 @@ describe.each([
 });
 
 describe("the spend of a reply to a step's second pause", () => {
-  const test = testWith(NestedFarApplication, { instances: 2 });
+  const test = testWith(NestedFarApplication, { storage: "listed", instances: 2 });
 
   test("is in the ledger once, and the pass that takes the answer starts from it", async ({
     apps,

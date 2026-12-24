@@ -37,13 +37,13 @@ export function runningPageOf(
   };
 }
 
-/** One aggregate over the claims index's `status` prefix: the queued and the running rows only. */
+/** One aggregate over the claims index's `status` prefix: the queued and the running rows only, a queued shadow (#1665) left out. */
 export function countsOf(database: DatabaseSync): RootExecutionQueueCounts {
   const { Queued, Running } = ExecutionRecordStatus;
   const row = database
     .prepare(
-      `SELECT COALESCE(SUM(status = ?), 0) AS queued, COALESCE(SUM(status = ?), 0) AS running,
-              MIN(CASE WHEN status = ? THEN queued_at END) AS oldest
+      `SELECT COALESCE(SUM(status = ? AND COALESCE(is_shadow_dry_run, 0) = 0), 0) AS queued, COALESCE(SUM(status = ?), 0) AS running,
+              MIN(CASE WHEN status = ? AND COALESCE(is_shadow_dry_run, 0) = 0 THEN queued_at END) AS oldest
        FROM root_execution_queue WHERE status IN (?, ?)`,
     )
     .get(Queued, Running, Queued, Queued, Running);

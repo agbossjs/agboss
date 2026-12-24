@@ -81,7 +81,8 @@ const byId = ({ api }: Opened, rootExecutionId: string) =>
 
 for (const storage of ["memory", "sqlite"] as const)
   describe(`#1609: a withdrawn root leaves a trace (${storage})`, () => {
-    const test = () => testWith(sealedJobSearchApplication(storage), { instances: INSTANCES });
+    const test = () =>
+      testWith(sealedJobSearchApplication(storage), { storage: "listed", instances: INSTANCES });
 
     for (const [by, cancel] of [
       ["its thread", (at: Opened) => byThread(at)],
@@ -173,8 +174,11 @@ for (const storage of ["memory", "sqlite"] as const)
           });
 
           const { executionId } = await at.ingress.enqueue(SearchStart, INPUT as never, THREAD);
-          await poll(() => seenThen).toEqual(["queued"]);
-          // claimed again after the pause of a refused row
+          // the row goes back after a pause, and is claimed again
+          await poll(async () => {
+            await clock.advance(seconds(1));
+            return seenThen;
+          }).toEqual(["queued"]);
           await clock.advance(seconds(2));
           await poll(() => at.statusOf(executionId)).toBe(end);
 

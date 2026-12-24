@@ -36,6 +36,7 @@ import {
 import { days, hours, seconds } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { execute, onStart } from "../helpers/flow.js";
+import { IN_MEMORY_STORES } from "../helpers/in-memory-stores.js";
 import { ListedStoresApplication } from "./fixtures/listed-stores/listed-stores.application.js";
 import { ListedOnBaseApplication } from "./fixtures/listed-stores/on-base/listed-on-base.application.js";
 import { ProductionStorage, storesFolder } from "./fixtures/listed-stores/stores.js";
@@ -62,7 +63,7 @@ beforeEach(() => {
 });
 
 describe("by default no listed store is opened", () => {
-  const test = testWith(ListedStoresApplication);
+  const test = testWith(ListedStoresApplication, { ...IN_MEMORY_STORES });
 
   test("a run keeps its rows in memory, and a file store is one in memory", async ({ app }) => {
     const done = await run(app, "o-1");
@@ -91,7 +92,7 @@ describe("by default no listed store is opened", () => {
     expect(opened()).toEqual([]);
   });
 
-  testWith(ListedStoresApplication, { instances: 2 })(
+  testWith(ListedStoresApplication, { ...IN_MEMORY_STORES, instances: 2 })(
     "the instances of one test share them",
     async ({ apps }) => {
       for (const [index, app] of apps.entries()) await run(app, "o-1", `thread-${String(index)}`);
@@ -101,7 +102,7 @@ describe("by default no listed store is opened", () => {
     },
   );
 
-  testWith(ListedStoresApplication, { profile: "models-only" })(
+  testWith(ListedStoresApplication, { ...IN_MEMORY_STORES, profile: "models-only" })(
     "a profile that names no storage does not bring it back; what it sets of the storage still applies",
     async ({ app }) => {
       await run(app, "o-1");
@@ -118,7 +119,7 @@ describe("by default no listed store is opened", () => {
     },
   );
 
-  testWith(ListedStoresApplication, { profile: "with-storage" })(
+  testWith(ListedStoresApplication, { ...IN_MEMORY_STORES, profile: "with-storage" })(
     "a profile that names a storage does not open it either: a test of prod's models is none of prod's database",
     async ({ app }) => {
       await run(app, "o-1");
@@ -135,7 +136,7 @@ describe("by default no listed store is opened", () => {
     expect(opened()).toEqual([]);
   });
 
-  testWith(ListedOnBaseApplication)(
+  testWith(ListedOnBaseApplication, { ...IN_MEMORY_STORES })(
     "a storage of base.config is every environment's default, not the test's choice",
     async ({ app }) => {
       await run(app, "o-1");

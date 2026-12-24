@@ -15,3 +15,4 @@ export { inspectedDatabaseOf, refusalOfMigration } from "./storage/storage-migra
 export { MigrationRefusal, MigrationRefusedError } from "./storage/migration-refused.js";
 // a process that answers an operator's question changes no storage (#1849): `agboss mcp-cli --read-only`
 export { areStoragesRead, openStoragesForReading } from "./storage/settings.js";
+export { migratedDatabaseOf, type DatabaseMigrationRun } from "./storage/storage-migrate.js";

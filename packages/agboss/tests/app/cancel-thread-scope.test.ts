@@ -75,7 +75,8 @@ const unknown = expect.objectContaining({ code: ExecutionError.UnknownThread.cod
 
 for (const storage of ["memory", "sqlite"] as const)
   describe(`#1609: a cancel reaches the caller's own queued roots (${storage})`, () => {
-    const test = () => testWith(twoSearchesApplication(storage), { instances: INSTANCES });
+    const test = () =>
+      testWith(twoSearchesApplication(storage), { storage: "listed", instances: INSTANCES });
 
     for (const by of ["ingress", "api"] as const)
       test()(
