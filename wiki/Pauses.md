@@ -857,7 +857,7 @@ applied. An event carries the safe context — `pauseKey`, `tenantId`, `rootExec
 A pause asked in a **quorum** branch is bound by the quorum's deadline (`PauseExpiryBound.Quorum`, the smaller of
 it and the pause's own and the run's): at it the tree wakes by itself — no answer, no resume — and the quorum
 decides. The branch ends `BranchStatus.Expired`: it did not vote, never fails the launch, whatever its
-its `skip()`; `StepError.QuorumNotReached.expired` names the branches that expired. In a plain `.join()` an expired
+`skip()`; `StepError.QuorumNotReached.expired` names the branches that expired. In a plain `.join()` an expired
 branch follows its `.onError(E, skip())`: a skipped one is dropped, else it fails the launch with the branch's
 `StepError.PauseExpired` for `.onError(StepError.PauseExpired, …)` and withdraws the branches still waiting. The side
 path reads the answers already settled — each branch output as an `optional(XDto)` input of its first step —
@@ -867,7 +867,8 @@ so it continues or escalates without asking anyone again. Each branch that had a
 its error path is running" — neutral, the handler may still carry the work on. A channel that overrides it has a
 mailbox like for the other notices.
 
-A child workflow cannot be a quorum branch: a quorum launches agents only, so the pause that the quorum's deadline binds is always an agent's own (an approval or a question it asks in its tool loop).
+A child workflow cannot be a quorum branch. The pause that the quorum's deadline binds is an agent's own (an approval or a question it asks in its tool loop) or
+that of an external task in the launch ([Parallel](Parallel#external-tasks-in-a-launch-1306)).
 
 ## A deadline for the answer (#941)
 
@@ -1473,11 +1474,6 @@ reach within 25 years, counting its holidays: each can cost up to a day of worki
 share of a week (a holiday on a day the grid does not work counts too, so the refusal can come earlier
 than the walk would fail). The walk itself stays bounded (25 years plus the holidays, then a `RangeError`,
 `calendar-failed` to the step): never a loop (#1148).
-
-## Expiry in a quorum
-
-> **TODO (#945, not on main yet):** a pause that expires inside a quorum or a plain join —
-> `BranchStatus.Expired`, the settled answers, `joinFailed` — here and in [Parallel](Parallel).
 
 ## Late answers (#939, #941)
 

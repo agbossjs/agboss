@@ -67,6 +67,24 @@ export type RunTtlRuleCode =
   | "limits.run-ttl-conflicts-with-memory"
   | "retention.unbounded-storage";
 
+/** Codes of `@Application({ schedules })` (#1615), reported at assembly; the last one is a warning. */
+export type ScheduleRuleCode =
+  | "schedule.not-a-schedule"
+  | "schedule.duplicate-name"
+  | "schedule.start-unlisted"
+  | "schedule.cron-invalid"
+  | "schedule.cron-unreachable"
+  | "schedule.timezone-required"
+  | "schedule.timezone-invalid"
+  | "schedule.interval-invalid"
+  | "schedule.input-missing"
+  | "schedule.input-conflict"
+  | "schedule.input-invalid"
+  | "schedule.misfire-grace-invalid"
+  | "schedule.calendar-search-window-invalid"
+  | "schedule.option-invalid"
+  | "schedule.misfire-grace-too-short-for-scale-to-zero";
+
 /** The rule codes that live beside their feature, not in the one list. */
 export type ExtraRuleCode =
   | A2AEndpointRuleCode
@@ -106,4 +124,5 @@ export type ExtraRuleCode =
   | PauseTargetRuleCode
   | PiiRuleCode
   | RunTtlRuleCode
+  | ScheduleRuleCode
   | StorageRuleCode;

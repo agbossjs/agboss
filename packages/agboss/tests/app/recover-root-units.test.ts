@@ -72,6 +72,12 @@ function partsOf(owner?: string) {
   return { moves, deps };
 }
 
+/** A queue that never held the root: it is recovered by its record (`isLeftToQueue`). */
+const NO_ROW = {
+  rootQueue: { findByTenantIdAndExecutionId: () => Promise.resolve(undefined) },
+  leases: {},
+} as never;
+
 const signal = new AbortController().signal;
 
 describe("#633: recoverRootOf", () => {
@@ -80,6 +86,7 @@ describe("#633: recoverRootOf", () => {
     const recover = recoverRootOf({
       deps,
       moves: moves as never,
+      cancel: NO_ROW,
       current: { workflowVersion: "1.0.0", configHash: "hash-1" },
       policy: undefined,
     });
@@ -94,6 +101,7 @@ describe("#633: recoverRootOf", () => {
     const recover = recoverRootOf({
       deps,
       moves: moves as never,
+      cancel: NO_ROW,
       current: { workflowVersion: "", configHash: "" },
       policy: () => ResumeDecision.Resume,
     });
@@ -125,6 +133,7 @@ describe("#633: recoverRootOf", () => {
     const recover = recoverRootOf({
       deps,
       moves: moves as never,
+      cancel: NO_ROW,
       current: { workflowVersion: "2.0.0", configHash: "another-hash" },
       policy: undefined,
     });
@@ -139,6 +148,7 @@ describe("#633: recoverRootOf", () => {
     const recover = recoverRootOf({
       deps,
       moves: moves as never,
+      cancel: NO_ROW,
       current: { workflowVersion: "", configHash: "" },
       policy: undefined,
     });
@@ -155,6 +165,7 @@ describe("#633: recoverRootOf", () => {
     const resuming = recoverRootOf({
       deps,
       moves: moves as never,
+      cancel: NO_ROW,
       current,
       policy: (resume) => {
         seen.push(resume);
@@ -164,6 +175,7 @@ describe("#633: recoverRootOf", () => {
     const leaving = recoverRootOf({
       deps,
       moves: moves as never,
+      cancel: NO_ROW,
       current,
       policy: undefined,
     });
@@ -187,6 +199,7 @@ describe("#633: recoverRootOf", () => {
     await recoverRootOf({
       deps,
       moves: moves as never,
+      cancel: NO_ROW,
       current: { workflowVersion: "1.0.0", configHash: "hash-1" },
       policy: undefined,
     })(recordOf(), signal);
@@ -209,9 +222,13 @@ describe("#633: recoverRootOf", () => {
       Promise.resolve({ ...state, origin: "mesh" }),
     );
     for (const { moves, deps } of [owned, unowned])
-      await recoverRootOf({ deps, moves: moves as never, current, policy: undefined })(
-        ...([recordOf(), signal, onTaken] as const),
-      );
+      await recoverRootOf({
+        deps,
+        moves: moves as never,
+        cancel: NO_ROW,
+        current,
+        policy: undefined,
+      })(...([recordOf(), signal, onTaken] as const));
 
     // #1614: every worker told of an answer gets as far as this, and one takes the lease
     expect(owned.moves.recovered.mock.calls[0]?.[1]).toEqual({ signal });

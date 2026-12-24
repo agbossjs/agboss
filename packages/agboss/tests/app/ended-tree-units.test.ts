@@ -27,8 +27,10 @@ vi.mock("../../src/app/compensation/root-unwind.js", () => ({
   },
 }));
 vi.mock("../../src/app/tree-unwind.js", () => ({
-  undoneTreeEnd: (_deps: unknown, _state: unknown, failure: { error: Error }) =>
-    Promise.resolve(failure.error),
+  undoneTreeEnd: (_deps: unknown, _state: unknown, failure: { error: Error }) => {
+    kept.undone += 1;
+    return Promise.resolve(failure.error);
+  },
 }));
 vi.mock("../../src/app/tree-ends.js", () => ({
   forgetTree: () => {
@@ -44,6 +46,7 @@ const kept = vi.hoisted(() => ({
   isUnreadable: false,
   forgotten: 0,
   unwound: 0,
+  undone: 0,
   ends: [] as unknown[][],
   tallied: [] as unknown[][],
   lost: [] as unknown[],
@@ -74,7 +77,11 @@ vi.mock("../../src/app/run-events.js", () => ({
 
 const STATE = { runId: "root-1", threadId: "thread-1", tenantId: "acme", startedVersion: "1" };
 
-function partsOf(isFailedHere: boolean, recordThread = "thread-1") {
+function partsOf(
+  isFailedHere: boolean,
+  recordThread = "thread-1",
+  over: { readonly status: string; readonly stopReason?: string } = { status: "running" },
+) {
   const onExecutionError = vi.fn(() => Promise.resolve());
   const record = {
     id: "tern-1",
@@ -82,6 +89,7 @@ function partsOf(isFailedHere: boolean, recordThread = "thread-1") {
     threadId: recordThread,
     route: [],
     costUsd: usd(0),
+    ...over,
   };
   const findByTenantIdAndRunId = vi.fn(() => Promise.resolve(record));
   const completeIfStatus = vi.fn(() => Promise.resolve(isFailedHere));
@@ -264,6 +272,48 @@ describe("#633: endedWithoutPass", () => {
     await endedWithoutPass(parts, STATE, end());
 
     expect(kept.unwound).toBe(1);
+  });
+});
+
+describe("#1152: a tree that was over before this call had its lease", () => {
+  const cancel = new ExecutionCancelledError({ message: "by the operator" });
+  const stop = new ExecutionStoppedError({ message: "by the operator" });
+
+  it.each([
+    { status: "cancelled", cause: cancel, isStopped: false, said: "by the operator" },
+    { status: "cancelled", cause: stop, isStopped: false, said: 'thread "thread-1" was cancelled' },
+    { status: "stopped", cause: stop, isStopped: true, said: "by the operator" },
+    { status: "stopped", cause: cancel, isStopped: true, said: 'thread "thread-1" was stopped' },
+    { status: "failed", cause: cancel, isStopped: false, said: "declined" },
+    { status: "answered", cause: cancel, isStopped: false, said: "declined" },
+  ])(
+    "$status, met by $cause.name: nothing undone, marked, dropped or observed; the end is the record's, the cleanup finished",
+    async ({ status, cause, isStopped, said }) => {
+      kept.undone = 0;
+      kept.unwound = 0;
+      kept.forgotten = 0;
+      kept.isUnreadable = true;
+      const made = partsOf(true, "thread-1", { status, stopReason: "declined" });
+
+      const ended = await endedWithoutPass(made.parts, STATE, { ...end(), cause });
+      kept.isUnreadable = false;
+
+      expect([kept.undone, kept.unwound, kept.forgotten]).toEqual([0, 0, 1]);
+      expect(made.completeIfStatus).not.toHaveBeenCalled();
+      expect(ended.isEnded).toBe(false);
+      expect(ended.error.message).toBe(said);
+      expect(ended.error instanceof ExecutionStoppedError).toBe(isStopped);
+      for (const told of [made.onExecutionCancel, made.onExecutionStop, made.onExecutionError])
+        expect(told).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["running", "paused"])("a %s one is undone and ended", async (status) => {
+    kept.undone = 0;
+    const { parts } = partsOf(true, "thread-1", { status });
+
+    expect((await endedWithoutPass(parts, STATE, end())).isEnded).toBe(true);
+    expect(kept.undone).toBe(1);
   });
 });
 

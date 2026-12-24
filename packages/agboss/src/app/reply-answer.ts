@@ -164,9 +164,19 @@ export function replyAnsweringOf(parts: ReplyAnsweringParts, reader: ReplyReader
     const plain = missing === undefined ? undefined : readPlainReply(missing, reply, validate);
     if (plain?.kind === "read") return { decision: plain.decision, usage: [] };
     const { call, meter } = await interpretationOf(parts, { pause, reply, run, validate, missing });
-    const reading = await reader(call);
+    // what the reading reports is what its result does not carry: all a failed one paid, the providers before a fallback
+    const reported: UsageRecord[] = [];
+    const report = (record: UsageRecord): void => void reported.push(record);
+    const reading = await reader({ ...call, report }).catch(async (error: unknown) => {
+      if (reported.length > 0) {
+        meter?.tally(reported);
+        await meter?.settled();
+      }
+      throw error;
+    });
     // marked with its ledger id (#727): a later pass that meets it in a child's own state never writes it again
-    const usage = meter?.tally(reading.usage) ?? reading.usage;
+    const spentNow = [...reported, ...reading.usage];
+    const usage = meter?.tally(spentNow) ?? spentNow;
     await meter?.settled();
     if (reading.kind === "unreadable") throw reading.error;
     return { decision: reading.decision, usage };

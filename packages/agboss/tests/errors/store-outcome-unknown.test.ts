@@ -14,6 +14,8 @@ describe("isStoreOutcomeUnknown", () => {
       stores.isStoreOutcomeUnknown(new StoreError.CallTimeout({ ...base, timeout: ms(5) })),
     ).toBe(true);
     expect(stores.isStoreOutcomeUnknown(new StoreError.LockTimeout())).toBe(false);
+    // it changed nothing for certain (#1609): who asks whether something may have been written hears no
+    expect(stores.isStoreOutcomeUnknown(new StoreError.Unavailable(base))).toBe(false);
     expect(stores.isStoreOutcomeUnknown(new Error("x"))).toBe(false);
   });
 

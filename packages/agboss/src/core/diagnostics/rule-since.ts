@@ -113,6 +113,10 @@ export const SINCE_TEXT = `
   limits.max-concurrent-per-tenant-invalid
   retention.unbounded-storage
   pii.timeout-invalid
+  schedule.calendar-search-window-invalid schedule.cron-invalid schedule.cron-unreachable schedule.duplicate-name
+  schedule.input-conflict schedule.input-invalid schedule.input-missing schedule.interval-invalid
+  schedule.misfire-grace-invalid schedule.misfire-grace-too-short-for-scale-to-zero schedule.not-a-schedule
+  schedule.option-invalid schedule.start-unlisted schedule.timezone-invalid schedule.timezone-required
   vcr.targets-with-replay vcr.unknown-mode vcr.unknown-target
 promoted:
   flow.committer-unreachable limits.max-steps-below-worst-case a2a.unpriced-foreign-peer

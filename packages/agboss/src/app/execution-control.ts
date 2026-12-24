@@ -43,9 +43,9 @@ export enum ExecutionCancelOutcome {
 
 /** Where an execution tree is, as its durable records say. */
 export enum DurableExecutionStatus {
-  /** No record, no checkpoint, no paused run: it has not started (or never will). */
+  /** No record, no checkpoint, no paused run, no row in the durable queue: it has not started (or never will). */
   NotStarted = "not-started",
-  /** Its record runs (or a checkpoint shows it began): a holder moves it, or recovery will. */
+  /** Its record runs (or a checkpoint shows it began, or it waits in the durable queue): a holder moves it, or will. */
   Running = "running",
   /** It rests paused. */
   Paused = "paused",

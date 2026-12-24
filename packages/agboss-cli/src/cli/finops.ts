@@ -8,6 +8,8 @@ const BASIS: Readonly<Record<CostSource, (line: CostLine) => string>> = {
   [CostSource.Tool]: () => "tool-reported",
   [CostSource.Unpriced]: (line) =>
     `unpriced: ${String(line.inputTokens)} in / ${String(line.outputTokens)} out`,
+  [CostSource.Estimated]: (line) =>
+    `estimated: ${String(line.inputTokens)} in / ${String(line.outputTokens)} out`,
   [CostSource.Unknown]: () => "unknown: a lost pass (#853)",
 };
 

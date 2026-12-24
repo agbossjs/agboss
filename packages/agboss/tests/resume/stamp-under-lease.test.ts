@@ -85,6 +85,10 @@ function partsOf(ownBuild: OwnBuild) {
     current: versions,
     policy: undefined,
     ownBuild,
+    // the durable queue never held a root of this file: recovery goes by the record
+    cancel: asFixture<Parameters<typeof recoverRootOf>[0]["cancel"]>({
+      rootQueue: { findByTenantIdAndExecutionId: () => Promise.resolve(undefined) },
+    }),
   };
 }
 

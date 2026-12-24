@@ -380,7 +380,7 @@ agbossjs/postgres's CI runs, on PostgreSQL 16, on every pull request, every push
   pools; `store set (PostgreSQL)` (the three fencing stores declare one backend, the leases their
   own contracts ran on); and `interleavings (PostgreSQL)`, the explorer of #533, every schedule of
   two instances four steps deep and 50 seeded walks of three. Nothing is left out (`without`); a
-  broken lease store fails it (`tests/contracts/explorer-bites.test.ts`).
+  broken lease store fails it (`tests/contracts/explorer-bites-*.test.ts`).
 - **`faultSuite`** (#484, `@agboss/core/testing/faults`) on the full store set: the core's fixture
   application in real `node` pods on one database, each through a TCP proxy of its own, killed,
   stopped, frozen and cut off it in all of the core's scenarios, every invariant checked after each

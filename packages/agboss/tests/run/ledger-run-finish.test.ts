@@ -5,6 +5,7 @@ import { usd } from "../../src/units/index.js";
  * finished turn, and the end a graph without a finish is refused.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ExecutionLeaseLostError } from "../../src/app/lease-lost.js";
 import { AGBossError } from "../../src/core/errors.js";
 import { ExecutionStatus } from "../../src/app/types.js";
 import { CostReport, CostSource, ZERO_USAGE, type UsageRecord } from "../../src/finops/usage.js";
@@ -237,10 +238,29 @@ describe("#1366: a finished run's turn", () => {
       (error: unknown) => error,
     );
 
-    expect(refusal).toBeInstanceOf(AGBossError);
-    expect((refusal as Error).message).toBe(
+    // handed over, never a failure: a failure would undo what a stop leaves as it is (#1152)
+    expect(refusal).toBeInstanceOf(ExecutionLeaseLostError);
+    expect(((refusal as Error).cause as Error).message).toBe(
       "execution run-1 is being stopped or cancelled: its finish is not recorded over the request",
     );
+  });
+
+  it("#1152: a mark nobody can read: the look before the write goes on to the write, a refused write is handed over with the store's error", async () => {
+    const failure = new Error("connection reset");
+    const compensation = { interrupted: () => Promise.reject(failure) };
+    const written = setup();
+    Object.assign(written.raw.deps, { compensation });
+    const refused = setup();
+    Object.assign(refused.raw.deps, { compensation });
+    refused.completeUnlessInterrupted.mockResolvedValueOnce(false);
+
+    await finishRun(written.ctx, stateOf(), "turn-running");
+    expect(written.completeUnlessInterrupted).toHaveBeenCalledOnce();
+    const refusal = await finishRun(refused.ctx, stateOf(), "turn-running").catch(
+      (error: unknown) => error,
+    );
+    expect(refusal).toBeInstanceOf(ExecutionLeaseLostError);
+    expect((refusal as Error).cause).toBe(failure);
   });
 
   it("writes the finish line through the observability mask of the workflow's PII, none without", async () => {

@@ -5,6 +5,10 @@
  */
 import { describe, expect, it } from "vitest";
 import { claimedUnstarted } from "../../src/a2a/tasks/a2a-task-claim.js";
+import {
+  ExecutionCancelOutcome,
+  type ExecutionCancelRequest,
+} from "../../src/app/execution-control.js";
 import { ErasureInProgressError } from "../../src/core/erasure-errors.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import type { ExecutionIdentity } from "../../src/infrastructure/execution-lease-contract.js";
@@ -13,9 +17,15 @@ const TASK = { taskId: "task-1", tenantId: "acme", ownerId: "dana", contextId: "
 
 const answering = (answer: () => boolean | Promise<boolean>) => {
   const claimed: ExecutionIdentity[] = [];
+  const cancelled: ExecutionCancelRequest[] = [];
   return {
     claimed,
+    cancelled,
     control: {
+      cancelExecution: (request: ExecutionCancelRequest): Promise<ExecutionCancelOutcome> => {
+        cancelled.push(request);
+        return Promise.resolve(ExecutionCancelOutcome.AwaitingStart);
+      },
       claimExecutionId: async (identity: ExecutionIdentity): Promise<boolean> => {
         claimed.push(identity);
         return answer();
@@ -34,7 +44,18 @@ describe("#1471: the claim of an unstarted task's id", () => {
   });
 
   it("answers what the claim answers: false when the id was kept before", async () => {
-    expect(await claimedUnstarted(answering(() => false).control, TASK)).toBe(false);
+    const kept = answering(() => false);
+    expect(await claimedUnstarted(kept.control, TASK)).toBe(false);
+    // the tree may be running: whether it is cancelled is the caller's
+    expect(kept.cancelled).toEqual([]);
+  });
+
+  it("#1609: a claimed id's tree is marked cancelled, as its owner: a root queued under it later never runs", async () => {
+    const { control, cancelled } = answering(() => true);
+    await claimedUnstarted(control, TASK);
+    expect(cancelled).toStrictEqual([
+      { tenantId: "acme", rootExecutionId: "task-1", threadId: "ctx-1", ownerId: "dana" },
+    ]);
   });
 
   it("an erasure block or an erased tree means no start can ever keep the id: fenced", async () => {
