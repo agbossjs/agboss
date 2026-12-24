@@ -46,7 +46,7 @@ import { ragMetersOn } from "./rag-metrics.js";
 export const METER_NAME = "@agboss/core";
 
 /** What the instance's metrics read. */
-export interface MetricSources extends Pick<DemandGaugeSources, "demand"> {
+export interface MetricSources extends Pick<DemandGaugeSources, "demand" | "unclaimable"> {
   readonly meterProvider: MeterProvider;
   readonly queue: ChildExecutionQueueRepository;
   /** The root queue (#1614): its queued roots and the longest wait are gauges. */

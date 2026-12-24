@@ -141,6 +141,8 @@ export const instanceReadsOf = (
     // #786: what needs a live worker, by source; the trees of another application on a shared store are its own workers'
     readClusterDemand: async (options) =>
       clusterDemandOf(surface, {
+        // the pool of this build, unless another build's is asked for
+        primaryBuildId: surface.ownBuild?.sources.buildId,
         ...demandQueryOf(options),
         workflows: workflows.map(({ deps }) => deps.config.name),
       }),

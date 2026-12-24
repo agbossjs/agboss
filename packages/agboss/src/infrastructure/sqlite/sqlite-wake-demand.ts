@@ -147,18 +147,24 @@ export function childDemandOf(
   };
 }
 
+/** `AND …` for the queued roots the asked pool takes: those pinned to a canary's build, or a primary's own and the unpinned. */
+function lineOf({ buildId, primaryBuildId }: DemandQuery): Clause {
+  if (buildId !== undefined) return { sql: " AND q.target_build_id = ?", values: [buildId] };
+  if (primaryBuildId === undefined) return { sql: "", values: [] };
+  const sql = " AND (q.target_build_id IS NULL OR q.target_build_id = ?)";
+  return { sql, values: [primaryBuildId] };
+}
+
 /** `RootExecutionQueueRepository.countDemand` at `now` (ms): what waits, and what a claimer died with before it began; never a shadow (#1665). */
 export function rootDemandOf(database: DatabaseSync, now: number, query: DemandQuery = {}): number {
-  const { buildId } = query;
-  const build = buildId === undefined ? "" : " AND q.target_build_id = ?";
-  const builds = buildId === undefined ? [] : [buildId];
+  const line = lineOf(query);
   return countOf(
     database,
     `SELECT COUNT(*) AS n FROM root_execution_queue q
-     WHERE q.erased = 0 AND COALESCE(q.is_shadow_dry_run, 0) = 0${build} AND (q.status = 'queued'
+     WHERE q.erased = 0 AND COALESCE(q.is_shadow_dry_run, 0) = 0${line.sql} AND (q.status = 'queued'
        OR (q.status = 'running' AND q.claimed_at <= ? AND NOT EXISTS (SELECT 1 FROM terns r
          WHERE r.tenant_id = q.tenant_id AND r.run_id = q.execution_id AND r.status <> 'queued')))`,
-    [...builds, now - START_WAIT],
+    [...line.values, now - START_WAIT],
   );
 }
 

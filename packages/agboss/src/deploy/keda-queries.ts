@@ -3,8 +3,14 @@ import type { DatabaseDriver, DriverSettings } from "../storage/storage-driver.j
 
 /** What a KEDA scaler asks the database at zero pods (#786), when no instance is there to be asked. */
 export interface KedaWakeQueryOptions {
-  /** Only what needs this build (#1665): one ScaledObject per build of a canary. */
+  /** Only what needs this build (#1665): the ScaledObject of a canary's pool. Never beside `primaryBuildId`. */
   readonly buildId?: string | undefined;
+  /**
+   * The build the primary pool runs: of the queued roots those pinned to it or to no build, and every other source whole.
+   * With neither build the query counts every queued root: it may wake a pool for one pinned to another build, and never
+   * sleeps over work.
+   */
+  readonly primaryBuildId?: string | undefined;
 }
 
 /** A wake query as its KEDA scaler takes it. */
@@ -48,8 +54,12 @@ export function kedaWakeQueryOf(
   driver: Pick<DatabaseDriver, "backend" | "settings" | "kedaWakeQuery">,
   options: KedaWakeQueryOptions = {},
 ): KedaWakeQuery {
-  const { buildId } = options;
-  if (buildId !== undefined && !BUILD_ID.test(buildId))
+  const builds = [options.buildId, options.primaryBuildId].filter((id) => id !== undefined);
+  if (builds.length > 1)
+    throw StoreError.of(StoreErrorKind.SettingsInvalid, {
+      message: "a wake query is one pool's: give buildId (a canary) or primaryBuildId, not both",
+    });
+  if (builds.some((id) => !BUILD_ID.test(id)))
     throw StoreError.of(StoreErrorKind.SettingsInvalid, {
       message: "a wake query takes a build id of letters, digits and . _ : - only",
     });

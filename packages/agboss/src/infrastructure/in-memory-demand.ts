@@ -145,13 +145,19 @@ export function childDemandIn(
   };
 }
 
+/** Whether a queued root pinned to `target` is one the asked pool takes. */
+const isOfLine = (target: string | undefined, { buildId, primaryBuildId }: DemandQuery): boolean =>
+  buildId === undefined
+    ? primaryBuildId === undefined || target === undefined || target === primaryBuildId
+    : target === buildId;
+
 /** `RootExecutionQueueRepository.countDemand`. */
 export function rootDemandIn(database: InMemoryDatabase, now: Date, query: DemandQuery): number {
   const records = demandRecordsOf(database);
   const claimedBefore = new Date(now.getTime() - START_WAIT);
   return [...database.rootQueue.values()].filter((row) => {
     if (row.payload === null || row.isShadowDryRun === true) return false;
-    if (query.buildId !== undefined && row.targetBuildId !== query.buildId) return false;
+    if (!isOfLine(row.targetBuildId, query)) return false;
     if (row.status === ExecutionRecordStatus.Queued) return true;
     if (row.status !== ExecutionRecordStatus.Running || row.claimedAt === undefined) return false;
     const { tenantId, executionId } = row;

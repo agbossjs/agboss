@@ -1,4 +1,4 @@
-import { applicationDemandOf } from "./cluster-demand.js";
+import { applicationDemandOf, applicationUnclaimableOf } from "./cluster-demand.js";
 import { providerCallsOf } from "../models/calls/provider-calls.js";
 import type { ApplicationContainer, ContainerOptions } from "../components/container/container.js";
 import type { ExecutionObserver } from "../core/observer-hooks.js";
@@ -152,6 +152,7 @@ export async function instanceMetricsOf(
     pauses: infrastructure.pausedExecutions,
     holds: infrastructure.executionLeases,
     demand: applicationDemandOf(infrastructure, assembled),
+    unclaimable: applicationUnclaimableOf(infrastructure),
     stepSlots: instance.stepSlots,
     build,
     declared,

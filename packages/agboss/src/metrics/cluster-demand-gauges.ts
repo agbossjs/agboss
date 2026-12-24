@@ -1,12 +1,15 @@
 import type { BatchObservableCallback, Meter, Observable } from "@opentelemetry/api";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { ClusterWakeDemand } from "../infrastructure/wake-demand.js";
+import type { UnclaimableRoots } from "../application/unclaimable-roots.js";
 import { METRICS, type MetricSpec } from "./metric-catalog.js";
 
 /** What the wake demand's gauges read (#786). */
 export interface DemandGaugeSources {
   /** The application's whole demand, as `app.readClusterDemand()` reads it; absent: the gauges are never observed. */
   readonly demand?: (() => Promise<ClusterWakeDemand>) | undefined;
+  /** The queued roots no live worker takes; absent, or `undefined` when it is not known: its gauge is never observed. */
+  readonly unclaimable?: (() => Promise<UnclaimableRoots | undefined>) | undefined;
   readonly log: FrameworkLog;
 }
 
@@ -23,6 +26,19 @@ export const demandByQueue = (demand: ClusterWakeDemand): Readonly<Record<string
   erasures: demand.unfinishedErasures,
 });
 
+/** Warns once per streak of queued roots pinned to a build that does not exist: they wait for ever, and wake nobody. */
+function unregisteredWarningOf(log: FrameworkLog): (count: number) => void {
+  let isTold = false;
+  return (count) => {
+    if (count > 0 && !isTold)
+      log.warn(
+        "roots.pinned-build-unregistered",
+        `${String(count)} queued execution(s) are pinned to a build this application never registered: no worker takes them and none is started for them — deploy that build, or cancel them`,
+      );
+    isTold = count > 0;
+  };
+}
+
 /**
  * The unleased roots and the wake demand (#786): one read per collection for both. A read that fails observes neither — a
  * gap in the series, never a 0 an autoscaler would take for an idle cluster — and warns once per streak.
@@ -35,6 +51,8 @@ export function demandGaugesOf(
     meter.createObservableGauge(name, { unit, description });
   const unleased = gaugeOf(METRICS.rootsUnleased);
   const wake = gaugeOf(METRICS.wakeDemand);
+  const pinned = gaugeOf(METRICS.rootsUnclaimable);
+  const toldOf = unregisteredWarningOf(sources.log);
   let isFailing = false;
   const callback: BatchObservableCallback = async (result) => {
     if (sources.demand === undefined) return;
@@ -44,6 +62,11 @@ export function demandGaugesOf(
       result.observe(unleased, demand.unleasedRunningRoots);
       for (const [queue, count] of Object.entries(demandByQueue(demand)))
         result.observe(wake, count, { queue, tier: TIER });
+      const roots = await sources.unclaimable?.();
+      if (roots === undefined) return;
+      for (const state of ["unregistered", "offline"] as const)
+        result.observe(pinned, roots[state], { state });
+      toldOf(roots.unregistered);
     } catch (error) {
       if (!isFailing) {
         const message = `the wake demand could not be read for the metrics: ${String(error)}`;
@@ -52,5 +75,5 @@ export function demandGaugesOf(
       isFailing = true;
     }
   };
-  return { callback, observables: [unleased, wake] };
+  return { callback, observables: [unleased, wake, pinned] };
 }

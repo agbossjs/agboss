@@ -22,6 +22,12 @@ export const ROOT_METRICS = {
     "{execution}",
     "Root executions running with no live lease — handed over, crashed, or answered and not taken yet — over the whole application; held ones are not counted, one an operator paused only until a worker wrote that it rests (aggregate with max)",
   ),
+  rootsUnclaimable: labelledGauge(
+    "agboss.cluster.roots.unclaimable",
+    "{execution}",
+    "Queued root executions pinned to a build with no live worker, which wake no other build's pool, by state: unregistered (no such build: nobody can take them), offline (a registered build at zero workers) (aggregate with max by state)",
+    ["state"],
+  ),
   wakeDemand: labelledGauge(
     "agboss.cluster.wake_demand",
     "{work}",

@@ -9,6 +9,7 @@ export function unleasedRootsShard() {
     configFile: "vitest.mutation-unleased-roots.config.ts",
     mutate: [
       "src/application/cluster-demand.ts",
+      "src/application/unclaimable-roots.ts",
       "src/deploy/keda-queries.ts",
       "src/infrastructure/in-memory-child-execution-queue.repository.ts",
       "src/infrastructure/in-memory-demand-records.ts",

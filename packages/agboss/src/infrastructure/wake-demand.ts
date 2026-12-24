@@ -14,6 +14,12 @@ export interface DemandQuery {
    */
   readonly buildId?: string | undefined;
   /**
+   * What the pool that runs this build takes: of the queued roots those pinned to no build or to this one, and every other
+   * source whole, because the primary pool sweeps every tree. A root pinned to another build is that build's pool's; when no
+   * pool can take it, it wakes nobody (`agboss.cluster.roots.unclaimable`). Never beside `buildId`, which wins.
+   */
+  readonly primaryBuildId?: string | undefined;
+  /**
    * Only the roots of these workflows: a store shared with another application holds trees no worker of this one moves. The
    * rows of a queue are read whatever workflow they name: a claimer takes any of them.
    */
