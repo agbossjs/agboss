@@ -50,6 +50,7 @@ const HOLD_POLICY: Shape = {
     "required-input-missing",
     "model-snapshot-mismatch",
     "answer-not-taken",
+    "unrecognised",
   ],
 };
 

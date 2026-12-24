@@ -42,7 +42,7 @@ const REMEDIES: Readonly<Record<HoldReason, HoldRemedy>> = {
   },
   [HoldReason.Unrecognised]: {
     action:
-      "a newer build held it for a reason this one does not know (agboss holds list shows the word): act on it with that build's agboss, or lift it once its cause is gone",
+      "a newer build held it for a reason this one does not know (agboss holds list shows the word): act on it with that build's agboss, or lift it once you know that its cause is gone: this build cannot check that, and the execution goes on from its checkpoint as after any lift",
     command: "agboss holds lift --reason unrecognised --dry-run",
   },
 };

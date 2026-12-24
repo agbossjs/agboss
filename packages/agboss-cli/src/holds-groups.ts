@@ -37,7 +37,7 @@ const ACTION_BY_REASON: Readonly<Record<HoldReason, string>> = {
   [HoldReason.AnswerNotTaken]:
     "look at the pauses they wait at (app.listPauses; the log's pause.answer-not-taken names the answer that reached no step), deploy the fix and lift them: the recorded answer is given once more, and no new one is accepted while they are held; or cancel them (`agboss holds cancel`)",
   [HoldReason.Unrecognised]:
-    "a newer build held them for a reason this one does not know (its word is on each line): act on them with that build's agboss, or lift them once the cause is gone",
+    "a newer build held them for a reason this one does not know (its word is on each line): act on them with that build's agboss, or lift them once you know that the cause is gone: this build cannot check that, and they go on from their checkpoints as after any lift",
 };
 
 const ORDER: readonly HoldReason[] = Object.values(HoldReason);
