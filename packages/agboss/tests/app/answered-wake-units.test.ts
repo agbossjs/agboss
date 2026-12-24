@@ -16,7 +16,9 @@ import type { LeaseTake } from "../../src/app/execution-leases.js";
 import type { Turn } from "../../src/turns/index.js";
 import { runningOutcome } from "../../src/run/execute.js";
 
-const mocks = vi.hoisted(() => ({ treeResumeNow: vi.fn() }));
+const mocks = vi.hoisted(() => ({ treeResumeNow: vi.fn(), closeLeftAnswers: vi.fn() }));
+
+vi.mock("../../src/app/left-answers.js", () => ({ closeLeftAnswers: mocks.closeLeftAnswers }));
 
 vi.mock("../../src/app/tree-resume.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/app/tree-resume.js")>()),
@@ -24,6 +26,8 @@ vi.mock("../../src/app/tree-resume.js", async (importOriginal) => ({
 }));
 
 const RESUME = { values: {}, pauseIds: ["p-2"], taken: [], decisions: [], actors: [] };
+
+const NOW = new Date("2026-01-05T09:00:00.000Z");
 
 const recordOf = (status: string): Turn => {
   const record: Turn = {
@@ -66,8 +70,9 @@ function partsOf(
       byIds: () => Promise.resolve(options.isGone === true ? [] : [recordOf(status)]),
     },
   } as never;
-  const parts: Pick<TreeMoveParts, "deps" | "paused" | "leases"> = {
+  const parts: Pick<TreeMoveParts, "deps" | "paused" | "leases" | "clock"> = {
     deps,
+    clock: { now: () => NOW },
     paused: { find: () => Promise.resolve("stored" in options ? options.stored : STORED) },
     leases: {
       // not paused from outside (#1341c)
@@ -211,13 +216,31 @@ describe("#1187: the wake of a paused root beside an untaken answer", () => {
     expect(completeIfStatus).not.toHaveBeenCalled();
   });
 
-  it("trap 2: a resolved pause no waiting interrupt takes (a withdrawn branch's, the tree resting at a later pending one), or an answer a pass took — nothing marked, the lease given back", async () => {
+  it("trap 2: a resolved pause no waiting interrupt takes (a withdrawn branch's, the tree resting at a later pending one), or an answer a pass took — nothing marked, what is left closed under the lease (#786), the lease given back", async () => {
     mocks.treeResumeNow.mockResolvedValueOnce(undefined);
     const { parts, completeIfStatus, released } = partsOf();
+    mocks.closeLeftAnswers.mockReset();
+    mocks.closeLeftAnswers.mockImplementation(() => {
+      expect(released).not.toHaveBeenCalled();
+      return Promise.resolve();
+    });
 
     expect(await wakeAnsweredOf(parts)(recordOf(ExecutionRecordStatus.Paused))).toBe(false);
     expect(completeIfStatus).not.toHaveBeenCalled();
+    expect(mocks.closeLeftAnswers).toHaveBeenCalledExactlyOnceWith(
+      parts.deps,
+      expect.objectContaining({ tenantId: "acme", runId: "root-1" }),
+      NOW,
+    );
     expect(released).toHaveBeenCalledOnce();
+  });
+
+  it("an answer that wakes the root closes nothing", async () => {
+    mocks.treeResumeNow.mockResolvedValueOnce(RESUME);
+    mocks.closeLeftAnswers.mockReset();
+
+    expect(await wakeAnsweredOf(partsOf().parts)(recordOf(ExecutionRecordStatus.Paused))).toBe(true);
+    expect(mocks.closeLeftAnswers).not.toHaveBeenCalled();
   });
 
   it("the take is over once the record left paused: a holder that moved it meanwhile keeps it", async () => {
