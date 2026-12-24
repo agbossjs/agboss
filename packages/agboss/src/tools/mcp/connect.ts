@@ -6,7 +6,10 @@ import { z } from "zod";
 import { McpTransport, type McpServerConfig } from "../../config/mcp-server-config.js";
 import { McpError } from "../../core/error-families/remote-errors.js";
 import { mergedHeaders, resolvedServerOf, type Env, type ResolvedMcpServer } from "./resolve.js";
+import { judgedAnswer, withAnswerWatch } from "../../mesh/remote-answer-watch.js";
+import { callFailureOf } from "./call-failure.js";
 import { schemaDifferences } from "./compat.js";
+import { argumentsCheckOf, type ArgumentsCheck } from "./arguments-check.js";
 import { callIdentityOf } from "./call-identity.js";
 import type { McpCaller, McpFacade, McpServerHandle } from "./facade.js";
 import {
@@ -20,6 +23,7 @@ import { outboundMeshOf, type OutboundMesh } from "../../mesh/outbound-mesh.js";
 import { takeRunReport } from "../../mesh/mesh-report.js";
 import { signedFetch } from "./signed-fetch.js";
 import { meshHttpHeaderOf, type OutboundHttpRequest } from "../../mesh/outbound-http.js";
+import type { FrameworkLog } from "../../infrastructure/logger.js";
 import type { ApplicationContext } from "../../flow/context/application-context.js";
 
 /** What a server's handshake says of this application. */
@@ -28,6 +32,8 @@ export interface McpIdentity {
   readonly version: string;
   /** The application's context: its mesh signs the handshakes before any execution runs (#1320). */
   readonly application?: ApplicationContext;
+  /** Where a tool whose arguments cannot be checked is said, once (#1843). */
+  readonly log?: FrameworkLog;
 }
 
 /**
@@ -67,8 +73,10 @@ export const defaultTransport: TransportFactory = (_name, server, headers, meshH
   }
   const withHeaders: typeof fetch = async (input, init) => {
     const own = new Headers(init?.headers);
-    const merged = mergedHeaders(server.headers, await headers(), Object.fromEntries(own));
-    return signedFetch(fetch, input, init, merged, meshHeader);
+    const prepare = async () =>
+      mergedHeaders(server.headers, await headers(), Object.fromEntries(own));
+    const request = { binding: "mcp", body: init?.body, prepare, isOwnFetch: true } as const;
+    return judgedAnswer(request, (merged) => signedFetch(fetch, input, init, merged, meshHeader));
   };
   return new StreamableHTTPClientTransport(new URL(server.url), { fetch: withHeaders });
 };
@@ -140,18 +148,21 @@ function withoutMeshError(result: unknown): unknown {
 }
 
 const callerFor =
-  (client: Client, audience: string | undefined): McpCaller =>
+  (client: Client, audience: string | undefined, check: ArgumentsCheck): McpCaller =>
   async (tool, input, signal) => {
     // the wire takes plain JSON: a validated input is a DTO class instance, which the SDK's record
     // check refuses (what is sent is what the bodyHash binds)
     const args = JSON.parse(JSON.stringify(input)) as Record<string, unknown>;
+    check(tool, args);
     // the arguments as sent are what the envelope's bodyHash binds (#398 PR 2), addressed to the
     // server's application when it declares one (PR 3)
     const mesh = outboundMeshOf(JSON.stringify(args), audience);
     const meta = mesh === undefined ? {} : { _meta: callMetaOf(mesh) };
-    const result = await client.callTool({ name: tool, arguments: args, ...meta }, undefined, {
-      signal,
-    });
+    const result = await withAnswerWatch(
+      audience !== undefined, // `target.application` declares the server an AGBoss application
+      () => client.callTool({ name: tool, arguments: args, ...meta }, undefined, { signal }),
+      (error, isNotExecuted) => callFailureOf(error, signal, isNotExecuted),
+    );
     const reported = resultMetaOf(result);
     if (mesh !== undefined && typeof reported === "object" && reported !== null)
       takeRunReport("mcp", Reflect.get(reported, MESH_REPORT_META_KEY), mesh.bodyHash);
@@ -198,7 +209,8 @@ export async function connectMcpServers(
       const problems = contractProblems(used, tools);
       if (problems.length > 0)
         throw new McpError.Contract({ message: `MCP contract drift:\n- ${problems.join("\n- ")}` });
-      handle.bind(callerFor(client, config.target?.application), tools);
+      const check = argumentsCheckOf(handle.name, tools, identity.log);
+      handle.bind(callerFor(client, config.target?.application, check), tools);
     }
   } catch (error) {
     await closeAll();

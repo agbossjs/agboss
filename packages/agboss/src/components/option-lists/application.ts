@@ -4,6 +4,7 @@ import type {
   ApplicationOptions,
 } from "../../application/application.js";
 import type { ApplicationDeploymentOptions } from "../../application/deployment.js";
+import type { ApplicationQueueFairnessOptions } from "../../application/queue-fairness.js";
 import type { FileDefaults } from "../../files/model-files.js";
 import type {
   ActionDefaults,
@@ -50,6 +51,7 @@ const FILE_DEFAULTS = optionKeys<FileDefaults>()([
   "allowedMediaTypes",
   "answerFiles",
   "guardToolResultFiles",
+  "verifyRedaction",
   "transcriptionModel",
   "redactionModel",
   "redactionValues",
@@ -64,6 +66,7 @@ const HOLD_POLICY_KEYS = optionKeys<HoldPolicy>()([
   HoldReason.CheckpointUnreadable,
   HoldReason.RequiredInputMissing,
   HoldReason.ModelSnapshotMismatch,
+  HoldReason.AnswerNotTaken,
 ]);
 
 const CHILD_DEFAULTS = optionKeys<ChildWorkflowDefaults>()(["placement"]);
@@ -118,12 +121,14 @@ export const APPLICATION_KEYS = optionKeys<ApplicationOptions>()(
     "budgets",
     "observers",
     "healthChecks",
+    "schedules",
     "modelProvider",
     "mesh",
     "endpoints",
     "executionLimits",
     "isolatedWorker",
     "deployment",
+    "queueFairness",
     "retention",
     "tenantContext",
     "executionContext",
@@ -139,6 +144,7 @@ export const APPLICATION_KEYS = optionKeys<ApplicationOptions>()(
       "childClaimTimeout",
       "shutdownTimeout",
       "maxConcurrentSteps",
+      "maxAnswerTakes",
       "compensationTimeout",
     ]),
     deployment: optionKeys<ApplicationDeploymentOptions>()([
@@ -146,6 +152,11 @@ export const APPLICATION_KEYS = optionKeys<ApplicationOptions>()(
       "livenessTtl",
       "scaleToZero",
       "allowScaledToZeroOlderBuilds",
+    ]),
+    queueFairness: optionKeys<ApplicationQueueFairnessOptions>()([
+      "balancing",
+      "maxConcurrentPerTenant",
+      "maxConcurrentPerTenantOnInstance",
     ]),
     defaults: APPLICATION_DEFAULTS,
   },

@@ -19,6 +19,8 @@ export enum HoldReason {
   NoCompatibleBuild = "no-compatible-build",
   /** A provider served another model snapshot than the one the attested manifest sealed (#1461): `app.liftHold` never bypasses it. */
   ModelSnapshotMismatch = "model-snapshot-mismatch",
+  /** A recorded answer reached none of the steps that wait, and the pass moved nothing else (#333): the answer is kept, a lift tries it once more. */
+  AnswerNotTaken = "answer-not-taken",
 }
 
 /** What raising a hold records, besides the clock: why, and the build that held it. */
@@ -45,6 +47,15 @@ export interface HeldTree {
   readonly tenantId: string;
   readonly rootExecutionId: string;
   readonly hold: FrameworkHold;
+  /** When the hold policy has something to do with it next (ms, `planHoldAction`, #786); `null`: never, an operator lifts it. */
+  readonly nextActionAt?: number | null | undefined;
+}
+
+/** When a hold's policy acts next, for the hold of one epoch. */
+export interface HoldActionPlan {
+  readonly holdEpoch: number;
+  /** The instant (ms); `null`: nothing is left for a timer to do. */
+  readonly at: number | null;
 }
 
 /** What a listing of held trees filters by, and how much it returns. */

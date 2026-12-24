@@ -64,6 +64,7 @@ export {
   type TreeKeys,
 } from "../infrastructure/execution-erasure.js";
 export { ActorKeyring, type ActorKeyRoots } from "../infrastructure/actor-keys.js";
+export * from "./ended-trees.js";
 // the framework's hold on a tree (#1458)
 export {
   heldCursorOf,
@@ -72,6 +73,7 @@ export {
   type FrameworkHold,
   type FrameworkHoldRequest,
   type HeldTree,
+  type HoldActionPlan,
   type HeldTreePage,
   type HeldTreeQuery,
 } from "../infrastructure/execution-hold.js";
@@ -100,6 +102,7 @@ export {
   type ChildExecutionQueueWatch,
   type QueuedChildExecution,
 } from "../infrastructure/child-execution-queue.repository.js";
+export type { AnsweredRoot, OnAnswered, OnWatchLost } from "../infrastructure/answer-watch.js";
 export type { ChildClaimEligibility, ChildClaimEntry } from "../infrastructure/child-claim.js";
 export { SqliteCostLedgerRepository } from "../infrastructure/sqlite/sqlite-cost-ledger.repository.js";
 export type { LedgerKey } from "../finops/ledger-mark.js";
@@ -136,6 +139,7 @@ export { InMemoryFencedEffectRepository } from "../infrastructure/in-memory-fenc
 // every type an infrastructure contract's members name (#511 AC4, tests/public-api/contract-types):
 // a store outside the core implements the contract with these, never derives them from the class
 export type {
+  ExpectedThread,
   NewSummary,
   NewTurn,
   PinnedRun,

@@ -1,4 +1,5 @@
-import type { PauseTrailEntry } from "../channels/pause-contexts.js";
+import { assignmentOf } from "../channels/pause-assignment.js";
+import type { PauseTrailEntry, PauseAssignment } from "../channels/pause-contexts.js";
 import { narrowedLimits } from "./pause-limits-stored.js";
 import type { PauseReplacement } from "./pause-notices.js";
 import { PauseResolution, PauseStatus, type PauseRecord } from "./pause-record.js";
@@ -57,7 +58,7 @@ function reassignedEntryOf(
   replacement: PauseReplacementInput,
   at: Date,
 ): PauseTrailEntry {
-  const { assignees, actor, reason, due, timeout, to } = replacement;
+  const { actor, reason, due, timeout, to } = replacement;
   const deadline = due ?? timeout;
   const expiresAt = deadline === undefined ? pause.expiresAt : deadline.expiresAt;
   const target = to === undefined ? pause.target : to.target;
@@ -68,7 +69,7 @@ function reassignedEntryOf(
     ...(actor === undefined ? {} : { actor }),
     target,
     ...(channel === undefined ? {} : { channel }),
-    ...(assignees === undefined ? {} : { assignees }),
+    ...assignmentOf(replacement),
     ...(expiresAt === undefined ? {} : { expiresAt }),
     ...(reason === undefined ? {} : { reason }),
   };
@@ -77,14 +78,21 @@ function reassignedEntryOf(
 /** What a replacement is made from. */
 export type PauseReplacementInput = Pick<
   PauseReplacement,
-  "pauseId" | "assignees" | "actor" | "reason" | "due" | "timeout" | "to" | "countsAsExtension"
+  | "pauseId"
+  | keyof PauseAssignment
+  | "actor"
+  | "reason"
+  | "due"
+  | "timeout"
+  | "to"
+  | "countsAsExtension"
 > & {
   readonly stepKey: string;
 };
 
 /** What a replacement never keeps of the old pause: its reference, its assignees and its channel (the replacement says its own). */
 const ALWAYS_DROPPED: readonly string[] = [
-  ...["externalRef", "assignees", "channel"],
+  ...["externalRef", "assignees", "assigneeGroups", "assigneeOrgId", "channel"],
   // #1492: the replacement is unsent: it is polled only once its own send returned, never on the old pause's schedule
   ...["nextPollAt", "pollClaimedUntil", "pollClaimToken", "pollAttempts"],
   ...["pollConsecutiveFailures", "lastPolledAt", "refusedCandidateIds"],
@@ -128,7 +136,7 @@ export function replacementPause(
   replacement: PauseReplacementInput,
   at: Date,
 ): PauseRecord {
-  const { pauseId, assignees, stepKey, due, timeout, to } = replacement;
+  const { pauseId, stepKey, due, timeout, to } = replacement;
   return {
     ...keptOf(pause, due !== undefined || timeout !== undefined),
     ...due,
@@ -137,7 +145,7 @@ export function replacementPause(
     // only ever smaller: what the old pause carried, and what a destination target offers
     ...narrowedLimits(pause, to?.limits),
     pauseId,
-    ...(assignees === undefined ? {} : { assignees }),
+    ...assignmentOf(replacement),
     stepKey,
     status: PauseStatus.Pending,
     isSent: false,

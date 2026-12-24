@@ -1,5 +1,5 @@
 import { ExecutionRole } from "../app/execution-role.js";
-import { foregroundOf } from "./foreground-calls.js";
+import { foregroundOf, intakeOf } from "./foreground-calls.js";
 import type { ExpectationRecorder } from "./expectation-reservoir.js";
 import { logBuild } from "./instance-build.js";
 import type { StartedBuild } from "../manifest/build-status.js";
@@ -19,6 +19,8 @@ import type { AnyTenantApp } from "../app/types.js";
 import type { Class } from "../components/injection.js";
 import type { AssembledApplication } from "./assemble.js";
 import type { GracefulStop } from "./graceful-stop.js";
+import type { RecoverySweep } from "../infrastructure/recovery.js";
+import type { AnsweredRoot } from "../infrastructure/root-wakes.js";
 import { listedProviderCheckOf, rememberListedProviders } from "./listed-providers.js";
 import type { ApplicationHealth } from "../health/health-sources.js";
 import { instanceHealthOf } from "./instance-health.js";
@@ -26,7 +28,7 @@ import type { Infrastructure } from "../infrastructure/contracts.js";
 import type { ExecutionAuditLogRepository } from "../infrastructure/execution-audit-log.repository.js";
 import type { OutboundCallRepository } from "../infrastructure/outbound-call.repository.js";
 import { instanceReadsOf, listPausesOf } from "./instance-reads.js";
-import { feedbackCallOf } from "./execution-feedback.js";
+import { keptExecutionCallsOf } from "./kept-execution-calls.js";
 import { rememberMeshSettings } from "../mesh/mesh-settings.js";
 import { meshSettingsFor } from "../mesh/mesh-start.js";
 import type { DryRunHost } from "./dry-run-host.js";
@@ -52,28 +54,16 @@ function startsOf(workflows: readonly BuiltApp[]): ReadonlyMap<Class, BuiltApp> 
   return starts;
 }
 
-/** `enqueue` and `enqueueResume` take no lease and run no step here: every role may call them (#1614). */
-const intakeOf = (
-  starts: ReadonlyMap<Class, BuiltApp>,
-  first: BuiltApp,
-  ofPause: (pauseId: string, tenantId?: string) => Promise<BuiltApp>,
-): Pick<AnyTenantApp, "enqueue" | "enqueueResume"> => ({
-  enqueue: (start, input, ...options) =>
-    (starts.get(start) ?? first).app.enqueue(start, input, ...options),
-  enqueueResume: async (request, options) =>
-    (await ofPause(request.pauseId, options?.tenantId)).app.enqueueResume(request, options),
-});
-
 /** What an instance adds to its workflows' apps: its graceful stop, warnings and probes. */
 export interface InstanceSurface
   extends
-    Pick<
-      Infrastructure,
-      "pausedExecutions" | "executionHistory" | "records" | "executionLeases" | "clock"
-    >,
+    Pick<Infrastructure, "pausedExecutions" | "executionHistory" | "records" | "executionLeases">,
+    Pick<Infrastructure, "clock" | "businessClock">,
     EraseStores,
     Pick<InstanceParts, "ownBuild" | "role"> {
   readonly stop: GracefulStop;
+  /** Continues an answered tree on this instance now, when it runs the background (#1614). */
+  readonly wake: RecoverySweep["wake"];
   /** The application's knowledge bases, for an erasure (#1471). */
   readonly rags: () => readonly RagTarget[];
   /** `app.checkLiveness()` / `app.checkReadiness()` (#300). */
@@ -158,14 +148,14 @@ export function composeApp(
           (await ofPause(request.pauseId, options?.tenantId)).app.resume(request, options),
         ),
     }),
-    ...intakeOf(starts, first, ofPause),
+    ...intakeOf(starts, first, ofPause, surface.wake),
     ...pauseCallsOf(ofPause),
     ...threadCallsOf(ofThread, settled),
     close: async (options) => stop.close(options),
     flushLogs: async () => surface.logs?.flush(),
-    ...instanceReadsOf(surface),
+    ...instanceReadsOf(surface, workflows),
     listPauses: async (query) => listPausesOf(workflows, ofThread, surface.pausedExecutions)(query),
-    ...feedbackCallOf({ history: surface.executionHistory, workflows }),
+    ...keptExecutionCallsOf({ history: surface.executionHistory, workflows, settled }, () => app),
     ...operatorCallsOf(surface, ofThread, ofPause, () => app),
     resolve: (token) => first.app.resolve(token),
     hasTool: (name) => workflows.some((workflow) => workflow.app.hasTool(name)),
@@ -206,7 +196,7 @@ export function instanceAppOf(
   parts: InstanceAppParts,
 ): Pick<BuiltApplication, "app" | "infrastructure" | "closed" | "log"> {
   const { infrastructure, log, build } = parts;
-  const { stop, erasures, ...probes } = stopOf(assembled, workflows, parts);
+  const { stop, erasures, refuser, ...probes } = stopOf(assembled, workflows, parts);
   const warnings = startupWarningsOf(assembled, workflows);
   if (build !== undefined) logBuild(log, build);
   if (parts.quiet !== true)
@@ -215,13 +205,16 @@ export function instanceAppOf(
   const rags = ragTargetsOf(assembled, (token) => app.resolve(token));
   const surface = {
     ...{ stop, warnings, health, rags, ownBuild: parts.ownBuild, expectations: parts.expectations },
+    wake: (root: AnsweredRoot) => {
+      probes.sweep.wake(root);
+    },
     dryRun: parts.dryRun,
     logs: parts.logs,
     role: parts.role,
     ...infrastructure,
   };
   const app = composeApp(assembled, workflows, surface, parts.processEnv);
-  erasures.resume = erasureResumeOf(surface, () => app);
+  erasures.resume = erasureResumeOf(surface, () => app, refuser);
   return { app, infrastructure, closed: stop.closed, log };
 }
 

@@ -61,6 +61,27 @@ export interface AnsweredPass extends PlannedPass {
 /** The tree of an execution: its id, thread, tenant and the version it started on (its events). */
 export type TreeState = ObservedExecution;
 
+/**
+ * Whether this build may continue the tree, asked and written on it under the lease just taken (#1614): what was decided before
+ * the lease was about a tree its last holder, maybe of another build, still moved. It rejects to refuse: the lease goes back.
+ */
+export type AdmitUnderLease = () => Promise<void>;
+
+/** What a recovery needs of a root and reads only once its lease is held (#1614): its trusted origin, and its thread's owner. */
+export interface AdmittedRoot {
+  readonly origin?: ObservedExecution["origin"] | undefined;
+  readonly ownerId?: string | undefined;
+}
+
+/** `AdmitUnderLease` of a recovery, with what it read under the lease. */
+export type AdmitRecovery = () => Promise<AdmittedRoot>;
+
+/** What an expiry's move calls once the tree is its own to move: the build's admission, then the look's callback. */
+export interface ExpiryTaking {
+  readonly admit?: AdmitUnderLease | undefined;
+  readonly onTaken?: (() => void) | undefined;
+}
+
 export interface TreeMoves {
   /**
    * A new tree's first pass (`app.execute`) under its lease, then the drain. A root worker (#1614) passes the lease it
@@ -81,7 +102,11 @@ export interface TreeMoves {
    * Recovery (#265 S30): an interrupted tree's lease when it is free, then its pass from its last
    * checkpoint (its resolved pause first); `undefined` when another holds it or it ended meanwhile.
    */
-  recovered(interrupted: InterruptedRun, call: TreeCall): Promise<ExecutionOutput | undefined>;
+  recovered(
+    interrupted: InterruptedRun,
+    call: TreeCall,
+    admit?: AdmitRecovery,
+  ): Promise<ExecutionOutput | undefined>;
   /**
    * A root with a cancel request (#360) or an automatic undo under way (#340 PR 4) is ended without
    * a pass when its lease is free, whatever config it started on; `true` when it had either (its
@@ -93,7 +118,7 @@ export interface TreeMoves {
    * passed — under its lease (not free: skipped), the root marked `running`, the due pauses expired,
    * the pass that takes them. Nothing to do when no pause is due or the tree is not resting.
    */
-  expired(interrupted: InterruptedRun, call: TreeCall, onTaken?: () => void): Promise<void>;
+  expired(interrupted: InterruptedRun, call: TreeCall, taking?: ExpiryTaking): Promise<void>;
   /**
    * `app.unpause` (#1341c): the tree's lease (waiting for a holder that is still parking), then the
    * freeze lifted — a tree parked at a step boundary continues from its checkpoint

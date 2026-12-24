@@ -24,6 +24,7 @@ export const COMPONENT_DECORATORS = [
   "ChannelInterpreter",
   "ChannelListener",
   "HttpAuthenticator",
+  "ControlPlaneAuthenticator",
   "Mesh",
   "FilePolicy",
   "InputGuardrail",
@@ -35,6 +36,7 @@ export const COMPONENT_DECORATORS = [
   "Memory",
   "Budget",
   "HealthCheck",
+  "Schedule",
   "Observer",
   "WorkingCalendar",
   // `@agboss/core` storage components (#1321): one place of rows each, the container creates them

@@ -46,7 +46,8 @@ export function bedrockShard() {
 export function azureShard() {
   return {
     configFile: "vitest.mutation-azure.config.ts",
-    mutate: ["src/models/azure/*.ts"],
+    // review 0.1.4 Q2: the temperature a provider sends when none is set (Azure sends none)
+    mutate: ["src/models/azure/*.ts", "src/models/sampling.ts"],
   };
 }
 
@@ -68,5 +69,19 @@ export function modelCallsShard() {
       "src/models/circuit-breaker.ts",
       "src/models/resilient-fetch.ts",
     ],
+  };
+}
+
+/**
+ * #1626: the remote control plane's authentication and RBAC — the capability lattice, the answer's builder and its
+ * admission of a principal, the OIDC token's verification (algorithms, claims, the clock), the issuer's key cache, the
+ * static bearer's constant-time match. A role that holds one capability too many, a token accepted that should not
+ * be or a tenant reached by mistake is a breach: no mutant lives.
+ */
+export function controlPlaneAuthShard() {
+  return {
+    configFile: "vitest.mutation-control-plane.config.ts",
+    // `made-change.ts`: which errors of a change it may answer as a refusal
+    mutate: ["src/http/control-plane/*.ts", "src/core/made-change.ts"],
   };
 }

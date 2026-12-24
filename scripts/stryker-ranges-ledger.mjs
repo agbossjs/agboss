@@ -13,7 +13,7 @@ export function ledgerRunShard() {
     configFile: "vitest.mutation-ledger-run.config.ts",
     mutate: [
       // the turn's cost and its status, the spend of the paused loops recorded now, the run's end
-      "src/run/finish.ts",
+      "src/run/{finish,written-turn}.ts",
       // the spend a run records as it is made, and the spend a failed run's record carries
       "src/run/run-agent.ts",
       // one more pass: the spend before it is not recorded again, a failure's record carries the whole
@@ -102,9 +102,27 @@ export function ledgerRetentionShard() {
       "src/infrastructure/retention-idle-threads.ts",
       "src/infrastructure/ended-tree.ts",
       "src/infrastructure/ended-tree-gc.ts",
+      "src/infrastructure/ended-tree-own.ts",
+      "src/infrastructure/fence-mark.ts",
+      "src/infrastructure/sqlite/sqlite-fence-marks.ts",
       "src/infrastructure/in-memory-ended-tree-gc.ts",
       "src/infrastructure/sqlite/sqlite-ended-tree-gc.ts",
+      // the GC of ended trees' fence rows and the stores' tree-data probes it asks (#1689)
+      "src/infrastructure/tree-data-probe.ts",
+      "src/infrastructure/in-memory-tree-probe.ts",
+      "src/infrastructure/in-memory-fence-gc.ts",
+      "src/infrastructure/sqlite/sqlite-fence-gc.ts",
+      "src/infrastructure/sqlite/sqlite-fence-gc-rows.ts",
+      "src/infrastructure/tree-gone.ts",
+      "src/infrastructure/sqlite/sqlite-unused-id.ts",
+      "src/infrastructure/in-memory-answer-guard.ts",
+      "src/app/file-save-guard.ts",
+      "src/infrastructure/local-disk-erase.ts",
+      "src/application/erasure-stores.ts",
+      "src/application/fence-gc-blockers.ts",
       "src/turns/prune-turns.ts",
+      "src/application/retention-sources.ts",
+      "src/run/append-on-thread.ts",
       "src/infrastructure/a2a-task-pin.ts",
       "src/components/rag.ts",
       "src/components/rag-reranker.ts",

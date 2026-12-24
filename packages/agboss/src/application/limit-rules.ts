@@ -4,6 +4,7 @@ import { providerTimeoutViolations } from "../models/provider-mode-rules.js";
 import type { Provider } from "../components/injection.js";
 import type { ApplicationOptions } from "./application.js";
 import type { SoftLimitOptions } from "./soft-limits.js";
+import { queueFairnessViolations } from "./queue-fairness.js";
 
 /**
  * `shutdownTimeout` and `compensationTimeout` bound a timer: above `MAX_TIMEOUT` (24 hours) Node
@@ -31,6 +32,16 @@ function stepCapViolations(options: ApplicationOptions): RuleViolation[] {
     `its executionLimits.maxConcurrentSteps is ${String(value)}, not a whole number of steps from 1 — ` +
     "@Application({ executionLimits: { maxConcurrentSteps: 32 } }) lets 32 steps of this instance work at once";
   return [violation("limits.max-concurrent-steps-invalid", message, [options.name])];
+}
+
+/** `maxAnswerTakes` is a whole number from 1 (#1614): 0 would leave every answer to the sweep. */
+function answerTakeViolations(options: ApplicationOptions): RuleViolation[] {
+  const value = options.executionLimits?.maxAnswerTakes;
+  if (value === undefined || (Number.isInteger(value) && value >= 1)) return [];
+  const message =
+    `its executionLimits.maxAnswerTakes is ${String(value)}, not a whole number from 1 — ` +
+    "@Application({ executionLimits: { maxAnswerTakes: 10 } }) lets this instance try to take 10 answered executions at once";
+  return [violation("limits.max-answer-takes-invalid", message, [options.name])];
 }
 
 /** The application's providers and, besides them, the model provider it names (#1313): checked like a listed one. */
@@ -102,6 +113,8 @@ export const softLimitViolations = (
 export const limitViolations = (options: ApplicationOptions): RuleViolation[] => [
   ...softLimitViolations(options.defaults?.softLimits, options.name),
   ...stepCapViolations(options),
+  ...answerTakeViolations(options),
+  ...queueFairnessViolations(options),
   ...timerSettingViolations(options),
   ...providerTimeoutViolations(options.name, withNamedModelProvider(options)),
 ];

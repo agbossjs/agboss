@@ -1,4 +1,5 @@
 import type { ApplicationOptions } from "../application/application.js";
+import type { ApplicationQueueFairnessOptions } from "../application/queue-fairness.js";
 import type { EnvOverrides } from "../environments/define-env.js";
 import type { EnvContract } from "../environments/env-ref.js";
 import type { Class } from "../components/injection.js";
@@ -10,6 +11,7 @@ import type { BudgetOverlay } from "../budgets/budget-overlay.js";
 import type { MemoryOverlay } from "../memory/memory.decorator.js";
 import type { PauseTargetOverlay } from "../channels/pause-targets.js";
 import type { FilePolicyOverlay } from "../files/file-policy.js";
+import type { ScheduleOverlay } from "../schedules/schedule-overlay.js";
 import type { PayloadCompressor } from "../storage/compression.js";
 import type { AgentSettings, AgentsConfig, CompactionSettings } from "./settings-types.js";
 
@@ -110,6 +112,9 @@ export interface MeshOverlay {
   readonly maxClockSkew?: Milliseconds;
 }
 
+/** What a profile changes of the application's `queueFairness` (#1616): field by field over `@Application({ queueFairness })`. */
+export type QueueFairnessOverlay = ApplicationQueueFairnessOptions;
+
 /** What a profile changes of one workflow (`workflows: { "credit-workflow": { … } }`). */
 export interface WorkflowOverlay {
   /** The config version the workflow's runs carry under this profile. */
@@ -190,6 +195,11 @@ export interface ConfigSpec {
    * record never clobbers an earlier profile's class, nor the other way round. A `.config.yaml` holds only the record.
    */
   readonly mesh?: Class | Readonly<Record<string, MeshOverlay>>;
+  /**
+   * How the cluster's workers share the durable queues between tenants (#1616), field by field over
+   * `@Application({ queueFairness })`: `balancing`, `maxConcurrentPerTenant`, `maxConcurrentPerTenantOnInstance`. A later profile wins per field.
+   */
+  readonly queueFairness?: QueueFairnessOverlay;
   /** How long the pauses of each `@ToolApproval` wait (`timeout`, `remindBefore`), by its `name`: the channel, the deadline and the listeners all see it. */
   readonly toolApprovals?: Readonly<Record<string, PauseTargetOverlay>>;
   /** The same for each `@ExternalTask`, by its `name`. */
@@ -206,6 +216,11 @@ export interface ConfigSpec {
   readonly a2aAgents?: Readonly<Record<string, A2AAgentOverlay>>;
   /** The bounds, price and address of each `@McpServer`, by its `name`. */
   readonly mcpServers?: Readonly<Record<string, McpServerOverlay>>;
+  /**
+   * What each `@Schedule` does under this profile, by its `name`: `enabled`, its cadence (`cron` or `every`, with
+   * `timeZone`), its policies and its bounds. The rules, `describe` and the scheduler read the same values.
+   */
+  readonly schedules?: Readonly<Record<string, ScheduleOverlay>>;
   /** The model the built-in file transcriber reads each agent's transcribed files with, by the agent's `name`. */
   readonly fileTranscribers?: Readonly<Record<string, FileModelOverlay>>;
   /** The model the built-in image redactor hides values with for each agent, by the agent's `name`. */

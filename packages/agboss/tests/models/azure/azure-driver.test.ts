@@ -131,7 +131,7 @@ describe("#1618 AC2: AzureOpenAIDriver", () => {
     expect(sent[1]?.headers.authorization).toBe("Bearer tok");
   });
 
-  it("serves capabilities by the canonical model, through the handler, with no request", async () => {
+  it("serves any model through the handler, declaring nothing, with no request (review 0.1.4 I-6)", async () => {
     const { connection, sent } = fakeConnection([]);
     const handler = driverHandlerOf(
       AzureOpenAIDriver({
@@ -141,10 +141,8 @@ describe("#1618 AC2: AzureOpenAIDriver", () => {
       }),
     );
 
-    expect((await handler.capabilities?.("o4-mini", connection))?.parameters).toEqual([
-      "max_completion_tokens",
-    ]);
-    expect(await handler.capabilities?.("corp-o4", connection)).toBeUndefined();
+    expect(await handler.capabilities?.("o4-mini", connection)).toEqual({ model: "o4-mini" });
+    expect(await handler.capabilities?.("gpt-6", connection)).toEqual({ model: "gpt-6" });
     expect(sent).toHaveLength(0);
   });
 

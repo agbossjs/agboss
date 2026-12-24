@@ -34,6 +34,8 @@ export interface EraseSurface {
   /** The application's knowledge bases (`@Rag`): erased by their scope (#1471). */
   readonly rags?: readonly RagTarget[] | undefined;
   readonly clock: Pick<Clock, "now" | "sleep">;
+  /** Told of the end of a tree that failed after the request went on without it (#1863): the recovery sweep's, for the log. */
+  readonly onLateFailure?: ((text: string) => void) | undefined;
   readonly newJobId: () => string;
   /** The key an actor's anonymisation works under (#1471); none: an actor request fails closed. */
   readonly keyring?: ActorKeyring | undefined;
@@ -43,6 +45,8 @@ export interface EraseSurface {
 }
 
 export const RUNNER_LEASE: Milliseconds = seconds(60);
+/** The runner lease given back with a save: the request is anybody's to take again at once. */
+export const RELEASED: Milliseconds = seconds(0);
 
 /** The job's runner lease, taken by this instance: `undefined` when another holds it — and always on an instance that runs no jobs (an `Ingress`, #1614). */
 export const claimedJob = (
@@ -98,11 +102,12 @@ export async function save(
   job: ErasureJob,
   status: ErasureStatus,
   progress: Progress,
+  lease: Milliseconds = RUNNER_LEASE,
 ): Promise<void> {
   const saved = await surface.leases.saveErasureState(
     job,
     { status, state: JSON.stringify(progress) },
-    RUNNER_LEASE,
+    lease,
   );
   if (!saved)
     throw new ErasureError("another instance took this erasure over: call it again for its report");

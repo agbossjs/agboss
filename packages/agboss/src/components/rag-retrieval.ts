@@ -21,7 +21,8 @@ import type { Class } from "./injection.js";
 import type { RagMeta } from "./rag.js";
 import { meteredRetrieval } from "../rag/metered-retrieval.js";
 import { boundRerankerOf } from "./rag-reranker.js";
-import { scopeKeyOfRetrieval } from "./rag-scope.js";
+import { inSearch, searchIdentityOf } from "../rag/search-identity.js";
+import { scopeKeyOfRetrieval, tenantOfRetrieval } from "./rag-scope.js";
 
 /** What reads the passages of a scope: the source's `retrieve`, or (a test's) a stand-in for it. */
 export type RagFetch = (
@@ -93,13 +94,11 @@ export function knowledgeRetrieveOf(
         message: `[rag.unsupported-capability] ${meta.name}: a filter on ${source.constructor.name}, whose capabilities have no metadataFilter`,
       });
     const fetch = fetchOf(query, signal, key, filter);
-    if (reranker === undefined) return fetch(topK);
-    const { rerankedRetrieval } = await lazyLoad(import("../rag/rerank.js"));
-    return rerankedRetrieval(fetch, reranker, {
-      query,
-      topK,
-      ...key,
-      signal,
+    const digests = { services, tenantId: tenantOfRetrieval(), rag: meta.name };
+    return inSearch(searchIdentityOf(key, { topK, filter }, digests), async () => {
+      if (reranker === undefined) return fetch(topK);
+      const { rerankedRetrieval } = await lazyLoad(import("../rag/rerank.js"));
+      return rerankedRetrieval(fetch, reranker, { query, topK, ...key, signal });
     });
   };
 }

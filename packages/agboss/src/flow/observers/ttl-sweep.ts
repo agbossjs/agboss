@@ -6,6 +6,11 @@ export interface TtlSweepCategory {
   readonly category: string;
   /** How many rows were removed; `undefined` when the store does not count them, or it failed. */
   readonly removed: number | undefined;
+  /**
+   * How many due rows this look left because nothing says they are this application's (#1689): another application's on the same
+   * lease store, or one that was renamed or retired. Only when there were any.
+   */
+  readonly notOurs?: number;
   /** Why the store could not remove them; asked again at the next look. */
   readonly error?: ObservedFailure;
 }

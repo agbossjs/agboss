@@ -12,6 +12,7 @@ import { versionOf, type BuildStore } from "../turns/index.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
+import { rememberOwnBuild } from "./cluster-demand.js";
 import type { AssembledApplication } from "./assemble.js";
 import { applicationDeclarationOf } from "./application.js";
 import type { InstanceParts } from "./graceful-stop.js";
@@ -116,6 +117,7 @@ export async function buildPartsOf(
 > {
   const { build, clock, ...rest } = parts;
   const ownBuild = ownBuildOf(assembled, build, { ...rest, onNewerFormat: observed.onNewerFormat });
+  rememberOwnBuild(rest.infrastructure, ownBuild);
   return {
     ownBuild,
     expectations: await expectationsOf(assembled, {

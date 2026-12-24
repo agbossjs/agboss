@@ -1111,8 +1111,7 @@ export interface ResolvedModelSettings {
     readonly promptCaching?: PromptCaching | undefined;
     // (undocumented)
     readonly reasoning?: Reasoning | undefined;
-    // (undocumented)
-    readonly temperature: number;
+    readonly temperature?: number | undefined;
     readonly unpriced?: true | undefined;
 }
 
@@ -1214,7 +1213,8 @@ export function VertexGeminiDriver(options: VertexGeminiDriverOptions): ChatMode
 
 // @public
 export interface VertexGeminiDriverOptions {
-    readonly credentials: SecretRef;
+    readonly auth?: GcpAuth;
+    readonly credentials?: SecretRef;
     // (undocumented)
     readonly headers?: DriverHeaders;
     readonly location: TextSetting;
@@ -1227,7 +1227,8 @@ export function VertexGeminiEmbeddingsDriver(options: VertexGeminiEmbeddingsDriv
 
 // @public
 export interface VertexGeminiEmbeddingsDriverOptions extends EmbeddingsDriverLimits {
-    readonly credentials: SecretRef;
+    readonly auth?: GcpAuth;
+    readonly credentials?: SecretRef;
     readonly headers?: DriverHeaders;
     readonly location: TextSetting;
     readonly project: TextSetting;
@@ -1312,7 +1313,6 @@ export interface WireTool {
 // src/cloud/auth-descriptors.ts - (ae-undocumented) Missing documentation for "AzureAuth".
 // src/cloud/auth-descriptors.ts - (ae-undocumented) Missing documentation for "GcpAuth".
 // src/config/types.ts - (ae-undocumented) Missing documentation for "model".
-// src/config/types.ts - (ae-undocumented) Missing documentation for "temperature".
 // src/config/types.ts - (ae-undocumented) Missing documentation for "reasoning".
 // src/config/types.ts - (ae-undocumented) Missing documentation for "promptCaching".
 // src/core/error-options.ts - (ae-undocumented) Missing documentation for "cause".

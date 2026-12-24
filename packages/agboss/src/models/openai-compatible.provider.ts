@@ -1,12 +1,15 @@
+import { temperatureOf } from "./sampling.js";
 import type { BaseChatModel } from "../langchain-adapter/models.js";
 import type { ChatOpenAI } from "../langchain-adapter/openai.js";
 import { loadChatOpenAI, loadedChatOpenAI } from "../langchain-adapter/openai.js";
-import { LateModel, LazyChatModel } from "./lazy-chat-model.js";
+import { LateModel } from "./late-model.js";
+import { LazyChatModel } from "./lazy-chat-model.js";
 import type { ModelCapabilities } from "./capabilities.js";
 import type { ChatRequest, ProviderConnection, ProviderHandler } from "./handler.js";
 import { ModelListCache, type ModelEntry } from "./model-list.js";
 import { CacheRetention, type PromptCaching } from "./prompt-caching.js";
 import type { Reasoning } from "./reasoning.js";
+import { completionFetch } from "./answered-fetch.js";
 import { usageOnceFetch } from "./usage-once.js";
 import { wireFetch, type CacheControl, type WirePlan } from "./wire.js";
 
@@ -44,7 +47,7 @@ export abstract class OpenAiCompatibleProvider<
       new Client({
         apiKey: connection.apiKey ?? "none",
         model: settings.model,
-        temperature: settings.temperature,
+        temperature: temperatureOf(settings),
         maxTokens: settings.maxTokens,
         // the provider's client owns timeouts and retries (its retry policy and circuit breaker)
         maxRetries: 0,
@@ -54,10 +57,13 @@ export abstract class OpenAiCompatibleProvider<
           baseURL: connection.baseUrl,
           // a streamed answer's usage once (#1231), whatever a subclass reads of the answers: the
           // client's fetch is the one boundary every copy of the client LangChain makes keeps
-          fetch: usageOnceFetch(
-            this.responseFetch(
-              wireFetch(this.wirePlanOf(request), connection.fetch, connection.provider),
+          fetch: completionFetch(
+            usageOnceFetch(
+              this.responseFetch(
+                wireFetch(this.wirePlanOf(request), connection.fetch, connection.provider),
+              ),
             ),
+            connection.provider,
           ),
           defaultHeaders: this.headersOf(connection),
         },
@@ -68,7 +74,7 @@ export abstract class OpenAiCompatibleProvider<
       ls_provider: connection.provider,
       ls_model_type: "chat",
       ls_model_name: settings.model,
-      ls_temperature: settings.temperature,
+      ls_temperature: temperatureOf(settings),
       ls_max_tokens: settings.maxTokens,
     });
   }

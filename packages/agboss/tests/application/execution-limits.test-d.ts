@@ -7,11 +7,12 @@ import type {
 import type { Milliseconds } from "../../src/units/index.js";
 
 describe("#1318c: @Application executionLimits", () => {
-  it("holds the four limits of the instance", () => {
+  it("holds the five limits of the instance", () => {
     expectTypeOf<ApplicationExecutionLimits>().toEqualTypeOf<{
       readonly childClaimTimeout?: Milliseconds;
       readonly shutdownTimeout?: Milliseconds;
       readonly maxConcurrentSteps?: number;
+      readonly maxAnswerTakes?: number;
       readonly compensationTimeout?: Milliseconds;
     }>();
     expectTypeOf<ApplicationOptions["executionLimits"]>().toEqualTypeOf<

@@ -1,9 +1,12 @@
 import { memoryStatusLog, type NewStatusTransition } from "../turns/index.js";
+import { isInMemoryFenceCollected } from "./in-memory-erasure-reach.js";
+import { erasedWriteOf } from "./erasure-write.js";
 import {
   heldCursorOf,
   heldCursorParsed,
   type FrameworkHold,
   type FrameworkHoldRequest,
+  type HoldActionPlan,
   type HeldTree,
   type HeldTreePage,
   type HeldTreeQuery,
@@ -36,6 +39,15 @@ const newHoldOf = (
 });
 
 /**
+ * An erased tree takes no hold and no history row (#1604); nor does a collected one (#1689 re-review): no hold writes its
+ * fence row again, at epoch 1, its fence lost.
+ */
+function refusedIfOver(database: InMemoryDatabase, tree: ExecutionTree): void {
+  refusedIfErasedInMemory(database, tree, "raiseFrameworkHold");
+  if (isInMemoryFenceCollected(database, tree)) throw erasedWriteOf(tree, "raiseFrameworkHold");
+}
+
+/**
  * Raises the hold: only when the tree has none — the epoch rises by one, `heldAt` is `now` and
  * `fencedThroughToken` becomes `GREATEST(itself, the root lease's token)`. A repeat on a held tree
  * changes nothing and returns the hold as it stands (the first reason stays), the fence refreshed.
@@ -49,8 +61,7 @@ export function raisedInMemoryHold(
     readonly transition?: NewStatusTransition;
   },
 ): FrameworkHold {
-  // an erased tree takes no hold and no history row (#1604)
-  refusedIfErasedInMemory(database, tree, "raiseFrameworkHold");
+  refusedIfOver(database, tree);
   const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
   const stored = database.treeFences.get(key);
   const rootToken = database.executionLeases.get(key)?.lease.token ?? 0;
@@ -61,7 +72,13 @@ export function raisedInMemoryHold(
   }
   const holdEpoch = (stored?.holdEpoch ?? 0) + 1;
   const hold = newHoldOf(raise.request, raise.now);
-  database.treeFences.set(key, { ...stored, hold, holdEpoch, fencedThroughToken });
+  database.treeFences.set(key, {
+    ...stored,
+    hold,
+    holdEpoch,
+    fencedThroughToken,
+    holdActionAt: raise.now,
+  });
   if (raise.transition !== undefined)
     memoryStatusLog(database.statusTransitions, database.actors.guard).appended(
       raise.transition,
@@ -97,12 +114,25 @@ export function clearedInMemoryHold(
   if (stored?.hold === undefined) return;
   const cleared = { ...stored };
   Reflect.deleteProperty(cleared, "hold");
+  Reflect.deleteProperty(cleared, "holdActionAt");
   database.treeFences.set(key, cleared);
   if (clear.transition !== undefined)
     memoryStatusLog(database.statusTransitions, database.actors.guard).appended(
       clear.transition,
       new Date(clear.now),
     );
+}
+
+/** Keeps when the hold's policy acts next, for the hold of that epoch while no lift of it began; else nothing. */
+export function plannedInMemoryHoldAction(
+  database: InMemoryDatabase,
+  tree: ExecutionTree,
+  plan: HoldActionPlan,
+): void {
+  const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
+  const stored = database.treeFences.get(key);
+  if (stored?.hold?.liftAt !== null || stored.holdEpoch !== plan.holdEpoch) return;
+  database.treeFences.set(key, { ...stored, holdActionAt: plan.at });
 }
 
 /** Binary order, as a SQL `ORDER BY` of a text column in SQLite: the same on every store. */
@@ -130,7 +160,12 @@ function heldTreesIn(database: InMemoryDatabase): HeldTree[] {
     const tenantId = parts[0] ?? "";
     // Stryker disable next-line StringLiteral: the key is `treeKeyOf`'s, always two parts, so the default of the second is never read
     const rootExecutionId = parts[1] ?? "";
-    found.push({ tenantId, rootExecutionId, hold: shownOf(row, row.hold) });
+    found.push({
+      tenantId,
+      rootExecutionId,
+      hold: shownOf(row, row.hold),
+      nextActionAt: row.holdActionAt ?? null,
+    });
   }
   return found;
 }

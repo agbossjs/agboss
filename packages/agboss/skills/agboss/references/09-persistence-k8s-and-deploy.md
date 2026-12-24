@@ -47,6 +47,17 @@ between **processes on one machine** (one volume). Several machines need a netwo
 of a networked store is `npx agboss migrate db` (stop the old version first; live leases refuse it unless
 `--allow-live-leases`); SQLite creates its schema when it opens the file.
 
+### Ask before you set a storage policy
+
+`compression`, `runTtl`, `historyTtl`, `fullPayloadGraceWindow` and a memory's `ttl` / `maxKeptTurns`
+have no safe default: ask the person (`00-quiz-protocol.md`, gates G1 and G2) unless they or the code
+already said. Ask `compression` when a run keeps ticks, feeds or arrays over 4 KB: `Compression.zstd()`,
+`Compression.gzip()`, `Compression.brotli()`, `Compression.deflate()` or your own `PayloadCompressor` on
+`@DatabaseStorage({ compression })` (it changes only data stored afterwards; already stored data stays
+readable), with `{ observability: "summary" }` on a large array field of a DTO (traces and records show
+a summary; the data on the path stays whole). Ask the retention as concrete periods for the domain, never
+`Ttl.Forever` or `Ttl.None` silently.
+
 ## The worked example: a durable application
 
 The storage: SQLite in the file `AGBOSS_SQLITE_PATH` names (a persistent volume), the keys from the
@@ -390,15 +401,19 @@ Reconciliation…)` when the lookup reads the other system's own records, `Outbo
   fingerprint a conflict; a keyed `runOnce` needs `fingerprint` or `withoutFingerprint: true`
   (a compile error without), a keyed `sendOnce` needs neither (its
   request the fingerprint). The fingerprint is keyed by `@DatabaseStorage({ idempotencySecret })` — a
-  `Secret` of its own, required where business keys can be made; rotate it with
-  `previousIdempotencySecret` (compared under both, stored under the current one) and drop the
-  previous secret once nothing recorded under it can be retried.
+  `Secret` of its own, required where business keys can be made. Replace it in two rollouts: first the new
+  secret as `previousIdempotencySecret`, then the two swapped. Drop the old secret only when no row written
+  under it is left, pending calls included: such a row is not found, and the call is sent again.
 - **Any instance answers.** A pause made on one instance is resumed on another; `app.cancel` reaches
   the tree on whichever instance moves it.
 - **The cap on steps.** `@Application({ executionLimits: { maxConcurrentSteps } })` (a whole number from 1,
   `[limits.max-concurrent-steps-invalid]`; unset → no cap) bounds the agent, router and action steps
   one instance runs at once over every tree and tenant — a queue, never an error; readiness is
   `isBusy` (so not `isReady`) while every slot is taken, and the recovery sweep starts at most its free slots' worth.
+- **An answer a store tells of** (#1614) wakes every worker; one continues the execution. A worker with no free slot asks the store
+  nothing and takes the next answer when a slot comes free. `executionLimits.maxAnswerTakes` (default 10,
+  `[limits.max-answer-takes-invalid]`) bounds how many it tries for at once; without `maxConcurrentSteps` every worker tries for every
+  answer, so set that cap on a large pool.
 - **PII tokens** are the same on every instance only with `@DatabaseStorage({ piiSecret })` (reference 07).
 
 ## Stop, pause, unpause and cancel an execution

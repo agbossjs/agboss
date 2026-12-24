@@ -296,19 +296,29 @@ describe("#1269: the built-in transcriber", () => {
 
 describe("#1269: the redactor", () => {
   const plan = { targets: [], values: ["v1"], regions: [] } as never;
+  const siteOf = (spent: unknown[] = []) => ({
+    tallySpend: (records: readonly unknown[]) => void spent.push(...records),
+    beforeModelCall: () => undefined,
+    refuseFound: () => Promise.resolve(),
+  });
 
   it("a project's own redactor: its price is billed as a tool cost under files:redactor", async () => {
     const own = new OwnRedactor();
     const runtime = runtimeOf(depsOf(new Map<Token, unknown>([[FileRedactor, own]])));
 
-    const result = await inFrame(() => runtime.redact(file, plan));
+    const spent: unknown[] = [];
 
-    expect(result.usage).toMatchObject({
-      caller: "files:redactor",
-      model: "redactor",
-      costUsd: usd(0.02),
-      costSource: "tool",
-    });
+    const result = await inFrame(() => runtime.redact(file, plan, siteOf(spent)));
+
+    expect(spent).toMatchObject([
+      {
+        caller: "files:redactor",
+        model: "redactor",
+        costUsd: usd(0.02),
+        costSource: "tool",
+      },
+    ]);
+    expect(Object.keys(result).sort()).toEqual(["file", "found"]);
     expect(own.seen).toHaveLength(1);
     expect(own.seen[0]).toMatchObject({
       values: [],
@@ -323,7 +333,7 @@ describe("#1269: the redactor", () => {
       depsOf(new Map<Token, unknown>([[FileRedactor, new ModelImageRedactor()]])),
     );
 
-    await expect(inFrame(() => runtime.redact(file, plan))).rejects.toThrow(
+    await expect(inFrame(() => runtime.redact(file, plan, siteOf()))).rejects.toThrow(
       new TypeError("reader: no redaction model is bound"),
     );
   });

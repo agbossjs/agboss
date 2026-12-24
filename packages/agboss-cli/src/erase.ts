@@ -12,6 +12,7 @@ import {
 import { CliError, tenantOptionOf, usageError } from "./cli/errors.js";
 import { erasureFailure, manifestOf } from "./erase-edges.js";
 import { handleJob } from "./erase-job.js";
+import { refuseRemote } from "./operator/remote-options.js";
 
 /**
  * `agboss erase tenant | owner | thread | actor` (#1471): the application started as `agboss run` starts it, its
@@ -98,7 +99,7 @@ const lines = (context: CommandContext, report: EraseReport): void => {
   const { actorPseudonym } = report.selector;
   context.say(
     actorPseudonym === undefined
-      ? `${report.status === EraseStatus.DryRun ? "would erase" : "erased"}: ${String(report.trees.total)} execution tree(s), ${String(report.trees.cancelled)} cancelled live`
+      ? `${report.status === EraseStatus.DryRun ? "would erase" : "erased"}: ${String(report.trees.total)} execution tree(s), ${String(report.trees.cancelled)} cancelled or already over`
       : `${report.status === EraseStatus.DryRun ? "would pseudonymise" : "pseudonymised"} the actor as ${actorPseudonym} (keyed HMAC; irreversible once the key is rotated out and destroyed)`,
   );
   for (const [store, done] of Object.entries(report.stores))
@@ -116,6 +117,7 @@ const lines = (context: CommandContext, report: EraseReport): void => {
 };
 
 export const handle: CommandHandler = async (context) => {
+  refuseRemote(context);
   const [subcommand] = context.positionals;
   if (subcommand === "status" || subcommand === "cancel") return handleJob(context, subcommand);
   if (

@@ -1,3 +1,5 @@
+import type { FencedEffectResultRow } from "./in-memory-fenced-effect-rows.js";
+import { inMemoryProbing, fencedEffectRows } from "./in-memory-tree-probe.js";
 import { EffectErasedError } from "../core/erasure-errors.js";
 import { erasing, tombstonedFencedEffects } from "./in-memory-erase.js";
 import type { DataMap } from "./data-map.js";
@@ -36,11 +38,10 @@ import {
   laterExpiry,
   prunedFencedAt,
   treeKeyOf,
-  type FencedEffectResultRow,
   type InMemoryDatabase,
 } from "./in-memory-database.js";
 import { assertFingerprintDecided } from "./fenced-effect-fingerprint.js";
-import { appliedEffectWrites, inEffectWrites } from "./in-memory-effect-writes.js";
+import { appliedEffectWrites, inEffectWrites, inTurns } from "./in-memory-effect-writes.js";
 
 /**
  * The built-in default (#500): marks and results in the instance's `InMemoryDatabase` beside the
@@ -79,8 +80,11 @@ export class InMemoryFencedEffectRepository extends FencedEffectRepository {
     const mismatch = inMemoryLeaseMismatch(this, this.leases);
     if (mismatch !== undefined) return Promise.reject(mismatch);
     // a business key is one row for every scope of the tenant: its transactions in turn too (#508)
-    const lock = key.businessKey === undefined ? key.scopeKey : effectKeyIdentityOf(key);
-    return this.#serialized(lock, () => this.#transaction(key, work));
+    // — and both digests of it while a secret is replaced (#1628), whichever of the two is the writer's own
+    const previous = previousIdentityOf(key);
+    const own = key.businessKey === undefined ? key.scopeKey : effectKeyIdentityOf(key);
+    const turns = previous === undefined ? [own] : [own, effectKeyIdentityOf(previous)];
+    return inTurns(this.database.fencedEffectLocks, turns, () => this.#transaction(key, work));
   }
 
   deleteExpired(now: Date): Promise<number> {
@@ -149,23 +153,11 @@ export class InMemoryFencedEffectRepository extends FencedEffectRepository {
     );
   }
 
-  /** `run` after every earlier transaction of the scope settled: one at a time per scope. */
-  #serialized<TValue>(scopeKey: string, run: () => Promise<TValue>): Promise<TValue> {
-    const locks = this.database.fencedEffectLocks;
-    const current = (locks.get(scopeKey) ?? Promise.resolve()).then(run);
-    const tail = current.then(
-      () => undefined,
-      () => undefined,
-    );
-    locks.set(scopeKey, tail);
-    void tail.then(() => {
-      if (locks.get(scopeKey) === tail) locks.delete(scopeKey);
-    });
-    return current;
-  }
-
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
   readonly eraseData = erasing(() => this.database, tombstonedFencedEffects);
+
+  /** Whether the store holds data of an ended tree (#1689): the rows its erasure selects, by the same keys. */
+  readonly holdsDataOf = inMemoryProbing(() => this.database, fencedEffectRows);
 }
 
 /**
@@ -199,13 +191,17 @@ export function checkInMemoryFence(
 export function isInMemoryLeaseHeld(
   database: InMemoryDatabase,
   clock: Pick<Clock, "now">,
-  lease: Pick<EffectKey, "tenantId" | "leaseExecutionId" | "token">,
+  lease: Pick<EffectKey, "tenantId" | "leaseExecutionId" | "token" | "holderInstanceId">,
 ): boolean {
   const row = database.executionLeases.get(treeKeyOf(lease.tenantId, lease.leaseExecutionId));
+  // #1689 review: the holder too, when the key names one — a token handed out again is no pass for an old holder of it
+  const isHolder =
+    lease.holderInstanceId === undefined || row?.lease.holderInstanceId === lease.holderInstanceId;
   return (
     row !== undefined &&
     !row.released &&
     row.lease.token === lease.token &&
+    isHolder &&
     row.lease.expiresAt > clock.now()
   );
 }

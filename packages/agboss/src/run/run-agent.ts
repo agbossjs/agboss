@@ -1,7 +1,6 @@
 import { newRunId } from "./new-run-id.js";
 import { usd } from "../units/index.js";
-import { systemClock } from "../infrastructure/clock.js";
-import type { UsageRecord } from "../finops/usage.js";
+import { totalCost, type UsageRecord } from "../finops/usage.js";
 import { executionGraphOf } from "../flow/runtime/build.js";
 import { turnTaskOf } from "./stateless-task.js";
 import { startNamed, validStartInput } from "../flow/runtime/start-input.js";
@@ -14,16 +13,24 @@ import {
   runningOutcome,
   type TurnBase,
 } from "./execute.js";
-import { inStartFrame, openExecutionBudgets, recorder, type PassBudgets } from "./run-budgets.js";
+import {
+  inStartFrame,
+  openExecutionBudgets,
+  recorder,
+  type ExecutionStart,
+  type PassBudgets,
+} from "./run-budgets.js";
 import { DEFAULT_CONTEXT_VALUES } from "../flow/context/context-values.js";
 import { streamConfig } from "./stream-config.js";
 import { finishRun } from "./finish.js";
+import { failedOnThread, openedRecord, type RunWriter } from "./append-on-thread.js";
+import { keptAsSpent } from "./queued-turn.js";
 import { openThread } from "./thread.js";
-import { memoryBeforeRun } from "./compact-before-run.js";
+import { memoryBeforeRun, type MemoryBeforeRun, type MemoryOfRun } from "./compact-before-run.js";
 import type { AgentExecutionOutput, AgentExecutionDeps, AgentExecutionOptions } from "./types.js";
 import { executionVersions } from "./versions.js";
 import { failureBeforePauseOf } from "../flow/runtime/run-failure.js";
-import { newPiiKey } from "../pii/tokens.js";
+import { forkRunOf, initialOf } from "./fork-run.js";
 
 /**
  * Public entry point: validates the input, opens or continues a thread, opens the execution's
@@ -60,10 +67,6 @@ const turnBaseOf = <TName extends string>(
   replayOf: options.replayOf ?? null,
   ...executionVersions(deps),
 });
-
-/** When a root execution starts (#401: its history's start), on the application's clock. */
-const startedAtOf = <TName extends string>(deps: AgentExecutionDeps<TName>): string =>
-  (deps.clock ?? systemClock).now().toISOString();
 
 /** A thread with turns reused by a workflow without memory: its agents read none of them (#1303b, D8). */
 async function warnIfStateless<TName extends string>(
@@ -108,21 +111,41 @@ const budgetLeftOf = (meter: { budgetUsd(): number; remainingTokens(): number })
   budgetTokensLeft: meter.remainingTokens(),
 });
 
-/** A root's `running` record, and the build that starts it named on it: a later build tells from this what wrote its checkpoint (#1465). */
-async function openedRecord<TName extends string>(
+/** What an earlier try to begin a queued root spent: none for any other run (#1609). */
+const earlierSpendOf = (options: AgentExecutionOptions): readonly UsageRecord[] =>
+  options.queuedTurn?.earlier ?? [];
+
+/**
+ * The compactions due and the thread as its memories show it, before the first step: a CompactionError fails the run here
+ * (S132). What a queued root spends in them only its record can hold until the first checkpoint (#1609), and what earlier tries
+ * spent is no longer theirs to spend. The usage is the root's so far, earlier tries first.
+ */
+async function memoryOf<TName extends string>(
   deps: AgentExecutionDeps<TName>,
-  turn: Parameters<AgentExecutionDeps<TName>["turns"]["append"]>[0],
-  runId: string,
-  queued?: string,
-): Promise<string> {
-  // a queued root's record is `running` already (#1614): the run completes it, never appends another — the build that runs it names itself
-  if (queued !== undefined) {
-    await deps.buildStamp?.stamp(turn.tenantId, runId);
-    return queued;
-  }
-  const { id } = await deps.turns.append(turn);
-  await deps.buildStamp?.stamp(turn.tenantId, runId);
-  return id;
+  options: AgentExecutionOptions,
+  pass: {
+    readonly site: ExecutionStart;
+    readonly thread: Pick<
+      MemoryBeforeRun,
+      "tenantId" | "threadId" | "rootExecutionId" | "isNewThread"
+    >;
+    readonly meter: PassBudgets["meter"];
+    readonly spent: readonly UsageRecord[];
+    readonly record: MemoryBeforeRun["record"];
+    readonly callbacks: MemoryBeforeRun["callbacks"];
+  },
+): Promise<MemoryOfRun & { readonly usage: UsageRecord[] }> {
+  const { site, thread, meter, spent, callbacks } = pass;
+  const { queuedTurn: queued, signal } = options;
+  const earlier = earlierSpendOf(options);
+  const spending = { executionId: site.executionId, tenantId: thread.tenantId, spent, signal };
+  const record =
+    queued === undefined ? pass.record : keptAsSpent(deps, queued.id, spending, pass.record);
+  const { budgetUsd, budgetTokensLeft } = budgetLeftOf(meter);
+  const left = { budgetUsd: budgetUsd - totalCost(earlier), budgetTokensLeft };
+  const inFrame = inStartFrame(deps, { ...options, ...site, threadId: thread.threadId });
+  const read = await memoryBeforeRun(deps, { ...thread, record, ...left, callbacks, inFrame });
+  return { ...read, usage: [...earlier, ...read.usage] };
 }
 
 async function runOnce<TName extends string>(
@@ -132,6 +155,7 @@ async function runOnce<TName extends string>(
   opened?: PassBudgets,
 ): Promise<AgentExecutionOutput> {
   const { start, input: payload, threadId: requested } = RunInputSchema.parse(given);
+  const fork = forkRunOf(options.configurable);
   const input = validStartInput(startNamed(deps.graph, start), payload);
   const contexts = options.contexts ?? DEFAULT_CONTEXT_VALUES;
   const { tenantId } = contexts.tenant;
@@ -143,40 +167,39 @@ async function runOnce<TName extends string>(
   // before the first step: an exhausted budget rejects the execution — no thread, record or call
   const site = { executionId: runId, threadId: requested, start, contexts };
   const budgets = opened ?? (await openExecutionBudgets(deps, { ...options, ...site }));
-  const { threadId } = known ?? (await openThread(deps, tenantId, undefined));
-  const spent: UsageRecord[] = [];
+  const { threadId } = known ?? (await openThread(deps, tenantId, undefined, runId));
+  const spent: UsageRecord[] = [...earlierSpendOf(options)];
   const base = turnBaseOf(
     deps,
     { runId, threadId, tenantId, task: await turnTaskOf(deps, start, input) },
-    options,
+    fork === undefined ? options : { ...options, replayOf: fork.sourceExecutionId },
   );
-  let turnId: string | undefined = options.queuedTurn;
+  const isNewThread = known === undefined;
+  const writer: RunWriter = { ...options, runId, isNewThread };
+  let turnId = options.queuedTurn?.id;
   let config: ReturnType<typeof streamConfig> | undefined;
   try {
     config = streamConfig(deps, { threadId, tenantId, runId, input }, options);
     const record = recorder(budgets.meter, spent);
-    const { budgetUsd, budgetTokensLeft } = budgetLeftOf(budgets.meter);
-    const thread = { tenantId, threadId, isNewThread: known === undefined, record };
-    const inFrame = inStartFrame(deps, { ...options, ...site, threadId });
-    const before = { ...thread, budgetUsd, budgetTokensLeft, callbacks: config.callbacks, inFrame };
-    // the compactions due run before the thread is read: a CompactionError fails it here (S132)
-    const read = await memoryBeforeRun(deps, before);
+    const { meter } = budgets;
+    const budgetUsd = meter.budgetUsd();
+    const thread = { tenantId, threadId, rootExecutionId: runId, isNewThread };
+    const { callbacks } = config;
+    const read = await memoryOf(deps, options, { site, thread, meter, spent, record, callbacks });
     // the record is `running` while the tree moves: what recovery continues (#265 S30)
-    turnId = await openedRecord(deps, { ...base, ...runningOutcome([], usd(0)) }, runId, turnId);
-    const graph = executionGraphOf(deps, { budgets: budgets.meter });
-    const memory = { history: read.history, memory: read.memory, usage: [...read.usage] };
-    const kept = { budgetUsd, budgets: budgets.records, ...memory, runId };
-    // no application key: the execution's own, kept in its checkpoint for every instance (#334)
-    const piiKey = deps.pii?.isInstanceKey === true ? newPiiKey() : null;
-    const startedAt = startedAtOf(deps);
-    const initial = { start, startInput: input, contexts, piiKey, startedAt, ...kept };
-    const state = await drainRun(await graph.stream(initial, config), record, read.usage);
+    const running = { ...base, ...runningOutcome([], usd(0)) };
+    turnId = await openedRecord(deps, running, writer, turnId);
+    const graph = executionGraphOf(deps, { budgets: meter });
+    const { history, memory, usage } = read;
+    const kept = { budgetUsd, budgets: budgets.records, history, memory, usage, runId };
+    const initial = initialOf(deps, { start, startInput: input, contexts, ...kept }, fork);
+    const state = await drainRun(await graph.stream(initial, config), record, usage, runId);
     const context = { deps, graph, base, runId, budgetUsd, record, recorded: spent };
-    const finish = { ...context, callbacks: config.callbacks, compacted: read.compacted };
+    const finish = { ...context, callbacks, compacted: read.compacted };
     return await finishRun(finish, state, turnId);
   } catch (error) {
     const cause = outcomeError(error, options.signal, failureBeforePauseOf(config, runId, error));
-    throw await failureRecorded(deps, base, cause, { turnId, spent });
+    throw await failureRecorded(deps, base, cause, { turnId, spent, writer });
   }
 }
 
@@ -188,15 +211,19 @@ function failureRecorded<TName extends string>(
   deps: AgentExecutionDeps<TName>,
   base: TurnBase,
   cause: unknown,
-  run: { readonly turnId: string | undefined; readonly spent: readonly UsageRecord[] },
+  run: {
+    readonly turnId: string | undefined;
+    readonly spent: readonly UsageRecord[];
+    readonly writer: RunWriter;
+  },
 ): Promise<unknown> {
-  const { turnId, spent } = run;
+  const { turnId, spent, writer } = run;
   const unwind = turnId === undefined ? undefined : deps.compensation?.rootUnwind;
   return recordFailure(
     cause,
     (ended) =>
       turnId === undefined
-        ? deps.turns.append({ ...base, ...failedOutcome(ended, spent) })
+        ? failedOnThread(deps, { ...base, ...failedOutcome(ended, spent) }, writer)
         : deps.turns.complete(turnId, failedOutcome(ended, spent)),
     unwind,
   );

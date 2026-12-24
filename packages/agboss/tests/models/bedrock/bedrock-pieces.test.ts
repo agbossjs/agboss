@@ -304,7 +304,7 @@ describe("#1618 AC3: the embeddings' dialects, edge by edge", () => {
     expect(sent[1]?.body).toEqual({ inputText: "a", normalize: false, dimensions: 3 });
   });
 
-  it("a batch is one request a text in order; one text without a count makes the whole batch an estimate", async () => {
+  it("a batch is one request a text in order; a text without a count is estimated, the others count what they reported", async () => {
     const { embed } = handlerOver([
       () => json({ embedding: [1], inputTextTokenCount: 5 }),
       () => json({ embedding: [2] }),
@@ -317,8 +317,8 @@ describe("#1618 AC3: the embeddings' dialects, edge by edge", () => {
     });
 
     expect(answer.vectors.map((vector) => [...vector])).toEqual([[1], [2], [3]]);
-    // the estimate: one token per three bytes of each text, rounded up: 1 + 2 + 1
-    expect(answer.inputTokens).toBe(4);
+    // the second text estimated, one token per three bytes: 5 + 2 + 7
+    expect(answer.inputTokens).toBe(14);
   });
 
   it("a count from the header serves where the body has none; the body's count wins", async () => {

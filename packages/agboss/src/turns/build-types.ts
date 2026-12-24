@@ -140,6 +140,21 @@ export interface RestingCount {
   readonly count: number;
 }
 
+/** What a page of the build identities without a record is read by. */
+export interface UnrecordedBuildQuery {
+  readonly application: string;
+  /** How many build identities the page looks at, found or not: it bounds the work of one call. */
+  readonly limit: number;
+  /** `next` of the page before. */
+  readonly after?: string | undefined;
+}
+
+/** What a page found — maybe nothing —, and where the next one starts: behind the last row looked at; none after the last page. */
+export interface UnrecordedBuildPage {
+  readonly items: readonly { readonly tenantId: string; readonly rootExecutionId: string }[];
+  readonly next?: string | undefined;
+}
+
 /** The store of builds, snapshots and the identity of the build each execution rests under. */
 export interface BuildStore {
   /** Saves the snapshot once and gives the build its rank; the same `buildId` registered again keeps its rank. */
@@ -198,4 +213,10 @@ export interface BuildStore {
   readonly forgetExecutionBuilds: (
     trees: readonly { readonly tenantId: string; readonly rootExecutionId: string }[],
   ) => Promise<number>;
+  /**
+   * The build identities of the application whose root has no record any more (#1689), page after page by tenant and root: among
+   * them is one whose tree's fence row a sweep collected and then died, before it forgot the build. A page looks at
+   * `limit` rows at most, so it may be empty and still carry `next`. Optional: a store without it keeps such a row.
+   */
+  readonly unrecordedBuilds?: (query: UnrecordedBuildQuery) => Promise<UnrecordedBuildPage>;
 }

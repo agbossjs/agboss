@@ -1,8 +1,9 @@
+import { assertStepNotHeld } from "../flow/context/step-hold.js";
 import { sentInSpan } from "./outbound-call-span.js";
 import { definedOf } from "../infrastructure/clock.js";
 import { OutboundCallEventOutcome } from "../infrastructure/execution-audit-log.repository.js";
 import { OutboundCallStatus } from "../infrastructure/outbound-call.repository.js";
-import { failedOrPending, leftPending } from "./outbound-call-ambiguity.js";
+import { failedOrPending, leftPending, type SentAttempt } from "./outbound-call-ambiguity.js";
 import { fencedEnd, supersededErrorOf } from "./outbound-call-endings.js";
 import {
   endExpiryOf,
@@ -86,9 +87,9 @@ async function lateAnswerOf<TRequest, TResult>(
  */
 export async function sendNow<TRequest, TResult>(
   run: CallRun<TRequest, TResult>,
-  attempt: number,
-  owner: string,
+  sent: SentAttempt,
 ): Promise<OutboundCallOutcome<TResult>> {
+  const { attempt, owner } = sent;
   const { repository } = run.parts;
   // a call's key is made under the lease of the step (`callKeyIn` reads its fence), so a call that is sent has one
   const lease = definedOf(
@@ -101,6 +102,8 @@ export async function sendNow<TRequest, TResult>(
   const stepSignal = run.frame.execution.signal;
   const timedOut = attemptTimeoutOf(run, attemptEnd);
   const signal = AbortSignal.any([stepSignal, attemptEnd.signal]);
+  // nothing leaves once another call of the step met a hold (#1763)
+  assertStepNotHeld();
   // nothing leaves after the holder's fence (#533): checked on its monotonic clock right before
   lease.assertHeld();
   let answer: TResult;
@@ -121,10 +124,8 @@ export async function sendNow<TRequest, TResult>(
       throw error;
     }
     // aborted (a lost lease, a cancel): nobody knows what arrived — the intent stays pending
-    const superseded = signal.aborted
-      ? undefined
-      : await failedOrPending(run, attempt, owner, error);
-    throw superseded ?? error;
+    const unsettled = signal.aborted ? undefined : await failedOrPending(run, sent, error);
+    throw unsettled ?? error;
   } finally {
     timedOut.stop();
   }

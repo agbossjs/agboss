@@ -3,14 +3,17 @@ import type { Infrastructure } from "../infrastructure/contracts.js";
 import {
   definedOf,
   lazyLoad,
-  reservedExecutionIdsOf,
   unkeptExecutionIds,
   type ExecutionIds,
-  type ReservedExecutionIds,
 } from "../infrastructure/clock.js";
+import {
+  reservedExecutionIdsOf,
+  type ReservedExecutionIds,
+} from "../infrastructure/reserved-execution-ids.js";
 import {
   rememberExecutionControl,
   type ExecutionControl,
+  type ExecutionTreeOfThread,
   type WorkflowExecutionControl,
 } from "./execution-control.js";
 import type { AnyTenantApp } from "./types.js";
@@ -82,6 +85,11 @@ export interface TreeControl {
   readonly control: WorkflowExecutionControl;
   /** The ids transports reserve for its executions, kept where minted ids are. */
   readonly reservedIds: ReservedExecutionIds;
+  /** The workflow whose root waits in the durable queue under a tree's id (#1609): it is known before the thread is. */
+  readonly queuedWorkflowOf: (tree: {
+    readonly tenantId: string;
+    readonly rootExecutionId: string;
+  }) => Promise<string | undefined>;
 }
 
 export const treeControlOf = (
@@ -93,6 +101,8 @@ export const treeControlOf = (
     executionStateOf: async (tree) => (await executionTrees()).executionStateOf(parts, tree),
   },
   reservedIds: reservedExecutionIdsOf(idGenerator, executionLeases),
+  queuedWorkflowOf: async ({ tenantId, rootExecutionId }) =>
+    (await parts.rootQueue.findByTenantIdAndExecutionId(tenantId, rootExecutionId))?.workflow,
 });
 
 /**
@@ -118,34 +128,55 @@ export function runIdOf(
 /** A built workflow of an instance: its records (whose threads it has) and its trees by id. */
 export interface ControlledWorkflow extends TreeControl {
   readonly deps: {
-    readonly turns: Pick<AppDeps["turns"], "hasThread">;
+    readonly turns: Pick<AppDeps["turns"], "hasThread" | "findByTenantIdAndRunId">;
     readonly config: Pick<AppDeps["config"], "name">;
   };
 }
 
 /**
  * One tree of an instance by its root execution id (#807): handled by the workflow its thread
- * belongs to — a thread not created yet (an execution not started) by the first, whose stores are
+ * belongs to — a thread not created yet by the workflow whose queued root it is (#1609: a cancel writes the thread and the
+ * record of that root, which are its workflow's), else (an execution not started) by the first, whose stores are
  * the instance's, so a request it saves is the one the execution reads when it starts. `workflows`
- * is read at each call: the instance's, as they are built.
+ * is read at each call: the instance's, as they are built. A tree asked for with no thread is looked up by its record first
+ * (#1471: an id claimed with no key at all may have run since); with no record either, it is one that never started.
  */
 export function instanceExecutionControlOf(
   workflows: readonly ControlledWorkflow[],
 ): ExecutionControl {
   const first = (): ControlledWorkflow =>
     definedOf(workflows[0], "an instance has a workflow once it is built");
-  const ofThread = async (tenantId: string, threadId: string): Promise<TreeControl> => {
+  const located = async <T extends ExecutionTreeOfThread>(tree: T): Promise<T> => {
+    if (tree.threadId !== undefined) return tree;
+    const { turns } = first().deps;
+    const record = await turns.findByTenantIdAndRunId(tree.tenantId, tree.rootExecutionId);
+    return { ...tree, threadId: record?.threadId };
+  };
+  const ofThread = async (tenantId: string, threadId: string): Promise<TreeControl | undefined> => {
     for (const workflow of workflows) {
       const { turns, config } = workflow.deps;
       if (await turns.hasThread(config.name, tenantId, threadId)) return workflow;
     }
-    return first();
+    return undefined;
+  };
+  const ofTree = async (tree: ExecutionTreeOfThread): Promise<TreeControl> => {
+    const { tenantId, threadId } = tree;
+    const own = threadId === undefined ? undefined : await ofThread(tenantId, threadId);
+    if (own !== undefined) return own;
+    // no thread, or none yet: its row in the durable queue says whose root it is
+    if (workflows.length === 1) return first();
+    const queued = await first().queuedWorkflowOf(tree);
+    return workflows.find((workflow) => workflow.deps.config.name === queued) ?? first();
   };
   return {
-    cancelExecution: async (request) =>
-      (await ofThread(request.tenantId, request.threadId)).control.cancelExecution(request),
-    executionStateOf: async (tree) =>
-      (await ofThread(tree.tenantId, tree.threadId)).control.executionStateOf(tree),
+    cancelExecution: async (request) => {
+      const tree = await located(request);
+      return (await ofTree(tree)).control.cancelExecution(tree);
+    },
+    executionStateOf: async (asked) => {
+      const tree = await located(asked);
+      return (await ofTree(tree)).control.executionStateOf(tree);
+    },
     claimExecutionId: (identity) => first().reservedIds.claim(identity),
   };
 }

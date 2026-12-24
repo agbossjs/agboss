@@ -1,8 +1,9 @@
 import { extractText } from "./multimodal-utils.js";
 import { z } from "zod";
 import { CostSource, NO_PROVIDER, ZERO_USAGE, type UsageRecord } from "../finops/usage.js";
-import { billedDecisionRecord } from "../finops/failed-decision.js";
-import { pricedDecisionRecord } from "../finops/decision-price.js";
+import { originalErrorOf } from "../models/transport/failed-call.js";
+import { billedDecisionRecord, decisionSpendOf } from "../finops/failed-decision.js";
+import { pricedDecisionRecord, recordedDecision } from "../finops/decision-price.js";
 import type { ModelPricing } from "../models/model-pricing.js";
 import { usd, type Usd } from "../units/index.js";
 import type { JevClient } from "../llm/jev-client.js";
@@ -80,6 +81,10 @@ const API_ZERO = { costUsd: usd(0), costSource: CostSource.Api } as const;
 
 type UsageFactory = (reportedModel: string | undefined, costUsd: Usd) => UsageRecord;
 
+/** A call with no answer costs nothing and is told to no meter; an answer's record is told once (#1612). */
+const recorderFor = (raw: unknown): typeof recordedDecision =>
+  raw === undefined ? pricedDecisionRecord : recordedDecision;
+
 /** The record of an answer: under who served it, priced by its table when it reports no cost (bughunt #2). */
 const usageFactoryOf =
   (deps: JevRouterDeps, raw: unknown): UsageFactory =>
@@ -93,7 +98,7 @@ const usageFactoryOf =
       costUsd,
       costSource: CostSource.Api,
     };
-    return pricedDecisionRecord(record, raw, served?.model ?? deps.model, deps.pricing);
+    return recorderFor(raw)(record, raw, served?.model ?? deps.model, deps.pricing);
   };
 
 /** The one record of an answer the provider billed that is no usable decision (#1399), priced like any. */
@@ -105,7 +110,7 @@ function billedRecordOf(deps: JevRouterDeps, raw: unknown, request: RouteRequest
     { input: extractText(request.input), options: request.options },
     raw,
   );
-  return pricedDecisionRecord(record, raw, model, deps.pricing);
+  return recordedDecision(record, raw, model, deps.pricing);
 }
 
 /** Jev picks among options with calibrated probabilities; cost comes from the API response. */
@@ -131,8 +136,12 @@ export function createJevRouter(deps: JevRouterDeps): RouterEngine {
         });
         return toOutcome(raw, request, usageFor(raw), billed);
       } catch (error) {
-        // no answer came: nothing was billed — a 0 USD record of the call, as reported
-        return callFailed(error, { ...usageFor(undefined)(undefined, usd(0)), ...API_ZERO });
+        // no answer came: nothing was billed — a 0 USD record of the call —, unless it broke off after a 2xx (M2)
+        const billedOf = decisionSpendOf(error);
+        return callFailed(
+          originalErrorOf(error),
+          billedOf ?? { ...usageFor(undefined)(undefined, usd(0)), ...API_ZERO },
+        );
       }
     },
   };

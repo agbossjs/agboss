@@ -4,6 +4,7 @@
  * fails the case that names it.
  */
 import { describe, expect, it } from "vitest";
+import { findChannelPauses } from "../../../src/channel-transport.js";
 import { Clock } from "../../../src/infrastructure/clock.js";
 import { Logger, LogLevel } from "../../../src/infrastructure/logger.js";
 import { RateLimitRepository } from "../../../src/infrastructure/rate-limit.repository.js";
@@ -14,9 +15,11 @@ import { FakeTransportApp } from "../../../src/testing/contracts/channel-transpo
 import { CHANNEL_TRANSPORT_CASES } from "../../../src/testing/contracts/channel-transport.cases.js";
 import {
   channelTransportContract,
+  TRANSPORT_CHANNEL,
   TRANSPORT_PAUSE,
   TransportUser,
   type ChannelTransportApp,
+  type ChannelTransportContext,
 } from "../../../src/testing/contracts/index.js";
 import type { App } from "../../../src/app/types.js";
 import type { TenantContextBranded } from "../../../src/app/tenant-args.js";
@@ -28,35 +31,51 @@ import {
 } from "./support/reference-transport.js";
 
 channelTransportContract({
-  name: "reference, resumes itself",
+  name: "reference, answers itself",
   replayWindow: REPLAY_WINDOW,
-  harness: ({ app, clock }) => referenceHarness(app, clock),
+  harness: ({ app, clock, channel, isTenantNamed }) =>
+    referenceHarness(app, clock, {}, channel, isTenantNamed),
 });
 
 channelTransportContract({
   name: "reference, polls through its channel",
   replayWindow: REPLAY_WINDOW,
-  harness: ({ app, clock }) => referenceHarness(app, clock, { pollsThroughChannel: true }),
+  harness: ({ app, clock, channel, isTenantNamed }) =>
+    referenceHarness(app, clock, { pollsThroughChannel: true }, channel, isTenantNamed),
 });
 
 channelTransportContract({
   name: "reference, no timestamp (deduplicated by delivery id)",
-  harness: ({ app, clock }) => referenceHarness(app, clock, { skipsWindow: true }),
+  harness: ({ app, clock, channel, isTenantNamed }) =>
+    referenceHarness(app, clock, { skipsWindow: true }, channel, isTenantNamed),
 });
 
 channelTransportContract({
   name: "reference, a shared-secret header instead of a signature",
   secretHeader: SECRET_HEADER,
-  harness: ({ app, clock }) => referenceHarness(app, clock, { usesSecretHeader: true }),
+  harness: ({ app, clock, channel, isTenantNamed }) =>
+    referenceHarness(app, clock, { usesSecretHeader: true }, channel, isTenantNamed),
+});
+
+channelTransportContract({
+  name: "reference, a vendor that never delivers again",
+  replayWindow: REPLAY_WINDOW,
+  neverRedelivers: true,
+  harness: ({ app, clock, channel, isTenantNamed }) =>
+    referenceHarness(app, clock, { tellsAtOnce: true }, channel, isTenantNamed),
 });
 
 /** Runs the case named `name` on a reference transport with `flaws`: whether it passed. */
 async function passes(
   name: string,
   flaws: Flaws,
-  options: { readonly hasWindow?: boolean; readonly secretHeader?: string } = {},
+  options: {
+    readonly hasWindow?: boolean;
+    readonly secretHeader?: string;
+    readonly neverRedelivers?: true;
+  } = {},
 ): Promise<boolean> {
-  const { hasWindow = true, secretHeader } = options;
+  const { hasWindow = true, secretHeader, neverRedelivers } = options;
   const found = CHANNEL_TRANSPORT_CASES.find((one) => one.name.startsWith(name));
   if (found === undefined) throw new Error(`no case ${name}`);
   const clock = new VirtualClock(new Date(TEST_START));
@@ -68,7 +87,9 @@ async function passes(
     name: "sabotaged",
     ...(hasWindow ? { replayWindow: REPLAY_WINDOW } : {}),
     ...(secretHeader === undefined ? {} : { secretHeader }),
-    harness: () => harness,
+    ...(neverRedelivers === undefined ? {} : { neverRedelivers }),
+    harness: (context: ChannelTransportContext) =>
+      referenceHarness(context.app, context.clock, flaws, context.channel, context.isTenantNamed),
   };
   return found.run({ harness, app, clock, target }).then(
     () => true,
@@ -84,6 +105,57 @@ describe("the channel transport contract bites", () => {
     ["a valid webhook answer", { forgetsActor: true }],
     ["a valid webhook answer", { skipsDeliveryDedupe: true, skipsWindow: true }],
     ["an answer of a person the target refuses", { failsOnRefusal: true }],
+    ["an answer to a closed pause", { failsOnRefusal: true }],
+    ["an answer to a pause that is gone", { failsOnRefusal: true }],
+    ["an answer to a pause no lookup finds", { refusesUnknownPause: true }],
+    ["a value the pause does not take", { failsOnRefusal: true }],
+    ["a reply nobody can read", { failsOnRefusal: true }],
+    ["an answer while an operator holds", { failsOnRefusal: true }],
+    ["an answer this instance cannot take now", { acknowledgesNotNow: true }],
+    ["an answer this instance cannot take now", { tellsNothing: true }],
+    ["an answer this instance cannot take now", { remembersFailedDelivery: true }],
+    ["NAT-free: an answer this instance cannot take now", { acknowledgesNotNow: true }],
+    ["NAT-free: an answer this instance cannot take now", { tellsNothing: true }],
+    ["NAT-free: an answer this instance cannot take now", { dropsFailedRound: true }],
+    ["an answer the application could not record (the store", { swallowsFailure: true }],
+    ["an answer the application could not record (the store", { remembersFailedDelivery: true }],
+    ["an answer the application could not record (the pause was", { acknowledgesTyped: true }],
+    ["NAT-free: an answer the application could not record (the store", { dropsFailedRound: true }],
+    ["NAT-free: an answer the application could not record (the store", { swallowsFailure: true }],
+    [
+      "NAT-free: an answer the application could not record (the pause was",
+      { acknowledgesTyped: true },
+    ],
+    ["an answer this instance cannot take now (the check", { acknowledgesNotNow: true }],
+    ["an answer this instance cannot take now (the interpreter", { tellsNothing: true }],
+    ["NAT-free: an answer this instance cannot take now (the check", { dropsFailedRound: true }],
+    ["an answer that is never taken (its build", { retriesForEver: true }],
+    ["an answer that is never taken (the check", { tellsEveryDelivery: true }],
+    ["an answer that is never taken (the store", { retriesForEver: true }],
+    ["NAT-free: an answer that is never taken (its build", { retriesForEver: true }],
+    ["NAT-free: an answer that is never taken (the check", { tellsEveryDelivery: true }],
+    ["an answer that is never taken (the check", { tellsUnconfirmedAlike: true }],
+    ["an answer that is never taken (the check", { tellsFirstTextOnly: true }],
+    ["NAT-free: an answer that is never taken (the check", { tellsUnconfirmedAlike: true }],
+    ["NAT-free: an answer that is never taken (the check", { tellsFirstTextOnly: true }],
+    ["an answer to a pause of a channel no instance has", { tellsFirstTextOnly: true }],
+    ["an answer that was recorded before the application failed is", { tellsPassingFailure: true }],
+    ["an answer that was recorded before the application failed is", { swallowsFailure: true }],
+    [
+      "an answer that was recorded before the application failed, past",
+      { tellsUnconfirmedAsRefused: true },
+    ],
+    ["an answer that was recorded before the application failed, past", { tellsNothing: true }],
+    ["an answer to a pause of a channel this build no longer has", { swallowsLookupRefusal: true }],
+    ["an answer to a pause of a channel this build no longer has", { tellsNothing: true }],
+    ["an answer to a pause of a channel no instance has", { retriesForEver: true }],
+    ["an answer to a pause asked through another channel", { triesOtherChannels: true }],
+    ["two open pauses with one externalRef", { looksUpByMessage: true, takesFirstFound: true }],
+    ["a refused person is told why", { tellsNothing: true }],
+    ["a refused person is told why", { tellsOneText: true }],
+    ["a listener does not start", { skipsStartCheck: true }],
+    ["a listener that names no tenant", { skipsStartCheck: true }],
+    ["a listener that names no tenant", { claimsTenant: true }],
     ["NAT-free: an answer read", { forgetsActor: true }],
     ["a send that replaces", { keepsReplaced: true }],
     ["onPauseClosed delivered twice", { skipsNoticeDedupe: true }],
@@ -112,6 +184,25 @@ describe("the channel transport contract bites", () => {
     expect(await passes(name, flaws)).toBe(false);
   });
 
+  it("a transport that finds the pause by its message alone keeps every rule", async () => {
+    for (const { name, skipWhen, hook } of CHANNEL_TRANSPORT_CASES)
+      if (skipWhen === undefined && hook === undefined)
+        expect([name, await passes(name, { looksUpByMessage: true })]).toEqual([name, true]);
+  });
+
+  it("a listener that names another channel answers none of this one's pauses", async () => {
+    const clock = new VirtualClock(new Date(TEST_START));
+    const app = new FakeTransportApp(clock);
+    const harness = referenceHarness(app, clock, {}, "another-channel");
+    app.refuse(harness.actorOf(TransportUser.Unauthorized).id);
+    app.recordExternalRef(harness.externalRef);
+    const answer = { pauseId: TRANSPORT_PAUSE, approve: true, user: TransportUser.Authorized };
+    await harness.handle(await harness.webhookRequest(answer));
+    // its own channel's first, and then whether the pause is of a channel that is gone
+    expect(app.lookups.map(({ filter }) => filter.channel)).toEqual(["another-channel", undefined]);
+    expect(app.seen).toEqual([]);
+  });
+
   it("a vendor that stamps no time still has its redelivery refused, by its delivery id", async () => {
     const options = { hasWindow: false };
     expect(await passes("a replayed request", { skipsWindow: true }, options)).toBe(true);
@@ -131,6 +222,58 @@ describe("the channel transport contract bites", () => {
     expect(await passes(name, { usesSecretHeader: true, ...flaws }, options)).toBe(false);
   });
 
+  it.each<[string, Flaws]>([
+    ["an answer the application could not record (the store", { tellsAtOnce: false }],
+    ["an answer the application could not record (the store", { tellsPassingFailure: true }],
+    ["an answer the application could not record (the store", { swallowsFailure: true }],
+    [
+      "NAT-free: an answer the application could not record (the store",
+      { tellsAtOnce: false, tellsRoundFailureAsRefused: true },
+    ],
+    [
+      "NAT-free: an answer the application could not record (the store",
+      { tellsAtOnce: false, tellsRoundFailureAsRefused: true, roundHasOwnWords: true },
+    ],
+    ["an answer that is never taken (the check", { tellsFirstTextOnly: true }],
+    ["an answer that is never taken (the store", { retriesForEver: true }],
+    ["NAT-free: an answer that is never taken (the store", { tellsPassingFailure: true }],
+    ["an answer that was recorded before the application failed is", { tellsAtOnce: false }],
+    [
+      "an answer that was recorded before the application failed is",
+      { tellsAtOnceAsRefused: true },
+    ],
+    [
+      "an answer that was recorded before the application failed, past",
+      { tellsUnconfirmedAsRefused: true },
+    ],
+  ])(
+    "for a vendor that never delivers again, %s fails a transport with %j",
+    async (name, flaws) => {
+      const options = { neverRedelivers: true } as const;
+      expect(await passes(name, { tellsAtOnce: true }, options)).toBe(true);
+      expect(await passes(name, { tellsAtOnce: true, ...flaws }, options)).toBe(false);
+    },
+  );
+
+  it("a round may refuse in words of its own", async () => {
+    const name = "NAT-free: an answer the application could not record (the store";
+    expect(await passes(name, { roundHasOwnWords: true })).toBe(true);
+  });
+
+  it("for a vendor that never delivers again, one honest text for both moments is enough", async () => {
+    const flaws = { tellsAtOnce: true, tellsUnconfirmedAsNotKnown: true };
+    for (const name of [
+      "an answer that is never taken (the store",
+      "an answer that was recorded before the application failed, past",
+    ])
+      expect([name, await passes(name, flaws, { neverRedelivers: true })]).toEqual([name, true]);
+  });
+
+  it("where the vendor delivers again, a person told at once fails the contract", async () => {
+    const name = "an answer the application could not record (the store";
+    expect(await passes(name, { tellsAtOnce: true })).toBe(false);
+  });
+
   it("a transport that wants a header secret is not asked for a signature, and the other way round", () => {
     const tampered = CHANNEL_TRANSPORT_CASES.find((one) => one.name.startsWith("a tampered"));
     const missing = CHANNEL_TRANSPORT_CASES.find((one) => one.name.includes("header missing"));
@@ -145,12 +288,27 @@ describe("the channel transport contract bites", () => {
     expect(missing?.skipWhen?.(bySignature)).toContain("signature");
   });
 
-  it("the fake application lists the pause with the recorded externalRef, and none before one is recorded", async () => {
+  it("the fake application gives its pause with the recorded externalRef, by id or message, and none before one is recorded", async () => {
     const app = new FakeTransportApp();
-    const query = { allTenants: true, pauseId: TRANSPORT_PAUSE } as const;
-    expect((await app.listPauses(query)).items[0]).not.toHaveProperty("externalRef");
+    const here = { channel: TRANSPORT_CHANNEL, allTenants: true } as const;
+    const byId = async () =>
+      (await findChannelPauses(app, { ...here, pauseId: TRANSPORT_PAUSE })).items[0]?.externalRef;
+    const byRef = async (externalRef: string) =>
+      (await findChannelPauses(app, { ...here, externalRef })).items.length;
+    expect(await byId()).toBeUndefined();
+    expect(await byRef("card-9")).toBe(0);
     app.recordExternalRef("card-9");
-    expect((await app.listPauses(query)).items[0]?.externalRef).toBe("card-9");
+    expect(await byId()).toBe("card-9");
+    expect([await byRef("card-9"), await byRef("card-8")]).toEqual([1, 0]);
+    expect((await findChannelPauses(app, here)).items).toHaveLength(1);
+    expect((await findChannelPauses(app, { ...here, channel: "any-channel" })).items).toEqual([]);
+    await expect(findChannelPauses(app, { channel: TRANSPORT_CHANNEL })).rejects.toMatchObject({
+      code: "validation.tenant-required",
+    });
+    expect(
+      (await findChannelPauses(app, { channel: TRANSPORT_CHANNEL, tenantId: "other" })).items,
+    ).toEqual([]);
+    expect(app.lookups).toHaveLength(10);
   });
 
   it("the fake application resolves the Clock it was given, a Logger that keeps its entries and a RateLimitRepository, and nothing else", async () => {
@@ -174,7 +332,7 @@ describe("the channel transport contract bites", () => {
   it("the fake application refuses every answer until the refused person is named (fail closed)", async () => {
     const app = new FakeTransportApp();
     await expect(
-      app.resume(
+      app.enqueueResume(
         { pauseId: "0123456789abcdef0123456789abcdef", decision: {} },
         {
           tenantId: "tenant-7",

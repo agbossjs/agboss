@@ -1,0 +1,3 @@
+schedules:
+  nightly-schedule:
+    cron: "61 5 * * *"

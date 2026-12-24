@@ -2,8 +2,9 @@
  * #1614 AC3: `app.resume` is the first phase and then the tree moved as the thread's owner: the owner the thread was
  * created with goes on to the move with the call's own options.
  */
-import { describe, expect, it, vi } from "vitest";
-import { resumeOf } from "../../src/app/resume-calls.js";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { recordAnswer } from "../../src/app/resume.js";
+import { enqueueResumeOf, resumeOf } from "../../src/app/resume-calls.js";
 
 const pause = { pauseId: "p-1", threadId: "th-1", rootExecutionId: "r-1", tenantId: "acme" };
 const answer = { pause, answer: "recorded" };
@@ -59,5 +60,46 @@ describe("#1614 AC3: app.resume", () => {
     await resumeOf(parts as never)({ pauseId: "p-1", decision: {} });
 
     expect(parts.moves.resumed).toHaveBeenCalledWith(answer, { ownerId: undefined });
+  });
+});
+
+describe("#1614: who continues an answered tree", () => {
+  const partsOf = () => ({
+    admit: (_request: unknown, checks: () => Promise<unknown>) => checks(),
+    accepting: () => undefined,
+    pauses: {},
+    leases: {},
+    ownerOf: () => Promise.resolve(undefined),
+    moves: { resumed: vi.fn(() => Promise.resolve({})) },
+  });
+  const request = { pauseId: "p-1", decision: {} };
+  const call = { tenantId: "acme" };
+
+  beforeEach(() => {
+    vi.mocked(recordAnswer).mockClear();
+  });
+
+  it("app.enqueueResume records the answer for the workers, says so, and moves nothing", async () => {
+    const parts = partsOf();
+
+    expect(await enqueueResumeOf(parts as never)(request, call)).toEqual({
+      pauseId: "p-1",
+      rootExecutionId: "r-1",
+      threadId: "th-1",
+      tenantId: "acme",
+      status: "recorded",
+    });
+
+    expect(vi.mocked(recordAnswer).mock.calls[0]?.[0]).toMatchObject({ isForWorkers: true });
+    expect(parts.moves.resumed).not.toHaveBeenCalled();
+  });
+
+  it("app.resume records it for nobody else: the caller moves the tree", async () => {
+    const parts = partsOf();
+
+    await resumeOf(parts as never)(request, call);
+
+    expect(vi.mocked(recordAnswer).mock.calls[0]?.[0].isForWorkers).toBeUndefined();
+    expect(parts.moves.resumed).toHaveBeenCalledOnce();
   });
 });

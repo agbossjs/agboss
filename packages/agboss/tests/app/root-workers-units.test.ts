@@ -113,7 +113,11 @@ function rig(
   const workers = startRootWorkers({
     queue: queue as never,
     childQueue: childQueue as never,
-    records: { findByTenantIdAndRunId: () => Promise.resolve(undefined) },
+    records: {
+      findByTenantIdAndRunId: () => Promise.resolve(undefined),
+      findByStatus: () => Promise.resolve({ items: [] }),
+      completeIfStatus: () => Promise.resolve(false),
+    },
     clock,
     log: {
       info: () => undefined,
@@ -423,20 +427,124 @@ describe("#1614 AC3: a root this instance leaves to another", () => {
     expect(made.warnings).toHaveLength(1);
   });
 
-  it("AC3: a root whose payload this instance cannot open goes back, told once with its id", async () => {
+  it.each([["unreadable", "the payload of root r-1 cannot be opened by this instance"]] as const)(
+    "AC3: a root that is %s here goes back, told once with its id",
+    async (kind, told) => {
+      const made = started(
+        rig({ claims: [rowOf("r-1")], runner: () => Promise.resolve({ kind }) }),
+      );
+
+      await vi.waitFor(() => {
+        expect(made.queue.requeueIfClaimed).toHaveBeenCalledWith("default", "r-1", T0);
+      });
+      expect(made.warnings.map(([code, text]) => [code, text])).toEqual([
+        ["root-queue.refused", told],
+      ]);
+    },
+  );
+
+  it("#1689: a root that ends with no record left to say why ends its row once, and the log says why", async () => {
+    const status = ExecutionRecordStatus.Failed;
     const made = started(
       rig({
         claims: [rowOf("r-1")],
-        runner: () => Promise.resolve({ kind: "unreadable" }),
+        runner: () => Promise.resolve({ kind: "ended", status, unrecorded: "its tree is erased" }),
       }),
     );
 
     await vi.waitFor(() => {
-      expect(made.queue.requeueIfClaimed).toHaveBeenCalledWith("default", "r-1", T0);
+      expect(made.warnings).toEqual([
+        [
+          "root-queue.ended-unrun",
+          "root r-1 was not run by this worker; it may have run before. Its row ended failed: its tree is erased",
+          { executionId: "r-1", tenantId: "default" },
+        ],
+      ]);
     });
-    expect(made.warnings.map(([code, text]) => [code, text])).toEqual([
-      ["root-queue.refused", "the payload of root r-1 cannot be opened by this instance"],
+    expect(made.queue.completeByTenantIdAndExecutionId).toHaveBeenCalledExactlyOnceWith(
+      "default",
+      "r-1",
+      status,
+    );
+    expect(made.queue.requeueIfClaimed).not.toHaveBeenCalled();
+  });
+
+  it("#1609: a root no store answered for is kept out of the queue for a growing pause, told at each try; the roots behind it run at once", async () => {
+    const poison = () => rowOf("r-1");
+    const made = started(
+      rig({
+        claims: [poison(), rowOf("r-2"), rowOf("r-3")],
+        runner: (row) =>
+          Promise.resolve(
+            row.executionId === "r-1"
+              ? { kind: "unstarted" }
+              : { kind: "ended", status: ExecutionRecordStatus.Answered },
+          ),
+      }),
+    );
+    const requeued = () => made.queue.requeueIfClaimed.mock.calls.length;
+
+    await vi.waitFor(() => {
+      expect(made.queue.completeByTenantIdAndExecutionId).toHaveBeenCalledTimes(2);
+    });
+    expect(requeued()).toBe(0);
+    const pauses = [1, 2, 4, 8, 16, 16];
+    for (const [index, pause] of pauses.entries()) {
+      await made.clock.advance(ms(pause * 1000 - 1));
+      await flush();
+      expect(requeued()).toBe(index);
+      // the row is back in the queue: the look its return asks for claims it again
+      made.claims.push(poison());
+      await made.clock.advance(ms(1));
+      await flush();
+      expect(requeued()).toBe(index + 1);
+    }
+
+    expect(made.queue.requeueIfClaimed).toHaveBeenLastCalledWith("default", "r-1", T0);
+    expect(made.warnings).toHaveLength(pauses.length + 1);
+    expect(made.warnings[1]).toEqual([
+      "root-queue.unstarted",
+      "a store did not answer before root r-1 began (try 2): it is tried again in 2 s",
+      { executionId: "r-1", tenantId: "default", attributes: { tries: 2, pauseMs: 2000 } },
     ]);
+  });
+
+  it("#1609: a stop puts a root held back into the queue at once; a store that refuses it is told", async () => {
+    const made = started(
+      rig({
+        claims: [rowOf("r-1"), rowOf("r-2")],
+        runner: () => Promise.resolve({ kind: "unstarted" }),
+      }),
+    );
+    await vi.waitFor(() => {
+      expect(made.warnings).toHaveLength(2);
+    });
+    made.queue.requeueIfClaimed.mockRejectedValueOnce(new Error("down"));
+
+    await made.workers.stop();
+
+    expect(made.queue.requeueIfClaimed).toHaveBeenCalledTimes(2);
+    expect(made.warnings[2]?.slice(0, 2)).toEqual([
+      "root-queue.run-failed",
+      "root r-1 could not be put back: Error: down",
+    ]);
+  });
+
+  it("#1609: with 100 roots held back the worker claims no more until one goes back", async () => {
+    const claims = Array.from({ length: 110 }, (_none, index) => rowOf(`r-${String(index)}`));
+    const made = started(rig({ claims, runner: () => Promise.resolve({ kind: "unstarted" }) }));
+    await vi.waitFor(() => {
+      expect(made.warnings.length).toBeGreaterThanOrEqual(100);
+    });
+    await flush();
+    // the one that was already claimed when the hundredth was held back may be added
+    expect([100, 101]).toContain(made.warnings.length);
+    expect(made.claims).toHaveLength(110 - made.warnings.length);
+
+    await made.clock.advance(seconds(1));
+    await vi.waitFor(() => {
+      expect(made.claims).toHaveLength(0);
+    });
   });
 
   it("AC3: a root whose tree's lease is another's goes back without a word, and a look asked meanwhile waits a second", async () => {

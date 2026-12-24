@@ -68,6 +68,15 @@ describe("#1252: the one writer", () => {
   });
 });
 
+describe("#1617: the fetch bridge relays the event and writes nothing", () => {
+  const BRIDGE = "packages/agboss/src/http/app-fetch-bridge.ts";
+
+  it("the relay passes, and a string written in that file fails", () => {
+    expect(findingsOf(`${waitFor("on")}\n`, BRIDGE)).toEqual([]);
+    expect(findingsOf(`${waitFor("on")}\nres.write(chunk);\n`, BRIDGE)).toHaveLength(1);
+  });
+});
+
 describe("#1252: the command", () => {
   const check = (root: string) => runNode([join(repo, "scripts/check-drain-bytes.mjs"), root]);
 

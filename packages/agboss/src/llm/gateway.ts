@@ -1,8 +1,9 @@
 import { tracedDecision, tracedEmbedding, tracedRoute } from "./gateway-spans.js";
+import { chargedDecision } from "./charged-decision.js";
 import { servedDecisionOf } from "./decisions-failover.js";
 import { operationOfCaller, withOperation } from "../models/calls/operation-scope.js";
 import { billedDecisionRecord, withDecisionSpend } from "../finops/failed-decision.js";
-import { pricedDecisionRecord } from "../finops/decision-price.js";
+import { recordedDecision } from "../finops/decision-price.js";
 import type { UsageRecord } from "../finops/usage.js";
 import type { ModelPricing } from "../models/model-pricing.js";
 import type { BaseChatModel } from "../langchain-adapter/models.js";
@@ -10,6 +11,7 @@ import type { ResolvedModelSettings } from "../config/types.js";
 import {
   createJevRouter,
   createLlmRouter,
+  routerCaller,
   type RouteOutcome,
   type RouteRequest,
   type RouterEngine,
@@ -97,6 +99,8 @@ export interface EmbedSpec {
 export interface EmbeddingOutcome {
   readonly vectors: readonly Float32Array[];
   readonly usage: UsageRecord;
+  /** The attempts before the answer that were billed and made again, a record each. */
+  readonly retried?: readonly UsageRecord[];
   readonly modelVersion?: string;
 }
 
@@ -163,14 +167,15 @@ async function decisionOf(
 ): Promise<DecisionOutcome> {
   checkDecisionRequest(request);
   const { state, questions } = request;
+  const charge = { caller, model, provider: modelProvider, pricing: clients.pricing };
   const raw = await withOperation(operationOfCaller(caller), () =>
-    clients.jevClient({ model, state, questions }, modelProvider),
+    chargedDecision(charge, () => clients.jevClient({ model, state, questions }, modelProvider)),
   );
   // a fallback that answered is who the call is recorded under, as its own model (#1313d)
   const by = servedDecisionOf(raw);
   const answered = { model: by?.model ?? model, provider: by?.provider ?? modelProvider };
   const priced = (record: UsageRecord): UsageRecord =>
-    pricedDecisionRecord(record, raw, answered.model, clients.pricing);
+    recordedDecision(record, raw, answered.model, clients.pricing);
   try {
     const outcome = readDecision(raw, { caller, ...answered, questions });
     return { ...outcome, usage: priced(outcome.usage) };
@@ -209,7 +214,16 @@ export function createModelGateway(clients: ModelClients): DecidingGateway {
       ? createJevRouter({
           name: router,
           model: model.model,
-          client: (request) => clients.jevClient(request, model.modelProvider),
+          client: (request) =>
+            chargedDecision(
+              {
+                caller: routerCaller(router),
+                model: model.model,
+                provider: model.modelProvider,
+                pricing: clients.pricing,
+              },
+              () => clients.jevClient(request, model.modelProvider),
+            ),
           provider: model.modelProvider,
           servedBy: servedDecisionOf,
           ...(clients.pricing === undefined ? {} : { pricing: clients.pricing }),

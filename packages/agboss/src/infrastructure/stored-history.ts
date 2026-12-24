@@ -1,3 +1,4 @@
+import { StoredRagCall } from "./stored-rag-call.js";
 import { z } from "zod";
 import type { ChildExecutionRecord } from "../flow/runtime/child-records.js";
 import {
@@ -20,7 +21,6 @@ import {
   StoredOrigin,
   StoredOutdatedValue,
   StoredScopeValue,
-  StoredRagCall,
   StoredToolCall,
   StoredWorkflow,
 } from "./stored-record-parts.js";
@@ -151,6 +151,7 @@ const StoredHistoryRecord: z.ZodType<ExecutionHistoryRecord> = z.object({
   checkpointUnreadable: z.literal(true).optional(),
   auditLog: z.array(StoredAuditEvent).optional(),
   outboundCalls: z.array(StoredOutboundCall).optional(),
+  outboundCallsUnreadable: z.literal(true).optional(),
   feedback: z.array(StoredFeedback),
   anomalies: z.array(StoredAnomaly),
   steers: z.array(StoredSteer).optional(),

@@ -1,38 +1,38 @@
 import type { ExecutionContextValues } from "../flow/context/context-values.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
-import { StoreError } from "../core/error-families/store-errors.js";
-import { unreadableFor } from "./queued-unreadable.js";
+import { failedStart, openedPayloadOf, TREE_OVER } from "./queued-unreadable.js";
 import { startNamed, validStartInput } from "../flow/runtime/start-input.js";
 import type { HeldExecutionLease } from "./execution-leases.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record-status.js";
 import type { QueuedRootExecution } from "../infrastructure/root-execution-queue.repository.js";
-import { runningOutcome, failedOutcome } from "../run/execute.js";
+import { totalCost } from "../finops/usage.js";
+import { runningOutcome } from "../run/execute.js";
+import { queuedTurnFrom, type QueuedTurn } from "../run/queued-turn.js";
 import { runOpenedAgent } from "../run/run-agent.js";
 import { openExecutionBudgets } from "../run/run-budgets.js";
+import { isThreadRefusal } from "../run/thread.js";
 import { StatusTrigger } from "../turns/index.js";
-import { usd } from "../units/index.js";
 import type { AppDeps } from "./app-deps.js";
-import { isCancelMarked } from "./cancel-marks.js";
+import { knownCancelMark } from "./cancel-marks.js";
 import { endCancelled, type CancelParts } from "./cancel-requests.js";
 import { rootRecordOf } from "./ended-tree.js";
 import { isHandedOver } from "./handed-over.js";
-import { errorOfClass } from "./handed-over-error.js";
 import { ensuredQueuedRecord } from "./queued-record.js";
 import { releasedKeyOf, type RefusedRootParts } from "./refused-root.js";
-import { openedQueuedPayload } from "./root-queue-payload.js";
 import { executionEventAt } from "./run-events.js";
 import { treeOf } from "./tree-ends.js";
 import type { TreeMoves, TreeState } from "./tree-move-types.js";
 import { ExecutionStatus } from "./types.js";
-import { isMovedUnbegun, isUnbegun } from "./unbegun-root.js";
+import { isMovedUnbegun, isStoreUnanswered, isUnbegun } from "./unbegun-root.js";
 
 /**
  * A root claimed from the durable queue, run on this instance (#1614, ADR-0045): what a root worker does with a row it
  * claimed. In this order, so a crash at any point leaves what recovery or the next claim can finish:
  *   1. open the payload (a sealed one no key opens is refused, never guessed at);
  *   2. the thread and the `queued` record exist, idempotently — the ingress may have died after the queue row, or the worker
- *      may be faster than the ingress; a thread of another owner is never adopted;
+ *      may be faster than the ingress; a thread of another owner or another workflow is never adopted;
  *   3. the tree's lease, taken at once or not at all: a taken one puts the row back in the queue;
+ *      a cancel or stop mark is read under it, and one that cannot be read is no proof of none: the row goes back too (#1609);
  *   4. the record moves `queued → running` by compare-and-set under the lease (never an append: one record per run); one that is
  *      `running` already with no checkpoint was moved by a worker that never began it (`unbegun-root.ts`), and is begun here;
  *   5. a cancel or a stop that landed while the row was queued or claimed ends the root before its first step;
@@ -43,11 +43,15 @@ import { isMovedUnbegun, isUnbegun } from "./unbegun-root.js";
 
 /** What the worker does with the queue row after it ran. */
 export type QueuedRootEnd =
-  /** The root ended or rests: the row gets this status. */
-  | { readonly kind: "ended"; readonly status: ExecutionRecordStatus }
+  /** The root ended or rests: the row gets this status. `unrecorded` says why when no record is left that could. */
+  | {
+      readonly kind: "ended";
+      readonly status: ExecutionRecordStatus;
+      readonly unrecorded?: string;
+    }
   /** The tree's lease is another's: the row goes back to the queue. */
   | { readonly kind: "locked" }
-  /** A store did not answer in time before the root began: no step ran, the row goes back to the queue (#1609). */
+  /** A store did not answer before the root began: no step ran, the row goes back to the queue (#1609). */
   | { readonly kind: "unstarted" }
   /** The payload cannot be opened here (no key, damaged): another instance may; the row goes back to the queue. */
   | { readonly kind: "unreadable" };
@@ -71,6 +75,7 @@ const STATUS_OF: Readonly<Record<ExecutionStatus, ExecutionRecordStatus>> = {
 };
 
 const failed: QueuedRootEnd = { kind: "ended", status: ExecutionRecordStatus.Failed };
+const UNSTARTED: QueuedRootEnd = { kind: "unstarted" };
 
 /** The row's end for a record that is not `queued` any more: what another path made of it. */
 async function endOfMoved(
@@ -83,19 +88,6 @@ async function endOfMoved(
   const { Running, Paused, Queued } = ExecutionRecordStatus;
   if (ended === undefined || [Running, Paused, Queued].includes(ended)) return undefined;
   return { kind: "ended", status: ended };
-}
-
-/** A record the root's run could not start: ended failed with the reason (it never ran a step). */
-async function failedStart(
-  parts: QueuedRootParts,
-  state: TreeState,
-  error: unknown,
-): Promise<void> {
-  const record = await rootRecordOf(parts.deps, state).catch(() => undefined);
-  if (record === undefined) return;
-  const outcome = failedOutcome(error, []);
-  await parts.deps.turns.completeIfStatus(record.id, ExecutionRecordStatus.Queued, outcome);
-  await parts.deps.turns.completeIfStatus(record.id, ExecutionRecordStatus.Running, outcome);
 }
 
 /** The root ended before its first step by the cancel or stop mark it found: its undo (none ran), its record, its events. */
@@ -114,37 +106,12 @@ interface PreparedRoot {
   readonly state: TreeState;
   readonly contexts: ExecutionContextValues;
   readonly input: unknown;
-  readonly turnId: string;
+  readonly turn: QueuedTurn;
 }
 
 /** Whether `prepared` is the end of the row already (the payload cannot be run), not a run to make. */
 const isEnd = (prepared: PreparedRoot | QueuedRootEnd): prepared is QueuedRootEnd =>
   "kind" in prepared;
-
-/**
- * The payload of a claimed row, `undefined` when it cannot be opened here, `"failed"` once its root was ended for a payload no
- * worker can ever read — a codec this build has no decoder for, one past its limit (#1689): retrying cannot change it, so the
- * root ends failed, recorded, and the row with it, never a row every worker claims and puts back.
- */
-async function openedPayloadOf(
-  parts: QueuedRootParts,
-  row: QueuedRootExecution,
-): Promise<Awaited<ReturnType<typeof openedQueuedPayload>> | "failed"> {
-  const { deps } = parts;
-  try {
-    return row.payload === null
-      ? undefined
-      : await openedQueuedPayload(deps.steering.seal, row, row.payload, deps.steering.codec);
-  } catch (error) {
-    const reason = unreadableFor(deps, row, error);
-    // an unknown codec within its wait: the row goes back to the queue, for a worker that reads it
-    if (reason === undefined) return undefined;
-    const { tenantId, executionId, threadId } = row;
-    const state = { runId: executionId, threadId, tenantId, startedVersion: deps.config.version };
-    await failedStart(parts, state, reason);
-    return "failed";
-  }
-}
 
 /** Steps 1 and 2: the payload opened, the input valid, the thread (never another owner's) and the `queued` record in place. */
 async function preparedRoot(
@@ -153,7 +120,7 @@ async function preparedRoot(
 ): Promise<PreparedRoot | QueuedRootEnd> {
   const { deps } = parts;
   const { tenantId, executionId, threadId, ownerId } = row;
-  const opened = await openedPayloadOf(parts, row);
+  const opened = await openedPayloadOf(deps, row);
   if (opened === "failed") return failed;
   if (opened === undefined) return { kind: "unreadable" };
   const { contexts } = opened;
@@ -169,27 +136,25 @@ async function preparedRoot(
     input = validStartInput(startNamed(deps.graph, row.start), opened.input);
   } catch (error) {
     // a payload that is no input of its start: nothing can run it
-    await failedStart(parts, state, error);
+    await failedStart(deps, state, error);
     return failed;
   }
   try {
     const root = { executionId, threadId, tenantId, ownerId, start: row.start, input };
     const turn = await ensuredQueuedRecord(deps, root);
-    return { state, contexts, input, turnId: turn.id };
+    return { state, contexts, input, turn: queuedTurnFrom(turn) };
   } catch (error) {
-    // another owner's thread is never adopted (two owners raced one id): the root is refused
-    if (!(error instanceof ExecutionError.ThreadOwnerMismatch)) throw error;
+    // its tree is over for good (#1689): erased, or ended and collected. No worker can run the row, so it ends, and its business
+    // key stays used: the root may have run before, and a repeat under the key must not run it again
+    if (error instanceof ExecutionError.Erased) return TREE_OVER;
+    // another owner's thread, or another workflow's, is never adopted (two roots raced one id): the root is refused
+    if (!isThreadRefusal(error)) throw error;
     // it can never run: its business key is given back (#1609), as the ingress that queued it would have
     if (row.idempotencyKeyDigest !== undefined)
       await releasedKeyOf({ ...parts.cancel, cancel: parts.cancel }, row);
     return failed;
   }
 }
-
-/** Whether a store call of unknown outcome is behind `error`: it was given up on, or its answer was lost. */
-const isStoreUnanswered = (error: unknown): boolean =>
-  errorOfClass(error, StoreError.CallTimeout) !== undefined ||
-  errorOfClass(error, StoreError.OutcomeUnknown) !== undefined;
 
 /** Steps 4 to 6 under the held lease: the record moved, a mark found, or the first pass run. */
 async function runUnderLease(
@@ -199,20 +164,16 @@ async function runUnderLease(
   lease: HeldExecutionLease,
 ): Promise<QueuedRootEnd | undefined> {
   const { deps } = parts;
-  const { leases } = parts.cancel;
-  const { state, contexts, input, turnId } = run;
+  const { state, contexts, input, turn } = run;
   const { executionId, threadId, ownerId } = row;
-  const budgets = await openExecutionBudgets(deps, {
-    executionId,
-    threadId,
-    start: row.start,
-    ownerId,
-    contexts,
-  });
-  const running = runningOutcome([], usd(0));
+  const mark = () => knownCancelMark(parts.cancel.leases, treeOf(state));
+  if ((await mark()) === undefined) return UNSTARTED;
+  const start = { executionId, threadId, start: row.start, ownerId, contexts };
+  const budgets = await openExecutionBudgets(deps, start, turn.earlier);
+  const running = runningOutcome([], totalCost(turn.earlier));
   const context = { trigger: StatusTrigger.Start };
   const moved = await deps.turns.completeIfStatus(
-    turnId,
+    turn.id,
     ExecutionRecordStatus.Queued,
     running,
     context,
@@ -221,9 +182,12 @@ async function runUnderLease(
   // began the root: this worker holds the lease, and begins it
   if (!moved && !(await isMovedUnbegun(deps, state))) return endOfMoved(parts, state);
   await deps.observer.onExecutionStart(executionEventAt(state, deps));
-  if (await isCancelMarked(leases, treeOf(state))) return endedByMark(parts, state, lease);
+  // read again: one that landed since is ended by it, and the first read's own is still there
+  const isMarked = await mark();
+  if (isMarked === undefined) return UNSTARTED;
+  if (isMarked) return endedByMark(parts, state, lease);
   const begun = { start: row.start, input, threadId };
-  const options = { ownerId, executionId, contexts, queuedTurn: turnId };
+  const options = { ownerId, executionId, contexts, queuedTurn: turn };
   const result = await parts.moves.first(
     state,
     { ownerId },
@@ -252,9 +216,9 @@ export const queuedRootRunnerOf =
         return undefined;
       }
       if (isStoreUnanswered(error) && (await isUnbegun(parts.deps, prepared.state)))
-        return { kind: "unstarted" };
+        return UNSTARTED;
       // a failure of the pass is recorded by it; one before the pass (the budgets) ends the record here
-      await failedStart(parts, prepared.state, error);
+      await failedStart(parts.deps, prepared.state, error);
       return failed;
     } finally {
       if (!isHandedOverAway) await lease.release().catch(() => undefined);

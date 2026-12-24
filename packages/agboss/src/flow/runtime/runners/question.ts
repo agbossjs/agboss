@@ -2,7 +2,7 @@ import { StepError } from "../../../core/error-families/step-errors.js";
 import { PauseError } from "../../../core/error-families/pause-errors.js";
 import { ValidationError } from "../../../core/error-families/effect-errors.js";
 import { redactedDto } from "../../../dto/redact.js";
-import { validate } from "../../../dto/schema.js";
+import { wholeValueOf } from "../../../dto/dropped-keys.js";
 import type { GraphDeps } from "../../../graph/deps.js";
 import { systemClock } from "../../../infrastructure/clock.js";
 import { PauseKind, pauseInputOf } from "../../../infrastructure/pause-record.js";
@@ -61,7 +61,7 @@ export function questionRunner(
   if (declaration.kind !== ComponentKind.ExternalTask)
     throw new TypeError(`${node.id} is not an external task`);
   const { output: answer, target: task } = declaration.options;
-  const answered = (decision: unknown): unknown => validate(answer, decision);
+  const answered = (decision: unknown): unknown => wholeValueOf(answer, decision);
   return async (state, config) => {
     const input = readInput(deps.graph, node, state);
     const frame = currentFrame();

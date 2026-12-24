@@ -17,6 +17,7 @@ import { executeClaimed } from "./claimed-child-run.js";
 import type { QueuedChildParts } from "./queued-child-run.js";
 import { ChildQueueWatch } from "./child-queue-watch.js";
 import { LookPacing, requeueIfStillClaimed } from "./look-pacing.js";
+import { orReleased } from "../lease-guard.js";
 import { releasedUnlessUsed, requeuedOf } from "./pre-held.js";
 
 /**
@@ -178,6 +179,13 @@ class Workers implements ChildWorkers {
     return !remoteChildSignals.isClaiming(key);
   }
 
+  async #isTreeHeld({ tenantId, rootExecutionId }: QueuedChildExecution): Promise<boolean> {
+    const marks = await this.parts.leases
+      .pauseOf({ tenantId, rootExecutionId })
+      .catch(() => undefined);
+    return marks?.hold !== undefined;
+  }
+
   async #reclaim(row: QueuedChildExecution): Promise<void> {
     const { tenantId, executionId } = row;
     const key = treeKeyOf(tenantId, executionId);
@@ -188,13 +196,15 @@ class Workers implements ChildWorkers {
         .findByTenantIdAndExecutionId(tenantId, executionId)
         .catch(() => undefined);
       if (!isSameRunningClaim(current, row)) return;
+      // a tree the framework holds (#1763) runs no child: its worker would meet the same hold again at once
+      if (await this.#isTreeHeld(current)) return;
       const tree = { tenantId, rootExecutionId: executionId };
       const take = childTakeOf(this.parts.queue, current, true);
       const lease = await this.parts.leases.tryHold(tree, take);
       if (lease === undefined) return;
       const requeued = requeuedOf(current, this.parts.clock.now());
       // the claim moved on since the take (#520): the lease goes back, never held unused
-      if (!(await this.parts.queue.saveIfAbsent(requeued))) {
+      if (!(await orReleased(lease, () => this.parts.queue.saveIfAbsent(requeued)))) {
         await lease.release();
         return;
       }
@@ -205,6 +215,10 @@ class Workers implements ChildWorkers {
       await this.#look(true);
       // #720: kept for this look's own claim only — a child it did not start gets its lease back
       await releasedUnlessUsed(this.#preHeld, key, lease);
+    } catch (error) {
+      // a signal asked for it (#1609): no caller hears a store that fails, the child is left to a later look
+      const text = `the running child ${executionId} could not be reclaimed: ${String(error)}`;
+      this.parts.log.warn("child-queue.failed", text, { executionId, tenantId });
     } finally {
       this.#reclaiming.delete(key);
     }

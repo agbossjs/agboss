@@ -23,9 +23,14 @@ import { LeaseTakeoverReason } from "../../src/infrastructure/execution-audit-lo
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { InMemoryExecutionTreeRepository } from "../../src/infrastructure/execution-tree.repository.js";
 
-const mocks = vi.hoisted(() => ({ endedWithoutPass: vi.fn(), unwoundTree: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  endedWithoutPass: vi.fn(),
+  unwoundTree: vi.fn(),
+  withTreeOrigin: vi.fn(),
+}));
 
 vi.mock("../../src/app/ended-tree.js", () => ({ endedWithoutPass: mocks.endedWithoutPass }));
+vi.mock("../../src/app/tree-origin.js", () => ({ withTreeOrigin: mocks.withTreeOrigin }));
 vi.mock("../../src/app/compensation/root-unwind.js", () => ({ unwoundTree: mocks.unwoundTree }));
 
 const STATE = {
@@ -124,6 +129,9 @@ const marked = (trees: InMemoryExecutionTreeRepository) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.withTreeOrigin.mockImplementation((_deps: unknown, state: object) =>
+    Promise.resolve({ ...state, origin: "mesh" }),
+  );
   mocks.endedWithoutPass.mockImplementation(
     (_parts: unknown, _state: unknown, end: { cause: Error }) =>
       Promise.resolve({ error: end.cause, isEnded: true }),
@@ -188,12 +196,28 @@ describe("#633: the sweep's take of a root mid-undo", () => {
       true,
     ]);
     expect(mocks.endedWithoutPass).toHaveBeenCalledOnce();
+    // #1614: the origin is read once the tree is held, and its end goes on with it
+    expect(mocks.withTreeOrigin).toHaveBeenCalledAfter(tryHold);
+    expect(mocks.endedWithoutPass.mock.calls[0]?.[1]).toEqual({ ...STATE, origin: "mesh" });
   });
 
-  it("held elsewhere: nothing ended here; true", async () => {
+  it("a checkpoint that cannot be read: the undo needs it, so it rejects, nothing ended, the lease released", async () => {
+    const { lease, release } = leaseOf();
+    const { parts, trees } = partsOf(lease);
+    await marked(trees);
+    const damaged = new Error("the checkpoint row is damaged");
+    mocks.withTreeOrigin.mockRejectedValueOnce(damaged);
+
+    await expect(endUnwindingIfFree(parts, STATE)).rejects.toBe(damaged);
+    expect(mocks.endedWithoutPass).not.toHaveBeenCalled();
+    expect(release).toHaveBeenCalledOnce();
+  });
+
+  it("held elsewhere: nothing read, nothing ended here; true", async () => {
     const { parts } = partsOf(undefined);
 
     expect(await endUnwindingIfFree(parts, STATE)).toBe(true);
+    expect(mocks.withTreeOrigin).not.toHaveBeenCalled();
     expect(mocks.endedWithoutPass).not.toHaveBeenCalled();
   });
 });

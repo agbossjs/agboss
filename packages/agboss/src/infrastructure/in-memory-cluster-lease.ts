@@ -238,6 +238,15 @@ class InMemoryClusterCoordinator implements ClusterLeaseCoordinator {
     return Promise.resolve();
   }
 
+  filterLiveLeases(trees: readonly ExecutionTree[]): Promise<ReadonlySet<string>> {
+    this.cluster.assertUp();
+    const now = this.cluster.clock();
+    const live = trees.filter((tree) => isLive(this.cluster.row(tree), now));
+    return Promise.resolve(
+      new Set(live.map(({ tenantId, rootExecutionId }) => treeKeyOf(tenantId, rootExecutionId))),
+    );
+  }
+
   markErased(tree: ExecutionTree): Promise<void> {
     this.cluster.assertUp();
     const row = this.cluster.row(tree);

@@ -1,8 +1,6 @@
 import { ApplicationStoppingError } from "../core/errors.js";
 import { currentDryRunScope } from "./dry-run-scope.js";
 import type { Clock } from "../infrastructure/clock.js";
-import type { StartedBuild } from "../manifest/build-status.js";
-import type { ExecutionBuildStamp } from "../run/build-stamp.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import { isUnreadable, snapshotFromJson } from "../resume/resume-read.js";
 import { SNAPSHOT_FORMAT_VERSION, type ResumeSnapshot } from "../resume/resume-snapshot.js";
@@ -73,15 +71,6 @@ function readOld(format: number, payload: string): OldSnapshot {
     return { kind: "missing" };
   }
 }
-
-/** What a workflow's deps keep of the build: its checked manifest (#1461) and the instance's build stamped on the executions it starts (#1465). */
-export const buildDepsOf = (parts: {
-  readonly build?: StartedBuild | undefined;
-  readonly ownBuild?: OwnBuild | undefined;
-}): { readonly build?: StartedBuild; readonly buildStamp?: ExecutionBuildStamp } => ({
-  ...(parts.build === undefined ? {} : { build: parts.build }),
-  ...(parts.ownBuild === undefined ? {} : { buildStamp: parts.ownBuild }),
-});
 
 /** The instance's own build. */
 export class OwnBuild {

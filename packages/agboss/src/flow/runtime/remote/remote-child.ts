@@ -14,8 +14,10 @@ import { treeKeyOf } from "../../../infrastructure/in-memory-database.js";
 import { seconds, type Milliseconds } from "../../../units/index.js";
 import { ChildPlacement } from "../../child-placement.js";
 import type { ExecutionGraph } from "../build.js";
-import { resumeMapOf, type ChildWaiting } from "../child-own-thread.js";
+import { answersThread, resumeMapOf } from "../answered-interrupts.js";
+import type { ChildWaiting } from "../child-own-thread.js";
 import { asRootRun, atLeafCheckpoint, isExecutionState, rootConfigOf } from "../child-thread.js";
+import type { PausedExecutionRepository } from "../../../infrastructure/paused-execution.repository.js";
 import type { ExecutionStateType } from "../state.js";
 import type { BudgetMeter } from "../../../budgets/execution-budgets.js";
 import type { RemoteChildRun } from "./remote-child-run.js";
@@ -68,6 +70,8 @@ const RECHECK_EVERY: Milliseconds = seconds(1);
 export interface RemoteChildSite {
   readonly children: RemoteChildren;
   readonly checkpointer: BaseCheckpointSaver;
+  /** The tree's pauses: an answer may name a reassigned one by another id of its chain (#946). */
+  readonly pauses?: PausedExecutionRepository | undefined;
   readonly tenantId: string;
   readonly executionId: string;
   readonly rootExecutionId: string;
@@ -179,20 +183,6 @@ const waitingOf = (site: RemoteChildSite): ChildWaiting => ({
   },
 });
 
-/** Whether `thread` currently waits at an interrupt that `resume` answers. */
-async function hasOpenInterrupt(
-  graph: ExecutionGraph,
-  config: RunnableConfig,
-  thread: string,
-  resume: Readonly<Record<string, string>>,
-): Promise<boolean> {
-  const at = await atLeafCheckpoint(graph.checkpointer, rootConfigOf(config, thread));
-  const snapshot = await asRootRun(() => graph.getState(at));
-  return snapshot.tasks.some((task) =>
-    task.interrupts.some((each) => each.id !== undefined && each.id in resume),
-  );
-}
-
 /** Continues the child across passes: interrupts on `Paused`, re-queues with `resume` on `app.resume`. */
 async function settledRow(
   graph: ExecutionGraph,
@@ -205,7 +195,7 @@ async function settledRow(
     if (seen.row.status !== ExecutionRecordStatus.Paused) return seen;
     const answer: unknown = interrupt(waitingOf(site));
     const resume = resumeMapOf(answer);
-    if (await hasOpenInterrupt(graph, config, site.run.thread, resume)) {
+    if (await answersThread(graph, config, site.run.thread, resume, site.pauses)) {
       isRequeued = await savedChild(site, { ...site.run, resume });
       if (isRequeued) remoteChildSignals.queued();
     }

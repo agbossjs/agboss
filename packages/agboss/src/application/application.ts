@@ -13,6 +13,7 @@ import { withChildWorkflows } from "../flow/analyse/child-workflow.js";
 import type { ExecutionObserver } from "../core/observer-hooks.js";
 import type { ApplicationDeploymentOptions } from "./deployment.js";
 import type { HoldPolicy } from "./hold-policy.js";
+import type { ApplicationQueueFairnessOptions } from "./queue-fairness.js";
 import type { RetentionOptions } from "./retention.js";
 import { withStorageProviders, type ApplicationStorage } from "../storage/storage-assembly.js";
 
@@ -55,6 +56,13 @@ export interface ApplicationExecutionLimits {
    * instances. Unset → no cap.
    */
   readonly maxConcurrentSteps?: number;
+  /**
+   * How many answered executions this instance tries to take at once (#1614): a whole number from 1
+   * (`[limits.max-answer-takes-invalid]`). A store that tells of answers tells every worker; one gets the execution's lease, the
+   * others tried in vain. A place is free again once the lease is taken or refused, so it does not bound how many executions run:
+   * `maxConcurrentSteps` does. Raise it with the store's connections, lower it when a burst of answers loads the store. Default 10.
+   */
+  readonly maxAnswerTakes?: number;
   /**
    * How long each automatic undo action may run (#340): an `@Action({ compensateWith })` undone
    * because no path could — its finished branches when a join fails — runs with a clean-up
@@ -137,6 +145,11 @@ export interface ApplicationOptions {
    */
   readonly healthChecks?: readonly Class[];
   /**
+   * The recurring starts of the application (#1615): `@Schedule` classes, the only place they are listed — created by the
+   * container. This version declares and checks them and has no scheduler: an instance with an enabled one refuses to start.
+   */
+  readonly schedules?: readonly Class[];
+  /**
    * The `@ModelProvider` class every model of the application is served from unless its workflow
    * or its component names another (#1313): `Component.modelProvider ?? Workflow.modelProvider ??
    * Application.modelProvider`. List it in `providers`.
@@ -169,6 +182,11 @@ export interface ApplicationOptions {
    * interval and time to live, and the rules for an application that scales to zero. See `ApplicationDeploymentOptions`.
    */
   readonly deployment?: ApplicationDeploymentOptions;
+  /**
+   * How the workers of the cluster share the durable queues — queued roots and `AnyWorker` children — between tenants, and how
+   * many of them one tenant may have running at once (#1616). See `ApplicationQueueFairnessOptions`.
+   */
+  readonly queueFairness?: ApplicationQueueFairnessOptions;
   /**
    * How long each kind of row the application keeps stays (#834): pause records, execution
    * records, the audit log, cost ledger entries, idempotent effects, outbound calls, mesh answers and

@@ -37,7 +37,7 @@ import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
 export const levers = {
   /** The cost ledger's `ping()` rejects: the store is unreachable. */
   isLedgerDown: false,
-  /** The recovery sweep's look-up waits until `releaseSweep()`. */
+  /** Every look-up by status (the recovery sweep's, the root workers') waits until `releaseSweep()`. */
   isSweepStuck: false,
   releaseSweep: (): void => undefined,
 };
@@ -97,7 +97,9 @@ export class StallingExecutionRecordRepository extends InMemoryExecutionRecordRe
   ): Promise<Page<Turn>> {
     if (!levers.isSweepStuck) return super.findByStatus(...query);
     return new Promise<Page<Turn>>((resolve) => {
+      const releaseEarlier = levers.releaseSweep;
       levers.releaseSweep = () => {
+        releaseEarlier();
         resolve({ items: [] });
       };
     });

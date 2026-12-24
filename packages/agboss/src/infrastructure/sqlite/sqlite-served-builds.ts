@@ -33,5 +33,8 @@ export function servedBuildStore(store: BuildStore, connection: SqliteConnection
     restingCounts: on(store.restingCounts),
     sweepSnapshots: on(store.sweepSnapshots),
     forgetExecutionBuilds: on(store.forgetExecutionBuilds),
+    ...(store.unrecordedBuilds === undefined
+      ? {}
+      : { unrecordedBuilds: on(store.unrecordedBuilds) }),
   };
 }

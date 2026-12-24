@@ -22,22 +22,9 @@ import type {
   BaseMessageLike,
 } from "../langchain-adapter/messages.js";
 import type { ModelCapabilities } from "./capabilities.js";
+import { wireTemperatureOf } from "./sampling.js";
+import { LateModel } from "./late-model.js";
 import type { ChatRequest, ProviderConnection, ProviderHandler } from "./handler.js";
-
-/** A chat model made on its first call, once: a failed make is not kept, the next call makes it again. */
-export class LateModel {
-  #made: Promise<BaseChatModel> | undefined;
-
-  constructor(private readonly make: () => Promise<BaseChatModel>) {}
-
-  get(): Promise<BaseChatModel> {
-    this.#made ??= this.make().catch((error: unknown) => {
-      this.#made = undefined;
-      throw error;
-    });
-    return this.#made;
-  }
-}
 
 /**
  * A chat model whose client is not loaded yet (#956): `chat()` is synchronous and the root import
@@ -62,6 +49,12 @@ export class LazyChatModel extends BaseChatModel {
 
   override getLsParams(): LangSmithParams {
     return this.ls;
+  }
+
+  /** Every model it loads is `wrap`ped, its bound copies' too (they share the loading): its calls are the real model's. */
+  through(wrap: (chat: BaseChatModel) => BaseChatModel): this {
+    this.late.through(wrap);
+    return this;
   }
 
   override bindTools(
@@ -167,7 +160,10 @@ export type ChatHandler = Required<Pick<ProviderHandler, "chat" | "capabilities"
 export class LazyProviderHandler implements ChatHandler {
   #real: Promise<ChatHandler> | undefined;
 
-  constructor(private readonly load: () => Promise<ChatHandler>) {}
+  constructor(
+    private readonly dialect: string,
+    private readonly load: () => Promise<ChatHandler>,
+  ) {}
 
   /** The real handler, made once. */
   #handler(): Promise<ChatHandler> {
@@ -176,12 +172,12 @@ export class LazyProviderHandler implements ChatHandler {
   }
 
   chat(request: ChatRequest): BaseChatModel {
-    const { settings, connection } = request;
+    const { settings, connection, reasoning } = request;
     return new LazyChatModel(new LateModel(async () => (await this.#handler()).chat(request)), {
       ls_provider: connection.provider,
       ls_model_type: "chat",
       ls_model_name: settings.model,
-      ls_temperature: settings.temperature,
+      ls_temperature: wireTemperatureOf(this.dialect, settings, reasoning),
       ls_max_tokens: settings.maxTokens,
     });
   }

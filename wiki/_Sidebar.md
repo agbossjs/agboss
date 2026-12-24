@@ -15,6 +15,7 @@
 - [Guards](Guards)
 - [CLI — agboss](CLI)
 - [App — @Application and createApp](App)
+- [Schedules](Schedules)
 - [Several instances](Several-instances)
 - [Running on PostgreSQL](Running-on-PostgreSQL)
 - [Running on Redis](Running-on-Redis)
@@ -66,3 +67,4 @@
 - [Memory Management](Memory-Management)
 - [Cancellation and idempotency](Saga-And-Cancellation)
 - [Changelog](Changelog)
+- [Known issues of 0.1.3](Known-issues-0.1.3)

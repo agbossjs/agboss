@@ -30,9 +30,36 @@ pipe (`usage.confirmation-required`, exit 2). `app.eraseData(selection, options)
    every new start, resume, A2A and MCP request for its keys. Every live tree of the scope gets the cancel mark and
    its undo drains within `undoDrainTimeout` (default 30 s). An undo that does not drain fails the request closed
    (`erase.blocked-by-undo`, exit 4: the block stays, nothing was erased); `--abandon-undo` goes on and reports
-   the trees whose undo was left.
+   the trees whose undo was left. An execution at rest, paused for an answer or parked by `app.pause`, is ended by the request
+   itself, its undo run right away (#1863), without waiting for the recovery sweep. An undo that takes longer than a second goes
+   on while the other trees are cancelled. An instance that does not have the execution's workflow (another application on the
+   same database, or this one after a deploy that removed the workflow) knows none of its undos and leaves it as it is: its undo
+   blocks the request until an instance with that workflow finishes it, and `--abandon-undo` gives it up by name.
+   A tree that cannot be cancelled or read keeps no other from its turn, and is tried again
+   every second until `undoDrainTimeout`; only then the request fails by name (`erasure.trees-failed` with its `jobId` and the
+   `executionIds`; `erase.trees-failed`, exit 4). Nothing of the selector is erased then, for a store erases by the selector
+   and not by tree; the block stays, the same request can be made again at once (the recovery sweep does so too), and
+   `--abandon-undo` erases those trees with their undo unknown.
+   The instance that runs the request renews its hold on it all the while, and stops when it was taken over or called off.
+   The recovery sweep never waits for an undo to drain. It gives the end of a tree at rest a second, one tree after another, so many
+   slow undos in one request hold the sweep's other work for as many seconds, once.
+   It looks again and again, and goes past an undo with `abandonUndo` only once the request's
+   own `undoDrainTimeout` has passed over its looks. That time starts anew
+   when a live tree could be told to stop only by a later look, after an instance died in this phase, or when nobody looked
+   for ten minutes.
+   `--abandon-undo` given to a request that is open already is kept with it, whichever instance runs it next, also when the
+   call is made on an `Ingress` instance; while another instance runs the request the call fails instead
+   (`erasure.abandon-not-kept`, `erase.running`). A later call without it does not take it back.
+   A start that was refused (an exhausted budget) or lost before it had a thread left a claimed id and nothing else: it
+   is erased like any other tree, and `trees.cancelled` does not count it: that number is the trees that had begun and
+   were not erased before, whether they still ran or were over.
 2. **`erased_at`, then the data maps.** Each tree's fence row gets the irreversible `erased_at`: from then on no
-   instance writes anything for the tree (`ExecutionError.Erased`). On a cluster lease store (#1601) the cluster is erased
+   instance writes anything for the tree (`ExecutionError.Erased`). The store looks at the mark inside the write itself,
+   in one transaction with it: a slow start, or an instance that stalled and goes on after the report, leaves no thread,
+   record, summary, checkpoint, pause, paused run or A2A message behind, also when a new request opened the thread again.
+   A tree that cannot be marked fails the request
+   (`erasure.trees-failed`) once the others are marked, before any store erases; `--abandon-undo` does not go past it, and
+   `agboss erase status <jobId>` names it in `unfinishedUndo`. On a cluster lease store (#1601) the cluster is erased
    next, whatever the database answered: it drops the pause reason it cached and keeps it out for good, and a cluster
    that fails fails the phase, which runs again. Then every store executes its data map: rows
    deleted by their indexed key; fenced effects and outbound calls keep their key and mark and lose their payload, so
@@ -45,7 +72,15 @@ pipe (`usage.confirmation-required`, exit 2). `app.eraseData(selection, options)
    in that write it clears the pause's reason, the pending directive and the framework's hold (its reason, build and
    instants; its epoch and the fence stay, they only rise), so an erased tree is held by nobody — `app.listHeld`, the
    held gauge and the readiness report's `held-executions` no longer count it, and a cluster drops the hold it cached.
-   An erasure whose phase 1 finds a tree another erasure marked erased since its page was read skips it and goes on.
+   An erasure whose phase 1 finds a tree another erasure marked erased since its page was read, at either write of its cancel,
+   skips it and goes on.
+
+A **file** is kept by its tenant and execution, in a store of its own, so its save looks after itself (#1689): once it
+landed, the framework reads whether its tree was erased or collected meanwhile, removes the file again and throws
+`ExecutionError.Erased`. Two saves are out of its reach, and may be there beside a `completed` report of an owner or a thread
+for a while: one whose process died between the write and that read, and one a bucket applied after its client gave up. The
+orphan sweep removes such a file at its first look 30 minutes after it was saved, while an application runs; a tenant's
+erasure takes it at once.
 
 A crash is finished by the recovery sweep on any instance, and a retry returns the same single report. After a
 request completes, a repeated `eraseData` for the same selector opens a new job (a re-registered person can be
@@ -116,7 +151,9 @@ pseudonym; the replacement becomes irreversible only once the key is rotated out
   it after a crash; the sealed id is wiped in the transaction that completes the job, or ends it (a tenant's erasure ends
   the tenant's unfinished actor jobs in its own transaction). Before any erasure completes, every SQLite file of its
   stores is checkpointed and its write-ahead log truncated; a log a reader holds ends the request as
-  `completed-with-residue` (`agboss erase` exit 4, `erase.completed-with-residue`), never as plain `completed`. A repeated request under a
+  `completed-with-residue` (`agboss erase` exit 4, `erase.completed-with-residue`), never as plain `completed`.
+  The text can stay in that log until a later try empties it: every instance tries at each retention sweep and when it
+  opens the file; only a reader that never ends its read keeps it there. A repeated request under a
   rotated key finds the unfinished job by either key's hash. After the file is checkpointed no byte of it holds the
   id (SQLite runs with `secure_delete`).
 - **Open pauses.** An actor that is the one assignee of an open pause could never be asked again: the request is refused
@@ -160,3 +197,7 @@ not offered; the SQLite file is the proof for the core.
 ## The execution stream (#1613)
 
 `ExecutionStreamRepository` keeps one timeline of events per execution tree. Its two collections, `execution_stream_heads` and `execution_stream_events`, are deleted by tenant, owner, thread and root; the event is masked before it is kept and carries no actor, so an actor's anonymisation never rewrites a stream row. Every write and every read looks at the tree's `erased_at` inside its own step and fails with `ExecutionError.Erased`, so a writer frozen across an erasure leaves nothing in the raw rows.
+
+`ScheduleRepository` (#1615) keeps three collections. A row of `agboss_schedule_fires` goes with the tree it started. A row of `agboss_schedules` belongs to a tenant, so only a tenant's erasure reaches it: the operator's pause reason is cleared, and the schedule is paused for good with `erased_at` set. A slot that a schedule had reserved for the tenant before it moved to another one goes too. It cannot be resumed, and a deployment that declares a schedule for the same tenant is refused; an erasure of an owner or a thread names the collection in `notSelected`.
+
+**The tenant's id stays** in `agboss_schedule_erased_tenants (tenant_id, erased_at)` after a tenant's erasure, as it does in the request's own row (`agboss_erasure_jobs`) and in the fence rows of its trees (`agboss_tree_fences.erased_at`): the id and an instant, nothing a person wrote. The code of the application still names the tenant in `@Schedule({ tenant })`, so without the mark the next deployment would start the tenant's schedules again and write new data for a tenant that was erased. The mark is the schedules' own because the declaration checks it in the transaction that writes the row, and the leases, which hold the other two, may be in another database. `readmitTenant(tenantId)` of the store deletes it when the tenant begins anew.

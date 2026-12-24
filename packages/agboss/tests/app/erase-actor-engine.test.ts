@@ -14,6 +14,7 @@ import {
   ErasureError,
   ErasureNoKeyError,
 } from "../../src/app/erase-scope.js";
+import { leftByChange } from "../../src/core/made-change.js";
 import type { EraseSurface } from "../../src/app/erase-surface.js";
 import { EraseStatus, type EraseOptions, type EraseSelection } from "../../src/app/erase-types.js";
 import { ActorKeyring } from "../../src/infrastructure/actor-keys.js";
@@ -23,6 +24,7 @@ import {
   type ErasureJob,
 } from "../../src/infrastructure/execution-erasure.js";
 import { PauseStatus } from "../../src/infrastructure/pause-record.js";
+import { WakeRefusalReason } from "../../src/infrastructure/wake-refusals.js";
 import {
   ALL_KEYS,
   MID,
@@ -485,6 +487,32 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       expect(await resumedErasures(failingSurface(surface), state)).toBe(0);
     });
 
+    it("#786: a job sealed under a key an instance does not hold is left as that; one a store failed is left as failed", async () => {
+      const backend = make();
+      const { surface } = failing(backend, 2);
+      await expect(eraseDataIn(surface, { tenantId: "acme", actorId: ACTOR })).rejects.toThrow();
+      await backend.clock.advance(minutes(2));
+      const leftBy = async (over: Partial<EraseSurface>): Promise<readonly unknown[]> => {
+        const left: unknown[] = [];
+        await resumedErasures(
+          { ...surface, ...over },
+          {
+            failed: new Map(),
+            onFailure: () => undefined,
+            onLeft: (_job, why) => {
+              left.push(why);
+              return Promise.resolve();
+            },
+          },
+        );
+        return left;
+      };
+      const elsewhere = { reason: WakeRefusalReason.Blocked, isKeyMissing: true };
+      expect(await leftBy({ keyring: undefined })).toStrictEqual([elsewhere]);
+      expect(await leftBy({ keyring: OTHER_KEY })).toStrictEqual([elsewhere]);
+      expect(await leftBy({})).toStrictEqual([{ reason: WakeRefusalReason.Failed }]);
+    });
+
     it("the sweep finishes an actor job with the key that sealed it, and a tenant job needs no key", async () => {
       const backend = make();
       const { surface } = failing(backend, 1);
@@ -789,6 +817,8 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
         "1 open pause could not be moved (p-held): the request was refused before anything was anonymised; the pauses already moved stay moved",
       );
       expect(moved).toStrictEqual(["p-ok"]);
+      // #1626 G2: refused, but not with nothing changed
+      expect(leftByChange(refusal)).toBe(true);
       expect(await backend.leases.unfinishedErasures(5)).toStrictEqual([]);
     });
 
@@ -808,6 +838,8 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
           /^2 open pauses could not be moved \((p-1, p-2|p-2, p-1)\): the request was refused before anything was anonymised; the pauses already moved stay moved$/,
         ),
       );
+      // #1626 G2: none moved, so nothing was changed
+      expect(leftByChange(refusal)).toBe(false);
     });
 
     it("says in its report, as stored, how many pauses it moved", async () => {

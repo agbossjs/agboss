@@ -20,6 +20,8 @@ import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
 /** What the stop fixture saw: the payments made, and the gate a test opens. */
 export const stopSeen: {
   payments: string[];
+  /** The owner each payment ran as (`executionContext.ownerId`). */
+  payers: (string | undefined)[];
   /** The execution the gate step ran in. */
   executionId?: string;
   /** Resolves with the thread when the gate step began. */
@@ -34,7 +36,7 @@ export const stopSeen: {
     readonly message: string;
     readonly component: string;
   }[];
-} = { payments: [], cleanups: [], cleanupErrors: [] };
+} = { payments: [], payers: [], cleanups: [], cleanupErrors: [] };
 
 export class NoteDto {
   @Text({ prompt: "what was done" })
@@ -118,6 +120,7 @@ export class Settle {
 
   execute(): Promise<void> {
     stopSeen.payments.push(this.executionContext.executionId);
+    stopSeen.payers.push(this.executionContext.ownerId);
     return Promise.resolve();
   }
 }

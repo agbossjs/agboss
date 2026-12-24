@@ -9,7 +9,7 @@
 
 **AGBoss** ([agboss.dev](https://agboss.dev)) is **HarnessDSL**: a typed language for agent harnesses, embedded in TypeScript and compiled to [LangGraph](https://www.langchain.com/langgraph). You write a harness as strictly typed decorator classes (agents, routers, tools, actions) assembled in an `@Application`; the compiler, `agboss check`, rejects a harness that would break in production before any model is called, and the runtime keeps its guarantees when things fail, proven by tests that break it on purpose. **Verified before they run. Correct when things go wrong. Built to evolve for years.**
 
-**Version 0.1.3 · Released 2026-12-16 · Maintained by [Pavel Ravvich](https://github.com/PavelRavvich)** · [What changed in 0.1.3](https://github.com/agbossjs/agboss/blob/v0.1.3/CHANGELOG.md)
+**Version 0.1.3 · Released 2026-12-16 · Maintained by [Pavel Ravvich](https://github.com/PavelRavvich)** · [What changed in 0.1.3](https://github.com/agbossjs/agboss/blob/v0.1.3/CHANGELOG.md) · [Known issues of 0.1.3](https://github.com/agbossjs/agboss/wiki/Known-issues-0.1.3)
 
 > **Current release (`v0.1.3`):** [`@agboss/core@0.1.3`](https://www.npmjs.com/package/@agboss/core) (production runtime), [`@agboss/cli@0.1.3`](https://www.npmjs.com/package/@agboss/cli) (CLI & static workflow compiler) and [`@agboss/langfuse@0.1.3`](https://www.npmjs.com/package/@agboss/langfuse) (Langfuse tracing) are published on `registry.npmjs.org` under the `agboss` npm organization.
 
@@ -884,6 +884,8 @@ focused; `@agboss/cli` is its dev and CI companion. The list follows the `export
   `@A2AEndpoint`, `a2aHttpListener`)
 - `@agboss/core/eslint` — ESLint plugin (`agboss/no-component-state`, `agboss/no-direct-time`,
   `agboss/no-internal-import`, `agboss/no-process-env`)
+- `@agboss/core/channel-transport` — for channel transport packages only (`@agboss/slack`, …): the pause a message is
+  about, its reference unmasked (`agboss/no-internal-import` refuses it in a project)
 - `@agboss/core/internal` — the CLI's own entry, with no semver promise (`agboss/no-internal-import`
   refuses it in a project)
 
@@ -2207,7 +2209,8 @@ kind, promptHash, schemaHash }`, the join keys of `agboss describe --json` —, 
 `copyNumber`, `itemIndex`, `idempotencyKey`, `callId`, `toolLoopIteration`, `validationAttempts`) — the
 serialized `executionContext.step`.
 
-`onExecutionStart` fires once per execution (at `execute`); one that pauses because nothing else can
+`onExecutionStart` fires at `execute`, or when a worker begins a root of `app.enqueue` — at least once (a worker that dies before the first checkpoint
+leaves the root to another, which tells the start again, #1609): count by `executionId`. An execution that pauses because nothing else can
 move emits `onExecutionPause` (`event.pending`: every pause it waits for — again after a partial
 resume), `app.resume` and recovery emit `onExecutionResume` (`event.reason`, `event.decision`,
 `event.actor?.id`), `onExecutionEnd` fires once when it ends at a finish (`event.finish`: a
@@ -2744,7 +2747,7 @@ Rules and the delivery pipeline: [`WORKFLOW.md`](WORKFLOW.md) · [`QUALITY.md`](
 ## How do I contribute to AGBoss, report a vulnerability or see what changed?
 
 AGBoss takes contributions through issues and pull requests on GitHub, takes vulnerability reports
-privately by email, and records every release's changes in its changelog. The three files below say how
+privately by email, and records every release's changes in its changelog. The files and pages below say how
 each works.
 
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — how a change goes from an issue to a merged pull request.
@@ -2752,6 +2755,8 @@ each works.
   supported versions and what to expect.
 - [`CHANGELOG.md`](CHANGELOG.md) — what each release changes; the per-pull-request log with every
   breaking change is the [Wiki's Changelog](https://github.com/agbossjs/agboss/wiki/Changelog).
+- [Known issues of 0.1.3](https://github.com/agbossjs/agboss/wiki/Known-issues-0.1.3) — the defects of
+  the released version and what to do about each of them.
 
 ## Which licence covers AGBoss?
 

@@ -135,7 +135,10 @@ describe("#1618 AC1: BedrockDriver", () => {
       BedrockDriver({ region: "us-east-1", knownModels: ["arn:aws:bedrock:x"] }),
     );
 
-    expect((await handler.capabilities?.(MODEL, connection))?.reasoning?.budget).toBe(true);
+    expect(await handler.capabilities?.(MODEL, connection)).toEqual({
+      model: MODEL,
+      parameters: ["temperature", "max_tokens"],
+    });
     expect(await handler.capabilities?.("arn:aws:bedrock:x", connection)).toMatchObject({
       model: "arn:aws:bedrock:x",
     });

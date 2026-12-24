@@ -3,7 +3,7 @@
  * row names, and a store that looks at only one queue, or at waiting rows only, fails the case that says so.
  */
 import { describe, expect, it, vi } from "vitest";
-import { InMemoryChildExecutionQueueRepository } from "../../src/infrastructure/child-execution-queue.repository.js";
+import { InMemoryChildExecutionQueueRepository } from "../../src/infrastructure/in-memory-child-execution-queue.repository.js";
 import { randomIdGenerator } from "../../src/infrastructure/clock.js";
 import { InMemoryExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
 import { InMemoryExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";

@@ -189,14 +189,14 @@ function liveness(
 export function buildMethods(
   db: DatabaseSync,
   now: () => Date,
-  refuseErased: ErasedWriteGuard,
   queued: QueuedSnapshots,
+  refuseErased: ErasedWriteGuard,
 ): BuildStore {
   return {
     ...registrations(db, now),
     ...ranks(db),
     ...liveness(db),
-    ...buildExecutionMethods(db, refuseErased, queued),
+    ...buildExecutionMethods(db, queued, refuseErased),
     ...forgetting(db),
   };
 }

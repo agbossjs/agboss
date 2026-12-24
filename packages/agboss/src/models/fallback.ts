@@ -1,7 +1,8 @@
 import { AIMessage, type BaseMessage, type MessageContent } from "../langchain-adapter/messages.js";
 import { costOf, extractTokenUsage } from "../finops/usage.js";
-import { FALLBACK_MARK, isRecord } from "../finops/fallback-mark.js";
-import { priceOf } from "./cost.js";
+import { FALLBACK_MARK, isRecord, RETRIED, retriedSpendsOf } from "../finops/fallback-mark.js";
+import { HOUR_PRICE, hasHourPrice, oneHourWritesOf } from "../finops/one-hour-writes.js";
+import { priceOf, type ModelPrice } from "./cost.js";
 import type { EarlierShare, FallbackServer } from "./transport/stream-partial.js";
 
 /**
@@ -26,6 +27,21 @@ const markOf = (server: FallbackServer, earlier: readonly EarlierShare[], isPric
 });
 
 /**
+ * What an answer costs by a fallback's `price`, or the field it lacks for it: that call is refused where it is
+ * recorded, as a primary's is, so the answer keeps its tokens until then.
+ */
+function costBy(
+  price: ModelPrice,
+  message: AIMessage,
+): { readonly cost?: number; readonly missing?: string } {
+  const tokens = extractTokenUsage(message);
+  const hourWrites = oneHourWritesOf(message, tokens);
+  return hourWrites > 0 && !hasHourPrice(price)
+    ? { missing: HOUR_PRICE }
+    : { cost: costOf(tokens, price, hourWrites) };
+}
+
+/**
  * A fallback's answer (#202, moved to the chat model by #385): marked in its `usage` with the
  * model that served it and, for a fallback with a price table, its cost by that table — so the
  * call is accounted under the fallback's model and prices, never the primary's.
@@ -37,14 +53,28 @@ export function markedFallbackMessage(
 ): BaseMessage {
   if (!(message instanceof AIMessage)) return message;
   const { model, cost } = server;
-  const metadata = message.response_metadata;
+  // the attempts of the fallback itself that were billed and made again are its shares, at its prices
+  const metadata = Object.fromEntries(
+    Object.entries(message.response_metadata).filter(([key]) => key !== RETRIED),
+  );
+  const shares = [
+    ...earlier,
+    ...retriedSpendsOf(message.response_metadata).map((reported) => ({
+      server,
+      reported,
+      chars: 0,
+    })),
+  ];
   const usage = isRecord(metadata.usage) ? metadata.usage : {};
   const price = cost === undefined ? undefined : priceOf(cost, model);
-  const priced = price === undefined ? {} : { cost: costOf(extractTokenUsage(message), price) };
+  const { missing, ...priced } = price === undefined ? {} : costBy(price, message);
   const marked = {
     ...usage,
     ...priced,
-    [FALLBACK_MARK]: markOf(server, earlier, price !== undefined),
+    [FALLBACK_MARK]: {
+      ...markOf(server, shares, "cost" in priced),
+      ...(missing === undefined ? {} : { missing }),
+    },
   };
   return new AIMessage({
     content: message.content,

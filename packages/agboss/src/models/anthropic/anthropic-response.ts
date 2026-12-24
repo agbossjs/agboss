@@ -1,6 +1,7 @@
 import { AIMessage, type MessageContent } from "../../langchain-adapter/messages.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import { FinishReason } from "../finish-reason.js";
+import type { PartialSpend } from "../transport/stream-partial.js";
 import { callUsageOf, usageMetadataOf, type CallUsage } from "./anthropic-usage.js";
 import { isRecord } from "./anthropic-types.js";
 
@@ -9,6 +10,7 @@ const FINISH_REASONS: ReadonlyMap<unknown, FinishReason> = new Map([
   ["end_turn", FinishReason.Stop],
   ["stop_sequence", FinishReason.Stop],
   ["max_tokens", FinishReason.Length],
+  ["model_context_window_exceeded", FinishReason.Length],
   ["tool_use", FinishReason.ToolCalls],
   ["refusal", FinishReason.ContentFilter],
 ]);
@@ -74,6 +76,15 @@ function blocksOf(content: unknown, provider: string): Parsed {
     else if (block.type === "tool_use") parsed.calls.push(callOf(block, provider));
   }
   return parsed;
+}
+
+/** What an answer that is no message was billed, as it reported it. @throws ConfigError.ModelProvider when it reported none. */
+export function spentOfResponse(body: unknown, provider: string): PartialSpend {
+  const { cacheWrite1hTokens, ...usage } = callUsageOf(
+    isRecord(body) ? body.usage : undefined,
+    provider,
+  );
+  return { usage, cacheWrite1hTokens };
 }
 
 /** Usage of a message, and the message itself: the call's answer as the agent loop reads it. */

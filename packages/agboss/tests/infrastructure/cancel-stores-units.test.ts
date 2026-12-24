@@ -266,6 +266,7 @@ describe("#1356: the cancel mark and check of the SQLite stores", () => {
       fenced_through_token: null,
       erased_at: null,
       held_at: null,
+      hold_action_at: null,
       lift_at: null,
       hold_epoch: 0,
       hold_reason: null,
@@ -273,6 +274,7 @@ describe("#1356: the cancel mark and check of the SQLite stores", () => {
       owner_id: null,
       thread_id: null,
       pending_steer: null,
+      lease_ended_at: null,
     });
     expect(rowOf(connection, "root", "execution_leases")).toBeUndefined();
   });

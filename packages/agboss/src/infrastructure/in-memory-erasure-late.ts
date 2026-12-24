@@ -1,3 +1,4 @@
+import { COLLECTED } from "./fence-mark.js";
 import type { InMemoryDatabase } from "./in-memory-database.js";
 import { treeKeyOf } from "./in-memory-database.js";
 import { erasedWriteOf, type WrittenTree } from "./erasure-write.js";
@@ -10,6 +11,23 @@ export function refusedIfErasedInMemory(
 ): void {
   if (
     database.treeFences.get(treeKeyOf(tree.tenantId, tree.rootExecutionId))?.erasedAt !== undefined
+  )
+    throw erasedWriteOf(tree, writer);
+}
+
+/**
+ * Refuses `writer`'s payload write when the tree was erased — or (#1689 re-review) is being or was collected: the mark is
+ * set before the stores are asked whether they hold its data, so a late write never lands unseen behind that answer.
+ */
+export function refusedIfGoneInMemory(
+  database: InMemoryDatabase,
+  tree: WrittenTree,
+  writer: string,
+): void {
+  refusedIfErasedInMemory(database, tree, writer);
+  if (
+    (database.treeEnds.get(treeKeyOf(tree.tenantId, tree.rootExecutionId))?.collectedBy ?? -1) >=
+    COLLECTED
   )
     throw erasedWriteOf(tree, writer);
 }

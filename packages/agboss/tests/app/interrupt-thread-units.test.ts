@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PauseError } from "../../src/core/error-families/pause-errors.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { KeyTextRule } from "../../src/core/errors.js";
+import { leftByChange } from "../../src/core/made-change.js";
 import { ExecutionOperation } from "../../src/core/observability.js";
 import { InterruptSettlement } from "../../src/app/cancel-remote.js";
 import {
@@ -49,6 +50,8 @@ interface Options {
   readonly pii?: boolean;
   readonly pauseMark?: unknown;
   readonly running?: boolean;
+  /** What the record store answers of the thread's owner (`undefined`: no such thread). */
+  readonly threadOwner?: { readonly owner: string | undefined };
 }
 
 /** What the commands read of their workflow's app. */
@@ -62,7 +65,10 @@ function partsOf(options: Options = {}) {
     pauseOf: vi.fn(() => Promise.resolve({ pause: options.pauseMark })),
   };
   const trees = { saveIfAbsentInTree: vi.fn(() => Promise.resolve(true)) };
-  const turns = { lastTurns: vi.fn(() => Promise.resolve(options.records ?? [])) };
+  const turns = {
+    lastTurns: vi.fn(() => Promise.resolve(options.records ?? [])),
+    threadOwner: vi.fn(() => Promise.resolve(options.threadOwner)),
+  };
   const live = {
     treesOf: vi.fn(() => options.trees ?? []),
     abort: vi.fn(() => options.running ?? false),
@@ -70,7 +76,6 @@ function partsOf(options: Options = {}) {
   const known = vi.fn(() => Promise.resolve());
   // the durable root queue (#1614) holds nothing here: no root waits to be withdrawn
   const rootQueue = {
-    withdrawQueuedByThread: vi.fn(() => Promise.resolve([])),
     findOpenByThread: vi.fn(() => Promise.resolve([])),
     findByTenantIdAndExecutionId: vi.fn(() => Promise.resolve(undefined)),
   };
@@ -536,6 +541,35 @@ describe("#1356: `app.unpause` of a thread", () => {
       { tenantId: "acme", ownerId: undefined },
       { ownerId: undefined, reason: undefined },
     );
+    expect(made.turns.threadOwner).not.toHaveBeenCalled();
+  });
+
+  it("review-014 A1: an operator's anyOwner unpause moves the tree as the thread's owner, the operator the history's", async () => {
+    const actor = { id: "sre" };
+    const owned = partsOf({
+      records: [record({ status: "paused" })],
+      pauseMark: { mode: "after-step" },
+      threadOwner: { owner: "u1" },
+    });
+    await unpause(owned, { actor, anyOwner: true });
+    expect(owned.turns.threadOwner).toHaveBeenCalledWith("bundle-a", "acme", "thread-1");
+    expect(owned.moves.unpaused).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ ownerId: "u1", actor, anyOwner: true }),
+      { ownerId: "sre", reason: undefined },
+    );
+
+    // a thread swept between the check and the read: no owner, never a crash
+    const gone = partsOf({
+      records: [record({ status: "paused" })],
+      pauseMark: { mode: "after-step" },
+    });
+    await unpause(gone, { actor, anyOwner: true });
+    expect(gone.moves.unpaused).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ ownerId: undefined }),
+      { ownerId: "sre", reason: undefined },
+    );
   });
 });
 
@@ -602,5 +636,58 @@ describe("#1356: `app.cancel` of a thread", () => {
     );
     stopped.cancel.mockResolvedValue(false);
     expect(await cancel(partsOf())).toStrictEqual({ cancelled: false });
+  });
+});
+
+describe("#1626 G2: what a failed command left behind", () => {
+  const SECOND = { tenantId: "acme", rootExecutionId: "run-2" };
+  const caught = (work: Promise<unknown>): Promise<unknown> =>
+    work.catch((error: unknown) => error);
+
+  it("a pause refused by its first tree marked nothing; one refused by a later tree paused the first", async () => {
+    const none = partsOf({ trees: [TREE, SECOND], marked: { isCancelRequested: true } });
+    expect(leftByChange(await caught(pauseThread(none.parts, "thread-1", {})))).toBe(false);
+    const half = partsOf({ trees: [TREE, SECOND] });
+    half.leases.markedOf
+      .mockResolvedValueOnce({ isCancelRequested: false })
+      .mockResolvedValueOnce({ isCancelRequested: true });
+    const error = await caught(pauseThread(half.parts, "thread-1", {}));
+    expect(error).toBeInstanceOf(ExecutionError.AlreadyTerminal);
+    expect(half.leases.requestPause).toHaveBeenCalledTimes(1);
+    expect(leftByChange(error)).toBe(true);
+    const gone = partsOf({ trees: [TREE, SECOND] });
+    const refused = new ExecutionError.Held({ message: "held meanwhile" });
+    gone.leases.requestPause.mockResolvedValueOnce(undefined).mockRejectedValueOnce(refused);
+    expect(await caught(pauseThread(gone.parts, "thread-1", {}))).toBe(refused);
+    expect(leftByChange(refused)).toBe(true);
+  });
+
+  it.each([
+    ["cancel", cancelThread, "cancel"],
+    ["stop", stopThread, "remote"],
+  ] as const)(
+    "an error of a %s after it was admitted may have marked a tree",
+    async (_, run, call) => {
+      const made = partsOf();
+      const late = new ExecutionError.AlreadyTerminal({ message: "ended meanwhile" });
+      stopped[call].mockRejectedValue(late);
+      expect(await caught(run(made.parts, "thread-1", {}))).toBe(late);
+      expect(leftByChange(late)).toBe(true);
+      const foreign = new ExecutionError.ThreadOwnerMismatch({ message: "another's" });
+      made.known.mockRejectedValue(foreign);
+      expect(await caught(run(made.parts, "thread-1", {}))).toBe(foreign);
+      expect(leftByChange(foreign)).toBe(false);
+    },
+  );
+
+  it("an error of the pass an unpause continued came after the pause was lifted", async () => {
+    const made = partsOf({ records: [record({})], pauseMark: { mode: "after-step" } });
+    const late = new ExecutionError.AlreadyTerminal({ message: "from a step" });
+    made.moves.unpaused.mockRejectedValue(late);
+    expect(await caught(unpauseThread(made.parts, "thread-1", { tenantId: "acme" }))).toBe(late);
+    expect(leftByChange(late)).toBe(true);
+    const refused = await caught(unpauseThread(partsOf().parts, "thread-1", {}));
+    expect(refused).toBeInstanceOf(PauseError.NotPaused);
+    expect(leftByChange(refused)).toBe(false);
   });
 });

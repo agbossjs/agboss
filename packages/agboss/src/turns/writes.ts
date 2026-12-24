@@ -4,8 +4,18 @@ import { z } from "zod";
 import type { StatusLog } from "./status-log.js";
 import { recordTransitionOf, type StatusContext } from "./status-transition.js";
 import { storedTextOf, toTurn } from "./schema.js";
-import type { ErasedWriteGuard, Turn, TurnOutcome, TurnStore, TurnTree } from "./types.js";
+import { checkedThread } from "./threads.js";
+import type {
+  ErasedWriteGuard,
+  ExpectedThread,
+  NewTurn,
+  Turn,
+  TurnOutcome,
+  TurnStore,
+  TurnTree,
+} from "./types.js";
 import type { TurnStatus } from "./types.js";
+import { inWriteTransaction } from "./write-transaction.js";
 
 /** The current time (the application's clock, given by the caller). */
 type Now = () => Date;
@@ -18,25 +28,6 @@ const TOUCH_THREAD = `UPDATE threads SET last_active_at = ? WHERE tenant_id = ? 
 const TOUCH_THREAD_OF_TURN = `UPDATE threads SET last_active_at = ? WHERE (tenant_id, id) =
   (SELECT tenant_id, thread_id FROM terns WHERE id = ?)`;
 
-/**
- * Runs `write` in one write transaction, so a Turn's outcome and its thread's activity land together
- * (the idle sweep never sees a finished Turn on a thread that looks idle): `BEGIN IMMEDIATE`, unless
- * the connection already is in a transaction.
- */
-export function inWriteTransaction<T>(db: DatabaseSync, write: () => T): T {
-  const isOpen = (): boolean => db.isTransaction;
-  if (isOpen()) return write();
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    const result = write();
-    db.exec("COMMIT");
-    return result;
-  } catch (error) {
-    if (isOpen()) db.exec("ROLLBACK");
-    throw error;
-  }
-}
-
 const outcomeParams = (o: TurnOutcome): SQLInputValue[] => [
   storedTextOf(o.replyWith),
   o.status,
@@ -47,7 +38,8 @@ const outcomeParams = (o: TurnOutcome): SQLInputValue[] => [
 ];
 
 /** The row of a Turn, and its thread's activity (the caller's transaction holds both). */
-function insertTurn(db: DatabaseSync, t: Turn): void {
+function insertTurn(db: DatabaseSync, t: Turn, expected?: ExpectedThread): void {
+  if (expected !== undefined) checkedThread(db, t, expected);
   // a swept thread (#1303c) takes no record until its owner creates it again: the tombstone is
   // cleared only by `createThread`, which checks the owner
   const { changes } = db.prepare(TOUCH_THREAD).run(t.createdAt, t.tenantId, t.threadId);
@@ -155,11 +147,22 @@ export function interruptibleWrites(
   };
 }
 
-/** Appending a Turn and completing it — unconditionally, or only from an expected status (#265 S66 h). */
+/** Refuses a Turn of an erased tree, first in its insert's transaction; a Turn of no run has no tree. */
+function refuseErasedRun(refuseErased: ErasedWriteGuard, turn: NewTurn, writer: string): void {
+  if (turn.runId === null) return;
+  refuseErased({ tenantId: turn.tenantId, rootExecutionId: turn.runId }, writer);
+}
+
+/**
+ * Appending a Turn and completing it — unconditionally, or only from an expected status (#265 S66 h). An append is refused
+ * for a tree that was erased (`refuseErased`, first in the transaction, #1471); a completion changes the row that is there and
+ * writes nothing without one, so it brings nothing back.
+ */
 export function turnWrites(
   db: DatabaseSync,
   now: Now,
   log: StatusLog,
+  refuseErased: ErasedWriteGuard,
 ): Pick<TurnStore, "append" | "complete" | "completeIfStatus"> {
   return {
     complete: (id, o, context) => {
@@ -185,12 +188,13 @@ export function turnWrites(
       });
       return Promise.resolve(isDone);
     },
-    // in a promise's executor: a refused write (a swept thread) rejects, never throws at the call
-    append: (turn, context) =>
+    // in a promise's executor: a refused write (a swept thread, an erased tree) rejects, never throws at the call
+    append: (turn, context, expected) =>
       new Promise<Turn>((resolve) => {
         const t: Turn = { ...turn, id: randomUUID(), createdAt: now().toISOString() };
         inWriteTransaction(db, () => {
-          insertTurn(db, t);
+          refuseErasedRun(refuseErased, t, "append");
+          insertTurn(db, t, expected);
           appendedStatus(log, now, t, t.status, context);
         });
         resolve(t);
@@ -214,11 +218,7 @@ export function appendOnceWrites(
       new Promise((resolve) => {
         resolve(
           inWriteTransaction(db, () => {
-            if (turn.runId !== null)
-              refuseErased(
-                { tenantId: turn.tenantId, rootExecutionId: turn.runId },
-                "appendIfRunAbsent",
-              );
+            refuseErasedRun(refuseErased, turn, "appendIfRunAbsent");
             const found = runRecordOf(db, turn.tenantId, turn.runId);
             if (found !== undefined) return { turn: found, isNew: false };
             const t: Turn = { ...turn, id: randomUUID(), createdAt: now().toISOString() };

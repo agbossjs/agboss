@@ -1,5 +1,6 @@
 import type { RunnableConfig } from "../../../langchain-adapter/runnables.js";
-import { errorRecordOf, RecordedError, type ErrorRecord } from "../../../core/error-record.js";
+import { RecordedError, type ErrorRecord } from "../../../core/error-record.js";
+import { quotedErrorRecordOf } from "../../../pii/known-records.js";
 import { valueWrite, type FlowEdge } from "../../analyse/flow-graph.js";
 import {
   compensationsOfFailedJoin,
@@ -11,6 +12,7 @@ import { extractRunContext } from "../../../core/run-context.js";
 import { heldEntriesUndone, withHeldUndone } from "../compensation/held-on-error.js";
 import type { StepErrorSite } from "../compensation/step-error-undo.js";
 import { stepFrameAt } from "../step-frame.js";
+import { firstFailedOf } from "./branch-end.js";
 import { isSkippedBranch } from "./branch-skip.js";
 import { errorHandlerOf } from "../graph-model.js";
 import { sidePathEntered } from "../limits.js";
@@ -85,10 +87,8 @@ function heldSiteOf(
   const node = deps.graph.nodes.get(ticket.launcher);
   if (node === undefined) throw new TypeError(`${ticket.launcher} is not a node of the graph`);
   const frame = stepFrameAt({ node, visitNumber: ticket.visitNumber }, state, config, deps);
-  const compensations = mergeCompensations(
-    state.compensations,
-    failed.joinUndo.compensations ?? [],
-  );
+  const undone = failed.joinUndo.compensations ?? [];
+  const compensations = mergeCompensations(state.compensations, undone);
   const { clock } = extractRunContext(config, state.runId);
   return { state: { ...state, compensations }, frame, deps, clock, cause };
 }
@@ -200,7 +200,7 @@ export async function failedQuorum(
     readonly records: readonly BranchOutcomeRecord[];
   },
 ): Promise<ExecutionStateUpdate> {
-  const record = errorRecordOf(error);
+  const record = quotedErrorRecordOf(error);
   await noticeJoinFailed(launchPausesOf(site.deps.pauses, site.state, site.config), {
     ticket: site.ticket,
     records: site.records,
@@ -219,7 +219,7 @@ export async function failedQuorum(
 }
 
 /**
- * The record the launch fails with: the first `Failed` branch — or, in a plain `.join()` whose
+ * The record the launch fails with: the first `Failed` branch, a failed undo's first — or, in a plain `.join()` whose
  * branch no `skip()` names, an `Expired` one (#945); under a quorum or a `skip()` an expired branch
  * is no failure.
  */
@@ -228,7 +228,7 @@ export function failingRecordOf(
   ticket: LaunchTicket,
   records: readonly BranchOutcomeRecord[],
 ): BranchOutcomeRecord | undefined {
-  const failed = records.find((record) => record.status === BranchStatus.Failed);
+  const failed = firstFailedOf(records);
   if (failed !== undefined || launch.quorum !== undefined) return failed;
   return records.find(
     (record) =>

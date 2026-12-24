@@ -413,6 +413,29 @@ and the counters reset on restart; a durable driver (`SqliteDriver`, #265, #1321
 instances on one file and survives a restart (a file written before budgets has its old per-workflow
 day counters dropped).
 
+#### A call that failed after its answer (#1399)
+
+A provider that answered 2xx has billed the call, so it is recorded once, under the caller, provider and model that
+made it, whatever becomes of the answer:
+
+- **An answer that cannot be used** (cut inside a tool call, another shape, no JSON) or **a stream cut or aborted
+  mid-way**: the usage the provider reported, else an estimate from the sizes of the request and of what came.
+- **A 2xx whose body breaks off or stalls** (chat, decisions, embeddings), a streamed one before its first content
+  included: an estimate of the request, no output.
+- **A fallback chain**: each provider that was billed before it failed, under its own name and price, beside the one
+  that answered — also when none did.
+- **An attempt that was billed and made again** by the retry policy: a record of its own, beside the attempt that
+  answered or failed last.
+- **An answer with no price** (`ConfigError.ModelCost`): its tokens at 0 USD, `CostSource.Unpriced`; the call still fails.
+
+An estimate says so: `CostSource.Estimated`, its `costUsd` the estimated tokens at the model's price (0 when it has
+none). It counts against budgets like any spend, and the cost report of `agboss run` and `agboss chat` shows it as
+`estimated: … in / … out`.
+
+Not recorded, since nothing says it was billed: a call that timed out, was aborted or lost its connection before any
+answer, and a 2xx that is an HTML page — the content type says so or, when there is none, the text starts with `<` —
+which a proxy or a login wall sent, not the provider. The call fails all the same.
+
 #### A lost pass: Unknown cost (#853)
 
 A model call sent by a pass that dies before its answer (a `kill -9`, a frozen instance) is billed
@@ -448,6 +471,25 @@ Limits — what Unknown does not say:
   leave no entry.
 - The metric counts what each pass records: a re-run lost again before its checkpoint has its taker
   record the same entries again — written once in the ledger, counted again in the metric.
+
+#### A queued root begun again (#1609)
+
+A root of `app.enqueue` may be begun more than once: when a store does not answer before its first checkpoint, or its worker
+dies there, it goes back to the queue. No step ran, but a memory compaction may have, and it is a paid model call. Each such
+payment is written to the ledger and then to the root's record at once; the next try starts from the record's amount, listed as
+`memory:earlier-tries` in its costs, and does not write it to the ledger again. So `costUsd` and the budgets of the run, the
+tenant and the application hold every payment once, and a budget the first try used up refuses the next.
+
+- **A stored summary is not paid for again.** One whose own write was lost is made again: two payments, both counted.
+- **Only a budget stops the tries.** A store whose answer to the summary's write is lost every time costs one model call per
+  try: about every 30 seconds when it does not answer, about every 16 when the connection drops at once. Give the workflow a
+  budget (`@Budget`), so that such a root ends `failed` with what it spent. A store that refuses the write ends it at once.
+- **What can be missed.** The ledger and the record are two writes. A worker that dies between the provider's answer and the
+  ledger's write leaves a payment nobody counted; one that dies between the two leaves it in the budgets and not in `costUsd`.
+- **What the record does not say.** `memory:earlier-tries` is an amount without tokens, and its `costSource` is `api` whatever the
+  provider's was: the run's own report shows fewer tokens than were used. Token budgets are right, since they read the ledger.
+- **What tells you.** An amount a live worker could not write is the warning `root-queue.spend-not-recorded`, with the amount and
+  the execution's id. The provider's invoice is the last word.
 
 #### Pruning the entries (#771)
 

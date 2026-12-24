@@ -1,3 +1,4 @@
+import type { PauseAssignment } from "../channels/pause-contexts.js";
 import { copyOf } from "../infrastructure/instants.js";
 import { definedFields } from "../core/defined-fields.js";
 import { PauseError } from "../core/error-families/pause-errors.js";
@@ -48,12 +49,12 @@ export async function limitsOffered(
   parts: CalendarParts,
   pause: PauseRecord,
   to: PauseTarget,
-  assignees: readonly string[] | undefined,
+  assignment: PauseAssignment,
 ): Promise<PauseLimitsOffer> {
   const span = to.escalationLimits?.maxTotalTimeout;
   const counts = countsOffered(to);
   if (span === undefined) return counts;
-  const { add } = calendarOfTarget(parts, pause, to, assignees);
+  const { add } = calendarOfTarget(parts, pause, to, assignment);
   const maxExpiresAt = await instantAfter(span, copyOf(pause.firstAskedAt), add);
   return { ...counts, maxExpiresAt };
 }

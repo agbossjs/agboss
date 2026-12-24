@@ -1,7 +1,7 @@
 import { ExecutionOperation } from "../core/observability.js";
+import { withinChange } from "../core/made-change.js";
 import { checkedCallers } from "../flow/context/context-values.js";
-import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
-import type { RootExecutionQueueRepository } from "../infrastructure/root-execution-queue.repository.js";
+import { namedTenantId } from "../flow/context/tenant-context.js";
 import type { PauseRecord } from "../infrastructure/paused-execution.repository.js";
 import { assertNotExternallyPaused } from "./external-pause.js";
 import { pauseOf } from "./pause-respondent.js";
@@ -33,7 +33,7 @@ export async function firstPhaseOf(
   call: ResumeOptions,
   operation: ExecutionOperation,
 ): Promise<FirstPhase> {
-  const tenantId = call.tenantId ?? DEFAULT_TENANT_ID;
+  const tenantId = namedTenantId(call.tenantId);
   const requested = { operation, tenantId };
   const pause = await parts.admit(requested, () => {
     parts.accepting();
@@ -61,26 +61,28 @@ export const resumeOf =
       call,
       ExecutionOperation.Resume,
     );
-    const ownerId = await parts.ownerOf(tenantId, pause.threadId);
-    return parts.moves.resumed(answer, { ...call, ownerId });
+    return withinChange(async () => {
+      const ownerId = await parts.ownerOf(tenantId, pause.threadId);
+      return parts.moves.resumed(answer, { ...call, ownerId });
+    });
   };
 
 /**
  * `app.enqueueResume` (#1614, ADR-0045): the first phase of `app.resume` and nothing more — who answers is checked, the decision
  * validated or the reply read, `Pending → Resolved` written atomically and the root's record marked `running` again — with no
- * lease taken and no step run in this process. The workers are woken; the orphan-wake sweep of one of them takes the tree
- * under its lease and continues it, so a crash of this call after the answer was recorded loses nothing.
+ * lease taken and no step run in this process. The write that records the answer tells the workers whose store can
+ * (`watchAnswered`); the sweep of one of them takes the tree under its lease and continues it, so neither a lost signal nor a crash
+ * of this call after the answer was recorded loses anything.
  */
 export const enqueueResumeOf =
-  (parts: ResumeParts, rootQueue: RootExecutionQueueRepository): WorkflowApp["enqueueResume"] =>
+  (parts: ResumeParts): WorkflowApp["enqueueResume"] =>
   async (request, call = {}) => {
     const { tenantId, pause } = await firstPhaseOf(
-      parts,
+      { ...parts, isForWorkers: true },
       request,
       call,
       ExecutionOperation.EnqueueResume,
     );
-    await rootQueue.notifyWorkAvailable?.();
     return {
       pauseId: pause.pauseId,
       rootExecutionId: pause.rootExecutionId,

@@ -4,6 +4,7 @@ import { ExecutionRecordStatus } from "../../infrastructure/execution-record.rep
 import { ErasureKind, type ErasureTarget } from "../../infrastructure/execution-erasure.js";
 import type { ContractCase } from "./define.js";
 import { keyedRoot as keyed, queuedRoot as root, TOMORROW } from "./queued-root.js";
+import { minutes } from "../../units/index.js";
 
 /** Erases the whole tenant `default` through the store's own `eraseData` (#1471): what an erasure does to its rows. */
 const erased = async (queue: RootExecutionQueueRepository): Promise<void> => {
@@ -29,7 +30,10 @@ const KEY_FREED_CASES: readonly ContractCase<RootExecutionQueueRepository>[] = [
         row: { executionId: "r-2" },
       });
       // still a queued root, which a claim takes and its claimer ends
-      expect(await second.claimNextQueued()).toMatchObject({ executionId: "r-1" });
+      expect(await second.claimNextQueued()).toMatchObject({
+        executionId: "r-1",
+        payload: root("r-1").payload,
+      });
       expect(
         await second.completeByTenantIdAndExecutionId(
           "default",
@@ -43,6 +47,29 @@ const KEY_FREED_CASES: readonly ContractCase<RootExecutionQueueRepository>[] = [
       expect(await first.enqueue(keyed("r-3", "key-a", "print-9", TOMORROW))).toMatchObject({
         kind: "replayed",
         row: { executionId: "r-2" },
+      });
+    },
+  },
+  {
+    name: "a claimed root's business key is released too, and only its own tenant's: the same id and key of another tenant still replays",
+    run: async ({ first, second }) => {
+      const ofTenant = (tenantId: string, id: string) => ({
+        ...keyed(id, "key-a", "print-1", TOMORROW),
+        tenantId,
+      });
+      await first.enqueue(ofTenant("default", "r-1"));
+      expect(await second.claimNextQueued()).toMatchObject({ executionId: "r-1" });
+      await first.enqueue(ofTenant("other", "r-1"));
+
+      await second.releaseKey("default", "r-1");
+
+      expect(await first.enqueue(ofTenant("default", "r-2"))).toMatchObject({
+        kind: "enqueued",
+        row: { executionId: "r-2" },
+      });
+      expect(await first.enqueue(ofTenant("other", "r-2"))).toMatchObject({
+        kind: "replayed",
+        row: { tenantId: "other", executionId: "r-1" },
       });
     },
   },
@@ -81,6 +108,26 @@ const KEY_FREED_CASES: readonly ContractCase<RootExecutionQueueRepository>[] = [
       });
       expect(await first.findByTenantIdAndExecutionId("default", "r-plain")).toBeUndefined();
       expect(await second.claimNextQueued()).toBeUndefined();
+    },
+  },
+  {
+    name: "an erased root's business key is free once it ran out: the next enqueue under it queues a new root, and the erased one stays erased",
+    run: async ({ clock, first, second }) => {
+      await first.enqueue(
+        keyed("r-1", "key-a", "print-1", new Date(clock.now().getTime() + minutes(10))),
+      );
+      await erased(second);
+      await clock.advance(minutes(11));
+
+      expect(await first.enqueue(keyed("r-2", "key-a", "print-9", TOMORROW))).toMatchObject({
+        kind: "enqueued",
+        row: { executionId: "r-2" },
+      });
+      expect(await second.enqueue(keyed("r-3", "key-a", "print-9", TOMORROW))).toMatchObject({
+        kind: "replayed",
+        row: { executionId: "r-2" },
+      });
+      expect(await second.enqueue(root("r-1"))).toEqual({ kind: "erased" });
     },
   },
   {

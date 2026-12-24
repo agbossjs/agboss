@@ -66,17 +66,13 @@ export function endOfRecord(record: Pick<Turn, "status" | "stopReason" | "thread
 export const resolutionOfEnd = (end: PauseEnd): PauseUntakenResolution =>
   isCancel(end.cause) ? PauseResolution.Cancelled : PauseResolution.TreeEnded;
 
-/** Closes one pause by its status now; `false` when it changed under the call (read again). */
-async function closedOne(
-  ends: TreePauseEnds,
+/** Closes an answer no step took, kept in the log as not taken; `false` when the pause was no longer `Resolved`. */
+export async function closedUntaken(
+  stores: PauseStores,
   pause: PauseRecord,
   how: { readonly resolution: PauseUntakenResolution; readonly at: Date },
 ): Promise<boolean> {
-  const { stores } = ends;
   const { tenantId, pauseId } = pause;
-  if (pause.status === PauseStatus.Pending)
-    return withdrawPause(stores, pause, { resolution: how.resolution, at: how.at });
-  if (pause.status !== PauseStatus.Resolved) return true;
   const closed = await stores.pauses.closeUntakenByTenantIdAndPauseId(
     tenantId,
     pauseId,
@@ -89,6 +85,18 @@ async function closedOne(
   pauseTallyOf(stores)?.answerNotTaken(closed);
   await logPauseNotTaken(stores.answers, closed);
   return true;
+}
+
+/** Closes one pause by its status now; `false` when it changed under the call (read again). */
+async function closedOne(
+  ends: TreePauseEnds,
+  pause: PauseRecord,
+  how: { readonly resolution: PauseUntakenResolution; readonly at: Date },
+): Promise<boolean> {
+  const { stores } = ends;
+  if (pause.status === PauseStatus.Pending)
+    return withdrawPause(stores, pause, { resolution: how.resolution, at: how.at });
+  return pause.status === PauseStatus.Resolved ? closedUntaken(stores, pause, how) : true;
 }
 
 /** Removes the tree's paused run and closes every pause it still has. */

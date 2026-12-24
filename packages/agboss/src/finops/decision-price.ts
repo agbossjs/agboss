@@ -1,8 +1,9 @@
 import { z } from "zod";
 import type { ModelPricing, PricedUse } from "../models/model-pricing.js";
 import { usd } from "../units/index.js";
-import { CostSource } from "./cost-source.js";
+import { CostSource, estimatedIf } from "./cost-source.js";
 import { NO_PROVIDER } from "./no-provider.js";
+import { tellUsage } from "./usage-listener.js";
 import { costOf, type UsageRecord } from "./usage.js";
 
 /**
@@ -43,6 +44,17 @@ export function pricedDecisionRecord(
   return tablePricedOf(record, countedOf(record, usage), settings);
 }
 
+/**
+ * `pricedDecisionRecord`, and told to the model meters (#1612): the one place a decision's final record — a valid
+ * answer's, or that of one billed and unusable — is counted, once; `readDecision`'s own is not (its copy is priced here).
+ * The meters are told `model`, the one asked, as the call was counted (review 0.1.4 M1); the ledger keeps the reported name.
+ */
+export const recordedDecision: typeof pricedDecisionRecord = (record, raw, model, pricing) => {
+  const priced = pricedDecisionRecord(record, raw, model, pricing);
+  tellUsage({ ...priced, model });
+  return priced;
+};
+
 /** The record with the tokens the answer reported, else its own. */
 const countedOf = (record: UsageRecord, usage: Usage): UsageRecord => ({
   ...record,
@@ -56,14 +68,20 @@ function tablePricedOf(
   counted: UsageRecord,
   settings: PricedUse,
 ): UsageRecord {
+  // tokens that were estimated stay an estimate at any price
+  const isEstimated = record.costSource === CostSource.Estimated;
   if (settings.price !== undefined)
-    return {
+    return estimatedIf(isEstimated, {
       ...counted,
       costUsd: usd(costOf(counted, settings.price)),
       costSource: CostSource.PriceTable,
-    };
+    });
   if (settings.unpriced === true)
-    return { ...counted, costUsd: usd(0), costSource: CostSource.Unpriced };
+    return estimatedIf(isEstimated, {
+      ...counted,
+      costUsd: usd(0),
+      costSource: CostSource.Unpriced,
+    });
   return record;
 }
 

@@ -5,7 +5,7 @@ import { ErasureInProgressError } from "../../src/core/erasure-errors.js";
  * request runs, the report said once, an unknown owner a report of zeros.
  */
 import { beforeEach, describe, expect } from "vitest";
-import { EraseStatus } from "../../src/app/erase-types.js";
+import { EraseStatus, type EraseSelection } from "../../src/app/erase-types.js";
 import { ExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
 import type { TestApp } from "../../src/testing/test-app.js";
 import { testWith } from "../../src/testing/index.js";
@@ -58,6 +58,17 @@ describe("#1471: app.eraseData", () => {
     expect(report.notices.join(" ")).toContain("actor selector");
     expect(report.outOfReach.gitEvalCases.erasedExecutionCount).toBe(1);
     expect(report.outOfReach.gitEvalCases.sampleThreadIds).toStrictEqual(["t-1"]);
+  });
+
+  test("#1626 G3: an owner named with an actor is refused, not an actor request that drops the owner", async ({
+    app,
+  }) => {
+    const both = JSON.parse('{"ownerId":"u-1","actorId":"a-1"}') as EraseSelection;
+    for (const dryRun of [true, false])
+      await expect(app.eraseData(both, { dryRun })).rejects.toThrow("they are three selectors");
+    await expect(app.eraseData({ ownerId: "u-1" }, { anonymiseOrgId: true })).rejects.toThrow(
+      "name an actorId",
+    );
   });
 
   test("an owner nobody knows is a report of zeros, not an error", async ({ app, mockModel }) => {

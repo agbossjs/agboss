@@ -3,6 +3,7 @@
  * read only when it is a whole number from 0, an index order that is not 0 to n − 1 is refused whatever way it
  * is wrong, and each driver puts on the wire exactly what was asked and nothing else.
  */
+import { seconds } from "../../../src/units/index.js";
 import { describe, expect, it } from "vitest";
 import {
   EmbeddingsApiError,
@@ -13,11 +14,16 @@ import {
   tokenCountOf,
   vectorOf,
 } from "../../../src/models/embeddings/embedding-wire.js";
+import { GcpAuth } from "../../../src/cloud/auth-descriptors.js";
+import { secret } from "../../../src/environments/secret.js";
 import { EmbeddingsHandler } from "../../../src/models/embeddings/embeddings-handler.js";
 import type { ProviderConnection } from "../../../src/models/handler.js";
 import { InstantClock } from "../time.js";
 import { TOKEN_URL, json, present, scripted, token } from "./embeddings.fixture.js";
 import { serviceAccountJson } from "../gemini/gemini.fixture.js";
+
+/** Vertex AI with a service-account key, as `credentials` of the driver is. */
+const KEY_AUTH = GcpAuth.serviceAccount(secret("KEY"));
 
 const failureOf = async (work: Promise<unknown>): Promise<Error> => {
   const error = await work.then(
@@ -301,7 +307,7 @@ describe("#1519: the AI Studio and Vertex AI wires", () => {
       apiKey: serviceAccountJson(),
       baseUrl: "https://v.test/v1/projects/p/locations/l/publishers/google",
       parameters: { tokenUrl: TOKEN_URL },
-      clock: new InstantClock(),
+      clock: new InstantClock(seconds(10)),
     });
 
   it("Vertex AI: no task type unasked, autoTruncate off; one token exchange for two calls over one connection", async () => {
@@ -310,7 +316,7 @@ describe("#1519: the AI Studio and Vertex AI wires", () => {
         ? token()
         : json({ predictions: [{ embeddings: { values: [1], statistics: { token_count: 0 } } }] }),
     );
-    const vertex = new EmbeddingsHandler("vertex", {}, undefined);
+    const vertex = new EmbeddingsHandler("vertex", {}, undefined, KEY_AUTH);
     const connection = vertexConnection(stub.fetch);
     const first = await vertex.embed({ model: "text-embedding-005", texts: ["a"], connection });
     await vertex.embed({ model: "text-embedding-005", texts: ["a"], connection });
@@ -326,7 +332,7 @@ describe("#1519: the AI Studio and Vertex AI wires", () => {
   });
 
   it("Vertex AI: a prediction that is no object, or one with no statistics, is refused or estimated", async () => {
-    const vertex = new EmbeddingsHandler("vertex", {}, undefined);
+    const vertex = new EmbeddingsHandler("vertex", {}, undefined, KEY_AUTH);
     const estimated = await vertex.embed({
       model: "text-embedding-005",
       texts: ["abcd"],
@@ -354,7 +360,7 @@ describe("#1519: the AI Studio and Vertex AI wires", () => {
   });
 
   it("Vertex AI's capabilities read the service-account key: a malformed one fails", async () => {
-    const vertex = new EmbeddingsHandler("vertex", {}, undefined);
+    const vertex = new EmbeddingsHandler("vertex", {}, undefined, KEY_AUTH);
     await expect(
       Promise.resolve().then(() =>
         vertex.capabilities("m", connectionOf(fetch, { apiKey: "not a key" })),

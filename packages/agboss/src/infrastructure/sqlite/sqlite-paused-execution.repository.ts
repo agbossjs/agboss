@@ -1,5 +1,5 @@
 import { scrubbingOn } from "./sqlite-scrub.js";
-import { erasingOn } from "./sqlite-erase-by-map.js";
+import { erasingOn, probingOn } from "./sqlite-erase-by-map.js";
 import type { DataMap } from "../data-map.js";
 import { anonymisingPauses, bindingKeyring, openingPauses } from "./sqlite-actor-stores.js";
 import { PAUSED_EXECUTION_DATA_MAP } from "../store-data-maps.js";
@@ -9,13 +9,8 @@ import { Clock } from "../clock.js";
 import type { PausedExecutionRepository } from "../paused-execution.repository.js";
 import type { PausePollRepository } from "../pause-poll.repository.js";
 import { SqlitePollDelegates } from "./sqlite-poll-delegates.js";
-import type {
-  PauseNoticeClaim,
-  PauseNoticeCounts,
-  PausePage,
-  PauseScanAfter,
-  SetAsideMailbox,
-} from "../pause-notices.js";
+import type { PauseNoticeClaim, PauseNoticeCounts, PausePage } from "../pause-notices.js";
+import type { PauseScanAfter, SetAsideMailbox } from "../pause-notices.js";
 import type { PauseRecord } from "../pause-record.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
 import { SqlitePauseStore } from "./sqlite-pause-store.js";
@@ -45,7 +40,8 @@ export class SqlitePausedExecutionRepository extends SqlitePollDelegates {
     this.#store = new SqlitePauseStore(connection, clock);
   }
 
-  protected get polls(): PausePollRepository {
+  protected get polls(): PausePollRepository &
+    Required<Pick<PausedExecutionRepository, "countDueActions">> {
     return this.#store;
   }
 
@@ -87,10 +83,15 @@ export class SqlitePausedExecutionRepository extends SqlitePollDelegates {
     return this.#store.markSentByTenantIdAndPauseId(...args);
   }
 
+  /** `isForWorkers` (#1614) tells nobody here: the store has no `watchAnswered`, the workers' sweep continues the tree. */
   resolveByTenantIdAndPauseId(
-    ...args: Parameters<PausedExecutionRepository["resolveByTenantIdAndPauseId"]>
+    ...[tenantId, pauseId, answer, at, recipients, seen]: Parameters<
+      PausedExecutionRepository["resolveByTenantIdAndPauseId"]
+    >
   ): Promise<PauseRecord | undefined> {
-    return this.#store.resolveByTenantIdAndPauseId(...args);
+    return this.#store.resolveByTenantIdAndPauseId(
+      ...([tenantId, pauseId, answer, at, recipients, seen] as const),
+    );
   }
 
   decideByTenantIdAndPauseId(
@@ -246,6 +247,8 @@ export class SqlitePausedExecutionRepository extends SqlitePollDelegates {
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
   readonly eraseData = erasingOn(() => this.connection, PAUSED_EXECUTION_DATA_MAP);
+  /** Whether the file still holds data of an ended tree (#1689): its data map's keys, one read. */
+  readonly holdsDataOf = probingOn(() => this.connection, PAUSED_EXECUTION_DATA_MAP);
 
   /** Clears the file's write-ahead log of what an erasure overwrote (#1471 AC7). */
   readonly scrubStorage = scrubbingOn(() => this.connection);

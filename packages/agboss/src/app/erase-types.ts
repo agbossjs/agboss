@@ -55,8 +55,9 @@ export interface EraseOptions {
   /** Reports what the scope reaches and changes nothing (no job, no block). */
   readonly dryRun?: boolean | undefined;
   /**
-   * Go on when an undo has not drained within `undoDrainTimeout`: those trees are erased with their undo
-   * unfinished, and the report lists them. Default: fail closed, the stuck trees returned and nothing erased.
+   * Go on when an undo has not drained within `undoDrainTimeout`, or a tree could not be cancelled or read by then: those trees are
+   * erased with their undo unfinished, and the report lists them. Default: fail closed, the stuck trees returned (a failed
+   * one named by `erasure.trees-failed`) and nothing erased.
    */
   readonly abandonUndo?: boolean | undefined;
   /** How long live trees may take to cancel and undo (default 30 s). */
@@ -131,7 +132,8 @@ export interface EraseReport {
     readonly actorPseudonym?: string | undefined;
   };
   /**
-   * The execution trees in scope, how many were cancelled live, and — for an owner or a thread — how many trees of
+   * The execution trees in scope; how many of them the request cancelled: every one that had begun and was not erased
+   * before, whether it still ran or was over (a cancel changes nothing of a tree that is over); and — for an owner or a thread — how many trees of
    * the tenant no key and no record ties to the selector (`notSelected`, kept: only a tenant erasure reaches them).
    */
   readonly trees: {
@@ -144,7 +146,10 @@ export interface EraseReport {
   readonly kept: readonly KeptReport[];
   /** Status `completed-with-residue`: the files whose write-ahead log still may hold erased bytes. */
   readonly residue?: readonly string[] | undefined;
-  /** Roots whose undo was abandoned (`abandonUndo`), or — status `blocked-by-undo` — that have not drained. */
+  /**
+   * Roots whose undo was abandoned (`abandonUndo`), or — a request not finished — that keep it from going on: their undo
+   * has not drained, or they could not be cancelled, read or marked erased.
+   */
   readonly unfinishedUndo: readonly string[];
   /** Said when an owner is erased: an actor's traces in other owners' executions are another selector's. */
   readonly notices: readonly string[];

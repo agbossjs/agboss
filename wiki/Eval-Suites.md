@@ -787,11 +787,22 @@ the live history, read-only) and replays each kept execution on an instance of t
   in order by `(boundary, name, canonical input)` — an `@Action`'s by the fields it read, the root's and every child's at any
   depth, a void action's and a failed one's too (#1586; a record 0.1.3 kept has no such calls: its root's actions are read
   from its `scope` by name alone, a child's are a miss) — and so is each call of an `@A2AAgent` (`execute`, `send`, `reply`,
-  `getTask`, `cancel`, `agentCard`, named `<agent>.<operation>`; a file download never leaves the process); a
+  `getTask`, `cancel`, `agentCard`, named `<agent>.<operation>`, in the conversation (`contextId`) it named; a file download
+  never leaves the process); a
   channel's delivery never leaves it (a channel awaits a reply; each pause takes the kept decision of its target). The business
   clock is pinned at the execution's `startedAt`, the thread's earlier finished turns of the export are written into its
   memory, and masked PII is replaced everywhere — input, contexts, thread, tool calls, retrievals, pauses — by the same
   deterministic surrogates (#885, the project's `eval/surrogate.salt` or its default; never the production key).
+- **A search is its whole question.** A kept search of a `@Rag` answers a candidate's only when both have the same query,
+  `topK` (as resolved), scope and filter (`RagCallRecord.search`). A filter and the id of a `RagScope.Custom` source are kept
+  as a digest under the application's `piiSecret`, bound to the tenant and the `@Rag`, and the candidate's are digested the same
+  way: the order of a filter's keys says nothing, a date is not its text. A candidate whose `@Rag` has another `topK` or
+  scope is `diverged-boundary`: the replay has no passages for a search production did not make. So is a search that cannot be
+  compared — one of a record 0.1.3 kept, which does not say what it asked; one with a filter or a custom id under another
+  `piiSecret` (a rotated one included: replay the records before the rotation) or none; a filter that holds a function, a `Map`
+  or a DTO field with `sensitive: PiiAction.mask()`; and a filter or custom id made of a value the record keeps masked, for
+  the candidate has its surrogate. A search inside a tool is not repeated: the tool's kept answer is served whole. What a
+  hybrid `@Rag` kept is its fused list, given to both of its arms.
 - **Masked fields and files (#1683).** A call is looked up in the domain the history stores it in: the kept call's input
   (surrogated on its own: `syn-author-2`) and the candidate's live one (`syn-author-1`) both go through the boundary DTO's
   `sensitive` fields under one deterministic key of the replay, then the observability masks' text — so a hashless

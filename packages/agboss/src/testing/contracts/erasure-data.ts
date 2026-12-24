@@ -2,6 +2,7 @@ import type { BaseCheckpointSaver } from "../../langchain-adapter/checkpoints.js
 import type { ChildExecutionQueueRepository } from "../../infrastructure/child-execution-queue.repository.js";
 import type { RootExecutionQueueRepository } from "../../infrastructure/root-execution-queue.repository.js";
 import type { ExecutionStreamRepository } from "../../infrastructure/execution-stream.repository.js";
+import type { ScheduleRepository } from "../../infrastructure/schedule.repository.js";
 import type { ExecutionHistoryRepository } from "../../infrastructure/execution-history.repository.js";
 import type { ExecutionLeaseRepository } from "../../infrastructure/execution-lease.repository.js";
 import type { ExecutionRecordRepository } from "../../infrastructure/execution-record.repository.js";
@@ -42,6 +43,7 @@ export interface ErasureStores {
   readonly childQueue?: ChildExecutionQueueRepository;
   readonly rootQueue?: RootExecutionQueueRepository;
   readonly executionStreams?: ExecutionStreamRepository;
+  readonly schedules?: ScheduleRepository;
   readonly fencedEffects?: FencedEffectRepository;
   readonly outboundCalls?: OutboundCallRepository;
 }

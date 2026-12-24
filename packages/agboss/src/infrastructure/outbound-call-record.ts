@@ -55,6 +55,11 @@ export interface OutboundCallRecord extends OutboundCallIntent {
   readonly result?: string;
   /** Why it failed, once `Failed`. */
   readonly failure?: OutboundCallFailure;
+  /**
+   * Set by a listing on a call whose sealed texts no key of the application opens (#1763): its `request`, `result` and
+   * failure text are a placeholder, everything else is the row's. Never stored; a read by key throws instead.
+   */
+  readonly unreadable?: true;
   /** The lease token of its last write. */
   readonly token: number;
   /** The execution whose lease made its last write (#508): whose lease tells whether its owner lives. */
@@ -89,6 +94,8 @@ export interface OutboundCallLease {
   readonly tenantId: string;
   readonly leaseExecutionId: string;
   readonly token: number;
+  /** The lease's holder when the caller names one (#1689): the lease at `token` of another holder is not this one. */
+  readonly holderInstanceId?: string | undefined;
 }
 
 /** An intent's state as a caller read it: what `markPending` compares before it moves it. */

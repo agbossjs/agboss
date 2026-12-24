@@ -148,12 +148,63 @@ describe("#1065: a pass and the answers it took", () => {
     expect(mocks.markTaken).toHaveBeenCalledExactlyOnceWith(
       (parts as { deps: unknown }).deps,
       resume,
+      false,
     );
     mocks.markTaken.mockClear();
 
     await drained(first(undefined));
 
     expect(mocks.markTaken).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["rests", paused, true],
+    ["is frozen from outside", frozen, false],
+    ["is held", { ...paused, isHeld: true }, false],
+  ])("a pass that %s says whether an answer may be left over", async (_what, result, rests) => {
+    const resume = resumeOf("p-1");
+    mocks.observedPass.mockResolvedValue(result);
+
+    await drained(first(resume));
+
+    expect(mocks.markTaken).toHaveBeenCalledExactlyOnceWith(
+      (parts as { deps: unknown }).deps,
+      resume,
+      rests,
+    );
+  });
+
+  it("a pass that moved none of its answers is not repeated: the tree is held, told once and parked", async () => {
+    const held = { status: ExecutionStatus.Paused, name: "held-output" };
+    mocks.observedPass.mockResolvedValue(paused);
+    mocks.markTaken.mockResolvedValue(true);
+
+    const output = await drained(first(resumeOf("p-1")));
+
+    expect(output).toEqual(held);
+    expect(mocks.observedPass).toHaveBeenCalledOnce();
+    expect(mocks.raisedHold).toHaveBeenCalledExactlyOnceWith(parts, STATE, "answer-not-taken");
+    expect(onExecutionPause).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ isHeld: true, holdReason: "raised-reason" }),
+    );
+  });
+
+  it("another answer recorded meanwhile is taken first, and a cancel at rest ends the tree: neither is held", async () => {
+    mocks.observedPass.mockResolvedValueOnce(paused).mockResolvedValueOnce(finished);
+    mocks.markTaken.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    mocks.restedPassOf.mockResolvedValueOnce({
+      reason: ResumeReason.Answered,
+      planned: { pass: "pass-2", resume: resumeOf("p-2") },
+    });
+    expect(await drained(first(resumeOf("p-1")))).toBe(finished);
+
+    const cancelled = { status: ExecutionStatus.Cancelled, name: "cancelled-at-rest" };
+    mocks.observedPass.mockResolvedValue(paused);
+    mocks.markTaken.mockResolvedValue(true);
+    mocks.endIfCancelledAtRest.mockResolvedValue(cancelled);
+    expect(await drained(first(resumeOf("p-1")))).toBe(cancelled);
+
+    expect(mocks.raisedHold).not.toHaveBeenCalled();
   });
 
   it("a rest a cancel ended is that cancel's output: nothing is parked or expired after it", async () => {

@@ -234,7 +234,7 @@ export function AnthropicDriver(options: AnthropicDriverOptions): ChatModelDrive
     // part of the provider's identity: another version or beta may behave as another upstream
     requestFields: { anthropicVersion, ...(betas.length === 0 ? {} : { betas: [...betas] }) },
     createHandler: () =>
-      new LazyProviderHandler(async () => {
+      new LazyProviderHandler("anthropic", async () => {
         const { AnthropicHandler } = await lazyLoad(import("./anthropic/anthropic-handler.js"));
         return new AnthropicHandler({ anthropicVersion, betas: [...betas] });
       }),

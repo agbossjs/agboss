@@ -1,8 +1,11 @@
 import { expect, vi, type TestAPI } from "vitest";
+import { ExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
 import { ExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
+import { Logger } from "../../src/infrastructure/logger.js";
 import { RootExecutionQueueRepository } from "../../src/infrastructure/root-execution-queue.repository.js";
 import { replyWith, type WorkflowFixtures } from "../../src/testing/index.js";
 import { seconds } from "../../src/units/index.js";
+import { collectedTreesOf } from "./support/collected-trees.js";
 import { Searcher, SearchStart, seen, ShortlistDto } from "./fixtures/run-input.workflow.js";
 
 /**
@@ -171,7 +174,7 @@ export function enqueueCommitPointCases(makeTest: () => TestAPI<WorkflowFixtures
   );
 
   makeTest()(
-    "A4: a row claimed during the thread's withdrawal and put back since is withdrawn by the cancel, and its record ends cancelled",
+    "A4: a row claimed at the cancel's first look and put back since is withdrawn by the cancel, and its record ends cancelled",
     async ({ apps }) => {
       const { ingress } = instancesOf({ apps });
       await ingress.ready();
@@ -179,10 +182,10 @@ export function enqueueCommitPointCases(makeTest: () => TestAPI<WorkflowFixtures
       const queue = ingress.resolve(RootExecutionQueueRepository);
       const claimed = await queue.claimNextQueued();
       expect(claimed).toMatchObject({ executionId: root.executionId, status: "running" });
-      const withdraw = queue.withdrawQueuedByThread.bind(queue);
-      // the claimer could not take it (a lease held, a payload it cannot open): it puts the row back right after the withdrawal
-      vi.spyOn(queue, "withdrawQueuedByThread").mockImplementationOnce(async (...args) => {
-        const rows = await withdraw(...args);
+      const look = queue.findOpenByThread.bind(queue);
+      // the claimer could not take it (a lease held, a payload it cannot open): it puts the row back right after the first look
+      vi.spyOn(queue, "findOpenByThread").mockImplementationOnce(async (...args) => {
+        const rows = await look(...args);
         await queue.requeueIfClaimed("default", root.executionId, claimed?.claimedAt ?? new Date());
         return rows;
       });
@@ -194,6 +197,67 @@ export function enqueueCommitPointCases(makeTest: () => TestAPI<WorkflowFixtures
       expect((await records.findByTenantIdAndRunId("default", root.executionId))?.status).toBe(
         "cancelled",
       );
+    },
+  );
+
+  makeTest()(
+    "#1689: a row whose tree was collected is claimed once and ends: no worker could ever run it",
+    async ({ apps, clock }) => {
+      const { ingress, worker } = instancesOf({ apps });
+      await ingress.ready();
+      const root = await ingress.enqueue(SearchStart, INPUT as never);
+      const leases = ingress.resolve(ExecutionLeaseRepository);
+      const lease = await leases.acquire("default", root.executionId, seconds(30));
+      if (lease === undefined) throw new Error("the lease is free");
+      await leases.release(lease);
+      expect(await collectedTreesOf(ingress)).toEqual([root.executionId]);
+      const queue = ingress.resolve(RootExecutionQueueRepository);
+      const claims = vi.spyOn(
+        Object.getPrototypeOf(queue) as RootExecutionQueueRepository,
+        "claimNextQueued",
+      );
+
+      const log = vi.spyOn(Object.getPrototypeOf(ingress.resolve(Logger)) as Logger, "write");
+
+      await worker.ready();
+      await clock.advance(seconds(31));
+
+      await poll(
+        async () => (await queue.findByTenantIdAndExecutionId("default", root.executionId))?.status,
+      ).toBe("failed");
+      await clock.advance(seconds(61));
+      const told = log.mock.calls.filter(([{ code }]) => code === "root-queue.ended-unrun");
+      expect(told).toMatchObject([
+        [
+          {
+            executionId: root.executionId,
+            message: expect.stringContaining(
+              "its tree is erased, or ended and collected",
+            ) as string,
+          },
+        ],
+      ]);
+      const ofRoot = claims.mock.settledResults.filter(
+        ({ value }) =>
+          (value as { readonly executionId?: string } | undefined)?.executionId ===
+          root.executionId,
+      );
+      expect(ofRoot).toHaveLength(1);
+      expect(seen.actions).toHaveLength(0);
+    },
+  );
+
+  makeTest()(
+    "#1689: the id of an enqueue refused before the queue's row is closed: the sweep collects its tree",
+    async ({ apps }) => {
+      const { ingress } = instancesOf({ apps });
+      await ingress.ready();
+      const records = ingress.resolve(ExecutionRecordRepository);
+      vi.spyOn(records, "createThread").mockRejectedValueOnce(new Error("the store blinked"));
+
+      await expect(ingress.enqueue(SearchStart, INPUT as never)).rejects.toThrow("blinked");
+
+      expect(await collectedTreesOf(ingress)).toHaveLength(1);
     },
   );
 }

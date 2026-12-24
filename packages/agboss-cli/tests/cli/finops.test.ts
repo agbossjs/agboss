@@ -35,6 +35,11 @@ describe("CLI cost output", () => {
     ]);
 
     expect(costTrace(api)[0]).toMatch(/api-priced$/);
+
+    const estimated = CostReport.fromUsage([
+      { ...usageRecord("router:main", 0.00002), costSource: CostSource.Estimated },
+    ]);
+    expect(costTrace(estimated)[0]).toMatch(/estimated: \d+ in \/ \d+ out$/);
   });
 
   it("prints one line per call in order", () => {

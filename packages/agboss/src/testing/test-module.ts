@@ -126,6 +126,7 @@ const APPLICATION_KEYS = [
   "budgets",
   "observers",
   "healthChecks",
+  "schedules",
   "modelProvider",
   "retention",
   "tenantContext",

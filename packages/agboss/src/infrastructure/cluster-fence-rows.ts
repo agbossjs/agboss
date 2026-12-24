@@ -9,6 +9,7 @@ import type { Milliseconds } from "../units/index.js";
 import { dataMapOf, type DataMap } from "./data-map.js";
 import type { ExecutionIdStore } from "./execution-id-store.js";
 import { ExecutionLeaseRepository } from "./execution-lease.repository.js";
+import { demandReadsOf } from "./lease-demand-delegates.js";
 
 /**
  * What `ClusterExecutionLeaseRepository` hands to the database's lease store as it is (#1321e, D6): the
@@ -19,6 +20,7 @@ import { ExecutionLeaseRepository } from "./execution-lease.repository.js";
 export abstract class ClusterFenceRows extends ExecutionLeaseRepository {
   constructor(protected readonly database: ExecutionIdStore) {
     super();
+    Object.assign(this, demandReadsOf(database));
   }
 
   /**
@@ -42,6 +44,9 @@ export abstract class ClusterFenceRows extends ExecutionLeaseRepository {
     this.database.claimSteer(t, s, k);
 
   readonly clearSteer: ExecutionIdStore["clearSteer"] = (t, s) => this.database.clearSteer(t, s);
+
+  /** The database's word: the marks an erasure sets are its rows, and the cluster's store collects none. */
+  readonly treeGoneOf: ExecutionIdStore["treeGoneOf"] = (e) => this.database.treeGoneOf(e);
 
   openErasure(request: ErasureOpen): Promise<ErasureJob> {
     return this.database.openErasure(request);

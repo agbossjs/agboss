@@ -244,8 +244,12 @@ const sourceOf = (file: string): string => readFileSync(join(SRC, file), "utf8")
 const OUTSIDE_THE_GATE: Readonly<Record<string, string>> = {
   "core/actors/sqlite-actors.ts":
     "the actor index and rewrites of the file a store's own gated operation runs on (#1471): the statements of its writes, no operation of their own",
+  "infrastructure/in-memory-demand-records.ts":
+    "SELECTs of one root's record over the in-memory records' own turn store (`:memory:`), inside its onDatabase (#786): no file, no other connection",
   "infrastructure/live-lease.ts":
     "a helper taking the database; its caller is a gated outbound-call store operation",
+  "infrastructure/turn-store-erase.ts":
+    "one SELECT over the in-memory records' own turn store (`:memory:`), inside its onDatabase (#1689): no file, no other connection",
   "rag/sqlite-fts-fingerprint.ts":
     "one read-only SELECT over the RAG index's own file (see sqlite-fts-schema), never a write",
   "rag/sqlite-fts-open.ts":
@@ -258,10 +262,13 @@ const OUTSIDE_THE_GATE: Readonly<Record<string, string>> = {
     "a test's own in-memory index (`:memory:`, #996): no file, no other connection, so no lock to wait on",
   "storage/sqlite-schema-report.ts":
     "a read-only look at a file's stamp and leases over its own DatabaseSync (`agboss db status`, #1624): never the application's connection, never a write",
+  "storage/sqlite-schema-standing.ts":
+    "reads a file's stamp over the read-only DatabaseSync of `sqlite-schema-report.ts` (#1617): the standing of a schema, never the application's connection, never a write",
   "turns/builds-executions.ts": "the turns store's own file (see turns/sqlite-store)",
   "turns/builds-snapshots.ts": "the turns store's own file (see turns/sqlite-store)",
   "turns/builds-forget.ts": "the turns store's own file (see turns/sqlite-store)",
   "turns/builds-rows.ts": "the turns store's own file (see turns/sqlite-store)",
+  "turns/builds-stamp.ts": "the turns store's own file (see turns/sqlite-store)",
   "turns/builds.ts": "the turns store's own file (see turns/sqlite-store)",
   "turns/idle-threads.ts": "the turns store's own file (see turns/sqlite-store)",
   "turns/prune-turns.ts": "the turns store's own file (see turns/sqlite-store)",
@@ -274,6 +281,8 @@ const OUTSIDE_THE_GATE: Readonly<Record<string, string>> = {
   "turns/status-log.ts": "the turns store's own file (see turns/sqlite-store)",
   "turns/summaries.ts": "the turns store's own file (see turns/sqlite-store)",
   "turns/threads.ts": "the turns store's own file (see turns/sqlite-store)",
+  "turns/write-transaction.ts":
+    "one write transaction for the turns store's own file (see turns/sqlite-store)",
   "turns/writes.ts": "the turns store's own file (see turns/sqlite-store)",
 };
 
@@ -352,6 +361,12 @@ const THE_GATE = new Set(
   ].map((name) => `infrastructure/sqlite/${name}`),
 );
 
+/** Files of `infrastructure/sqlite` whose statements run on a database of their own, never on the application's connection. */
+const A_DATABASE_OF_ITS_OWN: Readonly<Record<string, string>> = {
+  "infrastructure/sqlite/sqlite-lease-wait.ts":
+    "opens the file for itself with openSqliteDatabase before the application's connection exists and closes it (#1617): reads only, between two looks nothing is held",
+};
+
 describe("#1317: no statement of a SQLite operation runs after an await outside connection.serve", () => {
   const files = sourcesUnder(SRC);
 
@@ -359,7 +374,9 @@ describe("#1317: no statement of a SQLite operation runs after an await outside 
     // the turn store runs on the application's connection too (sharedTurnStore), as does live-lease
     const scanned = files.filter(
       (file) =>
-        (file.startsWith("infrastructure/sqlite/") && !THE_GATE.has(file)) ||
+        (file.startsWith("infrastructure/sqlite/") &&
+          !THE_GATE.has(file) &&
+          !(file in A_DATABASE_OF_ITS_OWN)) ||
         file.startsWith("turns/") ||
         file === "infrastructure/live-lease.ts",
     );
@@ -369,6 +386,14 @@ describe("#1317: no statement of a SQLite operation runs after an await outside 
 
     expect(scanned.length).toBeGreaterThan(40);
     expect(unserved).toEqual([]);
+  });
+
+  it("a file excused for a database of its own opens it and never names the application's connection", () => {
+    for (const file of Object.keys(A_DATABASE_OF_ITS_OWN)) {
+      expect(sourceOf(file)).toMatch(/\bopenSqliteDatabase\(/);
+      expect(sourceOf(file)).not.toMatch(/\bconnection\b|\bSqliteConnection\b/);
+      expect(unservedStatementsOf(sourceOf(file))).not.toEqual([]);
+    }
   });
 
   it("the scan bites: the shapes the bug hunt found are each reported", () => {

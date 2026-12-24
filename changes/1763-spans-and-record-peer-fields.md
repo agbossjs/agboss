@@ -1,0 +1,6 @@
+---
+section: Security
+issue: 1763
+---
+
+**A `sensitive` field is hidden in OpenTelemetry spans, in `result.record` and in a step's log entries, as in the history** (#1763). These went through the PII policies only, so a value no pattern finds left the process in clear. Every field named like a `sensitive` one of the workflow or of a child it launches is now its placeholder in a span's input, output and metadata and in the attributes of a `StepLogger` or `Logger` entry written in a step; in `result.record` and the history the arguments and answers of tool calls are hidden too. A value the execution holds in such a field is hidden wherever another text quotes it: an error's text in a span, in `lastError`, `steps`, `actionCalls` and `compensations`, a log entry, the framework's own lines about a failed recovery or a late undo. A child's values are hidden in the errors its parent keeps. An error in a span keeps its text, masked this way; where it cannot be masked it is told by its class and the code its class declares, `CardRefused (card.refused)`. `result.output` and `result.toolCalls` are unchanged. The same value in another spelling is found by a PII policy only. To upgrade: read a sensitive value from `result.output` or `result.toolCalls`, not from `result.record`. No migration.

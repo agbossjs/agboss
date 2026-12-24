@@ -9,6 +9,8 @@ import type {
   ChannelOverlay,
   McpServerOverlay,
 } from "../config/overlay-types.js";
+import type { ScheduleMeta } from "../schedules/schedule.decorator.js";
+import { withScheduleOverlay, type ScheduleOverlay } from "../schedules/schedule-overlay.js";
 import type { ChildPlacement } from "../flow/child-placement.js";
 import {
   declaredExecutionLimitsOf,
@@ -38,6 +40,7 @@ export interface OptionShelves {
   readonly a2aEndpoints?: Readonly<Record<string, A2AEndpointOverlay>> | undefined;
   readonly a2aAgents?: Readonly<Record<string, A2AAgentOverlay>> | undefined;
   readonly mcpServers?: Readonly<Record<string, McpServerOverlay>> | undefined;
+  readonly schedules?: Readonly<Record<string, ScheduleOverlay>> | undefined;
 }
 
 /** What `@McpServer` records of a class: its name, its connection and its declared tools. */
@@ -143,6 +146,14 @@ export class ComponentOptions {
           ...component.meta,
           config: { ...component.meta.config, ...overlay } as McpServerMeta["config"],
         };
+  }
+
+  /** A `@Schedule` class's options with its shelf's overlay on top; `undefined` for a class that is none. */
+  scheduleMetaOf(schedule: Class): ScheduleMeta | undefined {
+    const component = componentOf(schedule);
+    return component?.kind === "schedule"
+      ? withScheduleOverlay(component.meta, this.#shelves.schedules?.[component.meta.name])
+      : undefined;
   }
 
   /** The limits of a chain of policies, the outermost first, every overlay applied. */

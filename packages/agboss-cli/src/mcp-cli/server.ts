@@ -115,6 +115,9 @@ async function callTool(
 /** A fresh copy of the trusted environment; for a restricted command (a read-only server) the cassette mode is replay and no target is set. */
 function callEnv(trusted: NodeJS.ProcessEnv, entry: ToolEntry): NodeJS.ProcessEnv {
   const env = { ...trusted };
+  // a call never reaches a control plane by the server's environment: where a command goes is no tool's business
+  delete env.AGBOSS_REMOTE_URL;
+  delete env.AGBOSS_REMOTE_TOKEN;
   if (!entry.restricted) return env;
   env.AGBOSS_VCR_MODE = READ_ONLY_VCR;
   delete env.AGBOSS_VCR_TARGETS;

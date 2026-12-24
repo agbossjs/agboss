@@ -67,6 +67,11 @@ export interface Turn {
 
 export type NewTurn = Omit<Turn, "id" | "createdAt">;
 
+/** Who a caller expects a thread to belong to: the owner its write was made for, `undefined` for none. */
+export interface ExpectedThread {
+  readonly ownerId: string | undefined;
+}
+
 /** A memory note of consecutive turns of a thread (compaction). Never re-compacted. */
 export interface Summary {
   readonly id: string;
@@ -84,7 +89,14 @@ export interface Summary {
   readonly createdAt: string;
 }
 
-export type NewSummary = Omit<Summary, "id" | "createdAt">;
+export interface NewSummary extends Omit<Summary, "id" | "createdAt"> {
+  /**
+   * The root execution that wrote it, before its first step: the store refuses the write with `ExecutionError.Erased` once
+   * that tree's fence is erased, in the insert's own transaction, as `NewThread.rootExecutionId` says. Not stored. None: no
+   * tree is checked.
+   */
+  readonly rootExecutionId?: string | undefined;
+}
 
 /**
  * Conversation memory: which turns are not yet summarised, and the summaries. A thread is named by
@@ -198,7 +210,16 @@ export interface TurnStore extends MemoryStore, BuildStore {
     tenantId: string,
     threadId: string,
   ) => Promise<{ readonly owner: string | undefined; readonly isSwept?: true } | undefined>;
-  readonly append: (turn: NewTurn, context?: StatusContext) => Promise<Turn>;
+  /**
+   * Appends a record. With `expected` (review 0.1.4, C3) the thread's workflow and owner are compared with the Turn's workflow and
+   * `expected.ownerId` (`undefined`: none) in the very write that keeps the record: another owner's thread is
+   * `ExecutionError.ThreadOwnerMismatch`, one that is gone, swept or of another workflow `ExecutionError.UnknownThread` — nothing written.
+   */
+  readonly append: (
+    turn: NewTurn,
+    context?: StatusContext,
+    expected?: ExpectedThread,
+  ) => Promise<Turn>;
   /**
    * Appends the Turn only while its run (`turn.runId`, in its tenant) has none yet — one atomic step (#1614, ADR-0045): of an
    * ingress that queued a root and the worker that claimed it, whoever comes second finds the first's record and writes
@@ -265,7 +286,9 @@ export interface TurnStore extends MemoryStore, BuildStore {
   ) => Promise<number>;
   /**
    * Removes the ended Turns (`answered`, `failed`, `cancelled`, `stopped`, `guarded`) older than the newest
-   * `keepLatest` of an active thread (#1661), never one that is `running`, `paused` or `queued`, and never one
+   * `keepLatest` of an active thread (#1661). `keepLatest` counts the Turns a memory reads (`answered` or `written`,
+   * with a reply) — a burst of failed runs never pushes them out; any other Turn is kept for the newest `keepLatest`
+   * of its own kind and goes with the Turns older than the window, never one that is `running`, `paused` or `queued`, and never one
    * a compaction of `compactions` (memory names) has not summarised yet, and never one of a run `isPinned` answers
    * `true` for (asked before the removal; a Turn that ended is final, so the answer cannot go stale the other way).
    * The number removed.

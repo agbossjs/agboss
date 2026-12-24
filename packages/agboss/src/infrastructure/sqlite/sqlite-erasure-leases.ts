@@ -16,6 +16,9 @@ import type { ExecutionTree } from "../execution-tree.repository.js";
 import type { EndedTree } from "../execution-audit-log.repository.js";
 import { lazyLoad } from "../clock.js";
 import type { EndedTreeCursor } from "./sqlite-ended-tree-gc.js";
+import type { FenceGcCursor } from "./sqlite-fence-gc.js";
+import type { IsSweepOver } from "../expiry.js";
+import type { HoldsDataOfEach } from "../tree-data-probe.js";
 import { sqliteImplementation } from "./sqlite-connection.js";
 import { SqliteHoldLeases } from "./sqlite-hold-leases.js";
 import { actorRewriteById } from "./sqlite-erasure-actors.js";
@@ -28,7 +31,10 @@ import {
   savedJobState,
   unfinishedJobs,
 } from "./sqlite-erasure.js";
-import { markedErased, scopedTrees } from "./sqlite-erasure-trees.js";
+import type { ClaimedExecution, TreeGone } from "../tree-gone.js";
+import { markedErased, scopedTrees, treeGoneIn } from "./sqlite-erasure-trees.js";
+import { forgetErasureRefusals, forgetTreeRefusals } from "./sqlite-wake-refusals.js";
+import { unfinishedErasuresOf } from "./sqlite-wake-demand.js";
 
 /**
  * The erasure state of the SQLite lease store (#1471, ADR-0037): jobs, blocks, the trees of a scope
@@ -36,15 +42,42 @@ import { markedErased, scopedTrees } from "./sqlite-erasure-trees.js";
  */
 export abstract class SqliteErasureLeases extends SqliteHoldLeases {
   readonly #endedCursor: EndedTreeCursor = {};
+  readonly #fenceCursor: FenceGcCursor = {};
 
   override deleteEndedTreeMetadataBefore(
     cutoff: Date,
     limit: number,
     isEnded: EndedTree,
+    isOver?: IsSweepOver,
   ): Promise<readonly ExecutionTree[]> {
     // the loaded function serves each of its groups of statements itself (`connection.serve`)
     return lazyLoad(import("./sqlite-ended-tree-gc.js")).then(({ deleteEndedTrees }) =>
-      deleteEndedTrees(this.connection, { cutoff, limit, isEnded, cursor: this.#endedCursor }),
+      deleteEndedTrees(this.connection, {
+        cutoff,
+        limit,
+        isEnded,
+        isOver,
+        cursor: this.#endedCursor,
+      }),
+    );
+  }
+
+  /** The GC of ended trees' fence rows on the file (#1689, `sqlite-fence-gc.ts`), going on where the last look stopped. */
+  override deleteCollectableFencesBefore(
+    cutoff: Date,
+    limit: number,
+    holdsData: HoldsDataOfEach,
+    isOver?: IsSweepOver,
+  ): Promise<readonly ExecutionTree[]> {
+    return lazyLoad(import("./sqlite-fence-gc.js")).then(({ deleteCollectableFences }) =>
+      deleteCollectableFences(this.connection, {
+        cutoff,
+        now: () => this.clock.now(),
+        limit,
+        holdsData,
+        isOver,
+        cursor: this.#fenceCursor,
+      }),
     );
   }
 
@@ -64,6 +97,12 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
 
   erasureJobOf(jobId: string): Promise<ErasureJob | undefined> {
     return Promise.resolve(erasureJobById(this.connection.database, jobId));
+  }
+
+  override countUnfinishedErasures(): Promise<number> {
+    return Promise.resolve(
+      unfinishedErasuresOf(this.connection.database, this.clock.now().getTime()),
+    );
   }
 
   unfinishedErasures(limit: number): Promise<readonly ErasureJob[]> {
@@ -94,13 +133,21 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
 
   finishErasure(job: ErasureJob, report: string): Promise<boolean> {
     return Promise.resolve(
-      this.connection.transaction(() => finishedJob(this.connection.database, job, report)),
+      this.connection.transaction(() => {
+        const isFinished = finishedJob(this.connection.database, job, report);
+        if (isFinished) forgetErasureRefusals(this.connection.database, job.jobId);
+        return isFinished;
+      }),
     );
   }
 
   cancelErasure(jobId: string): Promise<ErasureCancelOutcome> {
     return Promise.resolve(
-      this.connection.transaction(() => cancelledErasure(this.connection.database, jobId)),
+      this.connection.transaction(() => {
+        const outcome = cancelledErasure(this.connection.database, jobId);
+        forgetErasureRefusals(this.connection.database, jobId);
+        return outcome;
+      }),
     );
   }
 
@@ -114,8 +161,26 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
   markErased(tree: ExecutionTree & Pick<TreeKeys, "ownerId" | "threadId">): Promise<boolean> {
     const now = this.clock.now().getTime();
     return Promise.resolve(
-      this.connection.transaction(() => markedErased(this.connection.database, tree, now)),
+      this.connection.transaction(() => {
+        forgetTreeRefusals(this.connection.database, tree);
+        return markedErased(this.connection.database, tree, now);
+      }),
     );
+  }
+
+  /** An id nothing ran under (#1689, `sqlite-unused-id.ts`): served again after the await, like every statement behind one. */
+  override async closeUnusedExecutionId(execution: ClaimedExecution): Promise<void> {
+    const { closedUnused } = await lazyLoad(import("./sqlite-unused-id.js"));
+    const now = this.clock.now().getTime();
+    await this.connection.serve(() => {
+      this.connection.transaction(() => {
+        closedUnused(this.connection.database, execution, now);
+      });
+    });
+  }
+
+  treeGoneOf(execution: ClaimedExecution): Promise<TreeGone | undefined> {
+    return this.connection.serve(() => treeGoneIn(this.connection.database, execution));
   }
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */

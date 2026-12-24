@@ -108,9 +108,13 @@ describe("#928 AC1 guard: every method of every bounded contract is bounded", ()
       "compactPayloadsBefore",
       "deleteByMadeAtBefore",
       "deleteByResolvedAtBefore",
+      // #1689: the GC of ended trees' fence rows, a sweep like the others
+      "deleteCollectableFencesBefore",
       "deleteEndedTreeMetadataBefore",
       "deleteExpired",
       "deleteExpiredBefore",
+      // #1615: the retention of the schedules' fires
+      "deleteFiresBefore",
     ]);
     expect([...found].every((name) => MAINTENANCE_METHODS.test(name))).toBe(true);
   });

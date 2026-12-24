@@ -1,4 +1,5 @@
 import type { BuildCommands } from "./build-types.js";
+import type { ClusterDemandRead } from "./cluster-demand-read.js";
 import type { EnqueueCommands } from "./enqueue-types.js";
 import type { EraseCommands } from "./erase-types.js";
 import type { HoldCommands } from "./hold-types.js";
@@ -10,5 +11,6 @@ export interface AppCommands<TApp>
     HoldCommands<TApp>,
     EraseCommands,
     BuildCommands,
+    ClusterDemandRead,
     OperatorCommands<TApp>,
     EnqueueCommands<TApp> {}

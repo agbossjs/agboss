@@ -1,5 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
+import { isFenceCollected } from "./sqlite-erasure-trees.js";
 import { z } from "zod";
+import { checkedInterruptMode } from "../../app/interrupt-mode.js";
 import { InterruptMode } from "../../app/interrupt-types.js";
 import type { SqliteConnection } from "./sqlite-connection.js";
 import { refusedIfErased } from "./sqlite-erasure-late.js";
@@ -43,6 +45,8 @@ export function markedStopRequested(
 ): void {
   // an erased tree takes no mark and no history row (#1604)
   refusedIfErased(database, tree, "requestStop");
+  // #1689 review: a collected tree is over and holds nothing: no fence row is written for it again
+  if (isFenceCollected(database, tree)) return;
   const before = stopModeOf(database, tree);
   const isEscalated = before === InterruptMode.AfterStep && stop.mode === InterruptMode.Immediate;
   if (before !== undefined && !isEscalated) return;
@@ -101,6 +105,7 @@ export function stopRequestedOn(
     readonly transition?: NewStatusTransition | undefined;
   },
 ): void {
+  checkedInterruptMode("requestStop", stop.mode);
   connection.transaction(() => {
     markedStopRequested(connection.database, tree, {
       mode: stop.mode,

@@ -1,9 +1,13 @@
 import { type Callbacks, ensureConfig } from "../langchain-adapter/runnables.js";
 import { currentFrame } from "../flow/context/frame.js";
+import { operationOfCaller, withOperation } from "../models/calls/operation-scope.js";
 import { ChunkCounter, withChunkCounter } from "../graph/agent-loop/chunk-counter.js";
 import type { ResolvedModelSettings } from "../config/types.js";
+import { originalErrorOf } from "../models/transport/failed-call.js";
 import { earlierUsageRecordsOf, partialUsageRecordsOf } from "./partial-usage.js";
-import type { UsageRecord } from "./usage.js";
+import { ConfigError } from "../core/error-families/config-errors.js";
+import { reportToFrame } from "./report-to-frame.js";
+import { recordUsage, unpricedUsageOf, type UsageCarrier, type UsageRecord } from "./usage.js";
 
 /**
  * A model call of a component that is not the agent loop — a judge, a router, an arbiter, a guardrail,
@@ -25,11 +29,23 @@ export interface ChargedSpec {
   readonly sink: (records: readonly UsageRecord[]) => void;
 }
 
-/** The records go to the current execution's frame (accounted like a tool's reported cost). */
-export const reportToFrame = (records: readonly UsageRecord[]): void => {
-  const report = currentFrame()?.services.reportUsage;
-  records.forEach((record) => report?.(record));
-};
+export { reportToFrame } from "./report-to-frame.js";
+
+/**
+ * The record of an answered call. One that cannot be priced (`ConfigError.ModelCost`) fails the call as it did, but its
+ * provider billed it: its tokens go to the sink, unpriced, so a token budget counts them (review 0.1.4 L4).
+ */
+export function answeredUsageOf(
+  { caller, settings, sink }: Pick<ChargedSpec, "caller" | "settings" | "sink">,
+  response: UsageCarrier,
+): UsageRecord {
+  try {
+    return recordUsage(caller, settings, response);
+  } catch (error) {
+    if (error instanceof ConfigError.ModelCost) sink([unpricedUsageOf(caller, settings, response)]);
+    throw error;
+  }
+}
 
 /**
  * Where a call's extra spend goes: the current frame's report when it has one, else — outside a step
@@ -65,7 +81,10 @@ export async function chargedCall<T extends { readonly response_metadata?: unkno
   try {
     // the call keeps the callbacks it would have inherited (the trace, the stream), the counter beside them
     const inherited = callbacks ?? ensureConfig().callbacks;
-    const answer = await call(withChunkCounter(inherited, counter));
+    // what the call is for is its caller's: a judge, a reranker, a compaction are not the agent's own call (#1691)
+    const answer = await withOperation(operationOfCaller(spec.caller), () =>
+      call(withChunkCounter(inherited, counter)),
+    );
     // a metadata that is no record carries no mark: `fallbackMarkOf` reads it as none
     const metadata = answer.response_metadata as Readonly<Record<string, unknown>> | undefined;
     const earlier = earlierUsageRecordsOf(spec.caller, spec.settings, metadata, chars);
@@ -77,14 +96,6 @@ export async function chargedCall<T extends { readonly response_metadata?: unkno
       answerChars: counter.chars,
     });
     if (spent.length > 0) spec.sink(spent);
-    throw error;
+    throw originalErrorOf(error);
   }
 }
-
-/** `chargedCall` for a component whose extra spend is reported to the step it runs in. */
-export const reportedCall = <T extends { readonly response_metadata?: unknown }>(
-  caller: string,
-  settings: ChargedSpec["settings"],
-  sent: unknown,
-  call: (callbacks: Callbacks) => Promise<T>,
-): Promise<T> => chargedCall({ caller, settings, sent, sink: reportToFrame }, call);

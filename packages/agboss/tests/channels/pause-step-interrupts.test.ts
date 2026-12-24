@@ -1,8 +1,11 @@
 /**
  * #1571 (re-review LOW 3): a step that asks two pauses in one pass, inside a real LangGraph graph. The first is
  * answered and taken without an interrupt; the resume that answered it names it, so the second waits at the step's
- * next interrupt, under an id of its own, and its own answer then ends the step. A resume whose value names no spent
- * pause of the step — an unknown id — is a bug: the step throws, it never waits on silently.
+ * next interrupt, and its own answer then ends the step. A resume whose value names no spent pause of the step — an
+ * unknown id — is a bug: the step throws, it never waits on silently.
+ *
+ * The interrupt's own id says nothing here (#1553): LangGraph 1.4 (the floor) gives every interrupt of a task the same
+ * one, 1.8 (the ceiling) one each. What tells the two apart on both is the pause each carries.
  */
 import { describe, expect, it } from "vitest";
 import { ChannelOutcome } from "../../src/channels/channel-outcome.js";
@@ -105,7 +108,6 @@ describe("#1571: two pauses of one step in one pass", () => {
 
     const second = await waiting();
     expect(second.pauseId).not.toBe(first.pauseId);
-    expect(second.id).not.toBe(first.id);
     expect(sent).toEqual([first.pauseId, second.pauseId]);
     expect((await pauses.findByTenantIdAndPauseId("default", first.pauseId))?.status).toBe(
       PauseStatus.Taken,
@@ -119,6 +121,25 @@ describe("#1571: two pauses of one step in one pass", () => {
 
     expect(done.decisions).toEqual([{ approved: true }, { approved: false }]);
     expect(sent).toHaveLength(2);
+  });
+
+  it("the first's answer delivered again while the second waits leaves the second waiting, asked once", async () => {
+    const { sent, graph, config, waiting, answer } = setup();
+    await graph.invoke({ decisions: [] }, config);
+    const first = await waiting();
+    await answer(first.pauseId, { approved: true });
+    await graph.invoke(new Command({ resume: { [first.id]: first.pauseId } }), config);
+    const second = await waiting();
+
+    // under the floor's one id per task, an answer replayed for the first reaches the second's interrupt
+    await graph.invoke(new Command({ resume: { [second.id]: first.pauseId } }), config);
+
+    expect((await waiting()).pauseId).toBe(second.pauseId);
+    expect(sent).toEqual([first.pauseId, second.pauseId]);
+    await answer(second.pauseId, { approved: false });
+    const last = await waiting();
+    const done = await graph.invoke(new Command({ resume: { [last.id]: second.pauseId } }), config);
+    expect(done.decisions).toEqual([{ approved: true }, { approved: false }]);
   });
 
   it("a resume that names no spent pause of the step — an unknown id — throws, never waits on silently", async () => {

@@ -125,7 +125,7 @@ two → `[di.ambiguous-implementation]`. A service that needs one injects the co
 
 | Contract                        | What it keeps                                                                                                                                                                                                                                                                                                                                                                                                                                 | Built-in default |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
-| `ExecutionRecordRepository`     | threads and their owners, one record per execution (`completeIfStatus`: a compare-and-set status write), who answered each pause (`savePauseAnswer`, #267 S107)                                                                                                                                                                                                                                                     | in memory        |
+| `ExecutionRecordRepository`     | threads and their owners, one record per execution (`completeIfStatus`: a compare-and-set status write), who answered each pause (`savePauseAnswer`, #267 S107)                                                                                                                                                                                                                                                                               | in memory        |
 | `CostLedgerRepository`          | the budgets' counters per budget, scope key and period, and each budget's last `maxSpend()` (`findSpentByCounter`, `saveAll`, `findMaxSpendByAccount`, `saveMaxSpend`)                                                                                                                                                                                                                                                                        | in memory        |
 | `PausedExecutionRepository`     | the paused execution of each thread (`findByTenantIdAndThreadId`, `save`, `deleteByTenantIdAndThreadId`) and every pause by its id (`findOrCreateByStepKey` — by tenant, tree and step key, #663 —, `resolveByTenantIdAndPauseId` — `Pending → Resolved` with its answer, atomic —, `decideByTenantIdAndPauseId`, `cancelByTenantIdAndPauseId`, `markTakenByTenantIdAndPauseId`, `deleteByResolvedAtBefore` — [Pauses](Pauses#a-pauses-life)) | in memory        |
 | `BaseCheckpointSaver`           | LangGraph's checkpoints, taken as is (ecosystem savers plug in)                                                                                                                                                                                                                                                                                                                                                                               | `MemorySaver`    |
@@ -133,7 +133,8 @@ two → `[di.ambiguous-implementation]`. A service that needs one injects the co
 | `ExecutionTreeRepository`       | the shared state of one request (`saveIfAbsent`, `findById` inside an execution; removed when the tree ends)                                                                                                                                                                                                                                                                                                                                  | in memory        |
 | `RateLimitRepository`           | concurrency slots as leases (`acquire(key, maxSlots, lease)`, `renew`, `release`) — the model providers' limits (#266)                                                                                                                                                                                                                                                                                                                        | in memory        |
 | `ExecutionHistoryRepository`    | each root execution's history, masked, only with `@Application({ retention: { executionRecords } })` (#401, [Execution history](Execution-history))                                                                                                                                                                                                                                                                                           | in memory        |
-| `ExecutionStreamRepository`     | the stream of events of each execution tree, one gapless sequence per tree, read by `app.watchExecution` from any cursor on any instance (`appendBatch`, `readAfter`, `deleteExpired`, optional `watchTree`, #1613) | in memory        |
+| `ExecutionStreamRepository`     | the stream of events of each execution tree, one gapless sequence per tree, read by `app.watchExecution` from any cursor on any instance (`appendBatch`, `readAfter`, `deleteExpired`, optional `watchTree`, #1613)                                                                                                                                                                                                                           | in memory        |
+| `ScheduleRepository` | the `@Schedule`s of the application and the slots that fired: one instance at a time evaluates a schedule (`declare`, `claimDue`, `reserveFire`, `commitEvaluation`, `holdReservation`, #1615) | in memory |
 | `ChildExecutionQueueRepository` | the children launched with `ChildPlacement.AnyWorker`, claimed by any instance (#333, [Several instances](Several-instances#children-on-any-instance-333))                                                                                                                                                                                                                                                                                    | in memory        |
 
 **Ids** (#313) are infrastructure too, like the `Clock`: the `IdGenerator` contract —
@@ -297,11 +298,11 @@ carries `simulation` ([ADR-0046](ADR-0046-Dry-run-intercepts-writes-at-the-effec
 and models run live and are metered against the `@Budget`s; no write happens and nothing is stored: a real execution
 afterwards with the same business key runs for real. `dryRun: true` takes the defaults.
 
-| Option | Default | |
-| --- | --- | --- |
-| `mocks` | none | `{ tools, actions, a2a, mcp, idempotency }`: the answer of a write, by name — a value or a function of the input, validated against the output DTO (`SimulationError.InvalidMock`) |
-| `onUnstubbedWrite` | `"synthesize"` | `"fail"`: a write nothing answers is `SimulationError.UnstubbedWrite` |
-| `pausePolicy` | `"pause-ephemeral"` | `"auto-approve"`: a `@ToolApproval` is approved; `{ answers }`: a scripted decision by target |
+| Option             | Default             |                                                                                                                                                                                    |
+| ------------------ | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mocks`            | none                | `{ tools, actions, a2a, mcp, idempotency }`: the answer of a write, by name — a value or a function of the input, validated against the output DTO (`SimulationError.InvalidMock`) |
+| `onUnstubbedWrite` | `"synthesize"`      | `"fail"`: a write nothing answers is `SimulationError.UnstubbedWrite`                                                                                                              |
+| `pausePolicy`      | `"pause-ephemeral"` | `"auto-approve"`: a `@ToolApproval` is approved; `{ answers }`: a scripted decision by target                                                                                      |
 
 **A dry run spends model money.** Its reads and its model and embedding calls are real: they are metered in the cost
 ledger and counted against the `@Budget`s like any run's, and `result.spend` says what they cost. `agboss run --dry-run`
@@ -313,18 +314,18 @@ the `simulate` callback of its `Idempotency` call, a value of its output DTO. A 
 
 ## The result — `ExecutionOutput`
 
-| Field                                  | What it holds                                                                                                                                                                                               |
-| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `thread`                               | the conversation id — pass it to the next `execute` or to `resume`                                                                                                                                          |
-| `status`                               | `ExecutionStatus.Finished` or `ExecutionStatus.Paused`                                                                                                                                                      |
-| `finish`                               | the `@WorkflowFinish` the run reached, as `{ name }` (absent when paused)                                                                                                                                   |
-| `output`                               | the finish's DTO — the business result only (`WorkflowFinishTextDto`: `{ text }`), typed by the finishes of the start's paths                                                                               |
-| `record`                               | with `execute(…, { includeRecord: true })`: the execution record (path scope, last error)                                                                                                                   |
-| `pending`                              | every pause the run waits for — `PendingPause[]` ([Pauses](Pauses)), empty unless paused                                                                                                                    |
-| `path`                                 | the flow nodes it visited, in order, by name                                                                                                                                                                |
-| `spend`                                | the `CostReport` of this run ([FinOps](FinOps))                                                                                                                                                             |
-| `executionId`, `compacted`, `traceUrl` | the execution's id, what memory compacted, the trace                                                                                                                                                        |
-| `compensations`                        | the undo actions that ran, in the order they ended — on a side path or automatically (a failed join's finished branches, #340) — `CompensationRecord[]` ([Rollback](Rollback)); also `record.compensations` |
+| Field                                  | What it holds                                                                                                                                                                                                                                              |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `thread`                               | the conversation id — pass it to the next `execute` or to `resume`                                                                                                                                                                                         |
+| `status`                               | `ExecutionStatus.Finished` or `ExecutionStatus.Paused`                                                                                                                                                                                                     |
+| `finish`                               | the `@WorkflowFinish` the run reached, as `{ name }` (absent when paused)                                                                                                                                                                                  |
+| `output`                               | the finish's DTO — the business result only (`WorkflowFinishTextDto`: `{ text }`), typed by the finishes of the start's paths                                                                                                                              |
+| `record`                               | with `execute(…, { includeRecord: true })`: the execution record (path scope, last error)                                                                                                                                                                  |
+| `pending`                              | every pause the run waits for — `PendingPause[]` ([Pauses](Pauses)), empty unless paused                                                                                                                                                                   |
+| `path`                                 | the flow nodes it visited, in order, by name                                                                                                                                                                                                               |
+| `spend`                                | the `CostReport` of this run ([FinOps](FinOps))                                                                                                                                                                                                            |
+| `executionId`, `compacted`, `traceUrl` | the execution's id, what memory compacted, the trace                                                                                                                                                                                                       |
+| `compensations`                        | the undo actions that ran, in the order they ended — on a side path or automatically (a failed join's finished branches, #340) — `CompensationRecord[]` ([Rollback](Rollback)); also `record.compensations`. A child execution's undos are not listed here |
 
 A run that fails (a limit, a router, an agent) and that no `.onError` takes throws an `AGBossError`
 with a stable `code`; the Turn and the spend are recorded first.
@@ -567,6 +568,17 @@ its recovery loop or pause timers are stuck. Readiness adds one `ping()` per sto
 breakers (open or half-open → `Degraded`), the held executions (`Degraded` while any) and the project's `@HealthCheck`s of `@Application({ healthChecks })`.
 The project's server exposes them ([Health checks](Health-checks)).
 
+## `app.readClusterDemand(options?)`
+
+The work of the whole application that needs a live worker, read from its stores (#786) → `ClusterWakeDemand`:
+`unleasedRunningRoots`, `unfinishedMoves`, `queuedRoots`, `queuedChildren`, `unleasedRunningChildren`, `dueSchedules`,
+`duePauseActions`, `dueHoldActions`, `unfinishedErasures` and their sum `totalWakeDemand`. Above `0` a worker is needed. At `0` an empty pool may stay empty; what a live worker holds is not counted, so a busy pool is not
+scaled down on `0` alone.
+It speaks for the pool of the build you ask: of the queued roots, those pinned to that build or to none. `{ buildId }` counts only what
+needs that build, for the pool of a canary. It covers every tenant and names none. A store that cannot count throws
+`StoreError` (`store.deployment-unsupported`) with the method it lacks: it never answers `0` for what it could not read. Every
+role may call it. How a pool rests at zero: [Deploying on Kubernetes](Deploying-on-Kubernetes#scaling-a-worker-pool-to-zero).
+
 ## Lifecycle hooks
 
 Four hooks, per application instance, for every component the container creates (services,
@@ -639,13 +651,13 @@ failed: …` (the original as `cause`); the components already past `onInit` get
 default. Infrastructure is not an option: it is listed in `@Application({ providers })`
 (`createApp({ stores, pausedRuns })` is gone, #261).
 
-| Option                    | Default                                                                                           |
-| ------------------------- | ------------------------------------------------------------------------------------------------- |
-| `profile`                 | `dev` ([Configuration → Profiles](Configuration#profiles-srcconfig-1318), [Environments](Environments)) |
-| `processEnv`              | `process.env` (provider keys, the `env()` / `secret()` variables)                                 |
-| `meterProvider`           | none: no metrics ([Metrics](Metrics))                                                             |
-| `tracerProvider`          | none: no tracing; a `TracerProvider` or a `TracingAdapter` ([Tracing](Tracing))                   |
-| `handleSignals`           | `false`: no SIGTERM / SIGINT handling (see below)                                                 |
+| Option           | Default                                                                                                 |
+| ---------------- | ------------------------------------------------------------------------------------------------------- |
+| `profile`        | `dev` ([Configuration → Profiles](Configuration#profiles-srcconfig-1318), [Environments](Environments)) |
+| `processEnv`     | `process.env` (provider keys, the `env()` / `secret()` variables)                                       |
+| `meterProvider`  | none: no metrics ([Metrics](Metrics))                                                                   |
+| `tracerProvider` | none: no tracing; a `TracerProvider` or a `TracingAdapter` ([Tracing](Tracing))                         |
+| `handleSignals`  | `false`: no SIGTERM / SIGINT handling (see below)                                                       |
 
 The model gateway, the transports, the clock and the ids are not options: the model providers, the
 `Clock` and the `IdGenerator` are listed in `@Application({ providers })`.

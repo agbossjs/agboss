@@ -3,9 +3,11 @@ import type { RootExecutionQueueRepository } from "../../infrastructure/root-exe
 import { ExecutionRecordStatus } from "../../infrastructure/execution-record.repository.js";
 import { hours, seconds } from "../../units/index.js";
 import type { ContractCase } from "./define.js";
-import { keyedRoot as keyed, queuedRoot as root, rootsOfThread, TOMORROW } from "./queued-root.js";
+import { keyedRoot as keyed, queuedRoot as root, TOMORROW } from "./queued-root.js";
 import { rootQueueKeyFreedCases } from "./root-execution-queue-key-freed.cases.js";
+import { rootQueueRolloutCases } from "./root-execution-queue-rollout.cases.js";
 import { rootQueueResendCases } from "./root-execution-queue-resend.cases.js";
+import { rootQueueSlotCases } from "./root-execution-queue-slot.cases.js";
 
 /** The business key of a queued root (#825, #1614): replayed for the same input, refused for another, free once it ran out. */
 const ROOT_QUEUE_KEY_CASES: readonly ContractCase<RootExecutionQueueRepository>[] = [
@@ -104,9 +106,8 @@ const ROOT_QUEUE_KEY_CASES: readonly ContractCase<RootExecutionQueueRepository>[
     run: async ({ first, second }) => {
       await first.enqueue(keyed("r-1", "key-a", "print-1", TOMORROW));
 
-      const withdrawn = await second.withdrawQueuedByThread(rootsOfThread());
+      expect(await second.withdrawQueuedByExecutionId("default", "r-1")).toBe(true);
 
-      expect(withdrawn.map((one) => one.executionId)).toEqual(["r-1"]);
       expect(await second.findByTenantIdAndExecutionId("default", "r-1")).toMatchObject({
         status: ExecutionRecordStatus.Cancelled,
         payload: null,
@@ -150,9 +151,11 @@ const ROOT_QUEUE_KEY_CASES: readonly ContractCase<RootExecutionQueueRepository>[
   },
 ];
 
-/** The key cases, and a root saved again under its own id (#1609). */
+/** The keys a root is queued once under: its caller's business key and the slot of its schedule; and a root saved again under its own id (#1609). */
 export const rootQueueKeyCases = (): readonly ContractCase<RootExecutionQueueRepository>[] => [
   ...ROOT_QUEUE_KEY_CASES,
   ...rootQueueKeyFreedCases(),
   ...rootQueueResendCases(),
+  ...rootQueueRolloutCases(),
+  ...rootQueueSlotCases(),
 ];
