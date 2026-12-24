@@ -1,6 +1,6 @@
 import type { AgentCard } from "@a2a-js/sdk";
 import { millisecondsOf } from "../../mesh/mesh-durations.js";
-import { isSignedTo } from "../../mesh/outbound-http.js";
+import { signatureTo, type MeshSignature } from "../../mesh/outbound-http.js";
 import { minutes, type Milliseconds } from "../../units/index.js";
 import { A2A_MESH_EXTENSION, A2A_SKILLS_EXTENSION } from "../a2a-extension-uris.js";
 import { A2APeerKind, cardExtensionsOf, type A2ARemotePeer, type CheckedCard } from "./a2a-card.js";
@@ -54,21 +54,24 @@ export interface CallPeer {
   readonly peer: A2ARemotePeer;
   /** The card says that the agent deduplicates, and only the caller's declaration or signature is missing: the error says how to give them. */
   readonly isUntrusted: boolean;
+  /** How the call is signed, when its resends rest on that: the agent finds no repeat signed otherwise. */
+  readonly signature?: MeshSignature;
 }
 
-/** The peer a call to `skill` relies on; `application` is the one the caller declares the agent to be, `isSigned` whether its requests are. */
+/** The peer a call to `skill` relies on; `application` is the one the caller declares the agent to be, `signature` how its requests are signed. */
 export function callPeerOf(
   { card, peer }: CheckedCard,
   skill: string | undefined,
   application: string | undefined,
-  isSigned = isSignedTo(application),
+  signature = signatureTo(application),
 ): CallPeer {
   const isAGBoss = peer.kind === A2APeerKind.AGBoss;
-  if (application === undefined || !isSigned) {
+  if (application === undefined || signature === undefined) {
     const foreign = { idempotencyRetention: undefined, mesh: peer.mesh };
     return { peer: { kind: A2APeerKind.Foreign, ...foreign }, isUntrusted: isAGBoss };
   }
-  if (!isAGBoss || !isMessageSkill(card, skill)) return { peer, isUntrusted: false };
+  if (!isAGBoss) return { peer, isUntrusted: false };
+  if (!isMessageSkill(card, skill)) return { peer, isUntrusted: false, signature };
   const direct = { ...peer, idempotencyRetention: messageRetentionOf(card) };
-  return { peer: direct, isUntrusted: false };
+  return { peer: direct, isUntrusted: false, signature };
 }

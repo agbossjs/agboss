@@ -6,6 +6,7 @@ import {
   Reconciliation,
   type OutboundRecovery as Recovery,
 } from "../../app/outbound-recovery.js";
+import type { MeshSignature } from "../../mesh/outbound-http.js";
 import { stableJson } from "../../turns/index.js";
 import { A2APeerKind } from "./a2a-card.js";
 import type { AcceptCall, AcceptResult } from "./a2a-message.js";
@@ -24,7 +25,8 @@ import { parsedStoredJson } from "../../infrastructure/stored-step.js";
  *   again and the agent's dedupe returns the same task; past it nothing is sent.
  * - **Foreign peer:** a reply to a known task is completed only when the task's history holds the
  *   reply's `messageId`; anything else is unknown — `OutboundCallError.Unreconciled`, nothing resent.
- * - **The peer's trust changed** since the intent was recorded (its card): unknown.
+ * - **The peer's trust changed** since the intent was recorded (its card), or how the call is signed (the agent keeps a message
+ *   under the signing application and tenant, #1619): unknown.
  */
 
 /** What the intent stores of the request (masked like every outbound request). */
@@ -37,6 +39,8 @@ export interface AcceptRequest {
   readonly parts: string;
   /** The peer's trust when the call was first made: a resend relies on it, never on today's card. */
   readonly peer: { readonly kind: A2APeerKind; readonly idempotencyRetention: number | null };
+  /** How it was signed, for a call that is resent: signed otherwise, the agent would take the resend for another caller's. */
+  readonly signature?: MeshSignature;
 }
 
 /** How much of a foreign task's history a reply's reconcile reads for its `messageId`. */
@@ -84,14 +88,15 @@ export const acceptRequestOf = (call: AcceptCall): AcceptRequest => ({
   taskId: call.taskId ?? null,
   parts: JSON.stringify(call.parts.map(storedPartOf)),
   peer: { kind: call.peer.kind, idempotencyRetention: call.peer.idempotencyRetention ?? null },
+  ...(call.signature === undefined ? {} : { signature: call.signature }),
 });
 
 /**
  * What identifies a call in its stored request — the agent, its URL, the skill, the task a reply
- * continues, the peer's trust — never its parts (masked as stored, so they differ from the call's).
+ * continues, the peer's trust, the signature — never its parts (masked as stored, so they differ from the call's).
  */
 const identityOf = (request: object): readonly unknown[] =>
-  ["agent", "url", "skill", "taskId", "peer"].map(
+  ["agent", "url", "skill", "taskId", "peer", "signature"].map(
     (field): unknown => (Reflect.get(request, field) as unknown) ?? null,
   );
 
@@ -106,11 +111,11 @@ export const UNKNOWN_FOREIGN =
 export const UNKNOWN_REPLY =
   "foreign A2A peer: the task's history does not show the reply, and whether it is on its way cannot be told — it is never sent again";
 export const UNKNOWN_PEER =
-  "the agent changed since the call was recorded (its url, skill or card's trust): what was trusted then is not now, so nothing is sent again";
+  "the agent changed since the call was recorded (its url, skill or card's trust), or how this application signs its calls (its name, propagateTenant): what was trusted then is not now, so nothing is sent again";
 
 /** What a caller does to have such a message sent again: the framework's own words, none of the agent's. */
 export const HOW_TO_TRUST =
-  "; its card says that it deduplicates, and the card alone is not trusted: if it is an AGBoss application, name it in target.application (contract.application of a client built by hand), with mesh: A2AMesh.IfSupported where the mesh is not required, and sign the calls (@Mesh({ signingKey }), known to the agent). It helps new calls only: this one stays unknown";
+  "; its card says that it deduplicates, and the card alone is not trusted: if it is an AGBoss application, name it in target.application (contract.application of a client built by hand) and sign the calls (@Mesh({ signingKey }), a key the agent lists). Both are needed, an unsigned call is never sent again; they help new calls only: this one stays unknown";
 
 /** A message that is not sent again, and how to change that when only the caller's word is missing. */
 const notResent = (call: AcceptCall, reason: string): Reconciliation<AcceptResult> =>

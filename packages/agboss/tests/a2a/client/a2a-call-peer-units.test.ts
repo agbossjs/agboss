@@ -38,9 +38,10 @@ const cardOf = (options: {
   } as AgentCard;
 };
 
+const SIGNATURE = { application: "caller-application", hasTenant: false };
 const MESSAGE = { skills: { ask: { reply: "message" } } };
 const retentionOf = (card: AgentCard, skill?: string) =>
-  callPeerOf({ card, peer: PEER }, skill, "ask-application", true).peer.idempotencyRetention;
+  callPeerOf({ card, peer: PEER }, skill, "ask-application", SIGNATURE).peer.idempotencyRetention;
 
 describe("#1619: only the caller says who deduplicates", () => {
   it("an agent whose card says that it does, not declared an AGBoss application: a foreign peer, the mesh as it was", () => {
@@ -57,17 +58,24 @@ describe("#1619: only the caller says who deduplicates", () => {
     };
     // a card that promises nothing: no declaration is missing
     for (const application of [undefined, "ask-application"])
-      expect(callPeerOf({ card, peer: foreign }, "ask", application, true)).toEqual({
+      expect(callPeerOf({ card, peer: foreign }, "ask", application, SIGNATURE)).toEqual({
         peer: foreign,
         isUntrusted: false,
       });
-    expect(callPeerOf({ card, peer: PEER }, "ask", "ask-application", true).isUntrusted).toBe(
+    expect(callPeerOf({ card, peer: PEER }, "ask", "ask-application", SIGNATURE).isUntrusted).toBe(
       false,
     );
     // declared, and its calls not signed: the agent may know no repeat of them
-    expect(callPeerOf({ card, peer: PEER }, "ask", "ask-application", false)).toEqual(
-      callPeerOf({ card, peer: PEER }, "ask", undefined, true),
+    expect(callPeerOf({ card, peer: PEER }, "ask", "ask-application")).toEqual(
+      callPeerOf({ card, peer: PEER }, "ask", undefined, SIGNATURE),
     );
+  });
+
+  it("a call whose resends rest on its signature says how it is signed, for a message skill and a task skill", () => {
+    for (const card of [cardOf({ declared: MESSAGE }), cardOf({})])
+      expect(callPeerOf({ card, peer: PEER }, "ask", "ask-application", SIGNATURE).signature).toBe(
+        SIGNATURE,
+      );
   });
 });
 

@@ -41,10 +41,21 @@ export function meshHttpHeaderOf(
   });
 }
 
-/** Whether a request to `audience` made now is signed: only then does an AGBoss application know the caller, and a repeat, again. */
-export const isSignedTo = (audience: string | undefined): boolean =>
-  audience !== undefined &&
-  signerOf(runningFrame()?.execution.tenant.application)?.keys.signingKey !== undefined;
+/** What the receiver knows the caller of a signed request by, and so a repeat of the request. */
+export interface MeshSignature {
+  /** The signing application: the receiver's owner of the request is `mesh:<application>`. */
+  readonly application: string;
+  /** Whether the running execution's tenant is signed too (`propagateTenant` of the peer). */
+  readonly hasTenant: boolean;
+}
+
+/** How a request to `audience` made now is signed; `undefined`: not at all, and no AGBoss application knows the caller again. */
+export function signatureTo(audience: string | undefined): MeshSignature | undefined {
+  const signer = signerOf(runningFrame()?.execution.tenant.application);
+  if (audience === undefined || signer?.keys.signingKey === undefined) return undefined;
+  const hasTenant = signer.peers.get(audience)?.propagateTenant === true;
+  return { application: signer.application, hasTenant };
+}
 
 const runningFrame = (): Frame | undefined => {
   const frame = currentFrame();

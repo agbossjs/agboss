@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { Message, Part, Role, type SendMessageRequest, type Task } from "@a2a-js/sdk";
 import type { Client } from "@a2a-js/sdk/client";
 import type { Clock } from "../../infrastructure/clock.js";
+import type { MeshSignature } from "../../mesh/outbound-http.js";
 import { A2A_SKILLS_EXTENSION } from "../a2a-extension-uris.js";
 import { A2APeerKind, type A2ARemotePeer } from "./a2a-card.js";
 import { meshRefusalOf } from "./a2a-outcome.js";
@@ -28,6 +29,8 @@ export interface AcceptCall {
   readonly peer: A2ARemotePeer;
   /** Only the caller's declaration or signature is missing for a resend (`callPeerOf`). */
   readonly isUntrusted?: boolean;
+  /** How the call is signed, when its resends rest on it (`callPeerOf`). */
+  readonly signature?: MeshSignature;
   /** The SDK client's two calls an accept makes (the send, a foreign reply's reconcile). */
   readonly client: Pick<Client, "sendMessage" | "getTask">;
   readonly clock: Pick<Clock, "sleep" | "now">;

@@ -54,7 +54,7 @@ describe("#860 AC2: the retention a call to a direct-reply skill relies on", () 
     );
 
     const retentionOf = (card: AgentCard, skill?: string) =>
-      callPeerOf({ card, peer: peerOf(card) }, skill, PEER.application, true).peer
+      callPeerOf({ card, peer: peerOf(card) }, skill, PEER.application, SIGNATURE).peer
         .idempotencyRetention;
     expect(retentionOf(declared, "ask-workflow-start")).toBe(seconds(90));
     // the card's only skill when the call names none
@@ -72,6 +72,7 @@ describe("#860 AC2: the retention a call to a direct-reply skill relies on", () 
       { card, peer: peerOf(card) },
       "ask-workflow-start",
       PEER.application,
+      SIGNATURE,
     );
 
     expect(recoveryOf({ peer } as AcceptCall, (key) => key)).toMatchObject({
@@ -89,11 +90,12 @@ describe("#860 AC2: the retention a call to a direct-reply skill relies on", () 
     const card = cardOf(agboss({ message: minutes(15), skills: MESSAGE_SKILL }));
 
     expect(
-      callPeerOf({ card, peer: foreign }, "ask-workflow-start", PEER.application, true).peer,
+      callPeerOf({ card, peer: foreign }, "ask-workflow-start", PEER.application, SIGNATURE).peer,
     ).toBe(foreign);
   });
 });
 
+const SIGNATURE = { application: "caller-application", hasTenant: false };
 const apps: App[] = [];
 afterEach(async () => {
   await Promise.all(apps.splice(0).map((app) => app.close()));

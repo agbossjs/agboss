@@ -437,6 +437,16 @@ the 0.1.0 wire is gone, on both sides ([Upgrading to 0.1.1](Upgrading-to-0.1.1))
   message goes out once and the call may have run. When the card declares a retention, the `Unreconciled` error says what is
   missing; it helps new calls only, for a call recorded without them stays unknown.
 
+  The agent finds the second send by the name that signed it, the tenant and the `messageId`, so what changes one of them between
+  the two sends breaks the match, and **the work may run a second time**:
+
+  - _This application's own signature changed_: its `name`, or `propagateTenant` of the agent in its `@Mesh({ peers })`. How a call
+    was signed is recorded with it, so the client sees the change itself: it does not send again, and the call ends as `Unreconciled`.
+  - _The agent's side changed_: `propagateTenant` of this caller in the agent's `@Mesh({ peers })`, or the tenant its authenticator
+    gives. The client cannot see that. Change it while no call to the agent is pending.
+  - _A proxy removes the `X-AGBoss-Mesh` header_ from one of the two: the agent then takes that send for an unsigned caller's. Let
+    the header through; an agent with `inboundMode: MeshInboundMode.Strict` refuses such a send instead of running it.
+
   The peer's trust is recorded with the intent: a card that changed since (a foreign peer now
   declaring a retention) is unknown, never a resend. A foreign peer's reply counts as arrived only
   when `GetTask`'s history holds its `messageId`.

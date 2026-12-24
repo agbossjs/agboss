@@ -846,6 +846,31 @@ describe("reconciling a pending accept, by peer", () => {
     ).rejects.toThrow();
   });
 
+  it("#1619: a call signed under another name, or with another say on the tenant, than the recorded one is never resent", async () => {
+    const signed = (application: string, hasTenant: boolean): AcceptCall => ({
+      ...callOf(agboss, undefined),
+      signature: { application, hasTenant },
+    });
+    const recorded = {
+      storedRequest: JSON.stringify(acceptRequestOf(signed("desk-application", false))),
+    };
+    const answerTo = (call: AcceptCall, stored = recorded) => reconciliationOf(call, stored, "m-1");
+
+    expect((await answerTo(signed("desk-application", false))).verdict).toBe(
+      ReconciliationVerdict.NotExecuted,
+    );
+    for (const other of [
+      await answerTo(signed("desk-application", true)),
+      await answerTo(signed("renamed-application", false)),
+      await answerTo(callOf(agboss, undefined)),
+      // recorded by a version that did not say how the call was signed
+      await answerTo(signed("desk-application", false), storedFor(agboss)),
+    ]) {
+      expect(other.verdict).toBe(ReconciliationVerdict.Unknown);
+      expect(fieldOf(other, "reason")).toMatch(/how this application signs its calls/u);
+    }
+  });
+
   it("a foreign peer's new message is unknown: never sent again", async () => {
     const verdict = await reconciliationOf(callOf(foreign, undefined), storedFor(foreign), "m-1");
     expect(verdict.verdict).toBe(ReconciliationVerdict.Unknown);
