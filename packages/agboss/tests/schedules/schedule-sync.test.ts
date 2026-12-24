@@ -15,7 +15,9 @@ import {
   at,
   claimedNames,
   definitionOf,
+  claimedNow,
   dueAt,
+  FIRE,
   KEY,
   recordIn,
 } from "../../src/testing/contracts/schedule-data.js";
@@ -60,6 +62,12 @@ function world() {
   };
   const codes = () => entries.map(({ code }) => code);
   return { clock, store, alive, entries, codes, declarations, workerOf };
+}
+
+/** An instance of the build reserves the slot that is due, and dies. */
+async function reservedBy(store: InMemoryScheduleRepository, build: BuildRef): Promise<void> {
+  const { claim } = await claimedNow(store, build);
+  expect(await store.reserveFire(claim, FIRE)).toEqual({ kind: "reserved" });
 }
 
 const OLD = definitionOf({ cadence: "every 600000 ms", ...dueAt(10) });
@@ -178,6 +186,53 @@ describe("#1615 r3: the schedules of the highest build alive", () => {
     await first.run();
 
     expect((await recordIn(store)).build?.buildSequence).toBe(2);
+  });
+
+  it("a rolled-back build's schedules stop when the older build declares none, though it looked first while the newer one was alive", async () => {
+    const { store, alive, declarations, codes, workerOf } = world();
+    const old = workerOf(1, []);
+    await workerOf(2, [NEW]).run();
+    await reservedBy(store, refOf(2));
+    await old.run();
+    expect(await recordIn(store)).toMatchObject({ isEnabled: true, build: { buildSequence: 2 } });
+    alive.delete(2);
+
+    await old.run();
+    await old.run();
+
+    expect(await recordIn(store)).toMatchObject({
+      isEnabled: false,
+      build: { buildId: "build-1", buildSequence: 1 },
+      reserved: FIRE,
+    });
+    expect(codes()).toEqual(["schedule.build-rollback-takeover"]);
+    expect(declarations).toEqual([2, 1, 1]);
+    // the fire it left is this build's to settle: nothing waits for a build that is gone
+    expect(await claimedNames(store, { build: refOf(1) })).toEqual([KEY.schedule]);
+  });
+
+  it("a schedule only the rolled-back build had stops as well, beside those of the older one", async () => {
+    const { store, alive, workerOf } = world();
+    const old = workerOf(1, [definitionOf({ schedule: "own-schedule" })]);
+    await old.run();
+    await workerOf(2, [definitionOf({ schedule: "own-schedule" }), NEW]).run();
+    alive.delete(2);
+    await old.run();
+
+    expect(await recordIn(store)).toMatchObject({ isEnabled: false, build: { buildSequence: 1 } });
+  });
+
+  it("a schedule an older instance added after this build had looked is stopped at the next look", async () => {
+    const { store, declarations, workerOf } = world();
+    const next = workerOf(2, []);
+    await next.run();
+    await workerOf(1, [OLD]).run();
+
+    await next.run();
+    await next.run();
+
+    expect(await recordIn(store)).toMatchObject({ isEnabled: false, build: { buildSequence: 2 } });
+    expect(declarations).toEqual([2, 1, 2]);
   });
 
   it("the newer build back again takes the schedule at its next look", async () => {

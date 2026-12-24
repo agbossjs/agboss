@@ -6,7 +6,7 @@ import type {
 } from "./schedule-store-types.js";
 import { ScheduleOverlapPolicy } from "../schedules/schedule-policies.js";
 import { mayWrite, ownership, type Declarer } from "./schedule-ownership.js";
-import type { ScheduleRow } from "./schedule-row.js";
+import { isBuiltBy, type ScheduleRow } from "./schedule-row.js";
 
 /**
  * What a build's declaration makes of a schedule's row (#1615), as pure functions both built-in stores apply inside their
@@ -244,6 +244,12 @@ export function declaredRow(
   return isSameRecord(record, next.row.record) ? undefined : next;
 }
 
+/** A reserved fire another build left on the row: only the row's own build may claim it, and that one may be gone. */
+export const isLeftOpen = ({ record }: ScheduleRow, { build }: Declarer): boolean =>
+  record.reserved !== undefined && !isBuiltBy(record, build);
+
 /** The row of a schedule the build no longer declares; `undefined` = as it is. */
 export const removedRow = (stored: ScheduleRow, declarer: Declarer): DeclaredRow | undefined =>
-  mayWrite(stored, declarer) && stored.record.isEnabled ? stopped(stored, {}, declarer) : undefined;
+  mayWrite(stored, declarer) && (stored.record.isEnabled || isLeftOpen(stored, declarer))
+    ? stopped(stored, {}, declarer)
+    : undefined;

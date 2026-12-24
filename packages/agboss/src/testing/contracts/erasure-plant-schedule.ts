@@ -1,5 +1,6 @@
 import { definedOf } from "../../infrastructure/clock.js";
 import type {
+  CommitEvaluationOutcome,
   PauseScheduleOutcome,
   ScheduleRepository,
 } from "../../infrastructure/schedule.repository.js";
@@ -35,4 +36,19 @@ export async function plantSchedule(
     fired: { slotAt: at(0), executionId: subject.rootExecutionId, firedAt: at(0) },
   });
   await pausedSchedule(schedules, subject, ledger);
+}
+
+/** A schedule of the tenant whose slot was reserved for the subject's tree; resolves with the commit that is still to come. */
+export async function reservedFor(
+  schedules: ScheduleRepository,
+  { tenantId, rootExecutionId: executionId }: Subject,
+): Promise<() => Promise<CommitEvaluationOutcome>> {
+  const application = `${APPLICATION}-late`;
+  await schedules.declare(application, [definitionOf({ tenantId })]);
+  const [claimed] = await schedules.claimDue(application, claimOf());
+  const { claim } = definedOf(claimed, "the late schedule is due");
+  const fire = { slotAt: at(0), executionId };
+  await schedules.reserveFire(claim, fire);
+  return () =>
+    schedules.commitEvaluation(claim, goingOn(1, { fired: { ...fire, firedAt: at(0) } }));
 }

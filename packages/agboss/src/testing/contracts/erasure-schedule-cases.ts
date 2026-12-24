@@ -4,6 +4,7 @@ import { erasurePollCases } from "./erasure-poll-cases.js";
 import type { ErasureCase } from "./erasure-cases.js";
 import { SUBJECTS, type ErasureContractTarget, type RawRow } from "./erasure-data.js";
 import { plantAll } from "./erasure-plant.js";
+import { reservedFor } from "./erasure-plant-schedule.js";
 import { erased, inWorld } from "./erasure-world.js";
 
 /**
@@ -66,8 +67,32 @@ const erasureFireCases = (target: ErasureContractTarget): readonly ErasureCase[]
       }),
   }));
 
+/** An instance reserved a slot, queued its root and went on only once the root's thread was erased. */
+const lateCommitCase = (target: ErasureContractTarget): ErasureCase => ({
+  name: "a fire committed after its tree was erased leaves no row in the schedules' ledger",
+  run: () =>
+    inWorld(target, async (world) => {
+      const { schedules } = world.world.stores;
+      const [subject] = SUBJECTS;
+      if (schedules === undefined || subject === undefined) {
+        // no schedules: nothing fired, and the case proves nothing
+        expect(schedules).toBeUndefined();
+        return;
+      }
+      await plantAll(world.world.stores, world.ledger);
+      const { tenantId, threadId, rootExecutionId } = subject;
+      const commits = await reservedFor(schedules, subject);
+      await erased(world, { tenantId, threadId });
+
+      expect(await commits()).toBe("committed");
+
+      expect(firedIn(await world.world.rawRows())).not.toContain(rootExecutionId);
+    }),
+});
+
 /** The cases about the rows of one store besides the trees' own: the polled actor's and the schedules' ledger's. */
 export const erasureStoreCases = (target: ErasureContractTarget): readonly ErasureCase[] => [
   ...erasurePollCases(target),
   ...erasureFireCases(target),
+  lateCommitCase(target),
 ];

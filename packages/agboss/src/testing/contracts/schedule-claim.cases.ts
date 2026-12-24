@@ -162,7 +162,8 @@ const CLAIM_CASES: readonly ContractCase<ScheduleRepository>[] = [
     name: "a slot buffered behind a running execution is looked at after all others, and waits for no worker",
     run: async ({ clock, first }) => {
       const buffering = { overlapPolicy: ScheduleOverlapPolicy.BufferOne };
-      const waiting = goingOn(60, { activeExecutionId: "e-1", bufferedSlotAt: at(0) });
+      const slot = { lastSlotAt: at(0), bufferedSlotAt: at(0) };
+      const waiting = goingOn(60, { activeExecutionId: "e-1", ...slot });
       await evaluated(first, waiting, buffering);
       await first.declare(APPLICATION, [
         definitionOf(buffering),

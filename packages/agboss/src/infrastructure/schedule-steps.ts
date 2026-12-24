@@ -16,7 +16,7 @@ import type {
   ScheduleKey,
   ScheduleNext,
 } from "./schedule-store-types.js";
-import { declaredRow, removedRow, type DeclaredRow } from "./schedule-declared-row.js";
+import { declaredRow, isLeftOpen, removedRow, type DeclaredRow } from "./schedule-declared-row.js";
 import { takenFrom, type Declarer } from "./schedule-ownership.js";
 import {
   byDueTime,
@@ -60,6 +60,8 @@ export interface ScheduleTables {
   ): void;
   /** Whether the tenant was erased and not readmitted since. */
   isErasedTenant(tenantId: string): boolean;
+  /** Whether the execution's tree was erased, by the fence the root queue asks. */
+  isErasedTree(tenantId: string, executionId: string): boolean;
 }
 
 type Instants = Readonly<Record<string, Date | undefined>>;
@@ -87,7 +89,9 @@ function declaredOne(
 ): { readonly next: DeclaredRow | undefined; readonly isRefused: boolean } {
   if (!tables.isErasedTenant(definition.tenantId))
     return { next: declaredRow(declarer, stored, definition), isRefused: false };
-  const isLeft = stored !== undefined && stored.record.tenantId !== definition.tenantId;
+  const isLeft =
+    stored !== undefined &&
+    (stored.record.tenantId !== definition.tenantId || isLeftOpen(stored, declarer));
   return { next: isLeft ? removedRow(stored, declarer) : undefined, isRefused: true };
 }
 
@@ -184,7 +188,11 @@ export function commitStep(
   const row = heldBy(tables, claim);
   if (row === undefined) return "claim-lost";
   if (!settlesReservation(row, evaluation)) return "reservation-open";
-  if (fired !== undefined) tables.saveFire(claim, tenantOfFire(row, fired), fired);
+  if (fired !== undefined) {
+    const tenantId = tenantOfFire(row, fired);
+    // erased since its enqueue: the ledger names nothing of it, and `lastSlotAt` alone keeps the slot from firing again
+    if (!tables.isErasedTree(tenantId, fired.executionId)) tables.saveFire(claim, tenantId, fired);
+  }
   tables.save(evaluatedRow(row, evaluation));
   return "committed";
 }
