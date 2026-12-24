@@ -40,17 +40,28 @@ const cardOf = (options: {
 
 const MESSAGE = { skills: { ask: { reply: "message" } } };
 const retentionOf = (card: AgentCard, skill?: string) =>
-  callPeerOf({ card, peer: PEER }, skill, "ask-application").idempotencyRetention;
+  callPeerOf({ card, peer: PEER }, skill, "ask-application").peer.idempotencyRetention;
 
 describe("#1619: only the caller says who deduplicates", () => {
   it("an agent whose card says that it does, not declared an AGBoss application: a foreign peer, the mesh as it was", () => {
     const card = cardOf({ declared: MESSAGE, retention: "PT90S" });
 
     expect(callPeerOf({ card, peer: PEER }, "ask", undefined)).toEqual({
+      peer: { kind: A2APeerKind.Foreign, idempotencyRetention: undefined, mesh: true },
+      isUndeclared: true,
+    });
+    const foreign: A2ARemotePeer = {
       kind: A2APeerKind.Foreign,
       idempotencyRetention: undefined,
-      mesh: true,
-    });
+      mesh: false,
+    };
+    // a card that promises nothing: no declaration is missing
+    for (const application of [undefined, "ask-application"])
+      expect(callPeerOf({ card, peer: foreign }, "ask", application)).toEqual({
+        peer: foreign,
+        isUndeclared: false,
+      });
+    expect(callPeerOf({ card, peer: PEER }, "ask", "ask-application").isUndeclared).toBe(false);
   });
 });
 

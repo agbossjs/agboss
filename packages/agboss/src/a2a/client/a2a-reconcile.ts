@@ -102,11 +102,19 @@ function storedIdentityOf(storedRequest: string): unknown {
 }
 
 export const UNKNOWN_FOREIGN =
-  "foreign A2A peer: it declares no messageId deduplication, so a SendMessage of unknown outcome is never sent again";
+  "foreign A2A peer: it is not known to deduplicate a messageId, so a SendMessage of unknown outcome is never sent again";
 export const UNKNOWN_REPLY =
   "foreign A2A peer: the task's history does not show the reply, and whether it is on its way cannot be told — it is never sent again";
 export const UNKNOWN_PEER =
   "the agent changed since the call was recorded (its url, skill or card's trust): what was trusted then is not now, so nothing is sent again";
+
+/** What a caller does to have such a message sent again: the framework's own words, none of the agent's. */
+export const HOW_TO_DECLARE =
+  "; its card says that it deduplicates, and the card alone is not trusted: if it is an AGBoss application, name it in target.application (contract.application of a client built by hand), with mesh: A2AMesh.IfSupported where the mesh is not required";
+
+/** A message that is not sent again, and how to change that when only the declaration is missing. */
+const notResent = (call: AcceptCall, reason: string): Reconciliation<AcceptResult> =>
+  Reconciliation.unknown(call.isUndeclared === true ? reason + HOW_TO_DECLARE : reason);
 
 /** What a pending intent was: asked of the agent, or of nobody. */
 export async function reconciliationOf(
@@ -120,7 +128,7 @@ export async function reconciliationOf(
   // the agent deduplicates the messageId: sending it again returns the same task
   if (call.peer.kind === A2APeerKind.AGBoss) return Reconciliation.notExecuted();
   if (call.taskId === undefined) {
-    return Reconciliation.unknown(UNKNOWN_FOREIGN);
+    return notResent(call, UNKNOWN_FOREIGN);
   }
   const options = call.signal === undefined ? {} : { signal: call.signal };
   // a failed read throws (codes only): Idempotency keeps it as the unreconciled call's cause
@@ -142,5 +150,5 @@ export async function reconciliationOf(
         taskId: call.taskId,
         contextId: call.contextId ?? safeTaskIdOf(task.contextId) ?? "",
       })
-    : Reconciliation.unknown(UNKNOWN_REPLY);
+    : notResent(call, UNKNOWN_REPLY);
 }

@@ -430,7 +430,8 @@ the 0.1.0 wire is gone, on both sides ([Upgrading to 0.1.1](Upgrading-to-0.1.1))
   | foreign, a new message                                                                                                      | `OutboundCallError.Unreconciled` (`foreign A2A peer`): nothing is sent again                                                                                               |
 
   A card is the agent's own claim: an agent that is not declared (`target.application`, or `contract.application` of a client
-  built by hand) is a foreign one here, whatever its card or its answers say (#1619).
+  built by hand) is a foreign one here, whatever its card or its answers say (#1619). When its
+  card declares a retention, the `Unreconciled` error says how to declare it.
 
   The peer's trust is recorded with the intent: a card that changed since (a foreign peer now
   declaring a retention) is unknown, never a resend. A foreign peer's reply counts as arrived only

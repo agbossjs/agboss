@@ -52,7 +52,7 @@ describe("#860 AC2: the retention a call to a direct-reply skill relies on", () 
     );
 
     const retentionOf = (card: AgentCard, skill?: string) =>
-      callPeerOf({ card, peer: peerOf(card) }, skill, PEER.application).idempotencyRetention;
+      callPeerOf({ card, peer: peerOf(card) }, skill, PEER.application).peer.idempotencyRetention;
     expect(retentionOf(declared, "ask-workflow-start")).toBe(seconds(90));
     // the card's only skill when the call names none
     expect(retentionOf(declared)).toBe(seconds(90));
@@ -65,7 +65,11 @@ describe("#860 AC2: the retention a call to a direct-reply skill relies on", () 
   it("AC2: Idempotency.sendOnce is told the message retention: the recovery window is it, nothing resent past it", () => {
     const card = cardOf(agboss({ message: minutes(15), skills: MESSAGE_SKILL }));
 
-    const peer = callPeerOf({ card, peer: peerOf(card) }, "ask-workflow-start", PEER.application);
+    const { peer } = callPeerOf(
+      { card, peer: peerOf(card) },
+      "ask-workflow-start",
+      PEER.application,
+    );
 
     expect(recoveryOf({ peer } as AcceptCall, (key) => key)).toMatchObject({
       kind: "lookup-within",
@@ -81,7 +85,7 @@ describe("#860 AC2: the retention a call to a direct-reply skill relies on", () 
     };
     const card = cardOf(agboss({ message: minutes(15), skills: MESSAGE_SKILL }));
 
-    expect(callPeerOf({ card, peer: foreign }, "ask-workflow-start", PEER.application)).toBe(
+    expect(callPeerOf({ card, peer: foreign }, "ask-workflow-start", PEER.application).peer).toBe(
       foreign,
     );
   });

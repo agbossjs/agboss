@@ -27,6 +27,9 @@ import {
   acceptRequestOf,
   recoveryOf,
   reconciliationOf,
+  HOW_TO_DECLARE,
+  UNKNOWN_FOREIGN,
+  UNKNOWN_REPLY,
 } from "../../../src/a2a/client/a2a-reconcile.js";
 import { A2APeerKind, type A2ARemotePeer } from "../../../src/a2a/client/a2a-card.js";
 import { artifactPartsOf, dataPartOf, textPartOf } from "../../../src/a2a/client/a2a-parts.js";
@@ -846,9 +849,20 @@ describe("reconciling a pending accept, by peer", () => {
   it("a foreign peer's new message is unknown: never sent again", async () => {
     const verdict = await reconciliationOf(callOf(foreign, undefined), storedFor(foreign), "m-1");
     expect(verdict.verdict).toBe(ReconciliationVerdict.Unknown);
-    expect(fieldOf(verdict, "reason")).toMatch(
-      /^foreign A2A peer: it declares no messageId deduplication/u,
-    );
+    expect(fieldOf(verdict, "reason")).toBe(UNKNOWN_FOREIGN);
+  });
+
+  it("a peer whose card says that it deduplicates, not declared: unknown, and how to declare it", async () => {
+    const reasonOf = async (taskId?: string) => {
+      const getTask = () => Promise.resolve(withHistory("m-0"));
+      const call = { ...callOf(foreign, taskId, getTask), isUndeclared: true };
+      return fieldOf(await reconciliationOf(call, storedFor(foreign, taskId), "m-1"), "reason");
+    };
+
+    expect(await reasonOf()).toBe(UNKNOWN_FOREIGN + HOW_TO_DECLARE);
+    expect(await reasonOf("t-1")).toBe(UNKNOWN_REPLY + HOW_TO_DECLARE);
+    for (const word of ["target.application", "contract.application", "A2AMesh.IfSupported"])
+      expect(HOW_TO_DECLARE).toContain(word);
   });
 
   it("a foreign peer's reply: completed only when the task's history holds its messageId", async () => {

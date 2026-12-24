@@ -10,6 +10,7 @@ import { OutboundCallError } from "../../../src/core/error-families/effect-error
 import { A2AError } from "../../../src/core/error-families/remote-errors.js";
 import type { App } from "../../../src/app/types.js";
 import { OutboundCallStatus } from "../../../src/index.js";
+import { HOW_TO_DECLARE } from "../../../src/a2a/client/a2a-reconcile.js";
 import { A2A_MESH_EXTENSION } from "../../../src/a2a/a2a-extension-uris.js";
 import { A2AClient } from "../../../src/a2a/index.js";
 import { hours, usd } from "../../../src/units/index.js";
@@ -172,6 +173,7 @@ describe("#1619: a peer that charges and then refuses", () => {
 
     expect([charges(), agent.count("SendMessage")]).toEqual([1, 1]);
     expect(errors[0]).toBeInstanceOf(OutboundCallError.Unreconciled);
+    expect((errors[0] as OutboundCallError.Unreconciled).detail).toContain(HOW_TO_DECLARE);
     const intents = await intentsOf(app, run.executionId);
     expect(intents.map((intent) => [intent.status, intent.attempt])).toEqual([
       [OutboundCallStatus.Pending, 1],

@@ -46,14 +46,26 @@ function messageRetentionOf(card: AgentCard): Milliseconds {
   return retention === undefined || retention <= 0 ? DEFAULT_MESSAGE_RETENTION : retention;
 }
 
+/** Whose word a call's resends rest on. */
+export interface CallPeer {
+  /** What the call relies on. */
+  readonly peer: A2ARemotePeer;
+  /** The card says that the agent deduplicates, and only the caller's declaration is missing: the error says how to give it. */
+  readonly isUndeclared: boolean;
+}
+
 /** The peer a call to `skill` relies on; `application` is the one the caller declares the agent to be. */
 export function callPeerOf(
   { card, peer }: CheckedCard,
   skill: string | undefined,
   application: string | undefined,
-): A2ARemotePeer {
-  if (application === undefined)
-    return { kind: A2APeerKind.Foreign, idempotencyRetention: undefined, mesh: peer.mesh };
-  if (peer.kind !== A2APeerKind.AGBoss || !isMessageSkill(card, skill)) return peer;
-  return { ...peer, idempotencyRetention: messageRetentionOf(card) };
+): CallPeer {
+  const isAGBoss = peer.kind === A2APeerKind.AGBoss;
+  if (application === undefined) {
+    const foreign = { idempotencyRetention: undefined, mesh: peer.mesh };
+    return { peer: { kind: A2APeerKind.Foreign, ...foreign }, isUndeclared: isAGBoss };
+  }
+  if (!isAGBoss || !isMessageSkill(card, skill)) return { peer, isUndeclared: false };
+  const direct = { ...peer, idempotencyRetention: messageRetentionOf(card) };
+  return { peer: direct, isUndeclared: false };
 }
