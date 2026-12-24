@@ -5,7 +5,7 @@ import type { ChatGenerationChunk, ChatResult } from "@langchain/core/outputs";
 import type { Runnable } from "@langchain/core/runnables";
 import type { ChatOpenAI, ChatOpenAICallOptions } from "@langchain/openai";
 import { lazyLoad } from "../infrastructure/clock.js";
-import { keepingClientSpend } from "../models/answered-fetch.js";
+import { keepingClientSpend, keepingStreamSpend } from "../models/answered-fetch.js";
 
 export type { ChatOpenAI, ChatOpenAICallOptions } from "@langchain/openai";
 
@@ -48,7 +48,8 @@ function withStreamedMetadata(Client: typeof ChatOpenAI): typeof ChatOpenAI {
       options: this["ParsedCallOptions"],
       runManager?: CallbackManagerForLLMRun,
     ): AsyncGenerator<ChatGenerationChunk> {
-      for await (const chunk of super._streamResponseChunks(messages, options, runManager)) {
+      const chunks = super._streamResponseChunks(messages, options, runManager);
+      for await (const chunk of keepingStreamSpend(chunks)) {
         chunk.message.response_metadata = {
           ...chunk.generationInfo,
           ...chunk.message.response_metadata,

@@ -1,8 +1,8 @@
 import { AIMessage, type BaseMessage, type MessageContent } from "../langchain-adapter/messages.js";
 import { costOf, extractTokenUsage } from "../finops/usage.js";
 import { FALLBACK_MARK, isRecord, RETRIED, retriedSpendsOf } from "../finops/fallback-mark.js";
-import { oneHourWritesOf } from "../finops/one-hour-writes.js";
-import { priceOf } from "./cost.js";
+import { HOUR_PRICE, hasHourPrice, oneHourWritesOf } from "../finops/one-hour-writes.js";
+import { priceOf, type ModelPrice } from "./cost.js";
 import type { EarlierShare, FallbackServer } from "./transport/stream-partial.js";
 
 /**
@@ -25,6 +25,21 @@ const markOf = (server: FallbackServer, earlier: readonly EarlierShare[], isPric
   priced: isPriced,
   ...(server.cost === undefined ? { unpriced: true } : {}),
 });
+
+/**
+ * What an answer costs by a fallback's `price`, or the field it lacks for it: that call is refused where it is
+ * recorded, as a primary's is, so the answer keeps its tokens until then.
+ */
+function costBy(
+  price: ModelPrice,
+  message: AIMessage,
+): { readonly cost?: number; readonly missing?: string } {
+  const tokens = extractTokenUsage(message);
+  const hourWrites = oneHourWritesOf(message, tokens);
+  return hourWrites > 0 && !hasHourPrice(price)
+    ? { missing: HOUR_PRICE }
+    : { cost: costOf(tokens, price, hourWrites) };
+}
 
 /**
  * A fallback's answer (#202, moved to the chat model by #385): marked in its `usage` with the
@@ -52,15 +67,14 @@ export function markedFallbackMessage(
   ];
   const usage = isRecord(metadata.usage) ? metadata.usage : {};
   const price = cost === undefined ? undefined : priceOf(cost, model);
-  const tokens = extractTokenUsage(message);
-  // a price that names none for an hour of cache prices those writes as the others
-  const hourWrites =
-    price?.cacheWrite1hPerMillion === undefined ? 0 : oneHourWritesOf(message, tokens);
-  const priced = price === undefined ? {} : { cost: costOf(tokens, price, hourWrites) };
+  const { missing, ...priced } = price === undefined ? {} : costBy(price, message);
   const marked = {
     ...usage,
     ...priced,
-    [FALLBACK_MARK]: markOf(server, shares, price !== undefined),
+    [FALLBACK_MARK]: {
+      ...markOf(server, shares, "cost" in priced),
+      ...(missing === undefined ? {} : { missing }),
+    },
   };
   return new AIMessage({
     content: message.content,

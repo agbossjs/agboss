@@ -44,9 +44,11 @@ const isEventStream = (response: Response): boolean =>
 const isBinaryEventStream = (response: Response): boolean =>
   response.headers.get("content-type")?.includes("application/vnd.amazon.eventstream") === true;
 
-/** A 2xx answer that is not streamed: its provider billed it, also when its body breaks off or stalls (review 0.1.4 H1). */
-const isPlainAnswer = (response: Response): boolean =>
-  response.ok && !isEventStream(response) && !isBinaryEventStream(response) && !isPage(response);
+/**
+ * A 2xx answer: its provider billed it, also when its body breaks off or stalls (review 0.1.4 H1) — a streamed one
+ * fails its attempt only before its first content, so its input is what is known.
+ */
+const isAnswer = (response: Response): boolean => response.ok && !isPage(response);
 
 /** What a streamed call's end means to the breaker (#1005): its success or failure is told at the end. */
 const toldTo =
@@ -215,7 +217,7 @@ function httpCarrier(
         // a streamed request answered 200 without events (#1049): JSON is told as a stream (a failure, not ok, as it is)
         const response = await readAsStream(sent, init);
         const attempt = await billedAnswer(
-          () => (isPlainAnswer(response) ? requestSpendOf(init) : undefined),
+          () => (isAnswer(response) ? requestSpendOf(init) : undefined),
           () =>
             outcomeOf(response, failure, init?.signal, clock, breaker, limits, signal, mostBytes),
         );

@@ -17,8 +17,13 @@ by the usage reported, else by an estimate:
 - a free-text reply's reading that fails, and a provider billed before a fallback read it: also in the tree's budgets.
 
 An estimate is recorded as one: `CostSource.Estimated` (`"estimated"`), at the model's price. Before, it looked like
-reported usage. A 2xx that is an HTML page (a proxy, a login wall) fails the call and is not charged. The one-hour
-cache writes of a fallback are priced by its `cacheWrite1hPerMillion`.
+reported usage. A 2xx that is an HTML page (a proxy, a login wall) fails the call and is not charged.
+
+A streamed attempt that got its 2xx and failed before its first content is recorded too, its input as an estimate.
+
+One-hour cache writes of a fallback are priced by its `cacheWrite1hPerMillion`. A table without it is refused when the
+application starts (`model.no-price`, naming the field) where the use caches for an hour and the model can, for the
+provider and each of its fallbacks; a call that reports such writes with no price for them fails, its tokens kept.
 
 A decision's `models.spend` and `models.tokens` now carry the `model` label of its `models.calls`: the model asked, not
 the dated name the answer reports, which the ledger keeps. No migration.

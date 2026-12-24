@@ -186,6 +186,8 @@ export interface ReplyCall {
   readonly beforeModelCall: () => Promise<void>;
   /** The trace's callbacks of the pause's execution (none without tracing). */
   readonly callbacks: readonly BaseCallbackHandler[];
+  /** Takes what a model's reading spent and its result does not carry; code that reads a reply has no paid calls. */
+  readonly report?: ((record: UsageRecord) => void) | undefined;
   /** The pause's execution and step: what the interpreter's `ExecutionContext` reads. */
   readonly frame: FrameSpec;
   readonly pii: ReplyPii;

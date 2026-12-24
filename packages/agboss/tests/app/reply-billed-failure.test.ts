@@ -6,15 +6,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { pauseFrameOf, type PauseTree } from "../../src/app/pause-frame.js";
 import { replyAnsweringOf } from "../../src/app/reply-answer.js";
 import { meterOf } from "../../src/budgets/execution-budgets.js";
-import { readByDecision } from "../../src/channels/reply-decision.js";
-import { readByModel, type ReplyCall, type ReplyReading } from "../../src/channels/reply-reader.js";
+import type { AssembledReplyInterpreter } from "../../src/channels/discovery.js";
+import { replyReaderOf } from "../../src/channels/reply-reading.js";
+import { LiveDecisionModel } from "../../src/components/decision-model.js";
+import { PauseError } from "../../src/core/error-families/pause-errors.js";
 import { DecisionError } from "../../src/core/error-families/decision-errors.js";
 import { ToolCallApprovalDecisionDto } from "../../src/dto/standard/framework.js";
 import type { UsageRecord } from "../../src/finops/usage.js";
 import { DEFAULT_TENANT } from "../../src/flow/context/context-values.js";
-import { runInFrame } from "../../src/flow/context/frame.js";
 import { AIMessage } from "../../src/langchain-adapter/messages.js";
-import { createProviderGateway } from "../../src/llm/gateway.js";
+import { createProviderGateway, type ModelGateway } from "../../src/llm/gateway.js";
 import { DecisionsDriver, ModelCost, ModelProvider } from "../../src/models/index.js";
 import { ModelProviderDirectory } from "../../src/models/resolve.js";
 import { PiiPolicySet } from "../../src/pii/policy-set.js";
@@ -62,22 +63,34 @@ const tree: PauseTree = {
 };
 const pause = pauseOf("p-1");
 const pii = { policies: new PiiPolicySet([], ""), known: {} };
-const interpreter = {
-  channel: "c",
-  interpreter: Object,
-  name: "reader",
-  answer: ToolCallApprovalDecisionDto,
-  model: "first/decide",
-  instructions: "Read.",
-} as never;
-const input = { ask: { tool: "wire" }, reply: "yes" };
 
 /** What the tree's meter was told, in one list. */
 const counted: UsageRecord[] = [];
 
-/** The answering of a reply read by `read`, in the frame an application makes for the pause. */
-const answeringBy = (read: () => Promise<ReplyReading>) =>
-  replyAnsweringOf(
+/** The application's own answering of a reply: the reader of its tree, in the frame it makes for the pause. */
+function answerOf(
+  interpreter: Pick<AssembledReplyInterpreter, "model" | "modelProvider">,
+  gateway: ModelGateway,
+  instance?: unknown,
+) {
+  const reader = replyReaderOf({
+    interpreters: [
+      {
+        target: pause.target,
+        interpreter: Object,
+        name: "reader",
+        answer: ToolCallApprovalDecisionDto,
+        input: undefined,
+        instructions: "Read.",
+        ...interpreter,
+      },
+    ],
+    gateway,
+    chatDefaults: { maxTokens: 10 },
+    chatModelSettings: (model) => ({ model }),
+    instanceOf: () => instance,
+  });
+  const answering = replyAnsweringOf(
     {
       workflow: "w",
       budgets: { name: "application" } as never,
@@ -88,28 +101,22 @@ const answeringBy = (read: () => Promise<ReplyReading>) =>
         ),
       piiOf: () => pii,
     },
-    (call: ReplyCall) => runInFrame(call.frame, read),
+    reader,
   );
+  return answering(pause, "yes", undefined, (decision) => decision);
+}
 
-/** A decision model's reading, its two providers answering with `first` and `backup`. */
-const byDecision = (first: () => Response, backup: () => Response) => async () => {
-  const gateway = createProviderGateway(ModelProviderDirectory.of([First]), {
-    env: {},
-    calls: instanceCalls(),
-    send: (url) =>
-      Promise.resolve((url as string).startsWith("http://first.test/") ? first() : backup()),
-  });
-  const site = {
-    gateway,
-    model: "first/decide",
-    modelProvider: "reply-first",
-    caller: "channel-interpreter:reader",
-    pii,
-  };
-  const reading = await readByDecision(interpreter, input, site);
-  if (reading.kind === "declined") throw new Error(reading.reason);
-  return { kind: "read" as const, decision: reading.answer, usage: reading.usage };
-};
+/** The answering by a decision model whose two providers answer with `first` and `backup`. */
+const byDecision = (first: () => Response, backup: () => Response) =>
+  answerOf(
+    { model: "first/decide", modelProvider: "reply-first" },
+    createProviderGateway(ModelProviderDirectory.of([First]), {
+      env: {},
+      calls: instanceCalls(),
+      send: (url) =>
+        Promise.resolve((url as string).startsWith("http://first.test/") ? first() : backup()),
+    }),
+  );
 
 const usage = { input_tokens: 700, output_tokens: 40 };
 const approved = () =>
@@ -129,7 +136,11 @@ beforeEach(() => {
     counted.push(...given);
     return Promise.resolve();
   };
-  vi.mocked(meterOf).mockReturnValue({ record } as never);
+  vi.mocked(meterOf).mockReturnValue({
+    record,
+    refresh: () => Promise.resolve(),
+    check: () => undefined,
+  } as never);
 });
 
 describe("review 0.1.4 H2: a reply's reading in the frame of a pause", () => {
@@ -141,23 +152,13 @@ describe("review 0.1.4 H2: a reply's reading in the frame of a pause", () => {
     const gateway = {
       chatModel: () => ({ bindTools: () => ({ invoke: () => Promise.resolve(answer) }) }),
     } as never;
-    const answering = answeringBy(async () => {
-      const settings = { model: "m", maxTokens: 10 };
-      await readByModel(interpreter, input, { gateway, settings, callbacks: [], pii });
-      throw new Error("the answer has no price, so it is not read");
-    });
-
-    await expect(answering(pause, "yes", undefined, (decision) => decision)).rejects.toThrow(
-      "no price",
-    );
+    await expect(answerOf({ model: "m" }, gateway)).rejects.toThrow("no price");
 
     expect(counted.map((record) => record.inputTokens)).toEqual([700]);
   });
 
   it("a decision that answers no question is counted, under the original failure", async () => {
-    const answering = answeringBy(byDecision(() => Response.json({ usage }), approved));
-
-    const failure: unknown = await answering(pause, "yes", undefined, (decision) => decision).catch(
+    const failure: unknown = await byDecision(() => Response.json({ usage }), approved).catch(
       (error: unknown) => error,
     );
 
@@ -168,12 +169,31 @@ describe("review 0.1.4 H2: a reply's reading in the frame of a pause", () => {
   });
 
   it("a provider billed before a fallback answered is counted, and part of the answer's spend", async () => {
-    const answering = answeringBy(byDecision(broken, approved));
-
-    const read = await answering(pause, "yes", undefined, (decision) => decision);
+    const read = await byDecision(broken, approved);
 
     expect(read.decision).toEqual({ approved: true });
     expect(counted.map((record) => record.provider)).toEqual(["reply-first", "reply-backup"]);
     expect(read.usage).toEqual(counted);
+  });
+
+  it("code that reads a reply has no paid calls: a decision it asks is refused before any request", async () => {
+    const service = vi.fn(() => Promise.reject(new Error("never asked")));
+    const decisions = new LiveDecisionModel("reader", service);
+    const instance = {
+      interpret: () =>
+        decisions.decide({
+          state: "yes",
+          questions: { q: { type: "boolean", instructions: "Is it?" } },
+        }),
+    };
+
+    const failure: unknown = await answerOf({ model: undefined }, {} as never, instance).catch(
+      (error: unknown) => error,
+    );
+
+    expect(failure).toBeInstanceOf(PauseError.UninterpretableReply);
+    expect((failure as Error).cause).toMatchObject({ code: "spend.outside-step" });
+    expect(service).not.toHaveBeenCalled();
+    expect(counted).toEqual([]);
   });
 });

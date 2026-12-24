@@ -243,5 +243,13 @@ describe("the requests one embedding call was billed for", () => {
     expect(billed.isEmpty).toBe(true);
     billed.answered(page(), ["abcdef"], 5);
     expect(billed.inputTokens()).toBe(5);
+
+    // an answer that only its label calls a page is one of its own, never the count of the one before
+    billed.answered(page(), ["abcdef"]);
+    billed.counted(7);
+    expect([billed.inputTokens(), billed.isEstimated]).toEqual([12, false]);
+    billed.answered(page(), ["abcdef"]);
+    billed.counted(undefined);
+    expect([billed.inputTokens(), billed.isEstimated]).toEqual([14, true]);
   });
 });

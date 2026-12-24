@@ -3,6 +3,7 @@ import { ConfigError } from "../core/error-families/config-errors.js";
 import { usd } from "../units/index.js";
 import { isRecord } from "./calls/event-stream.js";
 import { answeredChat, estimatedTokensOfJson } from "./transport/answered-chat.js";
+import { steppedIn } from "./transport/billed-answer.js";
 import { partialSpendOf, withPartialSpend, type PartialSpend } from "./transport/stream-partial.js";
 import { isReportedCost, isTokenCount } from "./transport/usage-shape.js";
 
@@ -61,14 +62,29 @@ export async function keepingClientSpend<T>(call: () => Promise<T>): Promise<T> 
   try {
     return await clientCalls.run(made, call);
   } catch (error) {
-    if (partialSpendOf(error) !== undefined) throw error;
-    const failure = await made.sent?.then(
-      () => undefined,
-      (failed: unknown) => failed,
-    );
-    const spend = partialSpendOf(failure);
-    throw spend === undefined ? error : withPartialSpend(error, spend);
+    throw await withSpendOf(error, made.sent);
   }
+}
+
+/** `keepingClientSpend` for a streamed call: what fails before its first content was billed its request. */
+export async function* keepingStreamSpend<T>(chunks: AsyncGenerator<T>): AsyncGenerator<T> {
+  const made: { sent?: Promise<unknown> } = {};
+  try {
+    yield* steppedIn((work) => clientCalls.run(made, work), chunks);
+  } catch (error) {
+    throw await withSpendOf(error, made.sent);
+  }
+}
+
+/** The client's `error` with what its failed request was billed, when the error does not say. */
+async function withSpendOf(error: unknown, sent: Promise<unknown> | undefined): Promise<unknown> {
+  if (partialSpendOf(error) !== undefined) return error;
+  const failure = await sent?.then(
+    () => undefined,
+    (failed: unknown) => failed,
+  );
+  const spend = partialSpendOf(failure);
+  return spend === undefined ? error : withPartialSpend(error, spend);
 }
 
 /** `send`, its request known to the call that makes it (`keepingClientSpend`). */

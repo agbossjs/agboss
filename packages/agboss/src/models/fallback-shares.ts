@@ -1,5 +1,6 @@
-import { billedSpendsOf } from "./transport/billed-answer.js";
+import { billedSpendsOf, retriedOf } from "./transport/billed-answer.js";
 import {
+  partialSpendOf,
   withFailoverTrace,
   type EarlierShare,
   type FallbackServer,
@@ -13,6 +14,18 @@ import {
 /** What a provider was billed before it failed, each attempt a share of `server` (none: the call's own provider). */
 export function sharesOf(error: unknown, server?: FallbackServer): readonly EarlierShare[] {
   return billedSpendsOf(error).map((reported) => ({ server, reported, chars: 0 }));
+}
+
+/** What a provider that failed while it streamed was billed: `sharesOf`, else the text that came, counted. */
+export function streamedSharesOf(
+  error: unknown,
+  told: { readonly text: boolean; readonly chars: number },
+): readonly EarlierShare[] {
+  const reported = partialSpendOf(error);
+  const earlier = retriedOf(error).map((spend) => ({ reported: spend, chars: 0 }));
+  return told.text || reported !== undefined
+    ? [...earlier, { reported, chars: told.chars }]
+    : earlier;
 }
 
 /** The failure of a chain at `server`, with the shares of those before it: `error` as it is when none was billed. */

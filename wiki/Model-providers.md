@@ -809,6 +809,8 @@ export class AppChatModels {}
   recorded as `costSource: CostSource.Api`.
 - `ModelCost.fromPrices({ "<model>": { inputPerMillion: usd(…), outputPerMillion: usd(…), cacheReadPerMillion?: usd(…), cacheWritePerMillion?: usd(…) } })`
   — tokens × the table (`CostSource.PriceTable`); a model it does not price → `model.no-price` at startup.
+- Caching for an hour (`CacheRetention.OneHour`) needs `cacheWrite1hPerMillion: usd(…)` in the table: a provider, or a
+  fallback of it, that can write such entries and does not price them is `model.no-price` at startup, naming the field.
 - The reported cost always comes first, then the provider's table; a component has no price of its own. A call with
   neither fails (`ConfigError.Component`) — an unaccounted call is never silently free. Limits per run and
   per day ([FinOps](FinOps)) use these costs.

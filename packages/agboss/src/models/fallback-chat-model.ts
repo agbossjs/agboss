@@ -13,12 +13,8 @@ import { ModelCallError, type CircuitBreaker } from "./circuit-breaker.js";
 import type { ModelCost } from "./cost.js";
 import { isFailoverError } from "./failover-error.js";
 import { markedFallbackMessage, messagesForDialect } from "./fallback.js";
-import {
-  partialSpendOf,
-  withFailoverTrace,
-  type EarlierShare,
-} from "./transport/stream-partial.js";
-import { failedChainOf, sharesOf } from "./fallback-shares.js";
+import { withFailoverTrace, type EarlierShare } from "./transport/stream-partial.js";
+import { failedChainOf, sharesOf, streamedSharesOf } from "./fallback-shares.js";
 import { originalErrorOf } from "./transport/failed-call.js";
 import { markedChunk, streamedAnswer } from "./fallback-stream.js";
 import { discardStreamedText } from "./stream-discard.js";
@@ -241,15 +237,9 @@ export class FallbackChatModel extends BaseChatModel {
         const opened = signal?.aborted !== true && (isCircuitOpen(error) || (await this.#isOpen()));
         if (!opened) throw error;
         if (told.text) await discardStreamedText(runManager, errorText(error));
-        // the primary billed what it streamed before it died: its share, recorded under it (#1399)
-        const share = { reported: partialSpendOf(error), chars: told.chars };
-        return this.streamedViaFallback(
-          messages,
-          runManager,
-          signal,
-          told.text || share.reported !== undefined ? [share] : [],
-          error,
-        );
+        // the primary billed what it streamed before it died: its shares, recorded under it (#1399)
+        const shares = streamedSharesOf(error, told);
+        return this.streamedViaFallback(messages, runManager, signal, shares, error);
       }
     };
     const message = await answered();

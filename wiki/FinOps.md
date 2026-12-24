@@ -420,7 +420,8 @@ made it, whatever becomes of the answer:
 
 - **An answer that cannot be used** (cut inside a tool call, another shape, no JSON) or **a stream cut or aborted
   mid-way**: the usage the provider reported, else an estimate from the sizes of the request and of what came.
-- **A 2xx whose body breaks off or stalls** (chat, decisions, embeddings): an estimate of the request.
+- **A 2xx whose body breaks off or stalls** (chat, decisions, embeddings), a streamed one before its first content
+  included: an estimate of the request, no output.
 - **A fallback chain**: each provider that was billed before it failed, under its own name and price, beside the one
   that answered — also when none did.
 - **An attempt that was billed and made again** by the retry policy: a record of its own, beside the attempt that

@@ -9,7 +9,8 @@ import type { BaseMessage } from "../../langchain-adapter/messages.js";
 import type { CallbackManagerForLLMRun } from "../../langchain-adapter/runnables.js";
 import type { CallMeters } from "../../metrics/call-meters.js";
 import { RETRIED } from "../../finops/fallback-mark.js";
-import { hearingRetries } from "../transport/billed-answer.js";
+import { hearingRetries, hearingStreamRetries } from "../transport/billed-answer.js";
+import type { PartialSpend } from "../transport/stream-partial.js";
 import { LazyChatModel } from "../lazy-chat-model.js";
 import { type CallAbout, countedCall, measuredCall } from "./metered-call.js";
 
@@ -31,14 +32,25 @@ type Stream = (
  */
 const counting = new AsyncLocalStorage<true>();
 
+const markRetried = (message: BaseMessage, retried: readonly PartialSpend[]): void => {
+  message.response_metadata = { ...message.response_metadata, [RETRIED]: retried };
+};
+
 /** A call of one provider's model, its answer marked with what its retried attempts were billed (review 0.1.4 M1). */
 async function withRetried(call: () => Promise<ChatResult>): Promise<ChatResult> {
   const { answer, retried } = await hearingRetries(call);
   const message = answer.generations[0]?.message;
-  if (retried.length > 0 && message !== undefined)
-    message.response_metadata = { ...message.response_metadata, [RETRIED]: retried };
+  if (retried.length > 0 && message !== undefined) markRetried(message, retried);
   return answer;
 }
+
+/** `stream`, its first chunk marked with what the attempts before it were billed. */
+const heardStream =
+  (stream: Stream): Stream =>
+  (...call) =>
+    hearingStreamRetries(stream(...call), ({ message }, retried) => {
+      markRetried(message, retried);
+    });
 
 /** Whether a streamed chunk carries content: a token of text, or the start of a tool call. */
 function hasContent(chunk: ChatGenerationChunk): boolean {
@@ -101,11 +113,12 @@ export function meteredChat<TChat extends BaseChatModel>(
   };
   Reflect.set(chat, "_generate", generating);
   // a model that cannot stream keeps the base class's `_streamResponseChunks`: it is not replaced by one that seems to
-  const stream = methodOf(chat, "_streamResponseChunks") as Stream | undefined;
+  const madeStream = methodOf(chat, "_streamResponseChunks") as Stream | undefined;
   const isInherited =
     Reflect.get(chat, "_streamResponseChunks") ===
     Reflect.get(BaseChatModel.prototype, "_streamResponseChunks");
-  if (stream === undefined || isInherited) return chat;
+  if (madeStream === undefined || isInherited) return chat;
+  const stream = heardStream(madeStream);
   const streaming: Stream = async function* (messages, options, runManager) {
     const live = meters();
     if (live === undefined || counting.getStore() === true) {

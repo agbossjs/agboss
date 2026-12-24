@@ -14,15 +14,21 @@ export class BilledRequests {
     tokens: number | undefined;
     isEstimated: boolean;
   }[] = [];
+  /** The texts of the last answer, when it says it is a page: billed only if its body turns out to be an answer. */
+  #page: readonly string[] | undefined;
 
   /** A request of `texts` answered 2xx — not by a page —, with the tokens known before its body is read (a header's), if any. */
   answered(response: Response, texts: readonly string[], tokens?: number): void {
-    if (isPage(response) && tokens === undefined) return;
-    this.#requests.push({ texts, tokens, isEstimated: tokens === undefined });
+    this.#page = isPage(response) && tokens === undefined ? texts : undefined;
+    if (this.#page === undefined)
+      this.#requests.push({ texts, tokens, isEstimated: tokens === undefined });
   }
 
-  /** The last answered request's tokens as its body counted them; a body that counts none changes nothing. */
+  /** The last answer was read: the tokens its body counted; a body that counts none keeps what is known. */
   counted(tokens: number | undefined, isEstimated = false): void {
+    if (this.#page !== undefined)
+      this.#requests.push({ texts: this.#page, tokens: undefined, isEstimated: true });
+    this.#page = undefined;
     const last = this.#requests.at(-1);
     if (last === undefined || tokens === undefined) return;
     last.tokens = tokens;

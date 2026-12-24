@@ -28,6 +28,9 @@ import { RetryPolicy } from "../../src/models/retry-policy.js";
 import { modelPricingOf } from "../../src/models/workflow-models.js";
 import { ms, seconds, usd } from "../../src/units/index.js";
 import { testFrame } from "../helpers/frame.js";
+import { VirtualClock } from "../../src/testing/clock.js";
+import { END, START, stream, textEvents } from "../models/anthropic/anthropic.fixture.js";
+import { StreamAsker } from "../models/streaming/streamed-client.js";
 import { instanceCalls } from "../models/gateway.js";
 
 const KEY = secret("RETRIED_KEY");
@@ -37,7 +40,7 @@ const common = {
   retryPolicy: RetryPolicy.fixed({
     maxAttempts: 2,
     delay: ms(0),
-    retryOn: [ModelFailure.NetworkError],
+    retryOn: [ModelFailure.NetworkError, ModelFailure.Timeout],
   }),
 };
 const chat = {
@@ -130,18 +133,22 @@ const embedded = () =>
     usage: { prompt_tokens: 700, total_tokens: 700 },
   });
 
+/** An answer, made for the signal of its request. */
+type Reply = (signal?: AbortSignal | null) => Response;
+
 /** A gateway over `provider` whose requests are answered by `replies`, in turn. */
-function gatewayOver(provider: ModelProviderType, replies: readonly (() => Response)[]) {
+function gatewayOver(provider: ModelProviderType, replies: readonly Reply[], clock?: VirtualClock) {
   const left = [...replies];
   const directory = ModelProviderDirectory.of([provider]);
   const gateway = createProviderGateway(directory, {
     env: { RETRIED_KEY: "example-key" },
-    calls: instanceCalls(),
-    send: () => {
+    calls: instanceCalls(clock),
+    ...(clock === undefined ? {} : { clock }),
+    send: (_url, init) => {
       const reply = left.shift();
       return reply === undefined
         ? Promise.reject(new Error("one request too many"))
-        : Promise.resolve(reply());
+        : Promise.resolve(reply(init?.signal));
     },
   });
   return { directory, gateway, left };
@@ -242,6 +249,114 @@ describe("review 0.1.4 M1: a chat attempt billed and made again", () => {
       estimateOf("again-anthropic", "chat-2"),
       estimateOf("again-anthropic", "chat-2"),
     ]);
+  });
+});
+
+describe("review 0.1.4 M1: a streamed attempt that got its 2xx and no content", () => {
+  /** A 200 of events whose body says nothing until its request is aborted, as `fetch`'s: `onRead` is told of the read. */
+  const silent = (onRead: () => void) => (signal?: AbortSignal | null) =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          signal?.addEventListener("abort", () => {
+            controller.error(signal.reason);
+          });
+        },
+        pull: () => {
+          onRead();
+          return new Promise<void>(() => undefined);
+        },
+      }),
+      { headers: { "content-type": "text/event-stream" } },
+    );
+  const events = (...sent: readonly (readonly [string, unknown])[]) =>
+    new Response(
+      sent.map(([type, data]) => `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`).join(""),
+      { headers: { "content-type": "text/event-stream" } },
+    );
+  const anthropicStream = () => stream([START(), ...textEvents("ok"), ...END()]);
+  const chunkOf = (delta: object, finish_reason: string | null) => ({
+    id: "x",
+    object: "chat.completion.chunk",
+    model: "m",
+    choices: [{ index: 0, delta, finish_reason }],
+  });
+  const openAiStream = () => {
+    const usage = { prompt_tokens: 700, completion_tokens: 40, total_tokens: 740 };
+    const answered = events(
+      ["message", chunkOf({ role: "assistant", content: "ok" }, null)],
+      ["message", { ...chunkOf({}, "stop"), usage }],
+    );
+    return new Response(answered.body, answered);
+  };
+  const DRIVERS = [
+    ["again-anthropic", AnthropicAgain, anthropicStream],
+    ["again-compatible", CompatibleAgain, openAiStream],
+  ] as const;
+
+  async function streamed(
+    provider: ModelProviderType,
+    name: string,
+    replies: ((moved: () => void) => Reply)[],
+    stop?: AbortController,
+  ) {
+    const clock = new VirtualClock();
+    const moved = (): void => {
+      if (stop === undefined) void clock.advance(seconds(6));
+      else stop.abort(new Error("the caller left"));
+    };
+    const { gateway } = gatewayOver(
+      provider,
+      replies.map((reply) => reply(moved)),
+      clock,
+    );
+    const settings = { model: "chat-1", modelProvider: name, maxTokens: 100, price: PRICE };
+    const model = gateway.chatModel({ user: { kind: "judge", judge: "q" }, settings });
+    const sent = [new HumanMessage("a question of some length")];
+    const records: UsageRecord[] = [];
+    const sink = (given: readonly UsageRecord[]) => records.push(...given);
+    const asker = new StreamAsker();
+    const outcome: unknown = await chargedCall(
+      { caller: "judge:q", settings, sent, sink },
+      (callbacks) =>
+        model.invoke(sent, {
+          callbacks,
+          ...(stop === undefined ? {} : { signal: stop.signal }),
+        }),
+      [asker],
+    ).catch((error: unknown) => error);
+    return { records, outcome, tokens: asker.tokens };
+  }
+  const expectInputOnly = (records: readonly UsageRecord[], providers: readonly string[]) => {
+    expect(records.map((record) => [record.provider, record.costSource])).toEqual(
+      providers.map((provider) => [provider, CostSource.Estimated]),
+    );
+    for (const record of records) {
+      expect(record.inputTokens).toBeGreaterThan(10);
+      expect(record.outputTokens).toBe(0);
+    }
+  };
+
+  it.each(DRIVERS)("%s: stalled and made again is its input, once", async (name, provider, ok) => {
+    const { records, outcome, tokens } = await streamed(provider, name, [silent, () => ok]);
+
+    expect(outcome).toMatchObject({ content: "ok" });
+    expect(tokens.join("")).toBe("ok"); // it was streamed
+    expectInputOnly(records, [name]);
+  });
+
+  it.each(DRIVERS)("%s: with the last attempt stalled too, each is one", async (name, provider) => {
+    const { records, outcome } = await streamed(provider, name, [silent, silent]);
+
+    expect(outcome).toBeInstanceOf(Error);
+    expectInputOnly(records, [name, name]);
+  });
+
+  it.each(DRIVERS)("%s: the caller leaves before any content", async (name, provider) => {
+    const { records, outcome } = await streamed(provider, name, [silent], new AbortController());
+
+    expect(outcome).toBeInstanceOf(Error);
+    expectInputOnly(records, [name]);
   });
 });
 

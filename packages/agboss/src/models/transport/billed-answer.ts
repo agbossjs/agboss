@@ -43,6 +43,47 @@ export function billedSpendsOf(error: unknown): readonly PartialSpend[] {
   return last === undefined ? retriedOf(error) : [...retriedOf(error), last];
 }
 
+/** `chunks` with each of its steps made in `run`: a generator's work runs where it is read, not where it was made. */
+export async function* steppedIn<T>(
+  run: (work: () => Promise<IteratorResult<T, unknown>>) => Promise<IteratorResult<T, unknown>>,
+  chunks: AsyncGenerator<T, unknown>,
+): AsyncGenerator<T> {
+  try {
+    for (;;) {
+      const step = await run(() => chunks.next());
+      if (step.done === true) return;
+      yield step.value;
+    }
+  } finally {
+    await run(() => chunks.return(undefined));
+  }
+}
+
+/**
+ * `hearingRetries` for a streamed call: `mark` is given the first chunk and what the attempts before the stream were
+ * billed — a stream that began is not made again. Inside a call that is heard already, that one hears them.
+ */
+export async function* hearingStreamRetries<T>(
+  chunks: AsyncGenerator<T>,
+  mark: (first: T, retried: readonly PartialSpend[]) => void,
+): AsyncGenerator<T> {
+  if (retriedNow.getStore() !== undefined) {
+    yield* chunks;
+    return;
+  }
+  const retried: PartialSpend[] = [];
+  let isFirst = true;
+  try {
+    for await (const chunk of steppedIn((work) => retriedNow.run(retried, work), chunks)) {
+      if (isFirst && retried.length > 0) mark(chunk, retried);
+      isFirst = false;
+      yield chunk;
+    }
+  } catch (error) {
+    throw retried.length === 0 ? error : failedCallWith(error, { retried });
+  }
+}
+
 /**
  * One call of one provider, its retried attempts heard: `retried` is what they were billed, beside the answer or, when
  * the call fails, on an error of its own (`retriedOf`). Whoever knows the provider asked hears its attempts, so each is
