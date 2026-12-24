@@ -160,7 +160,7 @@ describe("#1617: where a stamp stands", () => {
   });
 
   it("a stamp below the min reader (109, 110) is stop-required, though the column's own step is online-safe", () => {
-    expect(SQLITE_MIN_READER_VERSION).toBe(113);
+    expect(SQLITE_MIN_READER_VERSION).toBe(114);
     expect(standingOf(fileAt(109, 109), 109)).toEqual({
       rollout: "stop-required",
       pending: [COLUMN, ENDS, WAKE, FAIR],

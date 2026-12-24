@@ -80,8 +80,8 @@ describe("#1617: reading the stamp", () => {
   });
 
   it("the min reader is the column's when the table has it, the stamp itself when it does not", () => {
-    expect(minReaderOf(stampedDatabase(113, 105))).toBe(105);
-    expect(minReaderOf(stampedDatabase(113))).toBe(113);
+    expect(minReaderOf(stampedDatabase(114, 105))).toBe(105);
+    expect(minReaderOf(stampedDatabase(114))).toBe(114);
   });
 
   it("a min reader that is no number is an error", () => {
@@ -90,7 +90,7 @@ describe("#1617: reading the stamp", () => {
       "CREATE TABLE agboss_schema (id INTEGER PRIMARY KEY, version INTEGER, min_reader_version)",
     );
     database.exec(
-      "INSERT INTO agboss_schema (id, version, min_reader_version) VALUES (1, 113, 'x')",
+      "INSERT INTO agboss_schema (id, version, min_reader_version) VALUES (1, 114, 'x')",
     );
 
     expect(() => minReaderOf(database)).toThrow();
@@ -131,7 +131,7 @@ describe("#1617: a file this build only reads is not locked", () => {
   });
 
   it("a newer file this build does not read is refused with its versions, in the words of the refusal, and the database is closed", () => {
-    const database = stampedDatabase(113, 113);
+    const database = stampedDatabase(114, 114);
 
     const caught = refusal(() => {
       checkedSchemaVersion(database, { now: new Date(0) });
@@ -139,7 +139,7 @@ describe("#1617: a file this build only reads is not locked", () => {
 
     expect(caught).toBeInstanceOf(StoreError.SchemaTooNew);
     expect((caught as Error).message).toBe(
-      "the SQLite file is at schema version 113, newer than this build's 112: a newer @agboss/core migrated it — deploy that version, a migration is not rolled back",
+      "the SQLite file is at schema version 114, newer than this build's 112: a newer @agboss/core migrated it — deploy that version, a migration is not rolled back",
     );
     expect(database.isOpen).toBe(false);
   });
@@ -195,12 +195,12 @@ describe("#1617: the stamp is written under BEGIN IMMEDIATE, after reading again
       other.exec(
         "ALTER TABLE agboss_schema ADD COLUMN min_reader_version INTEGER NOT NULL DEFAULT 109",
       );
-      other.exec("UPDATE agboss_schema SET version = 113");
+      other.exec("UPDATE agboss_schema SET version = 114");
     });
 
     checkedSchemaVersion(run.database, { now: new Date(0) });
 
-    expect(stampOf(other)).toBe(113);
+    expect(stampOf(other)).toBe(114);
     expect(run.statements).toEqual(["BEGIN IMMEDIATE", "COMMIT"]);
   });
 
@@ -210,7 +210,7 @@ describe("#1617: the stamp is written under BEGIN IMMEDIATE, after reading again
     const other = new DatabaseSync(path);
     const run = spied(new DatabaseSync(path), (sql) => {
       if (sql !== "BEGIN IMMEDIATE") return;
-      other.exec("UPDATE agboss_schema SET version = 113");
+      other.exec("UPDATE agboss_schema SET version = 114");
     });
 
     const caught = refusal(() => {
@@ -218,9 +218,9 @@ describe("#1617: the stamp is written under BEGIN IMMEDIATE, after reading again
     });
 
     expect(caught).toBeInstanceOf(StoreError.SchemaTooNew);
-    expect(caught).toMatchObject({ applied: 113, expected: 112 });
+    expect(caught).toMatchObject({ applied: 114, expected: 112 });
     expect(run.statements).toEqual(["BEGIN IMMEDIATE", "ROLLBACK"]);
-    expect(stampOf(other)).toBe(113);
+    expect(stampOf(other)).toBe(114);
   });
 
   it("a refusal inside the lock rolls back before it is thrown: a stamp 1 beside no table of the baseline predates it", () => {

@@ -48,7 +48,7 @@ const versionOf = (path: string): number => {
 describe("#1529: the 0.1.2 baseline is migrated, not refused", () => {
   it("a 0.1.2 file opens: stamped with this build's version, pending_steer added, its rows kept", () => {
     expect(MIGRATED_FROM).toBe(107);
-    expect(SQLITE_SCHEMA_VERSION).toBe(113);
+    expect(SQLITE_SCHEMA_VERSION).toBe(114);
     const path = releasedFile(MIGRATED_FROM);
 
     const connection = connectionTo(path);
@@ -145,7 +145,7 @@ describe("#1689: the GC of fence rows' columns and index are added to a file tha
         .prepare(`SELECT type FROM pragma_table_info('${table}') WHERE name = ?`)
         .get(column);
     // a 0.1.3 file gets this build's stamp at open: a 0.1.3 build then refuses it (it would ignore a collected tree's last token)
-    expect(versionOf(path)).toBe(113);
+    expect(versionOf(path)).toBe(114);
     expect(typeOf("agboss_tree_fences", "lease_ended_at")).toEqual({ type: "INTEGER" });
     expect(typeOf("execution_ids", "ended_token")).toEqual({ type: "INTEGER" });
     expect(typeOf("execution_ids", "fence_collected")).toEqual({ type: "INTEGER" });
@@ -189,10 +189,10 @@ describe("#1689: what a migrated file has still to apply", () => {
       ["schema-min-reader-version", 110, "online-safe"],
       ["tree-ends-fence-gc", 111, "stop-required"],
       ["wake-refusals", 112, "online-safe"],
-      ["fair-queue-claims", 113, "stop-required"],
+      ["fair-queue-claims", 114, "stop-required"],
     ]);
-    // no build below 111 reads the file after the trees' ends, the wake demand's step keeps that number; none below 113 after the fair claims
-    expect(of013.pending.map((step) => step.minReaderVersion)).toEqual([109, 109, 111, 111, 113]);
+    // no build below 111 reads the file after the trees' ends, the wake demand's step keeps that number; none below 114 after the fair claims
+    expect(of013.pending.map((step) => step.minReaderVersion)).toEqual([109, 109, 111, 111, 114]);
     const ofDevelopment = await inspectedSqliteSchema(at(109));
     expect(ofDevelopment.pending.map((step) => step.name)).toEqual([
       "schema-min-reader-version",
@@ -210,7 +210,7 @@ describe("#1689: what a migrated file has still to apply", () => {
       "fair-queue-claims",
     ]);
     expect((await inspectedSqliteSchema(at(112))).rollout).toBe("stop-required");
-    expect((await inspectedSqliteSchema(at(113))).rollout).toBe("current");
+    expect((await inspectedSqliteSchema(at(114))).rollout).toBe("current");
   });
 });
 

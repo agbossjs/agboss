@@ -64,10 +64,10 @@ const WAKE_DEMAND: MigrationStepInfo = {
  * would claim past a tenant's cap and leave a stale wait or charge on the rows it moves.
  */
 const FAIR_CLAIMS: MigrationStepInfo = {
-  version: 113,
+  version: 114,
   name: "fair-queue-claims",
   safety: MigrationSafety.StopRequired,
-  minReaderVersion: 113,
+  minReaderVersion: 114,
 };
 
 /**
