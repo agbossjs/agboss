@@ -60,4 +60,16 @@ describe("#1366: limitViolations", () => {
     ]);
     expect(String(shutdown)).toContain("executionLimits.shutdownTimeout");
   });
+
+  it("names the start timeout of an isolated worker's process above the maximum", () => {
+    const entry = "file:///app/main.js";
+    const start = timerProblemOf("isolatedWorker.startTimeout", over, MAX_TIMEOUT);
+
+    expect(limitViolations(options({ isolatedWorker: { entry, startTimeout: over } }))).toEqual([
+      { code: "limits.timeout-invalid", message: `its ${String(start)}`, nodes: [NAME] },
+    ]);
+    expect(
+      limitViolations(options({ isolatedWorker: { entry, startTimeout: MAX_TIMEOUT } })),
+    ).toEqual([]);
+  });
 });

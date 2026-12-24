@@ -8,6 +8,7 @@
  *   cancel    — a child holds; the execution is cancelled.
  *   pause     — a child pauses at a question in its fork; the answer is resumed.
  *   crash     — a child holds; its fork is killed (SIGKILL) and the child is taken over and finished.
+ *   hang      — a child holds beside a process it started; its fork is stopped (SIGSTOP), ended with that process, and the child finished.
  *   capped    — two executions of one tenant under a cap of 1: the second child waits for the first (#1616).
  *   teardown  — a child holds; the application closes.
  */
@@ -37,6 +38,7 @@ interface Line {
   readonly instanceId?: string;
   readonly executionId?: string;
   readonly pauseId?: string;
+  readonly helper?: number;
 }
 
 const lines = (): readonly Line[] => {
@@ -138,6 +140,19 @@ if (mode === "run") {
     { actor: { id: "reviewer-1" } },
   );
   await summary({ ...afterPause, resumedStatus: done.status, output: done.output });
+} else if (mode === "hang") {
+  const call = execute(app, IsolatedRunRootWorkflowStart, item("helper"), { threadId: "t-hang" });
+  call.catch(() => undefined);
+  await until(() => startedBy("helper") !== undefined);
+  const { pid: stopped = 0, helper = 0 } = startedBy("helper") ?? {};
+  process.kill(stopped, "SIGSTOP");
+  writeFileSync(join(dir, "release"), "");
+  await until(() => !isAlive(stopped) && !isAlive(helper));
+  const out = await call;
+  // the second process ends in order; what its own step left behind is this test's to end
+  const left = lines().flatMap((line) => (line.helper === undefined ? [] : [line.helper]));
+  for (const pid of left) if (isAlive(pid)) process.kill(pid, "SIGKILL");
+  await summary({ status: out.status, output: out.output, stopped });
 } else if (mode === "capped") {
   const calls = ["t-1", "t-2"].map((threadId) =>
     execute(app, IsolatedRunRootWorkflowStart, item("hold"), { threadId }),

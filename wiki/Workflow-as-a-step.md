@@ -502,9 +502,22 @@ export const anyInstancePaths = [
   one of the instance's step slots, but not while it only waits for its own children; a cancel, the budgets and the ledger work across the process
   boundary through the shared stores, a pause or the child's end ends the fork and a resume forks
   another, a fork that dies is a lost lease the child is taken over from, and the application's close
-  ends its forks). An `OtherWorker` child no worker claimed in time is withdrawn from the queue
+  ends its forks; one that hangs is ended, see below). An `OtherWorker` child no worker claimed in time is withdrawn from the queue
   atomically before its parent's step fails, so it never runs later; a claim that wins that race
   keeps the parent waiting.
+- **An `IsolatedWorker` process that hangs** lives but does nothing, so its instance ends it, with
+  everything it started (its process group: an MCP server over stdio, a tool's process), and starts another for the child. It logs
+  `isolated-worker.ended-hung` with the reason:
+  - _it lost its child's lease_: the child is queued again or another worker's. Two looks 5 s apart must agree, then SIGTERM, and SIGKILL 5 s
+    later: about 40 s from the hang to the new process. A process that is slow but renews its lease keeps its child and is left alone;
+  - _it did not claim its child in the start timeout_: `isolatedWorker: { entry, startTimeout }`, default one minute. Raise it when loading
+    your modules and connecting takes longer;
+  - _its child's pass ended, but the process did not_: SIGKILL 5 s after `executionLimits.shutdownTimeout`;
+  - _its child is over and it answers nothing_: it was cancelled, say, while it hung, and left a question of its instance unanswered for 30 s.
+
+  An at-least-once action that was at work may run again, as after any lost lease. A step that blocks the event loop for longer than a lease
+  (30 s) loses its child each time: move such work to a worker thread. A process that made a process group of its own (`detached: true`, a
+  `CliModelProvider`'s command too) is not in the group and is not ended with it. On Windows only the process itself is ended.
 - **How the parent waits — inside its step (#333 S6, S9)**: the parent's node saves the child to the
   application's `ChildExecutionQueueRepository` (once: a re-entry after a crash finds its row and
   waits again, no second row) and waits on that row — woken at once when the child ends in the same

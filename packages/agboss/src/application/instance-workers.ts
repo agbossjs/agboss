@@ -5,7 +5,7 @@ import {
   type ExecutionLeases,
 } from "../app/execution-leases.js";
 import type { OwnBuild } from "../app/own-build.js";
-import type { ForkLauncher } from "../app/remote/isolated-supervisor.js";
+import type { ForkLauncher } from "../app/remote/fork-handle.js";
 import type { StepHolds } from "../app/step-slots.js";
 import { launchesQueued } from "../flow/analyse/child-placements.js";
 import { leasingOf, type Infrastructure } from "../infrastructure/contracts.js";
@@ -195,6 +195,8 @@ export function isolatedSupervisorOf(
       slots: parts.stepSlots,
       eligibility: eligible.eligibilityOf(parts.ownBuild),
       deadline: parts.stepsAtStop.signal,
+      startTimeout: assembled.isolatedWorker?.startTimeout,
+      shutdownTimeout: assembled.shutdownTimeout,
       fairness,
     }),
   );

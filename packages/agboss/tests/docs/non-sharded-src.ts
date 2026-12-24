@@ -419,6 +419,8 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     [
       "src/app/remote/isolated-supervisor.ts",
       "src/app/remote/fork-slot.ts",
+      "src/app/remote/fork-handle.ts",
+      "src/infrastructure/process-group.ts",
       "src/app/remote/isolated-fork.ts",
       "src/app/remote/isolated-fork-main.ts",
       "src/app/remote/child-target-worker.ts",

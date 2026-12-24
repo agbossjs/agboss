@@ -5,7 +5,7 @@ import type { Clock, IdGenerator, StoreClock } from "../infrastructure/clock.js"
 import type { InMemoryDatabase } from "../infrastructure/in-memory-database.js";
 import type { FingerprintKeys } from "../infrastructure/fenced-effect-key.js";
 import type { ExecutionLeaseGate } from "./lease-gate.js";
-import type { ForkLauncher } from "../app/remote/isolated-supervisor.js";
+import type { ForkLauncher } from "../app/remote/fork-handle.js";
 
 /**
  * What a test gives an application instance beyond `createApp`'s options (never in production):
@@ -49,11 +49,12 @@ export interface InstanceSeams {
   /**
    * An isolated worker's fork (#1286b, `isolated-fork-main.ts`): the instance claims the one child
    * it was started for and runs only that — no recovery sweep, no pause timers, no general claim, no
-   * supervisor. `onEnded` is called once, when the child's pass ended or there was nothing to claim.
+   * supervisor. `onClaimed` is called with the claim's instance once the child is claimed, `onEnded` once, when the child's pass ended or there was nothing to claim.
    */
   readonly isolatedChild?: {
     readonly tenantId: string;
     readonly executionId: string;
+    readonly onClaimed?: (instanceId: string) => void;
     readonly onEnded: () => void;
   };
   /**

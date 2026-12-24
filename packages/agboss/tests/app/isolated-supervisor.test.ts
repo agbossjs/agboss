@@ -6,10 +6,9 @@
  * `isolated-worker-processes.test.ts` runs real ones.
  */
 import { beforeEach, describe, expect, it } from "vitest";
+import type { ForkHandle, ForkListener, ForkSpec } from "../../src/app/remote/fork-handle.js";
 import {
   startIsolatedSupervisor,
-  type ForkHandle,
-  type ForkSpec,
   type IsolatedSupervisor,
 } from "../../src/app/remote/isolated-supervisor.js";
 import { StepSlots } from "../../src/app/step-slots.js";
@@ -36,13 +35,30 @@ class RecordedFork implements ForkHandle {
   constructor(
     readonly spec: ForkSpec,
     private readonly closesOnTerminate: boolean,
-    /** What the process says of itself: it only waits for its own children, or goes on. */
-    readonly says: (isWaiting: boolean) => void,
+    /** What the process says of itself. */
+    readonly listener: ForkListener,
   ) {
     this.exited = new Promise<void>((resolve) => {
       this.exit = resolve;
     });
   }
+
+  says(isWaiting: boolean): void {
+    this.listener.onWaiting(isWaiting);
+  }
+
+  terminateGroup(): void {
+    this.signals.push("terminate group");
+    if (this.closesOnTerminate) this.exit();
+  }
+
+  ask(): void {
+    this.signals.push("ask");
+    if (this.isAnswering) this.listener.onAnswer();
+  }
+
+  /** Whether the process still works, so that it answers. */
+  isAnswering = true;
 
   terminate(): void {
     this.signals.push("terminate");
@@ -61,6 +77,7 @@ interface Rig {
   readonly queue: InMemoryChildExecutionQueueRepository;
   readonly forks: RecordedFork[];
   readonly errors: string[];
+  readonly warnings: string[];
   start(options?: {
     readonly cap?: number;
     readonly closes?: boolean;
@@ -81,6 +98,7 @@ function rigOf(): Rig {
   const queue = new InMemoryChildExecutionQueueRepository(clock, context, new InMemoryDatabase());
   const forks: RecordedFork[] = [];
   const errors: string[] = [];
+  const warnings: string[] = [];
   const deadline = new AbortController();
   return {
     clock,
@@ -88,19 +106,25 @@ function rigOf(): Rig {
     queue,
     forks,
     errors,
+    warnings,
     start: ({ cap, closes = true, slots } = {}) =>
       startIsolatedSupervisor({
         queue,
         clock,
-        log: { ...SILENT_LOG, error: (code) => void errors.push(code) },
+        log: {
+          ...SILENT_LOG,
+          error: (code) => void errors.push(code),
+          warn: (code) => void warnings.push(code),
+        },
         spec: { entry: "file:///app/main.js", profile: ["economy"] },
-        launch: (spec, says) => {
-          const fork = new RecordedFork(spec, closes, says);
+        launch: (spec, listener) => {
+          const fork = new RecordedFork(spec, closes, listener);
           forks.push(fork);
           return fork;
         },
         slots: slots ?? (cap === undefined ? undefined : new StepSlots(cap, clock)),
         deadline: rig.deadline.signal,
+        shutdownTimeout: seconds(25),
       }),
     queueChild: async (id, fields = {}) => {
       await queue.saveIfAbsent(queuedChild(id, fields));
@@ -245,15 +269,16 @@ describe("#1286b: the supervisor of isolated workers", () => {
       clock,
       log: { ...SILENT_LOG, error: (code) => void rig.errors.push(code) },
       spec: { entry: "file:///app/main.js" },
-      launch: (spec, says) => {
+      launch: (spec, listener) => {
         attempts += 1;
         if (attempts === 1) throw new Error("spawn failed");
-        const fork = new RecordedFork(spec, true, says);
+        const fork = new RecordedFork(spec, true, listener);
         rig.forks.push(fork);
         return fork;
       },
       slots: new StepSlots(1, clock),
       deadline: rig.deadline.signal,
+      shutdownTimeout: seconds(25),
     });
     await settle();
 

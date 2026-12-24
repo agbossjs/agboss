@@ -58,3 +58,14 @@ export class ForkSlot {
     else this.#hold = hold;
   }
 }
+
+/** A step slot of the instance for a new process: `undefined` without a cap, `null` when none is free. */
+export async function slotForFork(
+  slots: StepHolds | undefined,
+  depth: number,
+  stopped: AbortSignal,
+): Promise<SlotHold | undefined | null> {
+  if (slots === undefined) return undefined;
+  if (slots.freeSlots() <= 0) return null;
+  return (await slots.take({ depth, closesBranch: false }, stopped)) ?? null;
+}

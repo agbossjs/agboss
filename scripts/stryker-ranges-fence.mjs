@@ -74,6 +74,8 @@ export function fenceWorkersShard() {
       "src/app/remote/child-workers.ts",
       // how many children an instance may claim: one that only waits for its own is not counted
       "src/app/remote/child-room.ts",
+      // which processes of isolated children are ended: never one that works
+      "src/app/remote/fork-watch.ts",
       "src/app/remote/claimed-child-run.ts",
       "src/app/remote/pre-held.ts",
       "src/flow/runtime/step-frame.ts",

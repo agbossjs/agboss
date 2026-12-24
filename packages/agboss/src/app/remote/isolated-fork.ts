@@ -2,7 +2,8 @@ import { fork } from "node:child_process";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import type { ForkHandle, ForkLauncher, ForkSpec } from "./isolated-supervisor.js";
+import { OWN_GROUP, signalGroup } from "../../infrastructure/process-group.js";
+import type { ForkHandle, ForkLauncher, ForkListener, ForkSpec } from "./fork-handle.js";
 
 /**
  * The process of an isolated worker (#1286b): the launcher the supervisor uses in production, and
@@ -36,24 +37,48 @@ export function forkMainPath(): string {
   return join(dirname(here), `isolated-fork-main${extname(here)}`);
 }
 
-/** What the process tells its supervisor: whether its run only waits for its own children. */
-const Told = z.object({ isWaiting: z.boolean() });
+/** What the process tells its supervisor (`ForkListener`). */
+const Told = z.union([
+  z.object({ isWaiting: z.boolean() }),
+  z.object({ claimedAs: z.string() }),
+  z.object({ hasEnded: z.literal(true) }),
+  z.object({ isAnswer: z.literal(true) }),
+]);
+type Told = z.infer<typeof Told>;
 
-/** Tells the supervisor of this process that its run begins to wait for its children, or goes on; nothing once the supervisor is gone. */
-export function tellSupervisor(isWaiting: boolean): void {
-  if (process.connected) process.send?.({ isWaiting }, undefined, undefined, () => undefined);
+/** The supervisor's one question: does the process still work? */
+const QUESTION = "agboss.isolated-worker.ask";
+
+function tell(told: Told, listener: ForkListener): void {
+  if ("isWaiting" in told) listener.onWaiting(told.isWaiting);
+  else if ("claimedAs" in told) listener.onClaimed(told.claimedAs);
+  else if ("hasEnded" in told) listener.onEnded();
+  else listener.onAnswer();
+}
+
+/** Tells the supervisor of this process something; nothing once the supervisor is gone. */
+export function tellSupervisor(told: Told): void {
+  if (process.connected) process.send?.(told, undefined, undefined, () => undefined);
+}
+
+/** Answers the supervisor's questions, as long as this process works. The listener alone does not keep the process alive. */
+export function answerSupervisor(): void {
+  process.on("message", (message) => {
+    if (message === QUESTION) tellSupervisor({ isAnswer: true });
+  });
 }
 
 /** Starts the process of an isolated child: a Node child process of the supervisor, with its stdio. */
-export const launchFork: ForkLauncher = (spec, onWaiting): ForkHandle => {
+export const launchFork: ForkLauncher = (spec, listener): ForkHandle => {
   const child = fork(forkMainPath(), [], {
+    ...OWN_GROUP,
     env: { ...process.env, [FORK_ENV]: JSON.stringify(spec) },
     stdio: ["inherit", "inherit", "inherit", "ipc"],
   });
   // a message of the application's own code is none of these
   child.on("message", (message) => {
     const told = Told.safeParse(message);
-    if (told.success) onWaiting(told.data.isWaiting);
+    if (told.success) tell(told.data, listener);
   });
   const exited = new Promise<void>((resolve) => {
     child.once("exit", () => {
@@ -69,8 +94,14 @@ export const launchFork: ForkLauncher = (spec, onWaiting): ForkHandle => {
     terminate: () => {
       child.kill("SIGTERM");
     },
+    terminateGroup: () => {
+      signalGroup(child, "SIGTERM");
+    },
     kill: () => {
-      child.kill("SIGKILL");
+      signalGroup(child, "SIGKILL");
+    },
+    ask: () => {
+      if (child.connected) child.send(QUESTION, () => undefined);
     },
   };
 };

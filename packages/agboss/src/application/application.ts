@@ -29,6 +29,12 @@ import { withStorageProviders, type ApplicationStorage } from "../storage/storag
 export interface IsolatedWorkerOptions {
   /** A file URL (`import.meta.url`) or an absolute path of the entry module. */
   readonly entry: string;
+  /**
+   * How long a process may take from its start to the claim of its child, loading your modules and connecting to the stores included.
+   * One that takes longer is ended and started again (`isolated-worker.ended-hung` in the log). Default `minutes(1)`, at most 24 hours
+   * (`[limits.timeout-invalid]`): raise it when your application starts slowly.
+   */
+  readonly startTimeout?: Milliseconds;
 }
 
 /** `@Application({ executionLimits })`: the limits of what the instance runs. */

@@ -4,7 +4,7 @@ import { builtApplicationOf } from "../../application/create-app.js";
 import { adoptTemporaryFile } from "../../storage/drivers.js";
 import { treeKeyOf } from "../../infrastructure/in-memory-database.js";
 import { remoteChildSignals } from "../../flow/runtime/remote/remote-child-signals.js";
-import { FORK_ENV, forkSpecOf, tellSupervisor } from "./isolated-fork.js";
+import { FORK_ENV, answerSupervisor, forkSpecOf, tellSupervisor } from "./isolated-fork.js";
 
 /**
  * The process of an isolated worker (#1286b): started by `isolated-fork.ts`, it loads the entry
@@ -34,8 +34,9 @@ const ended = new Promise<void>((resolve) => {
 process.once("disconnect", resolveEnded);
 const own = treeKeyOf(spec.tenantId, spec.executionId);
 remoteChildSignals.onParentWaits((key, isWaiting) => {
-  if (key === own) tellSupervisor(isWaiting);
+  if (key === own) tellSupervisor({ isWaiting });
 });
+answerSupervisor();
 const built = await builtApplicationOf(
   loaded.default as new () => unknown,
   {
@@ -45,7 +46,13 @@ const built = await builtApplicationOf(
     isolatedChild: {
       tenantId: spec.tenantId,
       executionId: spec.executionId,
-      onEnded: resolveEnded,
+      onClaimed: (claimedAs) => {
+        tellSupervisor({ claimedAs });
+      },
+      onEnded: () => {
+        tellSupervisor({ hasEnded: true });
+        resolveEnded();
+      },
     },
   },
 );

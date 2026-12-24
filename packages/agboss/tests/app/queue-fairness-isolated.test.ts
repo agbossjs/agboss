@@ -8,9 +8,9 @@ import { startTargetWorker } from "../../src/app/remote/child-target-worker.js";
 import type { ChildWorkerParts } from "../../src/app/remote/child-workers.js";
 import {
   startIsolatedSupervisor,
-  type ForkHandle,
   type IsolatedSupervisor,
 } from "../../src/app/remote/isolated-supervisor.js";
+import type { ForkHandle } from "../../src/app/remote/fork-handle.js";
 import { QueueFairnessWiring } from "../../src/app/remote/queue-fairness-wiring.js";
 import { startVirtualWorker } from "../../src/app/remote/virtual-worker.js";
 import { StepSlots } from "../../src/app/step-slots.js";
@@ -66,10 +66,17 @@ function rigOf(settings: QueueFairness, steps?: number) {
             exit = resolve;
           });
           forks.set(executionId, exit);
-          return { exited, terminate: exit, kill: exit };
+          return {
+            exited,
+            terminate: exit,
+            terminateGroup: exit,
+            kill: exit,
+            ask: () => undefined,
+          };
         },
         slots: steps === undefined ? undefined : new StepSlots(steps, clock),
         deadline: deadline.signal,
+        shutdownTimeout: seconds(25),
         fairness: wiring,
       }),
     /** Queues the children, isolated, a millisecond apart, and lets the supervisor look. */

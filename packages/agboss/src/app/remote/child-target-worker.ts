@@ -20,6 +20,7 @@ import { requeueIfStillClaimed } from "./look-pacing.js";
 export interface ChildWorkerTarget {
   readonly tenantId: string;
   readonly executionId: string;
+  readonly onClaimed?: (instanceId: string) => void;
   readonly onEnded: () => void;
 }
 
@@ -68,6 +69,7 @@ export function startTargetWorker(
           return undefined;
         });
       if (row === undefined) return;
+      if (row.instanceId !== undefined) target.onClaimed?.(row.instanceId);
       parts.fairness?.entered(row);
       // a store that fails is asked again at the parent's next look
       const offRunning = remoteChildSignals.onRunning(
