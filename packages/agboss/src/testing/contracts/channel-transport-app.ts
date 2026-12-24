@@ -1,9 +1,14 @@
-import type { Page } from "../../app/page.js";
-import type { ListedPause, PausesQuery, ResumeOptions, ResumeRequest } from "../../app/types.js";
+import { goneChannel } from "../../app/answer-target.js";
+import { attachChannelSeam } from "../../app/channel-seam.js";
+import type { ResumeOptions, ResumeRequest } from "../../app/types.js";
 import { PauseError } from "../../core/error-families/pause-errors.js";
-import { PauseClosedReason, PauseKind, PauseStatus } from "../../infrastructure/pause-record.js";
+import type { PauseFilter, PausePage } from "../../infrastructure/pause-notices.js";
+import {
+  PauseClosedReason,
+  PauseStatus,
+  type PauseRecord,
+} from "../../infrastructure/pause-record.js";
 import { pauseKeyOf } from "../../infrastructure/pause-key.js";
-import { PauseRespondent } from "../../pause/respondent.js";
 import { Clock } from "../../infrastructure/clock.js";
 import { InMemoryDatabase } from "../../infrastructure/in-memory-database.js";
 import { Logger, type LogEntry } from "../../infrastructure/logger.js";
@@ -15,32 +20,31 @@ import { applicationContextOf } from "../../flow/context/application-context.js"
 import type { Class } from "../../components/injection.js";
 import { TEST_START, VirtualClock } from "../clock.js";
 import {
-  type ChannelTransportScope,
+  TRANSPORT_CHANNEL,
   TRANSPORT_PAUSE,
   TRANSPORT_TENANT,
   type ChannelTransportApp,
+  type SeenLookup,
   type SeenResume,
 } from "./channel-transport-data.js";
+import { pauseOf } from "./paused-execution-data.js";
 
-/** The listed pause: a channel's approval, pending, with its tenant (what a transport looks up by the id it carries). */
-const LISTED: ListedPause = {
-  pauseId: TRANSPORT_PAUSE,
-  pauseKey: pauseKeyOf(TRANSPORT_TENANT, TRANSPORT_PAUSE),
+/** The pause: a channel's approval, pending, in its tenant (what a transport looks up by the id or the message it carries). */
+const ASKED: PauseRecord = {
+  ...pauseOf(TRANSPORT_PAUSE),
   tenantId: TRANSPORT_TENANT,
-  kind: PauseKind.Approval,
-  respondent: PauseRespondent.Delegate,
-  step: "clerk-agent",
-  target: "refund-tool-approval",
-  channel: "refund-approval-channel",
-  input: { amount: 10 },
-  trail: [],
-  childExecutionId: undefined,
-  itemIndex: undefined,
-  status: PauseStatus.Pending,
-  rootExecutionId: "root-1",
-  threadId: "thread-1",
-  askedAt: new Date("2026-01-05T09:00:00.000Z"),
+  channel: TRANSPORT_CHANNEL,
 };
+
+/** Another open pause under the same message: which one an answer there means, nobody can say. */
+const TWIN_PAUSE = "00000000000000000000000000000002";
+
+/** Whether the store's filter selects the pause. */
+const isSelected = (pause: PauseRecord, filter: PauseFilter): boolean =>
+  filter.statuses.includes(pause.status) &&
+  (filter.pauseId ?? pause.pauseId) === pause.pauseId &&
+  (filter.channel ?? pause.channel) === pause.channel &&
+  (filter.externalRef ?? pause.externalRef) === pause.externalRef;
 
 /** The application's `Logger` of the contract: every entry kept, in order. */
 class KeptLog extends Logger {
@@ -55,11 +59,11 @@ class KeptLog extends Logger {
 
 /**
  * The application a `channelTransportContract` case gives its transport (#1520): one delegate pause of a tenanted
- * application, as `app.listPauses` and `app.resume` answer for it. It answers a resume as the core does — the first one
- * with the right tenant and an allowed actor recorded, a second `PauseError.Closed`, another tenant's
- * `PauseError.UnknownPause`, the refused actor `PauseError.PermissionDenied` — and remembers every call it saw. It
- * lists the pause with the `externalRef` the harness's channel sent it with (`recordExternalRef`), so a transport binds an
- * answer to that card, and `resolve`s the runtime services a listener or a poller reads: the `Clock`, a `Logger` that keeps
+ * application, as `findChannelPauses` and `app.enqueueResume` answer for it. It records an answer as the core does — the first
+ * one with the right tenant and an allowed actor, a second `PauseError.Closed`, another tenant's `PauseError.UnknownPause`,
+ * the refused actor `PauseError.PermissionDenied`, and what `failWith` and `recordThenFailWith` name — and remembers every call it saw. Its pause has the
+ * `externalRef` the harness's channel sent it with (`recordExternalRef`), so a transport binds an
+ * answer to that card, and it `resolve`s the runtime services a listener or a poller reads: the `Clock`, a `Logger` that keeps
  * its entries (`logged`) and an in-memory `RateLimitRepository`.
  *
  * `channelTransportContract` gives every case one; a satellite's own tests build it the same way:
@@ -67,18 +71,91 @@ class KeptLog extends Logger {
  */
 export class FakeTransportApp implements ChannelTransportApp {
   readonly #seen: SeenResume[] = [];
-  readonly #queries: ((PausesQuery & ChannelTransportScope) | undefined)[] = [];
+  readonly #lookups: SeenLookup[] = [];
+  readonly #failures: Error[] = [];
+  readonly #lateFailures: Error[] = [];
+  #isForgotten = false;
+  #channel = TRANSPORT_CHANNEL;
+  #isInBuild = true;
+  #hasTwin = false;
   readonly #logged: LogEntry[] = [];
   readonly #clock: Clock;
   #rateLimits: RateLimitRepository | undefined;
   #logger: Logger | undefined;
 
-  /** The delivery ref the pause's channel recorded; none until the harness names it: the pause lists with none (fail closed). */
+  /** The delivery ref the pause's channel recorded; none until the harness names it: the pause is found with none (fail closed). */
   #externalRef: string | undefined;
 
-  /** `clock`: the application's, as `resolve(Clock)` answers; a virtual one at the test epoch by default. */
-  constructor(clock: Clock = new VirtualClock(new Date(TEST_START))) {
+  /**
+   * `clock`: the application's, as `resolve(Clock)` answers; a virtual one at the test epoch by default. `unansweredWhy`: an
+   * instance whose recorded answers nobody continues, and why (`assertTakesChannelAnswers` refuses it).
+   */
+  constructor(
+    clock: Clock = new VirtualClock(new Date(TEST_START)),
+    options: { readonly unansweredWhy?: string } = {},
+  ) {
     this.#clock = clock;
+    const { unansweredWhy } = options;
+    const pauses = {
+      findPageByTenantId: (tenantId: string, filter: PauseFilter) =>
+        this.#found({ tenantId, filter }),
+      findPageOfAllTenants: (filter: PauseFilter) => this.#found({ filter }),
+    };
+    attachChannelSeam(this, () => ({
+      pauses,
+      hasTenantContext: true,
+      unansweredWhy,
+      goneChannelOf: ({ channel = "" }) =>
+        this.#isInBuild ? undefined : goneChannel(channel, "the pause"),
+    }));
+  }
+
+  /** The pause (and its twin) when the lookup selects it: asked through `TRANSPORT_CHANNEL`, unless it was moved. */
+  #found(lookup: SeenLookup): Promise<PausePage> {
+    this.#lookups.push(lookup);
+    if (this.#isForgotten) return Promise.resolve({ pauses: [] });
+    const { tenantId = TRANSPORT_TENANT, filter } = lookup;
+    const pause: PauseRecord = {
+      ...ASKED,
+      externalRef: this.#externalRef,
+      channel: this.#channel,
+      ...(this.recorded.length === 0 ? {} : { status: PauseStatus.Resolved }),
+    };
+    if (tenantId !== TRANSPORT_TENANT) return Promise.resolve({ pauses: [] });
+    const open = this.#hasTwin ? [pause, { ...pause, pauseId: TWIN_PAUSE }] : [pause];
+    return Promise.resolve({ pauses: open.filter((one) => isSelected(one, filter)) });
+  }
+
+  /** The pause is gone, as after the retention removed it: no lookup finds it. */
+  forgetPause(): void {
+    this.#isForgotten = true;
+  }
+
+  /** The pause was asked through another channel: a lookup for this one's finds nothing. */
+  moveToChannel(channel: string): void {
+    this.#channel = channel;
+    this.#isInBuild = true;
+  }
+
+  /** The pause was asked through a channel this build has no longer (renamed or removed), until `moveToChannel` names one it has. */
+  renameChannelFrom(former: string): void {
+    this.#channel = former;
+    this.#isInBuild = false;
+  }
+
+  /** A second open pause has the same `externalRef`: a lookup by the message finds both. */
+  addTwin(): void {
+    this.#hasTwin = true;
+  }
+
+  /** The next `enqueueResume` fails with `error` and records nothing; one call each, in order. */
+  failWith(error: Error): void {
+    this.#failures.push(error);
+  }
+
+  /** The next answer that is recorded fails its `enqueueResume` with `error` all the same: as when the store's reply was lost after its write. */
+  recordThenFailWith(error: Error): void {
+    this.#lateFailures.push(error);
   }
 
   /** Records the ref the channel's `send` returned for the pause (what the core keeps as its `externalRef`). */
@@ -99,29 +176,19 @@ export class FakeTransportApp implements ChannelTransportApp {
     this.#refusedActorId = actorId;
   }
 
-  /** Every resume the transport made, in order. */
+  /** Every answer the transport gave, in order. */
   get seen(): readonly SeenResume[] {
     return this.#seen;
   }
 
-  /** The resumes the application recorded (at most one: the pause has one answer). */
+  /** The answers the application recorded (at most one: the pause has one answer). */
   get recorded(): readonly SeenResume[] {
     return this.#seen.filter((one) => one.isRecorded);
   }
 
-  /** Every listing the transport asked for. */
-  get queries(): readonly ((PausesQuery & ChannelTransportScope) | undefined)[] {
-    return this.#queries;
-  }
-
-  /** The contract's pause when `query` names its tenant (or every tenant) and its id or no id; with the recorded `externalRef`. */
-  listPauses(query?: PausesQuery & ChannelTransportScope): Promise<Page<ListedPause>> {
-    this.#queries.push(query);
-    const scoped = query?.allTenants === true || query?.tenantId === TRANSPORT_TENANT;
-    const matches = scoped && (query.pauseId === undefined || query.pauseId === TRANSPORT_PAUSE);
-    const pause: ListedPause =
-      this.#externalRef === undefined ? LISTED : { ...LISTED, externalRef: this.#externalRef };
-    return Promise.resolve({ items: matches ? [pause] : [] });
+  /** Every lookup of the pause the transport made. */
+  get lookups(): readonly SeenLookup[] {
+    return this.#lookups;
   }
 
   /** The `Clock`, the `Logger` and the `RateLimitRepository` of the application; any other token is a mistake of the test. */
@@ -153,14 +220,15 @@ export class FakeTransportApp implements ChannelTransportApp {
     return this.#rateLimits;
   }
 
-  /** Answers as the core does: refused for another tenant or id, for the refused actor, and once recorded, a second one is `Closed`. */
-  resume(request: ResumeRequest, options?: ResumeOptions): Promise<unknown> {
-    const refusal = this.#refusalOf(request, options);
+  /** Records as the core does: refused for another tenant or id, for the refused actor, and once recorded, a second one is `Closed`. */
+  enqueueResume(request: ResumeRequest, options?: ResumeOptions): Promise<unknown> {
+    const refusal = this.#failures.shift() ?? this.#refusalOf(request, options);
     this.#seen.push({ request, options, isRecorded: refusal === undefined });
-    return refusal === undefined ? Promise.resolve({}) : Promise.reject(refusal);
+    const failure = refusal ?? this.#lateFailures.shift();
+    return failure === undefined ? Promise.resolve({}) : Promise.reject(failure);
   }
 
-  /** Why the core would refuse this resume; `undefined` when it records it. */
+  /** Why the core would refuse this answer; `undefined` when it records it. */
   #refusalOf(request: ResumeRequest, options: ResumeOptions | undefined): Error | undefined {
     const key = pauseKeyOf(TRANSPORT_TENANT, TRANSPORT_PAUSE);
     if (request.pauseId !== TRANSPORT_PAUSE || options?.tenantId !== TRANSPORT_TENANT)

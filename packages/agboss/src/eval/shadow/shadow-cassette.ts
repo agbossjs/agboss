@@ -24,6 +24,8 @@ export interface ShadowCall {
   readonly boundary: ShadowBoundary;
   readonly name: string;
   readonly input?: unknown;
+  /** What else decides its answer: a search's `topK`, scope and filter, the conversation of an A2A call. */
+  readonly options?: unknown;
   readonly hasInput: boolean;
   readonly answer: ShadowAnswer;
 }
@@ -43,6 +45,14 @@ function queueOf(queues: Map<string, ShadowAnswer[]>, key: string): ShadowAnswer
  * the field mask. None for a boundary with no DTO (a knowledge base's query, an MCP tool's arguments).
  */
 export type ShadowInputShape = (input: unknown, mask: FieldMask) => unknown;
+
+/** What a call asked: its input and what else decides its answer. */
+type ShadowAsked = Pick<ShadowCall, "input" | "options">;
+
+/** How a call is looked up besides its name and input. */
+export interface ShadowReading extends Pick<ShadowCall, "options"> {
+  readonly shape?: ShadowInputShape | undefined;
+}
 
 /**
  * The domain both sides of a lookup are compared in (#1683, #1586 Q2): the kept call's input was surrogated on its own
@@ -84,7 +94,13 @@ export class ShadowCassette {
   }
 
   /** An input as the lookup reads it: projected when the replay has a projection, else as it is. */
-  #keyOfInput(input: unknown, shape: ShadowInputShape | undefined): string {
+  #keyOfInput({ input, options }: ShadowAsked, shape: ShadowInputShape | undefined): string {
+    return options === undefined
+      ? this.#keyOf(input, shape)
+      : `${this.#keyOf(input, shape)}\u0000${this.#keyOf(options)}`;
+  }
+
+  #keyOf(input: unknown, shape?: ShadowInputShape): string {
     const { projection } = this;
     if (projection === undefined) return sortedJson(input);
     const fields =
@@ -102,8 +118,7 @@ export class ShadowCassette {
     const index = new Map<string, ShadowAnswer[]>();
     const calls = this.#kept.get(key);
     if (calls !== undefined)
-      for (const call of calls)
-        queueOf(index, this.#keyOfInput(call.input, shape)).push(call.answer);
+      for (const call of calls) queueOf(index, this.#keyOfInput(call, shape)).push(call.answer);
     this.#exact.set(key, index);
     return index;
   }
@@ -118,11 +133,11 @@ export class ShadowCassette {
     boundary: ShadowBoundary,
     name: string,
     input: unknown,
-    shape?: ShadowInputShape,
+    { shape, options }: ShadowReading = {},
   ): ShadowAnswer {
     const key = keyOf(boundary, name);
     const answer =
-      this.#indexOf(key, shape).get(this.#keyOfInput(input, shape))?.shift() ??
+      this.#indexOf(key, shape).get(this.#keyOfInput({ input, options }, shape))?.shift() ??
       this.#any.get(key)?.shift();
     if (answer === undefined) throw this.tripwire.trip({ boundary, name });
     this.#served += 1;

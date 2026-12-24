@@ -749,7 +749,8 @@ test("reminded on Sunday, reassigned, answered in words", async ({ app, channelS
 });
 ```
 
-`decide(card | Target, decision, { actor })` clicks a button and `reply(…, text, { actor })` writes free text (`app.resume`);
+`decide(card | Target, decision, { actor, groups? })` clicks a button and `reply(…, text, { actor, groups? })` writes free text
+(`app.resume`), `groups` being what the channel verified the person in, for a pause assigned to a `{ group }`;
 `setTimeout(…, ttl | null)` changes the deadline; `advancePastDeadline(…)` expires the pause; `enqueuePoll(Target, outcome)`
 is what the runtime's next `poll` of that channel gets. A card is a snapshot (`open`, `buttonsEnabled`, `status`, `notices`
 told once per `deliveryId`, `replacesPauseId`); clicking a closed or replaced card is `test.simulated-card-closed`, a target

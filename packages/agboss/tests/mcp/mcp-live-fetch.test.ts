@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { declaredHeadersOf } from "../../src/cloud/live-headers.js";
 import { McpError } from "../../src/core/error-families/remote-errors.js";
 import { SecretUnavailableError } from "../../src/environments/secret-runtime.js";
+import { withAnswerWatch } from "../../src/mesh/remote-answer-watch.js";
 import { inCall, mcpFetchOf } from "../../src/tools/mcp/live-fetch.js";
 import { rotating, TestStore } from "../environments/support/rotating.js";
 
@@ -249,5 +250,51 @@ describe("#1619: an MCP request", () => {
     expect(failure).toBeInstanceOf(McpError.Unavailable);
     expect((failure as Error).cause).toBe(gone);
     await expect(failing(other)(URL0, POST)).rejects.toBe(other);
+  });
+});
+
+describe("#1619: whether a call that was sent again may have run", () => {
+  /** Whether the failure of a call that makes one request is told that nothing ran. */
+  const provenOf = async (send: () => Promise<Response>): Promise<unknown> =>
+    withAnswerWatch(
+      false,
+      async () => {
+        await send();
+        throw new Error("the SDK could not read the answer");
+      },
+      (_error, isNotExecuted) => new Error(String(isNotExecuted)),
+    ).catch((error: unknown) => (error as Error).message);
+  const CALL = {
+    method: "POST",
+    body: JSON.stringify({
+      ...{ jsonrpc: "2.0", id: 7, method: "tools/call" },
+      params: { name: "pay", _meta: { callId: "call-1" } },
+    }),
+  };
+  const unread = () =>
+    Response.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "no" } });
+
+  it("the second request's proof never speaks for the first one, which got a 401", async () => {
+    const { manager, send } = await server();
+    const seen: number[] = [];
+    vi.stubGlobal("fetch", () => {
+      seen.push(seen.length);
+      return Promise.resolve(seen.length === 1 ? new Response("", { status: 401 }) : unread());
+    });
+
+    expect(await provenOf(() => send(URL0, CALL))).toBe("false");
+    expect(seen).toHaveLength(2);
+
+    // alone, the same answer proves it
+    expect(await provenOf(() => send(URL0, CALL))).toBe("true");
+    await manager.close();
+  });
+
+  it("headers that cannot be made: nothing was sent", async () => {
+    const { manager, seen, send } = await server(() => Promise.reject(new Error("no token")));
+
+    expect(await provenOf(() => send(URL0, CALL))).toBe("true");
+    expect(seen).toEqual([]);
+    await manager.close();
   });
 });

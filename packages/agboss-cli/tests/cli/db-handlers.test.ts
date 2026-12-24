@@ -17,6 +17,9 @@ const state: {
   profiles: unknown[];
   envs: unknown[];
   reads: unknown[];
+  /** What the application's listing gives; an error: it cannot be opened. */
+  pauses: readonly unknown[] | Error;
+  closed: number;
 } = {
   report: undefined,
   run: undefined,
@@ -25,6 +28,8 @@ const state: {
   profiles: [],
   envs: [],
   reads: [],
+  pauses: [],
+  closed: 0,
 };
 
 vi.mock("@agboss/core/internal", async (importOriginal) => ({
@@ -56,6 +61,18 @@ vi.mock("../../src/cli/cli-application.js", () => ({
     state.profiles.push(profile);
     return Promise.resolve({ storage: "storage" });
   },
+}));
+vi.mock("../../src/operator/local-surface.js", () => ({
+  openLocalOperatorSurface: () =>
+    state.pauses instanceof Error
+      ? Promise.reject(state.pauses)
+      : Promise.resolve({
+          listPauses: () => Promise.resolve({ items: state.pauses }),
+          close: () => {
+            state.closed += 1;
+            return Promise.resolve();
+          },
+        }),
 }));
 
 const { handle, dbErrorOf, migrateDatabase } = await import("../../src/db.js");
@@ -96,6 +113,8 @@ beforeEach(() => {
   state.profiles = [];
   state.envs = [];
   state.reads = [];
+  state.pauses = [];
+  state.closed = 0;
   said.length = 0;
   warned.length = 0;
 });
@@ -169,7 +188,32 @@ describe("agboss db check", () => {
     const outcome = await handle(contextOf(["check"]));
 
     expect(said).toEqual(["fixture-sql: fixture-sql (schema public)", "schema 3 of 3: current"]);
-    expect(outcome.result).toStrictEqual({ ...(state.report as object), ready: true });
+    expect(outcome.result).toStrictEqual({
+      ...(state.report as object),
+      ready: true,
+      assignedPauses: { items: [], more: false },
+    });
+    expect(state.closed).toBe(1);
+  });
+
+  it("#1520: lists the open pauses that name persons, and is ready with them; one that cannot be read is said, never a failure", async () => {
+    state.report = report({ appliedVersion: 3 });
+    const pause = { pauseKey: "k-1", tenantId: "acme", target: "refund", assignees: ["-100"] };
+    state.pauses = [{ ...pause, respondent: "delegate" }];
+
+    const listed = await handle(contextOf(["check"]));
+
+    expect(listed.result).toMatchObject({
+      ready: true,
+      assignedPauses: { items: [pause], more: false },
+    });
+    expect(said.at(-1)).toBe("  k-1  refund  -100");
+
+    state.pauses = new Error("no such variable");
+    const unread = await handle(contextOf(["check"]));
+
+    expect(unread.result).toStrictEqual({ ...(state.report as object), ready: true });
+    expect(said.at(-1)).toMatch(/^the open pauses that name assignees could not be listed/);
   });
 
   it("a driver that reports no schema has nothing to check: ready", async () => {

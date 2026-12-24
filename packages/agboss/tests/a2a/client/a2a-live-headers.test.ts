@@ -356,6 +356,23 @@ describe("#1619: an A2A agent's headers are live", () => {
     await manager.close();
   });
 
+  it("getHeaders() that fails for the second request: the first one went out, so the refusal is the error, never `not sent`", async () => {
+    let asked = 0;
+    const { store, seen, wire, manager } = await wired(denied, () => {
+      asked += 1;
+      return asked === 1 ? Promise.resolve({}) : Promise.reject(new Error("no token"));
+    });
+    store.value = "k2";
+
+    const failure = await failureOf(wire(AGENT_URL, POST));
+
+    expect(asked).toBe(2);
+    expect(failure).toBeInstanceOf(HttpStatusError);
+    expect(failure).toMatchObject({ httpStatus: 401 });
+    expect(seen).toHaveLength(1);
+    await manager.close();
+  });
+
   it("the second request keeps the idempotency key getHeaders() made for the first", async () => {
     let made = 0;
     const { store, seen, wire, manager } = await wired(

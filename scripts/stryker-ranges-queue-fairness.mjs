@@ -1,0 +1,12 @@
+/**
+ * The `queue-fairness` shard (#1616): how the workers of a cluster share the durable queues between tenants — the options
+ * and their rule, the claim order of the three strategies, the virtual time of a tenant and the cap on what one tenant runs
+ * at once. A cap that lets a tenant run one more than it may, a tenant that is served twice for one turn or a tenant that
+ * returns from idleness with credit is a guarantee broken: no mutant lives.
+ */
+export function queueFairnessShard() {
+  return {
+    configFile: "vitest.mutation-queue-fairness.config.ts",
+    mutate: ["src/application/queue-fairness.ts"],
+  };
+}

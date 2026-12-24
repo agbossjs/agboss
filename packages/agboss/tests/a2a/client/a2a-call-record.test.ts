@@ -78,7 +78,7 @@ describe("#1586: which call leaves which record", () => {
     const client = new StandIn();
 
     await client.execute({ q: 1 }, { key: "run" });
-    await client.send({ text: "hi" }, { key: "ask" });
+    await client.send({ text: "hi" }, { key: "ask", contextId: "c-1" });
     await client.reply("t-1", { text: "yes" }, { key: "again" });
     await client.getTask("t-2");
     await client.cancel("t-3");
@@ -93,6 +93,11 @@ describe("#1586: which call leaves which record", () => {
       [A2ACallOperation.GetTask, { taskId: "t-2" }, "t-2", undefined],
       [A2ACallOperation.Cancel, { taskId: "t-3" }, "t-3", undefined],
       [A2ACallOperation.AgentCard, {}, undefined, undefined],
+    ]);
+    expect(records.map((record) => record.contextId)).toEqual([
+      undefined,
+      "c-1",
+      ...Array<undefined>(4).fill(undefined),
     ]);
     for (const record of records)
       expect(record).toMatchObject({
@@ -113,6 +118,7 @@ describe("#1586: which call leaves which record", () => {
     const [record] = records;
     expect(record && "taskId" in record).toBe(false);
     expect(record && "key" in record).toBe(false);
+    expect(record && "contextId" in record).toBe(false);
     expect(record && "error" in record).toBe(false);
   });
 });

@@ -99,6 +99,11 @@ export function a2aClientShard() {
       "src/tools/mcp/signed-fetch.ts",
       // #1619: when an MCP request is sent again, and that a call that ended sends nothing more
       "src/tools/mcp/live-fetch.ts",
+      // #1619: which answers prove that nothing ran, A2A and MCP alike
+      "src/mesh/remote-answer.ts",
+      "src/mesh/remote-answer-watch.ts",
+      "src/mesh/request-trace.ts",
+      "src/tools/mcp/call-failure.ts",
     ],
   };
 }

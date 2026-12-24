@@ -122,7 +122,7 @@ describe("#1366: the record a pause step makes", () => {
       noCalendar,
       undefined,
       choose,
-      { assignees: ["ann"] },
+      { assignment: { assignees: ["ann"] } },
     );
     await newRecordOf(
       frameOf(stepOf("ask")),

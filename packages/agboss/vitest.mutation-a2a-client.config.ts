@@ -30,6 +30,14 @@ export default defineConfig({
       "tests/mcp/mcp-live-fetch.test.ts",
       "tests/mesh/outbound-http-exact.test.ts",
       "tests/mcp/mcp-mesh-trust.test.ts",
+      // #1619: which answers prove that nothing ran, and what follows from the ones that do not
+      "tests/mesh/remote-answer.test.ts",
+      "tests/mesh/remote-answer-watch.test.ts",
+      "tests/mesh/request-trace.test.ts",
+      "tests/a2a/client/a2a-unsent.test.ts",
+      "tests/tools/mcp/call-failure.test.ts",
+      "tests/a2a/client/a2a-refusal-unknown.test.ts",
+      "tests/mcp/mcp-refusal-unknown.test.ts",
       // #810: the mesh end to end, the takeover's charges
       "tests/a2a/mesh/*.test.ts",
     ],

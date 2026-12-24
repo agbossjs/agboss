@@ -6,6 +6,7 @@ import { SecretUnavailableError } from "../../environments/secret-runtime.js";
 import { isRecord, parsedJson } from "../../models/calls/event-stream.js";
 import { answered, type AnsweredRequest } from "../../models/secret-refusals.js";
 import type { OutboundHttpRequest } from "../../mesh/outbound-http.js";
+import { judgedAnswer, preparedApart } from "../../mesh/remote-answer-watch.js";
 import { mergedHeaders } from "./resolve.js";
 import { signedFetch } from "./signed-fetch.js";
 
@@ -74,18 +75,22 @@ export const mcpFetchOf =
   ): typeof fetch =>
   (input, init) => {
     const signals = [calls.getStore(), init?.signal].filter((one) => one instanceof AbortSignal);
+    const headersNow = async (refused: AnsweredRequest | undefined) => {
+      const fresh = await dynamic();
+      const declared = declaredNow(server);
+      const own = Object.fromEntries(new Headers(init?.headers));
+      const headers = mergedHeaders(declared, fresh, own, keptKeysOf(refused));
+      return { headers, sent: secretsIn(declared) };
+    };
     return renewedOnce(
       async (refused) => {
-        const fresh = await dynamic();
-        const declared = declaredNow(server);
-        const headers = mergedHeaders(
-          declared,
-          fresh,
-          Object.fromEntries(new Headers(init?.headers)),
-          keptKeysOf(refused),
-        );
-        const send = () => signedFetch(fetch, input, init, headers, meshHeader);
-        return () => answered(send, { ...init, headers }, secretsIn(declared));
+        const { headers, sent } = await preparedApart(() => headersNow(refused));
+        const prepare = () => Promise.resolve();
+        const request = { binding: "mcp", body: init?.body, prepare, isOwnFetch: true } as const;
+        // each request judged by itself: a 401 proves nothing, so a repeat's refusal never speaks for the first one
+        const send = () =>
+          judgedAnswer(request, () => signedFetch(fetch, input, init, headers, meshHeader));
+        return () => answered(send, { ...init, headers }, sent);
       },
       AbortSignal.any(signals),
       {

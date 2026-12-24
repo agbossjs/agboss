@@ -6,6 +6,8 @@ import { z } from "zod";
 import { McpTransport, type McpServerConfig } from "../../config/mcp-server-config.js";
 import { McpError } from "../../core/error-families/remote-errors.js";
 import { resolvedServerOf, type Env, type ResolvedMcpServer } from "./resolve.js";
+import { withAnswerWatch } from "../../mesh/remote-answer-watch.js";
+import { callFailureOf } from "./call-failure.js";
 import { schemaDifferences } from "./compat.js";
 import { callIdentityOf } from "./call-identity.js";
 import type { McpCaller, McpFacade, McpServerHandle } from "./facade.js";
@@ -145,8 +147,11 @@ const callerFor =
     // server's application when it declares one (PR 3)
     const mesh = outboundMeshOf(JSON.stringify(args), audience);
     const meta = mesh === undefined ? {} : { _meta: callMetaOf(mesh) };
-    const result = await inCall(signal, () =>
-      client.callTool({ name: tool, arguments: args, ...meta }, undefined, { signal }),
+    const params = { name: tool, arguments: args, ...meta };
+    const result = await withAnswerWatch(
+      audience !== undefined, // `target.application` declares the server an AGBoss application
+      () => inCall(signal, () => client.callTool(params, undefined, { signal })),
+      (error, isNotExecuted) => callFailureOf(error, signal, isNotExecuted),
     );
     const reported = resultMetaOf(result);
     if (mesh !== undefined && typeof reported === "object" && reported !== null)

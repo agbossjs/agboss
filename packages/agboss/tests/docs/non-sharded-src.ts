@@ -343,6 +343,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/app/ended-output.ts"],
   ),
   ...reviewed(
+    "the types of a fork (#1621): the step it starts from, the source record's parts it reads and the state it rebuilds — declarations only, no runtime rule; the rules are in fork-visits.ts, fork-project.ts and fork-rehydrate.ts, in the `fork` shard",
+    ["src/app/fork-types.ts"],
+  ),
+  ...reviewed(
     "the paging shape and the tenant-safety argument types of App (#1324e): type declarations and one brand symbol, no runtime rule; the runtime refusal is ValidationError.TenantRequired, in the error families; pinned by the type tests in tests/app",
     ["src/app/page.ts", "src/app/tenant-args.ts"],
   ),
@@ -982,7 +986,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ),
   ...reviewed("the exports", ["src/index.ts"]),
   ...reviewed(
-    "types only: what a look of the recovery sweep at the erasures is told, and tells (#1400)",
+    "the look of the recovery sweep at the erasures nobody runs (#1471, #1400): what it is told and tells, and that one look runs at a time, waited for up to its limit; which job is taken, its lease, fence and pauses are decided in erase-data.ts and the lease store; a look that hangs, fails late, ends at once and is stopped is covered by tests/infrastructure/recovery-erasures.test.ts",
     ["src/infrastructure/erasure-look.ts"],
   ),
   ...reviewed(
@@ -1113,11 +1117,13 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     [
       "src/infrastructure/stored-calls.ts",
       "src/infrastructure/stored-ended.ts",
+      "src/infrastructure/stored-rag-call.ts",
       "src/infrastructure/stored-record-parts.ts",
     ],
   ),
   ...reviewed("the input of a run: types", ["src/input.ts"]),
   ...reviewed("an internal entry: exports", [
+    "src/channel-transport.ts",
     "src/internal-a2a.ts",
     "src/internal-cancel.ts",
     "src/internal-routers.ts",

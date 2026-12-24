@@ -8,6 +8,7 @@ import { BuildStatus, type StartedBuild } from "../manifest/build-status.js";
 import type { ObservabilityMask } from "../pii/observability-mask.js";
 import { PiiPolicySet } from "../pii/policy-set.js";
 import { sensitiveValuesOf } from "../pii/sensitive-values.js";
+import { traceIdOfRoot } from "../tracing/w3c-trace-context.js";
 import { otelSeam } from "./otel-logs.js";
 
 /**
@@ -68,9 +69,23 @@ function validTraceOf(trace: FrameTrace | undefined): FrameTrace | undefined {
   return isHex && !/^0+$/.test(traceId) && !/^0+$/.test(spanId) ? trace : undefined;
 }
 
-/** The trace a call belongs to: the step's own, else the span active at the call. */
+/** The step's own span: none where its trace is only derived from the tree's root for a call's `traceparent` (#1611). */
+function ownTraceOf({ trace, execution }: Frame): FrameTrace | undefined {
+  const valid = validTraceOf(trace);
+  return valid?.traceId === traceIdOfRoot(rootFactsOf(execution).executionId) ? undefined : valid;
+}
+
+const isSameSpan = (one: FrameTrace | undefined, other: FrameTrace | undefined): boolean =>
+  one?.traceId === other?.traceId && one?.spanId === other?.spanId;
+
+/**
+ * The trace a call belongs to (#1609): the span active at the call when it was opened inside the frame, else the
+ * step's own — a parallel branch's is not the active one — else the active one.
+ */
 export function traceOf(frame: Frame): LogPlace {
-  const trace = validTraceOf(frame.trace) ?? validTraceOf(otelSeam.activeTrace?.());
+  const active = validTraceOf(otelSeam.activeTrace?.());
+  const inside = isSameSpan(active, frame.activeAtOpen) ? undefined : active;
+  const trace = inside ?? ownTraceOf(frame) ?? active;
   return trace === undefined
     ? {}
     : { traceId: trace.traceId, spanId: trace.spanId, traceFlags: trace.traceFlags };

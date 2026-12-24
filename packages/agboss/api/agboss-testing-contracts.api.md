@@ -22,14 +22,14 @@ export function a2aTaskContract(target: ContractTarget<A2ATaskRepository>): void
 
 // @public
 export interface ChannelTransportApp {
-    listPauses(query?: PausesQuery & ChannelTransportScope): Promise<Page<ListedPause>>;
+    enqueueResume(request: ResumeRequest, options?: ResumeOptions): Promise<unknown>;
     resolve<T>(token: Class<T>): T;
-    resume(request: ResumeRequest, options?: ResumeOptions): Promise<unknown>;
 }
 
 // @public
 export interface ChannelTransportContext {
     readonly app: ChannelTransportApp;
+    readonly channel: string;
     readonly clock: VirtualClock;
 }
 
@@ -46,18 +46,12 @@ export interface ChannelTransportHarness {
     handle(request: TransportWebhookRequest): Promise<number>;
     isReplaced(pauseId: string): boolean;
     natFree(answer: TransportAnswer): Promise<TransportPollOutcome | undefined>;
+    natFreeAgain(): Promise<TransportPollOutcome | undefined>;
+    redelivery(request: TransportWebhookRequest): TransportWebhookRequest | Promise<TransportWebhookRequest>;
+    told(): readonly string[];
     upstreamEdits(pauseId: string): number;
     webhookRequest(answer: TransportAnswer): TransportWebhookRequest | Promise<TransportWebhookRequest>;
 }
-
-// @public
-export type ChannelTransportScope = {
-    readonly tenantId?: string;
-    readonly allTenants?: never;
-} | {
-    readonly allTenants: true;
-    readonly tenantId?: never;
-};
 
 // @public
 export interface ChannelTransportTarget {
@@ -228,15 +222,22 @@ export function executionTreeContract(target: ContractTarget<ExecutionTreeReposi
 
 // @public
 export class FakeTransportApp implements ChannelTransportApp {
-    constructor(clock?: Clock);
-    listPauses(query?: PausesQuery & ChannelTransportScope): Promise<Page<ListedPause>>;
+    constructor(clock?: Clock, options?: {
+        readonly unansweredWhy?: string;
+    });
+    addTwin(): void;
+    enqueueResume(request: ResumeRequest, options?: ResumeOptions): Promise<unknown>;
+    failWith(error: Error): void;
+    forgetPause(): void;
     get logged(): readonly LogEntry[];
-    get queries(): readonly ((PausesQuery & ChannelTransportScope) | undefined)[];
+    get lookups(): readonly SeenLookup[];
+    moveToChannel(channel: string): void;
     get recorded(): readonly SeenResume[];
     recordExternalRef(externalRef: string): void;
+    recordThenFailWith(error: Error): void;
     refuse(actorId: string): void;
+    renameChannelFrom(former: string): void;
     resolve<T>(token: Class<T>): T;
-    resume(request: ResumeRequest, options?: ResumeOptions): Promise<unknown>;
     get seen(): readonly SeenResume[];
 }
 
@@ -352,6 +353,14 @@ export interface SabotageRun {
 }
 
 // @public
+export interface SeenLookup {
+    // (undocumented)
+    readonly filter: PauseFilter;
+    // (undocumented)
+    readonly tenantId?: string;
+}
+
+// @public
 export interface SeenResume {
     readonly isRecorded: boolean;
     readonly options: ResumeOptions | undefined;
@@ -457,6 +466,9 @@ export interface StoreSet {
 export function threadPruningContract(target: ContractTarget<ExecutionRecordRepository>): void;
 
 // @public
+export const TRANSPORT_CHANNEL = "transport-contract-channel";
+
+// @public
 export const TRANSPORT_PAUSE = "0123456789abcdef0123456789abcdef";
 
 // @public
@@ -556,6 +568,8 @@ export interface VirtualClockOptions {
 //
 // src/testing/contracts/a2a-direct-message-data.ts - (ae-undocumented) Missing documentation for "messages".
 // src/testing/contracts/a2a-direct-message-data.ts - (ae-undocumented) Missing documentation for "tasks".
+// src/testing/contracts/channel-transport-data.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/testing/contracts/channel-transport-data.ts - (ae-undocumented) Missing documentation for "filter".
 // src/testing/contracts/data-map.contract.ts - (ae-undocumented) Missing documentation for "schema".
 // src/testing/contracts/data-map.contract.ts - (ae-undocumented) Missing documentation for "collections".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "leases".

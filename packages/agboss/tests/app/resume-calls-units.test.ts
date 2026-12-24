@@ -3,7 +3,7 @@
  * created with goes on to the move with the call's own options.
  */
 import { describe, expect, it, vi } from "vitest";
-import { resumeOf } from "../../src/app/resume-calls.js";
+import { enqueueResumeOf, resumeOf } from "../../src/app/resume-calls.js";
 
 const pause = { pauseId: "p-1", threadId: "th-1", rootExecutionId: "r-1", tenantId: "acme" };
 const answer = { pause, answer: "recorded" };
@@ -59,5 +59,48 @@ describe("#1614 AC3: app.resume", () => {
     await resumeOf(parts as never)({ pauseId: "p-1", decision: {} });
 
     expect(parts.moves.resumed).toHaveBeenCalledWith(answer, { ownerId: undefined });
+  });
+});
+
+describe("#1614: app.enqueueResume wakes the workers", () => {
+  const partsWith = (warn: () => void) => ({
+    admit: (_request: unknown, checks: () => Promise<unknown>) => checks(),
+    accepting: () => undefined,
+    pauses: {},
+    leases: {},
+    log: { warn },
+  });
+  const recorded = {
+    pauseId: "p-1",
+    rootExecutionId: "r-1",
+    threadId: "th-1",
+    tenantId: "acme",
+    status: "recorded",
+  };
+
+  it("once the answer is recorded; a wake that fails is told and the answer stays recorded", async () => {
+    const warn = vi.fn();
+    const notifyWorkAvailable = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new TypeError("LISTEN connection p-1 lost"));
+    const enqueueResume = enqueueResumeOf(
+      partsWith(warn) as never,
+      {
+        notifyWorkAvailable,
+      } as never,
+    );
+    const answered = () => enqueueResume({ pauseId: "p-1", decision: {} }, { tenantId: "acme" });
+
+    expect(await answered()).toEqual(recorded);
+    expect(notifyWorkAvailable).toHaveBeenCalledTimes(1);
+    expect(warn).not.toHaveBeenCalled();
+
+    expect(await answered()).toEqual(recorded);
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      "resume.wake-failed",
+      "the answer of execution r-1 is recorded, but waking the workers failed (TypeError): their next sweep continues it",
+      { executionId: "r-1", tenantId: "acme" },
+    );
   });
 });
