@@ -35,9 +35,12 @@ pipe (`usage.confirmation-required`, exit 2). `app.eraseData(selection, options)
    `erase.trees-failed`, exit 4). Nothing of the selector is erased then, for a store erases by the selector and not by
    tree; the block stays, the recovery sweep tries again, and `--abandon-undo` erases those trees with their undo unknown.
    A start that was refused (an exhausted budget) or lost before it had a thread left a claimed id and nothing else: it
-   is erased like any other tree, and `trees.cancelled` does not count it.
+   is erased like any other tree, and `trees.cancelled` does not count it: that number is the trees that had begun and
+   were not erased before, whether they still ran or were over.
 2. **`erased_at`, then the data maps.** Each tree's fence row gets the irreversible `erased_at`: from then on no
-   instance writes anything for the tree (`ExecutionError.Erased`). A tree that cannot be marked fails the request
+   instance writes anything for the tree (`ExecutionError.Erased`). The store looks at the mark inside the write itself,
+   in one transaction with it: a slow start, or an instance that stalled and goes on after the report, leaves no thread,
+   record, summary, checkpoint, pause, paused run or A2A message behind, also when a new request opened the thread again. A tree that cannot be marked fails the request
    (`erasure.trees-failed`) once the others are marked, before any store erases. On a cluster lease store (#1601) the cluster is erased
    next, whatever the database answered: it drops the pause reason it cached and keeps it out for good, and a cluster
    that fails fails the phase, which runs again. Then every store executes its data map: rows

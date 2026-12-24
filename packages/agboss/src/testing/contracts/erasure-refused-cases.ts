@@ -9,7 +9,8 @@ import {
   type ErasureStores,
   type Subject,
 } from "./erasure-data.js";
-import { REFUSED_WRITERS, type RefusedWriter } from "./erasure-late-records.js";
+import { REFUSED_RECORD_WRITERS, type RefusedWriter } from "./erasure-late-records.js";
+import { REFUSED_RUN_WRITERS } from "./erasure-late-runs.js";
 import { plantAll } from "./erasure-plant.js";
 import { queuedRoot } from "./queued-root.js";
 import { hitsOf } from "./erasure-sweep.js";
@@ -28,25 +29,30 @@ const RACES = 24;
 /** How many turns of the event loop the later of the two starts after the other, at most. */
 const HEAD_STARTS = 3;
 
+const REFUSED_WRITERS: readonly RefusedWriter[] = [
+  ...REFUSED_RECORD_WRITERS,
+  ...REFUSED_RUN_WRITERS,
+];
+
 const refusedCase = (target: ErasureContractTarget, writer: RefusedWriter): ErasureCase => ({
   name: `${writer.name}, written by an instance frozen when its owner's erasure ran, is refused with ExecutionError.Erased and leaves nothing`,
   run: () =>
     inWorld(target, async (world) => {
-      const { records } = world.world.stores;
+      const { stores } = world.world;
       const [subject] = SUBJECTS;
       if (subject === undefined) throw new Error("the plan has no first tree");
-      if (records === undefined) {
-        // a set with no record store: no such write
-        expect(records).toBeUndefined();
+      if (writer.storeOf(stores) === undefined) {
+        // a set with no such store: no such write
+        expect(writer.storeOf(stores)).toBeUndefined();
         return;
       }
-      await plantAll(world.world.stores, world.ledger);
+      await plantAll(stores, world.ledger);
       await erased(world, { tenantId: subject.tenantId, ownerId: subject.ownerId });
-      const late = { records, subject, ledger: new CanaryLedger("late~") };
-      await writer.prepare?.(late);
-      await expect(writer.run(late)).rejects.toBeInstanceOf(ExecutionError.Erased);
+      const ledger = new CanaryLedger("late~");
+      const write = await writer.writeOf({ stores, subject, ledger });
+      await expect(write()).rejects.toBeInstanceOf(ExecutionError.Erased);
       expectNone(
-        where(hitsOf(await world.world.rawRows(), late.ledger.all())),
+        where(hitsOf(await world.world.rawRows(), ledger.all())),
         "written after the erasure",
       );
     }),
@@ -81,16 +87,14 @@ interface RacedWriter {
   readonly storeOf: (stores: ErasureStores) => object | undefined;
 }
 
-/** A record store's write (`REFUSED_WRITERS`), raced: `ExecutionError.Erased` is its one refusal. */
-const racedRecordWriter = (writer: RefusedWriter): RacedWriter => ({
-  name: writer.name,
-  storeOf: ({ records }) => records,
-  writeOf: async ({ records }, race) => {
-    if (records === undefined) throw new Error("the set has no record store");
-    const late = { records, ...race };
-    await writer.prepare?.(late);
+/** A write of `REFUSED_WRITERS`, raced: `ExecutionError.Erased` is its one refusal. */
+const racedWriter = ({ name, storeOf, writeOf }: RefusedWriter): RacedWriter => ({
+  name,
+  storeOf,
+  writeOf: async (stores, race) => {
+    const write = await writeOf({ stores, ...race });
     return () =>
-      writer.run(late).catch((refusal: unknown) => {
+      write().catch((refusal: unknown) => {
         expect(refusal).toBeInstanceOf(ExecutionError.Erased);
       });
   },
@@ -153,7 +157,5 @@ const raceCase = (target: ErasureContractTarget, writer: RacedWriter): ErasureCa
 /** The cases of the writes an erased tree refuses, for `target`. */
 export const erasureRefusedCases = (target: ErasureContractTarget): readonly ErasureCase[] => [
   ...REFUSED_WRITERS.map((writer) => refusedCase(target, writer)),
-  ...[...REFUSED_WRITERS.map(racedRecordWriter), RACED_ENQUEUE].map((writer) =>
-    raceCase(target, writer),
-  ),
+  ...[...REFUSED_WRITERS.map(racedWriter), RACED_ENQUEUE].map((writer) => raceCase(target, writer)),
 ];

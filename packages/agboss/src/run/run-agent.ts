@@ -143,7 +143,7 @@ async function runOnce<TName extends string>(
   // before the first step: an exhausted budget rejects the execution — no thread, record or call
   const site = { executionId: runId, threadId: requested, start, contexts };
   const budgets = opened ?? (await openExecutionBudgets(deps, { ...options, ...site }));
-  const { threadId } = known ?? (await openThread(deps, tenantId, undefined));
+  const { threadId } = known ?? (await openThread(deps, tenantId, undefined, runId));
   const spent: UsageRecord[] = [];
   const base = turnBaseOf(
     deps,
@@ -156,7 +156,13 @@ async function runOnce<TName extends string>(
     config = streamConfig(deps, { threadId, tenantId, runId, input }, options);
     const record = recorder(budgets.meter, spent);
     const { budgetUsd, budgetTokensLeft } = budgetLeftOf(budgets.meter);
-    const thread = { tenantId, threadId, isNewThread: known === undefined, record };
+    const thread = {
+      tenantId,
+      threadId,
+      rootExecutionId: runId,
+      isNewThread: known === undefined,
+      record,
+    };
     const inFrame = inStartFrame(deps, { ...options, ...site, threadId });
     const before = { ...thread, budgetUsd, budgetTokensLeft, callbacks: config.callbacks, inFrame };
     // the compactions due run before the thread is read: a CompactionError fails it here (S132)

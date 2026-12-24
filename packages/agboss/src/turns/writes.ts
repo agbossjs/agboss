@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { StatusLog } from "./status-log.js";
 import { recordTransitionOf, type StatusContext } from "./status-transition.js";
 import { storedTextOf, toTurn } from "./schema.js";
-import type { ErasedWriteGuard, Turn, TurnOutcome, TurnStore, TurnTree } from "./types.js";
+import type { ErasedWriteGuard, NewTurn, Turn, TurnOutcome, TurnStore, TurnTree } from "./types.js";
 import type { TurnStatus } from "./types.js";
 
 /** The current time (the application's clock, given by the caller). */
@@ -155,11 +155,22 @@ export function interruptibleWrites(
   };
 }
 
-/** Appending a Turn and completing it — unconditionally, or only from an expected status (#265 S66 h). */
+/** Refuses a Turn of an erased tree, first in its insert's transaction; a Turn of no run has no tree. */
+function refuseErasedRun(refuseErased: ErasedWriteGuard, turn: NewTurn, writer: string): void {
+  if (turn.runId === null) return;
+  refuseErased({ tenantId: turn.tenantId, rootExecutionId: turn.runId }, writer);
+}
+
+/**
+ * Appending a Turn and completing it — unconditionally, or only from an expected status (#265 S66 h). An append is refused
+ * for a tree that was erased (`refuseErased`, first in the transaction, #1471); a completion changes the row that is there and
+ * writes nothing without one, so it brings nothing back.
+ */
 export function turnWrites(
   db: DatabaseSync,
   now: Now,
   log: StatusLog,
+  refuseErased: ErasedWriteGuard,
 ): Pick<TurnStore, "append" | "complete" | "completeIfStatus"> {
   return {
     complete: (id, o, context) => {
@@ -185,11 +196,12 @@ export function turnWrites(
       });
       return Promise.resolve(isDone);
     },
-    // in a promise's executor: a refused write (a swept thread) rejects, never throws at the call
+    // in a promise's executor: a refused write (a swept thread, an erased tree) rejects, never throws at the call
     append: (turn, context) =>
       new Promise<Turn>((resolve) => {
         const t: Turn = { ...turn, id: randomUUID(), createdAt: now().toISOString() };
         inWriteTransaction(db, () => {
+          refuseErasedRun(refuseErased, t, "append");
           insertTurn(db, t);
           appendedStatus(log, now, t, t.status, context);
         });
@@ -214,11 +226,7 @@ export function appendOnceWrites(
       new Promise((resolve) => {
         resolve(
           inWriteTransaction(db, () => {
-            if (turn.runId !== null)
-              refuseErased(
-                { tenantId: turn.tenantId, rootExecutionId: turn.runId },
-                "appendIfRunAbsent",
-              );
+            refuseErasedRun(refuseErased, turn, "appendIfRunAbsent");
             const found = runRecordOf(db, turn.tenantId, turn.runId);
             if (found !== undefined) return { turn: found, isNew: false };
             const t: Turn = { ...turn, id: randomUUID(), createdAt: now().toISOString() };

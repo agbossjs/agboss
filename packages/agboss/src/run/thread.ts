@@ -46,6 +46,8 @@ export interface ThreadAccess {
 /** A thread `execute` creates: the caller's own id, or none — then one is made. */
 export interface NewThreadAccess extends Omit<ThreadAccess, "threadId" | "anyOwner"> {
   readonly threadId: string | undefined;
+  /** The execution it is created for (`NewThread.rootExecutionId`): never brought back for a tree that was erased. */
+  readonly rootExecutionId?: string | undefined;
 }
 
 /**
@@ -242,10 +244,13 @@ export async function openThread<TName extends string>(
   deps: AgentExecutionDeps<TName>,
   tenantId: string,
   requested: string | undefined,
+  rootExecutionId?: string,
 ): Promise<{ readonly threadId: string }> {
   const bundle = deps.config.name;
   if (requested === undefined) {
-    return { threadId: await deps.turns.createThread({ workflow: bundle, tenantId }) };
+    return {
+      threadId: await deps.turns.createThread({ workflow: bundle, tenantId, rootExecutionId }),
+    };
   }
   if (!(await deps.turns.hasThread(bundle, tenantId, requested))) {
     throw unknownThread(bundle, requested);

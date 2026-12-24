@@ -1,3 +1,4 @@
+import { refusedIfErased } from "./sqlite-erasure-late.js";
 import { erasingOn } from "./sqlite-erase-by-map.js";
 import type { DataMap } from "../data-map.js";
 import { A2A_TASK_DATA_MAP } from "../service-data-maps.js";
@@ -90,6 +91,13 @@ export class SqliteA2ATaskRepository extends A2ATaskRepository {
   saveMessageIfAbsent(message: A2AMessageRecord): Promise<A2AMessageRecord | undefined> {
     return answerOf(() =>
       this.connection.transaction(() => {
+        const { tenantId, taskId } = message;
+        // the task's id is its tree's root (#1471)
+        refusedIfErased(
+          this.connection.database,
+          { tenantId, rootExecutionId: taskId },
+          "saveMessageIfAbsent",
+        );
         const found = this.#message(message);
         if (found === undefined) this.#insertMessage(message);
         return found;

@@ -237,7 +237,11 @@ export abstract class A2ATaskRepository {
    */
   abstract saveIfAbsent(task: NewA2ATask): Promise<A2ATaskSave>;
 
-  /** Accepts a follow-up message; `undefined` when this call saved it, else the one kept. */
+  /**
+   * Accepts a follow-up message; `undefined` when this call saved it, else the one kept. It throws `ExecutionError.Erased`
+   * (`erasedWriteOf`) and writes nothing once the tree `(message.tenantId, message.taskId)` has `erased_at` (#1471), checked
+   * first in the write's own transaction: a task's id is its tree's root.
+   */
   abstract saveMessageIfAbsent(message: A2AMessageRecord): Promise<A2AMessageRecord | undefined>;
 
   /** Keeps a message's reply once; `true` when this call kept it (none kept before). */

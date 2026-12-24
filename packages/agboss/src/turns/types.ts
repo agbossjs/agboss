@@ -84,7 +84,14 @@ export interface Summary {
   readonly createdAt: string;
 }
 
-export type NewSummary = Omit<Summary, "id" | "createdAt">;
+export interface NewSummary extends Omit<Summary, "id" | "createdAt"> {
+  /**
+   * The root execution that wrote it, before its first step: the store refuses the write with `ExecutionError.Erased` once
+   * that tree's fence is erased, in the insert's own transaction, as `NewThread.rootExecutionId` says. Not stored. None: no
+   * tree is checked.
+   */
+  readonly rootExecutionId?: string | undefined;
+}
 
 /**
  * Conversation memory: which turns are not yet summarised, and the summaries. A thread is named by

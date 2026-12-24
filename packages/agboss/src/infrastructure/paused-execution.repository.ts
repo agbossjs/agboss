@@ -68,7 +68,11 @@ export abstract class PausedExecutionRepository extends PausePollRepository {
     threadId: string,
   ): Promise<PausedExecution | undefined>;
 
-  /** Keeps a paused execution (one per thread of its `run.tenantId`: a later pause replaces it). */
+  /**
+   * Keeps a paused execution (one per thread of its `run.tenantId`: a later pause replaces it). It throws
+   * `ExecutionError.Erased` (`erasedWriteOf`) and writes nothing once the tree `(run.tenantId, run.runId)` has `erased_at`
+   * (#1471): the fence row seeded, locked by its key alone, then tested, first in the write's own transaction.
+   */
   abstract save(paused: PausedExecution): Promise<void>;
 
   /** Forgets the thread's paused execution (it was resumed to its end, or cancelled). */

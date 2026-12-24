@@ -4,7 +4,8 @@ import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { z } from "zod";
 import { idsOfColumns, readStoredRow } from "../core/stored-json.js";
 import { storedTextOf, textOf, toTurn } from "./schema.js";
-import type { MemoryStore, Summary, Turn } from "./types.js";
+import type { ErasedWriteGuard, MemoryStore, NewSummary, Summary, Turn } from "./types.js";
+import { inWriteTransaction } from "./writes.js";
 
 const SummaryRow = z.object({
   id: z.string(),
@@ -113,30 +114,50 @@ function turnReads(db: DatabaseSync): Pick<MemoryStore, "uncovered" | "before" |
   };
 }
 
+/**
+ * The summary's row in one write transaction with what it reads: the erased check of the tree that wrote it (#1471), then the
+ * turns it covers — an erasure beside it takes the row with them or refuses it.
+ */
+function insertSummary(
+  db: DatabaseSync,
+  createdAt: string,
+  { rootExecutionId, ...summary }: NewSummary,
+  refuseErased: ErasedWriteGuard,
+): Summary {
+  return inWriteTransaction(db, () => {
+    if (rootExecutionId !== undefined)
+      refuseErased({ tenantId: summary.tenantId, rootExecutionId }, "addSummary");
+    const stored: Summary = { ...summary, id: randomUUID(), createdAt };
+    db.prepare("INSERT INTO summaries VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
+      stored.id,
+      stored.tenantId,
+      stored.threadId,
+      stored.workflow,
+      stored.fromTurnId,
+      stored.toTurnId,
+      seqOrZero(db, stored.fromTurnId),
+      seqOf(db, stored.toTurnId),
+      stored.turns,
+      storedTextOf(stored.text),
+      stored.costUsd,
+      stored.createdAt,
+      stored.memory,
+    );
+    return stored;
+  });
+}
+
 function summaryMethods(
   db: DatabaseSync,
   now: () => Date,
+  refuseErased: ErasedWriteGuard,
 ): Pick<MemoryStore, "addSummary" | "latestSummaries" | "summaryCount"> {
   return {
-    addSummary: (summary) => {
-      const stored: Summary = { ...summary, id: randomUUID(), createdAt: now().toISOString() };
-      db.prepare("INSERT INTO summaries VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
-        stored.id,
-        stored.tenantId,
-        stored.threadId,
-        stored.workflow,
-        stored.fromTurnId,
-        stored.toTurnId,
-        seqOrZero(db, stored.fromTurnId),
-        seqOf(db, stored.toTurnId),
-        stored.turns,
-        storedTextOf(stored.text),
-        stored.costUsd,
-        stored.createdAt,
-        stored.memory,
-      );
-      return Promise.resolve(stored);
-    },
+    // in a promise's executor: a refused write (an erased tree) rejects, never throws at the call
+    addSummary: (summary) =>
+      new Promise((resolve) => {
+        resolve(insertSummary(db, now().toISOString(), summary, refuseErased));
+      }),
     latestSummaries: (tenantId, threadId, memory, limit) =>
       Promise.resolve(
         db
@@ -159,7 +180,11 @@ function summaryMethods(
 }
 
 /** Conversation memory on the Turn database (table `summaries`, migration 3). */
-export const memoryMethods = (db: DatabaseSync, now: () => Date): MemoryStore => ({
+export const memoryMethods = (
+  db: DatabaseSync,
+  now: () => Date,
+  refuseErased: ErasedWriteGuard,
+): MemoryStore => ({
   ...turnReads(db),
-  ...summaryMethods(db, now),
+  ...summaryMethods(db, now, refuseErased),
 });

@@ -118,6 +118,7 @@ function bindingOf(site: UnitSite, inUse: ModelCompactionInUse, model: string): 
 const unitRunOf = (spent: UsageRecord[]): CompactionRun => ({
   tenantId: "",
   threadId: "",
+  rootExecutionId: undefined,
   budgetLeftUsd: undefined,
   budgetLeftTokens: undefined,
   callbacks: [],

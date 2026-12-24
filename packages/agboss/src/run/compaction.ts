@@ -50,6 +50,8 @@ export interface Compacted {
 export interface CompactionRun {
   readonly tenantId: string;
   readonly threadId: string;
+  /** The execution that compacts it (`NewSummary.rootExecutionId`); `undefined` outside one (a unit test's call). */
+  readonly rootExecutionId: string | undefined;
   readonly budgetLeftUsd: Usd | undefined;
   /** The tokens the execution may still use (input plus output), `undefined` when no token budget limits it (#1318a). */
   readonly budgetLeftTokens: number | undefined;

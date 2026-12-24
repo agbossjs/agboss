@@ -59,7 +59,10 @@ export abstract class ExecutionRecordRepository {
   /**
    * Appends a record. The thread's status change it makes (#1341d) is written to
    * `thread_status_transitions` in the very transaction of the write; `context` names the command
-   * behind it (`trigger`, `reason`, `actor`, `leaseToken`) when there is one.
+   * behind it (`trigger`, `reason`, `actor`, `leaseToken`) when there is one. It throws `ExecutionError.Erased`
+   * (`erasedWriteOf`) and writes nothing once the tree `(turn.tenantId, turn.runId)` has `erased_at` (#1471), checked first in
+   * the transaction as `appendIfRunAbsent` says; a record with no `runId` checks no tree. `complete`, `completeIfStatus` and
+   * `completeUnlessInterrupted` only change the row that is there: with none they write nothing, no history row either.
    */
   abstract append(turn: NewTurn, context?: StatusContext): Promise<Turn>;
   /**
@@ -172,7 +175,11 @@ export abstract class ExecutionRecordRepository {
   ): Promise<Turn[]>;
   /** 1-based position of a record in its thread. */
   abstract turnNumber(tenantId: string, threadId: string, turnId: string): Promise<number>;
-  /** A summary of a thread: it carries the thread's `tenantId` and `threadId`. */
+  /**
+   * A summary of a thread: it carries the thread's `tenantId` and `threadId`. With a `rootExecutionId` it throws
+   * `ExecutionError.Erased` and writes nothing once that tree has `erased_at` (#1471), checked first in the insert's own
+   * transaction as `createThread` says; the id is not stored.
+   */
   abstract addSummary(summary: NewSummary): Promise<Summary>;
   /** The compaction's latest `limit` summaries of the thread, oldest first. */
   abstract latestSummaries(

@@ -118,13 +118,13 @@ function turnStoreOn(
       .map(toTurn);
   return {
     ...threadMethods(db, now, threadIds, refuseErased),
-    ...turnWrites(db, now, log),
+    ...turnWrites(db, now, log, refuseErased),
     ...appendOnceWrites(db, now, log, refuseErased),
     ...interruptibleWrites(db, now, log),
     ...pauseAnswerWrites(db),
     ...turnReads(rows),
     ...statusReads(rows),
-    ...memoryMethods(db, now),
+    ...memoryMethods(db, now, refuseErased),
     ...buildMethods(db, now, refuseErased),
     ...idleThreadMethods(db, log, served),
     ...pruneMethods(db, log, served),

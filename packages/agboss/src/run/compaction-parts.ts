@@ -56,17 +56,18 @@ export interface CompactionWrite {
 /** Stores what one compaction wrote and says what it did. */
 export async function storedCompaction<TName extends string>(
   deps: AgentExecutionDeps<TName>,
-  run: Pick<CompactionRun, "tenantId" | "threadId">,
+  run: Pick<CompactionRun, "tenantId" | "threadId" | "rootExecutionId">,
   write: CompactionWrite,
 ): Promise<Compacted | undefined> {
   const [first] = write.due;
   if (first === undefined) return undefined;
   // a list with a first record has a last one: it is the first when the list has one record
   const last = write.due.at(-1) ?? first;
-  const { tenantId, threadId } = run;
+  const { tenantId, threadId, rootExecutionId } = run;
   await deps.turns.addSummary({
     tenantId,
     threadId,
+    rootExecutionId,
     workflow: deps.config.name,
     memory: write.memory,
     fromTurnId: write.current?.fromTurnId ?? first.id,

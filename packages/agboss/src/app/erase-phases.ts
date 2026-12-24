@@ -69,7 +69,10 @@ async function undrained(
   return { live, unread };
 }
 
-/** Every live tree of the scope cancelled: how many, and what failed at the others. */
+/**
+ * Every tree of the scope cancelled that is not erased: how many had begun, and what failed at the others. A tree that is over
+ * already counts too: a request finished by another instance then gives the same number, whatever the first one ended.
+ */
 async function cancelledTrees(
   surface: EraseSurface,
   scope: ErasureScope,
