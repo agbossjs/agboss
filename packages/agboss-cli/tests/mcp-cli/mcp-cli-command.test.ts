@@ -39,23 +39,10 @@ const replies = (stdout: string): { id: number; result: Record<string, unknown> 
     .map((line) => JSON.parse(line) as { id: number; result: Record<string, unknown> });
 
 describe("AC6: the command agboss mcp-cli", () => {
-  it("AC6: --remote is exit 2 with its code, sentence and hint; no stdin is exit 2 with its own", async () => {
+  it("AC6: no stdin is exit 2 with its own code", async () => {
     const root = mkdtempSync(join(tmpdir(), "mcp-cmd-"));
     dirs.push(root);
-
-    const remote = await serve(["--remote", "https://x.test", "--json"], root, []);
     const none = await serve(["--json"], root, undefined);
-
-    expect(remote.code).toBe(2);
-    expect(JSON.parse(remote.stdout)).toMatchObject({
-      ok: false,
-      error: {
-        code: "mcp-cli.remote-unavailable",
-        message:
-          "--remote needs the authenticated control plane (#1626), which this build does not have",
-        hint: "run mcp-cli on the project's own machine, without --remote",
-      },
-    });
     expect(none.code).toBe(2);
     expect(JSON.parse(none.stdout)).toMatchObject({
       error: { code: "mcp-cli.no-stdin", message: "mcp-cli has no stdin to read requests from" },

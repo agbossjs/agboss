@@ -293,6 +293,7 @@ describe("the variables a call gets", () => {
 describe("one call in a process of its own", () => {
   const limits = {
     readOnly: false,
+    isRemote: false,
     timeoutMs: 20_000,
     maxOutput: 1000,
     graceMs: 2000,

@@ -2,12 +2,20 @@ import type { PausesQuery } from "../../app/types.js";
 import type { ExecutionsQuery } from "../../app/executions-query.js";
 import type { ExecutionHistoryRecord } from "../../infrastructure/execution-history.repository.js";
 import type { ListHeldQuery } from "../../app/hold-types.js";
+import { DEFAULT_EXPECTATION_WINDOW_MS } from "../../describe/expected-bounds.js";
+import { ApplicationContext } from "../../flow/context/application-context.js";
 import { writeExecutionSse } from "../execution-sse.js";
 import { compactExecutionOf } from "./compact-execution.js";
 import { queryOf } from "./query.js";
 import { ControlPlaneRefusal } from "./refusal.js";
 import { pathValue, type Route, type RouteContext } from "./route-types.js";
-import { requireAllTenants, requireCapability, scopeOf, tenantOf } from "./scope.js";
+import {
+  requireAllTenants,
+  requireCapability,
+  requireKeptRecords,
+  scopeOf,
+  tenantOf,
+} from "./scope.js";
 
 /** The read routes of `/control/v1` (#1626): what a `viewer` may do. Each one is scoped to the caller's tenants. */
 
@@ -40,10 +48,9 @@ const EXECUTIONS = {
 
 async function executions(context: RouteContext): Promise<unknown> {
   const { compact, ...asked } = queryOf(context.query, EXECUTIONS);
-  const page = await context.app.listExecutions({
-    ...(asked as ExecutionsQuery),
-    ...scopeOf(context),
-  });
+  const scope = scopeOf(context);
+  requireKeptRecords(context);
+  const page = await context.app.listExecutions({ ...(asked as ExecutionsQuery), ...scope });
   return compact === true ? { ...page, items: page.items.map(compactExecutionOf) } : page;
 }
 
@@ -53,15 +60,24 @@ const STATS = {
   own: ["tenantId", "allTenants"],
 } as const;
 
+/**
+ * The figures of the executions that ended on this instance, which it remembers itself: with them which instance it is, since when
+ * it runs and the period read, so that nobody takes them for the cluster's. None at all, where no records are kept, is no answer.
+ */
 async function stats(context: RouteContext): Promise<unknown> {
   const { window, ...asked } = queryOf(context.query, STATS);
   const scope = scopeOf(context);
-  const windowMs = window === undefined ? {} : { windowMs: windowOf(window as string) };
-  return context.app.executionExpectations({
+  const windowMs = window === undefined ? undefined : windowOf(window as string);
+  const to = context.clock.now();
+  const figures = await context.app.executionExpectations({
     ...asked,
-    ...windowMs,
+    ...(windowMs === undefined ? {} : { windowMs }),
     ...("tenantId" in scope ? { tenantId: scope.tenantId } : {}),
   });
+  if (figures.length === 0) requireKeptRecords(context);
+  const { instanceId, startedAt } = context.app.resolve(ApplicationContext);
+  const from = Math.max(0, to.getTime() - (windowMs ?? DEFAULT_EXPECTATION_WINDOW_MS));
+  return { instanceId, startedAt, window: { from: new Date(from), to }, stats: figures };
 }
 
 const DURATION = /^(\d{1,9})(ms|s|m|h|d)$/u;
@@ -89,9 +105,9 @@ async function pendingOutbound(context: RouteContext): Promise<unknown> {
 /** The kept execution of the tenant, or `404`: another tenant's is none. */
 async function recordOf(context: RouteContext): Promise<ExecutionHistoryRecord> {
   queryOf(context.query, { own: ["tenantId"] });
-  const record = await context.app.getExecution(pathValue(context, "id"), {
-    tenantId: tenantOf(context),
-  });
+  const tenantId = tenantOf(context);
+  requireKeptRecords(context);
+  const record = await context.app.getExecution(pathValue(context, "id"), { tenantId });
   if (record === undefined) throw notFound("records.not-found", "no kept execution has this id");
   return record;
 }

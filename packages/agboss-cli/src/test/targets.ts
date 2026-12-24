@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
+import { commandLineOf } from "../cli/command-line.js";
 import { coverageOf } from "../analysis/test-coverage.js";
 import { testFilesOf } from "../analysis/test-files.js";
 import { closestName } from "../cli/did-you-mean.js";
@@ -85,7 +86,7 @@ function named(known: Known, typed: string, isProving: boolean): Named {
   const missing = untested.find((target) => !isProving || target.decorator !== "Workflow");
   if (missing !== undefined)
     throw new CliError("gate", "test.missing", `${missing.className} has no test that covers it`, {
-      nextCommand: `agboss generate test ${missing.file}`,
+      nextCommand: commandLineOf("generate test", [missing.file]),
     });
   const tested = found.filter(
     (target) => target.decorator === "Workflow" && !untested.includes(target),

@@ -51,8 +51,8 @@ describe("a --read-only server and the database", () => {
   it("a server that may write opens the file as the application does, and a read-only one then reads it", async () => {
     const { root, database } = projectOnFile();
 
-    const made = await serverOn(root).call(1, "agboss_executions_list");
-    const read = await serverOn(root, ["--read-only"]).call(1, "agboss_executions_list");
+    const made = await serverOn(root).call(1, "agboss_holds_list");
+    const read = await serverOn(root, ["--read-only"]).call(1, "agboss_holds_list");
 
     expect(made).toMatchObject({ ok: true });
     expect(existsSync(database)).toBe(true);
@@ -63,7 +63,7 @@ describe("a --read-only server and the database", () => {
   it("makes no state of the CLI's own for an application in memory: the stores are empty", async () => {
     const { root } = soundProject();
 
-    const listed = await serverOn(root, ["--read-only"]).call(1, "agboss_executions_list");
+    const listed = await serverOn(root, ["--read-only"]).call(1, "agboss_holds_list");
 
     expect(listed).toMatchObject({ ok: true, result: { items: [] } });
     expect(existsSync(join(root, ".agboss/cli.sqlite"))).toBe(false);

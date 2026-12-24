@@ -2,10 +2,20 @@
  * #1005 AC5: `agboss run "<task>"` without --json prints the answer — streamed from the model, or
  * from the result when nothing streamed — and prints it once.
  */
-import { StreamDiscardReason, StreamEventKind } from "@agboss/core";
+import {
+  ExecutionStatus,
+  StreamDiscardReason,
+  StreamEventKind,
+  type AnyTenantApp,
+  type ExecutionOutput,
+} from "@agboss/core";
+import { stripVTControlCharacters } from "node:util";
 import { afterAll, describe, expect, it } from "vitest";
 import { unstreamedAnswer } from "../../src/cli/approve.js";
+import type { CommandContext } from "../../src/cli/context.js";
 import { KeptText } from "../../src/cli/kept-text.js";
+import { reportFinished, turnLinesOf } from "../../src/cli/run-report.js";
+import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 import { plainOf, sseServer, streamOf } from "../../../agboss/tests/models/streaming/sse-server.js";
 import { agboss, fixture } from "./agboss.js";
 
@@ -43,6 +53,66 @@ describe("#1005 AC5: agboss run prints the answer", () => {
 
     expect(JSON.parse(call.stdout)).toMatchObject({ result: { text: "The answer is 42." } });
     expect(call.stderr).toContain("The answer is 42.");
+  });
+});
+
+describe("#1626: what the model wrote does nothing to the terminal", () => {
+  const PIECES = [
+    "Paid\u001b[2",
+    "J\u001b]52;c;cm0=",
+    "\u0007 \u202e42\u009b1m \u{1f469}\u200d\u{1f4bb}\r\n",
+    "Done.",
+  ];
+  const SHOWN = "Paid 42 \u{1f469}\u200d\u{1f4bb}\nDone.";
+
+  it("streamed: controls, sequences split between tokens and bidi overrides are gone, the emoji is whole, the answer is printed once", async () => {
+    const { call } = await run(["What is the answer?"], PIECES);
+
+    expect(call.stdout.trim()).toBe(SHOWN);
+  });
+
+  it("--json: the stream on stderr is as clean, the text of the envelope is the model's own", async () => {
+    const { call } = await run(["What is the answer?", "--json"], PIECES);
+
+    expect(call.stderr).toContain(SHOWN);
+    expect(call.stderr).not.toMatch(/[^\P{Cc}\n\t]|\u202e/u);
+    expect(JSON.parse(call.stdout)).toMatchObject({ result: { text: PIECES.join("") } });
+    expect(call.stdout).not.toMatch(/[^\P{Cc}\n]|\u202e/u);
+  });
+
+  it("a turn of agboss chat: the answer as clean, and an id of the thread makes no line of its own", () => {
+    const spend = { totalUsd: 0, calls: 0, unknownCalls: 0, byCategory: {}, trace: [] };
+    const lines = turnLinesOf(
+      asFixture<ExecutionOutput>({
+        output: { text: PIECES.join("") },
+        threadId: "t\n  finish\u001b[2J",
+        path: [],
+        status: ExecutionStatus.Finished,
+        spend,
+      }),
+    ).map(stripVTControlCharacters);
+
+    expect(lines[0]).toBe(`agent › ${SHOWN}`);
+    expect(lines[1]).toBe("  thread t\\u{a}  finish\\u{1b}[2J");
+    expect(lines).toHaveLength(5);
+  });
+
+  it("printed from the result: as clean", () => {
+    let stdout = "";
+    const write = (text: string): unknown => (stdout += text);
+    const spend = { totalUsd: 0, calls: 0, unknownCalls: 0, byCategory: {}, trace: [] };
+    reportFinished(
+      asFixture<CommandContext>({
+        json: false,
+        io: { stdout: { write }, stderr: { write: () => undefined } },
+        warn: () => undefined,
+      }),
+      asFixture<AnyTenantApp>({ name: "a" }),
+      asFixture<ExecutionOutput>({ output: { text: PIECES.join("") }, path: [], spend }),
+      new KeptText(),
+    );
+
+    expect(stdout.trim()).toBe(SHOWN);
   });
 });
 

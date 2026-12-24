@@ -1,7 +1,9 @@
 import { writeFileSync } from "node:fs";
 import { openStoragesForReading } from "@agboss/core/internal";
 import { runCli } from "../cli/run-cli.js";
+import { isPlaced, REMOTE_MISSING } from "./call-remote.js";
 import { GROUP, watchServer } from "./call-watch.js";
+import { failure } from "./failed-envelope.js";
 import type { CallRequest } from "./fresh-run.js";
 import { withStdoutIsolated } from "./stdout-isolated.js";
 
@@ -22,15 +24,23 @@ process.on("SIGTERM", () => {
   if (!isOrphan && process.listenerCount("SIGTERM") === 1) process.exit(143);
 });
 
-const { argv, graceMs, readOnly } = await new Promise<CallRequest>((resolve) => {
+const request = await new Promise<CallRequest>((resolve) => {
   process.once("message", resolve);
 });
+const { argv, graceMs, readOnly, remote } = request;
 watchServer(graceMs);
 process.once("disconnect", () => {
   isOrphan = true;
   setTimeout(() => process.kill(GROUP, "SIGKILL"), graceMs);
   process.kill(GROUP, "SIGTERM");
 });
+
+if (!isPlaced(request)) {
+  // not the call's words: an id among them can name a person
+  const refused = failure("mcp-cli", REMOTE_MISSING.code, REMOTE_MISSING.message);
+  writeFileSync(file, JSON.stringify(refused));
+  process.exit(0);
+}
 
 // before any code of the project runs, and for all of it: a new command is covered without being told
 if (readOnly) openStoragesForReading();
@@ -45,6 +55,7 @@ await withStdoutIsolated(() =>
     trustedEnv,
     cwd: process.cwd(),
     stdinIsTTY: false,
+    ...(remote === null ? {} : { remote }),
   }),
 );
 writeFileSync(file, output);

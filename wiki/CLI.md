@@ -381,10 +381,10 @@ violation is exit 7. With either flag a **workflow no test covers**, or that no 
 file, in a sealed process with in-memory stores and no network; a flag nothing answered is exit 7 (`test.unproven`) ([Testing](Testing#a-workflow-with-no-test---fuzz-and---chaos)). `--profile <list>` names the profiles of those
 proofs and, as `AGBOSS_TEST_PROFILE`, of every test that names none (default `test`): their settings apply, a storage they name is not opened. A test with `storage: "listed"` that names no profile is refused then (`test.setup`): the option never says which database a test opens. Exit 0 when all pass, 7 (`tests.failed`) otherwise.
 
-**`agboss mcp-cli [--cwd <dir>] [--read-only] [--call-timeout <ms>] [--stop-grace <ms>] [--drain <ms>] [--input-grace <ms>]`** serves the commands as MCP tools on stdio (JSON-RPC 2.0, one message per line,
+**`agboss mcp-cli [--cwd <dir>] [--read-only] [--remote <url>] [--call-timeout <ms>] [--stop-grace <ms>] [--drain <ms>] [--input-grace <ms>]`** serves the commands as MCP tools on stdio (JSON-RPC 2.0, one message per line,
 protocol 2025-06-18 and older). `tools/list` is built from `COMMANDS`: one `agboss_<command>` tool per command and
 `agboss_<group>_<subcommand>` per subcommand, the input schema read 1:1 from the options, `readOnlyHint`, `destructiveHint` and
-`openWorldHint` from the command's labels; `chat`, `dev`, `studio`, `eval ui`, `hub ui`, `mcp-cli` and the commands that need a
+`openWorldHint` from the command's labels; `chat`, `dev`, `studio`, `eval ui`, `hub ui`, `executions watch`, `mcp-cli` and the commands that need a
 hardware-key touch are not tools. `tools/call` runs the command without a shell (nothing to escape), on the code as it is on
 disk, and returns the envelope as `structuredContent`; stdout carries only protocol (a dependency's `console.log` goes to stderr).
 Each call runs in a fresh process, so an edit is seen by the next call and a file saved halfway is that call's error; only
@@ -412,7 +412,13 @@ refused with `db.schema-missing` or `db.schema-too-new` (exit 6); `agboss_db_sta
 `.agboss/cli.sqlite` is not made: without one an application in memory has empty stores. A component that would make or change a table when it starts is refused with `db.schema-missing` too.
 SQLite reads a database in WAL mode with two files beside it, `-shm` and `-wal`: when no one else has the database open, a call leaves them there, owned by the server's user, until
 the next writer closes it. Run the server as the application's user, so that both may open them; one that may not write to the folder gets
-`db.deployment-unsupported`. A project's `.mcp.json`:
+`db.deployment-unsupported`.
+With `--remote <url>` (and `--token-env` or `--token-file`; never stdin, which is the protocol's) the tools are
+the operator commands alone, all against that instance's [control plane](Context-And-Authorization) and as the token's principal; the token is
+read once, when the server starts, so restart it when the token changes. Give an agent a token of the role it needs.
+Each call's process is sent the instance and the token over its channel, never on its command line or in its environment, and the variable
+`--token-env` names is in no call's environment; a process that did not receive them refuses (`mcp-cli.remote-missing`) and never acts on the
+local application. A server started without `--remote` while `AGBOSS_REMOTE_URL` is set says on stderr that it ignores it. A project's `.mcp.json`:
 
 ```json
 { "mcpServers": { "agboss": { "command": "npx", "args": ["agboss", "mcp-cli", "--read-only"] } } }
@@ -563,7 +569,7 @@ goes or what time it is (`GITHUB_*`, `AGBOSS_*`, `HOME`, `PATH`, `HTTP_PROXY`, `
 
 ### `--remote`: the operator commands against a running instance (#1626)
 
-`agboss health`, `pauses`, `threads` and `executions` (`list`, `get`, `audit`, `outbound`, `pending-outbound`, `feedback`) take
+`agboss health`, `pauses`, `threads`, `executions`, `holds`, `steer`, `erase`, `snapshots` and `mcp-cli` take
 `--remote <url>` (or `AGBOSS_REMOTE_URL`): they call the instance's [control plane](Context-And-Authorization) instead of booting
 the project's application, so they need no project files and no database credentials — a URL and a token — and run from any
 directory. The answers are the same envelope and the same exit codes as a local call.
@@ -581,13 +587,15 @@ directory. The answers are the same envelope and the same exit codes as a local 
 - **Where a remote comes from**: `--remote`, or `AGBOSS_REMOTE_URL` / the token's variable *of the environment the CLI was started with* — never
   of a project's `.env`, which a change under review can write. `agboss mcp-cli` offers none of these options as a tool argument and refuses
   them in a call, and its calls never see `AGBOSS_REMOTE_URL` or `AGBOSS_REMOTE_TOKEN`: where a command goes is not an agent's to choose.
+  `agboss mcp-cli --remote <url>` says it once, at the start.
 - **A pause is changed as the operator**: `--owner` is refused remotely (`remote.owner-unsupported`). An answer is read up to 8 MB and for at
   most two minutes; a code the server sends is shown only if it is of the vocabulary's alphabet.
 
 - **A change whose answer was lost may have run.** When the connection breaks, the call times out or a gateway answers in the instance's
   place, a changing command ends with `remote.outcome-unknown` (exit 9). So does one the instance answers with `mayHaveRun` or any server
   error (`500`): an answer to a pause was recorded and a later step failed, an undo of a cancel failed. A code of its own (`execution.held`,
-  `pause.closed`, `remote.refused`) means the change was refused and nothing was changed. The CLI sent it once and never sends it again by itself; its
+  `pause.closed`, `remote.refused`) means the change was refused and nothing was changed. An erasure that stopped at some executions is
+  `erase.trees-failed` (exit 4), as it is locally: its request is open, and `nextCommand` asks for it by its id. The CLI sent it once and never sends it again by itself; its
   `nextCommand` is the read-only command that shows the state (`agboss threads history --remote … <id>`, `agboss executions get --remote …
   <id>`, `agboss pauses list --remote …`). `remote.unreachable` (exit 1) means nothing was changed: no connection was made, or it was a
   read or a `--dry-run`; a connection that broke while in use is of unknown outcome. What asking again would do ([ADR-0047](ADR-0047-Remote-control-plane-derives-actor-from-authenticated-identity)):
@@ -595,11 +603,19 @@ directory. The answers are the same envelope and the same exit codes as a local 
     acts on whatever the thread runs by then;
   - recorded a second time: `steer`, `executions feedback`. Read the state first.
 - **A change that cannot be audited does not run**: `remote.audit-unavailable` (exit 1), nothing was changed. `threads stop`, `pause` and
-  `cancel` run all the same.
+  `cancel` run all the same: then the command warns on stderr and its envelope has `auditDegraded: true`, whatever became of the change.
+  See to the instance's `Logger`, and record yourself who did it and why.
+- **What differs from a local call**: `steer` needs no `--actor`; `holds lift | cancel` with no selector says `all` to the control plane;
+  `executions stats` has the figures of the one instance that answered, from the executions that ended on it (its latest 1,000 per start,
+  since it started), not the cluster's: the text says so, and the result and the `--output` file have `scope: "instance"` and
+  `instance` (`instanceId`, `startedAt`, `window`); it names the host instead of the application, and
+  `check --stats` and `describe --stats` refuse that file (`stats.one-instance`) without `--accept-instance-stats`. An application that keeps no execution
+  records is `records.not-kept` (exit 3) for `executions list`, `get` and `export` (locally too), and for `executions stats` when the instance has no figures either; `executions export` leaves no file when its stream breaks, and `executions watch` ends with `remote.stream-broken` and the
+  command that goes on after the last event; `executions watch --no-follow` is refused (`remote.option-unsupported`; `executions get` shows the execution as it is), and so is an override of a pause's assignees or organisation.
 
-The other operator commands (`holds`, `steer`, `erase`, `snapshots`, `doctor`, `db`, `executions export | stats | watch`) and `agboss mcp-cli` do not
-take `--remote` yet; the control plane has the routes of the first five. With `AGBOSS_REMOTE_URL` set they refuse (`remote.command-unsupported`,
-exit 2) instead of acting on the project's own application.
+`doctor` and `db` never go to a control plane: they look at this machine and at the project's own database. With `AGBOSS_REMOTE_URL` set they
+refuse (`remote.command-unsupported`, exit 2). `agboss run` runs locally whatever the variable says: it says on stderr that it is ignored (not under `--quiet`), and the
+output does not change.
 
 ### The CLI an agent operates (#1494)
 
@@ -629,6 +645,14 @@ an agent needs no skill and no guess:
   errors and the failures of the commands themselves (`usage.*`, `eval.*`, `gate.*`, …) — each with its
   `kind`, `layer` (`language`, `compatibility`, `project-gate`, `usage`, `conflict`, `quality`,
   `eval-blocked`, `internal`, `runtime`) and `exitCode`.
+- **A stored text is text.** Every value in a `nextCommand`, a `recommendedCommand` or a command of a hint is one
+  quoted shell word, so a build, a thread or a suite named with a space, a quote or `$(…)` names the same thing when the
+  line is run. What a user, a store or a server named is printed with its control and format characters shown as
+  `\u{1b}`, and in the operators' commands its line feeds too; `--json` writes them as `\uXXXX`, the same JSON value.
+  `chat` and `run` print the model's text without its control characters, escape sequences and bidi overrides — also
+  a sequence that arrives in two pieces of the stream — and leave joiners and variation selectors, so an emoji stays
+  whole; the call you are asked to approve shows such characters as `\uXXXX`. The result of `--json` is the text as
+  the model wrote it.
 - **Nothing hangs on a person.** A command that signs with a hardware key (`eval approve`, `eval
   deprecate`, `signers init|reset|add|retire|revoke`) in a project that requires one stops at once where nobody
   can touch it: exit 2, `usage.human-touch-required`, `humanActionRequired: true` and the command to hand

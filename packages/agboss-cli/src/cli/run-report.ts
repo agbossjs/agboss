@@ -1,8 +1,11 @@
+import { styleText } from "node:util";
 import { ExecutionStatus, type AnyTenantApp, type ExecutionOutput } from "@agboss/core";
 import { memoryLine, outputText, summaryLine, threadLine, unstreamedAnswer } from "./approve.js";
 import type { CommandContext } from "./context.js";
+import { conversationText } from "./conversation-text.js";
 import { costSummary, costTotal, costTrace } from "./finops.js";
 import type { KeptText } from "./kept-text.js";
+import { printableLine } from "./printable.js";
 import type { CliPausedItem } from "./run-pause.js";
 
 /** A run that rests at a pause. */
@@ -16,7 +19,7 @@ export function reportFinished(
 ): void {
   const reply = context.json ? context.io.stderr : context.io.stdout;
   const answer = context.json ? undefined : unstreamedAnswer(result, kept.text());
-  if (answer !== undefined) reply.write(answer);
+  if (answer !== undefined) reply.write(conversationText(answer));
   reply.write("\n");
   context.warn(`${threadLine(result)}  (continue with --thread ${result.threadId})`);
   context.warn(`config: ${app.name} | ${summaryLine(result)}`);
@@ -27,6 +30,23 @@ export function reportFinished(
     context.warn(`  ${line}`);
   });
   context.warn(costTotal(result.spend));
+}
+
+/** What `agboss chat` shows of a turn: the answer, then what it was and cost. The styling is ours, never the model's. */
+export function turnLinesOf(result: ExecutionOutput): readonly string[] {
+  const memory = memoryLine(result);
+  const about = [
+    threadLine(result),
+    summaryLine(result),
+    ...(memory === undefined ? [] : [memory]),
+    costSummary(result.spend),
+    ...costTrace(result.spend).map((line) => `  ${line}`),
+  ];
+  return [
+    `${styleText("cyan", "agent ›")} ${conversationText(outputText(result))}`,
+    ...about.map((line) => styleText("dim", `  ${printableLine(line)}`)),
+    styleText("bold", `  ${costTotal(result.spend)}`),
+  ];
 }
 
 export function reportPaused(

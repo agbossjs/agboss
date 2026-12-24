@@ -1,6 +1,7 @@
 /** `agboss erase tenant | owner | thread | actor` (#1471, #1453 decisions 25, 46, 53, 59, 78): erasure by key behind the cancel fence, one command of subcommands. */
 import type { CommandSpec } from "./command-spec.js";
 import { EXIT } from "./command-spec.js";
+import { REMOTE_OPTIONS } from "./operator-option-specs.js";
 import { APPLICATION, flag, PROFILE_OPTIONS, text, type OptionSpec } from "./options.js";
 import { ACTOR_SUBCOMMAND, MANIFEST } from "./erase-actor-command.js";
 import { LEAF, TENANT, UNKNOWN_JOB_EXIT, USAGE_EXIT } from "./erase-shared.js";
@@ -23,6 +24,7 @@ const CONFIRM: readonly OptionSpec[] = [
   }),
   APPLICATION,
   ...PROFILE_OPTIONS,
+  ...REMOTE_OPTIONS,
 ];
 
 const JOB = {
@@ -46,7 +48,7 @@ export const ERASE_COMMAND: CommandSpec = {
       positionals: "<jobId>",
       summary: "show where an erasure request is, by its job id",
       usage: "agboss erase status <jobId> [--profile <list>] [--application <path>]",
-      options: [APPLICATION, ...PROFILE_OPTIONS],
+      options: [APPLICATION, ...PROFILE_OPTIONS, ...REMOTE_OPTIONS],
       description:
         "Shows an erasure request by the id its report carried: the final report once it completed, its progress otherwise (blocked, erasing, cancelled). Changes nothing. An id no request has is erase.unknown-job.",
       examples: [{ command: "agboss erase status 0c1f2e --json" }],
@@ -63,6 +65,7 @@ export const ERASE_COMMAND: CommandSpec = {
         flag("yes", "cancel without asking: required where stdin is not a terminal"),
         APPLICATION,
         ...PROFILE_OPTIONS,
+        ...REMOTE_OPTIONS,
       ],
       description:
         "Atomically cancels a request that is still blocked (for instance blocked-by-undo, or made by mistake) and releases its block, so new starts for the selector are accepted again; the trees it already cancelled stay cancelled. Once phase 2 began (erased_at is irreversible) or after completion it fails closed: erase.cannot-cancel.",
@@ -78,6 +81,7 @@ export const ERASE_COMMAND: CommandSpec = {
           code: 4,
           meaning: "conflict: the request is past phase 1 (erase.cannot-cancel); nothing changed",
         },
+        EXIT.outcomeUnknown,
       ],
     },
     tenant: {

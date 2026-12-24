@@ -1,6 +1,7 @@
 /** `agboss snapshots export | activate` (#1465, ADR-0043): the resume snapshots a store holds, and the rollback that gives a build the top rank. */
 import type { CommandSpec, ExitCodeDoc } from "./command-spec.js";
 import { EXIT } from "./command-spec.js";
+import { REMOTE_OPTIONS } from "./operator-option-specs.js";
 import { APPLICATION, flag, PROFILE_OPTIONS, text } from "./options.js";
 
 /** What an activation ends with. */
@@ -15,6 +16,7 @@ const ACTIVATE_EXITS: readonly [ExitCodeDoc, ...ExitCodeDoc[]] = [
     code: 3,
     meaning: "the application never registered this build (snapshots.unknown-build)",
   },
+  EXIT.outcomeUnknown,
 ];
 
 export const SNAPSHOTS_COMMAND: CommandSpec = {
@@ -32,7 +34,7 @@ export const SNAPSHOTS_COMMAND: CommandSpec = {
       summary:
         "every resume snapshot the store holds: its builds by rank (and which are alive) and the pauses resting at each of its points; the file agboss check compares a new build against",
       usage: "agboss snapshots export [--profile <list>] [--application <path>] [--json]",
-      options: [APPLICATION, ...PROFILE_OPTIONS],
+      options: [APPLICATION, ...PROFILE_OPTIONS, ...REMOTE_OPTIONS],
       description:
         "Reads the store the application is configured with: each snapshot with its builds (buildId, rank, whether an instance is alive) and the number of executions resting at each workflow › node. With --json the envelope's result is the export: save it to a file and give the file (or its folder) to agboss check as the snapshot to compare against. It changes nothing and registers no build.",
       examples: [{ command: "agboss snapshots export --json" }],
@@ -63,6 +65,7 @@ export const SNAPSHOTS_COMMAND: CommandSpec = {
         ),
         APPLICATION,
         ...PROFILE_OPTIONS,
+        ...REMOTE_OPTIONS,
       ],
       description:
         "Moves the rank of a registered build above every other (the highest plus one). An instance of that build adopts it at its next heartbeat (or within five seconds when it meets an execution of a higher rank), and agboss holds lift of what no build could continue is then accepted. Changes the store, so it needs --dry-run or --yes (usage.confirmation-required otherwise). A build the application never registered is snapshots.unknown-build (exit 3).",

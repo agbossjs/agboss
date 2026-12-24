@@ -8,6 +8,7 @@ import {
   seedJudgeDrafts,
   seedWorldOf,
 } from "@agboss/core/internal";
+import { approveDraftsLineOf, reviewLineOf } from "./eval-command-lines.js";
 import { loadCliApplication } from "../cli/cli-application.js";
 import {
   flagOption,
@@ -118,7 +119,7 @@ export async function evalSeedJudgeCommand(context: CommandContext): Promise<Com
     );
     for (const one of made.refused) context.say(`not taken: ${one.kind} — ${one.reason}`);
     context.say(
-      `read them: agboss eval review --judge ${printable(name)} --list; sign the right ones: agboss eval approve --judge ${printable(name)} --fixture <ids> --key <path>`,
+      `read them: ${reviewLineOf("judge", name)}; sign the right ones: ${approveDraftsLineOf(name)}`,
     );
     return {
       result: {

@@ -1,3 +1,4 @@
+import { blank, commandLineOf } from "../cli/command-line.js";
 import { createHash } from "node:crypto";
 import {
   FailureAttribution,
@@ -95,7 +96,11 @@ export function sortCases(cases: readonly TriageCaseFacts[]): TriageSort {
     else if (one.isStructuralOnly)
       out.structural.push({
         caseId: one.caseId,
-        nextStep: `agboss eval approve --kind structural --item ${one.caseId} --reason "<why nothing about what is right moved>"`,
+        nextStep: commandLineOf("eval approve", [
+          ["kind", "structural"],
+          ["item", one.caseId],
+          ["reason", blank('"<why nothing about what is right moved>"')],
+        ]),
       });
     else out.asked.push(one);
   }

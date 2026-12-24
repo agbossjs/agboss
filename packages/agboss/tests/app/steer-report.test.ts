@@ -11,8 +11,14 @@ import { SteerOutcome } from "../../src/core/observability.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { steerReported } from "../../src/app/steer-report.js";
 import { assertSteeredLive, missedSteerCleared } from "../../src/app/steer-end.js";
+import { leftByChange } from "../../src/core/made-change.js";
 import type { PendingSteer } from "../../src/infrastructure/execution-steer.js";
 import type { ExecutionEvent } from "../../src/flow/observers/execution-event.js";
+
+// what a miss is told of (`run-events.ts`) is not this file's subject
+vi.mock("../../src/app/run-events.js", () => ({
+  executionEventAt: (state: { readonly runId: string }) => ({ executionId: state.runId }),
+}));
 
 const BASE: ExecutionEvent = {
   executionId: "root-1",
@@ -214,9 +220,11 @@ describe("#1529: a directive at its tree's end", () => {
     const clearSteer = vi.fn((_tree: unknown, steerId: string) =>
       Promise.resolve(isCleared && pending?.steerId === steerId ? pending : undefined),
     );
-    // no workflow, no history: a miss told here would throw
     const deps = {
-      steering: { leases: { pendingSteerOf: () => Promise.resolve(pending), clearSteer } },
+      steering: {
+        ...partsOf().seam,
+        leases: { pendingSteerOf: () => Promise.resolve(pending), clearSteer },
+      },
       turns: {
         findByTenantIdAndRunId: () => Promise.resolve(status === null ? undefined : { status }),
       },
@@ -251,26 +259,56 @@ describe("#1529: a directive at its tree's end", () => {
     expect(raced.clearSteer).toHaveBeenCalledOnce();
   });
 
-  it("a steer that lands after its tree ended is cleared and refused; one on a live tree passes", async () => {
-    const pending = { steerId: "steer-1", maskedInstruction: "x", createdAt: "t", claimKey: "k" };
-    const ended = depsOf(pending, "answered");
-    await expect(assertSteeredLive(ended.deps, STATE)).rejects.toThrow(
+  const UNREAD = { steerId: "steer-1", maskedInstruction: "x", createdAt: "t" };
+  const refusalOf = (deps: never, steerId = "steer-1") =>
+    assertSteeredLive(deps, STATE, steerId).catch((error: unknown) => error);
+
+  it.each(["answered", null])(
+    "a steer that lands after its tree ended (record %s) is cleared unread and refused: no agent read it",
+    async (status) => {
+      const ended = depsOf(UNREAD, status);
+
+      const refusal = await refusalOf(ended.deps);
+
+      expect(refusal).toStrictEqual(
+        new ExecutionError.AlreadyTerminal({
+          message:
+            'thread "thread-1" ended while it was steered: the directive was delivered to no agent',
+        }),
+      );
+      expect(leftByChange(refusal)).toBe(false);
+      expect(ended.clearSteer).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each([
+    ["an agent claimed it", depsOf({ ...UNREAD, claimKey: "k" })],
+    ["the tree's end cleared it first", depsOf(undefined)],
+    ["the tree's end cleared it between the read and the clear", depsOf(UNREAD, "answered", false)],
+    ["another directive took its place", depsOf({ ...UNREAD, steerId: "steer-2" })],
+  ])("#1626 L2: %s: the refusal does not say that no agent read it", async (_what, ended) => {
+    const refusal = await refusalOf(ended.deps);
+
+    expect(refusal).toStrictEqual(
       new ExecutionError.AlreadyTerminal({
         message:
-          'thread "thread-1" ended while it was steered: the directive was delivered to no agent',
+          'thread "thread-1" ended while it was steered: an agent may have read the directive before',
       }),
     );
-    expect(ended.clearSteer).toHaveBeenCalledOnce();
-    // a root whose record is gone ended too
-    const gone = depsOf(pending, null);
-    await expect(assertSteeredLive(gone.deps, STATE)).rejects.toBeInstanceOf(
-      ExecutionError.AlreadyTerminal,
-    );
+    expect(leftByChange(refusal)).toBe(true);
+  });
 
-    for (const status of ["running", "paused"]) {
-      const live = depsOf(pending, status);
-      await assertSteeredLive(live.deps, STATE);
-      expect(live.clearSteer).not.toHaveBeenCalled();
-    }
+  it("#1626 L2: a record that cannot be read leaves a directive that was recorded", async () => {
+    const lost = new ExecutionError.UnknownThread({ message: "gone" });
+    const deps = { turns: { findByTenantIdAndRunId: () => Promise.reject(lost) } } as never;
+
+    expect(await refusalOf(deps)).toBe(lost);
+    expect(leftByChange(lost)).toBe(true);
+  });
+
+  it.each(["running", "paused"])("a steer on a tree that is %s passes", async (status) => {
+    const live = depsOf(UNREAD, status);
+    await assertSteeredLive(live.deps, STATE, "steer-1");
+    expect(live.clearSteer).not.toHaveBeenCalled();
   });
 });

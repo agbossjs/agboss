@@ -2,9 +2,10 @@ import { ExecutionStatus, type ExecutionOutput, type PausesQuery } from "@agboss
 import { textOption, type CommandContext } from "./cli/context.js";
 import { usageError } from "./cli/errors.js";
 import { idArgument, pauseCallerOf } from "./cli/operator-options.js";
-import { cliPendingPausesOf } from "./cli/run-pause.js";
+import { cliPendingPausesOf, runWayOf, type ResumeWay } from "./cli/run-pause.js";
 import { finishedOutputOf, pausedOutputOf } from "./cli/run-report.js";
 import type { Plan } from "./operator/plan.js";
+import { isRemote, placePartsOf } from "./operator/remote-options.js";
 
 /**
  * `agboss pauses answer <pauseId> (--decision <json> | --reply <text>)` (#1624): the answer `agboss run` gives when it
@@ -40,6 +41,12 @@ function answerOf(
   return { reply };
 }
 
+/** A pause on a remote is answered by this command again: `agboss run` goes to none. */
+const nextWayOf = (context: CommandContext): ResumeWay =>
+  isRemote(context)
+    ? { command: "pauses answer", place: placePartsOf(context) }
+    : runWayOf(context);
+
 export function answered(context: CommandContext): Plan {
   const command = "pauses answer";
   const pauseId = idArgument(context, command, "pauseId");
@@ -60,6 +67,7 @@ export function answered(context: CommandContext): Plan {
         { listPauses: (query: PausesQuery) => surface.listPauses(query) },
         result,
         ownerId,
+        nextWayOf(context),
       );
       context.say(
         `paused again: ${String(pending.length)} pending pause(s) on thread ${result.threadId}`,

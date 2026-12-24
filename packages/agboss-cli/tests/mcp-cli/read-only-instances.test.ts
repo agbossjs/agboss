@@ -87,8 +87,9 @@ interface Tried {
 
 /** The commands that start an instance, with what each needs to get so far. */
 const STARTING: Readonly<Record<string, Tried>> = {
-  "executions list": { args: [] },
-  "executions get": { args: ["e1"], code: "records.not-found" },
+  // the application keeps no execution records, which only an open instance knows
+  "executions list": { args: [], code: "records.not-kept" },
+  "executions get": { args: ["e1"], code: "records.not-kept" },
   "executions audit": { args: ["e1"] },
   "executions outbound": { args: ["e1"] },
   "executions pending-outbound": { args: [] },
@@ -116,8 +117,6 @@ const STARTING_NONE: Readonly<Record<string, Tried>> = {
   "eval review": { args: ["--list"] },
   "eval status": { args: [] },
   "eval surfaces": { args: ["--all"] },
-  // it opens the stream's store alone, and finds no such execution there
-  "executions watch": { args: ["e1", "--no-follow"], code: "execution.unknown-execution" },
   explain: { args: ["--list"] },
   "features diff": { args: ["HEAD"] },
   "gate check": { args: ["pull-request"] },

@@ -8,7 +8,7 @@ import { dirname, resolve } from "node:path";
 import { assembleApplication, loadCliApplication } from "./cli/cli-application.js";
 import { textOption, type CommandHandler } from "./cli/context.js";
 import { checkReportOf, type StartReport } from "./cli/check-report.js";
-import { readStatsFile } from "./cli/stats-input.js";
+import { readStatsFile, statsPathOf } from "./cli/stats-input.js";
 
 /**
  * Puts each start's expected lines (#1550) after the block of its `Worst case of one <start> call`: the
@@ -57,7 +57,7 @@ export const handle: CommandHandler = async (context) => {
     );
     return { result: { output, bytes: Buffer.byteLength(text) } };
   }
-  const statsPath = textOption(context.values, "stats");
+  const statsPath = statsPathOf(context);
   if (!context.json) {
     const lines = describeAssembledApplication(assembled, {
       source: loaded.path.shown,

@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { ChangeKind, ItemState, judgeFixturesPartOf, type ItemToSign } from "@agboss/core/internal";
+import { approveDraftsLineOf } from "./eval-command-lines.js";
 import {
   flagOption,
   textOption,
@@ -191,12 +192,7 @@ export async function approveJudgeFixturesCommand(
   const files = await filesOf(context, judge);
   const first = await analyse(context);
   const registry = requireRegistry(first.trust, "eval approve");
-  requireHuman(
-    context,
-    first.trust,
-    "eval approve",
-    `agboss eval approve --judge ${judge} --fixture ${ids.join(",")} --key <your hardware key>`,
-  );
+  requireHuman(context, first.trust, "eval approve", approveDraftsLineOf(judge, ids));
   const partsBefore = requireApprovedJudge(first, judge);
   const drafts = readLines(files.drafts);
   const { chosen, kept } = chosenOf(judge, ids, files, drafts);

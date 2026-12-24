@@ -10,7 +10,7 @@ import { MIN_TOKEN_BYTES } from "./bearer-auth.js";
 import { secretTextOf } from "./config-value.js";
 import type { ControlPlaneHttpOptions } from "./options.js";
 import type { ControlPlaneRefusal } from "./refusal.js";
-import type { Change, ChangeRoute } from "./route-types.js";
+import type { Change, ChangeRoute, ChangeTarget } from "./route-types.js";
 
 /** What an erasure's entry names a person by in place of an id: a keyed, tenant-scoped pseudonym. */
 export type Pseudonymizer = (tenantId: string, text: string) => string;
@@ -57,8 +57,16 @@ const WRITE_WITHIN = seconds(5);
 type Attributes = Record<string, string | number | boolean>;
 
 /** An id as an entry may hold it: a text that is no key's — a line break, a kilobyte — is said to be none. */
-const shownId = (value: string | boolean): string | boolean =>
-  typeof value === "string" && keyTextRuleOf(value) !== undefined ? "(not a key)" : value;
+const shownId = (id: string): string => (keyTextRuleOf(id) === undefined ? id : "(not a key)");
+
+/** How many ids of a list an entry holds: a request does not decide how long an entry is. */
+const SHOWN_IDS = 10;
+
+/** One value of a change's target as an entry holds it; a list is the JSON text of its first ids. */
+function shownTarget(value: ChangeTarget[string]): string | boolean | number {
+  if (typeof value === "string") return shownId(value);
+  return typeof value === "object" ? JSON.stringify(value.slice(0, SHOWN_IDS).map(shownId)) : value;
+}
 
 const outcomeOf = ({ refusal }: ChangeEnd): string => {
   if (refusal === undefined) return "succeeded";
@@ -136,7 +144,7 @@ export class ChangeAudit {
         ? { operator: pseudonymOf(tenantId, this.actorId) }
         : { actorId: this.actorId }),
       ...Object.fromEntries(
-        Object.entries(change?.target ?? {}).map(([name, value]) => [name, shownId(value)]),
+        Object.entries(change?.target ?? {}).map(([name, value]) => [name, shownTarget(value)]),
       ),
       ...(forgets === undefined
         ? {}

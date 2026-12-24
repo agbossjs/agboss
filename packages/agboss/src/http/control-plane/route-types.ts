@@ -31,8 +31,8 @@ export interface ReadRoute extends RoutePlace {
   readonly handle: (context: RouteContext) => Promise<unknown>;
 }
 
-/** The ids of what a change is about, as its audit entries name it: never a body, a reason or a pause's id. */
-export type ChangeTarget = Readonly<Record<string, string | boolean>>;
+/** The ids of what a change is about, as its audit entries name it: never a body, a reason or a pause's id. Of a list, the first ones. */
+export type ChangeTarget = Readonly<Record<string, string | boolean | number | readonly string[]>>;
 
 /** What a change reports of itself: a status or a count, never a value of a run. */
 export type ChangeResult = Readonly<Record<string, string | number>>;

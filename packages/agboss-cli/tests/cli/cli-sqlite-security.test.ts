@@ -102,7 +102,9 @@ const nextCommandOf = (fn: () => unknown): string | undefined => {
 
 describe("shell quoting of pasted commands", () => {
   it("leaves safe words alone and single-quotes everything else, an embedded quote as '\\''", () => {
-    expect(shellWordOf("acme-1.2/x_y:z@v+w=1,2%")).toBe("acme-1.2/x_y:z@v+w=1,2%");
+    expect(shellWordOf("acme-1.2/x_y:z,2")).toBe("acme-1.2/x_y:z,2");
+    expect(shellWordOf("=ls")).toBe("'=ls'");
+    expect(shellWordOf("z@v+w=1%")).toBe("'z@v+w=1%'");
     expect(shellWordOf("")).toBe("''");
     expect(shellWordOf("a b")).toBe("'a b'");
     expect(shellWordOf("$(x)")).toBe("'$(x)'");
@@ -136,7 +138,7 @@ describe("shell quoting of pasted commands", () => {
     ).toBe("agboss run --start '$(x)' \"<task>\" --json");
     expect(
       nextCommandOf(() => {
-        assertServerTty(ctxOf("eval ui"), "eval ui", ["--dir", "my dir'; x"]);
+        assertServerTty(ctxOf("eval ui"), "eval ui", [["dir", "my dir'; x"]]);
       }),
     ).toBe("agboss eval ui --dir 'my dir'\\''; x' --headless");
   });

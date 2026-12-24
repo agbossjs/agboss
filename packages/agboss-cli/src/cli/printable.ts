@@ -13,6 +13,34 @@ export const printable = (text: string): string =>
     found === "\n" || found === "\t" ? found : `\\u{${(found.codePointAt(0) ?? 0).toString(16)}}`,
   );
 
+/** `text` as a part of one line: its line feeds shown too, so a stored text never makes a line of its own. */
+export const printableLine = (text: string): string => printable(text).replaceAll("\n", "\\u{a}");
+
+/** A character as JSON may write it: each of its UTF-16 units as `\uXXXX`. */
+const unitsOf = (found: string): string =>
+  Array.from({ length: found.length }, (_, at) => found.charCodeAt(at))
+    .map((unit) => `\\u${unit.toString(16).padStart(4, "0")}`)
+    .join("");
+
+/**
+ * `value` as JSON that is safe on a terminal: `JSON.stringify` escapes C0 only, so DEL, C1 (U+009B alone begins an escape sequence),
+ * the format characters and U+2028 / U+2029 are written as `\uXXXX`. It parses to the same value.
+ */
+export const jsonText = (value: unknown, indent?: number): string =>
+  JSON.stringify(value, null, indent).replace(UNSAFE, (found) =>
+    found === "\n" ? found : unitsOf(found),
+  );
+
+/** What a reader sees nothing of: every default ignorable character (variation selectors, joiners, fillers) and the blank braille cell. */
+const INVISIBLE = /[\p{Default_Ignorable_Code_Point}\u2800]/gu;
+
+/**
+ * `value` as the JSON a person approves by (#1626): `jsonText`, and every character that shows nothing is written as `\uXXXX` too, an
+ * emoji's joiners and variation selectors among them — hidden text fits in those as well.
+ */
+export const revealingJson = (value: unknown): string =>
+  jsonText(value).replace(INVISIBLE, unitsOf);
+
 /** `value` with every string in it made printable: what an event is before it is told to a person. */
 export function printableDeep<T>(value: T): T {
   if (typeof value === "string") return printable(value) as T;

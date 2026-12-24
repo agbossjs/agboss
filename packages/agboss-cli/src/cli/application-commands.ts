@@ -19,7 +19,14 @@ import { HUB_COMMAND } from "./hub-commands.js";
 import { DEPLOY_COMMAND } from "./deploy-commands.js";
 import { OBSERVABILITY_COMMAND } from "./observability-commands.js";
 import { SIGNERS_COMMAND } from "./signers-commands.js";
-import { APPLICATION, HEADLESS, PROFILE_OPTIONS, RAG_INDEX_OPTIONS, text } from "./options.js";
+import {
+  APPLICATION,
+  flag,
+  HEADLESS,
+  PROFILE_OPTIONS,
+  RAG_INDEX_OPTIONS,
+  text,
+} from "./options.js";
 
 export const APPLICATION_COMMANDS: Readonly<Record<string, CommandSpec>> = {
   describe: {
@@ -29,7 +36,7 @@ export const APPLICATION_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     description:
       "Assembles the application and describes every workflow: its paths, inputs, models, tools, knowledge bases, limits and infrastructure, and the contracts it exports and consumes. Needs no key. The output can be large: --output writes it to a file and prints only where.",
     usage:
-      "agboss describe [--output <file>] [--stats <path>] [--profile <list>] [--application <path>] [--json]",
+      "agboss describe [--output <file>] [--stats <path> [--accept-instance-stats]] [--profile <list>] [--application <path>] [--json]",
     options: [
       APPLICATION,
       text(
@@ -42,6 +49,10 @@ export const APPLICATION_COMMANDS: Readonly<Record<string, CommandSpec>> = {
         "stats",
         "<path>",
         "beside each start's worst case, its expected p50 / p95 / p99 from a stats file (agboss executions stats, an export, an eval baseline or run)",
+      ),
+      flag(
+        "accept-instance-stats",
+        "take a --stats file of agboss executions stats --remote, whose figures are one instance's and not the application's (refused without it)",
       ),
       ...PROFILE_OPTIONS,
     ],

@@ -55,6 +55,17 @@ const AS_REFUSED: ReadonlySet<string> = new Set([
   "erasure.in-progress",
 ]);
 
+/** The refusals of `app.steer` that say the thread takes no directive: a conflict, nothing written. */
+export const STEER_REFUSALS: ReadonlySet<string> = new Set([
+  "execution.already-terminal",
+  "execution.held",
+  "execution.erased",
+  "execution.thread-owner-mismatch",
+  "execution.unknown-thread",
+  "execution.invalid-thread-id",
+  "execution.erasure-in-progress",
+]);
+
 /** The CLI's own error for the application's refusal `code`, as a local or a remote call met it; `undefined` when the table does not know it. */
 export function operatorErrorByCode(
   code: string,

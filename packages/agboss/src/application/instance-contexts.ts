@@ -3,6 +3,7 @@ import type { AppDepsOptions } from "../app/app-deps.js";
 import { applicationContextOf } from "../flow/context/application-context.js";
 import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
 import type { Clock } from "../infrastructure/clock.js";
+import { markKeepsNoRecords } from "../infrastructure/execution-history-export.js";
 import type { AssembledApplication } from "./assemble.js";
 import type { InstanceSeams } from "./instance-seams.js";
 
@@ -24,6 +25,8 @@ export function contextsOf(
     startedAt: clock.now(),
     profiles: assembled.profiles,
   });
+  // the control plane reads it off the context (#1626): an empty history of this instance is no fact
+  if (assembled.executionRecordRetention === undefined) markKeepsNoRecords(application);
   const { tenantContext, executionContext } = assembled;
   return { application, tenantContext, executionContext };
 }

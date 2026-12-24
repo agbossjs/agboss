@@ -1,6 +1,6 @@
+import { blank, commandLineOf, type CommandPart } from "./command-line.js";
 import { flagOption, textOption, type CommandContext } from "./context.js";
 import { usageError } from "./errors.js";
-import { shellWordOf } from "./shell-quote.js";
 
 /**
  * #998 PR 2 AC2: headless non-TTY fail-fast guards (`exit 2`, `usage.tty-required`). Interactive
@@ -14,16 +14,19 @@ const RUN_JSON = 'agboss run "<task>" --json';
 /** `agboss create <name>`: requires `--yes` when stdin is not a terminal or `--json` is set. */
 export function assertCreateTty(context: CommandContext, name: string, isYes: boolean): void {
   if (isYes || (context.io.stdinIsTTY === true && !context.json)) return;
-  const skipInstall = flagOption(context.values, "skip-install") ? " --skip-install" : "";
-  const dryRun = flagOption(context.values, "dry-run") ? " --dry-run" : "";
-  const json = context.json ? " --json" : "";
   throw usageError(
     "create",
     "usage.tty-required",
     "agboss create asks questions on a terminal: pass --yes to take the defaults without one",
     {
       hint: "pass --yes (and optional --agents / --tools / --mcp / --rag flags) for non-interactive project creation",
-      nextCommand: `agboss create ${shellWordOf(name)} --yes${skipInstall}${dryRun}${json}`,
+      nextCommand: commandLineOf("create", [
+        name,
+        ["yes", true],
+        ["skip-install", flagOption(context.values, "skip-install")],
+        ["dry-run", flagOption(context.values, "dry-run")],
+        ["json", context.json],
+      ]),
     },
   );
 }
@@ -31,15 +34,17 @@ export function assertCreateTty(context: CommandContext, name: string, isYes: bo
 /** `agboss chat`: interactive terminal REPL only; scripts and agents use `agboss run --json`. */
 export function assertChatTty(context: CommandContext): void {
   if (context.io.stdinIsTTY === true && !context.json) return;
-  const start = textOption(context.values, "start");
-  const startFlag = start === undefined ? "" : ` --start ${shellWordOf(start)}`;
   throw usageError(
     "chat",
     "usage.tty-required",
     `agboss chat is an interactive terminal REPL: use ${RUN_JSON} for a script or an agent`,
     {
       hint: "use agboss run with --json for non-interactive runs (and --thread <id> or --pause <pauseId> across turns)",
-      nextCommand: `agboss run${startFlag} "<task>" --json`,
+      nextCommand: commandLineOf("run", [
+        ["start", textOption(context.values, "start")],
+        blank('"<task>"'),
+        ["json", true],
+      ]),
     },
   );
 }
@@ -48,17 +53,16 @@ export function assertChatTty(context: CommandContext): void {
 export function assertServerTty(
   context: CommandContext,
   command: string,
-  extraArgs: readonly string[] = [],
+  extraArgs: readonly CommandPart[] = [],
 ): void {
   if (flagOption(context.values, "headless") || context.io.stdinIsTTY === true) return;
-  const suffix = extraArgs.map((word) => ` ${shellWordOf(word)}`).join("");
   throw usageError(
     command,
     "usage.tty-required",
     `agboss ${command} runs until interrupted on a terminal: pass --headless to run without a TTY`,
     {
       hint: "pass --headless when running the server in a background process or non-TTY shell",
-      nextCommand: `agboss ${command}${suffix} --headless`,
+      nextCommand: commandLineOf(command, [...extraArgs, ["headless", true]]),
     },
   );
 }

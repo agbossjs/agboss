@@ -12,8 +12,8 @@ import {
   type ExecutionHistoryRecord,
   type StartExpectationStats,
 } from "@agboss/core";
-import type { CommandContext } from "./context.js";
-import { CliError } from "./errors.js";
+import { flagOption, textOption, type CommandContext } from "./context.js";
+import { CliError, usageError } from "./errors.js";
 import { readBaselineOrRun } from "../eval/baseline-read.js";
 import { tierOf } from "../eval/run-options.js";
 
@@ -23,6 +23,11 @@ import { tierOf } from "../eval/run-options.js";
  * execution history and of an eval are never one distribution: a file is one source. Nothing is read of
  * the process and nothing from a store.
  */
+
+interface InstanceWindow {
+  readonly from?: unknown;
+  readonly to?: unknown;
+}
 
 const unreadable = (path: string, why: string): CliError =>
   new CliError(
@@ -98,6 +103,37 @@ function exportStatsOf(lines: readonly string[]): readonly StartExpectationStats
   );
 }
 
+/**
+ * One instance's figures (`executions stats --remote`, #1626) are not the application's: beside a worst case they would read as what
+ * ran everywhere. Refused, unless `--accept-instance-stats` says it is known; then the report says whose they are.
+ */
+function acceptScope(context: CommandContext, path: string, file: unknown): void {
+  const { scope, instance } = file as {
+    readonly scope?: unknown;
+    readonly instance?: { readonly instanceId?: unknown; readonly window?: InstanceWindow };
+  };
+  if (scope !== "instance") return;
+  const { from, to } = instance?.window ?? {};
+  const whose = `${path} has the figures of one instance (${String(instance?.instanceId)}, ${String(from)} to ${String(to)}), not of the whole application`;
+  if (!flagOption(context.values, "accept-instance-stats"))
+    throw new CliError("usage", "stats.one-instance", whose, {
+      hint: "write one with agboss executions stats where the application's records are kept, or pass --accept-instance-stats to read these as they are",
+    });
+  context.warn(whose);
+}
+
+/** The file of `--stats`, none when it is not given; `--accept-instance-stats` alone is refused, as it would be ignored. */
+export function statsPathOf(context: CommandContext): string | undefined {
+  const path = textOption(context.values, "stats");
+  if (path === undefined && flagOption(context.values, "accept-instance-stats"))
+    throw usageError(
+      context.command,
+      "usage.option-value",
+      "option --accept-instance-stats needs --stats <path>",
+    );
+  return path;
+}
+
 /** The stats a file holds, read by its marker. */
 export function readStatsFile(
   context: CommandContext,
@@ -118,6 +154,7 @@ export function readStatsFile(
   if (kindOf(whole) === EXPECTATION_STATS_KIND) {
     const { stats } = whole as { stats?: unknown };
     if (!Array.isArray(stats)) throw unreadable(path, "no stats list");
+    acceptScope(context, path, whole);
     return stats as readonly StartExpectationStats[];
   }
   try {

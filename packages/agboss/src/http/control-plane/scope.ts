@@ -1,4 +1,6 @@
 import { keyTextRuleOf } from "../../core/key-text-rule.js";
+import { ApplicationContext } from "../../flow/context/application-context.js";
+import { keepsNoRecords } from "../../infrastructure/execution-history-export.js";
 import { reachesAllTenants, reachesTenant, holdsCapability } from "./rbac.js";
 import { ControlPlaneRefusal } from "./refusal.js";
 import type { RouteContext } from "./route-types.js";
@@ -60,4 +62,14 @@ export function requireCapability(context: RouteContext, capability: ControlPlan
 export function requireAllTenants(context: RouteContext): void {
   if (!reachesAllTenants(context.principal.allowedTenants))
     throw refuse(403, "control.tenant-forbidden", "the caller may not act in every tenant");
+}
+
+/** The application keeps execution records, else `409`: no record at all would read as "nothing ran". */
+export function requireKeptRecords(context: RouteContext): void {
+  if (keepsNoRecords(context.app.resolve(ApplicationContext)))
+    throw refuse(
+      409,
+      "records.not-kept",
+      "the application keeps no execution records (retention.executionRecords)",
+    );
 }

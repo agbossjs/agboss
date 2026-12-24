@@ -429,7 +429,11 @@ The routes read (every role): `GET /health?probe=readiness|liveness`, `/pauses` 
 `/executions/stats`, `/executions/pending-outbound`, `/executions/:id`, `/executions/:id/audit`, `/executions/:id/outbound`,
 `/executions/:id/stream` (server-sent events) and `/snapshots` (a caller of every tenant). A request names its tenant with
 `?tenantId=` (`default` when it names none) or `?allTenants=true`, and a tenant the caller's token does not reach is `403
-control.tenant-forbidden`. A parameter a route does not take is `400`,
+control.tenant-forbidden`. `/executions/stats` answers for the instance that was
+asked, not for the cluster: `{ instanceId, startedAt, window: { from, to }, stats }`. It, `/executions`, `/executions/:id` and
+`POST /executions/export` are `409 records.not-kept` in an application that keeps no execution records — the stats only when the instance has
+no figures of its own. An erasure that open pauses refuse names their `pauseIds` to a caller who may answer pauses, and to an `eraser` none.
+A parameter a route does not take is `400`,
 and so is a request target that is not a plain path (`//`, a dot segment, an absolute URL: `control.target-invalid`). Every JSON answer is
 `Cache-Control: no-store` and `{ "ok": true, "data": … }` or
 `{ "ok": false, "error": { "code", "message" } }`; the message is the plane's own fixed text. A client that was told `--actor` sends it
@@ -445,7 +449,7 @@ fills one in. A parameter in the query of a change is `400` too: `?dryRun=true` 
 | Route                                                      | Needs      | Body                                                                        |
 | ---------------------------------------------------------- | ---------- | --------------------------------------------------------------------------- |
 | `POST /pauses/:id/answer`                                  | `operate`  | `decision` or `reply`, `includeRecord?`                                     |
-| `POST /pauses/:id/reassign`, `/timeout`                    | `operate`  | `assignees?`, `target?`, `channel?`, `timeout?` / `clear`, `reason?`, `dryRun?` |
+| `POST /pauses/:id/reassign`, `/timeout`                    | `operate`  | `assignees?` (each a text, or `{ "group": "<id>" }`), `target?`, `channel?`, `timeout?` / `clear`, `reason?`, `dryRun?` |
 | `POST /threads/:id/cancel`, `/stop`, `/pause`, `/unpause`  | `operate`  | `ownerId?`, `anyOwner?`, `reason?`, `mode?` (stop, pause: `after-step` or `immediate`), `dryRun?` (cancel, stop) |
 | `POST /threads/:id/steer`                                  | `operate`  | `instruction`, `agent?`, `unpause?`, `ownerId?`                             |
 | `POST /holds/lift`, `/holds/cancel`                        | `operate`  | `executionId`, `threadId`, `reason` or `heldByBuildId` (all given apply), or `all: true`; `limit?`, `operatorReason?`, `dryRun?`, `allTenants?` |
@@ -457,11 +461,15 @@ fills one in. A parameter in the query of a change is `400` too: `?dryRun=true` 
 A refusal of the application (an owner that does not match, a pause that is closed) is `409` — or `404` for something it did not
 find — with the error's code and a fixed text: nothing was changed. An error that is not known to come before the change — a step that failed after
 the answer that woke it, an undo that failed in a cancel — is `500` with the error's code and `"mayHaveRun": true` next to it.
+An erasure that stopped at some executions (`500 erasure.trees-failed`) stays open: the error also has its `jobId`, the first 100 `executionIds` it
+failed at and their `total`, so a caller who may erase in that tenant can ask for it at `/erase/:job` or call it off. `409 erasure.abandon-not-kept`
+(another instance runs the request, and `abandonUndo` was not added to it) has the `jobId`. Neither says what an execution failed on: the instance's log does.
+With `streamProvenance` the status went with the first line, so the last line (`"kind": "error"`) says the same: that code, `mayHaveRun` and those fields.
 `dryRun` of a cancel or a stop does not say whether the thread is the named owner's; the change itself does. A pause change never names an `ownerId`: the operator is always the one recorded.
 
 Each change writes two `control.audit` entries under one `requestId` (the `x-request-id` of the answer): `attempted` before the application is
 asked, and `outcome` when the request is over, with the `status`, `succeeded`, `refused` or `failed`, the `errorCode`, `mayHaveRun` when a failure may have come after the change, `aborted` when the
-client left first, and what the change says of itself (an erasure's status as `result`, a bulk's `matched` and `changed`). Both name the action, the principal's id, the tenant the request named, the ids the change is about and `dryRun`; neither
+client left first, and what the change says of itself (an erasure's status as `result`, a bulk's `matched` and `changed`). Both name the action, the principal's id, the tenant the request named, the ids the change is about (of a reassignment to groups the first ten as `assigneeGroups`, a JSON text, and `assigneeGroupCount`; never a person) and `dryRun`; neither
 holds a body, a reason, an instruction or a pause's id (its key instead). These names and ids are not masked by your `piiPolicies`, or two
 operators known by their e-mail would be one: use an actor id that is no personal data, because an erasure does not reach a log. An erasure's entries name the operator and what is forgotten by
 keyed pseudonyms: give the listener an `auditKey`, a `secret("…")` of at least 32 bytes, or they change at every start.

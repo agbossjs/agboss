@@ -11,6 +11,7 @@ import {
   SignerRole,
   textToSign,
 } from "@agboss/core/internal";
+import { commandLineOf } from "../cli/command-line.js";
 import {
   flagOption,
   requiredText,
@@ -83,7 +84,7 @@ export async function signersInitCommand(context: CommandContext): Promise<Comma
       "signers.already-initialized",
       `${file} exists: a registry is appended to (signers add), never replaced — to start over, a person runs agboss signers reset`,
     );
-  requireHuman(context, "signers init", `agboss signers init --key ${key}`);
+  requireHuman(context, "signers init", commandLineOf("signers init", [["key", key]]));
   const id = textOption(context.values, "id") ?? "approver";
   const signer = signerOf(id, publicKeyTextOf(key), SignerRole.Approver);
   const written = appendRecord(context, "signers init", key, {
@@ -115,6 +116,12 @@ export async function signersInitCommand(context: CommandContext): Promise<Comma
   };
 }
 
+const resetLineOf = (key: string): string =>
+  commandLineOf("signers reset", [
+    ["key", key],
+    ["yes", true],
+  ]);
+
 /** Replacing an existing registry or approval ledger needs an explicit `--yes`. */
 function assertResetConfirmed(context: CommandContext, key: string, hasExisting: boolean): void {
   if (!hasExisting || flagOption(context.values, "yes")) return;
@@ -124,7 +131,7 @@ function assertResetConfirmed(context: CommandContext, key: string, hasExisting:
     "agboss signers reset replaces the signers registry and clears the approval ledger: pass --yes to confirm",
     {
       hint: "pass --yes to replace signers.jsonl and clear eval/approvals.jsonl",
-      nextCommand: `agboss signers reset --key ${key} --yes`,
+      nextCommand: resetLineOf(key),
       humanActionRequired: true,
     },
   );
@@ -133,7 +140,7 @@ function assertResetConfirmed(context: CommandContext, key: string, hasExisting:
 /** `agboss signers reset --key <path> [--id <name>] [--yes]`: starts over with a fresh genesis, clears the ledger, re-signs gates.yaml and overwrites the local pin. */
 export async function signersResetCommand(context: CommandContext): Promise<CommandOutcome> {
   const key = requireKey(context, "signers reset");
-  requireHuman(context, "signers reset", `agboss signers reset --key ${key} --yes`);
+  requireHuman(context, "signers reset", resetLineOf(key));
   const root = context.io.cwd;
   const { signers: file, ledger } = trustPathsOf(context, root);
   const hadLedger = existsSync(ledger);

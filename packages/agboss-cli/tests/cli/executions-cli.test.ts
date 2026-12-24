@@ -193,30 +193,22 @@ describe("AC3: executions list", () => {
     expect(limit.body.error).toMatchObject({ code: "usage.option-value" });
   });
 
-  it("AC3: feedback on an application that keeps no records is records.not-kept, exit 3", async () => {
-    const call = await agboss(
-      [
-        "executions",
-        "feedback",
-        "e1",
-        "--score",
-        "1",
-        "--kind",
-        "thumbs",
-        "--application",
-        NOT_KEPT,
-        "--json",
-      ],
-      CWD,
-      ENV,
-    );
+  it.each([[["feedback", "e1", "--score", "1", "--kind", "thumbs"]], [["list"]], [["get", "e1"]]])(
+    "AC3, #1626 T6: %j on an application that keeps no records is records.not-kept, exit 3",
+    async (argv) => {
+      const call = await agboss(
+        ["executions", ...argv, "--application", NOT_KEPT, "--json"],
+        CWD,
+        ENV,
+      );
 
-    expect(call.code).toBe(3);
-    expect(envelope(call)).toMatchObject({
-      ok: false,
-      error: { code: "records.not-kept", exitCode: 3 },
-    });
-  });
+      expect(call.code).toBe(3);
+      expect(envelope(call)).toMatchObject({
+        ok: false,
+        error: { code: "records.not-kept", exitCode: 3 },
+      });
+    },
+  );
 });
 
 describe("AC3: executions get", () => {

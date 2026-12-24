@@ -5,6 +5,7 @@ import {
   SignerRole,
   type RegistrySigner,
 } from "@agboss/core/internal";
+import { commandLineOf } from "../cli/command-line.js";
 import {
   requiredText,
   textOption,
@@ -42,7 +43,11 @@ export async function signersAddCommand(context: CommandContext): Promise<Comman
   requireHuman(
     context,
     "signers add",
-    `agboss signers add --key ${key} --new-key ${newKey} --id ${id}`,
+    commandLineOf("signers add", [
+      ["key", key],
+      ["new-key", newKey],
+      ["id", id],
+    ]),
   );
   const signer = signerOf(id, publicKeyTextOf(newKey), chosen);
   const written = appendRecord(context, "signers add", key, {
@@ -64,7 +69,14 @@ export async function signersRetireCommand(context: CommandContext): Promise<Com
       MISSING,
       "--key <an approver's key> --id <name of the signer to retire>",
     );
-  requireHuman(context, "signers retire", `agboss signers retire --key ${key} --id ${id}`);
+  requireHuman(
+    context,
+    "signers retire",
+    commandLineOf("signers retire", [
+      ["key", key],
+      ["id", id],
+    ]),
+  );
   const who = heldSigner(context, id, "signers retire");
   const signed = signedBy(context, who);
   const written = appendRecord(context, "signers retire", key, {
@@ -103,7 +115,14 @@ export async function signersRevokeCommand(context: CommandContext): Promise<Com
       MISSING,
       "--key <an approver's key> --id <name of the signer to revoke> [--co-revoke <ids>] [--reaffirm <ids>]",
     );
-  requireHuman(context, "signers revoke", `agboss signers revoke --key ${key} --id ${id}`);
+  requireHuman(
+    context,
+    "signers revoke",
+    commandLineOf("signers revoke", [
+      ["key", key],
+      ["id", id],
+    ]),
+  );
   const coRevoke = listOf(context, "co-revoke");
   const reaffirm = listOf(context, "reaffirm");
   const who = heldSigner(context, id, "signers revoke");
@@ -138,7 +157,11 @@ export async function signersRequireHardwareCommand(
   const key = requiredText(context.values, "key");
   if (key === "")
     throw usageError("signers require-hardware", MISSING, "--key <a hardware approver's key>");
-  requireHuman(context, "signers require-hardware", `agboss signers require-hardware --key ${key}`);
+  requireHuman(
+    context,
+    "signers require-hardware",
+    commandLineOf("signers require-hardware", [["key", key]]),
+  );
   const signer = signerOf("", publicKeyTextOf(key), SignerRole.Approver);
   const held = readTrust(context, context.io.cwd).registry?.signers;
   const who = [...(held?.values() ?? [])].find(

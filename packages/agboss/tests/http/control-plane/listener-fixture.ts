@@ -7,7 +7,7 @@ import { controlPlaneHttpListener } from "../../../src/http/control-plane/listen
 import type { ControlPlaneHttpOptions } from "../../../src/http/control-plane/options.js";
 import { ExecutionContext } from "../../../src/flow/context/execution-context.js";
 import { TenantContext } from "../../../src/flow/context/tenant-context.js";
-import type { ApplicationContext } from "../../../src/flow/context/application-context.js";
+import { ApplicationContext } from "../../../src/flow/context/application-context.js";
 import { LogPipeline } from "../../../src/logging/log-pipeline.js";
 import { NO_OBSERVABILITY_MASK } from "../../../src/pii/observability-mask.js";
 import { ExecutionHistoryRepository } from "../../../src/infrastructure/execution-history.repository.js";
@@ -160,6 +160,7 @@ export function fakeApp(): FakeApp {
     "cancelErasure",
     "activateBuild",
   ];
+  const application = { instanceId: "i-1", startedAt: new Date(clock.now().getTime() - 60_000) };
   const history = {
     query: (query: unknown) => {
       calls.push({ method: "history.query", args: [query] });
@@ -172,6 +173,7 @@ export function fakeApp(): FakeApp {
       if (token === Logger) return logger;
       if (token === Clock) return clock;
       if (token === LogPipeline) return pipeline;
+      if (token === ApplicationContext) return application;
       return token === ExecutionHistoryRepository ? history : undefined;
     },
   };

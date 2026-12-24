@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CliIo } from "../cli/context.js";
+import { isPlaced, REMOTE_MISSING, type CallPlace } from "./call-remote.js";
 import { moduleEntryOf } from "../test/child-entry.js";
 import { endOf, rethrowStop, runChild, type ChildEnd } from "../test/run-child.js";
 
@@ -23,7 +24,7 @@ export class CallFailure extends Error {
 }
 
 /** What the process of a call is sent. */
-export interface CallRequest {
+export interface CallRequest extends CallPlace {
   readonly argv: readonly string[];
   /** How long it, and what it started, has to end by itself once the server is gone. */
   readonly graceMs: number;
@@ -34,6 +35,8 @@ export interface CallRequest {
 export interface FreshLimits {
   /** Whether the calls may only read (`--read-only`). */
   readonly readOnly: boolean;
+  /** Whether the calls go to the control plane of `--remote`: one that is not told which is refused. */
+  readonly isRemote: boolean;
   readonly timeoutMs: number;
   /** The most bytes of an envelope, and of what the call prints besides. */
   readonly maxOutput: number;
@@ -92,13 +95,20 @@ export function freshRunOf(
   entry = moduleEntryOf(new URL("./call-child.js", import.meta.url)),
 ) {
   return async (argv: readonly string[], io: CliIo, signal: AbortSignal): Promise<number> => {
+    const place: CallPlace = { isRemote: limits.isRemote, remote: io.remote ?? null };
+    if (!isPlaced(place)) throw new CallFailure(REMOTE_MISSING.code, REMOTE_MISSING.message);
     const dir = mkdtempSync(join(tmpdir(), "agboss-mcp-"));
     let end: ChildEnd | undefined;
     try {
       const file = join(dir, "envelope.json");
       end = await runChild({
         argv: [...entry, file],
-        message: { argv, graceMs: limits.graceMs, readOnly: limits.readOnly } satisfies CallRequest,
+        message: {
+          argv,
+          graceMs: limits.graceMs,
+          readOnly: limits.readOnly,
+          ...place,
+        } satisfies CallRequest,
         cwd: io.cwd,
         env: io.env,
         timeoutMs: limits.timeoutMs,

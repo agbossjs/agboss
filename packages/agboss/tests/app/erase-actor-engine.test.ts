@@ -14,7 +14,8 @@ import {
   ErasureError,
   ErasureNoKeyError,
 } from "../../src/app/erase-scope.js";
-import { leftByChange } from "../../src/core/made-change.js";
+import { PauseError } from "../../src/core/error-families/pause-errors.js";
+import { duringChange, leftByChange } from "../../src/core/made-change.js";
 import type { EraseSurface } from "../../src/app/erase-surface.js";
 import { EraseStatus, type EraseOptions, type EraseSelection } from "../../src/app/erase-types.js";
 import { ActorKeyring } from "../../src/infrastructure/actor-keys.js";
@@ -814,13 +815,36 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       expect(refusal).toBeInstanceOf(ErasureError);
       expect(refusal).toHaveProperty(
         "message",
-        "1 open pause could not be moved (p-held): the request was refused before anything was anonymised; the pauses already moved stay moved",
+        "1 open pause could not be moved (p-held): the request was refused before anything was anonymised; the pauses already moved stay moved; whether p-held moved is not known",
       );
       expect(moved).toStrictEqual(["p-ok"]);
       // #1626 G2: refused, but not with nothing changed
       expect(leftByChange(refusal)).toBe(true);
       expect(await backend.leases.unfinishedErasures(5)).toStrictEqual([]);
     });
+
+    it.each([
+      ["the store's answer was lost", () => new Error("connection reset")],
+      [
+        "a refusal thrown after the move",
+        () => duringChange(new PauseError.UnknownPause({ message: "no such pause" })),
+      ],
+    ])(
+      "#1626 L1: %s: none is known to have stayed, so the request is not a plain refusal",
+      async (_what, failure) => {
+        const backend = make();
+        await open(backend, "p-1", [ACTOR]);
+        const refusal = await eraseActor(
+          backend,
+          { tenantId: "acme", actorId: ACTOR },
+          { reassignOpenPausesTo: "emp-9" },
+          { reassign: () => Promise.reject(failure()) },
+        ).catch((error: unknown) => error);
+
+        expect(refusal).toBeInstanceOf(ErasureError);
+        expect(leftByChange(refusal)).toBe(true);
+      },
+    );
 
     it("says how many pauses it could not move, in the plural, with their ids", async () => {
       const backend = make();
@@ -830,7 +854,9 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
         backend,
         { tenantId: "acme", actorId: ACTOR },
         { reassignOpenPausesTo: "emp-9" },
-        { reassign: () => Promise.reject(new Error("held")) },
+        {
+          reassign: () => Promise.reject(new PauseError.UnknownPause({ message: "no such pause" })),
+        },
       ).catch((error: unknown) => error);
       expect(refusal).toHaveProperty(
         "message",

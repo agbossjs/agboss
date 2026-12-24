@@ -6,6 +6,7 @@ import { environmentOf, namedIn, projectFolderOf } from "./call-env.js";
 import type { CallQueue } from "./call-queue.js";
 import { realRoot } from "./confine.js";
 import { CallFailure } from "./fresh-run.js";
+import { failure } from "./failed-envelope.js";
 import { isRecord } from "./record.js";
 import { withStdoutIsolated } from "./stdout-isolated.js";
 import { argvOf, READ_ONLY_VCR, type ToolEntry } from "./tool-schemas.js";
@@ -22,6 +23,8 @@ export interface McpServerOptions {
   readonly run: RunCommand;
   /** Runs one in a process of its own, which ends when the signal is aborted: `freshRunOf`. */
   readonly runFresh: RunCommand;
+  /** The variables no call is given, besides `AGBOSS_REMOTE_URL` and its token: the one `--token-env` names. */
+  readonly secretVariables: readonly string[];
   /** How long a running call has to end once the client has closed the input. */
   readonly inputGraceMs: number;
 }
@@ -44,15 +47,6 @@ export interface Serving {
   readonly told: Set<string>;
 }
 
-/** The envelope for a call that could not produce one (no JSON on its stdout, a missing directory). */
-const failure = (command: string, code: string, message: string): Envelope => ({
-  schema: 1,
-  ok: false,
-  command,
-  warnings: [],
-  error: { code, exitCode: 1, message },
-});
-
 /** Whether a value is an envelope: schema 1 and a verdict. */
 const isEnvelope = (value: unknown): value is Envelope =>
   isRecord(value) && value.schema === 1 && typeof value.ok === "boolean";
@@ -69,11 +63,12 @@ function envelopeIn(command: string, stdout: string): Envelope {
 }
 
 /** A fresh copy of the trusted environment; for a restricted command (a read-only server) the cassette mode is replay, no snapshot is written, no target is set and no fuzz or chaos suite is switched on. */
-function callEnv(trusted: NodeJS.ProcessEnv, entry: ToolEntry): NodeJS.ProcessEnv {
-  const env = { ...trusted };
-  // a call never reaches a control plane by the server's environment: where a command goes is no tool's business
-  delete env.AGBOSS_REMOTE_URL;
-  delete env.AGBOSS_REMOTE_TOKEN;
+function callEnv({ trusted, options }: Serving, entry: ToolEntry): NodeJS.ProcessEnv {
+  // a call never reaches a control plane by the server's environment, only by the `--remote` the server was started with
+  const held = new Set(["AGBOSS_REMOTE_URL", "AGBOSS_REMOTE_TOKEN", ...options.secretVariables]);
+  const env: NodeJS.ProcessEnv = Object.fromEntries(
+    Object.entries(trusted).filter(([name]) => !held.has(name)),
+  );
   if (!entry.restricted) return env;
   env.AGBOSS_VCR_MODE = READ_ONLY_VCR;
   // under CI the project's runner writes no snapshot that is missing
@@ -114,7 +109,7 @@ function tellWithheld({ options, told }: Serving, withheld: readonly string[]): 
 
 /** The environment of a call, taken when it begins: a call before it may have changed what the project names. */
 function environmentFor(serving: Serving, entry: ToolEntry, cwd: string) {
-  const given = callEnv(serving.trusted, entry);
+  const given = callEnv(serving, entry);
   if (entry.inServer) return { env: given, withheld: [] };
   const folder = projectFolderOf(realRoot(cwd), realRoot(serving.options.cwd));
   const found = environmentOf(given, entry, folder);
@@ -161,6 +156,7 @@ export async function envelopeOfCall(
       ...(io.registerTypeScript === undefined ? {} : { registerTypeScript: io.registerTypeScript }),
       ...(io.supplyChain === undefined ? {} : { supplyChain: io.supplyChain }),
       ...(io.fetch === undefined ? {} : { fetch: io.fetch }),
+      ...(io.remote === undefined ? {} : { remote: io.remote }),
     };
   };
   try {

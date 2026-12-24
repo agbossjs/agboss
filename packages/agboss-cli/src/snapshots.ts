@@ -1,6 +1,5 @@
-import type { AnyTenantApp, BuildActivation, LiveSnapshotsExport } from "@agboss/core";
-import { builtApplicationOf } from "@agboss/core/internal";
-import { loadCliApplication } from "./cli/cli-application.js";
+import type { BuildActivation, LiveSnapshotsExport } from "@agboss/core";
+import { commandLineOf } from "./cli/command-line.js";
 import {
   flagOption,
   textOption,
@@ -9,7 +8,8 @@ import {
   type CommandOutcome,
 } from "./cli/context.js";
 import { CliError, usageError } from "./cli/errors.js";
-import { refuseRemote } from "./operator/remote-options.js";
+import { openControlApp, type ControlApp } from "./operator/control-app.js";
+import { placePartsOf } from "./operator/remote-options.js";
 
 /**
  * `agboss snapshots export | activate` (#1465, ADR-0043): the application started as `agboss run` starts it — but
@@ -42,7 +42,11 @@ function assertConfirmed(context: CommandContext, buildId: string): void {
     `agboss snapshots activate changes the rank of build ${buildId}: add --dry-run to see it, or --yes to change it${context.io.stdinIsTTY === true ? "" : " (stdin is not a terminal: nothing is asked)"}`,
     {
       hint: "run it with --dry-run first, then with --yes once the build is the one meant",
-      nextCommand: `agboss snapshots activate --build ${buildId} --dry-run`,
+      nextCommand: commandLineOf("snapshots activate", [
+        ["build", buildId],
+        ...placePartsOf(context),
+        ["dry-run", true],
+      ]),
     },
   );
 }
@@ -51,7 +55,6 @@ const activationLine = (activation: BuildActivation): string =>
   `${activation.dryRun ? "would activate" : "activated"} build ${activation.buildId}: rank ${String(activation.previousSequence)} → ${String(activation.buildSequence)}`;
 
 export const handle: CommandHandler = async (context) => {
-  refuseRemote(context);
   const [subcommand] = context.positionals;
   if (subcommand !== "export" && subcommand !== "activate")
     throw usageError(
@@ -69,12 +72,7 @@ export const handle: CommandHandler = async (context) => {
       );
     assertConfirmed(context, buildId);
   }
-  const { application } = await loadCliApplication(context);
-  const { app } = await builtApplicationOf(
-    application,
-    { profile: textOption(context.values, "profile"), processEnv: context.io.env },
-    { registersBuild: false },
-  );
+  const app = await openControlApp(context, { registersBuild: false });
   try {
     return subcommand === "export"
       ? await exported(context, app)
@@ -84,7 +82,7 @@ export const handle: CommandHandler = async (context) => {
   }
 };
 
-async function exported(context: CommandContext, app: AnyTenantApp): Promise<CommandOutcome> {
+async function exported(context: CommandContext, app: ControlApp): Promise<CommandOutcome> {
   const result = await app.exportLiveSnapshots();
   exportLines(context, result);
   return { result };
@@ -92,7 +90,7 @@ async function exported(context: CommandContext, app: AnyTenantApp): Promise<Com
 
 async function activated(
   context: CommandContext,
-  app: AnyTenantApp,
+  app: ControlApp,
   buildId: string,
 ): Promise<CommandOutcome> {
   const result = await app.activateBuild({
@@ -106,7 +104,7 @@ async function activated(
       `the application never registered build ${buildId}`,
       {
         hint: "agboss snapshots export lists the builds of the store, by rank",
-        nextCommand: "agboss snapshots export --json",
+        nextCommand: commandLineOf("snapshots export", [...placePartsOf(context), ["json", true]]),
       },
     );
   context.say(activationLine(result));

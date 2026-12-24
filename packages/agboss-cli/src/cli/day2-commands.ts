@@ -1,6 +1,7 @@
 /** The Day-2 commands of a coding agent (#1625): inspect, rename, remove, test and mcp-cli. */
 import type { CommandSpec } from "./command-spec.js";
 import { EXIT } from "./command-spec.js";
+import { REMOTE_OPTIONS } from "./operator-option-specs.js";
 import { APPLICATION, DRY_RUN, flag, PROFILE, text } from "./options.js";
 
 const WORKFLOW = text(
@@ -143,12 +144,18 @@ export const DAY2_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     category: "Runtime & Operations",
     summary: "every headless command of agboss as an MCP tool server on stdio",
     description:
-      "Serves the CLI to an agent as typed tool calls over MCP (JSON-RPC 2.0, one message per line on stdin and stdout): tools/list returns one tool per command (agboss_check, agboss_inspect, agboss_pauses_list, ...) with an input schema read from the command's options, and tools/call runs the command without a shell, on the code as it is on disk (in a fresh process that ends with the call, when the client cancels it and after --call-timeout), and returns its envelope. A call sees the variables the project names, not the whole environment of the server. Nothing but protocol is ever written to stdout. chat, dev, studio, eval ui, hub ui and the commands that need a hardware-key touch are not tools. --read-only lists only the commands that change nothing. Runs until stdin closes: calls that wait are then refused, the running ones have --input-grace to end; stdout is protocol whatever --json says.",
+      "Serves the CLI to an agent as typed tool calls over MCP (JSON-RPC 2.0, one message per line on stdin and stdout): tools/list returns one tool per command (agboss_check, agboss_inspect, agboss_pauses_list, ...) with an input schema read from the command's options, and tools/call runs the command without a shell, on the code as it is on disk (in a fresh process that ends with the call, when the client cancels it and after --call-timeout), and returns its envelope. A call sees the variables the project names, not the whole environment of the server. Nothing but protocol is ever written to stdout. chat, dev, studio, eval ui, hub ui, executions watch and the commands that need a hardware-key touch are not tools. --read-only lists only the commands that change nothing. With --remote the tools are the operator commands alone, all against that instance's control plane and as the token's principal: the URL and the token are read once at the start and no call can name another. AGBOSS_REMOTE_URL alone does not make the server remote: it says on stderr that it ignores it. Runs until stdin closes: calls that wait are then refused, the running ones have --input-grace to end; stdout is protocol whatever --json says.",
     usage:
-      "agboss mcp-cli [--cwd <dir>] [--remote <url>] [--read-only] [--call-timeout <ms>] [--stop-grace <ms>] [--drain <ms>] [--input-grace <ms>]",
+      "agboss mcp-cli [--cwd <dir>] [--read-only] [--remote <url> [--token-env <VAR>|--token-file <path>] [--allow-insecure-http]] [--call-timeout <ms>] [--stop-grace <ms>] [--drain <ms>] [--input-grace <ms>]",
     options: [
       text("cwd", "<dir>", "the project the tools work in (default: the current directory)"),
-      text("remote", "<url>", "serve the tools of a remote control plane (not available yet)"),
+      text(
+        "remote",
+        "<url>",
+        "serve the operator commands against the control plane of a running instance",
+      ),
+      // stdin is the protocol's: the token is never read from it
+      ...REMOTE_OPTIONS.filter(({ name }) => name !== "remote" && name !== "token-stdin"),
       flag("read-only", "list and run only the commands that change nothing"),
       {
         ...text("call-timeout", "<ms>", "end a call after this many milliseconds"),
@@ -182,6 +189,7 @@ export const DAY2_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     examples: [
       { command: "agboss mcp-cli --read-only --json" },
       { command: "agboss mcp-cli --cwd ." },
+      { command: "agboss mcp-cli --read-only --remote https://agents.example" },
     ],
     layer: "operations",
     cost: "free",

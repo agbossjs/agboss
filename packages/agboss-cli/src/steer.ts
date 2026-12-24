@@ -1,6 +1,4 @@
-import { AGBossError, ExecutionError, ErasureInProgressError, ValidationError } from "@agboss/core";
-import { createAppWith } from "@agboss/core/internal";
-import { loadCliApplication } from "./cli/cli-application.js";
+import { AGBossError, ValidationError } from "@agboss/core";
 import {
   flagOption,
   textOption,
@@ -9,7 +7,11 @@ import {
   type CommandOutcome,
 } from "./cli/context.js";
 import { CliError, tenantOptionOf, usageError } from "./cli/errors.js";
-import { refuseRemote } from "./operator/remote-options.js";
+import { actorOf } from "./cli/operator-options.js";
+import { openControlApp } from "./operator/control-app.js";
+import { STEER_REFUSALS } from "./operator/refusals.js";
+import { ApplicationRefusal } from "./operator/remote-answer.js";
+import { isRemote } from "./operator/remote-options.js";
 
 /**
  * `agboss steer <threadId> "<instruction>" --actor <id>` (#1529): the application started as `agboss run`
@@ -36,10 +38,10 @@ function positionalsOf(context: CommandContext): {
   return { threadId, instruction };
 }
 
-/** The call `app.steer` gets: `--actor` required. */
+/** The call `app.steer` gets: `--actor` required, but for a remote, whose actor is the token's. */
 function optionsOf(context: CommandContext, instruction: string) {
-  const actor = textOption(context.values, "actor");
-  if (actor === undefined)
+  const actor = actorOf(context, COMMAND);
+  if (actor === undefined && !isRemote(context))
     throw usageError(
       COMMAND,
       "usage.missing-argument",
@@ -49,10 +51,9 @@ function optionsOf(context: CommandContext, instruction: string) {
     const value = textOption(context.values, name);
     return value === undefined ? {} : { [key]: value };
   };
-  const org = textOption(context.values, "org");
   const tenant = tenantOptionOf(COMMAND, textOption(context.values, "tenant"));
   return {
-    actor: org === undefined ? { id: actor } : { id: actor, orgId: org },
+    ...(actor === undefined ? {} : { actor }),
     instruction,
     ...text("agent", "agent"),
     ...text("owner", "ownerId"),
@@ -65,20 +66,13 @@ function optionsOf(context: CommandContext, instruction: string) {
 function refusalOf(error: unknown): CliError | undefined {
   if (error instanceof ValidationError.DtoInvalid)
     return usageError(COMMAND, "usage.option-value", error.message);
-  const isRefused =
-    error instanceof ExecutionError.AlreadyTerminal ||
-    error instanceof ExecutionError.Held ||
-    error instanceof ExecutionError.Erased ||
-    error instanceof ExecutionError.ThreadOwnerMismatch ||
-    error instanceof ExecutionError.UnknownThread ||
-    error instanceof ExecutionError.InvalidThreadId ||
-    error instanceof ErasureInProgressError;
-  if (!isRefused) return undefined;
-  const code = error instanceof AGBossError ? error.code : "refused";
+  const code =
+    error instanceof AGBossError || error instanceof ApplicationRefusal ? error.code : "";
+  if (!STEER_REFUSALS.has(code)) return undefined;
   return new CliError(
     "conflict",
     "steer.refused",
-    `the thread takes no directive (${code}): ${error.message}`,
+    `the thread takes no directive (${code}): ${(error as Error).message}`,
     {
       details: { cause: code },
     },
@@ -86,15 +80,9 @@ function refusalOf(error: unknown): CliError | undefined {
 }
 
 export const handle: CommandHandler = async (context): Promise<CommandOutcome> => {
-  refuseRemote(context);
   const { threadId, instruction } = positionalsOf(context);
   const options = optionsOf(context, instruction);
-  const { application } = await loadCliApplication(context);
-  const app = await createAppWith(application, {
-    profile: textOption(context.values, "profile"),
-    processEnv: context.io.env,
-    registersBuild: true,
-  });
+  const app = await openControlApp(context, { registersBuild: true });
   try {
     const output = await app.steer(threadId, options);
     context.say(

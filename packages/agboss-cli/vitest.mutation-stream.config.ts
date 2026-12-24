@@ -28,6 +28,8 @@ export default defineConfig({
       "tests/cli/run-enqueue.test.ts",
       "tests/cli/run-enqueue-units.test.ts",
       "tests/cli/cli-sqlite-security.test.ts",
+      "tests/cli/command-line.test.ts",
+      "tests/cli/conversation-text.test.ts",
       "tests/cli/approve.test.ts",
     ],
     // a hang of an async test is vitest's to end (the mutant is then Killed), never Stryker's Timeout (#1367)

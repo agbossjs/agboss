@@ -22,7 +22,8 @@ that name them (file, line and id; never a line's text).
 
 An erasure needs `--dry-run` or its selector confirmed (`--confirm <selector>`, or `--yes`): nothing is asked of a
 pipe (`usage.confirmation-required`, exit 2). `app.eraseData(selection, options)`, `app.erasureStatus(jobId)` and
-`app.cancelErasure(jobId)` are the same operations in code.
+`app.cancelErasure(jobId)` are the same operations in code. Every `agboss erase` command also
+takes [`--remote <url>`](CLI): the erasure runs in the running instance, with a token that has the `erase` capability.
 
 ## The two phases
 
