@@ -1,4 +1,4 @@
-import { AsyncLocalStorage } from "node:async_hooks";
+import { StepLocal } from "../core/step-local.js";
 import { createHmac } from "node:crypto";
 import { fieldsOf } from "../dto/metadata.js";
 import { isDtoOrPlainObject } from "../dto/plain.js";
@@ -141,7 +141,7 @@ export function searchIdentityOf(
   };
 }
 
-const searches = new AsyncLocalStorage<RagSearchIdentity>();
+const searches = new StepLocal<RagSearchIdentity>();
 const identities = new WeakMap<object, RagSearchIdentity>();
 
 /** Runs a search's retrieval: what answers it in the source's place reads which search it is, its record too. */

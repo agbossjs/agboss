@@ -5,7 +5,7 @@ import { interruptCleanups, type InterruptCleanups } from "./interrupt-cleanup.j
 import { interruptedOf, withReport } from "./frame-interrupt.js";
 import { assertNoHold, heldEndOf, type StepHold } from "./frame-hold.js";
 import type { FingerprintKeys } from "../../infrastructure/fenced-effect-key.js";
-import { AsyncLocalStorage } from "node:async_hooks";
+import { StepLocal } from "../../core/step-local.js";
 import { registerSpanTraceSource } from "../../core/diagnostics/span-trace.js";
 import { spanFramesOf } from "./frame-span-trace.js";
 import type { UsageRecord } from "../../finops/usage.js";
@@ -209,7 +209,7 @@ export interface Frame extends FrameSpec {
   readonly hold: StepHold;
 }
 
-const storage = new AsyncLocalStorage<Frame>();
+const storage = new StepLocal<Frame>();
 
 // an error made inside a step carries its `Span trace` (#1325c)
 registerSpanTraceSource(() => {

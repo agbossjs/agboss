@@ -1,4 +1,4 @@
-import { AsyncLocalStorage } from "node:async_hooks";
+import { StepLocal } from "../core/step-local.js";
 import { ConfigError } from "../core/error-families/config-errors.js";
 import { fallbackHopsOf } from "../models/fallback-chain.js";
 import { isFailoverError } from "../models/failover-error.js";
@@ -26,7 +26,7 @@ export interface DecisionServer {
 }
 
 /** Who is sent a decision, hop by hop: the primary, then each fallback that is asked (#1703 audit). */
-const sends = new AsyncLocalStorage<(hop: DecisionServer) => void>();
+const sends = new StepLocal<(hop: DecisionServer) => void>();
 
 /** Runs `work` telling `observer` of every provider and model the decision's request is sent to. */
 export const observingSends = <TResult>(

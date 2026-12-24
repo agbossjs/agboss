@@ -1,5 +1,5 @@
 import { ConfigError } from "../core/error-families/config-errors.js";
-import { AsyncLocalStorage } from "node:async_hooks";
+import { StepLocal } from "../core/step-local.js";
 import type { ModelMessage } from "../models/messages.js";
 import type { AnswersOfRequest, AskedDecision } from "../llm/features/feature-request.js";
 import type { JudgeChatModel, JudgeDecisionModel } from "./judge-decorators.js";
@@ -27,7 +27,7 @@ export interface JudgeModelCalls {
  * model; the injected `JudgeChatModel` / `JudgeDecisionModel` sends every call to it. One per async context, so judges of
  * parallel agents never mix.
  */
-const judging = new AsyncLocalStorage<JudgeModelCalls>();
+const judging = new StepLocal<JudgeModelCalls>();
 
 /**
  * Runs one judge's `judge()` — sync or async — with its model as the current judge model. A sync

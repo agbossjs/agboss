@@ -3,6 +3,8 @@ import {
   IdempotencyRunStatus,
   type FencedEffectWork,
 } from "../../infrastructure/fenced-effect.repository.js";
+import { assertAppCallOutsideRunOnce, inRunOnce } from "../../app/idempotency-scope.js";
+import { IdempotencyError } from "../../core/error-families/effect-errors.js";
 import type { ContractCase, ContractGroup } from "./define.js";
 import {
   failing,
@@ -40,6 +42,39 @@ const throwingWriteRollsBack = (): Case => ({
       status: IdempotencyRunStatus.Ran,
       result: { receipt: "r2" },
     });
+  },
+});
+
+/** A write that inserts `row`, then calls the application inside its `runOnce`, as `app.execute` there does (#1894). */
+const callingTheApplication =
+  (rows: FencedEffectBusinessRows, row: string): FencedEffectWork<Receipt> =>
+  () =>
+    inRunOnce("charge", () => {
+      const refused = (): Receipt => {
+        assertAppCallOutsideRunOnce("execute");
+        return { receipt: row };
+      };
+      const inserted = rows.insert(row);
+      return inserted === undefined ? refused() : inserted.then(refused);
+    });
+
+const applicationCallRefused = (): Case => ({
+  name: "a write that calls the application is refused with the same error each time, its business row rolled back",
+  run: async ({ first, second }) => {
+    const count: WriteCount = { runs: 0 };
+    const key = keyOf(await leaseOf(first));
+
+    const errors = [
+      await rejectionOf(first.effects.runOnce(key, callingTheApplication(first.rows, "r1"))),
+      await rejectionOf(first.effects.runOnce(key, callingTheApplication(first.rows, "r2"))),
+    ];
+    const after = await second.rows.committed();
+    const next = await second.effects.runOnce(key, writing(second.rows, "r3", count));
+
+    for (const error of errors)
+      expect(error).toBeInstanceOf(IdempotencyError.ExternalCallInTransaction);
+    expect(after).toEqual([]);
+    expect(next).toMatchObject({ status: IdempotencyRunStatus.Ran, result: { receipt: "r3" } });
   },
 });
 
@@ -145,7 +180,7 @@ const joinedGetsError = (): Case => ({
 
 export const rollbackCases = (): ContractGroup<FencedEffectTarget> => ({
   title: "rollback",
-  cases: [throwingWriteRollsBack(), rowSeenAfterCommit()],
+  cases: [throwingWriteRollsBack(), applicationCallRefused(), rowSeenAfterCommit()],
 });
 
 export const concurrencyCases = (): ContractGroup<FencedEffectTarget> => ({
