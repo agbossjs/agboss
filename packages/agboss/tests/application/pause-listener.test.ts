@@ -45,7 +45,7 @@ import {
 } from "../channels/fixtures/pauses.workflow.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
 
-const desk = testWith(PausesApplication);
+const desk = testWith(PausesApplication, { storage: "listed" });
 
 beforeEach(resetPauses);
 
@@ -89,7 +89,7 @@ class LedgerPauseListener implements OnInit {
 })
 class ListenedQuestionsApplication {}
 
-const questions = testWith(ListenedQuestionsApplication);
+const questions = testWith(ListenedQuestionsApplication, { storage: "listed" });
 const ACME = { tenant: { tenantId: "acme" }, threadId: "refund-thread" };
 
 beforeEach(() => {

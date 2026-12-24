@@ -2,7 +2,7 @@ import { provide, type Class, type Provider } from "../components/injection.js";
 import { resolveReferences } from "../environments/define-env.js";
 import { EXECUTION_ID_STORE, type ExecutionIdStore } from "../infrastructure/execution-id-store.js";
 import { Ttl, type Milliseconds } from "../units/index.js";
-import type { ResolvedSettings, ResolvedStorage } from "./settings.js";
+import { openedSettings, type ResolvedSettings, type ResolvedStorage } from "./settings.js";
 import {
   clusterStorageOf,
   databaseStorageOf,
@@ -134,11 +134,13 @@ export function resolvedStorageOf(
     const driver = driverOf(meta, role);
     return driver === undefined
       ? undefined
-      : (resolveReferences(
-          driver.settings,
-          processEnv,
-          `${DECORATOR_OF[role]} driver`,
-        ) as ResolvedSettings);
+      : openedSettings(
+          resolveReferences(
+            driver.settings,
+            processEnv,
+            `${DECORATOR_OF[role]} driver`,
+          ) as ResolvedSettings,
+        );
   };
   return {
     database: resolve(storage.database?.meta, StorageRole.Database),

@@ -17,7 +17,7 @@ import { ChargeWorkflowStart, book, resetFencedEffect } from "./fixtures/fenced-
 import { settledFlag } from "./fixtures/store-bound-helpers.js";
 import { StoreBoundLeasedApplication } from "./fixtures/store-bound-leased.application.js";
 
-const one = testWith(StoreBoundLeasedApplication);
+const one = testWith(StoreBoundLeasedApplication, { storage: "listed" });
 
 beforeEach(() => {
   resetFencedEffect();

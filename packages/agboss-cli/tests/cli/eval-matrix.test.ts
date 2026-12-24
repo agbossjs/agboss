@@ -309,7 +309,7 @@ describe("#1476: eval matrix usage errors cost nothing", () => {
     };
     expect(described).toMatchObject({
       cost: "llm",
-      mutates: "read-only",
+      mutates: "writes-external",
       category: "Run & Compare",
     });
     expect(described.exitCodes.map((one) => one.code)).toEqual([0, 2, 3, 8]);

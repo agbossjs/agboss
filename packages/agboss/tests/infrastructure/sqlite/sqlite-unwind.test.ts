@@ -20,7 +20,7 @@ import {
 import { SqliteUnwindApplication, sqliteFilePerTest } from "./fixtures/sqlite.workflow.js";
 
 sqliteFilePerTest();
-const test = testWith(SqliteUnwindApplication, { instances: 2 });
+const test = testWith(SqliteUnwindApplication, { storage: "listed", instances: 2 });
 
 beforeEach(() => {
   resetRecovery();

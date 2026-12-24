@@ -13,3 +13,5 @@ export { indexEmbeddingServicesOf } from "./components/index-embeddings.js";
 // the schema a database driver reports and the migration it is gated by (#1624, #1617): `agboss db status | check | migrate`
 export { inspectedDatabaseOf, refusalOfMigration } from "./storage/storage-migrate.js";
 export { MigrationRefusal, MigrationRefusedError } from "./storage/migration-refused.js";
+// a process that answers an operator's question changes no storage (#1849): `agboss mcp-cli --read-only`
+export { areStoragesRead, openStoragesForReading } from "./storage/settings.js";

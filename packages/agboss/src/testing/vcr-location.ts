@@ -1,9 +1,9 @@
 import path from "node:path";
-import { expect } from "vitest";
+import { vitest } from "./optional-vitest.js";
 
-/** Where a test's cassettes go unless its `vcr.dir` says: `__snapshots__` next to the test file. */
+/** Where a test's cassettes go unless its `vcr.dir` says: `__snapshots__` next to the test file, or in the working directory outside a test. */
 export function defaultCassetteDir(): string {
-  const { testPath } = expect.getState();
+  const testPath = vitest?.expect.getState().testPath;
   return path.join(
     testPath === undefined ? process.cwd() : path.dirname(testPath),
     "__snapshots__",

@@ -13,8 +13,8 @@ import { PlainProbeApplication } from "./fixtures/health.application.js";
  * is not touched; no cap → never busy.
  */
 
-const test = testWith(StepCapApplication, { concurrency: TestConcurrency.Real });
-const plain = testWith(PlainProbeApplication);
+const test = testWith(StepCapApplication, { storage: "listed", concurrency: TestConcurrency.Real });
+const plain = testWith(PlainProbeApplication, { storage: "listed" });
 
 /** Resolves once `count` tasks are at work. */
 async function untilWorking(count: number): Promise<void> {

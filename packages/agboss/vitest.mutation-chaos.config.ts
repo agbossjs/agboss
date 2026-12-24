@@ -14,6 +14,9 @@ export default defineConfig({
     include: [
       "tests/testing/chaos/verify-crash-recovery.test.ts",
       "tests/testing/chaos/chaos-units.test.ts",
+      "tests/testing/chaos/chaos-summary.test.ts",
+      "tests/testing/chaos/scenario-path.test.ts",
+      "tests/testing/chaos/workflow-recovery.test.ts",
     ],
   },
 });

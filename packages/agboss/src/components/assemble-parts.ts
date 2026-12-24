@@ -9,14 +9,18 @@ import { featureSetPartsOf } from "./feature-sets.js";
 /** The parts of a workflow whose instances come from its container (per `services`), and the application it is of. */
 export type ContainerParts = Pick<
   AssembledWorkflow,
-  "resolve" | "businessKeyWriter" | "application" | "featureSets"
+  "components" | "resolve" | "businessKeyWriter" | "application" | "featureSets"
 >;
 
 /** A component of a workflow by its class, created by its container (guardrails, policies, …). */
-export function containerPartsOf(bundle: WorkflowMeta): ContainerParts {
+export function containerPartsOf(
+  bundle: WorkflowMeta,
+  components: readonly Class[],
+): ContainerParts {
   const get = (services: WorkflowServices, cls: Class): unknown =>
     containerFor(bundle, services).get(cls);
   return {
+    components,
     resolve: (services) => (cls) => get(services, cls),
     ...businessKeyWriterPartOf(bundle),
     application: bundle.application,

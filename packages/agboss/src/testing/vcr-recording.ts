@@ -65,6 +65,7 @@ export function recordingHostsOf(
 export function networkPolicyOf(
   options: {
     readonly allowNetwork?: readonly string[] | undefined;
+    readonly seal?: boolean | undefined;
     readonly vcr?: VcrConfig | undefined;
   },
   workflows: readonly AssembledWorkflow[],
@@ -74,5 +75,5 @@ export function networkPolicyOf(
   const { vcr } = options;
   const recording = vcr !== undefined && isRecording(vcrModeOf(vcr, env), cassetteFileOf(vcr));
   const hosts = recording ? recordingHostsOf(workflows, env) : [];
-  return testNetworkPolicy([...(options.allowNetwork ?? []), ...hosts], book);
+  return testNetworkPolicy([...(options.allowNetwork ?? []), ...hosts], book, options.seal);
 }

@@ -82,7 +82,7 @@ function refusalOf(error: unknown): CliError | undefined {
 export const handle: CommandHandler = async (context): Promise<CommandOutcome> => {
   const { threadId, instruction } = positionalsOf(context);
   const options = optionsOf(context, instruction);
-  const app = await openControlApp(context);
+  const app = await openControlApp(context, { registersBuild: true });
   try {
     const output = await app.steer(threadId, options);
     context.say(

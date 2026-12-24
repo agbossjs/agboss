@@ -1,5 +1,6 @@
 import { secretsOf, type AuthModel } from "./openapi-auth.js";
 import type { Names } from "./names.js";
+import { awsEnvKeys } from "./openapi-aws.js";
 import type { ProjectNeeds } from "./openapi-project.js";
 
 /** One key of the application's `defineEnv`, with the `@agboss/core` import it needs. */
@@ -9,6 +10,20 @@ export interface EnvKey {
   readonly import: "env" | "secret";
 }
 
+/** The process variables of the secrets: each credential, an OAuth 2 client id, an AWS key id. */
+export const secretVariablesOf = (auth: readonly AuthModel[]): string[] =>
+  secretsOf(auth).flatMap((a) => [
+    a.variable,
+    ...(a.oauth === undefined ? [] : [a.oauth.idVariable]),
+    ...(a.aws === undefined ? [] : [a.aws.idVariable]),
+  ]);
+
+const secretKeyOf = (a: AuthModel): EnvKey => ({
+  key: a.key,
+  source: `secret(${JSON.stringify(a.variable)})`,
+  import: "secret",
+});
+
 /** The environment keys the client reads: a secret per credential, the SQLite path of a new storage. */
 export function envKeysOf(
   auth: readonly AuthModel[],
@@ -16,7 +31,7 @@ export function envKeysOf(
   baseUrl: ProjectNeeds["baseUrl"] | undefined,
 ): EnvKey[] {
   const secrets: EnvKey[] = secretsOf(auth).flatMap((a) => [
-    { key: a.key, source: `secret(${JSON.stringify(a.variable)})`, import: "secret" as const },
+    ...(a.aws === undefined ? [secretKeyOf(a)] : awsEnvKeys(a.aws, a)),
     ...(a.oauth === undefined
       ? []
       : [

@@ -36,7 +36,7 @@ import {
   UndoOnceApplication,
 } from "./fixtures/undo-once.workflow.js";
 
-const test = testWith(UndoOnceApplication, { instances: 3 });
+const test = testWith(UndoOnceApplication, { storage: "listed", instances: 3 });
 
 /**
  * The modules the framework loads lazily on these paths (a takeover of an unwinding tree, an

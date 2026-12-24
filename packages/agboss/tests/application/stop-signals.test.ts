@@ -178,7 +178,7 @@ describe("#265 S51: who listens", () => {
     expect(productionOptionsOf({ processEnv: env }).processEnv).toBe(env);
   });
 
-  testWith(DesksApplication)("testWith never listens", async ({ app }) => {
+  testWith(DesksApplication, { storage: "listed" })("testWith never listens", async ({ app }) => {
     const before = process.listenerCount("SIGTERM");
 
     await app.ready();

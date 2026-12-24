@@ -16,7 +16,7 @@ import { checker } from "../support/vendor-checker.js";
 
 /** A child workflow per item (#263): each vendor checked in an execution of its own. */
 
-const test = testWith(FlowPatternsApplication);
+const test = testWith(FlowPatternsApplication, { storage: "listed" });
 
 const vendors = (...names: readonly string[]) =>
   replyWith(

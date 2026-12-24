@@ -104,13 +104,14 @@ export async function remoteTargetOf(context: CommandContext): Promise<RemoteTar
   return { base, token: await remoteTokenOf(context), flags: flagsOf(context) };
 }
 
-/** `--token-env`, `--token-file`, `--token-stdin` and `--allow-insecure-http` as given: names and paths, never a token. */
-const flagsOf = ({ values }: CommandContext): readonly CommandPart[] => [
-  ...["token-env", "token-file"].map((name) => [name, textOption(values, name)] as const),
-  ...["token-stdin", "allow-insecure-http"].map(
-    (name) => [name, flagOption(values, name)] as const,
-  ),
-];
+/** `--token-env`, `--token-file`, `--token-stdin` and `--allow-insecure-http`, those given: names and paths, never a token. */
+const flagsOf = ({ values }: CommandContext): readonly CommandPart[] =>
+  [
+    ...["token-env", "token-file"].map((name) => [name, textOption(values, name)] as const),
+    ...["token-stdin", "allow-insecure-http"].map(
+      (name) => [name, flagOption(values, name)] as const,
+    ),
+  ].filter(([, value]) => value !== undefined && value !== false);
 
 /** Which local application the command boots, as given. */
 const applicationPartsOf = ({ values }: CommandContext): readonly CommandPart[] =>

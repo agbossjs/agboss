@@ -18,7 +18,8 @@ import type { ApplicationOptions } from "./application.js";
 const derived = new WeakMap<Class, WeakMap<object, Class>>();
 const overlaid = new WeakSet<Class>();
 
-const subclassOf = (cls: Class): Class => {
+/** A class of the same name that extends `cls`, for a record of its own: no profile overlays it again. */
+export const subclassOf = (cls: Class): Class => {
   const subclass = class extends (cls as new (...args: never[]) => object) {};
   Object.defineProperty(subclass, "name", { value: cls.name });
   overlaid.add(subclass);

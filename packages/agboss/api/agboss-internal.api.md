@@ -221,6 +221,9 @@ export interface ApprovalLedgerEntry {
 export function approvedSigningLevelOf(ledgerText: string, registry: VerifiedRegistry, start?: SigningMode): SigningMode | undefined;
 
 // @public
+export const areStoragesRead: () => boolean;
+
+// @public
 export interface AssembledApplication extends StorageFields, P.ProfileFields, ChildFields {
     // (undocumented)
     readonly application: Class;
@@ -273,6 +276,7 @@ export interface AssembledWorkflow<TName extends string = string> {
     readonly budgetOverlays?: BudgetOverlays | undefined;
     readonly businessKeyWriter?: BusinessKeyWriterUse;
     readonly componentOptions?: ComponentOptions | undefined;
+    readonly components?: readonly Class[];
     // (undocumented)
     readonly config: AgentsConfigOf<TName>;
     readonly decisionTargetOf?: DecisionTargetOf;
@@ -542,7 +546,7 @@ export interface BuiltApplication {
 }
 
 // @public
-export function builtApplicationOf(application: Class, options?: BuildApplicationOptions, seams?: InstanceSeams): Promise<BuiltApplication>;
+export function builtApplicationOf(application: Class, options: BuildApplicationOptions, seams: InstanceSeams & InstanceDuty): Promise<BuiltApplication>;
 
 // @public
 export function builtForEvalOf(application: Class, options?: BuildApplicationOptions, suite?: string): Promise<BuiltApplication>;
@@ -903,7 +907,7 @@ export enum CostSource {
 export function createAppDeps(bundle: AssembledWorkflow, given?: AppDepsOptions): Promise<AppDeps>;
 
 // @public
-export function createAppWith(application: Class, options?: BuildApplicationOptions): Promise<AnyTenantApp>;
+export function createAppWith(application: Class, input: BuildApplicationOptions & InstanceDuty): Promise<AnyTenantApp>;
 
 // @public
 export function createFilesystemHoldoutStore(root: string): HoldoutStore;
@@ -3468,6 +3472,9 @@ export function openExecutionStream(application: Class, options?: Pick<BuildAppl
 }): Promise<OpenedExecutionStream>;
 
 // @public
+export function openStoragesForReading(): () => void;
+
+// @public
 export const OVERRIDE_VARIABLE = "AGBOSS_UNATTESTED_START_REASON";
 
 // @public
@@ -3770,6 +3777,9 @@ export interface RegisteredSigner {
     // (undocumented)
     readonly status: "active" | "retired" | "revoked";
 }
+
+// @public (undocumented)
+export function registerTypeScript(): Promise<void>;
 
 // @public
 export enum RegistryCode {
@@ -5609,7 +5619,45 @@ export interface WorkflowDepsParts {
 }
 
 // @public
+export interface WorkflowFuzzRun extends FuzzSummary {
+    // (undocumented)
+    readonly workflow: string;
+}
+
+// @public
+export interface WorkflowNamed {
+    // (undocumented)
+    readonly className: string;
+    // (undocumented)
+    readonly name: string;
+}
+
+// @public
 export const workflowOf: (workflow: Class, application?: readonly ProviderModule[]) => Promise<AssembledWorkflow>;
+
+// @public
+export interface WorkflowProofs {
+    // (undocumented)
+    readonly fuzzWorkflow: typeof fuzzWorkflow;
+    // (undocumented)
+    readonly verifyWorkflowRecovery: typeof recoverWorkflow;
+    // (undocumented)
+    readonly workflowClassOf: typeof workflowClassOf;
+    // (undocumented)
+    readonly workflowsOf: typeof workflowsOf;
+}
+
+// @public (undocumented)
+export const workflowProofs: () => Promise<WorkflowProofs>;
+
+// @public
+export interface WorkflowRecoveryRun extends ChaosSummary {
+    readonly seed: number;
+    // (undocumented)
+    readonly start: string;
+    // (undocumented)
+    readonly workflow: string;
+}
 
 // @public
 export interface WorkflowServices {
@@ -6416,9 +6464,11 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/infrastructure/sqlite/sqlite-checkpoint-saver.ts - (ae-undocumented) Missing documentation for "list".
 // src/infrastructure/sqlite/sqlite-checkpoint-saver.ts - (ae-undocumented) Missing documentation for "put".
 // src/infrastructure/sqlite/sqlite-checkpoint-saver.ts - (ae-undocumented) Missing documentation for "putWrites".
+// src/internal-proofs.ts - (ae-undocumented) Missing documentation for "workflowProofs".
 // src/loader/load-eval-suites.ts - (ae-undocumented) Missing documentation for "file".
 // src/loader/load-eval-suites.ts - (ae-undocumented) Missing documentation for "suite".
 // src/loader/load-eval-suites.ts - (ae-undocumented) Missing documentation for "name".
+// src/loader/typescript.ts - (ae-undocumented) Missing documentation for "registerTypeScript".
 // src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "ManifestMissing".
 // src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "ManifestInvalid".
 // src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "FormatUnsupported".
@@ -6496,10 +6546,19 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/storage/migration-refused.ts - (ae-undocumented) Missing documentation for "code".
 // src/storage/migration-refused.ts - (ae-undocumented) Missing documentation for "name".
 // src/storage/migration-refused.ts - (ae-undocumented) Missing documentation for "reason".
+// src/testing/chaos/workflow-recovery.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/testing/chaos/workflow-recovery.ts - (ae-undocumented) Missing documentation for "start".
 // src/testing/vcr-check.ts - (ae-undocumented) Missing documentation for "file".
 // src/testing/vcr-check.ts - (ae-undocumented) Missing documentation for "component".
 // src/testing/vcr-check.ts - (ae-undocumented) Missing documentation for "changes".
 // src/testing/vcr-check.ts - (ae-undocumented) Missing documentation for "stale".
+// src/testing/workflow-proofs.ts - (ae-undocumented) Missing documentation for "className".
+// src/testing/workflow-proofs.ts - (ae-undocumented) Missing documentation for "name".
+// src/testing/workflow-proofs.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/testing/workflow-proofs.ts - (ae-undocumented) Missing documentation for "workflowsOf".
+// src/testing/workflow-proofs.ts - (ae-undocumented) Missing documentation for "workflowClassOf".
+// src/testing/workflow-proofs.ts - (ae-undocumented) Missing documentation for "fuzzWorkflow".
+// src/testing/workflow-proofs.ts - (ae-undocumented) Missing documentation for "verifyWorkflowRecovery".
 // src/tools/mcp/facade.ts - (ae-undocumented) Missing documentation for "isMcpFacade".
 // src/trust/batch.ts - (ae-undocumented) Missing documentation for "itemId".
 // src/trust/batch.ts - (ae-undocumented) Missing documentation for "itemKind".

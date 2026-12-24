@@ -33,11 +33,11 @@ import {
 } from "./fixtures/audit-log.application.js";
 import { callTool, replyWith } from "../../src/testing/index.js";
 
-const test = testWith(AuditLogApplication);
-const two = testWith(AuditLogApplication, { instances: 2 });
-const throwing = testWith(ThrowingLeaseObserverApplication, { instances: 2 });
-const silent = testWith(SilentTakeoverApplication, { instances: 2 });
-const down = testWith(DownLeaseLogApplication, { instances: 2 });
+const test = testWith(AuditLogApplication, { storage: "listed" });
+const two = testWith(AuditLogApplication, { storage: "listed", instances: 2 });
+const throwing = testWith(ThrowingLeaseObserverApplication, { storage: "listed", instances: 2 });
+const silent = testWith(SilentTakeoverApplication, { storage: "listed", instances: 2 });
+const down = testWith(DownLeaseLogApplication, { storage: "listed", instances: 2 });
 
 beforeEach(() => {
   resetFence();

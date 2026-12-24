@@ -69,10 +69,10 @@ import {
 /** A deadline as the record keeps it: ISO 8601 (`""`: none). */
 const isoOf = (at: Date | undefined): string => at?.toISOString() ?? "";
 
-const desk = testWith(PausesApplication);
-const twoDesks = testWith(PausesApplication, { instances: 2 });
-const priced = testWith(PricedPausesApplication);
-const extension = testWith(ExtensionApplication, { instances: 3 });
+const desk = testWith(PausesApplication, { storage: "listed" });
+const twoDesks = testWith(PausesApplication, { storage: "listed", instances: 2 });
+const priced = testWith(PricedPausesApplication, { storage: "listed" });
+const extension = testWith(ExtensionApplication, { storage: "listed", instances: 3 });
 const manager = { actor: { id: "manager-17" } };
 /** Who a reassigned pause is for: only an assignee answers it. */
 const deputy = { actor: { id: "deputy-3" } };

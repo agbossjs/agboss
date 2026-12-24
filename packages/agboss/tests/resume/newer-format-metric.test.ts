@@ -44,6 +44,7 @@ async function deploy(options: OfferOptions = {}, meter = instanceMeter()) {
       role: ExecutionRole.Api,
     },
     {
+      registersBuild: true,
       database,
       quiet: true,
       instanceId: `pod-${String(pods)}`,

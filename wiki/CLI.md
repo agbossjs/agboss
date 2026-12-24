@@ -144,12 +144,12 @@ in a header or the query, OAuth 2 client credentials, OpenID Connect) becomes a 
 tool and one for the client (`tests/services/<name>-api.service.test.ts`) come with it ([Tools → Effect](Tools#effect)).
 Since #1625 the client's base URL is `<NAME>_BASE_URL` of `app.env.ts` (the document's server URL is its default), a call ends after
 `--timeout <ms>` (default 30000), an operation's own `security` is honoured (`security: []` sends no credential), `--auth
-<auto|none|bearer|basic|api-key|oauth2-client-credentials|oidc-port>` overrides what the document says, and
+<auto|none|bearer|basic|api-key|oauth2-client-credentials|oidc-port|aws-sigv4>` overrides what the document says, an operation's own scheme too (a public one stays public) (an `apiKey` scheme with `x-amazon-apigateway-authtype: awsSigv4` is AWS Signature Version 4 by itself: the client signs each call with `signAwsRequest` of `@agboss/core/cloud` as the role the process runs as — the chain of `AwsAuth.iam()`: EKS, ECS, EC2, Lambda; `<NAME>_AWS_ROLE_ARN` assumes a role over it — or, when they are set, with the static keys `<NAME>_AWS_ACCESS_KEY_ID` and `<NAME>_AWS_SECRET_ACCESS_KEY` (one without the other is an error) and the optional `<NAME>_AWS_SESSION_TOKEN`, read on every call; the date is the application's `Clock`, and a signed call follows no redirect; `<NAME>_AWS_REGION` and `<NAME>_AWS_SERVICE` (default `execute-api`) say where; a path with `//` in it is signed with one slash, as AWS services read it, except for `s3`, which keeps it; a key is never printed), and
 `agboss generate openapi <name> --sync [--url <spec>] [--dry-run]` brings the client up to date with its document: the line
 `// @agboss-openapi {…}` at the top of the service says what it was made from, the operations the document added get their files and
 are wired into the agent that has the others, the changed ones are written again with the options a person put on a `@Tool`
 (`approval`, `maxResultSize`, `preferInstead`, `parameterPrompts`) kept, and the dropped ones are unwired and deleted
-(`result: { synced, addedOperations, updatedOperations, removedOperations }`). AWS SigV4 comes with #1618. `agboss g eval-case <name> --from-execution <executionId>` adds a case drafted from a
+(`result: { synced, addedOperations, updatedOperations, removedOperations }`). `agboss g eval-case <name> --from-execution <executionId>` adds a case drafted from a
 kept execution to an eval suite ([Eval suites](Eval-Suites#a-case-from-a-kept-execution-agboss-generate-eval-case)).
 
 ## Project skills for coding agents (#305)
@@ -369,26 +369,56 @@ written. Only then the files are written, all or nothing: every new text lands u
 step puts every file back. `eval/approvals.jsonl` and a signed `.intent.yaml` are never edited (ADR-0038): the signed items the
 change leaves stale are in `result.staleApprovals` with `nextCommand: agboss eval review --list --json`.
 
-**`agboss test [<target…>] [--vcr <mode>] [--vcr-node <name>] [--timeout <ms>]`** runs the project's vitest and reports one
+**`agboss test [<target…>] [--vcr <mode>] [--vcr-node <name>] [--fuzz] [--chaos] [--seed <n>] [--timeout <ms>]`** runs the project's vitest and reports one
 envelope (`schema: 1`, nothing of the runner on stdout): per-file counts and, per failure, the file, the test, the message and,
 for a cassette that no longer matches, the `cassetteDiff` lines of #1622. A target is a file or glob, or a component or workflow
 name resolved to the tests that cover it; a component with none is exit 7 (`test.missing`, with `agboss generate test <file>`),
 a name that is nothing is exit 2 (`test.target-not-found`). `--vcr` is the `AGBOSS_VCR_MODE` of the run (replay, record, auto,
 record-stale, update-missing) and `--vcr-node` the `AGBOSS_VCR_TARGETS`. Everything but replay can call live models and writes
-cassettes: the command is labelled `writes-repo` and `llm`. Exit 0 when all pass, 7 (`tests.failed`) otherwise.
+cassettes, so the command is labelled `writes-repo` and `llm`. `--fuzz` (`AGBOSS_FUZZ=1`), `--chaos` (`AGBOSS_CHAOS=1`) and
+`--seed <n>` (`AGBOSS_FUZZ_SEED`) run the fuzz and crash-recovery suites: their summaries are `result.fuzz` and `result.chaos`, a
+violation is exit 7. With either flag a **workflow no test covers**, or that no suite that ran proved, is proved itself, with no test
+file, in a sealed process with in-memory stores and no network; a flag nothing answered is exit 7 (`test.unproven`) ([Testing](Testing#a-workflow-with-no-test---fuzz-and---chaos)). `--profile <list>` names the profiles of those
+proofs and, as `AGBOSS_TEST_PROFILE`, of every test that names none (default `test`): their settings apply, a storage they name is not opened. A test with `storage: "listed"` that names no profile is refused then (`test.setup`): the option never says which database a test opens. Exit 0 when all pass, 7 (`tests.failed`) otherwise.
 
-**`agboss mcp-cli [--cwd <dir>] [--read-only] [--remote <url>]`** serves the commands as MCP tools on stdio (JSON-RPC 2.0, one message per line,
+**`agboss mcp-cli [--cwd <dir>] [--read-only] [--remote <url>] [--call-timeout <ms>] [--stop-grace <ms>] [--drain <ms>] [--input-grace <ms>]`** serves the commands as MCP tools on stdio (JSON-RPC 2.0, one message per line,
 protocol 2025-06-18 and older). `tools/list` is built from `COMMANDS`: one `agboss_<command>` tool per command and
 `agboss_<group>_<subcommand>` per subcommand, the input schema read 1:1 from the options, `readOnlyHint`, `destructiveHint` and
 `openWorldHint` from the command's labels; `chat`, `dev`, `studio`, `eval ui`, `hub ui`, `executions watch`, `mcp-cli` and the commands that need a
-hardware-key touch are not tools. `tools/call` runs the command in the same process (no shell, nothing to escape) and returns the
-envelope as `structuredContent`; stdout carries only protocol (a dependency's `console.log` goes to stderr). The server has no
+hardware-key touch are not tools. `tools/call` runs the command without a shell (nothing to escape), on the code as it is on
+disk, and returns the envelope as `structuredContent`; stdout carries only protocol (a dependency's `console.log` goes to stderr).
+Each call runs in a fresh process, so an edit is seen by the next call and a file saved halfway is that call's error; only
+`explain` and `help`, which read nothing of the project, answer from the server itself. The process and its process group end
+with the call: when it is done, when the client cancels it (`notifications/cancelled`), after `--call-timeout` (default 30
+minutes, `mcp-cli.timeout`) and when the server stops or is killed, even while the project's code never yields. A call that is told to stop has
+`--stop-grace` (default 2 seconds) to end by itself, so a file being written is whole; then it is killed. A process that left the group on purpose (a daemon) is not
+ended, and the call does not wait for it: what holds the call's output open is let go after `--drain` (default 1 second). On Windows there are no process
+groups: the call's own process alone is ended, at once. When the client closes stdin, a call that waits its turn never runs and a running one has
+`--input-grace` (default 5 seconds) to end; both are answered `mcp-cli.input-ended`. The arguments of a call are on no command line, where other users of
+the machine could read them. Calls that change nothing run up to four at once, one that writes runs
+alone, and the rest wait their turn; an envelope over 16 MiB is `mcp-cli.output-too-large`. The server has no
 shell and no file tool of its own: a call's `cwd`, every path option and every positional are confined to the folder the
 server started in (`..`, absolute paths, `~` and symlinks out are `-32602`); a call gets a fresh copy of the environment taken at
-startup, so one call's `.env` is in no other call. With `--read-only` only the commands that change nothing are tools and
-`agboss_test` runs replay only. With `--remote <url>` (and `--token-env` or `--token-file`; never stdin, which is the protocol's) the tools are
+startup, so one call's `.env` is in no other call, and of that only what the command needs: the system's own variables, those of
+agboss and its CI, for a command that calls out the proxy and cloud identity an SDK reads by itself, and those a file of the
+project names (code, configuration or `.env.example`), read in the call's own folder and never above the server's; which CI run this is reaches every
+command, so the rules that are stricter there hold. The server names what it holds back once on its stderr, and a failed call that names such a
+variable says so in `warnings`: name it in `.env.example`. With `--read-only` only the commands that change nothing and spend nothing are tools (not `gate run`, which runs the
+policy's own commands, not `eval matrix`, which runs the application's actions, not `eval shadow-replay`; `eval calibrate` has no `live`) and
+`agboss_test` runs replay only, without `fuzz` and `chaos` (they run the application's own code, unmocked), whatever `AGBOSS_VCR_*`,
+`AGBOSS_FUZZ` or `AGBOSS_CHAOS` the server was started with, and no tool has an option that writes a file (`output` of `describe` and `executions get`); the project's tests run as in CI, so a missing snapshot is not written.
+No call of such a server creates, migrates or stamps a database (#1849): the storage is opened for reading, and one that is missing, or at a schema this build does not read, is
+refused with `db.schema-missing` or `db.schema-too-new` (exit 6); `agboss_db_status` says what it is at. A store package with `SchemaSetup.MigrateOnStart` only checks its schema there, and
+`.agboss/cli.sqlite` is not made: without one an application in memory has empty stores. A component that would make or change a table when it starts is refused with `db.schema-missing` too.
+SQLite reads a database in WAL mode with two files beside it, `-shm` and `-wal`: when no one else has the database open, a call leaves them there, owned by the server's user, until
+the next writer closes it. Run the server as the application's user, so that both may open them; one that may not write to the folder gets
+`db.deployment-unsupported`.
+With `--remote <url>` (and `--token-env` or `--token-file`; never stdin, which is the protocol's) the tools are
 the operator commands alone, all against that instance's [control plane](Context-And-Authorization) and as the token's principal; the token is
-read once, when the server starts, so restart it when the token changes. Give an agent a token of the role it needs. A project's `.mcp.json`:
+read once, when the server starts, so restart it when the token changes. Give an agent a token of the role it needs.
+Each call's process is sent the instance and the token over its channel, never on its command line or in its environment, and the variable
+`--token-env` names is in no call's environment; a process that did not receive them refuses (`mcp-cli.remote-missing`) and never acts on the
+local application. A server started without `--remote` while `AGBOSS_REMOTE_URL` is set says on stderr that it ignores it. A project's `.mcp.json`:
 
 ```json
 { "mcpServers": { "agboss": { "command": "npx", "args": ["agboss", "mcp-cli", "--read-only"] } } }
@@ -724,7 +754,7 @@ an agent needs no skill and no guess:
   At least two distinct profiles (`usage.option-value`, exit 2; an unknown one is exit 2 before any model is called). Exit 0 with
   the regressions in `result.comparisons` — a diagnostic; the cap reached is exit 8 (`eval.budget-exceeded`) and a profile it
   cut short or never started is not compared. It reads and writes no baseline and no profile file; `--report` writes the matrix
-  and every run's artifact. `cost: llm`, `mutates: read-only`.
+  and every run's artifact. `cost: llm`, `mutates: writes-external`: the application's own actions run.
 - `agboss eval triage --report <run.json> [--answers <answers.json>] [--write-intents [--cohort-wide]] [--per-case] [--show-text] [--application <path>] [--project <dir>] [--json]` (#1558) —
   the failed (and stale) approved cases of a saved run sorted at `$0`, offline, into `regression` (a code or prompt fix),
   `intent-change-candidate` (the business rule intentionally moved for a cohort), `structural` and `undecided`

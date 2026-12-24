@@ -18,7 +18,7 @@ import {
   resetExpiry,
 } from "../flow/fixtures/expiry.fixture.js";
 
-const test = testWith(ExpiryApplication, { instances: 2 });
+const test = testWith(ExpiryApplication, { storage: "listed", instances: 2 });
 
 beforeEach(resetExpiry);
 
@@ -72,7 +72,7 @@ describe("#941: an instance that stops while its look waits for the channel", ()
 });
 
 describe("#941: app.close waits for the expiries in flight", () => {
-  const single = testWith(ExpiryApplication);
+  const single = testWith(ExpiryApplication, { storage: "listed" });
 
   single(
     "close resolves only once the handler of an expiry under way has returned",

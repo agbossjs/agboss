@@ -41,7 +41,7 @@ import {
 import { passLive } from "../helpers/live-time.js";
 
 const file = sqliteFilePerTest();
-const two = testWith(SqliteFencedEffectApplication, { instances: 2 });
+const two = testWith(SqliteFencedEffectApplication, { storage: "listed", instances: 2 });
 
 beforeEach(() => {
   resetFencedEffect();

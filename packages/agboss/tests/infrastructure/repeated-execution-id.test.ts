@@ -32,8 +32,8 @@ import { TestExecutionBudget } from "../flow/fixtures/budgets.js";
 import { minting, resetMinting } from "./fixtures/minted-ids.application.js";
 import { RepeatedIdsApplication } from "./fixtures/repeated-ids.application.js";
 
-const test = testWith(RepeatedIdsApplication);
-const twice = testWith(RepeatedIdsApplication, { instances: 2 });
+const test = testWith(RepeatedIdsApplication, { storage: "listed" });
+const twice = testWith(RepeatedIdsApplication, { storage: "listed", instances: 2 });
 
 beforeEach(() => {
   resetMinting();

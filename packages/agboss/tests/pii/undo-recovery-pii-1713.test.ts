@@ -195,7 +195,7 @@ class NoteUndoWorkflow {}
 })
 class NoteUndoApplication {}
 
-const pair = testWith(NoteUndoApplication, { instances: 2 });
+const pair = testWith(NoteUndoApplication, { storage: "listed", instances: 2 });
 
 beforeEach(() => {
   resetRecovery();

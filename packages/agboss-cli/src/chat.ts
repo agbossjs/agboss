@@ -113,7 +113,12 @@ async function appOf(
       profile: textOption(context.values, "profile"),
       processEnv: context.io.env,
     },
-    state === undefined ? {} : { cliSqlitePath: state.path, cliSqlitePrepare: state.prepare },
+    {
+      registersBuild: true,
+      ...(state === undefined
+        ? {}
+        : { cliSqlitePath: state.path, cliSqlitePrepare: state.prepare }),
+    },
   );
   state?.verify();
   return built.app;

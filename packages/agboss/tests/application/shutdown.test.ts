@@ -24,8 +24,8 @@ import {
   stores,
 } from "../infrastructure/fixtures/recovery.workflow.js";
 
-const test = testWith(RecoveryApplication);
-const quick = testWith(QuickStopApplication);
+const test = testWith(RecoveryApplication, { storage: "listed" });
+const quick = testWith(QuickStopApplication, { storage: "listed" });
 
 beforeEach(resetRecovery);
 

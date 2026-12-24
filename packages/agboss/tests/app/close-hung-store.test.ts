@@ -16,7 +16,10 @@ import {
   resetHung,
 } from "./fixtures/hung-store.application.js";
 
-const test = testWith(HungStoreApplication, { concurrency: TestConcurrency.Real });
+const test = testWith(HungStoreApplication, {
+  storage: "listed",
+  concurrency: TestConcurrency.Real,
+});
 
 beforeEach(() => {
   resetHung();

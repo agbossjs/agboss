@@ -40,7 +40,7 @@ import {
 } from "./fixtures/kept-undo.js";
 import { ExecutionStatus } from "../../src/app/types.js";
 
-const test = testWith(KeptUndoApplication);
+const test = testWith(KeptUndoApplication, { storage: "listed" });
 
 beforeEach(resetKeptUndo);
 

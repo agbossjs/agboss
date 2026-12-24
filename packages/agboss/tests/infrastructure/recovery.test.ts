@@ -33,8 +33,8 @@ import {
   Step,
 } from "./fixtures/recovery.workflow.js";
 
-const test = testWith(RecoveryApplication, { instances: 2 });
-const three = testWith(RecoveryApplication, { instances: 3 });
+const test = testWith(RecoveryApplication, { storage: "listed", instances: 2 });
+const three = testWith(RecoveryApplication, { storage: "listed", instances: 3 });
 const approve = { approved: true };
 
 beforeEach(resetRecovery);

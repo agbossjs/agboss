@@ -1,7 +1,5 @@
 import type { BuildActivation, LiveSnapshotsExport } from "@agboss/core";
-import { builtApplicationOf } from "@agboss/core/internal";
 import { commandLineOf } from "./cli/command-line.js";
-import { loadCliApplication } from "./cli/cli-application.js";
 import {
   flagOption,
   textOption,
@@ -56,17 +54,6 @@ function assertConfirmed(context: CommandContext, buildId: string): void {
 const activationLine = (activation: BuildActivation): string =>
   `${activation.dryRun ? "would activate" : "activated"} build ${activation.buildId}: rank ${String(activation.previousSequence)} → ${String(activation.buildSequence)}`;
 
-/** The project's application, its checkout registered as no build. */
-async function unregisteredApp(context: CommandContext): Promise<ControlApp> {
-  const { application } = await loadCliApplication(context);
-  const { app } = await builtApplicationOf(
-    application,
-    { profile: textOption(context.values, "profile"), processEnv: context.io.env },
-    { registersBuild: false },
-  );
-  return app;
-}
-
 export const handle: CommandHandler = async (context) => {
   const [subcommand] = context.positionals;
   if (subcommand !== "export" && subcommand !== "activate")
@@ -85,7 +72,7 @@ export const handle: CommandHandler = async (context) => {
       );
     assertConfirmed(context, buildId);
   }
-  const app = await openControlApp(context, unregisteredApp);
+  const app = await openControlApp(context, { registersBuild: false });
   try {
     return subcommand === "export"
       ? await exported(context, app)

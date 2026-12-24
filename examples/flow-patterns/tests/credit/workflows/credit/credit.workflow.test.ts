@@ -31,7 +31,7 @@ import { instancesFilePerTest } from "../../../storages/support/instances-file.j
 
 /** A code router (`route(input)`, no model) inside a model router's route. */
 
-const test = testWith(FlowPatternsApplication);
+const test = testWith(FlowPatternsApplication, { storage: "listed" });
 
 /** The order of credit application `app-<total>`: each total its own application. */
 const order = (total: number) =>
@@ -223,6 +223,7 @@ test("an answer that does not fit the agent's DTO is sent back; the third fails 
  * the next lease token; its fenced effect replays the first receipt, so there is one charge.
  */
 const instances = testWith(FlowPatternsApplication, {
+  storage: "listed",
   instances: 2,
   services: [MortalExecutionLeaseRepository, CrashAfterChargeAction, EndsSeenObserver],
 });

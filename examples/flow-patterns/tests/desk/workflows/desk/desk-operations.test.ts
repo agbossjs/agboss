@@ -10,7 +10,7 @@ import { FlowPatternsApplication } from "../../../../src/flow-patterns.applicati
 
 /** The desk's operational contracts in its runs: its judge, PII policy and observer. */
 
-const test = testWith(FlowPatternsApplication);
+const test = testWith(FlowPatternsApplication, { storage: "listed" });
 
 describe("the code judge reads the visit's tool calls", () => {
   test("an answer that does not name the order looked up is sent back once", async ({

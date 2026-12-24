@@ -17,6 +17,8 @@ export interface OptionSpec {
   readonly choices?: readonly string[];
   /** A string option that may be given more than once (`--against a.json --against dir/`): its value is the list, in order. */
   readonly multiple?: boolean;
+  /** The file its value names is written: a `--read-only` MCP server has no such option, whatever the command's `mutates`. */
+  readonly writes?: true;
 }
 
 export const APPLICATION: OptionSpec = {

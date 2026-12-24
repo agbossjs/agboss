@@ -26,20 +26,25 @@ export type ControlApp = Pick<
   close(): Promise<void>;
 };
 
+/** Whether the command is a build that works, or only reads or writes once (`InstanceDuty` of the core): it is said, never assumed. */
+interface Duty {
+  readonly registersBuild: boolean;
+}
+
 /** The project's application, started as `agboss run` starts it. */
-async function startedApp(context: CommandContext): Promise<ControlApp> {
+async function startedApp(context: CommandContext, { registersBuild }: Duty): Promise<ControlApp> {
   const { application } = await loadCliApplication(context);
   const app = await createAppWith(application, {
     profile: textOption(context.values, "profile"),
     processEnv: context.io.env,
+    registersBuild,
   });
   return app;
 }
 
-/** The application the command acts on: the remote's when one is named, else what `local` opens (by default the project's, started). */
-export async function openControlApp(
-  context: CommandContext,
-  local: (context: CommandContext) => Promise<ControlApp> = startedApp,
-): Promise<ControlApp> {
-  return isRemote(context) ? remoteControlOf(await remoteClientOf(context)) : local(context);
+/** The application the command acts on: the remote's when one is named, else the project's, started. */
+export async function openControlApp(context: CommandContext, duty: Duty): Promise<ControlApp> {
+  return isRemote(context)
+    ? remoteControlOf(await remoteClientOf(context))
+    : startedApp(context, duty);
 }

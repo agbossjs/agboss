@@ -30,7 +30,10 @@ import {
   wakeLog,
 } from "./fixtures/queue-wake.application.js";
 
-const test = testWith(QueueWakeApplication, { concurrency: TestConcurrency.Real });
+const test = testWith(QueueWakeApplication, {
+  storage: "listed",
+  concurrency: TestConcurrency.Real,
+});
 
 beforeEach(() => {
   resetRoomLog();

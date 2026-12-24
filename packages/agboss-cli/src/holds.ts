@@ -131,7 +131,10 @@ export const handle: CommandHandler = async (context) => {
   if (subcommand !== "list") assertConfirmed(context, subcommand);
   const selection = selectionOf(context);
   const limit = limitOf(context);
-  const app = await openControlApp(context);
+  const app = await openControlApp(context, {
+    // a list and a dry run only read: a build would sweep, claim queued executions and resume erasures
+    registersBuild: subcommand !== "list" && !flagOption(context.values, "dry-run"),
+  });
   try {
     return await run(context, app, { subcommand, selection, limit });
   } finally {

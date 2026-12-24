@@ -1,4 +1,6 @@
 import type { Class } from "../../components/injection.js";
+import { ModelImageRedactor } from "../../files/file-redactor.js";
+import { ModelFileTranscriber } from "../../files/file-transcriber.js";
 import { routesOf } from "../../flow/decorators/router.js";
 import { declarationOf, type RouterDeclaration } from "../../flow/decorators/declaration.js";
 import { outputOf, type FlowNode } from "../../flow/analyse/flow-graph.js";
@@ -82,6 +84,13 @@ export function patchInstance(instance: unknown, driving: Driving, real: Readonl
   const component = (instance as object).constructor as Class;
   if (real.has(component)) return;
   const patched = instance as Patched;
+  if (instance instanceof ModelImageRedactor)
+    // the copy of a generated file: there is nothing personal in it, and no image to decode
+    patched.redactWith = (_binding: unknown, _agent: unknown, file: unknown) =>
+      Promise.resolve({ file, found: [] });
+  if (instance instanceof ModelFileTranscriber)
+    patched.transcribeWith = () =>
+      Promise.resolve({ text: "a transcription the path fuzzer gave" });
   const node = nodeOfClass(driving.graphs, component);
   if (node === undefined) {
     patchCompensator(patched, component, driving);

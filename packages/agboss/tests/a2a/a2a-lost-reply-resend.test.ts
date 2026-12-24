@@ -78,8 +78,8 @@ const approve = (messageId: string, taskId: string) => ({
 });
 
 const CASES = [
-  ["in-memory", testWith(OrdersApplication), OrdersA2AExpose],
-  ["sqlite", testWith(SqliteOrdersApplication), SqliteOrdersA2AExpose],
+  ["in-memory", testWith(OrdersApplication, { storage: "listed" }), OrdersA2AExpose],
+  ["sqlite", testWith(SqliteOrdersApplication, { storage: "listed" }), SqliteOrdersA2AExpose],
 ] as const;
 
 const LOST = new Error("store down");

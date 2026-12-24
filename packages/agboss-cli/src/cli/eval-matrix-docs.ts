@@ -26,7 +26,7 @@ export const EVAL_MATRIX_DOCS: { readonly matrix: CommandDoc & { readonly catego
     ],
     cost: "llm",
     network: "optional",
-    mutates: "read-only",
+    mutates: "writes-external",
     exitCodes: [EXIT.ok, EXIT.usage, EXIT.language, EXIT.blocked],
     environmentVariables: [
       {

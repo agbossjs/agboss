@@ -35,6 +35,7 @@ const built = await builtApplicationOf(
     ...(spec.profile === undefined ? {} : { profile: spec.profile }),
   },
   {
+    registersBuild: true,
     isolatedChild: {
       tenantId: spec.tenantId,
       executionId: spec.executionId,

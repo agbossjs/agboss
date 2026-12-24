@@ -8,20 +8,20 @@ import type { Class } from "../../components/injection.js";
 import type { OnDestroy } from "../../components/container/lifecycle.js";
 import { classifiedDatabase } from "./sqlite-outcome.js";
 import { ensureBaselineSchema } from "./sqlite-baseline-schema.js";
-import { checkedSchemaVersion } from "./sqlite-schema-version.js";
-import { BUSY_TIMEOUT, openSqliteDatabase } from "./sqlite-open.js";
+import { BUSY_TIMEOUT } from "./sqlite-open.js";
 export { BUSY_TIMEOUT, openSqliteDatabase } from "./sqlite-open.js";
 import { CleanAttempt, inImmediateTransaction, joinedTransaction } from "./sqlite-attempt.js";
 export { inImmediateTransaction } from "./sqlite-attempt.js";
 import { guardedDatabase } from "./sqlite-guard.js";
 import { heldTransaction, SQLITE_HOLD_CAP } from "./sqlite-hold.js";
-import { assertLockWaitBudget, isBusy, startupLockTimeout, whileBusy } from "./sqlite-lock-wait.js";
+import { assertLockWaitBudget, startupErrorOf, whileBusy } from "./sqlite-lock-wait.js";
 import { EXECUTION_LEASE } from "../../app/lease-fence.js";
 export { SQLITE_HOLD_CAP } from "./sqlite-hold.js";
 import { gatedSqliteImplementation, type SqliteGateOptions } from "./sqlite-gate.js";
-import { ambientHoldScope, mutexOfSqliteFile, type SqliteMutex } from "./sqlite-mutex.js";
+import { ambientHoldScope, type SqliteMutex } from "./sqlite-mutex.js";
 import { SqliteTransactionScope, type SqliteTransactionHandle } from "./sqlite-transaction.js";
 import { ServedGroups } from "./sqlite-served.js";
+import { openedSqliteOf } from "./sqlite-shared-memory.js";
 import { IdempotencyError } from "../../core/error-families/effect-errors.js";
 import { runOnceNameOf } from "../../app/idempotency-scope.js";
 import type { Milliseconds } from "../../units/index.js";
@@ -66,6 +66,7 @@ export class SqliteConnection implements OnDestroy {
   readonly #mutex: SqliteMutex<SqliteTransactionScope>;
   readonly #attempt: CleanAttempt;
   readonly #served = new ServedGroups(this);
+  readonly #isReadOnly: boolean;
 
   constructor(settings?: ResolvedSettings) {
     if (settings === undefined)
@@ -84,17 +85,17 @@ export class SqliteConnection implements OnDestroy {
     // the wait for another process's lock fits the lease, or the instance does not start
     assertLockWaitBudget({ lease: EXECUTION_LEASE, holdCap: SQLITE_HOLD_CAP });
     this.path = parsed.data.sqlitePath;
-    const database = openSqliteDatabase(this.path);
-    checkedSchemaVersion(database);
+    this.#isReadOnly = settings.isReadOnly === true;
+    const { database, mutex } = openedSqliteOf(settings, this.path);
     try {
-      ensureBaselineSchema(database);
+      if (!this.#isReadOnly) ensureBaselineSchema(database);
       // the open above may wait for the file (synchronous startup); from here on no wait blocks the loop
       database.exec("PRAGMA busy_timeout = 0");
     } catch (error) {
       database.close();
       throw error;
     }
-    this.#mutex = mutexOfSqliteFile(this.path) as SqliteMutex<SqliteTransactionScope>;
+    this.#mutex = mutex as SqliteMutex<SqliteTransactionScope>;
     const classified = classifiedDatabase(database);
     this.#attempt = new CleanAttempt(classified);
     this.#database = guardedDatabase(classified, {
@@ -222,7 +223,7 @@ export class SqliteConnection implements OnDestroy {
     try {
       return work();
     } catch (error) {
-      throw isBusy(error) ? startupLockTimeout(window, error) : error;
+      throw startupErrorOf(error, window, this.#isReadOnly);
     } finally {
       this.#database.exec("PRAGMA busy_timeout = 0");
     }

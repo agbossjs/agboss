@@ -20,7 +20,7 @@ import {
 } from "../infrastructure/fixtures/recovery.workflow.js";
 import { ExecutionStatus } from "../../src/app/types.js";
 
-const test = testWith(RecoveryApplication);
+const test = testWith(RecoveryApplication, { storage: "listed" });
 const THREAD = "t-1";
 
 beforeEach(resetRecovery);

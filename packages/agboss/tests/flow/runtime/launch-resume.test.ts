@@ -27,8 +27,8 @@ import {
  * only the unfinished branches run again.
  */
 
-const clerks = testWith(ClerkApplication);
-const instances = testWith(LaunchRecoveryApplication, { instances: 2 });
+const clerks = testWith(ClerkApplication, { storage: "listed" });
+const instances = testWith(LaunchRecoveryApplication, { storage: "listed", instances: 2 });
 const approve = { approved: true };
 
 const item = (name: string): ItemDto => ({ name, delay: 0, outcome: "ok" });

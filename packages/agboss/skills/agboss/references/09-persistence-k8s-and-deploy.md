@@ -61,8 +61,7 @@ a summary; the data on the path stays whole). Ask the retention as concrete peri
 ## The worked example: a durable application
 
 The storage: SQLite in the file `AGBOSS_SQLITE_PATH` names (a persistent volume), the keys from the
-process. A test sets the variable to `:memory:` in its vitest config (`agbossVitest({ env: {
-AGBOSS_SQLITE_PATH: ":memory:" } })`); `testWith` has keys of its own.
+process. A test opens no file: `testWith` runs on fresh stores in memory and has keys of its own.
 
 ```ts file=src/claims/storages/claims.database-storage.ts
 import { DatabaseStorage, SqliteDriver, defineEnv, env, secret } from "@agboss/core";
@@ -727,7 +726,7 @@ import { ClaimAssessorAgent } from "../src/claims/agents/claim-assessor/claim-as
 import { ClaimAssessmentDto } from "../src/claims/dto/claim-assessment.dto.js";
 import { ClaimWorkflowStart } from "../src/claims/workflows/claim/claim.workflow-start.js";
 
-const test = testWith(ClaimsApplication); // the storage's path is :memory: in the vitest config
+const test = testWith(ClaimsApplication); // on fresh stores in memory, not on the listed file
 const twoInstances = testWith(ClaimsApplication, { instances: 2 });
 
 test("ready on its stores; a closing instance is not live", async ({ app }) => {
@@ -752,10 +751,10 @@ twoInstances("two instances share one set of stores", async ({ app, apps, mockMo
 
 `testWith(App, { instances: 2 })` gives `apps` — two instances, each its own container, over one set
 of stores and one `clock`: a pause resumed on the other instance, a lease taken over after
-`await clock.advance(seconds(31))`, a recovery at the next sweep. The in-memory defaults are shared
-between the instances; SQLite stores are shared only through a file. Each instance opens its own
+`await clock.advance(seconds(31))`, a recovery at the next sweep. The stores in memory are shared
+between the instances; with `storage: "listed"`, SQLite stores are shared only through a file. Each instance opens its own
 connection, and `:memory:` is one database per connection, so on `:memory:` the two instances see
-nothing of each other: a multi-instance test runs on a temp file (a storage with
+nothing of each other: such a test runs on a temp file (a storage with
 `SqliteDriver.inMemory()` — one temporary file shared by every instance made from it, removed at
 exit — or a path in the test's `env`).
 

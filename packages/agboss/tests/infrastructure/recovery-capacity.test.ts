@@ -23,8 +23,8 @@ import {
  */
 
 const REAL = { concurrency: TestConcurrency.Real };
-const two = testWith(StepCapRecoveryApplication, { ...REAL, instances: 2 });
-const three = testWith(StepCapRecoveryApplication, { ...REAL, instances: 3 });
+const two = testWith(StepCapRecoveryApplication, { storage: "listed", ...REAL, instances: 2 });
+const three = testWith(StepCapRecoveryApplication, { storage: "listed", ...REAL, instances: 3 });
 
 const instance = (apps: readonly TestApp[], index: number): TestApp => {
   const found = apps[index];

@@ -59,7 +59,7 @@ const run = async (served: string | undefined, build: StartedBuild) => {
   const built = await builtApplicationOf(
     HelpApplication,
     { handleSignals: false, gateway: fakeGateway(() => new ServedChatModel(served)) },
-    { build },
+    { registersBuild: true, build },
   );
   try {
     const result = await execute(built.app, HelpStart, { text: "hi" });

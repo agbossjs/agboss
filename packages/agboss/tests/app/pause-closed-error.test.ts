@@ -23,7 +23,7 @@ import {
 } from "../infrastructure/fixtures/lease.workflow.js";
 
 const approve = { approved: true };
-const test = testWith(LeaseApplication);
+const test = testWith(LeaseApplication, { storage: "listed" });
 
 beforeEach(resetLease);
 

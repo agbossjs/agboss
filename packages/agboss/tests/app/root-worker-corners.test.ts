@@ -8,12 +8,18 @@ import { WORKER_CORNER_INSTANCES, rootWorkerCornerCases } from "./root-worker-co
 beforeEach(resetSeen);
 
 describe("#1614 root worker corners: in-memory stores", () => {
-  const test = testWith(JobSearchApplication, { instances: WORKER_CORNER_INSTANCES });
+  const test = testWith(JobSearchApplication, {
+    storage: "listed",
+    instances: WORKER_CORNER_INSTANCES,
+  });
   rootWorkerCornerCases(() => test);
 });
 
 describe("#1614 root worker corners: SQLite stores", () => {
   rootWorkerCornerCases(() =>
-    testWith(jobSearchSqliteApplication(), { instances: WORKER_CORNER_INSTANCES }),
+    testWith(jobSearchSqliteApplication(), {
+      storage: "listed",
+      instances: WORKER_CORNER_INSTANCES,
+    }),
   );
 });

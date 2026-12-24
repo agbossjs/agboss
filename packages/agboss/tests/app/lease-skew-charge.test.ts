@@ -53,8 +53,8 @@ const SKEWS: readonly (readonly [string, ClockSkew, boolean])[] = [
 
 describe.each(SKEWS)("#533 AC4: the other instance's clock %s", (_, skew, bitesOnCallerClock) => {
   const instances = [{}, { clockSkew: skew }];
-  const onStoreClock = testWith(SkewChargeApplication, { instances });
-  const onCallerClock = testWith(CallerClockChargeApplication, { instances });
+  const onStoreClock = testWith(SkewChargeApplication, { storage: "listed", instances });
+  const onCallerClock = testWith(CallerClockChargeApplication, { storage: "listed", instances });
 
   /** A sends the charge; the provider holds it unseen for a minute while both instances run on. */
   const inFlightForAMinute = async (

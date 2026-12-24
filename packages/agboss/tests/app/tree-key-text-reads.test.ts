@@ -24,7 +24,7 @@ import { resetGateway } from "./fixtures/payment-gateway.js";
 import { REFUSED_KEYS } from "./fixtures/key-texts.js";
 
 sqliteFilePerTest();
-const sqlite = testWith(SqliteOutboundCallApplication);
+const sqlite = testWith(SqliteOutboundCallApplication, { storage: "listed" });
 
 beforeEach(() => {
   resetGateway();

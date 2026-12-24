@@ -27,7 +27,7 @@ beforeEach(() => {
   resetQuiet();
 });
 
-const quietly = testWith(UnleasedStoreApplication);
+const quietly = testWith(UnleasedStoreApplication, { storage: "listed" });
 
 /** No hand-over happened: no abandoned lease was ever released, no step was handed over. */
 const handedOver = (): boolean =>

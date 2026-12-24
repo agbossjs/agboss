@@ -22,7 +22,7 @@ import { OrdersA2AExpose, OrdersApplication } from "../fixtures/task.application
 import { eventually } from "./rpc.js";
 import { sdkClientOf, textMessage } from "./sdk-client.js";
 
-const test = testWith(OrdersApplication);
+const test = testWith(OrdersApplication, { storage: "listed" });
 const listener = { endpoint: OrdersA2AExpose, authenticator: BearerAuthenticator };
 const done = replyWith(ReceiptDto, { text: "Done." });
 

@@ -19,7 +19,7 @@ const classesOf = (providers: readonly Provider[]): Class[] =>
  * Every class a workflow's container may create: providers, the agents' tools and knowledge
  * bases, its actions, finishes and code routers.
  */
-function workflowComponentsOf(bundle: AssembledWorkflow): Class[] {
+export function workflowComponentsOf(bundle: AssembledWorkflow): Class[] {
   const providers = classesOf(moduleOf(bundle.graph.type).providers ?? []);
   const nodes = [...bundle.graph.nodes.values()];
   const agents = nodes.flatMap((node) =>

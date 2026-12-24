@@ -21,7 +21,7 @@ import { ReviewWorkflowStart } from "../../../../src/review/workflows/review/rev
 
 /** Parallel launches in waves (#273): a reviewer per section, then the critics side by side. */
 
-const test = testWith(FlowPatternsApplication);
+const test = testWith(FlowPatternsApplication, { storage: "listed" });
 
 const sections = (...titles: readonly string[]) =>
   replyWith(

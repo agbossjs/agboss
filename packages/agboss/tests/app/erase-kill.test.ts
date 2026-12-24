@@ -79,6 +79,7 @@ describe("#1471 AC4: an erasure killed in the middle is finished by the recovery
 
     process.env.AGBOSS_SQLITE_TEST_PATH = file();
     const second = await createAppWith(SqliteCheckoutApplication, {
+      registersBuild: true,
       processEnv: { ...process.env, ...ENV, AGBOSS_SQLITE_TEST_PATH: file() },
     });
     try {

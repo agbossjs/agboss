@@ -1,5 +1,5 @@
 /**
- * #1626: no command declares an option that none of its code names (`agboss test --profile` was one). The sources a command's
+ * #1626: no command declares an option that none of its code names (`agboss executions stats --since` was one). The sources a command's
  * handler imports are read as text; whether an option of an operator command also reaches the application is
  * `tests/cli/option-reach.test.ts`.
  */

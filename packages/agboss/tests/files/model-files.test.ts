@@ -35,7 +35,7 @@ const bundle = () => ({
 const ENABLED = ModelFiles.of({ views: [FileView.Original] });
 
 const reader = readerApplication({ files: ENABLED });
-const test = testWith(reader.Application);
+const test = testWith(reader.Application, { storage: "listed" });
 
 describe("AC1: image, PDF and CSV reach the model", () => {
   test("AC1: the image and the PDF as parts, the CSV as text, every file under its heading", async ({
@@ -139,7 +139,7 @@ describe("AC6: limits fail closed before any model call", () => {
   ];
   for (const { name, files, input, expected } of cases) {
     const limited = readerApplication({ files });
-    testWith(limited.Application)(
+    testWith(limited.Application, { storage: "listed" })(
       `AC6: ${name} → StepError.ModelFileLimit, no model call`,
       async ({ app, mockModel }) => {
         const agent = mockModel(limited.Agent);
@@ -157,7 +157,7 @@ describe("AC6: limits fail closed before any model call", () => {
     );
   }
 
-  testWith(reader.Application)(
+  testWith(reader.Application, { storage: "listed" })(
     "AC6: a file that is not what it says is refused by the guarded path, before any call",
     async ({ app, mockModel }) => {
       const agent = mockModel(reader.Agent);
@@ -181,7 +181,7 @@ describe("AC1: sources — input, tool results", () => {
   const inputOnly = readerApplication({ files: ModelFiles.of({ sources: [FileSource.Input] }) });
   const toolFile = inline(Buffer.from("%PDF-1.4 from-tool"), "application/pdf", "tool.pdf");
 
-  testWith(withTools.Application)(
+  testWith(withTools.Application, { storage: "listed" })(
     "AC1: a tool result's file follows the tool message as a user message with its part",
     async ({ app, mockModel }) => {
       FETCHABLE.set("scan", toolFile);
@@ -204,7 +204,7 @@ describe("AC1: sources — input, tool results", () => {
     },
   );
 
-  testWith(inputOnly.Application)(
+  testWith(inputOnly.Application, { storage: "listed" })(
     "AC1: without FileSource.ToolResults a tool's file stays a description",
     async ({ app, mockModel }) => {
       FETCHABLE.set("scan", toolFile);
@@ -224,7 +224,7 @@ describe("AC1: sources — input, tool results", () => {
 describe("AC1: pinned bytes — a visit reads each file once", () => {
   const counted = readerApplication({ files: ENABLED, providers: [CountingFileRepository] });
 
-  testWith(counted.Application)(
+  testWith(counted.Application, { storage: "listed" })(
     "AC1: two model calls of one visit read the stored file once",
     async ({ app, mockModel }) => {
       CountingFileRepository.reads = 0;

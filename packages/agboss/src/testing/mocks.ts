@@ -1,17 +1,7 @@
 import type { Mocked } from "vitest";
 import type { Class } from "../components/injection.js";
-import { lazyLoad } from "../infrastructure/clock.js";
 import { TestSetupError } from "./errors.js";
-
-/**
- * Vitest's `vi`, when the project has it. It is an optional peer: `agboss eval run` is a CLI/CI tool
- * that also runs in a project with another test runner (or a production image without one), and the
- * eval path loads this module without ever making a mock — so a missing `vitest` fails at the first
- * `mockService`, not at import.
- */
-const vitest: typeof import("vitest") | undefined = await lazyLoad(import("vitest")).catch(
-  () => undefined,
-);
+import { vitest } from "./optional-vitest.js";
 
 /** Method names along a prototype chain (without `constructor`). */
 function methodNames(prototype: unknown): Set<string> {

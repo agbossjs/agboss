@@ -18,6 +18,7 @@ import { sqliteFilePerTest } from "./fixtures/sqlite.workflow.js";
 
 sqliteFilePerTest();
 const test = testWith(RemoteWakeSqliteApplication, {
+  storage: "listed",
   instances: 2,
   concurrency: TestConcurrency.Real,
 });

@@ -28,7 +28,7 @@ import {
   stores,
 } from "../infrastructure/fixtures/recovery.workflow.js";
 
-const test = testWith(RecoveryApplication, { instances: 2 });
+const test = testWith(RecoveryApplication, { storage: "listed", instances: 2 });
 const KEY = "@agboss/cancel-request";
 const THREAD = "t-1";
 

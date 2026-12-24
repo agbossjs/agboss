@@ -29,8 +29,8 @@ import {
  * interrupted by its instance's stop is continued by another instance at depth 3.
  */
 
-const test = testWith(RecursionPauseApplication);
-const instances = testWith(RecursionRecoveryApplication, { instances: 2 });
+const test = testWith(RecursionPauseApplication, { storage: "listed" });
+const instances = testWith(RecursionRecoveryApplication, { storage: "listed", instances: 2 });
 
 const textOf = (request: ModelRequest): string =>
   typeof request.input === "string" ? request.input : JSON.stringify(request.input);

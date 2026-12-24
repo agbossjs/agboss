@@ -28,8 +28,8 @@ import {
   WorkerAgent,
 } from "./fixtures/close-steps.workflow.js";
 
-const test = testWith(CloseStepsApplication);
-const two = testWith(CloseStepsApplication, { instances: 2 });
+const test = testWith(CloseStepsApplication, { storage: "listed" });
+const two = testWith(CloseStepsApplication, { storage: "listed", instances: 2 });
 
 beforeEach(() => {
   resetCloseSteps();

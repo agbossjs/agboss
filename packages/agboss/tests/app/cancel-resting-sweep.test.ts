@@ -10,7 +10,7 @@ import {
 } from "../infrastructure/fixtures/recovery.workflow.js";
 import { cancelRestingCases } from "./cancel-resting-sweep.cases.js";
 
-const test = testWith(RecoveryApplication, { instances: 2 });
+const test = testWith(RecoveryApplication, { storage: "listed", instances: 2 });
 
 beforeEach(resetRecovery);
 

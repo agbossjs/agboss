@@ -36,7 +36,10 @@ const nextOf = async (argv: readonly string[]): Promise<readonly string[]> => {
 };
 
 beforeAll(async () => {
-  const app = await createAppWith(SqliteCheckoutApplication, { processEnv: ENV });
+  const app = await createAppWith(SqliteCheckoutApplication, {
+    processEnv: ENV,
+    registersBuild: true,
+  });
   try {
     const leases = app.resolve(ExecutionLeaseRepository);
     for (const [rootExecutionId, heldByBuildId] of [

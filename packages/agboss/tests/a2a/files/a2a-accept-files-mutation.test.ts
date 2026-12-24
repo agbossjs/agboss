@@ -23,9 +23,9 @@ import {
 import { replyWith } from "../../../src/testing/index.js";
 import { fileMessage, PDF, rawPart, TEXT } from "./support.js";
 
-const test = testWith(FilesApplication);
-const stored = testWith(StoredFilesApplication);
-const orders = testWith(OrdersApplication);
+const test = testWith(FilesApplication, { storage: "listed" });
+const stored = testWith(StoredFilesApplication, { storage: "listed" });
+const orders = testWith(OrdersApplication, { storage: "listed" });
 beforeEach(resetRecovery);
 const listener = { endpoint: FilesA2AExpose, authenticator: BearerAuthenticator };
 

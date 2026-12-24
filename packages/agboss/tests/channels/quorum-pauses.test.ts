@@ -43,8 +43,11 @@ import {
 } from "./fixtures/refund-panel.workflow.js";
 import { passLive } from "../helpers/live-time.js";
 
-const test = testWith(RefundPanelApplication);
-const real = testWith(RefundPanelApplication, { concurrency: TestConcurrency.Real });
+const test = testWith(RefundPanelApplication, { storage: "listed" });
+const real = testWith(RefundPanelApplication, {
+  storage: "listed",
+  concurrency: TestConcurrency.Real,
+});
 const score = (value: number) => replyWith(RefundScoreDto, { score: value });
 const ORDER = { orderId: "7" };
 
@@ -115,7 +118,10 @@ describe("#337 AC1: a decided quorum withdraws its waiting branches' pauses", ()
   );
 });
 
-const recovery = testWith(RefundRecoveryApplication, { concurrency: TestConcurrency.Real });
+const recovery = testWith(RefundRecoveryApplication, {
+  storage: "listed",
+  concurrency: TestConcurrency.Real,
+});
 
 describe("#337 AC1: a quorum closed by its deadline", () => {
   beforeEach(resetPanel);
@@ -142,6 +148,7 @@ describe("#337 AC1: a quorum closed by its deadline", () => {
 });
 
 const instances = testWith(RefundRecoveryApplication, {
+  storage: "listed",
   concurrency: TestConcurrency.Real,
   instances: 2,
 });

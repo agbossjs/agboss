@@ -29,7 +29,7 @@ import { JoinDeclinedTripWorkflowStart } from "./fixtures/held-undo.workflow.js"
  * frozen instance, let go after its lease is gone, takes nothing (its fence).
  */
 
-const pair = testWith(ChildUndoRecoveryApplication, { instances: 2 });
+const pair = testWith(ChildUndoRecoveryApplication, { storage: "listed", instances: 2 });
 const GUEST = { guest: "ada" };
 const THREAD = { threadId: "t-1" };
 

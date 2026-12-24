@@ -28,7 +28,7 @@ import { seconds } from "../../src/units/index.js";
 import { settle } from "./fixtures/fence-takeover.js";
 import { ExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
 
-const test = testWith(ExpiryApplication);
+const test = testWith(ExpiryApplication, { storage: "listed" });
 const EXPIRY_FAILED = "pause.expiry-failed";
 
 beforeEach(() => {

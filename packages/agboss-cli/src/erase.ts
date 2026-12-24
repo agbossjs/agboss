@@ -138,7 +138,10 @@ export const handle: CommandHandler = async (context) => {
     );
   const selection = selectionOf(context, subcommand);
   assertConfirmed(context, selection);
-  const app = await openControlApp(context);
+  const app = await openControlApp(context, {
+    // a dry run only reads: a build would sweep, claim queued executions and resume erasures
+    registersBuild: !flagOption(context.values, "dry-run"),
+  });
   try {
     return await run(context, app, selection);
   } finally {

@@ -13,6 +13,7 @@ import {
   targetsOf,
 } from "../../src/targets/component-targets.js";
 import { projectRootOf, resolveTargets } from "../../src/test/targets.js";
+import { fixture as cliFixture } from "../cli/agboss.js";
 import { reportOf } from "../../src/test/vitest-json.js";
 import { freshRoot, removeRoots, STATIC_PROJECT, TSCONFIG, writeFiles } from "../day2-project.js";
 import ts from "typescript";
@@ -424,5 +425,28 @@ describe("AC5: the report of the runner", () => {
     ]);
     expect(report?.totals.failed).toBe(1);
     expect(writeFileSync).toBeDefined();
+  });
+
+  it("AC5: under --fuzz and --chaos a workflow with no test is a target itself; another component without one is still test.missing", () => {
+    const root = cliFixture("cli/prove");
+    const app = (): string => join(root, "pay.application.ts");
+    const resolved = (isProving: boolean, ...names: string[]) =>
+      resolveTargets(root, root, names, app, isProving);
+
+    const got = resolved(true, "pay-workflow", "PayWorkflow", "look-workflow");
+
+    expect(got.filters).toEqual([]);
+    expect(got.untested.map(({ name, className, file }) => [name, className, file])).toEqual([
+      ["pay-workflow", "PayWorkflow", "pay.application.ts"],
+      ["look-workflow", "LookWorkflow", "pay.application.ts"],
+    ]);
+    expect(thrown(() => resolved(false, "pay-workflow"))).toMatchObject({
+      code: "test.missing",
+      message: "PayWorkflow has no test that covers it",
+    });
+    expect(thrown(() => resolved(true, "pay-workflow", "pay-order-action"))).toMatchObject({
+      code: "test.missing",
+      message: "PayOrderAction has no test that covers it",
+    });
   });
 });

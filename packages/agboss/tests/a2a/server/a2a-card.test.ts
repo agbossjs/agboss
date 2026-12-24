@@ -14,8 +14,8 @@ import { DeskA2AExpose, ServedPausesApplication } from "../fixtures/served-pause
 import { OrdersA2AExpose, OrdersApplication } from "../fixtures/task.application.js";
 import { sdkClientOf } from "./sdk-client.js";
 
-const orders = testWith(OrdersApplication);
-const desk = testWith(ServedPausesApplication);
+const orders = testWith(OrdersApplication, { storage: "listed" });
+const desk = testWith(ServedPausesApplication, { storage: "listed" });
 
 beforeEach(resetRecovery);
 

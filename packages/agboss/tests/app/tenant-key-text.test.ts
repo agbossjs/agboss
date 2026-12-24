@@ -28,8 +28,8 @@ import {
 } from "./fixtures/key-echo.application.js";
 
 sqliteFilePerTest();
-const sqlite = testWith(SqliteNoteApplication);
-const echo = testWith(KeyEchoApplication);
+const sqlite = testWith(SqliteNoteApplication, { storage: "listed" });
+const echo = testWith(KeyEchoApplication, { storage: "listed" });
 
 beforeEach(() => {
   resetEchoSeen();

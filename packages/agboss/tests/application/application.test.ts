@@ -30,7 +30,7 @@ import {
   started,
 } from "./fixtures/desks.application.js";
 
-const desks = testWith(DesksApplication);
+const desks = testWith(DesksApplication, { storage: "listed" });
 
 beforeEach(() => {
   started.length = 0;
@@ -87,7 +87,7 @@ describe("#261 AC1: app.execute runs any workflow of the application by its star
     // @ts-expect-error — a @Workflow is not an application (the generated types brand it)
     const compiled = (): unknown => createApp(ChatWorkflow);
     // @ts-expect-error — testWith takes an @Application too
-    const tested = (): unknown => testWith(ChatWorkflow);
+    const tested = (): unknown => testWith(ChatWorkflow, { storage: "listed" });
     const workflow: Class = ChatWorkflow;
 
     await expect(createApp(workflow)).rejects.toThrow(

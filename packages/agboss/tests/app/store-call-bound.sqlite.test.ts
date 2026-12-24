@@ -33,7 +33,7 @@ import { rejectionOf } from "./fixtures/fence-takeover.js";
 import { StoreBoundSqliteApplication } from "../infrastructure/sqlite/fixtures/store-bound-sqlite.application.js";
 
 sqliteFilePerTest();
-const test = testWith(StoreBoundSqliteApplication);
+const test = testWith(StoreBoundSqliteApplication, { storage: "listed" });
 
 beforeEach(() => {
   resetFencedEffect();

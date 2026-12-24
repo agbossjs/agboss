@@ -1,0 +1,6 @@
+defaults:
+  models:
+    maxTokens: 500
+databaseStorages:
+  shop-database-storage:
+    ledgerEntriesTtl: 32400000

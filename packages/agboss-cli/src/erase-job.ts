@@ -55,12 +55,16 @@ export async function handleJob(
         ]),
       },
     );
-  const app = await openControlApp(context);
+  const isRead = subcommand === "status" || dryRun;
+  const app = await openControlApp(context, {
+    // the status and a dry run only read: a build would sweep, claim queued executions and resume erasures, this one too
+    registersBuild: !isRead,
+  });
   try {
     const known = await app.erasureStatus(jobId);
     if (known === undefined)
       throw new CliError("language", "erase.unknown-job", "no erasure request has this id");
-    if (subcommand === "status" || dryRun) {
+    if (isRead) {
       context.say(`request ${jobId}: ${known.status}`);
       return { result: known };
     }

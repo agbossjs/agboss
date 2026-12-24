@@ -4,6 +4,7 @@ import { StoreError, StoreErrorKind } from "../../core/error-families/store-erro
 import { ms, seconds, type Milliseconds } from "../../units/index.js";
 import { keepingAlive, systemClock, waitOf } from "../clock.js";
 import { sqliteCodeOf } from "./sqlite-outcome.js";
+import { unmadeTable } from "./sqlite-read-only-refusals.js";
 
 /**
  * Waiting for another process's SQLite lock (#1317c, money review finding 4). Several instances
@@ -119,4 +120,10 @@ export function whileBusy<TValue>(
     if (!isRetryable(error)) throw error;
     return later(error);
   });
+}
+
+/** What a component's start is told of `error`: the lock it waited `window` for, or the table it may not make in a file opened for reading. */
+export function startupErrorOf(error: unknown, window: number, isReadOnly: boolean): unknown {
+  if (isBusy(error)) return startupLockTimeout(window, error);
+  return isReadOnly ? unmadeTable(error) : error;
 }

@@ -1,20 +1,18 @@
 import { dtoFileStem, sampleOf } from "./openapi-dto.js";
 import { access, importLine, literal, type Sample } from "./openapi-format.js";
 import type { OperationModel } from "./openapi-spec.js";
-import { secretsOf, type AuthModel } from "./openapi-auth.js";
+import type { AuthModel } from "./openapi-auth.js";
+import { secretVariablesOf } from "./openapi-env-keys.js";
 import { effectOf, type ApiNames } from "./openapi-effect.js";
 import { inputTypeOf } from "./openapi-request.js";
 import { render } from "./plan.js";
-import { authHeaders, SECRET, TOKEN, usedBy } from "./openapi-test-auth.js";
+import { authHeaders, SECRET, signatureExpectations, TOKEN, usedBy } from "./openapi-test-auth.js";
 
 const WIDTH = 100;
 
 /** `vi.stubEnv` of each secret, before every test. */
 const stubEnvs = (auth: readonly AuthModel[]): string => {
-  const variables = secretsOf(auth).flatMap((a) => [
-    a.variable,
-    ...(a.oauth === undefined ? [] : [a.oauth.idVariable]),
-  ]);
+  const variables = secretVariablesOf(auth);
   return variables.length === 0
     ? ""
     : [
@@ -90,9 +88,15 @@ function hooksOf(auth: readonly AuthModel[]): Record<"vitest" | "hooks" | "unstu
 /** The expectation of the credential headers the client sent. */
 const headerCheckOf = (auth: readonly AuthModel[]): string => {
   const headers = authHeaders(auth);
-  return headers.length === 0
-    ? ""
-    : `    expect(calls[0]?.init.headers).toMatchObject(${headerObject(headers)});\n`;
+  const checks = signatureExpectations(auth).map(
+    (pattern) =>
+      `    expect(calls[0]?.init.headers).toMatchObject({ authorization: expect.stringMatching(${pattern}) });\n`,
+  );
+  const plain =
+    headers.length === 0
+      ? ""
+      : `    expect(calls[0]?.init.headers).toMatchObject(${headerObject(headers)});\n`;
+  return plain + checks.join("");
 };
 
 const headerObject = (pairs: readonly [string, string][]): string =>

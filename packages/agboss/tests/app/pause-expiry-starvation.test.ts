@@ -21,7 +21,7 @@ import {
   resetExpiry,
 } from "../flow/fixtures/expiry.fixture.js";
 
-const test = testWith(ExpiryApplication);
+const test = testWith(ExpiryApplication, { storage: "listed" });
 /** More than one page of the look (`EXPIRY_PAGE` = 50). */
 const STUCK = 55;
 

@@ -55,7 +55,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const leased = testWith(LeaseApplication);
+const leased = testWith(LeaseApplication, { storage: "listed" });
 
 describe("#928 AC2: a pause resolve from the answer API", () => {
   leased(
@@ -100,7 +100,7 @@ describe("#928 AC2: a pause resolve from the answer API", () => {
   );
 });
 
-const fence = testWith(CancelFenceApplication, { instances: 2 });
+const fence = testWith(CancelFenceApplication, { storage: "listed", instances: 2 });
 
 /** The cancel marks on the tree-fence rows of `app`'s database (#1336), when each was stamped. */
 const cancelMarksOf = (app: Parameters<typeof databaseOf>[0]): readonly number[] =>

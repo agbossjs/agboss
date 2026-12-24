@@ -15,8 +15,11 @@ import { instancesFilePerTest } from "../../../storages/support/instances-file.j
 
 /** Two approvals at once (#267, #346 AC2): two buyers side by side, each purchase a pause. */
 
-const test = testWith(FlowPatternsApplication);
-const realTest = testWith(FlowPatternsApplication, { concurrency: TestConcurrency.Real });
+const test = testWith(FlowPatternsApplication, { storage: "listed" });
+const realTest = testWith(FlowPatternsApplication, {
+  storage: "listed",
+  concurrency: TestConcurrency.Real,
+});
 
 const OWNER = { ownerId: "offsite-organiser" };
 const REQUEST = { text: "Offsite: Lakeside Lodge for $1800, flights TLV → LIS for $2400" };
@@ -124,7 +127,7 @@ describe("two purchases wait for the thread's owner at once", () => {
 });
 
 /** Two instances on one SQLite file (#265): the pause is found and resumed by the other one. */
-const twoInstances = testWith(FlowPatternsApplication, { instances: 2 });
+const twoInstances = testWith(FlowPatternsApplication, { storage: "listed", instances: 2 });
 
 describe("two instances on one file", () => {
   // the two instances share a file; the tests above stay in memory (#1698)

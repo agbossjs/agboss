@@ -3,6 +3,7 @@ import http from "node:http";
 import https from "node:https";
 import { syncBuiltinESMExports } from "node:module";
 import { LiveCallBlockedError } from "./errors.js";
+import { sealProcess } from "./process-seal.js";
 
 /** One test's network rules: the hosts it may reach, where a blocked call is reported. */
 export interface NetworkPolicy {
@@ -13,6 +14,8 @@ export interface NetworkPolicy {
    * call of any test, besides the test's own policy. Its `onBlocked` is never called.
    */
   readonly isShared?: boolean;
+  /** Whether the test's own sockets, processes and worker threads are refused too (`testWith(App, { seal: true })`). */
+  readonly isSealed?: boolean;
 }
 
 const LOOPBACK = ["localhost", "127.0.0.1", "::1", "[::1]"];
@@ -79,6 +82,41 @@ function blocked(host: string, via: string): LiveCallBlockedError | undefined {
     policy.onBlocked(error);
   });
   return error;
+}
+
+/** The refusal of a way out a sealed test does not allow, reported to that test; a test that is not sealed is let go. */
+function sealedOff(attempt: string, host?: string): LiveCallBlockedError | undefined {
+  const own = ownPolicy();
+  if (own !== undefined && own.isSealed !== true) return undefined;
+  const judges = own === undefined ? sharedPolicies() : [own, ...sharedPolicies()];
+  if (host !== undefined && judges.some((policy) => isHostAllowed(policy.allowed, host)))
+    return undefined;
+  const fix =
+    host === undefined ? "" : `; allow it with testWith(…, { allowNetwork: ["${host}"] })`;
+  const error = new LiveCallBlockedError({
+    message: `${attempt} — refused, the test is sealed (seal: true)${fix}`,
+  });
+  // an attempt whose test is unknown is told to every sealed one
+  const told = own === undefined ? [...active.keys()].filter((policy) => policy.isSealed) : [own];
+  for (const policy of told) policy.onBlocked(error);
+  return error;
+}
+
+/** The sealed tests that run, and how the process is opened again once the last of them ends. */
+const sealed = new Map<NetworkPolicy, number>();
+let unseal: (() => void) | undefined;
+
+/** Seals the process for one test; returns how to end that. */
+function sealFor(policy: NetworkPolicy): () => void {
+  if (policy.isSealed !== true) return () => undefined;
+  const release = holdIn(sealed, policy);
+  unseal ??= sealProcess(sealedOff);
+  return () => {
+    release();
+    if (sealed.size > 0) return;
+    unseal?.();
+    unseal = undefined;
+  };
 }
 
 /** The host of `http.request(url | options, …)`. */
@@ -181,9 +219,11 @@ export async function withTestNetwork<TResult>(
   work: () => Promise<TResult>,
 ): Promise<TResult> {
   const release = holdIn(ambient, policy);
+  const open = sealFor(policy);
   try {
     return await withBlockedNetwork(policy, work);
   } finally {
+    open();
     release();
   }
 }
@@ -192,8 +232,10 @@ export async function withTestNetwork<TResult>(
 export const testNetworkPolicy = (
   allowed: readonly string[] | undefined,
   book: { report(failure: Error): Error },
+  isSealed = false,
 ): NetworkPolicy => ({
   allowed: allowed ?? [],
+  isSealed,
   onBlocked: (error) => {
     book.report(error);
   },

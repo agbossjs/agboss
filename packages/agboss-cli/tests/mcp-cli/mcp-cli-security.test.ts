@@ -250,10 +250,59 @@ describe("AC6: the labels of agboss_test tell the truth for every argument", () 
   });
 });
 
+describe("AC6: a read-only server makes no proof of an application: fuzz and chaos run its own code, unmocked", () => {
+  const run = (ran: string[][]) => (argv: readonly string[]) => {
+    ran.push([...argv]);
+    return Promise.resolve(0);
+  };
+
+  it("AC6: --read-only does not offer fuzz or chaos; an open server does", async () => {
+    const offered = async (readOnly: boolean): Promise<string[]> => {
+      const { replies } = await talk([request(1, "tools/list")], { readOnly });
+      const { tools } = replies[0]?.result as {
+        tools: { name: string; inputSchema: { properties: object } }[];
+      };
+      const test = tools.find((one) => one.name === "agboss_test");
+      return Object.keys(test?.inputSchema.properties ?? {}).filter((name) =>
+        ["fuzz", "chaos"].includes(name),
+      );
+    };
+
+    expect(await offered(true)).toEqual([]);
+    expect(await offered(false)).toEqual(["fuzz", "chaos"]);
+  });
+
+  it("AC6: in --read-only a call with fuzz or chaos, whatever its value, is invalid params and runs nothing; an open server runs it", async () => {
+    const refused: string[][] = [];
+    const ran: string[][] = [];
+    const calls = [
+      call(1, "agboss_test", { args: ["pay-workflow"], fuzz: true }),
+      call(2, "agboss_test", { args: ["pay-workflow"], chaos: true }),
+      call(3, "agboss_test", { vcr: "replay", fuzz: true, chaos: true }),
+      call(4, "agboss_test", { chaos: false }),
+    ];
+
+    const readOnly = await talk(calls, { cwd: root, readOnly: true, run: run(refused) });
+    await talk(calls, { cwd: root, run: run(ran) });
+
+    expect(readOnly.replies.map((one) => one.error?.code)).toEqual([
+      -32602, -32602, -32602, -32602,
+    ]);
+    expect(refused).toEqual([]);
+    expect(ran).toHaveLength(4);
+  });
+});
+
 describe("AC6: a read-only server never lets a call decide the cassette mode", () => {
   it("AC6: a call with no vcr runs replay: --vcr=replay, AGBOSS_VCR_MODE=replay and no AGBOSS_VCR_TARGETS", async () => {
     const seen: { argv: string[]; io: CliIo }[] = [];
-    const trusted = { AGBOSS_VCR_MODE: "record", AGBOSS_VCR_TARGETS: "refund-agent", HOME: "/h" };
+    const trusted = {
+      AGBOSS_VCR_MODE: "record",
+      AGBOSS_VCR_TARGETS: "refund-agent",
+      AGBOSS_FUZZ: "1",
+      AGBOSS_CHAOS: "1",
+      HOME: "/h",
+    };
 
     await talk(
       [call(1, "agboss_test", {}), call(2, "agboss_test", { vcr: "replay" })],
@@ -265,12 +314,43 @@ describe("AC6: a read-only server never lets a call decide the cassette mode", (
     expect(seen).toHaveLength(2);
     for (const one of seen) {
       expect(one.argv.filter((word) => word.startsWith("--vcr"))).toEqual(["--vcr=replay"]);
-      expect(one.io.env).toMatchObject({ AGBOSS_VCR_MODE: "replay", HOME: "/h" });
+      // CI: the runner writes no snapshot that is missing
+      expect(one.io.env).toMatchObject({ AGBOSS_VCR_MODE: "replay", HOME: "/h", CI: "1" });
       expect(one.io.env).not.toHaveProperty("AGBOSS_VCR_TARGETS");
       expect(one.io.trustedEnv).not.toHaveProperty("AGBOSS_VCR_TARGETS");
+      // the project's own gated suites: a read-only call switches none on through the server's environment
+      for (const flag of ["AGBOSS_FUZZ", "AGBOSS_CHAOS"]) {
+        expect(one.io.env).not.toHaveProperty(flag);
+        expect(one.io.trustedEnv).not.toHaveProperty(flag);
+      }
     }
     expect(trusted.AGBOSS_VCR_TARGETS).toBe("refund-agent");
   });
+
+  it.each([true, false])(
+    "#1626: a call never sees the control plane the server's environment names, nor its token (readOnly: %s)",
+    async (readOnly) => {
+      const seen: { argv: string[]; io: CliIo }[] = [];
+      const remote = {
+        AGBOSS_REMOTE_URL: "https://control.example",
+        AGBOSS_REMOTE_TOKEN: "operator-token-0123456789-0123456789",
+      };
+
+      await talk(
+        [call(1, "agboss_health", {}), call(2, "agboss_test", {})],
+        { cwd: root, readOnly, run: recordingRun(seen) },
+        [],
+        { ...remote, HOME: "/h" },
+      );
+
+      expect(seen).toHaveLength(2);
+      for (const { io } of seen)
+        for (const name of Object.keys(remote)) {
+          expect(io.env).not.toHaveProperty(name);
+          expect(io.trustedEnv).not.toHaveProperty(name);
+        }
+    },
+  );
 
   it("AC6: a server that is not read-only passes what the call says and sets nothing", async () => {
     const seen: { argv: string[]; io: CliIo }[] = [];
