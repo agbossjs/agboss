@@ -71,6 +71,7 @@ function partsOf(options: Options = {}) {
   // the durable root queue (#1614) holds nothing here: no root waits to be withdrawn
   const rootQueue = {
     withdrawQueuedByThread: vi.fn(() => Promise.resolve([])),
+    findOpenByThread: vi.fn(() => Promise.resolve([])),
     findByTenantIdAndExecutionId: vi.fn(() => Promise.resolve(undefined)),
   };
   const paused = { drop: vi.fn(() => Promise.resolve()) };

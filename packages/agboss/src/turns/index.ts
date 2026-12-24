@@ -54,6 +54,7 @@ export {
   type PauseAnswerEntry,
   type TurnRecords,
   type TurnTree,
+  type ErasedWriteGuard,
 } from "./types.js";
 export {
   NonJsonValueError,
