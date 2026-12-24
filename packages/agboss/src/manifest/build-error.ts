@@ -31,6 +31,10 @@ export class BuildError extends Error {
   }
 }
 
+/** Why a build cannot start, of an error that says so (`BuildError`); `undefined` for any other. */
+export const buildRefusalOf = (error: unknown): string | undefined =>
+  error instanceof BuildError ? error.message : undefined;
+
 /** A start refused: the build is not attested. Lists every difference found, then how to go on. */
 export class BuildNotAttestedError extends BuildError {
   readonly problems: readonly BuildProblem[];
