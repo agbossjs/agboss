@@ -5,12 +5,19 @@ import type { ContractCase } from "./define.js";
 import {
   APPLICATION,
   at,
-  claimAt,
-  claimedAt,
+  claimedNames,
+  claimedNow,
+  claimOf,
+  clockTo,
   declared,
   definitionOf,
+  dueAt,
+  evaluated,
+  FIRE,
+  goingOn,
   KEY,
   recordIn,
+  reservedIn,
 } from "./schedule-data.js";
 
 /** What a tenant's erasure leaves of its schedules (#1615, ADR-0037). */
@@ -22,14 +29,15 @@ const tenant = (tenantId: string): ErasureTarget => ({
 const ERASURE_CASES: readonly ContractCase<ScheduleRepository>[] = [
   {
     name: "a tenant's erasure ends its schedules for good, mid-evaluation included, and no other tenant's",
-    run: async ({ first, second }) => {
+    run: async ({ clock, first, second }) => {
       await first.declare(APPLICATION, [
         definitionOf(),
-        definitionOf({ schedule: "other-schedule", tenantId: "t-2", nextFireAt: at(1) }),
+        definitionOf({ schedule: "other-schedule", tenantId: "t-2", ...dueAt(1) }),
       ]);
-      const { claim } = await claimedAt(first, at(0));
-      await first.reserveFire(claim, { slotAt: at(0), executionId: "e-1" });
       await first.pause(KEY, "asked by Ann");
+      await first.resume(KEY, { catchesUp: true });
+      const { claim } = await claimedNow(first);
+      await first.reserveFire(claim, FIRE);
 
       const done = await second.eraseData(tenant("t-1"));
 
@@ -37,23 +45,67 @@ const ERASURE_CASES: readonly ContractCase<ScheduleRepository>[] = [
       expect(done.cleared).toMatchObject({ agboss_schedules: 1 });
       expect(record).toMatchObject({ isPaused: true });
       expect(record.erasedAt).toBeInstanceOf(Date);
-      expect([record.pauseReason, record.reserved, record.nextFireAt]).toEqual([
-        undefined,
-        undefined,
-        undefined,
-      ]);
-      expect(await first.reserveFire(claim, { slotAt: at(0), executionId: "e-1" })).toEqual({
-        kind: "claim-lost",
-      });
-      expect(
-        await first.commitEvaluation(claim, {
-          nextFireAt: at(1),
-          activeExecutionId: undefined,
-          bufferedSlotAt: undefined,
-        }),
-      ).toBe("claim-lost");
-      const due = await first.claimDue(APPLICATION, claimAt(at(5)));
-      expect(due.map((one) => one.record.schedule)).toEqual(["other-schedule"]);
+      expect([record.pauseReason, record.reserved, record.nextFireAt, record.resumed]).toEqual(
+        Array.from({ length: 4 }),
+      );
+      expect(await first.reserveFire(claim, FIRE)).toEqual({ kind: "claim-lost" });
+      expect(await first.commitEvaluation(claim, goingOn(1))).toBe("claim-lost");
+      await clockTo(clock, 5);
+      expect(await claimedNames(first)).toEqual(["other-schedule"]);
+    },
+  },
+  {
+    name: "a tenant's erasure clears the pause's words, the running execution's id, the buffered and the passed-over slot",
+    run: async ({ clock, first }) => {
+      const passedSlotAt = at(0);
+      const ran = goingOn(1, { activeExecutionId: "e-1", bufferedSlotAt: at(0), passedSlotAt });
+      await evaluated(first, ran);
+      await first.pause(KEY, "asked by Ann");
+
+      await first.eraseData(tenant("t-1"));
+
+      const record = await recordIn(first);
+      expect([record.pauseReason, record.activeExecutionId]).toEqual([undefined, undefined]);
+      expect([record.bufferedSlotAt, record.passedSlotAt]).toEqual([undefined, undefined]);
+      expect(record.erasedAt).toEqual(at(0));
+      await clockTo(clock, 3);
+      await first.eraseData(tenant("t-1"));
+      // the first erasure is the one that is written down
+      expect((await recordIn(first)).erasedAt).toEqual(at(0));
+    },
+  },
+  {
+    name: "a schedule that moved away loses what it reserved for the erased tenant, and goes on for its own",
+    run: async ({ first }) => {
+      await reservedIn(first);
+      await declared(first, { tenantId: "t-2" });
+      const { claim } = await claimedNow(first);
+
+      const done = await first.eraseData(tenant("t-1"));
+
+      expect(done.cleared).toMatchObject({ agboss_schedules: 0 });
+      expect(await first.commitEvaluation(claim, goingOn(1, { givenUp: FIRE }))).toBe("claim-lost");
+      const next = await claimedNow(first);
+      expect(next.record).toMatchObject({ tenantId: "t-2", isPaused: false });
+      expect([next.record.reserved, next.record.erasedAt]).toEqual([undefined, undefined]);
+    },
+  },
+  {
+    name: "what a moved schedule reserved for its first tenant outlives the erasure of the second",
+    run: async ({ first }) => {
+      await reservedIn(first);
+      await declared(first, { tenantId: "t-2" });
+
+      await first.eraseData(tenant("t-2"));
+
+      const { claim, record } = await claimedNow(first);
+      expect(record.reserved).toMatchObject({ ...FIRE, tenantId: "t-1" });
+      const fired = { ...FIRE, firedAt: at(0) };
+      const over = { ...goingOn(0), nextFireAt: undefined, nextSlotAt: undefined };
+      await first.commitEvaluation(claim, { ...over, fired });
+      expect(await claimedNames(first)).toEqual([]);
+      const done = await first.eraseData(tenant("t-1"));
+      expect(done.erased).toMatchObject({ agboss_schedule_fires: 1 });
     },
   },
   {
@@ -63,15 +115,11 @@ const ERASURE_CASES: readonly ContractCase<ScheduleRepository>[] = [
         definitionOf(),
         definitionOf({ schedule: "other-schedule", tenantId: "t-2" }),
       ]);
-      for (const { claim, record } of await first.claimDue(APPLICATION, claimAt(at(0)))) {
-        const fire = { slotAt: at(0), executionId: `e-${record.tenantId}` };
+      for (const { claim, record } of await first.claimDue(APPLICATION, claimOf())) {
+        const fire = { ...FIRE, executionId: `e-${record.tenantId}` };
         await first.reserveFire(claim, fire);
-        const committed = await first.commitEvaluation(claim, {
-          nextFireAt: at(1),
-          activeExecutionId: fire.executionId,
-          bufferedSlotAt: undefined,
-          fired: { ...fire, firedAt: at(0) },
-        });
+        const fired = { ...fire, firedAt: at(0) };
+        const committed = await first.commitEvaluation(claim, goingOn(1, { fired }));
         expect(committed).toBe("committed");
       }
 
@@ -90,14 +138,14 @@ const ERASURE_CASES: readonly ContractCase<ScheduleRepository>[] = [
       await first.eraseData(tenant("t-1"));
 
       expect(await first.pause(KEY)).toBe("erased");
-      expect(await first.resume(KEY, { at: at(5), catchesUp: true })).toBe("erased");
+      expect(await first.resume(KEY, { catchesUp: true })).toBe("erased");
       const outcome = await second.declare(APPLICATION, [
         definitionOf({ cadence: "every 600000 ms" }),
         definitionOf({ schedule: "new-schedule" }),
       ]);
 
       expect([...outcome.refused].sort()).toEqual(["new-schedule", KEY.schedule].sort());
-      expect(await first.claimDue(APPLICATION, claimAt(at(5)))).toEqual([]);
+      expect(await claimedNames(first)).toEqual([]);
       expect((await first.list(APPLICATION)).map(({ schedule }) => schedule)).toEqual([
         KEY.schedule,
       ]);
@@ -114,12 +162,12 @@ const ERASURE_CASES: readonly ContractCase<ScheduleRepository>[] = [
         (await first.declare(APPLICATION, [definitionOf({ tenantId: "t-2" })])).refused,
       ).toEqual([]);
       const moved = await recordIn(first);
-      expect(moved).toMatchObject({ tenantId: "t-2", isPaused: false, nextFireAt: at(0) });
+      expect(moved).toMatchObject({ tenantId: "t-2", isPaused: false, ...dueAt(0) });
       expect(moved.erasedAt).toBeUndefined();
 
       expect((await first.declare(APPLICATION, [definitionOf()])).refused).toEqual([KEY.schedule]);
       expect(await recordIn(first)).toMatchObject({ tenantId: "t-2", isEnabled: false });
-      expect(await first.claimDue(APPLICATION, claimAt(at(5)))).toEqual([]);
+      expect(await claimedNames(first)).toEqual([]);
     },
   },
   {
@@ -133,7 +181,7 @@ const ERASURE_CASES: readonly ContractCase<ScheduleRepository>[] = [
       expect(await first.readmitTenant("t-1")).toBe(false);
 
       expect((await second.declare(APPLICATION, [definitionOf()])).refused).toEqual([]);
-      expect(await recordIn(first)).toMatchObject({ isPaused: false, nextFireAt: at(0) });
+      expect(await recordIn(first)).toMatchObject({ isPaused: false, ...dueAt(0) });
     },
   },
   {
@@ -142,12 +190,12 @@ const ERASURE_CASES: readonly ContractCase<ScheduleRepository>[] = [
       await declared(first);
       await first.eraseData(tenant("t-1"));
       await first.readmitTenant("t-1");
-      expect(await first.claimDue(APPLICATION, claimAt(at(5)))).toEqual([]);
+      expect(await claimedNames(first)).toEqual([]);
 
-      await declared(first, { nextFireAt: at(6) });
+      await declared(first, dueAt(6));
 
       const record = await recordIn(first);
-      expect(record).toMatchObject({ isPaused: false, nextFireAt: at(6) });
+      expect(record).toMatchObject({ isPaused: false, ...dueAt(6) });
       expect(record.erasedAt).toBeUndefined();
     },
   },

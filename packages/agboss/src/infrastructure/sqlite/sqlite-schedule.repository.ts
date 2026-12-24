@@ -1,14 +1,15 @@
 import { Injectable } from "../../components/decorators.js";
-import { Clock, RUNTIME_CLOCK } from "../clock.js";
+import { StoreClock } from "../clock.js";
 import type { DataMap } from "../data-map.js";
 import { ErasureKind, type ErasureTarget, type StoreErasure } from "../execution-erasure.js";
 import { stepOf } from "../in-memory-step.js";
 import { SCHEDULE_DATA_MAP } from "../schedule-data-map.js";
-import { erasedRow, isClaimable, isDueAt } from "../schedule-row.js";
+import { erasedRow, isClaimable, isWaiting } from "../schedule-row.js";
 import {
   claimStep,
   commitStep,
   declareStep,
+  holdStep,
   pauseStep,
   reserveStep,
   resumeStep,
@@ -18,6 +19,7 @@ import {
   ScheduleRepository,
   type ClaimedSchedule,
   type CommitEvaluationOutcome,
+  type HoldReservationOutcome,
   type PauseScheduleOutcome,
   type ReservedFire,
   type ReserveFireOutcome,
@@ -42,17 +44,17 @@ import { scrubbingOn } from "./sqlite-scrub.js";
 /**
  * `ScheduleRepository` on the application's SQLite file (#1615). Every write reads the row and writes what a transition of
  * `schedule-row.ts` makes of it in one `BEGIN IMMEDIATE` transaction, so of two processes on one file one claims a schedule
- * and a claim that was taken over writes nothing. Times are the framework clock's milliseconds. An application has a
+ * and a claim that was taken over writes nothing. Times are the host's milliseconds. An application has a
  * handful of schedules: a look reads them all.
  */
-@Injectable({ deps: [SqliteConnection, RUNTIME_CLOCK] })
+@Injectable({ deps: [SqliteConnection, StoreClock] })
 export class SqliteScheduleRepository extends ScheduleRepository {
   /** What the store keeps of a person (#1470, ADR-0037). */
   static readonly dataMap: DataMap = SCHEDULE_DATA_MAP;
 
   constructor(
     private readonly connection: SqliteConnection,
-    private readonly clock: Clock,
+    private readonly clock: Pick<StoreClock, "now">,
   ) {
     super();
   }
@@ -95,8 +97,10 @@ export class SqliteScheduleRepository extends ScheduleRepository {
     return stepOf(() => {
       const rows = this.#tables().rowsOf(application);
       // most looks find nothing: they never take the file's write lock
-      if (!rows.some((row) => isClaimable(row, options))) return [];
-      return this.connection.transaction(() => claimStep(this.#tables(), application, options));
+      if (!rows.some((row) => isClaimable(row, options, this.clock.now()))) return [];
+      return this.connection.transaction(() =>
+        claimStep(this.#tables(), application, options, this.clock.now()),
+      );
     });
   }
 
@@ -111,12 +115,19 @@ export class SqliteScheduleRepository extends ScheduleRepository {
     return this.#step((tables) => commitStep(tables, claim, evaluation));
   }
 
+  holdReservation(claim: ScheduleClaim): Promise<HoldReservationOutcome> {
+    return this.#step((tables) => holdStep(tables, claim));
+  }
+
   pause(key: ScheduleKey, reason?: string): Promise<PauseScheduleOutcome> {
     return this.#step((tables) => pauseStep(tables, key, reason));
   }
 
-  resume(key: ScheduleKey, resumption: ScheduleResumption): Promise<ResumeScheduleOutcome> {
-    return this.#step((tables) => resumeStep(tables, key, resumption));
+  resume(
+    key: ScheduleKey,
+    { catchesUp }: Pick<ScheduleResumption, "catchesUp">,
+  ): Promise<ResumeScheduleOutcome> {
+    return this.#step((tables) => resumeStep(tables, key, catchesUp, this.clock.now()));
   }
 
   readmitTenant(tenantId: string): Promise<boolean> {
@@ -128,8 +139,9 @@ export class SqliteScheduleRepository extends ScheduleRepository {
     });
   }
 
-  async countDue(application: string, now: Date): Promise<number> {
-    return (await this.list(application)).filter((record) => isDueAt(record, now)).length;
+  async countDue(application: string): Promise<number> {
+    const rows = await this.list(application);
+    return rows.filter((record) => isWaiting(record, this.clock.now())).length;
   }
 
   deleteFiresBefore(application: string, cutoff: Date): Promise<number> {
@@ -152,10 +164,10 @@ export class SqliteScheduleRepository extends ScheduleRepository {
         if (scope.kind !== ErasureKind.Tenant) return done;
         savedErasedTenant(database, scope.tenantId, this.clock.now());
         const rows = database
-          .prepare("SELECT * FROM agboss_schedules WHERE tenant_id = ?")
-          .all(scope.tenantId);
+          .prepare("SELECT * FROM agboss_schedules WHERE tenant_id = ? OR reserved_tenant_id = ?")
+          .all(scope.tenantId, scope.tenantId);
         for (const row of rows) {
-          const next = erasedRow(scheduleRowOf(row), this.clock.now());
+          const next = erasedRow(scheduleRowOf(row), scope.tenantId, this.clock.now());
           if (next !== undefined) savedSchedule(database, next);
         }
         return done;

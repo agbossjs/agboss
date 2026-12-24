@@ -1,16 +1,17 @@
 import { Injectable } from "../components/decorators.js";
-import { Clock, RUNTIME_CLOCK } from "./clock.js";
+import { StoreClock } from "./clock.js";
 import type { DataMap } from "./data-map.js";
 import { ErasureKind, type ErasureTarget, type StoreErasure } from "./execution-erasure.js";
 import { IN_MEMORY_DATABASE, type InMemoryDatabase } from "./in-memory-database.js";
 import { inScopeOf } from "./in-memory-erase.js";
 import { stepOf } from "./in-memory-step.js";
 import { SCHEDULE_DATA_MAP } from "./schedule-data-map.js";
-import { erasedRow, isDueAt } from "./schedule-row.js";
+import { erasedRow, isWaiting } from "./schedule-row.js";
 import {
   claimStep,
   commitStep,
   declareStep,
+  holdStep,
   pauseStep,
   reserveStep,
   resumeStep,
@@ -20,6 +21,7 @@ import {
   ScheduleRepository,
   type ClaimedSchedule,
   type CommitEvaluationOutcome,
+  type HoldReservationOutcome,
   type PauseScheduleOutcome,
   type ReservedFire,
   type ReserveFireOutcome,
@@ -59,9 +61,8 @@ const tablesOf = (database: InMemoryDatabase): ScheduleTables => ({
   save: (row) => {
     database.schedules.set(keyOf(row.record), row);
   },
-  firedExecutionOf: (key, slotAt) =>
-    database.scheduleFires.get(fireKeyOf(key, slotAt))?.executionId,
-  saveFire: ({ application, schedule, tenantId }, { slotAt, executionId }) => {
+  firedAt: (key, slotAt) => database.scheduleFires.get(fireKeyOf(key, slotAt)),
+  saveFire: ({ application, schedule }, tenantId, { slotAt, executionId }) => {
     const key = fireKeyOf({ application, schedule }, slotAt);
     const fire = { application, schedule, slotAt: slotAt.getTime(), tenantId, executionId };
     if (!database.scheduleFires.has(key)) database.scheduleFires.set(key, fire);
@@ -70,7 +71,7 @@ const tablesOf = (database: InMemoryDatabase): ScheduleTables => ({
 });
 
 /** The built-in default: the schedules in this instance's memory (a test's instances share them). */
-@Injectable({ deps: [IN_MEMORY_DATABASE, RUNTIME_CLOCK] })
+@Injectable({ deps: [IN_MEMORY_DATABASE, StoreClock] })
 export class InMemoryScheduleRepository extends ScheduleRepository {
   /** What the store keeps of a person (#1470, ADR-0037). */
   static readonly dataMap: DataMap = SCHEDULE_DATA_MAP;
@@ -79,7 +80,7 @@ export class InMemoryScheduleRepository extends ScheduleRepository {
 
   constructor(
     private readonly database: InMemoryDatabase,
-    private readonly clock: Clock,
+    private readonly clock: Pick<StoreClock, "now">,
   ) {
     super();
     this.#tables = tablesOf(database);
@@ -107,7 +108,7 @@ export class InMemoryScheduleRepository extends ScheduleRepository {
     application: string,
     options: ScheduleClaimOptions,
   ): Promise<readonly ClaimedSchedule[]> {
-    return stepOf(() => claimStep(this.#tables, application, options));
+    return stepOf(() => claimStep(this.#tables, application, options, this.clock.now()));
   }
 
   reserveFire(claim: ScheduleClaim, fire: ReservedFire): Promise<ReserveFireOutcome> {
@@ -121,22 +122,30 @@ export class InMemoryScheduleRepository extends ScheduleRepository {
     return stepOf(() => commitStep(this.#tables, claim, evaluation));
   }
 
+  holdReservation(claim: ScheduleClaim): Promise<HoldReservationOutcome> {
+    return stepOf(() => holdStep(this.#tables, claim));
+  }
+
   pause(key: ScheduleKey, reason?: string): Promise<PauseScheduleOutcome> {
     return stepOf(() => pauseStep(this.#tables, key, reason));
   }
 
-  resume(key: ScheduleKey, resumption: ScheduleResumption): Promise<ResumeScheduleOutcome> {
-    return stepOf(() => resumeStep(this.#tables, key, resumption));
+  resume(
+    key: ScheduleKey,
+    { catchesUp }: Pick<ScheduleResumption, "catchesUp">,
+  ): Promise<ResumeScheduleOutcome> {
+    return stepOf(() => resumeStep(this.#tables, key, catchesUp, this.clock.now()));
   }
 
   readmitTenant(tenantId: string): Promise<boolean> {
     return stepOf(() => this.database.scheduleErasedTenants.delete(tenantId));
   }
 
-  countDue(application: string, now: Date): Promise<number> {
-    return stepOf(
-      () => this.#tables.rowsOf(application).filter(({ record }) => isDueAt(record, now)).length,
-    );
+  countDue(application: string): Promise<number> {
+    return stepOf(() => {
+      const now = this.clock.now();
+      return this.#tables.rowsOf(application).filter(({ record }) => isWaiting(record, now)).length;
+    });
   }
 
   deleteFiresBefore(application: string, cutoff: Date): Promise<number> {
@@ -164,17 +173,16 @@ export class InMemoryScheduleRepository extends ScheduleRepository {
         return { erased, tombstoned: {}, cleared: {}, notSelected: ["agboss_schedules"] };
       if (!this.database.scheduleErasedTenants.has(scope.tenantId))
         this.database.scheduleErasedTenants.set(scope.tenantId, this.clock.now());
-      const rows = [...this.database.schedules.values()].filter(
-        ({ record }) => record.tenantId === scope.tenantId,
-      );
+      const rows = [...this.database.schedules.values()];
       for (const row of rows) {
-        const next = erasedRow(row, this.clock.now());
+        const next = erasedRow(row, scope.tenantId, this.clock.now());
         if (next !== undefined) this.#tables.save(next);
       }
+      const own = rows.filter(({ record }) => record.tenantId === scope.tenantId);
       return {
         erased,
         tombstoned: {},
-        cleared: { agboss_schedules: rows.length },
+        cleared: { agboss_schedules: own.length },
         notSelected: [],
       };
     });

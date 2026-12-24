@@ -13,12 +13,15 @@ import { VirtualClock } from "../../src/testing/clock.js";
 import {
   APPLICATION,
   at,
-  claimAt,
+  claimedNames,
   definitionOf,
+  dueAt,
   KEY,
   recordIn,
 } from "../../src/testing/contracts/schedule-data.js";
 import type { BuildRef } from "../../src/turns/index.js";
+import { minutes } from "../../src/units/index.js";
+import { storeClockOf } from "../helpers/store-clock.js";
 import { recordingLog } from "../helpers/log.js";
 
 const refOf = (buildSequence: number): BuildRef => ({
@@ -30,7 +33,7 @@ const refOf = (buildSequence: number): BuildRef => ({
 /** One store, the workers alive on it, and a sync per build. */
 function world() {
   const clock = new VirtualClock(at(0));
-  const store = new InMemoryScheduleRepository(new InMemoryDatabase(), clock);
+  const store = new InMemoryScheduleRepository(new InMemoryDatabase(), storeClockOf(clock));
   const alive = new Set<number>();
   const { log, entries } = recordingLog();
   const declarations: number[] = [];
@@ -59,7 +62,7 @@ function world() {
   return { clock, store, alive, entries, codes, declarations, workerOf };
 }
 
-const OLD = definitionOf({ cadence: "every 600000 ms", nextFireAt: at(10) });
+const OLD = definitionOf({ cadence: "every 600000 ms", ...dueAt(10) });
 const NEW = definitionOf();
 
 describe("#1615 r3: the schedules of the highest build alive", () => {
@@ -142,6 +145,24 @@ describe("#1615 r3: the schedules of the highest build alive", () => {
     ]);
   });
 
+  it("a slot that had come when a build disabled its schedule is warned of, once", async () => {
+    const { clock, entries, workerOf } = world();
+    await workerOf(1, [NEW]).run();
+    await clock.advance(minutes(2));
+    const next = workerOf(2, [{ ...NEW, isEnabled: false }]);
+
+    await next.run();
+    await next.run();
+
+    expect(entries.map(({ code, message }) => ({ code, message }))).toEqual([
+      {
+        code: "schedule.slot-dropped",
+        message:
+          "nightly-schedule: its slot of 2026-01-05T09:00:00.000Z for tenant t-1 had come and does not fire: build build-2 (sequence 2) disabled the schedule, moved it or changed its policy before the slot was looked at",
+      },
+    ]);
+  });
+
   it("of three builds the highest one left takes over, not the lowest", async () => {
     const { store, alive, workerOf } = world();
     const first = workerOf(1, [OLD]);
@@ -212,11 +233,8 @@ describe("#1615 r3: the schedules of the highest build alive", () => {
     await worker.run();
 
     expect((await recordIn(store)).schedule).toBe(KEY.schedule);
-    expect(
-      await store.claimDue(
-        APPLICATION,
-        claimAt(clock.now(), { build: { buildId: "build-1", buildSequence: 1 } }),
-      ),
-    ).toHaveLength(1);
+    expect(await claimedNames(store, { build: { buildId: "build-1", buildSequence: 1 } })).toEqual([
+      KEY.schedule,
+    ]);
   });
 });

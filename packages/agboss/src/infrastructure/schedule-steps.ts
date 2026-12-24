@@ -1,6 +1,8 @@
 import type {
   ClaimedSchedule,
   CommitEvaluationOutcome,
+  DroppedSlot,
+  HoldReservationOutcome,
   PauseScheduleOutcome,
   ReservedFire,
   ReserveFireOutcome,
@@ -12,30 +14,35 @@ import type {
   ScheduleDefinition,
   ScheduleEvaluation,
   ScheduleKey,
-  ScheduleRecord,
-  ScheduleResumption,
+  ScheduleNext,
 } from "./schedule-store-types.js";
+import { declaredRow, removedRow, type DeclaredRow } from "./schedule-declared-row.js";
+import { takenFrom, type Declarer } from "./schedule-ownership.js";
 import {
   byDueTime,
   claimedRow,
-  declaredRow,
   evaluatedRow,
+  heldRow,
   isClaimable,
   openReservation,
   pausedRow,
-  removedRow,
   reservedRow,
   resumedRow,
   settlesReservation,
-  takenFrom,
-  type Declarer,
+  tenantOfFire,
   type ScheduleRow,
 } from "./schedule-row.js";
 
 /**
  * The operations of the two built-in schedule stores (#1615), each run whole inside the store's one atomic step: the rows
- * are read, `schedule-row.ts` says what becomes of them, and they are written back.
+ * are read, `schedule-row.ts` and `schedule-declared-row.ts` say what becomes of them, and they are written back.
  */
+
+/** A slot that fired, as the ledger keeps it. */
+export interface FiredSlot {
+  readonly tenantId: string;
+  readonly executionId: string;
+}
 
 /** The rows of a store, as a step reads and writes them. */
 export interface ScheduleTables {
@@ -43,12 +50,32 @@ export interface ScheduleTables {
   rowsOf(application: string): readonly ScheduleRow[];
   rowAt(key: ScheduleKey): ScheduleRow | undefined;
   save(row: ScheduleRow): void;
-  /** The execution the ledger names for a slot. */
-  firedExecutionOf(key: ScheduleKey, slotAt: Date): string | undefined;
-  /** Writes a fire in the ledger; the first of a slot stays. */
-  saveFire(record: ScheduleRecord, fired: NonNullable<ScheduleEvaluation["fired"]>): void;
+  /** What the ledger says of a slot. */
+  firedAt(key: ScheduleKey, slotAt: Date): FiredSlot | undefined;
+  /** Writes a tenant's fire in the ledger; the first of a slot stays. */
+  saveFire(
+    key: ScheduleKey,
+    tenantId: string,
+    fired: NonNullable<ScheduleEvaluation["fired"]>,
+  ): void;
   /** Whether the tenant was erased and not readmitted since. */
   isErasedTenant(tenantId: string): boolean;
+}
+
+type Instants = Readonly<Record<string, Date | undefined>>;
+
+const instantsOf = ({ nextFireAt, nextSlotAt, search }: ScheduleNext): Instants => ({
+  nextFireAt,
+  nextSlotAt,
+  "search.slotAt": search?.slotAt,
+  "search.until": search?.until,
+});
+
+/** Refuses an instant that is none: written, it would make the schedule due at no time, and no comparison would show it. */
+function assertInstants(schedule: string, instants: Instants): void {
+  for (const [name, at] of Object.entries(instants))
+    if (at !== undefined && Number.isNaN(at.getTime()))
+      throw new TypeError(`schedule ${schedule}: ${name} is an invalid Date, nothing was written`);
 }
 
 /** One declared schedule; whether it was refused, for its tenant was erased: what is there of another tenant's is stopped. */
@@ -57,7 +84,7 @@ function declaredOne(
   declarer: Declarer,
   stored: ScheduleRow | undefined,
   definition: ScheduleDefinition,
-): { readonly next: ScheduleRow | undefined; readonly isRefused: boolean } {
+): { readonly next: DeclaredRow | undefined; readonly isRefused: boolean } {
   if (!tables.isErasedTenant(definition.tenantId))
     return { next: declaredRow(declarer, stored, definition), isRefused: false };
   const isLeft = stored !== undefined && stored.record.tenantId !== definition.tenantId;
@@ -70,16 +97,19 @@ export function declareStep(
   declarer: Declarer,
   definitions: readonly ScheduleDefinition[],
 ): ScheduleDeclareOutcome {
+  for (const definition of definitions) assertInstants(definition.schedule, instantsOf(definition));
   const takenOver: { schedule: string; from: ScheduleBuild }[] = [];
   const refused: string[] = [];
+  const dropped: DroppedSlot[] = [];
   const stored = new Map(
     tables.rowsOf(declarer.application).map((row) => [row.record.schedule, row]),
   );
-  const write = (row: ScheduleRow | undefined, next: ScheduleRow | undefined): void => {
+  const write = (row: ScheduleRow | undefined, next: DeclaredRow | undefined): void => {
     if (next === undefined) return;
-    tables.save(next);
+    tables.save(next.row);
+    dropped.push(...next.dropped);
     const from = row === undefined ? undefined : takenFrom(row, declarer);
-    if (from !== undefined) takenOver.push({ schedule: next.record.schedule, from });
+    if (from !== undefined) takenOver.push({ schedule: next.row.record.schedule, from });
   };
   for (const definition of definitions) {
     const row = stored.get(definition.schedule);
@@ -89,25 +119,27 @@ export function declareStep(
     write(row, next);
   }
   for (const row of stored.values()) write(row, removedRow(row, declarer));
-  return { takenOver, refused };
+  return { takenOver, refused, dropped };
 }
 
-/** `ScheduleRepository.claimDue`. */
+/** `ScheduleRepository.claimDue`, at the store's `now`. */
 export const claimStep = (
   tables: ScheduleTables,
   application: string,
   options: ScheduleClaimOptions,
+  now: Date,
 ): readonly ClaimedSchedule[] =>
   tables
     .rowsOf(application)
-    .filter((row) => isClaimable(row, options))
-    .sort(byDueTime)
+    .filter((row) => isClaimable(row, options, now))
+    .sort(byDueTime(now))
     .slice(0, options.limit)
     .map((row) => {
-      const claimed = claimedRow(row, options);
+      const claimed = claimedRow(row, options, now);
       tables.save(claimed);
       const { schedule } = row.record;
-      return { record: row.record, claim: { application, schedule, token: claimed.token } };
+      const claim = { application, schedule, token: claimed.token };
+      return { record: row.record, claim, claimedAt: now };
     });
 
 /** The claim's row while the claim holds it. */
@@ -122,10 +154,14 @@ export function reserveStep(
   claim: ScheduleClaim,
   fire: ReservedFire,
 ): ReserveFireOutcome {
+  assertInstants(claim.schedule, { "fire.slotAt": fire.slotAt });
   const row = heldBy(tables, claim);
   if (row === undefined) return { kind: "claim-lost" };
-  const executionId = tables.firedExecutionOf(claim, fire.slotAt);
-  if (executionId !== undefined) return { kind: "already-fired", executionId };
+  const fired = tables.firedAt(claim, fire.slotAt);
+  if (fired !== undefined) {
+    const isOwn = fired.tenantId === row.record.tenantId;
+    return { kind: "already-fired", executionId: isOwn ? fired.executionId : undefined };
+  }
   const reserved = openReservation(row, fire);
   if (reserved !== undefined) return { kind: "reservation-open", reserved };
   const next = reservedRow(row, fire);
@@ -140,12 +176,27 @@ export function commitStep(
   claim: ScheduleClaim,
   evaluation: ScheduleEvaluation,
 ): CommitEvaluationOutcome {
+  const { lastSlotAt, passedSlotAt, bufferedSlotAt, fired } = evaluation;
+  assertInstants(claim.schedule, {
+    ...{ ...instantsOf(evaluation), lastSlotAt, passedSlotAt, bufferedSlotAt },
+    ...{ "fired.slotAt": fired?.slotAt, "fired.firedAt": fired?.firedAt },
+  });
   const row = heldBy(tables, claim);
   if (row === undefined) return "claim-lost";
   if (!settlesReservation(row, evaluation)) return "reservation-open";
-  if (evaluation.fired !== undefined) tables.saveFire(row.record, evaluation.fired);
+  if (fired !== undefined) tables.saveFire(claim, tenantOfFire(row, fired), fired);
   tables.save(evaluatedRow(row, evaluation));
   return "committed";
+}
+
+/** `ScheduleRepository.holdReservation`. */
+export function holdStep(tables: ScheduleTables, claim: ScheduleClaim): HoldReservationOutcome {
+  const row = heldBy(tables, claim);
+  if (row === undefined) return "claim-lost";
+  const next = heldRow(row);
+  if (next === undefined) return "nothing-to-hold";
+  tables.save(next);
+  return "held";
 }
 
 /** `ScheduleRepository.pause`. */
@@ -161,16 +212,17 @@ export function pauseStep(
   return "updated";
 }
 
-/** `ScheduleRepository.resume`. */
+/** `ScheduleRepository.resume`, at the store's `now`. */
 export function resumeStep(
   tables: ScheduleTables,
   key: ScheduleKey,
-  resumption: ScheduleResumption,
+  catchesUp: boolean,
+  now: Date,
 ): ResumeScheduleOutcome {
   const row = tables.rowAt(key);
   if (row === undefined) return "unknown";
   if (row.record.erasedAt !== undefined) return "erased";
   if (!row.record.isPaused) return "not-paused";
-  tables.save(resumedRow(row, resumption));
+  tables.save(resumedRow(row, now, catchesUp));
   return "updated";
 }
