@@ -1058,7 +1058,7 @@ changes nothing an erasure finds, so it asks **every store an erasure reaches** 
 ```ts
 import type { ProbedTree, TreeDataProbe } from "@agboss/core/stores";
 
-// ProbedTree = { tenantId, rootExecutionId, executionIds, threadId? }
+// ProbedTree = { tenantId, rootExecutionId, executionIds, threadId?, isUnused? }
 export class MyFileStore implements TreeDataProbe {
   holdsDataOf(tree: ProbedTree): Promise<boolean> {
     return Promise.resolve(tree.executionIds.includes("kept-by-my-store"));
@@ -1158,9 +1158,18 @@ last fence row while any store holds its data. When in doubt answer `true`: a wr
   `raiseFrameworkHold` (`ExecutionError.Erased`) write no fence row for a collected tree.
 - **An id nothing ran under is closed.** `app.enqueue` claims an id before the queue says whether its business key is new, so a
   redelivered webhook leaves one. The framework then calls `closeUnusedExecutionId`: in one transaction, and only when the id
-  has no lease row and no `ended_token`, set `ended_token = 0` (it is never taken) and `lease_ended_at = now` on its fence row
+  has no lease row and no `ended_token`, set `ended_token = -1` (it is never taken) and `lease_ended_at = now` on its fence row
   (the GC removes it past the horizon, asking the stores as ever). Without the method that row stays for good, one per
-  redelivery. The id row stays either way: about 200 bytes on SQLite, against 360 for a fence row.
+  redelivery. The id row stays either way: about 200 bytes on SQLite, against 360 for a fence row. When the GC asks about such
+  a tree its question carries `isUnused: true`. Only the `-1` says so — never a token of 0, which a store may use for a lease
+  row it seeded, and never a missing token: a queued run that another application accepted and has not taken yet has none.
+- **Only its own trees.** Two applications may share a lease store and not their records or files. A tree with no record here may
+  be alive there, and data no store here holds may be in a store of the other. So an application's sweep ends and collects only a
+  tree whose build identity (`BuildStore.executionBuild`) it finds in **its own** records under its own name, or one that is
+  `isUnused`; it leaves every other row, and `onTtlSweep` counts them (`notOurs`). The build identity goes **last**
+  (`forgetExecutionBuilds`, after the fence row): it is the proof. A sweep that dies in between leaves it behind, and later looks
+  find it with `BuildStore.unrecordedBuilds` — the application's build identities whose root has no record, in pages by tenant and
+  root — and forget those whose tree `treeGoneOf` calls `collected`. The method is optional: without it such a row stays.
 - **The lease sweep needs an index too.** A tree kept for good (`Ttl.Forever`) stays a candidate of
   `deleteEndedTreeMetadataBefore` at every look: read them in the order of the lease's end by an index of exactly the ended
   leases (SQLite: `execution_leases_ended` on `expires_at, tenant_id, root_execution_id`, partial), read `isOver` between

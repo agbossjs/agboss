@@ -486,6 +486,80 @@ describe("#1689 re-review: four lease stores the published contract let through 
     );
   });
 
+  it("one that reads the tree's executions before a claim it then lets write", async () => {
+    // the ids as they were when the row was read: the ones claimed before the mark are missing in the question
+    const idsBeforeLock = (store: InMemoryExecutionLeaseRepository) => {
+      const real = store.deleteCollectableFencesBefore.bind(store);
+      return overriding(
+        store,
+        "deleteCollectableFencesBefore",
+        (...[cutoff, limit, holds, isOver]: Collection) =>
+          new Promise((resolve) => setImmediate(resolve)).then(() =>
+            real(
+              cutoff,
+              limit,
+              (trees) =>
+                holds(
+                  trees.map((tree) => ({
+                    ...tree,
+                    executionIds: tree.executionIds.filter((id) => !id.endsWith("/late")),
+                  })),
+                ),
+              isOver,
+            ),
+          ),
+      );
+    };
+
+    expect(await failedCases(CASES, () => instancesOf(make, idsBeforeLock))).toEqual([
+      expect.stringContaining("a child claimed while its tree is collected"),
+    ]);
+  });
+
+  it("one whose claim writes the fence row again behind the removal", async () => {
+    const rewriting = (store: InMemoryExecutionLeaseRepository, database: InMemoryDatabase) => {
+      const real = store.claimExecutionId.bind(store);
+      return overriding(
+        store,
+        "claimExecutionId",
+        async (...[claim]: Parameters<typeof store.claimExecutionId>) => {
+          const isNew = await real(claim);
+          const { tenantId, rootExecutionId, ownerId, threadId } = claim;
+          const key = treeKeyOf(tenantId, rootExecutionId ?? claim.executionId);
+          if (ownerId !== undefined && !database.treeFences.has(key))
+            database.treeFences.set(key, { ownerId, threadId });
+          return isNew;
+        },
+      );
+    };
+
+    expect(await failedCases(CASES, () => instancesOf(make, rewriting))).toContainEqual(
+      expect.stringContaining("a claim with the tree's keys while its fence row is removed"),
+    );
+  });
+
+  it("one that never says that nothing ran under a closed id, and one that says it of every tree that never had a lease", async () => {
+    const saying = (isUnused: boolean | undefined) => (store: InMemoryExecutionLeaseRepository) => {
+      const real = store.deleteCollectableFencesBefore.bind(store);
+      return overriding(
+        store,
+        "deleteCollectableFencesBefore",
+        (...[cutoff, limit, holds, isOver]: Collection) =>
+          real(
+            cutoff,
+            limit,
+            (trees) => holds(trees.map((tree) => ({ ...tree, isUnused }))),
+            isOver,
+          ),
+      );
+    };
+
+    expect(await failedCases(CASES, () => instancesOf(make, saying(undefined)))).toEqual([
+      expect.stringContaining("closeUnusedExecutionId"),
+    ]);
+    expect(await failedCases(CASES, () => instancesOf(make, saying(true)))).not.toEqual([]);
+  });
+
   it("the real store passes them", async () => {
     expect(await failedCases(CASES, () => instancesOf(make, (store) => store))).toEqual([]);
   });

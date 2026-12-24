@@ -299,3 +299,49 @@ it("#1689 R1: a retention look that hangs in a store holds up no recovery and no
   free(0);
   await stopping;
 });
+
+describe.each([
+  ["in-memory", inMemoryProbeTarget],
+  ["SQLite", sqliteErasureTarget],
+])("#1689 the pages of a look, %s", (_name, target) => {
+  it("every page is a full one, so a held row at the head of the next page ends no look: all but the held go, by ten listings at most", () =>
+    inWorld(target(), async (world) => {
+      const roots = await candidates(world, 600);
+      const held = new Set([roots[0], roots[100]]);
+      const listings: number[] = [];
+      const listed = {
+        ...NOTHING,
+        holdsDataOfEach: (trees: readonly ProbedTree[]) => {
+          listings.push(trees.length);
+          return Promise.resolve(trees.map(({ rootExecutionId }) => held.has(rootExecutionId)));
+        },
+      };
+      const { remove, batch } = expiryOver(world.world.stores.leases, { listed });
+      if (remove === undefined) throw new Error("the GC runs");
+
+      const look = await drained({ remove, batch }, world.clock.now(), { endsAt: 1, now: () => 0 });
+
+      expect(look).toEqual({ removed: 598, isCutShort: false });
+      expect(listings).toEqual([100, 100, 100, 100, 100, 100]);
+    }));
+});
+
+describe("#1689 a look the budget stopped", () => {
+  const stoppedAfter = (asks: number) => {
+    let now = 0;
+    return { budget: { endsAt: asks, now: () => (now += 1) } };
+  };
+
+  it("is reported as cut short, also when the removal gave back less than a batch; one that read a budget still open is caught up", async () => {
+    const remove = (_cutoff: Date, isOver?: () => boolean) => {
+      isOver?.();
+      return Promise.resolve(1);
+    };
+
+    const stopped = await drained({ remove, batch: 100 }, new Date(0), stoppedAfter(1).budget);
+    const open = await drained({ remove, batch: 100 }, new Date(0), stoppedAfter(9).budget);
+
+    expect(stopped).toEqual({ removed: 1, isCutShort: true });
+    expect(open).toEqual({ removed: 1, isCutShort: false });
+  });
+});
