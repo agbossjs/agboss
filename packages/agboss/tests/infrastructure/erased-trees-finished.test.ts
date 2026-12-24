@@ -96,7 +96,9 @@ describe.each([
       }
 
       expect(await rootQueue.deleteExpiredBefore(LONG_AGO)).toBe(2 * count);
-      expect(await executionStreams.deleteExpired(LONG_AGO, () => false)).toBe(count);
+      expect(await executionStreams.deleteExpired(LONG_AGO, () => Promise.resolve(false))).toBe(
+        count,
+      );
       expect(warned).toEqual([
         warningOf(`${String(2 * count)} rows of root_execution_queue`),
         warningOf(`${String(count)} streams of execution_stream_heads`),
@@ -104,7 +106,7 @@ describe.each([
 
       // nothing left, nothing said
       expect(await rootQueue.deleteExpiredBefore(LONG_AGO)).toBe(0);
-      expect(await executionStreams.deleteExpired(LONG_AGO, () => false)).toBe(0);
+      expect(await executionStreams.deleteExpired(LONG_AGO, () => Promise.resolve(false))).toBe(0);
       expect(warned).toHaveLength(2);
     });
   });
@@ -124,7 +126,7 @@ describe("the readers of a stream the sweep erases", () => {
       await leases.markErased(tree);
       wake.mockClear();
 
-      await executionStreams.deleteExpired(LONG_AGO, () => false);
+      await executionStreams.deleteExpired(LONG_AGO, () => Promise.resolve(false));
 
       expect(wake).toHaveBeenCalledTimes(1);
       await watch.close();

@@ -50,7 +50,7 @@ async function finished(
   of: "rows" | "streams",
   table: string,
 ): Promise<number> {
-  if (count > 0) await scrubbingOn(() => connection)?.();
+  if (count > 0) await scrubbingOn(() => connection)();
   erasureFinished(count, of, table);
   return count;
 }

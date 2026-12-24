@@ -61,12 +61,10 @@ export function scopeKeysOf(
   return { roots: [...roots], threads: [...threads], executions: [...new Set(executions)] };
 }
 
-/** A row that names no owner, or the empty one: only such a row is an owner's by its thread, as the SQLite stores select. */
-const namesNoOwner = ({ ownerId }: RowKeys): boolean => ownerId === undefined || ownerId === "";
-
 /**
  * `row` is in the scope when its tenant is, and — below a tenant — one of its keys is the scope's or a tree's of it. A row that
- * names another owner is never an owner's by its thread: two owners' rows may lie in one.
+ * names another owner is never an owner's by its thread: two owners' rows may lie in one. One that names no owner, or the empty
+ * one, is, as the SQLite stores select.
  */
 export function inScopeOf(database: InMemoryDatabase, scope: ErasureScope): InScope {
   const { roots, threads } = reachedBy(database, scope);
@@ -78,7 +76,7 @@ export function inScopeOf(database: InMemoryDatabase, scope: ErasureScope): InSc
       return (
         row.ownerId === scope.ownerId ||
         isTreeOf ||
-        (namesNoOwner(row) && [...threads].some((one) => one === row.threadId))
+        ([undefined, ""].includes(row.ownerId) && [...threads].some((one) => one === row.threadId))
       );
     return row.threadId === scope.threadId || isTreeOf;
   };

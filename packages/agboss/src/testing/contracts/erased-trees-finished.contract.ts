@@ -32,7 +32,7 @@ function storeOf<TKey extends FinishedCase["needs"]>(
   key: TKey,
 ): NonNullable<ErasureStores[TKey]> {
   const store = world.world.stores[key];
-  if (store === undefined || store === null) throw new Error(`the world has no ${key}`);
+  if (store === undefined) throw new Error(`the world has no ${key}`);
   return store;
 }
 
@@ -107,7 +107,7 @@ const CASES: readonly FinishedCase[] = [
       await markErased(world, "s-gone");
       const kept = await rowsWith(world, KEPT_TEXT);
       expect(await rowsWith(world, GONE_TEXT)).toBeGreaterThan(0);
-      const nobodyEnded = () => false;
+      const nobodyEnded = () => Promise.resolve(false);
 
       expect(await streams.deleteExpired(LONG_AGO, nobodyEnded), "one stream is counted").toBe(1);
 
