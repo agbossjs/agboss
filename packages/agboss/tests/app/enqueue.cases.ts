@@ -8,6 +8,7 @@ import { ExecutionLeaseRepository } from "../../src/infrastructure/execution-lea
 import { ExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
 import { RootExecutionQueueRepository } from "../../src/infrastructure/root-execution-queue.repository.js";
 import { openedQueuedPayload } from "../../src/app/root-queue-payload.js";
+import { withReservedExecutionId } from "../../src/app/tree-control.js";
 import type { WorkflowFixtures } from "../../src/testing/index.js";
 import type { Class } from "../../src/components/injection.js";
 import type { FileDto } from "../../src/dto/standard/file.js";
@@ -240,6 +241,51 @@ export function enqueueCases(test: TestAPI<WorkflowFixtures>, variant: EnqueueVa
     const queued = await enqueue(app, variant, bundleOf("big", 70));
 
     expect(EnqueueFiles.saved).toEqual([queued.executionId]);
+  });
+
+  test("#1689: redelivered webhooks leave one fence row, the first root's: the ids claimed for the replayed and the refused ones are collected", async ({
+    app,
+  }) => {
+    const call = { idempotencyKey: "webhook:7", ownerId: "owner-7" };
+    const first = await enqueue(app, variant, bundleOf("same"), call);
+    const leases = app.resolve(ExecutionLeaseRepository);
+    for (let delivery = 2; delivery <= 5; delivery += 1)
+      expect((await enqueue(app, variant, bundleOf("same"), call)).deduplicated).toBe(true);
+    await expect(enqueue(app, variant, bundleOf("other"), call)).rejects.toBeInstanceOf(
+      IdempotencyError.KeyConflict,
+    );
+    const located = async () =>
+      (
+        await leases.treesOfScope(
+          { kind: ErasureKind.Owner, tenantId: "default", ownerId: "owner-7" },
+          { limit: 100 },
+        )
+      ).items.map(({ rootExecutionId }) => rootExecutionId);
+    expect(await located()).toHaveLength(6);
+
+    // the horizon went by: the stores hold nothing of any tree here, so only what counts as ended decides
+    await leases.deleteCollectableFencesBefore?.(new Date(8.64e15), 100, (trees) =>
+      Promise.resolve(trees.map(() => false)),
+    );
+
+    expect(await located()).toEqual([first.executionId]);
+  });
+
+  test("#1689: the id a transport reserved for its task stays the task's when its enqueue is a replay: its fence row is not closed", async ({
+    app,
+  }) => {
+    const call = { idempotencyKey: "webhook:8", ownerId: "owner-8" };
+    const first = await enqueue(app, variant, bundleOf("same"), call);
+    const reserved = withReservedExecutionId({ ...call }, "task-8");
+
+    const again = await enqueue(app, variant, bundleOf("same"), reserved);
+
+    expect(again.executionId).toBe(first.executionId);
+    const leases = app.resolve(ExecutionLeaseRepository);
+    const gone = await leases.deleteCollectableFencesBefore?.(new Date(8.64e15), 100, (trees) =>
+      Promise.resolve(trees.map(() => false)),
+    );
+    expect(gone).toEqual([]);
   });
 
   test("AC2: an idempotencyKey replay answers the first root with deduplicated: true and queues nothing", async ({

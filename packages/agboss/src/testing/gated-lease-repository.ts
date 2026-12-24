@@ -28,6 +28,7 @@ import {
 } from "../infrastructure/execution-lease.repository.js";
 import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
 import type { Milliseconds } from "../units/index.js";
+import type { ClaimedExecution } from "../infrastructure/tree-gone.js";
 import type { LeaseGate } from "./leases.js";
 
 /** The instance's lease store behind its gate: every call waits while the instance is frozen. */
@@ -224,6 +225,9 @@ export class GatedExecutionLeaseRepository extends ExecutionLeaseRepository {
     await this.gate.passed();
     return this.repository.markErased(tree);
   }
+
+  override readonly closeUnusedExecutionId = async (execution: ClaimedExecution): Promise<void> =>
+    this.repository.closeUnusedExecutionId?.(execution);
 
   readonly treeGoneOf: ExecutionLeaseRepository["treeGoneOf"] = (execution) =>
     this.repository.treeGoneOf(execution);

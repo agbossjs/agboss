@@ -31,7 +31,7 @@ import {
   savedJobState,
   unfinishedJobs,
 } from "./sqlite-erasure.js";
-import type { TreeGone } from "../tree-gone.js";
+import type { ClaimedExecution, TreeGone } from "../tree-gone.js";
 import { markedErased, scopedTrees, treeGoneIn } from "./sqlite-erasure-trees.js";
 
 /**
@@ -148,10 +148,18 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
     );
   }
 
-  treeGoneOf(execution: {
-    readonly tenantId: string;
-    readonly executionId: string;
-  }): Promise<TreeGone | undefined> {
+  /** An id nothing ran under (#1689, `sqlite-unused-id.ts`): served again after the await, like every statement behind one. */
+  override async closeUnusedExecutionId(execution: ClaimedExecution): Promise<void> {
+    const { closedUnused } = await lazyLoad(import("./sqlite-unused-id.js"));
+    const now = this.clock.now().getTime();
+    await this.connection.serve(() => {
+      this.connection.transaction(() => {
+        closedUnused(this.connection.database, execution, now);
+      });
+    });
+  }
+
+  treeGoneOf(execution: ClaimedExecution): Promise<TreeGone | undefined> {
     return this.connection.serve(() => treeGoneIn(this.connection.database, execution));
   }
 

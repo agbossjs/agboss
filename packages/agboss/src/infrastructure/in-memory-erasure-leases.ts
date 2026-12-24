@@ -1,4 +1,4 @@
-import type { TreeGone } from "./tree-gone.js";
+import type { ClaimedExecution, TreeGone } from "./tree-gone.js";
 import type { Milliseconds } from "../units/index.js";
 import { compareText } from "./in-memory-erase.js";
 import { ErasureStatus, isUnfinishedErasure } from "./execution-erasure.js";
@@ -22,6 +22,7 @@ import type { IsSweepOver } from "./expiry.js";
 import type { HoldsDataOfEach } from "./tree-data-probe.js";
 import { InMemoryHoldLeases } from "./in-memory-hold-leases.js";
 import {
+  closedInMemoryUnused,
   cancelledInMemoryErasure,
   isInMemoryFenceCollected,
   markedInMemoryErased,
@@ -131,10 +132,12 @@ export abstract class InMemoryErasureLeases extends InMemoryHoldLeases {
     return Promise.resolve(markedInMemoryErased(this.database, tree, this.clock.now().getTime()));
   }
 
-  treeGoneOf(execution: {
-    readonly tenantId: string;
-    readonly executionId: string;
-  }): Promise<TreeGone | undefined> {
+  override closeUnusedExecutionId(execution: ClaimedExecution): Promise<void> {
+    closedInMemoryUnused(this.database, execution, this.clock.now().getTime());
+    return Promise.resolve();
+  }
+
+  treeGoneOf(execution: ClaimedExecution): Promise<TreeGone | undefined> {
     return Promise.resolve(inMemoryTreeGone(this.database, execution));
   }
 }

@@ -1080,6 +1080,9 @@ last fence row while any store holds its data. When in doubt answer `true`: a wr
   `holdsDataOfEach(trees): Promise<readonly boolean[]>`, one answer per tree in their order, and reads once for the whole
   page (the core's local-disk store). It reads after the call, never from something it read before: the trees are marked by
   then. It is asked last, about the trees no other store holds; an answer that is missing counts as holding.
+- **What is left of a swept thread is no data.** A record store that keeps a tombstone for a thread with an owner, so that
+  nobody else claims its id, answers `false` for it: an erasure finds the tombstone by its own owner and thread keys, and
+  counting it would keep one fence row for every owned thread there ever was.
 - **Pauses are asked before the records**, and erased before them: the retention writes a closed pause's answer to the
   record store and then removes the pause, so in this order one of the two is always seen holding it. A store of your own
   that moves data between two stores needs the same: write there first, remove here second, and be asked here first.
@@ -1153,6 +1156,11 @@ last fence row while any store holds its data. When in doubt answer `true`: a wr
   lease the sweep removed, so no token is handed out again. A cluster mirror (`syncClusterLease`) refuses such a key the
   same way (`ClusterLeaseSyncOutcome.Retired`), and `claimExecutionId` (a child under a collected root: no new id) and
   `raiseFrameworkHold` (`ExecutionError.Erased`) write no fence row for a collected tree.
+- **An id nothing ran under is closed.** `app.enqueue` claims an id before the queue says whether its business key is new, so a
+  redelivered webhook leaves one. The framework then calls `closeUnusedExecutionId`: in one transaction, and only when the id
+  has no lease row and no `ended_token`, set `ended_token = 0` (it is never taken) and `lease_ended_at = now` on its fence row
+  (the GC removes it past the horizon, asking the stores as ever). Without the method that row stays for good, one per
+  redelivery. The id row stays either way: about 200 bytes on SQLite, against 360 for a fence row.
 - **The lease sweep needs an index too.** A tree kept for good (`Ttl.Forever`) stays a candidate of
   `deleteEndedTreeMetadataBefore` at every look: read them in the order of the lease's end by an index of exactly the ended
   leases (SQLite: `execution_leases_ended` on `expires_at, tenant_id, root_execution_id`, partial), read `isOver` between

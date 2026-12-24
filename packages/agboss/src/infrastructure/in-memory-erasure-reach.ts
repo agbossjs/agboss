@@ -1,4 +1,4 @@
-import { TreeGone } from "./tree-gone.js";
+import { TreeGone, type ClaimedExecution } from "./tree-gone.js";
 import { ActorKeyMismatchError } from "../core/erasure-errors.js";
 import { treeKeyOf, type ExecutionLeaseRow, type InMemoryDatabase } from "./in-memory-database.js";
 import {
@@ -220,3 +220,20 @@ export const isInMemoryTakeRefused = (
     ? isInMemoryLeaseEnded(database, lease)
     : stored.isRetired === true ||
       (!stored.released && stored.lease.expiresAt.getTime() > now.getTime());
+
+/**
+ * A claimed id no execution ran under is closed (#1689, `closeUnusedExecutionId`): token 0 is its last, so it is never taken,
+ * and its fence row counts as ended now. A key with a lease row, or whose lease the sweep removed, stays as it is.
+ */
+export function closedInMemoryUnused(
+  database: InMemoryDatabase,
+  { tenantId, executionId }: ClaimedExecution,
+  now: number,
+): void {
+  const root = { tenantId, rootExecutionId: executionId };
+  const key = treeKeyOf(tenantId, executionId);
+  if (database.executionLeases.has(key) || isInMemoryLeaseEnded(database, root)) return;
+  if (!markedInMemoryLeaseEnded(database, root, 0)) return;
+  const fence = database.treeFences.get(key);
+  if (fence !== undefined) database.treeFences.set(key, { ...fence, leaseEndedAt: now });
+}
