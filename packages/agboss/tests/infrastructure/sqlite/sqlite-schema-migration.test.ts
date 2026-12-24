@@ -14,7 +14,10 @@ import {
   MIGRATED_FROM,
   stampOf,
 } from "../../../src/infrastructure/sqlite/sqlite-schema-version.js";
-import { PENDING_FROM, SENT_KEY } from "../../../src/infrastructure/sqlite/sqlite-outbound-call-schema.js";
+import {
+  PENDING_FROM,
+  SENT_KEY,
+} from "../../../src/infrastructure/sqlite/sqlite-outbound-call-schema.js";
 import { connectionTo, temporarySqlitePath } from "../contracts/store-kinds.js";
 
 const TREE = { tenantId: "default", rootExecutionId: "root-1" } as const;
@@ -157,5 +160,23 @@ describe("#1843: a 0.1.3 file gains the indexes a call is settled and watched by
         `SELECT COUNT(*) FROM outbound_calls WHERE status = 'pending' AND erased = 0 AND ${PENDING_FROM} < 'x'`,
       ),
     ).toContain("outbound_calls_pending_from");
+  });
+
+  it("a call whose record is no JSON stops neither the opening nor a write of its row", () => {
+    const path = releasedFile(109);
+    const old = openSqliteDatabase(path);
+    old.exec("DROP INDEX outbound_calls_by_sent_key; DROP INDEX outbound_calls_pending_from;");
+    old.exec(
+      "INSERT INTO outbound_calls (scope_key, idempotency_key, name, tenant_id, root_execution_id, status, record) VALUES ('s', 'i', 'charge', 'default', 'root-1', 'pending', 'no json')",
+    );
+    old.close();
+
+    const { database } = connectionTo(path);
+    database.exec("UPDATE outbound_calls SET record = 'nor this'");
+
+    expect(versionOf(path)).toBe(SQLITE_SCHEMA_VERSION);
+    expect(database.prepare("SELECT record FROM outbound_calls").all()).toEqual([
+      { record: "nor this" },
+    ]);
   });
 });

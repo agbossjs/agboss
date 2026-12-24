@@ -89,9 +89,13 @@ export const actorTriggerOf = (table: ActorTable, when = ""): string => {
 END;`;
 };
 
+/** Who settled the call of a row; `NULL` for nobody, and in a record that is no JSON. */
+const settledBy = (row: "OLD" | "NEW"): string =>
+  `CASE WHEN json_valid(${row}.record) THEN json_extract(${row}.record, '$.settlement.actor') END`;
+
 /** A call that loses its settlement's actor, sent again or erased, is a row that names nobody: its index rows go in that write. */
 const UNSETTLED_TRIGGER = `CREATE TRIGGER IF NOT EXISTS ${ACTOR_INDEX_TABLE}_outbound_calls_unsettled AFTER UPDATE OF record ON outbound_calls
-WHEN json_extract(OLD.record, '$.settlement.actor') IS NOT NULL AND json_extract(NEW.record, '$.settlement.actor') IS NULL BEGIN
+WHEN ${settledBy("OLD")} IS NOT NULL AND ${settledBy("NEW")} IS NULL BEGIN
   DELETE FROM ${ACTOR_INDEX_TABLE} WHERE tenant_id = OLD.tenant_id AND store = 'outbound_calls' AND ref = json_array(OLD.seq);
 END;`;
 

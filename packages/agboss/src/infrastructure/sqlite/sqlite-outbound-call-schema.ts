@@ -23,11 +23,14 @@ CREATE TABLE IF NOT EXISTS outbound_calls (
   owner_id TEXT, thread_id TEXT, erased INTEGER NOT NULL DEFAULT 0,
   seq INTEGER PRIMARY KEY AUTOINCREMENT);`;
 
+/** A field of the record; `NULL` in one that is no JSON: such a row never stops an index, a write or the file's opening. */
+const fieldOf = (name: string): string =>
+  `CASE WHEN json_valid(record) THEN json_extract(record, '$.${name}') END`;
+
 /** The key the call was sent with: its index and what reads by it share one text. */
-export const SENT_KEY = "json_extract(record, '$.idempotencyKey')";
+export const SENT_KEY = `(${fieldOf("idempotencyKey")})`;
 /** When the current attempt started; one written without that time: when it was recorded. */
-export const PENDING_FROM =
-  "COALESCE(json_extract(record, '$.attemptStartedAt'), json_extract(record, '$.recordedAt'))";
+export const PENDING_FROM = `COALESCE(${fieldOf("attemptStartedAt")}, ${fieldOf("recordedAt")})`;
 
 const INDEXES = `
 CREATE UNIQUE INDEX IF NOT EXISTS outbound_calls_by_step
