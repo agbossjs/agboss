@@ -1185,7 +1185,7 @@ last fence row while any store holds its data. When in doubt answer `true`: a wr
   a held tree is asked about again only a horizon later, so an object store is not listed per execution at every tick.
 - The "holds" verdicts are kept for at most one ask's page (`FENCE_ROWS_PER_ASK`), the oldest dropped first: a dropped
   verdict is only asked again.
-- A SQLite file a build with this GC opened is stamped `110`; a 0.1.3 build refuses it (`StoreError.SchemaTooNew`), so no
+- A SQLite file a build with this GC opened is stamped `111`; a 0.1.3 build refuses it (`StoreError.SchemaTooNew`), so no
   older instance ignores a collected tree's last token. `agboss db status` shows the step `tree-ends-fence-gc`
   (stop-required): stop the older instances first.
 - Assumptions: `TREE_CLOCK_SKEW_MARGIN` (one lease, 30 s) bounds how far an instance's clock runs from the store's — the
