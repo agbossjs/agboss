@@ -12,7 +12,7 @@ import { applicationContainerOf, clockOf, resolveInfrastructure } from "./applic
 import { instanceAppOf } from "./compose-app.js";
 import { dryRunHostOf } from "./dry-run-host.js";
 import { closeOnStopSignals } from "./stop-signals.js";
-import { sourcesOf } from "./instance-sources.js";
+import { oldLeasesLapsed, sourcesOf } from "./instance-sources.js";
 import { applicationOf, type AssembledApplication } from "./assemble.js";
 import { productionOptionsOf } from "./app-options.js";
 import type { InstanceSeams } from "./instance-seams.js";
@@ -28,9 +28,8 @@ import type { ApplicationClass } from "./types.js";
 import { instancePiiOf } from "./instance-pii.js";
 import { applicationIdempotencyKeysOf } from "./idempotency-key.js";
 import type * as InstanceSteps from "./instance-steps.js";
-import { lazyLoad, StoreClock, type Clock } from "../infrastructure/clock.js";
+import { lazyLoad, type Clock } from "../infrastructure/clock.js";
 import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
-import type * as LeaseWait from "../infrastructure/sqlite/sqlite-lease-wait.js";
 import type * as StartWorkflows from "./start-workflows.js";
 import { surfaceOf } from "./instance-workers.js";
 import { buildOf } from "./instance-build.js";
@@ -131,14 +130,6 @@ const createdIn =
     options.container?.onCreate?.(instance);
   };
 
-/** Waits for an older build's leases in the SQLite file to lapse (ADR-0044): loaded for an application on SQLite only. */
-const sqliteLeasesLapsed = async (
-  ...args: Parameters<typeof LeaseWait.sqliteLeasesLapsed>
-): Promise<void> =>
-  (await lazyLoad(import("../infrastructure/sqlite/sqlite-lease-wait.js"))).sqliteLeasesLapsed(
-    ...args,
-  );
-
 /** The application's container: one per instance, over the sources of its contexts and the seams. */
 async function sharedOf(
   assembled: AssembledApplication,
@@ -159,12 +150,7 @@ async function sharedOf(
     ...{ database, instances, quiet, storeClock, businessClock: seams.businessClock },
     ...{ outboundMasking: assembled.outboundMasking },
   };
-  // before the container opens the file: the open is synchronous and cannot wait
-  if (own.storage?.database?.kind === "sqlite")
-    await sqliteLeasesLapsed(own.storage.database, {
-      clock,
-      storeClock: storeClock ?? new StoreClock(undefined, clock),
-    });
+  await oldLeasesLapsed(own);
   const shared = applicationContainerOf(own, { ...options.container, onCreate });
   // #1620: a dry run of this instance is answered by overlays of its stores, over the same clock and ids
   const { bounds } = shared;
