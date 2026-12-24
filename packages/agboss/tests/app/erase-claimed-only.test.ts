@@ -122,7 +122,8 @@ describe.each(applications)("#1471: a tree with a claimed id and no thread (%s)"
 
       await expect(start(app, options)).rejects.toBeInstanceOf(ExecutionError.Erased);
 
-      expect(threads).toHaveLength(1);
+      // its late write is refused in the store: no thread comes back after the report
+      expect(threads).toEqual([]);
       expect(seen.payments).toHaveLength(0);
     });
 });

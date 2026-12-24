@@ -10,6 +10,7 @@ import {
   type Subject,
 } from "./erasure-data.js";
 import { REFUSED_RECORD_WRITERS, type RefusedWriter } from "./erasure-late-records.js";
+import { REFUSED_TREE_WRITERS } from "./erasure-late-marked.js";
 import { REFUSED_RUN_WRITERS } from "./erasure-late-runs.js";
 import { plantAll } from "./erasure-plant.js";
 import { queuedRoot } from "./queued-root.js";
@@ -156,6 +157,6 @@ const raceCase = (target: ErasureContractTarget, writer: RacedWriter): ErasureCa
 
 /** The cases of the writes an erased tree refuses, for `target`. */
 export const erasureRefusedCases = (target: ErasureContractTarget): readonly ErasureCase[] => [
-  ...REFUSED_WRITERS.map((writer) => refusedCase(target, writer)),
+  ...[...REFUSED_WRITERS, ...REFUSED_TREE_WRITERS].map((writer) => refusedCase(target, writer)),
   ...[...REFUSED_WRITERS.map(racedWriter), RACED_ENQUEUE].map((writer) => raceCase(target, writer)),
 ];

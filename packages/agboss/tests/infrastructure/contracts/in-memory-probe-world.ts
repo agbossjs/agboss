@@ -1,4 +1,5 @@
-/** #1689: the core's in-memory stores as one world of the tree data probe contract (no raw rows: the probe reads none). */
+/** #1689, #1471: the core's in-memory stores as one world of the tree data probe and the erasure contracts. */
+import { inspect } from "node:util";
 import { randomIdGenerator } from "../../../src/infrastructure/clock.js";
 import { InMemoryCheckpointSaver } from "../../../src/infrastructure/contracts.js";
 import { InMemoryChildExecutionQueueRepository } from "../../../src/infrastructure/child-execution-queue.repository.js";
@@ -16,7 +17,38 @@ import { InMemoryOutboundCallRepository } from "../../../src/infrastructure/in-m
 import { InMemoryPausedExecutionRepository } from "../../../src/infrastructure/in-memory-paused-execution.repository.js";
 import { InMemoryRootExecutionQueueRepository } from "../../../src/infrastructure/in-memory-root-execution-queue.repository.js";
 import { InMemoryMeshRequestRepository } from "../../../src/infrastructure/mesh-request.repository.js";
-import type { ErasureContractTarget } from "../../../src/testing/contracts/index.js";
+import type { ErasureContractTarget, RawRow } from "../../../src/testing/contracts/index.js";
+import type { TurnStore } from "../../../src/turns/index.js";
+
+const WHOLE = { depth: Infinity, maxArrayLength: Infinity, maxStringLength: Infinity } as const;
+const textOf = (value: unknown): string =>
+  value instanceof Uint8Array ? Buffer.from(value).toString("utf8") : inspect(value, WHOLE);
+
+/** Every row the instance keeps: each map of its database, and the tables of its Turn store. */
+export function inMemoryRowsOf(
+  database: InMemoryDatabase,
+  records: InMemoryExecutionRecordRepository,
+): readonly RawRow[] {
+  const rows: RawRow[] = [];
+  for (const [collection, kept] of Object.entries(database) as [string, unknown][])
+    if (kept instanceof Map)
+      for (const [key, value] of kept as Map<unknown, unknown>)
+        rows.push({ collection, cells: { key: textOf(key), value: textOf(value) } });
+  const turns = Reflect.get(records, "store") as TurnStore;
+  turns.onDatabase?.((file) => {
+    for (const { name } of file
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+      .all())
+      for (const row of file.prepare(`SELECT * FROM "${String(name)}"`).all())
+        rows.push({
+          collection: String(name),
+          cells: Object.fromEntries(
+            Object.entries(row).map(([column, value]) => [column, textOf(value)]),
+          ),
+        });
+  });
+  return rows;
+}
 
 /** Every in-memory store of one instance over one database: what an application with no storage gets. */
 export const inMemoryProbeTarget = (): ErasureContractTarget => ({
@@ -24,10 +56,11 @@ export const inMemoryProbeTarget = (): ErasureContractTarget => ({
   world: ({ clock, storeClock, application }) => {
     const database = new InMemoryDatabase();
     const leases = new InMemoryExecutionLeaseRepository(storeClock, application, database);
+    const records = new InMemoryExecutionRecordRepository(clock, randomIdGenerator, database);
     return {
       stores: {
         leases,
-        records: new InMemoryExecutionRecordRepository(clock, randomIdGenerator, database),
+        records,
         pausedExecutions: new InMemoryPausedExecutionRepository(database),
         executionTrees: new InMemoryExecutionTreeRepository(database),
         checkpointer: new InMemoryCheckpointSaver(database),
@@ -42,8 +75,7 @@ export const inMemoryProbeTarget = (): ErasureContractTarget => ({
         fencedEffects: new InMemoryFencedEffectRepository(storeClock, database, leases),
         outboundCalls: new InMemoryOutboundCallRepository(storeClock, database, leases),
       },
-      // the probe contract reads no raw rows
-      rawRows: () => Promise.resolve([]),
+      rawRows: () => Promise.resolve(inMemoryRowsOf(database, records)),
     };
   },
 });
