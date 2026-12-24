@@ -58,7 +58,11 @@ function sqliteStack(): Stack {
       storeClockOf(clock),
       applicationOn(path),
     ),
-    queue: new SqliteRootExecutionQueueRepository(connection, storeClockOf(clock), applicationOn(path)),
+    queue: new SqliteRootExecutionQueueRepository(
+      connection,
+      storeClockOf(clock),
+      applicationOn(path),
+    ),
   };
 }
 

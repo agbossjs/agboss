@@ -50,7 +50,9 @@ export const refusedBy = async (
   Children: ChildrenClass = InMemoryChildExecutionQueueRepository,
 ): Promise<{ queue: string[]; children: string[]; shared: string[] }> => ({
   queue: await failedOf(
-    inMemoryTarget(({ storeClock, application, database }) => new Roots(storeClock, application, database)),
+    inMemoryTarget(
+      ({ storeClock, application, database }) => new Roots(storeClock, application, database),
+    ),
     ROOT_FAIRNESS_GROUPS.flatMap((group) => group.cases),
   ),
   children: await failedOf(
