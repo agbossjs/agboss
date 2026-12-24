@@ -31,6 +31,12 @@ const MEANING: Readonly<Record<FailureAttribution, string>> = {
 };
 const UNATTRIBUTED = "unattributed";
 
+/** The rows of the attribution table, in order. */
+const KINDS: readonly (FailureAttribution | typeof UNATTRIBUTED)[] = [
+  ...Object.values(FailureAttribution),
+  UNATTRIBUTED,
+];
+
 const modeOf = (input: GateSummaryInput): string =>
   input.asData
     ? " (Trusted Base Verification)"
@@ -55,7 +61,7 @@ const failedOf = (input: GateSummaryInput): readonly GateFailedCaseVerdict[] =>
 /** How many failed cases each attribution holds, and how many a draft intent may cover. */
 function attributionTable(failed: readonly GateFailedCaseVerdict[]): string | undefined {
   if (failed.length === 0) return undefined;
-  const rows = [...Object.values(FailureAttribution), UNATTRIBUTED].flatMap((kind) => {
+  const rows = KINDS.flatMap((kind) => {
     const count = failed.filter((one) => (one.attribution ?? UNATTRIBUTED) === kind).length;
     const meaning =
       kind === UNATTRIBUTED ? "no attribution (a project that signs nothing)" : MEANING[kind];
