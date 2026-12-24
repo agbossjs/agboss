@@ -761,6 +761,12 @@ export interface CompensationEntry {
     readonly heldBy?: string;
     readonly input: ScopeRecords;
     readonly key: string;
+    readonly launchedBy?: readonly {
+        readonly executionId: string;
+        readonly nodeId: string;
+        readonly visitNumber: number;
+        readonly itemIndex?: number;
+    }[];
     readonly launchId?: string;
     readonly sequence: number;
     // (undocumented)
