@@ -10,13 +10,24 @@ import {
 import type { Milliseconds } from "../../src/units/index.js";
 import { swept, type ActorBackend } from "./erase-actor.fixture.js";
 
+/** What a test drives: the backend, its clock, an instance's surface over it, a request and a look of the sweep. */
+interface ErasureWorld {
+  readonly backend: ActorBackend;
+  readonly clock: ActorBackend["clock"];
+  readonly surfaceOf: (over?: Partial<EraseSurface>) => EraseSurface;
+  /** The request as an instance that runs no jobs opens it: only the sweep ever runs it. */
+  readonly opened: (options: EraseOptions) => Promise<string>;
+  /** One look of the sweep, and what the request's status says after it. */
+  readonly look: (jobId: string) => Promise<readonly unknown[]>;
+}
+
 /** Live trees whose undo is over once the clock is at `end`, on one clock for the runner and the store's leases. */
 export async function erasureWorld(
   make: () => ActorBackend,
   parts: { readonly ids: readonly string[]; readonly end?: Milliseconds } & Partial<
     Pick<ExecutionControl, "cancelExecution">
   >,
-) {
+): Promise<ErasureWorld> {
   const backend = make();
   const { clock } = backend;
   for (const id of parts.ids)

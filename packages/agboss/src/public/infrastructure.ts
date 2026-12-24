@@ -64,11 +64,7 @@ export {
   type TreeKeys,
 } from "../infrastructure/execution-erasure.js";
 export { ActorKeyring, type ActorKeyRoots } from "../infrastructure/actor-keys.js";
-// whether a store still holds an ended tree's data: what the GC of fence rows asks (#1689)
-export type { HoldsDataOfEach, ProbedTree } from "../infrastructure/tree-data-probe.js";
-export type { TreeDataProbe } from "../infrastructure/tree-data-probe.js";
-export { TreeGone, type ClaimedExecution } from "../infrastructure/tree-gone.js";
-export type { IsSweepOver } from "../infrastructure/expiry.js";
+export * from "./ended-trees.js";
 // the framework's hold on a tree (#1458)
 export {
   heldCursorOf,

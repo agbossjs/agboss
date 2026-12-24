@@ -1,4 +1,5 @@
 import type { CliCode } from "./cli-codes.js";
+import { ERASE_CONFLICTS } from "./cli-codes-erase.js";
 import type { CliErrorKind } from "./errors.js";
 
 const of = (
@@ -95,34 +96,7 @@ export const OTHER_CODES: readonly CliCode[] = [
     ["eval.surface-changed", "a protected surface changed under a signature in progress"],
     ["holds.change-failed", "some held executions could not be changed: their holds stand"],
     ["steer.refused", "the thread takes no directive now (see details.cause): nothing written"],
-    [
-      "erase.cannot-cancel",
-      "an erasure past phase 1 (erasing or completed) is not called off: erased_at is irreversible",
-    ],
-    [
-      "erase.blocked-by-open-pauses",
-      "an actor is the one assignee of open pauses: nothing was changed",
-      "reassign those pauses, or pass --reassign-open-pauses-to <assignee>",
-    ],
-    [
-      "erase.blocked-by-undo",
-      "an erasure waits: an execution has not drained its undo, nothing was erased and the block stays",
-    ],
-    [
-      "erase.trees-failed",
-      "some executions of an erasure could not be cancelled, read or marked (details.jobId, details.executionIds): the request is not finished and its block stays",
-      "cure what they fail on and run the same command again; --abandon-undo goes past a cancel or a read that fails, never past a mark",
-    ],
-    [
-      "erase.running",
-      "another instance runs this erasure request",
-      "check it with agboss erase status <job-id>",
-    ],
-    [
-      "erase.completed-with-residue",
-      "an erasure completed, but the write-ahead log of a store file could not be truncated: another connection holds it",
-      "close the other connections and run PRAGMA wal_checkpoint(TRUNCATE) on the file",
-    ],
+    ...ERASE_CONFLICTS,
     [
       "scaffold.conflict",
       "a file the command would write already exists",
