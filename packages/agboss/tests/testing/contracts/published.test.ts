@@ -118,6 +118,8 @@ describe("#481 AC1: the published entry", () => {
         // #1689: every store's tree-data probe and the GC of fence rows built on it
         "treeDataProbeContract",
         "threadPruningContract",
+        // #786: what of a store set needs a live worker, a contract of its own beside storeConformance
+        "wakeDemandContract",
         "effectKeyForTesting",
         "channelTransportContract",
         "FakeTransportApp",
