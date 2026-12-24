@@ -12,8 +12,8 @@ import { requeueIfStillClaimed } from "./look-pacing.js";
  * child, and tells `onEnded` once — when the child's pass ended (answered, failed or paused), the claim
  * found nothing (its tenant may be at its cap, #1616), or the lease was another worker's (the row is queued again). It sweeps nothing
  * and claims nothing else: a fork that dies mid-step leaves its child `Running`, and a live worker takes the lease over once it is free.
- * A child this one waits for is told of by this process alone, so when that child's worker died the fork puts it back in the queue
- * (#1616), for a worker or a supervisor to run: without it a tree of isolated children would wait for ever.
+ * A child this one waits for is told of by this process alone, so when that child's worker died the fork puts it back in the queue,
+ * for a worker or a supervisor to run: without it a tree of isolated children would wait for ever.
  */
 
 /** The child a fork runs, and what it tells when it is done. */
