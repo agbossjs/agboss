@@ -6,7 +6,6 @@ import type {
   HoldReservationOutcome,
   PauseScheduleOutcome,
   FireToReserve,
-  ReservedFire,
   ReservedRoot,
   ReserveFireOutcome,
   ResumeScheduleOutcome,

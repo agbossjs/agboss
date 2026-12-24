@@ -181,6 +181,30 @@ describe.each(STORE_KINDS)("#1615: a deployment meets a fire (%s)", (kind) => {
     },
   );
 
+  it.each(["before enqueue", "after enqueue"] as const)(
+    "slots of a cadence this build cannot read are told once, though the instance that found them dies %s",
+    async (moment) => {
+      const { world, former } = await deployment(kind, {}, {});
+      const { application: _application, isPaused: _isPaused, ...row } = await world.row();
+      const unread = { ...row, cadence: "every new moon" };
+      await world.stores.schedules.declare(APPLICATION, [unread], V1);
+      await world.clock.advance(minutes(8));
+      await former.declares();
+      former.holds(moment);
+      await former.looks();
+
+      await world.clock.advance(CLAIM_OVER);
+      const second = world.instance({ build: V1, meta: {} }, "second");
+      await second.looks();
+      await second.looks();
+      await world.worksOff();
+
+      expect(world.started.map(({ slotAt }) => slotAt)).toEqual([slot("09:05")]);
+      const told = world.entries.filter(({ message }) => message.includes("every new moon"));
+      expect(told.map(({ code }) => code)).toEqual(["schedule.slots-skipped"]);
+    },
+  );
+
   it("14: a reserved slot the new cadence does not have is cancelled and told; one it has fires under its id", async () => {
     for (const [every, starts, skipped] of [
       [10, [], { dropped: 1 }],

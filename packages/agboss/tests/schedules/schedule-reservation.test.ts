@@ -15,6 +15,7 @@ import { SqliteExecutionLeaseRepository } from "../../src/infrastructure/sqlite/
 import { SqliteScheduleRepository } from "../../src/infrastructure/sqlite/sqlite-schedule.repository.js";
 import { testWith, type TestApp } from "../../src/testing/index.js";
 import { days, minutes, seconds, type Milliseconds } from "../../src/units/index.js";
+import { LogLevel } from "../../src/infrastructure/logger.js";
 import { logged, RecordingLogger, resetLogged } from "../helpers/log.js";
 import {
   EVERY_FIVE,
@@ -127,7 +128,7 @@ for (const on of ["memory", "sqlite"] as const)
         await pass(clock, minutes(1));
 
         // the stalled one gave its enqueue up, and left the slot to its claim's end
-        const errors = logged.filter(({ level }) => level === "error");
+        const errors = logged.filter(({ level }) => level === LogLevel.Error);
         expect(errors.map(({ code }) => code)).toEqual(["schedule.evaluation-failed"]);
         const given = commits.mock.calls.findIndex(([, { givenUp }]) => givenUp !== undefined);
         expect(commits.mock.calls[given]?.[1].givenUp?.executionId).toBe(frozen.id);

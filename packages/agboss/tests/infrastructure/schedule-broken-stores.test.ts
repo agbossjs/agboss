@@ -15,6 +15,7 @@ import { scheduleGiveUpCases } from "../../src/testing/contracts/schedule-give-u
 import { schedulePauseCases } from "../../src/testing/contracts/schedule-pause.cases.js";
 import { scheduleRetimeCases } from "../../src/testing/contracts/schedule-retime.cases.js";
 import { scheduleSettleCases } from "../../src/testing/contracts/schedule-settle.cases.js";
+import { scheduleSinceCases } from "../../src/testing/contracts/schedule-since.cases.js";
 import { scheduleSkippedCases } from "../../src/testing/contracts/schedule-skipped.cases.js";
 import { scheduleTakeoverCases } from "../../src/testing/contracts/schedule-takeover.cases.js";
 import {
@@ -27,6 +28,7 @@ const CASES = [
   ...[...scheduleDeclareCases(), ...scheduleRetimeCases(), ...scheduleClaimCases()],
   ...[...scheduleFireCases(), ...scheduleSettleCases(), ...scheduleTakeoverCases()],
   ...[...schedulePauseCases(), ...scheduleErasureCases(), ...scheduleGiveUpCases()],
+  ...scheduleSinceCases(),
   ...scheduleSkippedCases(),
 ];
 

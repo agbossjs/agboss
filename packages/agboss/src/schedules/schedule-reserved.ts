@@ -56,8 +56,6 @@ export async function settledReservation(
   reserved: OpenReservation,
 ): Promise<void> {
   const { record, claimedAt } = claimed;
-  const { slotAt, executionId } = reserved;
-  const at = slotAt.getTime();
   const options = record.isEnabled ? evaluation?.plan.options : undefined;
   const plan = await planPastReserved(record, reserved, options, claimedAt.getTime());
   if (reserved.isGivenUp) {
@@ -73,7 +71,20 @@ export async function settledReservation(
     await parts.store.holdReservation(claimed.claim);
     return;
   }
-  const isBufferedCatchUp = record.bufferedSlotAt?.getTime() === at;
+  await firedOrGivenUp(parts, claimed, evaluation, plan, reserved);
+}
+
+/** Nothing of the reserved slot is in the queue: the schedule fires it while it may, else it is given up. */
+async function firedOrGivenUp(
+  parts: ScheduleFiringParts,
+  claimed: ClaimedSchedule,
+  evaluation: Evaluation | undefined,
+  plan: SchedulePlan,
+  reserved: OpenReservation,
+): Promise<void> {
+  const { slotAt, executionId } = reserved;
+  const at = slotAt.getTime();
+  const isBufferedCatchUp = claimed.record.bufferedSlotAt?.getTime() === at;
   const firing = firingOf(evaluation, reserved);
   const late =
     firing === undefined

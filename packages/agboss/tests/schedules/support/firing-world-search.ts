@@ -89,15 +89,19 @@ export class WorldTrial {
 
   async #steps(): Promise<void> {
     const drawn = this.draws.pick(100);
-    if (drawn < 30) await this.#timePasses();
+    if (drawn >= 95) await this.#deploymentComes();
+    else if (drawn < 30) await this.#timePasses();
     else if (drawn < 62) await this.#looks();
     else if (drawn < 74) await this.#works();
     else if (drawn < 82) await this.#endsAndIsSwept();
     else if (drawn < 88) await this.#letsGo();
     else if (drawn < 92) await this.#pausesOrResumes();
     else if (drawn < 94) await this.#sweeps();
-    else if (drawn < 95) await this.#runIsOverBeforeItIsWrittenDown();
-    else if (this.kind === "changing") await this.#changes();
+    else await this.#runIsOverBeforeItIsWrittenDown();
+  }
+
+  async #deploymentComes(): Promise<void> {
+    if (this.kind === "changing") await this.#changes();
     else if (this.kind === "retimed") await this.#retimes();
   }
 
@@ -299,6 +303,17 @@ export class WorldTrial {
   async #judged(): Promise<void> {
     const row = await this.world.row();
     const slots = this.world.started.map(({ slotAt }) => slotAt);
+    this.#startedRightly(slots);
+    if (row.reserved !== undefined) this.problems.push("a reservation is still open");
+    if (row.bufferedSlotAt !== undefined) this.problems.push("a slot is still buffered");
+    if (this.kind !== "changing") this.#counted(slots.length, this.#slots.dueUntil(row));
+    const tenantId = (this.#meta.tenant as { tenantId?: string } | undefined)?.tenantId;
+    const isAlive = this.#meta.enabled !== false && (tenantId ?? "default") !== this.#erased;
+    if (isAlive) this.#isAlive(slots);
+  }
+
+  /** No slot started twice, and no execution that was given up; none cancelled that was written down. */
+  #startedRightly(slots: readonly number[]): void {
     for (const slot of new Set(slots.filter((one, index) => slots.indexOf(one) !== index)))
       this.problems.push(`the slot ${new Date(slot).toISOString()} was started twice`);
     for (const id of this.world.wronglyCancelled)
@@ -306,12 +321,6 @@ export class WorldTrial {
     for (const { executionId } of this.world.started)
       if (this.world.givenUp.has(executionId))
         this.problems.push(`${executionId} was started although it had been given up`);
-    if (row.reserved !== undefined) this.problems.push("a reservation is still open");
-    if (row.bufferedSlotAt !== undefined) this.problems.push("a slot is still buffered");
-    if (this.kind !== "changing") this.#counted(slots.length, this.#slots.dueUntil(row));
-    const tenantId = (this.#meta.tenant as { tenantId?: string } | undefined)?.tenantId;
-    const isAlive = this.#meta.enabled !== false && (tenantId ?? "default") !== this.#erased;
-    if (isAlive) this.#isAlive(slots);
   }
 
   /** Every slot up to the last looked at started an execution or was told, once. */

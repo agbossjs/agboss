@@ -14,7 +14,7 @@ export interface FormerSlots {
   /** The last of them. */
   readonly last: number;
   /** How many of them, by `upTo`, start nothing because they are no slot of the schedule any more, or are not the latest. */
-  told(upTo: number): number;
+  readonly told: (upTo: number) => number;
   readonly uncounted: UncountedSlots | undefined;
   /** What the schedule is looked at with: the kept slot, then the new cadence's. */
   readonly options: NextDueOptions;
@@ -63,25 +63,36 @@ export function ownSlotsOf(
   return { ...options, slots: slotsFrom(options.slots, kept, since) };
 }
 
+/** The slot a row that is due at `now` names, when no slot of its present cadence was looked at yet. */
+function firstNamed(
+  { cadenceSince, nextSlotAt, search, nextFireAt, lastSlotAt }: ScheduleRecord,
+  now: number,
+): { readonly since: number; readonly named: number } | undefined {
+  const named = nextSlotAt ?? search?.slotAt;
+  if (cadenceSince === undefined || named === undefined || named <= cadenceSince) return undefined;
+  const isDue = nextFireAt !== undefined && nextFireAt.getTime() <= now;
+  const isLookedAt = lastSlotAt !== undefined && lastSlotAt > cadenceSince;
+  return isDue && !isLookedAt
+    ? { since: cadenceSince.getTime(), named: named.getTime() }
+    : undefined;
+}
+
 /**
  * The first slot of the schedule's own when it lies before the one the row names, at a look at `now` that is due: the clock of
  * the instance that declared it was ahead of the store's, and the slot between the two is of no other cadence.
  */
 async function firstOwnSlot(
-  { cadenceSince, nextSlotAt, search, nextFireAt, lastSlotAt }: ScheduleRecord,
+  record: ScheduleRecord,
   options: NextDueOptions,
   now: number,
 ): Promise<number | undefined> {
-  const named = nextSlotAt ?? search?.slotAt;
-  if (cadenceSince === undefined || named === undefined) return undefined;
-  if (nextFireAt === undefined || nextFireAt.getTime() > now) return undefined;
-  const since = cadenceSince.getTime();
-  const raw = options.slots.next(since);
-  const isBefore = raw !== undefined && named > cadenceSince && raw < named.getTime();
-  if (!isBefore || (lastSlotAt !== undefined && lastSlotAt > cadenceSince)) return undefined;
+  const row = firstNamed(record, now);
+  if (row === undefined) return undefined;
+  const raw = options.slots.next(row.since);
+  if (raw === undefined || raw >= row.named) return undefined;
   // the slots its calendar closed are why it lies further on, as a rule
-  const first = await nextDueSlot(options, since);
-  return isDueSlot(first) && first.slotAt < named.getTime() ? first.slotAt : undefined;
+  const first = await nextDueSlot(options, row.since);
+  return isDueSlot(first) && first.slotAt < row.named ? first.slotAt : undefined;
 }
 
 /** Where the new cadence begins behind the former slots: at its next slot, or at the change when it names none past it. */
@@ -95,19 +106,24 @@ const floorOf = (
   return next === undefined || next <= since ? since : next - 1;
 };
 
+/** The first slot a changed definition left on the row; none when it was looked at since. */
+function firstFormer({ passedSlotAt, lastSlotAt }: ScheduleRecord): number | undefined {
+  const isLookedAt =
+    passedSlotAt !== undefined && lastSlotAt !== undefined && passedSlotAt <= lastSlotAt;
+  return isLookedAt ? undefined : passedSlotAt?.getTime();
+}
+
 /**
- * The slots a changed definition left on the row; `undefined` = none, or looked at since. `begins`: the first slot of the new
- * cadence when it is not the row's next (`firstOwnSlot`).
+ * The slots a changed definition left on the row, `first` and those after it. `begins`: the first slot of the new cadence when
+ * it is not the row's next (`firstOwnSlot`).
  */
 function formerSlotsOf(
   record: ScheduleRecord,
   options: NextDueOptions,
-  begins?: number,
-): FormerSlots | undefined {
+  first: number,
+  begins: number | undefined,
+): FormerSlots {
   const { passedRest: rest } = record;
-  const first = record.passedSlotAt?.getTime();
-  if (first === undefined || first <= (record.lastSlotAt?.getTime() ?? Number.NEGATIVE_INFINITY))
-    return undefined;
   const until = rest?.until.getTime() ?? first;
   const former = formerCadence(first, rest);
   // of slots nobody can count the first alone is known
@@ -121,13 +137,16 @@ function formerSlotsOf(
       const { count } = known.within(first - 1, Math.min(upTo, until));
       return count - (kept !== undefined && kept <= upTo ? 1 : 0);
     },
-    uncounted:
-      rest === undefined || former !== undefined
-        ? undefined
-        : { from: new Date(first), until: rest.until, cadence: rest.cadence },
+    uncounted: former === undefined ? withoutNumber(first, rest) : undefined,
     options: { ...options, slots: slotsFrom(options.slots, kept, floor) },
   };
 }
+
+const withoutNumber = (
+  first: number,
+  rest: ScheduleRecord["passedRest"],
+): UncountedSlots | undefined =>
+  rest && { from: new Date(first), until: rest.until, cadence: rest.cadence };
 
 /** The slots a look at a schedule is about. */
 export interface SlotsToLookAt {
@@ -144,7 +163,8 @@ export async function slotsToLookAt(
   now: number,
 ): Promise<SlotsToLookAt> {
   const begins = await firstOwnSlot(record, declared, now);
-  const former = formerSlotsOf(record, declared, begins);
+  const first = firstFormer(record);
+  const former = first === undefined ? undefined : formerSlotsOf(record, declared, first, begins);
   return { former, begins, options: former?.options ?? ownSlotsOf(record, declared) };
 }
 

@@ -95,7 +95,8 @@ its budgets. So a slot is the time from which a run may start, not the second in
 | the clock of the store is set back | a slot that was looked at is not looked at again |
 | the retention or an erasure removes the run | the slot stays fired; a run that is reserved but not written down yet keeps its row until it is |
 
-The times are the store's: an instance whose own clock is wrong fires no slot early.
+The times are the store's: an instance whose own clock is wrong fires no slot early. A changed cadence begins at the store's
+time of the change too: when the clock of the instance that declares it is ahead, the slot in between is not lost.
 
 ## A run that is still going
 
@@ -149,7 +150,10 @@ are counted by the cadence they came under, not by the new one:
 | changed `BufferOne` to another policy | the buffered slot does not fire, with the same warning |
 
 When the running build cannot read the former cadence, because a newer one wrote it, the warning gives the time span and says
-that the number is not known.
+that the number is not known; it is kept with the reserved slot, so a crash in between does not lose it.
+
+A slot of the former cadence that waits for its working calendar to open keeps its place. The slots of the new cadence count
+from the change on, so none that lies before it ever fires.
 
 The slots are told in the log right after the decision is in the store. An instance that dies between the two loses that one
 message: every slot still fires at most once, but the count of the missed ones is not told again.
