@@ -228,7 +228,9 @@ describe("#1317: the parts a call's stores and keys are made of", () => {
   it("an attempt of a frame that has no lease is a broken invariant, never a send", async () => {
     const run = { parts: { repository: {} }, frame: { execution: {} } } as never;
 
-    await expect(sendNow(run, 1, "owner")).rejects.toThrow(
+    await expect(
+      sendNow(run, { attempt: 1, owner: "owner", isEarlierUnknown: false }),
+    ).rejects.toThrow(
       "unreachable: an outbound call is sent under the lease its key was made under",
     );
   });

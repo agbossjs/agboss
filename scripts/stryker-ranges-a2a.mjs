@@ -99,6 +99,7 @@ export function a2aClientShard() {
       // #1619: which answers prove that nothing ran, A2A and MCP alike
       "src/mesh/remote-answer.ts",
       "src/mesh/remote-answer-watch.ts",
+      "src/mesh/request-trace.ts",
       "src/tools/mcp/call-failure.ts",
     ],
   };

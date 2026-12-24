@@ -4,8 +4,10 @@ import {
   isJsonRpcError,
   isRestError,
 } from "@a2a-js/sdk/errors";
+import { OutboundCallError } from "../../core/error-families/effect-errors.js";
 import { A2AError } from "../../core/error-families/remote-errors.js";
 import { withAnswerWatch } from "../../mesh/remote-answer-watch.js";
+import { A2APeerKind, type A2ARemotePeer } from "./a2a-card.js";
 import { A2AClientOperation } from "./a2a-client-errors.js";
 import { A2ANetworkError, A2ANotSentError, HttpStatusError } from "./a2a-transport.js";
 
@@ -96,9 +98,16 @@ export const notSentOf = (
  * The error a request that got no answer, or was never sent, leaves the client with: the transport's
  * own signals as `A2AError.Unavailable`, the rest as they are.
  */
-function unavailableOf(own: unknown, agent: string, operation: A2AClientOperation): unknown {
+function unavailableOf(
+  own: unknown,
+  agent: string,
+  operation: A2AClientOperation,
+  isNotExecuted: boolean,
+): unknown {
   if (own instanceof A2ANotSentError) return notSentOf(agent, operation, own.cause ?? own);
   if (!(own instanceof A2ANetworkError)) return own;
+  // no connection was made (DNS, a refused connection, TLS): nothing went out
+  if (isNotExecuted) return notSentOf(agent, operation, own);
   return new A2AError.Unavailable({
     agent,
     operation,
@@ -124,7 +133,7 @@ export function wireErrorOf(
 ): unknown {
   if (signal?.aborted === true) return signal.reason;
   const own = causesOf(error).find(isOwn);
-  if (own !== undefined) return unavailableOf(own, agent, operation);
+  if (own !== undefined) return unavailableOf(own, agent, operation, isNotExecuted);
   const rpcCode = rpcCodeOf(error);
   const httpStatus = httpStatusOf(error);
   const proof = isNotExecuted ? { isNotExecuted } : {};
@@ -133,16 +142,31 @@ export function wireErrorOf(
 
 /** A `SendMessage` made by `send`: what it fails with is translated, with what its answer proved. */
 export const watchedSend = <T>(
-  call: { readonly agent: string; readonly signal: AbortSignal | undefined },
+  call: {
+    readonly agent: string;
+    readonly peer: Pick<A2ARemotePeer, "kind">;
+    readonly signal: AbortSignal | undefined;
+  },
   send: () => Promise<T>,
 ): Promise<T> =>
-  withAnswerWatch(send, (error, isProven) =>
+  withAnswerWatch(call.peer.kind === A2APeerKind.AGBoss, send, (error, isProven) =>
     wireErrorOf(error, call.agent, A2AClientOperation.SendMessage, call.signal, isProven),
   );
 
 const HTTP_SERVER_ERRORS = 500;
 /** Statuses a read may be tried again after: a timeout, a rate limit. */
 const HTTP_TRY_AGAIN = new Set([408, 429]);
+
+/** Whether a send failed because no connection to the agent could be made: nothing went out, and soon it may. */
+export function isUnconnected(error: unknown): boolean {
+  // after an earlier send of unknown outcome `sendOnce` says so, this failure its cause
+  const failure = error instanceof OutboundCallError.Unreconciled ? error.cause : error;
+  return (
+    failure instanceof A2AError.Unavailable &&
+    failure.sent === false &&
+    failure.cause instanceof A2ANetworkError
+  );
+}
 
 /**
  * Whether a failed send certainly did nothing on the agent's side (#657: `isDefiniteFailure`): it was

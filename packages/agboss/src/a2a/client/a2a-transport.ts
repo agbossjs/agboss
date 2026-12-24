@@ -149,7 +149,7 @@ function hopInitOf(
   return { ...init, headers, redirect: "manual" };
 }
 
-/** One fetch: a network failure as `A2ANetworkError`, an aborted one as its reason. */
+/** One fetch: a network failure as `A2ANetworkError`, one a `fetcher` says it never sent as `A2ANotSentError`, an aborted one as its reason. */
 async function fetchedOnce(
   fetcher: typeof fetch,
   url: string,
@@ -159,6 +159,9 @@ async function fetchedOnce(
     return await fetcher(url, init);
   } catch (error) {
     if (init.signal?.aborted === true) throw init.signal.reason;
+    // the client's own `fetcher` says that it sent nothing
+    if (error instanceof A2AError.Unavailable && error.sent === false)
+      throw new A2ANotSentError(error);
     throw new A2ANetworkError(error);
   }
 }
@@ -167,7 +170,8 @@ async function fetchedOnce(
 function judgedFetch(fetcher: typeof fetch, url: string, init: RequestInit, isJsonRpc: boolean) {
   const binding = isJsonRpc ? "a2a-json-rpc" : "a2a-rest";
   const prepare = () => Promise.resolve(); // the headers are there: their failure is `A2ANotSentError`
-  return judgedAnswer({ binding, body: init.body, prepare }, () => fetchedOnce(fetcher, url, init));
+  const request = { binding, body: init.body, prepare, isOwnFetch: fetcher === fetch } as const;
+  return judgedAnswer(request, () => fetchedOnce(fetcher, url, init));
 }
 
 /** Where a hop of a request is: its URL, its method, the redirects followed so far. */

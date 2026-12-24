@@ -93,9 +93,9 @@ export declare namespace A2AError {
     /** The HTTP status of a response that was no A2A error answer. */
     readonly httpStatus?: number | undefined;
     /**
-     * `true`: the answer proves that the agent carried nothing out (a rejection the protocol defines:
-     * `-32602`, …), so the send may be made again. Not said: the agent may have acted, whatever the
-     * status — a 401 or a 403 too.
+     * `true`: the answer proves that the agent carried nothing out (it could not read the
+     * request at all, or it is an AGBoss listener's own refusal), so the send may be made again. Not
+     * said: the agent may have acted, whatever the status or the code — a 401, a 403 or a `-32602` too.
      */
     readonly isNotExecuted?: boolean | undefined;
     /** The A2A versions the agent's card declares, when none is one this client speaks. */
@@ -112,7 +112,8 @@ export declare namespace A2AError {
     readonly agent?: string | undefined;
     readonly operation?: A2AClientOperation | undefined;
     /**
-     * `false`: the request certainly never left the client. `true` — or not said — the request
+     * `false`: the request certainly never left the client (no connection could be made, a header
+     * failed). `true` — or not said — the request
      * may have arrived: the outcome is unknown, so only an idempotent send may be repeated.
      */
     readonly sent?: boolean | undefined;

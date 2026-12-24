@@ -13,6 +13,7 @@ import {
   OutboundCallSendStatus,
   OutboundCallStatus,
   OutboundRecovery,
+  Reconciliation,
 } from "../../src/index.js";
 import {
   FakeGatewayError,
@@ -25,6 +26,7 @@ import {
   gatewayCharge,
   outboundFrame,
   rejectionOf,
+  type GatewayPaymentReceipt,
   type OutboundFrame,
   lookupKeyOf,
 } from "../helpers/outbound-frame.js";
@@ -257,5 +259,63 @@ describe("#657: an intent left pending by an error, under a business key", () =>
     expect(both[1]).toBe(both[0]);
     expect(await intentOf(frame)).toMatchObject({ status: OutboundCallStatus.Pending, attempt: 1 });
     expect(gateway.payments).toHaveLength(1);
+  });
+});
+
+describe("#1843: a definite failure of a resend says nothing of an earlier attempt of unknown outcome", () => {
+  /** The first attempt's answer is lost after the charge; every later one is refused. */
+  const lostThenRefused = (gateway: FakePaymentGateway) => {
+    let sent = 0;
+    return gatewayCharge(gateway, {
+      send: async (call) => {
+        sent += 1;
+        gateway.injectFault(
+          sent === 1 ? FakeGatewayFault.AnswerThenDrop : FakeGatewayFault.FailBeforeProcessing,
+        );
+        const receipt = await gateway.charge({ amount: 10, idempotencyKey: call.idempotencyKey });
+        return { paymentId: receipt.paymentId };
+      },
+      isDefiniteFailure: isUnavailable,
+    });
+  };
+
+  it("sent again as a replay of its key: the intent stays Pending, and the error says why", async () => {
+    const frame = outboundFrame();
+    const gateway = gatewayOn(frame);
+    const { key } = await frame.keyIn("execution-1");
+    const options = {
+      ...lostThenRefused(gateway),
+      recovery: OutboundRecovery.replayWithin(hours(24)),
+    };
+    await rejectionOf(frame.send(key, options));
+
+    const error = await rejectionOf(frame.send(key, options));
+
+    expect(error).toBeInstanceOf(OutboundCallError.Unreconciled);
+    expect(error).toMatchObject({ reason: "earlier-attempt.unknown" });
+    expect((error as Error).cause).toBeInstanceOf(FakeGatewayError);
+    expect(await intentOf(frame)).toMatchObject({ status: OutboundCallStatus.Pending, attempt: 2 });
+    expect(gateway.payments).toHaveLength(1);
+  });
+
+  it("sent again because the other system never had it (a permanent lookup): the refusal is the call's end, Failed", async () => {
+    const frame = outboundFrame();
+    const gateway = gatewayOn(frame);
+    const { key } = await frame.keyIn("execution-1");
+    const options = {
+      ...lostThenRefused(gateway),
+      recovery: OutboundRecovery.permanentLookup<GatewayPaymentReceipt>(() =>
+        Reconciliation.notExecuted(),
+      ),
+    };
+    await rejectionOf(frame.send(key, options));
+
+    const error = await rejectionOf(frame.send(key, options));
+
+    expect(error).toBeInstanceOf(FakeGatewayError);
+    expect(await frame.store.findByKey(lookupKeyOf(key))).toMatchObject({
+      status: OutboundCallStatus.Failed,
+      attempt: 2,
+    });
   });
 });

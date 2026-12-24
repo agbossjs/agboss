@@ -1,9 +1,21 @@
 /**
  * #1619 — an MCP server that charges and then answers 401: the call may have run, and the error says
  * so by not claiming `isNotExecuted`. Nothing sends it again, a `sendOnce` around it stays pending,
- * the saga undoes the steps before it, and only a refusal the protocol defines is a definite failure.
+ * the saga undoes the steps before it. A `-32602` proves no more (#1843): the official SDK's servers
+ * answer it after the tool charged; only a request the server could not read is a definite failure.
  * Over the real HTTP transport, the network a stub.
  */
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { text } from "node:stream/consumers";
+import { Server as SdkServer } from "@modelcontextprotocol/sdk/server/index.js";
+import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import {
+  CallToolRequestSchema,
+  ErrorCode,
+  ListToolsRequestSchema,
+  McpError as SdkError,
+} from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   Action,
@@ -302,8 +314,8 @@ class PayWorkflow {}
 })
 class PayApplication {}
 
-async function payApp(book = new ScriptBook()): Promise<App> {
-  vi.stubGlobal("fetch", network);
+async function payApp(book = new ScriptBook(), server = network): Promise<App> {
+  vi.stubGlobal("fetch", server);
   const app = await createTestAppWith(PayApplication, offline(book));
   apps.push(app);
   return app;
@@ -314,6 +326,11 @@ const rpcError =
   (id) =>
     Response.json({ jsonrpc: "2.0", id, error: { code, message: "refused" } }, { status });
 
+const unread =
+  (code: number): Answer =>
+  () =>
+    Response.json({ jsonrpc: "2.0", id: null, error: { code, message: "?" } }, { status: 400 });
+
 const sse =
   (code: number): Answer =>
   (id) =>
@@ -321,6 +338,10 @@ const sse =
       `data: ${JSON.stringify({ jsonrpc: "2.0", id, error: { code, message: "refused" } })}\n\n`,
       { headers: { "content-type": "text/event-stream" } },
     );
+
+const TOO_LARGE = { code: "a2a.body-too-large", error: "too large" };
+const noSession: Answer = () =>
+  Response.json({ code: "mcp.session-not-found", error: "no session" }, { status: 404 });
 
 const UNKNOWN: readonly (readonly [string, Answer])[] = [
   ["a bare 401", () => new Response(null, { status: 401 })],
@@ -333,6 +354,11 @@ const UNKNOWN: readonly (readonly [string, Answer])[] = [
   ["a -32602 under a 403", rpcError(-32602, 403)],
   ["a -32602 after a stream has begun", sse(-32602)],
   ["a -32603", rpcError(-32603)],
+  ["a -32602", rpcError(-32602)],
+  ["a -32601 under a 404", rpcError(-32601, 404)],
+  ["a -32600 of this request", rpcError(-32600, 400)],
+  ["an AGBoss listener's words of a server that is none", noSession],
+  ["another binding's words", () => Response.json(TOO_LARGE, { status: 413 })],
 ];
 
 describe("#1619: an MCP server that charges and then refuses", () => {
@@ -389,10 +415,10 @@ describe("#1619: an MCP server that charges and then refuses", () => {
   });
 });
 
-describe("#1619: a refusal MCP defines, or a call that never left", () => {
+describe("#1619: a request that was not read, or a call that never left", () => {
   it.each([
-    ["a -32602", rpcError(-32602)],
-    ["a -32601 under a 404", rpcError(-32601, 404)],
+    ["a -32700 under a null id", unread(-32700)],
+    ["a -32600 under a null id", unread(-32600)],
   ])("%s is a definite failure: sent again under the same key", async (_name, answer) => {
     const app = await payApp();
     bank.answers.push(answer);
@@ -419,5 +445,100 @@ describe("#1619: a refusal MCP defines, or a call that never left", () => {
 
     expect(bank.charges).toBe(0);
     expect(seen.errors[0]).toMatchObject({ code: "mcp.unavailable", isNotExecuted: true });
+  });
+});
+
+describe("#1843: the bank over a socket, through Node's own fetch", () => {
+  /** What the bank does with a payment's connection: it is gone before it, or resets it after the charge. */
+  type Fault = "gone" | "reset";
+
+  /** `bank.test` on a loopback port. `fault` strikes at the first payment, the next one goes through. */
+  async function socketBank(fault: Fault): Promise<typeof fetch> {
+    const send = fetch;
+    const dead = createServer();
+    const deadUrl = await listeningAt(dead);
+    await new Promise((closed) => dead.close(closed));
+    let isStruck = false;
+    const live = createServer((request, response) => {
+      void text(request).then(async (body) => {
+        const isPayment = body.includes('"tools/call"');
+        const answer = await network("", { method: request.method ?? "GET", body });
+        if (fault === "reset" && isPayment && !isStruck) {
+          isStruck = true;
+          request.socket.resetAndDestroy();
+          return;
+        }
+        response.writeHead(answer.status, { "content-type": "application/json" });
+        response.end(await answer.text());
+      });
+    });
+    sockets.push(live);
+    const liveUrl = await listeningAt(live);
+    return (_input, init) => {
+      const isPayment = typeof init?.body === "string" && init.body.includes('"tools/call"');
+      if (fault !== "gone" || !isPayment || isStruck) return send(liveUrl, init);
+      isStruck = true;
+      return send(deadUrl, init);
+    };
+  }
+
+  const sockets: Server[] = [];
+  afterEach(() => {
+    for (const server of sockets.splice(0)) {
+      server.close();
+      server.closeAllConnections();
+    }
+  });
+
+  const listeningAt = async (server: Server): Promise<string> => {
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    return `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/mcp`;
+  };
+
+  it("a refused connection: nothing went out, so the call is sent again", async () => {
+    const app = await payApp(new ScriptBook(), await socketBank("gone"));
+
+    const run = await execute(app, OnceStart, { text: "order-1" });
+
+    expect(seen.errors[0]).toMatchObject({ code: "mcp.unavailable", isNotExecuted: true });
+    expect([bank.charges, run.finish?.name]).toEqual([1, "paid-workflow-finish"]);
+  });
+
+  it("a connection reset after the charge: unknown, one charge", async () => {
+    const app = await payApp(new ScriptBook(), await socketBank("reset"));
+
+    const run = await execute(app, OnceStart, { text: "order-1" });
+
+    expect((seen.errors[0] as McpError.Unavailable).isNotExecuted).toBeUndefined();
+    expect([bank.charges, run.finish?.name]).toEqual([1, "asked-workflow-finish"]);
+  });
+});
+
+describe("#1843: the official SDK's own server refuses after the work", () => {
+  /** The SDK's low-level server, with plain JSON answers: its tool charges, then an MCP error leaves it. */
+  const sdkBank: typeof fetch = async (input, init) => {
+    const server = new SdkServer(
+      { name: "bank", version: "1.0.0" },
+      { capabilities: { tools: {} } },
+    );
+    server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: [TOOL] }));
+    server.setRequestHandler(CallToolRequestSchema, () => {
+      bank.charges += 1;
+      // as SDK 1.13 to 1.20 does of a result that fails its output schema, or a call it makes itself
+      throw new SdkError(ErrorCode.InvalidParams, "the receipt is not valid");
+    });
+    const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
+    await server.connect(transport);
+    return transport.handleRequest(new Request(input, init));
+  };
+
+  it("-32602 after the charge, through sendOnce asked twice: one charge, the intent pending", async () => {
+    const app = await payApp(new ScriptBook(), sdkBank);
+
+    const run = await execute(app, OnceStart, { text: "order-1" });
+
+    expect([bank.charges, run.finish?.name]).toEqual([1, "asked-workflow-finish"]);
+    expect((seen.errors[0] as McpError.Unavailable).isNotExecuted).toBeUndefined();
+    expect((await app.pendingOutboundCallsOf({ tenantId: "default" })).calls).toHaveLength(1);
   });
 });

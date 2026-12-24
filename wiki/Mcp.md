@@ -100,12 +100,20 @@ tests, an in-memory pair).
 ### When a call fails (#1619)
 
 `McpServerClient.call` throws `McpError.Unavailable` for a call its server failed. Its
-`isNotExecuted` is `true` only when the call certainly did not run: it never left (a `getHeaders()`
-that throws, a server not connected), or the HTTP server answered this request with a JSON-RPC error
-`-32700`, `-32600`, `-32601` or `-32602` under a 200, 400, 404, 405, 413, 415 or 422, as plain JSON.
-Without it **the call may have run**: a 401, a 403, a 429, a 5xx, a gateway's page, an error that
-comes in an event stream, an `isError` result, any error over stdio. The framework never makes a
-failed call again: the step fails with the error, the steps before it are undone, and
+`isNotExecuted` is `true` only when the call certainly did not run:
+
+- it never left: a `getHeaders()` that throws, a server not connected, or no connection to it (DNS, a
+  refused connection, a failed TLS handshake) as long as no request of the call was ever written;
+- the server could not read it: a JSON-RPC error `-32700` or `-32600` under a **null** `id`, as plain
+  JSON with a 200, 400, 404, 405, 413, 415 or 422;
+- the listener of an AGBoss application refused it before any work (`mcp.body-not-json`,
+  `mcp.session-not-found`, `mcp.not-found`), when the class declares it as one (`target.application`).
+
+Without it **the call may have run**: a 401, a 403, a 429, a 5xx, a gateway's page, a reset connection,
+an error that comes in an event stream, an `isError` result, any error over stdio, and every JSON-RPC
+error under the request's own `id`. `-32602` is no exception: servers on the official SDKs answer it
+after the tool ran, for a result that fails its output schema. The framework never makes a failed call
+again: the step fails with the error, the steps before it are undone, and
 `.onError(McpError.Unavailable, …)` takes it. A model whose tool made the call reads that it may have
 run and must not be made again before its effect is checked.
 
