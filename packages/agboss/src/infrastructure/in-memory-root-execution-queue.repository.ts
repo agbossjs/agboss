@@ -1,3 +1,5 @@
+import { waitingRootsIn } from "./in-memory-wake-queues.js";
+import type { DemandQuery } from "./wake-demand.js";
 import { inMemoryProbing, rootQueueRows } from "./in-memory-tree-probe.js";
 import { Injectable } from "../components/decorators.js";
 import { ApplicationContext, applicationContextAs } from "../flow/context/application-context.js";
@@ -190,6 +192,10 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
 
   countByStatus(): Promise<RootExecutionQueueCounts> {
     return Promise.resolve(rootCountsOf(this.database.rootQueue.values()));
+  }
+
+  override countDemand(query: DemandQuery = {}): Promise<number> {
+    return stepOf(() => waitingRootsIn(this.database, this.clock.now(), query));
   }
 
   override watchQueued(onQueued: () => void): Promise<ChildExecutionQueueWatch> {

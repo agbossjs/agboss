@@ -37,8 +37,8 @@ export const UNVERIFIED_ROWS: readonly (readonly [string, string, string])[] = [
   ],
   [
     "deploy.wake-query-not-verified",
-    "a workload that runs the background duties may be at zero, and whether its KEDA triggers see all the work that waits in the store is not checked",
-    "a minimum of at least 1; the query agboss vouches for comes with #786",
+    "a workload that runs the background duties may be at zero, and none of its KEDA triggers asks the wake query of the application's driver (or one that does wakes nobody under some amount of work): whether they see all the work that waits in the store is not checked",
+    "the trigger agboss deploy generate --keda writes, or a minimum of at least 1",
   ],
   [
     "deploy.workload-not-recognised",

@@ -35,6 +35,8 @@ export type {
   StampOutcome,
   StoredSnapshot,
   StrandedQuery,
+  UnrecordedBuildPage,
+  UnrecordedBuildQuery,
   BuildWorkflowConfig,
 } from "./build-types.js";
 export {

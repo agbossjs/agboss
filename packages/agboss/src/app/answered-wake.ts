@@ -6,6 +6,7 @@ import {
 } from "../infrastructure/execution-record.repository.js";
 import type { Turn } from "../turns/index.js";
 import { rootTakeOf } from "./execution-leases.js";
+import { closeLeftAnswers } from "./left-answers.js";
 import { runningOutcome } from "../run/execute.js";
 import { treeResumeNow, type TreeRun } from "./tree-resume.js";
 import type { TreeState } from "./tree-move-types.js";
@@ -23,7 +24,7 @@ import type { TreeMoveParts } from "./tree-move-types.js";
  * nothing moves the tree while it is held, a holder's rest and a late mark included (#1179) — it
  * checks that a waiting interrupt still has its answer recorded and untaken (`treeResumeNow`: a
  * `Resolved` pause of a withdrawn branch beside a pending one is no answer to take, and never wakes
- * the tree) and marks the record `running` from the record itself (a compare-and-set from `paused`) — a holder that died between its
+ * the tree, and is closed here, `left-answers.ts`) and marks the record `running` from the record itself (a compare-and-set from `paused`) — a holder that died between its
  * rest and keeping its paused run leaves none to read — the work recovery continues in the same
  * sweep (under its own take of the lease: the answer taken once). `true` when it marked it; `false`
  * when the lease is held (its holder takes the answer), the record is not `paused`, or nothing is
@@ -35,7 +36,7 @@ export type WakeAnswered = (record: Turn) => Promise<boolean>;
 const RESTING: string = ExecutionRecordStatus.Paused;
 
 export const wakeAnsweredOf =
-  (parts: Pick<TreeMoveParts, "deps" | "leases">): WakeAnswered =>
+  (parts: Pick<TreeMoveParts, "deps" | "leases" | "clock">): WakeAnswered =>
   async (record) => {
     const { runId, threadId, tenantId } = record;
     if (runId === null || record.status !== RESTING) return false;
@@ -52,7 +53,10 @@ export const wakeAnsweredOf =
     try {
       // frozen from outside (#1341c): an answered pause does not wake it before `app.unpause`
       if (await isExternallyPaused(leases, treeOf(state))) return false;
-      if ((await treeResumeNow(deps, state)) === undefined) return false;
+      if ((await treeResumeNow(deps, state)) === undefined) {
+        await closeLeftAnswers(deps, state, parts.clock.now());
+        return false;
+      }
       // a compare-and-set from `paused`: a record a holder moved meanwhile is not marked
       const outcome = runningOutcome(record.route, record.costUsd);
       return await deps.turns.completeIfStatus(record.id, ExecutionRecordStatus.Paused, outcome);

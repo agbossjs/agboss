@@ -48,9 +48,16 @@ const COLUMN = {
 };
 /** #1689: an older build would ignore the trees' ends, so none reads the file after this step. */
 const ENDS = {
-  version: SQLITE_SCHEMA_VERSION,
+  version: 111,
   name: "tree-ends-fence-gc",
   safety: MigrationSafety.StopRequired,
+  minReaderVersion: SQLITE_MIN_READER_VERSION,
+};
+/** #786: what the wake demand reads. */
+const WAKE = {
+  version: SQLITE_SCHEMA_VERSION,
+  name: "wake-refusals",
+  safety: MigrationSafety.OnlineSafe,
   minReaderVersion: SQLITE_MIN_READER_VERSION,
 };
 
@@ -81,6 +88,8 @@ describe("#1617: where a stamp stands", () => {
   it.each([
     ["a table", "DROP TABLE root_execution_queue"],
     ["a column", "ALTER TABLE execution_ids DROP COLUMN fence_collected"],
+    ["the refused work", "DROP TABLE agboss_wake_refusals"],
+    ["a hold's next act", "ALTER TABLE agboss_tree_fences DROP COLUMN hold_action_at"],
     ["a step of the Turn tables", "PRAGMA user_version = 3"],
   ])(
     "this build's stamp without %s is not current: a killed migration is to be finished",
@@ -112,18 +121,18 @@ describe("#1617: where a stamp stands", () => {
     });
   });
 
-  it("the 0.1.2 baseline (107) has the steer and the queue steps, the column, then the trees' ends", () => {
+  it("the 0.1.2 baseline (107) has the steer and the queue steps, the column, the trees' ends, then the wake demand's", () => {
     expect(MIGRATED_FROM).toBe(107);
     expect(standingOf(fileAt(MIGRATED_FROM, MIGRATED_FROM), MIGRATED_FROM)).toEqual({
       rollout: "stop-required",
-      pending: [STEER, QUEUE, COLUMN, ENDS],
+      pending: [STEER, QUEUE, COLUMN, ENDS, WAKE],
     });
   });
 
   it("a file of the released 0.1.3 (108) is stop-required: that build refuses the file once it is migrated", () => {
     expect(standingOf(fileAt(108, 108), 108)).toEqual({
       rollout: "stop-required",
-      pending: [QUEUE, COLUMN, ENDS],
+      pending: [QUEUE, COLUMN, ENDS, WAKE],
     });
   });
 
@@ -131,12 +140,16 @@ describe("#1617: where a stamp stands", () => {
     expect(SQLITE_MIN_READER_VERSION).toBe(111);
     expect(standingOf(fileAt(109, 109), 109)).toEqual({
       rollout: "stop-required",
-      pending: [COLUMN, ENDS],
+      pending: [COLUMN, ENDS, WAKE],
     });
     expect(standingOf(fileAt(110, 109), 110)).toEqual({
       rollout: "stop-required",
-      pending: [ENDS],
+      pending: [ENDS, WAKE],
     });
+  });
+
+  it("a file of the trees' ends (111) has the wake demand's step alone, online-safe: a build at 111 still reads it", () => {
+    expect(standingOf(fileAt(111, 111), 111)).toEqual({ rollout: "online-safe", pending: [WAKE] });
   });
 
   it("a stamp below the baseline is incompatible, and so is a stamp 0 beside a table of the baseline; a stamp 0 beside none is new", () => {

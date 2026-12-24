@@ -16,6 +16,7 @@ import {
   type TreeMarks,
 } from "../execution-lease.repository.js";
 import type { InterruptMode } from "../../app/interrupt-types.js";
+import { forgetTreeRefusals } from "./sqlite-wake-refusals.js";
 import { SqliteErasureLeases } from "./sqlite-erasure-leases.js";
 import { isTakeRefused } from "./sqlite-erasure-trees.js";
 import { pauseMarksOf, pausedOn, reclaimedUnderFence, unpausedOn } from "./sqlite-pause.js";
@@ -106,6 +107,7 @@ export class SqliteExecutionLeaseRepository extends SqliteErasureLeases {
   ): Promise<ExecutionLease | undefined> {
     const now = this.clock.now().getTime();
     const { database } = this.connection;
+    const { instanceId } = this.applicationContext;
     const taken = this.connection.transaction((): ExecutionLease | undefined => {
       const row = database
         .prepare("SELECT * FROM execution_leases WHERE tenant_id = ? AND root_execution_id = ?")
@@ -116,7 +118,7 @@ export class SqliteExecutionLeaseRepository extends SqliteErasureLeases {
       const next: ExecutionLease = {
         tenantId,
         rootExecutionId,
-        holderInstanceId: this.applicationContext.instanceId,
+        holderInstanceId: instanceId,
         token: (stored?.lease_epoch ?? 0) + 1,
         expiresAt: new Date(now + duration),
         remaining: duration,
@@ -138,13 +140,7 @@ export class SqliteExecutionLeaseRepository extends SqliteErasureLeases {
              holder_instance_id = excluded.holder_instance_id, lease_epoch = excluded.lease_epoch,
              expires_at = excluded.expires_at, released = 0, yielded = 0`,
         )
-        .run(
-          tenantId,
-          rootExecutionId,
-          this.applicationContext.instanceId,
-          next.token,
-          now + duration,
-        );
+        .run(tenantId, rootExecutionId, instanceId, next.token, now + duration);
       return next;
     });
     return Promise.resolve(taken);
@@ -163,6 +159,7 @@ export class SqliteExecutionLeaseRepository extends SqliteErasureLeases {
   }
 
   retire(executionLease: ExecutionLease): Promise<void> {
+    forgetTreeRefusals(this.connection.database, executionLease);
     return this.#released(executionLease, RETIRED);
   }
 

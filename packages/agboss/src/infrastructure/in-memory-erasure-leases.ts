@@ -1,3 +1,4 @@
+import { unfinishedErasuresIn } from "./in-memory-demand.js";
 import type { ClaimedExecution, TreeGone } from "./tree-gone.js";
 import type { Milliseconds } from "../units/index.js";
 import { compareText } from "./in-memory-erase.js";
@@ -13,6 +14,7 @@ import type {
 } from "./execution-erasure.js";
 import type { ExecutionTree } from "./execution-tree.repository.js";
 import type { EndedTree } from "./execution-audit-log.repository.js";
+import { forgetErasureRefusalsIn } from "./in-memory-wake-refusals.js";
 import {
   deleteInMemoryEndedTrees,
   type InMemoryEndedTreeCursor,
@@ -35,6 +37,12 @@ import {
   savedInMemoryJobState,
   scopedInMemoryTrees,
 } from "./in-memory-erasure.js";
+
+/** An erasure job as stored in memory, with its runner's lease (#1471). */
+export interface ErasureJobRow {
+  readonly job: ErasureJob;
+  readonly leaseUntil: number;
+}
 
 /** The erasure state of the in-memory lease store (#1471): the base of `InMemoryExecutionLeaseRepository`. */
 export abstract class InMemoryErasureLeases extends InMemoryHoldLeases {
@@ -88,6 +96,10 @@ export abstract class InMemoryErasureLeases extends InMemoryHoldLeases {
     return Promise.resolve(this.database.erasureJobs.get(jobId)?.job);
   }
 
+  override countUnfinishedErasures(): Promise<number> {
+    return Promise.resolve(unfinishedErasuresIn(this.database, this.clock.now()));
+  }
+
   unfinishedErasures(limit: number): Promise<readonly ErasureJob[]> {
     return Promise.resolve(
       [...this.database.erasureJobs.values()]
@@ -113,11 +125,15 @@ export abstract class InMemoryErasureLeases extends InMemoryHoldLeases {
   }
 
   finishErasure(job: ErasureJob, report: string): Promise<boolean> {
-    return Promise.resolve(finishedInMemoryJob(this.database, job, report));
+    const isFinished = finishedInMemoryJob(this.database, job, report);
+    if (isFinished) forgetErasureRefusalsIn(this.database, job.jobId);
+    return Promise.resolve(isFinished);
   }
 
   cancelErasure(jobId: string): Promise<ErasureCancelOutcome> {
-    return Promise.resolve(cancelledInMemoryErasure(this.database, jobId));
+    const outcome = cancelledInMemoryErasure(this.database, jobId);
+    forgetErasureRefusalsIn(this.database, jobId);
+    return Promise.resolve(outcome);
   }
 
   treesOfScope(

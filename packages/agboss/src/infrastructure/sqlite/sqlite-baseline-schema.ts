@@ -17,6 +17,7 @@ import {
 } from "./sqlite-lease-schema.js";
 import { ACTOR_TABLES_SCHEMA, BASELINE_ACTOR_TRIGGERS } from "../../core/actors/sqlite-actors.js";
 import { OUTBOUND_CALLS_SCHEMA } from "./sqlite-outbound-call-schema.js";
+import { WAKE_REFUSALS_SCHEMA } from "./sqlite-wake-refusals.js";
 import { NOTICES_SCHEMA, PAUSED_RUNS_SCHEMA, PAUSES_SCHEMA } from "./sqlite-pause-schema.js";
 import { SCHEDULES_SCHEMA } from "./sqlite-schedule-schema.js";
 import {
@@ -66,6 +67,8 @@ const BASELINE_DDL: readonly string[] = [
   EXECUTION_STREAM_SCHEMA,
   // #1615: under the same stamp: no released build knows these tables
   SCHEDULES_SCHEMA,
+  // #786: a table no older build reads or writes, stamp 112 (online-safe)
+  WAKE_REFUSALS_SCHEMA,
   MESH_REQUESTS_SCHEMA,
   RATE_LIMIT_SLOTS_SCHEMA,
   RATE_LIMIT_WINDOWS_SCHEMA,
@@ -79,6 +82,8 @@ const BASELINE_DDL: readonly string[] = [
 /** Each column a later release added to a baseline table. */
 const ADDED_COLUMNS: readonly (readonly [table: string, column: string, type: string])[] = [
   ["agboss_tree_fences", "pending_steer", "TEXT"],
+  // #786: when a hold's policy acts next; NULL on a hold raised before, until a worker's look plans it
+  ["agboss_tree_fences", "hold_action_at", "INTEGER"],
   // #1689: the trees' ends, under the stamp 111 — an older build refuses the file rather than ignore them
   ["agboss_tree_fences", "lease_ended_at", "INTEGER"],
   // #1689 review: a collected tree's last token and its collected fence row, on its id's row (never removed)
@@ -145,6 +150,7 @@ export const BASELINE_TABLES: readonly string[] = [
   "agboss_schedule_fires",
   "agboss_schedules",
   "agboss_tree_fences",
+  "agboss_wake_refusals",
   "checkpoint_writes",
   "checkpoints",
   "child_execution_queue",

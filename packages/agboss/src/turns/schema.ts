@@ -53,6 +53,9 @@ const MIGRATIONS: readonly string[] = [
   `${ACTOR_TABLES_SCHEMA}\n${TURN_ACTOR_TRIGGERS}`,
   // #1614: which liveness rows are workers (an `Api` instance's is not); a row written before it is one
   `ALTER TABLE agboss_build_instances ADD COLUMN is_worker INTEGER NOT NULL DEFAULT 1;`,
+  // #786: the running roots an autoscaler counts every few seconds, found without the ended ones beside them
+  `CREATE INDEX IF NOT EXISTS terns_running_roots_idx ON terns(tenant_id, run_id)
+     WHERE status = 'running' AND run_id IS NOT NULL;`,
 ];
 
 const TurnRow = z.object({

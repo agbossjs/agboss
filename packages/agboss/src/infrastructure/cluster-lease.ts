@@ -75,6 +75,13 @@ export class ClusterExecutionLeaseRepository extends ClusterFenceRows {
     database: ExecutionIdStore,
   ) {
     super(database);
+    // whose leases are live is the coordinator's to say (#786), read when the wake demand asks and not before: a
+    // coordinator that cannot say it has no such method, and this store none either
+    Object.defineProperty(this, "filterLiveLeases", {
+      get: () => cluster.filterLiveLeases?.bind(cluster),
+      configurable: true,
+      enumerable: true,
+    });
   }
 
   ping(): Promise<void> {

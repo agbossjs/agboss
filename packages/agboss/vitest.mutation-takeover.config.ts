@@ -30,7 +30,7 @@ export default defineConfig({
       // #1098: a tree lost in the writes window at an answer — a waiting resume, an own-thread child
       "tests/app/writes-window-{resume,pauses}.test.ts",
       // #1187: the drain's mark before it takes an answer, the wake of a paused root beside one
-      "tests/app/{drain-rest-mark,answered-wake-units}.test.ts",
+      "tests/app/{drain-rest-mark,answered-wake-units,left-answers}.test.ts",
       // #1356: the wake of a parked root an `app.unpause` died on
       "tests/app/parked-wake-units.test.ts",
       // #1090: a new run handed over before its first checkpoint write is told it did not start

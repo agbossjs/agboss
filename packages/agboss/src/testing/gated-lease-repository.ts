@@ -3,9 +3,7 @@ import type {
   ErasureJob,
   ErasureOpen,
   ActorRewriteRecord,
-  ErasureScope,
   ErasureStatus,
-  ScopedTreePage,
   TreeKeys,
 } from "../infrastructure/execution-erasure.js";
 import type { DataMap } from "../infrastructure/data-map.js";
@@ -30,6 +28,7 @@ import type { ExecutionTree } from "../infrastructure/execution-tree.repository.
 import type { Milliseconds } from "../units/index.js";
 import type { ClaimedExecution } from "../infrastructure/tree-gone.js";
 import type { LeaseGate } from "./leases.js";
+import { demandReadsOf } from "../infrastructure/lease-demand-delegates.js";
 
 /** The instance's lease store behind its gate: every call waits while the instance is frozen. */
 export class GatedExecutionLeaseRepository extends ExecutionLeaseRepository {
@@ -41,6 +40,7 @@ export class GatedExecutionLeaseRepository extends ExecutionLeaseRepository {
     private readonly gate: LeaseGate,
   ) {
     super();
+    Object.assign(this, demandReadsOf(repository));
   }
 
   async ping(): Promise<void> {
@@ -214,12 +214,8 @@ export class GatedExecutionLeaseRepository extends ExecutionLeaseRepository {
     return this.repository.cancelErasure(jobId);
   }
 
-  treesOfScope(
-    scope: ErasureScope,
-    page: { readonly after?: string | undefined; readonly limit: number },
-  ): Promise<ScopedTreePage> {
-    return this.repository.treesOfScope(scope, page);
-  }
+  readonly treesOfScope: ExecutionLeaseRepository["treesOfScope"] = (scope, page) =>
+    this.repository.treesOfScope(scope, page);
 
   async markErased(tree: ExecutionTree & Pick<TreeKeys, "ownerId" | "threadId">): Promise<boolean> {
     await this.gate.passed();

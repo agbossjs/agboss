@@ -13,5 +13,5 @@ or a place of the SQLite file that the manifests leave open, a kustomization tha
 workloads (an `agboss.dev/` label, a role of ours in `--role`, `--workload <list>`, their image); another `Deployment` or `StatefulSet` in the folder is `unverified` until
 `agboss.dev/role: none` or the `--workload` list says that it is another's. `generate` also writes `ROLLOUT.md`, one
 script that waits for the migration, however long, stops when it has failed and only then applies the workloads. A worker that may be at zero needs a KEDA trigger that can see its work:
-none, or only `cpu`, `memory` and `cron`, is an error (`[deploy.scale-to-zero-missing-store-trigger]`), and any other is `unverified`; a trigger's threshold that is not `maxConcurrentSteps` is a warning. The KEDA `ScaledObject` and its wake query are not written yet (a follow-up of #786),
-so `generate` refuses a worker at zero.
+none, or only `cpu`, `memory` and `cron`, is an error (`[deploy.scale-to-zero-missing-store-trigger]`), and any other is `unverified`; a trigger's threshold that is not `maxConcurrentSteps` is a warning. `generate --keda` writes the
+KEDA `ScaledObject` with the wake query of the application's database driver (#786) and its `TriggerAuthentication`, and `check` knows that query from another.
