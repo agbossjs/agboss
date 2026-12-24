@@ -103,6 +103,9 @@ describe("#1619: an accepted answer", () => {
     ["one with carriage returns", `data: {}\r\n\r\nevent: error\r\ndata: bad ${KEY}\r\n\r\n`],
     ["a typed one", `data: {"type": "error", "message": "bad ${KEY}"}\n\n`],
     ["an error told in JSON with a 200", `{"error": "bad ${KEY}"}`],
+    ["one that says last that it is one", `data: {"message":"bad ${KEY}","type":"error"}\n\n`],
+    ["one named after its data", `data: {"detail":"${KEY}"}\r\nevent: error\r\n\r\n`],
+    ["one whose body ends with the mark", `{"message": "bad ${KEY}", "error": {"code": 1}}`],
   ])("%s comes without the key, wherever the chunks cut it", async (_what, text) => {
     for (const parts of [[text], Array.from(text)]) {
       const shown = await accepted(parts, [KEY]);
@@ -120,6 +123,54 @@ describe("#1619: an accepted answer", () => {
     const clean = text.replace(`{"message":"${KEY}"}`, `{"message":"[key]"}`);
     expect(await accepted([text], [KEY])).toBe(clean);
     expect(await accepted(Array.from(text), [KEY])).toBe(clean);
+  });
+
+  /** What each chunk of `parts` lets out, read one by one. */
+  const letOut = async (parts: readonly string[]): Promise<string[]> => {
+    const shown: string[] = [];
+    let asked = 0;
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          const part = parts[asked];
+          asked += 1;
+          if (part === undefined) controller.close();
+          else controller.enqueue(new TextEncoder().encode(part));
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const clean = withoutEchoedErrors(new Response(body), [KEY]).body;
+    if (clean === null) return shown;
+    for await (const chunk of clean as AsyncIterable<Uint8Array>)
+      shown[asked - 1] = Buffer.from(chunk).toString();
+    return Array.from({ length: asked }, (_, at) => shown[at] ?? "");
+  };
+
+  it("only an event that holds the key waits for its end: what stands before it, and every other event, goes at once", async () => {
+    expect(
+      await letOut(["data: a", "b\n\n", `data: x ${KEY} y`, " z", "\n", "\ndata: c", "\n\n"]),
+    ).toEqual(["data: a", "b\n\n", "data: x ", "", "", `${KEY} y z\n\ndata: c`, "\n\n", ""]);
+  });
+
+  it("an event told to be an error goes on as soon as it says so", async () => {
+    expect(await letOut([`data: {"m":"${KEY}",`, `"type":"error"`, `,"n":"${KEY}"}`])).toEqual([
+      `data: {"m":"`,
+      `[key]","type":"error"`,
+      `,"n":"[key]"}`,
+      "",
+    ]);
+  });
+
+  it("no more than 64 KiB of an event are held: past them it goes as it was written", async () => {
+    const long = "x".repeat(64 * 1024 - KEY.length);
+    expect(await letOut([KEY, long, "y", "z"])).toEqual(["", "", `${KEY}${long}y`, "z", ""]);
+  });
+
+  it("a body that ends while its last event is held is whole, as it was written", async () => {
+    expect(await accepted([`data: {"text":"use `, KEY, `"}`], [KEY])).toBe(
+      `data: {"text":"use ${KEY}"}`,
+    );
   });
 
   it("a stream that cannot go on fails without the key", async () => {
@@ -179,8 +230,11 @@ describe("#1619: what a request's transport gives back", () => {
 
   it("a DOMException, whose message is its class's, and a thrown text", async () => {
     for (const thrown of [new DOMException(`aborted ${KEY}`, "AbortError"), `lost ${KEY}`]) {
-      // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- what a transport of one's own may do
-      const failure = await through(() => Promise.reject(thrown)).catch((error: unknown) => error);
+      // an aborted `fetch` sends nothing and rejects with the signal's reason, whatever it is
+      const aborted = { signal: AbortSignal.abort(thrown) };
+      const failure = await through(() => fetch("http://127.0.0.1", aborted)).catch(
+        (error: unknown) => error,
+      );
       expect(inspect(failure)).not.toContain("CANARY");
       expect(failure instanceof DOMException ? failure.name : "AbortError").toBe("AbortError");
     }

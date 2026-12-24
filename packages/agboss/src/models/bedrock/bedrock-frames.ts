@@ -20,16 +20,19 @@ function payloadOf(event: AwsEvent): unknown {
 /**
  * The events of an answer's binary body (`application/vnd.amazon.eventstream`), in order, as the body
  * brings them: a frame whose checksum is wrong ends the call (`AwsEventStreamError`), an exception frame
- * throws its `BedrockError`, and a body that ends in the middle of a frame is a cut stream.
+ * throws its `BedrockError`, without the `secrets` the request carried (#1619), and a body that ends in the middle of a frame is a cut stream.
  */
-export async function* eventsOf(response: Response): AsyncGenerator<ConverseEvent, void> {
+export async function* eventsOf(
+  response: Response,
+  secrets: readonly string[] = [],
+): AsyncGenerator<ConverseEvent, void> {
   const body = response.body;
   if (body === null) return;
   const decoder = new AwsEventStreamDecoder();
   for await (const chunk of body as AsyncIterable<Uint8Array>) {
     for (const frame of decoder.push(chunk)) {
       if (frame.messageType !== "event")
-        throw errorOfException(frame.exceptionType, payloadOf(frame));
+        throw errorOfException(frame.exceptionType, payloadOf(frame), secrets);
       yield { type: frame.eventType ?? "", payload: payloadOf(frame) };
     }
   }
