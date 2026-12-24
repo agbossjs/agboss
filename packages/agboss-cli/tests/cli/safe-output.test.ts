@@ -74,7 +74,18 @@ describe("#1626: a suggested command reads back as the words it names", () => {
   it.each([
     [["holds", "lift", "--build", NASTY, "--thread", NASTY], undefined],
     [["snapshots", "activate", "--build", NASTY], undefined],
-    [["threads", "stop", NASTY], undefined],
+    // what it changes and where is repeated: the tenant, the owner, the application
+    [
+      ["threads", "stop", NASTY, "--tenant", NASTY, "--owner", "o-1"],
+      ["threads", "stop", NASTY, "--tenant", NASTY, "--owner", "o-1", ...BASE],
+    ],
+    [
+      ["pauses", "reassign", "p-1", "--assignee", "a b", "--assignee", "c", "--tenant", "acme"],
+      [
+        ...["pauses", "reassign", "p-1", "--assignee", "a b", "--assignee", "c"],
+        ...["--tenant", "acme", ...BASE],
+      ],
+    ],
     [["erase", "cancel", NASTY], undefined],
     [
       ["erase", "thread", "--thread", NASTY],

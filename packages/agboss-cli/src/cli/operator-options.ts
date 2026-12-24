@@ -1,5 +1,5 @@
 import type { PauseActor, PauseCallerOptions } from "@agboss/core";
-import { commandLineOf } from "./command-line.js";
+import { commandLineOf, type CommandPart } from "./command-line.js";
 import { flagOption, textOption, type CommandContext } from "./context.js";
 import { tenantOptionOf, usageError } from "./errors.js";
 export { ACTOR, ALL_TENANTS, OPERATOR_BASE, ORG, TENANT, YES } from "./operator-option-specs.js";
@@ -42,6 +42,13 @@ export function actorOf(context: CommandContext, command: string): PauseActor | 
   };
 }
 
+/** How the call answers, not what it changes: never repeated. */
+const ABOUT_THE_CALL: ReadonlySet<string> = new Set(["json", "quiet", "debug", "yes", "dry-run"]);
+
+/** Every option the call was given that says what it changes and where: left out, the next command would look at another tenant's thread. */
+const givenPartsOf = ({ values }: CommandContext): readonly CommandPart[] =>
+  Object.entries(values).filter(([name]) => !ABOUT_THE_CALL.has(name));
+
 /** A change nobody can be asked about is a dry run, or confirmed (`--yes`): else `usage.confirmation-required`. */
 export function assertConfirmed(context: CommandContext, line: string, what: string): void {
   if (flagOption(context.values, "dry-run") || flagOption(context.values, "yes")) return;
@@ -51,7 +58,11 @@ export function assertConfirmed(context: CommandContext, line: string, what: str
     `agboss ${line} ${what}: add --dry-run to see what would change, or --yes to do it${context.io.stdinIsTTY === true ? "" : " (stdin is not a terminal: nothing is asked)"}`,
     {
       hint: "run it with --dry-run first, then with --yes once it is the change meant",
-      nextCommand: commandLineOf(line, [...context.positionals.slice(1), ["dry-run", true]]),
+      nextCommand: commandLineOf(line, [
+        ...context.positionals.slice(1),
+        ...givenPartsOf(context),
+        ["dry-run", true],
+      ]),
     },
   );
 }
