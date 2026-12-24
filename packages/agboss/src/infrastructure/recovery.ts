@@ -13,7 +13,7 @@ import type { FrameworkLog } from "./logger.js";
 import type { ExecutionObserverManager } from "../core/observer-manager.js";
 import { claimRoomOf, type StepCapacity } from "../app/step-slots.js";
 import type { ErasureResume } from "./execution-erasure.js";
-import { removeExpired, type RetentionSources } from "./retention-sweep.js";
+import { removeAndTellExpired, type RetentionSources } from "./retention-sweep.js";
 import { RootWakes, type AnsweredRoot, type StartedRecovery } from "./root-wakes.js";
 
 export { removeExpired, type RetentionSources } from "./retention-sweep.js";
@@ -189,8 +189,7 @@ class Sweeper implements RecoverySweep {
   #retain(): void {
     this.#retaining ??= this.#removeExpired()
       .catch((error: unknown) => {
-        const text = `the rows past their retention could not be removed: ${String(error)}`;
-        this.#log({ code: "recovery.failed", text, isBroken: true });
+        this.#failed(`the rows past their retention could not be removed: ${String(error)}`);
       })
       .finally(() => {
         this.#retaining = undefined;
@@ -198,22 +197,9 @@ class Sweeper implements RecoverySweep {
   }
 
   /** The rows past their retention removed, and told to the observers (`onTtlSweep`). */
-  async #removeExpired(): Promise<void> {
-    const { clock, observer } = this.sources;
-    const at = clock.now();
-    const swept = await removeExpired(this.sources, (text) => {
+  #removeExpired(): Promise<void> {
+    return removeAndTellExpired(this.sources, (text) => {
       this.#failed(text);
-    });
-    if (observer === undefined || swept.length === 0) return;
-    await observer.onTtlSweep({
-      at,
-      durationMs: clock.now().getTime() - at.getTime(),
-      categories: swept.map(({ what, removed, notOurs, failure }) => ({
-        category: what,
-        removed,
-        ...(notOurs === undefined ? {} : { notOurs }),
-        ...(failure === undefined ? {} : { error: failure }),
-      })),
     });
   }
 

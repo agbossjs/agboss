@@ -1,3 +1,4 @@
+import type { ExecutionObserverManager } from "../core/observer-manager.js";
 import type { Expiry } from "./expiry.js";
 import type { PausedExecutionRepository } from "./paused-execution.repository.js";
 import type { PauseAnswerLog } from "./pause-answer-log.js";
@@ -238,4 +239,27 @@ export async function removeExpired(
   }
   noteLook(sources, isCutShort);
   return swept;
+}
+
+/** `removeExpired`, then the observers told of what it removed or failed to remove (`onTtlSweep`), when there is any. */
+export async function removeAndTellExpired(
+  sources: RetentionSources & {
+    readonly observer?: Pick<ExecutionObserverManager, "onTtlSweep"> | undefined;
+  },
+  report: Parameters<typeof removeExpired>[1],
+): Promise<void> {
+  const { clock, observer } = sources;
+  const at = clock.now();
+  const swept = await removeExpired(sources, report);
+  if (observer === undefined || swept.length === 0) return;
+  await observer.onTtlSweep({
+    at,
+    durationMs: clock.now().getTime() - at.getTime(),
+    categories: swept.map(({ what, removed, notOurs, failure }) => ({
+      category: what,
+      removed,
+      ...(notOurs === undefined ? {} : { notOurs }),
+      ...(failure === undefined ? {} : { error: failure }),
+    })),
+  });
 }
