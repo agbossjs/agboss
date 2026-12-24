@@ -6,6 +6,12 @@ import { componentOf } from "../../components/metadata.js";
 import { canonicalDigest, SurfaceError, sha256Hex } from "../../trust/canonical.js";
 import { modelIdentityDigest } from "../../trust/digests.js";
 import type { Surface } from "../../trust/surface.js";
+import { hopIdentitiesOf } from "../../models/fallback-chain.js";
+import {
+  DEFAULT_MODEL_ALIAS,
+  modelNamedBy,
+  providerOptionsOf,
+} from "../../models/model-cascade.js";
 import type { EvalSuiteMeta } from "../suite/eval-suite.decorator.js";
 import { JUDGE_GATE_TOLERANCES } from "../judge-gate/gate.js";
 import { caseSurfaceOf, type CaseEvidence } from "./case-surface.js";
@@ -86,11 +92,19 @@ function fixturesOf(files: SuiteFiles, name: string): unknown {
 }
 
 /** The model identity as the judge declares it, where the context resolves none (`judgeWorldOf`). */
-const declaredModelIdentity = (record: JudgeRecord): string =>
-  modelIdentityDigest({
-    provider: record.modelProvider === undefined ? "default" : classIdOf(record.modelProvider),
-    model: record.model ?? "default",
+function declaredModelIdentity(record: JudgeRecord): string {
+  const { model = DEFAULT_MODEL_ALIAS, modelProvider: cls } = record;
+  const options = cls === undefined ? undefined : providerOptionsOf(cls);
+  const fallbackChain =
+    cls === undefined || options === undefined
+      ? []
+      : hopIdentitiesOf(cls, modelNamedBy(options, model) ?? model);
+  return modelIdentityDigest({
+    provider: cls === undefined ? "default" : classIdOf(cls),
+    model,
+    fallbackChain,
   });
+}
 
 /**
  * Every protected surface of one suite (#1466): its policy, each of its cases and each judge it or its

@@ -25,6 +25,9 @@ export default defineConfig({
       "tests/infrastructure/sqlite/stored-wrong-json-sites.test.ts",
       "tests/app/{business-key*,key-text*,*-key-text*,fenced-effect*,outbound-call*,outbound-calls-read,fingerprint-required,idempotency-key-rotation,pending-calls-paging}.test.ts",
       "tests/infrastructure/{key-text*,fenced-key-helpers,fenced-key-identity,fenced-key-errors,minted-id-key-text,fenced-effect-join-fingerprint,outbound-call-naive-store,store-conformance.in-memory,in-memory-store-edges}.test.ts",
+      // #1843: an operator settles a call; the log says that one waits
+      "tests/app/settle-outbound-call{,-app}.test.ts",
+      "tests/application/pending-call-look.test.ts",
       // #825: who reaches a writer of business keys, as the assembly rule names it
       "tests/application/key-fields.test.ts",
       // the framework's errors and the wording of the key text rules (src/core/errors.ts is mutated whole)

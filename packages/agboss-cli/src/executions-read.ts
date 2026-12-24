@@ -5,6 +5,7 @@ import { flagOption, textOption, type CommandContext, type CommandOutcome } from
 import { idArgument, scopeOf, tenantOf } from "./cli/operator-options.js";
 import { COMMAND, limitOf, notFound, refusalOf, type Plan } from "./executions-shared.js";
 import { feedback, pendingOutbound, treeRead } from "./executions-tree.js";
+import { settleOutbound } from "./executions-settle.js";
 import { openOperatorSurface } from "./operator/open-surface.js";
 import { compactExecutionOf } from "./operator/compact-execution.js";
 
@@ -93,6 +94,7 @@ const VERBS: Readonly<Record<string, (context: CommandContext) => Plan>> = {
   audit: (context) => treeRead(context, "audit"),
   outbound: (context) => treeRead(context, "outbound"),
   "pending-outbound": pendingOutbound,
+  "settle-outbound": settleOutbound,
   feedback,
 };
 

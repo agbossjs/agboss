@@ -7,7 +7,7 @@ import { sqliteStatusLog, type NewStatusTransition } from "../../turns/index.js"
 import type { SqliteConnection } from "./sqlite-connection.js";
 import { refusedIfErased } from "./sqlite-erasure-late.js";
 import type { PauseMarks, PauseRequest } from "../execution-lease-contract.js";
-import { HoldReason, type FrameworkHold } from "../execution-hold.js";
+import { holdReasonOfWord, type FrameworkHold } from "../execution-hold.js";
 
 /**
  * The external pause on a SQLite file (#1341c): the columns `is_externally_paused`,
@@ -72,10 +72,9 @@ export function pauseMarksOf(database: DatabaseSync, tree: Tree): PauseMarks {
 
 /** The framework's hold the row carries (#1458); `undefined` when none is raised. */
 const holdOf = (row: z.infer<typeof PauseRow>): FrameworkHold | undefined => {
-  const reason = Object.values(HoldReason).find((one) => one === row.hold_reason);
-  if (reason === undefined || row.held_at === null) return undefined;
+  if (row.hold_reason === null || row.held_at === null) return undefined;
   return {
-    reason,
+    ...holdReasonOfWord(row.hold_reason),
     ...(row.hold_build === null ? {} : { heldByBuildId: row.hold_build }),
     heldAt: row.held_at,
     liftAt: row.lift_at,

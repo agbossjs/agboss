@@ -3,9 +3,8 @@
 A `@Schedule` starts a workflow again and again: at the times of a cron, or every interval (#1615). It is a class of the
 project, listed in `@Application({ schedules })`, checked with the rest of the application at assembly.
 
-**Status:** this page describes the declaration, its rules, its profile settings and `agboss describe`. The scheduler that
-fires the slots is a later part of #1615: until it is in, an application with an enabled schedule refuses to start
-(`ConfigError.Option`, naming the schedules), so nobody counts on a run that never comes. `enabled: false` lets it start.
+The instances that run the background work fire it (the roles `All`, the default, and `Worker`); `Ingress` and `Api` do
+not. Nothing else is needed: no leader, no second process, no cron of the system.
 
 ```ts no-check: needs the project's own workflow
 // src/reports/schedules/morning-digest.schedule.ts
@@ -73,6 +72,54 @@ sees the same slots. It is from 10 seconds to 365 days.
 `buildInput` only reads: a dependency that writes is `[effect.read-only-kind]` in `agboss check`, and it may be called more
 than once for one slot. A schedule has no caller, so an application whose `executionContext` has required fields cannot be scheduled.
 
+## What fires a slot
+
+Each worker instance looks every 5 seconds for schedules that are due. One of them claims a schedule, works out what to do
+with its slots, and starts at most one run, in this order:
+
+1. The slot and the id of its run are **reserved** in the schedule's row.
+2. The run is put in the root queue under the slot's key; the queue takes one run per slot.
+3. The slot is **written down** as fired, with the id of its run, and the schedule goes on to its next one.
+
+From the queue on it is a run like any other: it waits for a free worker, and counts for the tenant's share, its limits and
+its budgets. So a slot is the time from which a run may start, not the second in which it does.
+
+**One slot starts one run**, whatever crashes in between and however many instances look:
+
+| What happens | The slot |
+| --- | --- |
+| the instance dies before the reservation | the next instance fires it, as soon as the claim has run out |
+| it dies between the reservation and the queue | the same run, under the same id, is queued by the next instance; if the slot is too late by then, the slot is given up for good, that run is cancelled and the slot is counted as missed |
+| it dies after the queue | the run goes on, and the next instance writes it down |
+| it stalls past its claim and wakes up | the store refuses its writes, the queue refuses its run, and it cancels nothing that others have fired since |
+| the clock of the store is set back | a slot that was looked at is not looked at again |
+| the retention or an erasure removes the run | the slot stays fired; a run that is reserved but not written down yet keeps its row until it is |
+
+The times are the store's: an instance whose own clock is wrong fires no slot early. A changed cadence begins at the store's
+time of the change too: when the clock of the instance that declares it is ahead, the slot in between is not lost.
+
+## A run that is still going
+
+`overlapPolicy` decides what a slot does when the run of an earlier slot is not over, one that waits in the queue included:
+
+- `Skip`: the slot starts nothing and is counted.
+- `BufferOne`: the latest such slot waits, and fires when the run is over, whatever its age by then.
+- `AllowParallel`: the slot fires beside it.
+
+A schedule that moves to another tenant forgets the run of the former one.
+
+## Slots that were missed
+
+After an outage at most one of the missed slots fires, however long it was: the latest one, if it is no older than
+`misfireGrace` (`FireLatestWithinGrace`), or whatever its age (`CatchUpOne`). The others are counted, not looked at one by one.
+
+With `NextWorkingInstant`, slots that would all run at the same opening are one run, that of the latest of them; the log does
+not count the others as skipped.
+
+Any other slot that starts nothing is told. The log line `schedule.slots-skipped` counts them by reason: too late,
+the previous run not over, outside working time, during a pause, dropped by a deployment, erased. It is a warning when slots
+were too late, else information. An instance that dies in the moment between the write and the line loses the line alone.
+
 ## A schedule with no working slot
 
 When the calendar closes every slot, the schedule is **dormant**. The search starts at the first slot of the cadence and
@@ -102,17 +149,23 @@ are counted by the cadence they came under, not by the new one:
 | The deployment | The slots |
 | --- | --- |
 | changed the cadence, the time zone or the calendar | the latest one the new definition has too fires, under the new policies; the others are counted as missed |
+| changed one of them again before any instance looked | the slots the first change left behind do not fire: the warning `schedule.slot-dropped` names the first and counts the others; those that came since are treated as in the row above |
 | disabled the schedule, no longer lists it, or moved it to another tenant | none fires: the warning `schedule.slot-dropped` names the first and counts the others, and the row keeps `droppedSlotAt` |
 | changed `BufferOne` to another policy | the buffered slot does not fire, with the same warning |
 
 When the running build cannot read the former cadence, because a newer one wrote it, the warning gives the time span and says
-that the number is not known.
+that the number is not known; it is kept with the reserved slot, so a crash in between does not lose it.
+
+A slot of the former cadence that waits for its working calendar to open keeps its place. The slots of the new cadence count
+from the change on, by the clock of the store. When the clock of the instance that declares it is behind the store's, the
+first slot may lie before the change, by no more than that difference; it fires once, like any other.
 
 The slots are told in the log right after the decision is in the store. An instance that dies between the two loses that one
 message: every slot still fires at most once, but the count of the missed ones is not told again.
 
 A slot whose run was being started at that moment is settled first: a run that is in the queue is written down as fired, for
-the tenant it was started for, and one that is not is cancelled.
+the tenant it was started for, and one that is not is cancelled. When the data of that run was erased meanwhile, the slot is
+counted as erased, and the schedule goes on with its next one.
 
 ## A pause that is lifted
 

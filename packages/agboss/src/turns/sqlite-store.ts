@@ -6,7 +6,7 @@ import { pauseAnswerWrites } from "./pause-answer-writes.js";
 import { appendOnceWrites, interruptibleWrites, turnWrites } from "./writes.js";
 import { sqliteStatusLog, type StatusLog } from "./status-log.js";
 import { idleThreadMethods, type ServedStatements } from "./idle-threads.js";
-import type { QueuedSnapshots } from "./builds-executions.js";
+import type { QueuedSnapshots } from "./builds-snapshots.js";
 import { memoryMethods } from "./summaries.js";
 import { pruneMethods } from "./prune-turns.js";
 import { threadMethods, type ThreadIds } from "./threads.js";

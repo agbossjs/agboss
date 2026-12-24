@@ -38,6 +38,7 @@ const CHANGES: readonly (readonly [path: string, body: object])[] = [
   ["/holds/lift", { executionId: "e1" }],
   ["/holds/cancel", { executionId: "e1" }],
   ["/executions/e1/feedback", { score: 1, kind: "k" }],
+  ["/outbound-calls/c1/settle", { outcome: "executed", reason: "in the books" }],
   ["/executions/export", { tenantId: "acme" }],
   ["/snapshots/activate", { buildId: "b" }],
   ["/erase", { selection: { tenantId: "acme", ownerId: "u" } }],
@@ -131,6 +132,11 @@ describe("#1626 F2: a change never makes up its tenant", () => {
     ["/holds/lift", { executionId: "e1" }, "liftHold"],
     ["/holds/cancel", { executionId: "e1" }, "cancelHeld"],
     ["/executions/e1/feedback", { score: 1, kind: "k" }, "recordFeedback"],
+    [
+      "/outbound-calls/c1/settle",
+      { outcome: "executed", reason: "in the books" },
+      "settleOutboundCall",
+    ],
   ])(
     "%s %j names no tenant to the application, whose own gate decides",
     async (path, body, method) => {

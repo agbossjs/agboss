@@ -5,7 +5,7 @@ import { ROOT_EXECUTION_QUEUE_DATA_MAP } from "../service-data-maps.js";
 import { stepOf } from "../in-memory-step.js";
 import { Injectable } from "../../components/decorators.js";
 import { ApplicationContext } from "../../flow/context/application-context.js";
-import { Clock, lazyLoad, RUNTIME_CLOCK } from "../clock.js";
+import { lazyLoad, StoreClock } from "../clock.js";
 import { waitingRootsOf } from "./sqlite-wake-queues.js";
 import type { DemandQuery } from "../wake-demand.js";
 import {
@@ -15,6 +15,7 @@ import {
 } from "../root-execution-queue.repository.js";
 import type {
   EnqueueRootOutcome,
+  KeptRoot,
   RootExecutionQueueCounts,
   RunningRootPage,
 } from "../root-queue-results.js";
@@ -23,7 +24,7 @@ import type { ChildExecutionQueueWatch } from "../child-queue-results.js";
 import { ExecutionRecordStatus } from "../execution-record.repository.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
 import { eligibleRootSql, rootOf, unreadRootSql } from "./sqlite-root-queue-rows.js";
-import { releasedKey, savedRoot } from "./sqlite-root-queue-save.js";
+import { releasedKey, savedRoot, sweptRoots } from "./sqlite-root-queue-save.js";
 import { codecBlockedOf, countsOf, runningPageOf } from "./sqlite-root-queue-reads.js";
 import { openOfThread, unpinnedOfExperiment, withdrawnRoot } from "./sqlite-root-queue-withdraw.js";
 
@@ -31,18 +32,18 @@ import { openOfThread, unpinnedOfExperiment, withdrawnRoot } from "./sqlite-root
  * `RootExecutionQueueRepository` on the application's SQLite file (#1614): one row per accepted root. A claim reads the
  * longest-waiting `queued` row and marks it `running` for this instance in one `BEGIN IMMEDIATE` transaction, so of two
  * instances on one file exactly one claims a root; a business key is unique per tenant (a partial unique index) and decided
- * in the one transaction that saves the row. Times are the framework clock's milliseconds. Listed in
+ * in the one transaction that saves the row. Times are the stores' milliseconds (`StoreClock`, #1615: the end of a schedule's claim is compared with them). Listed in
  * `@Application({ providers })`; needs the application's `SqliteDriver` storage. A root queued by another process wakes this
  * one's claimers through `watchQueued`, a poll of the file's `data_version`.
  */
-@Injectable({ deps: [SqliteConnection, RUNTIME_CLOCK, ApplicationContext] })
+@Injectable({ deps: [SqliteConnection, StoreClock, ApplicationContext] })
 export class SqliteRootExecutionQueueRepository extends RootExecutionQueueRepository {
   /** What the store keeps of a person (#1470, ADR-0037). */
   static readonly dataMap: DataMap = ROOT_EXECUTION_QUEUE_DATA_MAP;
 
   constructor(
     private readonly connection: SqliteConnection,
-    private readonly clock: Clock,
+    private readonly clock: Pick<StoreClock, "now">,
     private readonly applicationContext: ApplicationContext,
   ) {
     super();
@@ -53,9 +54,11 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
   }
 
   enqueue(root: QueuedRootExecution): Promise<EnqueueRootOutcome> {
-    const now = this.clock.now().getTime();
+    // the time is read under the file's write lock: a save that waited for it may be late by then
     return stepOf(() =>
-      this.connection.transaction(() => savedRoot(this.connection.database, root, now)),
+      this.connection.transaction(() =>
+        savedRoot(this.connection.database, root, this.clock.now().getTime()),
+      ),
     );
   }
 
@@ -178,7 +181,7 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
   }
 
   /** Rows of trees already erased go first, whatever the cutoff: an older release's erasure left them (`markedRootsErased`). */
-  async deleteExpiredBefore(cutoff: Date): Promise<number> {
+  async deleteExpiredBefore(cutoff: Date, kept: readonly KeptRoot[] = []): Promise<number> {
     const { markedRootsErased } = await lazyLoad(import("./sqlite-erase-marked.js"));
     const finished = await markedRootsErased({
       step: (batch) =>
@@ -188,18 +191,10 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
       scrub: this.scrubStorage,
     });
     // after an await the gate no longer covers this call: the removal is served again
-    return finished + (await this.connection.serve(() => this.#expired(cutoff.getTime())));
-  }
-
-  #expired(at: number): number {
-    const { changes } = this.connection.database
-      .prepare(
-        `DELETE FROM root_execution_queue WHERE ended_at IS NOT NULL AND ended_at < ?
-           AND (idempotency_key_digest IS NULL
-                OR (idempotency_expires_at IS NOT NULL AND idempotency_expires_at <= ?))`,
-      )
-      .run(at, at);
-    return Number(changes);
+    const removed = await this.connection.serve(() =>
+      sweptRoots(this.connection.database, cutoff.getTime(), kept),
+    );
+    return finished + removed;
   }
 
   /** One aggregate over the claims index's `status` prefix: the queued and the running rows only. */

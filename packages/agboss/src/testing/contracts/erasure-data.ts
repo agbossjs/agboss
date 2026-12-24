@@ -57,6 +57,20 @@ export interface RawRow {
   readonly cells: Readonly<Record<string, string>>;
 }
 
+/** Holds the store's own sweep of the snapshots open. */
+export interface SnapshotSweepHold {
+  /** Starts `records.builds.sweepSnapshots(application, since)` and resolves once it has read the queues, its removal not committed. */
+  hold(application: string, since: number): Promise<HeldSnapshotSweep>;
+}
+
+/** A sweep of the snapshots held between its read of the queues and its commit. */
+export interface HeldSnapshotSweep {
+  /** Resolves once another call of the stores waits for this sweep (its lock); a backend that makes nobody wait never resolves it. */
+  blocked(): Promise<void>;
+  /** Removes what the sweep found, and commits; how many. */
+  commit(): Promise<number>;
+}
+
 /** The stores of one test and how to read what they hold. */
 export interface ErasureWorld {
   readonly stores: ErasureStores;
@@ -65,6 +79,12 @@ export interface ErasureWorld {
    * they keep rows in: a cluster lease store's cluster keys and its database's fence rows (`agboss_tree_fences`, #1596).
    */
   rawRows(): Promise<readonly RawRow[]>;
+  /**
+   * How a sweep of the snapshots is held open for the case that queues a root meanwhile. A world with `records` and `rootQueue`
+   * gives it, or declines it with the reason (the store does the whole sweep in one step), which the skipped case shows;
+   * with neither the case fails.
+   */
+  readonly snapshotSweep?: SnapshotSweepHold | { readonly declined: string };
   /** After the test: close what the world opened. */
   close?(): void | Promise<void>;
 }

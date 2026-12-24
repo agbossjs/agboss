@@ -6,7 +6,7 @@ import type { QueuedChildExecution } from "../../../infrastructure/child-executi
  * Hints between the instances of this process (#333 PR 2, PR 4), like `lease-releases.ts`: a queued
  * child wakes the claimers at once, a `Running` child seen by a waiting parent lets a live worker
  * reclaim it once its lease in `ExecutionLeaseRepository` is free, and an ended or paused child
- * wakes the parent waiting for it. Only hints: a woken claimer still has to claim the row, a
+ * wakes the parent waiting for it; a queued root wakes the root claims (#1865). Only hints: a woken claimer still has to claim the row, a
  * reclaimer still has to take the child's lease, a woken parent still reads the row.
  *
  * The hints are the process's — except inside an eval attempt (#884, `inOwnChildSignals`): every attempt
@@ -24,6 +24,7 @@ export interface ChildEndWatch {
 /** One set of hints: the claimers, the reclaimers, the children being claimed and the parents waiting. */
 class ChildSignals {
   readonly #claimers = new Set<() => void>();
+  readonly #rootClaimers = new Set<() => void>();
   readonly #reclaimers = new Set<(row: QueuedChildExecution) => void>();
   readonly #claiming = new Set<string>();
   readonly #waiting = new Map<string, Set<AbortController>>();
@@ -38,6 +39,17 @@ class ChildSignals {
 
   queued(exclude?: () => void): void {
     for (const claim of [...this.#claimers]) if (claim !== exclude) claim();
+  }
+
+  onRootQueued(claim: () => void): () => void {
+    this.#rootClaimers.add(claim);
+    return () => {
+      this.#rootClaimers.delete(claim);
+    };
+  }
+
+  rootQueued(): void {
+    for (const claim of [...this.#rootClaimers]) claim();
   }
 
   onRunning(reclaim: (row: QueuedChildExecution) => void): () => void {
@@ -112,6 +124,16 @@ export const remoteChildSignals = {
   /** A child was queued: every claimer of this process (except `exclude`, if given) looks now. */
   queued(exclude?: () => void): void {
     current().queued(exclude);
+  },
+
+  /** Calls `claim` whenever a root is queued in this process (#1865); returns how to stop. */
+  onRootQueued(claim: () => void): () => void {
+    return current().onRootQueued(claim);
+  },
+
+  /** A root was queued, its row committed: every root claim of this process looks now. */
+  rootQueued(): void {
+    current().rootQueued();
   },
 
   /** Calls `reclaim` when a waiting parent sees a `Running` child row (#333 PR 4). */

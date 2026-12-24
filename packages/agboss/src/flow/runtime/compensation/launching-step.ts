@@ -76,7 +76,7 @@ const childOfStep = (
 export function openedExecutionOf(
   holder: ExecutionFacts,
   levels: readonly LaunchedLevel[],
-  entry: CompensationEntry,
+  entry: Pick<CompensationEntry, "executionId" | "launchedBy" | "childPath">,
 ): ExecutionFacts {
   const { launchedBy = [], childPath = [] } = entry;
   const known = levels.flatMap((level, index) => {

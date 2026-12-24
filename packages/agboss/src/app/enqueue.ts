@@ -1,3 +1,4 @@
+import { remoteChildSignals } from "../flow/runtime/remote/remote-child-signals.js";
 import { businessKeyConflict } from "../infrastructure/idempotency-errors.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record-status.js";
 import type { NewTurn } from "../turns/index.js";
@@ -8,6 +9,7 @@ import type { EnqueueParts } from "./enqueue-parts.js";
 import {
   droppedBlobs,
   isKeyed,
+  keptSnapshot,
   recordedRoot,
   replayedWrites,
   savedRow,
@@ -30,6 +32,7 @@ import type { WorkflowApp } from "./workflow-app.js";
  *   4. `rootQueue.enqueue` — the commit and deduplication point: a replay answers the first root (`deduplicated: true`), a
  *      business key with other input is `IdempotencyError.KeyConflict`, an erased tree is refused; the blobs of a root that
  *      was not queued are deleted (best effort); a lost answer is asked again, and once more looked for by the root's id (`savedRow`);
+ *      The snapshot of the build that queued it is then stored, or saved again: another build reads it to start the root;
  *   5. with a business key, the thread, by whoever is about to be answered the root, the first call or a replay (a refused call
  *      leaves no thread behind): a failure rejects and the root stays — a retry under the key replays it, never a second one —, unless the thread is another owner's: that
  *      root can never run, so it is marked cancelled and gives its key back;
@@ -71,6 +74,8 @@ async function replayedAnswer(
   const record = await parts.deps.turns.findByTenantIdAndRunId(row.tenantId, row.executionId);
   if (record === undefined && (row.status === Queued || row.status === Running))
     await replayedWrites(parts, row);
+  // the call that queued it may have died before it woke the workers (#1865)
+  if (row.status === Queued) remoteChildSignals.rootQueued();
   const status = Object.values(ExecutionRecordStatus).find((known) => known === record?.status);
   return answerOf(row, true, status);
 }
@@ -82,10 +87,10 @@ async function refusedAnswer(
   root: OpenedRoot,
   call: EnqueueOptions,
 ): Promise<EnqueuedExecution> {
-  // a taken schedule slot (#1615) is no replay: a root of `app.enqueue` carries no slot key, so a store that answers it is broken
-  if (outcome.kind === "slot-taken")
+  // a taken schedule slot (#1615) is no replay, nor is a save that came too late: a root of `app.enqueue` carries neither a slot key nor a deadline, so a store that answers one is broken
+  if (outcome.kind === "slot-taken" || outcome.kind === "late")
     throw new Error(
-      `unreachable: the root queue answered slot-taken to a root with no schedule slot key (${root.executionId})`,
+      `unreachable: the root queue answered ${outcome.kind} to a root of no schedule (${root.executionId})`,
     );
   if (outcome.kind === "replayed") {
     // a key replays only for the owner it was made for, and on the thread a caller names: any other asker learns no id
@@ -94,6 +99,7 @@ async function refusedAnswer(
       row.ownerId === root.ownerId &&
       (call.threadId === undefined || row.threadId === call.threadId);
     if (!isSameAsker) throw businessKeyConflict({ effect: "app.enqueue" });
+    await keptSnapshot(parts, row);
     return replayedAnswer(parts, row);
   }
   if (outcome.kind === "conflict") throw businessKeyConflict({ effect: "app.enqueue" });
@@ -148,6 +154,7 @@ export const enqueueOf =
       await closedUnused(parts, call, root);
       return refusedAnswer(parts, outcome, root, call);
     }
+    await keptSnapshot(parts, row);
     if (isKeyed(root)) await threadAfterRow(parts, root);
     await recordedRoot(parts, root, record);
     return answerOf(row, false);

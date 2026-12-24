@@ -31,6 +31,8 @@ export interface HeldExecution {
   /** Its thread; absent when its record is gone. */
   readonly threadId?: string | undefined;
   readonly reason: HoldReason;
+  /** The word a newer build recorded, when this one does not know it (`HoldReason.Unrecognised`). */
+  readonly recordedReason?: string | undefined;
   readonly heldByBuildId?: string | undefined;
   /** When the framework froze it. */
   readonly heldAt: Date;

@@ -77,6 +77,17 @@ export const StoredAuditEvent: z.ZodType<ExecutionAuditEventRecord> = z.discrimi
       .object({ rootExecutionId: text, leaseExecutionId: text, token: count })
       .optional(),
   }),
+  z.object({
+    ...eventBase,
+    kind: z.literal(ExecutionAuditEventKind.OutboundCallSettled),
+    name: text,
+    target: text,
+    operation: text,
+    idempotencyKey: text,
+    attempt: count,
+    settledAs: z.enum(["executed", "not-executed"]),
+    actor: z.object({ id: text, orgId: text.optional() }).optional(),
+  }),
 ]);
 
 /** One audit-log row as a store kept it (parsed JSON), read as the history reads it (#1611: its `traceparent` is the hex or none). */

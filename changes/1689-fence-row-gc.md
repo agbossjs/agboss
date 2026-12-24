@@ -15,7 +15,7 @@ the probe. A tree whose lease row the sweep removed is never taken again (its la
 write and `leaseStateOf` now compare the lease's holder beside its token; a cluster mirror, `claimExecutionId` and
 `raiseFrameworkHold` write nothing for a collected tree. SQLite gains `agboss_tree_fences.lease_ended_at`,
 `execution_ids.ended_token` / `fence_collected` and two indexes (one lets the lease sweep walk trees that are kept for good
-without scanning the table), under the schema stamp `111`: opening a 0.1.3 file
+without scanning the table), from the schema stamp `111` on: opening a 0.1.3 file
 migrates it (`agboss db status` shows the step `tree-ends-fence-gc`, stop-required), and a 0.1.3 instance then refuses
 the file (`StoreError.SchemaTooNew`) — stop the 0.1.3 instances before the first 0.1.4 one opens it. A lease
 kept by a child's own execution id (a child on another instance that paused) is judged by its root: it goes only once the

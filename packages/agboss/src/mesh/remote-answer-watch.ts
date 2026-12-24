@@ -1,4 +1,4 @@
-import { AsyncLocalStorage } from "node:async_hooks";
+import { StepLocal } from "../core/step-local.js";
 import { tracedFetch } from "./request-trace.js";
 import { isNotExecutedAnswer, type AnswerBinding } from "./remote-answer.js";
 
@@ -23,7 +23,7 @@ interface CallWatch {
 
 const isNotExecuted = (watch: CallWatch): boolean => watch.unproven === 0 && watch.proven > 0;
 
-const storage = new AsyncLocalStorage<CallWatch>();
+const storage = new StepLocal<CallWatch>();
 
 /** Runs a call to an AGBoss application or another peer; what it throws is `failed`'s error, told whether nothing certainly ran. */
 export async function withAnswerWatch<T>(

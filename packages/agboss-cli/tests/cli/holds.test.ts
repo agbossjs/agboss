@@ -166,6 +166,7 @@ describe("#1552 AC3: agboss holds list groups", () => {
   it("--reason accepts every HoldReason value, derived from the enum, and still rejects an unknown one", async () => {
     await seededAllReasons();
 
+    // a hold of a newer build's reason (#1851): none was seeded, so the filter is accepted and lists nothing
     for (const reason of Object.values(HoldReason)) {
       const run = await agboss(
         ["holds", "list", ...BASE, "--reason", reason, "--json"],
@@ -174,8 +175,8 @@ describe("#1552 AC3: agboss holds list groups", () => {
       );
       expect(run.code).toBe(0);
       const items = (envelope(run).result as Listed).items;
-      expect(items.length).toBeGreaterThan(0);
-      expect(new Set(items.map((one) => one.reason))).toEqual(new Set([reason]));
+      const isSeeded = reason !== HoldReason.Unrecognised;
+      expect(new Set(items.map((one) => one.reason))).toEqual(new Set(isSeeded ? [reason] : []));
     }
     for (const verb of ["lift", "cancel"]) {
       const run = await agboss(

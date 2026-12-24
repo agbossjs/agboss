@@ -15,6 +15,7 @@ import { InMemoryRootExecutionQueueRepository } from "../../src/infrastructure/i
 import type { ErasureContractTarget } from "../../src/testing/contracts/erasure-data.js";
 import { erasureOwnerlessCases } from "../../src/testing/contracts/erasure-ownerless-cases.js";
 import { sqliteErasureTarget } from "./contracts/erasure-world.js";
+import { storeClockOf } from "../helpers/store-clock.js";
 
 const inMemoryTarget: ErasureContractTarget = {
   name: "in-memory",
@@ -28,7 +29,11 @@ const inMemoryTarget: ErasureContractTarget = {
         a2aDirectMessages: new InMemoryA2ADirectMessageRepository(database),
         fencedEffects: new InMemoryFencedEffectRepository(storeClock, database, leases),
         outboundCalls: new InMemoryOutboundCallRepository(storeClock, database, leases),
-        rootQueue: new InMemoryRootExecutionQueueRepository(clock, application, database),
+        rootQueue: new InMemoryRootExecutionQueueRepository(
+          storeClockOf(clock),
+          application,
+          database,
+        ),
         executionStreams: new InMemoryExecutionStreamRepository(database),
         executionHistory: new InMemoryExecutionHistoryRepository(database),
       },

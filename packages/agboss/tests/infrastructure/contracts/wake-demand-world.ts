@@ -6,6 +6,7 @@ import { InMemoryExecutionRecordRepository } from "../../../src/infrastructure/e
 import { InMemoryPausedExecutionRepository } from "../../../src/infrastructure/in-memory-paused-execution.repository.js";
 import { InMemoryRootExecutionQueueRepository } from "../../../src/infrastructure/in-memory-root-execution-queue.repository.js";
 import type { WakeDemandContractTarget } from "../../../src/testing/contracts/wake-demand-data.js";
+import { storeClockOf } from "../../helpers/store-clock.js";
 
 /** The in-memory defaults over one `InMemoryDatabase`, as an application composes them (#786). */
 export const inMemoryWakeTarget = (): WakeDemandContractTarget => ({
@@ -18,7 +19,11 @@ export const inMemoryWakeTarget = (): WakeDemandContractTarget => ({
         records: new InMemoryExecutionRecordRepository(clock, randomIdGenerator, database),
         pausedExecutions: new InMemoryPausedExecutionRepository(database),
         childQueue: new InMemoryChildExecutionQueueRepository(clock, application, database),
-        rootQueue: new InMemoryRootExecutionQueueRepository(clock, application, database),
+        rootQueue: new InMemoryRootExecutionQueueRepository(
+          storeClockOf(clock),
+          application,
+          database,
+        ),
       },
     };
   },

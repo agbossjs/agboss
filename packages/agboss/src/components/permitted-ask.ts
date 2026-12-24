@@ -1,4 +1,4 @@
-import type { ResolvedAskMissingInput } from "../application/hold-policy.js";
+import type { ResolvedAskMissingInput } from "../application/hold-policy-ask.js";
 import { HoldMissingInputTask } from "../channels/hold-targets.js";
 import type { PermitAnswer } from "../channels/pause-contexts.js";
 import type { CodeBound } from "../infrastructure/code-timeout.js";

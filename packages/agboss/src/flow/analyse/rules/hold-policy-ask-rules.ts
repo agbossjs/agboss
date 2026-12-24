@@ -1,9 +1,6 @@
 import { assigneesProblemOf } from "../../../channels/pause-assignment.js";
-import {
-  mergedAskMissingInput,
-  type AskMissingInputPolicy,
-  type HoldPolicy,
-} from "../../../application/hold-policy.js";
+import type { AskMissingInputPolicy, HoldPolicy } from "../../../application/hold-policy.js";
+import { mergedAskMissingInput } from "../../../application/hold-policy-ask.js";
 import { HoldMissingInputTask } from "../../../channels/hold-targets.js";
 import { channelTargetOf } from "../../../channels/pause-targets.js";
 import type { Class } from "../../../components/injection.js";

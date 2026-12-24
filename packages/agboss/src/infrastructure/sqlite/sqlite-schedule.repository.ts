@@ -5,11 +5,11 @@ import { ErasureKind, type ErasureTarget, type StoreErasure } from "../execution
 import { stepOf } from "../in-memory-step.js";
 import { SCHEDULE_DATA_MAP } from "../schedule-data-map.js";
 import { erasedRow, isClaimable, isWaiting } from "../schedule-row.js";
+import { giveUpStep, holdStep } from "../schedule-reservation-steps.js";
 import {
   claimStep,
   commitStep,
   declareStep,
-  holdStep,
   pauseStep,
   reserveStep,
   resumeStep,
@@ -19,9 +19,11 @@ import {
   ScheduleRepository,
   type ClaimedSchedule,
   type CommitEvaluationOutcome,
+  type GiveUpReservationOutcome,
   type HoldReservationOutcome,
   type PauseScheduleOutcome,
   type FireToReserve,
+  type ReservedRoot,
   type ReserveFireOutcome,
   type ResumeScheduleOutcome,
   type ScheduleBuild,
@@ -115,6 +117,10 @@ export class SqliteScheduleRepository extends ScheduleRepository {
     return this.#step((tables) => commitStep(tables, claim, evaluation));
   }
 
+  giveUpReservation(claim: ScheduleClaim): Promise<GiveUpReservationOutcome> {
+    return this.#step((tables) => giveUpStep(tables, claim));
+  }
+
   holdReservation(claim: ScheduleClaim): Promise<HoldReservationOutcome> {
     return this.#step((tables) => holdStep(tables, claim));
   }
@@ -142,6 +148,21 @@ export class SqliteScheduleRepository extends ScheduleRepository {
   async countDue(application: string): Promise<number> {
     const rows = await this.list(application);
     return rows.filter((record) => isWaiting(record, this.clock.now())).length;
+  }
+
+  findReservedRoots(): Promise<readonly ReservedRoot[]> {
+    return stepOf(() =>
+      this.connection.database
+        .prepare(
+          `SELECT reserved_tenant_id, reserved_execution_id FROM agboss_schedules
+           WHERE reserved_execution_id IS NOT NULL`,
+        )
+        .all()
+        .map((row) => ({
+          tenantId: String(row.reserved_tenant_id),
+          executionId: String(row.reserved_execution_id),
+        })),
+    );
   }
 
   deleteFiresBefore(application: string, cutoff: Date): Promise<number> {

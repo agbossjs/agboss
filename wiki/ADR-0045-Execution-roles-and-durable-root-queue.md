@@ -45,7 +45,8 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
 4. **A durable root queue in `@DatabaseStorage`.** `RootExecutionQueueRepository` (`root_execution_queue`; in-memory and SQLite
    built in; `rootExecutionQueueContract` in `@agboss/core/testing/contracts`) holds the roots `app.enqueue` accepted. It is a
    database store, never `@ClusterStorage`: an acknowledged `202 Accepted` root with no parent checkpoint is lost with a Redis that
-   restarts (`RedisDurabilityOptOut`, A17). A push wake-up (`watchQueued`, `notifyWorkAvailable`) makes the claim immediate; the
+   restarts (`RedisDurabilityOptOut`, A17). The process that queued a root wakes its own root claims after the commit, whatever
+   the store offers (#1865); for the others a push wake-up (`watchQueued`, `notifyWorkAvailable`) makes the claim immediate; the
    30 s sweep claims whatever a lost wake-up left. An answer is no queued root, so it has a wake-up of its own on the store that writes
    it, `PausedExecutionRepository.watchAnswered`: it names the tree, so a worker reads one record instead of sweeping, and it is sent
    for `app.enqueueResume` only (`isForWorkers`), since the caller of `app.resume` continues the tree itself. The same sweep removes an ended row once the pause records' retention (24 h by default) passed, and a keyed

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { depsOf } from "../../../src/components/container/container.js";
 import { applicationContextOf } from "../../../src/flow/context/application-context.js";
+import { HoldReason } from "../../../src/infrastructure/execution-hold.js";
 import { InMemoryDatabase } from "../../../src/infrastructure/in-memory-database.js";
 import {
   ExecutionLeaseRepository,
@@ -141,6 +142,21 @@ describe("#484 AC5: withHoldPoints — any store of a held contract, its operati
       ["lease.renew", seconds(30)],
       ["lease.retire", null],
     ]);
+  });
+
+  it("#1458 AC4: the framework's hold of a tree is an operation of the history, with its reason", async () => {
+    const leases = heldLeases(new InMemoryDatabase(), "instance-1");
+    const tree = { tenantId: "default", rootExecutionId: "root-h" };
+
+    await leases.raiseFrameworkHold(tree, { reason: HoldReason.CheckpointUnreadable });
+
+    const { invoke, complete } = history.operations.at(-1) ?? {};
+    expect(invoke).toMatchObject({
+      operation: StoreHoldPoint.LeaseRaiseFrameworkHold,
+      key: "root-h",
+      input: { ...tree, reason: HoldReason.CheckpointUnreadable },
+    });
+    expect(complete?.output).toMatchObject({ holdEpoch: 1 });
   });
 
   it("refuses during an outage before the store is asked; records a store's error and rethrows it", async () => {

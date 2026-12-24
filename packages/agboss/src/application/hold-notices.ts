@@ -66,11 +66,11 @@ export enum NoticeOutcome {
   Sent = "sent",
   /** No channel: the log told it now. */
   Logged = "logged",
-  /** Another instance (or an earlier tick) told it, or tells it now, or gave up on it. */
+  /** Another instance (or an earlier tick) told it, or gave up on it: nothing is left to do for it. */
   Already = "already",
   /** The tree is no longer held under this hold (lifted, ended, held again): nothing is told. */
   Gone = "gone",
-  /** The tree's lease is another's now: a later tick tries again. */
+  /** The tree's lease, or the notice itself, is another's now: a later tick tries again. */
   Busy = "busy",
   /** Its channel failed: a later tick tries again, up to `MAX_NOTICE_ATTEMPTS`. */
   Failed = "failed",
@@ -115,13 +115,16 @@ export function noticeInputOf(notice: HoldNotice, now: Date): HoldEscalationNoti
   };
 }
 
-/** The attempt this instance owns now: a new intent, or a dead or failed one claimed again; none when it is not to send. */
+/**
+ * The attempt this instance owns now: a new intent, or a dead or failed one claimed again; else why it is not to send: told or given up
+ * (`Already`), or taken by another in this moment (`Busy`), which a later look asks about again.
+ */
 async function claimedAttempt(
   sources: NoticeSources,
   key: EffectKey,
   notice: HoldNotice,
   input: HoldEscalationNoticeDto,
-): Promise<string | undefined> {
+): Promise<{ readonly owner: string } | NoticeOutcome.Already | NoticeOutcome.Busy> {
   const owner = randomUUID();
   const intent = {
     rootExecutionId: notice.tree.rootExecutionId,
@@ -135,30 +138,33 @@ async function claimedAttempt(
     attemptOwner: owner,
     step: { nodeId: "hold-policy", visitNumber: notice.tree.hold.holdEpoch },
   };
-  if (await sources.outboundCalls.saveIfAbsent(key, intent)) return owner;
+  if (await sources.outboundCalls.saveIfAbsent(key, intent)) return { owner };
   const found = await sources.outboundCalls.findByKey(key);
-  if (!isRetried(found, key.token)) return undefined;
+  if (found === undefined) return NoticeOutcome.Busy;
+  if (isSettled(found)) return NoticeOutcome.Already;
+  if (!isRetried(found, key.token)) return NoticeOutcome.Busy;
   const expected = {
     status: found.status,
     attempt: found.attempt,
     attemptOwner: found.attemptOwner,
   };
   const claim = { attempt: found.attempt + 1, attemptOwner: owner };
-  return (await sources.outboundCalls.markPending(key, expected, claim)) ? owner : undefined;
+  return (await sources.outboundCalls.markPending(key, expected, claim))
+    ? { owner }
+    : NoticeOutcome.Busy;
 }
+
+/** Whether nothing is left to do for a recorded notice: it was told, or it has no attempts left. */
+const isSettled = ({ status, attempt }: OutboundCallRecord): boolean =>
+  attempt >= MAX_NOTICE_ATTEMPTS || status === OutboundCallStatus.Completed;
 
 /**
  * Whether a recorded notice is tried again: it failed, or its sender's lease is gone (it was written at an older token
- * than the one this instance holds) — while it has attempts left. A completed one never is.
+ * than the one this instance holds).
  */
-function isRetried(
-  found: OutboundCallRecord | undefined,
-  token: number,
-): found is OutboundCallRecord {
-  if (found === undefined || found.attempt >= MAX_NOTICE_ATTEMPTS) return false;
-  if (found.status === OutboundCallStatus.Failed) return true;
-  return found.status === OutboundCallStatus.Pending && found.token < token;
-}
+const isRetried = ({ status, token: writtenAt }: OutboundCallRecord, token: number): boolean =>
+  status === OutboundCallStatus.Failed ||
+  (status === OutboundCallStatus.Pending && writtenAt < token);
 
 /** Tells the notice: its channel, else the log. */
 async function delivered(
@@ -196,8 +202,9 @@ export async function sentNotice(
     if (!(await sources.isStillHeld(notice.tree))) return NoticeOutcome.Gone;
     const key = effectKeyOf(notice.tree, notice.stage, lease.token);
     const input = noticeInputOf(notice, sources.now());
-    const owner = await claimedAttempt(sources, key, notice, input);
-    if (owner === undefined) return NoticeOutcome.Already;
+    const claimed = await claimedAttempt(sources, key, notice, input);
+    if (typeof claimed === "string") return claimed;
+    const { owner } = claimed;
     const keptUntil = new Date(sources.now().getTime() + NOTICE_KEPT);
     try {
       const outcome = await delivered(sources, notice, key, input);

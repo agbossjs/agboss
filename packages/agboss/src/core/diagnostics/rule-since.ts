@@ -107,7 +107,7 @@ export const SINCE_TEXT = `
   hold-policy.ttl-on-unreadable hold-policy.ttl-without-undo hold-policy.invalid-channel
   hold-policy.invalid-duration
 0.1.4:
-  ask.channel-ignored hold-policy.invalid-assignees
+  ask.channel-ignored hold-policy.action-on-unrecognised hold-policy.invalid-assignees
   limits.max-answer-takes-invalid
   limits.run-ttl-required limits.run-ttl-invalid limits.run-ttl-conflicts-with-memory
   limits.max-concurrent-per-tenant-invalid
@@ -120,6 +120,7 @@ export const SINCE_TEXT = `
   vcr.targets-with-replay vcr.unknown-mode vcr.unknown-target
   environment.secret-fetch-failed storage.rotating-encryption-secret
   storage.object-driver-needs-database
+  model.unpinned-alias
 promoted:
   flow.committer-unreachable limits.max-steps-below-worst-case a2a.unpriced-foreign-peer
 `;

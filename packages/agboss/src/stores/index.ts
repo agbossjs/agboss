@@ -56,10 +56,13 @@ export { OutboundCallLeaseState } from "../infrastructure/execution-audit-log.re
 export type {
   OutboundCallClaim,
   OutboundCallIntent,
+  OutboundCallEnding,
   OutboundCallLease,
   OutboundCallState,
+  OutboundCallSettling,
   OutboundCallStatusQuery,
   OutboundCallStep,
+  StalePendingCalls,
 } from "../infrastructure/outbound-call.repository.js";
 // the in-memory fenced-effect store's transaction (a subclass of it, a test of a store's set)
 
@@ -223,6 +226,7 @@ export {
 } from "../infrastructure/execution-history-compaction.js";
 // the keyset of the held-tree listing (#1458): the cursor a store writes and reads back
 export { heldCursorOf, heldCursorParsed } from "../infrastructure/execution-hold.js";
+export { holdReasonOfWord, KNOWN_HOLD_WORDS } from "../infrastructure/execution-hold.js";
 export { matchesSearch } from "../infrastructure/execution-history-search.js";
 export {
   ActorGuard,

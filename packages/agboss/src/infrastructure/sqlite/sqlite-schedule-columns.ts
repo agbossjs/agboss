@@ -1,6 +1,6 @@
 import type { SQLInputValue } from "node:sqlite";
 import type { ScheduleRow } from "../schedule-row.js";
-import type { ScheduleRecord } from "../schedule-store-types.js";
+import type { ScheduleRecord, UncountedSlots } from "../schedule-store-types.js";
 
 /** The row the transitions move as the columns of `agboss_schedules` (#1615). */
 
@@ -24,7 +24,11 @@ const nextColumnsOf = ({
   passed_slot_at: ms(passedSlotAt),
   passed_until: ms(passedRest?.until),
   passed_cadence: passedRest?.cadence,
+  passed_since: ms(passedRest?.since),
 });
+
+const uncountedText = (slots: UncountedSlots | undefined): string | undefined =>
+  slots && JSON.stringify({ from: ms(slots.from), until: ms(slots.until), cadence: slots.cadence });
 
 /** The reserved fire: every column empty without one. */
 const reservedColumnsOf = (reserved: ScheduleRecord["reserved"]): Columns => ({
@@ -32,7 +36,9 @@ const reservedColumnsOf = (reserved: ScheduleRecord["reserved"]): Columns => ({
   reserved_execution_id: reserved?.executionId,
   reserved_tenant_id: reserved?.tenantId,
   reserved_is_held: reserved && bit(reserved.isHeld),
+  reserved_is_given_up: reserved && bit(reserved.isGivenUp),
   reserved_skipped: reserved && JSON.stringify(reserved.skipped),
+  reserved_uncounted: uncountedText(reserved?.uncounted),
 });
 
 /** The takeover and the lifted pause. */
@@ -57,6 +63,7 @@ export const scheduleColumnsOf = ({
   workflow: record.workflow,
   start_name: record.start,
   cadence_spec: record.cadence,
+  cadence_since: ms(record.cadenceSince),
   time_zone: record.timeZone,
   calendar_spec: record.calendar,
   overlap_policy: record.overlapPolicy,

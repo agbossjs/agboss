@@ -1,4 +1,4 @@
-import { AsyncLocalStorage } from "node:async_hooks";
+import { StepLocal } from "../core/step-local.js";
 import { currentFrame, type FrameLease } from "../flow/context/frame.js";
 
 /**
@@ -15,7 +15,7 @@ interface Scope {
   readonly isRenewal: boolean;
 }
 
-const storage = new AsyncLocalStorage<Scope>();
+const storage = new StepLocal<Scope>();
 
 /** Runs `work` as work held by `lease`: its store calls are bounded by the lease's trust. */
 export const leaseScope = <T>(lease: FrameLease, work: () => Promise<T>): Promise<T> =>

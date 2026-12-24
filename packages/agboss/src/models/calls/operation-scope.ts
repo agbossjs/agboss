@@ -1,4 +1,4 @@
-import { AsyncLocalStorage } from "node:async_hooks";
+import { StepLocal } from "../../core/step-local.js";
 import { currentFrame } from "../../flow/context/frame.js";
 import { ComponentKind } from "../../flow/runtime/records.js";
 import type { ModelOperation } from "../../metrics/model-metric-specs.js";
@@ -9,7 +9,7 @@ import type { ModelOperation } from "../../metrics/model-metric-specs.js";
  * call); a call made without one is read off the step it runs in. Names the code owns, never a prompt.
  */
 
-const operations = new AsyncLocalStorage<ModelOperation>();
+const operations = new StepLocal<ModelOperation>();
 
 /** The operation of a model call by the caller name its usage record carries (`judge:quality`, `reranker:docs`). */
 const BY_PREFIX: readonly (readonly [string, ModelOperation])[] = [

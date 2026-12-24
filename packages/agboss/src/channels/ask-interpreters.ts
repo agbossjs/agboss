@@ -1,5 +1,5 @@
 import type { HoldPolicy } from "../application/hold-policy.js";
-import { resolvedAskMissingInput } from "../application/hold-policy.js";
+import { resolvedAskMissingInput } from "../application/hold-policy-ask.js";
 import type { PromptLoader } from "../components/prompt-render.js";
 import type { Class } from "../components/injection.js";
 import { withChildWorkflows } from "../flow/analyse/child-workflow.js";
