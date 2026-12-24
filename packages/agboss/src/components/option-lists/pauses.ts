@@ -113,6 +113,7 @@ export const SCHEDULE_KEYS = optionKeys<ScheduleOptions>()([
   "calendar",
   "whenNonWorking",
   "calendarSearchWindow",
+  "maxCalendarProbes",
   "overlapPolicy",
   "misfirePolicy",
   "misfireGrace",

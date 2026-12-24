@@ -11,6 +11,7 @@ import { days, seconds } from "../units/index.js";
 import { MAX_TIMEOUT, timerProblemOf } from "../units/timer-limits.js";
 import { cadenceProblem } from "./schedule-cadence.js";
 import { inputViolations, startsOf } from "./schedule-input-rules.js";
+import { optionViolations } from "./schedule-option-rules.js";
 import type { ScheduleMeta } from "./schedule.decorator.js";
 
 /**
@@ -129,6 +130,7 @@ export function scheduleViolations(
       ...cadenceViolations(meta),
       ...inputViolations(options, starts, cls, meta),
       ...boundViolations(meta),
+      ...optionViolations(meta),
       ...workingCalendarViolations(meta.name, meta.calendar, providers),
     ]),
     ...duplicateViolations(options.name, known),

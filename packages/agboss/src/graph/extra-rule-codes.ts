@@ -82,6 +82,7 @@ export type ScheduleRuleCode =
   | "schedule.input-invalid"
   | "schedule.misfire-grace-invalid"
   | "schedule.calendar-search-window-invalid"
+  | "schedule.option-invalid"
   | "schedule.misfire-grace-too-short-for-scale-to-zero";
 
 /** The rule codes that live beside their feature, not in the one list. */

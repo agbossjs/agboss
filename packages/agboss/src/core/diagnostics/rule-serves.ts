@@ -76,7 +76,7 @@ shape:
   rag.invalid-dimensions rag.invalid-retrieval rag.invalid-fusion rag.unsupported-capability
   schedule.calendar-search-window-invalid schedule.cron-invalid schedule.cron-unreachable schedule.input-conflict
   schedule.input-invalid schedule.input-missing schedule.interval-invalid schedule.misfire-grace-invalid
-  schedule.timezone-invalid schedule.timezone-required
+  schedule.option-invalid schedule.timezone-invalid schedule.timezone-required
   hold-policy.invalid-channel hold-policy.invalid-duration
   a2a.cost-per-call-invalid a2a.endpoint-description-required a2a.file-options-invalid
   a2a.message-skill-child a2a.nested-file-field a2a.skill-file-policy-exceeds-workflow
