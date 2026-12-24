@@ -13,9 +13,12 @@ const isThenable = (value: unknown): value is PromiseLike<unknown> =>
   "then" in value &&
   typeof value.then === "function";
 
+/** The stores behind their tracked ones. */
+const behind = new WeakMap<object, object>();
+
 /** `store` with every call that returns a promise tracked on `clock`. */
 function trackedObject<TStore extends object>(store: TStore, clock: VirtualClock): TStore {
-  return new Proxy(store, {
+  const tracked = new Proxy(store, {
     get(target, property) {
       const value: unknown = Reflect.get(target, property, target);
       // the class itself, with its statics (`backend`, #526): never a call to track
@@ -26,7 +29,14 @@ function trackedObject<TStore extends object>(store: TStore, clock: VirtualClock
       };
     },
   });
+  behind.set(tracked, store);
+  return tracked;
 }
+
+/** The store behind a tracked one, for a call a case leaves hanging on purpose (a process that died): the clock does not wait for it. */
+export const untrackedStore = <TStore extends object>(store: TStore): TStore =>
+  // the store `trackedObject` put there, of the same type
+  (behind.get(store) as TStore | undefined) ?? store;
 
 /**
  * `store` tracked on `clock` — or, for a target that builds a group of stores (a plain object, as

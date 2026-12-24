@@ -47,7 +47,7 @@ export abstract class ExecutionRecordRepository {
    * never put `erased_at` in the `WHERE` of the locking read. The transaction is READ COMMITTED: under a snapshot taken before
    * the seed (REPEATABLE READ) the locking read may not see the row; one that returns no row is an error, never "not erased".
    * A tree that was collected has no fence row any more (#1689): before the seed read `fence_collected` on the tree's id row in the
-   * same transaction, locked, and refuse a tree that has it as an erased one — a seed would make the collected row again.
+   * same transaction, locked, and refuse a tree where it is 0 or more as an erased one — a seed would make the collected row again.
    * MongoDB: an upsert that changes a field of the fence document every time (`$inc: { fenceChecks: 1 }`) — `$setOnInsert` alone
    * changes nothing on a document that is there, so nothing conflicts and nothing is locked —, the transaction run again on a
    * `WriteConflict` (the ingress and the worker of one tree conflict too, not only an erasure). The fence row is always the
@@ -68,6 +68,10 @@ export abstract class ExecutionRecordRepository {
    * behind it (`trigger`, `reason`, `actor`, `leaseToken`) when there is one. With `expected` the thread's workflow and owner
    * are compared in that same transaction: another owner's thread is `ExecutionError.ThreadOwnerMismatch`, a thread that is
    * gone, swept or of another workflow `ExecutionError.UnknownThread`, and nothing is written (review 0.1.4, C3).
+   * It throws `ExecutionError.Erased` (`erasedWriteOf`) and writes nothing once the tree `(turn.tenantId, turn.runId)` has
+   * `erased_at` (#1471), checked first in the transaction as `appendIfRunAbsent` says; a record with no `runId` checks no tree.
+   * `complete`, `completeIfStatus` and `completeUnlessInterrupted` only change the row that is there: with none they write
+   * nothing, no history row either.
    */
   abstract append(turn: NewTurn, context?: StatusContext, expected?: ExpectedThread): Promise<Turn>;
   /**
@@ -180,7 +184,11 @@ export abstract class ExecutionRecordRepository {
   ): Promise<Turn[]>;
   /** 1-based position of a record in its thread. */
   abstract turnNumber(tenantId: string, threadId: string, turnId: string): Promise<number>;
-  /** A summary of a thread: it carries the thread's `tenantId` and `threadId`. */
+  /**
+   * A summary of a thread: it carries the thread's `tenantId` and `threadId`. With a `rootExecutionId` it throws
+   * `ExecutionError.Erased` and writes nothing once that tree has `erased_at` (#1471), checked first in the insert's own
+   * transaction as `createThread` says; the id is not stored.
+   */
   abstract addSummary(summary: NewSummary): Promise<Summary>;
   /** The compaction's latest `limit` summaries of the thread, oldest first. */
   abstract latestSummaries(

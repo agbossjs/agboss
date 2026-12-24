@@ -8,6 +8,7 @@ import type { Milliseconds } from "../units/index.js";
 import { MAX_TIMER_DELAY } from "../units/timer-limits.js";
 import { InjectionToken, type Class } from "../components/injection.js";
 import type { Brand } from "../types/brand.js";
+import type { ClaimedExecution } from "./tree-gone.js";
 
 /**
  * The framework's time (#262, infrastructure #261): every time it reads (the ledger's UTC day, the
@@ -273,6 +274,8 @@ export const randomIdGenerator: IdGenerator = new RandomIdGenerator();
 export interface ExecutionIds {
   /** A new execution's id for `tenantId`, kept; `ExecutionError.DuplicateExecutionId` when it was taken. */
   newExecutionId(tenantId: string, keys?: TreeKeys): Promise<string>;
+  /** An id this instance minted and nothing ran under (#1689): its tree is over, and its fence row can be collected. */
+  closeUnused?(execution: ClaimedExecution): Promise<void>;
 }
 
 /**
@@ -298,8 +301,9 @@ export const mintedThreadIdsOf = (idGenerator: IdGenerator): MintedThreadIds => 
 /** The ids of an application instance: minted by `idGenerator`, kept in `leases`. */
 export const executionIdsOf = (
   idGenerator: IdGenerator,
-  leases: Pick<ExecutionLeaseRepository, "claimExecutionId">,
+  leases: Pick<ExecutionLeaseRepository, "claimExecutionId" | "closeUnusedExecutionId">,
 ): ExecutionIds => ({
+  closeUnused: async (execution) => leases.closeUnusedExecutionId?.(execution),
   async newExecutionId(tenantId: string, keys?: TreeKeys): Promise<string> {
     const executionId = idGenerator.newExecutionId();
     if (await leases.claimExecutionId({ executionId, tenantId, ...keys })) return executionId;

@@ -1400,6 +1400,7 @@ export abstract class ExecutionLeaseRepository {
     abstract claimSteer(tree: ExecutionTree, steerId: string, claimKey: string): Promise<SteerClaim | undefined>;
     abstract clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
     abstract clearSteer(tree: ExecutionTree, steerId: string): Promise<PendingSteer | undefined>;
+    closeUnusedExecutionId?(execution: ClaimedExecution): Promise<void>;
     deleteCollectableFencesBefore?(cutoff: Date, limit: number, holdsData: HoldsDataOfEach, isOver?: IsSweepOver): Promise<readonly ExecutionTree[]>;
     deleteEndedTreeMetadataBefore(cutoff: Date, limit: number, isEnded: EndedTree, isOver?: IsSweepOver): Promise<readonly ExecutionTree[]>;
     abstract erasureJobOf(jobId: string): Promise<ErasureJob | undefined>;
@@ -1429,7 +1430,7 @@ export abstract class ExecutionLeaseRepository {
     }, duration: Milliseconds): Promise<boolean>;
     abstract stopOf(tree: ExecutionTree): Promise<StopMark | undefined>;
     static readonly store: StoreDescriptor;
-    abstract treeGoneOf(execution: Pick<ExecutionIdentity, "tenantId" | "executionId">): Promise<TreeGone | undefined>;
+    abstract treeGoneOf(execution: ClaimedExecution): Promise<TreeGone | undefined>;
     abstract treesOfScope(scope: ErasureScope, page: {
         readonly after?: string | undefined;
         readonly limit: number;
@@ -3789,6 +3790,7 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
     cancelErasure(jobId: string): Promise<ErasureCancelOutcome>;
     // (undocumented)
     claimErasure(jobId: string, duration: Milliseconds): Promise<ErasureJob | undefined>;
+    closeUnusedExecutionId(execution: ClaimedExecution): Promise<void>;
     deleteCollectableFencesBefore(cutoff: Date, limit: number, holdsData: HoldsDataOfEach, isOver?: IsSweepOver): Promise<readonly ExecutionTree[]>;
     // (undocumented)
     deleteEndedTreeMetadataBefore(cutoff: Date, limit: number, isEnded: EndedTree, isOver?: IsSweepOver): Promise<readonly ExecutionTree[]>;
@@ -3808,10 +3810,7 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
     }, duration: Milliseconds): Promise<boolean>;
     readonly scrubStorage: () => Promise<StorageScrub>;
     // (undocumented)
-    treeGoneOf(execution: {
-        readonly tenantId: string;
-        readonly executionId: string;
-    }): Promise<TreeGone | undefined>;
+    treeGoneOf(execution: ClaimedExecution): Promise<TreeGone | undefined>;
     // (undocumented)
     treesOfScope(scope: ErasureScope, page: {
         readonly after?: string | undefined;

@@ -13,7 +13,7 @@ import {
   savedRow,
   threadAfterRow,
 } from "./enqueue-recorded.js";
-import { openedRoot, type OpenedRoot } from "./enqueue-row.js";
+import { closedUnused, openedRoot, type OpenedRoot } from "./enqueue-row.js";
 import type { EnqueuedExecution, EnqueueOptions } from "./enqueue-types.js";
 import { ensuredThread, queuedTurnOf } from "./queued-record.js";
 import type { WorkflowApp } from "./workflow-app.js";
@@ -38,7 +38,8 @@ import type { WorkflowApp } from "./workflow-app.js";
  *      wake-up of the workers: a failure is logged, the worker writes what is missing.
  * So nobody is answered a root whose thread is not there to cancel it by, and past step 4 the root is never withdrawn by its own
  * enqueue. Each write refuses a tree an erasure finished meanwhile (`ExecutionError.Erased`): the root never runs, and nothing
- * of it comes back.
+ * of it comes back. A call that stood still past the horizon, while its root ran and was collected, is
+ * `ExecutionError.AlreadyTerminal`: the root was accepted, and a repeat would be a second execution.
  */
 
 /** The root `enqueue` answers for a row the queue holds. */
@@ -107,13 +108,18 @@ async function refusedAnswer(
 }
 
 /** The root's `queued` record as it will be written and, without a business key, its thread; a failure leaves no blob. */
-async function readied(parts: EnqueueParts, root: OpenedRoot): Promise<NewTurn> {
+async function readied(
+  parts: EnqueueParts,
+  call: EnqueueOptions,
+  root: OpenedRoot,
+): Promise<NewTurn> {
   try {
     const record = await queuedTurnOf(parts.deps, root);
     if (!isKeyed(root)) await ensuredThread(parts.deps, root);
     return record;
   } catch (error) {
     await droppedBlobs(parts, root);
+    await closedUnused(parts, call, root);
     throw error;
   }
 }
@@ -133,11 +139,13 @@ export const enqueueOf =
     const requested = requestOf(call);
     const checked = await parts.admit(requested, () => checkedRequest(parts, start, input, call));
     const root = await openedRoot(parts, call, checked, requested);
-    const record = await readied(parts, root);
+    const record = await readied(parts, call, root);
     const outcome = await savedRow(parts, root);
     const row = ownRowOf(outcome, root);
     if (row === undefined) {
       await droppedBlobs(parts, root);
+      // after the blobs: one whose removal failed keeps the fence row until the orphan sweep took it
+      await closedUnused(parts, call, root);
       return refusedAnswer(parts, outcome, root, call);
     }
     if (isKeyed(root)) await threadAfterRow(parts, root);

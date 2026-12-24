@@ -203,7 +203,7 @@ contract** (`PauseRecord`, its chain of custody, `PauseNotice`, `PauseMailbox`, 
 log's `PauseAnswerRecord`) and **ISO 8601 text only in your raw columns and JSON**:
 
 - Write `date.toISOString()` into every text column and JSON, and bind a `timestamptz` parameter only as a `Date` on a
-  column of that type. A `Date` passed to a driver for a *text* column is formatted in local time with an offset
+  column of that type. A `Date` passed to a driver for a _text_ column is formatted in local time with an offset
   (`2026-01-05T11:00:00.000+02:00`): the column stops sorting by instant and a later compare-and-set fails for ever. A
   BSON `Date` and a text must not sit in one MongoDB field either: a sort over both orders every date before every text.
 - Read a text back with `instantOfText(text, field)`: it accepts exactly what `toISOString()` writes (four-digit year,
@@ -1082,7 +1082,7 @@ changes nothing an erasure finds, so it asks **every store an erasure reaches** 
 ```ts
 import type { ProbedTree, TreeDataProbe } from "@agboss/core/stores";
 
-// ProbedTree = { tenantId, rootExecutionId, executionIds, threadId? }
+// ProbedTree = { tenantId, rootExecutionId, executionIds, threadId?, isUnused? }
 export class MyFileStore implements TreeDataProbe {
   holdsDataOf(tree: ProbedTree): Promise<boolean> {
     return Promise.resolve(tree.executionIds.includes("kept-by-my-store"));
@@ -1104,6 +1104,9 @@ last fence row while any store holds its data. When in doubt answer `true`: a wr
   `holdsDataOfEach(trees): Promise<readonly boolean[]>`, one answer per tree in their order, and reads once for the whole
   page (the core's local-disk store). It reads after the call, never from something it read before: the trees are marked by
   then. It is asked last, about the trees no other store holds; an answer that is missing counts as holding.
+- **What is left of a swept thread is no data.** A record store that keeps a tombstone for a thread with an owner, so that
+  nobody else claims its id, answers `false` for it: an erasure finds the tombstone by its own owner and thread keys, and
+  counting it would keep one fence row for every owned thread there ever was.
 - **Pauses are asked before the records**, and erased before them: the retention writes a closed pause's answer to the
   record store and then removes the pause, so in this order one of the two is always seen holding it. A store of your own
   that moves data between two stores needs the same: write there first, remove here second, and be asked here first.
@@ -1138,20 +1141,31 @@ last fence row while any store holds its data. When in doubt answer `true`: a wr
   the look, as the tree is marked, and in the removal. A child that crashed and was never taken over keeps it for good. And
   once the row went, `acquire` refuses every execution of the tree, a child that never had a lease included.
 - **Mark first, then ask.** Before it asks the stores the GC marks the root's `execution_ids` row (`fence_collected`, a
-  random value of its own sweep) in one transaction, and reads the question in **that same transaction** — the tree's
+  value of its own sweep, see below) in one transaction, and reads the question in **that same transaction** — the tree's
   execution ids and whether another row of the thread is there: an execution claimed between two transactions would be
   missing from the question, and what is kept by its id alone (history, files) with it. From then on every payload write of the tree that already refuses
   an erased tree — a checkpoint, a tree key (`saveInTree`), a queued child, an execution history row, an execution-stream
-  append, a pause, a pause's answer (`savePauseAnswer`, `markPauseAnswerNotTaken`) — is refused too (`ExecutionError.Erased`), so nothing lands between "holds nothing" and the removal.
+  append, a pause, a pause's answer (`savePauseAnswer`, `markPauseAnswerNotTaken`), an execution record (`append`, `appendIfRunAbsent`, `stampExecution`), the thread
+  a root is started for (`createThread` with `rootExecutionId`), its summary (`addSummary` with `rootExecutionId`), a paused run (`save`), an A2A follow-up
+  (`saveMessageIfAbsent`) — is refused too (`ExecutionError.Erased`), so nothing lands between "holds nothing" and the removal.
   The removal deletes the row only while the mark is still its own; a store that holds the tree, a row that changed or a
   store that failed lifts the mark — only its own, and only while the fence row is still there — and the tree's writes
   are taken again. Two overlapping sweeps never lose a collected tree: the later mark wins, the earlier sweep removes
-  nothing, and a mark is never lifted from a tree whose row another sweep removed. A sweep that dies between the mark and
-  the removal leaves the tree refusing payload writes until the next sweep takes the mark over.
-- Writers that take no lease and read no mark: an owner's records (turns, `thread_owners`), A2A tasks, messages and
-  direct messages, and the root queue. They are keyed by their **own** owner or thread (A2A by the `Owner` key, the root
-  queue by `Owner` / `Thread`, turns by their thread's `thread_owners` row), so an erasure by that owner reaches what they
-  write after a fence row went without the row; a tenant's erasure reaches everything.
+  nothing, and a mark is never lifted from a tree whose row another sweep removed. **No mark outlives its sweep, and no two
+  sweeps ever share one.** A sweep that dies between the mark and the removal cannot lift its mark, and no page comes by a row
+  that an open erasure blocks. So a mark says when it was set: `fence_collected = MAX(now, ABS(previous) + 1)`, `now` the store's
+  time in ms. Each call starts by lifting every mark older than twice the lease (or as far in the future) whose fence row is still
+  there, blocked and held rows included. A lift keeps the value as a negative number, so the next mark is greater even at the same
+  moment: a slow sweep never finds its lifted mark again. The removal sets `0`: collected for good. "Being or was collected" is
+  therefore `fence_collected >= 0`, never `IS NOT NULL`. Index the marks above 0 (SQLite: `execution_ids_fence_marks`, partial).
+- **Every write that brings data of a tree looks at the tree's mark inside itself** (#1471): in one transaction with the row, on both
+  stores of the core. What a stalled instance writes late — after an erasure's report, or after a GC's mark — is refused with
+  `ExecutionError.Erased` and leaves nothing: no row, no activity time, no status history row. `erasureContract` has a refused case for each such
+  write. The writes that change a row that is there (`complete`, a pause's changes, an A2A task's status) need no look, and must
+  never insert one.
+- Writers that read no mark: the first write of a request that has no execution yet — a new A2A task, a direct message, a mesh
+  request. They are keyed by their **own** owner (the `Owner` key), so an erasure by that owner reaches them without the tree's row; a tenant's
+  erasure reaches everything. The root queue's `enqueue` reads the erased mark alone and answers `erased`: its rows carry their own owner and thread.
 - **Files are the exception**: a file is kept by its tenant and its execution, never by a person, so an owner's or a
   thread's erasure finds it only through the tree's fence row, and its store shares no transaction with the marks. So the
   framework looks after its own save: once the file landed it asks the lease store `treeGoneOf({ tenantId, executionId })`
@@ -1177,6 +1191,20 @@ last fence row while any store holds its data. When in doubt answer `true`: a wr
   lease the sweep removed, so no token is handed out again. A cluster mirror (`syncClusterLease`) refuses such a key the
   same way (`ClusterLeaseSyncOutcome.Retired`), and `claimExecutionId` (a child under a collected root: no new id) and
   `raiseFrameworkHold` (`ExecutionError.Erased`) write no fence row for a collected tree.
+- **An id nothing ran under is closed.** `app.enqueue` claims an id before the queue says whether its business key is new, so a
+  redelivered webhook leaves one. The framework then calls `closeUnusedExecutionId`: in one transaction, and only when the id
+  has no lease row and no `ended_token`, set `ended_token = -1` (it is never taken) and `lease_ended_at = now` on its fence row
+  (the GC removes it past the horizon, asking the stores as ever). Without the method that row stays for good, one per
+  redelivery. The id row stays either way: about 200 bytes on SQLite, against 360 for a fence row. When the GC asks about such
+  a tree its question carries `isUnused: true`. Only the `-1` says so — never a token of 0, which a store may use for a lease
+  row it seeded, and never a missing token: a queued run that another application accepted and has not taken yet has none.
+- **Only its own trees.** Two applications may share a lease store and not their records or files. A tree with no record here may
+  be alive there, and data no store here holds may be in a store of the other. So an application's sweep ends and collects only a
+  tree whose build identity (`BuildStore.executionBuild`) it finds in **its own** records under its own name, or one that is
+  `isUnused`; it leaves every other row, and `onTtlSweep` counts them (`notOurs`). The build identity goes **last**
+  (`forgetExecutionBuilds`, after the fence row): it is the proof. A sweep that dies in between leaves it behind, and later looks
+  find it with `BuildStore.unrecordedBuilds` — the application's build identities whose root has no record, in pages by tenant and
+  root; a page looks at `limit` rows at most, so it may be empty and still carry `next` — and forget those whose tree `treeGoneOf` calls `collected`. The method is optional: without it such a row stays.
 - **The lease sweep needs an index too.** A tree kept for good (`Ttl.Forever`) stays a candidate of
   `deleteEndedTreeMetadataBefore` at every look: read them in the order of the lease's end by an index of exactly the ended
   leases (SQLite: `execution_leases_ended` on `expires_at, tenant_id, root_execution_id`, partial), read `isOver` between

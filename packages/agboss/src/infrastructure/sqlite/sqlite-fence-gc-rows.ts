@@ -1,9 +1,14 @@
 import { z } from "zod";
 import type { ExecutionTree } from "../execution-tree.repository.js";
 import type { ProbedTree } from "../tree-data-probe.js";
+import { CLOSED_UNUSED } from "../tree-gone.js";
 import type { SqliteConnection } from "./sqlite-connection.js";
-import { randomInt } from "node:crypto";
-import { isMarkedBy, markFenceCollected, unmarkFenceCollected } from "./sqlite-erasure-trees.js";
+import {
+  isMarkedBy,
+  markFenceCollected,
+  settleFenceCollected,
+  unmarkFenceCollected,
+} from "./sqlite-fence-marks.js";
 
 /**
  * The fence rows the GC of `sqlite-fence-gc.ts` works on (#1689), one page at a time: read, marked and asked about in one
@@ -90,7 +95,16 @@ function questionOf(
     .prepare("SELECT execution_id FROM execution_ids WHERE tenant_id = ? AND root_execution_id = ?")
     .all(row.tenant_id, row.root_execution_id)
     .map((found) => String(found.execution_id));
-  const base = { tenantId: row.tenant_id, rootExecutionId: row.root_execution_id, executionIds };
+  const isUnused =
+    database
+      .prepare(
+        "SELECT 1 AS found FROM execution_ids WHERE execution_id = ? AND tenant_id = ? AND ended_token = ?",
+      )
+      .get(row.root_execution_id, row.tenant_id, CLOSED_UNUSED) !== undefined;
+  const base = {
+    ...{ tenantId: row.tenant_id, rootExecutionId: row.root_execution_id, executionIds },
+    ...(isUnused ? { isUnused } : {}),
+  };
   // a row without an owner locates no thread for one (an owner's erasure reads the threads of its own rows only)
   const thread = row.owner_id === null ? null : row.thread_id;
   if (thread === null) return { tree: base, reliesOnSibling: false };
@@ -133,26 +147,22 @@ export const positionOf = (row: CandidateRow): Position => ({
   rootExecutionId: row.root_execution_id,
 });
 
-/** Above every mark (2^47): a safe integer, a 64-bit SQLite one. */
-const MARK_RANGE = 140_737_488_355_328;
-
 /**
  * The next page of candidates, each marked as being collected (#1689 re-review), in one transaction: from here on a payload
  * write of the trees is refused, so what the stores answer next is all they will ever hold. The question is read in the same
  * transaction: an execution id claimed, or a sibling row gone, between the two would be missing from it. The marks are this
- * sweep's own and random: two instances' sweeps never share one.
+ * sweep's own, each greater than the one before it: two sweeps never share one.
  */
 export function markedPage(
   connection: SqliteConnection,
-  cutoff: number,
+  look: { readonly cutoff: number; readonly now: number },
   after: Position | undefined,
   size: number,
 ): readonly MarkedRow[] {
   return connection.transaction(() => {
-    const page = candidatesOf(connection, cutoff, after, size);
+    const page = candidatesOf(connection, look.cutoff, after, size);
     return page.map((row, at) => {
-      const mark = randomInt(1, MARK_RANGE);
-      markFenceCollected(connection.database, treeOf(row), mark);
+      const mark = markFenceCollected(connection.database, treeOf(row), look.now);
       const earlier = page.slice(0, at).map((one) => one.root_execution_id);
       return { row, mark, ...questionOf(connection, row, earlier) };
     });
@@ -180,6 +190,7 @@ function isSettledGone(
   connection.database
     .prepare("DELETE FROM agboss_tree_fences WHERE tenant_id = ? AND root_execution_id = ?")
     .run(row.tenant_id, row.root_execution_id);
+  settleFenceCollected(connection.database, tree);
   return true;
 }
 

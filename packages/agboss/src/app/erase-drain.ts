@@ -93,7 +93,11 @@ async function undrained(
   return { live, unread };
 }
 
-/** `trees` cancelled, one after another: how many there were to cancel. One that fails is kept in `failed`, one that does not leaves it. */
+/**
+ * `trees` cancelled, one after another: how many had begun, of those that are not erased. One that fails is kept in `failed`,
+ * one that does not leaves it. A tree that is over already counts too: a request finished by another instance then gives the
+ * same number, whatever the first one ended.
+ */
 async function cancelledOf(
   surface: EraseSurface,
   trees: readonly ScopedTree[],

@@ -1035,6 +1035,21 @@ outbound send is the one renewal that hands over. Other calls (the sweep's look,
 `acquire`, `requestCancel`) fail with `StoreError.CallTimeout` after 15 s and run again at the next
 period. [Guarantees](Guarantees) P8, A19.
 
+## Two applications on one lease store
+
+Two applications, or two releases of one, may share a lease store. The retention sweep of each ends and collects only its own trees
+(#1689): it goes by the build identity that the application wrote to its own records when it took the tree. Two things are left to
+you:
+
+- **All instances of one application name the same payload stores.** Before a tree's row goes, the sweep asks the stores of the
+  instance it runs in. An instance without the file store that another one writes to finds nothing there and removes the row that an
+  erasure by owner would find those files by. So when a release adds a store, first roll it out with the store configured and unused,
+  and start to write to it once no older instance is left.
+- **A renamed or retired application leaves its rows.** Nobody can prove any more that the trees were its own, so nobody removes them.
+  You see it in `onTtlSweep`: the categories `the metadata of ended trees` and `the fence rows of ended trees` carry `notOurs`, how many
+  due rows the look left. A number that stays above zero while every application on the store runs its sweep means that the application
+  those rows belong to is gone or has another name now. They are small rows of ids, an owner and a thread; `eraseData` still finds them.
+
 ## Recovery
 
 **The orphan look** (#939): a tree whose instance died in the middle of its end — its root's record
@@ -2004,11 +2019,14 @@ waiting for `AnyWorker` children never deadlocks behind roots.
   `IdempotencyError.KeyConflict`; so is a key reused by another owner or on another named thread. It needs `idempotencySecret` (#825).
 - **When `app.enqueue` rejects.** With an `idempotencyKey` a rejection does not mean that nothing was queued: a failure after the root
   was saved leaves a root that runs. Retry under the same key until the call is answered — it answers that root, never a second one —
-  or cancel it by the `threadId` you named. `ExecutionError.ThreadOwnerMismatch` and `ExecutionError.UnknownThread` (the id is a thread
-  you may not use: another owner's, or another workflow's) are final: that root never runs, and its key is free for a retry on another
-  thread. Without a key a rejection means that nothing runs, except for `StoreError.OutcomeUnknown` and
-  `StoreError.CallTimeout`: the root is marked cancelled, but one whose save landed late and that a worker started before the mark was
-  written runs beside your retry. Use a key where a second run costs.
+  or cancel it by the `threadId` you named. `ExecutionError.ThreadOwnerMismatch` and `ExecutionError.UnknownThread` (the id is a
+  thread you may not use: another owner's, or another workflow's) are final: that root never runs, and its key is free for a retry
+  on another thread. Without a key a rejection means that nothing runs, except for `StoreError.OutcomeUnknown` and
+  `StoreError.CallTimeout`: the root is marked cancelled unless it was accepted (`details.wasAccepted`), but one whose save landed
+  late and that a worker started before the mark was written runs beside your retry. Use a key where a second run costs. The other
+  exception is a refusal with `details.wasAccepted`, with a key or without: the call stood still for so long that its root was
+  accepted and may have run. `ExecutionError.AlreadyTerminal` knows that the root has ended and is no longer kept,
+  `StoreError.OutcomeUnknown` does not know what became of it. Do not repeat either: that could be a second execution.
 - **`app.enqueueResume(request, options)`** records an answer to a pause (the permission check, the reply interpreter, the atomic
   `Pending → Resolved`); a worker continues the tree. It is what a channel webhook calls on an `Ingress` instance. The answer stands once the call resolves.
   An instance that recorded the answer and also runs the background (`All`, `Worker`) continues that tree at once, in process, under its
