@@ -18,6 +18,7 @@ import {
 import { ACTOR_TABLES_SCHEMA, BASELINE_ACTOR_TRIGGERS } from "../../core/actors/sqlite-actors.js";
 import { OUTBOUND_CALLS_SCHEMA } from "./sqlite-outbound-call-schema.js";
 import { WAKE_REFUSALS_SCHEMA } from "./sqlite-wake-refusals.js";
+import { FILE_REWRITES_SCHEMA, isWithoutDebts, seedRewrites } from "./sqlite-rewrite.js";
 import { NOTICES_SCHEMA, PAUSED_RUNS_SCHEMA, PAUSES_SCHEMA } from "./sqlite-pause-schema.js";
 import { SCHEDULES_ADDED, SCHEDULES_SCHEMA } from "./sqlite-schedule-schema.js";
 import {
@@ -79,6 +80,8 @@ const BASELINE_DDL: readonly string[] = [
   // #1471: the actor index and the rewrites, and the triggers of the tables they index (the Turn store adds its own)
   ACTOR_TABLES_SCHEMA,
   BASELINE_ACTOR_TRIGGERS,
+  // #1471: under the stamp 114
+  FILE_REWRITES_SCHEMA,
 ];
 
 /** Each column a later release added to a baseline table. */
@@ -136,7 +139,9 @@ function addedColumns(database: DatabaseSync): void {
 export function ensureBaselineSchema(database: DatabaseSync): void {
   database.exec("BEGIN IMMEDIATE");
   try {
+    const owesOne = isWithoutDebts(database);
     for (const ddl of BASELINE_DDL) database.exec(ddl);
+    seedRewrites(database, owesOne);
     addedColumns(database);
     database.exec("COMMIT");
   } catch (error) {
@@ -158,6 +163,7 @@ export const BASELINE_TABLES: readonly string[] = [
   "agboss_actor_rewrites",
   "agboss_erasure_blocks",
   "agboss_erasure_jobs",
+  "agboss_file_rewrites",
   "agboss_schedule_erased_tenants",
   "agboss_schedule_fires",
   "agboss_schedules",

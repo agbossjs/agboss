@@ -1,3 +1,4 @@
+import { oweRewrite } from "./sqlite-rewrite.js";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { anonymisingMap } from "../../core/actors/actor-guard.js";
 import { ActorKeyMismatchError } from "../../core/erasure-errors.js";
@@ -181,9 +182,10 @@ export async function anonymisedOnSqlite(
     for (const pass of passesOf(given))
       for (let offset = 0; ; offset += pass.drain ? 0 : BATCH) {
         const done = await connection.serve(() =>
-          connection.transaction(() =>
-            anonymisedBatch(connection.database, table, given, { id: pass.id, offset }),
-          ),
+          connection.transaction(() => {
+            oweRewrite(connection.database);
+            return anonymisedBatch(connection.database, table, given, { id: pass.id, offset });
+          }),
         );
         if (pass.drain) counts[table.store] = (counts[table.store] ?? 0) + done;
         if (done === 0) break;

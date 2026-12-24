@@ -1,3 +1,4 @@
+import { oweRewrite } from "./sqlite-rewrite.js";
 import type { DatabaseSync } from "node:sqlite";
 import {
   DataKey,
@@ -161,6 +162,8 @@ export function erasedByMap(
           : cleared;
     into[name] = count;
   }
+  // also when no row was left to erase: one that a sweep deleted before may have left a copy
+  oweRewrite(database);
   return { erased, tombstoned, cleared, notSelected };
 }
 

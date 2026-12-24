@@ -215,6 +215,10 @@ Rolling updates are possible again from 0.1.4 on, whenever `agboss db check --on
 **If 0.1.3 and 0.1.4 did run side by side:**
 
 - An erasure that 0.1.3 ran is finished by the next retention sweep of 0.1.4, which warns with `AGBOSS_ERASURE_FINISHED`.
+- On SQLite the first retention sweep rewrites the file once, also when you never erased anything: about 0.6 s per 100 MB on a fast SSD, more on
+  a slow disk, and nobody writes to the file meanwhile. It removes what earlier erasures left in unused space. A file above 256 MB is left as it
+  is, and nothing says so: run `VACUUM` and then `PRAGMA wal_checkpoint(TRUNCATE)` on it before you start 0.1.4, or set
+  `SqliteDriver({ maxErasureRewrite })`.
 - When the log says `root-queue.build-blocked`, a queued root waits for a build that is gone. Start one instance of the build that
   queued it, in any role.
 
@@ -567,6 +571,8 @@ Nothing here breaks your build. Read it before somebody asks why.
 
 **Erasures**
 
+- On SQLite an erasure rewrites the file before it answers `completed`. A file above `SqliteDriver({ maxErasureRewrite })`, 256 MB by default, is not
+  rewritten: the erasure then ends as `completed-with-residue` (`agboss erase` exit 4) and says what to run ([Erasure](Erasure#files-of-sqlite)).
 - `app.eraseData` and `agboss erase` answer about 30 s later. Give an HTTP client a timeout longer than `undoDrainTimeout` and these 30 s together, and
   finish a rollout before you ask for an erasure (#1689).
 - `app.resume`, `app.unpause` and `app.cancel` reject with `ExecutionError.Erased` when the tree is erased while they wait for it.

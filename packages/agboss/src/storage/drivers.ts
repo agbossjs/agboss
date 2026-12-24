@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Bytes } from "../units/index.js";
 import type { EnvRef } from "../environments/env-ref.js";
 import { migratedSqlite } from "./sqlite-migrate.js";
 import { inspectedSqliteSchema } from "./sqlite-schema-report.js";
@@ -43,6 +44,14 @@ import {
 export interface SqliteDriverOptions {
   /** The database file; its folder is created. */
   readonly path: string | EnvRef<string>;
+  /**
+   * The largest file that an erasure rewrites (`VACUUM`), 256 MB by default. SQLite can leave a copy of an erased row in the unused
+   * part of a page; only a rewrite removes it. It takes about 0.6 s per 100 MB on a fast SSD and up to ten times that on a slow disk;
+   * meanwhile nobody else writes to the file and this process does nothing else, so keep it well below the 30 s of a lease. It needs
+   * free space of up to twice the file. An erasure on a larger file ends as `completed-with-residue` and names the file. `0`: never
+   * rewrite, so every erasure on the file ends that way.
+   */
+  readonly maxErasureRewrite?: Bytes | undefined;
 }
 
 /** Every SQLite store, over the one connection of the database storage. */
@@ -70,8 +79,9 @@ export const SQLITE_STORES = [
 const sqlite = (
   path: string | EnvRef<string> | (() => string),
   describes: string,
+  options: Pick<SqliteDriverOptions, "maxErasureRewrite"> = {},
 ): DatabaseDriver => {
-  const settings: Record<string, unknown> = { kind: "sqlite" };
+  const settings: Record<string, unknown> = { kind: "sqlite", ...options };
   if (typeof path === "function") {
     // the file is the process's own, not a place the operator chose: an isolated worker is handed it
     settings.isTemporary = true;
@@ -128,8 +138,12 @@ function temporaryFile(): string {
  * two instances open two connections to one file.
  */
 export function SqliteDriver(options: SqliteDriverOptions): DatabaseDriver {
-  const { path } = options;
-  return sqlite(path, typeof path === "string" ? `sqlite ${path}` : `sqlite (${path.variable})`);
+  const { path, maxErasureRewrite } = options;
+  return sqlite(
+    path,
+    typeof path === "string" ? `sqlite ${path}` : `sqlite (${path.variable})`,
+    maxErasureRewrite === undefined ? {} : { maxErasureRewrite },
+  );
 }
 
 /**

@@ -419,6 +419,14 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
   the person's part.
 - **After the upgrade.** References that an earlier erasure left are still there. Erase their threads or owners.
 
+### On SQLite, bytes of erased data can stay in the file
+
+- **What you see.** `app.eraseData` reports success and no query finds the data. A search through the bytes of the database file
+  sometimes still finds a piece of it.
+- **Who is affected.** Applications on SQLite that erase data, by tenant, owner, thread or actor. Other databases are not affected by this.
+- **Until 0.1.4.** After an erasure, run `VACUUM` and then `PRAGMA wal_checkpoint(TRUNCATE)` on the file while no instance runs.
+- **After the upgrade.** The first retention sweep rewrites a file of up to 256 MB. Rewrite a larger one yourself, with the same two commands.
+
 ### A slow instance can write after an erasure
 
 - **What you see.** After a finished erasure, a record or a thread of the erased owner is there again.

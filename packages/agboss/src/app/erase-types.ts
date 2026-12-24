@@ -91,8 +91,9 @@ export enum EraseStatus {
   /** Everything ran; the report is final. */
   Completed = "completed",
   /**
-   * Everything ran and the report is final, but the write-ahead log of a file could not be truncated (a reader of
-   * another connection held it): an erased value may remain in it until it is checkpointed. `residue` names the files.
+   * Everything ran and the report is final, but bytes of an erased value may remain in a file: its write-ahead log could not be
+   * truncated, or the file not rewritten (another connection held it, the disk was full, or it is larger than
+   * `SqliteDriver({ maxErasureRewrite })`). `residue` names the files, `notices` say what to do.
    */
   CompletedWithResidue = "completed-with-residue",
   /** Called off in phase 1 (`app.cancelErasure`): nothing was erased and the block is released. */
@@ -144,7 +145,7 @@ export interface EraseReport {
   /** By store (the infrastructure's name for it): what it erased, tombstoned and cleared. */
   readonly stores: Readonly<Record<string, StoreReport>>;
   readonly kept: readonly KeptReport[];
-  /** Status `completed-with-residue`: the files whose write-ahead log still may hold erased bytes. */
+  /** Status `completed-with-residue`: the files that still may hold erased bytes, in their unused space or their write-ahead log. */
   readonly residue?: readonly string[] | undefined;
   /**
    * Roots whose undo was abandoned (`abandonUndo`), or — a request not finished — that keep it from going on: their undo

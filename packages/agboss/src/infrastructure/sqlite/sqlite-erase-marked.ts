@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { erasureFinished } from "../erasure-finished.js";
+import { oweRewrite } from "./sqlite-rewrite.js";
 import type { ScrubbableStore } from "../execution-erasure.js";
 import { tombstoneOf } from "./sqlite-erase-by-map.js";
 import { TreeRow } from "./sqlite-execution-stream-rows.js";
@@ -42,14 +43,18 @@ export interface MarkedSweep {
 async function drained(step: MarkedSweep["step"], batch: Batch): Promise<number> {
   let count = 0;
   for (;;) {
-    const erased = await step(batch);
+    const erased = await step((database) => {
+      const changed = batch(database);
+      if (changed > 0) oweRewrite(database);
+      return changed;
+    });
     count += erased;
     if (erased < MARKED_BATCH) return count;
   }
 }
 
 /**
- * What was erased goes from the write-ahead log too, as after an erasure. Every sweep tries, also one that erased nothing: a reader may have
+ * What was erased goes from the file's unused space and its write-ahead log too, as after an erasure. Every sweep tries, also one that erased nothing: a reader may have
  * held the log when this process, or one that is gone, erased.
  */
 async function finished(

@@ -7,7 +7,8 @@ ledgerEntriesTtl, … })` names a driver and every store of the database — rec
 trees, rate limits, checkpoints, the child queue, the fenced effect, the outbound calls, the audit log,
 mesh requests, A2A tasks — is created by it over one connection per storage, never listed one by one.
 The core ships `SqliteDriver({ path })` (and `SqliteDriver.inMemory()` for tests): WAL, `busy_timeout`,
-every atomic operation in `BEGIN IMMEDIATE`, time from the framework's clock. The application takes it as
+every atomic operation in `BEGIN IMMEDIATE`, time from the framework's clock. `maxErasureRewrite` (256 MB by default) is the largest
+file that an erasure rewrites ([Erasure](Erasure#files-of-sqlite)). The application takes it as
 `storage: StoreStorage` (or `{ database, cluster?, objects? }` with a `@ClusterStorage` and an
 `@ObjectStorage` beside it); none → `InMemoryDatabaseStorage`, nothing written to the home folder and
 an assembly warning. The two secrets of the application — the PII key and the idempotency key — are fields

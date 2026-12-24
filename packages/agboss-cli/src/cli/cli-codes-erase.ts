@@ -25,7 +25,7 @@ export const ERASE_CONFLICTS: readonly (readonly [string, string, string?])[] = 
   ],
   [
     "erase.completed-with-residue",
-    "an erasure completed, but the write-ahead log of a store file could not be truncated: another connection holds it",
-    "close the other connections and run PRAGMA wal_checkpoint(TRUNCATE) on the file",
+    "an erasure completed, but a store file may still hold erased bytes: its write-ahead log could not be truncated, or the file not rewritten (another connection held it, the disk was full, or it is larger than maxErasureRewrite)",
+    "do what the notices of the report say for each file: close the other connections, run VACUUM and then PRAGMA wal_checkpoint(TRUNCATE)",
   ],
 ];

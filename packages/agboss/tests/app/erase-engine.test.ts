@@ -1172,7 +1172,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
           stores: { clean: clean.store, stuck: stuck.store, done: done.store },
         }),
       );
-      expect(files).toStrictEqual(["/data/stuck.db"]);
+      expect(files).toStrictEqual([{ file: "/data/stuck.db" }]);
       expect(clean.state.calls).toBe(3);
       expect(done.state.calls).toBe(1);
       expect(stuck.state.calls).toBe(5);
@@ -1192,7 +1192,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
           stores: { b: b.store, a: a.store, shared: shared.store, later: later.store },
         }),
       );
-      expect(files).toStrictEqual(["/data/a.db", "/data/b.db"]);
+      expect(files).toStrictEqual([{ file: "/data/a.db" }, { file: "/data/b.db" }]);
     });
 
     it("a store that needs no scrub gives no residue and no wait", async () => {
@@ -1209,14 +1209,39 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
         { progress: EMPTY, census: censusOf(), kept: [] },
       );
       expect(withResidue(base, [])).toBe(base);
-      const marked = withResidue(base, ["/a.db", "/b.db"]);
+      const marked = withResidue(base, [{ file: "/a.db" }, { file: "/b.db" }]);
       expect(marked.status).toBe(EraseStatus.CompletedWithResidue);
       expect(marked.residue).toStrictEqual(["/a.db", "/b.db"]);
       expect(marked.notices).toStrictEqual([
         "the write-ahead log of /a.db, /b.db could not be truncated (another connection holds it): an erased value may remain in the log until it is checkpointed — run PRAGMA wal_checkpoint(TRUNCATE) on the file once its readers are closed",
       ]);
       const blocked: EraseReport = { ...base, status: EraseStatus.BlockedByUndo };
-      expect(withResidue(blocked, ["/a.db"])).toBe(blocked);
+      expect(withResidue(blocked, [{ file: "/a.db" }])).toBe(blocked);
+    });
+
+    it("names a file that was not rewritten with the reason, beside one whose log is held", async () => {
+      const { clock } = steppedClock();
+      const full = {
+        scrubStorage: () =>
+          Promise.resolve({ file: "/full.db", isClean: false, rewriteProblem: "disk is full" }),
+      };
+      const held = scrubbing("/held.db", 99);
+      const residue = await residueOf(
+        make().surface({ clock, stores: { full, held: held.store } }),
+      );
+      const report = withResidue(
+        reported(
+          tenantScope,
+          { jobId: "j", status: EraseStatus.Completed },
+          { progress: EMPTY, census: censusOf(), kept: [] },
+        ),
+        residue,
+      );
+      expect(report.residue).toStrictEqual(["/full.db", "/held.db"]);
+      expect(report.notices).toStrictEqual([
+        "the write-ahead log of /held.db could not be truncated (another connection holds it): an erased value may remain in the log until it is checkpointed — run PRAGMA wal_checkpoint(TRUNCATE) on the file once its readers are closed",
+        "/full.db was not rewritten (disk is full): bytes of an erased value may remain in its unused space — the next retention sweep tries again; or run VACUUM and then PRAGMA wal_checkpoint(TRUNCATE) on the file while nobody uses it",
+      ]);
     });
   },
 );

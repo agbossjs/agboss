@@ -198,9 +198,9 @@ function finished(context: CommandContext, report: EraseReport): CommandOutcome 
       failure: new CliError(
         "conflict",
         "erase.completed-with-residue",
-        `completed with residue: the write-ahead log of ${(report.residue ?? []).join(", ")} could not be truncated (another connection holds it)`,
+        `completed with residue: ${(report.residue ?? []).join(", ")} may still hold bytes of what was erased`,
         {
-          hint: "close the other connections and run PRAGMA wal_checkpoint(TRUNCATE) on the file",
+          hint: "the notices of the report say for each file why, and what to run",
           nextCommand: statusCommand,
         },
       ),
