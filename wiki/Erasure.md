@@ -35,6 +35,10 @@ pipe (`usage.confirmation-required`, exit 2). `app.eraseData(selection, options)
    `executionIds`; `erase.trees-failed`, exit 4). Nothing of the selector is erased then, for a store erases by the selector
    and not by tree; the block stays, the same request can be made again at once (the recovery sweep does so too), and
    `--abandon-undo` erases those trees with their undo unknown.
+   The instance that runs the request renews its hold on it all the while, and stops when it was taken over or called off.
+   The recovery sweep never waits: it looks again and again, and goes past an undo with `abandonUndo` only once the request's
+   own `undoDrainTimeout` has passed over its looks. That time starts anew after an instance died in this phase, or when nobody
+   looked for ten minutes.
    A start that was refused (an exhausted budget) or lost before it had a thread left a claimed id and nothing else: it
    is erased like any other tree, and `trees.cancelled` does not count it.
 2. **`erased_at`, then the data maps.** Each tree's fence row gets the irreversible `erased_at`: from then on no

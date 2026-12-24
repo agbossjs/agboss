@@ -8,6 +8,7 @@ import { isRecord, parsedJson } from "./erase-json.js";
 import { SAMPLE, selectorText, type Census } from "./erase-scope.js";
 import type { EraseReport, EraseStatus, KeptReport, StoreReport } from "./erase-types.js";
 import { targetOf } from "./store-call-bound.js";
+import type { Waiting } from "./erase-waiting.js";
 
 /** The progress of a job and the report it ends in (#1471, ADR-0037): counts and opaque ids only. */
 
@@ -18,6 +19,8 @@ export interface Progress {
   readonly unfinishedUndo: readonly string[];
   /** Roots the last attempt could not mark erased: shown until every tree is marked, never in a final report. */
   readonly unmarked?: readonly string[] | undefined;
+  /** A job still blocked: how long the recovery sweep's looks have waited for its undos. */
+  readonly waiting?: Waiting | undefined;
 }
 
 export const EMPTY: Progress = { cancelled: 0, stores: {}, unfinishedUndo: [] };
@@ -34,9 +37,13 @@ function isProgress(value: unknown): value is Progress {
     typeof value.cancelled === "number" &&
     isRecord(value.stores) &&
     Array.isArray(value.unfinishedUndo) &&
-    (value.unmarked === undefined || Array.isArray(value.unmarked))
+    (value.unmarked === undefined || Array.isArray(value.unmarked)) &&
+    (value.waiting === undefined || isWaiting(value.waiting))
   );
 }
+
+const isWaiting = (value: unknown): value is Waiting =>
+  isRecord(value) && typeof value.since === "number" && typeof value.lookedAt === "number";
 
 export const reportOf = (store: StoreErasure): StoreReport => ({
   erased: store.erased,

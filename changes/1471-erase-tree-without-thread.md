@@ -16,5 +16,8 @@ not in `trees.cancelled`.
 - A cancel that failed is asked for again until `undoDrainTimeout`, with `abandonUndo` too: one lost store call neither
   fails the request nor gives up a live undo. After it, `abandonUndo` erases an execution that could not be cancelled or
   read with its undo unknown. It does not go past one that cannot be marked.
+- The recovery sweep, which finishes a request made on an `Ingress` instance or left by one that died, gives an undo the
+  request's own `undoDrainTimeout` (30 s when it names none) before `abandonUndo` gives it up. It gave none.
+- An instance keeps a request however long its undos take: an `undoDrainTimeout` above a minute works.
 - An execution that another erasure marks while it is being cancelled is not a failure.
 - A request that is still unfinished because of such a tree is finished by the recovery sweep after the upgrade.

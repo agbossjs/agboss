@@ -268,6 +268,9 @@ const steppedClock = () => {
   const sleeps: number[] = [];
   return {
     sleeps,
+    step: (by: Milliseconds) => {
+      at += by;
+    },
     clock: {
       now: () => new Date(at),
       sleep: (delay: Milliseconds) => {
@@ -1113,22 +1116,26 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       expect(await backend.leases.unfinishedErasures(50)).toStrictEqual([]);
     });
 
-    it("finishes with the options the job was opened with: its abandoned undo, and no wait", async () => {
+    it("finishes with the options the job was opened with: its undo abandoned once its time has passed, and no wait in a look", async () => {
       const backend = make();
       await seedTrees(backend, { a: "u-1" });
       const control = new Control();
-      const { clock, sleeps } = steppedClock();
+      const { clock, sleeps, step } = steppedClock();
       await backend.leases.openErasure({
         jobId: "job-abandon",
         selector: { kind: ErasureKind.Tenant, tenantId: "default" },
         options: '{"abandonUndo":true,"undoDrainTimeout":60000}',
       });
       const store = new Counting(1);
-      const taken = await resumedErasures(backend.surface({ control, clock, stores: { store } }), {
-        failed: new Map(),
-        onFailure: () => undefined,
-      });
-      expect(taken).toBe(1);
+      const surface = backend.surface({ control, clock, stores: { store } });
+      expect(await swept(surface)).toBe(1);
+      expect((await erasureStatusIn(surface, "job-abandon"))?.status).toBe(
+        EraseStatus.BlockedByUndo,
+      );
+      expect(store.calls).toBe(0);
+      await backend.clock.advance(seconds(61));
+      step(seconds(61));
+      expect(await swept(surface)).toBe(1);
       expect(sleeps).toStrictEqual([]);
       const report = await erasureStatusIn(backend.surface(), "job-abandon");
       expect(report?.status).toBe(EraseStatus.Completed);

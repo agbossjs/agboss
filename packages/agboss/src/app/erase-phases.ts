@@ -10,6 +10,8 @@ import { reportOf, type Progress } from "./erase-report.js";
 import { erasedRag, notReachedRags, reachedRags } from "./erase-rags.js";
 import { ErasureStep, ErasureTreesFailedError, keysOf, treesOf } from "./erase-scope.js";
 import { ExecutionCancelOutcome } from "./execution-control.js";
+import { RunnerLease } from "./erase-runner-lease.js";
+import { isAbandonedAt, waitingAt } from "./erase-waiting.js";
 import type { EraseOptions } from "./erase-types.js";
 import {
   DEFAULT_DRAIN,
@@ -24,6 +26,8 @@ import {
 } from "./erase-surface.js";
 
 /** The two phases of an erasure of a scope (#1471, ADR-0037): the block's drain, then `erased_at` and the data maps. */
+
+const NO_WAIT = 0 as Milliseconds;
 
 /** What failed at a tree, by its root: one tree never keeps the others from their turn, and none is left unsaid. */
 type TreeFailures = Map<string, unknown>;
@@ -57,12 +61,14 @@ async function undrained(
   surface: EraseSurface,
   scope: ErasureScope,
   skipped: ReadonlyMap<string, unknown>,
+  lease: RunnerLease,
 ): Promise<{ readonly live: readonly string[]; readonly unread: TreeFailures }> {
   const live: string[] = [];
   const unread: TreeFailures = new Map();
   for await (const page of treesOf(sourcesOf(surface), scope))
     for (const { tenantId, rootExecutionId, threadId, isErased } of page) {
       if (isErased || surface.control === undefined || skipped.has(rootExecutionId)) continue;
+      await lease.renewed();
       try {
         const tree = { tenantId, rootExecutionId, threadId };
         const state = await surface.control.executionStateOf(tree);
@@ -79,10 +85,12 @@ async function cancelledOf(
   surface: EraseSurface,
   trees: readonly ScopedTree[],
   failed: Uncancelled,
+  lease: RunnerLease,
 ): Promise<number> {
   let count = 0;
   for (const tree of trees) {
     if (tree.isErased) continue;
+    await lease.renewed();
     try {
       if (await cancelled(surface, tree)) count += 1;
       failed.delete(tree.rootExecutionId);
@@ -102,6 +110,7 @@ async function drained(
   surface: EraseSurface,
   scope: ErasureScope,
   timeout: Milliseconds,
+  lease: RunnerLease,
 ): Promise<{
   readonly cancelled: number;
   readonly left: readonly string[];
@@ -110,17 +119,17 @@ async function drained(
   const uncancelled: Uncancelled = new Map();
   let count = 0;
   for await (const page of treesOf(sourcesOf(surface), scope))
-    count += await cancelledOf(surface, page, uncancelled);
+    count += await cancelledOf(surface, page, uncancelled, lease);
   const deadline = surface.clock.now().getTime() + timeout;
-  let look = await undrained(surface, scope, uncancelled);
+  let look = await undrained(surface, scope, uncancelled, lease);
   while (
     look.live.length + look.unread.size + uncancelled.size > 0 &&
     surface.clock.now().getTime() < deadline
   ) {
     await surface.clock.sleep(POLL);
     const again = [...uncancelled.values()].map(({ tree }) => tree);
-    count += await cancelledOf(surface, again, uncancelled);
-    look = await undrained(surface, scope, uncancelled);
+    count += await cancelledOf(surface, again, uncancelled, lease);
+    look = await undrained(surface, scope, uncancelled, lease);
   }
   const failed: TreeFailures = new Map(look.unread);
   for (const [root, { error }] of uncancelled) failed.set(root, error);
@@ -128,16 +137,22 @@ async function drained(
 }
 
 /** `erased_at` on every tree of the scope; the trees that could not be marked, once all the others are. */
-async function markedErased(surface: EraseSurface, scope: ErasureScope): Promise<TreeFailures> {
+async function markedErased(
+  surface: EraseSurface,
+  scope: ErasureScope,
+  lease: RunnerLease,
+): Promise<TreeFailures> {
   const failed: TreeFailures = new Map();
   for await (const page of treesOf(sourcesOf(surface), scope))
-    for (const { tenantId, rootExecutionId, ownerId, threadId } of page)
+    for (const { tenantId, rootExecutionId, ownerId, threadId } of page) {
+      await lease.renewed();
       try {
         // awaited in the `try`: a store may throw at once instead of rejecting (the SQLite one does)
         await surface.leases.markErased({ tenantId, rootExecutionId, ownerId, threadId });
       } catch (error) {
         failed.set(rootExecutionId, error);
       }
+    }
   return failed;
 }
 
@@ -164,10 +179,13 @@ export async function erasing(
   scope: ErasureScope,
   start: Progress,
 ): Promise<Progress> {
-  const failed = await markedErased(surface, scope);
+  const lease = new RunnerLease(surface, job, { status: ErasureStatus.Erasing, progress: start });
+  const failed = await markedErased(surface, scope, lease);
   // every tree is marked now: what an earlier attempt failed at is over
-  const { unmarked: _over, ...marked } = start;
+  const { unmarked: over, ...marked } = start;
   if (failed.size > 0) return failedMarks(surface, job, marked, failed);
+  // the status names them no more, whatever a store does next
+  if (over !== undefined) await save(surface, job, ErasureStatus.Erasing, marked);
   let progress: Progress = marked;
   for (const [name, store] of erasablesOf(surface)) {
     if (name in progress.stores) continue;
@@ -208,12 +226,31 @@ async function ragsErased(
 export async function draining(
   surface: EraseSurface,
   job: ErasureJob,
-  at: { readonly scope: ErasureScope; readonly options: EraseOptions; readonly from: Progress },
+  at: {
+    readonly scope: ErasureScope;
+    readonly options: EraseOptions;
+    readonly from: Progress;
+    /** The recovery sweep's: one look, which never waits. An undo it finds running gets the request's time over several looks. */
+    readonly isLook: boolean;
+  },
 ): Promise<{ readonly progress: Progress; readonly stuck: boolean }> {
   if (job.status !== ErasureStatus.Blocked) return { progress: at.from, stuck: false };
-  const drain = await drained(surface, at.scope, at.options.undoDrainTimeout ?? DEFAULT_DRAIN);
-  const progress = { ...at.from, cancelled: drain.cancelled, unfinishedUndo: drain.left };
-  const stuck = drain.left.length > 0 && at.options.abandonUndo !== true;
+  const { options, isLook } = at;
+  const waiting = isLook ? waitingAt(at.from, surface.clock.now().getTime()) : undefined;
+  const { waiting: _before, ...from } = at.from;
+  // renewed without the wait: a runner that dies here leaves none, and the undos get their full time again
+  const lease = new RunnerLease(surface, job, { status: ErasureStatus.Blocked, progress: from });
+  const timeout = isLook ? NO_WAIT : (options.undoDrainTimeout ?? DEFAULT_DRAIN);
+  const drain = await drained(surface, at.scope, timeout, lease);
+  const isAbandoned =
+    waiting === undefined ? options.abandonUndo === true : isAbandonedAt(options, waiting);
+  const stuck = drain.left.length > 0 && !isAbandoned;
+  const progress: Progress = {
+    ...from,
+    ...(stuck && waiting !== undefined ? { waiting } : {}),
+    cancelled: drain.cancelled,
+    unfinishedUndo: drain.left,
+  };
   const isFailed = stuck && drain.failed.size > 0;
   // a request that fails here is over for this runner: asked again at once, it runs again
   await save(
