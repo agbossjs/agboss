@@ -1,45 +1,84 @@
+import { quotedValueEndOf } from "./detectors/quoted-string.js";
+
 /** The names of the `sensitive` fields, each with what a value of it is shown as. */
 export type SensitiveNames = ReadonlyMap<string, (value: string) => string>;
 
 const literal = (name: string): string => name.replace(/[$.*+?^{}()|[\]\\]/g, String.raw`\$&`);
 
 /**
- * `"name": 12.5` and `"name": "text"` of the given names, as JSON writes them — at the top of a text, or escaped in a text inside
- * another (as many as 31 slashes: five texts deep).
+ * `"name": ` of the given names and how the value after it begins, as JSON writes them — at the top of a text, or escaped in a text
+ * inside another (as many as 31 slashes: five texts deep). A `null` holds nothing and stays.
  */
 const fieldsIn = (names: Iterable<string>): RegExp =>
   new RegExp(
-    String.raw`(\\{0,31})"(${[...names].map(literal).join("|")})\1"(\s*:\s*)` +
-      String.raw`(?:(-?\d[\d.eE+-]*)|"((?:[^"\\]|\\.)*)"?|\\{1,31}"([^"\\]*))`,
+    String.raw`(?<field>(?<slashes>\\{0,31})"(?<name>${[...names].map(literal).join("|")})\k<slashes>"\s*:\s*)` +
+      String.raw`(?:(?<bare>-?\d[\d.eE+-]*|true|false)|(?<open>\\{0,31}")|(?<bracket>[[{]))`,
     "g",
   );
 
 /**
+ * Where the list or object ends whose bracket stands at `start`, its strings written with `slashes` before their quotes: after its last
+ * bracket, or where the text — or the string it is written in — was cut off.
+ */
+function bracketEndOf(text: string, start: number, slashes: number): number {
+  const quote = `${"\\".repeat(slashes)}"`;
+  let [open, before] = [0, 0];
+  for (let at = start; at < text.length; at += 1) {
+    const char = text.charAt(at);
+    if (char === '"' && before < slashes) return at - before;
+    if (char === '"') {
+      const end = quotedValueEndOf(text, at + 1);
+      if (!text.startsWith(quote, end)) return end;
+      at = end + slashes;
+    }
+    if (char === "[" || char === "{") open += 1;
+    if (char === "]" || char === "}") open -= 1;
+    if (open === 0) return at + 1;
+    before = char === "\\" ? before + 1 : 0;
+  }
+  return text.length;
+}
+
+/** A value the text writes after a field's name: what is shown of it, and where the text goes on. */
+interface WrittenValue {
+  readonly value: string;
+  readonly end: number;
+  /** What closes the placeholder: the value's own closing quote is not part of it. */
+  readonly close: string;
+}
+
+/** The value after a match of `fieldsIn`. */
+function valueAfter(text: string, match: RegExpExecArray): WrittenValue {
+  const { slashes = "", bare, open } = match.groups ?? {};
+  const start = match.index + match[0].length;
+  if (bare !== undefined) return { value: bare, end: start, close: `${slashes}"` };
+  if (open === undefined)
+    return { value: "", end: bracketEndOf(text, start - 1, slashes.length), close: `${slashes}"` };
+  const end = quotedValueEndOf(text, start);
+  // the closing quote stays where it is; one that was cut off at the top of a text is written
+  const close = end === text.length && open === '"' ? open : "";
+  return { value: text.slice(start, end), end, close };
+}
+
+/**
  * What hides, in a text that is not JSON as a whole — a tool's answer cut at its `maxResultSize`, a history's line
- * (`start desk: {…}`) — the `sensitive` fields written in it as JSON. Nothing there tells the object a field is of, so its name is
- * enough.
+ * (`start desk: {…}`) — the `sensitive` fields written in it as JSON: a text to its closing quote, a list or an object whole. Nothing
+ * there tells the object a field is of, so its name is enough.
  */
 export function textHiderOf(names: SensitiveNames): (text: string) => string {
   if (names.size === 0) return (text) => text;
-  const fields = fieldsIn(names.keys());
-  return (text) =>
-    text.replace(
-      fields,
-      (
-        whole: string,
-        slashes: string,
-        name: string,
-        colon: string,
-        number: string | undefined,
-        plain: string | undefined,
-        escaped: string | undefined,
-      ) => {
-        const shown = names.get(name)?.(number ?? plain ?? escaped ?? "");
-        if (shown === undefined) return whole;
-        const quote = `${slashes}"`;
-        // the closing quote of an escaped text was left where it is
-        const end = escaped === undefined ? quote : "";
-        return `${quote}${name}${quote}${colon}${quote}${shown}${end}`;
-      },
-    );
+  const { source, flags } = fieldsIn(names.keys());
+  return (text) => {
+    const fields = new RegExp(source, flags);
+    let [shown, from] = ["", 0];
+    for (let match = fields.exec(text); match !== null; match = fields.exec(text)) {
+      const { field = "", slashes = "", name = "" } = match.groups ?? {};
+      const { value, end, close } = valueAfter(text, match);
+      const placeholder = names.get(name)?.(value) ?? "";
+      shown += `${text.slice(from, match.index)}${field}${slashes}"${placeholder}${close}`;
+      from = end;
+      fields.lastIndex = end;
+    }
+    return shown + text.slice(from);
+  };
 }

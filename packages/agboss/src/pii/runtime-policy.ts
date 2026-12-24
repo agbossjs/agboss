@@ -5,7 +5,7 @@ import { boundedDetector, policyTimeoutOf, SYSTEM_CLOCK } from "./detector-timeo
 import { PiiAction, type AnyPiiAction, type BlockAction } from "./actions.js";
 import { findFormatRanges } from "./detectors/find.js";
 import { MODEL_ONLY_KINDS, type PiiKind } from "./kinds.js";
-import { checkedMatches } from "./match-bound.js";
+import { checkedMatches, plainMatchesOf } from "./match-bound.js";
 import type { PiiFinding } from "./masking.js";
 import { kindActionsOf } from "./policy-rules.js";
 import {
@@ -131,6 +131,21 @@ const detectorTimedOut = (policy: string): PiiError.DetectionFailed =>
     usage: [],
   });
 
+/**
+ * What a project's code answers, its errors replaced: one may quote the text it was given, and the caller of the workflow gets the
+ * error. It names the policy, without the detector's message and cause.
+ */
+async function answerOf<TAnswer>(
+  policy: string,
+  work: () => TAnswer | Promise<TAnswer>,
+): Promise<TAnswer> {
+  try {
+    return await work();
+  } catch {
+    throw new PiiError.DetectionFailed({ message: `${policy}: the PII policy failed`, usage: [] });
+  }
+}
+
 const NO_SEARCH: PolicySearch = { findings: [], usage: [] };
 
 function customPolicy(parts: RuntimePolicyParts, action: AnyPiiAction): RuntimePiiPolicy {
@@ -155,16 +170,15 @@ function customPolicy(parts: RuntimePolicyParts, action: AnyPiiAction): RuntimeP
     detector: parts.detector,
     actions: new Map(),
     find: async (text, mode) => {
+      const work = (): Promise<unknown> =>
+        answerOf(meta.name, async () => plainMatchesOf(await handler.findMatches(text)));
       // the model boundary fails closed (#1685): a stuck detector refuses the call, no placeholder reaches a prompt
       const found =
         mode === DetectionMode.WithModel
-          ? await boundedDetector(
-              clock,
-              policyTimeoutOf(meta),
-              () => handler.findMatches(text),
-              () => detectorTimedOut(meta.name),
+          ? await boundedDetector(clock, policyTimeoutOf(meta), work, () =>
+              detectorTimedOut(meta.name),
             )
-          : await handler.findMatches(text);
+          : await work();
       return {
         findings: checkedMatches(text, found, meta, parts.onViolation).map(findingOf),
         usage: [],
@@ -253,7 +267,7 @@ function declarativePolicy(
       return boundedDetector(
         parts.clock ?? SYSTEM_CLOCK,
         DEFAULT_PII_DETECTOR_TIMEOUT,
-        () => refusing.refusal(kind),
+        () => answerOf(meta.name, () => refusing.refusal(kind)),
         () => detectorTimedOut(meta.name),
       );
     },

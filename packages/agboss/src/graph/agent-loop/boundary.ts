@@ -12,6 +12,8 @@ import {
   type ToolCallRequest,
 } from "./deps.js";
 import { unknownToolCallRecordOf, unreadCallRecordOf } from "./call-records.js";
+import type { UsageRecord } from "../../finops/usage.js";
+import { refusedUnknownCall } from "./refused-calls.js";
 import type { ToolCallRecord } from "../../flow/runtime/tool-calls.js";
 import { extractRunContext } from "../../core/run-context.js";
 import {
@@ -134,8 +136,9 @@ export function routeToActions(
 }
 
 /**
- * The move boundary: the move joins the conversation. A call to a tool the agent does not have is
- * answered right here, as a finished call with a tool error.
+ * The move boundary: what a reused call id left is dropped. A call to a tool the agent does not have is
+ * answered right here, as a finished call with a tool error — or refused, when a PII policy refuses its
+ * arguments. The move itself joins the conversation with its results, at the collect node.
  */
 export function makeBoundaryNode(
   deps: AgentLoopDeps,
@@ -143,17 +146,21 @@ export function makeBoundaryNode(
   return async (state, config) => {
     const at = extractRunContext(config, state.runId).clock.now();
     const results: Record<string, StoredToolCall> = {};
+    const prepared: Record<string, PreparedCall> = {};
+    const usage: UsageRecord[] = [];
     const unknown: Record<string, ToolCallRecord> = {};
     const site = { agent: deps.agent.name, at };
     for (const call of callsOf(state.move)) {
       if (toolNamed(deps.agent, call.tool) !== undefined) continue;
-      const content = unknownToolMessage(call.tool);
+      const { refused, usage: spent } = await refusedUnknownCall(state, deps, call);
+      usage.push(...spent);
+      if (refused !== undefined) prepared[call.callId] = refused;
+      const content = refused?.content ?? unknownToolMessage(call.tool);
       results[call.callId] = { callId: call.callId, tool: call.tool, content };
       // recorded too (#395 S6): the model asked for it
       const progress = loopProgressOf(state);
       unknown[call.callId] = unknownToolCallRecordOf(call, progress, { ...site, content });
     }
-    const messages = state.move === null ? [] : [state.move];
     const unread = unreadCallsOf(state, deps, at);
     const callRecords = { ...unknown, ...unread.callRecords };
     const attempted = loopProgressOf(state).validationAttempts;
@@ -169,7 +176,8 @@ export function makeBoundaryNode(
     const fresh = freshEntriesOf(state.move);
     return {
       ...fresh,
-      messages,
+      ...(usage.length === 0 ? {} : { usage }),
+      prepared: { ...fresh.prepared, ...prepared },
       results: { ...fresh.results, ...results },
       ...unread,
       callRecords: { ...fresh.callRecords, ...callRecords },

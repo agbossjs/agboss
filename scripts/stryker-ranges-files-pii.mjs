@@ -18,9 +18,9 @@ export function piiShard() {
       // review 0.1.4: what an observer's walk reads of a value, the keys kept apart and the parts of overlapping values
       "src/pii/{key-hierarchy,tokens,policy-set,policy-hash,placeholder-reading,action-reading,value-findings,observed-walk,opaque-value,framework-fields,free-keys,overlaps,overlap-actions}.ts",
       // spec answer r2 (#1774): what makes a sensitive number shown nowhere, a key of an object refuse the call, and a line of the
-      // framework's log wait for its detectors
+      // framework's log wait for its detectors; review r3: a refused call loses its arguments, a stuck detector is not asked for a while
       "src/pii/{sensitive-shapes,sensitive-text,object-keys,key-refusal,mask-failed-log}.ts",
-      "src/{app/workflow-shapes,graph/agent-loop/declared-names,logging/line-mask}.ts",
+      "src/{app/workflow-shapes,graph/agent-loop/{declared-names,refused-calls,refused-arguments},logging/{line-mask,detector-wait}}.ts",
       // the masking of a text under the policies: the lines of its walk, where a mutant is a value that goes unmasked
       "src/pii/masking.ts:33-78",
       // #1703: media in a decision's state PII cannot mask (the guard), and the builders that refuse an address

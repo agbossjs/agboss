@@ -70,6 +70,12 @@ function markedClassOf(value: object): DtoClass | undefined {
   return hasSensitiveFields(dto) ? dto : undefined;
 }
 
+/** Whether a value has the class of a DTO: what is marked in it is that class's to say, no other DTO's of the same fields. */
+const hasClass = (value: object): boolean => {
+  const proto: unknown = Object.getPrototypeOf(value);
+  return proto !== null && proto !== Object.prototype;
+};
+
 /** The name of the tool an object is a call of: a model's (`name`, `args`), a step's and an event's (`tool`). */
 function calledTool(value: PlainObject): string | undefined {
   const name = value.tool ?? value.name;
@@ -142,10 +148,11 @@ export class SensitiveShapes {
     return isChanged ? likeOriginal(value, Object.fromEntries(entries)) : value;
   }
 
-  /** `value` with its own marked fields hidden: by its class, else by every DTO it has the fields of. */
+  /** `value` with its own marked fields hidden: by its class, a plain object by every DTO it has the fields of. */
   #own(value: PlainObject): PlainObject {
     const marked = markedClassOf(value);
     if (marked !== undefined) return this.#masked(marked, value);
+    if (hasClass(value)) return value;
     return this.#matched(value, ({ fields, required }, keys) => {
       const isComplete = required.every((name) => Object.hasOwn(value, name));
       return isComplete && keys.every((key) => fields.has(key));

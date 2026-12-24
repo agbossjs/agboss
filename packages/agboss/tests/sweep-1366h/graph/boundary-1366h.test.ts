@@ -194,11 +194,10 @@ describe("#1295c: a call is prepared before it is asked about or run", () => {
 });
 
 describe("#1366: the boundary node", () => {
-  it("no move: no message, no unreadable-call keys", async () => {
+  it("no move: no unreadable-call keys, no spend", async () => {
     const node = makeBoundaryNode(deps(plainTool));
     const update = await node({ ...baseState, move: null } as never, {});
     expect(update).toStrictEqual({
-      messages: [],
       results: {},
       callRecords: {},
       decisions: {},
@@ -207,11 +206,11 @@ describe("#1366: the boundary node", () => {
     });
   });
 
-  it("a move: the move is the message; an unknown tool is answered at once and recorded", async () => {
+  it("a move: the collect node says it (#1774), not this one; an unknown tool is answered at once and recorded", async () => {
     const node = makeBoundaryNode(deps(plainTool));
     const m = move(call("c1", "ghost"), call("c2", "read"));
     const update = await node({ ...baseState, move: m } as never, {});
-    expect(update.messages).toStrictEqual([m]);
+    expect(update).not.toHaveProperty("messages");
     // a key set to undefined is the move channels' way to drop an entry of an earlier move (#1295c)
     const kept = (record: object | undefined) =>
       Object.entries(record ?? {})

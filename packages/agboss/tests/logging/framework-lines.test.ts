@@ -17,8 +17,6 @@ import {
   type LogEntry,
 } from "../../src/infrastructure/logger.js";
 import { LogPipeline, MASK_FAILED } from "../../src/logging/log-pipeline.js";
-import { lineTimeoutOf, maskedLine } from "../../src/logging/line-mask.js";
-import { DEFAULT_PII_DETECTOR_TIMEOUT } from "../../src/pii/pii-policy.decorator.js";
 import { applicationPiiMaskOf } from "../../src/application/application-pii.js";
 import { maskFailedOn } from "../../src/pii/mask-failed-log.js";
 import { PiiPolicySet } from "../../src/pii/policy-set.js";
@@ -65,6 +63,9 @@ async function observedApp(
   const { app } = await buildApplication(await applicationOf(application), {});
   return app;
 }
+
+/** Lets the queue reach the mask it waits for. */
+const asked = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
 /** A mask that answers later than it is asked, and never at once. */
 const lateMask = (find: RegExp, over: Partial<LineMask> = {}): LineMask => ({
@@ -195,11 +196,15 @@ describe("the framework's log over the pipeline", () => {
   });
 
   it("a mask that fails, answers with no text or runs past its bound leaves MASK_FAILED, and the queue goes on", async () => {
-    const failing = lateMask(/x/, { valueOrThrow: () => Promise.reject(new Error("down")) });
-    expect(await maskedLine("raw", [failing])).toBe(MASK_FAILED);
-    expect(await maskedLine("raw", [lateMask(/x/, { value: () => Promise.resolve(7) })])).toBe(
-      MASK_FAILED,
-    );
+    for (const failing of [
+      lateMask(/x/, { valueOrThrow: () => Promise.reject(new Error("down")) }),
+      lateMask(/x/, { value: () => Promise.resolve(7) }),
+    ]) {
+      const { entries, pipeline, log } = rig(failing);
+      log.warn("a", "raw");
+      await pipeline.settled();
+      expect(entries.map(({ message }) => message)).toEqual([MASK_FAILED]);
+    }
 
     const stuck = lateMask(/x/, {
       value: () => new Promise(() => undefined),
@@ -215,10 +220,21 @@ describe("the framework's log over the pipeline", () => {
     expect(entries[0]?.message).toBe(MASK_FAILED);
   });
 
-  it("waits for each mask its own bound, five seconds by default", () => {
-    expect(lineTimeoutOf([lateMask(/x/), lateMask(/x/, { detectorTimeout: seconds(2) })])).toBe(
-      DEFAULT_PII_DETECTOR_TIMEOUT + seconds(2),
-    );
+  it("waits for each mask its own bound, five seconds by default", async () => {
+    const never = { value: () => new Promise(() => undefined) };
+    for (const [stuck, bound] of [
+      [lateMask(/x/, never), 5],
+      [lateMask(/x/, { ...never, detectorTimeout: seconds(2) }), 2],
+    ] as const) {
+      const { entries, clock, pipeline, log } = rig(stuck);
+      log.warn("a", "raw");
+      await asked();
+      await clock.advance(ms(seconds(bound) - 1));
+      expect(entries).toEqual([]);
+      await clock.advance(ms(1));
+      await pipeline.settled();
+      expect(entries).toHaveLength(1);
+    }
   });
 
   it("a logger with no queue, and a log made elsewhere, are masked by what is found at once", () => {
@@ -237,6 +253,132 @@ describe("the framework's log over the pipeline", () => {
       { level: "warn", code: "b", message: "<now>" },
       { level: "error", code: "c", message: "<now>" },
     ]);
+  });
+});
+
+describe("a detector that is stuck", () => {
+  /** A mask that answers only while `isStuck` is false; how often it was asked. */
+  function stuckMask(over: Partial<LineMask> = {}) {
+    const state = { isStuck: true, asked: 0 };
+    const mask = lateMask(/raw/, {
+      value: (text) => {
+        state.asked += 1;
+        return state.isStuck
+          ? new Promise(() => undefined)
+          : Promise.resolve(String(text).replace("raw", "<found>"));
+      },
+      detectorTimeout: seconds(2),
+      ...over,
+    });
+    return { state, mask };
+  }
+  const shown = (entries: readonly LogEntry[]): string[] => entries.map(({ message }) => message);
+
+  it("holds up the log for one timeout, not for one a line: the lines after it are failed at once, in order", async () => {
+    const { state, mask } = stuckMask();
+    const { entries, clock, pipeline, log } = rig(lateMask(/none/), mask);
+    for (let line = 0; line < 80; line += 1) log.error(`line-${String(line)}`, "raw");
+    await asked();
+
+    await clock.advance(seconds(2));
+    await pipeline.settled();
+
+    expect(entries.map(({ code }) => code)).toEqual(
+      Array.from({ length: 80 }, (_, line) => `line-${String(line)}`),
+    );
+    expect(new Set(shown(entries))).toEqual(new Set([MASK_FAILED]));
+    expect(state.asked).toBe(1);
+  });
+
+  it("is asked again after a pause that doubles up to a minute; an answer ends it", async () => {
+    const { state, mask } = stuckMask();
+    const { entries, clock, pipeline, log } = rig(mask);
+    const line = async (): Promise<string | undefined> => {
+      log.error("a", "raw");
+      await asked();
+      return shown(entries).at(-1);
+    };
+    await line();
+    for (const pause of [2, 4, 8, 16, 32, 60, 60]) {
+      await clock.advance(seconds(2));
+      const before = state.asked;
+      await clock.advance(ms(seconds(pause) - 1));
+      expect(await line()).toBe(MASK_FAILED);
+      expect(state.asked).toBe(before);
+      await clock.advance(ms(1));
+      await line();
+      expect(state.asked).toBe(before + 1);
+    }
+    await clock.advance(seconds(2));
+    state.isStuck = false;
+    await clock.advance(seconds(60));
+
+    expect(await line()).toBe("<found>");
+    expect(await line()).toBe("<found>");
+
+    // what comes next starts from the first pause again
+    state.isStuck = true;
+    await line();
+    await clock.advance(seconds(2));
+    await clock.advance(seconds(2));
+    state.isStuck = false;
+    expect(await line()).toBe("<found>");
+    await pipeline.settled();
+  });
+
+  it("whose mask gives up at that bound by itself is stuck too; one that fails quickly is asked every time", async () => {
+    const { clock, pipeline, log, entries } = rig(
+      lateMask(/x/, {
+        value: () => Promise.reject(new Error("down")),
+      }),
+    );
+    const own = stuckMask({
+      valueOrThrow: () => {
+        own.state.asked += 1;
+        return clock.sleep(seconds(2)).then(() => Promise.reject(new Error("late")));
+      },
+    });
+    const failing = maskedLogOf(log, own.mask);
+    log.info("quick", "raw");
+    log.info("quick", "raw");
+    failing.info("late", "raw");
+    failing.info("late", "raw");
+    await asked();
+    await clock.advance(seconds(2));
+    await pipeline.settled();
+
+    expect(own.state.asked).toBe(1);
+    expect(entries).toHaveLength(4);
+  });
+
+  it("holds up no line of another workflow's mask", async () => {
+    const { mask } = stuckMask();
+    const { entries, clock, pipeline, log } = rig(lateMask(/raw/));
+    maskedLogOf(log, mask).error("a", "raw");
+    log.error("b", "raw");
+    await asked();
+    await clock.advance(seconds(2));
+    await pipeline.settled();
+
+    expect(shown(entries)).toEqual([MASK_FAILED, "<found>"]);
+  });
+
+  it("a component's lines are failed at once as well, their attributes with them", async () => {
+    const { state, mask } = stuckMask();
+    const { entries, clock, pipeline } = rig(mask);
+    for (const code of ["a", "b", "c"])
+      pipeline.log({ level: "info", code, message: "raw", attributes: { note: "raw" } });
+    await asked();
+    await clock.advance(seconds(2));
+    await pipeline.settled();
+
+    expect(state.asked).toBe(1);
+    expect(entries.map(({ code, message }) => [code, message])).toEqual([
+      ["a", MASK_FAILED],
+      ["b", MASK_FAILED],
+      ["c", MASK_FAILED],
+    ]);
+    expect(JSON.stringify(entries)).not.toContain("raw");
   });
 });
 

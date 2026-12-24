@@ -11,6 +11,16 @@ const isRangeOf = (text: string, match: unknown): match is PiiMatch => {
   return Number(start) >= 0 && Number(start) <= Number(end) && Number(end) <= text.length;
 };
 
+/** The answer with the numbers of each range read once: a range may be an object of the project's code, whose reading runs it. */
+export const plainMatchesOf = (found: unknown): unknown =>
+  Array.isArray(found)
+    ? found.map((match: Partial<PiiMatch> | null | undefined) =>
+        typeof match === "object" && match !== null
+          ? { start: match.start, end: match.end }
+          : match,
+      )
+    : found;
+
 /**
  * What a project's detector answered, checked: a list of ranges inside the text, none longer than its policy declared (the mask cannot
  * place what lies beyond the bound it held back for). Anything else is a detector that failed: what it found is not known.

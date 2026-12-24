@@ -327,14 +327,16 @@ describe("#1685 AC2: the model boundary fails closed", () => {
     await clock.advance(seconds(10));
   });
 
-  it("AC2: a detector that throws is that error, not a placeholder", async () => {
+  it("AC2: a detector that throws refuses the call with a PII error that names its policy, not its own text", async () => {
     const clock = new VirtualClock();
     const set = setOf(
       clock,
       policyOf("broken-pii-policy", () => Promise.reject(new Error("boom"))),
     );
 
-    await expect(maskForModel(set, [new HumanMessage("alice")], {})).rejects.toThrow("boom");
+    const refused = expect(maskForModel(set, [new HumanMessage("alice")], {})).rejects;
+    await refused.toBeInstanceOf(PiiError.DetectionFailed);
+    await refused.toThrow("broken-pii-policy: the PII policy failed");
   });
 
   it("AC2: late answers and rejections of the detector after the refusal are swallowed", async () => {
