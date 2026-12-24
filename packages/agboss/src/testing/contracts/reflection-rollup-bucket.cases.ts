@@ -67,7 +67,7 @@ const REFLECTION_BUCKET_CASES: readonly ContractCase<ReflectionRollupRepository>
         deltaOf({
           metrics: metricsOf({
             totalRuns: 1,
-            openPausedRuns: 1,
+            pausesOpened: 2,
             queueWaitBuckets: [1, 0, 0, 0, 0, 0, 0, 0, 0],
             nodes: { triage: nodeOf(1, { inputTokens: 10 }), answer: nodeOf(1) },
             errorCodeCounts: { a: 1 },
@@ -78,7 +78,8 @@ const REFLECTION_BUCKET_CASES: readonly ContractCase<ReflectionRollupRepository>
         deltaOf({
           metrics: metricsOf({
             totalRuns: 2,
-            openPausedRuns: -1,
+            pausesOpened: 1,
+            pausesClosed: 2,
             queueWaitBuckets: [0, 0, 0, 0, 0, 0, 0, 0, 4],
             nodes: { triage: nodeOf(3, { inputTokens: 5 }), extra: nodeOf(7) },
             errorCodeCounts: { a: 2, b: 1 },
@@ -89,7 +90,8 @@ const REFLECTION_BUCKET_CASES: readonly ContractCase<ReflectionRollupRepository>
       const [bucket] = await first.queryBuckets(ALL);
       expect(bucket).toMatchObject({
         totalRuns: 3,
-        openPausedRuns: 0,
+        pausesOpened: 3,
+        pausesClosed: 2,
         queueWaitBuckets: [1, 0, 0, 0, 0, 0, 0, 0, 4],
         errorCodeCounts: { a: 3, b: 1 },
       });

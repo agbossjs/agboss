@@ -2,6 +2,7 @@ import { expect } from "vitest";
 import type { ReflectionRollupRepository } from "../../infrastructure/reflection-rollup.repository.js";
 import type {
   LatencyBuckets,
+  ReflectionAnomalySample,
   ReflectionBucketMetrics,
   ReflectionFeedbackDelta,
   ReflectionRollupDelta,
@@ -13,6 +14,8 @@ import {
   feedbackOf,
   metricsOf,
   nodeOf,
+  recordFeedbackSample,
+  recordSample,
   sampleOf,
 } from "./reflection-rollup-data.js";
 
@@ -26,6 +29,8 @@ const NO_COUNTS = [
   ["negative", -1],
   ["NaN", Number.NaN],
   ["infinite", Number.POSITIVE_INFINITY],
+  ["fractional", 0.5],
+  ["too large", Number.MAX_SAFE_INTEGER + 1],
 ] as const;
 
 /** A histogram as a caller in plain JS can hand one over: of any length. */
@@ -43,7 +48,7 @@ async function refusesRun(
   store: ReflectionRollupRepository,
   over: Partial<ReflectionRollupDelta>,
 ): Promise<void> {
-  await expect(store.recordRunDelta(deltaOf(over), sampleOf("a"))).rejects.toMatchObject(refused);
+  await expect(recordSample(store, sampleOf("a"), over)).rejects.toMatchObject(refused);
   expect(await everyBucket(store)).toEqual([]);
   expect(await store.listAnomalies({ tenantId: "acme", limit: 9 })).toEqual([]);
 }
@@ -52,9 +57,23 @@ async function refusesFeedback(
   store: ReflectionRollupRepository,
   over: Partial<ReflectionFeedbackDelta>,
 ): Promise<void> {
-  await expect(store.recordFeedbackDelta(feedbackOf(over), sampleOf("a"))).rejects.toMatchObject(
-    refused,
-  );
+  await expect(recordFeedbackSample(store, sampleOf("a"), over)).rejects.toMatchObject(refused);
+  expect(await everyBucket(store)).toEqual([]);
+  expect(await store.listAnomalies({ tenantId: "acme", limit: 9 })).toEqual([]);
+}
+
+/** Refused for its sample: `over` makes the sample differ from what its delta was built of. */
+async function refusesSample(
+  store: ReflectionRollupRepository,
+  over: Partial<ReflectionAnomalySample>,
+): Promise<void> {
+  const sample = sampleOf("a", 1, { executionId: "run-a" });
+  await expect(
+    store.recordRunDelta(deltaOf({ rootExecutionId: "run-a" }), { ...sample, ...over }),
+  ).rejects.toMatchObject(refused);
+  await expect(
+    store.recordFeedbackDelta(feedbackOf({ rootExecutionId: "run-a" }), { ...sample, ...over }),
+  ).rejects.toMatchObject(refused);
   expect(await everyBucket(store)).toEqual([]);
   expect(await store.listAnomalies({ tenantId: "acme", limit: 9 })).toEqual([]);
 }
@@ -116,6 +135,39 @@ const REFLECTION_REFUSED_CASES: readonly ContractCase<ReflectionRollupRepository
         await refusesRun(first, metrics({ errorCodeCounts: named(name, 1) }));
       }
       expect(Object.keys(Object.prototype)).toEqual([]);
+    },
+  },
+  {
+    name: "a sample with a spend or a duration that is no such number, or an Invalid Date, is refused with its delta",
+    run: async ({ first }) => {
+      for (const [, spendMicros] of NO_COUNTS) await refusesSample(first, { spendMicros });
+      for (const durationMs of [-1, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53])
+        await refusesSample(first, { durationMs });
+      await refusesSample(first, { recordedAt: new Date(Number.NaN) });
+      await refusesSample(first, { expiresAt: new Date(Number.NaN) });
+    },
+  },
+  {
+    name: "a sample of another tenant, run, workflow or slice than its delta is refused, and nobody finds it",
+    run: async ({ first, second }) => {
+      await refusesSample(first, { tenantId: "globex" });
+      await refusesSample(first, { executionId: "run-other" });
+      await refusesSample(first, { workflow: "billing" });
+      await refusesSample(first, { experimentId: "exp-1" });
+      await refusesSample(first, { variantId: "b" });
+      await refusesSample(first, { isShadowDryRun: true });
+
+      expect(await second.listAnomalies({ tenantId: "globex", limit: 9 })).toEqual([]);
+    },
+  },
+  {
+    name: "a run with no id, no phase or no date until which it counts once is refused",
+    run: async ({ first }) => {
+      await refusesRun(first, { rootExecutionId: "" });
+      await refusesFeedback(first, { rootExecutionId: "" });
+      await refusesRun(first, { countedUntil: new Date(Number.NaN) });
+      // a caller in plain JS
+      await refusesRun(first, JSON.parse('{"runPhase":"paused"}') as object);
     },
   },
   {

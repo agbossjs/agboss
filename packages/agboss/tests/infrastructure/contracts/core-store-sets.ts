@@ -5,7 +5,6 @@ import { InMemoryFileRepository } from "../../../src/infrastructure/in-memory-fi
 import { randomIdGenerator } from "../../../src/infrastructure/clock.js";
 import { InMemoryCheckpointSaver } from "../../../src/infrastructure/contracts.js";
 import { InMemoryChildExecutionQueueRepository } from "../../../src/infrastructure/child-execution-queue.repository.js";
-import { InMemoryReflectionRollupRepository } from "../../../src/infrastructure/in-memory-reflection-rollup.repository.js";
 import { InMemoryRootExecutionQueueRepository } from "../../../src/infrastructure/in-memory-root-execution-queue.repository.js";
 import { InMemoryCostLedgerRepository } from "../../../src/infrastructure/cost-ledger.repository.js";
 import { InMemoryExecutionHistoryRepository } from "../../../src/infrastructure/execution-history.repository.js";
@@ -20,7 +19,6 @@ import { InMemoryPausedExecutionRepository } from "../../../src/infrastructure/i
 import { InMemoryRateLimitRepository } from "../../../src/infrastructure/rate-limit.repository.js";
 import { SqliteCheckpointSaver } from "../../../src/infrastructure/sqlite/sqlite-checkpoint-saver.js";
 import { SqliteChildExecutionQueueRepository } from "../../../src/infrastructure/sqlite/sqlite-child-execution-queue.repository.js";
-import { SqliteReflectionRollupRepository } from "../../../src/infrastructure/sqlite/sqlite-reflection-rollup.repository.js";
 import { SqliteRootExecutionQueueRepository } from "../../../src/infrastructure/sqlite/sqlite-root-execution-queue.repository.js";
 import { SqliteCostLedgerRepository } from "../../../src/infrastructure/sqlite/sqlite-cost-ledger.repository.js";
 import { SqliteExecutionHistoryRepository } from "../../../src/infrastructure/sqlite/sqlite-execution-history.repository.js";
@@ -38,6 +36,7 @@ import { SqliteRateLimitRepository } from "../../../src/infrastructure/sqlite/sq
 import { StoreCapability, type StoreSet } from "../../../src/testing/contracts/index.js";
 import { inMemoryFencedEffects, sqliteFencedEffects } from "./fenced-effect-stores.js";
 import { inMemoryOutboundCalls, sqliteOutboundCalls } from "./outbound-call-stores.js";
+import { inMemoryReflection, sqliteReflection } from "./reflection-targets.js";
 import { inMemoryTarget, sharedInMemory, sqliteTarget } from "./store-kinds.js";
 
 /**
@@ -71,9 +70,7 @@ export const inMemoryStores = (): StoreSet => ({
     ),
     capabilities: [StoreCapability.WatchQueued],
   },
-  reflectionRollup: inMemoryTarget(
-    ({ database }) => new InMemoryReflectionRollupRepository(database),
-  ),
+  reflectionRollup: inMemoryReflection(),
   costLedger: inMemoryTarget((seam) =>
     sharedInMemory(seam, "ledger", () => new InMemoryCostLedgerRepository()),
   ),
@@ -137,9 +134,7 @@ export const sqliteStores = (): StoreSet => ({
     ),
     capabilities: [StoreCapability.WatchQueued],
   },
-  reflectionRollup: sqliteTarget(
-    ({ connection }) => new SqliteReflectionRollupRepository(connection()),
-  ),
+  reflectionRollup: sqliteReflection(),
   costLedger: sqliteTarget(({ connection }) => new SqliteCostLedgerRepository(connection())),
   executionHistory: sqliteTarget(
     ({ connection }) => new SqliteExecutionHistoryRepository(connection()),

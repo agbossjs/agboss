@@ -1,5 +1,5 @@
 import type { CanaryLedger, ErasureStores, Subject } from "./erasure-data.js";
-import { deltaOf, sampleOf } from "./reflection-rollup-data.js";
+import { recordSample, sampleOf } from "./reflection-rollup-data.js";
 
 /**
  * The reflection rollups (#1664): a bucket of the subject's tenant (counters and names, no person's data), and a sample of the
@@ -14,8 +14,8 @@ export async function plantReflection(
   const rollups = stores.reflectionRollups;
   if (rollups === undefined) return;
   const { tenantId, ownerId, threadId, rootExecutionId } = subject;
-  await rollups.recordRunDelta(
-    deltaOf({ tenantId, workflow: `workflow-${ownerId}` }),
+  await recordSample(
+    rollups,
     sampleOf(`anomaly-${rootExecutionId}`, 0, {
       tenantId,
       ownerId,

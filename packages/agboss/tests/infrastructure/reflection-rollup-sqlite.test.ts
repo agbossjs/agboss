@@ -5,6 +5,7 @@ import { SqliteReflectionRollupRepository } from "../../src/infrastructure/sqlit
 import {
   deltaOf,
   metricsOf,
+  recordSample,
   sampleOf,
 } from "../../src/testing/contracts/reflection-rollup-data.js";
 import { connectionTo, temporarySqlitePath } from "./contracts/store-kinds.js";
@@ -26,11 +27,26 @@ describe("SqliteReflectionRollupRepository (#1664)", () => {
       "CREATE TRIGGER no_samples BEFORE INSERT ON agboss_reflection_anomalies BEGIN SELECT RAISE(ABORT, 'full'); END",
     );
     await expect(
-      store.recordRunDelta(deltaOf({ metrics: metricsOf({ totalRuns: 5 }) }), sampleOf("a")),
+      recordSample(store, sampleOf("a"), { metrics: metricsOf({ totalRuns: 5 }) }),
     ).rejects.toThrow("full");
 
     expect((await store.queryBuckets(ALL))[0]?.totalRuns).toBe(1);
     expect(await store.listAnomalies({ tenantId: "acme", limit: 9 })).toEqual([]);
+  });
+
+  it("gives a run back to be counted when its write rolled back: the once-row is in the same transaction", async () => {
+    const { store, connection } = storeOnNewFile();
+    connection.database.exec(
+      "CREATE TRIGGER no_samples BEFORE INSERT ON agboss_reflection_anomalies BEGIN SELECT RAISE(ABORT, 'full'); END",
+    );
+    const sample = sampleOf("a", 1, { executionId: "run-a" });
+    await expect(recordSample(store, sample)).rejects.toThrow("full");
+    connection.database.exec("DROP TRIGGER no_samples");
+
+    await recordSample(store, sample);
+
+    expect((await store.queryBuckets(ALL))[0]?.totalRuns).toBe(1);
+    expect(await store.listAnomalies({ tenantId: "acme", limit: 9 })).toHaveLength(1);
   });
 
   it("refuses a bucket whose counters are no counters, naming the table's row and no value", async () => {

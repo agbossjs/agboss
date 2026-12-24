@@ -10,6 +10,7 @@ import {
 import {
   byText,
   compareBuckets,
+  sharesRing,
   surplusOf,
 } from "../../src/infrastructure/reflection-rollup-order.js";
 import {
@@ -57,7 +58,8 @@ describe("reflection rollup merge (#1664)", () => {
       totalSpendMicros: 17,
       durationBuckets: [1, 2, 3, 4, 5, 6, 7, 8, 9],
       queueWaitBuckets: [9, 8, 7, 6, 5, 4, 3, 2, 1],
-      openPausedRuns: 18,
+      pausesOpened: 18,
+      pausesClosed: 21,
       stalledPauseRuns: 19,
       nodes: {
         n: {
@@ -102,7 +104,8 @@ describe("reflection rollup merge (#1664)", () => {
     expect(twice.totalSpendMicros).toBe(34);
     expect(twice.durationBuckets).toEqual([2, 4, 6, 8, 10, 12, 14, 16, 18]);
     expect(twice.queueWaitBuckets).toEqual([18, 16, 14, 12, 10, 8, 6, 4, 2]);
-    expect(twice.openPausedRuns).toBe(36);
+    expect(twice.pausesOpened).toBe(36);
+    expect(twice.pausesClosed).toBe(42);
     expect(twice.stalledPauseRuns).toBe(38);
     expect(twice.errorCodeCounts).toEqual({ e: 40 });
     expect(twice.nodes.n).toEqual({
@@ -122,6 +125,47 @@ describe("reflection rollup merge (#1664)", () => {
       spendMicros: 28,
       latencyBuckets: [2, 2, 2, 2, 2, 2, 2, 2, 2],
     });
+  });
+
+  it("keeps 200 names, a later one counting under other, which takes no place of its own", () => {
+    const add = (one: number, other: number) => one + other;
+    const names = (from: number, to: number) =>
+      Object.fromEntries(
+        Array.from({ length: to - from }, (_, at) => [`n${String(from + at)}`, 1]),
+      );
+
+    const full = addedByName(names(0, 199), { other: 5, n199: 1, n200: 1, n201: 1 }, add);
+
+    expect(Object.keys(full)).toHaveLength(201);
+    expect(full).toMatchObject({ n199: 1, other: 7 });
+    expect(addedByName(full, { n0: 1, n300: 2 }, add)).toMatchObject({ n0: 2, other: 9 });
+    expect(Object.keys(addedByName({}, names(0, 250), add))).toHaveLength(201);
+  });
+
+  it("stops a sum at the largest safe whole number", () => {
+    const most = metricsOf({ totalSpendMicros: Number.MAX_SAFE_INTEGER - 1 });
+
+    expect(addedMetrics(most, metricsOf({ totalSpendMicros: 1 })).totalSpendMicros).toBe(
+      Number.MAX_SAFE_INTEGER,
+    );
+    expect(addedMetrics(most, metricsOf({ totalSpendMicros: 9 })).totalSpendMicros).toBe(
+      Number.MAX_SAFE_INTEGER,
+    );
+  });
+
+  it("puts samples in one ring by tenant, workflow, kind and slice, no experiment being the empty one", () => {
+    const one = sampleOf("a", 1);
+    for (const same of [{}, { experimentId: "" }, { variantId: "" }, { isShadowDryRun: false }])
+      expect(sharesRing(one, sampleOf("b", 2, same))).toBe(true);
+    for (const other of [
+      { tenantId: "globex" },
+      { workflow: "billing" },
+      { bucketKind: "cycle-saturation" },
+      { experimentId: "exp-1" },
+      { variantId: "b" },
+      { isShadowDryRun: true },
+    ] as const)
+      expect(sharesRing(one, sampleOf("b", 2, other))).toBe(false);
   });
 
   it("keeps the later expiry and the kept width when a delta is merged", () => {
