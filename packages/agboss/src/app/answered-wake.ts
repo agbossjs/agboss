@@ -13,7 +13,9 @@ import { treeResumeNow, type TreeRun } from "./tree-resume.js";
 import type { TreeState } from "./tree-move-types.js";
 import type { AppDeps } from "./app-deps.js";
 import { PauseStatus } from "../infrastructure/pause-record.js";
-import { StatusTrigger, ThreadStatus } from "../turns/index.js";
+import { StatusTrigger, ThreadStatus, type ThreadStatusTransition } from "../turns/index.js";
+import { hasTreeCutShort } from "../flow/runtime/answered-interrupts.js";
+import { readingGraphOf } from "../run/run-budgets.js";
 import { treeOf } from "./tree-ends.js";
 import type { TreeMoveParts } from "./tree-move-types.js";
 
@@ -96,19 +98,23 @@ export async function isAtBusinessPause(deps: AppDeps, tree: TreeRun): Promise<b
   );
 }
 
-/** Whether the thread's last status change is an operator's pause or the lift of one (#1341d). */
-async function isUnpausing(
-  records: Pick<ExecutionRecordRepository, "statusHistory">,
-  tree: Pick<TreeState, "tenantId" | "threadId">,
-): Promise<boolean> {
-  const last = (await records.statusHistory(tree.tenantId, tree.threadId)).at(-1);
-  return (
-    last?.toStatus === ThreadStatus.ExternallyPaused ||
-    last?.toStatus === ThreadStatus.Held ||
-    last?.trigger === StatusTrigger.Unpause ||
-    last?.trigger === StatusTrigger.LiftHold
-  );
-}
+/** Whether a thread's last status change is an operator's pause or the lift of one (#1341d), or of a hold. */
+const isUnpausing = (last: ThreadStatusTransition | undefined): boolean =>
+  last?.toStatus === ThreadStatus.ExternallyPaused ||
+  last?.toStatus === ThreadStatus.Held ||
+  last?.trigger === StatusTrigger.Unpause ||
+  last?.trigger === StatusTrigger.LiftHold;
+
+/**
+ * Whether the tree was at work beside an open question when a hold met it: a branch of it was cut short, which no answer continues
+ * (`app.unpause` looks at the same itself). The checkpoint is read only of a tree whose hold was lifted last.
+ */
+const wasLiftedAtWork = async (
+  deps: AppDeps,
+  tree: Pick<TreeState, "tenantId" | "runId">,
+  last: ThreadStatusTransition | undefined,
+): Promise<boolean> =>
+  last?.trigger === StatusTrigger.LiftHold && (await hasTreeCutShort(readingGraphOf(deps), tree));
 
 export const wakeParkedOf =
   (
@@ -125,10 +131,11 @@ export const wakeParkedOf =
     // read only, before any lease is taken: a frozen tree and a business rest — most of the `paused`
     // roots the look pages through — cost no write
     if (await isFrozenAtRest(parts, tree)) return false;
-    if (await isAtBusinessPause(deps, state)) return false;
+    const isResting = await isAtBusinessPause(deps, state);
+    const last = (await records.statusHistory(tenantId, threadId)).at(-1);
     // only a tree the history says an operator parked and began to unpause: a `paused` record with no
     // pause rows is no proof (a restarted application with in-memory pauses has none of anyone's)
-    if (!(await isUnpausing(records, state))) return false;
+    if (!(isResting ? await wasLiftedAtWork(deps, state, last) : isUnpausing(last))) return false;
     const take = {
       ...rootTakeOf(deps.pause, { runId, tenantId }, LeaseTakeoverReason.Recovered, true),
       isOver: async (): Promise<boolean> =>

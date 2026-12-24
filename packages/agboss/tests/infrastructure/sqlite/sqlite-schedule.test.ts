@@ -11,6 +11,7 @@ import {
   isSqliteImplementation,
   SqliteConnection,
 } from "../../../src/infrastructure/sqlite/sqlite-connection.js";
+import { SCHEDULES_ADDED } from "../../../src/infrastructure/sqlite/sqlite-schedule-schema.js";
 import { SqliteScheduleRepository } from "../../../src/infrastructure/sqlite/sqlite-schedule.repository.js";
 import { storeClockOf } from "../../helpers/store-clock.js";
 import { VirtualClock } from "../../../src/testing/clock.js";
@@ -22,6 +23,8 @@ import {
   declared,
   dueAt,
   FIRE,
+  goingOn,
+  MINUTELY,
   recordIn,
   RESERVED,
   reservedIn,
@@ -29,12 +32,12 @@ import {
 
 const newFile = (): string => join(mkdtempSync(join(tmpdir(), "schedules-")), "agboss.sqlite");
 
-function storeOn(path: string): SqliteScheduleRepository {
+function storeOn(path: string, minute = 0): SqliteScheduleRepository {
   const connection = new SqliteConnection({ kind: "sqlite", path });
   onTestFinished(() => {
     connection.onDestroy();
   });
-  return new SqliteScheduleRepository(connection, storeClockOf(new VirtualClock(at(0))));
+  return new SqliteScheduleRepository(connection, storeClockOf(new VirtualClock(at(minute))));
 }
 
 describe("#1615: SqliteScheduleRepository", () => {
@@ -62,6 +65,30 @@ describe("#1615: SqliteScheduleRepository", () => {
     await reservedIn(storeOn(path));
 
     expect((await recordIn(storeOn(path))).reserved).toEqual(RESERVED);
+  });
+
+  it("a file made before the firing gets the columns it lacks, and its rows go on without a value in them", async () => {
+    const path = newFile();
+    await reservedIn(storeOn(path));
+    const before = new DatabaseSync(path);
+    for (const [table, column] of SCHEDULES_ADDED)
+      before.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
+    before.close();
+
+    const store = storeOn(path, 2);
+    const row = await recordIn(store);
+    expect([row.cadenceSince, row.reserved]).toEqual([undefined, RESERVED]);
+    // the same declaration says nothing of the time of the change; the slots that had come are kept as before
+    await declared(store);
+    expect((await recordIn(store)).cadenceSince).toBeUndefined();
+    const { claim } = await claimedNow(store);
+    const fired = { ...FIRE, firedAt: at(2) };
+    expect(await store.commitEvaluation(claim, goingOn(1, { fired }))).toBe("committed");
+    await declared(store, { cadence: "every 3600000 ms", ...dueAt(60) });
+    expect(await recordIn(store)).toMatchObject({
+      ...{ passedSlotAt: at(1), cadenceSince: at(2), ...dueAt(60) },
+      passedRest: { until: at(2), cadence: MINUTELY, since: undefined },
+    });
   });
 
   it("a write leaves the columns of a newer build as they are", async () => {

@@ -178,6 +178,45 @@ describe("#1552 AC1: [hold-policy.ttl-on-unreadable]", () => {
   });
 });
 
+describe("#1851: [hold-policy.action-on-unrecognised]", () => {
+  /** A policy of the reason as a JavaScript caller may write it. */
+  const unrecognised = (own: object): HoldPolicy =>
+    Object.fromEntries([[HoldReason.Unrecognised, own]]);
+
+  it("a ttl and an autoLift under unrecognised, on the application or a workflow: each named", () => {
+    const workflow = workflowOf(
+      [{ node: ReadAction, kind: "action" }],
+      unrecognised({ autoLift: { enabled: true } }),
+    );
+
+    expect(
+      codesOf({
+        holdPolicy: unrecognised({ autoLift: true, ttl: hours(1) }),
+        workflows: [workflow],
+      }),
+    ).toEqual([
+      expect.stringMatching(
+        /^\[hold-policy\.action-on-unrecognised\] hold-rule-application: holdPolicy\.unrecognised\.autoLift: /u,
+      ),
+      expect.stringMatching(
+        /^\[hold-policy\.action-on-unrecognised\] hold-rule-application: holdPolicy\.unrecognised\.ttl: /u,
+      ),
+      expect.stringMatching(
+        /^\[hold-policy\.action-on-unrecognised\] hold-rule-\d+-workflow: holdPolicy\.unrecognised\.autoLift: /u,
+      ),
+    ]);
+  });
+
+  it("an escalation under unrecognised is allowed", () => {
+    expect(
+      codesOf({
+        holdPolicy: unrecognised({ escalation: { escalateAfter: hours(1) } }),
+        workflows: [workflowOf([{ node: ReadAction, kind: "action" }])],
+      }),
+    ).toEqual([]);
+  });
+});
+
 describe("#1552 AC1: [hold-policy.ttl-without-undo]", () => {
   const ttl: HoldPolicy = { [HoldReason.NoCompatibleBuild]: { ttl: days(7) } };
 

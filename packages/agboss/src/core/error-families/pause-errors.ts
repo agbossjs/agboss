@@ -24,6 +24,7 @@ export enum PauseErrorKind {
   UpdateContended = "update-contended",
   StepKeyMismatch = "step-key-mismatch",
   InvalidTimeout = "invalid-timeout",
+  OwnExecution = "own-execution",
 }
 
 /** A pause could not be answered, reassigned, extended or expired the way the caller asked. */
@@ -41,7 +42,8 @@ export type PauseError =
   | PauseError.WorkingCalendar
   | PauseError.UpdateContended
   | PauseError.StepKeyMismatch
-  | PauseError.InvalidTimeout;
+  | PauseError.InvalidTimeout
+  | PauseError.OwnExecution;
 
 /** The variants of `PauseError`, each with the facts it carries. */
 export declare namespace PauseError {
@@ -127,6 +129,12 @@ export declare namespace PauseError {
   >;
   /** A pause's timeout is not a valid duration. */
   export type InvalidTimeout = ErrorVariant<PauseErrorKind.InvalidTimeout, "pause.invalid-timeout">;
+  /**
+   * A step called `app.unpause` (or `app.steer` with `unpause: true`) for the execution it runs in (#1857): nothing was
+   * changed. Lift that pause from outside the execution. A step may end or pause its own execution: `app.stop`,
+   * `app.cancel` and `app.pause` work from there.
+   */
+  export type OwnExecution = ErrorVariant<PauseErrorKind.OwnExecution, "pause.own-execution">;
 }
 
 /** `PauseError`: the family's constructor and its variants'. */
@@ -147,6 +155,7 @@ export const PauseError: FamilyConstructor<
     UpdateContended: PauseError.UpdateContended;
     StepKeyMismatch: PauseError.StepKeyMismatch;
     InvalidTimeout: PauseError.InvalidTimeout;
+    OwnExecution: PauseError.OwnExecution;
   }
 > = defineFamily({
   name: "PauseError",
@@ -167,5 +176,6 @@ export const PauseError: FamilyConstructor<
     UpdateContended: [updateContendedMessageOf],
     StepKeyMismatch: ["an answer is for another step than the pause's"],
     InvalidTimeout: ["a pause's timeout is not a valid duration"],
+    OwnExecution: ["a step cannot lift the pause of the execution it runs in"],
   },
 });

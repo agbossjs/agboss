@@ -82,6 +82,7 @@ const store = (): BuildStore =>
     heartbeatBuild: () => Promise.resolve(rank),
     buildSequenceOf: () => Promise.resolve(rank),
     executionBuild: () => Promise.resolve(taken),
+    ensureSnapshot: () => Promise.resolve(),
     findSnapshot: (_: string, hash: string) => {
       const one = stored[hash];
       if (one === undefined) return Promise.resolve(undefined);

@@ -2,7 +2,12 @@ import { z } from "zod";
 import { parsedStoredJson, readStoredRow } from "../../core/stored-json.js";
 import { ScheduleOverlapPolicy } from "../../schedules/schedule-policies.js";
 import type { ScheduleRow } from "../schedule-row.js";
-import type { ScheduleBuild, ScheduleRecord, SkippedSlotCounts } from "../schedule-store-types.js";
+import type {
+  ScheduleBuild,
+  ScheduleRecord,
+  SkippedSlotCounts,
+  UncountedSlots,
+} from "../schedule-store-types.js";
 
 /** The rows of `agboss_schedules` as the row the transitions move (#1615); the way back is in `sqlite-schedule-columns.ts`. */
 
@@ -23,6 +28,7 @@ const StoredSchedule = z.object({
   workflow: z.string(),
   start_name: z.string(),
   cadence_spec: z.string(),
+  cadence_since: instant,
   time_zone: z.string(),
   calendar_spec: z.string(),
   overlap_policy: z.enum(ScheduleOverlapPolicy),
@@ -36,6 +42,7 @@ const StoredSchedule = z.object({
   passed_slot_at: instant,
   passed_until: instant,
   passed_cadence: text,
+  passed_since: instant,
   last_slot_at: instant,
   dropped_slot_at: instant,
   last_fired_at: instant,
@@ -45,7 +52,9 @@ const StoredSchedule = z.object({
   reserved_execution_id: text,
   reserved_tenant_id: text,
   reserved_is_held: z.number().nullable(),
+  reserved_is_given_up: z.number().nullable(),
   reserved_skipped: text,
+  reserved_uncounted: text,
   build_id: text,
   build_sequence: z.number().nullable(),
   takeover_build_id: text,
@@ -89,12 +98,27 @@ const skippedOf = (row: z.output<typeof StoredSchedule>): SkippedSlotCounts =>
     ids: { schedule: row.schedule_name },
   });
 
+const StoredUncounted = z.object({ from: z.number(), until: z.number(), cadence: z.string() });
+
+/** Those the reservation has no number for. */
+function uncountedOf(row: z.output<typeof StoredSchedule>): UncountedSlots | undefined {
+  if (row.reserved_uncounted === undefined) return undefined;
+  const { from, until, cadence } = parsedStoredJson({
+    what: "schedule",
+    text: row.reserved_uncounted,
+    schema: StoredUncounted,
+    ids: { schedule: row.schedule_name },
+  });
+  return { from: new Date(from), until: new Date(until), cadence };
+}
+
 /** The slots after the passed-over one: there whole or not at all. */
 const restOf = ({
   passed_until: until,
   passed_cadence: cadence,
+  passed_since: since,
 }: z.output<typeof StoredSchedule>): ScheduleRecord["passedRest"] =>
-  until === undefined || cadence === undefined ? undefined : { until, cadence };
+  until === undefined || cadence === undefined ? undefined : { until, cadence, since };
 
 /** Where the row goes on, and the fire it reserved. */
 function openOf(
@@ -111,8 +135,10 @@ function openOf(
         ? undefined
         : {
             ...{ slotAt, executionId, isHeld: row.reserved_is_held === 1 },
+            isGivenUp: row.reserved_is_given_up === 1,
             tenantId: row.reserved_tenant_id ?? row.tenant_id,
             skipped: skippedOf(row),
+            uncounted: uncountedOf(row),
           },
   };
 }
@@ -131,6 +157,7 @@ export function scheduleRowOf(stored: unknown): ScheduleRow {
       workflow: row.workflow,
       start: row.start_name,
       cadence: row.cadence_spec,
+      cadenceSince: row.cadence_since,
       timeZone: row.time_zone,
       calendar: row.calendar_spec,
       overlapPolicy: row.overlap_policy,

@@ -134,7 +134,7 @@ two → `[di.ambiguous-implementation]`. A service that needs one injects the co
 | `RateLimitRepository`           | concurrency slots as leases (`acquire(key, maxSlots, lease)`, `renew`, `release`) — the model providers' limits (#266)                                                                                                                                                                                                                                                                                                                        | in memory        |
 | `ExecutionHistoryRepository`    | each root execution's history, masked, only with `@Application({ retention: { executionRecords } })` (#401, [Execution history](Execution-history))                                                                                                                                                                                                                                                                                           | in memory        |
 | `ExecutionStreamRepository`     | the stream of events of each execution tree, one gapless sequence per tree, read by `app.watchExecution` from any cursor on any instance (`appendBatch`, `readAfter`, `deleteExpired`, optional `watchTree`, #1613)                                                                                                                                                                                                                           | in memory        |
-| `ScheduleRepository` | the `@Schedule`s of the application and the slots that fired: one instance at a time evaluates a schedule (`declare`, `claimDue`, `reserveFire`, `commitEvaluation`, `holdReservation`, #1615) | in memory |
+| `ScheduleRepository` | the `@Schedule`s of the application and the slots that fired: one instance at a time evaluates a schedule (`declare`, `claimDue`, `reserveFire`, `commitEvaluation`, `holdReservation`, `giveUpReservation`, #1615) | in memory |
 | `ChildExecutionQueueRepository` | the children launched with `ChildPlacement.AnyWorker`, claimed by any instance (#333, [Several instances](Several-instances#children-on-any-instance-333))                                                                                                                                                                                                                                                                                    | in memory        |
 
 **Ids** (#313) are infrastructure too, like the `Clock`: the `IdGenerator` contract —
@@ -445,6 +445,15 @@ the thread must still exist in the tenant (`ExecutionError.UnknownThread`). An `
 another owner's thread (`ExecutionError.ThreadOwnerMismatch`). The held commands (`app.liftHold`, `app.cancelHeld`) take
 the `actor` too; a cancel of a held thread is then the operator's, whatever its owner.
 `agboss threads <cancel|stop|pause|unpause> --actor <id> [--org <id>] [--any-owner]` passes them ([CLI](CLI)).
+
+**From a step of the same execution (#1857).** A step may end or pause the execution it runs in: `app.stop`, `app.cancel`
+and `app.pause` leave a mark that the execution obeys. It cannot lift its own pause: `app.unpause`, and `app.steer` with
+`unpause: true`, throw `PauseError.OwnExecution` (`pause.own-execution`) and change nothing, also when the step belongs to
+a child and names the thread of its root. Call them from outside the execution, as an operator does (the
+CLI, your own endpoint). A step that does not catch the error fails, as with any other. The refusal also meets work that an ended
+step left behind, such as a timer that lifts the pause later. The caller is known only within the step's own process,
+and only by the execution it belongs to: a step that reaches the application over HTTP or a queue, or through a separate
+execution it runs, counts as an outside caller, and must not wait there for its own pause to be lifted.
 
 ## `app.watchExecution(rootExecutionId, { tenantId, ownerId, afterSequence, view, follow, signal })` (#1613)
 

@@ -11,12 +11,15 @@ import type {
   QueuedRootsOfThread,
 } from "./root-execution-queue.repository.js";
 import {
+  isKeptWithdrawn,
   isKeyExpired,
+  isLate,
   sameFingerprint,
   sameKey,
   slotTakenBy,
   withoutKey,
   type EnqueueRootOutcome,
+  type KeptRoot,
 } from "./root-queue-results.js";
 
 /** What the in-memory root queue does to its rows on enqueue and withdrawal (#1614): each a synchronous step, so each is atomic. */
@@ -76,12 +79,14 @@ export function enqueuedIn(
   if (found !== undefined) return found;
   const taken = slotTakenIn(database, root);
   if (taken !== undefined) return taken;
+  if (isLate(root, now)) return { kind: "late" };
   const row: QueuedRootExecution = {
     ...root,
     status: ExecutionRecordStatus.Queued,
     instanceId: undefined,
     claimedAt: undefined,
     endedAt: undefined,
+    enqueueUntil: undefined,
   };
   rootQueue.set(key, row);
   for (const wake of database.rootQueueWatchers) wake();
@@ -131,7 +136,7 @@ export function releasedPinsIn(database: InMemoryDatabase, experimentId: string)
   return count;
 }
 
-/** One queued root removed — or, with a business key, kept `Cancelled` with no payload; `true` when this call did. */
+/** One queued root removed — or, with a business key or a schedule's slot, kept `Cancelled` with no payload; `true` when this call did. */
 export function withdrawnRootIn(
   database: InMemoryDatabase,
   now: Date,
@@ -140,7 +145,7 @@ export function withdrawnRootIn(
   const key = treeKeyOf(root.tenantId, root.executionId);
   const stored = database.rootQueue.get(key);
   if (stored?.status !== ExecutionRecordStatus.Queued) return false;
-  if (stored.idempotencyKeyDigest === undefined) database.rootQueue.delete(key);
+  if (!isKeptWithdrawn(stored)) database.rootQueue.delete(key);
   else
     database.rootQueue.set(key, {
       ...stored,
@@ -182,13 +187,18 @@ export function codecBlockedIn(
   return { count: unread.length + waiting.length, rows: unread.slice(0, limit) };
 }
 
-/** The ended roots older than `cutoff`, dropped — one keeps its row while its business key is valid; how many. */
-export function expiredDroppedIn(database: InMemoryDatabase, cutoff: Date): number {
+/** The rows of the roots that ended before `cutoff`, removed but for `kept` and a business key that still holds; how many went. */
+export function sweptIn(
+  database: InMemoryDatabase,
+  cutoff: Date,
+  kept: readonly KeptRoot[],
+): number {
+  const named = new Set(kept.map((root) => treeKeyOf(root.tenantId, root.executionId)));
   let count = 0;
   for (const [key, root] of [...database.rootQueue]) {
     const isEnded = root.endedAt !== undefined && root.endedAt.getTime() < cutoff.getTime();
     const isKept = root.idempotencyKeyDigest !== undefined && !isKeyExpired(root, cutoff);
-    if (!isEnded || isKept) continue;
+    if (!isEnded || isKept || named.has(key)) continue;
     database.rootQueue.delete(key);
     count += 1;
   }

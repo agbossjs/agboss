@@ -86,7 +86,38 @@ const KEPT_CASES: readonly ContractCase<RootExecutionQueueRepository>[] = KINDS.
   ],
 );
 
+/** How often the race is run: which of the three calls comes first is up to the store. */
+const ROUNDS = 8;
+
+/**
+ * A root with no business key, whose row its withdrawal removes: a save that lost its insert may look for the row that beat it and
+ * find none. No erasure took it, so the save is made again and never answers `erased`. A store that gets this wrong fails here
+ * only when a round hits that moment, which no call of the contract can force (a right one never fails): beside this case each
+ * store has a test of its own that forces it.
+ */
+const WITHDRAWN_CASE: ContractCase<RootExecutionQueueRepository> = {
+  name: "a root saved twice at once while it is withdrawn is never answered as erased: every row is enqueued, replayed or withdrawn once",
+  run: async ({ first, second }) => {
+    for (let round = 1; round <= ROUNDS; round += 1) {
+      const id = `r-${String(round)}`;
+      const [one, other, isWithdrawn] = await Promise.all([
+        first.enqueue(root(id)),
+        second.enqueue(root(id)),
+        second.withdrawQueuedByExecutionId("default", id),
+      ]);
+
+      const kinds = [one.kind, other.kind];
+      expect(["enqueued", "replayed"]).toEqual(expect.arrayContaining(kinds));
+      // each `enqueued` wrote one row and the withdrawal removed one: what is left is the difference
+      const written = kinds.filter((kind) => kind === "enqueued").length;
+      const left = await first.findByTenantIdAndExecutionId("default", id);
+      expect(left === undefined ? 0 : 1).toBe(written - (isWithdrawn ? 1 : 0));
+    }
+  },
+};
+
 export const rootQueueResendCases = (): readonly ContractCase<RootExecutionQueueRepository>[] => [
   ...RESEND_CASES,
   ...KEPT_CASES,
+  WITHDRAWN_CASE,
 ];

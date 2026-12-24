@@ -10,7 +10,7 @@ with its undo after a time. The defaults never lose money: they never cancel.
 A hold in one branch of a parallel launch holds the whole tree, also under a quorum that is decided already: when a branch
 that is no longer needed meets a hold, the next step waits. After the lift the branches that answered are not run again.
 
-## The six reasons and their runbooks
+## The seven reasons and their runbooks
 
 | Reason | Why it is held | What to do | The command |
 | --- | --- | --- | --- |
@@ -20,9 +20,10 @@ that is no longer needed meets a hold, the next step waits. After the lift the b
 | `required-input-missing` | A node's required input has no value | Deploy the fix of the graph that produces it, then lift. | `agboss holds lift --reason required-input-missing --dry-run` |
 | `model-snapshot-mismatch` | A provider served another model snapshot than the attested build sealed, or a fallback answered that is not in the sealed chain (#1461) | Re-attest the build so that it seals the served snapshot (`agboss build`), or roll the provider back. An attested build of another manifest, or an explicit override, lifts it on its own. | `agboss holds lift --reason model-snapshot-mismatch --dry-run` |
 | `answer-not-taken` | A recorded answer reached none of the steps that wait, and the pass moved nothing else (#333): the same pass would only repeat | Look at the pauses it waits at (`app.listPauses`); the log's warning `pause.answer-not-taken` names the one whose answer reached no step. Deploy the fix, then lift: the recorded answer is given once more, and the execution is held again if it still reaches no step. No answer is accepted while it is held (`execution.held`), and the recorded one is not replaced by another. If it cannot be repaired, cancel it with its undo (`agboss holds cancel --reason answer-not-taken --dry-run`). | `agboss holds lift --reason answer-not-taken --dry-run` |
+| `unrecognised` | A newer build held it for a reason this build does not know (#1851) | `agboss holds list` shows the word the newer build recorded (`recordedReason` in `app.listHeld`). Act on it with that build's `agboss`, or lift it once you know that its cause is gone: this build cannot check that, and the execution goes on from its checkpoint as after any lift, at your word. This build never lifts or cancels it on its own. While such a hold is due and no newer build has planned it, a pool of older builds does not scale to zero: lift or cancel the execution, or run the newer build. | `agboss holds lift --reason unrecognised --dry-run` |
 
 `agboss holds list` groups the held executions by `(reason, heldByBuildId)` with the count, the oldest age and the
-recommended action and command of each group (`--json`: `items` as in 0.1.2, plus `groups`); `--reason` takes all six
+recommended action and command of each group (`--json`: `items` as in 0.1.2, plus `groups`); `--reason` takes all seven
 reasons on `list`, `lift` and `cancel`.
 
 ## The policy
@@ -39,6 +40,7 @@ one of its root workflow.
 | `checkpoint-unreadable` | escalation; `ttl` refused |
 | `required-input-missing` | escalation; a person is asked first only with `ask` |
 | `answer-not-taken` | escalation |
+| `unrecognised` | escalation; `autoLift` and `ttl` refused |
 
 ```ts
 import { HoldReason, type HoldPolicy } from "@agboss/core";
@@ -108,6 +110,8 @@ export class OpsPagerChannel {
 ### What `agboss check` refuses
 
 - `[hold-policy.ttl-on-unreadable]` — a `ttl` under `checkpoint-unreadable` (a TypeScript caller does not compile it).
+- `[hold-policy.action-on-unrecognised]` — a `ttl` or an `autoLift` under `unrecognised` (a TypeScript caller does not
+  compile it): only an operator lifts or cancels what this build cannot name.
 - `[hold-policy.ttl-without-undo]` — a `ttl` on a workflow (or one of the children it launches) with a tool that is not
   read-only or an action without `compensateWith`: a cancel there would leave an effect standing.
 - `[hold-policy.invalid-channel]` — an escalation channel that is no listed `@Channel({ target: HoldEscalationNotice })`.

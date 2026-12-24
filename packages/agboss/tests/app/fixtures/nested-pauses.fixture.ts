@@ -28,12 +28,35 @@ import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart } from "../../helpers/flow.js";
 import { sqliteTestStorage } from "../../infrastructure/sqlite/fixtures/sqlite-test-storage.js";
 
+/** One execution of a line from a frame's up to the root: its item, and the step of its parent that launched it. */
+export interface NestedPlace {
+  readonly executionId: string;
+  readonly itemIndex: number | undefined;
+  readonly launchedBy: Record<string, unknown> | undefined;
+}
+
+/** Where `from` stands: its execution and every parent, up to the root. */
+export function placesOf(from: ExecutionContext): readonly NestedPlace[] {
+  const places: NestedPlace[] = [];
+  for (let at: ExecutionContext | undefined = from; at !== undefined; at = at.parent) {
+    const { executionId, itemIndex, parent } = at;
+    places.push({
+      executionId,
+      itemIndex,
+      launchedBy: parent === undefined ? undefined : { ...parent.step },
+    });
+  }
+  return places;
+}
+
 /** A step that follows an answer. */
 export type NestedStep = "between" | "done";
 
 /** What the steps with an effect did, in order, and the step a test holds. */
 export const nested = {
   effects: [] as string[],
+  /** Where the step before the first question stood, one entry per run of it. */
+  places: [] as (readonly NestedPlace[])[],
   /** The step whose next run holds — until its execution is stopped, or `until` — and what is told when it starts. */
   hold: undefined as
     | { readonly step: NestedStep; readonly started: () => void; readonly until: Promise<void> }
@@ -42,6 +65,7 @@ export const nested = {
 
 export function resetNested(): void {
   nested.effects.length = 0;
+  nested.places.length = 0;
   nested.hold = undefined;
 }
 
@@ -109,10 +133,14 @@ export class NestedDoneDto {
   reason: "a test double: the test counts its runs",
   input: { start: NestedStartDto },
   output: NestedNoteDto,
+  deps: [ExecutionContext],
 })
 export class NestedNoteAction {
+  constructor(private readonly executionContext: ExecutionContext) {}
+
   execute({ start }: { start: NestedStartDto }): NestedNoteDto {
     nested.effects.push("note");
+    nested.places.push(placesOf(this.executionContext));
     return { note: `pay ${start.orderId}` };
   }
 }

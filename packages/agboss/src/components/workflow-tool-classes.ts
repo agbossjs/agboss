@@ -1,7 +1,7 @@
 import {
   resolvedAskMissingInput,
   type ResolvedAskMissingInput,
-} from "../application/hold-policy.js";
+} from "../application/hold-policy-ask.js";
 import type { HoldPolicy } from "../application/hold-policy.js";
 import { HoldMissingInputTask } from "../channels/hold-targets.js";
 import type { RuntimeGraph } from "../flow/runtime/graph-model.js";

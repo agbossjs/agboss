@@ -7,6 +7,7 @@ import { LEASE_CANCEL_CASES } from "./execution-lease-cancel.cases.js";
 import { LEASE_MIRROR_CASES } from "./execution-lease-mirror.cases.js";
 import { LEASE_PAUSE_CASES } from "./execution-lease-pause.cases.js";
 import { LEASE_HOLD_CASES } from "./execution-lease-hold.cases.js";
+import { LEASE_HOLD_UNKNOWN_CASES } from "./execution-lease-hold-unknown.cases.js";
 import { LEASE_HOLD_CANCEL_CASES } from "./execution-lease-hold-cancel.cases.js";
 import { LEASE_STEER_CASES } from "./execution-lease-steer.cases.js";
 import { LEASE_STEER_ERASURE_CASES } from "./execution-lease-steer-erasure.cases.js";
@@ -157,6 +158,10 @@ export function executionLeaseContract(target: ContractTarget<ExecutionLeaseRepo
       { title: "a tree's external pause and fence", cases: LEASE_PAUSE_CASES },
       { title: "the mirror of a cluster's lease (#1341c)", cases: LEASE_MIRROR_CASES },
       { title: "a tree's framework hold (#1458)", cases: LEASE_HOLD_CASES },
+      {
+        title: "a hold of a reason this build does not know (#1851)",
+        cases: LEASE_HOLD_UNKNOWN_CASES,
+      },
       { title: "a cancel bound to a tree's hold (#1552)", cases: LEASE_HOLD_CANCEL_CASES },
       {
         title: "an operator's pending directive (#1529)",

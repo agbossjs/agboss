@@ -54,7 +54,7 @@ export function heldByReason(trees: readonly HeldTree[]): Map<HoldReason, HeldOf
   const byReason = emptyByReason();
   for (const { hold } of trees) {
     const of = byReason.get(hold.reason);
-    // a reason this build does not know is no series of its own: the total counts it
+    // a store that hands out a word this build does not know (#1851) gives it no series: the total counts it
     if (of === undefined) continue;
     of.count += 1;
     if (of.oldestHeldAt === undefined || hold.heldAt < of.oldestHeldAt)

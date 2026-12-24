@@ -9,6 +9,7 @@ import { unpausedMove } from "../../src/app/unpause-move.js";
 import { LeaseTakeoverReason } from "../../src/infrastructure/execution-audit-log.repository.js";
 
 const mocks = vi.hoisted(() => ({
+  hasTreeCutShort: vi.fn(),
   continueAgent: vi.fn(),
   currentOutputOf: vi.fn(),
   restedPassOf: vi.fn(),
@@ -17,6 +18,14 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../../src/app/framework-hold.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/app/framework-hold.js")>()),
   heldOutputOf: (...args: unknown[]) => mocks.heldOutputOf(...args) as unknown,
+}));
+vi.mock("../../src/run/run-budgets.js", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  readingGraphOf: () => "graph",
+}));
+vi.mock("../../src/flow/runtime/answered-interrupts.js", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  hasTreeCutShort: (...args: unknown[]) => mocks.hasTreeCutShort(...args) as unknown,
 }));
 vi.mock("../../src/run/continue-agent.js", () => ({
   continueAgent: (...args: unknown[]) => mocks.continueAgent(...args) as unknown,
@@ -30,6 +39,7 @@ vi.mock("../../src/app/tree-expiry.js", () => ({
 
 beforeEach(() => {
   for (const mock of Object.values(mocks)) mock.mockReset();
+  mocks.hasTreeCutShort.mockResolvedValue(false);
 });
 
 const TREE = { tenantId: "acme", rootExecutionId: "run-1" };
@@ -259,6 +269,21 @@ describe("#1356: the move of an unpause", () => {
       expect(lease.release).toHaveBeenCalledTimes(1);
       expect(turns.completeIfStatus).not.toHaveBeenCalled();
       expect(hooks.drained).not.toHaveBeenCalled();
+    });
+
+    it("goes on from its checkpoint when one of its branches was cut short: it was at work, not at rest", async () => {
+      const { parts, hooks, lease, turns } = setup({ business: true });
+      mocks.hasTreeCutShort.mockResolvedValue(true);
+
+      expect(
+        await unpausedMove(parts, hooks as never, STATE, call, { ownerId: "op", reason: "back" }),
+      ).toBe("drained");
+
+      expect(mocks.hasTreeCutShort).toHaveBeenCalledExactlyOnceWith("graph", STATE);
+      expect(turns.completeIfStatus).toHaveBeenCalledTimes(1);
+      expect(hooks.announce).toHaveBeenCalledWith("unpaused", undefined, STATE, "back");
+      expect(mocks.restedPassOf).not.toHaveBeenCalled();
+      expect(lease.release).not.toHaveBeenCalled();
     });
 
     it("takes what waited for it — an answer, a deadline — with the rest's own pass under the lease", async () => {

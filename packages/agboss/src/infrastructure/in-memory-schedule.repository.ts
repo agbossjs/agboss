@@ -8,11 +8,11 @@ import { stepOf } from "./in-memory-step.js";
 import { inMemoryProbing, scheduleFireRows } from "./in-memory-tree-probe.js";
 import { SCHEDULE_DATA_MAP } from "./schedule-data-map.js";
 import { erasedRow, isWaiting } from "./schedule-row.js";
+import { giveUpStep, holdStep } from "./schedule-reservation-steps.js";
 import {
   claimStep,
   commitStep,
   declareStep,
-  holdStep,
   pauseStep,
   reserveStep,
   resumeStep,
@@ -22,9 +22,11 @@ import {
   ScheduleRepository,
   type ClaimedSchedule,
   type CommitEvaluationOutcome,
+  type GiveUpReservationOutcome,
   type HoldReservationOutcome,
   type PauseScheduleOutcome,
   type FireToReserve,
+  type ReservedRoot,
   type ReserveFireOutcome,
   type ResumeScheduleOutcome,
   type ScheduleBuild,
@@ -125,6 +127,10 @@ export class InMemoryScheduleRepository extends ScheduleRepository {
     return stepOf(() => commitStep(this.#tables, claim, evaluation));
   }
 
+  giveUpReservation(claim: ScheduleClaim): Promise<GiveUpReservationOutcome> {
+    return stepOf(() => giveUpStep(this.#tables, claim));
+  }
+
   holdReservation(claim: ScheduleClaim): Promise<HoldReservationOutcome> {
     return stepOf(() => holdStep(this.#tables, claim));
   }
@@ -149,6 +155,16 @@ export class InMemoryScheduleRepository extends ScheduleRepository {
       const now = this.clock.now();
       return this.#tables.rowsOf(application).filter(({ record }) => isWaiting(record, now)).length;
     });
+  }
+
+  findReservedRoots(): Promise<readonly ReservedRoot[]> {
+    return stepOf(() =>
+      [...this.database.schedules.values()].flatMap(({ record: { reserved } }) =>
+        reserved === undefined
+          ? []
+          : [{ tenantId: reserved.tenantId, executionId: reserved.executionId }],
+      ),
+    );
   }
 
   deleteFiresBefore(application: string, cutoff: Date): Promise<number> {

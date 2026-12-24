@@ -5,11 +5,8 @@
  */
 import { describe, expect, it } from "vitest";
 import type { ApplicationOptions } from "../../src/application/application.js";
-import {
-  AskLevel,
-  resolvedAskMissingInput,
-  type HoldPolicy,
-} from "../../src/application/hold-policy.js";
+import type { HoldPolicy } from "../../src/application/hold-policy.js";
+import { AskLevel, resolvedAskMissingInput } from "../../src/application/hold-policy-ask.js";
 import { askChannelIgnoredWarnings } from "../../src/application/start-log.js";
 import { describedHoldAskOf, holdAskLine } from "../../src/describe/hold-ask.js";
 import {

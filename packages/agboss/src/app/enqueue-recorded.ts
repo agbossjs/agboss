@@ -1,4 +1,6 @@
 import { ExecutionError } from "../core/error-families/run-errors.js";
+import { ExecutionRecordStatus } from "../infrastructure/execution-record-status.js";
+import { remoteChildSignals } from "../flow/runtime/remote/remote-child-signals.js";
 import { StoreError } from "../core/error-families/store-errors.js";
 import { FileRepository } from "../infrastructure/file.repository.js";
 import type { EnqueueRootOutcome } from "../infrastructure/root-queue-results.js";
@@ -20,7 +22,10 @@ import { ensuredThreadOf, isMarkedRefused } from "./refused-root.js";
  * Deletes the blobs `enqueue` offloaded for a root that was not queued: best effort, the sweep of orphans is the net. Those of a
  * reserved id stay: another call may have queued this very root with them (#1609), its transport deletes them once it is over.
  */
-export async function droppedBlobs(parts: EnqueueParts, root: OpenedRoot): Promise<void> {
+export async function droppedBlobs(
+  parts: EnqueueParts,
+  root: Pick<OpenedRoot, "tenantId" | "executionId" | "isReserved">,
+): Promise<void> {
   if (root.isReserved) return;
   try {
     await parts.deps.container
@@ -31,8 +36,12 @@ export async function droppedBlobs(parts: EnqueueParts, root: OpenedRoot): Promi
   }
 }
 
-/** Whether the root has a business key: its row may be replayed to another caller from the moment it is there. */
-export const isKeyed = (root: OpenedRoot): boolean => root.row.idempotencyKeyDigest !== undefined;
+/**
+ * Whether the root has a business key or is a schedule's slot (#1615): its row may be replayed to another caller from the moment
+ * it is there, and a save whose outcome is unknown is asked again under the same key or id.
+ */
+export const isKeyed = (root: OpenedRoot): boolean =>
+  root.row.idempotencyKeyDigest !== undefined || root.row.scheduleSlotKey !== undefined;
 
 /**
  * The refusal of a save whose outcome stayed unknown, its row not found. The row may still land, so its files stay. Without a key
@@ -106,6 +115,26 @@ async function deferred(
   );
 }
 
+/**
+ * The snapshot of this build kept for a root it queued, now or by the call a replay answers: a later build reads it to start the
+ * root. Before the call is answered; a failure is logged and the root stays queued — its own build can start it, and the next
+ * root this build queues, or its next start, saves the snapshot.
+ */
+export async function keptSnapshot(parts: EnqueueParts, row: OpenedRoot["row"]): Promise<void> {
+  const { ownBuild, deps } = parts;
+  const { Queued, Running } = ExecutionRecordStatus;
+  const isWaiting = row.status === Queued || row.status === Running;
+  if (ownBuild?.ref === undefined || row.snapshotHash !== ownBuild.ref.snapshotHash || !isWaiting)
+    return;
+  await ownBuild.keepSnapshot().catch((error: unknown) => {
+    deps.log.warn(
+      "root-queue.snapshot-unsaved",
+      `root ${row.executionId} is queued; whether the snapshot of its build is stored is unknown, and without it another build cannot start the root: ${String(error)}`,
+      { executionId: row.executionId, tenantId: row.tenantId },
+    );
+  });
+}
+
 /** The root's `queued` record, its build stamp, the workers' wake-up: once the queue holds the root and its thread exists. */
 export async function recordedRoot(
   parts: EnqueueParts,
@@ -120,6 +149,8 @@ export async function recordedRoot(
   await buildStamp
     ?.stamp(tenantId, executionId)
     .catch((error: unknown) => deferred(parts, root, "build stamp", error));
+  // this process's own workers first, whatever the store offers (#1865); the store tells the others
+  remoteChildSignals.rootQueued();
   await Promise.resolve(parts.rootQueue.notifyWorkAvailable?.()).catch((error: unknown) =>
     deferred(parts, root, "wake-up", error),
   );

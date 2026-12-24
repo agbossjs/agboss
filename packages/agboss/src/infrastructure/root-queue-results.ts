@@ -9,6 +9,8 @@ export type EnqueueRootOutcome =
   | { readonly kind: "replayed"; readonly row: QueuedRootExecution }
   | { readonly kind: "conflict" }
   | SlotTaken
+  /** It came after its `enqueueUntil`, and no row of it is there: nothing was written. */
+  | { readonly kind: "late" }
   | { readonly kind: "erased" };
 
 /**
@@ -20,6 +22,26 @@ export interface SlotTaken {
   /** The root that has the slot; `undefined` when it is another tenant's. */
   readonly executionId: string | undefined;
 }
+
+/** Whether the save of `root` comes too late at `now`: at the very instant it already does. */
+export const isLate = ({ enqueueUntil }: QueuedRootExecution, now: Date): boolean =>
+  enqueueUntil !== undefined && enqueueUntil.getTime() <= now.getTime();
+
+/** A root whose row outlives the retention: a schedule still has to learn that it was queued (#1615). */
+export interface KeptRoot {
+  readonly tenantId: string;
+  readonly executionId: string;
+}
+
+/**
+ * Whether the row of a root that is withdrawn stays, `Cancelled` and with no payload: a business key replays it, and a schedule's
+ * slot stays taken (#1615) — the root was started for it, and was cancelled.
+ */
+export const isKeptWithdrawn = ({
+  idempotencyKeyDigest,
+  scheduleSlotKey,
+}: QueuedRootExecution): boolean =>
+  idempotencyKeyDigest !== undefined || scheduleSlotKey !== undefined;
 
 /** What the holder of a schedule slot's key makes of `root`: refused when it is an erased root of the same tenant, else the slot is taken. */
 export const slotTakenBy = (

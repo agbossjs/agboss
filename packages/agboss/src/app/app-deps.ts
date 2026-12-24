@@ -3,7 +3,8 @@ import type { SteerSeam } from "../graph/agent-loop/steer-seam.js";
 import type { BudgetListing } from "./budget-listing.js";
 
 export type { BudgetListing } from "./budget-listing.js";
-import { buildDepsOf, hashedProvidersOf, type OwnBuild } from "./own-build.js";
+import { buildDepsOf, hashedProvidersOf } from "./build-deps.js";
+import type { OwnBuild } from "./own-build.js";
 import type { ExecutionRole } from "./execution-role.js";
 import { runPartsOf } from "./run-parts.js";
 import type { MeterProvider, TracerProvider } from "@opentelemetry/api";

@@ -32,11 +32,11 @@ import { SqliteClusterMirror } from "./sqlite-cluster-mirror.js";
 import { sqliteImplementation } from "./sqlite-connection.js";
 import {
   clearedHoldOn,
-  heldTreesOf,
   latchedHoldLiftOn,
   plannedHoldActionOn,
   raisedHoldOn,
 } from "./sqlite-framework-hold.js";
+import { heldTreesOf } from "./sqlite-held-trees.js";
 import { waitingPageOf } from "./sqlite-wake-queues.js";
 import { dueHoldActionsOf } from "./sqlite-wake-demand.js";
 

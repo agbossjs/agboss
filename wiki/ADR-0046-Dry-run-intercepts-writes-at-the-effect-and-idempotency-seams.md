@@ -30,7 +30,8 @@ model against real data and stopped at the first write.
 5. **The stores are overlays dropped with the run.** `TurnStore`, the summaries and the files read through to production
    and write to memory; every other store is a fresh in-memory one. The cost ledger and the rate limits stay live: a dry
    run's model and embedding calls are counted against the `@Budget`s. A real execution after a dry run, with the same
-   business key, runs for real.
+   business key, runs for real. A worker sees no overlay, so no child of a dry run is queued: whatever its `placement`, it runs in
+   the dry run's process and context, and so do its own children (#1865).
 6. **A dry run fails closed.** Every place a run can write or leave the process is one line of `DRY_RUN_SEAMS`
    (`intercepted`, `refused`, `live`). A seam a dry run cannot answer yet — a channel's `poll` and notices, a `@Rag`
    index write, an MCP facade tool with no mock, a write call that reached the wire unguarded — throws
