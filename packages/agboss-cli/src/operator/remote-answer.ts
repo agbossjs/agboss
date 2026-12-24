@@ -18,7 +18,12 @@ const revived = (key: string, value: unknown): unknown =>
 export interface Envelope {
   readonly ok?: boolean;
   readonly data?: unknown;
-  readonly error?: { readonly code?: string; readonly message?: string };
+  readonly error?: {
+    readonly code?: string;
+    readonly message?: string;
+    /** The change was asked for and failed later: it may have been made. */
+    readonly mayHaveRun?: boolean;
+  };
 }
 
 const REMOTE_CODES: ReadonlyMap<string, readonly [CliError["kind"], string]> = new Map([
@@ -32,6 +37,18 @@ const REMOTE_CODES: ReadonlyMap<string, readonly [CliError["kind"], string]> = n
 
 /** A code of the control plane or the application as a terminal may be shown it: the ones this vocabulary writes, nothing else. */
 const SAFE_CODE = /^[a-z0-9][a-z0-9.-]{0,63}$/u;
+
+/** The code of a failure as it may be shown; empty for none. */
+function codeOf(envelope: Envelope | undefined): string {
+  const sent = envelope?.error?.code;
+  return typeof sent === "string" && SAFE_CODE.test(sent) ? sent : "";
+}
+
+/** What the control plane answered, in words: the status and the code, nothing else of the answer. */
+export function answeredOf(status: number, envelope: Envelope | undefined): string {
+  const code = codeOf(envelope);
+  return `the control plane answered ${String(status)}${code === "" ? "" : ` (${code})`}`;
+}
 
 /** What a status says when its code says nothing. */
 function failureByStatus(status: number, code: string, text: string): CliError {
@@ -51,9 +68,8 @@ export function failureOf(
   envelope: Envelope | undefined,
   command?: "stop",
 ): CliError {
-  const sent = envelope?.error?.code;
-  const code = typeof sent === "string" && SAFE_CODE.test(sent) ? sent : "";
-  const text = `the control plane answered ${String(status)}${code === "" ? "" : ` (${code})`}`;
+  const code = codeOf(envelope);
+  const text = answeredOf(status, envelope);
   const known = REMOTE_CODES.get(code);
   if (known !== undefined) return new CliError(known[0], known[1], text);
   if (status === 401) return unauthenticated();

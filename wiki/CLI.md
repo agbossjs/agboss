@@ -514,7 +514,7 @@ the protected surfaces, #864) · 8 eval blocked (a judge, a budget, a holdout or
 eval: `eval run` with `--max-spend` / `--max-tokens` reached, `eval.budget-exceeded`, #864; a model judge
 that is not reliable: `eval.judge-unreliable`, `eval.judge-inconclusive`, #871; a judge that changed since the baseline was measured: `eval.judge-changed`, #871, at $0 before the Judge Gate and any agent call; fixtures nobody approved are
 `judge.unapproved-fixtures`, exit 7 — the state of the approvals, the project gate's layer) · 9 outcome unknown (`remote.outcome-unknown`: a change sent with `--remote`
-whose answer was lost, #1626). `agboss explain <code>` names the layer of any code and the exit
+whose answer was lost, or that failed at a point where it may have run, #1626). `agboss explain <code>` names the layer of any code and the exit
 code of a command that fails on it.
 
 `agboss chat` and `agboss run` build the application with `createApp` (the profile applied), send the
@@ -551,10 +551,12 @@ directory. The answers are the same envelope and the same exit codes as a local 
   most two minutes; a code the server sends is shown only if it is of the vocabulary's alphabet.
 
 - **A change whose answer was lost may have run.** When the connection breaks, the call times out or a gateway answers in the instance's
-  place, a changing command ends with `remote.outcome-unknown` (exit 9). The CLI sent it once and never sends it again by itself; its
-  `nextCommand` is the read-only command that shows the state (`agboss threads history <id> --remote …`, `agboss executions get <id>
-  --remote …`, `agboss pauses list --remote …`). `remote.unreachable` (exit 1) means nothing was changed: the request never left, or it was a
-  read or a `--dry-run`. What asking again would do ([ADR-0047](ADR-0047-Remote-control-plane-derives-actor-from-authenticated-identity)):
+  place, a changing command ends with `remote.outcome-unknown` (exit 9). So does one the instance answers with `mayHaveRun` or any server
+  error (`500`): an answer to a pause was recorded and a later step failed, an undo of a cancel failed. A code of its own (`execution.held`,
+  `pause.closed`, `remote.refused`) means the change was refused and nothing was changed. The CLI sent it once and never sends it again by itself; its
+  `nextCommand` is the read-only command that shows the state (`agboss threads history --remote … <id>`, `agboss executions get --remote …
+  <id>`, `agboss pauses list --remote …`). `remote.unreachable` (exit 1) means nothing was changed: no connection was made, or it was a
+  read or a `--dry-run`; a connection that broke while in use is of unknown outcome. What asking again would do ([ADR-0047](ADR-0047-Remote-control-plane-derives-actor-from-authenticated-identity)):
   - the same state: `threads stop | pause | cancel | unpause`, lifting a hold, an erasure. The second call may be refused, and one sent late
     acts on whatever the thread runs by then;
   - recorded a second time: `steer`, `executions feedback`. Read the state first.

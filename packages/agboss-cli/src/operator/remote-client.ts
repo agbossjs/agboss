@@ -1,7 +1,13 @@
 import { CliError } from "../cli/errors.js";
 import type { RemoteTarget } from "./remote-options.js";
-import { envelopeOf, failureOf } from "./remote-answer.js";
-import { isChange, outcomeUnknown, unreachable, wasNeverSent } from "./remote-outcome.js";
+import { answeredOf, envelopeOf, failureOf, type Envelope } from "./remote-answer.js";
+import {
+  isChange,
+  mayHaveRun,
+  outcomeUnknown,
+  unreachable,
+  wasNeverSent,
+} from "./remote-outcome.js";
 
 /**
  * The control plane's HTTP client (#1626): one call, its `{ ok, data }` envelope read, a refusal made the CLI's own error
@@ -19,8 +25,8 @@ export interface RemoteCall {
   readonly body?: Readonly<Record<string, unknown>>;
   /** What `--actor` (and `--org`) said: the identity the user expects to act as. */
   readonly expectedActor?: { readonly id: string; readonly orgId?: string | undefined } | undefined;
-  /** The words of the read-only command that shows what this change did, when its answer is lost. */
-  readonly check?: readonly string[];
+  /** The read-only command that shows what this change did, when its answer is lost: its words and options, and the id it is for. */
+  readonly check?: { readonly command: readonly string[]; readonly id?: string };
   /** A refusal of the application, told as the thread's `stop` does. */
   readonly command?: "stop";
 }
@@ -39,7 +45,7 @@ function urlOf(target: RemoteTarget, call: RemoteCall): URL {
   return url;
 }
 
-/** Who calls, as whom, and — for every change, with or without a body of its own — that it is JSON: the control plane takes no other. */
+/** Who calls, as whom (percent-encoded: a header holds no text outside Latin-1), and — for every change, with or without a body of its own — that it is JSON: the control plane takes no other. */
 const headersOf = (
   { token }: RemoteTarget,
   { method, expectedActor }: RemoteCall,
@@ -47,8 +53,12 @@ const headersOf = (
   authorization: `Bearer ${token}`,
   accept: "application/json",
   ...(method === "GET" ? {} : { "content-type": "application/json" }),
-  ...(expectedActor === undefined ? {} : { "x-agboss-expected-actor": expectedActor.id }),
-  ...(expectedActor?.orgId === undefined ? {} : { "x-agboss-expected-org": expectedActor.orgId }),
+  ...(expectedActor === undefined
+    ? {}
+    : { "x-agboss-expected-actor": encodeURIComponent(expectedActor.id) }),
+  ...(expectedActor?.orgId === undefined
+    ? {}
+    : { "x-agboss-expected-org": encodeURIComponent(expectedActor.orgId) }),
 });
 
 /** The control plane at a target. */
@@ -78,13 +88,20 @@ export class RemoteClient {
   async call<T>(call: RemoteCall): Promise<T> {
     const response = await this.send(call);
     const envelope = envelopeOf(await this.#textOf(response, call));
-    // a gateway that gave up waiting, or a page that is not the control plane's: neither says what became of the change
-    const isRefusal = response.status >= 400 && response.status < 500;
-    if (envelope === undefined && !isRefusal && isChange(call))
-      throw outcomeUnknown(this.target, call);
     if (response.status !== 200 || envelope?.ok !== true)
-      throw failureOf(response.status, envelope, call.command);
+      throw this.#failureOf(response.status, envelope, call);
     return envelope.data as T;
+  }
+
+  /** What an answer that is no result comes to; of a change, only a refusal says that nothing was changed. */
+  #failureOf(status: number, envelope: Envelope | undefined, call: RemoteCall): CliError {
+    if (isChange(call)) {
+      // a page that is not the control plane's says nothing of the change, unless its status is a refusal
+      if (envelope === undefined && status < 400) return outcomeUnknown(this.target, call);
+      if (mayHaveRun(status, envelope?.error))
+        return outcomeUnknown(this.target, call, answeredOf(status, envelope));
+    }
+    return failureOf(status, envelope, call.command);
   }
 
   /** The answer's text; of a change's that did not arrive whole, nothing is known. */

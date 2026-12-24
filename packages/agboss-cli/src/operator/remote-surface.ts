@@ -153,7 +153,7 @@ const executionCalls = (
     return client.call({
       method: "POST",
       path: `/executions/${encoded(executionId)}/feedback`,
-      check: ["executions", "get", executionId],
+      check: { command: ["executions", "get"], id: executionId },
       body: bodyOf(feedback),
     });
   },
@@ -180,7 +180,7 @@ function thread0(
   return client.call({
     method: "POST",
     path: `/threads/${encoded(threadId)}/${verb}`,
-    check: ["threads", "history", threadId],
+    check: { command: ["threads", "history"], id: threadId },
     expectedActor: actor,
     body: bodyOf(fields),
     ...(command === undefined ? {} : { command }),

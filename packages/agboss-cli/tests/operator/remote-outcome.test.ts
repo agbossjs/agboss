@@ -48,9 +48,9 @@ interface Failure {
   readonly nextCommand?: string;
 }
 
-const run = async (argv: string[], fetcher?: typeof fetch) => {
+const run = async (argv: string[], fetcher?: typeof fetch, last: readonly string[] = []) => {
   const result = await agboss(
-    [...argv, "--remote", origin, "--json"],
+    [...argv, "--remote", origin, "--json", ...last],
     empty,
     { AGBOSS_REMOTE_TOKEN: TOKEN },
     false,
@@ -74,6 +74,12 @@ const gateway: RequestListener = (_req, res) => {
 const nonsense: RequestListener = (_req, res) => {
   res.writeHead(200, { "content-type": "text/html" }).end("<h1>sign in</h1>");
 };
+
+const saying =
+  (status: number, error: object): RequestListener =>
+  (_req, res) => {
+    res.writeHead(status).end(JSON.stringify({ ok: false, error }));
+  };
 
 const CANCEL = ["threads", "cancel", "t1", "--any-owner", "--tenant", "acme", "--yes"];
 
@@ -104,33 +110,53 @@ describe("#1626 F6: a change whose answer was lost", () => {
   it.each([
     [
       ["threads", "cancel", "t1", "--any-owner", "--tenant", "acme", "--yes"],
-      "threads history t1",
-      " --tenant acme",
+      "threads history",
+      " --tenant acme t1",
     ],
-    [["threads", "stop", "t1", "--yes"], "threads history t1", ""],
-    [["threads", "pause", "it's; t1"], `threads history 'it'\\''s; t1'`, ""],
-    [["executions", "feedback", "e1", "--score", "1", "--kind", "k"], "executions get e1", ""],
+    [["threads", "stop", "t1", "--yes"], "threads history", " t1"],
+    [["threads", "pause", "it's; t1"], "threads history", ` 'it'\\''s; t1'`],
+    [["executions", "feedback", "e1", "--score", "1", "--kind", "k"], "executions get", " e1"],
     [["pauses", "timeout", "p-secret", "--clear", "--yes"], "pauses list", ""],
-  ])("%j names the read-only command that shows the state", async (argv, check, tenant) => {
+    // G8: what begins with a dash is an id and a value, never an option
+    [["threads", "stop", "--tenant=-acme", "--yes"], "threads history", " --tenant=-acme -- -t1"],
+  ])("%j names the read-only command that shows the state", async (argv, check, rest) => {
     answerWith = reset;
-    const { error } = await run(argv);
+    const { error } = await run(argv, undefined, rest.endsWith("-- -t1") ? ["--", "-t1"] : []);
     expect(error?.code).toBe("remote.outcome-unknown");
-    expect(error?.nextCommand).toBe(`agboss ${check} --remote ${origin}/control/v1${tenant}`);
+    expect(error?.nextCommand).toBe(`agboss ${check} --remote ${origin}/control/v1${rest}`);
     expect(JSON.stringify(error)).not.toContain("p-secret");
     expect(JSON.stringify(error)).not.toContain(TOKEN);
   });
 
-  it("the command it names runs", async () => {
+  it.each([
+    ["t1", [...CANCEL], []],
+    ["-t1", CANCEL.filter((word) => word !== "t1"), ["--", "-t1"]],
+  ])("the command it names runs, for the thread %s", async (id, argv, last) => {
     answerWith = reset;
-    const next = (await run(CANCEL)).error?.nextCommand ?? "";
+    const next = (await run(argv, undefined, last)).error?.nextCommand ?? "";
     answerWith = (_req, res) => {
       res.writeHead(200).end('{"ok":true,"data":[]}');
     };
-    const read = await agboss([...next.split(" ").slice(1), "--json"], empty, {
-      AGBOSS_REMOTE_TOKEN: TOKEN,
-    });
+    const read = await agboss(next.split(" ").slice(1), empty, { AGBOSS_REMOTE_TOKEN: TOKEN });
     expect(read.code, read.stderr).toBe(0);
-    expect(asked.at(-1)).toBe("GET /control/v1/threads/t1/history?tenantId=acme");
+    expect(asked.at(-1)).toBe(`GET /control/v1/threads/${id}/history?tenantId=acme`);
+  });
+
+  it.each([
+    [500, { code: "control.failed" }],
+    [500, { code: "step.action", mayHaveRun: true }],
+    [502, { code: "gateway.bad" }],
+    // whatever its status: the control plane says itself that the change may have been made
+    [409, { code: "execution.held", mayHaveRun: true }],
+  ])("G2: a %i that says %j is of unknown outcome, asked once", async (status, failure) => {
+    answerWith = saying(status, { ...failure, message: "x" });
+    const { exit, error } = await run(CANCEL);
+    expect([exit, error?.code]).toEqual([9, "remote.outcome-unknown"]);
+    expect(error?.message).toContain("may have run");
+    expect(error?.message).not.toContain("did not arrive");
+    expect(error?.message).toContain(failure.code);
+    expect(error?.nextCommand).toContain("agboss threads history");
+    expect(asked).toHaveLength(1);
   });
 });
 
@@ -156,17 +182,71 @@ describe("#1626 F6: what surely changed nothing keeps its own code", () => {
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   });
 
-  it("a change the control plane itself refused or failed keeps what it said", async () => {
+  it("a server error of a read or a dry run is a server error", async () => {
+    answerWith = saying(500, { code: "control.failed", message: "x" });
+    for (const argv of [
+      ["threads", "history", "t1"],
+      ["threads", "cancel", "t1", "--dry-run"],
+    ]) {
+      const { exit, error } = await run(argv);
+      expect([exit, error?.code]).toEqual([1, "remote.server-error"]);
+    }
+  });
+
+  it("a change the control plane itself refused before it ran keeps what it said", async () => {
     const answers: [number, string, string][] = [
       [409, "execution.held", "execution.held"],
       [503, "control.audit-unavailable", "remote.audit-unavailable"],
-      [500, "control.failed", "remote.server-error"],
+      // nobody was let in: nothing was asked of the application
+      [500, "control.authentication-failed", "remote.server-error"],
     ];
     for (const [status, code, shown] of answers) {
-      answerWith = (_req, res) => {
-        res.writeHead(status).end(JSON.stringify({ ok: false, error: { code, message: "x" } }));
-      };
+      answerWith = saying(status, { code, message: "x" });
       expect((await run(CANCEL)).error?.code).toBe(shown);
     }
+  });
+});
+
+describe("#1626 G6: a request that was never sent", () => {
+  const failed = (cause: object) => () =>
+    Promise.reject(new TypeError("fetch failed", { cause: Object.assign(new Error("x"), cause) }));
+  it.each([
+    [{ code: "EHOSTUNREACH", syscall: "connect" }, "remote.unreachable"],
+    [{ code: "ENETUNREACH", syscall: "connect" }, "remote.unreachable"],
+    [{ code: "ENOTFOUND", syscall: "getaddrinfo" }, "remote.unreachable"],
+    [{ code: "UND_ERR_CONNECT_TIMEOUT" }, "remote.unreachable"],
+    [{ code: "CERT_HAS_EXPIRED" }, "remote.unreachable"],
+    // the route was lost under an open connection: the request may have arrived
+    [{ code: "EHOSTUNREACH", syscall: "read" }, "remote.outcome-unknown"],
+    [{ code: "ENETUNREACH", syscall: "write" }, "remote.outcome-unknown"],
+    [{ code: "EHOSTUNREACH" }, "remote.outcome-unknown"],
+    [{ code: "ECONNREFUSED", syscall: "read" }, "remote.outcome-unknown"],
+  ])("%j is %s", async (cause, code) => {
+    expect((await run(CANCEL, failed(cause))).error?.code).toBe(code);
+  });
+
+  it("two addresses that both refused the connection sent nothing; one that broke later may have", async () => {
+    const refused = { code: "ECONNREFUSED", syscall: "connect" };
+    const both = (second: object) =>
+      failed({ code: "ECONNREFUSED", errors: [Object.assign(new Error("a"), refused), second] });
+    const never = await run(CANCEL, both(Object.assign(new Error("b"), refused)));
+    expect(never.error?.code).toBe("remote.unreachable");
+    const late = { code: "ECONNREFUSED", syscall: "read" };
+    const maybe = await run(CANCEL, both(Object.assign(new Error("b"), late)));
+    expect(maybe.error?.code).toBe("remote.outcome-unknown");
+  });
+});
+
+describe("#1626 G7: who the user expects to be", () => {
+  it("is sent percent-encoded: an id of any alphabet reaches the control plane", async () => {
+    let headers: Record<string, unknown> = {};
+    answerWith = (req, res) => {
+      headers = req.headers;
+      res.writeHead(200).end('{"ok":true,"data":{}}');
+    };
+    const { exit } = await run([...CANCEL, "--actor", "Иван 50%", "--org", "Ops/1"]);
+    expect(exit).toBe(0);
+    expect(headers["x-agboss-expected-actor"]).toBe(encodeURIComponent("Иван 50%"));
+    expect(headers["x-agboss-expected-org"]).toBe("Ops%2F1");
   });
 });
