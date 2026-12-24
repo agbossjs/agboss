@@ -13,11 +13,16 @@ import {
   tokenCountOf,
   vectorOf,
 } from "../../../src/models/embeddings/embedding-wire.js";
+import { GcpAuth } from "../../../src/cloud/auth-descriptors.js";
+import { secret } from "../../../src/environments/secret.js";
 import { EmbeddingsHandler } from "../../../src/models/embeddings/embeddings-handler.js";
 import type { ProviderConnection } from "../../../src/models/handler.js";
 import { InstantClock } from "../time.js";
 import { TOKEN_URL, json, present, scripted, token } from "./embeddings.fixture.js";
 import { serviceAccountJson } from "../gemini/gemini.fixture.js";
+
+/** Vertex AI with a service-account key, as `credentials` of the driver is. */
+const KEY_AUTH = GcpAuth.serviceAccount(secret("KEY"));
 
 const failureOf = async (work: Promise<unknown>): Promise<Error> => {
   const error = await work.then(
@@ -310,7 +315,7 @@ describe("#1519: the AI Studio and Vertex AI wires", () => {
         ? token()
         : json({ predictions: [{ embeddings: { values: [1], statistics: { token_count: 0 } } }] }),
     );
-    const vertex = new EmbeddingsHandler("vertex", {}, undefined);
+    const vertex = new EmbeddingsHandler("vertex", {}, undefined, KEY_AUTH);
     const connection = vertexConnection(stub.fetch);
     const first = await vertex.embed({ model: "text-embedding-005", texts: ["a"], connection });
     await vertex.embed({ model: "text-embedding-005", texts: ["a"], connection });
@@ -326,7 +331,7 @@ describe("#1519: the AI Studio and Vertex AI wires", () => {
   });
 
   it("Vertex AI: a prediction that is no object, or one with no statistics, is refused or estimated", async () => {
-    const vertex = new EmbeddingsHandler("vertex", {}, undefined);
+    const vertex = new EmbeddingsHandler("vertex", {}, undefined, KEY_AUTH);
     const estimated = await vertex.embed({
       model: "text-embedding-005",
       texts: ["abcd"],
@@ -354,7 +359,7 @@ describe("#1519: the AI Studio and Vertex AI wires", () => {
   });
 
   it("Vertex AI's capabilities read the service-account key: a malformed one fails", async () => {
-    const vertex = new EmbeddingsHandler("vertex", {}, undefined);
+    const vertex = new EmbeddingsHandler("vertex", {}, undefined, KEY_AUTH);
     await expect(
       Promise.resolve().then(() =>
         vertex.capabilities("m", connectionOf(fetch, { apiKey: "not a key" })),

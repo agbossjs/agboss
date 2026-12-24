@@ -275,6 +275,7 @@ export interface AssembledWorkflow<TName extends string = string> {
     readonly budgetOverlays?: BudgetOverlays | undefined;
     readonly businessKeyWriter?: BusinessKeyWriterUse;
     readonly componentOptions?: ComponentOptions | undefined;
+    readonly components?: readonly Class[];
     // (undocumented)
     readonly config: AgentsConfigOf<TName>;
     readonly decisionTargetOf?: DecisionTargetOf;

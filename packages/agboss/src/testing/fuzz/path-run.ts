@@ -2,11 +2,12 @@ import type { ExecutionOutput } from "../../app/types.js";
 import type { Class, ServiceEntry } from "../../components/injection.js";
 import type { ProfileSelection } from "../../config/profile-names.js";
 import type { TenantValues } from "../../flow/context/context-values.js";
-import type { RuntimeGraph } from "../../flow/runtime/graph-model.js";
+import type { RuntimeGraph, RuntimeNode } from "../../flow/runtime/graph-model.js";
 import type { WorkflowStartDeclaration } from "../../flow/decorators/declaration.js";
 import { TestEnvironment } from "../environment.js";
 import { withTestNetwork } from "../network-guard.js";
 import { createTestApp } from "../test-app.js";
+import { fileReadersOf, filesFor, REFUSED_FILENAME, type FileChoice } from "./file-values.js";
 import type { FuzzRng } from "./fuzz-rng.js";
 import { isModelNode, patchInstance, scriptedTurnOf, type Driving } from "./path-drivers.js";
 import type { NodeOrder } from "./path-director.js";
@@ -33,12 +34,16 @@ export interface PathRunSetup {
   readonly tenant?: (TenantValues & Readonly<Record<string, unknown>>) | undefined;
   readonly execution?: Readonly<Record<string, unknown>> | undefined;
   readonly profile?: ProfileSelection | undefined;
+  /** Which files the run gets. */
+  readonly files: FileChoice;
 }
 
 /** How the path ended: its output, or what `execute` rejected with; and what the ledger saw. */
 export interface PathRunOutcome {
   readonly output?: ExecutionOutput;
   readonly error?: unknown;
+  /** The agents whose model was called with a file it was to refuse, by name. */
+  readonly readRefused: readonly string[];
   readonly ledger: UndoLedger;
 }
 
@@ -48,12 +53,19 @@ function graphsOf(environment: TestEnvironment, graph: RuntimeGraph): readonly R
   return [graph, ...environment.assembled.workflows.map((workflow) => workflow.graph)];
 }
 
-/** Scripts every agent and model router of the environment by the path's orders. */
-function scriptModels(environment: TestEnvironment, driving: Driving): void {
+/** Scripts every agent and model router of the environment by the path's orders; `onRequest` sees each model call. */
+function scriptModels(
+  environment: TestEnvironment,
+  driving: Driving,
+  onRequest: (node: RuntimeNode, request: unknown) => void,
+): void {
   for (const graph of driving.graphs)
     for (const node of graph.nodes.values()) {
       if (!isModelNode(node)) continue;
-      environment.mockModel(node.component).respondWith(() => scriptedTurnOf(node, driving));
+      environment.mockModel(node.component).respondWith((request) => {
+        onRequest(node, request);
+        return scriptedTurnOf(node, driving);
+      });
     }
 }
 
@@ -87,18 +99,25 @@ export async function runPath(setup: PathRunSetup): Promise<PathRunOutcome> {
     },
   );
   const graphs = graphsOf(environment, setup.graph);
-  const driving: Driving = { orderFor: setup.orderFor, rng: setup.rng, dto: setup.dto, graphs };
+  const readers = fileReadersOf(environment.assembled.workflows);
+  const dto = { ...setup.dto, files: filesFor(readers, setup.files) };
+  const driving: Driving = { orderFor: setup.orderFor, rng: setup.rng, dto, graphs };
   holder.driving = driving;
-  scriptModels(environment, driving);
-  const { start, input } = startCallOf(setup);
+  const readRefused: string[] = [];
+  const seen = { readRefused, ledger };
+  scriptModels(environment, driving, (node, request) => {
+    const isReader = readers.some((reader) => reader.node.id === node.id);
+    if (isReader && JSON.stringify(request).includes(REFUSED_FILENAME)) readRefused.push(node.id);
+  });
+  const { start, input } = startCallOf({ ...setup, dto });
   try {
     const app = createTestApp(environment);
     const output = await withTestNetwork(environment.networkPolicy, () =>
       app.execute(start as never, input as never),
     );
-    return { output, ledger };
+    return { output, ...seen };
   } catch (error) {
-    return { error, ledger };
+    return { error, ...seen };
   } finally {
     await environment.close();
   }

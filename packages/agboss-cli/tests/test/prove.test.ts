@@ -71,7 +71,7 @@ describe("AC5: the proofs of a workflow with no test", () => {
     expect(chaos[0]).not.toHaveProperty("nothingToVerify");
     const lines = linesOf({ fuzz, chaos, failures });
     expect(lines).toContain(
-      "chaos look-workflow from look-workflow-start: nothing to verify, no Idempotency seam (seed 10924117)",
+      "chaos look-workflow from look-workflow-start: nothing to verify, this start reached no Idempotency seam (seed 10924117)",
     );
     expect(failures).toEqual([]);
   });

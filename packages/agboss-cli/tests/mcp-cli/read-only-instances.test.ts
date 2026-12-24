@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   copyFileSync,
@@ -10,16 +11,26 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ExecutionLeaseRepository, HoldReason } from "@agboss/core";
 import type * as Internal from "@agboss/core/internal";
 import { openStoragesForReading } from "@agboss/core/internal";
+import { EvalTier } from "@agboss/core/eval";
 import { SqliteCheckoutApplication } from "../../../agboss/tests/infrastructure/sqlite/fixtures/checkout.application.js";
 import { COMMANDS } from "../../src/cli/commands.js";
 import { toolEntriesOf } from "../../src/mcp-cli/tool-schemas.js";
 import { agboss } from "../cli/agboss.js";
+import {
+  APPLICATION as HOLDOUT_APPLICATION,
+  hasOpenSsh,
+  SUITE,
+  world,
+} from "../cli/holdout-world.js";
+import { artifactOf, REFUNDS_ARTIFACT } from "../eval-html/artifacts.js";
+import { baselineOf, caseOf, sectionOf } from "../eval/baseline-fixtures.js";
+import { endServers, soundProject } from "./live-server.js";
 
 /**
  * #1625: every command a `--read-only` server offers is called, and proved to change nothing: no file, no row, and no
@@ -66,48 +77,54 @@ const ENV = {
   AGBOSS_SQLITE_TEST_IDEMPOTENCY: "read-only-test-idempotency-secret-0123456789",
 };
 
+/** A call: its arguments, and the refusal that shows it did its work when it is not to succeed. */
+interface Tried {
+  readonly args: readonly string[];
+  /** Absent: the command succeeds. */
+  readonly code?: string;
+}
+
 /** The commands that start an instance, with what each needs to get so far. */
-const STARTING: Readonly<Record<string, readonly string[]>> = {
-  "executions list": [],
-  "executions get": ["e1"],
-  "executions audit": ["e1"],
-  "executions outbound": ["e1"],
-  "executions pending-outbound": [],
-  "holds list": [],
-  "pauses list": [],
-  health: [],
-  doctor: [],
-  "threads history": ["t1"],
-  "snapshots export": [],
-  "erase status": ["j1"],
+const STARTING: Readonly<Record<string, Tried>> = {
+  "executions list": { args: [] },
+  "executions get": { args: ["e1"], code: "records.not-found" },
+  "executions audit": { args: ["e1"] },
+  "executions outbound": { args: ["e1"] },
+  "executions pending-outbound": { args: [] },
+  "holds list": { args: [] },
+  "pauses list": { args: [] },
+  health: { args: [] },
+  doctor: { args: [] },
+  "threads history": { args: ["t1"] },
+  "snapshots export": { args: [] },
+  "erase status": { args: ["j1"], code: "erase.unknown-job" },
 };
 
 /** The others: they read files, or what the application declares. */
-const STARTING_NONE: Readonly<Record<string, readonly string[]>> = {
-  "db check": [],
-  "db status": [],
-  describe: [],
-  "eval calibrate": ["--report", "run.json"],
-  "eval diff": ["a.json", "b.json"],
-  "eval find-provenance": ["--execution", "e1"],
-  "eval plan": ["--all"],
-  "eval review": ["--list"],
-  "eval status": [],
-  "eval surfaces": ["--all"],
-  // it opens the stream's store alone
-  "executions watch": ["e1", "--no-follow"],
-  explain: ["--list"],
-  "features diff": ["HEAD"],
-  "gate check": ["pull-request"],
-  help: [],
-  "holdout status": [],
-  "holdout verify": [],
-  inspect: ["checkout-workflow"],
-  "observability check": ["--dir", "observability"],
-  "signers list": [],
-  "skills status": [],
-  test: ["checkout-workflow"],
+const STARTING_NONE: Readonly<Record<string, Tried>> = {
+  "db check": { args: [] },
+  "db status": { args: [] },
+  describe: { args: [] },
+  "eval calibrate": { args: ["--report", "run.json"] },
+  "eval diff": { args: ["base.json", "candidate.json"] },
+  "eval find-provenance": { args: ["--execution", "e1"] },
+  "eval plan": { args: ["--all"] },
+  "eval review": { args: ["--list"] },
+  "eval status": { args: [] },
+  "eval surfaces": { args: ["--all"] },
+  // it opens the stream's store alone, and finds no such execution there
+  "executions watch": { args: ["e1", "--no-follow"], code: "execution.unknown-execution" },
+  explain: { args: ["--list"] },
+  "features diff": { args: ["HEAD"] },
+  "gate check": { args: ["pull-request"] },
+  help: { args: [] },
+  "observability check": { args: ["--dir", "observability"] },
+  "signers list": { args: [] },
+  "skills status": { args: [] },
 };
+
+/** Those that need a project of their own to do their work in; each has its own test below. */
+const ELSEWHERE = ["holdout status", "holdout verify", "inspect", "test"];
 
 const offered = new Map(
   toolEntriesOf(COMMANDS, { readOnly: true }).map(
@@ -115,10 +132,11 @@ const offered = new Map(
   ),
 );
 
-/** The files of a folder by what they hold; the database's own are read as rows. */
+/** The files of a folder by what they hold; the database's own are read as rows, and what vitest keeps of its timings in `node_modules` is not the project's. */
 const filesIn = (folder: string): readonly string[] =>
   readdirSync(folder, { recursive: true, withFileTypes: true })
     .filter((one) => one.isFile() && !one.name.startsWith("app.db"))
+    .filter((one) => !one.parentPath.split(sep).includes("node_modules"))
     .map((one) => join(one.parentPath, one.name))
     .map((path) => `${path} ${createHash("sha256").update(readFileSync(path)).digest("hex")}`)
     .sort();
@@ -171,6 +189,38 @@ const KEPT = join(CWD, "kept", "current.db");
 const digestOf = (path: string): string =>
   createHash("sha256").update(readFileSync(path)).digest("hex");
 
+/** What the commands that read a file or a commit are given: a run with its labels, two baselines, the artifacts, a repository. */
+async function writeInputs(): Promise<void> {
+  const inCwd = (name: string, value: unknown): void => {
+    writeFileSync(join(CWD, name), JSON.stringify(value));
+  };
+  inCwd("run.json", artifactOf(REFUNDS_ARTIFACT.cases.slice(0, 1)));
+  mkdirSync(join(CWD, "eval/labels"), { recursive: true });
+  inCwd("eval/labels/refunds-eval-suite.jsonl", {
+    runId: "refund-within-policy#1",
+    executionId: "execution-1",
+    judge: "polite-refund-judge",
+    labeler: "anna",
+    passed: true,
+    failureTags: [],
+  });
+  const baseline = baselineOf({ full: sectionOf([{ ...caseOf("a"), tier: EvalTier.Full }]) });
+  inCwd("base.json", baseline);
+  inCwd("candidate.json", baseline);
+  const made = await agboss(
+    ["observability", "generate", "--out-dir", "observability", "--application", APPLICATION],
+    CWD,
+    ENV,
+  );
+  if (made.code !== 0) throw new Error(made.stderr);
+  for (const args of [
+    ["init", "-q"],
+    ["add", "package.json", "tsconfig.json"],
+    ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "one"],
+  ])
+    execFileSync("git", args, { cwd: CWD, stdio: "ignore" });
+}
+
 describe("a command of a read-only server", () => {
   beforeAll(async () => {
     writeFileSync(
@@ -179,6 +229,7 @@ describe("a command of a read-only server", () => {
     );
     writeFileSync(join(CWD, "tsconfig.json"), JSON.stringify({ files: [] }));
     mkdirSync(dirname(KEPT));
+    await writeInputs();
     const { createAppWith } = await import("@agboss/core/internal");
     const app = await createAppWith(SqliteCheckoutApplication, {
       processEnv: ENV,
@@ -195,16 +246,16 @@ describe("a command of a read-only server", () => {
 
   it("is one this test calls: a new one is added here", () => {
     expect([...offered.keys()].sort()).toEqual(
-      [...Object.keys(STARTING), ...Object.keys(STARTING_NONE)].sort(),
+      [...Object.keys(STARTING), ...Object.keys(STARTING_NONE), ...ELSEWHERE].sort(),
     );
   });
 
   it.each([
-    ...Object.entries(STARTING).map(([words, args]) => [words, args, [false]] as const),
-    ...Object.entries(STARTING_NONE).map(([words, args]) => [words, args, []] as const),
+    ...Object.entries(STARTING).map(([words, tried]) => [words, tried, [false]] as const),
+    ...Object.entries(STARTING_NONE).map(([words, tried]) => [words, tried, []] as const),
   ])(
     "%s changes no file and no row, and starts no instance that works",
-    async (words, args, instances) => {
+    async (words, { args, code }, instances) => {
       const before = project();
       started.length = 0;
 
@@ -212,9 +263,49 @@ describe("a command of a read-only server", () => {
 
       expect(started).toEqual(instances);
       expect(project()).toEqual(before);
-      // called as it is meant to be, not turned away at its options
-      expect(String((JSON.parse(stdout) as Envelope).error?.code)).not.toMatch(/^usage\./u);
+      // it did its work, and was not turned away for a file that is missing
+      expect((JSON.parse(stdout) as Envelope).error?.code).toBe(code);
     },
+  );
+
+  it("inspect and test change no file of a project whose workflow they read and test", async () => {
+    const { root } = soundProject();
+    mkdirSync(join(root, "tests"));
+    writeFileSync(
+      join(root, "tests/look.test.ts"),
+      `import { expect, it } from "vitest";\nimport { LookWorkflow } from "../pay.application.js";\nit("covers", () => {\n  expect(LookWorkflow).toBeDefined();\n});\n`,
+    );
+    const before = filesIn(root);
+    started.length = 0;
+
+    const inspected = await agboss(["inspect", "look-workflow", "--json"], root);
+    const tested = await agboss(["test", "look-workflow", "--vcr", "replay", "--json"], root);
+
+    expect([inspected.code, tested.code], inspected.stderr + tested.stderr).toEqual([0, 0]);
+    expect((JSON.parse(tested.stdout) as Envelope).result).toMatchObject({ totals: { passed: 1 } });
+    expect(started).toEqual([]);
+    expect(filesIn(root)).toEqual(before);
+    endServers();
+  }, 120_000);
+
+  it.skipIf(!hasOpenSsh)(
+    "holdout status and verify change neither project nor store",
+    async () => {
+      const { dir, store, holdout, cases, bob } = await world();
+      const published = await holdout(["rotate", "--suite", SUITE, "--cases", cases, "--key", bob]);
+      expect(published.code, published.stderr).toBe(0);
+      const application = ["--application", HOLDOUT_APPLICATION];
+      const before = [filesIn(dir), filesIn(store)];
+      started.length = 0;
+
+      const status = await holdout(["status", ...application], { tty: false });
+      const verified = await holdout(["verify", ...application], { tty: false });
+
+      expect([status.code, verified.code], status.stderr + verified.stderr).toEqual([0, 0]);
+      expect(started).toEqual([]);
+      expect([filesIn(dir), filesIn(store)]).toEqual(before);
+    },
+    60_000,
   );
 
   it.each([
@@ -248,15 +339,18 @@ describe("a command of a read-only server", () => {
       copyFileSync(KEPT, DATABASE);
     });
 
-    const stamped = (version: number): void => {
+    /** The file as another build left it: at `version`, for builds from `minReader` on. */
+    const stamped = (version: number, minReader = version): void => {
       const database = new DatabaseSync(DATABASE);
-      database.prepare("UPDATE agboss_schema SET version = ?").run(version);
+      database
+        .prepare("UPDATE agboss_schema SET version = ?, min_reader_version = ?")
+        .run(version, minReader);
       database.exec("PRAGMA wal_checkpoint(TRUNCATE)");
       database.close();
     };
     const starting = [
       ...Object.entries(STARTING),
-      ["executions watch", ["e1", "--no-follow"]] as const,
+      ["executions watch", { args: ["e1", "--no-follow"] }] as const,
     ];
     const answerOf = async (words: string, args: readonly string[]): Promise<Envelope> => {
       const lines = (await call(words, args)).stdout.trim();
@@ -279,7 +373,7 @@ describe("a command of a read-only server", () => {
       expect(checks).toContainEqual(expect.objectContaining({ check: "readiness", level: "fail" }));
     };
 
-    it.each(starting)("%s makes no file where there is none", async (words, args) => {
+    it.each(starting)("%s makes no file where there is none", async (words, { args }) => {
       rmSync(DATABASE, { force: true });
       const before = filesIn(CWD);
 
@@ -290,7 +384,7 @@ describe("a command of a read-only server", () => {
       expect(filesIn(CWD)).toEqual(before);
     });
 
-    it.each(starting)("%s leaves the file of an older build as it is", async (words, args) => {
+    it.each(starting)("%s leaves the file of an older build as it is", async (words, { args }) => {
       stamped(107);
       const before = digestOf(DATABASE);
 
@@ -310,17 +404,28 @@ describe("a command of a read-only server", () => {
       expect(digestOf(DATABASE)).toBe(before);
     });
 
-    it.each(starting)("%s answers on a current file as it does elsewhere", async (words, args) => {
-      const before = rowsOf(DATABASE);
-      const reading = await answerOf(words, args);
-      expect(rowsOf(DATABASE)).toEqual(before);
-      release();
+    it("reads the file of a newer build that this one may read", async () => {
+      stamped(100_000, 109);
+      const before = digestOf(DATABASE);
 
-      const usual = await answerOf(words, args);
-
-      expect(reading.error).toEqual(usual.error);
-      expect(shapeOf(reading.result)).toEqual(shapeOf(usual.result));
+      expect((await answerOf("holds list", [])).error).toBeUndefined();
+      expect(digestOf(DATABASE)).toBe(before);
     });
+
+    it.each(starting)(
+      "%s answers on a current file as it does elsewhere",
+      async (words, { args }) => {
+        const before = rowsOf(DATABASE);
+        const reading = await answerOf(words, args);
+        expect(rowsOf(DATABASE)).toEqual(before);
+        release();
+
+        const usual = await answerOf(words, args);
+
+        expect(reading.error).toEqual(usual.error);
+        expect(shapeOf(reading.result)).toEqual(shapeOf(usual.result));
+      },
+    );
 
     it("db status and db check still say what a missing and an older database are", async () => {
       stamped(107);

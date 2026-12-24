@@ -6,7 +6,7 @@ import {
   type ValueShape,
 } from "../../flow/dto-wrappers.js";
 import type { WorkflowStartInput } from "../../flow/decorators/workflow-start.js";
-import { dtoValuesWith, type FuzzDtoOptions } from "./dto-generator.js";
+import { dtoValuesWith, type GeneratorOptions } from "./dto-generator.js";
 import type { FuzzRng } from "./fuzz-rng.js";
 
 /**
@@ -32,7 +32,7 @@ const isClass = (shape: unknown): shape is DtoClass => typeof shape === "functio
  * How a path picks among a DTO's generated values: `cursor` — the path's index — walks them in
  * order, so the paths of a run meet every boundary value in turn.
  */
-export interface ValueOptions extends FuzzDtoOptions {
+export interface ValueOptions extends GeneratorOptions {
   readonly cursor: number;
 }
 

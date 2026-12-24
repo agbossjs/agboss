@@ -350,3 +350,45 @@ const { tenant } = testExecutionContext({
 });
 const unitName: string = new UnitDirectoryService(tenant).unitName("icu"); // "Intensive care"
 ```
+
+## Who may operate an application remotely (#1626)
+
+The remote control plane (`/control/v1`, [ADR-0047](ADR-0047-Remote-control-plane-derives-actor-from-authenticated-identity)) has no
+anonymous mode: every request is judged by an authenticator that answers with a `ControlPlanePrincipal` — the verified operator
+(`PauseActor`), its roles and the tenants it may act in. The two built-in ones read `Authorization: Bearer …` and need no
+dependency.
+
+<!-- snippet-context
+import { OidcJwtControlPlaneAuthenticator, StaticBearerControlPlaneAuthenticator, secret } from "@agboss/core";
+-->
+
+```ts
+// an identity provider's access tokens: keys from its JWKS, roles and tenants from the token's claims
+const oidc = new OidcJwtControlPlaneAuthenticator({
+  issuer: "https://login.acme.example/",
+  audience: "agboss-control",
+  jwksUri: "https://login.acme.example/.well-known/jwks.json",
+  rolesClaim: "groups",
+  roleMap: { "agboss-sre": "operator", "agboss-dpo": "eraser", "agboss-root": "admin" },
+  tenantsClaim: "tenants", // "*" or a list of tenant ids
+});
+
+// service tokens from the environment, each one fixed principal
+const service = new StaticBearerControlPlaneAuthenticator({
+  tokens: [
+    {
+      token: secret("OPS_BOT_TOKEN"),
+      actor: { id: "ops-bot", orgId: "acme" },
+      roles: ["viewer"],
+      allowedTenants: ["acme"],
+    },
+  ],
+});
+```
+
+The roles add up capabilities: a `viewer` reads (pauses without their ids); an `operator` also answers pauses, steers threads, lifts
+holds and sees pause ids; an `eraser` reads and erases and never operates; an `admin` holds all of them. A token that names no
+role or no tenant is `403`; one that is not valid is `401` with one answer for every cause, so a prober learns nothing of the
+token. An OIDC token is checked for `iss`, `aud`, `exp` (required), `nbf`, within `clockTolerance` (30 s) on the application's clock;
+only asymmetric algorithms verify (RS256/384/512, PS256, ES256/384, EdDSA). The issuer's keys are cached for 15 minutes and renewed
+at most once in ten seconds when a token names a key they do not hold; an issuer that cannot be read answers `500`, not `401`.

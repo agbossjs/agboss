@@ -3,6 +3,7 @@ import { validate } from "../../dto/schema.js";
 import type { DtoClass, FieldSpec } from "../../dto/types.js";
 import { fieldCandidates, type FieldCandidates, type NestedValues } from "./dto-fields.js";
 import { DtoFuzzError } from "./fuzz-errors.js";
+import { fileCountOf, isFile, type FilesByDto, type FuzzedFiles } from "./file-values.js";
 import { FuzzRng, fuzzSeedOf, keyOf } from "./fuzz-rng.js";
 
 /**
@@ -24,6 +25,11 @@ export interface FuzzDtoOptions {
   readonly maxValidateAttempts?: number;
   /** Raw values of a DTO that come first, as given (each still validated). */
   readonly dtoExamples?: ReadonlyMap<DtoClass, readonly unknown[]>;
+}
+
+/** The options with what the path fuzzer adds: the files the agents of a workflow take. */
+export interface GeneratorOptions extends FuzzDtoOptions {
+  readonly files?: FilesByDto | undefined;
 }
 
 const DEFAULT_COUNT = 4;
@@ -93,9 +99,28 @@ class Collector {
   readonly found = new Map<string, unknown>();
   lastRefusal: unknown;
 
-  constructor(private readonly dto: DtoClass) {}
+  readonly #maxFiles: number;
+  readonly #overfull: unknown[] = [];
+
+  constructor(
+    private readonly dto: DtoClass,
+    files: FilesByDto | undefined,
+  ) {
+    this.#maxFiles = files?.get(dto)?.maxFiles ?? Infinity;
+  }
 
   offer(raw: unknown): void {
+    if (fileCountOf(this.dto, raw as Raw) > this.#maxFiles) this.#overfull.push(raw);
+    else this.#keep(raw);
+  }
+
+  /** The values, those with more files than the agents take at once only when the DTO has no other. */
+  values(): readonly unknown[] {
+    if (this.found.size === 0) for (const raw of this.#overfull) this.#keep(raw);
+    return [...this.found.values()];
+  }
+
+  #keep(raw: unknown): void {
     try {
       this.found.set(keyOf(raw), validate(this.dto, raw));
     } catch (error) {
@@ -108,13 +133,13 @@ class Collector {
 function collect(
   dto: DtoClass,
   rng: FuzzRng,
-  options: FuzzDtoOptions,
+  options: GeneratorOptions,
   nested: NestedValues,
 ): Collector {
   const table = tableOf(dto, rng, nested);
   const names = table.map((entry) => entry.name);
   const candidates = table.map((entry) => entry.candidates);
-  const collector = new Collector(dto);
+  const collector = new Collector(dto, options.files);
   options.dtoExamples?.get(dto)?.forEach((example) => {
     collector.offer(example);
   });
@@ -129,12 +154,21 @@ function collect(
 }
 
 /** The values of `dto` under an already resolved seed (the recursion of nested DTOs). */
-function valuesOf(dto: DtoClass, rng: FuzzRng, options: FuzzDtoOptions): readonly unknown[] {
+function valuesOf(dto: DtoClass, rng: FuzzRng, options: GeneratorOptions): readonly unknown[] {
+  const files = options.files?.get(dto);
+  const filesOf = (file: DtoClass, given: FuzzedFiles): readonly unknown[] => [
+    ...(options.dtoExamples?.get(file) ?? []),
+    ...given.values,
+  ];
+  if (files !== undefined && isFile(dto)) return filesOf(dto, files);
   // an open DTO (no fields) gives `{}` alone: the one mix of no fields
   const nested = (inner: DtoClass): readonly unknown[] =>
-    valuesOf(inner, rng.fork(`dto:${inner.name}`), options);
+    files !== undefined && isFile(inner)
+      ? filesOf(inner, files)
+      : valuesOf(inner, rng.fork(`dto:${inner.name}`), options);
   const collector = collect(dto, rng, options, nested);
-  if (collector.found.size > 0) return [...collector.found.values()];
+  const values = collector.values();
+  if (values.length > 0) return values;
   // nothing kept: every value offered was refused
   const refusal = collector.lastRefusal as Error;
   const why = refusal.message;
@@ -167,5 +201,5 @@ export function generateDtoValues<TDto extends DtoClass>(
 export const dtoValuesWith = (
   dto: DtoClass,
   rng: FuzzRng,
-  options: FuzzDtoOptions = {},
+  options: GeneratorOptions = {},
 ): readonly unknown[] => valuesOf(dto, rng.fork(`dto:${dto.name}`), options);

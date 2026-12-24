@@ -151,6 +151,6 @@ export const linesOf = ({ fuzz, chaos, failures }: Proved): readonly string[] =>
   ),
   ...chaos.map(
     (run) =>
-      `chaos ${run.workflow} from ${run.start}: ${run.nothingToVerify === true ? "nothing to verify, no Idempotency seam" : verdictOf(run.violations)} (seed ${String(run.seed)})`,
+      `chaos ${run.workflow} from ${run.start}: ${run.nothingToVerify === true ? "nothing to verify, this start reached no Idempotency seam" : verdictOf(run.violations)} (seed ${String(run.seed)})`,
   ),
 ];

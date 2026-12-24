@@ -13,7 +13,9 @@ import {
 import { SqliteConnection } from "../infrastructure/sqlite/sqlite-connection.js";
 import { SQLITE_STORES } from "../storage/drivers.js";
 import { STORAGE_SETTINGS_TOKENS } from "../storage/settings.js";
-import type { Detachment } from "./detached-application.js";
+import { contractOfProvider, type Detachment } from "./detached-application.js";
+import type { AssembledWorkflow } from "../workflow.js";
+import { isModelProviderClass } from "../models/model-provider.decorator.js";
 import { TestSetupError } from "./errors.js";
 import { ProofDatabaseStorage, ProofSqliteConnection } from "./proof-database.js";
 import { workflowComponentsOf } from "./workflow-parts.js";
@@ -38,11 +40,16 @@ interface Unreplaceable {
 const behindTokenOf = (owner: Class, token: Token, contract: Class): string =>
   `${owner.name} injects ${tokenName(token)}, behind which the application gives a store of its own, so a proof with no test cannot give it a store in memory: inject the contract, ${contract.name}, or write a test of the workflow`;
 
-/** The first dependency of `owner` with no stand-in. */
-function unreplaceableOf(owner: Class, { tokens }: Detachment): Unreplaceable | undefined {
-  for (const dep of depsOf(owner)) {
-    const behind = tokens.get(dep);
-    if (behind !== undefined) return { owner, why: behindTokenOf(owner, dep, behind) };
+/** The first dependency of `owner` with no stand-in; a port is judged by the class that serves it. */
+function unreplaceableOf(
+  owner: Class,
+  { tokens }: Pick<Detachment, "tokens">,
+  classFor: ClassFinder,
+): Unreplaceable | undefined {
+  for (const token of depsOf(owner)) {
+    const behind = tokens.get(token);
+    if (behind !== undefined) return { owner, why: behindTokenOf(owner, token, behind) };
+    const dep = injectedBy(owner, token, classFor);
     if (!isClass(dep) || dep === SqliteConnection) continue;
     // a connection is what reads the settings of the application's storage
     if (depsOf(dep).some((inner) => SETTINGS.has(inner)))
@@ -61,15 +68,20 @@ function unreplaceableOf(owner: Class, { tokens }: Detachment): Unreplaceable | 
   return undefined;
 }
 
+/** What `owner` gets for `token`: a contract stays itself, whatever stands for it. */
+const injectedBy = (owner: Class, token: Token, classFor: ClassFinder): Token =>
+  isClass(token) && infrastructureContractOf(token) !== undefined
+    ? token
+    : (classFor(token, owner) ?? token);
+
 /** A store that is neither the framework's in memory nor its SQLite one. */
 const isOwnStore = (store: Class): boolean =>
   ![...INFRASTRUCTURE_DEFAULTS.values(), ...SQLITE_STORES].includes(store);
 
+type ClassFinder = (token: Token, dependant: Class) => Class | undefined;
+
 /** The class each token is given: by the `modules` nearest to the workflow, then by every other. */
-function classFinder(
-  near: readonly ProviderModule[],
-  all: readonly ProviderModule[],
-): (token: Token, dependant: Class) => Class | undefined {
+function classFinder(near: readonly ProviderModule[], all: readonly ProviderModule[]): ClassFinder {
   const places = [near, all].map(
     (modules) => new Registrations(modules, new Map(), CONTAINER_DEFAULTS),
   );
@@ -83,10 +95,7 @@ function classFinder(
 }
 
 /** `roots` and every class they are constructed with, a port by the class that serves it. */
-function closureOf(
-  roots: readonly Class[],
-  classFor: ReturnType<typeof classFinder>,
-): ReadonlySet<Class> {
+function closureOf(roots: readonly Class[], classFor: ClassFinder): ReadonlySet<Class> {
   const reached = new Set<Class>(roots);
   for (const cls of reached)
     for (const dep of depsOf(cls)) {
@@ -113,6 +122,25 @@ export interface DetachedParts {
   readonly hasSeams: boolean;
 }
 
+/** What the application gives behind tokens, and what the workflows do in their own `providers`. */
+const behindTokens = (own: readonly ProviderModule[], { tokens }: Detachment) => ({
+  tokens: new Map([
+    ...tokens,
+    ...own.flatMap((module) =>
+      module.providers.flatMap((provider): (readonly [Token, Class])[] => {
+        const contract = isClass(provider) ? undefined : contractOfProvider(provider);
+        return isClass(provider) || contract === undefined ? [] : [[provider.provide, contract]];
+      }),
+    ),
+  ]),
+});
+
+/** The classes the container creates for a workflow's run; a model provider is none of them: a proof calls no model. */
+const createdFor = (workflow: AssembledWorkflow): readonly Class[] => [
+  ...workflowComponentsOf(workflow),
+  ...(workflow.components ?? []).filter((cls) => !isModelProviderClass(cls)),
+];
+
 /** What the proof of `assembled`'s one workflow (and its children) replaces; refused when something it reaches cannot be. */
 export function detachedPartsOf(
   assembled: AssembledApplication,
@@ -121,12 +149,10 @@ export function detachedPartsOf(
   const { modules, workflows, observers, budgets } = assembled;
   const own = workflowModules(workflows.map((one) => one.graph.type));
   const classFor = classFinder([...own, ...modules.slice(0, 1)], modules);
-  const reached = closureOf(
-    [...workflows.flatMap(workflowComponentsOf), ...observers, ...budgets],
-    classFor,
-  );
+  const reached = closureOf([...workflows.flatMap(createdFor), ...observers, ...budgets], classFor);
+  const behind = behindTokens(own, detachment);
   for (const cls of reached) {
-    const found = unreplaceableOf(cls, detachment);
+    const found = unreplaceableOf(cls, behind, classFor);
     if (found !== undefined) throw new TestSetupError({ message: found.why });
   }
   const listed = modules.flatMap((module) => module.providers).filter(isClass);
@@ -135,7 +161,7 @@ export function detachedPartsOf(
       !reached.has(cls) &&
       (detachment.shared.has(cls) ||
         [...closureOf([cls], classFor)].some(
-          (one) => unreplaceableOf(one, detachment) !== undefined,
+          (one) => unreplaceableOf(one, behind, classFor) !== undefined,
         )),
   );
   return {
