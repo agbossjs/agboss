@@ -23,7 +23,7 @@ import { keepStopCause } from "./tool-stops.js";
 export interface CallSoFar {
   /**
    * The spend its tool reported, tallied. What the reading of its result spent — the masking, the files — is
-   * not in it: the failed read bills that itself, to the step (`billedOnFailure`), once.
+   * not in it: the failed read bills that itself, to the step (`keepingSpend`), once.
    */
   readonly usage: UsageRecord[];
   /** Its record, once its tool ended. */
