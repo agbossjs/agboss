@@ -166,11 +166,18 @@ support-desk/
   .agents/skills/agboss/            the one copy, committed: every coding agent reads it
     SKILL.md
     .agboss-skills.json             manifest: the version and a sha256 per file
+    references/00-quiz-protocol.md
     references/01-composition-and-architecture.md
     …
     references/12-end-to-end-recipes.md
     references/13-migrating-from-langgraph.md
 ```
+
+`references/00-quiz-protocol.md` (#1662) is the quiz-first protocol the three skills share: before a
+coding agent scaffolds a project or writes a retention, compression, personal-data, budget or cloud-role
+policy the person has not stated, it asks a context-first multiple-choice question in the person's
+language (one at a time, a recommended option first, a gain and a cost per option) and never re-asks what
+the person or the code already says. It never blocks `agboss check` or `agboss gate run`.
 
 `references/13-migrating-from-langgraph.md` (#424) is the guide for moving an existing LangGraph
 graph — `Annotation.Root` state, `addConditionalEdges`, `Command({ goto })`, `Send`, `interrupt()` —
@@ -226,11 +233,11 @@ CLI's own:
 ```text
 $ npx agboss check                # skills current: nothing extra
 $ npx agboss check                # after an agboss upgrade
-skills: .agents/skills/agboss updated 0.1.0 → 0.2.0 (14 files)
+skills: .agents/skills/agboss updated 0.1.0 → 0.2.0 (15 files)
 $ npx agboss check                # a fresh clone (the committed folder is current, the link is made)
 skills: linked .claude/skills/agboss
 $ npx agboss check                # the folder missing
-skills: .agents/skills/agboss installed for agboss 0.2.0 (14 files) · linked .claude/skills/agboss
+skills: .agents/skills/agboss installed for agboss 0.2.0 (15 files) · linked .claude/skills/agboss
 $ npx agboss check                # a managed file edited by hand
 warning: [skills.local-edit] .agents/skills/agboss/references/02-flow-dsl-all-combinations.md was edited — replaced by agboss 0.2.0's; put project rules in AGENTS.md
 skills: .agents/skills/agboss repaired (1 file)
