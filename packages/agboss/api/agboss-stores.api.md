@@ -3656,6 +3656,7 @@ export interface StorageSchemaReport {
     readonly liveInstances: number;
     // (undocumented)
     readonly liveLeases: number;
+    readonly minReaderVersion?: number | undefined;
     // (undocumented)
     readonly pending: readonly MigrationStepInfo[];
     // (undocumented)

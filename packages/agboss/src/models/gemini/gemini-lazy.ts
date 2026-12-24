@@ -3,7 +3,8 @@ import type { GcpAuth } from "../../cloud/auth-descriptors.js";
 import { lazyLoad } from "../../infrastructure/clock.js";
 import type { ModelCapabilities } from "../capabilities.js";
 import type { ChatRequest, ProviderConnection, ProviderHandler } from "../handler.js";
-import { LateModel, LazyChatModel } from "../lazy-chat-model.js";
+import { LateModel } from "../late-model.js";
+import { LazyChatModel } from "../lazy-chat-model.js";
 import type { GeminiHandler } from "./gemini-handler.js";
 
 /**

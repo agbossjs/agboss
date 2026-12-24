@@ -18,6 +18,8 @@ export default defineConfig({
       "tests/metrics/rag-channel-wiring.test.ts",
       "tests/metrics/rag-and-channel-metrics.test.ts",
       "tests/metrics/metric-catalog.test.ts",
+      "tests/metrics/bound-model-metering.test.ts",
+      "tests/metrics/operation-emission.test.ts",
     ],
   },
 });
