@@ -107,8 +107,8 @@ describe("#1615: the files of a slot's root", () => {
 
       expect(logged.map(({ code }) => code)).toContain("schedule.reservation-given-up");
       expect(dropped.mock.calls).toContainEqual([{ tenantId: "default", ownerId: executionId }]);
-      // its id is closed, so that its fence row goes with a later sweep (#1689)
-      expect(closed.mock.calls).toEqual([[{ tenantId: "default", executionId }]]);
+      // its cancel mark must outlive a worker that stalled: the id is not closed, or a sweep would collect the mark (#1689)
+      expect(closed).not.toHaveBeenCalled();
     },
   );
 
