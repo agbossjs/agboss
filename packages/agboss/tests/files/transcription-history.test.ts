@@ -47,7 +47,7 @@ const reader = readerApplication({
   files: ModelFiles.of({ sources: [FileSource.History], views: [FileView.Transcription] }),
   providers: [KeptFiles, HalfTranscriber, RecordingLogger],
 });
-const test = testWith(reader.Application);
+const test = testWith(reader.Application, { storage: "listed" });
 
 const named = (fileId: string) => ({
   mediaType: "image/png",
