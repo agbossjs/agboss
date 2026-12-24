@@ -104,24 +104,50 @@ function shapeText(shape: InputFieldShape): string {
   return isList ? `[${text}]` : text;
 }
 
-const FREE_TEXT: ReadonlySet<FieldKind> = new Set<FieldKind>(["text", "key-text"]);
+/**
+ * The kinds whose value may be somebody's word: "wait" is a text, `NO` a country, `n/a` a media type, `stop:` a URL. The person says
+ * that it is the value: `field: value`. Every other kind is a number, a choice or a format that no sentence fits.
+ */
+const SAID: ReadonlySet<FieldKind> = new Set<FieldKind>([
+  "text",
+  "key-text",
+  "url",
+  "country-code",
+  "currency-code",
+  "media-type",
+]);
 
-/** Whether the field takes whatever is written: a text with no `pattern` refuses neither "yes" nor "wait, which order?". */
-export const takesAnyText = ({ kind, settings }: FieldSpec): boolean =>
-  FREE_TEXT.has(kind) && settings.pattern === undefined;
+/** Whether the value is answered as `field: value`. */
+export const isSaidByName = ({ kind }: FieldSpec): boolean => SAID.has(kind);
+
+/** One that ends in `?` or `!` is asked about, or shouted at. */
+const WEB_ADDRESS = /^https?:\/\/\S*[^\s?!]$/iu;
+
+/** Whether the pattern describes the text from its first character to its last, however its author anchored it. */
+const coversAll = ({ source, flags }: RegExp, text: string): boolean =>
+  new RegExp(`^(?:${source})$`, flags.replace(/[gmy]/gu, "")).test(text);
+
+/**
+ * Whether a text with no `field:` is the value of such a field all the same: a web address, or one word with a digit that a
+ * `pattern` describes whole (`ORD-17`). A pattern may take any word, and a word alone may be a refusal.
+ */
+export function isBareValue({ kind, settings: { pattern } }: FieldSpec, text: string): boolean {
+  if (kind === "url") return WEB_ADDRESS.test(text);
+  return pattern !== undefined && /^(?=\D*\d)\S+$/u.test(text) && coversAll(pattern, text);
+}
 
 /** The one plain value a reply is, as it is written: a choice has no quotes. */
 const scalarText = (spec: FieldSpec): string =>
   spec.kind === "one-of" ? (spec.settings.values ?? []).join(" or ") : valueText(spec);
 
 /**
- * What the reply must look like: `a plain value: <whole number>`, `a line: note: <text>` for a field that takes any text, or the
+ * What the reply must look like: `a plain value: <whole number>`, `a line: note: <text>` for a value that may be somebody's word, or the
  * JSON object keyed by the missing fields.
  */
 export function expectedReplyOf(fields: readonly MissingInputField[]): string {
   const scalar = scalarAnswerOf(fields);
   if (scalar !== undefined)
-    return takesAnyText(scalar.spec)
+    return isSaidByName(scalar.spec)
       ? `a line: ${scalar.spec.name}: ${scalarText(scalar.spec)}`
       : `a plain value: ${scalarText(scalar.spec)}`;
   const keys = fields.map(({ name, shape }) => `${JSON.stringify(name)}: ${shapeText(shape)}`);

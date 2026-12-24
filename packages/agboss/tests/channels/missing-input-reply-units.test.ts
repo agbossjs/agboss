@@ -263,7 +263,7 @@ describe("what the person is told", () => {
     [[field("a", ToneDto)], "a plain value: warm or dry"],
     [[field("a", NoteDto)], "a line: note: <text>"],
     [[field("a", SlugDto)], "a line: slug: <key-text>"],
-    [[field("a", RefDto)], "a plain value: <text>"],
+    [[field("a", RefDto)], "a line: ref: <text>"],
     [[field("a", MailDto)], "a plain value: <email>"],
     [
       [field("a", PairDto)],

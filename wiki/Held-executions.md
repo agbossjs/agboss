@@ -181,7 +181,7 @@ export const holdPolicy: HoldPolicy = {
   same pause: the channel is never asked twice in one ask. The pause tells ids only — `workflow`, `node`, `fields` (the
   missing field names) and `expected` (each field's `slot`, `dtoName` and the `producers` the analysis expected) — never
   a value of the run. For the card, each `expected` entry has a `description` (its fields and their prompts) and the ask an
-  `expectedReply`: `a plain value: <whole number>`, `a line: note: <text>` for a field that takes any text, or
+  `expectedReply`: `a plain value: <whole number>`, `a line: note: <text>` for a value that may be somebody's word, or
   `a JSON object: {"order": {"orderId": <text>}}`. A card shows them
   and no Approve or Reject button: neither is an answer to this question.
   Only `workflow`, `node` and `fields` are the ask's identity: a re-entry on a build that tells the
@@ -199,15 +199,28 @@ export const holdPolicy: HoldPolicy = {
   pause answer, and who gave it is in `ExecutionRecord.pauses`.
 - **A free-text reply** (`app.resume({ pauseId, reply })`, an answer in the card's thread, `ChannelOutcome.replied(…)`) is read
   without a model first. A JSON object keyed by the missing fields is the answer. When one input is missing and it has
-  exactly one plain field, the trimmed text is that field's value: `12` for a whole number, `true` or `false`, a member of
-  an enum, a `@Text({ pattern })` it matches; nothing is guessed (`12 items` is no number, `yes` is no flag, `1.000` is neither one
-  nor a thousand). A `@Text()` that takes any words would take "wait, which order?" too, so it is answered as `note: <text>`. A JSON
+  exactly one plain field, the whole trimmed text is that field's value or nothing is: `12 items` is no number, `yes` is no flag,
+  `1.000` is neither one nor a thousand, and a value inside a sentence ("do not pay ORD-17") is never picked out of it. The table
+  below says what a bare reply must be; a value that may be somebody's word is answered `note: <text>`. A JSON
   object with a misspelt or a doubled key is not understood. An interpreter that is out of order is a failure to try again, never
   "not understood". What neither
   reads goes to the ask's `channelInterpreter` when it names one: by code, or by a model that is given the missing fields'
   live DTOs (a list of several classes needs a code one). What nobody can read is `PauseError.UninterpretableReply`, whose
   `expected` says what to write and whose message never repeats the reply; the pause stays pending, and the channel tells
   the person `expected`. `PauseError.ChannelInterpreterMissing` never comes from this ask.
+
+  | Field | What a bare reply must be | Else |
+  | --- | --- | --- |
+  | `@Integer`, `@Float`, `@DecimalString` | digits, a sign, one decimal point; not `1.000`, `1,5`, `$5`, `5 USD` | asked again |
+  | `@Bool` | `true` or `false` | asked again |
+  | `@Enum` | one of the choices, letter for letter | asked again |
+  | `@Email`, `@Uuid`, `@PhoneNumber`, `@TimeZone`, `@IsoDate`, `@IsoDateTime`, `@IsoDuration` | the format from its first character to its last | asked again |
+  | `@Url` | `http://` or `https://`, no white space, not ending in `?` or `!` | `field: value` |
+  | `@Text`, `@KeyText` with a `pattern` | one word with a digit in it that the pattern covers whole, however it is anchored (`ORD-17`) | `field: value` |
+  | `@Text`, `@KeyText` without one | never: "wait" is a text | `field: value` |
+  | `@CountryCode`, `@CurrencyCode`, `@MediaType` | never: `NO` is Norway, `ALL` the lek, `n/a` a media type | `field: value` |
+  | a list, a nested DTO, several fields | never | the JSON object |
+
 - **Same visit** — the answered values go into the path scope (producer `ask:agboss-hold-missing-input`, value id
   `ask:agboss-hold-missing-input@<node>:<visit>/<slot>`) for this node and the nodes after it, also where the visit
   writes nothing itself. `Metadata.of(value)` names `HoldMissingInputTask` as what made it, so a value built from it keeps
