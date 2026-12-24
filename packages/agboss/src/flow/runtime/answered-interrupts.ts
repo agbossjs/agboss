@@ -1,6 +1,7 @@
 import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
 import { runTenantIdOf } from "../../infrastructure/checkpoint-threads.js";
 import { parsedStoredJson } from "../../infrastructure/stored-step.js";
+import type { PausedExecutionRepository } from "../../infrastructure/paused-execution.repository.js";
 import { finishedTaskIdsOf } from "../../run/paused.js";
 import type { ExecutionGraph } from "./build.js";
 import {
@@ -10,12 +11,14 @@ import {
   rootConfigOf,
   waitingForOf,
 } from "./child-thread.js";
+import { isSamePause } from "./pause-chain.js";
 
 /**
  * Whether a forwarded resume map answers what a child waits at now. LangGraph gives a node that waits again its
  * earlier answers first, and its interrupt id does not tell them apart: LangGraph 1.4 gives every interrupt of one task
  * the same id. So an answer is matched by the pause it names, at any depth: an earlier one would run the child once
- * more for nothing, and count another reply's spend as that pass's.
+ * more for nothing, and count another reply's spend as that pass's. A pause given to another person has several ids
+ * (#946), and any of them names it: the child's interrupt may carry one, the map another.
  */
 
 /** An interrupt as a snapshot lists it: LangGraph's id, and the pause or the waiting marker it carries. */
@@ -94,34 +97,48 @@ export async function hasCutShort(
   return false;
 }
 
+/** Whether `given`, an answer's pause id, names the pause an interrupt carries: its id, or another of its chain. */
+async function namesPause(
+  config: RunnableConfig,
+  carried: unknown,
+  given: string,
+  pauses: PausedExecutionRepository | undefined,
+): Promise<boolean> {
+  if (carried === given) return true;
+  if (typeof carried !== "string" || pauses === undefined) return false;
+  return isSamePause(pauses, runTenantIdOf(config.configurable), [carried, given]);
+}
+
 /** Whether `given`, the answer under an interrupt's id, is for what the interrupt carries. */
 async function isFor(
   graph: ExecutionGraph,
   config: RunnableConfig,
   value: unknown,
   given: string,
+  pauses: PausedExecutionRepository | undefined,
 ): Promise<boolean> {
   if (typeof value === "object" && value !== null && "pauseId" in value)
-    return value.pauseId === given;
+    return namesPause(config, value.pauseId, given, pauses);
   const child = await childOf(graph, config, value);
   // the child waits at nothing: an earlier pass gave it the answer and stopped, so its parent goes on with it
   return (
     child === undefined ||
     !(await isWaitingAt(child.graph, config, child.interrupts)) ||
-    answersOpen(child.graph, config, child.interrupts, resumeMapOf(given))
+    answersOpen(child.graph, config, child.interrupts, resumeMapOf(given), pauses)
   );
 }
 
-/** Whether `resume` answers one of `interrupts`, the open ones of a thread of `graph`. */
+/** Whether `resume` answers one of `interrupts`, the open ones of a thread of `graph`; `pauses`: where a pause's chain is read. */
 export async function answersOpen(
   graph: ExecutionGraph,
   config: RunnableConfig,
   interrupts: readonly OpenInterrupt[],
   resume: Readonly<Record<string, string>>,
+  pauses?: PausedExecutionRepository,
 ): Promise<boolean> {
   for (const { id, value } of interrupts) {
     const given = id === undefined ? undefined : resume[id];
-    if (given !== undefined && (await isFor(graph, config, value, given))) return true;
+    if (given !== undefined && (await isFor(graph, config, value, given, pauses))) return true;
   }
   return false;
 }
@@ -132,5 +149,6 @@ export const answersThread = async (
   config: RunnableConfig,
   thread: string,
   resume: Readonly<Record<string, string>>,
+  pauses?: PausedExecutionRepository,
 ): Promise<boolean> =>
-  answersOpen(graph, config, await openInterruptsOf(graph, config, thread), resume);
+  answersOpen(graph, config, await openInterruptsOf(graph, config, thread), resume, pauses);

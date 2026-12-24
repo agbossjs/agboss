@@ -17,6 +17,7 @@ import type { ExecutionGraph } from "../build.js";
 import { answersThread, resumeMapOf } from "../answered-interrupts.js";
 import type { ChildWaiting } from "../child-own-thread.js";
 import { asRootRun, atLeafCheckpoint, isExecutionState, rootConfigOf } from "../child-thread.js";
+import type { PausedExecutionRepository } from "../../../infrastructure/paused-execution.repository.js";
 import type { ExecutionStateType } from "../state.js";
 import type { BudgetMeter } from "../../../budgets/execution-budgets.js";
 import type { RemoteChildRun } from "./remote-child-run.js";
@@ -67,6 +68,8 @@ const RECHECK_EVERY: Milliseconds = seconds(1);
 export interface RemoteChildSite {
   readonly children: RemoteChildren;
   readonly checkpointer: BaseCheckpointSaver;
+  /** The tree's pauses: an answer may name a reassigned one by another id of its chain (#946). */
+  readonly pauses?: PausedExecutionRepository | undefined;
   readonly tenantId: string;
   readonly executionId: string;
   readonly rootExecutionId: string;
@@ -190,7 +193,7 @@ async function settledRow(
     if (seen.row.status !== ExecutionRecordStatus.Paused) return seen;
     const answer: unknown = interrupt(waitingOf(site));
     const resume = resumeMapOf(answer);
-    if (await answersThread(graph, config, site.run.thread, resume)) {
+    if (await answersThread(graph, config, site.run.thread, resume, site.pauses)) {
       isRequeued = await site.children.queue.saveIfAbsent(
         await rowOf(site, { ...site.run, resume }),
       );

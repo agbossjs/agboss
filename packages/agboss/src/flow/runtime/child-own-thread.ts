@@ -18,6 +18,7 @@ import type { ExecutionStateType, ExecutionStateUpdate } from "./state.js";
 import { hasGraphEnded } from "../../run/graph-end.js";
 import { finishedTaskIdsOf } from "../../run/paused.js";
 import { runTenantIdOf } from "../../infrastructure/checkpoint-threads.js";
+import type { PausedExecutionRepository } from "../../infrastructure/paused-execution.repository.js";
 
 /**
  * A child execution on its own thread (ADR-0022, #333 PR 1), awaited inside its parent's step
@@ -52,6 +53,8 @@ export interface OwnThreadRun {
   readonly config: RunnableConfig;
   readonly isNew: boolean;
   readonly waiting: ChildWaiting;
+  /** The tree's pauses: an answer may name a reassigned one by another id of its chain (#946). */
+  readonly pauses?: PausedExecutionRepository | undefined;
 }
 
 /** How a child's run on its own thread ended in this step. */
@@ -160,7 +163,7 @@ async function movedOn(
   const answer: unknown = interrupt(run.waiting);
   const resume = resumeMapOf(answer);
   // an answer of an earlier wait of this node (replayed by LangGraph): the child is past it
-  if (await answersOpen(run.graph, config, interrupts, resume))
+  if (await answersOpen(run.graph, config, interrupts, resume, run.pauses))
     await stream(run, config, new Command({ resume }), seen);
   return undefined;
 }
@@ -204,6 +207,7 @@ export interface ChildEndRun {
   readonly config: RunnableConfig;
   readonly entered: ChildEntered;
   readonly node: string;
+  readonly pauses?: PausedExecutionRepository | undefined;
 }
 
 /** The child's graph run to its end: on its own thread (ADR-0022), or an old child's subgraph way. */
@@ -235,6 +239,7 @@ export async function childEndOf(
       isNew,
       waiting,
       claimed: run.claimed,
+      pauses: run.pauses,
     });
     if (end.kind === "ended") return { state: end.state, failed: false, announces: end.isOwn };
     // a failure an earlier pass saw is not announced again when the re-run step fails again

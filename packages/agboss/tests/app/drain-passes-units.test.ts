@@ -148,12 +148,29 @@ describe("#1065: a pass and the answers it took", () => {
     expect(mocks.markTaken).toHaveBeenCalledExactlyOnceWith(
       (parts as { deps: unknown }).deps,
       resume,
+      false,
     );
     mocks.markTaken.mockClear();
 
     await drained(first(undefined));
 
     expect(mocks.markTaken).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["rests", paused, true],
+    ["is frozen from outside", frozen, false],
+  ])("a pass that %s says whether an answer may be left over", async (_what, result, rests) => {
+    const resume = resumeOf("p-1");
+    mocks.observedPass.mockResolvedValue(result);
+
+    await drained(first(resume));
+
+    expect(mocks.markTaken).toHaveBeenCalledExactlyOnceWith(
+      (parts as { deps: unknown }).deps,
+      resume,
+      rests,
+    );
   });
 
   it("a rest a cancel ended is that cancel's output: nothing is parked or expired after it", async () => {

@@ -36,13 +36,33 @@ export async function treeResumeNow(
   return treeResumeOf(interrupts, records, passed);
 }
 
-/** Marks the pauses a pass took `Taken`, once their steps are stored (the pass returned). */
+/**
+ * Marks the pauses a pass took `Taken`, once their steps are stored (the pass returned). After a pass that rests, one whose
+ * interrupt still waits was given to no step: it stays `Resolved`, so a later pass takes it (`answered-wake.ts`), and the log
+ * says so — a pause marked `Taken` that nothing took would leave the run paused for ever, with nothing left to answer.
+ */
 export async function markTaken(
   deps: AgentExecutionDeps<string>,
   resume: TreeResume,
+  rests: boolean,
 ): Promise<void> {
-  for (const { tenantId, pauseId } of resume.taken) {
-    await deps.pause?.pauses.markTakenByTenantIdAndPauseId(tenantId, pauseId);
+  const [first] = resume.taken;
+  if (first === undefined) return;
+  const tree = { tenantId: first.tenantId, runId: first.rootExecutionId };
+  // what its interrupts still wait for and no step took: a step marks what it takes itself
+  const left = rests ? await treeResumeNow(deps, tree) : undefined;
+  const waiting = new Set(left?.taken.map((pause) => pause.pauseId));
+  for (const { tenantId, pauseId, step, rootExecutionId } of resume.taken) {
+    if (!waiting.has(pauseId)) {
+      await deps.pause?.pauses.markTakenByTenantIdAndPauseId(tenantId, pauseId);
+      continue;
+    }
+    const text = `an answer for ${step} of execution ${rootExecutionId} reached no step: it stays recorded for the next pass`;
+    deps.log?.warn("pause.answer-not-taken", text, {
+      executionId: rootExecutionId,
+      tenantId,
+      pauseId,
+    });
   }
 }
 

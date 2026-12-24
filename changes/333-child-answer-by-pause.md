@@ -7,3 +7,6 @@ issue: 333
 two branches that wait, both answered at the same moment on two instances, no longer leaves the run paused with no pause left to answer. And
 a run three levels deep in one process whose instance stopped after an answer was taken is continued by the next instance, also when another
 branch beside the one that was cut short still waits for its own answer.
+An answer to a pause that was given to another person (`app.reassignPause`) is recognised by any id the pause has had, so a child already queued
+when a deployment is updated takes it too. And an answer that no step took stays recorded for the next pass, with the warning
+`pause.answer-not-taken` in the log: it is never marked taken while the step it is for still waits.

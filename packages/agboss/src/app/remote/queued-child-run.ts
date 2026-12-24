@@ -174,8 +174,9 @@ export async function streamed(
   const interrupts = before.tasks
     .flatMap((task) => task.interrupts)
     .filter((each) => each.id !== undefined);
+  const pauses = rootDeps.pause?.pauses;
   const isResuming =
-    resume !== undefined && (await answersOpen(reading, config, interrupts, resume));
+    resume !== undefined && (await answersOpen(reading, config, interrupts, resume, pauses));
   if (interrupts.length > 0 && !isResuming) return { rests: true };
   if (resume === undefined) {
     const { executionId, tenantId } = row;
