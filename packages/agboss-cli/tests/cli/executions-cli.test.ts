@@ -3,7 +3,6 @@
  * unless `--full`, `get --output` writing a large trace to a file, the audit log, the outbound calls and the feedback
  * as `App` gives them, `records.not-kept` and `records.not-found` as exit 3, and `export` and `stats` as they were.
  */
-import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

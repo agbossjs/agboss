@@ -35,7 +35,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const WORKER = { instances: [{ role: ExecutionRole.Worker }] };
+const WORKER = { storage: "listed" as const, instances: [{ role: ExecutionRole.Worker }] };
 const slot = (time: string): string => `2026-01-05T${time}:00.000Z`;
 
 /** The slot of 09:05 is reserved and its root never queued; then its thread is erased. */

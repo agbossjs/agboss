@@ -14,6 +14,9 @@ issue: 1625
 - What nothing in memory can stand in for is refused by name (`test.setup`), before any connection: a component that injects a
   store, or the connection of the listed storage, by its own class, and a child with `ChildPlacement.IsolatedWorker`.
 - The workflow test `agboss generate workflow` writes runs that workflow only (`only: [XWorkflow]`).
+- What only a left-out workflow lists in `providers` is no longer constructed at the start of a test with `only`, so a repository on the listed
+  connection does not have to be stood in for there. A workflow of the test that injects it still gets it. A test that asks for such
+  a class itself (`app.get`) gets one made then: its `onInit` and `onStart` do not run.
 - `testModule` keeps what its test lists.
 - New option `seal: true`: a raw socket to a host outside `allowNetwork`, a datagram, another process and a worker thread are
   refused as `test.live-call-blocked`. Off by default.

@@ -48,6 +48,7 @@ for (const storage of ["memory", "sqlite"] as const)
         const draws = drawsOf(seed);
         const policies = policiesOf(draws);
         testWith(scheduledApplication(storage, [scheduleWith(policies)], [RecordingLogger]), {
+          storage: "listed",
           instances: workersOf(draws),
         })(`seed ${String(seed)}`, async ({ apps, clock }) => {
           const name = `FIRING_SEARCH_SEED=${String(seed)} (${storage}) ${JSON.stringify(policies)}`;

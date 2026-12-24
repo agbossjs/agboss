@@ -3,7 +3,15 @@ import type { AssembledApplication } from "../application/assemble.js";
 import type { ApplicationAssembly } from "../application/assembly-options.js";
 import { isolatedChildrenOf } from "../application/isolated-worker-rules.js";
 import { depsOf } from "../components/container/container.js";
-import { tokenName, type Class, type ServiceEntry, type Token } from "../components/injection.js";
+import { implementsContract } from "../components/container/registrations.js";
+import {
+  isClassProvider,
+  tokenName,
+  type Class,
+  type Provider,
+  type ServiceEntry,
+  type Token,
+} from "../components/injection.js";
 import { infrastructureContractOf } from "../infrastructure/contracts.js";
 import { isModelProviderClass } from "../models/model-provider.decorator.js";
 import { STORAGE_SETTINGS_TOKENS } from "../storage/settings.js";
@@ -31,11 +39,14 @@ const WAYS = 'or run the test on the stores the application lists: storage: "lis
 /** What a connection is made from: the settings of the storage the application lists. */
 const SETTINGS: ReadonlySet<unknown> = new Set(STORAGE_SETTINGS_TOKENS);
 
+/** What the test gives a stand-in for: a class it is created instead of, a token it gives a value. */
+type StandIns = Pick<ReadonlySet<Token>, "has">;
+
 /** The first store, or class of the listed storage, one of `components` is constructed with by its own class. */
 function ownStoreOf(
   components: ReadonlySet<Class>,
   gone: ReadonlySet<Class>,
-  replaced: ReadonlyMap<Class, Class>,
+  replaced: StandIns,
 ): { readonly by: Class; readonly store: Class } | undefined {
   const isGone = (dep: Class): boolean =>
     gone.has(dep) ||
@@ -49,26 +60,53 @@ function ownStoreOf(
   return undefined;
 }
 
-const isReplaced = (replaced: ReadonlyMap<Class, Class>, dep: Token): boolean =>
-  typeof dep === "function" && replaced.has(dep);
+/**
+ * `components` and what the container creates for them out of the listed `providers`: the class behind a port, a base class or a
+ * token they inject, what that one injects, and so on. What a stand-in takes the place of is not followed.
+ */
+function servedTo(
+  components: Iterable<Class>,
+  providers: readonly Provider[],
+  replaced: StandIns,
+): ReadonlySet<Class> {
+  const served = new Set(components);
+  const servedFor = (dep: Token): readonly Class[] =>
+    providers.flatMap((one): readonly Class[] => {
+      if (typeof one !== "function")
+        return isClassProvider(one) && one.provide === dep ? [one.useClass] : [];
+      return typeof dep === "function" && implementsContract(one, dep) ? [one] : [];
+    });
+  // a set hands out what is added while it is read
+  for (const cls of served)
+    for (const dep of depsOf(cls)) {
+      if (replaced.has(dep)) continue;
+      for (const one of [...(typeof dep === "function" ? [dep] : []), ...servedFor(dep)])
+        if (!replaced.has(one)) served.add(one);
+    }
+  return served;
+}
 
 /** Refuses an application one of whose components injects, by its own class, a store that is not there in a test. */
 function assertReplaceable(
   assembled: AssembledApplication,
   { gone, behind }: Omit<ReplacedStores, "options">,
-  replaced: ReadonlyMap<Class, Class>,
+  replaced: StandIns,
   ways: string,
 ): void {
-  const used = new Set([
-    ...usedComponentsOf(assembled),
+  const modules = assembled.modules.filter(({ isLeftOut }) => isLeftOut !== true);
+  const created = [
+    ...usedComponentsOf({ ...assembled, modules }),
     // its guardrails, judges, interceptors and channels too; no model provider: a test calls no model of its own
     ...assembled.workflows
       .flatMap((one) => one.components ?? [])
       .filter((cls) => !isModelProviderClass(cls)),
-  ]);
+  ];
+  // a workflow that is left out lists what one of the test may inject
+  const listed = assembled.modules.flatMap(({ providers }) => providers);
+  const used = servedTo(created, listed, replaced);
   for (const by of new Set([...used, ...reachedBy([...used], replaced)]))
     for (const dep of replaced.has(by) ? [] : depsOf(by)) {
-      const served = isReplaced(replaced, dep) ? undefined : behind.get(dep);
+      const served = replaced.has(dep) ? undefined : behind.get(dep);
       if (served !== undefined)
         throw new TestSetupError({
           message: `${by.name} injects ${tokenName(dep)}, which the application serves with ${served.name}, of its stores: nothing in memory stands in for it — ${ways}`,
@@ -137,9 +175,10 @@ export function testStoresOf(application: Class, options: TestStoreOptions): Tes
     assembly: { amend },
     checked: (assembled) => {
       const own = restricted(assembled);
-      const { replacements } = bindingsOf(options.services);
+      const { replacements, values } = bindingsOf(options.services);
+      const replaced = new Set<Token>([...replacements.keys(), ...values.keys()]);
       const ways = `give the test a stand-in, services: [Fake], ${WAYS}`;
-      assertReplaceable(own, taken, replacements, ways);
+      assertReplaceable(own, taken, replaced, ways);
       return own;
     },
   };

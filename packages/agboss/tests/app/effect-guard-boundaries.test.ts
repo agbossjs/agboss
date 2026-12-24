@@ -91,7 +91,7 @@ beforeEach(() => {
 });
 
 describe("#1759 AC1: a project's own store over a writes-db client, called for an idempotent action", () => {
-  testWith(boundaryApplication(OwnFencedEffects))(
+  testWith(boundaryApplication(OwnFencedEffects), { storage: "listed" })(
     "runOnce runs its callback once",
     async ({ app }) => {
       seen.act = (action) =>
@@ -104,44 +104,53 @@ describe("#1759 AC1: a project's own store over a writes-db client, called for a
     },
   );
 
-  testWith(boundaryApplication(OwnOutboundCalls))("sendOnce sends once", async ({ app }) => {
-    seen.act = (action) =>
-      action.idempotency.sendOnce({
-        name: "send",
-        target: "mail",
-        request: HELLO,
-        timeout: seconds(1),
-        ttl: days(3),
-        send: () => Promise.resolve(action.mail.send("hello")),
-        recovery: OutboundRecovery.replayWithin(days(2)),
-      });
+  testWith(boundaryApplication(OwnOutboundCalls), { storage: "listed" })(
+    "sendOnce sends once",
+    async ({ app }) => {
+      seen.act = (action) =>
+        action.idempotency.sendOnce({
+          name: "send",
+          target: "mail",
+          request: HELLO,
+          timeout: seconds(1),
+          ttl: days(3),
+          send: () => Promise.resolve(action.mail.send("hello")),
+          recovery: OutboundRecovery.replayWithin(days(2)),
+        });
 
-    expect(await outcomeOf(app)).toBe("finished");
-    expect(seen.writes).toEqual(["db saveIfAbsent", "mail hello"]);
-  });
+      expect(await outcomeOf(app)).toBe("finished");
+      expect(seen.writes).toEqual(["db saveIfAbsent", "mail hello"]);
+    },
+  );
 
-  testWith(boundaryApplication(OwnLeases))("fenced renews the lease", async ({ app }) => {
-    seen.act = async (action) => {
-      seen.isLeaseWatched = true;
-      await action.idempotency.fenced("write", () => "x");
-      seen.isLeaseWatched = false;
-    };
+  testWith(boundaryApplication(OwnLeases), { storage: "listed" })(
+    "fenced renews the lease",
+    async ({ app }) => {
+      seen.act = async (action) => {
+        seen.isLeaseWatched = true;
+        await action.idempotency.fenced("write", () => "x");
+        seen.isLeaseWatched = false;
+      };
 
-    expect(await outcomeOf(app)).toBe("finished");
-    expect(seen.writes).toEqual(["db renew"]);
-  });
+      expect(await outcomeOf(app)).toBe("finished");
+      expect(seen.writes).toEqual(["db renew"]);
+    },
+  );
 
-  testWith(boundaryApplication(OwnFiles))("Files.save saves the file", async ({ app }) => {
-    seen.act = (action) =>
-      action.files.save({
-        filename: "a.txt",
-        mediaType: "text/plain",
-        bytes: new Uint8Array([65]),
-      });
+  testWith(boundaryApplication(OwnFiles), { storage: "listed" })(
+    "Files.save saves the file",
+    async ({ app }) => {
+      seen.act = (action) =>
+        action.files.save({
+          filename: "a.txt",
+          mediaType: "text/plain",
+          bytes: new Uint8Array([65]),
+        });
 
-    expect(await outcomeOf(app)).toBe("finished");
-    expect(seen.writes).toEqual(["db save"]);
-  });
+      expect(await outcomeOf(app)).toBe("finished");
+      expect(seen.writes).toEqual(["db save"]);
+    },
+  );
 
   it("the spend of a DecisionModel is written once, at once", async () => {
     const app = await createTestAppWith(boundaryApplication(OwnLedger), {
@@ -196,7 +205,7 @@ describe("#1759 AC2: a line of a project's own Logger", () => {
 });
 
 describe("#1759 AC3, AC4: the action's own code stays judged", () => {
-  const test = testWith(boundaryApplication(OwnFencedEffects));
+  const test = testWith(boundaryApplication(OwnFencedEffects), { storage: "listed" });
 
   test("AC3: a call that leaves the system inside runOnce is refused", async ({ app }) => {
     seen.act = (action) => once(action, () => action.mail.send("inside runOnce"));

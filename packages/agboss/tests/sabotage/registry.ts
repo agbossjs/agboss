@@ -2,7 +2,7 @@
  * The kept list of sabotages of the language's own claims (#1457, AC2): each one breaks ONE place of the analyser, the
  * effect and statelessness checkers, the scope runtime or the DTO validation — as a mutation shard's mutant would, but chosen:
  * the break a reviewer would fear most — and names the guarantee it attacks (`wiki/Guarantees.md`, S1–S9, statelessness, the
- * scope runtime, the DTOs). `sabotage.test.ts` runs every witness under it (`vitest.sabotage.config.ts`) and fails when no
+ * scope runtime, the DTOs). `run-sabotages.ts` runs every witness under it (`vitest.sabotage.config.ts`) and fails when no
  * witness fails: a sabotage no test catches is a guarantee nothing holds. `from` is the text of `file` that is broken, which
  * must be there once; `to` is what it becomes.
  */

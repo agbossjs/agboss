@@ -4,7 +4,7 @@ import type {
   ScheduleKey,
 } from "../../../src/infrastructure/schedule.repository.js";
 import { pauseCalendarOf } from "../../../src/calendar/calendar-source.js";
-import { definedOf } from "../../../src/infrastructure/clock.js";
+import { definedOf, loadsInFlight } from "../../../src/infrastructure/clock.js";
 import { declaredScheduleOf } from "../../../src/schedules/declared-schedule.js";
 import type { ScheduleFiringParts } from "../../../src/schedules/schedule-evaluation.js";
 import { ScheduleFiring } from "../../../src/schedules/schedule-firing.js";
@@ -68,10 +68,13 @@ const work = { running: 0, held: 0 };
 /** The turns after which an evaluation that neither ended nor waits for a hold is one that hangs in the schedule's own code. */
 const HANGS_AFTER = 300;
 
-/** What is under way ends, or waits for a hold. */
+/** What is under way ends, or waits for a hold. A module the core loads on its first use takes the turns the disk needs: not counted. */
 export async function settled(): Promise<void> {
   await turns(2);
-  for (let turn = 0; work.running > work.held && turn < HANGS_AFTER; turn += 1) await turns(1);
+  for (let turn = 0; work.running > work.held && turn < HANGS_AFTER; turn += 1) {
+    await Promise.all(loadsInFlight());
+    await turns(1);
+  }
 }
 
 const heldBy = async (hold: Promise<void> | undefined): Promise<void> => {

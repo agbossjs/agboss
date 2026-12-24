@@ -8,7 +8,10 @@ import { TestSetupError } from "./errors.js";
 const workflowNameOf = (workflow: Class): string | undefined =>
   declarationOf(workflow)?.options.name;
 
-/** The application with only the workflows `only` names, and the child workflows they launch. */
+/**
+ * The application with only the workflows `only` names, and the child workflows they launch. What the others list in `providers`
+ * is still found by a workflow of the test that injects it, and is not created for being listed.
+ */
 export function onlyWorkflows(
   assembled: AssembledApplication,
   only: readonly Class[],
@@ -25,8 +28,16 @@ export function onlyWorkflows(
   const kept = new Set(
     withChildWorkflows(only).flatMap((workflow) => workflowNameOf(workflow) ?? []),
   );
+  const left = new Set(
+    assembled.workflows.map((workflow) => workflow.config.name).filter((name) => !kept.has(name)),
+  );
   return {
     ...assembled,
+    modules: assembled.modules.map((module) =>
+      left.has(module.owner) && module.declaredIn !== "@Application"
+        ? { ...module, isLeftOut: true }
+        : module,
+    ),
     workflows: assembled.workflows.filter((workflow) => kept.has(workflow.config.name)),
   };
 }

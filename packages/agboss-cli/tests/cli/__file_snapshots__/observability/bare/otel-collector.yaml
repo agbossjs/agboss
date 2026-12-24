@@ -23,6 +23,8 @@ processors:
           - agboss.cluster.executions.held.by_reason
           - agboss.cluster.executions.oldest_held.age
           - agboss.cluster.models.circuit.state
+          - agboss.cluster.outbound_calls.oldest_pending.age
+          - agboss.cluster.outbound_calls.pending
           - agboss.cluster.pauses.notices.dead
           - agboss.cluster.pauses.notices.waiting
           - agboss.cluster.roots.oldest_queued.age

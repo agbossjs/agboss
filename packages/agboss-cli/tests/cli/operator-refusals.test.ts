@@ -108,6 +108,13 @@ describe("the refusals of an outbound call's settlement (#1843)", () => {
     });
   });
 
+  it("that the settlement may be one's own is said in the message: a terminal shows no hint", () => {
+    const error = operatorErrorOf(made(OutboundCallError.NotPending), "settle") as CliError;
+    expect(error.message).toBe(
+      `${message} — if you sent this before, the settlement may be your own`,
+    );
+  });
+
   it.each(REFUSED)("%# passes as it is from any other command: a step threw it", (error) => {
     expect(operatorErrorOf(error)).toBe(error);
   });

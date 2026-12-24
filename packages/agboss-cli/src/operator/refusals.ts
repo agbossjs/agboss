@@ -15,9 +15,9 @@ const usage = (code: string, advice?: { readonly hint: string }): Refusal => {
   return (message) => usageError("operator", code, message, advice);
 };
 const conflict =
-  (code: string, advice?: { readonly hint: string }): Refusal =>
+  (code: string, advice?: { readonly hint: string }, note = ""): Refusal =>
   (message) =>
-    new CliError("conflict", code, message, advice);
+    new CliError("conflict", code, `${message}${note}`, advice);
 
 const REFUSALS: ReadonlyMap<string, Refusal> = new Map<string, Refusal>([
   ["validation.dto-invalid", usage("usage.option-value")],
@@ -49,6 +49,9 @@ const REFUSALS: ReadonlyMap<string, Refusal> = new Map<string, Refusal>([
   ["execution.erased", conflict("thread.refused")],
 ]);
 
+/** In the message, not only in the hint: a terminal shows no hint. */
+const NOT_PENDING_NOTE = " — if you sent this before, the settlement may be your own";
+
 /**
  * What only `agboss executions settle-outbound` is refused with (#1843). A step's own outbound call throws the same errors,
  * so from any other command they say nothing of the change that was asked for.
@@ -60,9 +63,13 @@ const SETTLE_REFUSALS: ReadonlyMap<string, Refusal> = new Map<string, Refusal>([
   ],
   [
     "outbound-call.not-pending",
-    conflict("outbound-call.not-pending", {
-      hint: "if you sent this before, the settlement may be your own: agboss executions audit <executionId> shows when the call was settled and as what, agboss executions outbound <executionId> how it ended",
-    }),
+    conflict(
+      "outbound-call.not-pending",
+      {
+        hint: "if you sent this before, the settlement may be your own: agboss executions audit <executionId> shows when the call was settled and as what, agboss executions outbound <executionId> how it ended",
+      },
+      NOT_PENDING_NOTE,
+    ),
   ],
   ["outbound-call.in-flight", conflict("outbound-call.in-flight")],
   ["outbound-call.payload-too-large", usage("usage.option-value")],

@@ -588,7 +588,7 @@ describe("eval approve --judge --fixture", () => {
 
     expect(mocks.filesOf).toHaveBeenCalledWith(expect.anything(), "");
     expect(mocks.requireHuman.mock.calls[0]?.[3]).toBe(
-      "agboss eval approve --judge  --fixture d1 --key <your hardware key>",
+      "agboss eval approve --judge '' --fixture d1 --key <your hardware key>",
     );
   });
 
