@@ -48,18 +48,23 @@ export function isDefiniteFailureOf<TRequest, TResult>(
 }
 
 /**
- * Attempt `attempt` threw an error of unknown outcome: its intent stays `Pending` — nothing
- * written, so the next call reconciles it — told `Ambiguous` and logged by its code, never its text.
+ * The outcome of the call is unknown after attempt `attempt` threw `error`: its intent stays `Pending`
+ * — nothing written, so the next call reconciles it — told `Ambiguous` and logged by the error's code,
+ * never its text. `isDefinite`: this attempt was not carried out, an earlier one may have been.
  */
 export function leftPending<TRequest, TResult>(
   run: CallRun<TRequest, TResult>,
   attempt: number,
   error: unknown,
+  isDefinite = false,
 ): void {
   told(run, OutboundCallEventOutcome.Ambiguous, [OutboundCallStatus.Pending, attempt]);
   const { code } = errorRecordOf(error);
   const { operation, target } = run.options;
-  const text = `outbound call "${run.key.name}" (${operation} on ${target}) attempt ${String(attempt)} threw an error of unknown outcome (${code}): its intent stays pending, and the next call asks reconcile before anything is sent again`;
+  const why = isDefinite
+    ? `was not carried out (${code}), but an earlier one is of unknown outcome`
+    : `threw an error of unknown outcome (${code})`;
+  const text = `outbound call "${run.key.name}" (${operation} on ${target}) attempt ${String(attempt)} ${why}: its intent stays pending, and the next call asks reconcile before anything is sent again`;
   run.parts.log.warn("outbound-call.outcome-unknown", text, subjectOf(run));
 }
 
@@ -161,7 +166,7 @@ export async function failedOrPending<TRequest, TResult>(
   if (!isDefinite || isEarlierUnknown) {
     // the other system's error, nothing to write: a call joined to this one shares it
     run.answer.isAnswered = true;
-    leftPending(run, attempt, error);
+    leftPending(run, attempt, error, isDefinite);
     return isDefinite ? earlierUnknownError(run, attempt, error) : undefined;
   }
   const failure = await maskedFailureOf(run, error);

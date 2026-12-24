@@ -296,6 +296,10 @@ describe("#1843: a definite failure of a resend says nothing of an earlier attem
     expect((error as Error).cause).toBeInstanceOf(FakeGatewayError);
     expect(await intentOf(frame)).toMatchObject({ status: OutboundCallStatus.Pending, attempt: 2 });
     expect(gateway.payments).toHaveLength(1);
+    // an operator reads why it is pending: not this attempt, the one before it
+    expect(frame.logger.entries.at(-1)?.message).toMatch(
+      /attempt 2 was not carried out \(fake-gateway\), but an earlier one is of unknown outcome/u,
+    );
   });
 
   it("sent again because the other system never had it (a permanent lookup): the refusal is the call's end, Failed", async () => {

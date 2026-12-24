@@ -4,10 +4,11 @@
  * `fetch` may hide a request that the server carried out. Node's own `fetch` over loopback sockets, and
  * what a resend inside it reports.
  */
-import { channel } from "node:diagnostics_channel";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { channel, subscribe, type ChannelListener } from "node:diagnostics_channel";
 import { createServer as createHttpServer } from "node:http";
 import { createServer, type AddressInfo, type Server, type Socket } from "node:net";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { tracedFetch } from "../../src/mesh/request-trace.js";
 
 const servers: Server[] = [];
@@ -47,6 +48,25 @@ function onFirstBytes(act: (socket: Socket) => void): Promise<string> {
   servers.push(server);
   return listening(server);
 }
+
+/** A server that answers every request. */
+async function answering(): Promise<string> {
+  const server = createHttpServer((request, response) => {
+    request.resume().on("end", () => response.end("ok"));
+  });
+  servers.push(server);
+  return `http://${await listening(server)}/`;
+}
+
+// this process's fetch has been heard: it reports what it writes
+beforeEach(async () => {
+  const url = await answering();
+  const answer = await tracedFetch(
+    () => fetch(url),
+    () => undefined,
+  );
+  await answer.text();
+});
 
 const post = (url: string) => () => fetch(url, { method: "POST", body: "{}" });
 
@@ -115,35 +135,135 @@ describe("#1843: a fetch that wrote a request may have been carried out, whateve
     });
   });
 
-  const made = channel("undici:request:create");
-  const refused = () => Promise.reject(new TypeError("fetch failed"));
+  /** A try of the same call made in another context, as a pool makes a request that waited in its queue. */
+  const elsewhere = AsyncLocalStorage.snapshot();
 
-  it.each(["undici:client:sendHeaders", "undici:request:bodySent"])(
-    "a request sent again inside fetch (HTTP/2, a retrying dispatcher), the first one told by %s",
-    async (left) => {
-      const resent = () => {
-        const request = {};
-        made.publish({ request });
-        channel(left).publish({ request });
-        made.publish({ request: {} });
-        return refused();
-      };
-      expect((await failureOf(resent)).isUnsent).toBe(false);
-    },
-  );
+  it("tries inside fetch: refused, then sent out of sight and reset, then refused again", async () => {
+    const dead = `http://${await deadAddress()}/`;
+    let acted = 0;
+    const live = await onFirstBytes((socket) => {
+      acted += 1;
+      socket.resetAndDestroy();
+    });
+    const refused = post(dead);
+    const sentUnseen = () => elsewhere(post(`http://${live}/`));
+
+    const reset = await failureOf(() => refused().catch(sentUnseen));
+    const refusedUnseen = await failureOf(() =>
+      refused()
+        .catch(sentUnseen)
+        .catch(() => elsewhere(refused)),
+    );
+    const refusedInSight = await failureOf(() => refused().catch(sentUnseen).catch(refused));
+
+    expect(acted).toBe(3);
+    expect(reset).toEqual({ isUnsent: false, code: "ECONNRESET" });
+    expect(refusedUnseen).toEqual({ isUnsent: false, code: "ECONNREFUSED" });
+    expect(refusedInSight).toEqual({ isUnsent: false, code: "ECONNREFUSED" });
+  });
+
+  const made = channel("undici:request:create");
+  const headers = channel("undici:client:sendHeaders");
+  const body = channel("undici:request:bodySent");
+  /** A request of an undici that has reported others before. */
+  class HeardRequest {}
+  beforeEach(() => {
+    const request = new HeardRequest();
+    made.publish({ request });
+    headers.publish({ request });
+    body.publish({ request });
+  });
+
+  /** A fetch whose request is `request`: no connection could be made for it, after `meanwhile`. */
+  const unconnected =
+    (request: unknown, meanwhile: () => void = () => undefined) =>
+    () => {
+      const error = new Error("connect ECONNREFUSED");
+      made.publish({ request });
+      meanwhile();
+      channel("undici:client:connectError").publish({ error });
+      channel("undici:request:error").publish({ request, error });
+      return Promise.reject(new TypeError("fetch failed", { cause: error }));
+    };
+
+  it.each([
+    ["its headers", headers],
+    ["its body", body],
+  ])("a request reported by %s alone was sent", async (_what, written) => {
+    const request = new HeardRequest();
+    const sent = unconnected(request, () => {
+      written.publish({ request });
+    });
+    expect((await failureOf(sent)).isUnsent).toBe(false);
+  });
 
   it("another call's request written meanwhile is not this call's", async () => {
-    const other = {};
-    const mine = () => {
-      made.publish({ request: {} });
-      channel("undici:client:sendHeaders").publish({ request: other });
-      return refused();
-    };
+    const request = new HeardRequest();
+    made.publish({ request });
+    const mine = unconnected(new HeardRequest(), () => {
+      headers.publish({ request });
+    });
     expect((await failureOf(mine)).isUnsent).toBe(true);
   });
 
+  it("requests of an undici never heard, or that cannot be read, prove nothing", async () => {
+    class UnheardRequest {}
+    const unreadable = unconnected(new HeardRequest(), () => {
+      made.publish({});
+    });
+    expect((await failureOf(unconnected(new UnheardRequest()))).isUnsent).toBe(false);
+    expect((await failureOf(unreadable)).isUnsent).toBe(false);
+  });
+
   it("a fetch that reports nothing (another one in its place) proves nothing", async () => {
-    expect((await failureOf(refused)).isUnsent).toBe(false);
+    const silent = () => Promise.reject(new TypeError("fetch failed"));
+    expect((await failureOf(silent)).isUnsent).toBe(false);
+  });
+});
+
+describe("#1843: a Node whose fetch lacks a channel", () => {
+  afterEach(() => {
+    vi.doUnmock("node:diagnostics_channel");
+    vi.resetModules();
+  });
+
+  /** Whether a refused connection counts as unsent while `missing` says nothing; the fetch was used before. */
+  async function refusedWithout(missing: string | undefined): Promise<boolean> {
+    vi.resetModules();
+    vi.doMock("node:diagnostics_channel", () => ({
+      subscribe: (name: string, listener: ChannelListener) => {
+        if (name !== missing) subscribe(name, listener);
+      },
+    }));
+    const { tracedFetch: traced } = await import("../../src/mesh/request-trace.js");
+    const url = await answering();
+    const used = await traced(
+      () => fetch(url),
+      () => undefined,
+    );
+    await used.text();
+    let isUnsent = false;
+    const dead = `http://${await deadAddress()}/`;
+    await expect(
+      traced(post(dead), () => {
+        isUnsent = true;
+      }),
+    ).rejects.toThrow("fetch failed");
+    return isUnsent;
+  }
+
+  it("with every channel a refused connection is unsent", async () => {
+    expect(await refusedWithout(undefined)).toBe(true);
+  });
+
+  it.each([
+    "undici:request:create",
+    "undici:client:sendHeaders",
+    "undici:request:bodySent",
+    "undici:client:connectError",
+    "undici:request:error",
+  ])("without %s nothing is proved: unknown", async (missing) => {
+    expect(await refusedWithout(missing)).toBe(false);
   });
 });
 
