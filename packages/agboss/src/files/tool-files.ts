@@ -191,7 +191,9 @@ export async function withFiles<TCall extends FilableCall>(
   task: ToolTask,
   guarded: TCall,
 ): Promise<TCall & Omit<TaskFiles, "refused">> {
-  const { refused, ...read } = await taskFilesOf(deps, tool, task, guarded.output);
+  const { refused, ...read } = await billedOnFailure(guarded.closed.usage, () =>
+    taskFilesOf(deps, tool, task, guarded.output),
+  );
   const usage = deps.budgets.tally([...guarded.closed.usage, ...read.usage]);
   // a refused call's files never reach the model: it reads the refusal as the tool's result (#899 §5, §8)
   const closed =

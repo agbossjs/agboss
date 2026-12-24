@@ -120,17 +120,18 @@ export async function guardedAnswer(
     set === undefined
       ? { text: result.reply, usage: [] }
       : await maskedModelText(set, result.reply, pii.tokens);
-  const viewed = await answerFilesViewed(name, result, {
-    ...files,
-    mask: fileMaskOf(set, pii.tokens),
-  });
+  const mask = fileMaskOf(set, pii.tokens);
+  const viewed = await billedOnFailure(masked.usage, () =>
+    answerFilesViewed(name, result, { ...files, mask }),
+  );
+  const spent = [...masked.usage, ...viewed.usage];
   const checked = {
     text: masked.text,
     component: bareRecordOf(name, ComponentKind.Agent),
     side: GuardrailSide.Output,
     files: viewed.files,
   };
-  const passed = await billedOnFailure(viewed.usage, () =>
+  const passed = await billedOnFailure(spent, () =>
     runGuardrails(guardrails, checked, deps.observer),
   ).catch((error: unknown) => {
     // an output guardrail blocked the answer: the visit's records go with its failure (#395 S6)
@@ -143,7 +144,7 @@ export async function guardedAnswer(
     throw error;
   });
   return {
-    usage: [...masked.usage, ...viewed.usage, ...passed.usage],
+    usage: [...spent, ...passed.usage],
     decisions: passed.decisions,
     ...(masked.text === result.reply ? {} : { text: masked.text }),
   };

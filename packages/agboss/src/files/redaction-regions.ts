@@ -43,11 +43,19 @@ export interface Region {
 const isFraction = (value: unknown, min: number, max: number, isMinOpen: boolean): boolean =>
   typeof value === "number" && (isMinOpen ? value > min : value >= min) && value <= max;
 
-/** The JSON of the model's answer: bare, or inside a code fence; `undefined` when it is none. */
-function jsonOf(text: string): unknown {
-  const fenced = /```(?:json)?\s*([\s\S]*?)```/u.exec(text)?.[1];
+/**
+ * The `regions` of the model's answer: the whole answer is one object with that one key, bare or in one code
+ * fence; `undefined` when it is anything else. An empty list says that nothing is left to hide, so nothing
+ * may stand beside it: a refusal in prose, a second list, another key, the same key twice (what follows the
+ * key is parsed by itself, where a second key is no JSON).
+ */
+function regionsValueOf(text: string): unknown {
+  const answer = text.trim();
+  const fenced = /^```(?:json)?([\s\S]*)```$/u.exec(answer)?.[1];
+  const value = /^\{\s*"regions"\s*:([\s\S]*)\}$/u.exec((fenced ?? answer).trim())?.[1];
+  if (value === undefined) return undefined;
   try {
-    return JSON.parse((fenced ?? text).trim());
+    return JSON.parse(value.trim());
   } catch {
     // none: never the parser's message, it quotes the model's text
   }
@@ -76,9 +84,9 @@ export function regionsOf(
   maxRegions: number = MAX_REGIONS,
   onUnknown?: (count: number) => void,
 ): readonly Region[] {
-  const answer = jsonOf(text);
-  const list = isRecord(answer) ? answer.regions : undefined;
-  if (!Array.isArray(list)) throw new RegionsAnswerError("the answer has no regions list");
+  const list = regionsValueOf(text);
+  if (!Array.isArray(list))
+    throw new RegionsAnswerError("the answer is not one regions list and nothing else");
   if (list.length > maxRegions)
     throw new RegionsAnswerError(
       `the answer has ${String(list.length)} regions, more than the ${String(maxRegions)} taken`,

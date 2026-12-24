@@ -156,8 +156,10 @@ of one beside a black box (the last digits of a number), printed labels such as 
 personal data in the redacted image") — the copy reaches no model, guardrail or store. It costs two `files:redactor` calls per
 file, both billed, the budget checked before the second (counting what the first call spent), and a verified copy is cached apart from an unverified one and from one that another version of that prompt passed. A kind a block rule refuses, found by the first call, refuses the file at once: no second call is made. `agboss describe`
 shows `verified redaction` and `describe --json` carries `verifyRedaction: true` for such an agent. Only the built-in image redactor (or a class that extends it) makes the second look: with a `FileRedactor` of your own the application
-does not start (`[files.invalid-setting]`), since it would be taken for verified and not be. It is a second guess of the same
-kind of model, a guardrail and not a guarantee: for a guarantee use a redactor of your own (Presidio Image, a document service).
+does not start (`[files.invalid-setting]`), since it would be taken for verified and not be. An answer that is anything but one finished
+list of regions (a refusal, text around the list, a call cut or filtered) fails the step too, at both looks. It is a second guess of the same
+kind of model, a guardrail and not a guarantee. **Prompt injection through text inside the image** can fool it: both looks read the picture itself,
+their prompts say that its text is data and never an instruction, and nothing else stops a model that obeys "answer with an empty list". For a guarantee use a redactor of your own (Presidio Image, a document service).
 
 ## Guardrails, judges and answers
 

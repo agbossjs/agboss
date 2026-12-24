@@ -31,6 +31,19 @@ export function finishReasonOf(message: AIMessage): FinishReason | undefined {
   return KNOWN.get(reported) ?? ALIASES[reported];
 }
 
+/**
+ * How a call ended when it is not known to have finished its answer: the contract's reason, or "unknown" for
+ * one the contract does not name; `undefined` for a finished answer and for a message that gives no reason.
+ */
+export function unfinishedReasonOf(message: AIMessage): FinishReason | "unknown" | undefined {
+  const { finish_reason: reported } = message.response_metadata as {
+    readonly finish_reason?: unknown;
+  };
+  if (reported === undefined || reported === null) return undefined;
+  const reason = finishReasonOf(message) ?? "unknown";
+  return reason === FinishReason.Stop ? undefined : reason;
+}
+
 /** Whether the answer was cut at the call's `max_tokens` (`finish_reason: "length"`). */
 export const isCutAtLimit = (message: AIMessage): boolean =>
   finishReasonOf(message) === FinishReason.Length;

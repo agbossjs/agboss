@@ -7607,6 +7607,7 @@ export interface ModelFilesOptions {
     readonly maxFileSize?: Bytes;
     readonly maxTotalFileSize?: Bytes;
     readonly sources?: readonly FileSource[];
+    readonly verifyRedaction?: boolean;
     readonly views?: readonly FileView[];
 }
 
@@ -9938,6 +9939,7 @@ export interface ResolvedModelFiles {
     transcriptionMaxTokens?: number | undefined;
     // (undocumented)
     transcriptionModel: string;
+    verifyRedaction: boolean;
     // (undocumented)
     views: FileView[];
 }

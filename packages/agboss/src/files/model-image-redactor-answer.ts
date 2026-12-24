@@ -1,7 +1,9 @@
 import { StepError } from "../core/error-families/step-errors.js";
-import { recordUsage, type UsageRecord } from "../finops/usage.js";
+import { answeredUsageOf } from "../finops/charged-call.js";
+import type { UsageRecord } from "../finops/usage.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { ModelBinding } from "../llm/registry.js";
+import { unfinishedReasonOf } from "../models/finish-reason.js";
 import { regionsOf, RegionsAnswerError, type Region } from "./redaction-regions.js";
 
 /** The log code of a region the model named with a target it was not asked for (#1301). */
@@ -14,22 +16,33 @@ const unusable = (agent: string, said: string) =>
     reason: `the redaction model's answer is not usable: ${said}`,
   });
 
-/** What the answered call spent, whatever its answer says; a spend that cannot be told fails the redaction. */
-export function answeredSpend(
-  response: Awaited<ReturnType<ModelBinding["model"]["invoke"]>>,
+/** The redaction model's answer to one look. */
+type Answer = Awaited<ReturnType<ModelBinding["model"]["invoke"]>>;
+
+/**
+ * Counts what the answered call spent, whatever its answer says; a spend that cannot be priced is counted by
+ * its tokens and fails the redaction.
+ */
+export function countAnswered(
+  response: Answer,
   agent: string,
-  binding: ModelBinding,
-): UsageRecord {
+  spec: Parameters<typeof answeredUsageOf>[0],
+): void {
+  let usage: UsageRecord;
   try {
-    return recordUsage("files:redactor", binding.settings, response);
+    usage = answeredUsageOf(spec, response);
   } catch {
     throw unusable(agent, "unreadable");
   }
+  spec.sink([usage]);
 }
 
-/** The regions of the model's answer, strictly checked. Its spend is counted before it is read here. */
+/**
+ * The regions of the model's answer, strictly checked, of a call the model finished: a filtered or cut answer
+ * is none, though its list may be read. Its spend is counted before it is read here.
+ */
 export function answeredRegions(
-  answer: string,
+  answer: Answer,
   of: {
     readonly agent: string;
     readonly known: ReadonlySet<string>;
@@ -38,8 +51,10 @@ export function answeredRegions(
   },
 ): readonly Region[] {
   const { agent, known, maxRegions, log } = of;
+  const unfinished = unfinishedReasonOf(answer);
+  if (unfinished !== undefined) throw unusable(agent, `the answer was not finished: ${unfinished}`);
   try {
-    return regionsOf(answer, known, maxRegions, (count) => {
+    return regionsOf(answer.text, known, maxRegions, (count) => {
       // painted all the same; the model's own words are never in the line
       log.warn(
         UNKNOWN_TARGET_CODE,

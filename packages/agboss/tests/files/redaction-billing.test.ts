@@ -196,6 +196,27 @@ describe("an input's files: calls made = calls billed", () => {
   });
 
   testWith(verified.Application)(
+    "the same picture twice, and another one: 4 made, 4 billed, every file shown",
+    async ({ app, mockModel }) => {
+      const redactor = mockModel(FileRedactor).thenReturn(card(), none(), card(), none());
+      const agent = mockModel(verified.Agent).thenReturn(replyWith("ok"));
+      const same = await picture(1);
+
+      const result = await execute(app, verified.Start, {
+        document: same,
+        pages: [same, await picture(2)],
+      });
+
+      expect(redactor.requests).toHaveLength(4);
+      expect(billed(result)).toBeCloseTo(4);
+      expect(ledgered()).toBe(4);
+      const shown = JSON.stringify(agent.requests[0]);
+      for (const place of ["file 1 of 3", "file 2 of 3", "file 3 of 3"])
+        expect(shown).toContain(place);
+    },
+  );
+
+  testWith(verified.Application)(
     "the second look finds a region, or its answer is unusable: 2 made, 2 billed",
     async ({ app, mockModel }) => {
       const redactor = mockModel(FileRedactor);

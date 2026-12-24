@@ -3,7 +3,8 @@ import { currentFrame } from "../flow/context/frame.js";
 import { ChunkCounter, withChunkCounter } from "../graph/agent-loop/chunk-counter.js";
 import type { ResolvedModelSettings } from "../config/types.js";
 import { earlierUsageRecordsOf, partialUsageRecordsOf } from "./partial-usage.js";
-import type { UsageRecord } from "./usage.js";
+import { ConfigError } from "../core/error-families/config-errors.js";
+import { recordUsage, unpricedUsageOf, type UsageRecord } from "./usage.js";
 
 /**
  * A model call of a component that is not the agent loop — a judge, a router, an arbiter, a guardrail,
@@ -94,6 +95,22 @@ export async function chargedCall<T extends { readonly response_metadata?: unkno
       answerChars: counter.chars,
     });
     if (spent.length > 0) spec.sink(spent);
+    throw error;
+  }
+}
+
+/**
+ * The record of an answered call. One its accounting cannot price was paid for all the same: its tokens go to
+ * the sink, unpriced, before the `ConfigError.ModelCost` rises as it did (#899).
+ */
+export function answeredUsageOf(
+  { caller, settings, sink }: Omit<ChargedSpec, "sent">,
+  response: Parameters<typeof recordUsage>[2],
+): UsageRecord {
+  try {
+    return recordUsage(caller, settings, response);
+  } catch (error) {
+    if (error instanceof ConfigError.ModelCost) sink([unpricedUsageOf(caller, settings, response)]);
     throw error;
   }
 }

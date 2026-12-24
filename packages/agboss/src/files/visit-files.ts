@@ -163,7 +163,9 @@ async function gatherViews(
   for (const view of settings.views) {
     const heading = headingOf(place, content, view);
     const known = { ...batch.mask?.known, ...gathered.tokens };
-    const shown = await viewOf(batch, content, view, heading, known);
+    // what an earlier file of this batch made is read as the execution's cache is: the same file is paid for once
+    const cache = { ...batch.cache, ...gathered.transcripts };
+    const shown = await viewOf({ ...batch, cache }, content, view, heading, known);
     gathered.bytes += shown.pieces.reduce((sum, piece) => sum + sizeOfPiece(piece), 0);
     if (gathered.bytes > settings.maxTotalFileSize)
       throw new StepError.ModelFileLimit({

@@ -10,7 +10,7 @@ import type { RedactedCopy, RedactionSite, RedactOptions } from "./file-redactor
 import { boxOf, MAX_REGIONS, type Region } from "./redaction-regions.js";
 import {
   answeredRegions,
-  answeredSpend,
+  countAnswered,
   UNKNOWN_TARGET_CODE,
 } from "./model-image-redactor-answer.js";
 import { REDACTOR_SYSTEM, REDACTOR_VERIFY_SYSTEM } from "./redactor-prompts.js";
@@ -124,6 +124,11 @@ async function regionsAsked(
   const kinds = options.targets.map((target) => target.id);
   const known = new Set<string>([...kinds, ...(options.values.length > 0 ? ["value"] : [])]);
   const mediaType = MEDIA_TYPES[image.format];
+  const charge = {
+    caller: "files:redactor",
+    settings: binding.settings,
+    sink: site.tallySpend,
+  };
   let response;
   try {
     const messages = [
@@ -135,13 +140,7 @@ async function regionsAsked(
         ),
       }),
     ];
-    const spec = {
-      caller: "files:redactor",
-      settings: binding.settings,
-      sent: messages,
-      sink: site.tallySpend,
-    };
-    response = await chargedCall(spec, (callbacks) =>
+    response = await chargedCall({ ...charge, sent: messages }, (callbacks) =>
       binding.model.invoke(messages, { signal: options.signal, callbacks }),
     );
   } catch (cause) {
@@ -151,8 +150,8 @@ async function regionsAsked(
       cause,
     });
   }
-  site.tallySpend([answeredSpend(response, agent, binding)]);
-  return answeredRegions(response.text, { agent, known, maxRegions, log });
+  countAnswered(response, agent, charge);
+  return answeredRegions(response, { agent, known, maxRegions, log });
 }
 
 /**
