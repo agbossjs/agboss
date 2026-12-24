@@ -7,18 +7,18 @@ import { SWEEP_EVERY } from "../../infrastructure/recovery.js";
 import { seconds } from "../../units/index.js";
 import type { QueuedRootEnd, RunQueuedRoot } from "../run-queued-root.js";
 import { claimRoomOf, type StepCapacity } from "../step-slots.js";
-import { ChildQueueWatch } from "./child-queue-watch.js";
 import { LookPacing } from "./look-pacing.js";
 import { RootHoldBack, type HoldBackParts } from "./root-hold-back.js";
 import { QueuedLeftovers, type LeftoverParts } from "./root-leftovers.js";
 import { skipsLogged } from "./root-skips.js";
+import { RootQueueWatch } from "./root-queue-watch.js";
 import { requeuedStuckRoots, type StuckRootParts } from "./root-stuck.js";
 
 /**
  * The root claims of one application instance (#1614, ADR-0045): it claims queued roots (`depth = 1`) while it has a free step
  * slot (#332), and only while no child (`depth >= 2`) waits in the child queue — the children of the trees already running
  * come first, so a parent waiting on an `AnyWorker` child never deadlocks behind a queued root. It looks at once when a root
- * is queued in this process or the store's watch wakes it, and at every sweep (`SWEEP_EVERY`), which claims whatever a lost
+ * is queued in this process (#1865) or the store's watch wakes it, and at every sweep (`SWEEP_EVERY`), which claims whatever a lost
  * wake-up left queued and puts back a `Running` row whose worker died before it began the root. A claimed root runs under
  * its tree's 30 s lease (`run-queued-root.ts`); a crash leaves the row `Running` and the tree's record where the recovery
  * sweep continues it.
@@ -57,7 +57,7 @@ class Workers implements RootWorkers {
   readonly #stopped = new AbortController();
   /** The claimed roots at work here, by tree key: each one's row and its run. */
   readonly #running = new Map<string, QueuedRootExecution & { readonly done: Promise<void> }>();
-  readonly #watch: ChildQueueWatch;
+  readonly #watch: RootQueueWatch;
   readonly #pacing: LookPacing;
   readonly #heldBack: RootHoldBack;
   readonly #warned = new Set<string>();
@@ -69,7 +69,7 @@ class Workers implements RootWorkers {
   constructor(private readonly parts: RootWorkerParts) {
     this.#pacing = new LookPacing(parts.clock, this.#stopped.signal);
     this.#heldBack = new RootHoldBack(parts, this.#stopped.signal, () => void this.#look());
-    this.#watch = new ChildQueueWatch(parts.queue, () => void this.#look(), parts.log, "root");
+    this.#watch = new RootQueueWatch(parts.queue, () => void this.#look(), parts.log);
     this.#loop = this.#sweep();
   }
 

@@ -1,3 +1,4 @@
+import { remoteChildSignals } from "../flow/runtime/remote/remote-child-signals.js";
 import { businessKeyConflict } from "../infrastructure/idempotency-errors.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record-status.js";
 import type { NewTurn } from "../turns/index.js";
@@ -70,6 +71,8 @@ async function replayedAnswer(
   const record = await parts.deps.turns.findByTenantIdAndRunId(row.tenantId, row.executionId);
   if (record === undefined && (row.status === Queued || row.status === Running))
     await replayedWrites(parts, row);
+  // the call that queued it may have died before it woke the workers (#1865)
+  if (row.status === Queued) remoteChildSignals.rootQueued();
   const status = Object.values(ExecutionRecordStatus).find((known) => known === record?.status);
   return answerOf(row, true, status);
 }
