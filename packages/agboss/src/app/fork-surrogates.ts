@@ -86,18 +86,22 @@ function isOpaque(value: unknown): boolean {
   return SUMMARY in value || Object.values(value).some(isOpaque);
 }
 
+/** Whether what a mask left stands for the whole value: a file without its bytes, a summary. */
+const isWhole = (kept: unknown): boolean =>
+  isRedactedFile(kept) || (isWalkable(kept) && SUMMARY in kept);
+
 /** The paths under `path` at which `forked` holds something else than the record said, or something still hidden. */
 function maskedPaths(path: string, kept: unknown, forked: unknown): readonly string[] {
   if (Array.isArray(kept) && Array.isArray(forked))
     return kept.flatMap((item: unknown, at) =>
       maskedPaths(`${path}[${String(at)}]`, item, forked[at]),
     );
-  const isWhole = isRedactedFile(kept) || (isWalkable(kept) && SUMMARY in kept);
-  if (!isWhole && isWalkable(kept) && isWalkable(forked))
+  if (isWhole(kept)) return [path];
+  if (isWalkable(kept) && isWalkable(forked))
     return Object.entries(kept).flatMap(([field, item]) =>
       maskedPaths(`${path}.${field}`, item, forked[field]),
     );
-  return isWhole || isOpaque(forked) || !isDeepStrictEqual(kept, forked) ? [path] : [];
+  return isOpaque(forked) || !isDeepStrictEqual(kept, forked) ? [path] : [];
 }
 
 /** What of a rebuilt state is not the source's own value. */
