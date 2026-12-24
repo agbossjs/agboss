@@ -12,7 +12,11 @@ import {
   undoHeld,
 } from "../../src/app/held-undo.js";
 import { damagedCall } from "../../src/app/hold-reason.js";
-import { CANCEL_REQUEST_KEY, HELD_STOP_KEY } from "../../src/app/interrupt-requests.js";
+import {
+  CANCEL_REQUEST_KEY,
+  HELD_STOP_KEY,
+  interruptCauseOf,
+} from "../../src/app/interrupt-requests.js";
 
 const TREE = { tenantId: "acme", rootExecutionId: "root-1" };
 const STATE = { tenantId: "acme", runId: "root-1", threadId: "t-1", startedVersion: "1" } as never;
@@ -74,6 +78,17 @@ describe("#1763: an undo that cannot go on", () => {
     ],
   ] as const)("a tree %s is left to its hold by a sweep: %#", async (_, marks, keys, isLeft) => {
     expect(await isLeftToItsHold(partsOf(marks, keys).parts, TREE, "t-1")).toBe(isLeft);
+  });
+
+  it("a stop asked while held that cannot be read is never taken for none: nothing says what to end the tree with", async () => {
+    const { parts } = partsOf(HOLD, CANCELLED);
+    const down = new Error("the store is down");
+    const trees = {
+      findByIdInTree: (_tree: unknown, key: string) =>
+        key === HELD_STOP_KEY ? Promise.reject(down) : Promise.resolve(CANCELLED[key as never]),
+    };
+    const read = { ...(parts as object), trees } as never;
+    await expect(interruptCauseOf(read, TREE, "t-1")).rejects.toBe(down);
   });
 
   it.each([

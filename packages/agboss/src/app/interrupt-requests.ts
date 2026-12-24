@@ -191,14 +191,15 @@ export async function stopModeOf(
 
 /**
  * The request a cancelled tree ends with: the cancel — except when a stop was asked while the framework held the tree, the
- * way out when the undo of the cancel cannot go on (#1763). A key that cannot be read is none: the undo is then tried.
+ * way out when the undo of the cancel cannot go on (#1763). A key that cannot be read rejects, and is asked again later: a
+ * stop undoes nothing, so one nobody could read must never let the undo run.
  */
 async function outrankedOf(
   parts: { readonly trees: ExecutionTreeRepository },
   tree: ExecutionTree,
   cancel: InterruptRequest,
 ): Promise<InterruptRequest> {
-  const stop = await parts.trees.findByIdInTree(tree, HELD_STOP_KEY).catch(() => undefined);
+  const stop = await parts.trees.findByIdInTree(tree, HELD_STOP_KEY);
   return stop === undefined ? cancel : requestOf(stop);
 }
 
