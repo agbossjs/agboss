@@ -6,6 +6,7 @@ import {
   whileBusy,
 } from "../infrastructure/sqlite/sqlite-lock-wait.js";
 import { BUSY_TIMEOUT } from "../infrastructure/sqlite/sqlite-open.js";
+import { areStoragesRead } from "../storage/settings.js";
 import { keyOf } from "./sqlite-fts-key.js";
 
 /** One document the write puts in its scope's index: its chunks are made when its turn comes. */
@@ -109,7 +110,8 @@ async function writeNow(
   change: ScopeChange,
 ): Promise<void> {
   signal.throwIfAborted();
-  const db = new DatabaseSync(sqlitePath);
+  // in a process that only reads, SQLite refuses the write (#1906)
+  const db = new DatabaseSync(sqlitePath, { readOnly: areStoragesRead() });
   try {
     // another process may hold the file: the lock is waited for asynchronously, never by SQLite's own
     // blocking wait (`whileBusy`: tried again with a jittered pause up to the lock deadline, then

@@ -410,6 +410,8 @@ policy's own commands, not `eval matrix`, which runs the application's actions, 
 No call of such a server creates, migrates or stamps a database (#1849): the storage is opened for reading, and one that is missing, or at a schema this build does not read, is
 refused with `db.schema-missing` or `db.schema-too-new` (exit 6); `agboss_db_status` says what it is at. A store package with `SchemaSetup.MigrateOnStart` only checks its schema there, and
 `.agboss/cli.sqlite` is not made: without one an application in memory has empty stores. A component that would make or change a table when it starts is refused with `db.schema-missing` too.
+The index of a `SqliteFtsRagSource` is not made or rebuilt either (#1906): a missing or older one counts as a knowledge base without a fingerprint. The tests that
+`agboss_test` runs are a process of their own, which opens what the project's tests open: one that retrieves from a real index builds it.
 SQLite reads a database in WAL mode with two files beside it, `-shm` and `-wal`: when no one else has the database open, a call leaves them there, owned by the server's user, until
 the next writer closes it. Run the server as the application's user, so that both may open them; one that may not write to the folder gets
 `db.deployment-unsupported`.
