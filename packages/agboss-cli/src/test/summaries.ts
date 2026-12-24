@@ -74,15 +74,19 @@ const namesIn = (summaries: readonly object[]): readonly string[] =>
     return Array.isArray(names) ? names.filter((name) => typeof name === "string") : [];
   });
 
+/** The recovery runs that verified something: one that met no Idempotency seam answers for no workflow. */
+const verifying = (chaos: readonly object[]): readonly object[] =>
+  chaos.filter((run) => field(run, "nothingToVerify") !== true);
+
 /** The workflows the suites' runs name: a run answers for those alone. */
 export const provedNamesOf = ({ fuzz, chaos }: Summaries): ProvedNames => ({
   fuzz: namesIn(fuzz),
-  chaos: namesIn(chaos),
+  chaos: namesIn(verifying(chaos)),
 });
 
 /** The workflows whose every recovery run met no Idempotency seam: neither proved nor failed. */
 export function unverifiedOf(chaos: readonly object[]): readonly string[] {
-  const verified = new Set(namesIn(chaos.filter((run) => field(run, "nothingToVerify") !== true)));
+  const verified = new Set(namesIn(verifying(chaos)));
   return [...new Set(namesIn(chaos))].filter((name) => !verified.has(name));
 }
 

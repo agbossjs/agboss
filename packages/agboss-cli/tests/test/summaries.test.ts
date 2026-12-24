@@ -76,6 +76,13 @@ describe("summaries of the fuzz and chaos suites", () => {
     ).toEqual({ fuzz: ["a-workflow", "b-workflow", "c-workflow"], chaos: [] });
   });
 
+  it("a recovery run that met no seam answers for no workflow, though its suite allows it", () => {
+    const empty = { workflows: ["pay-workflow"], seams: 0, violations: [], nothingToVerify: true };
+    const held = { workflows: ["order-workflow"], seams: 1, violations: [] };
+
+    expect(provedNamesOf({ fuzz: [], chaos: [empty, held] }).chaos).toEqual(["order-workflow"]);
+  });
+
   it("a proof asked for is missing when the summaries hold no run of it", () => {
     const run = [{ violations: [] }];
     const both = { fuzz: true, chaos: true };
