@@ -6759,7 +6759,7 @@ export enum KeyTextRule {
 }
 
 // @public
-export function keyTextRuleOf(text: string): KeyTextRule | undefined;
+export function keyTextRuleOf(text: unknown): KeyTextRule | undefined;
 
 // @public
 type KindCheck<TClass extends Class, TKind extends keyof KindLabels, TLabel extends string> = [NameOf<InstanceType<TClass>>] extends [never] ? MissingGeneratedTypes : [KindOf<InstanceType<TClass>>] extends [never] ? WrongKind<NameOf<InstanceType<TClass>>, TLabel> : [KindOf<InstanceType<TClass>>] extends [TKind] ? unknown : WrongKind<NameOf<InstanceType<TClass>>, TLabel>;
