@@ -12,6 +12,7 @@ import { ExecutionStatus, InterruptMode } from "../../src/index.js";
 import { callTool, replyWith, testWith } from "../../src/testing/index.js";
 import type { TestApp } from "../../src/testing/test-app.js";
 import { execute } from "../helpers/flow.js";
+import { logged, resetLogged } from "../helpers/log.js";
 import { holdErrorOf } from "../../src/app/hold-reason.js";
 import { sqliteFilePerTest } from "../infrastructure/sqlite/fixtures/sqlite.workflow.js";
 import {
@@ -40,6 +41,7 @@ const test = testWith(UnsealedCallApplication);
 afterEach(() => {
   paid.length = 0;
   ran.length = 0;
+  resetLogged();
   booking.during = undefined;
 });
 
@@ -183,6 +185,44 @@ describe("#1763: a payment no key opens holds the execution", () => {
       expect(await app.stop(output.threadId)).toEqual({ state: "stopped" });
       expect((await app.listHeld()).items).toEqual([]);
     });
+
+  const STORED_UNSEALED = `json_set(record, '$.request', '{"id":"42"}', '$.result', '{"id":"primary-1"}')`;
+  const heldTexts = (): readonly string[] =>
+    logged.filter((line) => line.code === "execution.held").map((line) => line.message);
+
+  for (const [what, start] of [
+    ["a step", SideStart],
+    ["an undo", UndoStart],
+  ] as const) {
+    test(`${what} that meets a call stored unsealed: the log tells to look the call up and stop, not to bring a secret or lift`, async ({
+      app,
+    }) => {
+      await execute(app, SeedStart, { text: "order 42" });
+      const database = new DatabaseSync(file.path);
+      database.prepare(`UPDATE outbound_calls SET record = ${STORED_UNSEALED}`).run();
+      database.close();
+
+      const output = await execute(app, start, { text: "order 42" });
+
+      expect(output).toMatchObject(HELD);
+      expect(heldTexts()).toEqual([
+        `execution ${output.executionId} is held by the framework (checkpoint-unreadable): no step ran and nothing was undone — it needs an outbound call that was stored unsealed, by 0.1.3 or before the application had a PII secret: no PII secret helps, and a lifted hold comes back; look up in the other system what the call did, then stop the execution (app.stop)`,
+      ]);
+    });
+
+    test(`${what} that meets a sealed call no key opens: the log tells to fix the cause and lift`, async ({
+      app,
+    }) => {
+      await keyLost(app);
+
+      const output = await execute(app, start, { text: "order 42" });
+
+      expect(output).toMatchObject(HELD);
+      expect(heldTexts()).toEqual([
+        `execution ${output.executionId} is held by the framework (checkpoint-unreadable): no step ran and nothing was undone — fix the cause, then lift the hold`,
+      ]);
+    });
+  }
 
   test("the undo of a cancelled tree at rest: nothing paid and nothing taken for undone; with the key back it is undone once", async ({
     app,
