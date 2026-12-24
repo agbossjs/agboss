@@ -89,8 +89,11 @@ function errorsIn(error: unknown): readonly object[] {
   return [...seen];
 }
 
-/** What an error has of the framework's or the engine's own: its causes are looked at by themselves, its stack repeats its text. */
+/** What of an error is not looked at with its other fields: its causes are by themselves, its stack repeats its text. */
 const NOT_ITS_DATA = new Set(["stack", "cause", "errors"]);
+
+/** The fields an error's record is made of, read as the record reads them: a class may give them by a getter. */
+const TOLD = ["name", "message", "details"] as const;
 
 /** Whether a value an error holds may be, or hold, one that `hide` hides. */
 function mayHold(value: unknown, hide: HideOwn): boolean {
@@ -101,12 +104,16 @@ function mayHold(value: unknown, hide: HideOwn): boolean {
 /** Whether `error`, a cause of it or an error it gathers holds anything `hide` hides: only then can someone quote it. */
 const mayQuote = (error: unknown, hide: HideOwn): boolean =>
   errorsIn(error).some((at) => {
-    const { name, message } = at as { readonly name?: unknown; readonly message?: unknown };
+    const told = at as Readonly<Record<string, unknown>>;
+    const { cause, errors } = told;
     const own = Object.entries(Object.getOwnPropertyDescriptors(at)).filter(
       ([key]) => !NOT_ITS_DATA.has(key),
     );
+    // an object among them is an entry of `errorsIn` itself; a text is looked at here
+    const thrown = [cause, ...(Array.isArray(errors) ? (errors as unknown[]) : [errors])];
     return (
-      [name, message].some((text) => mayHold(text, hide)) ||
+      TOLD.some((field) => mayHold(told[field], hide)) ||
+      thrown.some((each) => typeof each !== "object" && mayHold(each, hide)) ||
       own.some(([, held]) => held.get !== undefined || mayHold(held.value, hide))
     );
   });

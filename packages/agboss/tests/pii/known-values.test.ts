@@ -150,10 +150,29 @@ describe("#1763: the errors and the entries of a record", () => {
   it.each([
     ["a field of its own", { card: CARD }],
     ["an object of its own", { request: { headers: {} } }],
+    ["a cause that is a text", { cause: `refused ${CARD}` }],
+    ["a text among its errors", { errors: ["other", `refused ${CARD}`] }],
   ])("an error that holds a value in %s may be quoted by who reads it", (_, held) => {
     const thrown = Object.assign(new Error("refused"), held);
     rememberQuoted(thrown, hide);
     expect(quotedValuesHidden(thrown)(`no ${CARD}`)).toBe("no <card-number>");
+  });
+
+  it("an error whose class gives its details by a getter: they are looked at as well", () => {
+    class Refused extends Error {
+      get details(): object {
+        return { note: `refused ${CARD}` };
+      }
+    }
+    const thrown = new Refused("refused");
+    rememberQuoted(thrown, hide);
+    expect(JSON.stringify(quotedErrorRecordOf(thrown))).not.toContain(CARD);
+  });
+
+  it("a cause that is a text: hidden in the error's record", () => {
+    const thrown = new Error("refused", { cause: `card ${CARD}` });
+    rememberQuoted(thrown, hide);
+    expect(quotedErrorRecordOf(thrown).cause?.message).toBe("card <card-number>");
   });
 });
 

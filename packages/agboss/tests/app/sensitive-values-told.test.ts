@@ -7,7 +7,7 @@ import {
   InMemorySpanExporter,
   SimpleSpanProcessor,
 } from "@opentelemetry/sdk-trace-base";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   Action,
   Agent,
@@ -22,6 +22,7 @@ import {
   WorkflowFinish,
   WorkflowStart,
 } from "../../src/index.js";
+import { ExecutionTreeRepository } from "../../src/infrastructure/execution-tree.repository.js";
 import { problemOf } from "../../src/app/recover-root.js";
 import type { Class } from "../../src/components/injection.js";
 import {
@@ -151,6 +152,14 @@ const UndoneStart = startOf("undone", CardDto);
 })
 class UndoneWorkflow {}
 
+const ParentStart = startOf("parent", CardDto);
+@Workflow({
+  ...settings,
+  name: "parent-workflow",
+  flow: [onStart(ParentStart).toWorkflow(UndoneWorkflow).toFinish(finishOf("parent"))],
+})
+class ParentWorkflow {}
+
 @Agent({
   name: "clerk-agent",
   prompt: inline("Look cards up."),
@@ -191,7 +200,7 @@ class PlainWorkflow {}
   name: "told-application",
   version: "1.0.0",
   modelProvider: TestModelProvider,
-  workflows: [HandledWorkflow, UndoneWorkflow, ToolWorkflow, PlainWorkflow],
+  workflows: [HandledWorkflow, UndoneWorkflow, ParentWorkflow, ToolWorkflow, PlainWorkflow],
   providers: [RecordingLogger],
   budgets: TEST_BUDGETS,
   retention: { executionRecords: hours(24) },
@@ -230,6 +239,30 @@ const expectToldHidden = (): void => {
 };
 
 describe("#1763: a sensitive value a step was given", () => {
+  for (const [whose, start, expected] of [
+    [
+      "a child's",
+      ParentStart,
+      ["@agboss/unwinding:child", "@agboss/child-failure:child", "@agboss/unwinding"],
+    ],
+    ["a root's", UndoneStart, ["@agboss/unwinding"]],
+  ] as const)
+    test(`${whose} failure and its undo: no key of the tree's store quotes it`, async ({ app }) => {
+      await app.ready();
+      const saved = vi.spyOn(app.resolve(ExecutionTreeRepository), "saveIfAbsentInTree");
+
+      await expect(execute(app, start, { text: "pay", cardNumber: CARD }, THREAD)).rejects.toThrow(
+        "An automatic undo failed",
+      );
+
+      const kept = saved.mock.calls.map(([, key, value]) => ({ key, value }));
+      const keys = kept.map(({ key }) => key.replace(/:.*/, ":child"));
+      expect(keys).toEqual(expect.arrayContaining([...expected]));
+      expect(kept.filter(holds)).toEqual([]);
+      const mark = kept.find(({ key }) => key.startsWith("@agboss/unwinding"));
+      expect(JSON.stringify(mark)).toContain("refused <card-number>");
+    });
+
   test("a handled failure that quotes it: hidden in the record, the history, the spans and the step's log", async ({
     app,
   }) => {

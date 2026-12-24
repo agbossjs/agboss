@@ -6,7 +6,7 @@ import {
   RecordedError,
   type ErrorRecord,
 } from "../../../core/error-record.js";
-import { quotedErrorRecordOf } from "../../../pii/known-records.js";
+import { quotedErrorRecordOf, shownErrorOf, type HideOwn } from "../../../pii/known-records.js";
 import type {
   ExecutionTree,
   ExecutionTreeRepository,
@@ -95,9 +95,12 @@ export const reasonOfCause = (cause: unknown): CompensationReason =>
     ? CompensationReason.ExecutionCancelled
     : CompensationReason.ExecutionFailed;
 
-/** The mark of an undo of an execution that ends with `cause`, without the values of a child it came from (#1763). */
-export function unwindingMarkOf(cause: unknown): UnwindingMark {
-  const error = quotedErrorRecordOf(cause);
+/**
+ * The mark of an undo of an execution that ends with `cause`, without the `sensitive` values (#1763) of a child it came from,
+ * nor — through `hide` — the execution's own: the store keeps the mark, and another instance tells the error it rebuilds.
+ */
+export function unwindingMarkOf(cause: unknown, hide: HideOwn = (value) => value): UnwindingMark {
+  const error = shownErrorOf(quotedErrorRecordOf(cause), hide);
   return {
     reason: reasonOfCause(cause),
     cause: { name: error.name, message: error.message },

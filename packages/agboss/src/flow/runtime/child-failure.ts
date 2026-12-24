@@ -5,9 +5,11 @@ import type { BaseCheckpointSaver } from "../../langchain-adapter/checkpoints.js
 import type { BudgetMeter } from "../../budgets/execution-budgets.js";
 import type { RunContext } from "../../core/run-context.js";
 import type { GraphDeps } from "../../graph/deps.js";
-import { takeCarriedRecords } from "./carried-records.js";
+import { carriedRecordsOf, takeCarriedRecords } from "./carried-records.js";
 import { compensationRecordsOf, type CompensationRecord } from "../compensation.js";
 import { canHoldEntries, isChildsEntry } from "./compensation/held-entries.js";
+import { childValuesHidden, ownRecordsOf } from "./child-own.js";
+import { rememberQuoted } from "../../pii/known-records.js";
 import type { Frame } from "../context/frame.js";
 import type { ExecutionEvent } from "../observers/execution-event.js";
 import type { ChildGraph } from "./child.js";
@@ -154,6 +156,9 @@ export async function failedChild(
   const { error, last } = thrown;
   const signal = config.signal ?? new AbortController().signal;
   const failure = childFailureOf(error, ended, ownUsageOf(last, ended.identity), signal);
+  // before anything of it is stored: its undo's mark and its claimed failure are the tree's, which has none of its values
+  const own = ownRecordsOf(last, carriedRecordsOf(error));
+  rememberQuoted(error, childValuesHidden(ended, last, own));
   const undone = await undoneChild(parent, ended, failure.thrown, { last, config, error });
   const raised = undone.thrown;
   await keptForParent(parent, failure, raised);

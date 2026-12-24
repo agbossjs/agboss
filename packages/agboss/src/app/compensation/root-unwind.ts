@@ -23,10 +23,14 @@ import {
   unwindingOf,
   UNWINDING_KEY,
   withUndoneMarks,
+  type UnwindingMark,
   type UnwindMarks,
 } from "../../flow/runtime/compensation/unwinding-marks.js";
 import { COMPENSATION_TIMEOUT } from "../../flow/compensation.js";
 import { systemClock } from "../../infrastructure/clock.js";
+import { hiddenLaterOr, NOT_HIDDEN } from "../../pii/hidden-on-failure.js";
+import { ownValuesHidden, type HideOwn } from "../../pii/known-records.js";
+import { recordNamesOf } from "../../pii/sensitive-names.js";
 import type { GraphDeps } from "../../graph/deps.js";
 import { runConfig } from "../../run/paused.js";
 import type { AppDeps } from "../app-deps.js";
@@ -122,13 +126,32 @@ const marksOf = (deps: AppDeps, state: TreeState): UnwindMarks => ({
 /** Whether the tree can have anything to undo (a workflow of it declares an undo). */
 export const canUnwind = (deps: AppDeps): boolean => treeHasUndoableActions(deps);
 
+/** The mark of the root's own end: the values its checkpoint holds hidden in it; its whole text, when that cannot be read. */
+async function rootMarkOf(deps: AppDeps, state: TreeState, cause: unknown): Promise<UnwindingMark> {
+  if (recordNamesOf(deps).actions.size === 0) return unwindingMarkOf(cause);
+  const tree = { tenantId: state.tenantId, rootExecutionId: state.runId };
+  const hide = await hiddenLaterOr<HideOwn>(
+    async () => {
+      const { startInput, contexts, scope, outdatedValues, ...made } = await treeStateOf(
+        deps,
+        tree,
+      );
+      const calls = [made.actionCalls, made.a2aCalls, made.toolCalls];
+      return ownValuesHidden(deps, [startInput, contexts, scope, outdatedValues, calls]);
+    },
+    () => () => NOT_HIDDEN,
+  );
+  return unwindingMarkOf(cause, hide);
+}
+
 /** Marks the tree's undo under way (before it starts, or before its record leaves `paused`). */
 export async function markTreeUnwinding(
   deps: AppDeps,
   state: TreeState,
   cause: unknown,
 ): Promise<void> {
-  if (canUnwind(deps)) await markUnwinding(marksOf(deps, state), unwindingMarkOf(cause));
+  if (canUnwind(deps))
+    await markUnwinding(marksOf(deps, state), await rootMarkOf(deps, state, cause));
 }
 
 /**
@@ -141,7 +164,7 @@ export async function markDeferredEnd(
   state: TreeState,
   cause: unknown,
 ): Promise<void> {
-  await markUnwinding(marksOf(deps, state), unwindingMarkOf(cause));
+  await markUnwinding(marksOf(deps, state), await rootMarkOf(deps, state, cause));
 }
 
 /** The record of an undo a stop cut off: its step may still hold its side effect, as after an undo that threw. */
