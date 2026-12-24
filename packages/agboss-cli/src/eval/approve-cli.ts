@@ -6,7 +6,7 @@ import {
   type ChangeGroup,
   type ItemStatus,
 } from "@agboss/core/internal";
-import { blank, commandLineOf } from "../cli/command-line.js";
+import { signLineOf } from "./eval-command-lines.js";
 import { textOption, type CommandContext, type CommandOutcome } from "../cli/context.js";
 import { usageError } from "../cli/errors.js";
 import { itemIdsOf } from "./item-flags.js";
@@ -124,10 +124,7 @@ export async function evalApproveCommand(context: CommandContext): Promise<Comma
     context,
     found.trust,
     "eval approve",
-    commandLineOf("eval approve", [
-      ["suite", suite],
-      ["key", blank("<your hardware key>")],
-    ]),
+    signLineOf("eval approve", [["suite", suite]]),
   );
   const rename = renamePlanOf(context, found);
   const chosen = signableOf(found.statuses, only, rename?.newIds);

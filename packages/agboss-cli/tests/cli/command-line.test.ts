@@ -84,7 +84,7 @@ describe("#1626 text and JSON on a terminal", () => {
 
   it("jsonText writes ASCII escapes and parses to the same value", () => {
     const text = jsonText({ [HOSTILE]: [HOSTILE] }, 2);
-    expect(text).not.toMatch(/[\p{Cf}\u2028\u2029\u007f-\u009f\u001b]/u);
+    expect(text).not.toMatch(/[^\P{Cc}\n]|[\p{Cf}\u2028\u2029]/u);
     expect(text).toContain("\\udb40\\udc01");
     expect(text.split("\n")).toHaveLength(5);
     expect(JSON.parse(text)).toEqual({ [HOSTILE]: [HOSTILE] });

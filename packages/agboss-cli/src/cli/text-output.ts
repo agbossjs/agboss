@@ -1,3 +1,5 @@
+import { inspect } from "node:util";
+import { AGBossError, BacktraceMode } from "@agboss/core";
 import { COMMANDS } from "./commands.js";
 import { oneLine } from "./envelope.js";
 import { printable, printableLine } from "./printable.js";
@@ -22,3 +24,7 @@ export function lineTextOf(command: string, line: string): string {
 /** What stderr says of a failure: one line, whatever the message holds. */
 export const errorTextOf = (command: string, message: string): string =>
   `agboss ${printable(command)}: ${printable(oneLine(message))}\n`;
+
+/** `--debug`: a framework error as its report with every frame (#1325c), anything else as `util.inspect` shows it. */
+export const debugTextOf = (thrown: unknown): string =>
+  `${printable(thrown instanceof AGBossError ? thrown.format({ backtrace: BacktraceMode.Full }) : inspect(thrown))}\n`;
