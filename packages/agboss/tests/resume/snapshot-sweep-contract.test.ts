@@ -19,6 +19,7 @@ import {
 } from "../../src/testing/contracts/snapshot-sweep.contract.js";
 import type { BuildStore, StoredSnapshot } from "../../src/turns/index.js";
 import { sqliteErasureTarget } from "../infrastructure/contracts/erasure-world.js";
+import { storeClockOf } from "../helpers/store-clock.js";
 
 const IN_ONE_STEP = "in memory a sweep is one synchronous step";
 
@@ -40,7 +41,11 @@ const inMemory = (
             recordsOn(database),
           ),
           childQueue: new InMemoryChildExecutionQueueRepository(clock, application, database),
-          rootQueue: new InMemoryRootExecutionQueueRepository(clock, application, database),
+          rootQueue: new InMemoryRootExecutionQueueRepository(
+            storeClockOf(clock),
+            application,
+            database,
+          ),
         },
         database,
       ),

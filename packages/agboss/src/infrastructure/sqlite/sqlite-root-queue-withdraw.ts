@@ -3,15 +3,16 @@ import type {
   QueuedRootsOfThread,
 } from "../root-execution-queue.repository.js";
 import { ExecutionRecordStatus } from "../execution-record.repository.js";
+import { isKeptWithdrawn } from "../root-queue-results.js";
 import type { SqliteConnection } from "./sqlite-connection.js";
 import { rootOf } from "./sqlite-root-queue-rows.js";
 
 /** Withdrawing queued roots from `root_execution_queue` (#1614): each in one transaction with the read of the row, so a claim and a withdrawal of one row never both win. */
 
-/** A queued row removed — or, with a business key, kept `Cancelled` with no payload. */
+/** A queued row removed — or, with a business key or a schedule's slot, kept `Cancelled` with no payload. */
 function withdrawn(connection: SqliteConnection, root: QueuedRootExecution, at: number): void {
   const { database } = connection;
-  if (root.idempotencyKeyDigest === undefined) {
+  if (!isKeptWithdrawn(root)) {
     database
       .prepare("DELETE FROM root_execution_queue WHERE tenant_id = ? AND execution_id = ?")
       .run(root.tenantId, root.executionId);

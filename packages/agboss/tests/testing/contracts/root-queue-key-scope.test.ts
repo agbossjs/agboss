@@ -3,6 +3,7 @@
  * answers a row it does not hold fails the queue contract's key cases.
  */
 import { describe, expect, it } from "vitest";
+import { StoreClock, StoreTimeSource } from "../../../src/infrastructure/clock.js";
 import { VirtualClock } from "../../../src/testing/clock.js";
 import { ExecutionRecordStatus } from "../../../src/infrastructure/execution-record.repository.js";
 import { InMemoryDatabase, treeKeyOf } from "../../../src/infrastructure/in-memory-database.js";
@@ -89,10 +90,11 @@ async function failedBy(breaking: Breaking): Promise<readonly string[]> {
   const failed: string[] = [];
   for (const one of rootQueueKeyCases()) {
     const clock = new VirtualClock();
+    const storeClock = new StoreClock(StoreTimeSource.Test, clock);
     const database = new InMemoryDatabase();
     const queueOf = (instanceId: string): Queue => {
       const { application } = instanceContextOf(clock, instanceId);
-      const queue = new InMemoryRootExecutionQueueRepository(clock, application, database);
+      const queue = new InMemoryRootExecutionQueueRepository(storeClock, application, database);
       breaking(queue, database.rootQueue);
       return queue;
     };

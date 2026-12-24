@@ -1,3 +1,4 @@
+import { remoteChildSignals } from "../flow/runtime/remote/remote-child-signals.js";
 import { businessKeyConflict } from "../infrastructure/idempotency-errors.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record-status.js";
 import type { NewTurn } from "../turns/index.js";
@@ -73,6 +74,8 @@ async function replayedAnswer(
   const record = await parts.deps.turns.findByTenantIdAndRunId(row.tenantId, row.executionId);
   if (record === undefined && (row.status === Queued || row.status === Running))
     await replayedWrites(parts, row);
+  // the call that queued it may have died before it woke the workers (#1865)
+  if (row.status === Queued) remoteChildSignals.rootQueued();
   const status = Object.values(ExecutionRecordStatus).find((known) => known === record?.status);
   return answerOf(row, true, status);
 }
@@ -84,10 +87,10 @@ async function refusedAnswer(
   root: OpenedRoot,
   call: EnqueueOptions,
 ): Promise<EnqueuedExecution> {
-  // a taken schedule slot (#1615) is no replay: a root of `app.enqueue` carries no slot key, so a store that answers it is broken
-  if (outcome.kind === "slot-taken")
+  // a taken schedule slot (#1615) is no replay, nor is a save that came too late: a root of `app.enqueue` carries neither a slot key nor a deadline, so a store that answers one is broken
+  if (outcome.kind === "slot-taken" || outcome.kind === "late")
     throw new Error(
-      `unreachable: the root queue answered slot-taken to a root with no schedule slot key (${root.executionId})`,
+      `unreachable: the root queue answered ${outcome.kind} to a root of no schedule (${root.executionId})`,
     );
   if (outcome.kind === "replayed") {
     // a key replays only for the owner it was made for, and on the thread a caller names: any other asker learns no id

@@ -2013,6 +2013,7 @@ export interface ClaimedSchedule {
     // (undocumented)
     readonly claim: ScheduleClaim;
     readonly claimedAt: Date;
+    readonly claimedUntil: Date;
     // (undocumented)
     readonly record: ScheduleRecord;
 }
@@ -3347,7 +3348,11 @@ export type EnqueueRootOutcome = {
     readonly row: QueuedRootExecution;
 } | {
     readonly kind: "conflict";
-} | SlotTaken | {
+} | SlotTaken
+/** It came after its `enqueueUntil`, and no row of it is there: nothing was written. */
+| {
+    readonly kind: "late";
+} | {
     readonly kind: "erased";
 };
 
@@ -5371,6 +5376,8 @@ interface FinishHandling<TInstance, THead extends PathHead, TRemaining> {
 export interface FireToReserve extends ReservedFire {
     readonly next?: ScheduleNext | undefined;
     readonly skipped?: SkippedSlotCounts | undefined;
+    // (undocumented)
+    readonly uncounted?: UncountedSlots | undefined;
 }
 
 // @public
@@ -9959,6 +9966,7 @@ export interface QueuedRootExecution {
     readonly claimedAt?: Date | undefined;
     // (undocumented)
     readonly endedAt?: Date | undefined;
+    readonly enqueueUntil?: Date | undefined;
     readonly erased?: boolean | undefined;
     readonly executionId: string;
     // (undocumented)
@@ -10674,7 +10682,7 @@ export abstract class RootExecutionQueueRepository {
     abstract completeIfClaimed(tenantId: string, executionId: string, claimedAt: Date, status: ExecutionRecordStatus): Promise<boolean>;
     abstract countByStatus(): Promise<RootExecutionQueueCounts>;
     countDemand?(query?: DemandQuery): Promise<number>;
-    abstract deleteExpiredBefore(cutoff: Date): Promise<number>;
+    abstract deleteExpiredBefore(cutoff: Date, kept?: readonly KeptRoot[]): Promise<number>;
     abstract enqueue(root: QueuedRootExecution): Promise<EnqueueRootOutcome>;
     abstract findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedRootExecution | undefined>;
     abstract findOpenByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]>;
@@ -10974,6 +10982,7 @@ export interface ScheduleRecord extends ScheduleKey, Omit<ScheduleDefinition, "s
     readonly bufferedSlotAt?: Date | undefined;
     // (undocumented)
     readonly build?: ScheduleBuild | undefined;
+    readonly cadenceSince?: Date | undefined;
     readonly droppedSlotAt?: Date | undefined;
     readonly erasedAt?: Date | undefined;
     // (undocumented)
@@ -10999,6 +11008,8 @@ export abstract class ScheduleRepository {
     abstract declare(application: string, definitions: readonly ScheduleDefinition[], build?: ScheduleBuild, options?: ScheduleDeclareOptions): Promise<ScheduleDeclareOutcome>;
     abstract deleteFiresBefore(application: string, cutoff: Date): Promise<number>;
     abstract eraseData(target: ErasureTarget): Promise<StoreErasure>;
+    abstract findReservedRoots(): Promise<readonly ReservedRoot[]>;
+    abstract giveUpReservation(claim: ScheduleClaim): Promise<GiveUpReservationOutcome>;
     abstract holdReservation(claim: ScheduleClaim): Promise<HoldReservationOutcome>;
     abstract list(application: string): Promise<readonly ScheduleRecord[]>;
     abstract pause(key: ScheduleKey, reason?: string): Promise<PauseScheduleOutcome>;
@@ -11369,6 +11380,7 @@ type SkipOf<TInstance, THead extends PathHead> = THead extends SideHead ? SkipHa
 // @public
 export interface SlotRest {
     readonly cadence: string;
+    readonly since?: Date | undefined;
     readonly until: Date;
 }
 
@@ -11900,7 +11912,7 @@ export class SqliteRateLimitRepository extends RateLimitRepository {
 
 // @public
 export class SqliteRootExecutionQueueRepository extends RootExecutionQueueRepository {
-    constructor(connection: SqliteConnection, clock: Clock, applicationContext: ApplicationContext);
+    constructor(connection: SqliteConnection, clock: Pick<StoreClock, "now">, applicationContext: ApplicationContext);
     // (undocumented)
     claimNextQueued(eligibility?: RootClaimEligibility, codecs?: RootClaimCodecs): Promise<QueuedRootExecution | undefined>;
     // (undocumented)
@@ -11913,7 +11925,7 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     // (undocumented)
     countDemand(query?: DemandQuery): Promise<number>;
     static readonly dataMap: DataMap;
-    deleteExpiredBefore(cutoff: Date): Promise<number>;
+    deleteExpiredBefore(cutoff: Date, kept?: readonly KeptRoot[]): Promise<number>;
     // (undocumented)
     enqueue(root: QueuedRootExecution): Promise<EnqueueRootOutcome>;
     readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
@@ -11953,6 +11965,10 @@ export class SqliteScheduleRepository extends ScheduleRepository {
     // (undocumented)
     deleteFiresBefore(application: string, cutoff: Date): Promise<number>;
     eraseData(input: ErasureTarget): Promise<StoreErasure>;
+    // (undocumented)
+    findReservedRoots(): Promise<readonly ReservedRoot[]>;
+    // (undocumented)
+    giveUpReservation(claim: ScheduleClaim): Promise<GiveUpReservationOutcome>;
     // (undocumented)
     holdReservation(claim: ScheduleClaim): Promise<HoldReservationOutcome>;
     readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
@@ -15280,6 +15296,7 @@ export interface ZlibCodecOptions {
 // src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "isEnabled".
 // src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "slotAt".
 // src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "executionId".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "uncounted".
 // src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "isPaused".
 // src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "lastFiredAt".
 // src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "reserved".
@@ -15473,11 +15490,13 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "claimDue".
 // src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "reserveFire".
 // src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "commitEvaluation".
+// src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "giveUpReservation".
 // src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "holdReservation".
 // src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "pause".
 // src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "resume".
 // src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "readmitTenant".
 // src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "countDue".
+// src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "findReservedRoots".
 // src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "deleteFiresBefore".
 // src/infrastructure/tree-gone.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/infrastructure/tree-gone.ts - (ae-undocumented) Missing documentation for "executionId".

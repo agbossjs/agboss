@@ -1,3 +1,4 @@
+import { remoteChildSignals } from "../../flow/runtime/remote/remote-child-signals.js";
 import type { Clock } from "../../infrastructure/clock.js";
 import {
   ExecutionRecordStatus,
@@ -58,6 +59,22 @@ async function settledIfAbandoned(
   const ended = ENDED_AS[record.status];
   if (ended !== undefined)
     await parts.queue.completeIfClaimed(row.tenantId, row.executionId, claimedAt, ended);
+}
+
+/** A root claimed while its workers were being stopped (#1865) goes back to the queue, never begun; one that cannot is left to a sweep. */
+export async function rootGivenBack(
+  { queue, log }: Pick<StuckRootParts, "queue" | "log">,
+  row: QueuedRootExecution,
+): Promise<void> {
+  const { tenantId, executionId, claimedAt } = row;
+  if (claimedAt === undefined) return;
+  try {
+    await queue.requeueIfClaimed(tenantId, executionId, claimedAt);
+    remoteChildSignals.rootQueued();
+  } catch (error) {
+    const text = `root ${executionId}, claimed during the stop, could not be put back: ${String(error)}`;
+    log.warn("root-queue.failed", text, { executionId, tenantId });
+  }
 }
 
 /**

@@ -1,3 +1,4 @@
+import { ExecutionError } from "../core/error-families/run-errors.js";
 import type { Clock } from "../infrastructure/clock.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import type { RootExecutionQueueRepository } from "../infrastructure/root-execution-queue.repository.js";
@@ -25,7 +26,7 @@ interface NamedRoot {
   readonly executionId: string;
 }
 
-/** The durable cancel mark of a refused root; `false`, logged, when it could not be written: a worker may still run it. */
+/** The durable cancel mark of a refused root, or its tree erased; `false`, logged, when it could not be written: a worker may still run it. */
 export async function isMarkedRefused(
   parts: Omit<RefusedRootParts, "rootQueue">,
   root: NamedRoot,
@@ -40,6 +41,8 @@ export async function isMarkedRefused(
     );
     return true;
   } catch (failure) {
+    // an erased tree takes no mark and needs none: no worker runs its root
+    if (failure instanceof ExecutionError.Erased) return true;
     parts.deps.log.warn(
       "root-queue.enqueue-unmarked",
       `refused root ${executionId} could not be marked cancelled, a worker may run it: ${String(failure)}`,

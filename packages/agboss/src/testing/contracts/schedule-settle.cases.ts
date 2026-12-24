@@ -1,9 +1,11 @@
 import { expect } from "vitest";
 import type { ScheduleRepository } from "../../infrastructure/schedule.repository.js";
+import { definedOf } from "../../infrastructure/clock.js";
 import type { ContractCase } from "./define.js";
 import {
   APPLICATION,
   at,
+  claimOf,
   claimedNames,
   claimedNow,
   clockTo,
@@ -14,6 +16,7 @@ import {
   goingOn,
   KEY,
   LATER_FIRE,
+  OTHER_APPLICATION,
   recordIn,
   RESERVED,
   reservedIn,
@@ -104,6 +107,34 @@ const SETTLE_CASES: readonly ContractCase<ScheduleRepository>[] = [
 
       await first.resume(KEY, { catchesUp: false });
       expect((await claimedNow(first)).record.reserved).toEqual(RESERVED);
+    },
+  },
+  {
+    name: "the reserved roots are those of every application, held and moved ones too, each under the tenant it was reserved for",
+    run: async ({ first, second }) => {
+      expect(await first.findReservedRoots()).toEqual([]);
+      await reservedIn(first);
+      await first.declare(OTHER_APPLICATION, [definitionOf({ tenantId: "t-3" })]);
+      const [other] = await first.claimDue(OTHER_APPLICATION, claimOf());
+      await first.reserveFire(definedOf(other, "it is due").claim, LATER_FIRE);
+      const both = [
+        { tenantId: "t-1", executionId: "e-1" },
+        { tenantId: "t-3", executionId: "e-2" },
+      ];
+      const reserved = async () =>
+        [...(await second.findReservedRoots())].sort((a, b) =>
+          a.executionId.localeCompare(b.executionId),
+        );
+      expect(await reserved()).toEqual(both);
+
+      await first.pause(KEY);
+      await first.holdReservation((await claimedNow(first)).claim);
+      expect(await reserved()).toEqual(both);
+      await declared(first, OTHER);
+      expect(await reserved()).toEqual(both);
+
+      await first.commitEvaluation((await claimedNow(first)).claim, { ...OVER, fired: FIRED });
+      expect(await reserved()).toEqual(both.slice(1));
     },
   },
   {

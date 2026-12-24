@@ -71,7 +71,7 @@ export const inMemoryProbeTarget = (): ErasureContractTarget => ({
         a2aDirectMessages: new InMemoryA2ADirectMessageRepository(database),
         executionHistory: new InMemoryExecutionHistoryRepository(database),
         childQueue: new InMemoryChildExecutionQueueRepository(clock, application, database),
-        rootQueue: new InMemoryRootExecutionQueueRepository(clock, application, database),
+        rootQueue: new InMemoryRootExecutionQueueRepository(storeClock, application, database),
         executionStreams: new InMemoryExecutionStreamRepository(database),
         fencedEffects: new InMemoryFencedEffectRepository(storeClock, database, leases),
         outboundCalls: new InMemoryOutboundCallRepository(storeClock, database, leases),

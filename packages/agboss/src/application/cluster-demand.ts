@@ -17,10 +17,7 @@ export type DemandStores = Pick<
   | "clock"
   | "businessClock"
 > & {
-  /**
-   * How many schedules have a slot due (#1615): the seam its `ScheduleRepository` fills. None: the application has no
-   * schedules, and none can be due.
-   */
+  /** How many schedules wait for a worker (#1615), filled by `withSchedules`. None: no schedule is asked for. */
   readonly dueSchedules?: ((now: Date) => Promise<number>) | undefined;
 };
 
@@ -55,6 +52,18 @@ async function deadInCluster(
     ({ tenantId, rootExecutionId }) => !live.has(`${tenantId}\u0000${rootExecutionId}`),
   ).length;
 }
+
+/**
+ * `stores` with the count of the schedules of `application` (#1615): every one that waits, whichever build declared it. The next
+ * worker settles them all, those included that no build declares any more.
+ */
+export const withSchedules = (
+  stores: DemandStores & Pick<Infrastructure, "schedules">,
+  application: string | undefined,
+): DemandStores =>
+  application === undefined
+    ? stores
+    : { ...stores, dueSchedules: () => stores.schedules.countDue(application) };
 
 /** An erasure and a schedule are any build's: the pool of one build is not woken for them. */
 async function sharedDemandOf(
@@ -148,12 +157,12 @@ export const applicationUnclaimableOf =
 /** The read the gauges make: the demand of the application's own workflows on the pool of the instance's own build. */
 export const applicationDemandOf =
   (
-    stores: DemandStores,
+    stores: DemandStores & Pick<Infrastructure, "schedules">,
     assembled:
       { readonly workflows: readonly { readonly config: { readonly name: string } }[] } | undefined,
   ) =>
   (): Promise<ClusterWakeDemand> =>
-    clusterDemandOf(stores, {
+    clusterDemandOf(withSchedules(stores, ownBuilds.get(stores)?.application), {
       workflows: assembled?.workflows.map((workflow) => workflow.config.name),
       primaryBuildId: ownBuilds.get(stores)?.sources.buildId,
     });
