@@ -26,7 +26,7 @@ export function openSlotOf(record: ScheduleRecord, now: Date): OpenSlots | undef
   const slotAt = record.nextSlotAt ?? record.search?.slotAt;
   if (slotAt === undefined || slotAt > now) return undefined;
   // a slot of the cadence before, which waits for its calendar: this cadence's come after the change
-  const since = cadenceSince !== undefined && slotAt <= cadenceSince ? cadenceSince : undefined;
+  const since = cadenceSince !== undefined && slotAt < cadenceSince ? cadenceSince : undefined;
   return uncovered({ slotAt, rest: { until: now, cadence, since } }, record);
 }
 

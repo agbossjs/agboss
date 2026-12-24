@@ -113,7 +113,10 @@ A schedule that moves to another tenant forgets the run of the former one.
 After an outage at most one of the missed slots fires, however long it was: the latest one, if it is no older than
 `misfireGrace` (`FireLatestWithinGrace`), or whatever its age (`CatchUpOne`). The others are counted, not looked at one by one.
 
-No slot that starts nothing is passed over in silence. The log line `schedule.slots-skipped` counts them by reason: too late,
+With `NextWorkingInstant`, slots that would all run at the same opening are one run, that of the latest of them; the log does
+not count the others as skipped.
+
+Any other slot that starts nothing is told. The log line `schedule.slots-skipped` counts them by reason: too late,
 the previous run not over, outside working time, during a pause, dropped by a deployment, erased. It is a warning when slots
 were too late, else information. An instance that dies in the moment between the write and the line loses the line alone.
 
