@@ -48,7 +48,7 @@ const header = (version: string, frontmatter: string = FRONTMATTER): string =>
 // each test runs tsc over the written snippets: the whole skill takes 19-25 s alone, and ran past 120 s (147 s for
 // the file) in a full gate with other gates beside it (#1225): the bound says "not hung"
 describe("#305: the project skills in check:docs", { timeout: 300_000 }, () => {
-  it("AC1: the shipped SKILL.md and its 13 references pass — header, codes, matrix coverage", async () => {
+  it("AC1: the shipped SKILL.md and its 14 references pass — header, codes, matrix coverage", async () => {
     const references = readdirSync(join(SKILLS, "references")).sort();
     const files = Object.fromEntries([
       ["SKILL.md", readFileSync(join(SKILLS, "SKILL.md"), "utf8")],
@@ -60,13 +60,13 @@ describe("#305: the project skills in check:docs", { timeout: 300_000 }, () => {
 
     const result = await checkSkills(files);
 
-    expect(references).toHaveLength(13);
+    expect(references).toHaveLength(14);
     // stderr may carry Node's warnings (SQLite in a compiled snippet), never a problem
     expect(result.stderr).not.toContain("Docs out of date");
     expect(result.status).toBe(0);
   });
 
-  it("AC1: the matrix coverage names a list for SKILL.md and each of the 13 references", () => {
+  it("AC1: the matrix coverage names a list for SKILL.md and each of the 14 references", () => {
     const shipped = [
       "SKILL.md",
       ...readdirSync(join(SKILLS, "references")).map((name) => `references/${name}`),
