@@ -24,6 +24,8 @@ export interface ProbedTree {
    * that thread (by its `Thread` key, whatever its tree) is then data the fence is the only way to.
    */
   readonly threadId?: string | undefined;
+  /** The root's id was closed as unused (`closeUnusedExecutionId`): nothing ever ran under it, so no application is asked whether the tree was its own. */
+  readonly isUnused?: boolean | undefined;
 }
 
 /**

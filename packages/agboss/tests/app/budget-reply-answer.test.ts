@@ -206,6 +206,7 @@ describe("#1366: what the reading is given", () => {
         validate,
         callbacks: ["cb"],
         frame: { frame: true },
+        report: expect.any(Function) as unknown,
         pii: { pii: true },
       }),
     );

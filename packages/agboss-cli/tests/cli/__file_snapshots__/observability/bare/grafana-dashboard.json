@@ -731,6 +731,134 @@
         "x": 0,
         "y": 92
       }
+    },
+    {
+      "id": 26,
+      "type": "timeseries",
+      "title": "agboss.cluster.roots.unclaimable",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom-1"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "max by (state) (agboss_cluster_roots_unclaimable)",
+          "legendFormat": "{{state}}",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom-1"
+          }
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 92
+      }
+    },
+    {
+      "id": 27,
+      "type": "timeseries",
+      "title": "agboss.cluster.roots.unleased",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom-1"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "max (agboss_cluster_roots_unleased)",
+          "legendFormat": "agboss.cluster.roots.unleased",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom-1"
+          }
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 100
+      }
+    },
+    {
+      "id": 28,
+      "type": "timeseries",
+      "title": "agboss.cluster.wake_demand",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom-1"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "max by (queue, tier) (agboss_cluster_wake_demand)",
+          "legendFormat": "{{queue}} {{tier}}",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom-1"
+          }
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 100
+      }
+    },
+    {
+      "id": 29,
+      "type": "timeseries",
+      "title": "agboss.cluster.work.refused",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom-1"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "max by (kind, reason) (agboss_cluster_work_refused)",
+          "legendFormat": "{{kind}} {{reason}}",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom-1"
+          }
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 108
+      }
     }
   ]
 }

@@ -8,6 +8,7 @@ import type { Class } from "../../components/injection.js";
 import type { OnDestroy } from "../../components/container/lifecycle.js";
 import { classifiedDatabase } from "./sqlite-outcome.js";
 import { ensureBaselineSchema } from "./sqlite-baseline-schema.js";
+import { scrubAtOpen } from "./sqlite-scrub.js";
 import { checkedSchemaVersion } from "./sqlite-schema-version.js";
 import { BUSY_TIMEOUT, openSqliteDatabase } from "./sqlite-open.js";
 export { BUSY_TIMEOUT, openSqliteDatabase } from "./sqlite-open.js";
@@ -17,14 +18,16 @@ import { guardedDatabase } from "./sqlite-guard.js";
 import { heldTransaction, SQLITE_HOLD_CAP } from "./sqlite-hold.js";
 import { assertLockWaitBudget, isBusy, startupLockTimeout, whileBusy } from "./sqlite-lock-wait.js";
 import { EXECUTION_LEASE } from "../../app/lease-fence.js";
+import { StoreClock } from "../clock.js";
 export { SQLITE_HOLD_CAP } from "./sqlite-hold.js";
 import { gatedSqliteImplementation, type SqliteGateOptions } from "./sqlite-gate.js";
-import { ambientHoldScope, mutexOfSqliteFile, type SqliteMutex } from "./sqlite-mutex.js";
+import { mutexOfSqliteFile, type SqliteMutex } from "./sqlite-mutex.js";
 import { SqliteTransactionScope, type SqliteTransactionHandle } from "./sqlite-transaction.js";
 import { ServedGroups } from "./sqlite-served.js";
 import { IdempotencyError } from "../../core/error-families/effect-errors.js";
-import { runOnceNameOf } from "../../app/idempotency-scope.js";
 import type { Milliseconds } from "../../units/index.js";
+import { outsideTransaction } from "./sqlite-required-transaction.js";
+export { requireSqliteTransaction } from "./sqlite-required-transaction.js";
 
 export { SQLITE_SCHEMA_VERSION } from "./sqlite-schema-version.js";
 
@@ -57,7 +60,7 @@ const ColumnRow = z.looseObject({ name: z.string() });
  * ApplicationContext]`, #847: a `Clock` does not pass for its `StoreClock`). Its file is the
  * `path` of the application's `@DatabaseStorage({ driver: SqliteDriver({ path }) })`, and nothing else.
  */
-@Injectable({ deps: [DATABASE_SETTINGS] })
+@Injectable({ deps: [DATABASE_SETTINGS, StoreClock] })
 export class SqliteConnection implements OnDestroy {
   /** The file (`SqliteDriver`'s `path`); `:memory:` keeps the database in this connection only. */
   readonly path: string;
@@ -67,7 +70,8 @@ export class SqliteConnection implements OnDestroy {
   readonly #attempt: CleanAttempt;
   readonly #served = new ServedGroups(this);
 
-  constructor(settings?: ResolvedSettings) {
+  /** @param storeClock the time a lease of an older build is live by, when the open migrates its file (ADR-0044). */
+  constructor(settings?: ResolvedSettings, storeClock: Pick<StoreClock, "now"> = new StoreClock()) {
     if (settings === undefined)
       throw new ConfigError.Option({
         message:
@@ -85,11 +89,12 @@ export class SqliteConnection implements OnDestroy {
     assertLockWaitBudget({ lease: EXECUTION_LEASE, holdCap: SQLITE_HOLD_CAP });
     this.path = parsed.data.sqlitePath;
     const database = openSqliteDatabase(this.path);
-    checkedSchemaVersion(database);
+    checkedSchemaVersion(database, { now: storeClock.now() });
     try {
       ensureBaselineSchema(database);
       // the open above may wait for the file (synchronous startup); from here on no wait blocks the loop
       database.exec("PRAGMA busy_timeout = 0");
+      scrubAtOpen(database);
     } catch (error) {
       database.close();
       throw error;
@@ -170,13 +175,7 @@ export class SqliteConnection implements OnDestroy {
     const hold = this.#mutex.isInside ? this.#mutex.active : undefined;
     const scope = hold?.scope;
     if (scope !== undefined) return scope.handle;
-    const name = runOnceNameOf();
-    throw new IdempotencyError.OutsideTransaction({
-      message:
-        name === undefined
-          ? "requireTransaction() was called outside an Idempotency.runOnce: a repository takes the effect's transaction only inside `execute`"
-          : `requireTransaction() was called inside runOnce "${name}", which runs on a store that has no SQLite transaction (an in-memory fenced-effect store): list SqliteFencedEffectRepository, or test the repository on SQLite`,
-    });
+    throw outsideTransaction();
   }
 
   /**
@@ -254,20 +253,6 @@ export class SqliteConnection implements OnDestroy {
   onDestroy(): void {
     if (this.#database.isOpen) this.#database.close();
   }
-}
-
-/**
- * The transaction of the `runOnce` the caller is inside of, on whichever file (#1317c): for a
- * repository that holds no `SqliteConnection` of its own. `IdempotencyError.OutsideTransaction`
- * outside one.
- */
-export function requireSqliteTransaction(): SqliteTransactionHandle {
-  const scope = ambientHoldScope();
-  if (scope instanceof SqliteTransactionScope) return scope.handle;
-  throw new IdempotencyError.OutsideTransaction({
-    message:
-      "requireSqliteTransaction() was called outside an Idempotency.runOnce on SQLite: a repository takes the effect's transaction only inside `execute`",
-  });
 }
 
 /** The SQLite implementations: each needs the storage's `SqliteDriver`; each instance opens its own connection. */

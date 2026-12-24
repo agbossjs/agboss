@@ -103,7 +103,11 @@ tests, an in-memory pair).
 `isNotExecuted` is `true` only when the call certainly did not run:
 
 - it never left: a `getHeaders()` that throws, a server not connected, or no connection to it (DNS, a
-  refused connection, a failed TLS handshake) as long as no request of the call was ever written;
+  refused connection, a failed TLS handshake) as long as no request of the call was ever written. MCP
+  over HTTP uses the global `fetch`: an application that replaces it must not send a call through something
+  else first (a relay, then directly), for its last try would speak for both;
+- its arguments break the `inputSchema` that the server listed for the tool (#1843): they are checked before
+  the call is sent. The model that wrote them reads which field breaks which rule, never the value;
 - the server could not read it: a JSON-RPC error `-32700` or `-32600` under a **null** `id`, as plain
   JSON with a 200, 400, 404, 405, 413, 415 or 422;
 - the listener of an AGBoss application refused it before any work (`mcp.body-not-json`,
@@ -116,6 +120,13 @@ after the tool ran, for a result that fails its output schema. The framework nev
 again: the step fails with the error, the steps before it are undone, and
 `.onError(McpError.Unavailable, …)` takes it. A model whose tool made the call reads that it may have
 run and must not be made again before its effect is checked.
+
+The check of the arguments refuses only what the schema surely forbids; whenever that is not sure, the call goes out. It reads the dialects 2020-12 (a
+schema that names none), draft-07 and draft-06. No expression of a server runs here, for it could hold up the
+process and may be read differently over there: `pattern`, `patternProperties`, `format`, `uniqueItems`,
+`multipleOf` (a decimal is no exact multiple in binary), `$dynamicRef`, `unevaluatedProperties` and `unevaluatedItems` are left to the server. A schema of another dialect, one that does
+not compile, a check that takes too many steps, or arguments of more than 20,000 characters as JSON stop no call: such a call goes out unchecked, and the log says so
+once per tool (`mcp.arguments-unchecked`). The text for the model names the arguments, and a map's keys are such names.
 
 A call that moves money goes through [`Idempotency.sendOnce`](Several-instances), which keeps an
 unknown one on the operator's list (`app.pendingOutboundCallsOf`) and asks its `recovery` before

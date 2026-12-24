@@ -24,6 +24,7 @@ import {
   type ErasureJob,
 } from "../../src/infrastructure/execution-erasure.js";
 import { PauseStatus } from "../../src/infrastructure/pause-record.js";
+import { WakeRefusalReason } from "../../src/infrastructure/wake-refusals.js";
 import {
   ALL_KEYS,
   MID,
@@ -484,6 +485,32 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       expect([...state.failed.keys()]).toHaveLength(1);
       expect(calls.count).toBe(1);
       expect(await resumedErasures(failingSurface(surface), state)).toBe(0);
+    });
+
+    it("#786: a job sealed under a key an instance does not hold is left as that; one a store failed is left as failed", async () => {
+      const backend = make();
+      const { surface } = failing(backend, 2);
+      await expect(eraseDataIn(surface, { tenantId: "acme", actorId: ACTOR })).rejects.toThrow();
+      await backend.clock.advance(minutes(2));
+      const leftBy = async (over: Partial<EraseSurface>): Promise<readonly unknown[]> => {
+        const left: unknown[] = [];
+        await resumedErasures(
+          { ...surface, ...over },
+          {
+            failed: new Map(),
+            onFailure: () => undefined,
+            onLeft: (_job, why) => {
+              left.push(why);
+              return Promise.resolve();
+            },
+          },
+        );
+        return left;
+      };
+      const elsewhere = { reason: WakeRefusalReason.Blocked, isKeyMissing: true };
+      expect(await leftBy({ keyring: undefined })).toStrictEqual([elsewhere]);
+      expect(await leftBy({ keyring: OTHER_KEY })).toStrictEqual([elsewhere]);
+      expect(await leftBy({})).toStrictEqual([{ reason: WakeRefusalReason.Failed }]);
     });
 
     it("the sweep finishes an actor job with the key that sealed it, and a tenant job needs no key", async () => {

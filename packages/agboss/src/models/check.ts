@@ -11,7 +11,7 @@ import type { TransportResolver } from "./transport/transport-resolver.js";
 import type { ModelProblem } from "./problems.js";
 import { type ModelProviderDirectory, type RegisteredModelProvider } from "./resolve.js";
 import type { ProviderFetch } from "./resilient-fetch.js";
-import { settingProblems } from "./setting-problems.js";
+import { hourPriceProblems, settingProblems } from "./setting-problems.js";
 import type { ModelUse } from "./uses.js";
 
 /** How the check reaches the providers' model lists (no key needed, no rate limit, no breaker). */
@@ -139,6 +139,7 @@ async function useResult(use: ModelUse, check: ProviderCheck): Promise<UseResult
     ...settingProblems(use, effective, capabilities),
     ...inputProblems(use, capabilities),
     ...priceProblems(use, provider),
+    ...hourPriceProblems(use, provider, effective.promptCaching, capabilities),
     ...(await endpointProblems(use, check)),
   ];
   return {

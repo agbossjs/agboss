@@ -1,7 +1,7 @@
-import { ExecutionError } from "../core/error-families/run-errors.js";
 import type { Clock } from "../infrastructure/clock.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import type { RootExecutionQueueRepository } from "../infrastructure/root-execution-queue.repository.js";
+import { isThreadRefusal } from "../run/thread.js";
 import type { AppDeps } from "./app-deps.js";
 import type { CancelParts } from "./cancel-requests.js";
 import { ensuredThread } from "./queued-record.js";
@@ -68,7 +68,7 @@ export async function releasedKeyOf(parts: RefusedRootParts, root: NamedRoot): P
   }
 }
 
-/** The thread of a root the queue holds (`ensuredThread`); one that is another owner's refuses the root for ever, its key released. */
+/** The thread of a root the queue holds (`ensuredThread`); another owner's or another workflow's refuses the root for ever, its key released. */
 export async function ensuredThreadOf(
   parts: RefusedRootParts,
   root: Parameters<typeof ensuredThread>[1],
@@ -76,7 +76,7 @@ export async function ensuredThreadOf(
   try {
     await ensuredThread(parts.deps, root);
   } catch (error) {
-    if (error instanceof ExecutionError.ThreadOwnerMismatch) await releasedKeyOf(parts, root);
+    if (isThreadRefusal(error)) await releasedKeyOf(parts, root);
     throw error;
   }
 }

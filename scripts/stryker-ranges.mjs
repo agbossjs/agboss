@@ -72,6 +72,8 @@ export function erasureShard() {
       "src/infrastructure/turn-store-erase.ts",
       // a write of a payload-writing store refused once its tree is erased (#1471, decision 25)
       "src/infrastructure/erasure-write.ts",
+      // what a sweep tells of the rows it erased for an erasure that had left them (#1614)
+      "src/infrastructure/erasure-finished.ts",
       "src/infrastructure/sqlite/sqlite-erase*.ts",
       "src/infrastructure/sqlite/sqlite-erasure*.ts",
       "src/run/new-run-id.ts",
@@ -125,8 +127,9 @@ export function resumeShard() {
       "src/app/remote/child-eligibility.ts",
       "src/infrastructure/child-claim.ts",
       "src/application/{build-look,build-calls,build-scale-to-zero,deployment}.ts",
-      "src/turns/builds{,-executions,-forget,-rows}.ts",
+      "src/turns/builds{,-executions,-forget,-rows,-stamp}.ts",
       "src/infrastructure/sqlite/sqlite-served-builds.ts",
+      "src/infrastructure/{queued-snapshots,sqlite/sqlite-queued-snapshots}.ts",
     ],
   };
 }
@@ -229,6 +232,8 @@ export function pausesShard() {
     mutate: [
       "src/infrastructure/{instants,pause-copies,pause-instants-valid,pause-key,pause-answer-instants,paused-run-instants,pause-answer-log,pause-bound,pause-closers,pause-closing,pause-log-repair,pause-mailboxes,pause-notice-plans,pause-limits-stored,pause-notices,pause-reassign-transition,pause-record,pause-replacement,pause-scans,pause-seen,pause-timeout-change,pause-transitions}.ts",
       "src/infrastructure/in-memory-pause-{book,queries,store,lookup,polls}.ts",
+      // #1614: who is told of an answer recorded for the workers, and nothing of the pause
+      "src/infrastructure/in-memory-answer-watch.ts",
       // #1458: the time a hold took is not counted: each open pause moves once per hold epoch, clamped to the run's deadline
       "src/infrastructure/pause-hold-shift.ts",
       "src/infrastructure/in-memory-step.ts",
@@ -290,6 +295,7 @@ export function rateLimitsShard() {
 export * from "./stryker-ranges-money.mjs";
 export * from "./stryker-ranges-steer.mjs";
 export * from "./stryker-ranges-root-queue.mjs";
+export * from "./stryker-ranges-unleased-roots.mjs";
 export * from "./stryker-ranges-once.mjs";
 export * from "./stryker-ranges-fence.mjs";
 export * from "./stryker-ranges-ledger.mjs";

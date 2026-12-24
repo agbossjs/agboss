@@ -57,6 +57,8 @@ export default defineConfig({
       // #1356: the pause and stop commands' units, the stop and pause marks' reads
       // #1624: an operator interrupts a user-owned thread as a named actor
       "tests/app/thread-actor-override.test.ts",
+      // review-014 A1: an operator's unpause with anyOwner moves the tree as its owner
+      "tests/app/unpause-any-owner.test.ts",
       "tests/app/operator-caller-units.test.ts",
       // #1609: a read that fails right after a take, and a late resume of a tree frozen and then ended
       "tests/app/{take-read-failure,resume-after-frozen-end}.test.ts",

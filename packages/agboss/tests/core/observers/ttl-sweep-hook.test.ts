@@ -26,6 +26,7 @@ function sweepWith(
     what: string;
     remove: () => Promise<number>;
     retention: number;
+    notOurs?: () => number;
   }[],
   told: TtlSweepEvent[],
 ): { readonly clock: VirtualClock } {
@@ -52,6 +53,22 @@ function sweepWith(
 }
 
 describe("#1343: onTtlSweep", () => {
+  it("#1689: a kind says how many due rows it left as not this application's, and nothing when there were none", async () => {
+    const told: TtlSweepEvent[] = [];
+    const kind = (what: string, count: number) => ({
+      ...{ what, remove: () => Promise.resolve(1), retention: 0 },
+      notOurs: () => count,
+    });
+    sweepWith([kind("shared", 7), kind("own", 0)], told);
+
+    await vi.waitFor(() => {
+      expect(told).toHaveLength(1);
+    });
+
+    expect(told[0]?.categories).toContainEqual({ category: "shared", removed: 1, notOurs: 7 });
+    expect(told[0]?.categories).toContainEqual({ category: "own", removed: 1 });
+  });
+
   it("a look tells what each kind lost and which store failed, by class and code", async () => {
     const told: TtlSweepEvent[] = [];
     sweepWith(

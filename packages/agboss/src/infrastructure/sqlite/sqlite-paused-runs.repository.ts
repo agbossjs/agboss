@@ -7,6 +7,7 @@ import { SqlitePauseNoticeRows } from "./sqlite-pause-notice-rows.js";
 import { SqlitePauseRows } from "./sqlite-pause-row-statements.js";
 import { SqlitePauseScans } from "./sqlite-pause-scans.js";
 import type { SqliteConnection } from "./sqlite-connection.js";
+import { refusedIfGone } from "./sqlite-erasure-late.js";
 import { SqlitePausedRunRows } from "./sqlite-paused-run-rows.js";
 
 /**
@@ -46,7 +47,13 @@ export abstract class SqlitePausedRunRepository extends PausedExecutionRepositor
   }
 
   async save(paused: PausedExecution): Promise<void> {
-    this.runs.save(paused, this.clock.now());
+    const { tenantId, runId } = paused.run;
+    this.connection.transaction(() => {
+      // a worker that rests its tree after the tree was erased keeps nothing of it (#1471)
+      const tree = { tenantId, rootExecutionId: runId };
+      refusedIfGone(this.connection.database, tree, "savePausedRun");
+      this.runs.save(paused, this.clock.now());
+    });
     return Promise.resolve();
   }
 

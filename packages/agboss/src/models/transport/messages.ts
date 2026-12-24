@@ -1,5 +1,6 @@
 import { ConfigError } from "../../core/error-families/config-errors.js";
-import { assertReportedCost, holdsUsage } from "./usage-shape.js";
+import { assertReportedCost, holdsUsage, isReportedCost } from "./usage-shape.js";
+import type { PartialSpend } from "./stream-partial.js";
 import {
   AIMessage,
   ToolMessage,
@@ -111,6 +112,21 @@ function checkResponse(
 
 /** A token count a JavaScript provider may leave out (the types ask for it): none is 0. */
 const countOf = (count: number): number => (Number.isFinite(count) ? count : 0);
+
+/** What an answer that is no message was billed: the usage and the cost it reported, when they can be read. */
+export function reportedSpendOf(response: unknown): PartialSpend | undefined {
+  if (typeof response !== "object" || response === null || !holdsUsage(response)) return undefined;
+  const { usage, cost } = response as Pick<ModelProviderResponse, "usage" | "cost">;
+  return {
+    usage: {
+      inputTokens: usage.inputTokens,
+      outputTokens: usage.outputTokens,
+      cacheReadTokens: countOf(usage.cacheReadTokens),
+      cacheWriteTokens: countOf(usage.cacheWriteTokens),
+    },
+    ...(isReportedCost(cost) ? { cost } : {}),
+  };
+}
 
 /** The provider's answer as the agent loop's message: text, tool calls, usage, cost, finish reason. */
 export function aiMessageOf(response: unknown, model: string, provider: string): AIMessage {

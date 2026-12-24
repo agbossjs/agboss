@@ -1,4 +1,5 @@
 import { PiiError } from "../core/error-families/limit-errors.js";
+import { keepingSpend } from "../finops/report-to-frame.js";
 import type { UsageRecord } from "../finops/usage.js";
 import { PiiActionKind, type MaskingPiiAction } from "./actions.js";
 import type { PiiKind } from "./kinds.js";
@@ -7,6 +8,7 @@ import { maskedText, withoutOverlaps, type MaskedText, type PiiFinding } from ".
 import { DetectionMode, type RuntimePiiPolicy } from "./runtime-policy.js";
 import type { PiiTokenMap } from "./tokens.js";
 import { PiiKeyPurpose, purposeDigestOf } from "./key-hierarchy.js";
+import { searchedBy } from "./policy-searches.js";
 import { hashableOf, hashedPoliciesOf, policyKeyIdsOf } from "./policy-hash.js";
 
 /**
@@ -211,15 +213,10 @@ export class PiiPolicySet {
   ): Promise<MaskedSearch> {
     // an empty text is searched by nobody: no model detector is asked, so nothing is spent
     if (text === "") return { masked: { text, tokens: {}, blocked: [] }, usage: [] };
-    const searches = await Promise.all(this.policies.map((policy) => policy.find(text, mode)));
-    const findings = [
-      ...searches.flatMap((search) => search.findings),
-      ...valueFindings(text, this.values, this.fieldKey, this.previous.fieldKey),
-    ];
-    return {
-      masked: maskedText(text, withoutOverlaps(findings), known, isPlaceholder),
-      usage: searches.flatMap((search) => search.usage),
-    };
+    const found = await searchedBy(this.policies, text, mode);
+    const values = valueFindings(text, this.values, this.fieldKey, this.previous.fieldKey);
+    const findings = withoutOverlaps([...found.findings, ...values]);
+    return { masked: maskedText(text, findings, known, isPlaceholder), usage: found.usage };
   }
 
   /** What the formats find, applied at once (the log); a block rule shows as `<kind>`. */
@@ -283,15 +280,21 @@ export class PiiPolicySet {
     return undefined;
   }
 
-  /** The refusal of the first blocked finding, as the error the boundary throws. */
+  /**
+   * The refusal of the first blocked finding, as the error the boundary throws, with `usage`. When its text cannot be
+   * made there is no such error: what of `usage` nobody else keeps (`unkept`, all of it by default) goes to the step.
+   */
   async refusalError(
     blocked: readonly PiiFinding[],
     usage: readonly UsageRecord[],
+    unkept = usage,
   ): Promise<PiiError.Refused | undefined> {
     const [finding] = blocked;
     if (finding?.action.kind !== PiiActionKind.Block) return undefined;
     const policy = this.policies.find((candidate) => candidate.name === finding.policy);
-    const refusal = (await policy?.refusalOf(finding.kind, finding.action)) ?? "";
+    const { kind, action } = finding;
+    const textOf = async () => (await policy?.refusalOf(kind, action)) ?? "";
+    const refusal = await keepingSpend(() => unkept, textOf);
     return new PiiError.Refused({ piiKind: finding.label, refusal, usage });
   }
 }

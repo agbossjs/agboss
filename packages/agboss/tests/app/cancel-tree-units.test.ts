@@ -33,7 +33,8 @@ beforeEach(() => {
   readable.isUnreadable.mockReset();
   readable.isUnreadable.mockResolvedValue(false);
   ended.end.mockReset();
-  ended.end.mockResolvedValue({ error: new Error("ended"), isEnded: true });
+  // an end as cancelled or stopped has the tree's output
+  ended.end.mockResolvedValue({ error: new Error("ended"), isEnded: true, output: {} });
 });
 
 /** The take a lease is asked for, as the cancel functions build it. */
@@ -80,6 +81,7 @@ function partsOf(
         : Promise.resolve(options.marked ?? false),
     ),
     // both marks of the lease row in one read (#1341b)
+    pauseOf: vi.fn(() => Promise.resolve({})),
     markedOf: vi.fn(() =>
       options.marked instanceof Error
         ? Promise.reject(options.marked)

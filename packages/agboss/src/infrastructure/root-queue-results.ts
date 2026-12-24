@@ -8,15 +8,36 @@ export type EnqueueRootOutcome =
   | { readonly kind: "enqueued"; readonly row: QueuedRootExecution }
   | { readonly kind: "replayed"; readonly row: QueuedRootExecution }
   | { readonly kind: "conflict" }
+  | SlotTaken
   | { readonly kind: "erased" };
+
+/**
+ * A schedule slot (#1615): another root holds this `scheduleSlotKey`, so the slot was fired. The answer names that root when it is
+ * of the asking root's tenant, and never hands its row over: a schedule may have moved from one tenant to another since.
+ */
+export interface SlotTaken {
+  readonly kind: "slot-taken";
+  /** The root that has the slot; `undefined` when it is another tenant's. */
+  readonly executionId: string | undefined;
+}
+
+/** What the holder of a schedule slot's key makes of `root`: refused when it is an erased root of the same tenant, else the slot is taken. */
+export const slotTakenBy = (
+  holder: QueuedRootExecution,
+  isErased: boolean,
+  root: QueuedRootExecution,
+): SlotTaken | { readonly kind: "erased" } => {
+  if (holder.tenantId !== root.tenantId) return { kind: "slot-taken", executionId: undefined };
+  return isErased ? { kind: "erased" } : { kind: "slot-taken", executionId: holder.executionId };
+};
 
 /** What the root queue holds now (#1614): read once per metrics collection (`agboss.cluster.roots.*`). */
 export interface RootExecutionQueueCounts {
-  /** Roots `Queued`: waiting for a worker to claim them. */
+  /** Live roots `Queued`: waiting for a worker to claim them. A queued shadow of an experiment (#1665) is not one. */
   readonly queued: number;
   /** Roots `Running`: claimed by an instance, not yet ended or resting. */
   readonly running: number;
-  /** `queuedAt` of the longest-waiting `Queued` root; `undefined` when none is queued. */
+  /** `queuedAt` of the longest-waiting live `Queued` root; `undefined` when none is queued. */
   readonly oldestQueuedAt: Date | undefined;
 }
 
@@ -34,6 +55,8 @@ export function rootCountsOf(roots: Iterable<QueuedRootExecution>): RootExecutio
   for (const root of roots) {
     if (root.status === ExecutionRecordStatus.Running) running += 1;
     if (root.status !== ExecutionRecordStatus.Queued) continue;
+    // a shadow of an experiment (#1665) is no live backlog
+    if (root.isShadowDryRun === true) continue;
     queued += 1;
     const at = root.queuedAt.getTime();
     oldest = oldest === undefined ? at : Math.min(oldest, at);

@@ -46,6 +46,7 @@ a **PostgreSQL** and a **MongoDB** one ([below](#postgresql--several-instances-o
 | `MeshRequestRepository`         | `SqliteMeshRequestRepository`         | `mesh_requests`                                                                                |
 | `ExecutionHistoryRepository`    | `SqliteExecutionHistoryRepository`    | `execution_history` ([Execution history](Execution-history))                                   |
 | `ChildExecutionQueueRepository` | `SqliteChildExecutionQueueRepository` | `child_execution_queue` ([below](#children-on-any-instance-333))                               |
+| `ScheduleRepository` | `SqliteScheduleRepository` | `agboss_schedules`, `agboss_schedule_fires` ([Schedules](Schedules)): one instance at a time evaluates a schedule |
 | `OutboundCallRepository`        | `SqliteOutboundCallRepository`        | `outbound_calls`, and the idempotent write's marks ([below](#calls-that-leave-the-system-505)) |
 
 Every row carries the tenant (#261): the threads and the records `tenant_id`, `paused_executions`
@@ -735,6 +736,31 @@ same on every attempt, replay and holder.
   `lookup.idempotencyKey`, which is not personal data. A step with no mask while the application
   lists PII policies is refused before anything is stored (`OutboundCallError.Unmasked`,
   `outbound-call.unmasked`); a failure's text is stored `[redacted]` there.
+- **Sealed at rest** (#1763). A policy masks by pattern; a DTO's `sensitive` field — an A2A peer's contract's among them — may
+  hold what no pattern finds. With `@DatabaseStorage({ piiSecret })` the stored `request`, `result` and `failure.message` are sealed whole
+  (AES-256-GCM, bound to the call's tenant, tree, name and idempotency key; the text columns stay as they are, no migration). The framework
+  opens them for a replay and a `reconcile`; a kept record, `app.outboundCallsOf` and `app.pendingOutboundCallsOf` show
+  as a placeholder every field named like a `sensitive` one of the workflow's DTOs, its tools', its contexts' or its peers' —
+  by name, at any depth, also in a request that is no DTO's value and in a text that is JSON — then mask by the workflow's
+  policies. A text that is not JSON as a whole and names such a field is hidden whole
+  (`<hidden: it may hold a sensitive field>`), as is one longer than 1 MiB, one of more than eight JSON texts one inside the
+  other, one more than 200 objects and lists deep, and one that is no JSON and writes letters as escapes (`\u0063`, `\x63`) or escapes an escape.
+  A name is found as whole words in every spelling (`cardNumber`, `card_number`, `CARD-NUMBER`, "card number"), as a key and in a sentence, with or
+  without a sign before the value, never inside another word; a name of several words or of six letters and more also with an ending when `:` or
+  `=` follows (`cardNumbers=`). A `sensitive` field named `id`, `name` or `text` still hides ordinary sentences with that word, so
+  give such a field a telling name (`cardNumber`). A value that the execution itself holds in such a field is hidden in every other text of
+  its record too, where nothing names it — `refused 4111…` reads `refused <card-number>` — from three characters on, up to seven as a whole
+  word only. A value the execution does not hold under such a name, and a text encoded twice (percent signs, octal, quoted-printable), are
+  the work of the PII policies: declare one for the kinds you expect. The text of a
+  failed call's error may quote the request: when that holds such a field, or the A2A agent's contract declares one, it is
+  shown as `<hidden: it may quote a sensitive field>`, its `name` and `code` as they are. A stored call that
+  cannot be read is never sent again or replayed — one that neither `piiSecret` nor `previousPiiSecret` opens, one that is not
+  sealed although there is a `piiSecret`, one whose row or result is damaged: its execution is **held** (`isHeld`, `holdReason: "checkpoint-unreadable"`,
+  [ADR-0040](ADR-0040-A-tree-that-cannot-be-continued-is-held-not-failed)). `CheckpointUnsealError` is no failure to handle:
+  no `.onError`, tool answer, undo, join or parent takes it, and a component that catches it can make no other
+  `Idempotency` call and ends held all the same. Restore the key or the row, then `app.liftHold`: the stored answer is replayed; or end it with `app.stop`. Calls made before the
+  application had a `piiSecret` are in clear and hold an execution that meets them: let them pass their `ttl`, or remove their rows, before you add the secret. An
+  operator's reads show such a call with `unreadable: true`, its texts replaced, the other calls as they are.
 - **Limits:** the call's `maxPayloadSize` (default `kilobytes(64)`), `timeout` (required, at most 24 hours: one attempt, from its start) and `ttl` (required) — a stored request or
   result above `maxPayloadSize` is `OutboundCallError.PayloadTooLarge`
   (`outbound-call.payload-too-large`): a request is neither recorded nor sent; a result leaves the
@@ -1033,6 +1059,21 @@ fence holds: a renewal is bounded at 5 s and the renewals run on a fixed cadence
 outbound send is the one renewal that hands over. Other calls (the sweep's look, a child's claim,
 `acquire`, `requestCancel`) fail with `StoreError.CallTimeout` after 15 s and run again at the next
 period. [Guarantees](Guarantees) P8, A19.
+
+## Two applications on one lease store
+
+Two applications, or two releases of one, may share a lease store. The retention sweep of each ends and collects only its own trees
+(#1689): it goes by the build identity that the application wrote to its own records when it took the tree. Two things are left to
+you:
+
+- **All instances of one application name the same payload stores.** Before a tree's row goes, the sweep asks the stores of the
+  instance it runs in. An instance without the file store that another one writes to finds nothing there and removes the row that an
+  erasure by owner would find those files by. So when a release adds a store, first roll it out with the store configured and unused,
+  and start to write to it once no older instance is left.
+- **A renamed or retired application leaves its rows.** Nobody can prove any more that the trees were its own, so nobody removes them.
+  You see it in `onTtlSweep`: the categories `the metadata of ended trees` and `the fence rows of ended trees` carry `notOurs`, how many
+  due rows the look left. A number that stays above zero while every application on the store runs its sweep means that the application
+  those rows belong to is gone or has another name now. They are small rows of ids, an owner and a thread; `eraseData` still finds them.
 
 ## Recovery
 
@@ -2003,18 +2044,21 @@ waiting for `AnyWorker` children never deadlocks behind roots.
   `IdempotencyError.KeyConflict`; so is a key reused by another owner or on another named thread. It needs `idempotencySecret` (#825).
 - **When `app.enqueue` rejects.** With an `idempotencyKey` a rejection does not mean that nothing was queued: a failure after the root
   was saved leaves a root that runs. Retry under the same key until the call is answered — it answers that root, never a second one —
-  or cancel it by the `threadId` you named. `ExecutionError.ThreadOwnerMismatch` is final: that root never runs, and its key is free for
-  a retry on another thread. Without a key a rejection means that nothing runs, except for `StoreError.OutcomeUnknown` and
-  `StoreError.CallTimeout`: the root is marked cancelled, but one whose save landed late and that a worker started before the mark was
-  written runs beside your retry. Use a key where a second run costs.
+  or cancel it by the `threadId` you named. `ExecutionError.ThreadOwnerMismatch` and `ExecutionError.UnknownThread` (the id is a
+  thread you may not use: another owner's, or another workflow's) are final: that root never runs, and its key is free for a retry
+  on another thread. Without a key a rejection means that nothing runs, except for `StoreError.OutcomeUnknown` and
+  `StoreError.CallTimeout`: the root is marked cancelled unless it was accepted (`details.wasAccepted`), but one whose save landed
+  late and that a worker started before the mark was written runs beside your retry. Use a key where a second run costs. The other
+  exception is a refusal with `details.wasAccepted`, with a key or without: the call stood still for so long that its root was
+  accepted and may have run. `ExecutionError.AlreadyTerminal` knows that the root has ended and is no longer kept,
+  `StoreError.OutcomeUnknown` does not know what became of it. Do not repeat either: that could be a second execution.
 - **`app.enqueueResume(request, options)`** records an answer to a pause (the permission check, the reply interpreter, the atomic
   `Pending → Resolved`); a worker continues the tree. It is what a channel webhook calls on an `Ingress` instance. The answer stands once the call resolves.
   An instance that recorded the answer and also runs the background (`All`, `Worker`) continues that tree at once, in process, under its
-  lease and within its free step slots; one whose lease is held or that finds no slot is looked at again a second later, then left to the
-  sweep. An answer recorded on an `Ingress` or `Api` instance waits for a worker's sweep: no store wakes another
-  instance for an answer yet, so let an `All` instance take the clicks where that is too long. A sweep runs every 30 s and starts at most as
-  many executions as step slots are free, and nothing looks for the next answer when one of them ends. So under a step limit up to 30 s is the
-  wait of one batch, not of every answer: a burst of answers larger than the free slots takes several sweeps.
+  lease and within its free step slots; one whose lease is held is looked at again a second later, then left to the sweep, and one that
+  finds no slot is continued when a slot comes free. An answer recorded on an `Ingress` or `Api` instance is continued at once by a worker where the store tells the workers
+  ([below](#an-answer-wakes-a-worker-1614)); on a store that does not, at a worker's next sweep, up to 30 s: let an `All` instance
+  take the clicks where that is too long.
 - **Cancelling a queued root** (`app.cancel`, `app.stop`) withdraws its row and ends its record `cancelled` before any worker claims it; a root a
   worker claimed but did not start ends cancelled with no step. `app.eraseData` stops new `enqueue` calls of its scope at once and cancels
   the queued roots of it; the rows' payloads are tombstoned or deleted ([the data map](Your-own-store)).
@@ -2027,6 +2071,46 @@ waiting for `AnyWorker` children never deadlocks behind roots.
   `enqueueResume`; a skill with `A2AReply.Message` is refused when the listener is created (`[a2a.message-skill-on-ingress]`).
 - **Metrics.** `agboss.cluster.roots.queued` and `agboss.cluster.roots.oldest_queued.age` ([Metrics](Metrics)).
 - **The CLI.** `agboss run --enqueue` queues and exits; `agboss dev --role worker` runs a worker on the project's stores ([CLI](CLI)).
+
+### An answer wakes a worker (#1614)
+
+A person presses a button, an `Ingress` instance records the answer, and a worker in another process has to continue the tree. A store
+that can push implements the optional `watchAnswered(onAnswered, onBroken?)` of `PausedExecutionRepository`:
+
+- **Only an answer for the workers is told**: the one `app.enqueueResume` records. `app.resume` continues the tree itself, and so
+  does what records a channel's decision at once, a poll's answer or an expiry.
+- **The signal is the tenant's id and the root execution's id, nothing else**: never the pause's id, which is the right to answer it,
+  nor the answer or who gave it. It is sent after the write that records the answer committed, and a signal that cannot be sent never fails the answer.
+- **Every worker hears it, one continues the tree.** A worker that has a free step slot waits a random moment, up to 100 ms, reads the
+  root's record and tries for its lease; the checkpoint is loaded only by the one that gets it. One that found the lease held looks once
+  more a second later and then leaves the tree to its holder and the sweep. An instance continues an answer it recorded itself without
+  the wait, and once.
+- **A burst costs what the pool can start.** A worker with no free step slot reads nothing: it keeps the trees, up to 1,000 (the sweep has the rest), and takes the
+  next one as soon as an execution it continued ends, or within a second when another step frees a slot. So a burst larger than the slots
+  drains as fast as the executions end, with no sweep between. An execution that only waits for remote children
+  leaves its room to the next answer. A worker tries for at most
+  `@Application({ executionLimits: { maxAnswerTakes } })` trees at once, 10 unless you set it (`[limits.max-answer-takes-invalid]`): this
+  bounds the tries, not the executions, and it is the only bound without `maxConcurrentSteps`. On a pool with no step limit every worker
+  still tries for every tree once or twice, so set `maxConcurrentSteps` on a large pool. Counted for 20 workers and 100 answers at once,
+  each continued for 2 s, on a test's clock:
+
+  | Each worker | All continued after | Records read | Leases tried for | Tried for at once by one worker |
+  | --- | --- | --- | --- | --- |
+  | `maxConcurrentSteps: 3` | 4.0 s, no sweep | 2,580 | 1,300 | 3 at most |
+  | no step limit | 2.0 s | 3,900 | 3,900 | 2; never more than `maxAnswerTakes` |
+
+- **A build that may not continue the tree** leaves it to one that may (`recovery.incompatible`).
+- An instance that runs the background (`All`, `Worker`) opens one watch at its start, before its first
+  sweep, and closes it at `app.close()`. A signal that
+  arrives while it stops starts nothing there.
+- **The sweep stays the floor.** A watch that does not open is warned of (`answers.watch-failed`) and opened again 30 s later; one that
+  breaks is warned of too and opened again by its store. An answer recorded meanwhile is continued at the next sweep.
+
+| Store | An answer recorded on another instance |
+| --- | --- |
+| in-memory | told, and continued within 100 ms (the instances of one `testWith`: advance its clock) |
+| SQLite | not told: at a worker's next sweep, every 30 s. Its file watch says only that something changed. An `All` instance continues its own answers at once |
+| a store of your own | told when it implements `watchAnswered` ([Your own store](Your-own-store#an-answer-that-wakes-the-workers-1614)), else up to 30 s |
 
 ## Limits
 

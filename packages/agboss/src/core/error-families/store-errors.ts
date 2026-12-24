@@ -1,16 +1,7 @@
 import { defineFamily, type ErrorVariant, type FamilyConstructor } from "./family.js";
 import type { StoreOutcomeSource } from "../../infrastructure/store-call-timeout.js";
 import type { Milliseconds } from "../../units/index.js";
-import {
-  callTimeoutMessageOf,
-  ledgerCutoffInvalidMessageOf,
-  ledgerEntryExpiredMessageOf,
-  ledgerEntryInvalidMessageOf,
-  outcomeUnknownMessageOf,
-  payloadTooLargeMessageOf,
-  unknownCompressionCodecMessageOf,
-  unreadableRecordMessageOf,
-} from "./store-error-messages.js";
+import * as says from "./store-error-messages.js";
 import { withOf } from "./store-error-of.js";
 export type { StoreErrorOfKind, StoreErrorStatics } from "./store-error-of.js";
 import type { StoreErrorStatics } from "./store-error-of.js";
@@ -22,6 +13,7 @@ export { StoreErrorKind };
 export type StoreError =
   | StoreError.OutcomeUnknown
   | StoreError.CallTimeout
+  | StoreError.Unavailable
   | StoreError.UnreadableRecord
   | StoreError.Mismatch
   | StoreError.LiveLeases
@@ -64,6 +56,13 @@ export declare namespace StoreError {
     /** The limit the call was given. */
     readonly timeout: Milliseconds;
   };
+  /**
+   * The call changed nothing, and another try may pass (#1609): a read with no answer, a write that was never sent, a
+   * transaction the store rolled back over a deadlock or a serialization failure, a server that is read-only during a failover.
+   * A write that was sent and not answered is `OutcomeUnknown` or `CallTimeout`.
+   */
+  export type Unavailable = ErrorVariant<StoreErrorKind.Unavailable, "store.unavailable"> &
+    Pick<OutcomeUnknown, "store" | "operation" | "source">;
   /** A stored record cannot be read. */
   export type UnreadableRecord = ErrorVariant<
     StoreErrorKind.UnreadableRecord,
@@ -193,6 +192,7 @@ export const StoreError: FamilyConstructor<
   {
     OutcomeUnknown: StoreError.OutcomeUnknown;
     CallTimeout: StoreError.CallTimeout;
+    Unavailable: StoreError.Unavailable;
     UnreadableRecord: StoreError.UnreadableRecord;
     Mismatch: StoreError.Mismatch;
     LiveLeases: StoreError.LiveLeases;
@@ -221,9 +221,10 @@ export const StoreError: FamilyConstructor<
     code: "store",
     kinds: StoreErrorKind,
     variants: {
-      OutcomeUnknown: [outcomeUnknownMessageOf],
-      CallTimeout: [callTimeoutMessageOf],
-      UnreadableRecord: [unreadableRecordMessageOf, undefined, { hidden: ["ids"] }],
+      OutcomeUnknown: [says.outcomeUnknownMessageOf],
+      CallTimeout: [says.callTimeoutMessageOf],
+      Unavailable: [says.unavailableMessageOf],
+      UnreadableRecord: [says.unreadableRecordMessageOf, undefined, { hidden: ["ids"] }],
       Mismatch: ["the store does not match what the application declares"],
       LiveLeases: ["the store holds live leases"],
       SchemaMissing: ["the store has no schema"],
@@ -236,13 +237,13 @@ export const StoreError: FamilyConstructor<
       LedgerMarkMissing: ["a ledger entry has no mark"],
       LeaseKeyConflict: ["a lease key is held under another scope"],
       ObjectStorage: ["an object storage call failed"],
-      LedgerCutoffInvalid: [ledgerCutoffInvalidMessageOf],
-      LedgerEntryExpired: [ledgerEntryExpiredMessageOf],
-      LedgerEntryInvalid: [ledgerEntryInvalidMessageOf],
+      LedgerCutoffInvalid: [says.ledgerCutoffInvalidMessageOf],
+      LedgerEntryExpired: [says.ledgerEntryExpiredMessageOf],
+      LedgerEntryInvalid: [says.ledgerEntryInvalidMessageOf],
       ClusterLeaseBehind: ["the cluster's lease is behind the database's lease row"],
       LockTimeout: ["the store's lock stayed held by another process past the wait"],
-      PayloadTooLarge: [payloadTooLargeMessageOf],
-      UnknownCompressionCodec: [unknownCompressionCodecMessageOf],
+      PayloadTooLarge: [says.payloadTooLargeMessageOf],
+      UnknownCompressionCodec: [says.unknownCompressionCodecMessageOf],
     },
   }),
 );

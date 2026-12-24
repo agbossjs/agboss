@@ -50,6 +50,8 @@ interface Options {
   readonly pii?: boolean;
   readonly pauseMark?: unknown;
   readonly running?: boolean;
+  /** What the record store answers of the thread's owner (`undefined`: no such thread). */
+  readonly threadOwner?: { readonly owner: string | undefined };
 }
 
 /** What the commands read of their workflow's app. */
@@ -63,7 +65,10 @@ function partsOf(options: Options = {}) {
     pauseOf: vi.fn(() => Promise.resolve({ pause: options.pauseMark })),
   };
   const trees = { saveIfAbsentInTree: vi.fn(() => Promise.resolve(true)) };
-  const turns = { lastTurns: vi.fn(() => Promise.resolve(options.records ?? [])) };
+  const turns = {
+    lastTurns: vi.fn(() => Promise.resolve(options.records ?? [])),
+    threadOwner: vi.fn(() => Promise.resolve(options.threadOwner)),
+  };
   const live = {
     treesOf: vi.fn(() => options.trees ?? []),
     abort: vi.fn(() => options.running ?? false),
@@ -535,6 +540,35 @@ describe("#1356: `app.unpause` of a thread", () => {
       expect.objectContaining({ startedVersion: "7" }),
       { tenantId: "acme", ownerId: undefined },
       { ownerId: undefined, reason: undefined },
+    );
+    expect(made.turns.threadOwner).not.toHaveBeenCalled();
+  });
+
+  it("review-014 A1: an operator's anyOwner unpause moves the tree as the thread's owner, the operator the history's", async () => {
+    const actor = { id: "sre" };
+    const owned = partsOf({
+      records: [record({ status: "paused" })],
+      pauseMark: { mode: "after-step" },
+      threadOwner: { owner: "u1" },
+    });
+    await unpause(owned, { actor, anyOwner: true });
+    expect(owned.turns.threadOwner).toHaveBeenCalledWith("bundle-a", "acme", "thread-1");
+    expect(owned.moves.unpaused).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ ownerId: "u1", actor, anyOwner: true }),
+      { ownerId: "sre", reason: undefined },
+    );
+
+    // a thread swept between the check and the read: no owner, never a crash
+    const gone = partsOf({
+      records: [record({ status: "paused" })],
+      pauseMark: { mode: "after-step" },
+    });
+    await unpause(gone, { actor, anyOwner: true });
+    expect(gone.moves.unpaused).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ ownerId: undefined }),
+      { ownerId: "sre", reason: undefined },
     );
   });
 });

@@ -4,6 +4,7 @@
  * signed `InvokeModel`, exact tokens billed under `@Budget` and `RateLimitPolicy`, a vector of the wrong
  * length or a text too long failing closed.
  */
+import { ModelCallError } from "../../../src/models/circuit-breaker.js";
 import { describe, expect, it } from "vitest";
 import { ConfigError } from "../../../src/core/error-families/config-errors.js";
 import { LiveEmbeddings } from "../../../src/components/embeddings.js";
@@ -266,7 +267,8 @@ describe("#1618 AC3: Titan Text Embeddings v2", () => {
       ]),
     ).catch((error: unknown) => error);
 
-    expect(failure).toBeInstanceOf(ConfigError.ModelProvider);
+    expect(failure).toBeInstanceOf(ModelCallError);
+    expect(failure).toMatchObject({ code: "model.unsupported-input", kind: "text" });
     expect((failure as Error).message).toContain("none is cut");
     expect(((failure as Error).cause as BedrockError).status).toBe(400);
     expect(server.seen).toHaveLength(1);
