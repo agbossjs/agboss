@@ -3108,6 +3108,8 @@ export const METRICS: {
     readonly rootsQueued: MetricSpec;
     readonly rootsCodecSkipped: MetricSpec;
     readonly rootsOldestQueued: MetricSpec;
+    readonly queueTenantsActive: MetricSpec;
+    readonly queueQuotaSkips: MetricSpec;
     readonly heldExecutionsByReason: MetricSpec;
     readonly oldestHeldExecutionAge: MetricSpec;
     readonly holdPolicyActions: MetricSpec;
