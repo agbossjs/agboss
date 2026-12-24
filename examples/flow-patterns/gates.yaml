@@ -8,6 +8,29 @@ compatibility: { warnings: error, against: [snapshots/] }
 # every VCR cassette under the project against the components, no test run (#395)
 cassettes: {}
 tests: { required: true, command: "npm test" }
+# protected and release refuse a model named by an alias (`[model.unpinned-alias]`): each one here, with its reason
+models:
+  allowUnpinnedAliases:
+    - {
+        model: harness/desk,
+        reason: "the offline provider of this example: scripted, no vendor behind it",
+      }
+    - {
+        model: moonshotai/kimi-k2.6,
+        reason: "an example, attested by nobody: the name shows the vendor's model",
+      }
+    - {
+        model: typesafe/jev-1.13,
+        reason: "an example, attested by nobody: the name shows the vendor's model",
+      }
+    - {
+        model: google/gemini-2.5-flash-lite,
+        reason: "an example, attested by nobody: the name shows the vendor's model",
+      }
+    - {
+        model: google/gemini-3.6-flash,
+        reason: "an example, attested by nobody: the name shows the vendor's model",
+      }
 gates:
   pull-request: {}
   protected: {}

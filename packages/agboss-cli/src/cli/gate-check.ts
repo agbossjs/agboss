@@ -4,6 +4,7 @@ import type { DeferredItem } from "./check-approvals-source.js";
 import { assemble, modelProblem, problemBlock, type CheckProblem } from "./check-problems.js";
 import { cassetteProblems } from "./check-cassettes.js";
 import { environmentProblems } from "./check-environment.js";
+import { MODEL_PINS_CHECK, pinWarningsOf } from "./check-model-pins.js";
 import { modelProblemsOf } from "./check-models.js";
 import { applicationPathOf } from "./application-path.js";
 import { assembleApplication, loadCliApplication } from "./cli-application.js";
@@ -137,6 +138,8 @@ export const GATE_CHECKS: readonly GateCheck[] = [
   },
   // a limit per period is summed from a ledger every run writes to (#726): `spendStore` names it
   PERIOD_BUDGET_CHECK,
+  // a model named by an alias on a trigger that ships a build (#1461, decision 67)
+  MODEL_PINS_CHECK,
   {
     // opt-in: it asks the providers what they serve, over the network (decision 74)
     name: "models",
@@ -216,8 +219,6 @@ export async function gateCheck(
   const root = rootOf(context, loaded.path.file);
   const boundary = runnerBoundaryWarningOf(root, gatesOf(root));
   if (boundary !== undefined) context.say(`warning: ${boundary}`);
-  const compaction = compactionScheduleWarningOf(assembly.assembled, policy);
-  if (compaction !== undefined) context.say(`warning: ${compaction}`);
   const target: GateCheckTarget = {
     ...dataTargetOf(context, trigger, policy),
     file,
@@ -225,6 +226,9 @@ export async function gateCheck(
     assembled: assembly.assembled,
     needsSecrets: flagOption(context.values, "models"),
   };
+  const compaction = compactionScheduleWarningOf(assembly.assembled, policy);
+  const warnings = [...(compaction === undefined ? [] : [compaction]), ...pinWarningsOf(target)];
+  for (const one of warnings) context.say(`warning: ${one}`);
   const selected = GATE_CHECKS.filter(
     (check) => isSelected(check, context, policy, trigger) && (check.isActive?.(target) ?? true),
   );
@@ -242,7 +246,7 @@ export async function gateCheck(
     deferred: [],
     deferredItems: [],
     problems,
-    ...(compaction === undefined ? {} : { warnings: [compaction] }),
+    ...(warnings.length === 0 ? {} : { warnings }),
     ...(failedStage === undefined ? {} : { failedStage }),
   };
 }

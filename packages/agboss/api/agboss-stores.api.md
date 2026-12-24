@@ -4300,6 +4300,7 @@ export enum StoreHoldPoint {
     LeaseClaimExecutionId = "lease.claimExecutionId",
     // (undocumented)
     LeaseIsCancelRequested = "lease.isCancelRequested",
+    LeaseRaiseFrameworkHold = "lease.raiseFrameworkHold",
     // (undocumented)
     LeaseReclaim = "lease.reclaim",
     // (undocumented)

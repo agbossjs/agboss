@@ -16,6 +16,14 @@ export const fixture = (name: string): string =>
     import.meta.url,
   ).pathname;
 
+/** The `gates.yaml` line that lets the aliases of `test-workflow/test.workflow.ts` through a protected or release gate (#1461). */
+export const DESK_ALIASES_ALLOWED = `models:
+  allowUnpinnedAliases:
+    - { model: test/researcher, reason: a test model }
+    - { model: test/coder, reason: a test model }
+    - { model: typesafe/jev-1.13, reason: a test model }
+`;
+
 /**
  * The config-folder variables of this test (set to a temp folder by `tests/isolate-config.ts`), so a call never
  * reaches the developer's real `~/.config/agboss`; the `env` of a test overrides them. The temp folder

@@ -1,5 +1,5 @@
 import { SnapshotKind } from "../../manifest/manifest-types.js";
-import { snapshotKindOf } from "../../manifest/manifest-profile.js";
+import { snapshotKindOf } from "../../manifest/model-slots.js";
 import type { UnpinnedDependency, UnpinnedKind } from "./drift-types.js";
 
 /** What a live run reaches that a recording does not stand in for. */

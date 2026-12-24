@@ -3,6 +3,7 @@ import { linearizabilityViolations } from "../linearizability/check.js";
 import { a2aTaskViolations } from "./a2a-tasks.js";
 import { effectsOnceViolations } from "./effects-once.js";
 import { noEffectAfterCancelViolations } from "./no-effect-after-cancel.js";
+import { noFrameworkHoldViolations } from "./no-framework-hold.js";
 import { pauseNoticeViolations } from "./pause-notices.js";
 import { pauseExpiryViolations } from "./pause-expiry.js";
 import { oneOwnerViolations } from "./one-owner.js";
@@ -24,6 +25,7 @@ export const faultViolationsOf = (run: FaultRun): readonly FaultViolation[] => [
   ...noEffectAfterCancelViolations(run),
   ...pauseNoticeViolations(run),
   ...pauseExpiryViolations(run),
+  ...noFrameworkHoldViolations(run),
 ];
 
 /** Throws `FaultInvariantError` with every violation when `run` broke an invariant. */

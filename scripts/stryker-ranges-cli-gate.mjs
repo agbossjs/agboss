@@ -14,6 +14,7 @@ export function trustGateRunShard() {
       "src/cli/check-approvals.ts",
       "src/cli/check-retention.ts",
       "src/cli/gate-build.ts",
+      "src/cli/check-model-pins.ts",
       "src/cli/gate-check-data.ts",
       "src/cli/gate-check.ts",
       "src/cli/gate-command.ts",
