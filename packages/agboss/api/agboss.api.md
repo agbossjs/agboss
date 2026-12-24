@@ -39,6 +39,7 @@ export enum A2ACallOperation {
 // @public
 export interface A2ACallRecord {
     readonly agent: string;
+    readonly contextId?: string;
     // (undocumented)
     readonly endedAt: string;
     // (undocumented)
@@ -737,6 +738,7 @@ export interface ApplicationOptions {
     readonly piiPolicies?: readonly Class[];
     readonly promptVariables?: PromptVariables;
     readonly providers?: readonly Provider[];
+    readonly queueFairness?: ApplicationQueueFairnessOptions;
     readonly retention?: RetentionOptions;
     readonly services?: readonly ServiceEntry[];
     readonly storage?: ApplicationStorage;
@@ -744,6 +746,13 @@ export interface ApplicationOptions {
     readonly toolInterceptors?: readonly Class[];
     readonly version: string;
     readonly workflows: readonly Class[];
+}
+
+// @public
+export interface ApplicationQueueFairnessOptions {
+    readonly balancing?: QueueBalancingStrategy;
+    readonly maxConcurrentPerTenant?: number;
+    readonly maxConcurrentPerTenantOnInstance?: number;
 }
 
 // @public
@@ -2509,6 +2518,7 @@ export interface ConfigSpec {
     readonly modelProvider?: Class;
     readonly modelProviders?: Readonly<Record<string, ModelProviderOverlay>>;
     readonly piiPolicies?: Readonly<Record<string, ComponentModelConfig>>;
+    readonly queueFairness?: QueueFairnessOverlay;
     readonly ragRerankers?: Readonly<Record<string, ComponentModelConfig>>;
     readonly storage?: ApplicationOptions["storage"];
     readonly toolApprovals?: Readonly<Record<string, PauseTargetOverlay>>;
@@ -4806,7 +4816,7 @@ export interface ExternalTaskOptions<TDeps extends readonly Token[] = readonly T
 }
 
 // @public
-type ExtraRuleCode = A2AEndpointRuleCode | "effect.simulate-on-read-only" | "effect.simulate-writes" | "limits.loop-policy-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | "rag.invalid-retrieval" | "rag.invalid-fusion" | "rag.unsupported-capability" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | "ask.channel-ignored" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | RunTtlRuleCode | StorageRuleCode;
+type ExtraRuleCode = A2AEndpointRuleCode | "effect.simulate-on-read-only" | "effect.simulate-writes" | "limits.loop-policy-invalid" | "limits.max-concurrent-per-tenant-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | "rag.invalid-retrieval" | "rag.invalid-fusion" | "rag.unsupported-capability" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | "ask.channel-ignored" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | RunTtlRuleCode | StorageRuleCode;
 
 // @public
 export interface FailedHealthCheckResult {
@@ -9675,6 +9685,9 @@ export interface QueuedRootsOfThread {
     readonly workflow: string;
 }
 
+// @public
+export type QueueFairnessOverlay = ApplicationQueueFairnessOptions;
+
 // @public (undocumented)
 export type Quorum = CountQuorum | GroupsQuorum;
 
@@ -9764,6 +9777,7 @@ export interface RagCallRecord {
     readonly rag: string;
     readonly results: readonly RagSearchResultDto[];
     readonly retrievalMode?: "lexical" | "dense" | "hybrid";
+    readonly search?: RagSearchIdentity;
     readonly turnIndex: number;
 }
 
@@ -9815,6 +9829,14 @@ export interface RagRetrievalSetting {
     } | undefined;
     // (undocumented)
     mode: "lexical" | "dense" | "hybrid";
+}
+
+// @public
+export interface RagSearchIdentity {
+    readonly filter?: string;
+    readonly scope: RagScope;
+    readonly scopeId?: string;
+    readonly topK: number;
 }
 
 // @public

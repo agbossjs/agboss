@@ -1,3 +1,4 @@
+import { StoredRagCall } from "./stored-rag-call.js";
 import { z } from "zod";
 import type { ChildExecutionRecord } from "../flow/runtime/child-records.js";
 import {
@@ -20,7 +21,6 @@ import {
   StoredOrigin,
   StoredOutdatedValue,
   StoredScopeValue,
-  StoredRagCall,
   StoredToolCall,
   StoredWorkflow,
 } from "./stored-record-parts.js";
