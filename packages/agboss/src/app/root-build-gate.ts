@@ -53,7 +53,7 @@ const withAnswerKept = (error: unknown): unknown => {
 
 /**
  * The check of a resume that recorded its answer without knowing the build's word (#1925): under the lease, before the tree
- * moves. A refusal is observed as any resume's; the answer stays for a build that may continue the execution.
+ * moves. A refusal is observed like that of every resume; the answer stays for a build that may continue the execution.
  */
 export const answeredRootGateOf = (
   parts: RootGateParts,
