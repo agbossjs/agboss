@@ -48,6 +48,16 @@ const answersTheGivenRow: Breaking = (queue) => {
   };
 };
 
+/** The save that lost its insert looks for the row that beat it once the withdrawal has removed it. */
+const callsAWithdrawnRowErased: Breaking = (queue, rows) => {
+  const enqueue = queue.enqueue.bind(queue);
+  queue.enqueue = async (root) => {
+    const outcome = await enqueue(root);
+    const isThere = rows.has(treeKeyOf(root.tenantId, root.executionId));
+    return outcome.kind === "replayed" && !isThere ? { kind: "erased" } : outcome;
+  };
+};
+
 const releasesEveryTenants: Breaking = (queue, rows) => {
   const releaseKey = queue.releaseKey.bind(queue);
   queue.releaseKey = async (_tenantId, executionId) => {
@@ -102,6 +112,7 @@ describe("#1609: the queue contract holds a store to the row and the key of each
     ["queues an ended root again", requeuesEnded, "that ended, saved again", 2],
     ["fails on an ended root", failsOnEnded, "that ended, saved again", 2],
     ["answers the row it was given", answersTheGivenRow, "the row the store holds", 2],
+    ["calls a withdrawn row erased", callsAWithdrawnRowErased, "while it is withdrawn", 1],
     ["releases another tenant's key", releasesEveryTenants, "only its own tenant's", 1],
     ["releases a queued root's key only", releasesQueuedOnly, "a claimed root's", 1],
     ["drops the payload with the key", releaseDropsThePayload, "the row stays as it is", 1],
