@@ -207,10 +207,10 @@ the only one with a probe. A value it cannot interpret is an error, and what it 
 | `deploy.no-workload` | nothing that serves in the manifests: a migration Job alone is no deployment |
 | `deploy.sqlite-path-relative` | R2: the SQLite path is relative and the manifest says no `workingDir` |
 
-`check` answers `0` only for what it understood. When no rule is broken but the manifests leave open something a rule needs, it is **exit 9**,
+`check` answers `0` only for what it understood. When no rule is broken but the manifests leave open something a rule needs, it is **exit 10**,
 `unverified` — neither a pass nor a broken rule, so a pipeline decides what it does with it:
 
-| Code (exit 9) | What is not established |
+| Code (exit 10) | What is not established |
 | --- | --- |
 | `deploy.role-not-verified` | the role is the `--role` of the process the command really runs (`sh -c "… && exec …"` read through); a label alone does not say it, a script with an expansion hides it. Held to the rules of every role |
 | `deploy.replicas-not-verified` | a `Deployment` with no `replicas` and no autoscaler, an ECS definition with no `agboss.dev/min-replicas` and `agboss.dev/max-replicas` tags, a `WorkerPool` with no manual count |
