@@ -1,3 +1,4 @@
+import { demandReadsOf } from "./lease-demand-delegates.js";
 import type { DataMap } from "./data-map.js";
 import { EXECUTION_LEASE_DATA_MAP } from "./store-data-maps.js";
 import { StoreError, StoreErrorKind } from "../core/error-families/store-errors.js";
@@ -71,6 +72,11 @@ export class ClusterExecutionLeaseRepository extends ClusterFenceRows {
     database: ExecutionIdStore,
   ) {
     super(database);
+    // whose leases are live is the coordinator's to say (#786); the erasures' count is the database's
+    Object.assign(
+      this,
+      demandReadsOf({ filterLiveLeases: cluster.filterLiveLeases?.bind(cluster) }),
+    );
   }
 
   ping(): Promise<void> {

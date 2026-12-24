@@ -13,7 +13,7 @@ import type { StoredKeyFacts } from "./fenced-effect-key.js";
 import type { ThreadStatusTransition } from "../turns/index.js";
 import type { ExecutionLease } from "./execution-lease.repository.js";
 import type { HoldReason } from "./execution-hold.js";
-import type { ExecutionTreeValue } from "./execution-tree.repository.js";
+import type { ExecutionTree, ExecutionTreeValue } from "./execution-tree.repository.js";
 import type { RateLimitLease } from "./rate-limit.repository.js";
 import type { MeshRequestRecord } from "./mesh-request.repository.js";
 import type { A2AMessageRecord, A2ATaskRecord } from "./a2a-task.repository.js";
@@ -28,6 +28,7 @@ import type { ErasureJob } from "./execution-erasure.js";
 import type { OutboundCallRecord } from "./outbound-call.repository.js";
 import type { PendingSteer } from "./execution-steer.js";
 import { InMemoryActors } from "./in-memory-actors.js";
+import type { DemandRecords } from "./in-memory-demand-records.js";
 
 /**
  * The rows of the in-memory defaults of the shared contracts (#265): leases, tree keys and
@@ -58,6 +59,10 @@ export class InMemoryDatabase {
   readonly rootTenants = new Map<string, string>();
   /** The status history of each thread (#1341d), by `tenantId` + `threadId`, oldest first. */
   readonly statusTransitions = new Map<string, ThreadStatusTransition[]>();
+  /** The root records (#786), set by the in-memory record store: what the wake demand reads beside the rows here. */
+  demandRecords?: DemandRecords;
+  /** Whether a pause of the tree is pending or resolved (#786), set by the in-memory pause store. */
+  hasOpenPause?: (tree: ExecutionTree) => boolean;
   /** The keys of each tree, by `tenantId` + `rootExecutionId`. */
   readonly executionTrees = new Map<string, Map<string, ExecutionTreeValue>>();
   /** The slots taken under each key. */

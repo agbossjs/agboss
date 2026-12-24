@@ -11,6 +11,9 @@ import type {
 import type { PauseRecord } from "../pause-record.js";
 import { assertListing, assertScanLimit, seqOfCursor } from "../pause-scans.js";
 import { SqlitePausedRunRepository } from "./sqlite-paused-runs.repository.js";
+import { dueActionsOf } from "./sqlite-wake-demand.js";
+import { stepOf } from "../in-memory-step.js";
+import type { DemandQuery } from "../wake-demand.js";
 
 /**
  * The second layer of `SqlitePausedExecutionRepository`: the scans, the retention's look and
@@ -139,6 +142,10 @@ export abstract class SqlitePauseQueryRepository extends SqlitePausedRunReposito
         this.notices.setAsideStale(writtenBefore, at, problem, limit),
       ),
     );
+  }
+
+  override countDueActions(now: Date, query?: DemandQuery): Promise<number> {
+    return stepOf(() => dueActionsOf(this.connection.database, now, query));
   }
 
   async countNotices(): Promise<PauseNoticeCounts> {

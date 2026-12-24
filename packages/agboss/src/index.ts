@@ -28,6 +28,7 @@ export * from "./public/retrieval.js";
 export * from "./public/environments.js";
 export * from "./public/infrastructure.js";
 export * from "./public/execution-stream.js";
+export * from "./public/wake-demand.js";
 export * from "./public/interrupt.js";
 // where the application's rows go (#1321)
 export * from "./storage/index.js";

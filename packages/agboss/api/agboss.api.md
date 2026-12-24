@@ -672,7 +672,7 @@ export interface App<TApp = unknown> extends AppCommands<TApp> {
 }
 
 // @public
-export interface AppCommands<TApp> extends HoldCommands<TApp>, EraseCommands, BuildCommands, OperatorCommands<TApp>, EnqueueCommands<TApp> {
+export interface AppCommands<TApp> extends HoldCommands<TApp>, EraseCommands, BuildCommands, ClusterDemandRead, OperatorCommands<TApp>, EnqueueCommands<TApp> {
 }
 
 // @public (undocumented)
@@ -1835,6 +1835,7 @@ export abstract class ChildExecutionQueueRepository {
     abstract claimIsolatedWorkerByTenantIdAndExecutionId(tenantId: string, executionId: string, eligibility?: ChildClaimEligibility): Promise<QueuedChildExecution | undefined>;
     abstract completeByTenantIdAndExecutionId(tenantId: string, executionId: string, end: ChildExecutionEnd): Promise<boolean>;
     abstract countByStatus(): Promise<ChildExecutionQueueCounts>;
+    countDemand?(query?: DemandQuery): Promise<ChildDemandCounts>;
     abstract deleteAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<void>;
     abstract findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedChildExecution | undefined>;
     abstract findQueuedIsolatedWorkerChildren(limit: number, eligibility?: ChildClaimEligibility): Promise<readonly QueuedChildExecution[]>;
@@ -1991,6 +1992,16 @@ export interface CloseOptions {
 }
 
 // @public
+export interface ClusterDemandOptions {
+    readonly buildId?: string | undefined;
+}
+
+// @public
+export interface ClusterDemandRead {
+    readClusterDemand(options?: ClusterDemandOptions): Promise<ClusterWakeDemand>;
+}
+
+// @public
 export type ClusterDriver = StorageDriver<StorageRole.Cluster>;
 
 // @public
@@ -2003,6 +2014,19 @@ export interface ClusterStorageOptions {
     readonly driver: ClusterDriver;
     // (undocumented)
     readonly name?: string;
+}
+
+// @public
+export interface ClusterWakeDemand {
+    readonly duePauseActions: number;
+    readonly dueSchedules: number;
+    readonly queuedChildren: number;
+    readonly queuedRoots: number;
+    readonly totalWakeDemand: number;
+    readonly unfinishedErasures: number;
+    readonly unfinishedMoves: number;
+    readonly unleasedRunningChildren: number;
+    readonly unleasedRunningRoots: number;
 }
 
 // @public
@@ -3951,7 +3975,7 @@ export interface ExecutionIds {
 }
 
 // @public
-export type ExecutionIdStore = Pick<ExecutionLeaseRepository, "claimExecutionId" | "requestCancel" | "isCancelRequested" | "requestStop" | "stopOf" | "requestPause" | "unpause" | "pauseOf" | "raiseFrameworkHold" | "latchHoldLift" | "clearFrameworkHold" | "listFrameworkHolds" | "recordSteer" | "pendingSteerOf" | "claimSteer" | "clearSteer" | "markedOf" | "openErasure" | "actorRewriteOf" | "erasureJobOf" | "unfinishedErasures" | "claimErasure" | "saveErasureState" | "finishErasure" | "cancelErasure" | "treesOfScope" | "markErased"> & ClusterLeaseMirror;
+export type ExecutionIdStore = Pick<ExecutionLeaseRepository, "claimExecutionId" | "requestCancel" | "isCancelRequested" | "requestStop" | "stopOf" | "requestPause" | "unpause" | "pauseOf" | "raiseFrameworkHold" | "latchHoldLift" | "clearFrameworkHold" | "listFrameworkHolds" | "recordSteer" | "pendingSteerOf" | "claimSteer" | "clearSteer" | "markedOf" | "openErasure" | "actorRewriteOf" | "erasureJobOf" | "unfinishedErasures" | "countUnfinishedErasures" | "claimErasure" | "saveErasureState" | "finishErasure" | "cancelErasure" | "treesOfScope" | "markErased"> & ClusterLeaseMirror;
 
 // @public
 export type ExecutionInputOf<TInstance> = WorkflowStartEntry<TInstance> extends {
@@ -3997,8 +4021,10 @@ export abstract class ExecutionLeaseRepository {
     abstract claimSteer(tree: ExecutionTree, steerId: string, claimKey: string): Promise<SteerClaim | undefined>;
     abstract clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
     abstract clearSteer(tree: ExecutionTree, steerId: string): Promise<PendingSteer | undefined>;
+    countUnfinishedErasures?(): Promise<number>;
     deleteEndedTreeMetadataBefore(cutoff: Date, limit: number, isEnded: EndedTree): Promise<readonly ExecutionTree[]>;
     abstract erasureJobOf(jobId: string): Promise<ErasureJob | undefined>;
+    filterLiveLeases?(trees: readonly ExecutionTree[]): Promise<ReadonlySet<string>>;
     abstract finishErasure(job: ErasureJob, report: string): Promise<boolean>;
     abstract isCancelRequested(tree: ExecutionTree): Promise<boolean>;
     abstract latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined>;
@@ -4247,6 +4273,7 @@ export abstract class ExecutionRecordRepository {
     abstract complete(turnId: string, outcome: TurnOutcome, context?: StatusContext): Promise<void>;
     abstract completeIfStatus(turnId: string, expected: ExecutionRecordStatus, outcome: TurnOutcome, context?: StatusContext): Promise<boolean>;
     abstract completeUnlessInterrupted(turnId: string, outcome: TurnOutcome, context?: StatusContext): Promise<boolean>;
+    countUnleasedRunningRoots?(query?: DemandQuery): Promise<UnleasedRootCounts>;
     abstract createThread(thread: NewThread): Promise<string>;
     abstract deleteIdleThreads(cutoffs: ReadonlyMap<string, Date>, isEnded: EndedTree): Promise<number>;
     abstract findByStatus(query: ExecutionRecordStatusQuery): Promise<Page<Turn>>;
@@ -6733,6 +6760,22 @@ export interface JudgeVerdictRecord {
 }
 
 // @public
+export interface KedaWakeQuery {
+    readonly collection?: string | undefined;
+    readonly database?: string | undefined;
+    readonly query: string;
+    readonly scaler: "postgresql" | "mysql" | "mongodb";
+}
+
+// @public
+export function kedaWakeQueryOf(driver: Pick<DatabaseDriver, "backend" | "settings" | "kedaWakeQuery">, options?: KedaWakeQueryOptions): KedaWakeQuery;
+
+// @public
+export interface KedaWakeQueryOptions {
+    readonly buildId?: string | undefined;
+}
+
+// @public
 export interface KeptReport {
     // (undocumented)
     readonly collection: string;
@@ -8596,6 +8639,7 @@ export abstract class PausedExecutionRepository extends PausePollRepository {
     abstract changeTimeoutByTenantIdAndPauseId(tenantId: string, pauseId: string, change: PauseTimeoutChange, at: Date, recipients: PauseRecipients): Promise<PauseRecord | undefined>;
     abstract claimNoticesDue(at: Date, limit: number, claimFor: Milliseconds, recipients: readonly string[]): Promise<readonly PauseNoticeClaim[]>;
     abstract closeUntakenByTenantIdAndPauseId(tenantId: string, pauseId: string, resolution: PauseUntakenResolution, at: Date, recipients: PauseRecipients): Promise<PauseRecord | undefined>;
+    countDueActions?(now: Date, query?: DemandQuery): Promise<number>;
     abstract countNotices(): Promise<PauseNoticeCounts>;
     abstract decideByTenantIdAndPauseId(tenantId: string, pauseId: string, answer: PauseAnswer, at: Date, seen: PauseSeen): Promise<boolean>;
     abstract deleteByResolvedAtBefore(cutoff: Date): Promise<void>;
@@ -10109,6 +10153,7 @@ export abstract class RootExecutionQueueRepository {
     abstract completeByTenantIdAndExecutionId(tenantId: string, executionId: string, status: ExecutionRecordStatus): Promise<boolean>;
     abstract completeIfClaimed(tenantId: string, executionId: string, claimedAt: Date, status: ExecutionRecordStatus): Promise<boolean>;
     abstract countByStatus(): Promise<RootExecutionQueueCounts>;
+    countDemand?(query?: DemandQuery): Promise<number>;
     abstract deleteExpiredBefore(cutoff: Date): Promise<number>;
     abstract enqueue(root: QueuedRootExecution): Promise<EnqueueRootOutcome>;
     abstract findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedRootExecution | undefined>;
@@ -10646,6 +10691,8 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
     // (undocumented)
     completeByTenantIdAndExecutionId(tenantId: string, executionId: string, end: ChildExecutionEnd): Promise<boolean>;
     countByStatus(): Promise<ChildExecutionQueueCounts>;
+    // (undocumented)
+    countDemand(query?: DemandQuery): Promise<ChildDemandCounts>;
     static readonly dataMap: DataMap;
     // (undocumented)
     deleteAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<void>;
@@ -10812,6 +10859,7 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     completeIfStatus(...args: Parameters<ExecutionRecordRepository["completeIfStatus"]>): Promise<boolean>;
     // (undocumented)
     completeUnlessInterrupted(...args: Parameters<ExecutionRecordRepository["completeUnlessInterrupted"]>): Promise<boolean>;
+    countUnleasedRunningRoots(query?: DemandQuery): Promise<UnleasedRootCounts>;
     // (undocumented)
     createThread(thread: NewThread): Promise<string>;
     static readonly dataMap: DataMap;
@@ -11021,7 +11069,7 @@ export class SqlitePausedExecutionRepository extends SqlitePollDelegates {
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
-    protected get polls(): PausePollRepository;
+    protected get polls(): PausePollRepository & Required<Pick<PausedExecutionRepository, "countDueActions">>;
     // (undocumented)
     reassignByTenantIdAndPauseId(...args: Parameters<PausedExecutionRepository["reassignByTenantIdAndPauseId"]>): Promise<PauseRecord | undefined>;
     // (undocumented)
@@ -11046,9 +11094,10 @@ export class SqlitePausedExecutionRepository extends SqlitePollDelegates {
 export abstract class SqlitePollDelegates extends PausedExecutionRepository {
     // (undocumented)
     claimPoll(...args: Parameters<PausePollRepository["claimPoll"]>): Promise<PauseRecord | undefined>;
+    countDueActions(now: Date, query?: DemandQuery): Promise<number>;
     // (undocumented)
     findDuePolls(...args: Parameters<PausePollRepository["findDuePolls"]>): Promise<readonly PauseRecord[]>;
-    protected abstract get polls(): PausePollRepository;
+    protected abstract get polls(): PausePollRepository & Required<Pick<PausedExecutionRepository, "countDueActions">>;
     // (undocumented)
     releasePoll(...args: Parameters<PausePollRepository["releasePoll"]>): Promise<boolean>;
     // (undocumented)
@@ -11091,6 +11140,8 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     // (undocumented)
     completeIfClaimed(tenantId: string, executionId: string, claimedAt: Date, status: ExecutionRecordStatus): Promise<boolean>;
     countByStatus(): Promise<RootExecutionQueueCounts>;
+    // (undocumented)
+    countDemand(query?: DemandQuery): Promise<number>;
     static readonly dataMap: DataMap;
     // (undocumented)
     deleteExpiredBefore(cutoff: Date): Promise<number>;
@@ -14295,6 +14346,7 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "completeByTenantIdAndExecutionId".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "withdrawByTenantIdAndExecutionIdIfQueued".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "deleteAllByTenantIdAndRootExecutionId".
+// src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "countDemand".
 // src/infrastructure/sqlite/sqlite-cost-ledger.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/infrastructure/sqlite/sqlite-cost-ledger.repository.ts - (ae-undocumented) Missing documentation for "findUsageByCounter".
 // src/infrastructure/sqlite/sqlite-cost-ledger.repository.ts - (ae-undocumented) Missing documentation for "saveAll".
@@ -14456,6 +14508,7 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "releasePinnedBuildForExperiment".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "findRunningByStatus".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "deleteExpiredBefore".
+// src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "countDemand".
 // src/llm/decision-media.ts - (ae-undocumented) Missing documentation for "type".
 // src/llm/decision-media.ts - (ae-undocumented) Missing documentation for "input_audio".
 // src/llm/decision-media.ts - (ae-undocumented) Missing documentation for "type".

@@ -1,0 +1,110 @@
+/**
+ * #786: the two gauges of the wake demand — every instance reads the application's whole, by queue; one store read serves
+ * both; a read that fails leaves a gap, never a 0 that an autoscaler takes for an idle cluster.
+ */
+import { describe, expect, vi } from "vitest";
+import { ExecutionRole } from "../../src/app/execution-role.js";
+import {
+  ExecutionRecordRepository,
+  type InMemoryExecutionRecordRepository,
+} from "../../src/infrastructure/execution-record.repository.js";
+import { testWith } from "../../src/testing/index.js";
+import { demandByQueue } from "../../src/metrics/cluster-demand-gauges.js";
+import { logged, resetLogged } from "../helpers/log.js";
+import { SearchStart } from "../app/fixtures/run-input.workflow.js";
+import { RootQueueMetricsApplication } from "./fixtures/root-queue-metrics.application.js";
+import { acrossInstances, collect, collectAll, instanceMeters } from "./support/metric-reader.js";
+
+const UNLEASED = "agboss.cluster.roots.unleased";
+const WAKE = "agboss.cluster.wake_demand";
+const INPUT = { text: "find", limit: 3 };
+
+const two = instanceMeters(2);
+const test = testWith(RootQueueMetricsApplication, {
+  instances: [
+    { role: ExecutionRole.Ingress, meterProvider: two[0]?.provider },
+    { role: ExecutionRole.Api, meterProvider: two[1]?.provider },
+  ],
+});
+const failing = instanceMeters(1);
+const failingStore = testWith(RootQueueMetricsApplication, {
+  instances: [{ role: ExecutionRole.Ingress, meterProvider: failing[0]?.provider }],
+});
+
+describe("#786: the wake demand gauges", () => {
+  test("every instance reads the whole demand, one value per queue, tier default", async ({
+    apps,
+  }) => {
+    const [ingress, api] = apps;
+    if (ingress === undefined || api === undefined) throw new Error("two instances");
+    await ingress.ready();
+    await api.ready();
+    await ingress.enqueue(SearchStart, INPUT as never);
+    await ingress.enqueue(SearchStart, INPUT as never);
+
+    const collections = await collectAll(two);
+
+    expect(acrossInstances(collections, UNLEASED)).toEqual([0, 0]);
+    for (const collected of collections)
+      expect(collected.get(WAKE)?.points.map((point) => [point.attributes, point.value])).toEqual([
+        [{ queue: "roots", tier: "default" }, 2],
+        [{ queue: "children", tier: "default" }, 0],
+        [{ queue: "pauses", tier: "default" }, 0],
+        [{ queue: "schedules", tier: "default" }, 0],
+        [{ queue: "erasures", tier: "default" }, 0],
+      ]);
+  });
+
+  failingStore(
+    "a failed read reports neither gauge, warns once per streak, and reads again once the store answers",
+    async ({ app }) => {
+      resetLogged();
+      await app.ready();
+      const [meter] = failing;
+      if (meter === undefined) throw new Error("no meter");
+      const records = app.resolve(ExecutionRecordRepository) as InMemoryExecutionRecordRepository;
+      const read = vi
+        .spyOn(records, "countUnleasedRunningRoots")
+        .mockRejectedValue(new Error("db down"));
+
+      const first = await collect(meter);
+      await collect(meter);
+
+      expect(first.get(UNLEASED)?.points ?? []).toEqual([]);
+      expect(first.get(WAKE)?.points ?? []).toEqual([]);
+      const warned = () =>
+        logged.filter((entry) => entry.code === "metrics.cluster-demand-unreadable");
+      expect(warned()).toHaveLength(1);
+      read.mockClear();
+      read.mockResolvedValue({ unleasedRunningRoots: 3, unfinishedMoves: 1, clusterLeased: [] });
+      const back = await collect(meter);
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(acrossInstances([back], UNLEASED)).toEqual([3]);
+      expect(back.get(WAKE)?.points[0]?.value).toBe(4);
+      read.mockRejectedValue(new Error("db down again"));
+      await collect(meter);
+      expect(warned()).toHaveLength(2);
+    },
+  );
+
+  test("every source is under exactly one queue: the sum over the label is the total", () => {
+    const demand = {
+      unleasedRunningRoots: 1,
+      unfinishedMoves: 2,
+      queuedRoots: 4,
+      queuedChildren: 8,
+      unleasedRunningChildren: 16,
+      dueSchedules: 32,
+      duePauseActions: 64,
+      unfinishedErasures: 128,
+      totalWakeDemand: 255,
+    };
+    expect(demandByQueue(demand)).toEqual({
+      roots: 7,
+      children: 24,
+      pauses: 64,
+      schedules: 32,
+      erasures: 128,
+    });
+  });
+});

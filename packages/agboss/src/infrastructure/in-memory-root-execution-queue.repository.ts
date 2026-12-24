@@ -1,3 +1,5 @@
+import { rootDemandIn } from "./in-memory-demand.js";
+import type { DemandQuery } from "./wake-demand.js";
 import { Injectable } from "../components/decorators.js";
 import { ApplicationContext, applicationContextAs } from "../flow/context/application-context.js";
 import { Clock, RUNTIME_CLOCK } from "./clock.js";
@@ -208,6 +210,10 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
 
   countByStatus(): Promise<RootExecutionQueueCounts> {
     return Promise.resolve(rootCountsOf(this.database.rootQueue.values()));
+  }
+
+  override countDemand(query: DemandQuery = {}): Promise<number> {
+    return stepOf(() => rootDemandIn(this.database, this.clock.now(), query));
   }
 
   override watchQueued(onQueued: () => void): Promise<ChildExecutionQueueWatch> {

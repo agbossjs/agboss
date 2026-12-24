@@ -1,4 +1,4 @@
-import { gauge, type MetricSpec } from "./metric-spec.js";
+import { gauge, labelledGauge, type MetricSpec } from "./metric-spec.js";
 
 /** The root queue's metrics (#1614, #1689), split out of the catalog for the line limit. */
 export const ROOT_METRICS = {
@@ -16,5 +16,16 @@ export const ROOT_METRICS = {
     "agboss.cluster.roots.oldest_queued.age",
     "s",
     "How long the longest-waiting queued root has waited; 0 when none (aggregate with max)",
+  ),
+  rootsUnleased: gauge(
+    "agboss.cluster.roots.unleased",
+    "{execution}",
+    "Root executions running with no live lease — handed over, crashed, or answered and not taken yet — over the whole application; held and externally paused ones are not counted (aggregate with max)",
+  ),
+  wakeDemand: labelledGauge(
+    "agboss.cluster.wake_demand",
+    "{work}",
+    "Work of the whole application that needs a live worker, by queue: roots, children, pauses, schedules, erasures; the sum is app.readClusterDemand().totalWakeDemand (aggregate with max by queue and tier, then sum)",
+    ["queue", "tier"],
   ),
 } as const satisfies Readonly<Record<string, MetricSpec>>;

@@ -1,3 +1,4 @@
+import { applicationDemandOf } from "./cluster-demand.js";
 import { providerCallsOf } from "../models/calls/provider-calls.js";
 import type { ApplicationContainer, ContainerOptions } from "../components/container/container.js";
 import type { ExecutionObserver } from "../core/observer-hooks.js";
@@ -61,6 +62,8 @@ export interface MeteredParts {
   readonly created: unknown[];
   /** The build the instance runs (#1461): the metrics tell which. */
   readonly build?: StartedBuild | undefined;
+  /** Whose workflows the wake demand is about (#786). */
+  readonly assembled?: Pick<AssembledApplication, "workflows"> | undefined;
 }
 
 /** What an instance's observers and audit log are made of. */
@@ -137,23 +140,18 @@ export async function observersOf(
  */
 export async function instanceMetricsOf(
   meterProvider: MeterProvider | undefined,
-  { infrastructure, log, instance, created, build }: MeteredParts,
+  { infrastructure, log, instance, created, build, assembled }: MeteredParts,
   declared?: DeclaredForMetrics,
 ): Promise<InstanceMetrics | undefined> {
   if (meterProvider === undefined) return undefined;
   const { InstanceMetrics: Metrics } = await lazyLoad(import("../metrics/instance-metrics.js"));
   const { childQueue: queue, rootQueue, clock } = infrastructure;
   const metrics = new Metrics({
-    ...{
-      meterProvider,
-      queue,
-      rootQueue,
-      payloadCodec: infrastructure.payloadCodec,
-      pauses: infrastructure.pausedExecutions,
-      clock,
-      log,
-      holds: infrastructure.executionLeases,
-    },
+    ...{ meterProvider, queue, rootQueue, clock, log },
+    payloadCodec: infrastructure.payloadCodec,
+    pauses: infrastructure.pausedExecutions,
+    holds: infrastructure.executionLeases,
+    demand: applicationDemandOf(infrastructure, assembled),
     stepSlots: instance.stepSlots,
     build,
     declared,

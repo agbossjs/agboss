@@ -2,7 +2,7 @@ import { Injectable } from "../../../src/index.js";
 import { Application } from "../../../src/application/application.js";
 import { Clock, IdGenerator } from "../../../src/infrastructure/clock.js";
 import { InMemoryCheckpointSaver } from "../../../src/infrastructure/contracts.js";
-import { InMemoryChildExecutionQueueRepository } from "../../../src/infrastructure/child-execution-queue.repository.js";
+import { InMemoryChildExecutionQueueRepository } from "../../../src/infrastructure/in-memory-child-execution-queue.repository.js";
 import {
   InMemoryExecutionAuditLogRepository,
   type ExecutionAuditEventRecord,

@@ -417,13 +417,63 @@ calls `app.enqueue` (#1614), which writes the root into the database and returns
 execution on a worker's API and returns. P1–P5 then hold on the workers;
 none of them is a property of the function.
 
+## Scaling a worker pool to zero
+
+At zero pods nobody sweeps: a pause expires, a root is handed over and nothing happens. The autoscaler has to ask the
+database itself whether work needs a worker (#786).
+
+`app.readClusterDemand()` gives that answer to any live instance, an `Ingress` front included:
+
+```ts
+const demand = await app.readClusterDemand();
+if (demand.totalWakeDemand > 0) await startAWorker();
+```
+
+It counts what a worker started now would move, by source: running roots and children no live instance holds, queued ones,
+pauses due now (an expiry, a reminder, a poll, an answer nobody took), notices to deliver, unfinished erasures and an
+operator's cancel or unpause that died half-way. It leaves out what rests: a pause whose deadline is ahead, a held
+execution, one an operator paused, a queued shadow of an experiment. `{ buildId }` counts only what needs that build. What a live worker holds is not
+in it either: `0` says that an empty pool may stay empty, not that a busy one may stop.
+
+With no instance left, KEDA asks the database. `kedaWakeQueryOf(driver)` returns the query of your store package's driver;
+a driver that has none is refused, and its pool keeps `minReplicaCount: 1`. On PostgreSQL:
+
+```yaml
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: agboss-worker
+spec:
+  scaleTargetRef:
+    name: agboss-worker
+  minReplicaCount: 0
+  maxReplicaCount: 10
+  cooldownPeriod: 300
+  triggers:
+    - type: postgresql
+      metadata:
+        query: "<the query of kedaWakeQueryOf(driver)>"
+        targetQueryValue: "4" # the worker's maxConcurrentSteps
+      authenticationRef:
+        name: agboss-worker-database
+```
+
+- **The query counts every running execution that may move, held by a worker or not.** A busy pool therefore never
+  reads 0, and KEDA does not stop a worker under the work it holds.
+- **It reads the database only.** With a cluster lease store (`@ClusterStorage`) it cannot see which leases are live. That
+  costs a pod that stays a little longer, never work that is missed.
+- **What the demand does not count**: automatic actions of a hold policy, and the clean-up of expired records and files.
+  They wait for the next worker. If yours must run on time, keep one replica.
+- **A canary** needs one ScaledObject per build, each with its `buildId`, beside one without for work of no build.
+
 ## Known limitations
 
 - **The lease is not a setting** (30 s, renewed every 7.5 s): recovery after a crash takes up to the
   lease plus a sweep (≤ 60 s).
 - **A pod frozen past its liveness window is restarted**: still correct (its leases were taken over),
   but its in-memory work is lost; size liveness above a takeover.
-- **Scale-to-zero leaves orphaned trees unrecovered** until an instance starts.
+- **At zero instances nothing recovers, expires or claims** until one starts. Scale a pool to zero only on the wake
+  demand ([below](#scaling-a-worker-pool-to-zero)).
 - **Every instance claims children**: an instance cannot opt out (a "coordinator" claims too); the
   autoscaler's demand counts its slots.
 - **A single database**: one primary at a time, its clock the leases' clock; a failover to a host

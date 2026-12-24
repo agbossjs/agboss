@@ -68,9 +68,10 @@ export const SHARDS = {
   // #1244: the A2A file fetch (SSRF guard, own connection, HTTP/1.1 parser: #1138), the files' options and scrub
   "a2a-files": ranges.a2aFilesShard(),
   // #1269: the files for models (#899) — views, the redacted copy and its cache, the redactor's values and
-  // regions, answer and tool files, the start rules — and the PII key hierarchy: tokens, the policy set's
-  // hash, the redaction and mask cache keys
-  "files-pii": ranges.filesPiiShard(),
+  // regions, answer and tool files, the start rules; and the PII key hierarchy: tokens, the policy set's
+  // hash, the redaction and mask cache keys. One shard `files-pii` until #1696: it outgrew the four-hour job.
+  files: ranges.filesShard(),
+  pii: ranges.piiShard(),
   // #1466, #1467: the approval ledger, the signers' registry, SSHSIG and the protected surfaces: a forged approval is a gate turned green
   trust: ranges.trustShard(),
   // #1461: the build manifest, its attestation and what start verifies; the guard of a served model snapshot
@@ -189,6 +190,8 @@ export const SHARDS = {
   steer: ranges.steerShard(),
   // #1614 (ADR-0045): the durable root queue — app.enqueue, the sealed payload, the worker's claim, the cancel of a queued root, the stores' rows
   "root-queue": ranges.rootQueueShard(),
+  // #786: the wake demand of a pool at zero — the stores' counts, the cluster's leases, the sum, the gauges, the KEDA query
+  "unleased-roots": ranges.unleasedRootsShard(),
   // #1477: the shadow replay — the frozen world (the cassette, the boundaries, the network block) and the verdict: a mutant no
   // test kills is a replay that reaches a live tool, a webhook or a store, or a divergence told as a match
   shadow: {

@@ -45,7 +45,8 @@ export class SqlitePausedExecutionRepository extends SqlitePollDelegates {
     this.#store = new SqlitePauseStore(connection, clock);
   }
 
-  protected get polls(): PausePollRepository {
+  protected get polls(): PausePollRepository &
+    Required<Pick<PausedExecutionRepository, "countDueActions">> {
     return this.#store;
   }
 

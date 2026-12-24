@@ -50,7 +50,8 @@ export const TIMEOUTS_MS = {
   stream: 130_000,
   "store-bound": 120_000,
   "a2a-files": 160_000,
-  "files-pii": 170_000,
+  files: 170_000,
+  pii: 120_000,
   trust: 120_000,
   manifest: 120_000,
   anthropic: 120_000,
@@ -107,6 +108,8 @@ export const TIMEOUTS_MS = {
   steer: 120_000,
   // #1614: the floor; the first run of the shard (deferred to the coordinator) sets it from its overhead
   "root-queue": 120_000,
+  // #786: the floor, as above
+  "unleased-roots": 120_000,
   shadow: 120_000,
   gemini: 120_000,
   embeddings: 120_000,

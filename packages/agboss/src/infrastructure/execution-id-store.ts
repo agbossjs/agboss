@@ -36,6 +36,7 @@ export type ExecutionIdStore = Pick<
   | "actorRewriteOf"
   | "erasureJobOf"
   | "unfinishedErasures"
+  | "countUnfinishedErasures"
   | "claimErasure"
   | "saveErasureState"
   | "finishErasure"

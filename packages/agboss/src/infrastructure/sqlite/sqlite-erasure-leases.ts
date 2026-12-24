@@ -29,6 +29,7 @@ import {
   unfinishedJobs,
 } from "./sqlite-erasure.js";
 import { markedErased, scopedTrees } from "./sqlite-erasure-trees.js";
+import { unfinishedErasuresOf } from "./sqlite-wake-demand.js";
 
 /**
  * The erasure state of the SQLite lease store (#1471, ADR-0037): jobs, blocks, the trees of a scope
@@ -64,6 +65,12 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
 
   erasureJobOf(jobId: string): Promise<ErasureJob | undefined> {
     return Promise.resolve(erasureJobById(this.connection.database, jobId));
+  }
+
+  override countUnfinishedErasures(): Promise<number> {
+    return Promise.resolve(
+      unfinishedErasuresOf(this.connection.database, this.clock.now().getTime()),
+    );
   }
 
   unfinishedErasures(limit: number): Promise<readonly ErasureJob[]> {

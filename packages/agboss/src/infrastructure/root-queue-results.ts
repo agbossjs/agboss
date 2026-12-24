@@ -12,11 +12,11 @@ export type EnqueueRootOutcome =
 
 /** What the root queue holds now (#1614): read once per metrics collection (`agboss.cluster.roots.*`). */
 export interface RootExecutionQueueCounts {
-  /** Roots `Queued`: waiting for a worker to claim them. */
+  /** Live roots `Queued`: waiting for a worker to claim them. A queued shadow of an experiment (#1665) is not one. */
   readonly queued: number;
   /** Roots `Running`: claimed by an instance, not yet ended or resting. */
   readonly running: number;
-  /** `queuedAt` of the longest-waiting `Queued` root; `undefined` when none is queued. */
+  /** `queuedAt` of the longest-waiting live `Queued` root; `undefined` when none is queued. */
   readonly oldestQueuedAt: Date | undefined;
 }
 
@@ -34,6 +34,8 @@ export function rootCountsOf(roots: Iterable<QueuedRootExecution>): RootExecutio
   for (const root of roots) {
     if (root.status === ExecutionRecordStatus.Running) running += 1;
     if (root.status !== ExecutionRecordStatus.Queued) continue;
+    // a shadow of an experiment (#1665) is no live backlog
+    if (root.isShadowDryRun === true) continue;
     queued += 1;
     const at = root.queuedAt.getTime();
     oldest = oldest === undefined ? at : Math.min(oldest, at);

@@ -1,6 +1,7 @@
 import { executionControlOf, type ExecutionControl } from "../app/execution-control.js";
 import type { BuiltApp } from "../app/create-app.js";
 import type { AnyTenantApp, ExecutionOutput } from "../app/types.js";
+import type { HoldCommands } from "../app/hold-types.js";
 import type { BuiltApplication } from "../application/create-app.js";
 import type { Class, Resolved, Token } from "../components/injection.js";
 import { definedOf } from "../infrastructure/clock.js";
@@ -171,10 +172,9 @@ export const probesOf = (
   | "outboundCallsOf"
   | "pendingOutboundCallsOf"
   | "listPauses"
-  | "listHeld"
-  | "liftHold"
-  | "cancelHeld"
+  | keyof HoldCommands<unknown>
   | "getStatusHistory"
+  | "readClusterDemand"
   | "recordFeedback"
 > => ({
   recordFeedback: (request) =>
@@ -183,6 +183,8 @@ export const probesOf = (
   liftHold: (command) => checked(environment, async () => (await probed()).app.liftHold(command)),
   cancelHeld: (command) =>
     checked(environment, async () => (await probed()).app.cancelHeld(command)),
+  readClusterDemand: (options) =>
+    checked(environment, async () => (await probed()).app.readClusterDemand(options)),
   getStatusHistory: (threadId, options) =>
     checked(environment, async () => (await probed()).app.getStatusHistory(threadId, options)),
   checkLiveness: () => checked(environment, async () => (await probed()).app.checkLiveness()),

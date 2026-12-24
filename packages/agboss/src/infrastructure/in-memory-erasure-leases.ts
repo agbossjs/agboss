@@ -1,3 +1,4 @@
+import { unfinishedErasuresIn } from "./in-memory-demand.js";
 import type { Milliseconds } from "../units/index.js";
 import { compareText } from "./in-memory-erase.js";
 import { ErasureStatus, isUnfinishedErasure } from "./execution-erasure.js";
@@ -48,6 +49,10 @@ export abstract class InMemoryErasureLeases extends InMemoryHoldLeases {
 
   erasureJobOf(jobId: string): Promise<ErasureJob | undefined> {
     return Promise.resolve(this.database.erasureJobs.get(jobId)?.job);
+  }
+
+  override countUnfinishedErasures(): Promise<number> {
+    return Promise.resolve(unfinishedErasuresIn(this.database, this.clock.now()));
   }
 
   unfinishedErasures(limit: number): Promise<readonly ErasureJob[]> {

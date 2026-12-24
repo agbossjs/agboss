@@ -1,5 +1,6 @@
 import type { Class, Provider } from "../components/injection.js";
 import type { ResolvedSettings } from "./settings.js";
+import type { StorageKedaWakeQuery } from "../deploy/keda-queries.js";
 
 /**
  * A storage driver (#1321): the value `@DatabaseStorage`, `@ClusterStorage` and `@ObjectStorage` take
@@ -63,6 +64,11 @@ export interface StorageDriver<TRole extends StorageRole = StorageRole> {
    * and `agboss db check`. A driver with none cannot say, and its migration is not gated by what it would apply.
    */
   readonly inspectSchema?: StorageInspectSchema | undefined;
+  /**
+   * A database driver's KEDA wake query (#786): what an autoscaler asks the database at zero pods, over the driver's own
+   * tables. A driver with none cannot scale to zero without an instance to ask (`kedaWakeQueryOf` refuses it).
+   */
+  readonly kedaWakeQuery?: StorageKedaWakeQuery | undefined;
 }
 
 /** Whether a migration step lets the previous build (N-1) go on reading and writing while it is applied (#1617, ADR-0034). */

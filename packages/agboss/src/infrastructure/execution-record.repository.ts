@@ -35,6 +35,10 @@ import {
   type TurnTree,
 } from "../turns/index.js";
 import { IN_MEMORY_DATABASE, InMemoryDatabase } from "./in-memory-database.js";
+import { unleasedRootsIn } from "./in-memory-demand.js";
+import { demandRecordsOn } from "./in-memory-demand-records.js";
+import { stepOf } from "./in-memory-step.js";
+import type { DemandQuery, UnleasedRootCounts } from "./wake-demand.js";
 import type { PinnedRun } from "../turns/index.js";
 import { inMemoryInterruptedOf } from "./in-memory-tree-fence.js";
 import type { EndedTree } from "./execution-audit-log.repository.js";
@@ -193,6 +197,7 @@ export class TurnStoreRecordRepository extends ActorTurnRecords {
 @Injectable({ deps: [Clock, IdGenerator, IN_MEMORY_DATABASE] })
 export class InMemoryExecutionRecordRepository extends TurnStoreRecordRepository {
   readonly #database: InMemoryDatabase;
+  readonly #clock: Clock;
 
   constructor(
     clock: Clock,
@@ -208,6 +213,13 @@ export class InMemoryExecutionRecordRepository extends TurnStoreRecordRepository
       database,
     );
     this.#database = database;
+    this.#clock = clock;
+    const { onDatabase } = this.store;
+    if (onDatabase !== undefined) database.demandRecords = demandRecordsOn(onDatabase);
+  }
+
+  override countUnleasedRunningRoots(query: DemandQuery = {}): Promise<UnleasedRootCounts> {
+    return stepOf(() => unleasedRootsIn(this.#database, this.#clock.now(), query));
   }
 
   /** The turn tables' erasure, and the thread status history of the threads it reached. */

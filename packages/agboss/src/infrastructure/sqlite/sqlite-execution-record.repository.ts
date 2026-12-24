@@ -33,6 +33,9 @@ import type { StatusContext, ThreadStatusTransition } from "../../turns/index.js
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
 import { servedBuildStore } from "./sqlite-served-builds.js";
 import { sqliteInterruptedOf } from "./sqlite-stop.js";
+import { unleasedRootsOf } from "./sqlite-wake-demand.js";
+import { stepOf } from "../in-memory-step.js";
+import type { DemandQuery, UnleasedRootCounts } from "../wake-demand.js";
 
 /**
  * `ExecutionRecordRepository` on the application's SQLite file (#265, S32): threads, records,
@@ -52,6 +55,7 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
   static readonly dataMap: DataMap = EXECUTION_RECORD_DATA_MAP;
 
   private readonly connection: SqliteConnection;
+  readonly #clock: Clock;
   readonly #records: TurnStoreRecordRepository;
   /** The build store, each call an operation of the connection: it waits for another process's lock (#1465). */
   readonly #builds: BuildStore;
@@ -64,6 +68,7 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
   ) {
     super();
     this.connection = connection;
+    this.#clock = clock;
     this.#records = new TurnStoreRecordRepository(
       // the idle-thread sweep awaits between its statements: each group is served again (#1317)
       // the migration is synchronous startup work: it waits for another process's lock (#1317)
@@ -76,6 +81,13 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
       sqliteInterruptedOf(connection.database),
     );
     this.#builds = servedBuildStore(this.#records.builds, connection);
+  }
+
+  /** Two reads of the roots' indexes in one synchronous step, by this process's clock, as the file's lease rows are written. */
+  override countUnleasedRunningRoots(query?: DemandQuery): Promise<UnleasedRootCounts> {
+    return stepOf(() =>
+      unleasedRootsOf(this.connection.database, this.#clock.now().getTime(), query),
+    );
   }
 
   ping(): Promise<void> {
