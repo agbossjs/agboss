@@ -4,6 +4,7 @@ import { seconds } from "../../units/index.js";
 import { pingOf, registerContract, type ContractCase } from "./define.js";
 import { LEASE_AUTHORITY_CASES } from "./execution-lease-authority.cases.js";
 import { LEASE_CANCEL_CASES } from "./execution-lease-cancel.cases.js";
+import { LEASE_MIRROR_CASES } from "./execution-lease-mirror.cases.js";
 import { LEASE_PAUSE_CASES } from "./execution-lease-pause.cases.js";
 import { LEASE_HOLD_CASES } from "./execution-lease-hold.cases.js";
 import { LEASE_HOLD_UNKNOWN_CASES } from "./execution-lease-hold-unknown.cases.js";
@@ -155,6 +156,7 @@ export function executionLeaseContract(target: ContractTarget<ExecutionLeaseRepo
       { title: "a tree's cancel mark", cases: LEASE_CANCEL_CASES },
       { title: "a tree's stop mark", cases: LEASE_STOP_CASES },
       { title: "a tree's external pause and fence", cases: LEASE_PAUSE_CASES },
+      { title: "the mirror of a cluster's lease (#1341c)", cases: LEASE_MIRROR_CASES },
       { title: "a tree's framework hold (#1458)", cases: LEASE_HOLD_CASES },
       {
         title: "a hold of a reason this build does not know (#1851)",

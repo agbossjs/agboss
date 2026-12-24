@@ -26,6 +26,7 @@ import {
   executionRecordContract,
   outboundCallContract,
   pausedExecutionContract,
+  StoreCapability,
 } from "../../../src/testing/contracts/index.js";
 import { inMemoryOutboundCalls } from "../../infrastructure/contracts/outbound-call-stores.js";
 import { inMemoryTarget, sharedInMemory } from "../../infrastructure/contracts/store-kinds.js";
@@ -208,6 +209,7 @@ for (const [name, Store] of [
   pausedExecutionContract({
     ...inMemoryTarget((seam) => sharedInMemory(seam, "paused", () => new Store())),
     name,
+    capabilities: [StoreCapability.WatchAnswered],
   });
 for (const [name, Store] of [
   ["records by text", TextOrderedRecords],

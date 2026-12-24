@@ -27,8 +27,9 @@ import {
  * #811 AC4 — deliberately broken SQLite stores the A2A fault scenarios must catch:
  *
  * - `KeepingAgainSqliteExecutionLeaseRepository`: `claimExecutionId` says "kept" to an id
- *   kept before — the read repair's fence no longer fences, and the thawed start runs under the id
- *   of a task already settled start-lost (scenarios 17, 17b);
+ *   kept before — the read repair's fence of the id no longer fences, and the thawed start goes on
+ *   under the id of a task already settled start-lost (scenarios 17, 17b), until it reads the cancel
+ *   the repair wrote beside its fence (#1609); beside the store below it runs the task;
  * - `CancelBlindSqliteExecutionTreeRepository`: a tree store that never reads a tree's cancel
  *   request back — the thawed start of 17b runs past it, and neither 18's running pass nor 18c's
  *   resumed tree is ever stopped;
