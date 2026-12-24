@@ -1,4 +1,4 @@
-/** #996: every one of the 42 component kinds is classified by how it is tested atomically. */
+/** #996: every one of the 43 component kinds is classified by how it is tested atomically. */
 import { describe, expect, it } from "vitest";
 import { ComponentKind } from "../../src/flow/runtime/records.js";
 import { ATOMIC_TEST_OF, AtomicTest } from "../../src/testing/unit-kinds.js";
@@ -6,7 +6,7 @@ import { ATOMIC_TEST_OF, AtomicTest } from "../../src/testing/unit-kinds.js";
 describe("#996: the atomic test of each component kind", () => {
   it("classifies exactly the kinds there are, none twice, none missing", () => {
     expect(Object.keys(ATOMIC_TEST_OF).sort()).toEqual(Object.values(ComponentKind).sort());
-    expect(Object.values(ComponentKind)).toHaveLength(42);
+    expect(Object.values(ComponentKind)).toHaveLength(43);
   });
 
   it("names a runner of every kind that has behaviour; only declared data has none", () => {
