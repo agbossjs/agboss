@@ -9,8 +9,11 @@ import {
   meetingByStart,
   pairByAction,
   pairByStart,
+  skippedBranch,
+  sparingQuorum,
   tripleByStart,
   twoErrorsByStart,
+  wholeQuorum,
 } from "./fixtures/failing-joins.application.js";
 
 /** #1873: the `.onError` of a join is covered whoever launches it and however few its branches are. */
@@ -22,6 +25,8 @@ describe("a join a branch of which fails", () => {
     ["three branches launched by a start", tripleByStart, 2],
     ["a branch for each item of a start's list, or too many of them", itemsByStart, 3],
     ["an action beside a child workflow, which is given no order", childBesideAction, 2],
+    ["a branch beside one that skips the error", skippedBranch, 2],
+    ["a quorum that needs every branch", wholeQuorum, 2],
   ])("takes its error path: %s", async (_, application, ways) => {
     for (const seed of [1, 2, 3]) {
       const report = await fuzzWorkflowPaths(application, { seed, throwOnViolation: false });
@@ -59,8 +64,11 @@ describe("a join whose error path starts at a step the way through reaches later
   });
 });
 
-it("a join of child workflows alone runs, and its error path is told as not covered", async () => {
-  const report = await fuzzWorkflowPaths(childrenOnly, {
+it.each([
+  ["of child workflows alone", childrenOnly, "BookingError"],
+  ["of a quorum that spares a branch", sparingQuorum, "QuorumNotReached"],
+])("a join %s runs, and its error path is told as not covered", async (_, application, error) => {
+  const report = await fuzzWorkflowPaths(application, {
     seed: 1,
     maxPathsPerWorkflow: 4,
     throwOnViolation: false,
@@ -68,6 +76,6 @@ it("a join of child workflows alone runs, and its error path is told as not cove
 
   expect(report.violations.map(({ code }) => code)).toEqual(["fuzz.uncovered-edges"]);
   expect(defined(report.workflows[0]).uncoveredEdges).toEqual([
-    expect.stringContaining("|join-error|BookingError|"),
+    expect.stringMatching(new RegExp(`\\|join-error\\|[^|]*${error}\\|`, "u")),
   ]);
 });

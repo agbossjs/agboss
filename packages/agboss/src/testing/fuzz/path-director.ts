@@ -1,16 +1,10 @@
 import type { Class } from "../../components/injection.js";
 import { codeOfErrorClass } from "../../core/error-record.js";
-import {
-  EdgeKind,
-  edgeKey,
-  isStrictItems,
-  type FlowEdge,
-  type FlowLaunch,
-} from "../../flow/analyse/flow-graph.js";
+import { EdgeKind, edgeKey, isStrictItems, type FlowEdge } from "../../flow/analyse/flow-graph.js";
 import type { RuntimeGraph } from "../../flow/runtime/graph-model.js";
 import type { FuzzRng } from "./fuzz-rng.js";
 import { defined } from "../defined.js";
-import { DRIVEN } from "./path-checks.js";
+import { failingBranchesOf, type FailingBranches } from "./failing-launch.js";
 
 /**
  * The choices of one fuzzed path (#1623): at every node the fuzzer drives, which of its compiled ways
@@ -31,17 +25,6 @@ export type NodeOrder =
   | GiveOrder
   | { readonly kind: "route"; readonly target: string }
   | { readonly kind: "throw"; readonly error: abstract new (...args: never[]) => unknown };
-
-/** The most items a launch whose join fails gets (its last branch throws, two finished before it). */
-const BRANCHES_OF_FAILED_JOIN = 3;
-
-/** How many of the `driven` branches of `launch` run when its join is to fail: a fixed launch has the ones it lists. */
-function failingBranchesOf(launch: FlowLaunch, driven: readonly string[]): number {
-  const { form, maxItems, takeFirst } = launch;
-  const most = BRANCHES_OF_FAILED_JOIN;
-  if (form === "in-parallel") return Math.min(most, driven.length);
-  return Math.min(most, maxItems ?? most, takeFirst ?? most);
-}
 
 /** The code `LimitError.Items` is matched by. */
 const ITEMS_LIMIT = "limit.items";
@@ -79,9 +62,7 @@ export interface ChosenEdge {
 interface BranchFailure {
   readonly choice: ChosenEdge;
   readonly error: ErrorClass;
-  readonly branches: ReadonlySet<string>;
-  /** Which of the driven branches throws: the last, so that the join has finished ones to undo, newest first. */
-  readonly at: number;
+  readonly branches: FailingBranches;
   seen: number;
 }
 
@@ -138,9 +119,9 @@ export class PathDirector {
     const failure = this.#branchFailure;
     // a launcher asked again launches again: what its last launch did not throw is over
     if (failure?.choice.node === nodeId) this.#branchFailure = undefined;
-    if (!failure?.branches.has(nodeId)) return undefined;
+    if (!failure?.branches.nodes.has(nodeId)) return undefined;
     failure.seen += 1;
-    if (failure.seen !== failure.at) return undefined;
+    if (failure.seen !== failure.branches.count) return undefined;
     this.#branchFailure = undefined;
     this.#unthrown.delete(failure.choice);
     return { kind: "throw", error: failure.error };
@@ -170,28 +151,20 @@ export class PathDirector {
     const error = edge.error as ErrorClass;
     if (codeOfErrorClass(error) === ITEMS_LIMIT)
       return { kind: "give", items: defined(launch.maxItems) + 1 };
-    const branches = this.#drivenOf(launch);
-    const at = failingBranchesOf(launch, branches);
-    this.#branchFailure = { choice, error, branches: new Set(branches), at, seen: 0 };
+    // the edge was picked because there are some
+    const branches = defined(failingBranchesOf(this.graph, edge, this.real));
+    this.#branchFailure = { choice, error, branches, seen: 0 };
     this.#unthrown.add(choice);
-    return { kind: "give", items: at };
-  }
-
-  /** The branches of `launch` the fuzzer gives orders to, as listed: no child workflow and no real component. */
-  #drivenOf({ listed }: FlowLaunch): readonly string[] {
-    return listed.filter((id) => {
-      const { component, declaration } = defined(this.graph.nodes.get(id));
-      return DRIVEN.has(declaration.kind) && !this.real.has(component);
-    });
+    return { kind: "give", items: branches.count };
   }
 
   /** Whether an edge of a node's own choice can be driven: an error's class is thrown, a launch's items bounded. */
   #isDrivable(edge: FlowEdge): boolean {
     if (edge.kind !== EdgeKind.JoinError) return DECIDING.has(edge.kind);
-    const launch = defined(edge.launch);
     // a join's own error is a strict per-item bound passed, or a branch that throws it
-    if (codeOfErrorClass(edge.error as ErrorClass) === ITEMS_LIMIT) return isStrictItems(launch);
-    return this.#drivenOf(launch).length > 0;
+    if (codeOfErrorClass(edge.error as ErrorClass) === ITEMS_LIMIT)
+      return isStrictItems(defined(edge.launch));
+    return failingBranchesOf(this.graph, edge, this.real) !== undefined;
   }
 
   /** The edge a visit takes: an uncovered one first, a way out of a loop past its visits, toward an uncovered one, seeded. */

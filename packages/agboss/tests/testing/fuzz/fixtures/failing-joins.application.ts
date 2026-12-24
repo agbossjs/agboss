@@ -1,7 +1,9 @@
 import {
   Action,
   LimitError,
+  StepError,
   listOf,
+  optional,
   Ttl,
   Workflow,
   WorkflowFinish,
@@ -14,7 +16,7 @@ import type { DtoClass } from "../../../../src/dto/types.js";
 import { TestModelProvider } from "../../../../src/testing/test-model-provider.js";
 import { days, seconds } from "../../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../../flow/fixtures/budgets.js";
-import { onStart, toAction, toFinish, toWorkflow } from "../../../helpers/flow.js";
+import { onStart, skip, toAction, toFinish, toWorkflow } from "../../../helpers/flow.js";
 
 /** #1873: joins whose `.onError` is reached only when a branch fails, launched by a start or by an action. */
 
@@ -217,6 +219,13 @@ export const childBesideAction = joinsApplication("child-beside-action", [
     .toFinish(BookedFinish),
 ]);
 
+/** The car may be missing. */
+const CheckOutAction = action(
+  "check-out-action",
+  { flight: FlightDto, car: optional(CarDto) },
+  FlightDto,
+);
+const ChooseAction = action("choose-action", { flights: listOf(FlightDto) }, TripDto);
 const HotelsAction = action("hotels-action", { hotels: listOf(HotelDto) }, FlightDto);
 
 /** Every branch is a child workflow: none can be made to fail. */
@@ -228,3 +237,31 @@ export const childrenOnly = joinsApplication("children-only", [
     .toAction(HotelsAction)
     .toFinish(BookedFinish),
 ]);
+
+/** The last branch drops out of the join when it fails: only the first one fails it. */
+export const skippedBranch = joinsApplication("skipped-branch", [
+  onStart(TripStart)
+    .inParallel([toAction(FlightAction), toAction(CarAction).onError(BookingError, skip())])
+    .join()
+    .onError(BookingError, toFinish(FailedFinish))
+    .toAction(CheckOutAction)
+    .toFinish(BookedFinish),
+]);
+
+/** A quorum of `min` of three, whose error path starts at the step the way through ends at. */
+const quorumOf = (name: string, min: number): Class =>
+  joinsApplication(name, [
+    onStart(TripStart)
+      .inParallel([toAction(FlightAction), toAction(FlightAction), toAction(FlightAction)])
+      .joinQuorum({ min })
+      .onError(StepError.QuorumNotReached, toAction(NotifyAction))
+      .toAction(ChooseAction)
+      .toAction(NotifyAction)
+      .toFinish(NotifiedFinish),
+  ]);
+
+/** It goes on without one of the three: one failure proves nothing. */
+export const sparingQuorum = quorumOf("sparing-quorum", 2);
+
+/** It needs each of them. */
+export const wholeQuorum = quorumOf("whole-quorum", 3);

@@ -1519,7 +1519,7 @@ expect(shortlists.length).toBeGreaterThan(0);
   path the limit allows runs and edge coverage is not required (`requireFullEdgeCoverage`).
 - **Loops.** A path visits a node of a loop at most `maxLoopVisits` times (default 1) before it is
   steered to a way out.
-- **Not steered yet (#1736).** A correct workflow with one of these does not hold, unless the generated values happen to reach every edge:
+- **Not steered yet (#1736).** A correct workflow with one of these does not hold, unless the generated values happen to reach every edge (an `.onError(…)` in this table is never counted by chance):
 
   | The workflow has | What it ends with |
   | --- | --- |
@@ -1528,7 +1528,8 @@ expect(shortlists.length).toBeGreaterThan(0);
   | `.joinQuorumGroups(…)` whose groups are complete at once: the first by `priority` always wins | `fuzz.uncovered-edges` |
   | an external task or a tool approval: nobody answers, so the run stops there | `fuzz.uncovered-edges` |
   | `.onFinish(F, …)` or `.onError(…)` after `.toWorkflow(W)` | `fuzz.uncovered-edges` |
-  | `.join().onError(…)` over branches that are all child workflows: none is made to fail | `fuzz.uncovered-edges` |
+  | `.join().onError(…)` over branches that are all child workflows, or `skip()` that error: none is made to fail | `fuzz.uncovered-edges` |
+  | `.joinQuorum({ min })` below the number of branches, or `.joinQuorumGroups(…)`, with an `.onError(…)`: one failure is not enough | `fuzz.uncovered-edges` |
   | a model router in `toRouter(R).chooseMany([…])` | `fuzz.uncovered-edges` |
 
   Give such a workflow a test of its own: script the arbiter with `mockModel(TheArbiter)`, answer the pause, make one group late. In a fuzz suite
