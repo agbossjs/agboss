@@ -429,7 +429,8 @@ made it, whatever becomes of the answer:
 - **An answer with no price** (`ConfigError.ModelCost`): its tokens at 0 USD, `CostSource.Unpriced`; the call still fails.
 
 An estimate says so: `CostSource.Estimated`, its `costUsd` the estimated tokens at the model's price (0 when it has
-none). It counts against budgets like any spend, and `agboss finops` shows it as `estimated: … in / … out`.
+none). It counts against budgets like any spend, and the cost report of `agboss run` and `agboss chat` shows it as
+`estimated: … in / … out`.
 
 Not recorded, since nothing says it was billed: a call that timed out, was aborted or lost its connection before any
 answer, and a 2xx that is an HTML page — the content type says so or, when there is none, the text starts with `<` —
