@@ -58,7 +58,7 @@ vi.mock("../../src/app/tree-ends.js", () => ({
 }));
 vi.mock("../../src/app/result.js", () => ({
   runResultOf: mocks.runResultOf,
-  maskedRecordOf: mocks.maskedRecordOf,
+  reportedResultOf: mocks.maskedRecordOf,
 }));
 vi.mock("../../src/app/record-masks.js", () => ({ maskedPendingOf: mocks.maskedPendingOf }));
 vi.mock("../../src/flow/runtime/workflow-keys.js", () => ({ nodeRecordIn: mocks.nodeRecordIn }));

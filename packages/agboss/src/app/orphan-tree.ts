@@ -7,6 +7,7 @@ import {
   ExecutionRecordStatus,
   type ExecutionRecordRepository,
 } from "../infrastructure/execution-record.repository.js";
+import { HELD_STOP_KEY } from "./interrupt-requests.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import type { CancelParts } from "./cancel-requests.js";
 import {
@@ -54,6 +55,26 @@ const closeOrphanTreeOf =
     }
   };
 
+/**
+ * Ends a held tree that a stop was asked of and nobody ended (#1763): asked on an instance that takes no lease, or cut off
+ * after its request. It may have no open pause, so the look at the parked trees is what finds it. `true` when it ended it.
+ */
+async function endedWhileHeld(parts: OrphanTreeParts, record: Turn): Promise<boolean> {
+  const { runId, threadId, tenantId } = record;
+  if (runId === null || record.status !== PAUSED) return false;
+  const tree = { tenantId, rootExecutionId: runId };
+  if ((await parts.trees.findByIdInTree(tree, HELD_STOP_KEY)) === undefined) return false;
+  const startedVersion = record.configVersion ?? parts.deps.config.version;
+  const { endRestingCancelled } = await lazyLoad(import("./cancel-resting.js"));
+  return endRestingCancelled(parts, {
+    runId,
+    threadId,
+    tenantId,
+    startedVersion,
+    turnId: record.id,
+  });
+}
+
 /** What the sweep's look at a workflow's open pauses does with its trees (#939, #1152, #1187). */
 export interface OrphanEnds {
   /** Finishes the end of one of its trees an instance died in (the orphan look, #939). */
@@ -70,5 +91,6 @@ export const orphanEndsOf = (
 ): OrphanEnds => ({
   closeOrphan: closeOrphanTreeOf(parts),
   wakeAnswered: wakeAnsweredOf(parts),
-  wakeParked: wakeParkedOf(parts, records),
+  wakeParked: async (record) =>
+    (await endedWhileHeld(parts, record)) || (await wakeParkedOf(parts, records)(record)),
 });

@@ -8,6 +8,9 @@ import { afterEach, describe, expect } from "vitest";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { holdErrorOf } from "../../src/app/hold-reason.js";
 import { ExecutionHistoryRepository } from "../../src/infrastructure/execution-history.repository.js";
+import { ExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
+import { ExecutionTreeRepository } from "../../src/infrastructure/execution-tree.repository.js";
+import { HELD_STOP_KEY } from "../../src/app/interrupt-requests.js";
 import { SWEEP_EVERY } from "../../src/infrastructure/recovery.js";
 import { ExecutionStatus, InterruptMode } from "../../src/index.js";
 import { testWith, type VirtualClock } from "../../src/testing/index.js";
@@ -165,6 +168,26 @@ describe("#1763: a cancelled tree whose undo cannot go on", () => {
     changeCalls(LOST, ENVELOPE);
     await swept(clock, 6);
     expect({ ran, paid }).toEqual({ ran: ["booked"], paid: ["primary"] });
+  });
+
+  test("a stop asked where no lease is held, or cut off after its request: the sweep ends the tree", async ({
+    app,
+    clock,
+  }) => {
+    const rootExecutionId = await booked(app);
+    await blockedOf(app.cancel(THREAD));
+    const tree = { tenantId: "default", rootExecutionId };
+
+    // the request alone, as an instance of the ingress role writes it: the mark, then the keys
+    await app.resolve(ExecutionLeaseRepository).requestStop(tree, InterruptMode.AfterStep);
+    const value = { kind: "stop", requestedAt: "2026-01-05T09:00:00.000Z", ownerId: null };
+    await app.resolve(ExecutionTreeRepository).saveIfAbsentInTree(tree, HELD_STOP_KEY, value);
+    await swept(clock, 6);
+
+    expect((await statusesOf(app)).at(-1)).toBe("stopped");
+    expect(await heldIds(app)).toEqual([]);
+    const kept = await keptOf(app, rootExecutionId);
+    expect(kept).toMatchObject({ status: "stopped", compensations: LEFT_BOOKED });
   });
 
   test("cancelled while its step runs: the call resolves held, and a stop ends it", async ({
