@@ -1130,6 +1130,7 @@ export interface DeployRequest {
     // (undocumented)
     readonly target: DeployTarget;
     readonly topology: "unified" | "split";
+    readonly withApi?: boolean | undefined;
 }
 
 // @public
@@ -1172,6 +1173,7 @@ export interface DeployUnit {
     readonly graceSeconds: number | undefined;
     readonly image?: string | undefined;
     readonly isMarked?: boolean;
+    readonly isPausedAtZero?: boolean;
     readonly kind: string;
     // (undocumented)
     readonly liveness: DeployProbe | undefined;
