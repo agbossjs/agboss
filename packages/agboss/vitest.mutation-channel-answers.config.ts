@@ -13,6 +13,7 @@ export default defineConfig({
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
     include: [
       "tests/channel-transport/*.test.ts",
+      "tests/channels/bare-reply.test.ts",
       "tests/channels/missing-input-reply-units.test.ts",
       "tests/app/missing-input-reply.test.ts",
       "tests/app/list-pauses.test.ts",

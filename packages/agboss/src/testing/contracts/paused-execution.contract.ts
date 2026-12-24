@@ -22,6 +22,7 @@ import { HOLD_SHIFT_CASES } from "./paused-execution-hold-shift.cases.js";
 import { REASSIGN_CASES } from "./paused-execution-reassign.cases.js";
 import { REASSIGN_TRAIL_CASES } from "./paused-execution-reassign-trail.cases.js";
 import { REASSIGN_KEY_CASES } from "./paused-execution-reassign-key.cases.js";
+import { ASSIGNMENT_CASES } from "./paused-execution-assignment.cases.js";
 import { CAP_CASES } from "./paused-execution-cap.cases.js";
 import { LIMITS_CASES } from "./paused-execution-limits.cases.js";
 import { REASSIGN_CHANGE_CASES } from "./paused-execution-reassign-change.cases.js";
@@ -204,6 +205,10 @@ export function pausedExecutionContract(target: ContractTarget<PausedExecutionRe
           ...REASSIGN_CHANGE_CASES,
           ...REASSIGN_KEY_CASES,
         ],
+      },
+      {
+        title: "whom a pause is for survives every write and read (#1520)",
+        cases: ASSIGNMENT_CASES,
       },
       {
         title: "a pause carries the limits it was opened under, narrowed by moves (#1307, Q-D)",

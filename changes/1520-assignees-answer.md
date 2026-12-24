@@ -18,4 +18,5 @@ channel packages with the core. Return `undefined` from `assign()` for nobody in
 team's id is answered by nobody: `agboss db check` lists the open pauses that name persons; reassign such a one with
 `agboss pauses reassign <pauseId> --assignee-group <id> --any-assignee --answered-by <you> --yes`, or give its target a `permitAnswer`.
 A store of your own keeps `assigneeGroups` and `assigneeOrgId` as it keeps `assignees`, and compares `seen` when a poll's answer is
-recorded (the contract suite checks both).
+recorded: `resolveOnPollByTenantIdAndPauseId(…, actor, seen)` has a required `seen` after the `actor`. The contract suite has a case for each
+write, each read and each compare-and-set ("whom a pause is for"): a store that loses a group on one of them lets anybody answer.
