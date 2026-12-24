@@ -1,3 +1,6 @@
+import { systemClock } from "../infrastructure/clock.js";
+import { newPiiKey } from "../pii/tokens.js";
+import type { AgentExecutionDeps } from "./types.js";
 import type { ForkRehydrated } from "../app/fork-types.js";
 import type { ExecutionStateUpdate } from "../flow/runtime/state.js";
 
@@ -43,3 +46,20 @@ export function forkRunOf(
   const found = configurable?.[FORK_RUN_KEY];
   return found instanceof ForkRun ? found : undefined;
 }
+
+/** When a root execution starts (#401: its history's start), on the application's clock. */
+const startedAtOf = <TName extends string>(deps: AgentExecutionDeps<TName>): string =>
+  (deps.clock ?? systemClock).now().toISOString();
+
+/** The state a run starts from: its own values, and a fork's over them (#1621). */
+export const initialOf = <TName extends string, TValues extends object>(
+  deps: AgentExecutionDeps<TName>,
+  values: TValues,
+  fork: ReturnType<typeof forkRunOf>,
+): TValues & ExecutionStateUpdate => ({
+  ...values,
+  // no application key: the execution's own, kept in its checkpoint for every instance (#334)
+  piiKey: deps.pii?.isInstanceKey === true ? newPiiKey() : null,
+  startedAt: startedAtOf(deps),
+  ...fork?.initialState(),
+});

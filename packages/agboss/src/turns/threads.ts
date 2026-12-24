@@ -28,16 +28,23 @@ const MINTED_THREAD_TRIES = 100;
  */
 function claimExisting(
   db: DatabaseSync,
-  claim: { tenantId: string; threadId: string; ownerId: string | undefined; at: string },
+  claim: {
+    workflow: string;
+    tenantId: string;
+    threadId: string;
+    ownerId: string | undefined;
+    at: string;
+  },
 ): void {
-  const { tenantId, threadId, ownerId, at } = claim;
+  const { workflow, tenantId, threadId, ownerId, at } = claim;
   const row = db
     .prepare(
       `SELECT o.owner, t.is_swept FROM threads t
        LEFT JOIN thread_owners o ON o.tenant_id = t.tenant_id AND o.thread_id = t.id
-       WHERE t.tenant_id = ? AND t.id = ?`,
+       WHERE t.tenant_id = ? AND t.id = ? AND t.bundle = ?`,
     )
-    .get(tenantId, threadId);
+    .get(tenantId, threadId, workflow);
+  // another workflow's thread, swept or not, is left as it is: the caller's own look says it is unknown
   if (row === undefined) return;
   const { owner, is_swept: isSwept } = OwnerRow.parse(row);
   if (isSwept !== 1) return;
@@ -135,7 +142,7 @@ function createdThread(
   };
   const id = threadId ?? mintedThreadId(threadIds, insert);
   const isCreated = threadId === undefined || insert(id);
-  if (!isCreated) claimExisting(db, { tenantId, threadId: id, ownerId, at: createdAt });
+  if (!isCreated) claimExisting(db, { workflow, tenantId, threadId: id, ownerId, at: createdAt });
   if (isCreated && ownerId !== undefined) {
     db.prepare("INSERT INTO thread_owners (tenant_id, thread_id, owner) VALUES (?, ?, ?)").run(
       tenantId,

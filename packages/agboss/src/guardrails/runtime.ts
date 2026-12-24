@@ -7,6 +7,7 @@ import type { GuardrailRefusal } from "../components/policy-decorators.js";
 import type { RouterModel } from "../config/types.js";
 import type { GuardrailOutcome } from "../core/observability.js";
 import type { ExecutionObserverManager } from "../core/observer-manager.js";
+import { keepingSpend } from "../finops/report-to-frame.js";
 import type { UsageRecord } from "../finops/usage.js";
 import type { LaunchDeciderDeps } from "../flow/runtime/launch/launch-decider.js";
 import { reportNodeEvent } from "../flow/observers/execution-event.js";
@@ -189,7 +190,12 @@ export async function checkGuardrails(
     const { guardrail } = runtime;
     const { name } = guardrail;
     const threshold = isModelGuardrail(guardrail) ? guardrail.threshold : CODE_GUARDRAIL_THRESHOLD;
-    const refusal = outcome.refusal ?? (await runtime.refusal(contentOf(checked)));
+    const refusal =
+      outcome.refusal ??
+      (await keepingSpend(
+        () => spent,
+        () => runtime.refusal(contentOf(checked)),
+      ));
     if (refusal === undefined)
       throw new StepError.Guardrail({
         guardrail: name,

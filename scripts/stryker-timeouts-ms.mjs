@@ -83,6 +83,7 @@ export const TIMEOUTS_MS = {
   "hold-policy": 120_000,
   logging: 120_000,
   tracing: 120_000,
+  schedules: 120_000,
   "execution-stream": 120_000,
   "cancel-x-runs": 120_000,
   "cancel-x-pauses": 120_000,
@@ -113,6 +114,8 @@ export const TIMEOUTS_MS = {
   steer: 120_000,
   // #1614: the floor; the first run of the shard (deferred to the coordinator) sets it from its overhead
   "root-queue": 120_000,
+  // #786: the floor, as above
+  "unleased-roots": 120_000,
   shadow: 120_000,
   gemini: 120_000,
   embeddings: 120_000,

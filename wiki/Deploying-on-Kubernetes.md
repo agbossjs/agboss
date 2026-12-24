@@ -28,15 +28,15 @@ stores' state. The pages it builds on: [Several instances](Several-instances),
 
 ## What happens on each failure, and who handles it
 
-| Failure | What AGBoss does | What the platform must do | What PostgreSQL must do | What the application must do | Proved by |
-| --- | --- | --- | --- | --- | --- |
-| **SIGTERM** (scale-in, rollout, node drain) | readiness `Unhealthy`; no new execution; running steps get `shutdownTimeout`; what still runs is handed over (record stays `running`, lease released) and another pod continues it from its last checkpoint | send SIGTERM to the process, wait the grace (R3), take the pod out of the endpoints | — | nothing | [scenarios](#proofs) 1, 1b, 6, 11; #487 scale-in |
-| **SIGKILL, OOM kill, node lost** | nothing in the dead pod; its lease expires after ≤ 30 s, another pod's sweep (≤ 30 s) or a worker's reclaim takes the tree over at a higher token and runs the interrupted step again | replace the pod (a Deployment does) | keep what was committed | make each external effect a fenced effect or an outbound call, so the step run again replays it | [scenarios](#proofs) 2, 3, 3b; #487 "AC3 a killed worker" |
-| **A frozen pod** (GC pause, SIGSTOP, a VM paused) | its lease expires and another pod takes the tree over; when the pod resumes, its fence has expired: a step past its last check that reaches a fenced write is **refused** (`ExecutionError.Fenced`) and hands over | liveness tolerant of the freeze (R4) | the lease check inside the write's transaction | the same: writes inside the fenced effect | [scenarios](#proofs) 5, 5b, 5c, 5d, 12b, 13; #487 "AC5 zombie cannot write" |
-| **A network partition** (the pod loses the database) | renewals fail; at its last confirmed renewal + 30 s − 1 s the pod stops its steps and writes nothing; another pod takes the trees over; when the database comes back the old pass does not continue | — | — | — | [scenarios](#proofs) 4, 8, 8b |
-| **A database outage** (all pods) | every pod stops its trees at its fence; readiness `Unhealthy` (the stores' `ping`); when the database is back, the sweep takes every orphaned tree over at a new token | keep the pods (liveness does not depend on the database) | durability of what was committed; one primary; its clock (R5) | — | [scenario](#proofs) 8b; [Running on PostgreSQL → What the guarantees assume](Running-on-PostgreSQL#what-the-guarantees-assume-of-postgresql) |
-| **A crash after an external effect, before the checkpoint** | the new holder runs the step again; an idempotent write returns its stored result (`Replayed`), an outbound call recovers its pending intent with the other system and resends only when it never arrived | — | — | an other system that deduplicates on `call.idempotencyKey` and can be asked what happened ([Payment gateways](Payment-gateways) G1–G6) | [scenarios](#proofs) 3, 3b, 9, 10; #487 "AC5 the replayed effect applied once" |
-| **A real failure of a step** (an error, not a hand-over) | the step fails; declared undos run, once, and only for a real failure — never because a lease was handed over | — | — | declare `compensateWith` for what must be undone | [scenarios](#proofs) 12, 12b |
+| Failure                                                     | What AGBoss does                                                                                                                                                                                                   | What the platform must do                                                           | What PostgreSQL must do                                       | What the application must do                                                                                                           | Proved by                                                                                                                                    |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| **SIGTERM** (scale-in, rollout, node drain)                 | readiness `Unhealthy`; no new execution; running steps get `shutdownTimeout`; what still runs is handed over (record stays `running`, lease released) and another pod continues it from its last checkpoint        | send SIGTERM to the process, wait the grace (R3), take the pod out of the endpoints | —                                                             | nothing                                                                                                                                | [scenarios](#proofs) 1, 1b, 6, 11; #487 scale-in                                                                                             |
+| **SIGKILL, OOM kill, node lost**                            | nothing in the dead pod; its lease expires after ≤ 30 s, another pod's sweep (≤ 30 s) or a worker's reclaim takes the tree over at a higher token and runs the interrupted step again                              | replace the pod (a Deployment does)                                                 | keep what was committed                                       | make each external effect a fenced effect or an outbound call, so the step run again replays it                                        | [scenarios](#proofs) 2, 3, 3b; #487 "AC3 a killed worker"                                                                                    |
+| **A frozen pod** (GC pause, SIGSTOP, a VM paused)           | its lease expires and another pod takes the tree over; when the pod resumes, its fence has expired: a step past its last check that reaches a fenced write is **refused** (`ExecutionError.Fenced`) and hands over | liveness tolerant of the freeze (R4)                                                | the lease check inside the write's transaction                | the same: writes inside the fenced effect                                                                                              | [scenarios](#proofs) 5, 5b, 5c, 5d, 12b, 13; #487 "AC5 zombie cannot write"                                                                  |
+| **A network partition** (the pod loses the database)        | renewals fail; at its last confirmed renewal + 30 s − 1 s the pod stops its steps and writes nothing; another pod takes the trees over; when the database comes back the old pass does not continue                | —                                                                                   | —                                                             | —                                                                                                                                      | [scenarios](#proofs) 4, 8, 8b                                                                                                                |
+| **A database outage** (all pods)                            | every pod stops its trees at its fence; readiness `Unhealthy` (the stores' `ping`); when the database is back, the sweep takes every orphaned tree over at a new token                                             | keep the pods (liveness does not depend on the database)                            | durability of what was committed; one primary; its clock (R5) | —                                                                                                                                      | [scenario](#proofs) 8b; [Running on PostgreSQL → What the guarantees assume](Running-on-PostgreSQL#what-the-guarantees-assume-of-postgresql) |
+| **A crash after an external effect, before the checkpoint** | the new holder runs the step again; an idempotent write returns its stored result (`Replayed`), an outbound call recovers its pending intent with the other system and resends only when it never arrived          | —                                                                                   | —                                                             | an other system that deduplicates on `call.idempotencyKey` and can be asked what happened ([Payment gateways](Payment-gateways) G1–G6) | [scenarios](#proofs) 3, 3b, 9, 10; #487 "AC5 the replayed effect applied once"                                                               |
+| **A real failure of a step** (an error, not a hand-over)    | the step fails; declared undos run, once, and only for a real failure — never because a lease was handed over                                                                                                      | —                                                                                   | —                                                             | declare `compensateWith` for what must be undone                                                                                       | [scenarios](#proofs) 12, 12b                                                                                                                 |
 
 ### Compensation is not crash recovery
 
@@ -205,6 +205,7 @@ the only one with a probe. A value it cannot interpret is an error, and what it 
 | `deploy.keda-threshold-mismatch` (warning) | R7: a trigger's threshold is not `maxConcurrentSteps`, the steps one instance runs |
 | `deploy.connection-budget-exceeded` | R6, with `--max-db-connections`: the replicas' pools at their most, with the migration's or those of the pods an update adds (`maxSurge`), reach `max_connections`; the extra instances of a Cloud Run or ECS rollout are not in a manifest: leave them a margin, and one for what a store opens beside its pool (the listener of PostgreSQL, one connection more for MySQL) |
 | `deploy.manifest-unreadable`, `deploy.field-unreadable` | a file that is no valid YAML 1.2 or JSON (a key given twice too); a value that proves nothing (`replicas: "5"`, a placeholder) |
+| `deploy.wake-query-missing` | `generate --keda` alone: the driver gives no wake query, or the target is not Kubernetes |
 | `deploy.no-workload` | nothing that serves in the manifests: a migration Job alone is no deployment |
 | `deploy.sqlite-path-relative` | R2: the SQLite path is relative and the manifest says no `workingDir` |
 
@@ -218,7 +219,7 @@ the only one with a probe. A value it cannot interpret is an error, and what it 
 | `deploy.grace-not-verified`, `deploy.pre-stop-not-timed` | no `stopTimeout` off Fargate; a `preStop` that is not one sleep |
 | `deploy.sqlite-path-unknown` | the variable that names the file has no value in the manifest, or a `subPathExpr` chooses the folder |
 | `deploy.probe-not-checked` | a probe that is no `httpGet`, or asks another host or a port the container does not name |
-| `deploy.wake-query-not-verified` | a worker may be at zero with any other trigger (its database, `prometheus`, `external`): whether it sees all the work that waits is not checked, until #786 gives the query. A minimum of 1 settles it |
+| `deploy.wake-query-not-verified` | a worker may be at zero with any other trigger (its database, `prometheus`, `external`): whether it sees all the work that waits is not checked, unless one asks the wake query of the application's driver with no activation value above 0, which `generate --keda` writes. A minimum of 1 settles it too |
 | `deploy.workload-not-recognised` | several workloads, and nothing says which are the application's: none was checked. Label them, or `--workload <name>`. Also a name in `--workload` that no workload has |
 | `deploy.workload-left-out` | a `Deployment`, `StatefulSet`, Cloud Run service or ECS definition beside the application's that nothing says is another's — a worker of another image looks the same as a Redis. `agboss.dev/role: none` on it, once (the line to add is printed), or the application's own list in `--workload` |
 | `deploy.scale-target-not-verified`, `deploy.workload-repeated` | an autoscaler and the workload of its name, of which one alone names a namespace; one name twice in no namespace that tells the two apart. `metadata.namespace`, or that of the kustomization that lists the file |
@@ -258,8 +259,16 @@ built and refuse to start on one its build needs migrated (unless set to migrate
 Cloud Run's grace is fixed, so no manifest can give the defaults (10 s of drain, 25 s of `shutdownTimeout`) time to run: `generate` writes the manifests
 with a warning, and `check` fails until the application's own are lowered (a profile can lower `shutdownTimeout`) —
 `agboss deploy check deploy/ --profile cloud-run --drain-timeout 3`.
-Not yet: the KEDA `ScaledObject` and its store-read wake query (a follow-up of #786). Until then `generate` refuses a worker at zero, and `check` sees
-that a trigger asks the application's database, not what it asks.
+`generate --keda` (Kubernetes) also writes the autoscaler of the workload that runs the background duties: a `ScaledObject` whose trigger asks the
+application's own database, with the wake query of its driver ([below](#scaling-a-worker-pool-to-zero)), and a `TriggerAuthentication` that takes the connection
+string from the Secret `<application>-database`, key `connection-string`. You make that Secret, for a user that may only read. The scaled `Deployment` names no
+`replicas`: KEDA sets them. With `deployment.scaleToZero`, `--min-replicas 0` lets the pool rest at zero; an ingress and an api keep one replica. `check` knows the
+driver's query, for this build or for none: any other one is `unverified`. Generated where the image's attested build manifest is, the query names that
+build, so it does not count queued work pinned to another build, nor what this build refused: generate it again with every release and apply it with the
+workloads. Run `check` in the same place. Anywhere else, and for an application with no attested build, the query names no build, with a warning: it wakes the pool for
+the queued work of every build, and work this build refuses keeps the pool above zero. The query of a canary's build (`kedaWakeQueryOf(driver, { buildId })`) is not generated: write that `ScaledObject` yourself.
+A `Deployment` that was applied with `replicas` before loses them at the first release with `--keda`: `kubectl apply` sets the field that is gone to its default, one pod, until KEDA scales
+it again. Take the line out first, once: `kubectl apply edit-last-applied deployment/<name>`.
 
 ## Recommended production settings
 
@@ -284,11 +293,11 @@ that a trigger asks the application's database, not what it asks.
 One build can run as two Deployments by the instance's **execution role** ([Several instances](Several-instances#roles-and-the-root-queue-1614),
 [ADR-0045](ADR-0045-Execution-roles-and-durable-root-queue)): the same image, `createApp(App, { role })` read from an environment variable.
 
-| Deployment | Role | Scales on | Does |
-| --- | --- | --- | --- |
-| `ingress` (or a request-billed service) | `ExecutionRole.Ingress` | requests (HPA on CPU, or to zero) | `app.enqueue` / `app.enqueueResume` answer in milliseconds; no lease, no loop, no liveness row |
-| `api` (optional) | `ExecutionRole.Api` | requests | foreground `app.execute` / `app.resume`; no background claim, sweep or timer |
-| `worker` | `ExecutionRole.Worker` | `max(agboss_cluster_roots_queued)` + [the demand](Autoscaling) | claims queued children, then queued roots; the sweep; the pause timers |
+| Deployment                              | Role                    | Scales on                                                      | Does                                                                                           |
+| --------------------------------------- | ----------------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `ingress` (or a request-billed service) | `ExecutionRole.Ingress` | requests (HPA on CPU, or to zero)                              | `app.enqueue` / `app.enqueueResume` answer in milliseconds; no lease, no loop, no liveness row |
+| `api` (optional)                        | `ExecutionRole.Api`     | requests                                                       | foreground `app.execute` / `app.resume`; no background claim, sweep or timer                   |
+| `worker`                                | `ExecutionRole.Worker`  | `max(agboss_cluster_roots_queued)` + [the demand](Autoscaling) | claims queued children, then queued roots; the sweep; the pause timers                         |
 
 All of them share the same `@DatabaseStorage` (the queue, the leases and the records are in it: PostgreSQL, not a file). An ingress that is
 frozen between requests loses nothing: the root is in the database before the request is answered. Probe the ingress with
@@ -397,12 +406,12 @@ platform cannot give. Each limit below cites the platform's documentation (read 
 
 ### Fly.io, Railway, Render, plain VMs
 
-| Platform | The one setting it needs | Source |
-| --- | --- | --- |
-| **Fly.io** (Machines) | `kill_signal = "SIGTERM"` and `kill_timeout` ≥ `shutdownTimeout` + margin (default 5 s, max 300 s); `auto_stop_machines = "off"` or `min_machines_running ≥ 1` for workers | [fly.toml reference](https://docs.fly.io/reference/configuration) |
-| **Railway** | `RAILWAY_DEPLOYMENT_DRAINING_SECONDS` ≥ `shutdownTimeout` + margin (the default is **0 s**: an immediate SIGKILL); serverless (sleeping) off for workers; its health check runs only at deploy, not continuously | [deployments](https://docs.railway.com/reference/deployments), [health checks](https://docs.railway.com/reference/healthchecks), [serverless](https://docs.railway.com/reference/app-sleeping) |
-| **Render** | `maxShutdownDelaySeconds` ≥ `shutdownTimeout` + margin (default 30 s, max 300 s); workers as background workers | [deploys](https://render.com/docs/deploys), [background workers](https://render.com/docs/background-workers), [health checks](https://render.com/docs/health-checks) |
-| **A VM** (systemd) | `TimeoutStopSec=` ≥ `shutdownTimeout` + margin (default 90 s), `KillSignal=SIGTERM` (the default); chrony slewing, no `makestep` beyond start-up | [systemd-system.conf](https://www.freedesktop.org/software/systemd/man/latest/systemd-system.conf.html), [systemd.kill](https://www.freedesktop.org/software/systemd/man/latest/systemd.kill.html), [chrony.conf](https://chrony-project.org/doc/4.6/chrony.conf.html) |
+| Platform              | The one setting it needs                                                                                                                                                                                         | Source                                                                                                                                                                                                                                                                 |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Fly.io** (Machines) | `kill_signal = "SIGTERM"` and `kill_timeout` ≥ `shutdownTimeout` + margin (default 5 s, max 300 s); `auto_stop_machines = "off"` or `min_machines_running ≥ 1` for workers                                       | [fly.toml reference](https://docs.fly.io/reference/configuration)                                                                                                                                                                                                      |
+| **Railway**           | `RAILWAY_DEPLOYMENT_DRAINING_SECONDS` ≥ `shutdownTimeout` + margin (the default is **0 s**: an immediate SIGKILL); serverless (sleeping) off for workers; its health check runs only at deploy, not continuously | [deployments](https://docs.railway.com/reference/deployments), [health checks](https://docs.railway.com/reference/healthchecks), [serverless](https://docs.railway.com/reference/app-sleeping)                                                                         |
+| **Render**            | `maxShutdownDelaySeconds` ≥ `shutdownTimeout` + margin (default 30 s, max 300 s); workers as background workers                                                                                                  | [deploys](https://render.com/docs/deploys), [background workers](https://render.com/docs/background-workers), [health checks](https://render.com/docs/health-checks)                                                                                                   |
+| **A VM** (systemd)    | `TimeoutStopSec=` ≥ `shutdownTimeout` + margin (default 90 s), `KillSignal=SIGTERM` (the default); chrony slewing, no `makestep` beyond start-up                                                                 | [systemd-system.conf](https://www.freedesktop.org/software/systemd/man/latest/systemd-system.conf.html), [systemd.kill](https://www.freedesktop.org/software/systemd/man/latest/systemd.kill.html), [chrony.conf](https://chrony-project.org/doc/4.6/chrony.conf.html) |
 
 ### Not the runtime: AWS Lambda, Cloud Functions
 
@@ -418,13 +427,88 @@ calls `app.enqueue` (#1614), which writes the root into the database and returns
 execution on a worker's API and returns. P1–P5 then hold on the workers;
 none of them is a property of the function.
 
+## Scaling a worker pool to zero
+
+At zero pods nobody sweeps: a pause expires, a root is handed over and nothing happens. The autoscaler has to ask the
+database itself whether work needs a worker (#786).
+
+`app.readClusterDemand()` gives that answer to any live instance, an `Ingress` front included:
+
+<!-- snippet-context
+import type { App } from "@agboss/core";
+declare const app: App;
+declare function startAWorker(): Promise<void>;
+-->
+
+```ts
+const demand = await app.readClusterDemand();
+if (demand.totalWakeDemand > 0) await startAWorker();
+```
+
+It counts what a worker started now would move, by source: running roots and children no live instance holds, queued ones,
+pauses due now (an expiry, a reminder, a poll, an answer nobody took), notices to deliver, a due action of a
+[hold policy](Held-executions) (a notice, a timed cancel, the end of a `minHoldAge`), unfinished erasures and an operator's
+cancel, stop or unpause that died half-way. An execution an operator paused at work counts until a worker has written that it
+rests. It leaves out what rests: a pause whose deadline is ahead, a held execution that waits for an operator, one that rests
+paused, a queued shadow of an experiment. What a live worker holds is not
+in it either: `0` says that an empty pool may stay empty, not that a busy one may stop.
+
+With no instance left, KEDA asks the database. `kedaWakeQueryOf(driver)` returns the query of your store package's driver;
+a driver that has none is refused, and its pool keeps `minReplicaCount: 1`. On PostgreSQL:
+
+```yaml
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: agboss-worker
+spec:
+  scaleTargetRef:
+    name: agboss-worker
+  minReplicaCount: 0
+  maxReplicaCount: 10
+  cooldownPeriod: 300
+  triggers:
+    - type: postgresql
+      metadata:
+        query: "<the query of kedaWakeQueryOf(driver)>"
+        targetQueryValue: "4" # the worker's maxConcurrentSteps
+      authenticationRef:
+        name: agboss-worker-database
+```
+
+- **The query counts every running execution that may move, held by a worker or not.** A busy pool therefore never
+  reads 0, and KEDA does not stop a worker under the work it holds.
+- **It reads the database only.** With a cluster lease store (`@ClusterStorage`) it cannot see which leases are live. That
+  costs a pod that stays a little longer, never work that is missed.
+- **What the demand does not count**: the clean-up of expired records and files. It waits for the next worker. If yours must
+  run on time, keep one replica.
+- **A held execution is lifted by the build that can continue it** only while that build runs. A new build deployed at zero
+  replicas starts for nobody's hold: start one worker after such a deployment.
+- **One ScaledObject per pool.** Give the primary pool's query its build,
+  `kedaWakeQueryOf(driver, { primaryBuildId, application })`: it counts the queued roots pinned to that build or to none, and the
+  due schedules of the application of that name; without the name, those of every application on the database. The pool of a
+  canary asks with `{ buildId }` and sees only its own. With neither, every queued root counts, and a pool may start for one it
+  cannot take.
+- **A queued root pinned to a build with no worker wakes no other build's pool.** `agboss.cluster.roots.unclaimable` counts such
+  roots by `state`: `offline` (a registered build at zero, its own pool is woken) or `unregistered` (no such build: nobody takes
+  it, and the log warns `roots.pinned-build-unregistered`). Alert on `unregistered`.
+- **Work a worker refused does not keep its pool awake.** After a rollback, a run that a newer build took last cannot go on:
+  the older build's pool rests, the newer build's is asked for it. What failed is tried again after 1 minute (an erasure
+  after 5), then after a wait that doubles up to 1 hour. An answer or `app.enqueueResume` for an execution whose last attempt
+  failed does not shorten that wait: at zero pods it goes on with the next attempt. On a store that two applications share, work
+  one of them does not know, or has no key for, rests for its own pool only. An
+  owner's or a tenant's erasure that holds an execution of the other application wakes that application's pool to end it, and is
+  itself finished at its next attempt, up to 1 hour later. `agboss.cluster.work.refused` counts such work by `kind` and `reason`. Alert on it when it stays:
+  `incompatible` or `unknown` means that a build is missing, `blocked` that a key or an undo is.
+
 ## Known limitations
 
 - **The lease is not a setting** (30 s, renewed every 7.5 s): recovery after a crash takes up to the
   lease plus a sweep (≤ 60 s).
 - **A pod frozen past its liveness window is restarted**: still correct (its leases were taken over),
   but its in-memory work is lost; size liveness above a takeover.
-- **Scale-to-zero leaves orphaned trees unrecovered** until an instance starts.
+- **At zero instances nothing recovers, expires or claims** until one starts. Scale a pool to zero only on the wake
+  demand ([below](#scaling-a-worker-pool-to-zero)).
 - **Every instance claims children**: an instance cannot opt out (a "coordinator" claims too); the
   autoscaler's demand counts its slots.
 - **A single database**: one primary at a time, its clock the leases' clock; a failover to a host
@@ -439,22 +523,22 @@ and on PostgreSQL in agbossjs/postgres
 ([`tests/faults/`](https://github.com/agbossjs/postgres/tree/main/tests/faults)); the scenarios are
 [`packages/agboss/src/testing/faults/scenarios/`](https://github.com/agbossjs/agboss/tree/main/packages/agboss/src/testing/faults/scenarios):
 
-| # | Scenario | File |
-| --- | --- | --- |
-| 1, 1b | SIGTERM during a step: drained there; with a shorter `shutdownTimeout`, handed over | [`s01-sigterm.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/src/testing/faults/scenarios/s01-sigterm.ts) |
-| 2 | SIGKILL mid-step: taken over from the last checkpoint | [`s02-kill.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/src/testing/faults/scenarios/s02-kill.ts) |
-| 3, 3b | a crash after the effect committed (and after the gateway answered), before the checkpoint: replayed | [`s03-crash-after-effect.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/src/testing/faults/scenarios/s03-crash-after-effect.ts) |
-| 4 | a lease expires (renewals stall): the step stops, another pod takes over | [`s04-lease-expiry.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/src/testing/faults/scenarios/s04-lease-expiry.ts) |
-| 5, 5b, 5c | a frozen pod comes back: its stale write refused | [`s05-zombie.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/src/testing/faults/scenarios/s05-zombie.ts) |
-| 5d | a zombie between its payment's intent and its send: recovered, paid once | [`s05d-recorded-not-sent.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/src/testing/faults/scenarios/s05d-recorded-not-sent.ts) |
-| 6, 6b | scale-down while children run; a frozen ask for a finished child's lease | [`s06-children.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/src/testing/faults/scenarios/s06-children.ts) |
-| 7 | a new pod joins and claims the queued child | [`s07-new-pod.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/src/testing/faults/scenarios/s07-new-pod.ts) |
-| 8, 8b | a pod loses its database; the database comes back after the lease expired | [`s08-database-loss.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/src/testing/faults/scenarios/s08-database-loss.ts) |
-| 9, 10 | a crash after sending, before the answer: recovered; one order, two executions: one payment | [`s09-s10-gateway.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/src/testing/faults/scenarios/s09-s10-gateway.ts) |
-| 11, 11b | a 10 s grace: `shutdownTimeout` below it hands over in time; above it, killed mid-drain, recovered | [`s11-short-grace.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/src/testing/faults/scenarios/s11-short-grace.ts) |
-| 12, 12b | a real failure undoes once, across a kill; a marked undo never again | [`s12-real-failure.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/src/testing/faults/scenarios/s12-real-failure.ts), [`s12b-marked-undo.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/src/testing/faults/scenarios/s12b-marked-undo.ts) |
-| 13 | a pod's clock ten leases ahead or behind | [`s13-clock-skew.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/src/testing/faults/scenarios/s13-clock-skew.ts) |
-| #487 | the whole cycle on kind and PostgreSQL, verified from state | [`scenario.mjs`](https://github.com/agbossjs/agboss-examples/blob/main/14-kubernetes-postgres-scaling/scripts/cluster/scenario.mjs), [`verify.ts`](https://github.com/agbossjs/agboss-examples/blob/main/14-kubernetes-postgres-scaling/src/verification/verify.ts) |
+| #         | Scenario                                                                                             | File                                                                                                                                                                                                                                                                           |
+| --------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1, 1b     | SIGTERM during a step: drained there; with a shorter `shutdownTimeout`, handed over                  | [`s01-sigterm.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/src/testing/faults/scenarios/s01-sigterm.ts)                                                                                                                                                   |
+| 2         | SIGKILL mid-step: taken over from the last checkpoint                                                | [`s02-kill.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/src/testing/faults/scenarios/s02-kill.ts)                                                                                                                                                         |
+| 3, 3b     | a crash after the effect committed (and after the gateway answered), before the checkpoint: replayed | [`s03-crash-after-effect.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/src/testing/faults/scenarios/s03-crash-after-effect.ts)                                                                                                                             |
+| 4         | a lease expires (renewals stall): the step stops, another pod takes over                             | [`s04-lease-expiry.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/src/testing/faults/scenarios/s04-lease-expiry.ts)                                                                                                                                         |
+| 5, 5b, 5c | a frozen pod comes back: its stale write refused                                                     | [`s05-zombie.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/src/testing/faults/scenarios/s05-zombie.ts)                                                                                                                                                     |
+| 5d        | a zombie between its payment's intent and its send: recovered, paid once                             | [`s05d-recorded-not-sent.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/src/testing/faults/scenarios/s05d-recorded-not-sent.ts)                                                                                                                             |
+| 6, 6b     | scale-down while children run; a frozen ask for a finished child's lease                             | [`s06-children.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/src/testing/faults/scenarios/s06-children.ts)                                                                                                                                                 |
+| 7         | a new pod joins and claims the queued child                                                          | [`s07-new-pod.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/src/testing/faults/scenarios/s07-new-pod.ts)                                                                                                                                                   |
+| 8, 8b     | a pod loses its database; the database comes back after the lease expired                            | [`s08-database-loss.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/src/testing/faults/scenarios/s08-database-loss.ts)                                                                                                                                       |
+| 9, 10     | a crash after sending, before the answer: recovered; one order, two executions: one payment          | [`s09-s10-gateway.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/src/testing/faults/scenarios/s09-s10-gateway.ts)                                                                                                                                           |
+| 11, 11b   | a 10 s grace: `shutdownTimeout` below it hands over in time; above it, killed mid-drain, recovered   | [`s11-short-grace.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/src/testing/faults/scenarios/s11-short-grace.ts)                                                                                                                                           |
+| 12, 12b   | a real failure undoes once, across a kill; a marked undo never again                                 | [`s12-real-failure.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/src/testing/faults/scenarios/s12-real-failure.ts), [`s12b-marked-undo.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/src/testing/faults/scenarios/s12b-marked-undo.ts) |
+| 13        | a pod's clock ten leases ahead or behind                                                             | [`s13-clock-skew.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/src/testing/faults/scenarios/s13-clock-skew.ts)                                                                                                                                             |
+| #487      | the whole cycle on kind and PostgreSQL, verified from state                                          | [`scenario.mjs`](https://github.com/agbossjs/agboss-examples/blob/main/14-kubernetes-postgres-scaling/scripts/cluster/scenario.mjs), [`verify.ts`](https://github.com/agbossjs/agboss-examples/blob/main/14-kubernetes-postgres-scaling/src/verification/verify.ts)            |
 
 ## Upgrading across a schema change
 

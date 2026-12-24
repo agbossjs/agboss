@@ -15,6 +15,7 @@ import {
 import type { FileDto } from "../../dto/standard/file.js";
 import { modelWrittenFileProblem, seenPicker, type FilePicker } from "../../files/answer-files.js";
 import { AnswerFiles, FileView } from "../../files/model-files.js";
+import type { UsageRecord } from "../../finops/usage.js";
 import { AgentRetryReason, reportAgentRetry } from "./retry-event.js";
 import { loopUsage, type AgentLoopStateType, type AgentLoopUpdate } from "./state.js";
 
@@ -25,19 +26,20 @@ export const MAX_ANSWER_ATTEMPTS = 3;
 export const ONE_ANSWER_MESSAGE =
   "Call regular tools first, and call exactly one answer tool when ready to finish — none of this message's tools ran.";
 
-/** One more invalid answer: back to the model with the problem, or the step fails after the last attempt. */
+/** One more invalid answer: back to the model with the problem, or the step fails after the last attempt, with `spent`: what the state does not hold yet. */
 export async function invalidAnswer(
   state: AgentLoopStateType,
   deps: AgentLoopDeps,
   problem: string,
   messages: readonly BaseMessage[],
+  spent: readonly UsageRecord[] = [],
 ): Promise<AgentLoopUpdate> {
   const attempts = state.invalidAnswers + 1;
   if (attempts >= MAX_ANSWER_ATTEMPTS) {
     throw new StepError.AgentAnswerInvalid({
       agent: deps.agent.name,
       attempts,
-      usage: loopUsage(state),
+      usage: [...loopUsage(state), ...spent],
       cause: problem,
     });
   }

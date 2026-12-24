@@ -1,5 +1,7 @@
 import { ComponentKind } from "../flow/runtime/records.js";
 import type { GraphDeps } from "../graph/deps.js";
+import { treeRulesOf, type TreeRules } from "../pii/tree-rules.js";
+import { hiddenLaterOr, NOT_HIDDEN } from "../pii/hidden-on-failure.js";
 import { NO_OBSERVABILITY_MASK, type ObservabilityMask } from "../pii/observability-mask.js";
 
 /**
@@ -27,7 +29,10 @@ interface OwnedEntry {
 export type MaskUse = "value" | "traceData";
 
 /** What a tree's masks are found from: a workflow's deps and, through them, its children's. */
-export type TreeDeps = Pick<GraphDeps<string>, "pii" | "graph" | "childDepsOf" | "config">;
+export type TreeDeps = Pick<
+  GraphDeps<string>,
+  "pii" | "graph" | "childDepsOf" | "config" | "contexts"
+>;
 
 /** The deps of `parent`'s child workflow `name`: its own under `parent`'s chain. */
 function childNamed(parent: TreeDeps, name: string): TreeDeps | undefined {
@@ -43,15 +48,12 @@ function childNamed(parent: TreeDeps, name: string): TreeDeps | undefined {
   return undefined;
 }
 
-/** Every workflow's mask of the tree below `deps`, each once. */
-function treeMasksOf(deps: TreeDeps): readonly ObservabilityMask[] {
-  const masks: ObservabilityMask[] = [];
+/** Every workflow's deps of the tree below `deps`, itself first, each way once. */
+export function treeDepsOf(deps: TreeDeps): readonly TreeDeps[] {
   const seen = new Set<TreeDeps>();
   const visit = (at: TreeDeps): void => {
     if (seen.has(at)) return;
     seen.add(at);
-    // no policies: still no file bytes (#899 §0)
-    masks.push(at.pii?.observability ?? NO_OBSERVABILITY_MASK);
     for (const node of at.graph.nodes.values()) {
       if (node.kind !== ComponentKind.Workflow || node.component === at.graph.type) continue;
       const child = at.childDepsOf?.(node.component);
@@ -59,8 +61,15 @@ function treeMasksOf(deps: TreeDeps): readonly ObservabilityMask[] {
     }
   };
   visit(deps);
-  return masks;
+  return [...seen];
 }
+
+/** What hides the `sensitive` fields of the tree below `root` in its spans and its log entries (#1763). */
+export const rulesOfTree = (root: TreeDeps): TreeRules => treeRulesOf(() => treeDepsOf(root));
+
+/** Every workflow's mask of the tree below `deps`, each once; no policies: still no file bytes (#899 §0). */
+const treeMasksOf = (deps: TreeDeps): readonly ObservabilityMask[] =>
+  treeDepsOf(deps).map((at) => at.pii?.observability ?? NO_OBSERVABILITY_MASK);
 
 /** Masks applied one after another: the union of what each masks (fail closed). */
 const allOf = (masks: readonly ObservabilityMask[]): ObservabilityMask => ({
@@ -174,22 +183,8 @@ export async function maskedTreeRecordOf<T extends TreeRecord>(
 }
 
 /** Every workflow's deps of the tree below `deps` with a node `nodeId`, each way once. */
-function withNode(deps: TreeDeps, nodeId: string): readonly TreeDeps[] {
-  const found: TreeDeps[] = [];
-  const seen = new Set<TreeDeps>();
-  const visit = (at: TreeDeps): void => {
-    if (seen.has(at)) return;
-    seen.add(at);
-    if (at.graph.nodes.has(nodeId)) found.push(at);
-    for (const node of at.graph.nodes.values()) {
-      if (node.kind !== ComponentKind.Workflow || node.component === at.graph.type) continue;
-      const child = at.childDepsOf?.(node.component);
-      if (child !== undefined) visit(child);
-    }
-  };
-  visit(deps);
-  return found;
-}
+const withNode = (deps: TreeDeps, nodeId: string): readonly TreeDeps[] =>
+  treeDepsOf(deps).filter((at) => at.graph.nodes.has(nodeId));
 
 /**
  * The pending pauses as the root's pause event shows them: a child's (its `childExecutionId`) also
@@ -197,7 +192,11 @@ function withNode(deps: TreeDeps, nodeId: string): readonly TreeDeps[] {
  * a step not found (fail closed); the root's event mask covers the rest.
  */
 export async function maskedPendingOf<
-  T extends { readonly childExecutionId: string | undefined; readonly step: string },
+  T extends {
+    readonly childExecutionId: string | undefined;
+    readonly step: string;
+    readonly input: Readonly<Record<string, unknown>>;
+  },
 >(deps: TreeDeps, pending: readonly T[]): Promise<T[]> {
   const shown: T[] = [];
   for (const pause of pending) {
@@ -210,7 +209,12 @@ export async function maskedPendingOf<
       owner.pii === undefined ? [] : [owner.pii.observability],
     );
     const mask = masks.length === 0 ? allOf(treeMasksOf(deps)) : allOf(masks);
-    shown.push((await mask.value(pause)) as T);
+    shown.push(
+      await hiddenLaterOr(
+        async () => (await mask.value(pause)) as T,
+        () => ({ ...pause, input: { hidden: NOT_HIDDEN }, trail: [] }),
+      ),
+    );
   }
   return shown;
 }

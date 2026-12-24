@@ -114,7 +114,7 @@ describe(
       expect(chainHas(error, ModelProviderFailureError)).toBe(true);
       expect(usage).toHaveLength(1);
       expect(usage[0]).toEqual(
-        expect.objectContaining({ outputTokens: 2, costSource: CostSource.PriceTable }),
+        expect.objectContaining({ outputTokens: 2, costSource: CostSource.Estimated }),
       );
       expect((usage[0] as { inputTokens: number }).inputTokens).toBeGreaterThan(0);
       await app.close();
@@ -187,7 +187,7 @@ describe("#1399: the record of a partial spend", () => {
       expect.objectContaining({
         inputTokens: 10,
         outputTokens: 3,
-        costSource: CostSource.PriceTable,
+        costSource: CostSource.Estimated,
       }),
     );
   });

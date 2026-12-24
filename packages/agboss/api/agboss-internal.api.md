@@ -72,7 +72,7 @@ export interface AgentExecutionOptions {
     readonly executionId?: string;
     readonly onStream?: (event: ExecutionStreamEvent) => void;
     readonly ownerId?: string | undefined;
-    readonly queuedTurn?: string | undefined;
+    readonly queuedTurn?: QueuedTurn | undefined;
     readonly replayOf?: string;
     readonly signal?: AbortSignal | undefined;
     readonly takeover?: TakeoverFacts | undefined;
@@ -94,6 +94,7 @@ export interface AppDeps extends AgentExecutionDeps<string> {
     readonly observer: ExecutionObserverManager;
     readonly replies: ReplyReaderParts;
     readonly steering: SteerSeam;
+    readonly treeRules: TreeRules;
     readonly warnDrift: (drift: readonly BuildDrift[]) => void;
     readonly warnings: readonly string[];
 }
@@ -139,6 +140,7 @@ export function applicationDataOf(assembled: AssembledApplication): DescribedApp
 // @public
 export interface ApplicationDescription {
     readonly profile?: string;
+    readonly scheduleTimes?: ReadonlyMap<string, string>;
     readonly source?: string;
 }
 
@@ -160,6 +162,7 @@ export interface ApplicationFacts {
     // (undocumented)
     readonly observers: readonly string[];
     readonly pauseListeners: readonly DescribedPauseListener[];
+    readonly schedules?: readonly DescribedSchedule[];
     readonly storage?: readonly DescribedStorage[];
     // (undocumented)
     readonly version: string;
@@ -240,6 +243,7 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
     readonly healthChecks: readonly Class[];
     readonly idleThreadTtl?: Milliseconds | undefined;
     readonly ledgerEntryRetention?: Milliseconds | undefined;
+    readonly maxAnswerTakes?: number;
     readonly maxConcurrentSteps?: number;
     readonly maxMeshHops: number;
     readonly maxStreamEventsPerTree: number;
@@ -256,6 +260,7 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
     readonly providers: readonly Provider[];
     readonly queueFairness: QueueFairness;
     readonly runTtl?: Milliseconds | Ttl | undefined;
+    readonly schedules: readonly Class[];
     readonly shutdownTimeout: Milliseconds;
     readonly source?: string;
     readonly sweepBudgetPerTick: Milliseconds;
@@ -483,6 +488,13 @@ export enum BuildCode {
 }
 
 // @public
+export class BuildError extends Error {
+    constructor(code: BuildCode, message: string);
+    // (undocumented)
+    readonly code: BuildCode;
+}
+
+// @public
 export interface BuildManifest extends BuildManifestBody {
     // (undocumented)
     readonly attestation?: BuildAttestation;
@@ -593,6 +605,31 @@ export const cacheDigestOf: (file: EvalCacheBody) => string;
 
 // @public
 export function cacheEntryProblemOf(file: EvalCacheAttestationFile, name: string, bytes: Uint8Array): string | undefined;
+
+// @public
+export interface CalendarProbe {
+    nextWorkingAt(at: number): Promise<number>;
+}
+
+// @public
+export function calendarProbeOf(handler: WorkingCalendarHandler, tenantId: string): CalendarProbe;
+
+// @public
+export class CalendarProbes implements CalendarProbe {
+    constructor(probe: CalendarProbe, max?: number);
+    // (undocumented)
+    get isSpent(): boolean;
+    // (undocumented)
+    nextWorkingAt(at: number): Promise<number>;
+}
+
+// @public
+export interface CalendarSearch {
+    // (undocumented)
+    readonly slotAt: number;
+    // (undocumented)
+    readonly until: number;
+}
 
 // @public
 export class CalibrateBudgetExceeded extends Error {
@@ -802,7 +839,7 @@ export function compareEvalSuiteWith(application: Class, suite: Class, options: 
 export const completedStatusOf: (finish: string, output: unknown, spentUsd: Usd, spentTokens?: number) => A2ATaskStatus;
 
 // @public
-export const COMPONENT_DECORATORS: readonly ["Application", "Workflow", "WorkflowStart", "WorkflowFinish", "Agent", "Injectable", "Tool", "Action", "Router", "Channel", "ToolApproval", "ExternalTask", "ChannelSelector", "ChannelInterpreter", "ChannelListener", "HttpAuthenticator", "ControlPlaneAuthenticator", "Mesh", "FilePolicy", "InputGuardrail", "OutputGuardrail", "ToolInterceptor", "PiiPolicy", "Judge", "Arbiter", "Memory", "Budget", "HealthCheck", "Observer", "WorkingCalendar", "DatabaseStorage", "ClusterStorage", "ObjectStorage", "ModelProvider", "McpServer", "McpEndpoint", "Rag", "RagReranker", "A2AAgent", "A2AEndpoint", "EvalSuite"];
+export const COMPONENT_DECORATORS: readonly ["Application", "Workflow", "WorkflowStart", "WorkflowFinish", "Agent", "Injectable", "Tool", "Action", "Router", "Channel", "ToolApproval", "ExternalTask", "ChannelSelector", "ChannelInterpreter", "ChannelListener", "HttpAuthenticator", "ControlPlaneAuthenticator", "Mesh", "FilePolicy", "InputGuardrail", "OutputGuardrail", "ToolInterceptor", "PiiPolicy", "Judge", "Arbiter", "Memory", "Budget", "HealthCheck", "Schedule", "Observer", "WorkingCalendar", "DatabaseStorage", "ClusterStorage", "ObjectStorage", "ModelProvider", "McpServer", "McpEndpoint", "Rag", "RagReranker", "A2AAgent", "A2AEndpoint", "EvalSuite"];
 
 // @public
 export type ComponentDecoratorName = (typeof COMPONENT_DECORATORS)[number];
@@ -905,6 +942,7 @@ export const CostReport: {
 // @public
 export enum CostSource {
     Api = "api",
+    Estimated = "estimated",
     PriceTable = "price-table",
     Tool = "tool",
     Unknown = "unknown",
@@ -926,8 +964,34 @@ export function createStartComponents(bundle: AssembledWorkflow, services: Workf
 // @public
 export function createSurrogates(options: SurrogateOptions): Surrogates;
 
-// @public (undocumented)
+// @public
 export function createWorkflowDeps(bundle: AssembledWorkflow, options: BuildOptions, parts: WorkflowDepsParts): Promise<AppDeps>;
+
+// @public
+export function cronCanMatch(spec: CronSpec): boolean;
+
+// @public
+export interface CronProblem {
+    // (undocumented)
+    readonly problem: string;
+}
+
+// @public
+export function cronSlots(spec: CronSpec, zone: string): RawSlots;
+
+// @public
+export interface CronSpec {
+    readonly dayFieldsOr: boolean;
+    // (undocumented)
+    readonly daysOfMonth: ReadonlySet<number>;
+    readonly daysOfWeek: ReadonlySet<number>;
+    // (undocumented)
+    readonly hours: ReadonlySet<number>;
+    // (undocumented)
+    readonly minutes: ReadonlySet<number>;
+    // (undocumented)
+    readonly months: ReadonlySet<number>;
+}
 
 // @public
 export interface CurrentIntent {
@@ -993,6 +1057,9 @@ export type DatasetRead = {
 };
 
 // @public
+export const DEFAULT_CALENDAR_SEARCH_WINDOW: Milliseconds;
+
+// @public
 export const DEFAULT_DRIFT_MIN_SAMPLES = 5;
 
 // @public
@@ -1000,6 +1067,12 @@ export const DEFAULT_HOLDOUT_BUDGET = 10;
 
 // @public
 export const DEFAULT_HOLDOUT_MAX_GAP = 0.1;
+
+// @public
+export const DEFAULT_MAX_CALENDAR_PROBES = 1000;
+
+// @public
+export const DEFAULT_MISFIRE_GRACE: Milliseconds;
 
 // @public
 export const DEFAULT_POOL_SIZE = 10;
@@ -1069,6 +1142,7 @@ export interface DeployFacts {
     // (undocumented)
     readonly applicationVersion: string;
     readonly backend: string | undefined;
+    readonly buildId?: string | undefined;
     readonly drainTimeoutMs: number;
     // (undocumented)
     readonly maxConcurrentSteps: number | undefined;
@@ -1076,6 +1150,8 @@ export interface DeployFacts {
     readonly scaleToZero: boolean;
     readonly shutdownTimeoutMs: number;
     readonly sqliteFile: SqliteFile | undefined;
+    readonly wakeQuery?: KedaWakeQuery | undefined;
+    readonly wholeWakeQuery?: KedaWakeQuery | undefined;
 }
 
 // @public
@@ -1083,6 +1159,7 @@ export function deployFactsOf(assembled: AssembledApplication, http?: DeployHttp
 
 // @public
 export interface DeployHttpOptions {
+    readonly build?: StartedBuild | undefined;
     readonly drainTimeout?: Milliseconds | undefined;
 }
 
@@ -1124,6 +1201,7 @@ export interface DeployProblem {
 export interface DeployRequest {
     // (undocumented)
     readonly image: string;
+    readonly keda?: boolean | undefined;
     // (undocumented)
     readonly maxReplicas: number;
     // (undocumented)
@@ -1454,6 +1532,14 @@ export function driftOfCase(one: EvalCaseComparison, context: DriftContext): Eva
 // @public
 export function driftOfComparison(comparison: Pick<EvalRunComparison, "cases" | "regressed">, context: DriftContext): EvalDriftAssessment | undefined;
 
+// @public
+export interface DueSlot {
+    readonly coalesced: number;
+    readonly dueAt: number;
+    readonly skippedNonWorking: number;
+    readonly slotAt: number;
+}
+
 // @public (undocumented)
 export type DurableExecutionState = {
     readonly status: DurableExecutionStatus.NotStarted;
@@ -1753,6 +1839,9 @@ export class EvalWorkers {
 export type EventMask = (event: unknown) => Promise<unknown>;
 
 // @public
+export const everySlots: (every: number) => RawSlots;
+
+// @public
 export function executeAgent<TName extends string>(input: unknown, deps: AgentExecutionDeps<TName>, options?: AgentExecutionOptions): Promise<AgentExecutionOutput>;
 
 // @public
@@ -1788,6 +1877,8 @@ export enum ExecutionCancelOutcome {
 
 // @public
 export interface ExecutionCancelRequest extends ExecutionTreeOfThread {
+    readonly endsWithin?: Milliseconds | undefined;
+    readonly onLateFailure?: ((error: unknown) => void) | undefined;
     // (undocumented)
     readonly ownerId?: string | undefined;
 }
@@ -2765,6 +2856,12 @@ export const isAttestedCacheName: (name: string) => boolean;
 export const isCacheBypassed: (ttlMs: number) => boolean;
 
 // @public
+export const isCronProblem: (parsed: CronSpec | CronProblem) => parsed is CronProblem;
+
+// @public
+export const isDueSlot: (answer: NextSlot) => answer is DueSlot;
+
+// @public
 export const isExecutionCancelled: (error: unknown) => error is ExecutionCancelledError | ExecutionError.CancelFenced;
 
 // @public
@@ -2808,6 +2905,9 @@ export const isSame: (difference: InventoryDifference) => boolean;
 
 // @public
 export const isServing: (unit: DeployUnit) => boolean;
+
+// @public
+export const isUnfinished: (answer: NextSlot) => answer is UnfinishedSearch;
 
 // @public
 export const itemIdOf: {
@@ -3327,7 +3427,12 @@ export const METRICS: {
     readonly modelFallbacks: MetricSpec;
     readonly rootsQueued: MetricSpec;
     readonly rootsCodecSkipped: MetricSpec;
+    readonly rootsHeldBack: MetricSpec;
     readonly rootsOldestQueued: MetricSpec;
+    readonly rootsUnleased: MetricSpec;
+    readonly rootsUnclaimable: MetricSpec;
+    readonly workRefused: MetricSpec;
+    readonly wakeDemand: MetricSpec;
     readonly heldExecutionsByReason: MetricSpec;
     readonly oldestHeldExecutionAge: MetricSpec;
     readonly holdPolicyActions: MetricSpec;
@@ -3543,6 +3648,19 @@ export interface NewRegistryRecord {
     readonly timestamp: string;
 }
 
+// @public (undocumented)
+export interface NextDueOptions {
+    readonly calendar?: CalendarProbes;
+    readonly calendarSearchWindow?: number;
+    // (undocumented)
+    readonly policy: ScheduleCalendarPolicy;
+    // (undocumented)
+    readonly slots: RawSlots;
+}
+
+// @public
+export function nextDueSlot(options: NextDueOptions, from: number | CalendarSearch): Promise<NextSlot>;
+
 // @public
 export interface NextPlace {
     // (undocumented)
@@ -3561,6 +3679,9 @@ export interface NextPlace {
 export function nextRegistryPayload(last: RegistryRecord | undefined, genesisHash: string | undefined, next: NewRegistryRecord, signedBy: string): RegistryPayload;
 
 // @public
+export type NextSlot = DueSlot | NoDueSlot | UnfinishedSearch;
+
+// @public
 export function nodeReplayManifestOf(world: ReplayWorld, meta: EvalSuiteMeta): Promise<ReplayManifest | undefined>;
 
 // @public
@@ -3569,6 +3690,17 @@ export interface NodeRunOptions extends EvalRunOptions {
     readonly seams?: NodeRunSeams;
     readonly suiteDir?: string;
 }
+
+// @public
+export interface NoDueSlot {
+    // (undocumented)
+    readonly checkedUntil?: number;
+    // (undocumented)
+    readonly none: NoDueSlotReason;
+}
+
+// @public
+export type NoDueSlotReason = "no-raw-slot" | "no-slot-within-window" | "calendar-goes-back";
 
 // @public
 export const normalizeCaseItemId: (ref: string) => string;
@@ -3734,6 +3866,9 @@ export interface PackageProvenanceSummary {
 
 // @public
 export function parseCacheAttestation(raw: unknown): EvalCacheAttestationFile | undefined;
+
+// @public
+export function parseCron(expression: string): CronSpec | CronProblem;
 
 // @public
 export function parseDatasetRecords(path: string, text: string): DatasetRead;
@@ -3945,6 +4080,12 @@ export interface QueryPayload extends RecordBase {
     readonly queryId: string;
     // (undocumented)
     readonly verdict?: "pass" | "fail";
+}
+
+// @public (undocumented)
+export interface RawSlots {
+    next(after: number): number | undefined;
+    within(after: number, upTo: number): SlotSpan;
 }
 
 // @public
@@ -4586,11 +4727,15 @@ export function sampleOfRecord(record: ExecutionHistoryRecord): ExpectationSampl
 
 // @public
 export interface ScaleTrigger {
+    readonly asks?: TriggerQuestion | undefined;
     readonly isCompared: boolean;
     readonly threshold: number | undefined;
     // (undocumented)
     readonly type: string;
 }
+
+// @public
+export function scheduleTimesOf(assembled: AssembledApplication, now?: Date): Promise<ReadonlyMap<string, string>>;
 
 // @public
 export function scopeProblemsOf(intent: IntentChange): readonly string[];
@@ -4866,6 +5011,14 @@ export type SigningMode = "hardware" | "ssh-key" | "none";
 
 // @public
 export function signSshsig(privateKey: KeyObject, publicKey: SshPublicKey, message: Buffer | string, namespace: string): string;
+
+// @public
+export interface SlotSpan {
+    // (undocumented)
+    readonly count: number;
+    // (undocumented)
+    readonly latest: number | undefined;
+}
 
 // @public
 export enum SnapshotKind {
@@ -5646,10 +5799,27 @@ export interface TriageUntrustedText {
 }
 
 // @public
+export interface TriggerQuestion {
+    readonly activation: string | undefined;
+    // (undocumented)
+    readonly collection: string | undefined;
+    // (undocumented)
+    readonly database: string | undefined;
+    // (undocumented)
+    readonly query: string | undefined;
+}
+
+// @public
 export function unapprovedFixtureProblems(standing: JudgeFixtureStanding, profile: JudgeGateProfile): readonly JudgeGateProblem[];
 
 // @public
 export const UNATTESTED_BUILD: StartedBuild;
+
+// @public
+export interface UnfinishedSearch extends Pick<DueSlot, "skippedNonWorking" | "coalesced"> {
+    // (undocumented)
+    readonly search: CalendarSearch;
+}
 
 // @public
 export function unitProblems(units: readonly DeployUnit[], facts: DeployFacts): DeployProblem[];
@@ -6003,7 +6173,6 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/app/app-deps.ts - (ae-undocumented) Missing documentation for "ownBuild".
 // src/app/app-deps.ts - (ae-undocumented) Missing documentation for "infrastructure".
 // src/app/app-deps.ts - (ae-undocumented) Missing documentation for "executionHistory".
-// src/app/app-deps.ts - (ae-undocumented) Missing documentation for "createWorkflowDeps".
 // src/app/budget-listing.ts - (ae-undocumented) Missing documentation for "applicationName".
 // src/app/execution-control.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/app/execution-control.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
@@ -6145,6 +6314,9 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "readiness".
 // src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "fargate".
 // src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "type".
+// src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "query".
+// src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "collection".
+// src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "database".
 // src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "DeploySeverity".
 // src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "Error".
 // src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "Warning".
@@ -6740,6 +6912,7 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "OverrideInvalid".
 // src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "PackageProvenance".
 // src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "code".
+// src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "code".
 // src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "message".
 // src/manifest/build-status.ts - (ae-undocumented) Missing documentation for "name".
 // src/manifest/build-status.ts - (ae-undocumented) Missing documentation for "version".
@@ -6796,6 +6969,24 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/run/continue-run.ts - (ae-undocumented) Missing documentation for "ContinueOptions".
 // src/run/types.ts - (ae-undocumented) Missing documentation for "turns".
 // src/run/types.ts - (ae-undocumented) Missing documentation for "AgentExecutionOptions".
+// src/schedules/calendar-probes.ts - (ae-undocumented) Missing documentation for "isSpent".
+// src/schedules/calendar-probes.ts - (ae-undocumented) Missing documentation for "nextWorkingAt".
+// src/schedules/cron-parser.ts - (ae-undocumented) Missing documentation for "minutes".
+// src/schedules/cron-parser.ts - (ae-undocumented) Missing documentation for "hours".
+// src/schedules/cron-parser.ts - (ae-undocumented) Missing documentation for "daysOfMonth".
+// src/schedules/cron-parser.ts - (ae-undocumented) Missing documentation for "months".
+// src/schedules/cron-parser.ts - (ae-undocumented) Missing documentation for "problem".
+// src/schedules/raw-slots.ts - (ae-undocumented) Missing documentation for "count".
+// src/schedules/raw-slots.ts - (ae-undocumented) Missing documentation for "latest".
+// src/schedules/raw-slots.ts - (ae-undocumented) Missing documentation for "RawSlots".
+// src/schedules/schedule-calendar.ts - (ae-undocumented) Missing documentation for "none".
+// src/schedules/schedule-calendar.ts - (ae-undocumented) Missing documentation for "checkedUntil".
+// src/schedules/schedule-calendar.ts - (ae-undocumented) Missing documentation for "slotAt".
+// src/schedules/schedule-calendar.ts - (ae-undocumented) Missing documentation for "until".
+// src/schedules/schedule-calendar.ts - (ae-undocumented) Missing documentation for "search".
+// src/schedules/schedule-calendar.ts - (ae-undocumented) Missing documentation for "NextDueOptions".
+// src/schedules/schedule-calendar.ts - (ae-undocumented) Missing documentation for "slots".
+// src/schedules/schedule-calendar.ts - (ae-undocumented) Missing documentation for "policy".
 // src/storage/migration-refused.ts - (ae-undocumented) Missing documentation for "code".
 // src/storage/migration-refused.ts - (ae-undocumented) Missing documentation for "code".
 // src/storage/migration-refused.ts - (ae-undocumented) Missing documentation for "name".

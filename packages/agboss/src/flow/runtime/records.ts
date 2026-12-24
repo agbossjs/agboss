@@ -87,6 +87,8 @@ export enum ComponentKind {
   Observer = "observer",
   /** `@HealthCheck`. */
   HealthCheck = "health-check",
+  /** `@Schedule` (#1615). */
+  Schedule = "schedule",
   /** `@McpServer`. */
   McpServer = "mcp-server",
   /** `@McpEndpoint`. */

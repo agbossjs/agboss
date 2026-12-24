@@ -19,6 +19,7 @@ import {
   type TreeMarks,
   type StoreDescriptor,
 } from "./execution-lease-contract.js";
+import { forgetTreeRefusalsIn } from "./in-memory-wake-refusals.js";
 import { InMemoryErasureLeases } from "./in-memory-erasure-leases.js";
 import { claimedInMemoryWithKeys } from "./in-memory-erasure.js";
 import { inMemoryPauseOf, pausedInMemory, unpausedInMemory } from "./in-memory-pause-mark.js";
@@ -131,6 +132,7 @@ export class InMemoryExecutionLeaseRepository extends InMemoryErasureLeases {
     const stored = this.database.executionLeases.get(key);
     if (stored === undefined || !isSameLease(stored.lease, executionLease)) return;
     const retired = isRetired || stored.isRetired === true;
+    if (retired) forgetTreeRefusalsIn(this.database, executionLease);
     this.database.executionLeases.set(key, {
       lease: stored.lease,
       released: true,

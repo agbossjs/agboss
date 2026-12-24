@@ -8,7 +8,7 @@ import { emptyCheckpoint } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { applicationContextOf } from "../../src/flow/context/application-context.js";
-import { InMemoryChildExecutionQueueRepository } from "../../src/infrastructure/child-execution-queue.repository.js";
+import { InMemoryChildExecutionQueueRepository } from "../../src/infrastructure/in-memory-child-execution-queue.repository.js";
 import { ErasureKind, type ErasureScope } from "../../src/infrastructure/execution-erasure.js";
 import { InMemoryExecutionHistoryRepository } from "../../src/infrastructure/execution-history.repository.js";
 import { InMemoryExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";

@@ -215,7 +215,12 @@ describe("#1321e: the cluster's lease is mirrored into the database row first", 
 
     expect(
       await two.leases.listFrameworkHolds({ limit: 10, reason: HoldReason.CheckpointUnreadable }),
-    ).toEqual({ items: [{ tenantId: "default", rootExecutionId: "root-1", hold }] });
+    ).toEqual({
+      items: [
+        // #786: a raise is an action of the hold policy at once
+        { tenantId: "default", rootExecutionId: "root-1", hold, nextActionAt: now.getTime() },
+      ],
+    });
     expect(
       await two.leases.listFrameworkHolds({ limit: 10, reason: HoldReason.NoCompatibleBuild }),
     ).toEqual({ items: [] });

@@ -11,6 +11,7 @@ import {
   interruptCauseOf,
   InterruptKind,
   interruptOf,
+  isStop,
   requestValueOf,
   type RequestValue,
 } from "./interrupt-requests.js";
@@ -24,7 +25,9 @@ import { recordEndedOf } from "./recovery-pass.js";
 import { ExecutionLeaseLostError } from "./lease-lost.js";
 import { isFencedHolder } from "./fenced-holder.js";
 import type { TreeMoveParts, TreeState } from "./tree-move-types.js";
+import { withTreeOrigin } from "./tree-origin.js";
 import type { EndedTreeUndo } from "./tree-unwind.js";
+import { endedOrHeld } from "./held-undo.js";
 import type { CancelWatch } from "./cancel-watch.js";
 import { ExecutionStatus, type ExecutionOutput } from "./types.js";
 
@@ -206,6 +209,22 @@ export interface SweptRoot {
 }
 
 /**
+ * The tree with its origin, read from its checkpoint. A stop undoes nothing, so it needs no checkpoint: one that cannot be read
+ * costs its events the origin and never the stop, which would else fail at every sweep. A cancel's undo needs it, and rejects.
+ */
+async function knownToEnd(parts: CancelParts, state: TreeState): Promise<TreeState> {
+  try {
+    return await withTreeOrigin(parts.deps, state);
+  } catch (error) {
+    const cause = await interruptCauseOf(parts, treeOf(state), state.threadId).catch(
+      () => undefined,
+    );
+    if (isStop(cause)) return state;
+    throw error;
+  }
+}
+
+/**
  * Ends a tree as cancelled once its lease is held here (waiting for a holder that rests it): its
  * cancelled output (or the final error of an undo that failed), or `undefined` when its lease was
  * not free.
@@ -229,7 +248,9 @@ export async function endHeld(
     : await parts.leases.tryHold(tree, take);
   if (lease === undefined) return undefined;
   try {
-    return await endCancelled(parts, state, lease, undo);
+    // a sweep's look knows the tree by its record only: its origin is read now that the tree is its own to end (#1614)
+    const at = isWaiting ? state : await knownToEnd(parts, state);
+    return await endCancelled(parts, at, lease, undo);
   } finally {
     await lease.release();
   }
@@ -252,6 +273,6 @@ export async function endIfCancelled(
       return false;
     }
   }
-  await endHeld(parts, state, state);
+  await endedOrHeld(endHeld(parts, state, state));
   return true;
 }

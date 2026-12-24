@@ -58,11 +58,12 @@ vi.mock("../../src/app/tree-ends.js", () => ({
 }));
 vi.mock("../../src/app/result.js", () => ({
   runResultOf: mocks.runResultOf,
-  maskedRecordOf: mocks.maskedRecordOf,
+  reportedResultOf: mocks.maskedRecordOf,
 }));
 vi.mock("../../src/app/record-masks.js", () => ({ maskedPendingOf: mocks.maskedPendingOf }));
 vi.mock("../../src/flow/runtime/workflow-keys.js", () => ({ nodeRecordIn: mocks.nodeRecordIn }));
 
+const RUN = { path: ["a"], startInput: "the input", contexts: "the contexts" };
 const STATE = { runId: "root-1", threadId: "t-1", tenantId: "acme", startedVersion: "1" };
 
 function setup(
@@ -101,7 +102,7 @@ function setup(
     trees: { id: "trees" },
     leases: { id: "leases" },
   };
-  const pass = vi.fn((_deps: unknown, _signal: AbortSignal) => Promise.resolve({ path: ["a"] }));
+  const pass = vi.fn((_deps: unknown, _signal: AbortSignal) => Promise.resolve(RUN));
   const call = {
     ...(options.callSignal === undefined ? {} : { signal: options.callSignal }),
     ...(options.record === undefined ? {} : { includeRecord: options.record }),
@@ -157,9 +158,12 @@ describe("#1366: one pass of a tree, observed and settled", () => {
     expect(s.pass).toHaveBeenCalledOnce();
     expect(s.pass.mock.calls[0]?.[0]).toBe("moving deps");
     expect(s.pass.mock.calls[0]?.[1]).toBe(s.tracked.signal);
-    expect(s.settle).toHaveBeenCalledWith({ path: ["a"] });
-    expect(mocks.runResultOf).toHaveBeenCalledWith({ path: ["a"] }, false, expect.any(Function));
-    expect(mocks.maskedRecordOf).toHaveBeenCalledWith("the result", s.deps);
+    expect(s.settle).toHaveBeenCalledWith(RUN);
+    expect(mocks.runResultOf).toHaveBeenCalledWith(RUN, false, expect.any(Function));
+    expect(mocks.maskedRecordOf).toHaveBeenCalledWith("the result", s.deps, [
+      "the input",
+      "the contexts",
+    ]);
   });
 
   it("the pause is settled before the result is read", async () => {

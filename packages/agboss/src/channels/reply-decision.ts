@@ -1,3 +1,6 @@
+import { decisionSpendOf } from "../finops/failed-decision.js";
+import { reportToFrame } from "../finops/report-to-frame.js";
+import { originalErrorOf } from "../models/transport/failed-call.js";
 import { Decision } from "../llm/decisions.js";
 import type { ModelGateway } from "../llm/gateway.js";
 import { maskedModelText } from "../pii/model-boundary.js";
@@ -45,7 +48,7 @@ export async function readByDecision(
     site.pii.known,
   );
   const instructions = `${REPLY_DECISION_QUESTION}\n\n${interpreter.instructions}`.trim();
-  const outcome = await decide({
+  const asked = {
     caller: site.caller,
     model: site.model,
     modelProvider: site.modelProvider,
@@ -53,6 +56,12 @@ export async function readByDecision(
       state: state.text,
       questions: { [APPROVED_QUESTION]: Decision.boolean(instructions) },
     },
+  };
+  const outcome = await decide(asked).catch((error: unknown) => {
+    // the masking was paid, and the decision too when its answer came and could not be used (review 0.1.4 H2)
+    const billed = decisionSpendOf(error);
+    reportToFrame(billed === undefined ? state.usage : [...state.usage, billed]);
+    throw originalErrorOf(error);
   });
   const usage = [...state.usage, outcome.usage];
   const answer = outcome.answers[APPROVED_QUESTION];

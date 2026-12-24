@@ -1,3 +1,4 @@
+import { ComponentKind } from "../../../src/flow/runtime/records.js";
 import { fencedRefusalOf } from "../../../src/app/lease-lost.js";
 /**
  * #633 (undo shard) — one automatic undo (`undone`, `undo.ts`) on its own, on a site of its own:
@@ -199,18 +200,20 @@ interface SiteOptions {
 }
 
 function siteOf(options: SiteOptions = {}): UndoSite {
-  const nodes = new Map<string, { component: unknown }>([
-    ["book-action", { component: BookAction }],
-    ["slow-book-action", { component: SlowBookAction }],
-    ["long-book-action", { component: LongBookAction }],
-    ["inheriting-book-action", { component: InheritingBookAction }],
-    ["plain-action", { component: PlainAction }],
-    ["odd-action", { component: OddAction }],
-    ["not-an-action", { component: Object }],
-  ]);
+  const undoable: readonly (readonly [string, unknown])[] = [
+    ["book-action", BookAction],
+    ["slow-book-action", SlowBookAction],
+    ["long-book-action", LongBookAction],
+    ["inheriting-book-action", InheritingBookAction],
+    ["plain-action", PlainAction],
+    ["odd-action", OddAction],
+    ["not-an-action", Object],
+  ];
+  const declaration = { kind: ComponentKind.Action };
+  const nodes = new Map(undoable.map(([name, component]) => [name, { component, declaration }]));
   const instance = "instance" in options ? options.instance : runningUndo;
   const site: UndoSite = {
-    graph: { nodes } as never,
+    graph: { nodes, dtos: new Map() } as never,
     container: { get: () => instance as never },
     components: new Map(),
     observer: options.observer,

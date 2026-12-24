@@ -3,11 +3,13 @@ import type { Infrastructure } from "../infrastructure/contracts.js";
 import {
   definedOf,
   lazyLoad,
-  reservedExecutionIdsOf,
   unkeptExecutionIds,
   type ExecutionIds,
-  type ReservedExecutionIds,
 } from "../infrastructure/clock.js";
+import {
+  reservedExecutionIdsOf,
+  type ReservedExecutionIds,
+} from "../infrastructure/reserved-execution-ids.js";
 import {
   rememberExecutionControl,
   type ExecutionControl,

@@ -34,22 +34,6 @@ const whereOf = (roots: QueuedRootsOfThread) => ({
   ],
 });
 
-/** The queued roots of a thread, withdrawn; the rows as they were. */
-export const withdrawnOfThread = (
-  connection: SqliteConnection,
-  at: number,
-  roots: QueuedRootsOfThread,
-): readonly QueuedRootExecution[] =>
-  connection.transaction(() => {
-    const { sql, values } = whereOf(roots);
-    const rows = connection.database
-      .prepare(`SELECT * FROM root_execution_queue WHERE ${sql} AND status = ?`)
-      .all(...values, ExecutionRecordStatus.Queued)
-      .map(rootOf);
-    for (const row of rows) withdrawn(connection, row, at);
-    return rows;
-  });
-
 /** The roots of a thread that are not over (`Queued`, `Running`), in one statement. */
 export const openOfThread = (
   connection: SqliteConnection,
@@ -77,4 +61,22 @@ export const withdrawnRoot = (
     if (row === undefined) return false;
     withdrawn(connection, rootOf(row), at);
     return true;
+  });
+
+/** An experiment's queued roots, let go: its shadow dry runs deleted, the others free for any build. How many rows it changed. */
+export const unpinnedOfExperiment = (connection: SqliteConnection, experimentId: string): number =>
+  connection.transaction(() => {
+    const { database } = connection;
+    const queued = [experimentId, ExecutionRecordStatus.Queued] as const;
+    const shadows = database
+      .prepare(
+        "DELETE FROM root_execution_queue WHERE experiment_id = ? AND status = ? AND is_shadow_dry_run = 1",
+      )
+      .run(...queued).changes;
+    const pinned = database
+      .prepare(
+        "UPDATE root_execution_queue SET target_build_id = NULL WHERE experiment_id = ? AND status = ?",
+      )
+      .run(...queued).changes;
+    return Number(shadows) + Number(pinned);
   });

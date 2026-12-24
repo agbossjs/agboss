@@ -196,6 +196,7 @@ export type {
   DecoratorRuleCode,
   HistoryTtlRuleCode,
   RunTtlRuleCode,
+  ScheduleRuleCode,
 } from "../graph/extra-rule-codes.js";
 // the tools an agent's scripted calls may name (#679), filled by `.agboss/types.d.ts`
 export type { AgentToolNamesOf, ToolNameOf } from "../flow/generated-types.js";

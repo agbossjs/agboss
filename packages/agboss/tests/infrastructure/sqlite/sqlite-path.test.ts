@@ -14,6 +14,8 @@ import {
   SqlitePausedExecutionRepository,
   SqliteRateLimitRepository,
 } from "../../../src/index.js";
+import { OutboundCallRepository } from "../../../src/infrastructure/outbound-call.repository.js";
+import { SealingOutboundCallsRepository } from "../../../src/app/sealed-outbound-calls.js";
 import { SqliteCheckpointSaver } from "../../../src/internal.js";
 import { McpStubs, stubbedMcpConnect } from "../../../src/testing/mcp-stubs.js";
 import { ScriptBook } from "../../../src/testing/script-book.js";
@@ -78,10 +80,15 @@ describe("#265 AC3: the SQLite file is the storage's, required only when a SQLit
       connectMcp: stubbedMcpConnect(new McpStubs(book), new Map(), new Set()),
     });
 
-    // the framework mints through the checked generator over the default (#578)
+    // the framework reaches the outbound calls through the sealing store, with a secret or without one (#1763)
+    expect(app.resolve(OutboundCallRepository)).toBeInstanceOf(SealingOutboundCallsRepository);
+    // the framework mints through the checked generator over the default (#578); what either wraps is the default
     const used = [...INFRASTRUCTURE_DEFAULTS.keys()]
       .map((contract) => app.resolve(contract))
-      .map((instance) => (instance instanceof CheckedIdGenerator ? instance.minting : instance));
+      .map((instance) => (instance instanceof CheckedIdGenerator ? instance.minting : instance))
+      .map((instance) =>
+        instance instanceof SealingOutboundCallsRepository ? instance.calls : instance,
+      );
 
     // the Logger is the masking wrapper (#1301b), which binds every member, `constructor` too:
     // `bound ConsoleLogger` is the default's own class by name

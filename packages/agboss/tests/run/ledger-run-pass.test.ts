@@ -223,7 +223,7 @@ describe("#1366: a new run records what it spends", () => {
     await executeAgent(startedWith, deps);
 
     expect(openThread).toHaveBeenCalledOnce();
-    expect(openThread).toHaveBeenCalledWith(deps, "default", undefined);
+    expect(openThread).toHaveBeenCalledWith(deps, "default", undefined, "run-1");
     expect(memoryBeforeRun).toHaveBeenLastCalledWith(
       deps,
       expect.objectContaining({ isNewThread: true, tenantId: "default", threadId: "thread-1" }),

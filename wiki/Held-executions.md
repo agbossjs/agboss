@@ -7,6 +7,9 @@ Since 0.1.3 (#1552) the framework also **acts on its own** about a held tree, by
 a tree onto a build proven to continue it, tells somebody through a channel, and — only when you opt in — cancels it
 with its undo after a time. The defaults never lose money: they never cancel.
 
+A hold in one branch of a parallel launch holds the whole tree, also under a quorum that is decided already: when a branch
+that is no longer needed meets a hold, the next step waits. After the lift the branches that answered are not run again.
+
 ## The six reasons and their runbooks
 
 | Reason | Why it is held | What to do | The command |
@@ -120,6 +123,9 @@ export class OpsPagerChannel {
   and the oldest hold's age, reason and instant — never an id or a value.
 - Logs: `hold.auto-lifted`, `hold.escalation-due`, `hold.notice-failed`, `hold.ttl-undo-blocked`, `hold.ttl-failed`,
   `hold.policy-failed`.
+
+The spend of a step a hold cut off is in the ledger and in the budget at once, and in the execution's record (`spend`)
+only when the step ends after the lift.
 
 An instance that registered no build (an operator's read of the store) acts on nothing. The look reads 50 held trees per
 tick of the pause timers (every 5 s) and carries its cursor across ticks.

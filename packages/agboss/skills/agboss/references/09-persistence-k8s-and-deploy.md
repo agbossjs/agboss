@@ -412,6 +412,10 @@ Reconciliation…)` when the lookup reads the other system's own records, `Outbo
   `[limits.max-concurrent-steps-invalid]`; unset → no cap) bounds the agent, router and action steps
   one instance runs at once over every tree and tenant — a queue, never an error; readiness is
   `isBusy` (so not `isReady`) while every slot is taken, and the recovery sweep starts at most its free slots' worth.
+- **An answer a store tells of** (#1614) wakes every worker; one continues the execution. A worker with no free slot asks the store
+  nothing and takes the next answer when a slot comes free. `executionLimits.maxAnswerTakes` (default 10,
+  `[limits.max-answer-takes-invalid]`) bounds how many it tries for at once; without `maxConcurrentSteps` every worker tries for every
+  answer, so set that cap on a large pool.
 - **PII tokens** are the same on every instance only with `@DatabaseStorage({ piiSecret })` (reference 07).
 
 ## Stop, pause, unpause and cancel an execution

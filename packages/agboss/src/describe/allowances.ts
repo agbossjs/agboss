@@ -53,6 +53,7 @@ function rootsOf(assembled: AssembledApplication): readonly Class[] {
     ...assembled.budgets,
     ...assembled.observers,
     ...assembled.healthChecks,
+    ...assembled.schedules,
     ...assembled.endpoints,
     ...assembled.workflows.flatMap((workflow) => [
       workflow.graph.type,

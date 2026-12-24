@@ -65,7 +65,8 @@ export const CacheSettingSchema = z.union([z.boolean(), PromptCachingValueSchema
  * model provider's (`@ModelProvider`); timeouts, retries and request fields live on the provider.
  */
 export const ChatDefaultsSchema = z.object({
-  temperature: z.number().min(0).max(2),
+  /** Unset: a provider that always sends one sends its default, Azure OpenAI none (review 0.1.4 Q2). */
+  temperature: z.number().min(0).max(2).optional(),
   /** The output ceiling of every chat model that sets none — required through the cascade (`[limits.max-tokens-required]`, #1462). */
   maxTokens: MaxTokensSchema.optional(),
   thinking: ThinkingSchema.optional(),
@@ -263,7 +264,8 @@ export type AgentPrompts<TName extends string> = Readonly<Record<TName, string>>
  */
 export interface ResolvedModelSettings {
   readonly model: string;
-  readonly temperature: number;
+  /** Set by a component, its workflow or its application; unset: the provider's (`models/sampling.ts`). */
+  readonly temperature?: number | undefined;
   /** Never unset in a call: the cascade resolved it or assembly refused (`[limits.max-tokens-required]`). */
   readonly maxTokens: number;
   readonly reasoning?: Reasoning | undefined;

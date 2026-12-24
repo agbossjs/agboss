@@ -44,9 +44,15 @@ describe.each([inMemoryProbeTarget(), sqliteErasureTarget()])(
     /** A root in the queue, its lease taken once and put back, no record of it, past the horizon. */
     const inWaiting = (body: (world: Case, queue: RootQueue) => Promise<void>): Promise<void> =>
       inWorld(target, async (world) => {
-        const { leases, rootQueue } = world.world.stores;
-        if (rootQueue === undefined) throw new Error("the set has a root queue");
+        const { leases, records, rootQueue } = world.world.stores;
+        if (rootQueue === undefined || records === undefined)
+          throw new Error("the set has a root queue and records");
         await emptyTree(leases, "accepted", "accepted-thread");
+        // this application's own tree: its build identity is what says so once there is no record
+        await records.builds.stampExecution({
+          ...{ tenantId: TENANT, rootExecutionId: "accepted", application: "ours" },
+          build: { buildId: "build-1", snapshotHash: "s", buildSequence: 1 },
+        });
         await rootQueue.enqueue(
           queuedRoot("accepted", { tenantId: TENANT, threadId: "accepted-thread" }),
         );

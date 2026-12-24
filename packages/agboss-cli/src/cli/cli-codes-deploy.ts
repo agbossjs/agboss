@@ -121,6 +121,11 @@ export const DEPLOY_CODES: readonly CliCode[] = [
       "another @Application name",
     ],
     [
+      "deploy.wake-query-missing",
+      "--keda has nothing to write: the application's database driver gives no KEDA wake query, or the target is not Kubernetes",
+      "a store package whose driver has one (kedaWakeQuery), or no --keda and a minimum of at least 1",
+    ],
+    [
       "deploy.no-workload",
       "the path holds no workload that serves: no Deployment, StatefulSet, Cloud Run Service or WorkerPool, or ECS task definition",
       "pass the folder or the file of the manifests",

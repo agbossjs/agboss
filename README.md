@@ -2205,7 +2205,8 @@ kind, promptHash, schemaHash }`, the join keys of `agboss describe --json` —, 
 `copyNumber`, `itemIndex`, `idempotencyKey`, `callId`, `toolLoopIteration`, `validationAttempts`) — the
 serialized `executionContext.step`.
 
-`onExecutionStart` fires once per execution (at `execute`); one that pauses because nothing else can
+`onExecutionStart` fires at `execute`, or when a worker begins a root of `app.enqueue` — at least once (a worker that dies before the first checkpoint
+leaves the root to another, which tells the start again, #1609): count by `executionId`. An execution that pauses because nothing else can
 move emits `onExecutionPause` (`event.pending`: every pause it waits for — again after a partial
 resume), `app.resume` and recovery emit `onExecutionResume` (`event.reason`, `event.decision`,
 `event.actor?.id`), `onExecutionEnd` fires once when it ends at a finish (`event.finish`: a

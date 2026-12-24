@@ -169,7 +169,7 @@ async function rejectionsOf(
     );
     const verdict: JudgeVerdict = await verdictOfJudge(judge, input, model, clock).catch(
       (error: unknown) => {
-        const failure = judgeFailureOf(agent, [...loopUsage(state), ...spent.usage], error);
+        const failure = judgeFailureOf(agent, loopUsage(state), error, spent.usage);
         throw carryMediaOnFailure(failure, judge.name, state.retries, spent.verdicts, media);
       },
     );

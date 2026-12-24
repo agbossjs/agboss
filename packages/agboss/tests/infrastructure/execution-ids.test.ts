@@ -10,9 +10,9 @@ import {
   CheckedIdGenerator,
   executionIdsOf,
   IdGenerator,
-  reservedExecutionIdsOf,
   unkeptExecutionIds,
 } from "../../src/infrastructure/clock.js";
+import { reservedExecutionIdsOf } from "../../src/infrastructure/reserved-execution-ids.js";
 import type { ExecutionIdentity } from "../../src/infrastructure/execution-lease.repository.js";
 
 class FixedIdGenerator extends IdGenerator {

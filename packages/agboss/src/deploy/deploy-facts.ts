@@ -1,7 +1,9 @@
+import type { StartedBuild } from "../manifest/build-status.js";
 import type { AssembledApplication } from "../application/assemble.js";
 import type { EnvRef } from "../environments/env-ref.js";
 import { DEFAULT_DRAIN_TIMEOUT } from "../http/app-http-drain.js";
-import { storageDriverOf } from "../storage/storage-driver.js";
+import { storageDriverOf, type StorageDriver } from "../storage/storage-driver.js";
+import { kedaWakeQueryOf, type KedaWakeQuery } from "./keda-queries.js";
 import type { Milliseconds } from "../units/index.js";
 import type { DeployFacts, SqliteFile } from "./deploy-model.js";
 
@@ -29,10 +31,23 @@ function sqliteFileOf(settings: Settings): SqliteFile | undefined {
   return variable === undefined ? undefined : { variable };
 }
 
+/** The wake query of a database driver that has one (#786). */
+function wakeQueryOf(
+  driver: StorageDriver | undefined,
+  application: string,
+  primaryBuildId?: string,
+): KedaWakeQuery | undefined {
+  const kedaWakeQuery = driver?.kedaWakeQuery;
+  if (driver === undefined || kedaWakeQuery === undefined) return undefined;
+  return kedaWakeQueryOf({ ...driver, kedaWakeQuery }, { application, primaryBuildId });
+}
+
 /** What the HTTP runtime of the application is given that its manifests must agree with; the rest is the runtime's default. */
 export interface DeployHttpOptions {
   /** `serveAppHttp({ drainTimeout })`. */
   readonly drainTimeout?: Milliseconds | undefined;
+  /** How the application starts where it is deployed, which names its build when it is attested; absent: not known. */
+  readonly build?: StartedBuild | undefined;
 }
 
 /** What the assembled application declares that its manifests must agree with (#1617). The options of the
@@ -43,6 +58,9 @@ export function deployFactsOf(
 ): DeployFacts {
   const driver = storageDriverOf(assembled.storage?.database?.meta.driver);
   const settings = driver?.settings;
+  // an attested build alone: the hash an unattested instance registers by depends on where it starts and its profile,
+  // and a query of a build that never runs leaves the pool asleep over the work pinned to the real one
+  const buildId = http.build?.buildId;
   return {
     applicationName: assembled.name,
     applicationVersion: assembled.version,
@@ -53,5 +71,8 @@ export function deployFactsOf(
     backend: driver?.backend,
     poolSize: poolSizeOf(driver?.backend, settings),
     sqliteFile: sqliteFileOf(settings),
+    buildId,
+    wakeQuery: wakeQueryOf(driver, assembled.name, buildId),
+    wholeWakeQuery: wakeQueryOf(driver, assembled.name),
   };
 }
