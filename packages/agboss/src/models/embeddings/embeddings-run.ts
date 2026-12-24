@@ -2,6 +2,8 @@ import { assertOutsideRunOnce } from "../../app/idempotency-scope.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import { currentFrame } from "../../flow/context/frame.js";
 import type { UsageRecord } from "../../finops/usage.js";
+import { embeddingSpendOf } from "../../finops/embedding-spend.js";
+import { originalErrorOf } from "../transport/failed-call.js";
 import { SpendOutsideStepError } from "../../components/spend-recorder.js";
 import {
   ragSpendCollector,
@@ -192,9 +194,16 @@ export async function runEmbeddings(
     // the request's worst case on top of what was spent and is not tallied yet: never past a budget, batch after batch
     const breach = sink.breachIf?.(plus(sink.pending(), worstCaseOf(batch, service, target)));
     if (breach !== undefined) throw breach;
-    const outcome = await service.call(specOf(consumer, target, batch, { ...options, signal }));
-    sink.report(outcome.usage);
-    usage.push(outcome.usage);
+    const outcome = await service
+      .call(specOf(consumer, target, batch, { ...options, signal }))
+      .catch((error: unknown) => {
+        // what the failed request had been billed before it failed is charged all the same (review 0.1.4 I-4)
+        for (const record of embeddingSpendOf(error)) sink.report(record);
+        throw originalErrorOf(error);
+      });
+    const spent = [...(outcome.retried ?? []), outcome.usage];
+    for (const record of spent) sink.report(record);
+    usage.push(...spent);
     vectors.push(...outcome.vectors);
   }
   const spent = spentOf(usage);

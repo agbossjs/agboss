@@ -191,11 +191,13 @@ const unbudgeted = (): PassBudgets => ({
 
 /**
  * The budgets of a new execution, before its first step: each `maxSpend()` once, the counters
- * read — one exhausted throws `LimitError.Budget` (the execution is rejected).
+ * read — one exhausted throws `LimitError.Budget` (the execution is rejected). `spentBefore`: what earlier tries to begin a
+ * queued root spent (#1609), in the counters already.
  */
 export async function openExecutionBudgets<TName extends string>(
   deps: AgentExecutionDeps<TName>,
   start: ExecutionStart,
+  spentBefore: readonly UsageRecord[] = [],
 ): Promise<PassBudgets> {
   const application = deps.budgets;
   if (application === undefined) return unbudgeted();
@@ -213,7 +215,8 @@ export async function openExecutionBudgets<TName extends string>(
     (work) => runInFrame(frame, work),
     claimed,
   );
-  const meter = meterOf(application, records, 0, start.contexts.deadline);
+  const { deadline } = start.contexts;
+  const meter = meterOf(application, records, totalCost(spentBefore), deadline, spentBefore);
   await meter.refresh();
   return { meter, records };
 }

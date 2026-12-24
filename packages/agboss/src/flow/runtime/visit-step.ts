@@ -2,7 +2,14 @@ import { ComponentKind } from "./records.js";
 import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
 import type { ErrorRecord } from "../../core/error-record.js";
 import { quotedErrorRecordOf } from "../../pii/known-records.js";
-import { carriedRecordsOf, carryRecords } from "./carried-records.js";
+import {
+  CarriedOrder,
+  carriedRecordsOf,
+  carryRecords,
+  takeCarriedRecords,
+} from "./carried-records.js";
+import { executionScopeOf, stepScopeOf } from "./carried-scope.js";
+import { replaceSpend, takeSpend } from "./carried-spend.js";
 import type { ToolCallRecord } from "./tool-calls.js";
 import type { RagCallRecord } from "./rag-calls.js";
 import type { ActionCallRecord } from "./action-calls.js";
@@ -120,7 +127,7 @@ export function failedVisitOf(
   error: unknown,
   usage: readonly UsageRecord[],
 ): FailedVisitRecords {
-  const carried = carriedRecordsOf(error);
+  const carried = carriedRecordsOf(error, stepScopeOf(site?.frame));
   // a branch that failed before its frame was made: nothing of its visit to record
   if (site === undefined)
     return {
@@ -142,13 +149,21 @@ export function failedVisitOf(
 
 /**
  * A failure no side path takes, carrying its visit's step (#395 S6): the child execution it ends
- * records it with the calls the failure carries.
+ * records it with the calls the failure carries. From here on they, and `usage` — all the visit spent, what its
+ * step's services reported too (#899) — are the execution's, no longer the step's.
  */
 export function failureCarryingStep(
   site: VisitSite,
   error: unknown,
   usage: readonly UsageRecord[],
 ): unknown {
-  carryRecords(error, { steps: failedVisitOf(site, error, usage).stepRecords });
+  const step = stepScopeOf(site.frame);
+  const execution = executionScopeOf(site.frame.execution.executionId);
+  const { stepRecords } = failedVisitOf(site, error, usage);
+  const records = takeCarriedRecords(error, step);
+  const steps = [...records.steps, ...stepRecords];
+  carryRecords(error, { ...records, steps }, CarriedOrder.After, execution);
+  takeSpend(error, step);
+  replaceSpend(error, usage, execution);
   return error;
 }

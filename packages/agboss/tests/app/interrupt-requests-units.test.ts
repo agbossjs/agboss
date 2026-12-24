@@ -332,6 +332,19 @@ describe("interruptCauseOf", () => {
     expect(nothing).not.toBeInstanceOf(ExecutionStoppedError);
     expect(nothing.message).toBe('thread "t-9" was cancelled');
   });
+
+  it("#1152: a key or a mark that cannot be read is no cancel: the store's error is thrown", async () => {
+    const failure = new Error("connection reset");
+    const trees = new InMemoryExecutionTreeRepository(new InMemoryDatabase());
+    const leases = {
+      isCancelRequested: () => Promise.resolve(false),
+      markedOf: () => Promise.reject(failure),
+    } as never;
+    await expect(interruptCauseOf({ trees, leases }, TREE, "t-9")).rejects.toBe(failure);
+    vi.spyOn(trees, "findByIdInTree").mockRejectedValue(failure);
+    const marked = { markedOf: () => Promise.resolve({ isCancelRequested: false }) } as never;
+    await expect(interruptCauseOf({ trees, leases: marked }, TREE, "t-9")).rejects.toBe(failure);
+  });
 });
 
 describe("RequestChecks", () => {

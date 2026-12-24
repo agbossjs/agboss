@@ -1,17 +1,20 @@
-import type { StoreOutcomeUnknown } from "../infrastructure/store-call-timeout.js";
+import {
+  isStoreOutcomeUnknown,
+  type StoreWithoutVerdict,
+} from "../infrastructure/store-call-timeout.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 
 /**
- * A held lease abandoned (#928): a store call under it did not answer, so its holder stopped as at
+ * A held lease abandoned (#928): a store call under it gave no verdict, so its holder stopped as at
  * the lease's expiry and gives nothing back — the lease expires in its store, and only then is the
  * tree taken over. The first cause stays; the hand-over runs once, whoever asks again waits for it.
  */
 export class Abandonment {
-  #cause: StoreOutcomeUnknown | undefined;
+  #cause: StoreWithoutVerdict | undefined;
   #done: Promise<void> | undefined;
 
   /** Why it was abandoned; `undefined` while it is not. */
-  get cause(): StoreOutcomeUnknown | undefined {
+  get cause(): StoreWithoutVerdict | undefined {
     return this.#cause;
   }
 
@@ -22,7 +25,7 @@ export class Abandonment {
   }
 
   /** Abandons with `work` once; a second call gets the same end. */
-  run(cause: StoreOutcomeUnknown, work: () => Promise<void>): Promise<void> {
+  run(cause: StoreWithoutVerdict, work: () => Promise<void>): Promise<void> {
     this.#cause ??= cause;
     this.#done ??= work();
     return this.#done;
@@ -40,9 +43,12 @@ export interface AbandonedLease {
 function tellAbandoned(
   log: FrameworkLog | undefined,
   lease: AbandonedLease,
-  cause: StoreOutcomeUnknown,
+  cause: StoreWithoutVerdict,
 ): void {
   const { executionId, tenantId, token } = lease;
-  const text = `the lease of execution ${executionId} (token ${String(token)}) was abandoned: ${cause.store}.${cause.operation} ended with its outcome unknown (${cause.source}) — nothing is released, the lease expires in its store and the next take of it reconciles`;
+  const why = isStoreOutcomeUnknown(cause)
+    ? `${cause.store}.${cause.operation} ended with its outcome unknown (${cause.source})`
+    : cause.message;
+  const text = `the lease of execution ${executionId} (token ${String(token)}) was abandoned: ${why} — nothing is released, the lease expires in its store and the next take of it reconciles`;
   log?.warn("execution.lease-abandoned", text, { executionId, tenantId });
 }

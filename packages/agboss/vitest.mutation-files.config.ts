@@ -15,6 +15,7 @@ export default defineConfig({
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
     include: [
       "tests/files/*.test.ts",
+      "tests/finops/paid-then-failed.test.ts",
       // #899: the messages of a tool's files: counts, sizes, masking, spend
       "tests/sweep-1366h/graph/collect-node-1366h.test.ts",
       "tests/sweep-1366h/graph/collect-node-file-limits.test.ts",

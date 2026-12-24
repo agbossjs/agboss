@@ -19,7 +19,7 @@ export function piiShard() {
     mutate: [
       // the keys and tokens; the hashing, the masking and the spend of the policies' model detectors, taken up by a search
       // and carried by a refusal; #1713: an embedding's placeholders (no token), what an action's model calls read through
-      "src/pii/{key-hierarchy,tokens,policy-set,policy-hash,placeholder-reading,action-reading}.ts",
+      "src/pii/{key-hierarchy,tokens,policy-set,policy-searches,policy-hash,placeholder-reading,action-reading}.ts",
       // the masking of a text under the policies: the lines of its walk, where a mutant is a value that goes unmasked
       "src/pii/masking.ts:55-100",
       // #1703: media in a decision's state PII cannot mask (the guard), and the builders that refuse an address

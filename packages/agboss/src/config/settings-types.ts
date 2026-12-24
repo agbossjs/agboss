@@ -155,7 +155,7 @@ export interface AgentsConfig {
   version: string;
   defaults: {
     models: {
-      temperature: number;
+      temperature?: number | undefined;
       maxTokens?: MaxTokens | undefined;
       thinking?: Thinking | undefined;
       cache?: CacheSetting | undefined;

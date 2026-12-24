@@ -29,7 +29,7 @@ import { observedJudging } from "./arbiter-events.js";
  * an arbiter model injected it may ask its own model; a declarative arbiter asks its model with the
  * target's criterion. An arbiter that throws, returns something other than a boolean or whose model
  * does not answer fails the branch with `StepError.Arbiter` — never a rejection — carrying what its model
- * calls spent. A limit or a cancel passes through as it is, its spend handed to `keepSpend`. Once
+ * calls spent. A limit, a cancel or a timeout passes through as it is, its spend handed to `keepSpend`. Once
  * the launch is decided (its signal aborted) the check stops: a running code check is abandoned at
  * once; a model check's call, which cannot be stopped, is awaited for its cost — either way the
  * answer does not count (the caller sees the aborted signal).
@@ -49,7 +49,7 @@ export interface ArbiterDeps {
   readonly signal: AbortSignal;
   /** How a model arbiter's model reads the answer (#708): the answering target's PII policies. */
   readonly reading?: ModelReadingMask | undefined;
-  /** Takes what a check spent when a limit or a cancel ends it, which no verdict carries. */
+  /** Takes what a check spent when a limit, a cancel or a timeout ends it, which no verdict carries. */
   readonly keepSpend?: (usage: readonly UsageRecord[]) => void;
 }
 
@@ -193,6 +193,10 @@ async function byModel(
   return verdict.passed;
 }
 
+/** What leaves the check as it is, without what the check spent: a limit, a cancel, the code's timeout (#1462). */
+const carriesNoSpend = (error: unknown): boolean =>
+  passesThrough(error) || error instanceof StepError.CodeTimeout;
+
 /** The arbiter on the answer: whether it accepts; what its model calls spent lands in `spent` as it is billed. */
 async function judgeOnce(
   arbiter: ArbiterClass,
@@ -208,12 +212,7 @@ async function judgeOnce(
       ? await byCode(arbiter, options, site, spent, deps)
       : await byModel(arbiter, options, site, spent, deps);
   } catch (error) {
-    if (
-      passesThrough(error) ||
-      error instanceof StepError.Arbiter ||
-      error instanceof StepError.CodeTimeout
-    )
-      throw error;
+    if (carriesNoSpend(error) || error instanceof StepError.Arbiter) throw error;
     throw new StepError.Arbiter({
       arbiter: arbiterNameOf(arbiter),
       cause: error,
@@ -246,8 +245,8 @@ export async function judgeAnswer(
     const { isAccepted } = judged;
     return { isAccepted, rejectedBy: isAccepted ? [] : [arbiterNameOf(arbiter)], usage };
   } catch (error) {
-    // a limit or a cancel ends the check with no verdict: its spend is kept by the branch (#1399)
-    if (passesThrough(error)) deps.keepSpend?.(usage);
+    // a limit, a cancel or a timeout ends the check with no verdict: its spend is kept by the branch (#1399)
+    if (carriesNoSpend(error)) deps.keepSpend?.(usage);
     throw error;
   }
 }

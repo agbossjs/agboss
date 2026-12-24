@@ -81,6 +81,11 @@ async function refusedAnswer(
   root: OpenedRoot,
   call: EnqueueOptions,
 ): Promise<EnqueuedExecution> {
+  // a taken schedule slot (#1615) is no replay: a root of `app.enqueue` carries no slot key, so a store that answers it is broken
+  if (outcome.kind === "slot-taken")
+    throw new Error(
+      `unreachable: the root queue answered slot-taken to a root with no schedule slot key (${root.executionId})`,
+    );
   if (outcome.kind === "replayed") {
     // a key replays only for the owner it was made for, and on the thread a caller names: any other asker learns no id
     const { row } = outcome;

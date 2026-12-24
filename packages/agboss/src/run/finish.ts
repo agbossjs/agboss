@@ -1,4 +1,5 @@
 import { AGBossError } from "../core/errors.js";
+import { ExecutionLeaseLostError } from "../app/lease-lost.js";
 import { ExecutionStatus } from "../app/types.js";
 import { CostReport, totalCost } from "../finops/usage.js";
 import { finishLine, maskedFinishLine } from "../flow/runtime/history.js";
@@ -120,6 +121,27 @@ const maskOf = <TName extends string>(ctx: FinishContext<TName>): ObservabilityM
   ctx.deps.pii?.observability;
 
 /**
+ * Why a finish was refused: the stop or cancel that stands. One that cannot be read, or is gone since, is
+ * a hand-over, never a failure: a failure would undo what a stop leaves as it is (#1152).
+ */
+async function refusedFinishOf<TName extends string>(ctx: FinishContext<TName>): Promise<Error> {
+  const handedOver = (cause: unknown) =>
+    new ExecutionLeaseLostError({ rootExecutionId: ctx.runId, cause });
+  try {
+    return (
+      (await ctx.deps.compensation?.interrupted?.()) ??
+      handedOver(
+        new AGBossError(
+          `execution ${ctx.runId} is being stopped or cancelled: its finish is not recorded over the request`,
+        ),
+      )
+    );
+  } catch (error) {
+    return handedOver(error);
+  }
+}
+
+/**
  * The Turn written: a new one, a paused one completed, or a finish written only while no stop or
  * cancel is under way (#1341b) — the look before it is not
  * enough — a remote `app.cancel` may mark the tree between that look and this write —, so the write
@@ -135,13 +157,19 @@ async function writtenTurnOf<TName extends string>(
   if (turnId === undefined) return (await ctx.deps.turns.append({ ...ctx.base, ...outcome })).id;
   if (paused) await ctx.deps.turns.complete(turnId, outcome);
   if (paused || (await ctx.deps.turns.completeUnlessInterrupted(turnId, outcome))) return turnId;
-  throw (
-    (await ctx.deps.compensation?.interrupted?.()) ??
-    new AGBossError(
-      `execution ${ctx.runId} is being stopped or cancelled: its finish is not recorded over the request`,
-    )
-  );
+  throw await refusedFinishOf(ctx);
 }
+
+/** The look before the write; one that fails is no answer, and the write itself refuses over a mark. */
+const standingInterruptOf = async <TName extends string>(
+  ctx: FinishContext<TName>,
+): Promise<Error | undefined> => {
+  try {
+    return await ctx.deps.compensation?.interrupted?.();
+  } catch {
+    return undefined;
+  }
+};
 
 /** Writes (or completes) the Turn and shapes the result: finished or paused. */
 export async function finishRun<TName extends string>(
@@ -152,7 +180,7 @@ export async function finishRun<TName extends string>(
   const { usage, paused, pending } = await stoppedState(ctx, state);
   assertEnded(ctx.runId, state, paused);
   // a finish never lands over a durable stop or cancel mark (#1341b): the run ends as that
-  const interrupted = paused ? undefined : await ctx.deps.compensation?.interrupted?.();
+  const interrupted = paused ? undefined : await standingInterruptOf(ctx);
   if (interrupted !== undefined) throw interrupted;
   const fields = { graph: ctx.deps.graph, mask: storedFieldMask(ctx.deps.pii, state) };
   const outcome = await outcomeOf(state, usage, paused, maskOf(ctx), fields);

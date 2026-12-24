@@ -1,5 +1,5 @@
 import { isExecutionCancelled } from "../core/execution-cancelled.js";
-import { interruptErrorOf, interruptOf, markedInterruptOf } from "./interrupt-requests.js";
+import { interruptErrorOf, interruptOf, markedInterruptStrictOf } from "./interrupt-requests.js";
 import { nodeRecordIn } from "../flow/runtime/workflow-keys.js";
 import { reportedResultOf, runResultOf } from "./result.js";
 import { maskedPendingOf } from "./record-masks.js";
@@ -119,7 +119,10 @@ async function heldAtTheEnd(
   return result;
 }
 
-/** The cancel or stop the tree's lease row marks, as the error its execution ends with (#1341b). */
+/**
+ * The cancel or stop the tree's lease row marks, as the error its execution ends with (#1341b); a store
+ * error is thrown, a mark that cannot be read is not none (#1152).
+ */
 const interruptedOf =
   (parts: Pick<TreeMoveParts, "leases" | "trees">, state: TreeState) =>
   async (): Promise<Error | undefined> => {
@@ -127,7 +130,7 @@ const interruptedOf =
     // the key has the reason; the lease row's mark is the fallback of a request that died half way
     const request =
       (await interruptOf(parts.trees, tree, parts.leases)) ??
-      (await markedInterruptOf(parts.leases, tree));
+      (await markedInterruptStrictOf(parts.leases, tree));
     return request === undefined ? undefined : interruptErrorOf(request, state.threadId);
   };
 

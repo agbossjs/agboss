@@ -10,6 +10,7 @@ import { Ttl } from "../units/index.js";
 import { ChildPlacement } from "../flow/child-placement.js";
 import { QueueBalancingStrategy } from "../models/policies/rate-limit-policy.js";
 import { isPauseTimeout } from "../channels/channel-rules.js";
+import { ScheduleOverlaySchema } from "./schedule-overlay-schema.js";
 
 /** Every field optional at every depth; unknown keys rejected (a typo surfaces with its path). */
 export function deepPartial(schema: z.ZodType): z.ZodType {
@@ -252,6 +253,8 @@ export const ScalarOverlaySchema = z.strictObject({
   a2aAgents: z.record(kebab, A2AAgentOverlaySchema).optional(),
   /** An `@McpServer`'s bounds, price and address, by its name. */
   mcpServers: z.record(kebab, McpServerOverlaySchema).optional(),
+  /** What a `@Schedule` does, by its name. */
+  schedules: z.record(kebab, ScheduleOverlaySchema).optional(),
   /** The settings of an `@Channel` by its name. */
   channels: z.record(kebab, ChannelOverlaySchema).optional(),
   /** The application's `@Mesh` limits, by its name. */

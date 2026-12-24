@@ -12,7 +12,7 @@ import {
   type HideOwn,
 } from "../pii/known-records.js";
 import type { AppDeps } from "./app-deps.js";
-import type { HistoryEnd } from "./execution-history.js";
+import type { HistoryEnd } from "./history-end.js";
 import type { RecordedState } from "./recorded-state.js";
 
 /** What a history record keeps of the flow, and what hides the `sensitive` values the flow holds in its texts (#1763). */

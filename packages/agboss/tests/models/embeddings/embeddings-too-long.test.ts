@@ -1,11 +1,14 @@
 /**
- * #1618 AC3: a refusal of a text longer than the model takes, in each provider's own words, is a
- * `ConfigError.ModelProvider` that cuts nothing; any other error is not one.
+ * #1618 AC3: a refusal of a text longer than the model takes, in each provider's own words, cuts nothing;
+ * any other error is not one. Review 0.1.4 M-3: it is the caller's input refused — `model.unsupported-input` of
+ * a `text` part, never a `ConfigError` (the driver's configuration).
  */
 import { describe, expect, it } from "vitest";
-import { ConfigError } from "../../../src/core/error-families/config-errors.js";
+import { ModelCallError } from "../../../src/models/circuit-breaker.js";
+import { isFailoverError } from "../../../src/models/failover-error.js";
 import { tooLongRefusalOf } from "../../../src/models/embeddings/embedding-wire.js";
 
+const CALL = { dialect: "d", provider: "p", model: "m" };
 const refusal = (message: unknown, status: unknown = 400) => ({ status, message });
 
 describe("#1618 AC3: a text too long for the model", () => {
@@ -26,20 +29,28 @@ describe("#1618 AC3: a text too long for the model", () => {
   ])("%s: a refusal that cuts nothing", (message) => {
     const error = refusal(message);
 
-    const refused = tooLongRefusalOf(error, "the-dialect");
+    const refused = tooLongRefusalOf(error, { dialect: "the-dialect", provider: "p", model: "m" });
 
-    expect(refused).toBeInstanceOf(ConfigError.ModelProvider);
+    expect(refused).toBeInstanceOf(ModelCallError);
+    expect(refused).toMatchObject({
+      code: "model.unsupported-input",
+      provider: "p",
+      model: "m",
+      kind: "text",
+      mediaType: "text/plain",
+    });
     expect(refused?.message).toBe(
-      `the-dialect: a text is longer than the model takes, and none is cut (${message})`,
+      `model.unsupported-input: the-dialect: a text is longer than the model takes, and none is cut (${message})`,
     );
     expect(refused?.cause).toBe(error);
+    expect(isFailoverError(refused, undefined)).toBe(false);
   });
 
   it("quotes at most 200 characters of the provider's message", () => {
     const message = `too long ${"x".repeat(300)}`;
 
-    expect(tooLongRefusalOf(refusal(message), "d")?.message).toBe(
-      `d: a text is longer than the model takes, and none is cut (${message.slice(0, 200)})`,
+    expect(tooLongRefusalOf(refusal(message), CALL)?.message).toBe(
+      `model.unsupported-input: d: a text is longer than the model takes, and none is cut (${message.slice(0, 200)})`,
     );
   });
 
@@ -57,6 +68,6 @@ describe("#1618 AC3: a text too long for the model", () => {
     [refusal("long input")],
     [{}],
   ])("%j is not one", (error) => {
-    expect(tooLongRefusalOf(error, "d")).toBeUndefined();
+    expect(tooLongRefusalOf(error, CALL)).toBeUndefined();
   });
 });

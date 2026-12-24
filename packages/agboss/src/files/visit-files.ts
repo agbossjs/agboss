@@ -2,6 +2,7 @@ import { StepError } from "../core/error-families/step-errors.js";
 import type { FileDto } from "../dto/standard/file.js";
 import { reportToFrame } from "../finops/charged-call.js";
 import type { UsageRecord } from "../finops/usage.js";
+import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { Bytes } from "../units/index.js";
 import type { PiiTokenMap } from "../pii/tokens.js";
 import { fileContentOf, type FileContent, type FileReadContext } from "./file-bytes.js";
@@ -9,7 +10,7 @@ import { fileUnavailable, FileUnavailableReason } from "./file-errors.js";
 import { checkedDeclared } from "./batch-limits.js";
 import type { FileMask } from "./file-mask.js";
 import { headingOf, sizeOfPiece, type FilePiece, type FilePlace } from "./file-pieces.js";
-import { viewOf } from "./file-views.js";
+import { sourceViewOf } from "./incomplete-transcripts.js";
 import type { ResolvedModelFiles } from "./file-settings.js";
 import type { RedactedCopy, RedactionPlan, RedactionSite } from "./file-redactor.js";
 import type { TranscriptionResult } from "./file-transcriber.js";
@@ -30,6 +31,8 @@ export interface SourceFile {
   readonly producer: string;
   /** A history file that retention removed (#899 §3): shown as its descriptor, `(removed)`. */
   readonly isRemoved?: boolean;
+  /** A history file: the id (or url) its turn names it by; its copy here has another. */
+  readonly fromTurn?: string;
 }
 
 /** A source file the model has seen in its visit, with the digest of the bytes it saw: later reads are pinned to it. */
@@ -58,6 +61,8 @@ export interface FileRuntime {
   ) => Promise<RedactedCopy>;
   /** The root executions of the thread the execution runs in (#899 §3): the owners a history file may have. */
   readonly threadOwners: () => Promise<readonly string[]>;
+  /** The application's log: a file whose transcription is not whole is a line in it. */
+  readonly log?: FrameworkLog;
   /** Names the redactor and its model: part of a redacted copy's cache key. */
   readonly redactorKey: () => string;
 }
@@ -154,6 +159,7 @@ async function pinnedContentOf(batch: FileBatch, source: SourceFile, index: numb
 /** One file in every view of the agent's: gathered, its bytes counted against the total limit. */
 async function gatherViews(
   batch: FileBatch,
+  source: SourceFile,
   content: FileContent,
   place: FilePlace,
   gathered: Gathered,
@@ -165,7 +171,12 @@ async function gatherViews(
     const known = { ...batch.mask?.known, ...gathered.tokens };
     // what an earlier file of this batch made is read as the execution's cache is: the same file is paid for once
     const cache = { ...batch.cache, ...gathered.transcripts };
-    const shown = await viewOf({ ...batch, cache }, content, view, heading, known);
+    const shown = await sourceViewOf(
+      { ...batch, cache },
+      source,
+      { content, view, heading },
+      known,
+    );
     gathered.bytes += shown.pieces.reduce((sum, piece) => sum + sizeOfPiece(piece), 0);
     if (gathered.bytes > settings.maxTotalFileSize)
       throw new StepError.ModelFileLimit({
@@ -176,11 +187,12 @@ async function gatherViews(
       });
     gathered.pieces.push(...shown.pieces);
     const isRedacted = view === FileView.Redacted && batch.mask !== undefined;
-    gathered.viewed.push({
-      content: shown.viewed,
-      heading,
-      ...(isRedacted ? { isRedacted: true as const } : {}),
-    });
+    if (shown.viewed !== undefined)
+      gathered.viewed.push({
+        content: shown.viewed,
+        heading,
+        ...(isRedacted ? { isRedacted: true as const } : {}),
+      });
     Object.assign(gathered.tokens, shown.tokens);
     if (shown.made !== undefined) gathered.transcripts[shown.made.key] = shown.made.entry;
   }
@@ -244,7 +256,7 @@ async function gatheredPiecesOf(batch: FileBatch): Promise<Omit<FilePieces, "usa
       number: batch.first + index,
       of: batch.of,
     };
-    await gatherViews(batch, content, place, gathered);
+    await gatherViews(batch, source, content, place, gathered);
   }
   const { pieces, bytes, ...rest } = gathered;
   return {

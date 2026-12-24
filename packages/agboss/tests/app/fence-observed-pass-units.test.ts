@@ -24,7 +24,7 @@ const mocks = vi.hoisted(() => ({
   parkedOutputOf: vi.fn(),
   storedOutputOf: vi.fn(),
   interruptOf: vi.fn(),
-  markedInterruptOf: vi.fn(),
+  markedInterruptStrictOf: vi.fn(),
   interruptErrorOf: vi.fn(),
   raisedHold: vi.fn(),
   heldOutputOf: vi.fn(),
@@ -41,7 +41,7 @@ vi.mock("../../src/app/parked-output.js", () => ({ parkedOutputOf: mocks.parkedO
 vi.mock("../../src/pii/final-output-mask.js", () => ({ storedOutputOf: mocks.storedOutputOf }));
 vi.mock("../../src/app/interrupt-requests.js", () => ({
   interruptOf: mocks.interruptOf,
-  markedInterruptOf: mocks.markedInterruptOf,
+  markedInterruptStrictOf: mocks.markedInterruptStrictOf,
   interruptErrorOf: mocks.interruptErrorOf,
 }));
 vi.mock("../../src/app/run-events.js", () => ({
@@ -407,22 +407,26 @@ describe("#1366: a pass that ends on a cancel, a pause, and the marks it reads",
     const tree = { tenantId: "acme", rootExecutionId: "root-1" };
 
     mocks.interruptOf.mockResolvedValue({ kind: "keyed" });
-    mocks.markedInterruptOf.mockResolvedValue({ kind: "marked" });
+    mocks.markedInterruptStrictOf.mockResolvedValue({ kind: "marked" });
     mocks.interruptErrorOf.mockReturnValue("the error");
     expect(await interrupted()).toBe("the error");
     expect(mocks.interruptOf).toHaveBeenCalledWith(s.parts.trees, tree, s.parts.leases);
     expect(mocks.interruptErrorOf).toHaveBeenLastCalledWith({ kind: "keyed" }, "t-1");
-    expect(mocks.markedInterruptOf).not.toHaveBeenCalled();
+    expect(mocks.markedInterruptStrictOf).not.toHaveBeenCalled();
 
     mocks.interruptOf.mockResolvedValue(undefined);
     expect(await interrupted()).toBe("the error");
-    expect(mocks.markedInterruptOf).toHaveBeenCalledWith(s.parts.leases, tree);
+    expect(mocks.markedInterruptStrictOf).toHaveBeenCalledWith(s.parts.leases, tree);
     expect(mocks.interruptErrorOf).toHaveBeenLastCalledWith({ kind: "marked" }, "t-1");
 
     mocks.interruptErrorOf.mockClear();
-    mocks.markedInterruptOf.mockResolvedValue(undefined);
+    mocks.markedInterruptStrictOf.mockResolvedValue(undefined);
     expect(await interrupted()).toBeUndefined();
     expect(mocks.interruptErrorOf).not.toHaveBeenCalled();
+
+    // a mark that cannot be read is not none (#1152)
+    mocks.markedInterruptStrictOf.mockRejectedValueOnce(new Error("store down"));
+    await expect(interrupted()).rejects.toThrow("store down");
   });
 
   it("the finish an end event and the A2A task hold is the output with its DTO's sensitive fields masked; no finish, the output as it is", async () => {

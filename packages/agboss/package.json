@@ -104,6 +104,10 @@
       "types": "./dist/a2a/index.d.ts",
       "import": "./dist/a2a/index.js"
     },
+    "./http": {
+      "types": "./dist/http/index.d.ts",
+      "import": "./dist/http/index.js"
+    },
     "./eval": {
       "types": "./dist/eval/index.d.ts",
       "import": "./dist/eval/index.js"

@@ -8,5 +8,6 @@ export {
   type RootClaimEntry,
   type RootExecutionQueueCounts,
   type RunningRootPage,
+  type SlotTaken,
 } from "../infrastructure/root-execution-queue.repository.js";
 export { SqliteRootExecutionQueueRepository } from "../infrastructure/sqlite/sqlite-root-execution-queue.repository.js";

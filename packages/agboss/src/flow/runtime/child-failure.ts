@@ -4,6 +4,7 @@ import type { BaseCheckpointSaver } from "../../langchain-adapter/checkpoints.js
 import type { BudgetMeter } from "../../budgets/execution-budgets.js";
 import type { RunContext } from "../../core/run-context.js";
 import type { GraphDeps } from "../../graph/deps.js";
+import { executionScopeOf } from "./carried-scope.js";
 import { carriedRecordsOf, takeCarriedRecords } from "./carried-records.js";
 import { compensationRecordsOf, type CompensationRecord } from "../compensation.js";
 import { canHoldEntries, isChildsEntry } from "./compensation/held-entries.js";
@@ -158,13 +159,16 @@ export async function failedChild(
   await assertNotParked(parent, ended.identity, error, signal);
   const failure = childFailureOf(error, ended, ownUsageOf(last, ended.identity), signal);
   // before anything of it is stored: its undo's mark and its claimed failure are the tree's, which has none of its values
-  const own = ownRecordsOf(last, carriedRecordsOf(error));
+  const own = ownRecordsOf(
+    last,
+    carriedRecordsOf(error, executionScopeOf(ended.identity.executionId)),
+  );
   rememberQuoted(error, childValuesHidden(ended, last, own));
   const undone = await undoneChild(parent, ended, failure.thrown, { last, config, error });
   const raised = undone.thrown;
   await keptForParent(parent, failure, raised);
   // the failed visit's calls and step, carried by the child's own error (#395 S6), are the child's
-  const carried = takeCarriedRecords(error);
+  const carried = takeCarriedRecords(error, executionScopeOf(ended.identity.executionId));
   frame.services.recordChild?.(childRecordOf(ended, last, { ...failure, error: raised, carried }));
   // what the child masked stays revealable by the parent's side path (#120)
   if (last !== undefined) frame.services.keepPiiTokens?.(last.piiTokens);
