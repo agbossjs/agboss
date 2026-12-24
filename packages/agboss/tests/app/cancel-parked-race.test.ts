@@ -196,6 +196,7 @@ describe("#1152: a parked tree ended by a sweep beside an operator's call", () =
   one(
     "a stop that lands before the finish is written, its mark unreadable then: nothing is undone, a later look ends it stopped",
     async ({ app, clock }) => {
+      await app.ready();
       const records = app.resolve(ExecutionRecordRepository);
       const leases = app.resolve(ExecutionLeaseRepository);
       const write = records.completeUnlessInterrupted.bind(records);
