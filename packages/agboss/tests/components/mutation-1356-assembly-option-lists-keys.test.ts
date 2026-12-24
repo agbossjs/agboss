@@ -68,6 +68,7 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
       "budgets",
       "observers",
       "healthChecks",
+      "schedules",
       "modelProvider",
       "mesh",
       "endpoints",
@@ -685,6 +686,27 @@ const PAUSES: Readonly<Record<string, Shape>> = {
   },
   OBSERVER_KEYS: {
     keys: ["name", "description", "workflows", "agents", "deps"],
+  },
+  SCHEDULE_KEYS: {
+    keys: [
+      "name",
+      "description",
+      "cron",
+      "every",
+      "timeZone",
+      "start",
+      "input",
+      "tenant",
+      "calendar",
+      "whenNonWorking",
+      "calendarSearchWindow",
+      "overlapPolicy",
+      "misfirePolicy",
+      "misfireGrace",
+      "enabled",
+      "timeout",
+      "deps",
+    ],
   },
   TOOL_APPROVAL_KEYS: {
     keys: [
