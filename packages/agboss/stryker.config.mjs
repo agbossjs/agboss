@@ -120,7 +120,7 @@ export const SHARDS = {
   schedules: {
     configFile: "vitest.mutation-schedules.config.ts",
     mutate: [
-      "src/schedules/{cron-parser,cron-slots,schedule-calendar,interval-slots,misfire-plan,misfire-policy}.ts",
+      "src/schedules/{cron-parser,cron-slots,calendar-probes,schedule-calendar,interval-slots,misfire-policy}.ts",
     ],
   },
   // #1613: the execution stream — its stores, the reader and its views, the masker and the recorder, the server-sent events
