@@ -1848,7 +1848,7 @@ export abstract class ChildExecutionQueueRepository {
     abstract findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedChildExecution | undefined>;
     abstract findQueuedIsolatedWorkerChildren(limit: number, eligibility?: ChildClaimEligibility): Promise<readonly QueuedChildExecution[]>;
     hasQueuedUnderCap?(fairness: QueueClaimFairness): Promise<boolean>;
-    markWaitingForChildren?(tenantId: string, executionId: string, isWaiting: boolean): Promise<boolean>;
+    markWaitingForChildren?(tenantId: string, executionId: string, isWaiting: boolean, leaseToken: number): Promise<boolean>;
     abstract ping(): Promise<void>;
     abstract saveIfAbsent(child: QueuedChildExecution): Promise<boolean>;
     watchQueued?(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
@@ -9449,6 +9449,7 @@ export type Provider = Class | ValueProvider | ClassProvider;
 
 // @public
 export interface QueueClaimFairness {
+    readonly areLeasesElsewhere?: boolean | undefined;
     readonly excludeTenantIds?: readonly string[] | undefined;
     readonly maxConcurrentPerTenant?: number | undefined;
     readonly strategy: QueueBalancingStrategy;
@@ -9481,6 +9482,7 @@ export interface QueuedChildExecution {
     readonly status: ExecutionRecordStatus;
     readonly tenantId: string;
     readonly tenantWeight?: number | undefined;
+    readonly waitingToken?: number | undefined;
     readonly workflow: string;
 }
 
@@ -9527,6 +9529,7 @@ export interface QueuedRootExecution {
     readonly threadId: string;
     // (undocumented)
     readonly variantId?: string | undefined;
+    readonly waitingToken?: number | undefined;
     readonly workflow: string;
 }
 
@@ -10142,7 +10145,7 @@ export abstract class RootExecutionQueueRepository {
     abstract findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedRootExecution | undefined>;
     abstract findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage>;
     hasQueuedUnderCap?(fairness: QueueClaimFairness): Promise<boolean>;
-    markWaitingForChildren?(tenantId: string, executionId: string, isWaiting: boolean): Promise<boolean>;
+    markWaitingForChildren?(tenantId: string, executionId: string, isWaiting: boolean, leaseToken: number): Promise<boolean>;
     notifyWorkAvailable?(): Promise<void>;
     abstract ping(): Promise<void>;
     abstract releasePinnedBuildForExperiment(experimentId: string): Promise<number>;
@@ -10691,7 +10694,7 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
     // (undocumented)
     hasQueuedUnderCap(fairness: QueueClaimFairness): Promise<boolean>;
     // (undocumented)
-    markWaitingForChildren(tenantId: string, executionId: string, isWaiting: boolean): Promise<boolean>;
+    markWaitingForChildren(tenantId: string, executionId: string, isWaiting: boolean, leaseToken: number): Promise<boolean>;
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
@@ -11146,7 +11149,7 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     // (undocumented)
     hasQueuedUnderCap(fairness: QueueClaimFairness): Promise<boolean>;
     // (undocumented)
-    markWaitingForChildren(tenantId: string, executionId: string, isWaiting: boolean): Promise<boolean>;
+    markWaitingForChildren(tenantId: string, executionId: string, isWaiting: boolean, leaseToken: number): Promise<boolean>;
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
