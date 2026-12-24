@@ -216,6 +216,23 @@ describe("the error of a refused call holds no credential", () => {
     ).rejects.toThrow(/^token request answered 200 with a body that is not JSON$/u);
   });
 
+  it("sends redirect: error on the OAuth 2 token request", async () => {
+    const seen: RequestInit[] = [];
+    vi.stubGlobal("fetch", (url: string, init: RequestInit = {}) => {
+      if (url.startsWith("https://auth.")) {
+        seen.push(init);
+        return Promise.resolve(
+          new Response(JSON.stringify({ access_token: "tok", expires_in: 60 })),
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 200 }));
+    });
+    const client = new GateApiService(configOf("s"), {}, CLOCK);
+    await client.request({ method: "GET", path: "/x", auth: ["oauth"] });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.redirect).toBe("error");
+  });
+
   it("caches and expires the OAuth 2 token using the injected Clock", async () => {
     let nowMs = 1_000_000;
     let tokenCalls = 0;

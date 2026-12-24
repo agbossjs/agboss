@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { cassetteFilesUnder, checkCassettes } from "@agboss/core/internal";
 import type { AssembledWorkflow } from "@agboss/core/internal";
@@ -19,7 +19,9 @@ function walk(dir: string, skip: ReadonlySet<string>): string[] {
   return readdirSync(dir).flatMap((name) => {
     if (skip.has(name)) return [];
     const path = join(dir, name);
-    return statSync(path).isDirectory() ? walk(path, skip) : [path];
+    const stat = lstatSync(path);
+    if (stat.isSymbolicLink()) return [];
+    return stat.isDirectory() ? walk(path, skip) : [path];
   });
 }
 

@@ -1,14 +1,38 @@
-import { importsOf } from "../analysis/module-graph.js";
+import ts from "typescript";
 import type { SourceProject } from "../analysis/source-project.js";
 import { closestName } from "../cli/did-you-mean.js";
 import { CliError } from "../cli/errors.js";
 import type { ComponentTarget } from "./component-targets.js";
 
 /**
- * The targets belonging to one `@Workflow` (#1625): resolved from the source by walking non-type imports from the
- * workflow's file without crossing into another `@Workflow` file, so `--workflow` disambiguates components that
- * share a name across workflows before `singleTarget` runs.
+ * The targets belonging to one `@Workflow` (#1625): resolved by following only the imported bindings actually
+ * referenced in each file (via `checker.getAliasedSymbol`), so shared barrel files never pull in another workflow's
+ * re-exports, and traversal stops at other `@Workflow` declarations.
  */
+function referencedFilesOf(project: SourceProject, path: string): ReadonlySet<string> {
+  const file = project.sourceFile(path);
+  if (file === undefined) return new Set();
+  const found = new Set<string>();
+  const { checker } = project;
+  const follow = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node) || ts.isImportSpecifier(node)) return;
+    if (ts.isIdentifier(node)) {
+      const symbol = checker.getSymbolAtLocation(node);
+      if (symbol === undefined) return;
+      const target =
+        symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+      for (const decl of target.declarations ?? []) {
+        const targetPath = project.pathOf(decl.getSourceFile());
+        if (targetPath !== undefined && targetPath !== path) found.add(targetPath);
+      }
+      return;
+    }
+    ts.forEachChild(node, follow);
+  };
+  ts.forEachChild(file, follow);
+  return found;
+}
+
 export function targetsInWorkflow(
   project: SourceProject,
   all: readonly ComponentTarget[],
@@ -36,9 +60,7 @@ export function targetsInWorkflow(
   const visited = new Set([workflow.file]);
   const queue = [workflow.file];
   for (const current of queue) {
-    for (const edge of importsOf(project, current)) {
-      if (edge.target.kind !== "project" || edge.form === "type") continue;
-      const next = edge.target.path;
+    for (const next of referencedFilesOf(project, current)) {
       if (visited.has(next) || otherWorkflowFiles.has(next)) continue;
       visited.add(next);
       queue.push(next);

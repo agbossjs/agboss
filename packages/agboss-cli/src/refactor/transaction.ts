@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { refuseSymlink } from "./safe-fs.js";
 import type { VirtualWorkspace } from "./virtual-workspace.js";
 
 /**
@@ -38,6 +39,7 @@ const original = (file: string): string | undefined =>
 export function applyWorkspace(workspace: VirtualWorkspace, ops: FileOps = REAL_OPS): void {
   const steps: readonly Step[] = workspace.entries().map(([path, text], index) => {
     const file = join(workspace.root, path);
+    refuseSymlink(workspace.root, file);
     return {
       file,
       text,

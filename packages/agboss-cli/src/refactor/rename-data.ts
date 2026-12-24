@@ -1,49 +1,61 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { posix } from "node:path";
 import {
   cassetteFilesUnder,
   INTENT_CHANGES_DIR,
   INTENT_FILE_SUFFIX,
   itemIdOf,
-  stableJson,
 } from "@agboss/core/internal";
 import { isScalar, isSeq, parseDocument } from "yaml";
+import { CliError } from "../cli/errors.js";
+import { canonicalPrettyJson } from "./canonical-json.js";
+import { ledgerItemsOf } from "./ledger.js";
+import { safeWalk } from "./safe-fs.js";
 import type { VirtualWorkspace } from "./virtual-workspace.js";
 
+export { ledgerItemsOf };
+
 /**
- * What a rename leaves besides code (#1625): the VCR cassettes that hold the component's interactions, and the intent
- * change files that scope to it. A cassette's `component` is renamed (its recorded replies, which are the model's
- * words, never); a DRAFT intent file's `scope.nodes` is renamed; a SIGNED intent file and `eval/approvals.jsonl`
- * are never edited (ADR-0038): the signed items the rename leaves stale are listed with the command that re-reviews them.
+ * What a rename leaves besides code (#1625): VCR cassettes and intent change files. Fails closed on corrupt ledger
+ * lines, corrupt cassettes, and symlinks before any write. Cassettes are written in direct RFC 8785 canonical order.
  */
 
-const posix = (path: string): string => path.split("\\").join("/");
-
-/** The signed item ids in `eval/approvals.jsonl`, matched exactly by line (never substring). */
-export function ledgerItemsOf(root: string): ReadonlySet<string> {
-  const file = join(root, "eval/approvals.jsonl");
-  if (!existsSync(file)) return new Set();
-  const items = new Set<string>();
-  for (const line of readFileSync(file, "utf8").split("\n")) {
-    const trimmed = line.trim();
-    if (trimmed === "") continue;
-    try {
-      const parsed = JSON.parse(trimmed) as { readonly item?: unknown };
-      if (typeof parsed.item === "string") items.add(parsed.item);
-    } catch {
-      continue;
-    }
-  }
-  return items;
-}
+const toPosix = (path: string): string => path.split("\\").join("/");
 
 export interface CassetteRename {
   readonly renamed: readonly string[];
-  /** Cassettes that keep the old name inside a recorded reply (a tool the model called by name): re-record them. */
   readonly stale: readonly string[];
 }
 
-/** Renames `interaction.component` in every cassette under the root. */
+interface ParsedCassette {
+  interactions?: { component?: string; reply?: { tool_calls?: readonly { name?: unknown }[] } }[];
+}
+
+const callsToolNamed = (reply: ParsedCassette["interactions"], oldName: string): boolean =>
+  (reply ?? []).some(
+    (one) =>
+      one.component !== oldName &&
+      Array.isArray(one.reply?.tool_calls) &&
+      one.reply.tool_calls.some(
+        (call: unknown) =>
+          typeof call === "object" && call !== null && Reflect.get(call, "name") === oldName,
+      ),
+  );
+
+function readCassette(workspace: VirtualWorkspace, path: string): ParsedCassette | undefined {
+  const text = workspace.read(path);
+  if (text === undefined) return undefined;
+  try {
+    return JSON.parse(text) as ParsedCassette;
+  } catch {
+    throw new CliError(
+      "usage",
+      "refactor.cassette-invalid",
+      `${path} is not valid JSON: nothing was written`,
+    );
+  }
+}
+
+/** Renames `interaction.component` in every cassette; refuses corrupt cassettes; flags `tool_calls[].name`. */
 export function renameInCassettes(
   workspace: VirtualWorkspace,
   oldName: string,
@@ -52,57 +64,55 @@ export function renameInCassettes(
   const renamed: string[] = [];
   const stale: string[] = [];
   for (const file of cassetteFilesUnder(workspace.root)) {
-    const path = posix(relative(workspace.root, file));
-    const text = workspace.read(path);
-    if (text === undefined) continue;
-    let parsed: { interactions?: { component?: string; reply?: unknown }[] };
-    try {
-      parsed = JSON.parse(text) as typeof parsed;
-    } catch {
-      continue;
-    }
+    const path = toPosix(posix.relative(toPosix(workspace.root), toPosix(file)));
+    const parsed = readCassette(workspace, path);
+    if (parsed === undefined) continue;
     const own = (parsed.interactions ?? []).filter((one) => one.component === oldName);
-    const quoted = JSON.stringify(oldName);
-    const inReplies = (parsed.interactions ?? []).some(
-      (one) =>
-        one.component !== oldName && JSON.stringify(one.reply ?? "").includes(`"name":${quoted}`),
-    );
-    if (inReplies) stale.push(path);
+    if (callsToolNamed(parsed.interactions, oldName)) stale.push(path);
     if (own.length === 0) continue;
     for (const one of own) one.component = newName;
-    workspace.write(path, `${JSON.stringify(JSON.parse(stableJson(parsed)), null, 2)}\n`);
+    workspace.write(path, canonicalPrettyJson(parsed));
     renamed.push(path);
   }
   return { renamed, stale };
 }
 
+/** Cassette and intent files referencing `name` when disambiguation is ambiguous (left untouched for manual review). */
+export function ambiguousDataOf(workspace: VirtualWorkspace, name: string): readonly string[] {
+  const found: string[] = [];
+  for (const file of cassetteFilesUnder(workspace.root)) {
+    const path = toPosix(posix.relative(toPosix(workspace.root), toPosix(file)));
+    const parsed = readCassette(workspace, path);
+    if (
+      parsed !== undefined &&
+      ((parsed.interactions ?? []).some((one) => one.component === name) ||
+        callsToolNamed(parsed.interactions, name))
+    )
+      found.push(path);
+  }
+  for (const path of safeWalk(workspace.root, INTENT_CHANGES_DIR)) {
+    if (path.endsWith(INTENT_FILE_SUFFIX) && scopesTo(workspace.read(path) ?? "", name))
+      found.push(path);
+  }
+  return found.sort();
+}
+
 export interface IntentRename {
   readonly updated: readonly string[];
-  /** The ids of the signed intent changes that scope to the component: left as they are. */
   readonly signed: readonly string[];
 }
 
-const filesIn = (dir: string): string[] =>
-  existsSync(dir)
-    ? readdirSync(dir).flatMap((name) =>
-        statSync(join(dir, name)).isDirectory() ? filesIn(join(dir, name)) : [join(dir, name)],
-      )
-    : [];
-
-/** Whether the draft intent file at `path` scopes to the node `name`: its `scope.nodes` list holds it. */
 function scopesTo(text: string, name: string): boolean {
   const nodes = parseDocument(text).getIn(["scope", "nodes"], true);
   return isSeq(nodes) && nodes.items.some((item) => isScalar(item) && item.value === name);
 }
 
-/** The item id of the intent change file at `path`: `intent-change:<workflow>/<id>`. */
 function intentItemOf(path: string): string {
   const parts = path.split("/");
   const id = (parts.pop() ?? "").slice(0, -INTENT_FILE_SUFFIX.length);
   return itemIdOf.intentChange(parts.pop() ?? "", id);
 }
 
-/** The text of an intent file with `old` in its `scope.nodes` replaced by `now`, the rest as written. */
 function withNodeRenamed(text: string, old: string, now: string): string {
   const document = parseDocument(text);
   const nodes = document.getIn(["scope", "nodes"], true);
@@ -111,18 +121,16 @@ function withNodeRenamed(text: string, old: string, now: string): string {
   return document.toString();
 }
 
-/** The signed intent-change item ids whose `scope.nodes` list `name` (never modifies any file). */
 export function signedIntentIdsOf(workspace: VirtualWorkspace, name: string): readonly string[] {
   const ledger = ledgerItemsOf(workspace.root);
-  return filesIn(join(workspace.root, INTENT_CHANGES_DIR))
-    .filter((file) => file.endsWith(INTENT_FILE_SUFFIX))
-    .map((file) => posix(relative(workspace.root, file)))
-    .filter((path) => scopesTo(workspace.read(path) ?? "", name))
+  return safeWalk(workspace.root, INTENT_CHANGES_DIR)
+    .filter(
+      (path) => path.endsWith(INTENT_FILE_SUFFIX) && scopesTo(workspace.read(path) ?? "", name),
+    )
     .map(intentItemOf)
     .filter((itemId) => ledger.has(itemId));
 }
 
-/** Renames the node in every unsigned intent change file; lists the signed ones. */
 export function renameInIntents(
   workspace: VirtualWorkspace,
   oldName: string,
@@ -131,10 +139,9 @@ export function renameInIntents(
   const ledger = ledgerItemsOf(workspace.root);
   const updated: string[] = [];
   const signed: string[] = [];
-  const paths = filesIn(join(workspace.root, INTENT_CHANGES_DIR))
-    .filter((file) => file.endsWith(INTENT_FILE_SUFFIX))
-    .map((file) => posix(relative(workspace.root, file)))
-    .filter((path) => scopesTo(workspace.read(path) ?? "", oldName));
+  const paths = safeWalk(workspace.root, INTENT_CHANGES_DIR).filter(
+    (path) => path.endsWith(INTENT_FILE_SUFFIX) && scopesTo(workspace.read(path) ?? "", oldName),
+  );
   for (const path of paths) {
     const itemId = intentItemOf(path);
     if (ledger.has(itemId)) signed.push(itemId);
@@ -146,7 +153,6 @@ export function renameInIntents(
   return { updated, signed };
 }
 
-/** The signed items of the ledger that name a suite or case this rename edited (its source text changed): their digests move. */
 export function staleApprovalsOf(
   workspace: VirtualWorkspace,
   editedSuites: readonly string[],
@@ -168,7 +174,6 @@ export function staleApprovalsOf(
   return [...ids].sort();
 }
 
-/** A renamed workflow's unsigned intent files move to the folder of its new name (the folder is the workflow's id); signed ones stay. */
 export function moveWorkflowIntents(
   workspace: VirtualWorkspace,
   oldName: string,
@@ -177,9 +182,8 @@ export function moveWorkflowIntents(
   const ledger = ledgerItemsOf(workspace.root);
   const moved: string[] = [];
   const signed: string[] = [];
-  for (const file of filesIn(join(workspace.root, INTENT_CHANGES_DIR, oldName))) {
-    if (!file.endsWith(INTENT_FILE_SUFFIX)) continue;
-    const path = posix(relative(workspace.root, file));
+  for (const path of safeWalk(workspace.root, `${INTENT_CHANGES_DIR}/${oldName}`)) {
+    if (!path.endsWith(INTENT_FILE_SUFFIX)) continue;
     const id = (path.split("/").pop() ?? "").slice(0, -INTENT_FILE_SUFFIX.length);
     const itemId = itemIdOf.intentChange(oldName, id);
     if (ledger.has(itemId)) {

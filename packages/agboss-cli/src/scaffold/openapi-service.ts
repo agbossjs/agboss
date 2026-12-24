@@ -56,6 +56,7 @@ function oauthMember(auth: AuthModel): string {
         client_id: this.config.${oauth.idKey},
         client_secret: this.config.${auth.key}.reveal(),
       }),
+      redirect: "error",
       ...(signal === undefined ? {} : { signal }),
     });
     const text = await response.text();

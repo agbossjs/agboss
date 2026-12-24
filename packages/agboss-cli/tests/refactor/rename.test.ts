@@ -100,9 +100,7 @@ describe("AC2: agboss rename", () => {
       ]),
     );
     expect(envelope.result.staleApprovals).toEqual(["intent-change:desk-workflow/signed-one"]);
-    expect(envelope.result.staleApprovals).not.toContain(
-      "intent-change:desk-workflow/draft-one-extra",
-    );
+    expect(envelope.result.staleApprovals).not.toContain("intent-change:desk-workflow/draft-one");
     expect(envelope.result.staleCassettes).toEqual([]);
     expect(treeOf(desk)).toEqual(before);
   }, 180_000);
@@ -163,9 +161,7 @@ describe("AC2: agboss rename", () => {
     expect(tree["eval-suites/intent-changes/desk-workflow/signed-one.intent.yaml"]).toBe(signed);
     expect(tree["eval/approvals.jsonl"]).toBe(approvals);
     expect(envelope.result.staleApprovals).toEqual(["intent-change:desk-workflow/signed-one"]);
-    expect(envelope.result.staleApprovals).not.toContain(
-      "intent-change:desk-workflow/draft-one-extra",
-    );
+    expect(envelope.result.staleApprovals).not.toContain("intent-change:desk-workflow/draft-one");
     expect(envelope.result.nextCommand).toBe("agboss eval review --list --json");
     expect(envelope.warnings.join("\n")).toContain("agboss eval review --list --json");
     expect((await agboss(["check", "--json"], desk)).code).toBe(0);
@@ -198,9 +194,7 @@ describe("AC2: agboss rename", () => {
       existsSync(join(desk, "eval-suites/intent-changes/desk-workflow/signed-one.intent.yaml")),
     ).toBe(true);
     expect(envelope.result.staleApprovals).toEqual(["intent-change:desk-workflow/signed-one"]);
-    expect(envelope.result.staleApprovals).not.toContain(
-      "intent-change:desk-workflow/draft-one-extra",
-    );
+    expect(envelope.result.staleApprovals).not.toContain("intent-change:desk-workflow/draft-one");
   }, 240_000);
 
   it("AC2: a rename whose result fails agboss check is exit 3, refactor.breaks-graph, with zero writes", async () => {

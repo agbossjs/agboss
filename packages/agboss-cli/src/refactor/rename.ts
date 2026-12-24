@@ -9,12 +9,14 @@ import { moveCandidates, planMoves } from "./moves.js";
 import { pascalOf, stemOf, suffixOf, validNewName } from "./names.js";
 import { isSource, refactorProjectOf, type RefactorProject } from "./project-files.js";
 import {
+  ambiguousDataOf,
   moveWorkflowIntents,
   renameInCassettes,
   renameInIntents,
   staleApprovalsOf,
 } from "./rename-data.js";
 import { specifierEdits } from "./specifiers.js";
+import { findTargetReferences } from "./symbol-refs.js";
 import { applyWorkspace } from "./transaction.js";
 import { renameEdits } from "./ts-rename.js";
 import { verifyVirtualProject } from "./verify-virtual.js";
@@ -77,10 +79,11 @@ function moveFiles(
   workspace: VirtualWorkspace,
   target: ComponentTarget,
   newName: string,
+  refFiles: ReadonlySet<string>,
 ): void {
   const oldStem = stemOf(target.name, target.decorator);
   const kind = suffixOf(target.decorator).slice(1);
-  const candidates = moveCandidates(found.files, target.file, oldStem, kind);
+  const candidates = moveCandidates(found.files, target.file, oldStem, kind, refFiles);
   const { moves, conflicts } = planMoves(
     workspace,
     candidates,
@@ -105,6 +108,7 @@ interface Planned {
   readonly workspace: VirtualWorkspace;
   readonly cassettes: ReturnType<typeof renameInCassettes>;
   readonly signed: readonly string[];
+  readonly checkByHand: readonly string[];
 }
 
 /** The rename in memory: code, files, cassettes and draft intents; nothing is on the disk. */
@@ -122,47 +126,73 @@ function plan(
   validNewName(newName, target.decorator);
   refuseTaken(found, target, newName);
   const workspace = new VirtualWorkspace(found.root);
+  const refFiles = new Set(
+    findTargetReferences(found.project, workspace, target).map((r) => r.file),
+  );
   renameCode(found, workspace, target, newName);
-  moveFiles(found, workspace, target, newName);
+  moveFiles(found, workspace, target, newName, refFiles);
+  const sharesName = found.targets.some(
+    (one) => one.file !== target.file && one.name === target.name,
+  );
+  if ((only !== undefined || sharesName) && target.decorator !== "Workflow") {
+    return {
+      target,
+      workspace,
+      cassettes: { renamed: [], stale: [] },
+      signed: [],
+      checkByHand: ambiguousDataOf(workspace, target.name),
+    };
+  }
   const cassettes = renameInCassettes(workspace, target.name, newName);
   const intents = renameInIntents(workspace, target.name, newName);
   const moved =
     target.decorator === "Workflow"
       ? moveWorkflowIntents(workspace, target.name, newName)
       : undefined;
-  return { target, workspace, cassettes, signed: [...intents.signed, ...(moved?.signed ?? [])] };
+  return {
+    target,
+    workspace,
+    cassettes,
+    signed: [...intents.signed, ...(moved?.signed ?? [])],
+    checkByHand: [],
+  };
 }
 
 const REVIEW = "agboss eval review --list --json";
 
 /** The report of a rename. */
 function outcomeOf(dryRun: boolean, newName: string, made: Planned): CommandOutcome {
-  const { workspace, target, cassettes } = made;
+  const { workspace, target, cassettes, checkByHand } = made;
   const changes = workspace.changes();
   const suites = [...changes.modified, ...changes.created].filter((file) =>
     /\.eval-suite\.[cm]?tsx?$/u.test(file),
   );
   const stale = staleApprovalsOf(workspace, suites, made.signed);
+  const staleWarn =
+    stale.length === 0
+      ? []
+      : [`${String(stale.length)} signed approvals name what changed: ${REVIEW}`];
+  const handWarn =
+    checkByHand.length === 0
+      ? []
+      : [`check by hand: ${checkByHand.join(", ")} (ambiguous across workflows)`];
+  const cassetteWarn = cassettes.stale.map(
+    (file) =>
+      `${file} records ${target.name} in a reply: ${commandLineOf("test", [
+        ["vcr", "record-stale"],
+        ["vcr-node", newName],
+      ])}`,
+  );
   return {
     result: {
       dryRun,
       ...changes,
       staleApprovals: stale,
       staleCassettes: cassettes.stale,
+      ...(checkByHand.length === 0 ? {} : { checkByHand }),
       ...(stale.length === 0 ? {} : { nextCommand: REVIEW }),
     },
-    warnings: [
-      ...(stale.length === 0
-        ? []
-        : [`${String(stale.length)} signed approvals name what changed: ${REVIEW}`]),
-      ...cassettes.stale.map(
-        (file) =>
-          `${file} records ${target.name} in a reply: ${commandLineOf("test", [
-            ["vcr", "record-stale"],
-            ["vcr-node", newName],
-          ])}`,
-      ),
-    ],
+    warnings: [...staleWarn, ...handWarn, ...cassetteWarn],
     created: changes.created,
     modified: changes.modified,
   };

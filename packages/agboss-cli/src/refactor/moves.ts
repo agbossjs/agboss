@@ -7,12 +7,13 @@ import type { VirtualWorkspace } from "./virtual-workspace.js";
  * `src/` or `tests/`), each named by the new stem. A file already at the new name is a conflict, never overwritten.
  */
 
-/** The project files of the folders the component's files live in. */
+/** The project files that go with the component; when `importingFiles` is given, only test files referencing its symbol match. */
 export function moveCandidates(
   all: readonly string[],
   componentFile: string,
   oldStem: string,
   kind: string,
+  importingFiles?: ReadonlySet<string>,
 ): readonly string[] {
   const folder = posix.dirname(componentFile);
   return all.filter((path) => {
@@ -21,14 +22,15 @@ export function moveCandidates(
     if (path === componentFile) return true;
     if (sibling && (name === `${oldStem}.prompt.md` || name === `${oldStem}.${kind}.prompt.md`))
       return true;
-    return name === `${oldStem}.${kind}.test.ts` || name === `${oldStem}.${kind}.test.tsx`;
+    const isTest = name === `${oldStem}.${kind}.test.ts` || name === `${oldStem}.${kind}.test.tsx`;
+    return isTest && (importingFiles === undefined || importingFiles.has(path));
   });
 }
 
-/** `old` → `new`, the stem of the file's name replaced when it starts with `oldStem`. */
+/** `old` → `new`, the stem of the file's name replaced when it starts with `<oldStem>.`. */
 export const renamedPath = (path: string, oldStem: string, newStem: string): string => {
   const base = posix.basename(path);
-  return base.startsWith(oldStem)
+  return base.startsWith(`${oldStem}.`)
     ? posix.join(posix.dirname(path), `${newStem}${base.slice(oldStem.length)}`)
     : path;
 };
