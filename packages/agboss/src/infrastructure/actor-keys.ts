@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import type { ActorRewriteRecord } from "./execution-erasure.js";
+import type { PauseActor } from "../channels/pause-contexts.js";
 import { PiiKeyPurpose, purposeDigestOf, purposeKeyOf } from "../pii/key-hierarchy.js";
 
 /**
@@ -121,4 +122,22 @@ export class ActorKeyring {
     }
     return undefined;
   }
+}
+
+/**
+ * Who acted, as a row of the audit log names them (#1621, #1843): no erasure reaches that log, so it holds the
+ * tenant's pseudonyms of the actor and of their organisation, never the ids. They are what an anonymisation under
+ * the same key puts in the actor's place, so the two still match. Without a key — neither `anonymisationSecret`
+ * nor `piiSecret` — nobody is named.
+ */
+export function auditActorOf(
+  keyring: Pick<ActorKeyring, "pseudonymOf" | "orgPseudonymOf"> | undefined,
+  tenantId: string,
+  actor: PauseActor | undefined,
+): PauseActor | undefined {
+  if (keyring === undefined || actor === undefined) return undefined;
+  const id = keyring.pseudonymOf(tenantId, actor.id);
+  return actor.orgId === undefined
+    ? { id }
+    : { id, orgId: keyring.orgPseudonymOf(tenantId, actor.orgId) };
 }
