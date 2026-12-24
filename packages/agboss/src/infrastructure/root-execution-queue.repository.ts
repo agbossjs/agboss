@@ -4,10 +4,17 @@ import {
   type EnqueueRootOutcome,
   type RootExecutionQueueCounts,
   type RunningRootPage,
+  type SlotTaken,
 } from "./root-queue-results.js";
 import type { ChildExecutionQueueWatch } from "./child-queue-results.js";
 
-export type { EnqueueRootOutcome, RootClaimEligibility, RootExecutionQueueCounts, RunningRootPage };
+export type {
+  EnqueueRootOutcome,
+  RootClaimEligibility,
+  RootExecutionQueueCounts,
+  RunningRootPage,
+  SlotTaken,
+};
 export type { CodecBlocked, RootClaimCodecs, RootClaimEntry } from "./root-claim.js";
 
 /** One queued root execution, as the queue keeps it (#1614, ADR-0045). */
@@ -55,7 +62,7 @@ export interface QueuedRootExecution {
   readonly previousFingerprint?: string | undefined;
   /** When the business key stops replaying; `null` = never. */
   readonly idempotencyExpiresAt?: Date | null | undefined;
-  /** Reserved for `#1615` `@Schedule` slot uniqueness (`"${application}:${schedule}:${slotMs}"`). */
+  /** The slot of a `@Schedule` this root is the run of (#1615): of two roots of one key, whoever their tenants are, one is queued. */
   readonly scheduleSlotKey?: string | undefined;
   /** Optional `#1665` (`ADR-0048`) online experiment and canary build affinity fields. */
   readonly targetBuildId?: string | undefined;
@@ -101,7 +108,8 @@ export abstract class RootExecutionQueueRepository {
    * unique-key error, two saves at once included — `app.enqueue` asks again this way when the answer of a save was lost. Else:
    * `erased` when its tree was erased (never written) or the row it would replay is an erased root's (never handed back), `replayed` with the
    * earlier row when its business key (`idempotencyKeyDigest`, or `previousKeyDigest` of a rotation) is live and its
-   * fingerprint is the same, `conflict` when the fingerprint differs, else `enqueued`. A key that ran out is no key.
+   * fingerprint is the same, `conflict` when the fingerprint differs, `slot-taken` when another root has its `scheduleSlotKey`
+   * (named only to its own tenant, `erased` when that one is), else `enqueued`. A key that ran out is no key.
    */
   abstract enqueue(root: QueuedRootExecution): Promise<EnqueueRootOutcome>;
   /** The root by its tenant and id; `undefined` when it is not (or no longer) kept. */
@@ -148,18 +156,14 @@ export abstract class RootExecutionQueueRepository {
     status: ExecutionRecordStatus,
   ): Promise<boolean>;
   /**
-   * Withdraws the `Queued` roots `roots` names — of a thread, a workflow and an owner —, atomically: a claim and a withdrawal of
-   * one row never both win, and the filter is the statement's own: a row outside it is never touched, not even for a moment. A
-   * row with a business key stays as a `Cancelled` row with no payload (a replay finds it), any other is removed. Those withdrawn.
+   * Withdraws one `Queued` root, atomically: a claim and a withdrawal of one row never both win; `true` when this call withdrew
+   * it. A row with a business key stays as a `Cancelled` row with no payload (a replay finds it), any other is removed.
    */
-  abstract withdrawQueuedByThread(
-    roots: QueuedRootsOfThread,
-  ): Promise<readonly QueuedRootExecution[]>;
-  /** `withdrawQueuedByThread` for one root; `true` when this call withdrew it. */
   abstract withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean>;
   /**
-   * The roots `roots` names that are not over, `Queued` and `Running` rows, in one read (#1609): what a cancel asks before and
-   * after `withdrawQueuedByThread`. One read, so a row a sweep puts back or a worker claims meanwhile is in it either way.
+   * The roots `roots` names — of a thread, a workflow and an owner — that are not over, `Queued` and `Running` rows, in one read
+   * (#1609): what a cancel asks before and after it withdraws them, each by its id. The filter is the statement's own. One read,
+   * so a row a sweep puts back or a worker claims meanwhile is in it either way.
    */
   abstract findOpenByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]>;
   /**

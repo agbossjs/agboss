@@ -2,6 +2,7 @@ import type { BudgetOverlay } from "../budgets/budget-overlay.js";
 import type { PauseTargetOverlay } from "../channels/pause-targets.js";
 import type { MemoryOverlay } from "../memory/memory.decorator.js";
 import type { FilePolicyOverlay } from "../files/file-policy.js";
+import { withScheduleOverlay, type ScheduleOverlay } from "../schedules/schedule-overlay.js";
 import { withoutUndefined } from "../types/defined.js";
 import type { LoadedProfile } from "./config-files.js";
 import type {
@@ -88,6 +89,17 @@ export function a2aEndpointsOf(
   for (const layer of layers)
     for (const [name, one] of Object.entries(layer.spec.a2aEndpoints ?? {}))
       found[name] = { ttl: { ...found[name]?.ttl, ...one.ttl } };
+  return found;
+}
+
+/** What each `@Schedule` does, later profiles winning per field and with their cadence whole. */
+export function schedulesOf(
+  layers: readonly LoadedProfile[],
+): Readonly<Record<string, ScheduleOverlay>> {
+  const found: Record<string, ScheduleOverlay> = {};
+  for (const layer of layers)
+    for (const [name, one] of Object.entries(layer.spec.schedules ?? {}))
+      found[name] = withScheduleOverlay(found[name] ?? {}, one);
   return found;
 }
 

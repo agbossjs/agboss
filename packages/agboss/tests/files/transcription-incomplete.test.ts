@@ -1,0 +1,152 @@
+/**
+ * #899: a transcription that is not the file's whole text — cut at the model's token limit, filtered, stopped, or
+ * marked so by a project's own transcriber — fails the step: the agent never decides on part of a document it
+ * takes for the whole. The call was made, so it is billed.
+ */
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { StepError } from "../../src/core/error-families/step-errors.js";
+import { sha256Of } from "../../src/files/file-bytes.js";
+import { FileTranscriber, type TranscriptionResult } from "../../src/files/file-transcriber.js";
+import { transcribed } from "../../src/files/model-file-transcriber-work.js";
+import { FileSource, FileView, ModelFiles } from "../../src/files/model-files.js";
+import { Injectable } from "../../src/index.js";
+import { InMemoryCostLedgerRepository } from "../../src/infrastructure/cost-ledger.repository.js";
+import { SILENT_LOG } from "../../src/infrastructure/logger.js";
+import { AIMessage } from "../../src/langchain-adapter/messages.js";
+import { FakeListChatModel } from "../../src/langchain-adapter/testing.js";
+import { callTool, replyWith, testWith } from "../../src/testing/index.js";
+import { seconds, usd } from "../../src/units/index.js";
+import { execute } from "../helpers/flow.js";
+import { FETCHABLE, FetchTool, inline, PNG_BYTES, readerApplication } from "./reader.factory.js";
+
+const DOC = { document: inline(PNG_BYTES, "image/png", "receipt.png") };
+const HALF = replyWith("TOTAL 12", { truncated: true });
+
+/** What the ledger holds under `files:transcriber`. */
+const transcriberEntries = () => {
+  const written = vi.spyOn(InMemoryCostLedgerRepository.prototype, "saveAll");
+  return () =>
+    written.mock.calls
+      .flatMap(([, entries]) => entries)
+      .filter(({ caller }) => caller === "files:transcriber");
+};
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("#899: a transcription that is not the whole text fails the step", () => {
+  const input = readerApplication({ files: ModelFiles.of({ views: [FileView.Transcription] }) });
+  testWith(input.Application)("a file of the input, cut", async ({ app, mockModel }) => {
+    const billed = transcriberEntries();
+    mockModel(FileTranscriber).thenReturn(HALF);
+    const agent = mockModel(input.Agent);
+
+    const error: unknown = await execute(app, input.Start, DOC).catch((thrown: unknown) => thrown);
+
+    expect(error).toBeInstanceOf(StepError.TranscriptionIncomplete);
+    expect(error).toMatchObject({
+      code: "step.transcription-incomplete",
+      reason: expect.stringContaining("transcriptionMaxTokens") as unknown,
+    });
+    expect(agent.requests).toHaveLength(0);
+    expect(billed()).toHaveLength(1);
+  });
+
+  const tools = readerApplication({
+    files: ModelFiles.of({
+      views: [FileView.Transcription],
+      sources: [FileSource.ToolResults],
+    }),
+  });
+  testWith(tools.Application)("a file of a tool's result, cut", async ({ app, mockModel }) => {
+    FETCHABLE.set("q", inline(PNG_BYTES, "image/png", "scan.png"));
+    mockModel(FileTranscriber).thenReturn(HALF);
+    const agent = mockModel(tools.Agent).thenReturn(callTool(FetchTool, { name: "q" }));
+
+    await expect(execute(app, tools.Start, DOC)).rejects.toBeInstanceOf(
+      StepError.TranscriptionIncomplete,
+    );
+    expect(agent.requests).toHaveLength(1);
+  });
+
+  @Injectable()
+  class PagedTranscriber extends FileTranscriber {
+    transcribe(): Promise<TranscriptionResult> {
+      return Promise.resolve({
+        text: "page 1",
+        incomplete: "pages 2-9 were skipped",
+        cost: usd(1),
+      });
+    }
+  }
+  const own = readerApplication({
+    files: ModelFiles.of({ views: [FileView.Transcription] }),
+    providers: [PagedTranscriber],
+  });
+  testWith(own.Application)("a project's own transcriber says it", async ({ app }) => {
+    const billed = transcriberEntries();
+
+    await expect(execute(app, own.Start, DOC)).rejects.toMatchObject({
+      code: "step.transcription-incomplete",
+      reason: "pages 2-9 were skipped",
+    });
+    expect(billed().map(({ costUsd }) => costUsd)).toEqual([1]);
+  });
+});
+
+describe("#899: the built-in transcriber says when its model did not finish", () => {
+  const settings = {
+    model: "test/transcriber",
+    temperature: 0,
+    maxTokens: 100,
+    thinking: "default" as const,
+    cache: true,
+    timeout: seconds(1),
+    maxRetries: 0,
+    price: { inputPerMillion: usd(1), outputPerMillion: usd(1) },
+  };
+  const incompleteAfter = async (response_metadata: Record<string, unknown>) => {
+    const model = new FakeListChatModel({ responses: ["unused"] });
+    model.invoke = () =>
+      Promise.resolve(new AIMessage({ content: "TEXT", response_metadata }) as never);
+    const file = { mediaType: "image/png", bytes: PNG_BYTES, sha256: sha256Of(PNG_BYTES) };
+    const options = { signal: new AbortController().signal, tenantId: "t" };
+    const warnings: string[] = [];
+    const log = { ...SILENT_LOG, warn: (code: string) => void warnings.push(code) };
+    const { incomplete } = await transcribed({ model, settings }, file, options, log);
+    return { incomplete, warnings };
+  };
+
+  it.each([
+    [{ finish_reason: "length" }, "token limit"],
+    [{ finish_reason: "content_filter" }, "content filter"],
+    [{ finish_reason: "tool_calls" }, "call a tool"],
+    [{ stop_reason: "pause_turn" }, "does not know"],
+  ])("%j", async (metadata, said) => {
+    const { incomplete, warnings } = await incompleteAfter(metadata);
+    expect(incomplete).toContain(said);
+    expect(warnings).toEqual([]);
+  });
+
+  it.each([[{ finish_reason: "stop" }], [{ finish_reason: "end_turn" }]])(
+    "%j is whole",
+    async (metadata) => {
+      expect(await incompleteAfter(metadata)).toEqual({ incomplete: undefined, warnings: [] });
+    },
+  );
+
+  it("takes a text with no reason as whole, and says so in the log", async () => {
+    expect(await incompleteAfter({})).toEqual({
+      incomplete: undefined,
+      warnings: ["files.transcription-end-unknown"],
+    });
+  });
+
+  it("names the provider's own word when it is one, never a text", async () => {
+    const word = await incompleteAfter({ stop_reason: "pause_turn" });
+    expect(word.incomplete).toMatch(/does not know: pause_turn$/u);
+    const text = await incompleteAfter({ finish_reason: "the card is 4111 1111" });
+    expect(text.incomplete).toMatch(/does not know$/u);
+  });
+});

@@ -101,6 +101,11 @@ export async function checkThreadAccess(
     throw notTheOwner(access.threadId);
 }
 
+/** Whether `error` says that the caller may not use the thread: it is not there for this workflow, or it is another owner's. */
+export const isThreadRefusal = (error: unknown): boolean =>
+  error instanceof ExecutionError.UnknownThread ||
+  error instanceof ExecutionError.ThreadOwnerMismatch;
+
 /** A window as a count of turns: `TurnLimit.All` is every one. */
 const depthOf = (window: UncompactedTurns): number =>
   window === TurnLimit.All ? Number.MAX_SAFE_INTEGER : window;

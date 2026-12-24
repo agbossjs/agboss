@@ -23,6 +23,8 @@ import type { PiiRuntime } from "../../pii/runtime.js";
 import { ExecutionRecordStatus } from "../../infrastructure/execution-record.repository.js";
 import type { QueuedChildExecution } from "../../infrastructure/child-execution-queue.repository.js";
 import { drainRun } from "../../run/execute.js";
+import { executionScopeOf } from "../../flow/runtime/carried-scope.js";
+import { markCarriedRecorded } from "../../flow/runtime/carried-spend.js";
 import { failedPassOf } from "./queued-child-failure.js";
 import { hasGraphEnded } from "../../run/graph-end.js";
 import { continuedExecutionBudgets, recorder } from "../../run/run-budgets.js";
@@ -168,7 +170,9 @@ export async function streamed(
     const graph = executionGraphOf(childDeps, { budgets: budgets.meter });
     // Stryker disable next-line ArrayDeclaration: equivalent: the recorder only pushes into the list, and nothing here reads it
     const record = recorder(budgets.meter, []);
-    return passRunOf(graph, config, initial, (states) => drainRun(states, record, initial.usage));
+    return passRunOf(graph, config, initial, (states) =>
+      drainRun(states, record, initial.usage, row.executionId),
+    );
   }
   if (hasGraphEnded(before)) return passOf(before);
   const interrupts = before.tasks
@@ -191,7 +195,9 @@ export async function streamed(
   // Stryker disable next-line ArrayDeclaration: equivalent: the recorder only pushes into the list, and nothing here reads it
   const record = recorder(budgets.meter, []);
   const input = isResuming ? new Command({ resume }) : null;
-  return passRunOf(graph, config, input, (states) => drainRun(states, record, spent));
+  return passRunOf(graph, config, input, (states) =>
+    drainRun(states, record, spent, row.executionId),
+  );
 }
 
 /** What a claimed child's run needs from its instance. */
@@ -230,6 +236,8 @@ export async function runQueuedChild(
     const finished = last === undefined ? undefined : { ...claimed, last };
     return { end: { status: ExecutionRecordStatus.Answered }, finished };
   } catch (error) {
+    // the child's row and its state are what its parent reads: nothing of it stays on the error
+    markCarriedRecorded(error, executionScopeOf(row.executionId));
     return failedPassOf(error, signal, { claimed, context });
   }
 }

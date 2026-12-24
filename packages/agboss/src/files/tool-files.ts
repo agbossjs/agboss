@@ -1,7 +1,7 @@
 import { PiiError } from "../core/error-families/limit-errors.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import { bareRecordOf, ComponentKind } from "../flow/runtime/records.js";
-import { billedOnFailure, reportToFrame } from "../finops/charged-call.js";
+import { keepingSpend, reportToFrame } from "../finops/report-to-frame.js";
 import type { UsageRecord } from "../finops/usage.js";
 import type { GuardrailDecisionRecord } from "../flow/runtime/step-records.js";
 import { GuardrailSide } from "../components/policy-decorators.js";
@@ -133,7 +133,11 @@ async function guardedToolFiles(
     side: GuardrailSide.Input,
     files: seen.files,
   };
-  const guarded = await checkGuardrails(guardrails, checked, deps.observer);
+  // `built.usage` is the caller's to report
+  const guarded = await keepingSpend(
+    () => seen.usage,
+    () => checkGuardrails(guardrails, checked, deps.observer),
+  );
   const usage = [...built.usage, ...seen.usage, ...guarded.usage];
   if (guarded.kind === "passed") return { usage, decisions: guarded.decisions };
   const refused = { content: refusedCall(guarded.error.refusal), error: guarded.error };
@@ -156,7 +160,10 @@ export async function taskFilesOf(
   if ("refusal" in read) return read.refusal;
   const { built } = read;
   if (built === undefined) return { usage: [] };
-  const guarded = await billedOnFailure(built.usage, () => guardedToolFiles(deps, task, built));
+  const guarded = await keepingSpend(
+    () => built.usage,
+    () => guardedToolFiles(deps, task, built),
+  );
   const rest = { ...guarded, transcripts: built.transcripts, tokens: built.tokens };
   return guarded.refused === undefined
     ? finishedFiles(built, task.fileTally ?? NO_FILES, rest)
@@ -191,8 +198,9 @@ export async function withFiles<TCall extends FilableCall>(
   task: ToolTask,
   guarded: TCall,
 ): Promise<TCall & Omit<TaskFiles, "refused">> {
-  const { refused, ...read } = await billedOnFailure(guarded.closed.usage, () =>
-    taskFilesOf(deps, tool, task, guarded.output),
+  const { refused, ...read } = await keepingSpend(
+    () => guarded.closed.usage,
+    () => taskFilesOf(deps, tool, task, guarded.output),
   );
   const usage = deps.budgets.tally([...guarded.closed.usage, ...read.usage]);
   // a refused call's files never reach the model: it reads the refusal as the tool's result (#899 §5, §8)

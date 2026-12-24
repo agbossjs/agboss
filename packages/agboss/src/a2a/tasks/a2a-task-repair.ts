@@ -9,7 +9,7 @@ import {
   type A2ATaskStatus,
 } from "../../infrastructure/a2a-task.repository.js";
 import type { Milliseconds } from "../../units/index.js";
-import { claimedUnstarted } from "./a2a-task-claim.js";
+import { cancelledTree, claimedUnstarted } from "./a2a-task-claim.js";
 import { taskChanged } from "./task-changes.js";
 import { durableStatusOf } from "./task-status.js";
 
@@ -82,7 +82,7 @@ async function lostStartOf(
   if (requestedAt !== undefined)
     return now.getTime() - requestedAt.getTime() >= startTimeout ? START_LOST : undefined;
   const tree = { tenantId: task.tenantId, rootExecutionId: task.taskId, threadId: task.contextId };
-  const outcome = await control.cancelExecution({ ...tree, ownerId: task.ownerId });
+  const outcome = await cancelledTree(control, task);
   if (outcome === ExecutionCancelOutcome.AwaitingStart)
     return { ...task.status, cancelRequestedAt: now };
   // it began meanwhile: its true state (its cancel ends it, and its events say so)

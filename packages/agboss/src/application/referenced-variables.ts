@@ -57,6 +57,7 @@ function componentsOf(assembled: AssembledApplication): readonly Class[] {
     ...assembled.endpoints,
     ...assembled.observers,
     ...assembled.healthChecks,
+    ...assembled.schedules,
     ...assembled.workflows.flatMap((workflow) => [
       ...workflow.modelProviders,
       ...(workflow.mcpServerClasses?.keys() ?? []),

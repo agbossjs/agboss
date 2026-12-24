@@ -92,11 +92,10 @@ describe("#1356: the targets the redactor accepts", () => {
 });
 
 /** A failure that carries what the provider billed before it failed. */
-const failure = (): Error => {
-  const error = new Error("down");
-  withPartialSpend(error, { usage: { ...ZERO_USAGE, inputTokens: 10, outputTokens: 5 } });
-  return error;
-};
+const failure = (): Error =>
+  withPartialSpend(new Error("down"), {
+    usage: { ...ZERO_USAGE, inputTokens: 10, outputTokens: 5 },
+  });
 
 describe("#1356: the redactor's spend", () => {
   it("a failed call is billed to files:redactor", async () => {

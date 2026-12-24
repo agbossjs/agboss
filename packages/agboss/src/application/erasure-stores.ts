@@ -23,6 +23,7 @@ export type ErasureStoreSources = Pick<
   | "fencedEffects"
   | "outboundCalls"
   | "executionStreams"
+  | "schedules"
   | "auditLog"
 >;
 
@@ -51,5 +52,6 @@ export const erasureStoresOf = (
   fencedEffects: surface.fencedEffects,
   outboundCalls: surface.outboundCalls,
   executionStreams: surface.executionStreams,
+  schedules: surface.schedules,
   auditLog: surface.auditLog,
 });

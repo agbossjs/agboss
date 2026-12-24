@@ -134,6 +134,11 @@ export type ComponentMeta =
       readonly kind: "health-check";
       readonly meta: import("../health/health-check.js").HealthCheckMeta;
     }
+  /** `@Schedule` (#1615): a recurring start of a workflow, listed in `@Application({ schedules })`. */
+  | {
+      readonly kind: "schedule";
+      readonly meta: import("../schedules/schedule.decorator.js").ScheduleMeta;
+    }
   /** `@ChannelSelector` (#1307): picks the channel when two or more serve one target. */
   | {
       readonly kind: "channel-selector";
@@ -226,6 +231,7 @@ const kindName: Readonly<Record<ComponentMeta["kind"], string>> = {
   "file-policy": "FilePolicy",
   budget: "Budget",
   "health-check": "HealthCheck",
+  schedule: "Schedule",
   observer: "Observer",
   "channel-listener": "ChannelListener",
   "working-calendar": "WorkingCalendar",

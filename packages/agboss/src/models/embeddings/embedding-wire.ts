@@ -1,6 +1,7 @@
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import { NOT_JSON, isRecord, parsedJson } from "../calls/event-stream.js";
 import type { EmbeddingAnswer } from "../handler.js";
+import { ModelCallError } from "../circuit-breaker.js";
 
 /**
  * What every embeddings driver reads of an answer (#1519): vectors that are lists of finite numbers, one per
@@ -91,6 +92,14 @@ export const estimatedTokensOf = (texts: readonly string[]): number =>
 
 const recordsOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
 
+/** The prompt tokens an OpenAI answer reports, if it reports any. */
+export function openAiTokensOf(answer: unknown): number | undefined {
+  const usage = isRecord(answer) ? answer.usage : undefined;
+  return isRecord(usage)
+    ? (tokenCountOf(usage.prompt_tokens) ?? tokenCountOf(usage.total_tokens))
+    : undefined;
+}
+
 /** An OpenAI answer: the vectors in the order of `index`, its prompt tokens and its model. */
 export function openAiAnswerOf(
   answer: unknown,
@@ -102,14 +111,13 @@ export function openAiAnswerOf(
   const vectors = ordered.map((one, at) =>
     vectorOf(isRecord(one) ? one.embedding : undefined, dialect, at),
   );
-  const usage = isRecord(answer) ? answer.usage : undefined;
-  const reported = isRecord(usage)
-    ? (tokenCountOf(usage.prompt_tokens) ?? tokenCountOf(usage.total_tokens))
-    : undefined;
+  const reported = openAiTokensOf(answer);
   const version = isRecord(answer) && typeof answer.model === "string" ? answer.model : undefined;
   return {
     vectors,
-    inputTokens: reported ?? estimatedTokensOf(texts),
+    ...(reported === undefined
+      ? { inputTokens: estimatedTokensOf(texts), isEstimated: true }
+      : { inputTokens: reported }),
     ...(version === undefined ? {} : { modelVersion: version }),
   };
 }
@@ -143,19 +151,33 @@ function orderedByIndex(data: readonly unknown[], dialect: string): readonly unk
 const TOO_LONG =
   /too (?:long|many)|exceed|maximum (?:input|context|number of tokens)|max(?:imum)? (?:input )?(?:tokens|length)|truncat/i;
 
+/** The call a refusal answers: the dialect that read it, the provider and the model asked. */
+export interface RefusedEmbedding {
+  readonly dialect: string;
+  readonly provider: string;
+  readonly model: string;
+}
+
 /**
- * A 400 that says a text is longer than the model takes, as the refusal it is (#1618): the call fails closed,
- * nothing is cut and nothing is retried — a text searched for what it no longer says would poison the index.
- * `undefined` for any other error.
+ * A 400 that says a text is longer than the model takes, as the refusal of an input it is (#1618; review 0.1.4
+ * M-3): `model.unsupported-input` of a `text` part — the caller's input, never the driver's configuration: not
+ * retried, not counted by the breaker, no fallback. The call fails closed, nothing is cut — a text searched for
+ * what it no longer says would poison the index. The provider's error (its status) is the cause. `undefined` for
+ * any other error.
  */
 export function tooLongRefusalOf(
   error: unknown,
-  dialect: string,
-): ConfigError.ModelProvider | undefined {
+  call: RefusedEmbedding,
+): ModelCallError | undefined {
   const { status, message } = error as { readonly status?: unknown; readonly message?: unknown };
   if (status !== 400 || typeof message !== "string" || !TOO_LONG.test(message)) return undefined;
-  return new ConfigError.ModelProvider({
-    message: `${dialect}: a text is longer than the model takes, and none is cut (${message.slice(0, 200)})`,
+  return new ModelCallError({
+    code: "model.unsupported-input",
+    provider: call.provider,
+    model: call.model,
+    kind: "text",
+    mediaType: "text/plain",
+    message: `${call.dialect}: a text is longer than the model takes, and none is cut (${message.slice(0, 200)})`,
     cause: error,
   });
 }

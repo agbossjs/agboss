@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { ExecutionStatus } from "../../../src/app/types.js";
+import { CostSource } from "../../../src/finops/cost-source.js";
 import { StreamEventKind, type ExecutionStreamEvent } from "../../../src/run/types.js";
 import { VirtualClock } from "../../../src/testing/clock.js";
 import { ChatStart } from "../../channels/approval.workflow.js";
@@ -67,32 +68,39 @@ describe(
       [
         "a cut before any content",
         [sseEvents(chunk({ role: "assistant", content: "" })), { kind: "cut" }],
+        1,
       ],
-      ["an end before any content", [{ kind: "end" }]],
-      ["an {error} 502 first", [sseEvents(providerError(502))]],
-      ["an {error} 429 first (the provider's queue pauses)", [sseEvents(providerError(429))]],
-      ["an {error} server_error first", [sseEvents(providerError("server_error"))]],
-    ] as const)("%s: the attempt is retried, and the second one answers", async (_name, steps) => {
-      const { primary, send } = await servers2([{ steps }, streamOf(["ok"])]);
-      const clock = new VirtualClock();
-      const app = await transportApp(StreamApplication, {
-        client: new ScriptedBedrockClient([]),
-        send,
-        clock,
-      });
-      const events: ExecutionStreamEvent[] = [];
+      ["an end before any content", [{ kind: "end" }], 1],
+      ["an {error} 502 first", [sseEvents(providerError(502))], 0],
+      ["an {error} 429 first (the provider's queue pauses)", [sseEvents(providerError(429))], 0],
+      ["an {error} server_error first", [sseEvents(providerError("server_error"))], 0],
+    ] as const)(
+      "%s: the attempt is retried, and the second one answers",
+      async (_name, steps, estimates) => {
+        const { primary, send } = await servers2([{ steps }, streamOf(["ok"])]);
+        const clock = new VirtualClock();
+        const app = await transportApp(StreamApplication, {
+          client: new ScriptedBedrockClient([]),
+          send,
+          clock,
+        });
+        const events: ExecutionStreamEvent[] = [];
 
-      const done = await advanceUntilSettled(
-        clock,
-        execute(app, ChatStart, { text: "hi" }, { onStream: (event) => events.push(event) }),
-      );
+        const done = await advanceUntilSettled(
+          clock,
+          execute(app, ChatStart, { text: "hi" }, { onStream: (event) => events.push(event) }),
+        );
 
-      expect(primary.requests).toHaveLength(2);
-      expect(deltas(events)).toBe("ok"); // nothing of the failed attempt went out
-      expect(done.output).toEqual({ text: "ok" });
-      expect(done.spend.trace).toHaveLength(1); // one call, paid once
-      await app.close();
-    });
+        expect(primary.requests).toHaveLength(2);
+        expect(deltas(events)).toBe("ok"); // nothing of the failed attempt went out
+        expect(done.output).toEqual({ text: "ok" });
+        // the answer is paid once; a 2xx that broke off before its content was billed its input, an estimate (#1399)
+        const estimated = done.spend.trace.filter((one) => one.costSource === CostSource.Estimated);
+        expect(estimated.map((one) => one.outputTokens)).toEqual(Array(estimates).fill(0));
+        expect(done.spend.trace).toHaveLength(estimates + 1);
+        await app.close();
+      },
+    );
 
     it("an {error} that is the client's (400) is not retried and not the provider's failure", async () => {
       const { primary, send } = await servers2([{ steps: [sseEvents(providerError(400))] }]);

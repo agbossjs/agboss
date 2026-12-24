@@ -110,7 +110,9 @@ describe("config schemas", () => {
       thinking: { budgetTokens: 2000 },
       cache: true,
     });
-    refuses(ChatDefaultsSchema, { temperature: -0.1 }, { temperature: 2.1 }, {});
+    // a temperature set nowhere is unset (review 0.1.4 Q2)
+    admits(ChatDefaultsSchema, {});
+    refuses(ChatDefaultsSchema, { temperature: -0.1 }, { temperature: 2.1 });
     refuses(ChatDefaultsSchema, { temperature: 1, maxTokens: 0 });
     admits(ModelSettingsSchema, { model: "abc" }, { model: "a", temperature: 0 });
     admits(ModelSettingsSchema, { model: "abc", temperature: 1 }, { model: "abc", temperature: 2 });

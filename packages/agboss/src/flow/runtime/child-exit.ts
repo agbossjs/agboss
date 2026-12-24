@@ -17,10 +17,11 @@ import {
   type ChildLaunchRecord,
 } from "./child-records.js";
 import type { ExecutionStateType } from "./state.js";
-import type { CarriedRecords } from "./carried-records.js";
+import { takeCarriedRecords, type CarriedRecords } from "./carried-records.js";
 import { maskedOwnOf, ownRecordsOf } from "./child-own.js";
 import { isFailedUndo } from "./failed-undo.js";
-import { unrecordedSpendOf } from "./node-runner.js";
+import { executionScopeOf } from "./carried-scope.js";
+import { carrySpend, handSpendUp, takeSpend } from "./carried-spend.js";
 
 /**
  * How a child execution ends for its parent (#263 S25): at a finish, its output is the parent's
@@ -103,14 +104,6 @@ export interface ChildFailure {
   readonly reported: readonly UsageRecord[];
 }
 
-/** A budget's error with the child's spend so far added to what it carries. */
-function withSpend(error: LimitError, spent: readonly UsageRecord[]): LimitError {
-  const usage: readonly UsageRecord[] = [...spent, ...error.usage];
-  // the same error, its spend completed: a tree-wide limit is never wrapped (S25)
-  Object.defineProperty(error, "usage", { value: usage, enumerable: true });
-  return error;
-}
-
 /**
  * Whether `error` is a failure of `code`'s class rebuilt from its record (#598): it passes the
  * child's boundary as the original did — a budget's or a failed undo's, never wrapped.
@@ -126,9 +119,16 @@ export function childFailureOf(
   signal: AbortSignal,
 ): ChildFailure {
   if (isGraphInterrupt(error)) throw error;
+  const own = executionScopeOf(child.identity.executionId);
   const handedOver = handedOverOf(error, signal);
-  if (handedOver !== undefined) throw recordedHandOver(handedOver, HandOverSite.Child);
-  const usage = [...spent, ...unrecordedSpendOf(error)];
+  if (handedOver !== undefined) {
+    // the next holder runs the step again, so no record is made; what it spent goes up to the ledger
+    takeCarriedRecords(error, own);
+    carrySpend(handedOver, takeSpend(error, own));
+    throw recordedHandOver(handedOver, HandOverSite.Child);
+  }
+  // taken off the error: it may be thrown on as it is, beside what is reported (a cancel, a rebuilt budget's)
+  const usage = [...spent, ...takeSpend(error, own)];
   if (signal.aborted || isExecutionCancelled(error)) {
     const cancelled = isExecutionCancelled(error)
       ? error
@@ -137,13 +137,11 @@ export function childFailureOf(
         });
     return { thrown: cancelled, status: ChildExecutionStatus.Cancelled, usage, reported: usage };
   }
-  if (error instanceof LimitError.Budget)
-    return {
-      thrown: withSpend(error, spent),
-      status: ChildExecutionStatus.Failed,
-      usage,
-      reported: [],
-    };
+  if (error instanceof LimitError.Budget) {
+    // the same error, its spend completed: a tree-wide limit is never wrapped (S25)
+    handSpendUp(error, usage, own);
+    return { thrown: error, status: ChildExecutionStatus.Failed, usage, reported: [] };
+  }
   if (isRecordedAs(error, LimitError.Budget.code))
     return { thrown: error, status: ChildExecutionStatus.Failed, usage, reported: usage };
   // a failed automatic undo passes the boundary as it is: no side path takes it (#340 S5)

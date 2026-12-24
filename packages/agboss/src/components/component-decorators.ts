@@ -36,6 +36,7 @@ export const COMPONENT_DECORATORS = [
   "Memory",
   "Budget",
   "HealthCheck",
+  "Schedule",
   "Observer",
   "WorkingCalendar",
   // `@agboss/core` storage components (#1321): one place of rows each, the container creates them

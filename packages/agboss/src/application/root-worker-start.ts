@@ -41,6 +41,7 @@ export function rootWorkersOf(
         runners: new Map(workflows.map((one) => [one.deps.config.name, one.runQueued])),
         eligibility: eligible.rootEligibilityOf(parts.ownBuild),
         codec: infrastructure.payloadCodec,
+        heldRoots: parts.auditLog?.heldLeases?.roots,
       }),
     )
     .catch((error: unknown) => {
