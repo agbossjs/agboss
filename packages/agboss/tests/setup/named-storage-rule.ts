@@ -18,7 +18,10 @@ const nameOf = (provider: Provider | ServiceEntry): string =>
 /** The stores `@Application` lists that a test replaces: not the framework's own in memory, nor a test's temporary file. */
 export function replacedStoresOf(application: Class): readonly string[] {
   const options = applicationDeclarationOf(application)?.written;
-  if (options === undefined) return [];
+  if (options === undefined)
+    throw new Error(
+      `the stores of ${application.name} cannot be read: it is no @Application, or vi.resetModules() ran before the test and this rule has a copy of the source of its own — name the stores of its testWith`,
+    );
   const { database, cluster, objects } = assembledStorageOf(options.storage) ?? {};
   const components = [
     { listed: database, role: StorageRole.Database },

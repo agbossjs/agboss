@@ -8,9 +8,12 @@
  * This file imports nothing of the source: a module a setup file has loaded is one no `vi.mock` of a test replaces. The
  * rule (`named-storage-rule.ts`) is loaded inside the test, after its mocks.
  *
- * Two things it does not see were gone through by hand on 2026-12-24. Direct `TestEnvironment.of` and
- * `verifyCrashRecovery` calls: only the tests of the replacement itself make them on listed stores without saying so
- * (test-with-storage, run-profile). A storage that a profile alone names: no `testWith` selects one but in test-with-storage.
+ * It is on in the core and CLI suites; the mutation and sabotage configs run the same files, and the examples (tests as a
+ * project writes them) have a suite of their own without it.
+ *
+ * Two things it does not see were gone through by hand on 2026-12-24. Direct `TestEnvironment.of` and `verifyCrashRecovery`
+ * calls: only the tests of the replacement itself make them on listed stores without saying so (test-with-storage,
+ * run-profile). A storage that a profile alone names: no `testWith` selects one but in test-with-storage.
  */
 import { test } from "vitest";
 

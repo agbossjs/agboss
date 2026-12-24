@@ -46,6 +46,10 @@ describe("the rule", () => {
     );
   });
 
+  it("refuses what it cannot read, rather than let it pass", () => {
+    expect(refusalOf(StampWorkflow)).toThrow("the stores of StampWorkflow cannot be read");
+  });
+
   it("takes either name", () => {
     expect(refusalOf(ListedStoresApplication, { storage: "listed" })).not.toThrow();
     expect(refusalOf(ListedStoresApplication, { ...IN_MEMORY_STORES })).not.toThrow();
