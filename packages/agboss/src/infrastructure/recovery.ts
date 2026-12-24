@@ -190,9 +190,10 @@ class Sweeper implements RecoverySweep {
     await observer.onTtlSweep({
       at,
       durationMs: clock.now().getTime() - at.getTime(),
-      categories: swept.map(({ what, removed, failure }) => ({
+      categories: swept.map(({ what, removed, notOurs, failure }) => ({
         category: what,
         removed,
+        ...(notOurs === undefined ? {} : { notOurs }),
         ...(failure === undefined ? {} : { error: failure }),
       })),
     });

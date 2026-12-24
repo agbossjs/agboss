@@ -70,6 +70,7 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
     return lazyLoad(import("./sqlite-fence-gc.js")).then(({ deleteCollectableFences }) =>
       deleteCollectableFences(this.connection, {
         cutoff,
+        now: () => this.clock.now(),
         limit,
         holdsData,
         isOver,

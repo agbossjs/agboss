@@ -1058,7 +1058,7 @@ changes nothing an erasure finds, so it asks **every store an erasure reaches** 
 ```ts
 import type { ProbedTree, TreeDataProbe } from "@agboss/core/stores";
 
-// ProbedTree = { tenantId, rootExecutionId, executionIds, threadId? }
+// ProbedTree = { tenantId, rootExecutionId, executionIds, threadId?, isUnused? }
 export class MyFileStore implements TreeDataProbe {
   holdsDataOf(tree: ProbedTree): Promise<boolean> {
     return Promise.resolve(tree.executionIds.includes("kept-by-my-store"));
@@ -1117,7 +1117,7 @@ last fence row while any store holds its data. When in doubt answer `true`: a wr
   the look, as the tree is marked, and in the removal. A child that crashed and was never taken over keeps it for good. And
   once the row went, `acquire` refuses every execution of the tree, a child that never had a lease included.
 - **Mark first, then ask.** Before it asks the stores the GC marks the root's `execution_ids` row (`fence_collected`, a
-  random value of its own sweep) in one transaction, and reads the question in **that same transaction** — the tree's
+  value of its own sweep, see below) in one transaction, and reads the question in **that same transaction** — the tree's
   execution ids and whether another row of the thread is there: an execution claimed between two transactions would be
   missing from the question, and what is kept by its id alone (history, files) with it. From then on every payload write of the tree that already refuses
   an erased tree — a checkpoint, a tree key (`saveInTree`), a queued child, an execution history row, an execution-stream
@@ -1127,8 +1127,13 @@ last fence row while any store holds its data. When in doubt answer `true`: a wr
   The removal deletes the row only while the mark is still its own; a store that holds the tree, a row that changed or a
   store that failed lifts the mark — only its own, and only while the fence row is still there — and the tree's writes
   are taken again. Two overlapping sweeps never lose a collected tree: the later mark wins, the earlier sweep removes
-  nothing, and a mark is never lifted from a tree whose row another sweep removed. A sweep that dies between the mark and
-  the removal leaves the tree refusing payload writes until the next sweep takes the mark over.
+  nothing, and a mark is never lifted from a tree whose row another sweep removed. **No mark outlives its sweep, and no two
+  sweeps ever share one.** A sweep that dies between the mark and the removal cannot lift its mark, and no page comes by a row
+  that an open erasure blocks. So a mark says when it was set: `fence_collected = MAX(now, ABS(previous) + 1)`, `now` the store's
+  time in ms. Each call starts by lifting every mark older than twice the lease (or as far in the future) whose fence row is still
+  there, blocked and held rows included. A lift keeps the value as a negative number, so the next mark is greater even at the same
+  moment: a slow sweep never finds its lifted mark again. The removal sets `0`: collected for good. "Being or was collected" is
+  therefore `fence_collected >= 0`, never `IS NOT NULL`. Index the marks above 0 (SQLite: `execution_ids_fence_marks`, partial).
 - **Every write that brings data of a tree looks at the tree's mark inside itself** (#1471): in one transaction with the row, on both
   stores of the core. What a stalled instance writes late — after an erasure's report, or after a GC's mark — is refused with
   `ExecutionError.Erased` and leaves nothing: no row, no activity time, no status history row. `erasureContract` has a refused case for each such
@@ -1164,9 +1169,18 @@ last fence row while any store holds its data. When in doubt answer `true`: a wr
   `raiseFrameworkHold` (`ExecutionError.Erased`) write no fence row for a collected tree.
 - **An id nothing ran under is closed.** `app.enqueue` claims an id before the queue says whether its business key is new, so a
   redelivered webhook leaves one. The framework then calls `closeUnusedExecutionId`: in one transaction, and only when the id
-  has no lease row and no `ended_token`, set `ended_token = 0` (it is never taken) and `lease_ended_at = now` on its fence row
+  has no lease row and no `ended_token`, set `ended_token = -1` (it is never taken) and `lease_ended_at = now` on its fence row
   (the GC removes it past the horizon, asking the stores as ever). Without the method that row stays for good, one per
-  redelivery. The id row stays either way: about 200 bytes on SQLite, against 360 for a fence row.
+  redelivery. The id row stays either way: about 200 bytes on SQLite, against 360 for a fence row. When the GC asks about such
+  a tree its question carries `isUnused: true`. Only the `-1` says so — never a token of 0, which a store may use for a lease
+  row it seeded, and never a missing token: a queued run that another application accepted and has not taken yet has none.
+- **Only its own trees.** Two applications may share a lease store and not their records or files. A tree with no record here may
+  be alive there, and data no store here holds may be in a store of the other. So an application's sweep ends and collects only a
+  tree whose build identity (`BuildStore.executionBuild`) it finds in **its own** records under its own name, or one that is
+  `isUnused`; it leaves every other row, and `onTtlSweep` counts them (`notOurs`). The build identity goes **last**
+  (`forgetExecutionBuilds`, after the fence row): it is the proof. A sweep that dies in between leaves it behind, and later looks
+  find it with `BuildStore.unrecordedBuilds` — the application's build identities whose root has no record, in pages by tenant and
+  root — and forget those whose tree `treeGoneOf` calls `collected`. The method is optional: without it such a row stays.
 - **The lease sweep needs an index too.** A tree kept for good (`Ttl.Forever`) stays a candidate of
   `deleteEndedTreeMetadataBefore` at every look: read them in the order of the lease's end by an index of exactly the ended
   leases (SQLite: `execution_leases_ended` on `expires_at, tenant_id, root_execution_id`, partial), read `isOver` between

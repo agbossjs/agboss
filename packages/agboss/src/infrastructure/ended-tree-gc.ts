@@ -7,6 +7,8 @@ import type { Expiry } from "./expiry.js";
 import type { FrameworkLog } from "./logger.js";
 import type { HoldsDataOfEach, ProbedTree } from "./tree-data-probe.js";
 import { lazyLoad } from "./clock.js";
+import type { ExecutionTree } from "./execution-tree.repository.js";
+import { forgottenCollected, notOursOf, ownHeld } from "./ended-tree-own.js";
 
 /**
  * The metadata of trees that ended (#1661): what stays of a run once its record is gone — the lease row (released) and the build
@@ -21,11 +23,21 @@ export const ENDED_TREES_PER_ASK = 250;
 /** What the sweep needs to remove the metadata of ended trees. */
 export interface EndedTreeSources {
   readonly leases: Pick<ExecutionLeaseRepository, "deleteEndedTreeMetadataBefore"> &
-    Partial<Pick<ExecutionLeaseRepository, "deleteCollectableFencesBefore">>;
-  /** Where the build identity of each tree is kept (the Turn store's), removed with the tree. */
-  readonly builds?: Pick<BuildStore, "forgetExecutionBuilds"> | undefined;
-  /** Whether the tree's root record ended — or is gone; never a live, paused or held one. */
-  readonly isEnded: EndedTree;
+    Partial<Pick<ExecutionLeaseRepository, "deleteCollectableFencesBefore" | "treeGoneOf">>;
+  /** Where the build identity of each tree is kept (the Turn store's), removed with the tree's last row on the lease store. */
+  readonly builds?:
+    | (Pick<BuildStore, "forgetExecutionBuilds"> & Partial<Pick<BuildStore, "unrecordedBuilds">>)
+    | undefined;
+  /** The application's name, as its build identities have it. */
+  readonly application?: string | undefined;
+  /**
+   * Whether the tree's root record ended — or is gone, and the tree was ours (`isOwn`): with no record and no such proof the tree
+   * may live in another application on the same lease store, so it has not ended, and `notOurs` is told. Never a live, paused or
+   * held one.
+   */
+  readonly isEnded: (tree: ExecutionTree, notOurs?: () => void) => Promise<boolean>;
+  /** Whether this application itself took the tree once (its build identity is in its records). */
+  readonly isOwn: EndedTree;
   /** How long a tree's metadata stays after its lease was released (the longest retention that may read it). */
   readonly horizon: Milliseconds;
   /**
@@ -73,28 +85,35 @@ export const endedTreesExpiry = ({
 }): Expiry => ({
   what: "the metadata of ended trees",
   batch: ENDED_TREES_PER_ASK,
+  notOurs: endedTrees && notOursOf(endedTrees, "leases").taken,
   remove:
     endedTrees &&
     (async (cutoff, isOver) => {
       const trees = await endedTrees.leases.deleteEndedTreeMetadataBefore(
         cutoff,
         ENDED_TREES_PER_ASK,
-        yieldingBetween(endedTrees.isEnded),
+        yieldingBetween((tree) => endedTrees.isEnded(tree, notOursOf(endedTrees, "leases").add)),
         isOver,
       );
-      if (trees.length > 0) await endedTrees.builds?.forgetExecutionBuilds(trees);
+      // the build identity proves the tree is ours: it goes after the fence row, or here where no fence row is ever collected
+      if (trees.length > 0 && endedTrees.leases.deleteCollectableFencesBefore === undefined)
+        await endedTrees.builds?.forgetExecutionBuilds(trees);
       return trees.length;
     }),
   retention: endedTrees?.horizon,
 });
 
-/** How many fence rows one ask removes: the adaptive sweep asks again while it gets this many. */
-export const FENCE_ROWS_PER_ASK = 100;
+/** The most fence rows one ask removes, page after page of `FENCE_ROWS_PER_PAGE`. */
+export const FENCE_ROWS_PER_ASK = 1000;
+const FENCE_ROWS_PER_PAGE = 100;
+
+/** An ask that got so many had no room for another full page: the sweep asks again (a page the stores hold whole ends it below that). */
+const FENCE_ROWS_BATCH = FENCE_ROWS_PER_ASK - FENCE_ROWS_PER_PAGE + 1;
 
 /**
  * The stores' "holds" verdicts of each sources (#1689 review), by tree and thread asked, with the cutoff they were given
  * at: a tree a store holds is asked again only once a horizon later, so a look never lists a bucket per execution of every
- * candidate at every tick. At most one ask's page of verdicts is kept, the oldest dropped first; a dropped verdict is only
+ * candidate at every tick. At most a page of verdicts is kept, the oldest dropped first; a dropped verdict is only
  * asked again. A "holds" kept only keeps a row longer; a "holds nothing" is never kept.
  */
 const heldVerdicts = new WeakMap<EndedTreeSources, Map<string, number>>();
@@ -113,9 +132,9 @@ function verdictsOf(
     JSON.stringify([tree.tenantId, tree.rootExecutionId, tree.threadId ?? null]);
   const noted = (tree: ProbedTree): void => {
     kept.set(keyOf(tree), now);
-    // never more than one ask's page of candidates: the oldest verdict goes first (it is asked about again, no more)
+    // never more than a page of candidates: the oldest verdict goes first (it is asked about again, no more)
     for (const oldest of kept.keys()) {
-      if (kept.size <= FENCE_ROWS_PER_ASK) break;
+      if (kept.size <= FENCE_ROWS_PER_PAGE) break;
       kept.delete(oldest);
     }
   };
@@ -157,7 +176,8 @@ export const fenceRowsExpiry = ({
   const collect = endedTrees?.leases.deleteCollectableFencesBefore?.bind(endedTrees.leases);
   return {
     what: "the fence rows of ended trees",
-    batch: FENCE_ROWS_PER_ASK,
+    batch: FENCE_ROWS_BATCH,
+    notOurs: endedTrees && notOursOf(endedTrees, "fences").taken,
     remove:
       endedTrees &&
       stores &&
@@ -180,9 +200,14 @@ export const fenceRowsExpiry = ({
         const gone = await collect(
           cutoff,
           FENCE_ROWS_PER_ASK,
-          (trees) => verdicts.heldOf(trees, (open) => heldTreesOf(stores, open, isOver)),
+          ownHeld(endedTrees, (trees) =>
+            verdicts.heldOf(trees, (open) => heldTreesOf(stores, open, isOver)),
+          ),
           isOver,
         );
+        // the fence rows first, the proof last: a sweep that dies in between leaves a build identity the next looks find
+        if (gone.length > 0) await endedTrees.builds?.forgetExecutionBuilds(gone);
+        await forgottenCollected(endedTrees);
         return gone.length;
       }),
     retention: endedTrees && Math.max(endedTrees.horizon, MIN_TREE_METADATA_HORIZON),

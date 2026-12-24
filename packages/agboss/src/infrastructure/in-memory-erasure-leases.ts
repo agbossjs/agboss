@@ -62,6 +62,7 @@ export abstract class InMemoryErasureLeases extends InMemoryHoldLeases {
     return lazyLoad(import("./in-memory-fence-gc.js")).then(({ deleteInMemoryCollectableFences }) =>
       deleteInMemoryCollectableFences(this.database, {
         cutoff,
+        now: () => this.clock.now(),
         limit,
         holdsData,
         isOver,

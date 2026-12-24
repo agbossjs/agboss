@@ -1,3 +1,4 @@
+import { COLLECTED } from "./fence-mark.js";
 import type { InMemoryDatabase } from "./in-memory-database.js";
 import { treeKeyOf } from "./in-memory-database.js";
 import { erasedWriteOf, type WrittenTree } from "./erasure-write.js";
@@ -25,7 +26,8 @@ export function refusedIfGoneInMemory(
 ): void {
   refusedIfErasedInMemory(database, tree, writer);
   if (
-    database.treeEnds.get(treeKeyOf(tree.tenantId, tree.rootExecutionId))?.collectedBy !== undefined
+    (database.treeEnds.get(treeKeyOf(tree.tenantId, tree.rootExecutionId))?.collectedBy ?? -1) >=
+    COLLECTED
   )
     throw erasedWriteOf(tree, writer);
 }
