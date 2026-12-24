@@ -155,8 +155,8 @@ class Workers implements ChildWorkers {
     let lease = this.#preHeld.get(key);
     this.#preHeld.delete(key);
     try {
-      // too many of its depth wait here already: put back below, as a child whose lease is not free
-      if (lease === undefined && !isDepthFull(this.parts.capacity, this.#running, row.depth)) {
+      // too many of its depth are here already: put back below, as a child whose lease is not free
+      if (lease === undefined && !isDepthFull(this.parts.capacity, this.#running, key, row.depth)) {
         const tree = { tenantId, rootExecutionId: executionId };
         lease = await this.parts.leases.tryHold(tree, childTakeOf(this.parts.queue, row, false));
       }

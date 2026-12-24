@@ -1,6 +1,7 @@
 import {
   Action,
   ChildPlacement,
+  listOf,
   Ttl,
   Workflow,
   WorkflowFinish,
@@ -8,10 +9,15 @@ import {
   type Tracked,
 } from "../../../src/index.js";
 import { Application } from "../../../src/application/application.js";
-import { days, hours } from "../../../src/units/index.js";
+import { days, hours, minutes } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
-import { ItemDto, ItemResultDto } from "../../flow/runtime/fixtures/fan-out.workflow.js";
-import { onStart } from "../../helpers/flow.js";
+import {
+  ItemDto,
+  ItemResultDto,
+  SummaryAction,
+  SummaryWorkflowFinish,
+} from "../../flow/runtime/fixtures/fan-out.workflow.js";
+import { onStart, toWorkflow } from "../../helpers/flow.js";
 
 /**
  * A chain of three `AnyWorker` children, each of which only waits for the next one, on an instance with two step slots: a child that
@@ -24,6 +30,9 @@ const options = {
 } as const;
 const { AnyWorker } = ChildPlacement;
 
+/** What the last child's step waits for; none: it ends at once. */
+export const waitingSlots = { gate: undefined as Promise<void> | undefined };
+
 @Action({
   timeout: hours(1),
   name: "waiting-slots-action",
@@ -33,8 +42,9 @@ const { AnyWorker } = ChildPlacement;
   output: ItemResultDto,
 })
 export class WaitingSlotsAction {
-  execute(input: { readonly item: Tracked<ItemDto> }): Promise<ItemResultDto> {
-    return Promise.resolve({ name: input.item.name });
+  async execute(input: { readonly item: Tracked<ItemDto> }): Promise<ItemResultDto> {
+    await waitingSlots.gate;
+    return { name: input.item.name };
   }
 }
 
@@ -121,6 +131,45 @@ export class WaitingSlotsRootStart {}
 export class WaitingSlotsRootWorkflow {}
 
 @WorkflowStart({
+  name: "waiting-slots-batch-workflow-start",
+  description: "Items, each run by a chain of two children",
+  input: listOf(ItemDto),
+})
+export class WaitingSlotsBatchStart {}
+
+@Workflow({
+  ...options,
+  name: "waiting-slots-batch-workflow",
+  placement: AnyWorker,
+  flow: [
+    onStart(WaitingSlotsBatchStart)
+      .forEachItem(toWorkflow(WaitingSlotsSecondWorkflow), { takeFirst: 5, maxConcurrency: 3 })
+      .join()
+      .toAction(SummaryAction)
+      .toFinish(SummaryWorkflowFinish),
+  ],
+})
+export class WaitingSlotsBatchWorkflow {}
+
+@WorkflowStart({
+  name: "waiting-slots-batches-workflow-start",
+  description: "Items for one child",
+  input: listOf(ItemDto),
+})
+export class WaitingSlotsBatchesStart {}
+
+@Workflow({
+  ...options,
+  name: "waiting-slots-batches-workflow",
+  flow: [
+    onStart(WaitingSlotsBatchesStart)
+      .toWorkflow(WaitingSlotsBatchWorkflow)
+      .toFinish(SummaryWorkflowFinish),
+  ],
+})
+export class WaitingSlotsBatchesWorkflow {}
+
+@WorkflowStart({
   name: "waiting-slots-elsewhere-workflow-start",
   description: "One item",
   input: ItemDto,
@@ -179,8 +228,8 @@ export class WaitingSlotsParentsWorkflow {}
 @Application({
   name: "waiting-slots-application",
   version: "1.0.0",
-  workflows: [WaitingSlotsRootWorkflow, WaitingSlotsParentsWorkflow],
+  workflows: [WaitingSlotsRootWorkflow, WaitingSlotsParentsWorkflow, WaitingSlotsBatchesWorkflow],
   budgets: TEST_BUDGETS,
-  executionLimits: { maxConcurrentSteps: 2, childClaimTimeout: hours(1) },
+  executionLimits: { maxConcurrentSteps: 2, childClaimTimeout: minutes(3) },
 })
 export class WaitingSlotsApplication {}
