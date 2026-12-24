@@ -11,6 +11,7 @@ import {
   isKeyExpired,
   sameFingerprint,
   sameKey,
+  slotTakenBy,
   withoutKey,
   type EnqueueRootOutcome,
 } from "./root-queue-results.js";
@@ -47,7 +48,7 @@ function slotTakenIn(
   if (root.scheduleSlotKey === undefined) return undefined;
   for (const stored of database.rootQueue.values()) {
     if (stored.scheduleSlotKey !== root.scheduleSlotKey) continue;
-    return stored.erased === true ? { kind: "erased" } : { kind: "slot-taken", row: stored };
+    return slotTakenBy(stored, stored.erased === true || isTreeErased(database, stored), root);
   }
   return undefined;
 }
