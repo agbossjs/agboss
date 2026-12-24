@@ -2,7 +2,7 @@ import { ExecutionStatus, type ExecutionOutput, type PausesQuery } from "@agboss
 import { textOption, type CommandContext } from "./cli/context.js";
 import { usageError } from "./cli/errors.js";
 import { idArgument, pauseCallerOf } from "./cli/operator-options.js";
-import { cliPendingPausesOf } from "./cli/run-pause.js";
+import { cliPendingPausesOf, resumeWayOf } from "./cli/run-pause.js";
 import { finishedOutputOf, pausedOutputOf } from "./cli/run-report.js";
 import type { Plan } from "./operator/plan.js";
 
@@ -60,6 +60,7 @@ export function answered(context: CommandContext): Plan {
         { listPauses: (query: PausesQuery) => surface.listPauses(query) },
         result,
         ownerId,
+        resumeWayOf(context),
       );
       context.say(
         `paused again: ${String(pending.length)} pending pause(s) on thread ${result.threadId}`,

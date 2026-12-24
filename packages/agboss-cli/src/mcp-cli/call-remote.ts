@@ -18,6 +18,13 @@ export const REMOTE_MISSING = {
     "the server was started with --remote and the call's process was not told where: nothing was run",
 };
 
-/** Whether what a process was sent says where its command goes: the remote it is for, or that it is for none. */
+const isText = (value: unknown): boolean => typeof value === "string" && value !== "";
+
+/**
+ * Whether what a process was sent says where its command goes: the remote it is for, or that it is for none. A remote without its
+ * URL is none: the command would look for one in its options and the environment, find nothing and take the local application.
+ */
 export const isPlaced = ({ isRemote, remote }: Partial<CallPlace>): boolean =>
-  isRemote === true ? typeof remote?.token === "string" : isRemote === false && remote === null;
+  isRemote === true
+    ? isText(remote?.base) && isText(remote?.token)
+    : isRemote === false && remote === null;

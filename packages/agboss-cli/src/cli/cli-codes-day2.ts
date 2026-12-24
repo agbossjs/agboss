@@ -81,6 +81,11 @@ export const DAY2_CODES: readonly CliCode[] = [
       "the server was started with --remote and the process of a tool call was not told where: nothing was run, locally or remotely",
       "restart the server; if it happens again, report it: it is a defect of agboss",
     ],
+    [
+      "mcp-cli.input-ended",
+      "the client closed the server's input before a tool call ran, or before it ended within --input-grace",
+      "look at what the call did before it is repeated; a longer --input-grace waits longer for a call that runs",
+    ],
     ["mcp-cli.cwd-not-found", "the cwd of a tool call is no folder", "leave cwd out, or name one"],
     [
       "mcp-cli.timeout",

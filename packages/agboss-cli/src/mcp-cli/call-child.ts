@@ -36,11 +36,8 @@ process.once("disconnect", () => {
 });
 
 if (!isPlaced(request)) {
-  const words = argv.slice(
-    0,
-    argv.findIndex((one) => one.startsWith("-")),
-  );
-  const refused = failure(words.join(" "), REMOTE_MISSING.code, REMOTE_MISSING.message);
+  // not the call's words: an id among them can name a person
+  const refused = failure("mcp-cli", REMOTE_MISSING.code, REMOTE_MISSING.message);
   writeFileSync(file, JSON.stringify(refused));
   process.exit(0);
 }

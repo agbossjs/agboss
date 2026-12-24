@@ -112,6 +112,8 @@ describe("#1626: a call of a remote server, in its own process", () => {
   it.each([
     ["the target", { isRemote: true, remote: null }],
     ["the target's token", { isRemote: true, remote: { base: "http://127.0.0.1:9", flags: [] } }],
+    ["the target's URL", { isRemote: true, remote: { token: "t", flags: [] } }],
+    ["a URL that says something", { isRemote: true, remote: { base: "", token: "t", flags: [] } }],
     ["whether it is for a remote", { remote: null }],
     ["both", {}],
   ])(
@@ -134,7 +136,7 @@ describe("#1626: a call of a remote server, in its own process", () => {
 
       expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({
         ok: false,
-        command: "threads stop t1",
+        command: "mcp-cli",
         error: { code: "mcp-cli.remote-missing" },
       });
       expect(isLoaded()).toBe(false);
