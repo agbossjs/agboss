@@ -2018,14 +2018,15 @@ that can push implements the optional `watchAnswered(onAnswered, onBroken?)` of 
 - **Only an answer for the workers is told**: the one `app.enqueueResume` records. `app.resume` continues the tree itself, and so
   does what records a channel's decision at once, a poll's answer or an expiry.
 - **The signal is the tenant's id and the root execution's id, nothing else**: never the pause's id, which is the right to answer it,
-  nor the answer or who gave it. It is sent by the write that records the answer, so only if that commits.
+  nor the answer or who gave it. It is sent after the write that records the answer committed, and a signal that cannot be sent never fails the answer.
 - **Every worker hears it, one continues the tree.** A worker that has a free step slot waits a random moment, up to 100 ms, reads the
   root's record and tries for its lease; the checkpoint is loaded only by the one that gets it. One that found the lease held looks once
   more a second later and then leaves the tree to its holder and the sweep. An instance continues an answer it recorded itself without
   the wait, and once.
-- **A burst costs what the pool can start.** A worker with no free step slot reads nothing: it keeps the trees, up to 1,000, and takes the
+- **A burst costs what the pool can start.** A worker with no free step slot reads nothing: it keeps the trees, up to 1,000 (the sweep has the rest), and takes the
   next one as soon as an execution it continued ends, or within a second when another step frees a slot. So a burst larger than the slots
-  drains as fast as the executions end, with no sweep between. A worker tries for at most
+  drains as fast as the executions end, with no sweep between. An execution it continued that waits for remote children counts as one about
+  to take a slot again, so while as many of them wait as the instance has slots it takes no further answer. A worker tries for at most
   `@Application({ executionLimits: { maxAnswerTakes } })` trees at once, 10 unless you set it (`[limits.max-answer-takes-invalid]`): this
   bounds the tries, not the executions, and it is the only bound without `maxConcurrentSteps`. On a pool with no step limit every worker
   still tries for every tree once or twice, so set `maxConcurrentSteps` on a large pool. Counted for 20 workers and 100 answers at once,
