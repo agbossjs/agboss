@@ -132,10 +132,10 @@ describe("#1617 AC3: a newer file an N-1 build reads", () => {
   });
 
   it("a file at 115 whose min reader is the build's own 114 + 1 is refused, at 114 it is read (the boundary)", () => {
-    expect(refusal(laterFile(112, SQLITE_SCHEMA_VERSION + 1))).toBeInstanceOf(
+    expect(refusal(laterFile(115, SQLITE_SCHEMA_VERSION + 1))).toBeInstanceOf(
       StoreError.SchemaTooNew,
     );
-    expect(refusal(laterFile(112, SQLITE_SCHEMA_VERSION))).toBeUndefined();
+    expect(refusal(laterFile(115, SQLITE_SCHEMA_VERSION))).toBeUndefined();
   });
 
   it("a file above this build's with no column (a build before 110) is read as its own stamp: refused", () => {
