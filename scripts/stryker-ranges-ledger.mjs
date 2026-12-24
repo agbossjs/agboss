@@ -105,6 +105,8 @@ export function ledgerRetentionShard() {
       "src/infrastructure/in-memory-ended-tree-gc.ts",
       "src/infrastructure/sqlite/sqlite-ended-tree-gc.ts",
       "src/turns/prune-turns.ts",
+      "src/application/retention-sources.ts",
+      "src/run/append-on-thread.ts",
       "src/infrastructure/a2a-task-pin.ts",
       "src/components/rag.ts",
       "src/components/rag-reranker.ts",

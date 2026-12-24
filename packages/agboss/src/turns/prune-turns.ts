@@ -1,6 +1,6 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { z } from "zod";
-import { placeholders } from "./schema.js";
+import { placeholders, storedTextOf } from "./schema.js";
 import type { ServedStatements } from "./idle-threads.js";
 import { AT_ONCE } from "./idle-threads.js";
 import type { StatusLog } from "./status-log.js";
@@ -41,31 +41,46 @@ const coveredBy = (db: DatabaseSync, tenantId: string, threadId: string, memory:
       .get(tenantId, threadId, memory),
   ).n;
 
-/** The rowid at or below which a Turn is older than the newest `keepLatest` of the thread; 0 when there are not so many. */
+/** A row a memory reads (`run/turns.ts` `isTurn`): finished or written, with a reply. */
+const READABLE = `status IN ('answered', 'written') AND replyWith <> '${storedTextOf("")}'`;
+
+/**
+ * The rowid at or below which a row is older than the newest `keepLatest` of the thread's rows that are `readable` (a
+ * Turn memory reads) or not; 0 when there are not so many.
+ */
 function olderThanNewest(
   db: DatabaseSync,
-  tenantId: string,
-  threadId: string,
+  thread: { readonly tenantId: string; readonly threadId: string },
   keepLatest: number,
+  readable: boolean,
 ): number {
   const row = db
     .prepare(
-      "SELECT rowid AS seq FROM terns WHERE tenant_id = ? AND thread_id = ? ORDER BY rowid DESC LIMIT 1 OFFSET ?",
+      `SELECT rowid AS seq FROM terns WHERE tenant_id = ? AND thread_id = ? AND ${readable ? "" : "NOT "}(${READABLE})
+       ORDER BY rowid DESC LIMIT 1 OFFSET ?`,
     )
-    .get(tenantId, threadId, keepLatest);
+    .get(thread.tenantId, thread.threadId, keepLatest);
   return row === undefined ? 0 : Position.parse(row).seq;
 }
 
 const Due = z.object({ seq: z.number(), run_id: z.string().nullable() });
 
-/** The ended Turns of the thread at or below `limit`, oldest first: what a prune may remove. */
-const dueOf = (db: DatabaseSync, tenantId: string, threadId: string, limit: number) =>
+/**
+ * The ended Turns of the thread a prune may remove, oldest first: a Turn memory reads at or below `turns`, any other
+ * (a failed, guarded or cancelled run) at or below `others`.
+ */
+const dueOf = (
+  db: DatabaseSync,
+  thread: { readonly tenantId: string; readonly threadId: string },
+  limits: { readonly turns: number; readonly others: number },
+) =>
   db
     .prepare(
-      `SELECT rowid AS seq, run_id FROM terns WHERE tenant_id = ? AND thread_id = ? AND rowid <= ?
-       AND status IN (${placeholders(ENDED_STATUSES.length)}) ORDER BY rowid`,
+      `SELECT rowid AS seq, run_id FROM terns WHERE tenant_id = ? AND thread_id = ?
+       AND status IN (${placeholders(ENDED_STATUSES.length)})
+       AND rowid <= CASE WHEN ${READABLE} THEN ? ELSE ? END ORDER BY rowid`,
     )
-    .all(tenantId, threadId, limit, ...ENDED_STATUSES)
+    .all(thread.tenantId, thread.threadId, ...ENDED_STATUSES, limits.turns, limits.others)
     .map((row) => Due.parse(row));
 
 /**
@@ -112,13 +127,16 @@ export function pruneMethods(
       if (!Number.isInteger(keepLatest) || keepLatest < 1)
         throw new RangeError("keepLatest is a whole number from 1");
       // a Turn a compaction has not summarised yet is still to be read by it: never removed
-      const limit = await served(() =>
-        Math.min(
-          olderThanNewest(db, tenantId, threadId, keepLatest),
-          ...compactions.map((memory) => coveredBy(db, tenantId, threadId, memory)),
-        ),
-      );
-      const due = await served(() => dueOf(db, tenantId, threadId, limit));
+      const thread = { tenantId, threadId };
+      const summarised = (limit: number): number =>
+        Math.min(limit, ...compactions.map((memory) => coveredBy(db, tenantId, threadId, memory)));
+      // the window counts the Turns memory reads (C1): a burst of failed runs must not push them out. A run that is no Turn
+      // is kept for the newest `keepLatest` of its kind, and goes with the Turns older than the window
+      const due = await served(() => {
+        const turns = olderThanNewest(db, thread, keepLatest, true);
+        const others = Math.max(turns, olderThanNewest(db, thread, keepLatest, false));
+        return dueOf(db, thread, { turns: summarised(turns), others: summarised(others) });
+      });
       let total = 0;
       for (const { seq, run_id: runId } of due) {
         // a Turn something else still reads its outcome from (an A2A task not settled) is kept
