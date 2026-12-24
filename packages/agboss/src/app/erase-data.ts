@@ -22,7 +22,8 @@ import {
   keptOptionsOf,
   optionsText,
 } from "./erase-options.js";
-import { draining, erasing } from "./erase-phases.js";
+import { draining } from "./erase-drain.js";
+import { erasing } from "./erase-phases.js";
 import { ErasureError } from "./erase-scope.js";
 import { eraseActorIn } from "./erase-actor.js";
 import { actorJobRun } from "./erase-actor-run.js";

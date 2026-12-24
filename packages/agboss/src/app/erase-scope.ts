@@ -81,6 +81,9 @@ export class ErasureTreesFailedError extends ErasureError {
   }
 }
 
+/** What failed at a tree, by its root: one tree never keeps the others from their turn, and none is left unsaid. */
+export type TreeFailures = Map<string, unknown>;
+
 /** How many ids a message names. */
 const SHOWN = 10;
 
