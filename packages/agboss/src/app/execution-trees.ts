@@ -9,6 +9,7 @@ import { readingGraphOf } from "../run/run-budgets.js";
 import type { Turn } from "../turns/index.js";
 import { writeCancelRequest, type CancelParts } from "./cancel-requests.js";
 import { cancelledPaused } from "./cancel-paused.js";
+import { InterruptSettlement, settled } from "./cancel-remote.js";
 import { withdrawnRoot, type QueuedInterruptParts } from "./cancel-queued.js";
 import { endedResultOf } from "./ended-output.js";
 import { storedOutputOf } from "../pii/final-output-mask.js";
@@ -148,6 +149,13 @@ export async function executionStateOf(
   });
 }
 
+/** Ends a tree whose own record says it rests, its request written before; `false`: a run is at work, or moved it meanwhile. */
+async function endedParked(parts: CancelParts, tree: ExecutionTreeOfThread): Promise<boolean> {
+  const record = await rootRecordOf(parts.deps, stateOf(parts, tree));
+  if (record?.status !== ExecutionRecordStatus.Paused) return false;
+  return (await settled(parts, record, undefined)) === InterruptSettlement.Ended;
+}
+
 /**
  * Cancels one tree (#807): its cancel request (#360) saved in that tree first — so a tree that has
  * not started yet stops before its first step when it does —, then its run here aborted, or its
@@ -182,7 +190,10 @@ export async function cancelExecution(
           : ExecutionCancelOutcome.Requested;
       }
       case DurableExecutionStatus.Running:
-        return ExecutionCancelOutcome.Requested;
+        // one an operator parked rests with nobody at work and at no pause (#1152): ended here
+        return (await endedParked(parts, request))
+          ? ExecutionCancelOutcome.Ended
+          : ExecutionCancelOutcome.Requested;
       case DurableExecutionStatus.NotStarted:
         return ExecutionCancelOutcome.AwaitingStart;
       default:
