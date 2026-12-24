@@ -73,10 +73,10 @@ import {
 import type { GraphDeps } from "../graph/deps.js";
 import type { ReplyReaderParts } from "../channels/reply-reader.js";
 import type { PauseNoticeHub } from "../application/pause-notice-hub.js";
-import type { ExpectationRecorder } from "../application/expectation-reservoir.js";
+import type { EndedRunObservers } from "./ended-run-observers.js";
 
 /** Run dependencies, eval dependencies, and resources to release after the run. */
-export interface AppDeps extends AgentExecutionDeps<string> {
+export interface AppDeps extends AgentExecutionDeps<string>, EndedRunObservers {
   /** Where its agents read an operator's directive and `app.steer` records one (#1529): always set for a workflow of an application. */
   readonly steering: SteerSeam;
   /** The application's observers (`@Application({ observers })`); none for a workflow on its own. */
@@ -98,8 +98,6 @@ export interface AppDeps extends AgentExecutionDeps<string> {
   readonly replies: ReplyReaderParts;
   /** What keeps each root execution\'s record (#401), when the application keeps them. */
   readonly executionHistory?: ExecutionHistoryKeeper | undefined;
-  /** The instance's window of ended executions and its soft limits (#1550); absent for a workflow on its own. */
-  readonly expectations?: ExpectationRecorder | undefined;
   /**
    * Runs `onStop` of the components, waits for `executionsDone` (the running executions), runs
    * `onDestroy`, then closes MCP connections, tracing and the stores it opened.
@@ -192,7 +190,7 @@ export interface WorkflowDepsParts {
   readonly build?: StartedBuild;
   readonly ownBuild?: OwnBuild;
   /** The instance's window of ended executions and its soft limits (#1550). */
-  readonly expectations?: ExpectationRecorder | undefined;
+  readonly expectations?: EndedRunObservers["expectations"];
   /** What records the execution streams (#1613): only an application that opted in has one. */
   readonly streamRecording?: StreamRecording | undefined;
   readonly infrastructure: Infrastructure;

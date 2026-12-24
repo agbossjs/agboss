@@ -1,0 +1,139 @@
+import { parsedStoredJson } from "../core/stored-json.js";
+import type { ReflectionRollupRepository } from "../infrastructure/reflection-rollup.repository.js";
+import type {
+  AnomalyBucketKind,
+  ReflectionAnomalySample,
+  ReflectionBucketMetrics,
+  ReflectionScope,
+} from "../infrastructure/reflection-rollup-types.js";
+import {
+  percentilesOf,
+  totalOf,
+  workflowsOf,
+  type Percentiles,
+  type WorkflowSummary,
+} from "./summary.js";
+
+export type { NodeSummary, Percentiles, WorkflowSummary } from "./summary.js";
+
+/** The read side of the reflection rollups (#1664): `$0`, no model call, no text of a person. */
+
+/** What a summary covers. */
+export interface ReflectionSummaryRequest {
+  readonly tenantId: string;
+  readonly sinceMs?: number | undefined;
+  readonly untilMs?: number | undefined;
+  readonly workflow?: string | undefined;
+  readonly buildId?: string | undefined;
+  readonly experimentId?: string | undefined;
+  readonly variantId?: string | undefined;
+  /** Default: the primary baseline, or — with an `experimentId` or a `variantId` — the live canary slices too. */
+  readonly scope?: ReflectionScope | undefined;
+}
+
+/** The summary of a window. */
+export interface ReflectionSummary {
+  readonly window: { readonly sinceMs?: number | undefined; readonly untilMs?: number | undefined };
+  readonly scope: ReflectionScope;
+  readonly totals: ReflectionBucketMetrics;
+  readonly durationMs: Percentiles;
+  readonly queueWaitMs: Percentiles;
+  readonly errorCodeCounts: Readonly<Record<string, number>>;
+  readonly workflows: readonly WorkflowSummary[];
+}
+
+/** What a list of samples covers. */
+export interface ReflectionAnomalyRequest {
+  readonly tenantId: string;
+  readonly workflow?: string | undefined;
+  readonly bucketKind?: AnomalyBucketKind | undefined;
+  readonly sinceMs?: number | undefined;
+  /** Default `"primary"`: no canary's and no shadow dry run's sample. */
+  readonly scope?: ReflectionScope | undefined;
+  readonly limit: number;
+}
+
+/** A sample as the service tells it: its identity and its numbers, never its structure's text nor its preview. */
+export type ReflectionAnomalyEntry = Omit<
+  ReflectionAnomalySample,
+  "structuralSummaryJson" | "maskedPreviewPayload" | "expiresAt"
+>;
+
+/** One sample with the structure of its run (names, a status, codes). */
+export interface ReflectionSampleReport extends ReflectionAnomalyEntry {
+  readonly structure: unknown;
+}
+
+/** The slices a summary reads: the ones asked for; naming an experiment or a variant is asking for the canaries. */
+const scopeOf = (request: ReflectionSummaryRequest): ReflectionScope =>
+  request.scope ??
+  (request.experimentId === undefined && request.variantId === undefined
+    ? "primary"
+    : "include-canaries");
+
+const entryOf = (sample: ReflectionAnomalySample): ReflectionAnomalyEntry => ({
+  tenantId: sample.tenantId,
+  anomalyId: sample.anomalyId,
+  executionId: sample.executionId,
+  threadId: sample.threadId,
+  ownerId: sample.ownerId,
+  workflow: sample.workflow,
+  buildId: sample.buildId,
+  profile: sample.profile,
+  experimentId: sample.experimentId,
+  variantId: sample.variantId,
+  isShadowDryRun: sample.isShadowDryRun === true,
+  bucketKind: sample.bucketKind,
+  recordedAt: sample.recordedAt,
+  primaryNode: sample.primaryNode,
+  errorCode: sample.errorCode,
+  spinPattern: sample.spinPattern,
+  spendMicros: sample.spendMicros,
+  durationMs: sample.durationMs,
+});
+
+/** Reads the rollups: injectable in a reflection workflow's `deps` (#1664). */
+export class ReflectionService {
+  constructor(private readonly store: ReflectionRollupRepository) {}
+
+  /** The totals and the workflows of the buckets a request selects. */
+  async summarize(request: ReflectionSummaryRequest): Promise<ReflectionSummary> {
+    const scope = scopeOf(request);
+    const buckets = await this.store.queryBuckets({ ...request, scope });
+    const totals = totalOf(buckets);
+    return {
+      window: { sinceMs: request.sinceMs, untilMs: request.untilMs },
+      scope,
+      totals,
+      durationMs: percentilesOf(totals.durationBuckets),
+      queueWaitMs: percentilesOf(totals.queueWaitBuckets),
+      errorCodeCounts: totals.errorCodeCounts,
+      workflows: workflowsOf(buckets),
+    };
+  }
+
+  /** The samples a request selects, newest first. */
+  async listAnomalies(
+    request: ReflectionAnomalyRequest,
+  ): Promise<readonly ReflectionAnomalyEntry[]> {
+    const samples = await this.store.listAnomalies(request);
+    return samples.map(entryOf);
+  }
+
+  /** The newest sample of an execution with the structure of its run; no preview, no text. */
+  async getSample(request: {
+    readonly tenantId: string;
+    readonly executionId: string;
+  }): Promise<ReflectionSampleReport | undefined> {
+    const sample = await this.store.findAnomalyByExecutionId(request.tenantId, request.executionId);
+    if (sample === undefined) return undefined;
+    return {
+      ...entryOf(sample),
+      structure: parsedStoredJson({
+        what: "reflection anomaly sample",
+        text: sample.structuralSummaryJson,
+        ids: { execution: sample.executionId },
+      }),
+    };
+  }
+}
