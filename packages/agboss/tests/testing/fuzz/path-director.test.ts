@@ -10,6 +10,7 @@ import {
 } from "../../../src/flow/analyse/flow-graph.js";
 import type { Class } from "../../../src/components/injection.js";
 import { QuorumKind, type ErrorClass, type Quorum } from "../../../src/flow/ast.js";
+import type { ComponentName } from "../../../src/flow/registry.js";
 import type { RuntimeGraph } from "../../../src/flow/runtime/graph-model.js";
 import { TestEnvironment } from "../../../src/testing/environment.js";
 import { FuzzRng } from "../../../src/testing/fuzz/fuzz-rng.js";
@@ -28,6 +29,9 @@ const graphOf = async (
   application: Parameters<typeof TestEnvironment.of>[0],
 ): Promise<RuntimeGraph> =>
   defined((await TestEnvironment.of(application)).assembled.workflows[0]).graph;
+
+const PACK = "pack-line-action" as ComponentName;
+const RESERVE = "reserve-stock-action" as ComponentName;
 
 const shop = await graphOf(FuzzShopApplication);
 const review = await graphOf(CodeReviewApplication);
@@ -211,7 +215,7 @@ describe("PathDirector over a launch's bounds", () => {
   });
 
   it("orders a failure of the launch's own branches only: another launch's are not failed by it", () => {
-    const graph = launchGraphOf(PackingError, {}, { listed: ["reserve-stock-action"] });
+    const graph = launchGraphOf(PackingError, {}, { listed: [RESERVE] });
     const director = new PathDirector(graph, new Set(), new FuzzRng(1), 1);
     expect(director.orderFor("list-lines-action")).toEqual({ kind: "give", items: 3 });
 
@@ -241,7 +245,7 @@ describe("PathDirector over a launch's bounds", () => {
 
   it("counts the branches the fuzzer drives, and picks no join error when it drives none", () => {
     const packer = defined(shop.nodes.get("pack-line-action")).component;
-    const orderOf = (listed: readonly string[], real: readonly Class[]) =>
+    const orderOf = (listed: readonly ComponentName[], real: readonly Class[]) =>
       new PathDirector(
         launchGraphOf(PackingError, {}, { form: "in-parallel", listed }),
         new Set(),
@@ -250,10 +254,9 @@ describe("PathDirector over a launch's bounds", () => {
         new Set(real),
       ).orderFor("list-lines-action");
 
-    const both = ["pack-line-action", "reserve-stock-action"];
-    expect(orderOf(both, [])).toEqual({ kind: "give", items: 2 });
-    expect(orderOf(both, [packer])).toEqual({ kind: "give", items: 1 });
-    expect(orderOf(["pack-line-action"], [packer])).toEqual({ kind: "give" });
+    expect(orderOf([PACK, RESERVE], [])).toEqual({ kind: "give", items: 2 });
+    expect(orderOf([PACK, RESERVE], [packer])).toEqual({ kind: "give", items: 1 });
+    expect(orderOf([PACK], [packer])).toEqual({ kind: "give" });
   });
 
   it("passes a strict maxItems for LimitError.Items, and never a bound that only slices", () => {

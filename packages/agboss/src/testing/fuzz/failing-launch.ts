@@ -77,7 +77,7 @@ export function failingBranchesOf(
     const { component, declaration } = defined(graph.nodes.get(id));
     const { kind } = declaration;
     if (!DRIVEN.has(kind) || real.has(component)) return false;
-    // a quorum counts a skipped branch as any other that gave no answer
+    // a quorum counts a skipped branch like every other that gave no answer
     return quorum !== undefined || !isDropped(skipOf(id), kind, error);
   });
   const count = launchedOf(launch, listed);

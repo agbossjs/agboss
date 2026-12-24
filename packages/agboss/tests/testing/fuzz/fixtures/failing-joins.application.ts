@@ -16,7 +16,7 @@ import type { DtoClass } from "../../../../src/dto/types.js";
 import { TestModelProvider } from "../../../../src/testing/test-model-provider.js";
 import { days, seconds } from "../../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../../flow/fixtures/budgets.js";
-import { onStart, skip, toAction, toFinish, toWorkflow } from "../../../helpers/flow.js";
+import { onAction, onStart, skip, toAction, toFinish, toWorkflow } from "../../../helpers/flow.js";
 
 /** #1873: joins whose `.onError` is reached only when a branch fails, launched by a start or by an action. */
 
@@ -65,6 +65,9 @@ const TripleAction = action(
 /** Its trip replaces the start's, so the way through and the error path can meet at one step. */
 const RebookAction = action("rebook-action", { flight: FlightDto, hotel: HotelDto }, TripDto);
 const NotifyAction = action("notify-action", { trip: TripDto }, CarDto);
+/** A list may not be one of several outputs: the ways out of a list of trips end with one. */
+const FirstTripAction = action("first-trip-action", { trips: listOf(TripDto) }, TripDto);
+const TripsCutAction = action("trips-cut-action", { trips: listOf(TripDto) }, TripDto);
 const CountAction = action("count-action", { flights: listOf(FlightDto) }, FlightDto);
 
 @WorkflowStart({ name: "joins-workflow-start", description: "A trip", input: TripDto })
@@ -78,13 +81,6 @@ class BookedFinish {}
 
 @WorkflowFinish({ name: "joins-failed-workflow-finish", description: "No", output: TripDto })
 class FailedFinish {}
-
-@WorkflowFinish({
-  name: "joins-trips-failed-workflow-finish",
-  description: "None",
-  output: listOf(TripDto),
-})
-class TripsFailedFinish {}
 
 type Flow = Parameters<typeof Workflow>[0]["flow"];
 
@@ -141,7 +137,7 @@ export const tripleByStart = joinsApplication("triple-by-start", [
 @WorkflowFinish({
   name: "joins-too-many-workflow-finish",
   description: "Too many",
-  output: listOf(TripDto),
+  output: TripDto,
 })
 class TooManyFinish {}
 
@@ -150,14 +146,17 @@ export const itemsByStart = joinsApplication("items-by-start", [
   onStart(TripsStart)
     .forEachItem(toAction(FlightAction), { maxItems: 4 })
     .join()
-    .onError(BookingError, toFinish(TripsFailedFinish))
-    .onError(LimitError.Items, toFinish(TooManyFinish))
+    .onError(BookingError, toAction(FirstTripAction).toFinish(FailedFinish))
+    .onError(LimitError.Items, toAction(TripsCutAction).toFinish(TooManyFinish))
     .toAction(CountAction)
     .toFinish(BookedFinish),
 ]);
 
 @WorkflowFinish({ name: "joins-notified-workflow-finish", description: "Told", output: CarDto })
 class NotifiedFinish {}
+
+/** The step both ways end at goes on from here: a step reached from several places has a path of its own. */
+const notified = onAction(NotifyAction).toFinish(NotifiedFinish);
 
 /** The way through ends at the step the error path starts with. */
 export const meetingByStart = joinsApplication("meeting-by-start", [
@@ -166,8 +165,8 @@ export const meetingByStart = joinsApplication("meeting-by-start", [
     .join()
     .onError(BookingError, toAction(NotifyAction))
     .toAction(RebookAction)
-    .toAction(NotifyAction)
-    .toFinish(NotifiedFinish),
+    .toAction(NotifyAction),
+  notified,
 ]);
 
 export const meetingByAction = joinsApplication("meeting-by-action", [
@@ -177,8 +176,8 @@ export const meetingByAction = joinsApplication("meeting-by-action", [
     .join()
     .onError(BookingError, toAction(NotifyAction))
     .toAction(RebookAction)
-    .toAction(NotifyAction)
-    .toFinish(NotifiedFinish),
+    .toAction(NotifyAction),
+  notified,
 ]);
 
 /** Two errors that lead to one step. */
@@ -189,8 +188,8 @@ export const twoErrorsByStart = joinsApplication("two-errors-by-start", [
     .onError(BookingError, toAction(NotifyAction))
     .onError(SoldOutError, toAction(NotifyAction))
     .toAction(RebookAction)
-    .toAction(NotifyAction)
-    .toFinish(NotifiedFinish),
+    .toAction(NotifyAction),
+  notified,
 ]);
 
 @WorkflowStart({ name: "joins-hotel-workflow-start", description: "A trip", input: TripDto })
@@ -236,9 +235,9 @@ const HotelsAction = action("hotels-action", { hotels: listOf(HotelDto) }, Fligh
 /** Every branch is a child workflow: none can be made to fail. */
 export const childrenOnly = joinsApplication("children-only", [
   onStart(TripsStart)
-    .forEachItem(toWorkflow(HotelWorkflow), { maxItems: 4 })
+    .forEachItem(toWorkflow(HotelWorkflow), { takeFirst: 4 })
     .join()
-    .onError(BookingError, toFinish(TripsFailedFinish))
+    .onError(BookingError, toAction(FirstTripAction).toFinish(FailedFinish))
     .toAction(HotelsAction)
     .toFinish(BookedFinish),
 ]);
@@ -260,8 +259,8 @@ export const skippedStepError = joinsApplication("skipped-step-error", [
     .join()
     .onError(BookingError, toAction(NotifyAction))
     .toAction(CarTripAction)
-    .toAction(NotifyAction)
-    .toFinish(NotifiedFinish),
+    .toAction(NotifyAction),
+  notified,
 ]);
 
 /** A quorum of `min` of three, whose error path starts at the step the way through ends at. */
@@ -272,8 +271,8 @@ const quorumOf = (name: string, min: number): Class =>
       .joinQuorum({ min })
       .onError(StepError.QuorumNotReached, toAction(NotifyAction))
       .toAction(ChooseAction)
-      .toAction(NotifyAction)
-      .toFinish(NotifiedFinish),
+      .toAction(NotifyAction),
+    notified,
   ]);
 
 /** It goes on without one of the three: one failure proves nothing. */

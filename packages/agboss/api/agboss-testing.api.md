@@ -2042,7 +2042,7 @@ export enum VcrMode {
 }
 
 // @public
-export function verifyCrashRecovery<TApplication extends Class>(application: ApplicationClass<TApplication>, options: VerifyCrashRecoveryOptions): Promise<CrashRecoveryReport>;
+export const verifyCrashRecovery: <TApplication extends Class>(application: ApplicationClass<TApplication>, options: VerifyCrashRecoveryOptions) => Promise<CrashRecoveryReport>;
 
 // @public
 export interface VerifyCrashRecoveryOptions {
