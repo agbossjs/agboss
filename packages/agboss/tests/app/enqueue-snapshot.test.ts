@@ -69,8 +69,8 @@ for (const storage of ["memory", "sqlite"] as const)
         const { ingress, builds, queue, sweep, stored } = await ingressOf({ apps, clock });
         const options = { idempotencyKey: "order:snapshot" };
         await sweep();
-        vi.spyOn(builds, "findSnapshot").mockRejectedValueOnce(new Error("the store blinked"));
-        // the first call could not look: the root is accepted all the same
+        vi.spyOn(builds, "ensureSnapshot").mockRejectedValueOnce(new Error("the store blinked"));
+        // the first call could not make sure of it: the root is accepted all the same
         const root = await ingress.enqueue(SearchStart, INPUT as never, options);
         expect(await stored()).toEqual([]);
 

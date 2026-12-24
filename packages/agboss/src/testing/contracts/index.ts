@@ -34,7 +34,13 @@ export {
   type DataMapTarget,
 } from "./data-map.contract.js";
 export { erasureContract } from "./erasure.contract.js";
-export type { ErasureStores, ErasureContractTarget, ErasureWorld, RawRow } from "./erasure-data.js";
+export type {
+  ErasureStores,
+  ErasureContractTarget,
+  ErasureWorld,
+  HeldSnapshotSweep,
+  RawRow,
+} from "./erasure-data.js";
 export { checkpointSaverContract } from "./checkpoint-saver.contract.js";
 export { childExecutionQueueContract } from "./child-execution-queue.contract.js";
 export { rootExecutionQueueContract } from "./root-execution-queue.contract.js";

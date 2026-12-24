@@ -12,7 +12,7 @@ import type {
   BuildStore,
   StampOutcome,
   BuildWorkflowConfig,
-  RegisteredBuild,
+  SnapshotRegistration,
 } from "../turns/index.js";
 import { seconds, type Milliseconds } from "../units/index.js";
 import { deploymentOf, type ApplicationDeployment } from "../application/deployment.js";
@@ -89,7 +89,6 @@ export class OwnBuild {
   #beatAt = Number.NEGATIVE_INFINITY;
   #refreshedAt = Number.NEGATIVE_INFINITY;
   #isRetired = false;
-  #configs: Readonly<Record<string, BuildWorkflowConfig>> = {};
   readonly #olds = new Map<string, OldSnapshot>();
 
   /** The deployment this instance runs with: what it beats and judges liveness by. */
@@ -144,8 +143,11 @@ export class OwnBuild {
   ): Promise<readonly BuildDrift[]> {
     const { sources } = this;
     if (sources.registers === false) return [];
-    this.#configs = workflowConfigs;
-    const registered = await this.#saved();
+    const registered = await sources.records.registerBuild({
+      ...this.#stored(),
+      buildId: sources.buildId,
+      workflowConfigs,
+    });
     this.#ref = {
       buildId: registered.buildId,
       snapshotHash: registered.snapshotHash,
@@ -155,17 +157,15 @@ export class OwnBuild {
     return registered.drift;
   }
 
-  /** The build saved in the store, its snapshot with it: a build already there keeps its rank. */
-  #saved(): Promise<RegisteredBuild> {
-    const { sources } = this;
-    return sources.records.registerBuild({
-      application: sources.application,
-      buildId: sources.buildId,
-      snapshotHash: sources.snapshotHash,
+  /** The snapshot as the store keeps it. */
+  #stored(): SnapshotRegistration {
+    const { application, snapshot, snapshotHash } = this.sources;
+    return {
+      application,
+      snapshotHash,
       snapshotFormatVersion: SNAPSHOT_FORMAT_VERSION,
-      payload: JSON.stringify(sources.snapshot),
-      workflowConfigs: this.#configs,
-    });
+      payload: JSON.stringify(snapshot),
+    };
   }
 
   /** Whether the liveness row was renewed so lately that no sweep can have found this instance gone (half the time to live, for clocks that differ). */
@@ -173,19 +173,15 @@ export class OwnBuild {
     return this.clock.now().getTime() - this.#beatAt < this.deployment.livenessTtl / 2;
   }
 
-  /** The snapshot looked for in the store, and saved again when a sweep removed it. */
-  async #restored(ref: BuildRef): Promise<void> {
-    if ((await this.records.findSnapshot(this.application, ref.snapshotHash)) === undefined)
-      await this.#saved();
-  }
-
   /**
-   * Called once a row this build queued is in its queue: the snapshot it names is stored, or is saved again. A sweep keeps the
+   * Called once a row this build queued is in its queue: the snapshot it names is stored, or is saved again (`ensureSnapshot`: a plain
+   * look would still see one that a sweep in progress is about to remove). A sweep keeps the
    * snapshot of a row from then on, but one before it may have found no instance of the build alive: an ingress front has no
    * liveness row, a stalled process does not renew its own. An instance whose row is fresh asks nothing.
    */
   async keepSnapshot(): Promise<void> {
-    if (this.#ref !== undefined && !this.#isSurelyAlive()) await this.#restored(this.#ref);
+    if (this.#ref !== undefined && !this.#isSurelyAlive())
+      await this.records.ensureSnapshot(this.#stored());
   }
 
   /**
@@ -209,7 +205,7 @@ export class OwnBuild {
       isWorker: this.sources.role === undefined || runsBackground(this.sources.role),
     });
     // after the row, and before the beat counts as made: a restore that fails is tried again at the next beat
-    if (!this.#isSurelyAlive()) await this.#restored(ref);
+    if (!this.#isSurelyAlive()) await this.records.ensureSnapshot(this.#stored());
     this.#beatAt = now;
     this.#rank(rank);
   }

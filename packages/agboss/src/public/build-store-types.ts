@@ -14,6 +14,7 @@ export type {
   RestingCount,
   RestingRoot,
   RestingRootPage,
+  SnapshotRegistration,
   StampOutcome,
   StoredSnapshot,
   StrandedQuery,

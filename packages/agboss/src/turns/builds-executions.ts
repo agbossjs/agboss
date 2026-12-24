@@ -7,6 +7,7 @@ import type {
   RestingCount,
   RestingRoot,
   RestingRootPage,
+  SnapshotRegistration,
   StoredSnapshot,
   StrandedQuery,
 } from "./build-types.js";
@@ -20,6 +21,17 @@ const snapshotOf = (row: z.infer<typeof SnapshotRow>): StoredSnapshot => ({
   snapshotFormatVersion: row.snapshot_format_version,
   payload: row.payload_json,
 });
+
+/** The snapshot saved, unless its hash is there. */
+export function savedSnapshot(db: DatabaseSync, snapshot: SnapshotRegistration, at: string): void {
+  db.prepare("INSERT OR IGNORE INTO agboss_snapshots VALUES (?, ?, ?, ?, ?)").run(
+    snapshot.application,
+    snapshot.snapshotHash,
+    snapshot.snapshotFormatVersion,
+    snapshot.payload,
+    at,
+  );
+}
 
 /**
  * The snapshots the queued work beside the build store names: the hash of every root and child that waits in its queue or is

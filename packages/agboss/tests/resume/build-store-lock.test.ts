@@ -88,9 +88,10 @@ describe("#1465 the build store waits for another process's lock", () => {
       }),
       builds.retireInstance(APP, "pod-1"),
       builds.sweepSnapshots(APP, 0),
+      builds.ensureSnapshot(registration("b-1")),
     ]);
 
-    expect([...registered, ...others]).toEqual(Array.from({ length: 6 }, () => undefined));
+    expect([...registered, ...others]).toEqual(Array.from({ length: 7 }, () => undefined));
     expect((await builds.listBuilds(APP)).map((one) => one.buildId)).toEqual(["b-1"]);
   });
 

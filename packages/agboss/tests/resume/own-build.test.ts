@@ -37,6 +37,7 @@ let rankStored: number | undefined;
 let rankReads: number;
 let rows: Record<string, { format: number; payload: string }>;
 let registrations: unknown[];
+let ensured: string[];
 
 beforeEach(() => {
   clock = new VirtualClock();
@@ -49,6 +50,7 @@ beforeEach(() => {
   rankReads = 0;
   rows = {};
   registrations = [];
+  ensured = [];
 });
 
 const DRIFT = [{ workflow: "desk-workflow", version: "1.0.0", configHash: "d".repeat(64) }];
@@ -67,6 +69,11 @@ const store = (): BuildStore => ({
       isNew: true,
       drift: DRIFT,
     });
+  },
+  ensureSnapshot: ({ snapshotHash, snapshotFormatVersion: format, payload }) => {
+    ensured.push(snapshotHash);
+    rows[snapshotHash] ??= { format, payload };
+    return Promise.resolve();
   },
   activateBuild: () => Promise.resolve(undefined),
   listBuilds: () => Promise.resolve([]),
@@ -383,12 +390,11 @@ describe("an instance's own build", () => {
 });
 
 describe("the snapshot of a build that a sweep may have removed", () => {
-  /** A registered build whose snapshot is stored, with what its start read and saved forgotten. */
+  /** A registered build whose snapshot is stored, with what its start saved forgotten. */
   const started = async (): Promise<OwnBuild> => {
     const own = build();
     await own.register({ desk: { version: "1.0.0", configHash: "c" } });
-    reads.length = 0;
-    registrations.length = 0;
+    ensured.length = 0;
     return own;
   };
   const HALF = deploymentOf(undefined).livenessTtl / 2;
@@ -396,67 +402,64 @@ describe("the snapshot of a build that a sweep may have removed", () => {
   it("a start beats, then saves a snapshot that went between the two", async () => {
     const own = build();
     const beat = own.records.heartbeatBuild;
+    let registered: typeof rows = {};
     vi.spyOn(own.records, "heartbeatBuild").mockImplementationOnce((made) => {
+      registered = rows;
       rows = {};
       return beat(made);
     });
 
     await own.register({});
 
-    expect(registrations).toHaveLength(2);
-    expect(Object.keys(rows)).toEqual(["h-1"]);
+    expect(Object.keys(registered)).toEqual(["h-1"]);
+    expect(rows).toEqual(registered);
+    expect(registrations).toHaveLength(1);
   });
 
-  it("a beat on time reads nothing; one after half the time to live reads, and saves only a snapshot that is gone", async () => {
+  it("a beat on time asks nothing; one after half the time to live has the store ensure it, without a look of its own", async () => {
     const own = await started();
     await clock.advance(ms(HALF - 1));
     await own.beat();
+    expect(ensured).toEqual([]);
+
+    await clock.advance(ms(HALF));
+    await own.beat();
+    expect(ensured).toEqual(["h-1"]);
+    // a plain read would see a snapshot that a sweep in progress is about to remove
     expect(reads).toEqual([]);
-
-    await clock.advance(ms(HALF));
-    await own.beat();
-    expect(reads).toEqual(["h-1"]);
-    expect(registrations).toEqual([]);
-
-    rows = {};
-    await clock.advance(ms(HALF));
-    await own.beat();
-    expect(registrations).toEqual([{ desk: { version: "1.0.0", configHash: "c" } }]);
   });
 
   it("a beat whose restore failed is made again at the next look, not at the next interval", async () => {
     const own = await started();
     await clock.advance(ms(HALF));
-    vi.spyOn(own.records, "findSnapshot").mockRejectedValueOnce(new Error("the store blinked"));
+    vi.spyOn(own.records, "ensureSnapshot").mockRejectedValueOnce(new Error("the store blinked"));
     await expect(own.beat()).rejects.toThrow("the store blinked");
-    rows = {};
 
     await own.beat();
 
-    expect(registrations).toHaveLength(1);
+    expect(ensured).toEqual(["h-1"]);
   });
 
-  it("keepSnapshot asks nothing while the instance is surely alive, and looks once it is not", async () => {
+  it("keepSnapshot asks nothing while the instance is surely alive, and the store once it is not", async () => {
     const own = await started();
-    rows = {};
     await clock.advance(ms(HALF - 1));
     await own.keepSnapshot();
-    expect(reads).toEqual([]);
+    expect(ensured).toEqual([]);
 
     await clock.advance(ms(1));
     await own.keepSnapshot();
-    expect(registrations).toHaveLength(1);
+    expect(ensured).toEqual(["h-1"]);
+    expect(reads).toEqual([]);
   });
 
-  it("keepSnapshot looks after a retirement, and does nothing for an instance that registered no build", async () => {
+  it("keepSnapshot asks the store after a retirement, and nothing for an instance that registered no build", async () => {
     const own = await started();
     await own.retire();
-    rows = {};
     await own.keepSnapshot();
-    expect(registrations).toHaveLength(1);
+    expect(ensured).toEqual(["h-1"]);
 
-    reads.length = 0;
+    ensured.length = 0;
     await build().keepSnapshot();
-    expect(reads).toEqual([]);
+    expect(ensured).toEqual([]);
   });
 });
