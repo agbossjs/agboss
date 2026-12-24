@@ -79,12 +79,17 @@ export const markRoot = (
   { rootQueue }: TenantCapStores,
   id: string,
   isWaiting: boolean,
+  token = 1,
 ): Promise<boolean> =>
-  neededOf("markWaitingForChildren", rootQueue.markWaitingForChildren?.("A", id, isWaiting));
+  neededOf("markWaitingForChildren", rootQueue.markWaitingForChildren?.("A", id, isWaiting, token));
 
 export const markChild = (
   { childQueue }: TenantCapStores,
   id: string,
   isWaiting: boolean,
+  token = 1,
 ): Promise<boolean> =>
-  neededOf("markWaitingForChildren", childQueue.markWaitingForChildren?.("A", id, isWaiting));
+  neededOf(
+    "markWaitingForChildren",
+    childQueue.markWaitingForChildren?.("A", id, isWaiting, token),
+  );

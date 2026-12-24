@@ -29,8 +29,12 @@ export interface FairnessSubject<TStore> {
   end(store: TStore, tenant: string, id: string): Promise<boolean>;
   /** Queues again the row `store` claimed, as a worker that got no lease does. */
   readonly putBack: (store: TStore, tenant: string, id: string) => Promise<boolean>;
-  /** Marks a claimed row as waiting for its remote children, or at work again. */
-  markWaiting(store: TStore, tenant: string, id: string, isWaiting: boolean): Promise<boolean>;
+  /** Marks a claimed row as waiting for its remote children, or at work again, under the lease token `token`. */
+  markWaiting(
+    store: TStore,
+    row: { readonly tenant: string; readonly id: string; readonly token: number },
+    isWaiting: boolean,
+  ): Promise<boolean>;
   hasQueuedUnderCap(store: TStore, fairness: QueueClaimFairness): Promise<boolean>;
   /** Every way this queue has for a row to leave `Running`: each gives the tenant its place back. */
   readonly leaving: readonly LeavingRunning<TStore>[];

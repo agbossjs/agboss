@@ -62,7 +62,7 @@ function returnCases<TStore>(
         await clock.advance(hours(1));
         await queue.fill(first, rowsOf("B", 3, 100, undefined, 2));
 
-        expect(await queue.claims(first, 4, ROUND_ROBIN)).toBe("B-2 A-5 B-3 A-6");
+        expect(await queue.claims(first, 4, ROUND_ROBIN)).toBe("A-5 B-2 A-6 B-3");
       },
     },
     {
@@ -72,7 +72,7 @@ function returnCases<TStore>(
         expect(await queue.claims(first, 5, ROUND_ROBIN)).toBe("A-1 A-2 A-3 A-4 A-5");
         await queue.fill(first, rowsOf("B", 3, 20));
 
-        expect(await queue.claims(first, 6, ROUND_ROBIN)).toBe("B-1 A-6 B-2 A-7 B-3 A-8");
+        expect(await queue.claims(first, 6, ROUND_ROBIN)).toBe("A-6 B-1 A-7 B-2 A-8 B-3");
       },
     },
     {

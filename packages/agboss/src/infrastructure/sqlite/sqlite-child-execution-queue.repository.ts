@@ -157,8 +157,9 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
     tenantId: string,
     executionId: string,
     isWaiting: boolean,
+    leaseToken: number,
   ): Promise<boolean> {
-    const row = { tenantId, executionId, isWaiting };
+    const row = { tenantId, executionId, isWaiting, leaseToken };
     return Promise.resolve(markedWaiting(this.connection.database, "child_execution_queue", row));
   }
 

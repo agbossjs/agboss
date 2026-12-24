@@ -26,6 +26,7 @@ export function savedChildIn(database: InMemoryDatabase, child: QueuedChildExecu
     endedAt: undefined,
     failure: undefined,
     isWaiting: undefined,
+    waitingToken: stored?.waitingToken,
     fairCharge: undefined,
   });
   return true;
@@ -48,7 +49,11 @@ export function claimedChildIn(
   const queued = generalClaimable(database.childQueue.values(), instanceId, eligibility);
   // a fair claim ends every tie by the id; the order of 0.1.3 leaves it to the order queued
   if (fairness !== undefined) queued.sort(fairClaimOrder);
-  const first = fairlyClaimed(database, queued, (row) => row.depth, { fairness, now });
+  const first = fairlyClaimed(database, queued, (row) => row.depth, {
+    fairness,
+    now,
+    queue: database.childQueue.values(),
+  });
   if (first === undefined) return undefined;
   const claimed = claimedRow(first, instanceId, now);
   database.childQueue.set(treeKeyOf(first.tenantId, first.executionId), claimed);

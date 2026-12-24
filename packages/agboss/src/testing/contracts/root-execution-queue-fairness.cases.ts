@@ -58,8 +58,11 @@ const ROOTS: FairnessSubject<Store> = {
   end: (store, tenant, id) =>
     store.completeByTenantIdAndExecutionId(tenant, id, ExecutionRecordStatus.Answered),
   putBack,
-  markWaiting: (store, tenant, id, isWaiting) =>
-    neededOf("markWaitingForChildren", store.markWaitingForChildren?.(tenant, id, isWaiting)),
+  markWaiting: (store, { tenant, id, token }, isWaiting) =>
+    neededOf(
+      "markWaitingForChildren",
+      store.markWaitingForChildren?.(tenant, id, isWaiting, token),
+    ),
   hasQueuedUnderCap: (store, fairness) =>
     neededOf("hasQueuedUnderCap", store.hasQueuedUnderCap?.(fairness)),
   leaving: [
@@ -156,24 +159,22 @@ const ROOT_FAIRNESS_CASES: readonly ContractCase<RootExecutionQueueRepository>[]
     },
   },
   {
-    name: "fair claim (#1616): the retention of ended roots leaves the tenants' turns where they were",
+    name: "fair claim (#1616): the retention of ended roots leaves the turns where they were: a tenant ahead of the others stays ahead",
     run: async ({ clock, first }) => {
       const save = (tenant: string, number: number, at: number) =>
         ROOTS.save(first, { tenant, id: `${tenant}-${String(number)}`, at });
-      for (const number of [1, 2, 3]) await save("A", number, number);
-      for (const id of ["A-1", "A-2", "A-3"]) {
-        expect(await ROOTS.claim(first, ROUND_ROBIN)).toBe(id);
-        expect(await ROOTS.end(first, "A", id)).toBe(true);
-      }
+      await save("A", 1, 0);
+      await save("B", 1, 20);
+      expect(await ROOTS.claim(first, ROUND_ROBIN)).toBe("A-1");
+      expect(await ROOTS.end(first, "A", "A-1")).toBe(true);
       await clock.advance(minutes(1));
 
-      // the rows, not the tenants' virtual times that went with them
-      expect(await first.deleteExpiredBefore(clock.now())).toBe(3);
+      // the ended row, not the virtual time of A, which had its turn while B waited
+      expect(await first.deleteExpiredBefore(clock.now())).toBe(1);
 
-      await save("A", 4, 10);
-      await save("B", 1, 20);
+      await save("A", 2, 10);
       expect(await ROOTS.claim(first, ROUND_ROBIN)).toBe("B-1");
-      expect(await ROOTS.claim(first, ROUND_ROBIN)).toBe("A-4");
+      expect(await ROOTS.claim(first, ROUND_ROBIN)).toBe("A-2");
     },
   },
 ];

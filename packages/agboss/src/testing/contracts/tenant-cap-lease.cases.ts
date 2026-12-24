@@ -1,12 +1,10 @@
 import { expect } from "vitest";
 import { HoldReason } from "../../infrastructure/execution-hold.js";
-import type {
-  ExecutionLease,
-  ExecutionLeaseRepository,
-} from "../../infrastructure/execution-lease-contract.js";
 import { ExecutionRecordStatus } from "../../infrastructure/execution-record.repository.js";
 import { minutes, seconds } from "../../units/index.js";
-import type { ContractCase, ProbeCheck } from "./define.js";
+import type { ContractCase } from "./define.js";
+import { LEASE, LEASES, acquired, leasesOf } from "./tenant-cap-leases.js";
+import { tenantCapWaitCases } from "./tenant-cap-wait.cases.js";
 import { cappedAt } from "./queue-fairness-subject.js";
 import {
   claimChild,
@@ -18,26 +16,6 @@ import {
 } from "./tenant-cap-subject.js";
 
 /** #1616: what the leases and the framework's hold say of a claimed row under `maxConcurrentPerTenant`. */
-
-const LEASE = seconds(30);
-
-const LEASES: ProbeCheck<TenantCapStores> = {
-  name: "TenantCapStores.leases",
-  isPresent: ({ leases }) => leases !== undefined,
-  without:
-    "a claimed row whose lease ran out or whose tree is held takes no place, a resumed root takes one",
-};
-
-const leasesOf = ({ leases }: TenantCapStores): ExecutionLeaseRepository => {
-  if (leases === undefined) throw new Error("the target has no leases");
-  return leases;
-};
-
-async function acquired(stores: TenantCapStores, executionId: string): Promise<ExecutionLease> {
-  const lease = await leasesOf(stores).acquire("A", executionId, LEASE);
-  if (lease === undefined) throw new Error(`the lease of ${executionId} was refused`);
-  return lease;
-}
 
 /** What the leases and the hold say of a row. */
 const CASES: readonly ContractCase<TenantCapStores>[] = [
@@ -129,4 +107,7 @@ const CASES: readonly ContractCase<TenantCapStores>[] = [
 ];
 
 /** Every case of the leases and the hold. */
-export const tenantCapLeaseCases = (): readonly ContractCase<TenantCapStores>[] => CASES;
+export const tenantCapLeaseCases = (): readonly ContractCase<TenantCapStores>[] => [
+  ...CASES,
+  ...tenantCapWaitCases(),
+];

@@ -185,10 +185,12 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
     tenantId: string,
     executionId: string,
     isWaiting: boolean,
+    leaseToken: number,
   ): Promise<boolean> {
     const { rootQueue, rootQueueWatchers } = this.database;
+    const mark = { key: treeKeyOf(tenantId, executionId), isWaiting, leaseToken };
     return stepOf(() => {
-      const isMarked = isMarkedWaitingIn(rootQueue, treeKeyOf(tenantId, executionId), isWaiting);
+      const isMarked = isMarkedWaitingIn(this.database, rootQueue, mark);
       if (isMarked && isWaiting) for (const wake of rootQueueWatchers) wake();
       return isMarked;
     });

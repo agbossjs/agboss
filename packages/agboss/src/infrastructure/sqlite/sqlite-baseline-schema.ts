@@ -85,10 +85,12 @@ function addedColumns(database: DatabaseSync): void {
     ["root_execution_queue", "payload_codec", "TEXT"],
     // #1616: the tenant's weight in a `TenantWeighted` claim; NULL = 1
     ["child_execution_queue", "tenant_weight", "INTEGER"],
-    // #1616: a claimed row that waits for its remote children, and what its claim was charged; NULL = at work, nothing
+    // #1616: a claimed row that waits for its remote children, under which lease token its worker said so, and what its claim was charged; NULL = at work, nothing
     ["child_execution_queue", "is_waiting", "INTEGER"],
+    ["child_execution_queue", "waiting_token", "INTEGER"],
     ["child_execution_queue", "fair_charge", "INTEGER"],
     ["root_execution_queue", "is_waiting", "INTEGER"],
+    ["root_execution_queue", "waiting_token", "INTEGER"],
     ["root_execution_queue", "fair_charge", "INTEGER"],
   ];
   for (const [table, column, type] of added) {
@@ -152,6 +154,8 @@ export const BASELINE_TABLES: readonly string[] = [
   "pause_notices",
   "paused_executions",
   "pauses",
+  "queue_system_time",
+  "queue_waiting_shares",
   "rate_limit_pauses",
   "rate_limit_slots",
   "rate_limit_window_entries",

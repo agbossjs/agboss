@@ -95,8 +95,9 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     tenantId: string,
     executionId: string,
     isWaiting: boolean,
+    leaseToken: number,
   ): Promise<boolean> {
-    const row = { tenantId, executionId, isWaiting };
+    const row = { tenantId, executionId, isWaiting, leaseToken };
     return Promise.resolve(markedWaiting(this.connection.database, "root_execution_queue", row));
   }
 

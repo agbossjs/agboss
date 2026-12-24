@@ -2,13 +2,14 @@ import { expect } from "vitest";
 import { QueueBalancingStrategy } from "../../models/policies/rate-limit-policy.js";
 import type { ContractCase, ContractGroup } from "./define.js";
 import { queueFairnessCapCases } from "./queue-fairness-cap.cases.js";
+import { queueFairnessServiceCases } from "./queue-fairness-service.cases.js";
 import { queueFairnessTimeCases } from "./queue-fairness-time.cases.js";
 import { Queue, ROUND_ROBIN, rowsOf, type FairnessSubject } from "./queue-fairness-subject.js";
 
 /**
  * #1616: how a claim of a durable queue shares what waits between tenants. The same cases run on the child queue and on the root
  * queue (each gives a `FairnessSubject` over its own rows), in memory and on every store: the order of the three strategies
- * (start-time fair queueing: a claim starts at `GREATEST(virtual_time, V)`, `V` the start of the last one, and costs 1 000 000
+ * (start-time fair queueing: a claim starts at `GREATEST(virtual_time, V)`, moves `V` by 1 000 000 shared among those that wait, and costs 1 000 000
  * divided by the weight), the cap on what one tenant has at work, the tenants an instance excludes, and the rule that a row the
  * claim does not take charges no one. No case may turn on the clock: the order cases run with the claims at one instant and again
  * minutes apart. The clock is the suite's: it moves only by `clock.advance`.
@@ -108,6 +109,7 @@ export function queueFairnessGroups<TStore>(
         ...orderCases(subject, queue),
         ...excludeCases(subject, queue),
         ...queueFairnessTimeCases(subject, queue),
+        ...queueFairnessServiceCases(subject, queue),
         ...queueFairnessCapCases(subject, queue),
         ...own,
       ],

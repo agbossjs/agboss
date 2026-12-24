@@ -55,6 +55,8 @@ export interface QueuedChildExecution {
    * place under `maxConcurrentPerTenant`. Set by the worker that moves it, cleared by every claim, requeue and end.
    */
   readonly isWaiting?: boolean | undefined;
+  /** The lease token of the row's last mark (#1616), kept while the row lives: a call under a lower one changes nothing. */
+  readonly waitingToken?: number | undefined;
   /** What the fair claim charged the row's tenant (#1616), kept while the row is claimed: given back when the claim is put back. */
   readonly fairCharge?: number | undefined;
 }

@@ -7,7 +7,7 @@ import {
 } from "../../../src/infrastructure/in-memory-database.js";
 import { InMemoryRootExecutionQueueRepository } from "../../../src/infrastructure/in-memory-root-execution-queue.repository.js";
 import { claimableIn } from "../../../src/infrastructure/in-memory-root-queue-ops.js";
-import { activeRowsIn, systemTimeIn } from "../../../src/infrastructure/in-memory-tenant-queue.js";
+import { activeRowsIn, waitingShares } from "../../../src/infrastructure/in-memory-tenant-queue.js";
 import type {
   RootClaimCodecs,
   RootClaimEligibility,
@@ -15,10 +15,12 @@ import type {
 import type { QueuedRootExecution } from "../../../src/infrastructure/root-execution-queue.repository.js";
 import { claimedRoot, rootClaimOrder } from "../../../src/infrastructure/root-queue-results.js";
 import {
+  advancedTime,
   chargeOf,
   chargedState,
   fairlyFirst,
   keepsVirtualTime,
+  virtualStartOf,
   type FairView,
   type QueueClaimFairness,
   type TenantQueueState,
@@ -49,10 +51,10 @@ abstract class SteppedRoots extends InMemoryRootExecutionQueueRepository {
     super(time, me, rows);
   }
 
-  protected snapshot(): Snapshot {
+  protected snapshot(fairness: QueueClaimFairness): Snapshot {
     return {
-      active: activeRowsIn(this.rows, this.time.now()),
-      systemTime: systemTimeIn(this.rows),
+      active: activeRowsIn(this.rows, this.time.now(), fairness),
+      systemTime: this.rows.queueSystemTime.now,
       states: new Map(this.rows.tenantQueueState),
     };
   }
@@ -66,6 +68,11 @@ abstract class SteppedRoots extends InMemoryRootExecutionQueueRepository {
     return chargeOf(fairness.strategy, row.tenantWeight);
   }
 
+  /** The system's virtual time after a claim. */
+  protected advanced(systemTime: number, start: number, { strategy }: QueueClaimFairness): number {
+    return advancedTime(systemTime, start, waitingShares(this.rows.rootQueue.values(), strategy));
+  }
+
   override async claimNextQueued(
     eligibility?: RootClaimEligibility,
     codecs?: RootClaimCodecs,
@@ -74,7 +81,7 @@ abstract class SteppedRoots extends InMemoryRootExecutionQueueRepository {
     if (fairness === undefined) return super.claimNextQueued(eligibility, codecs);
     const locked = lockedRows.get(this.rows) ?? new Set<string>();
     lockedRows.set(this.rows, locked);
-    const { active, systemTime, states } = this.snapshot();
+    const { active, systemTime, states } = this.snapshot(fairness);
     const view: FairView = {
       fairness,
       systemTime,
@@ -91,11 +98,14 @@ abstract class SteppedRoots extends InMemoryRootExecutionQueueRepository {
     if (gap !== undefined) await gap;
     const now = this.time.now();
     const charge = this.charge(fairness, first);
-    if (keepsVirtualTime(fairness))
+    if (keepsVirtualTime(fairness)) {
+      const start = virtualStartOf(states.get(first.tenantId), systemTime);
+      this.rows.queueSystemTime.now = this.advanced(systemTime, start, fairness);
       this.rows.tenantQueueState.set(
         first.tenantId,
         chargedState(states.get(first.tenantId), systemTime, charge, now),
       );
+    }
     const claimed = { ...claimedRoot(first, this.me.instanceId, now), fairCharge: charge };
     this.rows.rootQueue.set(treeKeyOf(first.tenantId, first.executionId), claimed);
     locked.delete(first.executionId);
@@ -117,23 +127,30 @@ export class RacyRoots extends SteppedRoots {
 
 /** Counts the running rows of its own queue: a tenant's children, its leases and its held trees say nothing to it. */
 export class OwnCountRoots extends SteppedRoots {
-  protected override snapshot(): Snapshot {
+  protected override snapshot(fairness: QueueClaimFairness): Snapshot {
     const active = new Map<string, number>();
     for (const root of this.rows.rootQueue.values())
       if (root.status === ExecutionRecordStatus.Running && root.isWaiting !== true)
         active.set(root.tenantId, (active.get(root.tenantId) ?? 0) + 1);
-    return { ...super.snapshot(), active };
+    return { ...super.snapshot(fairness), active };
   }
 }
 
 /** The first formula of #1616: a start is never before the wall clock, and a claim costs one of its seconds. */
 export class WallClockRoots extends SteppedRoots {
-  protected override snapshot(): Snapshot {
-    return { ...super.snapshot(), systemTime: this.time.now().getTime() };
+  protected override snapshot(fairness: QueueClaimFairness): Snapshot {
+    return { ...super.snapshot(fairness), systemTime: this.time.now().getTime() };
   }
 
   protected override charge(fairness: QueueClaimFairness, row: QueuedRootExecution): number {
     return super.charge(fairness, row) / 1000;
+  }
+}
+
+/** The second formula of #1616: the system's virtual time is the start of the last claim, so newcomers alone hold it still. */
+export class StandingTimeRoots extends SteppedRoots {
+  protected override advanced(_systemTime: number, start: number): number {
+    return start;
   }
 }
 

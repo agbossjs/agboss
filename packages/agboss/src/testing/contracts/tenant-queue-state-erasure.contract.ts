@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { ExecutionRecordStatus } from "../../infrastructure/execution-record.repository.js";
 import type { QueueClaimFairness } from "../../infrastructure/tenant-fairness.js";
 import {
   SUBJECTS,
   type ErasureContractTarget,
   type ErasureStores,
+  type ErasureWorld,
   type RawRow,
 } from "./erasure-data.js";
 import { undeclaredIn } from "./erasure-sweep.js";
@@ -19,6 +21,9 @@ export interface TenantQueueStateNames {
   /** The cell that counts a tenant's claims: `claimed_total`. */
   readonly claimedTotal?: string;
 }
+
+/** A cutoff after every row, whatever the clock of the set. */
+const FAR = new Date("2100-01-01T00:00:00Z");
 
 /** One queue of the set, as the cases use it: queue a row of the tenant, claim one (its tenant). */
 interface ErasedQueue {
@@ -59,6 +64,41 @@ function queuesOf({
   return queues;
 }
 
+const tenants = [...new Set(SUBJECTS.map((subject) => subject.tenantId))];
+
+/** Each tenant's claims as the rows say them: `t-a 3`. */
+const claimsIn = (rows: readonly RawRow[], collection: string, claimedTotal: string): string[] =>
+  rows
+    .filter((row) => row.collection === collection)
+    .map(({ cells }) => {
+      const tenant = tenants.find((tenantId) => Object.values(cells).includes(tenantId));
+      return `${tenant ?? "unknown"} ${cells[claimedTotal] ?? "?"}`;
+    })
+    .sort();
+
+/** Tenants that came once and are gone: the retention leaves no state of them. */
+async function expectNoneKept(world: ErasureWorld, collection: string): Promise<void> {
+  const { rootQueue, childQueue } = world.stores;
+  if (rootQueue === undefined) {
+    // the retention of the tenants' states is the root queue's: a set without one has nothing to run
+    expect(childQueue).toBeDefined();
+    return;
+  }
+  const states = async () =>
+    (await world.rawRows()).filter((row) => row.collection === collection).length;
+  for (let number = 1; number <= 20; number += 1) {
+    const [tenantId, id] = [`once-${String(number)}`, `once-root-${String(number)}`];
+    await rootQueue.enqueue(queuedRoot(id, { tenantId, threadId: id }));
+    const claimed = await rootQueue.claimNextQueued(undefined, undefined, ROUND_ROBIN);
+    expect(claimed?.tenantId).toBe(tenantId);
+    await rootQueue.completeByTenantIdAndExecutionId(tenantId, id, ExecutionRecordStatus.Answered);
+  }
+  expect(await states()).toBe(20);
+
+  await rootQueue.deleteExpiredBefore(FAR);
+  expect(await states()).toBe(0);
+}
+
 /**
  * `tenantQueueStateErasureContract` (#1616): what a fair claim keeps of a tenant — its virtual time, keyed by the tenant alone —
  * under an erasure, through each queue the set has. Every claim is counted once (`claimed_total`, claims made at once too); an
@@ -71,17 +111,6 @@ export function tenantQueueStateErasureContract(
   names: TenantQueueStateNames = {},
 ): void {
   const { collection = "tenant_queue_state", claimedTotal = "claimed_total" } = names;
-  const tenants = [...new Set(SUBJECTS.map((subject) => subject.tenantId))];
-
-  /** Each tenant's claims as the rows say them: `t-a 3`. */
-  const claimsIn = (rows: readonly RawRow[]): string[] =>
-    rows
-      .filter((row) => row.collection === collection)
-      .map(({ cells }) => {
-        const tenant = tenants.find((tenantId) => Object.values(cells).includes(tenantId));
-        return `${tenant ?? "unknown"} ${cells[claimedTotal] ?? "?"}`;
-      })
-      .sort();
 
   describe(`tenant queue state erasure (${target.name})`, () => {
     it("a tenant's erasure deletes the virtual time its claims left and frees its places, and no other tenant's; an owner's erasure leaves it", () =>
@@ -91,7 +120,7 @@ export function tenantQueueStateErasureContract(
         const stateRows = async () => {
           const rows = await world.world.rawRows();
           expectNone(undeclaredIn(stores, rows), "in the raw rows and in no data map");
-          return claimsIn(rows);
+          return claimsIn(rows, collection, claimedTotal);
         };
         for (const [name, queue] of queues) {
           for (const tenantId of tenants)
@@ -120,5 +149,8 @@ export function tenantQueueStateErasureContract(
         expect(await first?.[1].claim(cappedAt(1))).toBe("t-a");
         for (const [, queue] of queues) expect(await queue.claim(cappedAt(1))).toBeUndefined();
       }));
+
+    it("the retention leaves no state of tenants that came once: their number does not grow the rows", () =>
+      inWorld(target, ({ world }) => expectNoneKept(world, collection)));
   });
 }
