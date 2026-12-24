@@ -75,10 +75,10 @@ jobs:
             fi
             exit 0
           fi
-          failed="$(gh run view "$GITHUB_RUN_ID" --json jobs --jq '[.jobs[] | select(.conclusion == "failure") | .name] | join(", ")')"
+          failed="$(gh run view "$GITHUB_RUN_ID" --json jobs --jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | "\(.name) (\(.conclusion))"] | join(", ")')"
           body="The cold nightly mutation run failed: $RUN_URL
 
-          Shards that failed: ${failed:-none read (see the run)}
+          Shards that failed or were cancelled (a job over its time limit ends cancelled): ${failed:-none read (see the run)}
 
           Each log lists the Survived and NoCoverage mutants. Reproduce one shard: \`MUTATION_SHARD=<shard> npm run test:mutation -w @agboss/core -- --force\` (a shard named \`cli-<shard>\`: \`-w @agboss/cli\`). The nightly must be green on the release head (RELEASE_CHECKLIST.md)."
           if [ -n "$open" ]; then
