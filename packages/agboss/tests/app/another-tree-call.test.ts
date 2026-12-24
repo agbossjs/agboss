@@ -9,6 +9,7 @@ import {
   type WorkflowFixtures,
 } from "../../src/testing/index.js";
 import { seconds } from "../../src/units/index.js";
+import { erasedOn } from "../helpers/erased.js";
 import { answerOf, execute } from "../helpers/flow.js";
 import { sqliteFilePerTest } from "../infrastructure/sqlite/fixtures/sqlite.workflow.js";
 import {
@@ -297,7 +298,7 @@ for (const [store, application] of [
       const paused = await execute(app, OwnTreeStart, { seat: "X" }, owned);
       expect(paused.status).toBe(ExecutionStatus.Paused);
 
-      const { status } = await askedByY(app, () => app.eraseData({ ownerId: "ann" }));
+      const { status } = await askedByY(app, () => erasedOn(app, { ownerId: "ann" }));
 
       expect(status).toBe(ExecutionStatus.Finished);
       expect(ownTreeSeen.steps.filter((step) => step.startsWith("released"))).toEqual([
