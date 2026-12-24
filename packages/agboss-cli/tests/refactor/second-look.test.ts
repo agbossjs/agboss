@@ -146,5 +146,61 @@ describe("#1625 second-look fixes", () => {
     expect(() =>
       renameInCassettes(new VirtualWorkspace(cassetteRoot), "old-tool", "new-tool"),
     ).toThrow(/link\.cassette\.json/u);
+
+    const unrelatedRoot = freshRoot("unrelated-symlink");
+    mkdirSync(join(unrelatedRoot, ".venv/bin"), { recursive: true });
+    mkdirSync(join(unrelatedRoot, "tests"), { recursive: true });
+    writeFiles(unrelatedRoot, {
+      "target.txt": "x",
+      "tests/ok.cassette.json": JSON.stringify({ version: 2, interactions: [] }),
+    });
+    symlinkSync(join(unrelatedRoot, "target.txt"), join(unrelatedRoot, ".venv/bin/python"));
+    symlinkSync(join(unrelatedRoot, "target.txt"), join(unrelatedRoot, "tests/other-link.txt"));
+    expect(() =>
+      renameInCassettes(new VirtualWorkspace(unrelatedRoot), "old-tool", "new-tool"),
+    ).not.toThrow();
   });
+
+  it("third-look P2-1: remove --workflow allows app file, workflow helpers, and eval suites, and refuses aliased outside callers", async () => {
+    const allowedDesk = await makeDesk("remove-wf-allowed");
+    writeFiles(allowedDesk, {
+      "src/agents/billing/billing.helper.ts": [
+        'import { RefundTool } from "../../tools/refund.tool.js";',
+        "export const helperRef = RefundTool;",
+        "",
+      ].join("\n"),
+      "src/workflows/desk/desk.workflow.ts":
+        readFileSync(join(allowedDesk, "src/workflows/desk/desk.workflow.ts"), "utf8").replace(
+          "import { BillingAgent }",
+          'import { helperRef } from "../../agents/billing/billing.helper.js";\nimport { BillingAgent }',
+        ) + "\nexport const deskHelper = helperRef;\n",
+      "eval-suites/desk-check.eval-suite.ts": [
+        'import { RefundTool } from "../src/tools/refund.tool.js";',
+        "export const suiteRef = RefundTool;",
+        "",
+      ].join("\n"),
+    });
+    const allowed = await agboss(
+      ["remove", "refund-tool", "--workflow", "desk-workflow", "--dry-run", "--json"],
+      allowedDesk,
+    );
+    expect(allowed.stdout).not.toContain("also used outside workflow desk-workflow");
+
+    const aliasedDesk = await makeDesk("remove-wf-aliased-outside");
+    writeFiles(aliasedDesk, {
+      "src/other/other-alias.agent.ts": [
+        'import { Agent } from "@agboss/core";',
+        'import { RefundTool as CustomRefund } from "../tools/refund.tool.js";',
+        '@Agent({ name: "other-alias-agent", description: "other", prompt: "other", model: "m", maxTokens: 100, tools: [CustomRefund] })',
+        "export class OtherAliasAgent {}",
+        "",
+      ].join("\n"),
+    });
+    const refused = await agboss(
+      ["remove", "refund-tool", "--workflow", "desk-workflow", "--yes", "--json"],
+      aliasedDesk,
+    );
+    expect(refused.code).toBe(3);
+    expect(JSON.parse(refused.stdout).error?.message).toContain("src/other/other-alias.agent.ts");
+  }, 180_000);
 });

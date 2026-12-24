@@ -1,5 +1,4 @@
 import ts from "typescript";
-import type { SourceProject } from "../analysis/source-project.js";
 import {
   flagOption,
   textOption,
@@ -7,7 +6,7 @@ import {
   type CommandOutcome,
 } from "../cli/context.js";
 import { singleTarget, type ComponentTarget } from "../targets/component-targets.js";
-import { targetsInWorkflow } from "../targets/workflow-scope.js";
+import { workflowScopeOf } from "../targets/workflow-scope.js";
 import { argumentsOf, dryRunOf } from "./confirm.js";
 import { applyEdits } from "./edits.js";
 import { moveCandidates } from "./moves.js";
@@ -15,7 +14,12 @@ import { stemOf, suffixOf } from "./names.js";
 import { isSource, refactorProjectOf, type RefactorProject } from "./project-files.js";
 import { signedIntentIdsOf, staleApprovalsOf } from "./rename-data.js";
 import { CliError } from "../cli/errors.js";
-import { findAliasedImports, findTargetReferences, type SymbolReference } from "./symbol-refs.js";
+import {
+  findAliasedImports,
+  findTargetReferences,
+  referencesOtherFiles,
+  type SymbolReference,
+} from "./symbol-refs.js";
 import { applyWorkspace } from "./transaction.js";
 import { unwireEdits, withoutUnusedImport } from "./unwire.js";
 import { verifyVirtualProject } from "./verify-virtual.js";
@@ -29,44 +33,11 @@ import { VirtualWorkspace } from "./virtual-workspace.js";
 
 const REVIEW = "agboss eval review --list --json";
 
-/** Resolved component files that `path` references by symbol (never bare className). */
-function referencedComponentFiles(
-  project: SourceProject,
-  path: string,
-  otherFiles: ReadonlySet<string>,
-): boolean {
-  const source = project.sourceFile(path);
-  if (source === undefined) return false;
-  let shared = false;
-  const scan = (node: ts.Node): void => {
-    if (shared || ts.isImportDeclaration(node) || ts.isImportSpecifier(node)) return;
-    const symbol = ts.isIdentifier(node) ? project.checker.getSymbolAtLocation(node) : undefined;
-    const resolved =
-      symbol !== undefined && symbol.flags & ts.SymbolFlags.Alias
-        ? project.checker.getAliasedSymbol(symbol)
-        : symbol;
-    if (
-      resolved?.declarations?.some((decl) => {
-        const declPath = project.pathOf(decl.getSourceFile());
-        return declPath !== undefined && otherFiles.has(declPath);
-      })
-    ) {
-      shared = true;
-      return;
-    }
-    ts.forEachChild(node, scan);
-  };
-  ts.forEachChild(source, scan);
-  return shared;
-}
-
-/** Whether a test file references no other component besides `target` (checked by resolved symbol, not bare name). */
 function isDedicatedTest(found: RefactorProject, path: string, target: ComponentTarget): boolean {
-  const otherFiles = new Set(
+  const other = new Set(
     found.targets.filter((one) => one.file !== target.file).map((one) => one.file),
   );
-  if (otherFiles.size === 0) return true;
-  return !referencedComponentFiles(found.project, path, otherFiles);
+  return other.size === 0 || !referencesOtherFiles(found.project, path, other);
 }
 
 /** The files that go with the component: its source, its prompt and dedicated tests that reference its symbol. */
@@ -144,18 +115,25 @@ function suitesReferencing(
   );
 }
 
-/** With `--workflow`, refuse if any non-test file outside that workflow also uses `target`. */
+/** With `--workflow`, refuse if any non-test, non-suite, non-application file outside the workflow uses `target`. */
 function refuseSharedOutsideWorkflow(
+  found: RefactorProject,
   target: ComponentTarget,
   only: string | undefined,
-  scoped: readonly ComponentTarget[],
-  refFiles: ReadonlySet<string>,
+  workflowFiles: ReadonlySet<string>,
+  allRefFiles: ReadonlySet<string>,
 ): void {
   if (only === undefined) return;
-  const workflowFiles = new Set(scoped.map((one) => one.file));
-  const outside = [...refFiles]
-    .filter((f) => f !== target.file && !workflowFiles.has(f) && !/\.test\.[cm]?tsx?$/u.test(f))
-    .sort();
+  const appFiles = new Set(
+    found.targets.filter((one) => one.decorator === "Application").map((one) => one.file),
+  );
+  const allowed = (f: string): boolean =>
+    f === target.file ||
+    workflowFiles.has(f) ||
+    appFiles.has(f) ||
+    f.startsWith("eval-suites/") ||
+    /\.(?:test|eval-suite)\.[cm]?tsx?$/u.test(f);
+  const outside = [...allRefFiles].filter((f) => !allowed(f)).sort();
   if (outside.length === 0) return;
   throw new CliError(
     "language",
@@ -172,14 +150,6 @@ function removeOutcomeOf(
   stale: readonly string[],
   checkByHand: readonly string[],
 ): CommandOutcome {
-  const warnings = [
-    ...(stale.length === 0
-      ? []
-      : [`${String(stale.length)} signed approvals name what changed: ${REVIEW}`]),
-    ...(checkByHand.length === 0
-      ? []
-      : [`check by hand (aliased or default imports): ${checkByHand.join(", ")}`]),
-  ];
   return {
     result: {
       dryRun,
@@ -188,7 +158,14 @@ function removeOutcomeOf(
       ...(checkByHand.length === 0 ? {} : { checkByHand }),
       ...(stale.length === 0 ? {} : { nextCommand: REVIEW }),
     },
-    warnings,
+    warnings: [
+      ...(stale.length === 0
+        ? []
+        : [`${String(stale.length)} signed approvals name what changed: ${REVIEW}`]),
+      ...(checkByHand.length === 0
+        ? []
+        : [`check by hand (aliased or default imports): ${checkByHand.join(", ")}`]),
+    ],
     modified: changes.modified,
   };
 }
@@ -198,17 +175,22 @@ export const handle: CommandHandler = async (context) => {
   const [typed = ""] = argumentsOf(context, "remove", 1);
   const only = textOption(context.values, "workflow");
   const found = refactorProjectOf(context);
-  const scoped =
+  const scope =
     only === undefined
-      ? found.targets
-      : targetsInWorkflow(found.project, found.targets, only, "refactor.not-found");
-  const target = singleTarget(scoped, typed, "refactor.not-found");
+      ? { targets: found.targets, files: new Set<string>() }
+      : workflowScopeOf(found.project, found.targets, only, "refactor.not-found");
+  const target = singleTarget(scope.targets, typed, "refactor.not-found");
   const workspace = new VirtualWorkspace(found.root);
   const refs = findTargetReferences(found.project, workspace, target);
   const refFiles = new Set(refs.map((ref) => ref.file));
-  refuseSharedOutsideWorkflow(target, only, scoped, refFiles);
   const checkByHand = findAliasedImports(found.project, target);
-  // Capture matching eval suites before unwire edits their decorator arrays.
+  refuseSharedOutsideWorkflow(
+    found,
+    target,
+    only,
+    scope.files,
+    new Set([...refFiles, ...checkByHand]),
+  );
   const suites = suitesReferencing(found, workspace, target, refFiles);
   const own = flagOption(context.values, "keep-files")
     ? new Set<string>()
@@ -217,7 +199,6 @@ export const handle: CommandHandler = async (context) => {
   for (const path of own) workspace.delete(path);
   const changes = workspace.changes();
   await verifyVirtualProject(workspace, context.io);
-  // Validate ledger and intent changes before applying any disk writes.
   const stale = staleApprovalsOf(workspace, suites, signedIntentIdsOf(workspace, target.name));
   if (!dryRun) applyWorkspace(workspace);
   context.say(

@@ -33,12 +33,18 @@ function referencedFilesOf(project: SourceProject, path: string): ReadonlySet<st
   return found;
 }
 
-export function targetsInWorkflow(
+export interface WorkflowScope {
+  readonly targets: readonly ComponentTarget[];
+  readonly files: ReadonlySet<string>;
+}
+
+/** Targets and all non-other-workflow files (including plain helpers) reachable from `workflowName`. */
+export function workflowScopeOf(
   project: SourceProject,
   all: readonly ComponentTarget[],
   workflowName: string,
   code: string,
-): readonly ComponentTarget[] {
+): WorkflowScope {
   const workflows = all.filter((one) => one.decorator === "Workflow");
   const workflow = workflows.find(
     (one) => one.name === workflowName || one.className === workflowName,
@@ -66,5 +72,14 @@ export function targetsInWorkflow(
       queue.push(next);
     }
   }
-  return all.filter((one) => visited.has(one.file));
+  return { targets: all.filter((one) => visited.has(one.file)), files: visited };
+}
+
+export function targetsInWorkflow(
+  project: SourceProject,
+  all: readonly ComponentTarget[],
+  workflowName: string,
+  code: string,
+): readonly ComponentTarget[] {
+  return workflowScopeOf(project, all, workflowName, code).targets;
 }

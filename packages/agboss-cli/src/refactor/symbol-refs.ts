@@ -69,14 +69,29 @@ export function findTargetReferences(
   });
 }
 
+/** Whether `target`'s file exports `target.className` as its default export. */
+function isDefaultExported(project: SourceProject, target: ComponentTarget): boolean {
+  const modifiers = ts.getCombinedModifierFlags(target.declaration);
+  if (modifiers & ts.ModifierFlags.Default) return true;
+  const source = project.sourceFile(target.file);
+  if (source === undefined) return false;
+  return source.statements.some(
+    (stmt) =>
+      ts.isExportAssignment(stmt) &&
+      !stmt.isExportEquals &&
+      ts.isIdentifier(stmt.expression) &&
+      stmt.expression.text === target.className,
+  );
+}
+
 /** Whether an import clause brings `targetName` (or `default`) in under a different local name. */
-function importsAliased(clause: ts.ImportClause, targetName: string): boolean {
-  if (clause.name !== undefined) return true;
+function importsAliased(clause: ts.ImportClause, targetName: string, hasDefault: boolean): boolean {
+  if (clause.name !== undefined && hasDefault) return true;
   const bindings = clause.namedBindings;
   if (bindings === undefined || !ts.isNamedImports(bindings)) return false;
   return bindings.elements.some((element) => {
     const exported = element.propertyName?.text;
-    return exported === targetName || exported === "default";
+    return exported === targetName || (exported === "default" && hasDefault);
   });
 }
 
@@ -86,6 +101,7 @@ function importsTargetAliased(
   source: ts.SourceFile,
   statement: ts.Statement,
   target: ComponentTarget,
+  hasDefault: boolean,
 ): boolean {
   if (!ts.isImportDeclaration(statement) || statement.importClause === undefined) return false;
   if (!ts.isStringLiteral(statement.moduleSpecifier)) return false;
@@ -99,8 +115,43 @@ function importsTargetAliased(
   const resolved = resolvedModule.resolvedFileName.startsWith(`${project.root}/`)
     ? resolvedModule.resolvedFileName.slice(project.root.length + 1)
     : resolvedModule.resolvedFileName;
-  const resolvedPath = project.pathOf(project.sourceFile(resolved) ?? source);
-  return resolvedPath === target.file && importsAliased(statement.importClause, target.className);
+  const resolvedFile = project.sourceFile(resolved);
+  if (resolvedFile === undefined) return false;
+  return (
+    project.pathOf(resolvedFile) === target.file &&
+    importsAliased(statement.importClause, target.className, hasDefault)
+  );
+}
+
+/** Whether `path` references any symbol declared in `otherFiles` (never bare className). */
+export function referencesOtherFiles(
+  project: SourceProject,
+  path: string,
+  otherFiles: ReadonlySet<string>,
+): boolean {
+  const source = project.sourceFile(path);
+  if (source === undefined) return false;
+  let shared = false;
+  const scan = (node: ts.Node): void => {
+    if (shared || ts.isImportDeclaration(node) || ts.isImportSpecifier(node)) return;
+    const symbol = ts.isIdentifier(node) ? project.checker.getSymbolAtLocation(node) : undefined;
+    const resolved =
+      symbol !== undefined && symbol.flags & ts.SymbolFlags.Alias
+        ? project.checker.getAliasedSymbol(symbol)
+        : symbol;
+    if (
+      resolved?.declarations?.some((decl) => {
+        const declPath = project.pathOf(decl.getSourceFile());
+        return declPath !== undefined && otherFiles.has(declPath);
+      })
+    ) {
+      shared = true;
+      return;
+    }
+    ts.forEachChild(node, scan);
+  };
+  ts.forEachChild(source, scan);
+  return shared;
 }
 
 /** Files importing `target`'s module with a default or aliased binding (missed by `findRenameLocations`). */
@@ -108,12 +159,13 @@ export function findAliasedImports(
   project: SourceProject,
   target: ComponentTarget,
 ): readonly string[] {
+  const hasDefault = isDefaultExported(project, target);
   const found = project.files.filter((path) => {
     if (path === target.file) return false;
     const source = project.sourceFile(path);
     return (
       source?.statements.some((statement) =>
-        importsTargetAliased(project, source, statement, target),
+        importsTargetAliased(project, source, statement, target, hasDefault),
       ) ?? false
     );
   });

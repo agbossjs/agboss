@@ -55,11 +55,35 @@ export function safeWalk(
   });
 }
 
-const CASSETTE_SKIPPED = new Set(["node_modules", ".git", "dist", ".agboss", "coverage"]);
+const CASSETTE_DIRS = ["src", "tests", "eval-suites", "eval", "cassettes"] as const;
+const CASSETTE_SUFFIX = ".cassette.json";
 
-/** Every `.cassette.json` under `root` (project-relative POSIX); refuses symlinked cassettes and directories. */
+function walkCassettes(root: string, relDir: string, found: string[]): void {
+  const absDir = join(root, relDir);
+  refuseSymlink(root, absDir);
+  if (!existsSync(absDir)) return;
+  for (const name of readdirSync(absDir)) {
+    if (name === "node_modules") continue;
+    const rel = posix.join(relDir, name);
+    const stat = lstatSync(join(root, rel));
+    if (stat.isSymbolicLink()) {
+      if (name.endsWith(CASSETTE_SUFFIX)) refuseLink(rel);
+      continue;
+    }
+    if (stat.isDirectory()) walkCassettes(root, rel, found);
+    else if (name.endsWith(CASSETTE_SUFFIX)) found.push(rel);
+  }
+}
+
+/** Every `.cassette.json` at root or under cassette folders; refuses symlinked cassettes, ignores unrelated symlinks. */
 export function safeCassetteFiles(root: string): readonly string[] {
-  return safeWalk(root, ".", CASSETTE_SKIPPED)
-    .filter((path) => path.endsWith(".cassette.json"))
-    .sort();
+  if (!existsSync(root)) return [];
+  const found: string[] = [];
+  for (const name of readdirSync(root)) {
+    if (!name.endsWith(CASSETTE_SUFFIX)) continue;
+    if (lstatSync(join(root, name)).isSymbolicLink()) refuseLink(name);
+    else found.push(name);
+  }
+  for (const dir of CASSETTE_DIRS) walkCassettes(root, dir, found);
+  return found.sort();
 }
