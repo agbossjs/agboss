@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { PiiKind, type PiiRule } from "../../src/index.js";
 import { ToolMessage } from "../../src/langchain-adapter/messages.js";
+import { SPACE } from "../../src/pii/detectors/boundary.js";
 import { FORMAT_DETECTORS } from "../../src/pii/detectors/formats.js";
 import { maskForModel } from "../../src/pii/model-boundary.js";
 import { observabilityMaskOf } from "../../src/pii/observability-mask.js";
@@ -157,6 +158,56 @@ it("a password after its name said twice is found", () => {
   const mask = maskOf(PiiKind.Password);
   expect(mask.text("password : password : hunter2 ok")).toBe("password : password : <password> ok");
   expect(mask.text("pwd=password")).toBe("pwd=<password>");
+});
+
+describe("coordinates on two lines, or with another gap written as an escape", () => {
+  const [latitude, longitude] = ["-32.085300", "-134.781768"];
+  const GAPS = [
+    "\n",
+    "\r\n",
+    "\t \t",
+    "\\n",
+    "\\\\r\\\\n",
+    " \\t",
+    "\\u000a",
+    "\\\\u0020",
+    "\\u0009",
+    "\\x09",
+    "\\u00a0",
+  ];
+
+  it("are found whole, in a text and in the stream", async () => {
+    const mask = maskOf(PiiKind.GeoCoordinates);
+    const more = " And one more plain sentence.".repeat(8);
+    for (const gap of GAPS) {
+      const text = `At ${latitude},${gap}${longitude} now.${more}`;
+      expect(mask.text(text)).toBe(`At <geo-coordinates> now.${more}`);
+      for (const size of [1, 7]) expect(await streamed(mask, text, size)).toBe(mask.text(text));
+    }
+  });
+
+  it("are refused by a block rule in JSON, once and twice encoded", async () => {
+    const set = setOf(PiiKind.GeoCoordinates.block());
+    const once = JSON.stringify({ at: `${latitude},\n${longitude}` });
+    for (const content of [once, JSON.stringify({ result: once })]) {
+      const message = new ToolMessage({ tool_call_id: "1", content });
+      expect((await maskForModel(set, [message], {})).blocked).toHaveLength(1);
+    }
+  });
+
+  it("are no coordinates past the poles or the date line", () => {
+    const mask = maskOf(PiiKind.GeoCoordinates);
+    for (const pair of ["91.085300", "32.085300"].map((north) => `${north},\\n181.781768`))
+      expect(mask.text(`At ${pair} now`)).toBe(`At ${pair} now`);
+    expect(mask.text("At 91.085300,\\n34.781768 now")).toBe("At 91.085300,\\n34.781768 now");
+  });
+
+  it("no other check reads a value with an escape inside: its pattern takes none", () => {
+    const checked = FORMAT_DETECTORS.filter(
+      ({ isValid, pattern }) => isValid !== undefined && pattern.source.includes(SPACE),
+    );
+    expect(checked.map(({ kind }) => kind)).toEqual([PiiKind.GeoCoordinates]);
+  });
 });
 
 describe("a tool's result written as JSON, at the model boundary", () => {

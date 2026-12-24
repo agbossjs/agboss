@@ -46,7 +46,10 @@ const SECRETS: readonly ((next: Next) => readonly [string, readonly string[]])[]
     ["168.100", "85a3"],
   ],
   () => ["00:1A:2B:3C:4D:5E", ["2B:3C"]],
-  (next) => [`32.085300,${" ".repeat([0, 1, 150][next(3)] ?? 0)}34.781768`, ["34.781768"]],
+  (next) => [
+    `32.085300,${oneOf(next, ["", " ", " ".repeat(150), "\n", "\r\n\t"])}34.781768`,
+    ["34.781768"],
+  ],
   (next) => [oneOf(next, ["+1 (415) 555-2671", "+972 54 123 4567"]), ["555-2671", "123 4567"]],
   (next) => {
     const secret = letters(next, 48);
