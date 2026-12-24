@@ -37,7 +37,7 @@ import {
 
 const test = testWith(CancelFenceApplication);
 const roles = testWith(CancelFenceApplication, {
-  instances: [{ role: ExecutionRole.Api }, { role: ExecutionRole.Ingress }],
+  instances: [{ role: ExecutionRole.All }, { role: ExecutionRole.Ingress }],
 });
 const THREAD = "t-parked";
 
@@ -124,17 +124,17 @@ describe("a parked tree whose cancel or stop only left its request", () => {
   roles(
     "app.cancel on an Ingress, which ends no tree itself: the sweep of an instance that does ends it, its undo run once",
     async ({ apps, clock }) => {
-      const [api, ingress] = apps;
-      if (api === undefined || ingress === undefined) throw new Error("the test runs two instances");
-      await api.ready();
+      const [worker, ingress] = apps;
+      if (worker === undefined || ingress === undefined) throw new Error("the test runs two instances");
+      await worker.ready();
       await ingress.ready();
-      await parkedTree(api);
+      await parkedTree(worker);
 
       expect(await ingress.cancel(THREAD)).toEqual({ cancelled: true });
-      expect(await statusOf(api)).toBe("paused");
+      expect(await statusOf(worker)).toBe("paused");
       await swept(clock);
 
-      expect(await statusOf(api)).toBe("cancelled");
+      expect(await statusOf(worker)).toBe("cancelled");
       expect(seen.released).toEqual(["reservation-order-1"]);
       expect(seen.charged).toEqual([]);
     },
