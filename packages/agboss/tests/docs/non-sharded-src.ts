@@ -981,6 +981,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ],
   ),
   ...reviewed(
+    "the page query of `app.pendingOutboundCallsOf` (#825): a type declaration, no runtime code; the stores that read it are in the outbound-call shards",
+    ["src/app/outbound-calls-query.ts"],
+  ),
+  ...reviewed(
     "the arguments of the lease store's `requestCancel` (#1552): type declarations, no runtime code; the stores that read them are in the cancel shards",
     ["src/infrastructure/cancel-request.ts"],
   ),

@@ -1,3 +1,4 @@
+import type { ExecutionObserverManager } from "../core/observer-manager.js";
 import type { Expiry } from "./expiry.js";
 import type { PausedExecutionRepository } from "./paused-execution.repository.js";
 import type { PauseAnswerLog } from "./pause-answer-log.js";
