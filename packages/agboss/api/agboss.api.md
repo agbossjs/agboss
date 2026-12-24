@@ -1258,6 +1258,7 @@ export interface BuildStamp {
 export interface BuildStore {
     readonly activateBuild: (application: string, buildId: string) => Promise<BuildRef | undefined>;
     readonly buildSequenceOf: (application: string, buildId: string) => Promise<number | undefined>;
+    readonly ensureSnapshot: (snapshot: SnapshotRegistration) => Promise<void>;
     // (undocumented)
     readonly executionBuild: (tenantId: string, rootExecutionId: string) => Promise<ExecutionBuild | undefined>;
     // (undocumented)
@@ -10589,6 +10590,9 @@ interface SkipHandling<TInstance, THead extends PathHead> {
 
 // @public
 type SkipOf<TInstance, THead extends PathHead> = THead extends SideHead ? SkipHandling<TInstance, THead> : unknown;
+
+// @public
+export type SnapshotRegistration = Pick<BuildRegistration, "application" | "snapshotHash" | "snapshotFormatVersion" | "payload">;
 
 // @public
 export interface SoftLimitOptions {
