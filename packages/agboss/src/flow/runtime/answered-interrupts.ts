@@ -2,7 +2,7 @@ import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
 import { runTenantIdOf } from "../../infrastructure/checkpoint-threads.js";
 import { parsedStoredJson } from "../../infrastructure/stored-step.js";
 import type { PausedExecutionRepository } from "../../infrastructure/paused-execution.repository.js";
-import { finishedTaskIdsOf } from "../../run/paused.js";
+import { finishedTaskIdsOf, runConfig } from "../../run/paused.js";
 import type { ExecutionGraph } from "./build.js";
 import {
   asRootRun,
@@ -86,15 +86,28 @@ export async function hasCutShort(
   graph: ExecutionGraph,
   config: RunnableConfig,
   interrupts: readonly OpenInterrupt[],
+  isRemoteRead = false,
 ): Promise<boolean> {
   for (const { value } of interrupts) {
     const child = await childOf(graph, config, value);
     if (child === undefined) continue;
     if (!(await isWaitingAt(child.graph, config, child.interrupts))) return true;
-    if (waitingForOf(value)?.remote === true) continue;
-    if (await hasCutShort(child.graph, config, child.interrupts)) return true;
+    if (waitingForOf(value)?.remote === true && !isRemoteRead) continue;
+    if (await hasCutShort(child.graph, config, child.interrupts, isRemoteRead)) return true;
   }
   return false;
+}
+
+/**
+ * The same of a whole tree at rest, from its root's own checkpoint: children on other instances are looked into too, for no worker
+ * moves in a tree that an operator paused.
+ */
+export async function hasTreeCutShort(
+  graph: ExecutionGraph,
+  run: { readonly runId: string; readonly tenantId: string },
+): Promise<boolean> {
+  const config = runConfig(run.runId, run.tenantId);
+  return hasCutShort(graph, config, await openInterruptsOf(graph, config, run.runId), true);
 }
 
 /** Whether `given`, an answer's pause id, names the pause an interrupt carries: its id, or another of its chain. */
