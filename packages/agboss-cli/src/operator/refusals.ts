@@ -61,7 +61,7 @@ const SETTLE_REFUSALS: ReadonlyMap<string, Refusal> = new Map<string, Refusal>([
   [
     "outbound-call.not-pending",
     conflict("outbound-call.not-pending", {
-      hint: "if you sent this before, the settlement may be your own: agboss executions audit <executionId> shows who settled the call, when and as what, agboss executions outbound <executionId> how it ended",
+      hint: "if you sent this before, the settlement may be your own: agboss executions audit <executionId> shows when the call was settled and as what, agboss executions outbound <executionId> how it ended",
     }),
   ],
   ["outbound-call.in-flight", conflict("outbound-call.in-flight")],

@@ -103,7 +103,7 @@ describe("the refusals of an outbound call's settlement (#1843)", () => {
   it("a call that has ended may have been ended by the same operator: the hint says where that is seen", () => {
     expect(operatorErrorOf(made(OutboundCallError.NotPending), "settle")).toMatchObject({
       advice: {
-        hint: "if you sent this before, the settlement may be your own: agboss executions audit <executionId> shows who settled the call, when and as what, agboss executions outbound <executionId> how it ended",
+        hint: "if you sent this before, the settlement may be your own: agboss executions audit <executionId> shows when the call was settled and as what, agboss executions outbound <executionId> how it ended",
       },
     });
   });
