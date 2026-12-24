@@ -1,5 +1,6 @@
 import type { OutboundCallRecord } from "../infrastructure/outbound-call-record.js";
 import { shownCallOf } from "../infrastructure/fenced-effect-key.js";
+import { ownValuesHidden } from "../pii/known-records.js";
 import { storedFieldMask } from "../pii/final-output-mask.js";
 import { NO_OBSERVABILITY_MASK } from "../pii/observability-mask.js";
 import { parsedJson } from "../pii/parsed-json.js";
@@ -100,8 +101,12 @@ function hiddenBy(callers: readonly TreeDeps[], call: OutboundCallRecord): Outbo
   // an A2A call: by those whose contracts name its agent; by all when none does, which hides its message whole
   const known = callers.filter((deps) => knowsAgent(deps, call));
   const by = isA2ACall(call) && known.length > 0 ? known : callers;
+  const held = [call.request, call.result];
   const hide = (side: CallSide, text: string): string =>
-    by.reduce((shown, deps) => hiddenText(deps, call, side, shown), text);
+    by.reduce((shown, deps) => {
+      const hideOwn = ownValuesHidden(deps, held);
+      return String(hideOwn(hiddenText(deps, call, side, shown)));
+    }, text);
   return {
     ...call,
     request: hide("input", call.request),

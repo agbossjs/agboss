@@ -3,8 +3,23 @@ import { withChildPauses } from "../flow/runtime/child-records.js";
 import { keptCallOf } from "./outbound-call-masks.js";
 import type { ExecutionHistoryKeeper } from "./app-deps-parts.js";
 import { maskedTreeRecordOf, treeMasksFor } from "./record-masks.js";
+import { quotedValuesHidden } from "../pii/known-records.js";
+import type { OutboundCallRecord } from "../infrastructure/outbound-call-record.js";
 import type { AppDeps } from "./app-deps.js";
 import type { ExecutionHistoryRecord } from "../infrastructure/execution-history.repository.js";
+
+/** A call with the `sensitive` values the record's execution holds hidden in its texts. */
+function quoting(record: ExecutionHistoryRecord): (call: OutboundCallRecord) => OutboundCallRecord {
+  const hide = quotedValuesHidden(record);
+  return (call) => ({
+    ...call,
+    request: String(hide(call.request)),
+    ...(call.result === undefined ? {} : { result: String(hide(call.result)) }),
+    ...(call.failure && {
+      failure: { ...call.failure, message: String(hide(call.failure.message)) },
+    }),
+  });
+}
 
 /**
  * The tree's calls that left the system; none — marked on the record and said in the log — when no key opens one of them (#1763): the execution
@@ -13,15 +28,16 @@ import type { ExecutionHistoryRecord } from "../infrastructure/execution-history
 async function openedCallsOf(
   root: AppDeps,
   keeper: ExecutionHistoryKeeper,
-  { tenantId, executionId }: ExecutionHistoryRecord,
+  record: ExecutionHistoryRecord,
 ): Promise<Pick<ExecutionHistoryRecord, "outboundCalls" | "outboundCallsUnreadable">> {
+  const { tenantId, executionId } = record;
   const calls = await keeper.outboundCalls?.findAllByTenantIdAndRootExecutionId(
     tenantId,
     executionId,
   );
   if (calls === undefined) return {};
   if (!calls.some((call) => call.unreadable))
-    return { outboundCalls: calls.map(keptCallOf([root])) };
+    return { outboundCalls: calls.map(keptCallOf([root])).map(quoting(record)) };
   const text = `the history of execution ${executionId} is kept without its outbound calls: the application's PII secret does not open them`;
   root.log.warn("execution-history.failed", text, { executionId, tenantId });
   return { outboundCallsUnreadable: true };

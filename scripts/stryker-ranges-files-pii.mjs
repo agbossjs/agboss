@@ -23,12 +23,12 @@ export function piiShard() {
       // #1301: what a sensitive field of a stored output or start line shows — a token or a mask, never the value;
       // #1689: what an observer sees of a value — a heavy DTO field as its summary, a file never as its bytes
       "src/pii/{final-output-mask,observed-value}.ts",
-      "src/app/history-finish.ts",
+      "src/app/{history-finish,history-flow-part}.ts",
       // #1401: a checkpoint sealed at rest under the piiSecret, and its infrastructure (the rule `pii-secret-rule.ts` is reviewed as not sharded)
       "src/{app/sealed-checkpointer,application/sealed-infrastructure}.ts",
       // #1763: an outbound call's request, result and error text sealed at rest, and what a record and an operator's read show of them
       "src/app/{sealed-outbound-calls,outbound-call-envelope,outbound-call-masks}.ts",
-      "src/pii/{sensitive-names,a2a-call-mask}.ts",
+      "src/pii/{sensitive-names,spoken-names,text-reading,known-values,known-records,a2a-call-mask}.ts",
     ],
   };
 }

@@ -317,7 +317,7 @@ describe("#1689 AC5: the tenant a digest at an observer's call is bound to", () 
   it("a child's own records are summarised under the tenant of the step that records them, none outside one", async () => {
     const pii = { summaryKey: key, fieldKey: "field-key", previousFieldKey: undefined };
     const dtos = new Map<string, new () => object>([["Sheet", Sheet]]);
-    const child = { stored: { pii }, records: { graph: { dtos } } } as never;
+    const child = { stored: { pii }, records: { graph: { nodes: new Map(), dtos } } } as never;
     const own = {
       actionCalls: [
         {

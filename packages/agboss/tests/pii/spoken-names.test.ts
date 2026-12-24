@@ -1,4 +1,5 @@
 /** #1763 — a field's name in a text: whole words in every spelling, never a part of another word. */
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { namedIn, nameKeyOf } from "../../src/pii/spoken-names.js";
 
@@ -41,7 +42,7 @@ describe("#1763: a name in a text", () => {
     ["name", "rename it, the filename, names, nameless, name_of"],
     ["text", "the context and textual"],
     ["cardNumber", "a card, its number"],
-    ["cardNumber", "cardNumbers and discardNumber"],
+    ["cardNumber", "cardNumbers and discardNumber: 4"],
     ["pin", "spin the pint, a pin_code"],
   ])("%s is no part of another word: %s", (name, text) => {
     expect(namedIn([name])(text)).toBe(false);
@@ -74,9 +75,74 @@ describe("#1763: a name in a text", () => {
   it.each([
     ["番号", "私の番号は4111"],
     ["บัตร", "เลขบัตร4111"],
+    ["카드번호", "카드번호는 4111"],
   ])("%s, of a script without spaces, is found inside a text", (name, text) => {
     expect(namedIn([name])(text)).toBe(true);
   });
+
+  it.each([
+    ["номерКарты", "номер карты: 4111"],
+    ["телефон", "телефона: 4111"],
+    ["puhelin", "puhelimen 1, puhelinta = 4111"],
+    ["cardNumber", "cardNumbers=4111,4222"],
+  ])("%s with an ending, a sign and a value after it is found: %s", (name, text) => {
+    expect(namedIn([name])(text)).toBe(true);
+  });
+
+  it.each([
+    ["name", "names: a, b"],
+    ["телефон", "у телефона нет"],
+  ])("%s with an ending and no sign, or a short one, is not: %s", (name, text) => {
+    expect(namedIn([name])(text)).toBe(false);
+  });
+
+  it.each([
+    "card.number",
+    "card/number",
+    "card'number",
+    "card\u{1f4b3}number",
+    "$card",
+    "_",
+    "a+b",
+  ])("%j, declared with a sign, is found as it is written", (name) => {
+    expect(namedIn([name])(`{"${name}":"4111`)).toBe(true);
+  });
+
+  it("any declared name is found as it is, and in every spelling of its words", () => {
+    // of two letters and more: `aBC` does not tell whether BC is one word
+    const word = fc.stringMatching(/^[a-zа-яα-ω]{2,8}$/u);
+    const capital = (one: string): string => one.slice(0, 1).toUpperCase() + one.slice(1);
+    fc.assert(
+      fc.property(fc.string({ minLength: 1, unit: "grapheme" }), (name) => {
+        expect(namedIn([name])(name)).toBe(true);
+      }),
+      { numRuns: 2_000 },
+    );
+    fc.assert(
+      fc.property(fc.array(word, { minLength: 1, maxLength: 4 }), (words) => {
+        const [first = "", ...rest] = words;
+        const all = [
+          first + rest.map(capital).join(""),
+          words.map(capital).join(""),
+          ...["", "_", "-", " "].flatMap((sign) => [
+            words.join(sign),
+            words.join(sign).toUpperCase(),
+          ]),
+        ];
+        const [camel = "", , , , snake = "", , kebab = "", , spaced = ""] = all;
+        for (const declared of [camel, snake, kebab, spaced])
+          for (const spelled of all) expect(namedIn([declared])(spelled)).toBe(true);
+      }),
+      { numRuns: 300 },
+    );
+  });
+
+  it.each(["%2522pin%2522", "\\042pin\\042", "=22pin=22", "7pin"])(
+    "a digit before it is no part of its word: %s",
+    (text) => {
+      expect(namedIn(["pin"])(text)).toBe(true);
+    },
+  );
 
   it("a name of signs only is found as it is, and nothing else is", () => {
     const isNamed = namedIn(["$_"]);

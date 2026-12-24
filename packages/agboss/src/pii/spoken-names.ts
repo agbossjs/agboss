@@ -22,27 +22,37 @@ export function nameKeyOf(name: string): string {
   return words.length === 0 ? normal(name) : words.join("").toLowerCase();
 }
 
-/** Scripts written without spaces: a word has no boundary to look for, so such a name is found inside a text. */
+/** Scripts written without spaces, or with endings joined to a word: such a name is found inside a text. */
 const UNSPACED =
-  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
 
 /** What stands between the words of one name. */
 const BETWEEN = String.raw`[\s_\p{Pd}]*`;
 
-/** Before a name: no letter or digit, nor one with an underscore after it. After it: no letter; a value may follow at once. */
-const BEFORE = String.raw`(?<![\p{L}\p{M}\p{N}]_{0,3})`;
+/** Before a name: no letter, nor one with an underscore after it. After it: no letter; a value may follow at once. */
+const BEFORE = String.raw`(?<![\p{L}\p{M}]_{0,3})`;
 const AFTER = String.raw`(?!_{0,3}[\p{L}\p{M}])`;
+
+/** After a long name: an ending of its language too, when a sign and a value follow (`номера карты:`, `cardNumbers=`). */
+const ENDED = String.raw`(?:${AFTER}|\p{L}{1,4}["'\s]{0,3}[:=])`;
+
+/** From this many letters on a name of one word is a long one; a name of several words always is. */
+const LONG = 6;
 
 /** What a text holds in place of a character and ends in a letter or a digit, so that a name after it would not begin a word. */
 const WRITTEN_SIGNS = /\\[abefnrtv0]|%[\da-f]{2}|\[[\d;]*m/giu;
 
-const quoted = (text: string): string => text.replace(/[$()*+./?[\\\]^{|}-]/gu, String.raw`\$&`);
+const quoted = (text: string): string => text.replace(/[$()*+./?[\\\]^{|}]/gu, String.raw`\$&`);
 
 function patternOf(name: string): string {
   const words = wordsOf(name);
   if (words.length === 0) return quoted(normal(name));
-  const spelled = words.join(BETWEEN);
-  return UNSPACED.test(name) ? spelled : `${BEFORE}${spelled}${AFTER}`;
+  // as it is declared too: a sign in it may be none that stands between words
+  const written = quoted(normal(name));
+  const spelled = `(?:${words.join(BETWEEN)}|${written})`;
+  if (UNSPACED.test(name)) return spelled;
+  const isLong = words.length > 1 || (written.match(/\p{L}/gu) ?? []).length >= LONG;
+  return `${BEFORE}${spelled}${isLong ? ENDED : AFTER}`;
 }
 
 /** Whether a text names one of `names`, as whole words in any spelling, with or without a sign before the value. */

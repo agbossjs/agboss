@@ -20,7 +20,8 @@ import {
 } from "./child-records.js";
 import type { ExecutionStateType } from "./state.js";
 import type { CarriedRecords } from "./carried-records.js";
-import { maskedOwnOf, ownRecordsOf } from "./child-own.js";
+import { childValuesHidden, maskedOwnOf, ownRecordsOf } from "./child-own.js";
+import { quotedValuesHidden, rememberQuoted, shownErrorOf } from "../../pii/known-records.js";
 import { unrecordedSpendOf } from "./node-runner.js";
 
 /**
@@ -68,6 +69,10 @@ export function childRecordOf(
 ): EndedChildRecord {
   const { identity } = child;
   const isFinished = end.status === ChildExecutionStatus.Finished && state !== undefined;
+  const own = ownRecordsOf(state, end.carried);
+  const hideOwn = childValuesHidden(child, state, own);
+  // a child of this one may have thrown it: its values are not in this one's state
+  rememberQuoted(end.error, hideOwn);
   return {
     executionId: identity.executionId,
     parentExecutionId: identity.parentExecutionId,
@@ -89,9 +94,11 @@ export function childRecordOf(
           ),
         }
       : {}),
-    ...(end.error === undefined ? {} : { error: errorRecordOf(end.error) }),
+    ...(end.error === undefined
+      ? {}
+      : { error: shownErrorOf(errorRecordOf(end.error), quotedValuesHidden(end.error)) }),
     spend: CostReport.fromUsage(end.usage),
-    ...maskedOwnOf(child, ownRecordsOf(state, end.carried)),
+    ...maskedOwnOf(child, own, hideOwn),
   };
 }
 
