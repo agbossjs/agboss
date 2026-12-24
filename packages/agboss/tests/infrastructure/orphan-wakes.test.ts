@@ -197,7 +197,12 @@ describe("#1341c: the look wakes a parked root an unpause died on — found by t
   }
 
   it("#1152: one whose cancel or stop died is ended, never woken; the others of the page are offered to their wake", async () => {
-    const { look, woken, ended } = parkedLookOf(["run-1", "run-2", "run-3"], undefined, [], ["run-2"]);
+    const { look, woken, ended } = parkedLookOf(
+      ["run-1", "run-2", "run-3"],
+      undefined,
+      [],
+      ["run-2"],
+    );
 
     await look.lookParked(() => false);
 
