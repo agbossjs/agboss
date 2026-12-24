@@ -17,6 +17,7 @@ import {
 } from "../../../../src/models/index.js";
 import { PromptCaching } from "../../../../src/models/prompt-caching.js";
 import { Reasoning } from "../../../../src/models/reasoning.js";
+import { originalErrorOf } from "../../../../src/models/transport/failed-call.js";
 import { transportStreamCarrier } from "../../../../src/models/transport/transport-stream.js";
 import { VirtualClock } from "../../../../src/testing/clock.js";
 import type { Milliseconds } from "../../../../src/units/index.js";
@@ -352,7 +353,7 @@ describe("#1366: the caller's abort and the wait that ran out", () => {
     expect(released).toEqual([12]);
   });
 
-  it("an error that is no timeout is thrown as it is", async () => {
+  it("an error that is no timeout stays the original under the call's own error", async () => {
     const cut = new Error("cut");
     const { textStream } = iterated(["a", () => Promise.reject(cut)]);
     const { answer } = await held(
@@ -361,7 +362,8 @@ describe("#1366: the caller's abort and the wait that ran out", () => {
 
     const error = await settledError(answer.consume(() => Promise.resolve()));
 
-    expect(error).toBe(cut);
+    expect(originalErrorOf(error)).toBe(cut);
+    expect(error).toMatchObject({ message: "cut" });
   });
 
   it("a timeout of the SDK itself (a TimeoutError it throws) is the typed timeout", async () => {

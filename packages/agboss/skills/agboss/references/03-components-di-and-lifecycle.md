@@ -53,9 +53,9 @@ One class per file in a project, each in the folder of its kind.
 import { defineEnv, env, secret } from "@agboss/core";
 
 export const deskEnv = defineEnv({
-  crmUrl: env("CRM_URL", { default: "http://localhost:4000" }),
-  crmApiKey: secret.optional("CRM_API_KEY"), // a `Secret` (here `Secret | undefined`): prints as ***; only .reveal() gives the value
-  crmRetries: env.integer("CRM_RETRIES", { default: 2 }), // also env.boolean, env.optional, env.integer.optional
+ crmUrl: env("CRM_URL", { default: "http://localhost:4000" }),
+ crmApiKey: secret.optional("CRM_API_KEY"), // a `Secret` (here `Secret | undefined`): prints as ***; only .reveal() gives the value
+ crmRetries: env.integer("CRM_RETRIES", { default: 2 }), // also env.boolean, env.optional, env.integer.optional
 });
 ```
 
@@ -73,8 +73,8 @@ export default defineConfig({ env: configureEnv(deskEnv, { crmUrl: "http://crm.t
 import { Text } from "@agboss/core/dto";
 
 export class CustomerQueryDto {
-  @Text({ prompt: "the customer's email" })
-  email!: string;
+ @Text({ prompt: "the customer's email" })
+ email!: string;
 }
 ```
 
@@ -82,11 +82,11 @@ export class CustomerQueryDto {
 import { Bool, Text } from "@agboss/core/dto";
 
 export class CustomerDto {
-  @Text({ prompt: "the customer's plan" })
-  plan!: string;
+ @Text({ prompt: "the customer's plan" })
+ plan!: string;
 
-  @Bool({ prompt: "whether the customer has an open ticket" })
-  hasOpenTicket!: boolean;
+ @Bool({ prompt: "whether the customer has an open ticket" })
+ hasOpenTicket!: boolean;
 }
 ```
 
@@ -94,8 +94,8 @@ export class CustomerDto {
 import { Text } from "@agboss/core/dto";
 
 export class DeskAnswerDto {
-  @Text({ prompt: "the answer to send, citing [source]s" })
-  text!: string;
+ @Text({ prompt: "the answer to send, citing [source]s" })
+ text!: string;
 }
 ```
 
@@ -106,26 +106,26 @@ import { deskEnv } from "../config/desk.env.js";
 
 @Injectable({ deps: [deskEnv] })
 export class CrmClientService implements OnStart, OnDestroy {
-  constructor(private readonly settings: InferEnv<typeof deskEnv>) {}
+ constructor(private readonly settings: InferEnv<typeof deskEnv>) {}
 
-  async onStart(): Promise<void> {
-    await this.ping(); // a failure stops the start, naming this class and the hook
-  }
+ async onStart(): Promise<void> {
+ await this.ping(); // a failure stops the start, naming this class and the hook
+ }
 
-  onDestroy(): Promise<void> {
-    return Promise.resolve(); // close pools here: after every execution ended, dependants first
-  }
+ onDestroy(): Promise<void> {
+ return Promise.resolve(); // close pools here: after every execution ended, dependants first
+ }
 
-  ping(): Promise<boolean> {
-    return Promise.resolve(this.settings.crmUrl.length > 0);
-  }
+ ping(): Promise<boolean> {
+ return Promise.resolve(this.settings.crmUrl.length > 0);
+ }
 
-  lookUp(email: string, signal: AbortSignal): Promise<{ plan: string; hasOpenTicket: boolean }> {
-    const { crmUrl, crmApiKey } = this.settings; // typed by InferEnv<typeof deskEnv>
-    signal.throwIfAborted();
-    const isAuthorised: boolean = crmApiKey !== undefined && crmApiKey.reveal() !== "";
-    return Promise.resolve({ plan: `${crmUrl}/${email}`, hasOpenTicket: !isAuthorised });
-  }
+ lookUp(email: string, signal: AbortSignal): Promise<{ plan: string; hasOpenTicket: boolean }> {
+ const { crmUrl, crmApiKey } = this.settings; // typed by InferEnv<typeof deskEnv>
+ signal.throwIfAborted();
+ const isAuthorised: boolean = crmApiKey !== undefined && crmApiKey.reveal() !== "";
+ return Promise.resolve({ plan: `${crmUrl}/${email}`, hasOpenTicket: !isAuthorised });
+ }
 }
 ```
 
@@ -138,27 +138,27 @@ import { CustomerDto } from "../dto/customer.dto.js";
 import { CrmClientService } from "../services/crm-client.service.js";
 
 @Tool({
-  name: "customer-lookup-tool",
-  description: "Looks a customer up in the CRM by email",
-  effect: "read-only",
-  input: CustomerQueryDto,
-  output: CustomerDto,
-  timeout: seconds(5), // there is no timeoutMs
-  maxResultSize: kilobytes(16),
-  deps: [ExecutionContext, SpendRecorder, CrmClientService],
+ name: "customer-lookup-tool",
+ description: "Looks a customer up in the CRM by email",
+ effect: "read-only",
+ input: CustomerQueryDto,
+ output: CustomerDto,
+ timeout: seconds(5), // there is no timeoutMs
+ maxResultSize: kilobytes(16),
+ deps: [ExecutionContext, SpendRecorder, CrmClientService],
 })
 export class CustomerLookupTool {
-  constructor(
-    private readonly executionContext: ExecutionContext,
-    private readonly spendRecorder: SpendRecorder,
-    private readonly crmClientService: CrmClientService,
-  ) {}
+ constructor(
+ private readonly executionContext: ExecutionContext,
+ private readonly spendRecorder: SpendRecorder,
+ private readonly crmClientService: CrmClientService,
+ ) {}
 
-  async execute({ email }: CustomerQueryDto): Promise<CustomerDto> {
-    const customer = await this.crmClientService.lookUp(email, this.executionContext.signal);
-    this.spendRecorder.record({ service: "crm-api", cost: usd(0.001) }); // counted in the budgets
-    return customer;
-  }
+ async execute({ email }: CustomerQueryDto): Promise<CustomerDto> {
+ const customer = await this.crmClientService.lookUp(email, this.executionContext.signal);
+ this.spendRecorder.record({ service: "crm-api", cost: usd(0.001) }); // counted in the budgets
+ return customer;
+ }
 }
 ```
 
@@ -168,26 +168,26 @@ export class CustomerLookupTool {
 // required: `RagScope.Tenant` reads `options.scopeId`; `RagScope.Shared` is one corpus every tenant may
 // read and is told no scope, a declared choice (none → `[rag.scope-required]`)
 import {
-  Rag,
-  RagScope,
-  RagSource,
-  type RagRetrieval,
-  type RagRetrieveOptions,
+ Rag,
+ RagScope,
+ RagSource,
+ type RagRetrieval,
+ type RagRetrieveOptions,
 } from "@agboss/core/rag";
 
 const ARTICLES = new Map([["default", [{ text: "Refunds take 5 days.", source: "help/refunds.md" }]]]);
 
 @Rag({
-  name: "help-center-rag",
-  description: "Help-center articles",
-  scope: RagScope.Tenant,
-  topK: 3,
+ name: "help-center-rag",
+ description: "Help-center articles",
+ scope: RagScope.Tenant,
+ topK: 3,
 })
 export class HelpCenterRag extends RagSource {
-  protected override retrieve(query: string, options: RagRetrieveOptions): RagRetrieval {
-    const results = (ARTICLES.get(options.scopeId ?? "") ?? []).filter(() => query !== "");
-    return { results: results.slice(0, options.topK) };
-  }
+ protected override retrieve(query: string, options: RagRetrieveOptions): RagRetrieval {
+ const results = (ARTICLES.get(options.scopeId ?? "") ?? []).filter(() => query !== "");
+ return { results: results.slice(0, options.topK) };
+ }
 }
 ```
 
@@ -203,27 +203,27 @@ with a `rerank` method is your own (no `implements`). A failing reranker fails t
 ```ts file=src/desk/rerankers/help-center.reranker.ts
 // rerankers/help-center.reranker.ts — by code: a subset of the candidates, best first, at most topK
 import {
-  RagReranker,
-  type RagSearchResultDto,
-  type RerankOptions,
-  type RerankResult,
+ RagReranker,
+ type RagSearchResultDto,
+ type RerankOptions,
+ type RerankResult,
 } from "@agboss/core/rag";
 
 @RagReranker({
-  name: "help-center-reranker",
-  description: "Puts articles that name the query first",
-  candidates: 20,
+ name: "help-center-reranker",
+ description: "Puts articles that name the query first",
+ candidates: 20,
 })
 export class HelpCenterReranker {
-  rerank(
-    query: string,
-    candidates: readonly RagSearchResultDto[],
-    { topK }: RerankOptions,
-  ): RerankResult {
-    const named = candidates.filter((candidate) => candidate.text.includes(query));
-    const rest = candidates.filter((candidate) => !candidate.text.includes(query));
-    return { results: [...named, ...rest].slice(0, topK) };
-  }
+ rerank(
+ query: string,
+ candidates: readonly RagSearchResultDto[],
+ { topK }: RerankOptions,
+ ): RerankResult {
+ const named = candidates.filter((candidate) => candidate.text.includes(query));
+ const rest = candidates.filter((candidate) => !candidate.text.includes(query));
+ return { results: [...named, ...rest].slice(0, topK) };
+ }
 }
 ```
 
@@ -241,18 +241,18 @@ import { CompactionStrategy, Memory, inline } from "@agboss/core";
 import { days } from "@agboss/core/units";
 
 @Memory({
-  name: "conversation-memory",
-  description: "Remembers a conversation for 30 days, summarising old turns",
-  ttl: days(30), // required: a duration, or Ttl.Forever
-  uncompactedTurns: 8, // the last 8 turns in full (TurnLimit.All: every turn); default 5
-  turnsBetweenCompactions: 5,
-  compaction: {
-    strategy: CompactionStrategy.SummaryQueue,
-    prompt: inline("Summarise the turns under `Turns to compact`: what was asked, decided and is still open."),
-    model: "moonshotai/kimi-k2.6",
-    summaryQueueLength: 10,
-    summaryMaxTokens: 400,
-  },
+ name: "conversation-memory",
+ description: "Remembers a conversation for 30 days, summarising old turns",
+ ttl: days(30), // required: a duration, or Ttl.Forever
+ uncompactedTurns: 8, // the last 8 turns in full (TurnLimit.All: every turn); default 5
+ turnsBetweenCompactions: 5,
+ compaction: {
+ strategy: CompactionStrategy.SummaryQueue,
+ prompt: inline("Summarise the turns under `Turns to compact`: what was asked, decided and is still open."),
+ model: "moonshotai/kimi-k2.6",
+ summaryQueueLength: 10,
+ summaryMaxTokens: 400,
+ },
 })
 export class ConversationMemory {}
 ```
@@ -270,13 +270,13 @@ or a router sees no earlier turn; a workflow without `memory` is stateless.
 import { Injectable, type CompactionTurn } from "@agboss/core";
 @Injectable()
 class KnowledgeGraphService {
-  saveFactsAndSummarize(
-    _threadId: string,
-    turns: readonly CompactionTurn[],
-    previous: readonly string[],
-  ): Promise<readonly string[]> {
-    return Promise.resolve([...previous, `${String(turns.length)} turns saved`]);
-  }
+ saveFactsAndSummarize(
+ _threadId: string,
+ turns: readonly CompactionTurn[],
+ previous: readonly string[],
+ ): Promise<readonly string[]> {
+ return Promise.resolve([...previous, `${String(turns.length)} turns saved`]);
+ }
 }
 // @snippet
 -->
@@ -286,26 +286,26 @@ class KnowledgeGraphService {
 import { ExecutionContext, Memory, Ttl, type CompactionInput } from "@agboss/core";
 
 @Memory({
-  name: "graph-memory",
-  description: "Keeps the facts of old turns in a knowledge graph",
-  ttl: Ttl.Forever,
-  uncompactedTurns: 3,
-  turnsBetweenCompactions: 4,
-  deps: [KnowledgeGraphService, ExecutionContext], // KnowledgeGraphService in the workflow's providers
+ name: "graph-memory",
+ description: "Keeps the facts of old turns in a knowledge graph",
+ ttl: Ttl.Forever,
+ uncompactedTurns: 3,
+ turnsBetweenCompactions: 4,
+ deps: [KnowledgeGraphService, ExecutionContext], // KnowledgeGraphService in the workflow's providers
 })
 export class GraphMemory {
-  constructor(
-    private readonly knowledgeGraphService: KnowledgeGraphService,
-    private readonly executionContext: ExecutionContext,
-  ) {}
+ constructor(
+ private readonly knowledgeGraphService: KnowledgeGraphService,
+ private readonly executionContext: ExecutionContext,
+ ) {}
 
-  async compact(input: CompactionInput): Promise<readonly string[]> {
-    return this.knowledgeGraphService.saveFactsAndSummarize(
-      this.executionContext.threadId,
-      input.turnsToCompact,
-      input.previousSummaries,
-    );
-  }
+ async compact(input: CompactionInput): Promise<readonly string[]> {
+ return this.knowledgeGraphService.saveFactsAndSummarize(
+ this.executionContext.threadId,
+ input.turnsToCompact,
+ input.previousSummaries,
+ );
+ }
 }
 ```
 
@@ -317,11 +317,11 @@ import { DecisionsDriver, ModelCost, ModelProvider } from "@agboss/core/models";
 import { seconds } from "@agboss/core/units";
 
 @ModelProvider({
-  name: "decisions-model-provider",
-  description: "Jev and the other decision models, on OpenRouter's Decisions API",
-  driver: DecisionsDriver({ baseUrl: "https://openrouter.ai/api/v1", apiKey: secret("OPENROUTER_API_KEY") }),
-  timeout: seconds(30),
-  cost: ModelCost.fromResponse(),
+ name: "decisions-model-provider",
+ description: "Jev and the other decision models, on OpenRouter's Decisions API",
+ driver: DecisionsDriver({ baseUrl: "https://openrouter.ai/api/v1", apiKey: secret("OPENROUTER_API_KEY") }),
+ timeout: seconds(30),
+ cost: ModelCost.fromResponse(),
 })
 export class DecisionsModelProvider {}
 ```
@@ -333,25 +333,25 @@ import { Decision, Judge, JudgeDecisionModel, JudgeVerdict, type JudgeHandler, t
 import { DeskAnswerDto } from "../../dto/desk-answer.dto.js";
 
 @Judge({
-  maxModelCalls: 4,
-  name: "cites-source-judge",
-  model: "typesafe/jev-1.13", // a decision model: judgeModel.decide; a chat model: judgeModel.invoke
-  modelProvider: DecisionsModelProvider,
-  output: DeskAnswerDto, // the agent's output shape: a DTO, oneOf(A, B), listOf(X) or PlainTextDto
-  deps: [JudgeDecisionModel],
+ maxModelCalls: 4,
+ name: "cites-source-judge",
+ model: "typesafe/jev-1.13", // a decision model: judgeModel.decide; a chat model: judgeModel.invoke
+ modelProvider: DecisionsModelProvider,
+ output: DeskAnswerDto, // the agent's output shape: a DTO, oneOf(A, B), listOf(X) or PlainTextDto
+ deps: [JudgeDecisionModel],
 })
 export class CitesSourceJudge implements JudgeHandler<DeskAnswerDto> {
-  constructor(private readonly judgeModel: JudgeDecisionModel) {}
+ constructor(private readonly judgeModel: JudgeDecisionModel) {}
 
-  async judge({ output, task }: JudgeInput<DeskAnswerDto>): Promise<JudgeVerdict> {
-    const answers = await this.judgeModel.decide({
-      state: { task, answer: output.text },
-      questions: { cites: Decision.boolean("Does every claim of the answer cite a [source]?") },
-    });
-    return answers.cites.probability >= 0.5
-      ? JudgeVerdict.passed({ metrics: { cites: answers.cites.probability } })
-      : JudgeVerdict.failed("cite a [source] for every claim"); // read by the retry
-  }
+ async judge({ output, task }: JudgeInput<DeskAnswerDto>): Promise<JudgeVerdict> {
+ const answers = await this.judgeModel.decide({
+ state: { task, answer: output.text },
+ questions: { cites: Decision.boolean("Does every claim of the answer cite a [source]?") },
+ });
+ return answers.cites.probability >= 0.5
+ ? JudgeVerdict.passed({ metrics: { cites: answers.cites.probability } })
+ : JudgeVerdict.failed("cite a [source] for every claim"); // read by the retry
+ }
 }
 ```
 
@@ -367,19 +367,19 @@ import { HelpCenterRag } from "../../rag/help-center.rag.js";
 import { CustomerLookupTool } from "../../tools/customer-lookup.tool.js";
 
 @Agent({
-  name: "support-agent",
-  description: "Answers a customer from the CRM and the help center",
-  prompt: "./support.prompt.md",
-  model: "moonshotai/kimi-k2.6",
-  input: { message: WorkflowStartTextDto },
-  output: DeskAnswerDto,
-  tools: [CustomerLookupTool],
-  executionLimits: { maxToolCalls: 4, maxRetries: 1 },
-  rag: [HelpCenterRag], // its passages come with the input
-  reasoning: Reasoning.on({ effort: ReasoningEffort.Low, budget: { tokens: 1024 } }), // not `thinking`
-  maxTokens: 2048, // or defaults.models.maxTokens: there is no built-in value and no "model's maximum"
-  judges: [CitesSourceJudge],
-  memory: ConversationMemory, // its ttl, its window of recent turns and what is older
+ name: "support-agent",
+ description: "Answers a customer from the CRM and the help center",
+ prompt: "./support.prompt.md",
+ model: "moonshotai/kimi-k2.6",
+ input: { message: WorkflowStartTextDto },
+ output: DeskAnswerDto,
+ tools: [CustomerLookupTool],
+ executionLimits: { maxToolCalls: 4, maxRetries: 1 },
+ rag: [HelpCenterRag], // its passages come with the input
+ reasoning: Reasoning.on({ effort: ReasoningEffort.Low, budget: { tokens: 1024 } }), // not `thinking`
+ maxTokens: 2048, // or defaults.models.maxTokens: there is no built-in value and no "model's maximum"
+ judges: [CitesSourceJudge],
+ memory: ConversationMemory, // its ttl, its window of recent turns and what is older
 })
 export class SupportAgent {}
 ```
@@ -396,15 +396,15 @@ import { CrmClientService } from "../services/crm-client.service.js";
 
 @HealthCheck({ name: "crm-health-check", timeout: seconds(2), deps: [CrmClientService] })
 export class CrmHealthCheck {
-  constructor(private readonly crmClientService: CrmClientService) {}
+ constructor(private readonly crmClientService: CrmClientService) {}
 
-  async check(ctx: HealthCheckContext): Promise<HealthCheckResult> {
-    // ctx.signal aborts when the check passes its timeout
-    const isReachable: boolean = await this.crmClientService.ping();
-    return isReachable
-      ? HealthCheckResult.healthy()
-      : HealthCheckResult.unhealthy("CRM is unreachable");
-  }
+ async check(ctx: HealthCheckContext): Promise<HealthCheckResult> {
+ // ctx.signal aborts when the check passes its timeout
+ const isReachable: boolean = await this.crmClientService.ping();
+ return isReachable
+ ? HealthCheckResult.healthy()
+ : HealthCheckResult.unhealthy("CRM is unreachable");
+ }
 }
 ```
 
@@ -414,13 +414,13 @@ import { IdGenerator, Injectable } from "@agboss/core";
 
 @Injectable()
 export class PrefixedIdGenerator extends IdGenerator {
-  newThreadId(): string {
-    return `thr_${crypto.randomUUID()}`;
-  }
+ newThreadId(): string {
+ return `thr_${crypto.randomUUID()}`;
+ }
 
-  newExecutionId(): string {
-    return `exe_${crypto.randomUUID()}`;
-  }
+ newExecutionId(): string {
+ return `exe_${crypto.randomUUID()}`;
+ }
 }
 ```
 
@@ -451,17 +451,17 @@ import { DeskWorkflowFinish } from "./desk.workflow-finish.js";
 import { DeskWorkflowStart } from "./desk.workflow-start.js";
 
 @Workflow({
-  name: "desk-workflow",
-  version: "1.0.0",
-  runTtl: days(7), historyTtl: Ttl.Forever,
-  flow: [
-    onStart(DeskWorkflowStart)
-      .toAgent(SupportAgent)
-      .toFinish(DeskWorkflowFinish),
-  ],
-  defaults: { tools: { maxToolCalls: 6 } }, // over the application's, under the agent's own
-  executionLimits: { maxSteps: 2 },
-  providers: [CrmClientService], // services only — never infrastructure
+ name: "desk-workflow",
+ version: "1.0.0",
+ runTtl: days(7), historyTtl: Ttl.Forever,
+ flow: [
+ onStart(DeskWorkflowStart)
+ .toAgent(SupportAgent)
+ .toFinish(DeskWorkflowFinish),
+ ],
+ defaults: { tools: { maxToolCalls: 6 } }, // over the application's, under the agent's own
+ executionLimits: { maxSteps: 2 },
+ providers: [CrmClientService], // services only — never infrastructure
 })
 export class DeskWorkflow {}
 ```
@@ -472,9 +472,9 @@ import { usd, type Usd } from "@agboss/core/units";
 
 @Budget({ name: "application-daily-budget", scope: BudgetScope.Application, period: BudgetPeriod.Day })
 export class ApplicationDailyBudget implements BudgetHandler {
-  maxSpend(): Usd {
-    return usd(10);
-  }
+ maxSpend(): Usd {
+ return usd(10);
+ }
 }
 ```
 
@@ -484,9 +484,9 @@ import { usd, type Usd } from "@agboss/core/units";
 
 @Budget({ name: "tenant-daily-budget", scope: BudgetScope.Tenant, period: BudgetPeriod.Day })
 export class TenantDailyBudget implements BudgetHandler {
-  maxSpend(): Usd {
-    return usd(2);
-  }
+ maxSpend(): Usd {
+ return usd(2);
+ }
 }
 ```
 
@@ -496,9 +496,9 @@ import { usd, type Usd } from "@agboss/core/units";
 
 @Budget({ name: "execution-budget", scope: BudgetScope.Execution })
 export class ExecutionBudget implements BudgetHandler {
-  maxSpend(): Usd {
-    return usd(0.1);
-  }
+ maxSpend(): Usd {
+ return usd(0.1);
+ }
 }
 ```
 
@@ -510,12 +510,12 @@ import { ModelCost, ModelProvider, OpenRouterDriver } from "@agboss/core/models"
 import { minutes } from "@agboss/core/units";
 
 @ModelProvider({
-  name: "openrouter-model-provider",
-  description: "OpenRouter — every chat model of the application",
-  driver: OpenRouterDriver({ apiKey: secret("OPENROUTER_API_KEY") }),
-  timeout: minutes(2),
-  maxStreamDuration: minutes(5),
-  cost: ModelCost.fromResponse(),
+ name: "openrouter-model-provider",
+ description: "OpenRouter — every chat model of the application",
+ driver: OpenRouterDriver({ apiKey: secret("OPENROUTER_API_KEY") }),
+ timeout: minutes(2),
+ maxStreamDuration: minutes(5),
+ cost: ModelCost.fromResponse(),
 })
 export class OpenRouterModelProvider {}
 ```
@@ -531,18 +531,18 @@ import { PrefixedIdGenerator } from "./desk/infrastructure/prefixed-id-generator
 import { DeskWorkflow } from "./desk/workflows/desk/desk.workflow.js";
 
 @Application({
-  modelProvider: OpenRouterModelProvider,
-  name: "desk-application",
-  version: "1.0.0",
-  workflows: [DeskWorkflow],
-  budgets: [ApplicationDailyBudget, TenantDailyBudget, ExecutionBudget],
-  providers: [OpenRouterModelProvider, PrefixedIdGenerator], // infrastructure: stores, Clock, IdGenerator, Logger, channels
-  healthChecks: [CrmHealthCheck],
-  defaults: {
-    models: { temperature: 0 },
-    router: { model: "typesafe/jev-1.13" }, // model routers without their own (each names its decisions `modelProvider`)
-    guardrail: { model: "typesafe/jev-1.13" }, // guardrails without their own, never the router's (same: a decisions `modelProvider`)
-  },
+ modelProvider: OpenRouterModelProvider,
+ name: "desk-application",
+ version: "1.0.0",
+ workflows: [DeskWorkflow],
+ budgets: [ApplicationDailyBudget, TenantDailyBudget, ExecutionBudget],
+ providers: [OpenRouterModelProvider, PrefixedIdGenerator], // infrastructure: stores, Clock, IdGenerator, Logger, channels
+ healthChecks: [CrmHealthCheck],
+ defaults: {
+ models: { temperature: 0 },
+ router: { model: "typesafe/jev-1.13" }, // model routers without their own (each names its decisions `modelProvider`)
+ guardrail: { model: "typesafe/jev-1.13" }, // guardrails without their own, never the router's (same: a decisions `modelProvider`)
+ },
 })
 export class DeskApplication {}
 ```
@@ -587,11 +587,11 @@ throws it takes it through that cause.
 import { AGBossError } from "@agboss/core";
 
 export class OrderNotFoundError extends AGBossError {
-  static override readonly code: string = "orders.not-found";
+ static override readonly code: string = "orders.not-found";
 
-  constructor(readonly orderId: string) {
-    super(`order ${orderId} does not exist`);
-  }
+ constructor(readonly orderId: string) {
+ super(`order ${orderId} does not exist`);
+ }
 }
 ```
 
@@ -615,11 +615,11 @@ A closed decision from your own code — "is this ticket urgent?" without a rout
 import { Text } from "@agboss/core/dto";
 
 export class TicketDto {
-  @Text({ prompt: "the ticket's id" })
-  id!: string;
+ @Text({ prompt: "the ticket's id" })
+ id!: string;
 
-  @Text({ prompt: "what the customer wrote" })
-  text!: string;
+ @Text({ prompt: "what the customer wrote" })
+ text!: string;
 }
 ```
 
@@ -627,11 +627,11 @@ export class TicketDto {
 import { Bool, Text } from "@agboss/core/dto";
 
 export class TriageDto {
-  @Bool({ prompt: "whether the ticket is urgent" })
-  isUrgent!: boolean;
+ @Bool({ prompt: "whether the ticket is urgent" })
+ isUrgent!: boolean;
 
-  @Text({ prompt: "the ticket's id" })
-  ticketId!: string;
+ @Text({ prompt: "the ticket's id" })
+ ticketId!: string;
 }
 ```
 
@@ -643,27 +643,27 @@ import { TriageDto } from "../dto/triage.dto.js";
 import { seconds } from "@agboss/core/units";
 
 @Action({
-  timeout: seconds(30),
-  name: "triage-ticket-action",
-  description: "Decides whether a ticket is urgent",
-  effect: "read-only",
-  input: { ticket: TicketDto },
-  output: TriageDto,
-  deps: [DecisionModel],
+ timeout: seconds(30),
+ name: "triage-ticket-action",
+ description: "Decides whether a ticket is urgent",
+ effect: "read-only",
+ input: { ticket: TicketDto },
+ output: TriageDto,
+ deps: [DecisionModel],
 })
 export class TriageTicketAction {
-  constructor(private readonly decisionModel: DecisionModel) {}
+ constructor(private readonly decisionModel: DecisionModel) {}
 
-  async execute({ ticket }: { readonly ticket: TicketDto }): Promise<TriageDto> {
-    const answers = await this.decisionModel.decide(
-      {
-        state: { text: ticket.text },
-        questions: { urgent: Decision.boolean("Does the ticket describe an outage?") },
-      },
-      { modelProvider: DecisionsModelProvider }, // a decisions provider: the application's is the chat one
-    );
-    return { isUrgent: answers.urgent.probability >= 0.5, ticketId: ticket.id };
-  }
+ async execute({ ticket }: { readonly ticket: TicketDto }): Promise<TriageDto> {
+ const answers = await this.decisionModel.decide(
+ {
+ state: { text: ticket.text },
+ questions: { urgent: Decision.boolean("Does the ticket describe an outage?") },
+ },
+ { modelProvider: DecisionsModelProvider }, // a decisions provider: the application's is the chat one
+ );
+ return { isUrgent: answers.urgent.probability >= 0.5, ticketId: ticket.id };
+ }
 }
 ```
 
@@ -693,26 +693,26 @@ export class TriageTicketAction {
 import { Judge, JudgeChatModel, JudgeVerdict, oneOf, type JudgeHandler, type JudgeInput } from "@agboss/core";
 import { Integer, Text } from "@agboss/core/dto";
 class OfferDto {
-  @Integer({ prompt: "the salary offered" })
-  salary!: number;
+ @Integer({ prompt: "the salary offered" })
+ salary!: number;
 }
 class RefusalDto {
-  @Text({ prompt: "why no offer is made" })
-  reason!: string;
+ @Text({ prompt: "why no offer is made" })
+ reason!: string;
 }
 -->
 
 ```ts file=src/desk/judges/offer-range/offer-range.judge.ts
 @Judge({ name: "offer-range-judge", model: "moonshotai/kimi-k2.6", output: oneOf(OfferDto, RefusalDto), deps: [JudgeChatModel], maxModelCalls: 4 })
 export class OfferRangeJudge implements JudgeHandler<OfferDto | RefusalDto> {
-  judge(input: JudgeInput<OfferDto | RefusalDto>): Promise<JudgeVerdict> {
-    if (!(input.output instanceof OfferDto)) return Promise.resolve(JudgeVerdict.passed());
-    return Promise.resolve(
-      input.output.salary > 0 // narrowed: input.output is an OfferDto here
-        ? JudgeVerdict.passed()
-        : JudgeVerdict.failed("the salary must be positive"),
-    );
-  }
+ judge(input: JudgeInput<OfferDto | RefusalDto>): Promise<JudgeVerdict> {
+ if (!(input.output instanceof OfferDto)) return Promise.resolve(JudgeVerdict.passed());
+ return Promise.resolve(
+ input.output.salary > 0 // narrowed: input.output is an OfferDto here
+ ? JudgeVerdict.passed()
+ : JudgeVerdict.failed("the salary must be positive"),
+ );
+ }
 }
 ```
 
@@ -731,10 +731,10 @@ import { DeskAnswerDto } from "../../dto/desk-answer.dto.js";
 
 @Arbiter({ name: "has-answer-arbiter" })
 export class HasAnswerArbiter {
-  @Arbitrate(SupportAgent)
-  fromSupport(answer: DeskAnswerDto): boolean {
-    return answer.text.trim().length > 0;
-  }
+ @Arbitrate(SupportAgent)
+ fromSupport(answer: DeskAnswerDto): boolean {
+ return answer.text.trim().length > 0;
+ }
 }
 ```
 
@@ -755,8 +755,8 @@ one is `[tool-interceptor.not-an-interceptor]`).
 import { TenantContext } from "@agboss/core";
 import { List, Text } from "@agboss/core/dto";
 class JobScoutTenantContext extends TenantContext {
-  @List(Text)
-  allowedCities!: string[];
+ @List(Text)
+ allowedCities!: string[];
 }
 -->
 
@@ -764,25 +764,25 @@ class JobScoutTenantContext extends TenantContext {
 import { ToolCallDecision, ToolInterceptor, type ToolCallContext } from "@agboss/core";
 
 @ToolInterceptor({
-  name: "tenant-scope-tool-interceptor",
-  description: "Checks that tool arguments respect the tenant's allowed cities",
-  deps: [JobScoutTenantContext],
+ name: "tenant-scope-tool-interceptor",
+ description: "Checks that tool arguments respect the tenant's allowed cities",
+ deps: [JobScoutTenantContext],
 })
 export class TenantScopeToolInterceptor {
-  constructor(private readonly jobScoutTenantContext: JobScoutTenantContext) {}
+ constructor(private readonly jobScoutTenantContext: JobScoutTenantContext) {}
 
-  beforeAnyTool(call: ToolCallContext): ToolCallDecision {
-    if (
-      typeof call.input === "object" &&
-      call.input !== null &&
-      "city" in call.input &&
-      typeof call.input.city === "string" &&
-      !this.jobScoutTenantContext.allowedCities.includes(call.input.city)
-    ) {
-      return ToolCallDecision.reply(`City "${call.input.city}" is not allowed for this tenant.`);
-    }
-    return ToolCallDecision.allow();
-  }
+ beforeAnyTool(call: ToolCallContext): ToolCallDecision {
+ if (
+ typeof call.input === "object" &&
+ call.input !== null &&
+ "city" in call.input &&
+ typeof call.input.city === "string" &&
+ !this.jobScoutTenantContext.allowedCities.includes(call.input.city)
+ ) {
+ return ToolCallDecision.reply(`City "${call.input.city}" is not allowed for this tenant.`);
+ }
+ return ToolCallDecision.allow();
+ }
 }
 ```
 
@@ -791,10 +791,10 @@ import { ToolInterceptor, type ToolCallResultContext } from "@agboss/core";
 
 @ToolInterceptor({ name: "audit-tool-interceptor", description: "Logs every tool result" })
 export class AuditToolInterceptor {
-  afterAnyTool(call: ToolCallResultContext): unknown {
-    console.info(`${call.tool.name} answered`); // a real one writes to its audit service
-    return call.output; // the result the model reads: the tool's, or a replacement
-  }
+ afterAnyTool(call: ToolCallResultContext): unknown {
+ console.info(`${call.tool.name} answered`); // a real one writes to its audit service
+ return call.output; // the result the model reads: the tool's, or a replacement
+ }
 }
 
 // @Application({ …, toolInterceptors: [AuditToolInterceptor] }) — every agent's tool calls;
@@ -837,38 +837,38 @@ application (an agent's own replaces it whole):
 import { Agent, Tool, inline } from "@agboss/core";
 import { Text } from "@agboss/core/dto";
 class TopicQueryDto {
-  @Text({ prompt: "what to look for" })
-  query!: string;
+ @Text({ prompt: "what to look for" })
+ query!: string;
 }
 @Tool({ name: "search-tool", description: "Searches", effect: "read-only", input: TopicQueryDto, output: TopicQueryDto })
 class SearchTool {
-  execute(input: TopicQueryDto): TopicQueryDto {
-    return input;
-  }
+ execute(input: TopicQueryDto): TopicQueryDto {
+ return input;
+ }
 }
 @Tool({ name: "fetch-tool", description: "Fetches", effect: "read-only", input: TopicQueryDto, output: TopicQueryDto })
 class FetchTool {
-  execute(input: TopicQueryDto): TopicQueryDto {
-    return input;
-  }
+ execute(input: TopicQueryDto): TopicQueryDto {
+ return input;
+ }
 }
 -->
 
 ```ts file=src/research/agents/research/research.agent.ts
 @Agent({
-  name: "research-agent",
-  description: "Researches a topic with the search tool",
-  prompt: inline("Research the topic with search-tool."),
-  tools: [SearchTool, FetchTool],
-  executionLimits: {
-    maxToolCalls: 20,
-    loopPolicy: {
-      identicalCalls: { remindAt: 2, failAt: 3 }, // A(x) → B(y) → A(x): the second A is not run
-      consecutiveErrors: { remindAt: 3, failAt: 4 }, // one tool refused or failing call after call
-      windowSize: 10, // the latest calls identicalCalls looks at; default maxToolCalls
-      ignoreTools: [FetchTool], // never counted (a poll that legitimately repeats)
-    },
-  },
+ name: "research-agent",
+ description: "Researches a topic with the search tool",
+ prompt: inline("Research the topic with search-tool."),
+ tools: [SearchTool, FetchTool],
+ executionLimits: {
+ maxToolCalls: 20,
+ loopPolicy: {
+ identicalCalls: { remindAt: 2, failAt: 3 }, // A(x) → B(y) → A(x): the second A is not run
+ consecutiveErrors: { remindAt: 3, failAt: 4 }, // one tool refused or failing call after call
+ windowSize: 10, // the latest calls identicalCalls looks at; default maxToolCalls
+ ignoreTools: [FetchTool], // never counted (a poll that legitimately repeats)
+ },
+ },
 })
 export class ResearchAgent {}
 ```
@@ -926,30 +926,30 @@ const app = await createApp(DeskApplication, { profile: "prod" }); // closes its
 const controller = new AbortController(); // a caller's cancel, e.g. the client disconnected
 const shown = new Map<string, string>(); // the text of each step of the run, as the user sees it
 const first = await app.execute(
-  DeskWorkflowStart,
-  { text: "Where is my refund?" }, // typed by the start's input DTO
-  {
-    tenant: { tenantId: "acme" },
-    threadId: "ticket-4821", // the caller's own id: the next turn of the same conversation
-    ownerId: "customer-17", // another owner on this thread → ExecutionError.ThreadOwnerMismatch
-    signal: controller.signal,
-    onStream: (event) => {
-      if (event.kind === StreamEventKind.ToolCall) return; // the name only: a "working…" hint
-      const { agent, visit, branch, attempt } = event.step;
-      const key = `${branch}/${agent}#${visit}/${attempt}`; // streamed text is provisional, per step
-      if (event.kind === StreamEventKind.TextDelta)
-        shown.set(key, (shown.get(key) ?? "") + event.delta);
-      else shown.delete(key); // Discarded: a judge rejected it, a tool turn, a retry, a failure
-    },
-  },
+ DeskWorkflowStart,
+ { text: "Where is my refund?" }, // typed by the start's input DTO
+ {
+ tenant: { tenantId: "acme" },
+ threadId: "ticket-4821", // the caller's own id: the next turn of the same conversation
+ ownerId: "customer-17", // another owner on this thread → ExecutionError.ThreadOwnerMismatch
+ signal: controller.signal,
+ onStream: (event) => {
+ if (event.kind === StreamEventKind.ToolCall) return; // the name only: a "working…" hint
+ const { agent, visit, branch, attempt } = event.step;
+ const key = `${branch}/${agent}#${visit}/${attempt}`; // streamed text is provisional, per step
+ if (event.kind === StreamEventKind.TextDelta)
+ shown.set(key, (shown.get(key) ?? "") + event.delta);
+ else shown.delete(key); // Discarded: a judge rejected it, a tool turn, a retry, a failure
+ },
+ },
 );
 console.log(first.executionId, first.threadId, first.output?.text, first.spend.totalUsd);
 
 // a second turn: same threadId → the agent sees the earlier turns (the memory's window and compaction)
 await app.execute(DeskWorkflowStart, { text: "And the second order?" }, {
-  tenant: { tenantId: "acme" },
-  threadId: first.threadId,
-  ownerId: "customer-17",
+ tenant: { tenantId: "acme" },
+ threadId: first.threadId,
+ ownerId: "customer-17",
 });
 
 await app.cancel("ticket-4821", { tenantId: "acme", ownerId: "customer-17" }); // by thread
@@ -992,8 +992,8 @@ The booking's DTOs, its start and its finish:
 import { Text } from "@agboss/core/dto";
 
 export class SeatRequestDto {
-  @Text({ prompt: "the flight and the passenger" })
-  request!: string;
+ @Text({ prompt: "the flight and the passenger" })
+ request!: string;
 }
 ```
 
@@ -1001,8 +1001,8 @@ export class SeatRequestDto {
 import { Text } from "@agboss/core/dto";
 
 export class SeatHoldDto {
-  @Text({ prompt: "the hold's id" })
-  holdId!: string;
+ @Text({ prompt: "the hold's id" })
+ holdId!: string;
 }
 ```
 
@@ -1010,8 +1010,8 @@ export class SeatHoldDto {
 import { Text } from "@agboss/core/dto";
 
 export class TicketIssuedDto {
-  @Text({ prompt: "the ticket number" })
-  ticketNumber!: string;
+ @Text({ prompt: "the ticket number" })
+ ticketNumber!: string;
 }
 ```
 
@@ -1036,15 +1036,15 @@ import { Injectable } from "@agboss/core";
 
 @Injectable()
 export class AirlineService {
-  hold(request: string, idempotencyKey: string): Promise<string> {
-    return Promise.resolve(`${request}:${idempotencyKey}`);
-  }
+ hold(request: string, idempotencyKey: string): Promise<string> {
+ return Promise.resolve(`${request}:${idempotencyKey}`);
+ }
 
-  release(holdId: string, idempotencyKey: string): Promise<void> {
-    void holdId;
-    void idempotencyKey; // an undo runs again after a crash: make it safe twice by this key
-    return Promise.resolve();
-  }
+ release(holdId: string, idempotencyKey: string): Promise<void> {
+ void holdId;
+ void idempotencyKey; // an undo runs again after a crash: make it safe twice by this key
+ return Promise.resolve();
+ }
 }
 ```
 
@@ -1056,23 +1056,23 @@ import { AirlineService } from "../services/airline.service.js";
 import { seconds } from "@agboss/core/units";
 
 @Action({
-  timeout: seconds(30),
-  name: "release-seat-action",
-  description: "Releases a held seat",
-  effect: "idempotent",
-  input: { hold: SeatHoldDto },
-  deps: [AirlineService, ExecutionContext, Idempotency],
+ timeout: seconds(30),
+ name: "release-seat-action",
+ description: "Releases a held seat",
+ effect: "idempotent",
+ input: { hold: SeatHoldDto },
+ deps: [AirlineService, ExecutionContext, Idempotency],
 })
 export class ReleaseSeatAction implements ActionHandler<ReleaseSeatAction> {
-  constructor(
-    private readonly airlineService: AirlineService,
-    private readonly executionContext: ExecutionContext,
-  ) {}
+ constructor(
+ private readonly airlineService: AirlineService,
+ private readonly executionContext: ExecutionContext,
+ ) {}
 
-  async execute(input: InputOf<ReleaseSeatAction>): Promise<void> {
-    // on a side path its own step's key; automatic: the undone step's key + ":compensation"
-    await this.airlineService.release(input.hold.holdId, this.executionContext.step.idempotencyKey);
-  }
+ async execute(input: InputOf<ReleaseSeatAction>): Promise<void> {
+ // on a side path its own step's key; automatic: the undone step's key + ":compensation"
+ await this.airlineService.release(input.hold.holdId, this.executionContext.step.idempotencyKey);
+ }
 }
 ```
 
@@ -1085,9 +1085,9 @@ import { seconds } from "@agboss/core/units";
 
 @Action({ name: "issue-ticket-action", description: "Issues the ticket", effect: "at-least-once", reason: "the airline issues a ticket by booking reference, so a repeat is one ticket", input: { hold: SeatHoldDto }, output: TicketIssuedDto, timeout: seconds(30) })
 export class IssueTicketAction implements ActionHandler<IssueTicketAction> {
-  execute(input: InputOf<IssueTicketAction>): Promise<OutputOf<IssueTicketAction>> {
-    return Promise.resolve({ ticketNumber: `T-${input.hold.holdId}` });
-  }
+ execute(input: InputOf<IssueTicketAction>): Promise<OutputOf<IssueTicketAction>> {
+ return Promise.resolve({ ticketNumber: `T-${input.hold.holdId}` });
+ }
 }
 ```
 
@@ -1101,26 +1101,26 @@ import { ReleaseSeatAction } from "./release-seat.action.js";
 import { seconds } from "@agboss/core/units";
 
 @Action({
-  timeout: seconds(30),
-  name: "hold-seat-action",
-  description: "Holds a seat",
-  effect: "at-least-once", reason: "the airline holds a seat by the step's idempotency key, so a repeat is one hold",
-  input: { request: SeatRequestDto },
-  output: SeatHoldDto,
-  compensateWith: ReleaseSeatAction, // an @Action: [action.compensator-not-an-action] otherwise
-  committedBy: IssueTicketAction, // without it, a finish commits the hold
-  deps: [AirlineService, ExecutionContext],
+ timeout: seconds(30),
+ name: "hold-seat-action",
+ description: "Holds a seat",
+ effect: "at-least-once", reason: "the airline holds a seat by the step's idempotency key, so a repeat is one hold",
+ input: { request: SeatRequestDto },
+ output: SeatHoldDto,
+ compensateWith: ReleaseSeatAction, // an @Action: [action.compensator-not-an-action] otherwise
+ committedBy: IssueTicketAction, // without it, a finish commits the hold
+ deps: [AirlineService, ExecutionContext],
 })
 export class HoldSeatAction implements ActionHandler<HoldSeatAction> {
-  constructor(
-    private readonly airlineService: AirlineService,
-    private readonly executionContext: ExecutionContext,
-  ) {}
+ constructor(
+ private readonly airlineService: AirlineService,
+ private readonly executionContext: ExecutionContext,
+ ) {}
 
-  async execute(input: InputOf<HoldSeatAction>): Promise<OutputOf<HoldSeatAction>> {
-    const key: string = this.executionContext.step.idempotencyKey;
-    return { holdId: await this.airlineService.hold(input.request.request, key) };
-  }
+ async execute(input: InputOf<HoldSeatAction>): Promise<OutputOf<HoldSeatAction>> {
+ const key: string = this.executionContext.step.idempotencyKey;
+ return { holdId: await this.airlineService.hold(input.request.request, key) };
+ }
 }
 ```
 
@@ -1137,16 +1137,16 @@ import { SeatWorkflowStart } from "./seat.workflow-start.js";
 import { TicketIssuedWorkflowFinish } from "./ticket-issued.workflow-finish.js";
 
 @Workflow({
-  name: "seat-workflow",
-  version: "1.0.0",
-  runTtl: days(7), historyTtl: Ttl.Forever,
-  flow: [
-    onStart(SeatWorkflowStart)
-      .toAction(HoldSeatAction)
-      .toAction(IssueTicketAction) // commits the hold: no side path after it owes the release
-      .toFinish(TicketIssuedWorkflowFinish),
-  ],
-  providers: [AirlineService],
+ name: "seat-workflow",
+ version: "1.0.0",
+ runTtl: days(7), historyTtl: Ttl.Forever,
+ flow: [
+ onStart(SeatWorkflowStart)
+ .toAction(HoldSeatAction)
+ .toAction(IssueTicketAction) // commits the hold: no side path after it owes the release
+ .toFinish(TicketIssuedWorkflowFinish),
+ ],
+ providers: [AirlineService],
 })
 export class SeatWorkflow {}
 ```

@@ -96,6 +96,7 @@ data map
   ScheduleRepository → SqliteScheduleRepository
     agboss_schedules: holds payload; erasure clear-field; keys tenant=tenant_id
     agboss_schedule_fires: holds none; erasure delete; keys tenant=tenant_id, root=execution_id
+    agboss_schedule_erased_tenants: holds none; erasure keep; keys tenant=tenant_id
   RagSource → ShippingPolicyRag
     shipping-policy-rag: holds none; erasure keep; keys none
 model providers
