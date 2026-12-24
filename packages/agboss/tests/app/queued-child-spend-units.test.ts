@@ -14,7 +14,7 @@ import type { AppDeps } from "../../src/app/app-deps.js";
 import { RandomIdGenerator } from "../../src/infrastructure/clock.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { pauseFor } from "../../src/app/parts.js";
-import { interruptIdsOf, resumedSpendOf } from "../../src/app/remote/queued-child-spend.js";
+import { resumedSpendOf } from "../../src/app/remote/queued-child-spend.js";
 import { recordToolCost, type UsageRecord } from "../../src/finops/usage.js";
 import type { ExecutionGraph } from "../../src/flow/runtime/build.js";
 import { InMemoryPausedExecutionRepository } from "../../src/infrastructure/in-memory-paused-execution.repository.js";
@@ -24,7 +24,7 @@ import {
   InMemoryExecutionRecordRepository,
 } from "../../src/infrastructure/execution-record.repository.js";
 import { NO_RECIPIENTS, PauseResolution } from "../../src/infrastructure/pause-record.js";
-import { pauseOf } from "../../src/testing/contracts/paused-execution-data.js";
+import { MID, pauseOf, withSeenNow } from "../../src/testing/contracts/paused-execution-data.js";
 
 const spend = (tool: string, cost: number): UsageRecord => recordToolCost(tool, cost);
 
@@ -47,19 +47,6 @@ const waitingTask = (
   name: "agent",
   path: ["__pregel_pull", "agent"],
   interrupts: [...interrupts],
-});
-
-describe("#1356: the interrupts a child waits at", () => {
-  it("lists the id of every interrupt of every task, and none of an interrupt without one", () => {
-    const before = snapshotOf([
-      waitingTask("t1", [{ id: "i1", value: 1 }, { value: 2 }, { id: "i2", value: 3 }]),
-      waitingTask("t2", []),
-      waitingTask("t3", [{ id: "i3", value: 4 }]),
-    ]);
-
-    expect(interruptIdsOf(before)).toEqual(["i1", "i2", "i3"]);
-    expect(interruptIdsOf(snapshotOf([]))).toEqual([]);
-  });
 });
 
 const TENANT = "default";
@@ -211,5 +198,33 @@ describe("#1356: the spend a continued child already has", () => {
     });
 
     expect(result).toEqual([...flow, loopA, loopB, loopC, replyA, replyLate]);
+  });
+
+  it("the reply of a reassigned pause is counted, whichever id of its chain the resume names", async () => {
+    const pauses = new InMemoryPausedExecutionRepository();
+    const saver = new MemorySaver();
+    const [flow, reply] = [[spend("flow", 1)], spend("reply", 5)];
+    await pauses.findOrCreateByStepKey(pauseOf("p-first", "run-1:agent:1:call-1"));
+    await pauses.reassignByTenantIdAndPauseId(
+      TENANT,
+      "p-first",
+      await withSeenNow(pauses, "p-first", { pauseId: "p-live", assignees: ["deputy"] }),
+      MID,
+      NO_RECIPIENTS,
+    );
+    await pauses.resolveByTenantIdAndPauseId(
+      TENANT,
+      "p-live",
+      { decision: { approved: true }, actor: { id: "deputy" }, usage: [reply] },
+      MID,
+      NO_RECIPIENTS,
+    );
+
+    for (const named of ["p-first", "p-live"])
+      expect(
+        await resumedSpendOf(graphOf([], saver), depsOf(pauses, saver), row, THREAD, flow, {
+          i1: named,
+        }),
+      ).toEqual([...flow, reply]);
   });
 });

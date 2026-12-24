@@ -141,11 +141,16 @@ export function replyAnsweringOf(parts: ReplyAnsweringParts, reader: ReplyReader
       observer,
     };
     const reading = await reader(call).catch(async (error: unknown) => {
-      if (reported.length > 0) await meter?.record(reported);
+      if (reported.length > 0) {
+        meter?.tally(reported);
+        await meter?.settled();
+      }
       throw error;
     });
-    const usage = [...reported, ...reading.usage];
-    await meter?.record(usage);
+    // marked with its ledger id (#727): a later pass that meets it in a child's own state never writes it again
+    const spentNow = [...reported, ...reading.usage];
+    const usage = meter?.tally(spentNow) ?? spentNow;
+    await meter?.settled();
     if (reading.kind === "unreadable") throw reading.error;
     return { decision: reading.decision, usage };
   };

@@ -49,6 +49,7 @@ const HOLD_POLICY: Shape = {
     "checkpoint-unreadable",
     "required-input-missing",
     "model-snapshot-mismatch",
+    "answer-not-taken",
   ],
 };
 

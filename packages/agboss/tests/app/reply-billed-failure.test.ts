@@ -5,7 +5,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { pauseFrameOf, type PauseTree } from "../../src/app/pause-frame.js";
 import { replyAnsweringOf } from "../../src/app/reply-answer.js";
-import { meterOf } from "../../src/budgets/execution-budgets.js";
+import { BudgetScope } from "../../src/budgets/budget.js";
+import {
+  counterOf,
+  meterOf,
+  type ExecutionBudgetRecord,
+} from "../../src/budgets/execution-budgets.js";
 import type { AssembledReplyInterpreter } from "../../src/channels/discovery.js";
 import { replyReaderOf } from "../../src/channels/reply-reading.js";
 import { LiveDecisionModel } from "../../src/components/decision-model.js";
@@ -14,19 +19,17 @@ import { DecisionError } from "../../src/core/error-families/decision-errors.js"
 import { ToolCallApprovalDecisionDto } from "../../src/dto/standard/framework.js";
 import type { UsageRecord } from "../../src/finops/usage.js";
 import { DEFAULT_TENANT } from "../../src/flow/context/context-values.js";
+import { InMemoryCostLedgerRepository } from "../../src/infrastructure/cost-ledger.repository.js";
 import { AIMessage } from "../../src/langchain-adapter/messages.js";
 import { createProviderGateway, type ModelGateway } from "../../src/llm/gateway.js";
 import { DecisionsDriver, ModelCost, ModelProvider } from "../../src/models/index.js";
 import { ModelProviderDirectory } from "../../src/models/resolve.js";
 import { PiiPolicySet } from "../../src/pii/policy-set.js";
 import { pauseOf } from "../../src/testing/contracts/paused-execution-data.js";
+import { VirtualClock } from "../../src/testing/clock.js";
 import { seconds, usd } from "../../src/units/index.js";
 import { instanceCalls } from "../models/gateway.js";
 
-vi.mock("../../src/budgets/execution-budgets.js", async (original) => ({
-  ...(await original<typeof import("../../src/budgets/execution-budgets.js")>()),
-  meterOf: vi.fn(),
-}));
 vi.mock("../../src/app/own-deps.js", () => ({ ownDepsOf: (deps: unknown) => deps }));
 vi.mock("../../src/flow/runtime/workflow-keys.js", () => ({
   workflowIdentityOf: () => ({ name: "w", version: "1", type: Object, configHash: "h" }),
@@ -64,8 +67,21 @@ const tree: PauseTree = {
 const pause = pauseOf("p-1");
 const pii = { policies: new PiiPolicySet([], ""), known: {} };
 
-/** What the tree's meter was told, in one list. */
+const clock = new VirtualClock();
+const budget: ExecutionBudgetRecord = {
+  budget: { name: "execution-budget" },
+  scope: BudgetScope.Execution,
+  key: "execution-1",
+  maxSpend: 100,
+};
+
+/** The budgets' ledger, and every entry it was given to add: an entry written twice is in the list twice. */
+let ledger = new InMemoryCostLedgerRepository();
 const counted: UsageRecord[] = [];
+const spentInLedger = async (): Promise<number> =>
+  (await ledger.findUsageByCounter(counterOf(budget, clock.now()))).spent;
+const costOf = (records: readonly UsageRecord[]): number =>
+  records.reduce((sum, record) => sum + record.costUsd, 0);
 
 /** The application's own answering of a reply: the reader of its tree, in the frame it makes for the pause. */
 function answerOf(
@@ -93,8 +109,8 @@ function answerOf(
   const answering = replyAnsweringOf(
     {
       workflow: "w",
-      budgets: { name: "application" } as never,
-      treeStateOf: () => Promise.resolve({ budgets: [] } as never),
+      budgets: { ledger, clock } as never,
+      treeStateOf: () => Promise.resolve({ budgets: [budget] } as never),
       frameOf: () =>
         Promise.resolve(
           pauseFrameOf({ graph: { nodes: new Map(), type: Object } } as never, pause, tree),
@@ -132,15 +148,12 @@ const broken = () =>
 
 beforeEach(() => {
   counted.length = 0;
-  const record = (given: readonly UsageRecord[]) => {
-    counted.push(...given);
-    return Promise.resolve();
-  };
-  vi.mocked(meterOf).mockReturnValue({
-    record,
-    refresh: () => Promise.resolve(),
-    check: () => undefined,
-  } as never);
+  ledger = new InMemoryCostLedgerRepository();
+  const save = ledger.saveAll.bind(ledger);
+  vi.spyOn(ledger, "saveAll").mockImplementation((counters, entries) => {
+    counted.push(...entries);
+    return save(counters, entries);
+  });
 });
 
 describe("review 0.1.4 H2: a reply's reading in the frame of a pause", () => {
@@ -166,6 +179,7 @@ describe("review 0.1.4 H2: a reply's reading in the frame of a pause", () => {
     expect(counted.map((record) => [record.provider, record.inputTokens])).toEqual([
       ["reply-first", 700],
     ]);
+    expect(await spentInLedger()).toBeCloseTo(costOf(counted), 12);
   });
 
   it("a provider billed before a fallback answered is counted, and part of the answer's spend", async () => {
@@ -173,7 +187,16 @@ describe("review 0.1.4 H2: a reply's reading in the frame of a pause", () => {
 
     expect(read.decision).toEqual({ approved: true });
     expect(counted.map((record) => record.provider)).toEqual(["reply-first", "reply-backup"]);
-    expect(read.usage).toEqual(counted);
+    expect(read.usage.map((record) => record.provider)).toEqual(["reply-first", "reply-backup"]);
+    expect(costOf(counted)).toBeGreaterThan(0);
+    expect(await spentInLedger()).toBeCloseTo(costOf(read.usage), 12);
+
+    // the step that takes the answer meets its spend again, the reported and the returned (#727, #1847)
+    const later = meterOf({ ledger, clock }, [budget], 0);
+    later.tally(read.usage);
+    await later.settled();
+    expect(counted).toHaveLength(2);
+    expect(await spentInLedger()).toBeCloseTo(costOf(read.usage), 12);
   });
 
   it("code that reads a reply has no paid calls: a decision it asks is refused before any request", async () => {

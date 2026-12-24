@@ -5963,6 +5963,7 @@ export class HoldMissingInputTask {
 
 // @public
 export interface HoldPolicy {
+    readonly [HoldReason.AnswerNotTaken]?: HoldReasonPolicy;
     readonly [HoldReason.CheckpointUnreadable]?: UnreadableHoldPolicy;
     readonly [HoldReason.ModelSnapshotMismatch]?: HoldReasonPolicy;
     readonly [HoldReason.NoCompatibleBuild]?: HoldReasonPolicy;
@@ -5973,6 +5974,7 @@ export interface HoldPolicy {
 
 // @public
 export enum HoldReason {
+    AnswerNotTaken = "answer-not-taken",
     CheckpointUnreadable = "checkpoint-unreadable",
     ModelSnapshotMismatch = "model-snapshot-mismatch",
     NoCompatibleBuild = "no-compatible-build",

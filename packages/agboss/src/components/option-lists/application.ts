@@ -65,6 +65,7 @@ const HOLD_POLICY_KEYS = optionKeys<HoldPolicy>()([
   HoldReason.CheckpointUnreadable,
   HoldReason.RequiredInputMissing,
   HoldReason.ModelSnapshotMismatch,
+  HoldReason.AnswerNotTaken,
 ]);
 
 const CHILD_DEFAULTS = optionKeys<ChildWorkflowDefaults>()(["placement"]);
