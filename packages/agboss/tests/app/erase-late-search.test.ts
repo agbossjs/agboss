@@ -33,7 +33,7 @@ const inMemory = (app: TestApp): string => {
   const saver = app.resolve(BaseCheckpointSaver);
   const bytesAsText = (_key: string, value: unknown): unknown =>
     Array.isArray(value) && value.length > 0 && value.every((one) => typeof one === "number")
-      ? Buffer.from(value as number[]).toString("utf8")
+      ? Buffer.from(value).toString("utf8")
       : value;
   return JSON.stringify([
     inMemoryRowsOf(app.resolve(IN_MEMORY_DATABASE), app.resolve(ExecutionRecordRepository)),

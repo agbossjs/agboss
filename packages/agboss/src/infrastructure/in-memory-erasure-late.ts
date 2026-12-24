@@ -29,3 +29,10 @@ export function refusedIfGoneInMemory(
   )
     throw erasedWriteOf(tree, writer);
 }
+
+/** The same refusal as a store of the instance's memory takes it: asked first in each write. */
+export const refusingGoneInMemory =
+  (database: InMemoryDatabase) =>
+  (tree: WrittenTree, writer: string): void => {
+    refusedIfGoneInMemory(database, tree, writer);
+  };

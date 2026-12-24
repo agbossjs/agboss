@@ -35,7 +35,7 @@ import {
 import { IN_MEMORY_DATABASE, InMemoryDatabase } from "./in-memory-database.js";
 import type { PinnedRun } from "../turns/index.js";
 import { inMemoryInterruptedOf } from "./in-memory-tree-fence.js";
-import { refusedIfGoneInMemory } from "./in-memory-erasure-late.js";
+import { refusingGoneInMemory } from "./in-memory-erasure-late.js";
 import type { EndedTree } from "./execution-audit-log.repository.js";
 import { Injectable } from "../components/decorators.js";
 import type { PauseAnswerRecord } from "../flow/runtime/execution-record.js";
@@ -205,11 +205,9 @@ export class InMemoryExecutionRecordRepository extends TurnStoreRecordRepository
   ) {
     const log: StatusLog = memoryStatusLog(database.statusTransitions, database.actors.guard);
     const threadIds = mintedThreadIdsOf(idGenerator);
-    const now = (): Date => clock.now();
     // the in-memory lease store's marks: a tree that is gone takes no thread, record, summary or stamp (#1614, #1471)
-    const store = createSqliteTurnStore(":memory:", now, threadIds, log, (tree, writer) => {
-      refusedIfGoneInMemory(database, tree, writer);
-    });
+    const guard = refusingGoneInMemory(database);
+    const store = createSqliteTurnStore(":memory:", () => clock.now(), threadIds, log, guard);
     super(
       refusingAnswersOfGoneTrees(store, database),
       // the marks are the in-memory lease store's, read in the finish's synchronous step (#1341b)

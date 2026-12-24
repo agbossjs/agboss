@@ -46,8 +46,7 @@ interface Caller {
   calls: number;
 }
 
-/** What the seeds did, over all of them: a search that never stalled a write proves nothing. */
-export const newCounts = () => ({
+const NO_COUNTS = {
   stalled: 0,
   stalledWorkers: 0,
   erasedTrees: 0,
@@ -59,7 +58,11 @@ export const newCounts = () => ({
   byOwner: 0,
   byTenant: 0,
   keptValues: 0,
-});
+};
+
+/** What the seeds did, over all of them: a search that never stalled a write proves nothing. */
+export const newCounts = (): typeof NO_COUNTS => ({ ...NO_COUNTS });
+
 /** The numbers of a seed (mulberry32). */
 function drawsOf(seed: number): () => number {
   let state = Math.imul(seed, 0x9e3779b1) >>> 0;
@@ -100,7 +103,7 @@ export class ErasureSearch {
   #workerCalls = 0;
 
   constructor(private readonly app: TestApp) {
-    for (const contract of STORES) this.#watch(app.resolve(contract as never));
+    for (const contract of STORES) this.#watch(app.resolve(contract));
   }
 
   #watch(store: object): void {
@@ -109,12 +112,12 @@ export class ErasureSearch {
       // a method that answers at once is no store call: only what gives a promise may wait
       if (!/^(?:save|append|create|claim|complete|put|add|find|acquire|mark|stamp)/u.test(name))
         continue;
-      vi.spyOn(store as Record<string, never>, name as never).mockImplementation(((
-        ...args: unknown[]
-      ) => {
-        const wait = this.#stallOf(name, args);
-        return wait === undefined ? real(...args) : wait.then(() => real(...args));
-      }) as never);
+      vi.spyOn(store as Record<string, never>, name as never).mockImplementation(
+        (...args: unknown[]) => {
+          const wait = this.#stallOf(name, args);
+          return wait === undefined ? real(...args) : wait.then(() => real(...args));
+        },
+      );
     }
   }
 
@@ -203,7 +206,7 @@ export class ErasureSearch {
     const text = how < 0.5 ? `charge ${value}` : value;
     const run = async (): Promise<void> => {
       if (how > 0.8) {
-        await this.app.enqueue(Start, { text } as never, options as never);
+        await this.app.enqueue(Start, { text } as never, options);
         this.counts.queued += 1;
         return;
       }

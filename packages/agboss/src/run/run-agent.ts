@@ -129,25 +129,17 @@ async function runOnce<TName extends string>(
   const budgets = opened ?? (await openExecutionBudgets(deps, { ...options, ...site }));
   const { threadId } = known ?? (await openThread(deps, tenantId, undefined, runId));
   const spent: UsageRecord[] = [];
-  const base = turnBaseOf(
-    deps,
-    { runId, threadId, tenantId, task: await turnTaskOf(deps, start, input) },
-    options,
-  );
-  const writer: RunWriter = { ...options, runId, isNewThread: known === undefined };
+  const task = await turnTaskOf(deps, start, input);
+  const base = turnBaseOf(deps, { runId, threadId, tenantId, task }, options);
+  const isNewThread = known === undefined;
+  const writer: RunWriter = { ...options, runId, isNewThread };
   let turnId: string | undefined = options.queuedTurn;
   let config: ReturnType<typeof streamConfig> | undefined;
   try {
     config = streamConfig(deps, { threadId, tenantId, runId, input }, options);
     const record = recorder(budgets.meter, spent);
     const { budgetUsd, budgetTokensLeft } = budgetLeftOf(budgets.meter);
-    const thread = {
-      tenantId,
-      threadId,
-      rootExecutionId: runId,
-      isNewThread: known === undefined,
-      record,
-    };
+    const thread = { tenantId, threadId, rootExecutionId: runId, isNewThread, record };
     const inFrame = inStartFrame(deps, { ...options, ...site, threadId });
     const before = { ...thread, budgetUsd, budgetTokensLeft, callbacks: config.callbacks, inFrame };
     // the compactions due run before the thread is read: a CompactionError fails it here (S132)
