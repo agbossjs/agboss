@@ -31,7 +31,7 @@ export const TREE_FENCES_HELD_INDEX = `CREATE INDEX IF NOT EXISTS agboss_tree_fe
  * `fenced_through_token` only ever rises; `erased_at` (#1471) is irreversible and refuses every
  * write of the tree; the `held_at` .. `hold_build` columns are the framework hold's slot (#1458),
  * laid here so the schema changes once; `pending_steer` (#1529) is an operator's directive as JSON, no actor,
- * cleared by an erasure of the tree (added to a 0.1.2 file by the baseline's shape-keyed step). `lease_ended_at` (#1689) is when the tree's lease ended, stamped by the sweep that removed its lease row: the fence row goes once no store holds data it locates (`sqlite-fence-gc.ts`), never an erased or held one (added to an older file by the same step, under the stamp `110` a 0.1.3 build refuses). A tree marked before its first acquire has this row and no
+ * cleared by an erasure of the tree (added to a 0.1.2 file by the baseline's shape-keyed step). `lease_ended_at` (#1689) is when the tree's lease ended, stamped by the sweep that removed its lease row: the fence row goes once no store holds data it locates (`sqlite-fence-gc.ts`), never an erased or held one (added to an older file by the same step, under the stamp `111` every older build refuses). A tree marked before its first acquire has this row and no
  * lease row.
  */
 export const TREE_FENCES_SCHEMA = `CREATE TABLE IF NOT EXISTS agboss_tree_fences (

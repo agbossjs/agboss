@@ -2,15 +2,11 @@ import { interruptControlsOf } from "./interrupt-controls.js";
 import { cancelPartsOf } from "./cancel-parts.js";
 import { runIdOf, treeControlOf, type TreeControl } from "./tree-control.js";
 import { containerInlineFilesOf } from "../files/inline-offload.js";
+import { knownThreadOf } from "./known-thread.js";
 import { newThreadOf } from "./new-thread.js";
 import { threadBoundTo } from "./bound-thread.js";
 import { rememberedWorkflowOf } from "./app-workflow.js";
-import {
-  checkThreadAccess,
-  checkThreadOwner,
-  isNewThread,
-  type ThreadAccess,
-} from "../run/thread.js";
+import { checkThreadOwner, isNewThread, type ThreadAccess } from "../run/thread.js";
 import { runOpenedAgent } from "../run/run-agent.js";
 import { openExecutionBudgets } from "../run/run-budgets.js";
 import { executionVersions } from "../run/versions.js";
@@ -95,7 +91,7 @@ export async function buildApp(
     waitingRows: markedRowsOf(parts.isWaitMarked === true, parts.infrastructure, "rootQueue"),
   });
   const owned = (access: ThreadAccess) => checkThreadOwner(deps.turns, deps.config.name, access);
-  const known = (access: ThreadAccess) => checkThreadAccess(deps.turns, deps.config.name, access);
+  const known = knownThreadOf(deps, parts.infrastructure.rootQueue);
   const fresh = (access: ThreadAccess) => isNewThread(deps.turns, deps.config.name, access);
   // a pause inside a child (#263) is validated against the child's tool
   const questions = treeQuestionAnswersOf(deps);
@@ -196,7 +192,10 @@ export async function buildApp(
       // the generated `WorkflowStarts` types the output; at run time it is the finish's validated DTO
       return result as ExecutionOutput<never>;
     },
-    ...intakeCallsOf({ deps, bundle, contexts, parts, inline, admit, accepting, byId, resuming }),
+    ...intakeCallsOf({
+      ...{ deps, bundle, contexts, parts, inline, admit, accepting, byId, resuming },
+      cancel: cancelParts,
+    }),
     ...interruptControlsOf(cancelParts, moves, parts.ownBuild),
     setPauseTimeout: setPauseTimeoutOf({ pauses, owned, clock: business, accepting, deps, leases }),
     reassignPause: reassignPauseOf({ ...resends, owned, accepting, leases }),

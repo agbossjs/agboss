@@ -50,7 +50,7 @@ const contextOf = (positionals: readonly string[], values: OptionValues = {}): C
     values,
     positionals,
     json: false,
-    io: { stdinIsTTY: false },
+    io: { stdinIsTTY: false, env: {} },
     say: (line: string) => said.push(line),
     warn: () => undefined,
   });

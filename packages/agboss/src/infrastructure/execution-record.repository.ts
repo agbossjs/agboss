@@ -6,7 +6,7 @@ import type { StoreErasure } from "./execution-erasure.js";
 import { ActorTurnRecords } from "./actor-turn-records.js";
 import type { ScopeKeys } from "./sqlite/sqlite-erase-by-map.js";
 import type { DataMap } from "./data-map.js";
-import { refusingAnswersOfGoneTrees } from "./in-memory-answer-guard.js";
+import { inMemoryTurnStoreOf } from "./in-memory-answer-guard.js";
 import { EXECUTION_RECORD_DATA_MAP } from "./store-data-maps.js";
 import { assertPauseAnswerInstants } from "./pause-answer-instants.js";
 import { statusPageOf, type ExecutionRecordStatusQuery } from "./execution-record-status-page.js";
@@ -16,15 +16,12 @@ import type { Page } from "../app/page.js";
 export { ExecutionRecordRepository } from "./execution-record-contract.js";
 export type { ExecutionRecordStatusQuery } from "./execution-record-status-page.js";
 import {
-  createSqliteTurnStore,
   type BuildStore,
-  memoryStatusLog,
   pauseAnswerEntryOf,
   type NewSummary,
   type NewTurn,
   type NewThread,
   type StatusContext,
-  type StatusLog,
   type Summary,
   type ThreadStatusTransition,
   type Turn,
@@ -38,7 +35,7 @@ import { inMemoryInterruptedOf } from "./in-memory-tree-fence.js";
 import type { EndedTree } from "./execution-audit-log.repository.js";
 import { Injectable } from "../components/decorators.js";
 import type { PauseAnswerRecord } from "../flow/runtime/execution-record.js";
-import { Clock, IdGenerator, lazyLoad, mintedThreadIdsOf } from "./clock.js";
+import { Clock, IdGenerator, lazyLoad } from "./clock.js";
 
 export type { NewThread } from "../turns/index.js";
 
@@ -98,8 +95,8 @@ export class TurnStoreRecordRepository extends ActorTurnRecords {
   threadOwner(...args: Parameters<TurnStore["threadOwner"]>): ReturnType<TurnStore["threadOwner"]> {
     return this.store.threadOwner(...args);
   }
-  append(turn: NewTurn, context?: StatusContext): Promise<Turn> {
-    return this.store.append(turn, context);
+  append(...call: Parameters<TurnStore["append"]>): Promise<Turn> {
+    return this.store.append(...call);
   }
   appendIfRunAbsent(
     turn: NewTurn,
@@ -202,11 +199,8 @@ export class InMemoryExecutionRecordRepository extends TurnStoreRecordRepository
     idGenerator: IdGenerator,
     database: InMemoryDatabase = new InMemoryDatabase(),
   ) {
-    const log: StatusLog = memoryStatusLog(database.statusTransitions, database.actors.guard);
-    const threadIds = mintedThreadIdsOf(idGenerator);
-    const store = createSqliteTurnStore(":memory:", () => clock.now(), threadIds, log);
     super(
-      refusingAnswersOfGoneTrees(store, database),
+      inMemoryTurnStoreOf(database, clock, idGenerator),
       // the marks are the in-memory lease store's, read in the finish's synchronous step (#1341b)
       inMemoryInterruptedOf(database),
       (scope) => scopeKeysOf(database, scope),

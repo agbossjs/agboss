@@ -822,6 +822,7 @@ export enum ComponentKind {
     ChannelListener = "channel-listener",
     ChannelSelector = "channel-selector",
     ClusterStorage = "cluster-storage",
+    ControlPlaneAuthenticator = "control-plane-authenticator",
     DatabaseStorage = "database-storage",
     EvalSuite = "eval-suite",
     ExternalTask = "external-task",
@@ -1442,7 +1443,7 @@ export interface ExecutionRecord<TPause = PauseAnswerRecord> {
 // @public
 export abstract class ExecutionRecordRepository {
     abstract addSummary(summary: NewSummary): Promise<Summary>;
-    abstract append(turn: NewTurn, context?: StatusContext): Promise<Turn>;
+    abstract append(turn: NewTurn, context?: StatusContext, expected?: ExpectedThread): Promise<Turn>;
     abstract appendIfRunAbsent(turn: NewTurn, context?: StatusContext): Promise<{
         readonly turn: Turn;
         readonly isNew: boolean;
@@ -1661,6 +1662,12 @@ export abstract class ExecutionTreeRepository {
 export type ExecutionTreeValue = string | number | boolean | null | readonly ExecutionTreeValue[] | {
     readonly [field: string]: ExecutionTreeValue;
 };
+
+// @public
+export interface ExpectedThread {
+    // (undocumented)
+    readonly ownerId: string | undefined;
+}
 
 // @public
 export function expireChange(pause: PauseRecord, expiry: PauseExpiry, at: Date, recipients: PauseRecipients): PauseTransition | undefined;
@@ -2224,6 +2231,7 @@ export type NewSummary = Omit<Summary, "id" | "createdAt">;
 // @public
 export interface NewThread {
     readonly ownerId?: string | undefined;
+    readonly rootExecutionId?: string | undefined;
     readonly tenantId: string;
     readonly threadId?: string | undefined;
     readonly workflow: string;
@@ -3160,6 +3168,17 @@ export interface QueuedRootExecution {
 }
 
 // @public
+export interface QueuedRootsOfThread {
+    readonly anyOwner?: true | undefined;
+    readonly ownerId: string | undefined;
+    // (undocumented)
+    readonly tenantId: string;
+    // (undocumented)
+    readonly threadId: string;
+    readonly workflow: string;
+}
+
+// @public
 export interface QuorumGroupRecord {
     readonly priority?: number;
     readonly targets: readonly string[];
@@ -3324,16 +3343,18 @@ export abstract class RootExecutionQueueRepository {
     abstract deleteExpiredBefore(cutoff: Date): Promise<number>;
     abstract enqueue(root: QueuedRootExecution): Promise<EnqueueRootOutcome>;
     abstract findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedRootExecution | undefined>;
+    abstract findOpenByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]>;
     abstract findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage>;
     hasQueuedUnderCap?(fairness: QueueClaimFairness): Promise<boolean>;
     markWaitingForChildren?(tenantId: string, executionId: string, isWaiting: boolean, leaseToken: number): Promise<boolean>;
     notifyWorkAvailable?(): Promise<void>;
     abstract ping(): Promise<void>;
+    abstract releaseKey(tenantId: string, executionId: string): Promise<void>;
     abstract releasePinnedBuildForExperiment(experimentId: string): Promise<number>;
     abstract requeueIfClaimed(tenantId: string, executionId: string, claimedAt: Date): Promise<boolean>;
     watchQueued?(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
     abstract withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean>;
-    abstract withdrawQueuedByThread(tenantId: string, threadId: string): Promise<readonly QueuedRootExecution[]>;
+    abstract withdrawQueuedByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]>;
 }
 
 // @public
@@ -3717,6 +3738,7 @@ export interface StorageSchemaReport {
     readonly liveInstances: number;
     // (undocumented)
     readonly liveLeases: number;
+    readonly minReaderVersion?: number | undefined;
     // (undocumented)
     readonly pending: readonly MigrationStepInfo[];
     // (undocumented)
@@ -4576,6 +4598,8 @@ export interface WrittenTree {
 // src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "experimentId".
 // src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "variantId".
 // src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "isShadowDryRun".
+// src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "threadId".
 // src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "items".
 // src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "nextCursor".
 // src/infrastructure/sqlite/sqlite-a2a-direct-message.repository.ts - (ae-undocumented) Missing documentation for "store".
@@ -4712,6 +4736,7 @@ export interface WrittenTree {
 // src/turns/types.ts - (ae-undocumented) Missing documentation for "modelVersion".
 // src/turns/types.ts - (ae-undocumented) Missing documentation for "configHash".
 // src/turns/types.ts - (ae-undocumented) Missing documentation for "NewTurn".
+// src/turns/types.ts - (ae-undocumented) Missing documentation for "ownerId".
 // src/turns/types.ts - (ae-undocumented) Missing documentation for "id".
 // src/turns/types.ts - (ae-undocumented) Missing documentation for "threadId".
 // src/turns/types.ts - (ae-undocumented) Missing documentation for "workflow".

@@ -15,7 +15,7 @@ export class CutBeforeTurnsChildren extends InMemoryChildExecutionQueueRepositor
     limit: number,
     eligibility?: ChildClaimEligibility,
     fairness?: QueueClaimFairness,
-  ): Promise<QueuedChildExecution[]> {
+  ): Promise<readonly QueuedChildExecution[]> {
     const oldest = await super.findQueuedIsolatedWorkerChildren(limit, eligibility);
     if (fairness === undefined) return oldest;
     const kept = new Set(oldest.map(({ executionId }) => executionId));
