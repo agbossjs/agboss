@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { damagedCall } from "../../../src/app/hold-reason.js";
+import { ApplicationStoppingError } from "../../../src/core/errors.js";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../../src/finops/usage.js";
 import { childFailureOf, type EndedChild } from "../../../src/flow/runtime/child-exit.js";
 import {
@@ -16,7 +17,7 @@ import { carrySpend, unrecordedSpendOf } from "../../../src/flow/runtime/carried
 import { passThroughStops } from "../../../src/flow/runtime/launch/branch-end.js";
 import { bareRecordOf, ComponentKind } from "../../../src/flow/runtime/records.js";
 import type { JudgeVerdictRecord } from "../../../src/flow/runtime/step-records.js";
-import { heldInStep } from "../../../src/flow/runtime/visit-failure.js";
+import { risenFromStep } from "../../../src/flow/runtime/visit-failure.js";
 import { usd } from "../../../src/units/index.js";
 import { testFrame } from "../../helpers/frame.js";
 
@@ -63,7 +64,7 @@ describe("a hold takes up what was spent, and no record", () => {
   const execution = executionScopeOf(frame.execution.executionId);
 
   it.each([
-    ["a step", (held: Error) => heldInStep(frame, held)],
+    ["a step", (held: Error) => risenFromStep(frame, held, held)],
     [
       "a branch",
       (held: Error) =>
@@ -80,6 +81,19 @@ describe("a hold takes up what was spent, and no record", () => {
     expect(unrecordedSpendOf(held, step)).toEqual([]);
     expect(carriedRecordsOf(held, execution).judgeVerdicts).toEqual([]);
     expect(carriedRecordsOf(held, step).judgeVerdicts).toEqual([]);
+  });
+
+  it("a branch handed over: on the hand-over, to its execution", () => {
+    const stopping = new ApplicationStoppingError({ message: "stopping" });
+    const error = heldIn(step);
+
+    const risen = thrownBy(() => {
+      passThroughStops({ signal: AbortSignal.abort(stopping) }, "exec-1", error, frame);
+    });
+
+    expect(risen).toBe(stopping);
+    expect(unrecordedSpendOf(stopping, execution)).toEqual([spent]);
+    expect(unrecordedSpendOf(error, step)).toEqual([]);
   });
 
   it("a branch that never began its visit: the hold as it is", () => {

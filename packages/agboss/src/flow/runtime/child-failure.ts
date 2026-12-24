@@ -164,7 +164,13 @@ export async function failedChild(
     carriedRecordsOf(error, executionScopeOf(ended.identity.executionId)),
   );
   rememberQuoted(error, childValuesHidden(ended, last, own));
-  const undone = await undoneChild(parent, ended, failure.thrown, { last, config, error });
+  const undone = await undoneChild(parent, ended, failure.thrown, { last, config, error }).catch(
+    async (met: unknown) => {
+      // a hold or a hand-over cut the undo: no error carries the child's spend, so the ledger has it now
+      await parent.undo.budgets?.record(failure.usage);
+      throw met;
+    },
+  );
   const raised = undone.thrown;
   await keptForParent(parent, failure, raised);
   // the failed visit's calls and step, carried by the child's own error (#395 S6), are the child's
