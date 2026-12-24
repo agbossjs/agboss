@@ -25,6 +25,7 @@ means that there is no public page for it yet.
 | [A cancel of a paused run is lost when the process dies](#a-cancel-of-a-paused-run-is-lost-when-the-process-dies) | core 0.1.1 to 0.1.3 | Run | [#1845](https://github.com/agbossjs/agboss/pull/1845) |
 | [A failed read of the store can block a run](#a-failed-read-of-the-store-can-block-a-run) | core 0.1.1 to 0.1.3 | Read | Planned |
 | [A retry in your own model provider can end the process](#a-retry-in-your-own-model-provider-can-end-the-process) | core 0.1.1 to 0.1.3 | Run | Planned |
+| [A cancel does not stop a model call that waits for its retry](#a-cancel-does-not-stop-a-model-call-that-waits-for-its-retry) | core 0.1.1 to 0.1.3 | Run | Planned |
 | [Commands that only read start a full instance](#commands-that-only-read-start-a-full-instance) | cli 0.1.2, 0.1.3 | Read | [#1625](https://github.com/agbossjs/agboss/issues/1625) |
 | [agboss holds ignores the thread option](#agboss-holds-ignores-the-thread-option) | cli 0.1.2, 0.1.3 | Read | [#1626](https://github.com/agbossjs/agboss/issues/1626) |
 | [A GitHub comment without an id can answer an older request](#a-github-comment-without-an-id-can-answer-an-older-request) | github 0.1.3 | Run | [agbossjs/github#19](https://github.com/agbossjs/github/pull/19) |
@@ -158,6 +159,20 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
 - **Until 0.1.4.** In `complete()`, look at `request.signal.aborted` first. If it is `true`, return an empty answer instead of an error: AGBoss does not
   read it and ends the call with the caller's reason. If the provider has a `stream()`, remove its `retryPolicy`.
 - **After the upgrade.** Remove the check if you added it, and set the `retryPolicy` again.
+
+### A cancel does not stop a model call that waits for its retry
+
+- **What you see.** Two effects:
+  - A run is cancelled while a failed model call waits for its retry. The cancel takes effect only after the whole wait, and one more request goes to the
+    provider first. That request can cost money.
+  - If the provider has a `fallback`, the call can then go on to the fallback model, which costs money too. We saw this only for model calls that carry no
+    cancel signal of their own. The model calls of an agent carry one. We did not check which other calls of an application do.
+- **Who is affected.** Applications with a `retryPolicy` on a `@ModelProvider`. We saw it with the OpenAI-compatible, OpenRouter, Anthropic and Gemini
+  drivers, and did not run the others.
+- **Until 0.1.4.** Set a `rateLimitPolicy` on the provider: the further request is then not sent. The cancel still waits, so keep the waits of the
+  `retryPolicy` short, for example with a small `maxDelay`. With the OpenAI-compatible and OpenRouter drivers a `rateLimitPolicy` does
+  not stop the fallback.
+- **After the upgrade.** Nothing to do.
 
 ### Commands that only read start a full instance
 
