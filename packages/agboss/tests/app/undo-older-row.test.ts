@@ -63,12 +63,12 @@ const refundRoots = (): unknown[] =>
   );
 /** The refund's row as the older build wrote it: under the child, as its own root. */
 const keptUnderTheChild = (): void => {
-  queryOf((database) =>
+  queryOf((database) => {
     database.exec(
       `UPDATE outbound_calls SET root_execution_id = 'execution-2',
          record = json_set(record, '$.rootExecutionId', 'execution-2') WHERE name = 'refund'`,
-    ),
-  );
+    );
+  });
 };
 const statusOf = async (app: TestApp): Promise<unknown> => {
   const [root] = await app.resolve(ExecutionHistoryRepository).findAllByExecutionId("execution-1");

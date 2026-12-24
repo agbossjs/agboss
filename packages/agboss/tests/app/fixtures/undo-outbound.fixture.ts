@@ -365,7 +365,11 @@ export type UndoPart =
 type Flow = (start: Class, finish: Class) => unknown[];
 
 /** An application with the policy where `policies` says, on SQLite or (the default) in memory. */
-export function undoApplicationOf(name: string, policies: Policies, isSqlite: boolean) {
+export function undoApplicationOf(
+  name: string,
+  policies: Policies,
+  isSqlite: boolean,
+): { readonly application: Class; readonly starts: Readonly<Record<UndoPart, Class>> } {
   const flowOf = (part: string, flow: Flow, placement?: ChildPlacement) => {
     const text = { description: `${name} ${part}` };
     const isMasked = policies === "all" || (policies !== "none" && part === "commit");
