@@ -108,8 +108,8 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     return this.#records.threadOwner(...args);
   }
 
-  append(turn: NewTurn, context?: StatusContext): Promise<Turn> {
-    return this.#records.append(turn, context);
+  append(...call: Parameters<ExecutionRecordRepository["append"]>): Promise<Turn> {
+    return this.#records.append(...call);
   }
   appendIfRunAbsent(
     turn: NewTurn,

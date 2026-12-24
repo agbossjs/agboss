@@ -7,7 +7,8 @@ import type {
   EmbeddingAnswer,
   ProviderHandler,
 } from "../handler.js";
-import { LateModel, LazyChatModel } from "../lazy-chat-model.js";
+import { LateModel } from "../late-model.js";
+import { LazyChatModel } from "../lazy-chat-model.js";
 import type { AzureEmbeddingsHandler } from "./azure-embeddings.js";
 import type { AzureHandler, AzureProtocol } from "./azure-handler.js";
 

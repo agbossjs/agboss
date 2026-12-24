@@ -56,6 +56,7 @@ export const TIMEOUTS_MS = {
   manifest: 120_000,
   anthropic: 120_000,
   "cloud-auth": 120_000,
+  "control-plane": 120_000,
   "models-bedrock": 120_000,
   "models-azure": 120_000,
   "model-calls": 120_000,
@@ -99,6 +100,7 @@ export const TIMEOUTS_MS = {
   erasure: 120_000,
   holdout: 120_000,
   "storage-compression": 120_000,
+  "storage-migrations": 120_000,
   replay: 120_000,
   expectations: 120_000,
   // #1529: 3 x the shard's overhead on its first local run, 120 s at least
