@@ -198,14 +198,9 @@ export function idleLooks(clock: Clock): {
     return Promise.resolve();
   };
   const now = (): Date => clock.now();
+  const none = (): void => undefined;
   return {
-    sweep: {
-      stop,
-      lastSweptAt: now,
-      isStopped: () => isStopped,
-      wake: () => undefined,
-      hear: () => undefined,
-    },
+    sweep: { stop, lastSweptAt: now, isStopped: () => isStopped, wake: none, hear: none },
     timers: { stop, lastTickAt: now, isStopped: () => isStopped },
   };
 }

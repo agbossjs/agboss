@@ -2,7 +2,6 @@ import { orphanLookOf, type OrphanLook } from "./orphan-pauses.js";
 import type { WakeAnswered, WakeParked } from "../app/answered-wake.js";
 import type { CloseOrphanTree } from "../app/orphan-tree.js";
 import type { RecoverRoot, RecoveryProblem } from "../app/recover-root.js";
-import type { Turn } from "../turns/index.js";
 import { seconds, type Milliseconds } from "../units/index.js";
 import {
   ExecutionRecordStatus,
