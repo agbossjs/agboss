@@ -4,9 +4,17 @@
  * passes as it is.
  */
 import { describe, expect, it } from "vitest";
-import { ErasureInProgressError, ExecutionError, PauseError, ValidationError } from "@agboss/core";
+import {
+  ErasureInProgressError,
+  ExecutionError,
+  OutboundCallError,
+  PauseError,
+  ValidationError,
+} from "@agboss/core";
 import { CliError } from "../../src/cli/errors.js";
 import { AGBossError } from "@agboss/core";
+import { duringChange } from "../../../agboss/src/core/made-change.js";
+import { mapRunError } from "../../src/cli/run-context.js";
 import { operatorErrorOf } from "../../src/operator/refusals.js";
 
 const message = "it went wrong";
@@ -77,6 +85,59 @@ describe("operatorErrorOf", () => {
     expect(operatorErrorOf(cli)).toBe(cli);
     expect(operatorErrorOf(plain)).toBe(plain);
     expect(operatorErrorOf("text")).toBe("text");
+  });
+});
+
+describe("the refusals of an outbound call's settlement (#1843)", () => {
+  const REFUSED = [
+    [made(OutboundCallError.NotFound), "usage", "outbound-call.unknown"],
+    [made(OutboundCallError.NotPending), "conflict", "outbound-call.not-pending"],
+    [made(OutboundCallError.InFlight), "conflict", "outbound-call.in-flight"],
+    [made(OutboundCallError.PayloadTooLarge), "usage", "usage.option-value"],
+  ] as const;
+
+  it.each(REFUSED)("%# is %s %s for settle-outbound", (error, kind, code) => {
+    expect(operatorErrorOf(error, "settle")).toBeInstanceOf(CliError);
+    expect(operatorErrorOf(error, "settle")).toMatchObject({ kind, code });
+  });
+
+  it.each(REFUSED)("%# passes as it is from any other command: a step threw it", (error) => {
+    expect(operatorErrorOf(error)).toBe(error);
+  });
+
+  it("every other error of a settlement is any operator command's", () => {
+    expect(operatorErrorOf(made(ValidationError.TenantRequired), "settle")).toMatchObject({
+      code: "run.tenant-required",
+    });
+    const plain = new Error(message);
+    expect(operatorErrorOf(plain, "settle")).toBe(plain);
+  });
+});
+
+describe("an error that came after the change it is part of had begun", () => {
+  const late = (variant: unknown): Error => duringChange(made(variant));
+
+  it.each([ValidationError.DtoInvalid, PauseError.Closed, ExecutionError.Held])(
+    "%# is no refusal: it passes as it is",
+    (variant) => {
+      const error = late(variant);
+      expect(operatorErrorOf(error)).toBe(error);
+      expect(operatorErrorOf(error, "stop")).toBe(error);
+      expect(operatorErrorOf(error, "settle")).toBe(error);
+      expect(mapRunError(error, true)).toBe(error);
+    },
+  );
+
+  it("a late error of a settlement's own code is none either", () => {
+    const error = late(OutboundCallError.NotPending);
+    expect(operatorErrorOf(error, "settle")).toBe(error);
+  });
+
+  it("an undo that failed is told as that: it always comes late", () => {
+    expect(operatorErrorOf(late(ExecutionError.CompensationFailed))).toMatchObject({
+      kind: "conflict",
+      code: "thread.cancel-failed",
+    });
   });
 });
 

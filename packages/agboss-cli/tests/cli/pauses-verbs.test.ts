@@ -4,7 +4,7 @@
  * the `--limit` of the listing.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { PauseRespondent, Timeout } from "@agboss/core";
+import { OutboundCallError, PauseRespondent, Timeout } from "@agboss/core";
 import { hours, workHours } from "@agboss/core/units";
 import type { CommandContext, OptionValues } from "../../src/cli/context.js";
 import { limitOf } from "../../src/operator/plan.js";
@@ -96,6 +96,16 @@ const refused = async (context: CommandContext) => {
 };
 
 describe("AC1: agboss pauses answer", () => {
+  it("a step that fails on its outbound call after the answer was recorded is no refusal of the answer (#1843)", async () => {
+    const facts = { call: "charge", target: "bank", operation: "transfer" };
+    const failed = new OutboundCallError.InFlight({ message: "in flight", ...facts });
+    const rejected = Promise.reject(failed);
+    rejected.catch(() => undefined);
+    answers.answerPause = rejected;
+
+    expect(await refused(contextOf(["answer", "p-1"], { reply: "ok" }))).toBe(failed);
+  });
+
   it("both --decision and --reply is refused before the application opens", async () => {
     const error = await refused(contextOf(["answer", "p-1"], { decision: "{}", reply: "ok" }));
 

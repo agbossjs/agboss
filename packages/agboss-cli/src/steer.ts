@@ -9,7 +9,7 @@ import {
 import { CliError, tenantOptionOf, usageError } from "./cli/errors.js";
 import { actorOf } from "./cli/operator-options.js";
 import { openControlApp } from "./operator/control-app.js";
-import { STEER_REFUSALS } from "./operator/refusals.js";
+import { cameLate, STEER_REFUSALS } from "./operator/refusals.js";
 import { ApplicationRefusal } from "./operator/remote-answer.js";
 import { isRemote } from "./operator/remote-options.js";
 
@@ -64,6 +64,7 @@ function optionsOf(context: CommandContext, instruction: string) {
 
 /** Why the application refused, as the CLI says it: a usage error for what was given, a conflict for the thread. */
 function refusalOf(error: unknown): CliError | undefined {
+  if (cameLate(error)) return undefined;
   if (error instanceof ValidationError.DtoInvalid)
     return usageError(COMMAND, "usage.option-value", error.message);
   const code =

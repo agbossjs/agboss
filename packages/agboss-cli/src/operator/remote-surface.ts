@@ -165,6 +165,7 @@ const recordedCalls = (
       method: "POST",
       path: `/outbound-calls/${encoded(id)}/settle`,
       check: { command: "executions pending-outbound" },
+      command: "settle",
       expectedActor: actor,
       body: bodyOf(settling),
     });

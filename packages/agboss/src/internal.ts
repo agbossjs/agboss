@@ -19,6 +19,7 @@ export { ProfileError, ProfileErrorReason } from "./config/profile-error.js";
 export { profileProblemsOf, type ProfileProblem } from "./config/check-profiles.js";
 export { configJsonSchemaOf } from "./config/config-json-schema.js";
 export type { AGBossErrorOptions, ErrorDetails, MessageErrorOptions } from "./core/errors.js";
+export { leftByChange } from "./core/made-change.js";
 export { backtraceModeOf } from "./core/diagnostics/backtrace.js";
 export {
   renderDiagnostic,

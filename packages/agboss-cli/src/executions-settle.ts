@@ -4,6 +4,7 @@ import { flagOption, textOption, type CommandContext } from "./cli/context.js";
 import { usageError } from "./cli/errors.js";
 import { actorOf, idArgument, tenantOf } from "./cli/operator-options.js";
 import { COMMAND, type Plan } from "./executions-shared.js";
+import { operatorErrorOf } from "./operator/refusals.js";
 import { isRemote, placePartsOf } from "./operator/remote-options.js";
 
 /** `agboss executions settle-outbound` (#1843): an operator's word on a call whose outcome nobody knew. */
@@ -73,7 +74,9 @@ export function settleOutbound(context: CommandContext): Plan {
   };
   return {
     run: async (surface) => {
-      const settled = await surface.settleOutboundCall(request);
+      const settled = await surface.settleOutboundCall(request).catch((error: unknown) => {
+        throw operatorErrorOf(error, "settle");
+      });
       context.say(
         `${settled.name} (${settled.operation} on ${settled.target}) is settled as ${outcome}`,
       );

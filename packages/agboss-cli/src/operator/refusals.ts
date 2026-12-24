@@ -1,4 +1,5 @@
-import { AGBossError } from "@agboss/core";
+import { AGBossError, ExecutionError } from "@agboss/core";
+import { leftByChange } from "@agboss/core/internal";
 import { CliError, usageError } from "../cli/errors.js";
 
 /**
@@ -36,13 +37,6 @@ const REFUSALS: ReadonlyMap<string, Refusal> = new Map<string, Refusal>([
   ["pause.wrong-respondent", usage("run.pause-permission-denied")],
   ["pause.incompatible-target", usage("pause.target-incompatible")],
   ["pause.invalid-timeout", usage("usage.option-value")],
-  [
-    "outbound-call.not-found",
-    usage("outbound-call.unknown", { hint: "check the call's id and --tenant" }),
-  ],
-  ["outbound-call.not-pending", conflict("outbound-call.not-pending")],
-  ["outbound-call.in-flight", conflict("outbound-call.in-flight")],
-  ["outbound-call.payload-too-large", usage("usage.option-value")],
   ["pause.closed", conflict("pause.closed")],
   ["pause.escalation-limit-exceeded", conflict("pause.escalation-limit-exceeded")],
   ["pause.update-contended", conflict("pause.update-contended")],
@@ -54,6 +48,23 @@ const REFUSALS: ReadonlyMap<string, Refusal> = new Map<string, Refusal>([
   ["execution.erased", conflict("thread.refused")],
   ["execution.compensation-failed", conflict("thread.cancel-failed")],
 ]);
+
+/**
+ * What only `agboss executions settle-outbound` is refused with (#1843). A step's own outbound call throws the same errors,
+ * so from any other command they say nothing of the change that was asked for.
+ */
+const SETTLE_REFUSALS: ReadonlyMap<string, Refusal> = new Map<string, Refusal>([
+  [
+    "outbound-call.not-found",
+    usage("outbound-call.unknown", { hint: "check the call's id and --tenant" }),
+  ],
+  ["outbound-call.not-pending", conflict("outbound-call.not-pending")],
+  ["outbound-call.in-flight", conflict("outbound-call.in-flight")],
+  ["outbound-call.payload-too-large", usage("usage.option-value")],
+]);
+
+/** The command that words some refusals its own way. */
+export type RefusedCommand = "stop" | "settle";
 
 /** What `agboss threads stop` calls every conflict of the thread's state. */
 const AS_REFUSED: ReadonlySet<string> = new Set([
@@ -77,9 +88,10 @@ export const STEER_REFUSALS: ReadonlySet<string> = new Set([
 export function operatorErrorByCode(
   code: string,
   message: string,
-  command?: "stop",
+  command?: RefusedCommand,
 ): CliError | undefined {
-  const refusal = REFUSALS.get(code);
+  const own = command === "settle" ? SETTLE_REFUSALS.get(code) : undefined;
+  const refusal = own ?? REFUSALS.get(code);
   if (refusal === undefined) return undefined;
   const mapped = refusal(message);
   return command === "stop" && AS_REFUSED.has(mapped.code)
@@ -87,9 +99,16 @@ export function operatorErrorByCode(
     : mapped;
 }
 
-/** The CLI's own error for a refusal of the application; the error itself when it is none the table knows. */
-export function operatorErrorOf(error: unknown, command?: "stop"): unknown {
+/**
+ * Whether `error` came once the change had begun, so it refuses nothing: the answer is recorded, the thread is unpaused, and a
+ * step they woke threw it. An undo that failed is told by its own code, whenever it comes.
+ */
+export const cameLate = (error: unknown): boolean =>
+  leftByChange(error) && !(error instanceof ExecutionError.CompensationFailed);
+
+/** The CLI's own error for a refusal of the application; the error itself when it is none the table knows, or came late. */
+export function operatorErrorOf(error: unknown, command?: RefusedCommand): unknown {
   // what is not the application's (a CliError, a plain error, a text) passes as it is, whatever it carries
-  if (!(error instanceof AGBossError)) return error;
+  if (!(error instanceof AGBossError) || cameLate(error)) return error;
   return operatorErrorByCode(error.code, error.message, command) ?? error;
 }

@@ -3208,6 +3208,9 @@ export const ledgerFinding: (code: LedgerCode, message: string, where?: {
 export const LIFECYCLE_HOOKS: readonly ["onInit", "onStart", "onReady", "onStop", "onBeforeDestroy", "onDestroy"];
 
 // @public
+export const leftByChange: (error: unknown) => boolean;
+
+// @public
 export const lineOfBatch: (payload: LedgerPayload, signature: string) => string;
 
 // @public

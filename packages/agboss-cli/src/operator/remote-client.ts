@@ -1,3 +1,4 @@
+import type { RefusedCommand } from "./refusals.js";
 import type { CommandPart } from "../cli/command-line.js";
 import { CliError } from "../cli/errors.js";
 import type { RemoteTarget } from "./remote-options.js";
@@ -43,8 +44,8 @@ export interface RemoteCall {
   readonly expectedActor?: { readonly id: string; readonly orgId?: string | undefined } | undefined;
   /** The read-only command that shows what this change did, when its answer is lost. */
   readonly check?: CommandWords;
-  /** A refusal of the application, told as the thread's `stop` does. */
-  readonly command?: "stop";
+  /** The command that words some of the application's refusals its own way. */
+  readonly command?: RefusedCommand;
   /** The application's codes the command words itself: they reach it as an `ApplicationRefusal`. */
   readonly ownCodes?: ReadonlySet<string>;
   /** Those of `ownCodes` that leave a request open: with its id in the answer the outcome is known. */
