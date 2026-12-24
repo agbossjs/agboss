@@ -17,6 +17,7 @@ afterEach(async () => {
 });
 
 interface Reply {
+  readonly id?: number;
   readonly result?: {
     readonly tools?: readonly { readonly name: string }[];
     readonly structuredContent?: Readonly<Record<string, unknown>>;
@@ -126,7 +127,9 @@ describe("#1626 AC5: agboss mcp-cli --remote", () => {
 
     const remote = `--remote ${plane.origin}/control/v1 --token-env OPS_TOKEN`;
     for (const [at, [name]] of calls.entries()) {
-      const said = JSON.stringify(replies[at]?.result?.structuredContent);
+      // the calls run beside each other: a reply is found by its id
+      const reply = replies.find((one) => one.id === at);
+      const said = JSON.stringify(reply?.result?.structuredContent);
       const commands = [...said.matchAll(/"(?:nextCommand|recommendedCommand)":"([^"]*)"/gu)];
       expect(commands.length, name).toBeGreaterThan(0);
       for (const [, command] of commands) expect(command, name).toContain(remote);

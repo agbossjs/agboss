@@ -13,7 +13,7 @@ const SRC = new URL("../../src/", import.meta.url).pathname;
 const DECLARING =
   /-(?:commands?|docs|option-specs|options)\.ts$|\/cli\/(?:commands|options|parse|help)\.ts$/u;
 /** These read their options: what they are called ends like a declaring file. */
-const READING = /\/(?:run|shadow|mine|chaos|operator|remote|judge-gate)-options\.ts$/u;
+const READING = /\/(?:run|shadow|mine|chaos|deploy|operator|remote|judge-gate)-options\.ts$/u;
 
 const source = (file: string): string => readFileSync(file, "utf8");
 const moduleOf = (from: string, specifier: string): string =>

@@ -28,6 +28,7 @@ import {
 import {
   argvOf,
   problemsOf,
+  REMOTE_OPTION_NAMES,
   toolEntriesOf,
   toolSchemasOf,
   type ToolEntry,
@@ -580,6 +581,8 @@ describe("AC6: a file a command would write", () => {
     const names = toolEntriesOf(COMMANDS, { readOnly: true }).flatMap(({ spec, refused }) =>
       spec.options
         .filter((option) => namesPath(option) && !refused.has(option.name))
+        // where a command goes is the server's to say, never a tool's argument
+        .filter((option) => !REMOTE_OPTION_NAMES.has(option.name))
         .map((option) => `${option.name} ${String(option.value)}`),
     );
 

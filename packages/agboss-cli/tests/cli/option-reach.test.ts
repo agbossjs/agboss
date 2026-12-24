@@ -23,6 +23,8 @@ vi.mock("@agboss/core/internal", async (original) => {
       get: (_target, name) => {
         if (name === "then") return undefined;
         if (name === "close") return () => Promise.resolve();
+        // the application's context: it is asked for at once, and is no call of the application
+        if (name === "resolve") return () => ({});
         return (...args: unknown[]) => {
           calls.push([String(name), ...args]);
           return name === "erasureStatus"

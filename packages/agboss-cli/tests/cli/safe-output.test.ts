@@ -70,23 +70,24 @@ describe("#1626: a suggested command reads back as the words it names", () => {
         "no-compatible-build",
         "--build",
         heldByBuildId,
+        ...BASE,
         "--dry-run",
       ]);
   });
 
+  // what it changes and where is repeated: the tenant, the owner, the application
   it.each([
     [["holds", "lift", "--build", NASTY, "--thread", NASTY], undefined],
     [["snapshots", "activate", "--build", NASTY], undefined],
-    // what it changes and where is repeated: the tenant, the owner, the application
     [
       ["threads", "stop", NASTY, "--tenant", NASTY, "--owner", "o-1"],
-      ["threads", "stop", NASTY, "--tenant", NASTY, "--owner", "o-1", ...BASE],
+      ["threads", "stop", NASTY, "--tenant", NASTY, "--owner", "o-1"],
     ],
     [
       ["pauses", "reassign", "p-1", "--assignee", "a b", "--assignee", "c", "--tenant", "acme"],
       [
         ...["pauses", "reassign", "p-1", "--assignee", "a b", "--assignee", "c"],
-        ...["--tenant", "acme", ...BASE],
+        ...["--tenant", "acme"],
       ],
     ],
     [["erase", "cancel", NASTY], undefined],
@@ -96,7 +97,7 @@ describe("#1626: a suggested command reads back as the words it names", () => {
     ],
   ] as const)("%j refused without a confirmation", async (argv, expected) => {
     const words = await nextOf(argv);
-    expect([...words].sort()).toEqual([...(expected ?? argv), "--dry-run"].sort());
+    expect([...words].sort()).toEqual([...(expected ?? argv), ...BASE, "--dry-run"].sort());
     expect(words.slice(0, 2)).toEqual(argv.slice(0, 2));
   });
 });

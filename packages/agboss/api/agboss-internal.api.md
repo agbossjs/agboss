@@ -3086,6 +3086,9 @@ export function judgeSurfaceOf(record: Pick<JudgeRecord, "name" | "deps" | "prom
 export function judgeWorldsOf(assembled: AssembledApplication, meta: EvalSuiteMeta, env: NodeJS.ProcessEnv): Promise<ReadonlyMap<Class, JudgeWorld>>;
 
 // @public
+export const keepsNoRecords: (application: object) => boolean;
+
+// @public
 export interface KnowledgeRetrieval extends RagRetrieval {
     readonly usage?: readonly UsageRecord[];
 }

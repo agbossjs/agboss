@@ -370,7 +370,7 @@ describe("#1471: agboss erase actor", () => {
       ok: false,
       error: {
         code: "erase.running",
-        nextCommand: "agboss erase status held-actor-job",
+        nextCommand: `agboss erase status held-actor-job ${KEYED.join(" ")}`,
       },
     });
     expect((envelope(call) as { error: { message: string } }).error.message).toContain(

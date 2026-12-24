@@ -102,7 +102,7 @@ describe("#1465 AC9: agboss snapshots activate", () => {
       ok: false,
       error: {
         code: "usage.confirmation-required",
-        nextCommand: "agboss snapshots activate --build x --dry-run",
+        nextCommand: `agboss snapshots activate --build x ${BASE.join(" ")} --dry-run`,
       },
     });
   });

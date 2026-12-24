@@ -229,7 +229,7 @@ describe("#1552 AC3: agboss holds list groups", () => {
     expect(noBuild?.oldestHeldAt).toBe(heldAt(HoldReason.NoCompatibleBuild)[0]);
     expect(noBuild?.oldestAgeMs).toBeGreaterThanOrEqual(0);
     expect(noBuild?.recommendedCommand).toBe(
-      "agboss holds lift --reason no-compatible-build --build build-v2 --all-tenants --dry-run",
+      `agboss holds lift --reason no-compatible-build --build build-v2 --all-tenants ${BASE.join(" ")} --dry-run`,
     );
     expect(noBuild?.recommendedAction).toContain("agboss snapshots activate --build");
     for (const group of result.groups)
@@ -250,10 +250,10 @@ describe("#1552 AC3: agboss holds list groups", () => {
     );
     expect(run.stdout).toMatch(/checkpoint-unreadable {2}build unknown build {2}1 held/u);
     expect(run.stdout).toContain(
-      "run: agboss holds lift --reason model-snapshot-mismatch --build build-v3 --tenant default --dry-run",
+      `run: agboss holds lift --reason model-snapshot-mismatch --build build-v3 --tenant default ${BASE.join(" ")} --dry-run`,
     );
     expect(run.stdout).toContain(
-      "run: agboss holds lift --reason checkpoint-unreadable --tenant default --dry-run",
+      `run: agboss holds lift --reason checkpoint-unreadable --tenant default ${BASE.join(" ")} --dry-run`,
     );
     expect(run.stdout).toContain("recommended: restore the piiSecret / piiPreviousSecrets keyring");
     expect(run.stdout).toContain("g-1");

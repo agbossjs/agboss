@@ -1,11 +1,5 @@
 import { resolve } from "node:path";
-import {
-  flagOption,
-  requiredText,
-  textOption,
-  type CommandContext,
-  type CommandHandler,
-} from "../cli/context.js";
+import { flagOption, requiredText, textOption, type CommandHandler } from "../cli/context.js";
 import type { CommandSpec } from "../cli/command-spec.js";
 import { COMMANDS } from "../cli/commands.js";
 import { CliError } from "../cli/errors.js";

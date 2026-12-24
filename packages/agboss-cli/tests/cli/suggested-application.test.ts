@@ -47,7 +47,9 @@ describe("#1626: a suggested command names the application of the call", () => {
     const start = ["--start", "owner-limit-workflow-start", "--input", '{"item":"one"}'];
     const paused = async (env: NodeJS.ProcessEnv, flags: readonly string[] = []) => {
       const cwd = mkdtempSync(join(tmpdir(), "agboss-1626-"));
-      onTestFinished(() => rmSync(cwd, { recursive: true, force: true }));
+      onTestFinished(() => {
+        rmSync(cwd, { recursive: true, force: true });
+      });
       const argv = ["run", "--application", app, ...start, ...flags, "--json"];
       const call = await agboss(argv, cwd, env);
       expect(call.code, call.stderr).toBe(0);
