@@ -27,15 +27,16 @@ const shortHash = (hash: string): string => hash.slice(0, 12);
 const versionsLabel = ({ workflowVersion, configHash }: ResumeVersions): string =>
   `${workflowVersion} (config ${shortHash(configHash)})`;
 
-/** What `ExecutionError.IncompatibleResume` says: the two versions, and the way out. */
-export const incompatibleResumeMessageOf = (
-  facts: Partial<{
-    readonly threadId: string;
-    readonly paused: ResumeVersions;
-    readonly current: ResumeVersions;
-    readonly problems: readonly string[];
-  }>,
-): string =>
+/** The facts the message of `ExecutionError.IncompatibleResume` is made of. */
+type IncompatibleResumeFacts = Partial<{
+  readonly threadId: string;
+  readonly paused: ResumeVersions;
+  readonly current: ResumeVersions;
+  readonly problems: readonly string[];
+  readonly isAnswerRecorded: true;
+}>;
+
+const incompatibleOf = (facts: IncompatibleResumeFacts): string =>
   facts.paused === undefined || facts.current === undefined
     ? "the execution cannot be resumed by this version"
     : facts.problems !== undefined && facts.problems.length > 0
@@ -44,6 +45,12 @@ export const incompatibleResumeMessageOf = (
         `this app runs ${versionsLabel(facts.current)} — register ` +
         `WorkflowSettings.builder().onIncompatibleResume(…) to resume it anyway ` +
         `(limits, ttl and provider fallback settings are not part of the config, so a profile that only tunes them never causes this)`;
+
+/** What `ExecutionError.IncompatibleResume` says: the two versions, the way out, and whether the answer is kept. */
+export const incompatibleResumeMessageOf = (facts: IncompatibleResumeFacts): string =>
+  facts.isAnswerRecorded === true
+    ? `${incompatibleOf(facts)}; the answer is recorded: do not send it again, a build that can continue the execution goes on with it`
+    : incompatibleOf(facts);
 
 /** What `ExecutionError.InvalidMintedId` says: the generator, the method and the rule, never the id. */
 export const invalidMintedIdMessageOf = (

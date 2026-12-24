@@ -37,6 +37,8 @@ export interface TreeMoveParts {
   readonly business?: Clock;
   /** The audit log, read by a pass that takes a tree over for the passes lost before it (#853). */
   readonly auditLog?: AuditLogReader | undefined;
+  /** The build's check of a resume whose answer was recorded without it (#1925); absent: a test's minimal parts. */
+  readonly admitAnswered?: ((state: TreeState) => Promise<void>) | undefined;
 }
 
 /** A pass and the answers it takes (none for a tree's first pass or a recovery from its checkpoint). */

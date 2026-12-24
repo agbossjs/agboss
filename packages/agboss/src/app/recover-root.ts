@@ -1,11 +1,7 @@
 import { lazyLoad } from "../infrastructure/clock.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
-import { type IncompatibleResumePolicy, type ResumeVersions } from "../run/resume-guard.js";
-import { decideResume } from "./resume-gate.js";
-import type { OwnBuild } from "./own-build.js";
-import { restingPointOfRoot } from "./resting-point.js";
+import { rootGateOf, type RootGateParts } from "./root-build-gate.js";
 import type { Turn } from "../turns/index.js";
-import type { AppDeps } from "./app-deps.js";
 import { quotedErrorRecordOf } from "../pii/known-records.js";
 import { withTreeOrigin } from "./tree-origin.js";
 import type { TreeMoves } from "./tree-moves.js";
@@ -25,14 +21,8 @@ export type RecoverRoot = (
 ) => Promise<void>;
 
 /** What continuing a root needs from its workflow's app. */
-export interface RecoverRootParts {
-  readonly deps: AppDeps;
+export interface RecoverRootParts extends RootGateParts {
   readonly moves: TreeMoves;
-  /** The workflow version and config hash this instance runs. */
-  readonly current: ResumeVersions;
-  readonly policy: IncompatibleResumePolicy | undefined;
-  /** The instance's build, for the relation with the one that wrote the checkpoint (#1465); absent: the 0.1.1 rule. */
-  readonly ownBuild?: OwnBuild | undefined;
   /** The durable queue and the leases: a root of the queue that never began is started by a claim, not recovered (#1609). */
   readonly cancel: Pick<UnbegunRootParts, "rootQueue" | "leases">;
 }
@@ -45,8 +35,10 @@ export interface RecoverRootParts {
  * thread's.
  */
 export const recoverRootOf =
-  ({ deps, moves, current, policy, ownBuild, cancel }: RecoverRootParts): RecoverRoot =>
+  (parts: RecoverRootParts): RecoverRoot =>
   async (record, signal, onTaken) => {
+    const { deps, moves, cancel } = parts;
+    const gate = rootGateOf(parts);
     const { runId, threadId, tenantId } = record;
     if (runId === null) return;
     const startedVersion = record.configVersion ?? deps.config.version;
@@ -58,25 +50,12 @@ export const recoverRootOf =
     // loaded with the first recovery, never with the package (#205)
     const { isLeftToQueue } = await lazyLoad(import("./unbegun-root.js"));
     if (await isLeftToQueue({ deps, rootQueue, leases }, facts)) return;
-    const started = {
-      workflowVersion: record.configVersion ?? "",
-      configHash: record.configHash ?? "",
-    };
-    const request = {
-      tenantId,
-      rootExecutionId: runId,
-      threadId,
-      paused: started,
-      current,
-      policy,
-      rootWorkflow: deps.config.name,
-      point: () => restingPointOfRoot(deps, { tenantId, runId, workflow: deps.config.name }),
-    };
-    await decideResume(ownBuild, request, { stamps: false });
+    const root = { ...record, runId };
+    await gate(root, { stamps: false });
     // every worker told of an answer tries for the lease, and one gets it (#1614): the checkpoint is loaded under it. The build is
     // written on the tree only under it too: a holder of another build may still move it
     await moves.recovered(facts, { signal }, async () => {
-      await decideResume(ownBuild, request);
+      await gate(root);
       onTaken?.();
       const { origin } = await withTreeOrigin<InterruptedRun & ObservedExecution>(deps, facts);
       const thread = await deps.turns.threadOwner(deps.config.name, tenantId, threadId);

@@ -4,7 +4,7 @@ import type { ExecutionLeases } from "./execution-leases.js";
 import { answerValidatorOf, type AnswerChecks } from "../channels/decision.js";
 import { PauseStatus, type PauseRecord } from "../infrastructure/paused-execution.repository.js";
 import { type IncompatibleResumePolicy, type ResumeVersions } from "../run/resume-guard.js";
-import { decideResume } from "./resume-gate.js";
+import { restingRunOf } from "./resting-run.js";
 import type { OwnBuild } from "./own-build.js";
 import type { ThreadAccess } from "../run/thread.js";
 import type { AgentExecutionOutput } from "../run/types.js";
@@ -119,29 +119,6 @@ export interface RecordedAnswer {
 }
 
 export { actorOf, pauseOf } from "./pause-respondent.js";
-
-/** The tree's run as it rests, its versions checked against the app's; `undefined` while it moves. */
-async function restingRunOf(
-  parts: AnswerParts,
-  pause: PauseRecord,
-): Promise<AgentExecutionOutput | undefined> {
-  const { tenantId, threadId, rootExecutionId: runId } = pause;
-  const stored = await parts.paused.find({ tenantId, threadId }, { runId, isAtRest: true });
-  const run = stored?.run.runId === pause.rootExecutionId ? stored.run : undefined;
-  if (stored !== undefined && run !== undefined) {
-    await decideResume(parts.ownBuild, {
-      tenantId: pause.tenantId,
-      rootExecutionId: pause.rootExecutionId,
-      threadId: pause.threadId,
-      paused: { workflowVersion: stored.workflowVersion, configHash: stored.configHash },
-      current: parts.current,
-      policy: parts.policy,
-      rootWorkflow: parts.rootWorkflow,
-      point: () => Promise.resolve({ workflow: pause.workflow, node: pause.nodeId }),
-    });
-  }
-  return run;
-}
 
 /**
  * The decision the answer gives, validated: a typed decision as it is (validated before the

@@ -51,6 +51,11 @@ export type IncompatibleResumeVariant = ErrorVariant<
   readonly current: ResumeVersions;
   /** Why the relation between the two builds' snapshots refuses it (#1465): `[resume.…]` lines by node and field, never a value. */
   readonly problems?: readonly string[];
+  /**
+   * The answer of this `app.resume` is recorded, and a build that may continue the execution goes on with it (#1925): do not send
+   * it again. Absent: nothing was recorded, and the pause waits on.
+   */
+  readonly isAnswerRecorded?: true;
 };
 
 /** An id the IdGenerator minted is not a key: `ExecutionError.InvalidMintedId`. */

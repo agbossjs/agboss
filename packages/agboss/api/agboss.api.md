@@ -6716,6 +6716,7 @@ export type IncompatibleResumeVariant = ErrorVariant<ExecutionErrorKind.Incompat
     readonly paused: ResumeVersions;
     readonly current: ResumeVersions;
     readonly problems?: readonly string[];
+    readonly isAnswerRecorded?: true;
 };
 
 // @public

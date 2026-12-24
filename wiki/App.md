@@ -355,7 +355,10 @@ keeps it — or no problem in the relation between the two builds' `describe --j
 `buildSequence` not below the build that took it last. Otherwise the answer is refused with
 `ExecutionError.IncompatibleResume` (`execution.incompatible-resume`, an `AGBossError`, its message the `[resume.*]` problems
 by node and field, never a value), the pause stays pending, and the workflow's `onIncompatibleResume` policy decides what
-the relation refuses. A child's pause is checked against the root's tree as well. The whole model:
+the relation refuses. When the build could be judged only after the answer was recorded (the execution's first pass was still
+about to rest, or its checkpoint could not be read), the error has `isAnswerRecorded: true` and its message says so (#1925): do
+not send the answer again, a build that may continue the execution goes on with it; `channelRefusalOf` gives `closed`, as
+`answered`. A child's pause is checked against the root's tree as well. The whole model:
 [Pauses](Pauses).
 
 A resume has two phases (#265, Q58): it records the decision — the pause goes `Pending → Resolved`

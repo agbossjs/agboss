@@ -2,7 +2,13 @@ import { ExecutionError } from "../core/error-families/run-errors.js";
 import { InterruptKind, interruptErrorOf } from "./interrupt-requests.js";
 import type { InterruptMode } from "./interrupt-types.js";
 import { writeCancelRequest, type CancelParts } from "./cancel-requests.js";
-import { assertUndoReadable, endedWithoutPass, rootRecordOf } from "./ended-tree.js";
+import {
+  assertUndoReadable,
+  endedWithoutPass,
+  rootRecordOf,
+  undoBlockedError,
+} from "./ended-tree.js";
+import { unsealErrorOf } from "./hold-reason.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record.repository.js";
 import type { ThreadKey } from "./live-runs.js";
 import type { PausedExecution } from "./paused-runs.js";
@@ -42,7 +48,7 @@ const STOPPED: string = ExecutionRecordStatus.Stopped;
 
 /**
  * The thread's paused run or, when an execution is named, that one's, though the thread's row is another's (#1889). Without a
- * row it is read from the checkpoint, so one no key opens is refused first, as below.
+ * row it is read from the tree's checkpoints: one no key opens, the root's or a child's (#1925), refuses the cancel as below.
  */
 async function pausedRunOf(
   { deps, paused }: Pick<CancelParts, "deps" | "paused">,
@@ -52,8 +58,12 @@ async function pausedRunOf(
 ): Promise<PausedExecution | undefined> {
   if (runId === undefined) return paused.find(thread);
   const state = { ...thread, runId, startedVersion: deps.config.version };
-  await assertUndoReadable(deps, state, command);
-  return paused.find(thread, { runId });
+  try {
+    return await paused.find(thread, { runId });
+  } catch (error) {
+    if (command?.kind === InterruptKind.Stop || unsealErrorOf(error) === undefined) throw error;
+    throw undoBlockedError(state);
+  }
 }
 
 /**

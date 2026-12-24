@@ -7,6 +7,7 @@ import type { TreeResume } from "../run/resume-map.js";
 import { runOptionsOf } from "./live-runs.js";
 import { ResumeReason } from "../core/observability.js";
 import type {
+  AdmitUnderLease,
   AnsweredPass,
   PlannedPass,
   TreeCall,
@@ -179,11 +180,16 @@ export async function takenPassOf(
   parts: TreeMoveParts,
   state: TreeState,
   call: TreeCall,
+  /** Whether this build may continue the tree (#1925): asked only when there is a pass to run, before it runs. */
+  admit?: AdmitUnderLease,
 ): Promise<{ readonly reason: ResumeReason; readonly planned: PlannedPass } | undefined> {
   // under the lease it holds: marked `running` only when an answer is there to take, from `paused`
   // only (#1179: a mark made before the lease could land on the rest of the holder that took it)
   const answered = await answeredPassOf(parts, state, call, undefined, true);
-  if (answered !== undefined) return { reason: ResumeReason.Answered, planned: answered };
-  const stalled = await stalledPassOf(parts.deps, state, call);
-  return stalled === undefined ? undefined : { reason: ResumeReason.Recovered, planned: stalled };
+  const planned = answered ?? (await stalledPassOf(parts.deps, state, call));
+  if (planned === undefined) return undefined;
+  // refused, the record stays `running`: the recovery of a build that may continue the tree takes the recorded answer
+  await admit?.();
+  const reason = answered === undefined ? ResumeReason.Recovered : ResumeReason.Answered;
+  return { reason, planned };
 }

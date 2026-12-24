@@ -17,6 +17,7 @@ import {
   type BuildOptions,
   type WorkflowDepsParts,
 } from "./app-deps.js";
+import { answeredRootGateOf } from "./root-build-gate.js";
 import { rebuiltRunOf } from "./rebuilt-run.js";
 import { pausedRunBook } from "./paused-runs.js";
 import { knows } from "./parts.js";
@@ -114,8 +115,10 @@ export async function buildApp(
     { ...{ deps, live, paused, trees, clock, business }, ...{ leases, admit, known } },
     parts,
   );
+  const build = { deps, current, policy, ownBuild: parts.ownBuild };
+  const admitAnswered = answeredRootGateOf(build, admit);
   // a caller's wait ends when the stop gives the run up (#954)
-  const moves = live.abandonable(treeMovesOf({ ...cancelParts, auditLog }));
+  const moves = live.abandonable(treeMovesOf({ ...cancelParts, auditLog, admitAnswered }));
   // its trees by id and the ids transports reserve (#807)
   const byId = treeControlOf(parts.infrastructure, cancelParts);
   /** From `app.close()` on (`onStop`), no new execution is accepted; running ones go on (#261). */
