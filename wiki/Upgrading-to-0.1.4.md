@@ -1,0 +1,511 @@
+# Upgrading to 0.1.4 — stop, migrate, start
+
+This page is for you if you run 0.1.3 in production. It says what to do in which order, what to change in your code, and what
+behaves differently.
+
+**Status: 0.1.4 is not released yet.** Changes that are still being merged are added here until the release.
+
+0.1.3 and 0.1.4 cannot work on one database at the same time. There is no rolling update for this step: stop every 0.1.3
+instance, migrate the database, start 0.1.4. This holds for SQLite, PostgreSQL, MySQL and MongoDB
+([ADR-0044](ADR-0044-Expand-contract-online-store-migrations)). There is no way back except a restored backup.
+
+What was removed or renamed has no alias unless this page names one.
+
+| Your application | Read |
+| --- | --- |
+| every application | [The order](#the-order), [Workflows and the application](#workflows-and-the-application), [What behaves differently](#what-behaves-differently) |
+| calls models, uses decision models or embeddings | [Agents and models](#agents-and-models) |
+| waits for people's answers | [Channels and pauses](#channels-and-pauses) |
+| calls other systems with `Idempotency.sendOnce` or an `@A2AAgent`, and has a `piiSecret` | [Finish the calls that left the system](#finish-the-calls-that-left-the-system) |
+| runs `agboss` in CI or in scripts | [CLI, gates and evals](#cli-gates-and-evals) |
+| has a store of its own | [A store of your own](#a-store-of-your-own) |
+
+The defects of 0.1.3, each with what to do after the upgrade, are on [Known issues of 0.1.3](Known-issues-0.1.3).
+
+## The order
+
+1. [Prepare the new version](#1-prepare-the-new-version) while 0.1.3 still runs.
+2. [Drain](#2-drain): let the open work end, above all the calls that left the system.
+3. [Stop every 0.1.3 instance](#3-stop-every-instance), idle ones too.
+4. [Back up and migrate](#4-back-up-and-migrate) each database.
+5. [Start 0.1.4](#5-start-014) and check.
+
+### 1. Prepare the new version
+
+- Upgrade `@agboss/core`, `@agboss/cli` and every store and channel package you use to 0.1.4 together.
+- Make the changes of [What you change in your code](#what-you-change-in-your-code) that apply to you. Do it before the
+  migration: `agboss db migrate` builds your application, so an application that does not assemble cannot migrate.
+- Decide how long finished runs stay **before the first start**. 0.1.4 removes what is past that time, and the runs and turns
+  that 0.1.3 left count too. See [`runTtl`](#every-workflow-without-a-memory-needs-runttl) and
+  [`maxKeptTurns`](#an-active-thread-keeps-a-window-of-turns).
+- Run `agboss check` until it passes.
+- If you attest your builds, build and attest again: the manifest names the version of the core.
+- Leave `idempotencySecret` and `piiSecret` as they are. A new `idempotencySecret` goes out later, in two rollouts, once every
+  instance runs 0.1.4 ([Several instances](Several-instances)).
+
+### 2. Drain
+
+Take the traffic away and let the running executions end. A running or a paused execution survives the upgrade: a stopped
+instance hands it over, and 0.1.4 goes on from its last checkpoint, if the new build may continue it
+(`agboss check --against <snapshot>` tells you, see [CLI](CLI)). Two kinds of work are better ended on 0.1.3.
+
+#### Finish the calls that left the system
+
+This is for an application with `@DatabaseStorage({ piiSecret })` that uses `Idempotency.sendOnce` or calls an `@A2AAgent`.
+
+0.1.4 seals the stored request, result and error text of such a call. 0.1.3 stored them in clear, and 0.1.4 does not read a
+call in clear when there is a `piiSecret`. An execution that meets such a call is **held** with `checkpoint-unreadable`. Nothing is
+sent twice, but nothing goes on either: there is no key that opens the call, so a lift alone does not help, only `app.stop`.
+
+An execution meets a call of 0.1.3 when
+
+- it began on 0.1.3 and has to look at the call again, because the call was still pending or its step runs again;
+- it begins on 0.1.4 and uses a business key that 0.1.3 used, while the old call is within its `ttl`.
+
+So before you stop:
+
+- Wait until no call is pending. This works on 0.1.3 too:
+
+<!-- snippet-context
+import type { App } from "@agboss/core";
+declare const app: App;
+-->
+
+```ts
+const { calls } = await app.pendingOutboundCallsOf({ tenantId: "acme" });
+for (const call of calls) console.log(call.rootExecutionId, call.name, call.recordedAt);
+```
+
+- Let the executions that made such calls end.
+- If your business keys repeat, wait for the longest `ttl` of those calls. You can also delete the rows of ended calls. Then the next
+  call with the same business key **is sent again**, so do it only where that does no harm.
+
+#### Answer the open pauses, where you can
+
+A pause that 0.1.3 opened for a group (a Telegram chat, a Slack channel, a GitHub team) can be answered by nobody on 0.1.4 until you
+[reassign it](#only-an-assignee-answers). The fewer are open, the less there is to do.
+
+### 3. Stop every instance
+
+Stop workers, web instances, cron jobs and developer machines that open the same database. Stop every application that shares the
+database, not only the one you upgrade.
+
+```sh
+kubectl scale deployment/agboss --replicas=0 && kubectl wait --for=delete pod -l app=agboss --timeout=120s
+```
+
+- Pause an autoscaler first (a KEDA `ScaledObject`), or it starts the old version again.
+- Do not run the migration from a Helm `pre-upgrade` hook or an Argo CD `PreSync` job here: the old pods still run then
+  ([Deploying on Kubernetes](Deploying-on-Kubernetes#upgrading-across-a-schema-change)).
+- An instance that gets `SIGTERM` gives its running steps `shutdownTimeout` and hands the rest over. One that is killed leaves its
+  leases behind: they run out after 30 seconds.
+
+**What may stay running:** the database server, a Redis server, and other applications that have a database of their own, those you call
+over A2A or MCP too.
+
+**What you lose if a 0.1.3 instance goes on** beside 0.1.4. The schema is checked when a store is opened, so an instance that is
+already connected is not stopped by the migration:
+
+- It checks no assignee: anybody can answer a pause that is meant for one person. What it writes back has lost the group and the
+  organisation of the pause.
+- Its `app.eraseData` does not know the root queue and the execution streams, and reports success although rows are left there.
+- With a `piiSecret` it hands the sealed text of a call on as the call's result.
+- Its cleanup may remove what a waiting root needs to start.
+- It refuses to read a usage record with the new cost source `estimated`.
+
+### 4. Back up and migrate
+
+Make a backup first. A 0.1.3 build refuses a migrated database at its next start (`StoreError.SchemaTooNew`).
+
+Run these with the 0.1.4 CLI and your changed application:
+
+```sh
+agboss db status             # what is applied, what is pending, who is still live
+agboss db migrate --dry-run  # what would be applied
+agboss db migrate
+agboss db check              # exit 0: the schema is current
+```
+
+| Store | Command | At the start of the application instead |
+| --- | --- | --- |
+| PostgreSQL | `agboss db migrate`, or `npx agboss-postgres migrate --url "$DATABASE_URL"` | `SchemaSetup.MigrateOnStart`, for a single instance |
+| MySQL | `agboss db migrate`, or `npx agboss-mysql migrate` | `SchemaSetup.MigrateOnStart`, for a single instance |
+| MongoDB | `agboss db migrate`, or `npx agboss-mongodb migrate` | `SchemaSetup.MigrateOnStart`, for a single instance |
+| SQLite | `agboss db migrate`, or nothing | always: the first start migrates the file |
+
+Without a migration a start on PostgreSQL, MySQL or MongoDB is refused.
+
+- `agboss db migrate` ends with exit 4 while something still runs: `store.live-leases` or `store.live-instances`. Stop it, wait about
+  30 seconds, try again. Use `--allow-live-leases` only when you are certain that no old instance runs.
+- `--online-only` is refused with exit 6 (`db.stop-required`). That is right for this step.
+- `agboss migrate db` is the old name of `agboss db migrate`. It still works and warns.
+
+**SQLite.** The first start of the application migrates the file.
+
+- It waits for the leases of a killed process, a minute at most, and warns with `AGBOSS_SQLITE_LEASE_WAIT`. You need to do nothing.
+- It refuses at once with `StoreError.LiveLeases` when another process takes or renews a lease meanwhile: stop that process.
+- It also refuses at once when a lease does not run out: the clock of the host was set back, or you use `@ClusterStorage` beside
+  SQLite. Make sure that no old process runs, then run `agboss db migrate --allow-live-leases` once.
+- It does **not** see an old process that holds no lease at that moment. Stop every one yourself.
+- `agboss db migrate`, `agboss executions watch` and `agboss executions export` do not wait. They refuse while a lease is live.
+- A migration that was killed is shown by `agboss db status` as `finish-interrupted-migration`. The next start, or
+  `agboss db migrate`, finishes it.
+
+### 5. Start 0.1.4
+
+Start your instances, then look at three things:
+
+1. `agboss db check` lists the open pauses that name persons, 100 at most. Reassign each one that names a chat, a channel or a team
+   ([how](#only-an-assignee-answers)).
+2. `app.listHeld` lists the executions that wait for an operator ([Held executions](Held-executions)).
+3. Go through the lines "After the upgrade" on [Known issues of 0.1.3](Known-issues-0.1.3).
+
+Rolling updates are possible again from 0.1.4 on, whenever `agboss db check --online-only` ends with exit 0.
+
+**If 0.1.3 and 0.1.4 did run side by side:**
+
+- An erasure that 0.1.3 ran is finished by the next retention sweep of 0.1.4, which warns with `AGBOSS_ERASURE_FINISHED`.
+- When the log says `root-queue.build-blocked`, a queued root waits for a build that is gone. Start one instance of the build that
+  queued it, in any role.
+
+## What you change in your code
+
+### Workflows and the application
+
+#### Every workflow without a memory needs `runTtl`
+
+A workflow with no `@Memory` must say how long its finished runs stay (#1661). Without it the application does not assemble:
+`[limits.run-ttl-required]`.
+
+```ts no-check: 0.1.3
+@Application({ workflows: [RefundWorkflow] })
+export class SupportApplication {}
+```
+
+```ts no-check: a fragment
+@Application({ workflows: [RefundWorkflow], retention: { runTtl: days(30) } })
+export class SupportApplication {}
+```
+
+- `@Workflow({ runTtl })` sets it for one workflow. A duration, `Ttl.Forever` or `Ttl.None`.
+- `retention.idleThreadTtl` is the older name and still counts when `runTtl` is not set.
+- **It counts for the runs 0.1.3 left.** What is older goes with the first sweeps. Choose `Ttl.Forever` if you are not sure; it warns with
+  `[retention.unbounded-storage]`, which is an error under `language: { warnings: error }`.
+- `Ttl.None` on a workflow with a memory is `[limits.run-ttl-conflicts-with-memory]`, also when it comes from the application.
+- Such a workflow no longer stores its start input in `Turn.task`; the text there is `start <name> [stateless]`. Code that read the
+  input from it takes it from the execution history.
+
+#### An active thread keeps a window of turns
+
+A thread with a `@Memory` now keeps twice as many finished turns as its readers see (`uncompactedTurns × 2`). Older ones are removed when
+the next run of the thread begins, those of 0.1.3 too. A turn that a compaction has not summarised yet stays. If you need them all:
+
+```ts no-check: a fragment
+@Memory({ ttl: days(90), maxKeptTurns: Ttl.Forever })
+```
+
+See [Memory Management](Memory-Management#an-active-thread-keeps-a-window-of-turns-maxkeptturns-1661).
+
+#### `sensitive` fields of an A2A agent need a `piiSecret`
+
+An application on a durable database that reaches an `@A2AAgent` whose `input` or `output` has a `sensitive` field needs
+`@DatabaseStorage({ piiSecret })` (#1763). Without it: `[pii.secret-required]`.
+
+If you add a `piiSecret` only now, the calls and checkpoints that were stored without one cannot be read any more. End the open
+executions first.
+
+#### Read sensitive values from the output, not from the record
+
+`result.record`, spans and log entries hide every `sensitive` field now, as the history did (#1763).
+
+| 0.1.3 | 0.1.4 |
+| --- | --- |
+| a tool's sensitive value read from `result.record` | `result.output` or `result.toolCalls` |
+
+#### A failed undo of a child workflow is an error
+
+`app.execute` and `app.cancel` reject with `ExecutionError.CompensationFailed` when a child workflow could not undo a step (#1860). Before, the
+execution ended `cancelled` and said nothing. A parallel launch fails the same way, and no `.onError` takes that error.
+
+<!-- snippet-context
+import { ExecutionError, type App } from "@agboss/core";
+declare const app: App;
+declare function tellTheDesk(threadId: string, failures: readonly unknown[]): void;
+-->
+
+```ts
+try {
+  await app.cancel("thread-17", { tenantId: "acme" });
+} catch (error) {
+  if (!(error instanceof ExecutionError.CompensationFailed)) throw error;
+  tellTheDesk("thread-17", error.failures); // these steps are not undone
+}
+```
+
+#### New cases in a `switch`
+
+A `switch` that covers every value of one of these no longer compiles, or falls through:
+
+| Enum | New value |
+| --- | --- |
+| `StoreErrorKind` | `Unavailable`, `PayloadTooLarge`, `UnknownCompressionCodec` |
+| `StoreOutcomeSource` | `Store` |
+| `ExecutionErrorKind` | `UnknownExecution`, `RoleForbidden` |
+| `StepErrorKind` | `TranscriptionIncomplete` |
+| `ConfigErrorKind` | `CredentialsUnavailable` |
+| `HoldReason` | `AnswerNotTaken` |
+| `CostSource` | `Estimated`: the provider billed a call and reported no usage |
+| `ThreadStatus` | `Queued` |
+
+#### Stricter arguments
+
+- `app.eraseData` with an `actorId` beside an `ownerId` or a `threadId` is an error; before, one of them was passed over.
+- `anonymiseOrgId` and `reassignOpenPausesTo` are refused without an `actorId`.
+
+### Agents and models
+
+#### A score is a fraction, `level` is the integer
+
+The `score` of a `Decision.score` answer is now the number the provider gives, for example `1.73` (#1703). The integer is the new `level`.
+**The compiler does not tell you**: both are numbers.
+
+```ts no-check: 0.1.3
+if (answers.urgency.score === 2) return "high";
+```
+
+```ts no-check: a fragment
+if (answers.urgency.level === 2) return "high";
+```
+
+Look at judges, routers, guardrails and everything that reads the `legend` by the score.
+
+#### Embeddings: set `maxBatchSize`
+
+The framework no longer cuts a long list of texts into requests (#1732). It was 100 texts a request, and 1 or 250 on Vertex AI. Now all texts of one
+`embed` call, or of one index build, go in one request, and a provider that takes fewer refuses it. To keep the old behaviour, set the limit of your model:
+
+<!-- snippet-context
+import { secret } from "@agboss/core";
+import { OpenAiCompatibleEmbeddingsDriver } from "@agboss/core/models";
+-->
+
+```ts
+export const driver = OpenAiCompatibleEmbeddingsDriver({
+  baseUrl: "https://api.openai.com/v1",
+  apiKey: secret("OPENAI_API_KEY"),
+  maxBatchSize: 100, // 1 for gemini-embedding-001 on Vertex AI
+});
+```
+
+#### An hour of caching needs its price
+
+An application that uses `CacheRetention.OneHour` and prices the model from a table does not start without `cacheWrite1hPerMillion`. This holds for
+each fallback provider too. See [Model providers](Model-providers).
+
+<!-- snippet-context
+import { ModelCost } from "@agboss/core/models";
+import { usd } from "@agboss/core/units";
+-->
+
+```ts
+export const cost = ModelCost.fromPrices({
+  "claude-sonnet-4-5": {
+    inputPerMillion: usd(3),
+    outputPerMillion: usd(15),
+    cacheReadPerMillion: usd(0.3),
+    cacheWritePerMillion: usd(3.75),
+    cacheWrite1hPerMillion: usd(6), // new
+  },
+});
+```
+
+#### Smaller changes
+
+| 0.1.3 | 0.1.4 |
+| --- | --- |
+| `MAX_DECISION_QUESTIONS` | removed; the framework sets no limit, the provider answers with `DecisionError.InvalidRequest` |
+| `[model.unsupported-input]` at the start for a decision model's files | not checked at the start; the provider refuses what it cannot take |
+| a Vertex driver with no `credentials` fails for the missing key | it signs in as the workload (`GcpAuth.workloadIdentity()`); `credentials` still works |
+
+### Channels and pauses
+
+#### Only an assignee answers
+
+A pause with `assignees` is answered, reassigned or given a new deadline by one of them only (#1520). Anybody else gets
+`PauseError.PermissionDenied`, and the pause stays open. 0.1.3 told the assignees to the channel and checked nothing.
+
+A plain text is always a person. Name a group as a group:
+
+```ts no-check: 0.1.3
+assign() {
+  return ["C0APPROVALS"]; // a Slack channel
+}
+```
+
+```ts no-check: a fragment
+assign() {
+  return [{ group: "C0APPROVALS" }];
+}
+```
+
+| 0.1.3 | 0.1.4 |
+| --- | --- |
+| `assign()` returns `[]` for nobody in particular | it returns `undefined`; an empty list is an error |
+| `assignees: []` in the hold policy's `ask` | leave it out; empty is `[hold-policy.invalid-assignees]` |
+| any number of assignees | 1 to 100, each once, all of one organisation |
+| `assignees` is a list of texts | a list of `PauseAssignee`: a text, `{ id, orgId? }` or `{ group, orgId? }` |
+| an operator answers for somebody else | `{ actor, anyAssignee: true }`, or `--any-assignee` in the CLI |
+
+A target's `permitAnswer` decides alone, as before.
+
+A pause that 0.1.3 opened for a group still has the group's id as a person, so nobody can answer it. Find its id and move it:
+
+```sh
+agboss pauses list --all-tenants --include-pause-ids
+agboss pauses reassign <pauseId> --assignee-group <id> --any-assignee --answered-by <you> --yes
+```
+
+See [Pauses](Pauses#who-may-answer-a-pause-that-names-assignees-1520).
+
+#### An answer with an unknown field is refused
+
+A decision with a key that its DTO does not have is `ValidationError.DtoInvalid`, and the pause stays open. 0.1.3 dropped the key. This holds for
+`app.resume`, a channel, a `poll()`, an expiry handler's `decide(…)` and the CLI.
+
+```ts no-check: 0.1.3
+// "overideInput" is misspelt: 0.1.3 approved the call as it was asked
+await app.resume({ pauseId, decision: { approved: true, overideInput: { amountCents: 500 } } }, { actor });
+```
+
+Send only the fields of the target's `output`, or `approved`, `reason` and `overrideInput` for a tool approval.
+
+#### A channel listener names its tenant
+
+In an application with a `tenantContext`, a listener that names no tenant does not start: `[channel.tenant-not-named]`. Give the listener its
+tenant, or say that it serves all of them. The options are in the README of each channel package.
+
+### CLI, gates and evals
+
+| 0.1.3 | 0.1.4 |
+| --- | --- |
+| `agboss migrate db` | `agboss db migrate`; the old name works and warns |
+| exit codes up to 8 | also 9 (a change sent with `--remote`, outcome unknown) and 10 (`agboss deploy check` could not verify) |
+| the global `console` in a component | the warning `[log.raw-console]`; use `StepLogger` ([Observability](Observability)) |
+| an intent that names `scope.nodes` covers all nodes | it covers those nodes only: `[eval.intent-scope]` (#1589) |
+| an intent signed after the record it covers | refused: `[eval.intent-after-record]`, exit 7 (#1590) |
+| `agboss eval shadow-replay` answers any search of a kept record | a search that 0.1.3 recorded is `diverged-boundary`; replay executions that 0.1.4 recorded (#1477) |
+
+- Warnings are errors where your gate says `language: { warnings: error }`. Two are new: `[log.raw-console]` and `[retention.unbounded-storage]`.
+- An intent that names `nodes` and covers a record signed before 0.1.4 needs the suite's `target` to be readable. If it is not, sign a new
+  intent without `nodes`.
+
+## What behaves differently
+
+Nothing here breaks your build. Read it before somebody asks why.
+
+**Executions wait where they failed or went on before**
+
+- A lost connection to the store no longer ends a run as `failed`. The error is `StoreError.Unavailable`, the next holder goes on from the last
+  checkpoint (#1609).
+- An execution whose stored call cannot be read is held (`checkpoint-unreadable`). Keep `previousPiiSecret` until every call sealed under it is past
+  its `ttl` (#1763).
+- An execution that has an answer no step takes is held (`answer-not-taken`).
+- `app.cancel` rejects with `ExecutionError.HoldUndoBlocked` when the undo cannot read a stored call. Lift the hold, or cancel again
+  ([Held executions](Held-executions)).
+- A step that failed just before an `Immediate` pause is not run again after `app.unpause`. The execution ends as `failed` (#1700).
+
+**Calls to other systems**
+
+- An A2A agent that answers a send with a 4xx may have done the work. The call is now "outcome unknown" and is not sent again blindly; a foreign
+  agent's ends as `OutboundCallError.Unreconciled` (#1619).
+- The arguments of an MCP call are checked against the server's schema before it is sent (#1843).
+- `sendOnce` returns an answer that is no JSON as it is. Before, the step failed after the call was made.
+- An answer to `app.resume` that ends in a store error may have been recorded all the same. Look at the pause before you ask the person again.
+- `app.resume` of an execution that ended meanwhile is `PauseError.Closed`.
+
+**Models and money**
+
+- More calls are recorded: answers that could not be used, attempts that were billed and made again, providers of a fallback chain that failed
+  (#1399). Your spend can look higher for the same traffic, and a budget can be reached earlier.
+- A cancel ends the wait before a retry at once, and a cancelled run asks no fallback.
+- The metrics of model calls count every call, and have a label of their own for a judge, a router, a guardrail's detector and others instead of `agent`
+  (#1691). Check dashboards and alerts that filter by `operation`.
+
+**Personal data**
+
+- The request of a `DecisionModel` in a tool or an action, and the texts of `Embeddings`, go through your PII policies (#1707, #1713). A
+  policy that blocks refuses the call with `PiiError.Refused`. A text with a masked value now gives another vector than the one in your index:
+  build an index again if such texts are in it.
+- A detector of your own that does not answer within 5 seconds refuses the model call with `PiiError.DetectionFailed`. In logs and records the text is
+  `<masked: the PII mask failed>`. Set `@PiiPolicy({ timeout })` if yours needs longer (#1685).
+- The built-in image redactor covers a larger area around what it finds (#899).
+
+**Files**
+
+- A transcription that was cut fails the step with `StepError.TranscriptionIncomplete`. 0.1.3 gave the agent the part it had. Raise
+  `transcriptionMaxTokens` where long files fail (#899).
+
+**Answers in free text**
+
+- A `@ToolApproval` without an `input` understands a free-text yes or no. A yes with a condition ("only up to 500") is not understood, and the
+  pause stays open (#1656).
+
+**Traces**
+
+- A caller that is no verified `@Mesh` peer no longer becomes the parent of your trace; it is linked. Set `trustIncomingTraceContext: true` on the
+  listener to join them, only behind a proxy that you trust ([Tracing](Tracing#one-trace-across-processes-queues-pauses-and-takeovers)).
+
+## A store of your own
+
+This part is only for authors of a store package. Run `storeConformance` first: it has a case for each point below
+([Your own store](Your-own-store#prove-it-storeconformance)). "Required" means that the class does not compile without it.
+
+### Methods that are new or changed
+
+| Contract | Required | What it guarantees |
+| --- | --- | --- |
+| `ExecutionLeaseRepository` | `treeGoneOf(execution)` | says whether a tree was erased or collected, for any execution id of the tree |
+| `ExecutionRecordRepository` | `appendIfRunAbsent(turn, context?)` | the record of a run is written once, however many instances try |
+| | `pruneThreadTurns(tenantId, threadId, keepLatest, …)` | removes finished turns past the window, never a running, paused, queued or pinned one, and what hangs on them |
+| | `append(turn, context?, expected?)` | refuses the write when the thread's owner is not the `expected` one |
+| | `createThread` | compares the workflow too, before it makes a swept thread again |
+| `FileRepository` | `deleteFile(file)` | removes one file of one owner; the same id of another owner stays |
+| `PausedExecutionRepository` | `resolveByTenantIdAndPauseId(…)` | keeps `assigneeGroups` and `assigneeOrgId` as it keeps `assignees`, and compares `seen` |
+| `PausePollRepository` | `resolveOnPollByTenantIdAndPauseId(…, actor, seen)` | `seen` is required: an answer does not count when the pause was given to somebody else meanwhile |
+| `BuildStore` | `forgetExecutionBuilds(trees)` | removes the build identity of ended trees |
+| | `sweepSnapshots` | keeps the snapshots that queued and running rows of the root and child queues name |
+| | `heartbeatBuild` with `isWorker` | an instance with `isWorker: false` keeps its snapshot alive and is not in `liveBuilds` |
+
+A store that loses a group or an organisation on one of its writes lets anybody answer the pause.
+
+### Contracts that are new
+
+| Contract | Needed for | What it guarantees |
+| --- | --- | --- |
+| `RootExecutionQueueRepository` | `app.enqueue` | an accepted root is claimed by one worker; one business key is one root; a schedule slot that is taken answers `slot-taken` |
+| `ExecutionStreamRepository` | the event stream of an execution | one sequence without gaps per tree, readable from any position |
+| `ScheduleRepository` | `@Schedule` | a slot fires once; a claim that was overtaken writes nothing |
+
+### Rules for every store
+
+- **An erased tree stays erased.** Every write that brings data of a tree looks at the tree's fence row first, in the same transaction: make the row when
+  it is absent, lock it by its key alone, then test `erased_at`. Refuse with `ExecutionError.Erased`. This holds for `createThread` and `addSummary`
+  with a `rootExecutionId`, `append`, `appendIfRunAbsent`, a pause's `save`, `saveMessageIfAbsent`, `stampExecution` and the queue's `enqueue`.
+- **Say what you still hold.** Every store an erasure reaches answers `holdsDataOf(tree)`. Without it the fence rows of the whole application are never
+  collected ([Your own store](Your-own-store#ended-trees-fence-rows-holdsdataof-1689)).
+- **Say "try again" apart from "refused".** Throw `StoreError.Unavailable` when nothing was changed and the call can be repeated. Never for a write that may have
+  been applied ([Your own store](Your-own-store#every-call-is-bounded-928)).
+- **A change of the secret.** Look a business key up under both digests, and lock both in one order before you write.
+- **Order by number.** Pages of calls and pauses are ordered by the numeric id, not by its text.
+- **Migrations.** A step is `online-safe` or `stop-required`. A `stop-required` step has its own version as `minReaderVersion`; anything else is refused with
+  `ConfigError.Option`. Implement `inspectSchema`, or `agboss db status` cannot read your store.
+
+Optional methods, such as `watchAnswered` and `watchQueued`, are on [Your own store](Your-own-store#an-answer-that-wakes-the-workers-1614).
+
+### A channel package of your own
+
+- Record an answer with `app.enqueueResume` and acknowledge at once. `ChannelTransportApp` has no `resume` and no `listPauses` any more.
+- Acknowledge with a 2xx what is refused for good. Answer 5xx only when `channelRefusalOf(error, …)` says that a second delivery may pass.
+- Say in `verifies` what your channel proves, and give a person's groups with `verifiedActor(actor, { groups })`.
+- Call `assertTakesChannelAnswers(app, { isTenantNamed })` when the listener starts.
+- `ChannelTransportScope` is gone from the test contracts; `channelTransportContract` has new cases for all of this.
