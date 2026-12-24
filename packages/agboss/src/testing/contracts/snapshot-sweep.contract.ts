@@ -29,7 +29,7 @@ function storeOf<TKey extends keyof ErasureStores>(
   key: TKey,
 ): NonNullable<ErasureStores[TKey]> {
   const store = world.world.stores[key];
-  if (store === undefined || store === null) throw new Error(`the world has no ${key}`);
+  if (store === undefined) throw new Error(`the world has no ${key}`);
   return store;
 }
 
