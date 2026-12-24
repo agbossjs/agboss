@@ -122,6 +122,7 @@ export const rootQueueThreadCases = (): readonly ContractCase<RootExecutionQueue
 
         const open = await second.findOpenByThread(rootsOfThread(fields));
         expect(idsOf(open)).toEqual(expected);
+        expect(open.map((row) => row.payload)).toEqual(expected.map(() => queuedRoot("r").payload));
         for (const { tenantId, executionId } of open)
           expect(await second.withdrawQueuedByExecutionId(tenantId, executionId)).toBe(true);
 
