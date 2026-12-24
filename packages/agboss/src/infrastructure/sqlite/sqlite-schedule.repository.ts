@@ -83,8 +83,10 @@ export class SqliteScheduleRepository extends ScheduleRepository {
     build?: ScheduleBuild,
     { rolledBack = [] }: ScheduleDeclareOptions = {},
   ): Promise<ScheduleDeclareOutcome> {
-    const declarer = { application, build, rolledBack, now: this.clock.now() };
-    return this.#step((tables) => declareSchedulesStep(tables, declarer, definitions));
+    return this.#step((tables) => {
+      const declarer = { application, build, rolledBack, now: this.clock.now() };
+      return declareSchedulesStep(tables, declarer, definitions);
+    });
   }
 
   list(application: string): Promise<readonly ScheduleRecord[]> {

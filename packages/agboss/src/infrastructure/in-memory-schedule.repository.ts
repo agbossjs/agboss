@@ -103,8 +103,10 @@ export class InMemoryScheduleRepository extends ScheduleRepository {
     build?: ScheduleBuild,
     { rolledBack = [] }: ScheduleDeclareOptions = {},
   ): Promise<ScheduleDeclareOutcome> {
-    const declarer = { application, build, rolledBack, now: this.clock.now() };
-    return stepOf(() => declareSchedulesStep(this.#tables, declarer, definitions));
+    return stepOf(() => {
+      const declarer = { application, build, rolledBack, now: this.clock.now() };
+      return declareSchedulesStep(this.#tables, declarer, definitions);
+    });
   }
 
   list(application: string): Promise<readonly ScheduleRecord[]> {
