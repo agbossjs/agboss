@@ -39,6 +39,7 @@ export interface ChannelPauseQuery extends PageQuery {
 export interface ChannelRefusal {
     readonly closedAs?: PauseClosedReason;
     readonly expected?: string;
+    readonly mayPass?: true;
     // (undocumented)
     readonly reason: ChannelRefusalReason;
 }
@@ -51,6 +52,7 @@ export enum ChannelRefusalReason {
     Closed = "closed",
     InvalidValue = "invalid-value",
     LimitReached = "limit-reached",
+    NotPossibleNow = "not-possible-now",
     NotUnderstood = "not-understood",
     OnHold = "on-hold",
     UnknownPause = "unknown-pause",

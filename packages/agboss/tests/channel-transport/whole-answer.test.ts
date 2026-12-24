@@ -8,7 +8,14 @@ import { answerValidatorOf } from "../../src/channels/decision.js";
 import { channelRefusalOf } from "../../src/channel-transport.js";
 import { wholeValueOf } from "../../src/dto/dropped-keys.js";
 import { List, Nested, Text } from "../../src/dto/index.js";
-import { ExecutionStatus, PauseKind, PauseStatus, ValidationError } from "../../src/index.js";
+import type { PauseRecord } from "../../src/infrastructure/pause-record.js";
+import {
+  ComponentKind,
+  ExecutionStatus,
+  PauseKind,
+  PauseStatus,
+  ValidationError,
+} from "../../src/index.js";
 import { PausedExecutionRepository } from "../../src/infrastructure/paused-execution.repository.js";
 import { testWith } from "../../src/testing/index.js";
 import type { TestApp } from "../../src/testing/test-app.js";
@@ -18,12 +25,18 @@ import { pauseOf } from "../../src/testing/contracts/paused-execution-data.js";
 import { sqliteFilePerTest } from "../infrastructure/sqlite/fixtures/sqlite.workflow.js";
 import {
   resetWorld,
-  ReviewChannel,
   ReviewDecisionDto,
   ReviewStart,
   STORES,
   world,
 } from "./fixtures/channel-answers.fixture.js";
+import {
+  BoardChannel,
+  desk,
+  DeskApplication,
+  DeskStart,
+  resetDesk,
+} from "./fixtures/other-builds.fixture.js";
 
 sqliteFilePerTest();
 beforeEach(resetWorld);
@@ -79,24 +92,6 @@ describe.each(STORES)("a misspelt key on the $store store", ({ application }) =>
     expect(world.shipped).toEqual([]);
   });
 
-  test("of the decision a reassigned pause's channel gives at once is not recorded", async ({
-    app,
-  }) => {
-    world.assignees = ["U-ANN"];
-    await reviewed(app);
-    world.atOnce = MISSPELT;
-
-    await errorOf(
-      app.reassignPause(
-        { pauseId: world.sent[0]?.pauseId ?? "", assignees: ["U-BOB"], channel: ReviewChannel },
-        ANN,
-      ),
-    );
-
-    expect(world.shipped).toEqual([]);
-    expect(await statusOf(app, world.sent[1]?.pauseId ?? "")).toBe(PauseStatus.Pending);
-  });
-
   test("a key given as undefined is no key: the decision is taken", async ({ app }) => {
     await reviewed(app);
     const pauseId = world.sent[0]?.pauseId ?? "";
@@ -108,14 +103,45 @@ describe.each(STORES)("a misspelt key on the $store store", ({ application }) =>
   });
 });
 
+describe("the decision a reassigned pause's new channel gives at once", () => {
+  const test = testWith(DeskApplication);
+
+  /** Moves the desk's pause to the board, which decides `decision` at once; the id of the board's pause. */
+  async function decidedByBoard(app: TestApp, decision: unknown): Promise<string> {
+    resetDesk();
+    await execute(app, DeskStart, { orderId: "o-1" }, { threadId: "desk-1" });
+    desk.atOnce = decision;
+    await errorOf(
+      app.reassignPause({ pauseId: desk.sent[0]?.pauseId ?? "", channel: BoardChannel }, ANN),
+    );
+    expect(desk.sent.map(({ channel }) => channel)).toContain("board");
+    return desk.sent.at(-1)?.pauseId ?? "";
+  }
+
+  test("is recorded when it is whole", async ({ app }) => {
+    const pauseId = await decidedByBoard(app, { approved: true });
+    expect(await statusOf(app, pauseId)).toBe(PauseStatus.Taken);
+  });
+
+  test("is not recorded with a misspelt key", async ({ app }) => {
+    const pauseId = await decidedByBoard(app, MISSPELT);
+    expect(await statusOf(app, pauseId)).toBe(PauseStatus.Pending);
+  });
+});
+
 describe("the validator of a pause's answer", () => {
-  const asked = {
+  const asked: PauseRecord = {
     ...pauseOf("1"),
     kind: PauseKind.ExternalTask,
     toolCall: undefined,
     target: "ask-task",
-    component: { name: "ask-tool" },
-  } as unknown as Parameters<typeof answerValidatorOf>[0];
+    component: {
+      kind: ComponentKind.ExternalTask,
+      name: "ask-tool",
+      promptHash: "p",
+      schemaHash: "s",
+    },
+  };
 
   it("of a question an agent asked through its tool refuses the key too", () => {
     const tools = () => ({ question: { answer: ReviewDecisionDto } }) as never;

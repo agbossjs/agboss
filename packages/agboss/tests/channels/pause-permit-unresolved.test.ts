@@ -39,7 +39,8 @@ describe("#1307c: an unresolvable target refuses the answer", () => {
       `pause ${pauseKeyOf("default", "p-1")}: its target cannot be resolved, the answer is refused`,
     );
     expect((refused as Error).cause).toMatchObject({
-      message: "Unknown pause target: gone-target",
+      message: "no pause target gone-target",
+      cause: { message: "Unknown pause target: gone-target" },
     });
   });
 

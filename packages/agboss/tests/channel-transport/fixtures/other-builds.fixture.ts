@@ -62,6 +62,8 @@ export const desk = {
   sent: [] as { readonly channel: string; readonly pauseId: string; readonly orgId?: string }[],
   assignees: undefined as readonly PauseAssignee[] | undefined,
   leads: undefined as readonly PauseAssignee[] | undefined,
+  /** The decision the board gives at once instead of asking. */
+  atOnce: undefined as unknown,
   verifies: {} as Partial<Record<"chat" | "board" | "lead", ChannelVerifies>>,
 };
 
@@ -69,6 +71,7 @@ export function resetDesk(): void {
   desk.sent.length = 0;
   desk.assignees = undefined;
   desk.leads = undefined;
+  desk.atOnce = undefined;
   desk.verifies = {};
 }
 
@@ -120,7 +123,9 @@ export class BoardChannel {
     return desk.verifies.board ?? {};
   }
   send(ask: ChannelAsk<DeskTask>): Promise<ChannelOutcome<DeskTask>> {
-    return Promise.resolve(sent("board", ask));
+    const asked = sent("board", ask);
+    if (desk.atOnce === undefined) return Promise.resolve(asked);
+    return Promise.resolve(ChannelOutcome.decided(desk.atOnce as never));
   }
 }
 
