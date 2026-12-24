@@ -151,8 +151,9 @@ an owner, a thread and an actor.
   write of another process waits, for 20 s at most (then it fails with `StoreError.LockTimeout`), and the process that rewrites does nothing
   else; reads of other processes go on. It needs free space of up to
   twice the file: once in the folder of the file, once in SQLite's folder for temporary files.
-- **How often.** Once for all the erasures before it, however many stores and processes use the file. The file remembers that it owes a
-  rewrite, so when a process dies first, the next retention sweep of any instance does it. A sweep of a file that owes nothing rewrites nothing.
+- **How often.** Once for every request that completes, however many stores live in the file, also when the request found no row. So on a
+  large file many erasures one after another cost a rewrite each. A rewrite that could not be made is remembered in the file: the next
+  retention sweep of any instance makes up for all of them with one. A sweep of a file that owes nothing rewrites nothing.
 - **The limit.** `SqliteDriver({ path, maxErasureRewrite: mb(128) })`: the largest file that is rewritten, `mb(256)` by default. Allow no
   more than your disk rewrites well within those 20 s. `0` means never: then every erasure on SQLite ends as
   `completed-with-residue`.

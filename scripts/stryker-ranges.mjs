@@ -90,6 +90,7 @@ export function erasureShard() {
       // the rewrite of the file and the write-ahead log checkpoint before an erasure completes (#1471 AC7)
       "src/infrastructure/sqlite/sqlite-scrub.ts",
       "src/infrastructure/sqlite/sqlite-rewrite.ts",
+      "src/infrastructure/sqlite/sqlite-erase-actions.ts",
     ],
   };
 }

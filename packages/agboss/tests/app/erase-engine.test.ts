@@ -1160,6 +1160,36 @@ const scrubbing = (file: string, cleanOn: number) => {
 describe.each(BACKENDS.map((make) => [make().name, make] as const))(
   "#1471: the scrub before an erasure completes (%s)",
   (_name, make) => {
+    it("asks every store and every try for one request with one object, and another request with its own", async () => {
+      const asked: unknown[] = [];
+      const store = (cleanOn: number) => {
+        let calls = 0;
+        return {
+          scrubStorage: (given?: { readonly erasure: object }) => {
+            asked.push(given?.erasure);
+            calls += 1;
+            return Promise.resolve({ file: "/data/x.db", isClean: calls >= cleanOn });
+          },
+        };
+      };
+      const surface = make().surface({
+        clock: steppedClock().clock,
+        stores: { one: store(1), two: store(2) },
+      });
+      await residueOf(surface);
+      await residueOf(surface);
+      const [first, , , next] = asked;
+      expect(first).toBeTypeOf("object");
+      expect(asked.map((erasure) => erasure === first)).toStrictEqual([
+        true,
+        true,
+        true,
+        false,
+        false,
+      ]);
+      expect(asked[4]).toBe(next);
+    });
+
     it("tries a store again after 100 ms until it is clean, and never past five tries", async () => {
       const backend = make();
       const { clock, sleeps } = steppedClock();

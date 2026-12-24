@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { erasureFinished } from "../erasure-finished.js";
 import { oweRewrite } from "./sqlite-rewrite.js";
 import type { ScrubbableStore } from "../execution-erasure.js";
-import { tombstoneOf } from "./sqlite-erase-by-map.js";
+import { tombstoneOf } from "./sqlite-erase-actions.js";
 import { TreeRow } from "./sqlite-execution-stream-rows.js";
 
 /**
@@ -39,15 +39,20 @@ export interface MarkedSweep {
   readonly scrub: ScrubbableStore["scrubStorage"];
 }
 
+/** `batch`, which leaves the file owing a rewrite when it erased something. */
+const owing =
+  (batch: Batch): Batch =>
+  (database) => {
+    const erased = batch(database);
+    if (erased > 0) oweRewrite(database);
+    return erased;
+  };
+
 /** Runs `batch` until it comes back short; what it erased in all. */
 async function drained(step: MarkedSweep["step"], batch: Batch): Promise<number> {
   let count = 0;
   for (;;) {
-    const erased = await step((database) => {
-      const changed = batch(database);
-      if (changed > 0) oweRewrite(database);
-      return changed;
-    });
+    const erased = await step(owing(batch));
     count += erased;
     if (erased < MARKED_BATCH) return count;
   }

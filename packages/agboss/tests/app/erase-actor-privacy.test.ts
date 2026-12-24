@@ -124,18 +124,23 @@ describe("#1471 H1: the log of the file is clean before an erasure completes (SQ
       done: number;
     };
 
-  it("an actor's anonymisation owes a rewrite in the store, also when no row names the actor", async () => {
-    const { pauses, ...sqlite } = backend();
+  it("an actor's anonymisation owes a rewrite in the store, and asked again owes no other", async () => {
+    const sqlite = backend();
+    const { pauses } = sqlite;
     if (!isAnonymisable(pauses)) throw new Error("the pauses are not anonymisable");
+    await pauses.findOrCreateByStepKey(pauseNaming("p1"));
     const [rewrite] = KEY.rewritesOf("acme", ACTOR, {
       pseudonym: KEY.pseudonymOf("acme", ACTOR),
       anonymiseOrgId: false,
     });
 
-    await pauses.anonymiseActor({ tenantId: "acme", actorId: ACTOR, keyring: KEY, rewrite });
-
-    const { owed, done } = debtsOf({ pauses, ...sqlite });
+    const asked = { tenantId: "acme", actorId: ACTOR, keyring: KEY, rewrite };
+    await pauses.anonymiseActor(asked);
+    const { owed, done } = debtsOf(sqlite);
     expect([owed > 0, done]).toEqual([true, 0]);
+
+    await pauses.anonymiseActor(asked);
+    expect(debtsOf(sqlite)).toEqual({ owed, done });
   });
 
   it("a completed actor request paid for its rows; the sealed id, wiped at its end, is the next sweep's", async () => {
@@ -153,6 +158,7 @@ describe("#1471 H1: the log of the file is clean before an erasure completes (SQ
     const sqlite = backend();
     const { records } = sqlite;
     const database = sqlite.connection?.database;
+    await sqlite.pauses.findOrCreateByStepKey(pauseNaming("p1"));
     const of = { tenantId: "acme", workflow: "b" };
     const [gone, thread] = [await records.createThread(of), await records.createThread(of)];
     const turns = [];
@@ -176,7 +182,7 @@ describe("#1471 H1: the log of the file is clean before an erasure completes (SQ
 
     await eraseActor(sqlite, { tenantId: "acme", actorId: ACTOR });
 
-    // VACUUM keeps the undeclared rowids of a table only while it has an index: `summaries` stores those of `terns`
+    // VACUUM keeps the undeclared rowids of a table only while it has an index: a summary stores those of its Turns
     expect(database?.prepare("PRAGMA index_list(terns)").all()).not.toEqual([]);
     expect(debtsOf(sqlite).done).toBeGreaterThan(0);
     expect(database?.prepare(places).all()).toEqual(before);

@@ -11258,7 +11258,9 @@ export interface ScoreQuestion {
 // @public
 export interface ScrubbableStore {
     // (undocumented)
-    scrubStorage(): Promise<StorageScrub>;
+    scrubStorage(asked?: {
+        readonly erasure: object;
+    }): Promise<StorageScrub>;
 }
 
 // @public
@@ -11673,7 +11675,9 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
     requeueIfClaimed(tenantId: string, executionId: string, claimedAt: Date, queuedAt: Date): Promise<boolean>;
     // (undocumented)
     saveIfAbsent(child: QueuedChildExecution): Promise<boolean>;
-    readonly scrubStorage: () => Promise<StorageScrub>;
+    readonly scrubStorage: (asked?: {
+        readonly erasure: object;
+    }) => Promise<StorageScrub>;
     // (undocumented)
     static readonly store: StoreDescriptor;
     watchQueued(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
@@ -11710,6 +11714,7 @@ export namespace SqliteDriver {
 
 // @public
 export interface SqliteDriverOptions {
+    readonly maxErasureRewrite?: Bytes | undefined;
     readonly path: string | EnvRef<string>;
 }
 
@@ -11762,7 +11767,9 @@ export class SqliteExecutionHistoryRepository extends ExecutionHistoryRepository
     recordSteer(tenantId: string, executionId: string, entry: ExecutionSteerEntry): Promise<boolean>;
     // (undocumented)
     save(record: ExecutionHistoryRecord): Promise<void>;
-    readonly scrubStorage: () => Promise<StorageScrub>;
+    readonly scrubStorage: (asked?: {
+        readonly erasure: object;
+    }) => Promise<StorageScrub>;
 }
 
 // @public
@@ -11861,7 +11868,9 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     reachOfScope(...args: Parameters<ErasureReach["reachOfScope"]>): ReturnType<ErasureReach["reachOfScope"]>;
     // (undocumented)
     savePauseAnswer(...args: Parameters<ExecutionRecordRepository["savePauseAnswer"]>): Promise<void>;
-    readonly scrubStorage: () => Promise<StorageScrub>;
+    readonly scrubStorage: (asked?: {
+        readonly erasure: object;
+    }) => Promise<StorageScrub>;
     // (undocumented)
     statusHistory(tenantId: string, threadId: string): Promise<readonly ThreadStatusTransition[]>;
     // (undocumented)
@@ -11891,7 +11900,9 @@ export class SqliteExecutionStreamRepository extends ExecutionStreamRepository {
     ping(): Promise<void>;
     // (undocumented)
     readAfter(tree: ExecutionTree, afterSequence: number, limit: number): Promise<ExecutionStreamSlice | undefined>;
-    readonly scrubStorage: () => Promise<StorageScrub>;
+    readonly scrubStorage: (asked?: {
+        readonly erasure: object;
+    }) => Promise<StorageScrub>;
 }
 
 // @public
@@ -11908,7 +11919,9 @@ export class SqliteExecutionTreeRepository extends ExecutionTreeRepository {
     ping(): Promise<void>;
     // (undocumented)
     saveIfAbsentInTree(tree: ExecutionTree, key: string, value: ExecutionTreeValue): Promise<boolean>;
-    readonly scrubStorage: () => Promise<StorageScrub>;
+    readonly scrubStorage: (asked?: {
+        readonly erasure: object;
+    }) => Promise<StorageScrub>;
 }
 
 // @public
@@ -11923,7 +11936,9 @@ export class SqliteFencedEffectRepository extends FencedEffectRepository {
     ping(): Promise<void>;
     // (undocumented)
     protected runInTransaction<TResult>(key: EffectKey, work: FencedEffectWork<TResult>): Promise<IdempotencyRunOutcome<TResult>>;
-    readonly scrubStorage: () => Promise<StorageScrub>;
+    readonly scrubStorage: (asked?: {
+        readonly erasure: object;
+    }) => Promise<StorageScrub>;
     // (undocumented)
     static readonly store: StoreDescriptor;
 }
@@ -11948,7 +11963,9 @@ export class SqliteMeshRequestRepository extends MeshRequestRepository {
     saveIfAbsent(record: MeshRequestRecord): Promise<boolean>;
     // (undocumented)
     saveResponse(key: MeshRequestKey, attemptId: string, response: unknown): Promise<boolean>;
-    readonly scrubStorage: () => Promise<StorageScrub>;
+    readonly scrubStorage: (asked?: {
+        readonly erasure: object;
+    }) => Promise<StorageScrub>;
 }
 
 // @public
@@ -11983,7 +12000,9 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
     ping(): Promise<void>;
     // (undocumented)
     saveIfAbsent(key: EffectKey, intent: OutboundCallIntent): Promise<boolean>;
-    readonly scrubStorage: () => Promise<StorageScrub>;
+    readonly scrubStorage: (asked?: {
+        readonly erasure: object;
+    }) => Promise<StorageScrub>;
     // (undocumented)
     settle(settling: OutboundCallSettling): Promise<boolean>;
     // (undocumented)
@@ -12068,7 +12087,9 @@ export class SqlitePausedExecutionRepository extends SqlitePollDelegates {
     retryNotice(claim: PauseNoticeClaim, nextAttemptAt: Date, problem: string): Promise<boolean>;
     // (undocumented)
     save(paused: PausedExecution): Promise<void>;
-    readonly scrubStorage: () => Promise<StorageScrub>;
+    readonly scrubStorage: (asked?: {
+        readonly erasure: object;
+    }) => Promise<StorageScrub>;
     // (undocumented)
     setAsideNotices(claim: PauseNoticeClaim, at: Date, problem: string): Promise<boolean>;
     // (undocumented)
@@ -12157,7 +12178,9 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     releasePinnedBuildForExperiment(experimentId: string): Promise<number>;
     // (undocumented)
     requeueIfClaimed(tenantId: string, executionId: string, claimedAt: Date): Promise<boolean>;
-    readonly scrubStorage: () => Promise<StorageScrub>;
+    readonly scrubStorage: (asked?: {
+        readonly erasure: object;
+    }) => Promise<StorageScrub>;
     // (undocumented)
     static readonly store: StoreDescriptor;
     watchQueued(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
@@ -12199,7 +12222,9 @@ export class SqliteScheduleRepository extends ScheduleRepository {
     reserveFire(claim: ScheduleClaim, fire: FireToReserve): Promise<ReserveFireOutcome>;
     // (undocumented)
     resume(key: ScheduleKey, input: Pick<ScheduleResumption, "catchesUp">): Promise<ResumeScheduleOutcome>;
-    readonly scrubStorage: () => Promise<StorageScrub>;
+    readonly scrubStorage: (asked?: {
+        readonly erasure: object;
+    }) => Promise<StorageScrub>;
 }
 
 // @public
@@ -12739,6 +12764,7 @@ export interface StorageScrub {
     readonly file: string;
     // (undocumented)
     readonly isClean: boolean;
+    readonly rewriteProblem?: string | undefined;
 }
 
 // @public

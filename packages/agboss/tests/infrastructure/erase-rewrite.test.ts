@@ -5,9 +5,11 @@
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { systemClock } from "../../src/infrastructure/clock.js";
+import { StoreError } from "../../src/core/error-families/store-errors.js";
 import { ConfigError } from "../../src/core/error-families/config-errors.js";
 import { FileRewrite } from "../../src/infrastructure/sqlite/sqlite-rewrite.js";
 import { SqliteDriver } from "../../src/storage/index.js";
+import { queuedRoot } from "../../src/testing/contracts/queued-root.js";
 import { bytes, mb } from "../../src/units/index.js";
 import { temporarySqlitePath } from "./contracts/store-kinds.js";
 import {
@@ -16,6 +18,7 @@ import {
   filled,
   imageOf,
   isInMainFile,
+  ownerErased,
   seedWithCopy,
   storesOn,
   type Stores,
@@ -81,7 +84,7 @@ describe("the unused part of a SQLite file after an erasure", () => {
 
   it("is rewritten once for all erasures before it, and not by a scrub with nothing owed", async () => {
     const made = await erased();
-    await annErased(made);
+    await ownerErased(made, "bob");
     const count = rewrites();
 
     await made.queue.scrubStorage();
@@ -129,8 +132,95 @@ describe("the unused part of a SQLite file after an erasure", () => {
   });
 });
 
+describe("an erasure that finds nothing to erase", () => {
+  it("asked again changes no debt, also with a tombstone left of the first", async () => {
+    const made = stores(temporarySqlitePath());
+    await made.queue.enqueue(
+      queuedRoot("keyed", { ownerId: "ann", idempotencyKeyDigest: "digest-1" }),
+    );
+    expect(await annErased(made)).toMatchObject({ tombstoned: { root_execution_queue: 1 } });
+    expect(debtsOf(made)).toEqual({ owed: 1, done: 0 });
+
+    expect(await annErased(made)).toMatchObject({ tombstoned: { root_execution_queue: 1 } });
+
+    expect(debtsOf(made)).toEqual({ owed: 1, done: 0 });
+  });
+
+  it("the file is rewritten once for its request, whatever number of stores and tries ask", async () => {
+    const made = stores(temporarySqlitePath());
+    const count = rewrites();
+    const [first, second] = [{ erasure: {} }, { erasure: {} }];
+
+    for (const store of [made.queue, made.leases, made.queue])
+      expect(await store.scrubStorage(first)).toEqual({ file: made.path, isClean: true });
+    expect(count()).toBe(1);
+    await made.queue.scrubStorage(second);
+
+    expect([count(), debtsOf(made)]).toEqual([2, { owed: 0, done: 0 }]);
+  });
+
+  it("two requests that complete at the same time cost one rewrite each, not one for every store", async () => {
+    const made = stores(temporarySqlitePath());
+    const count = rewrites();
+    const both = [{ erasure: {} }, { erasure: {} }];
+
+    for (const store of [made.queue, made.leases, made.queue])
+      for (const asked of both) await store.scrubStorage(asked);
+
+    expect(count()).toBe(2);
+  });
+
+  it("a rewrite that could not be made for it is owed, once, and the next sweep makes it", async () => {
+    const made = stores(temporarySqlitePath(), NEVER);
+    for (const asked of [{ erasure: {} }, { erasure: {} }])
+      expect(await made.queue.scrubStorage(asked)).toMatchObject({ isClean: false });
+    expect(debtsOf(made)).toEqual({ owed: 1, done: 0 });
+
+    await stores(made.path).queue.deleteExpiredBefore(LONG_AGO);
+
+    expect(debtsOf(made)).toEqual({ owed: 1, done: 1 });
+  });
+
+  it("one that could not be recorded either is not forgotten: the request waits for the lock once, a sweep makes it", async () => {
+    const made = stores(temporarySqlitePath());
+    const { database } = made.connection;
+    const locked = Object.assign(new Error("database is locked"), { errcode: 5 });
+    let isLocked = true;
+    let served = 0;
+    const exec = vi.fn(() => {
+      if (isLocked) throw locked;
+    });
+    const rewrite = new FileRewrite(
+      {
+        path: made.path,
+        database: { exec, prepare: database.prepare.bind(database) } as never,
+        serve: (work) => {
+          served += 1;
+          // the first of each two groups is the try, the second writes the debt down
+          if (isLocked && [2, 5].includes(served))
+            return Promise.reject(new StoreError.LockTimeout());
+          return made.connection.serve(work);
+        },
+      },
+      mb(256),
+    );
+    const erasure = {};
+
+    expect(await rewrite.problem(erasure)).toBe(locked.message);
+    expect(await rewrite.problem(erasure)).toBe(locked.message);
+    expect([served, debtsOf(made)]).toEqual([3, { owed: 0, done: 0 }]);
+    expect(await rewrite.problem()).toBe(locked.message);
+    expect([served, debtsOf(made)]).toEqual([5, { owed: 0, done: 0 }]);
+    isLocked = false;
+
+    expect(await rewrite.problem()).toBeUndefined();
+    expect(await rewrite.problem()).toBeUndefined();
+    expect(exec).toHaveBeenCalledTimes(4);
+  });
+});
+
 describe("rows that their retention deleted", () => {
-  it("owe no rewrite; an erasure after them does, though it finds none of its rows", async () => {
+  it("owe no rewrite; an erasure after them asks for it, though it finds none of its rows", async () => {
     const made = stores(temporarySqlitePath());
     await filled(made, seed);
     // ended long ago; each row keeps its length, so none moves
@@ -147,7 +237,8 @@ describe("rows that their retention deleted", () => {
       erased: {},
       tombstoned: { root_execution_queue: 0 },
     });
-    await made.queue.scrubStorage();
+    expect(debtsOf(made)).toEqual({ owed: 0, done: 0 });
+    await made.queue.scrubStorage({ erasure: {} });
     expect([count(), isInMainFile(made.path)]).toEqual([1, false]);
   });
 });

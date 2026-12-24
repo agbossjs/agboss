@@ -183,8 +183,12 @@ export async function anonymisedOnSqlite(
       for (let offset = 0; ; offset += pass.drain ? 0 : BATCH) {
         const done = await connection.serve(() =>
           connection.transaction(() => {
-            oweRewrite(connection.database);
-            return anonymisedBatch(connection.database, table, given, { id: pass.id, offset });
+            const rows = anonymisedBatch(connection.database, table, given, {
+              id: pass.id,
+              offset,
+            });
+            if (rows > 0) oweRewrite(connection.database);
+            return rows;
           }),
         );
         if (pass.drain) counts[table.store] = (counts[table.store] ?? 0) + done;

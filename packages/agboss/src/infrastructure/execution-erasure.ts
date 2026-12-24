@@ -288,11 +288,13 @@ export interface StorageScrub {
 }
 
 /**
- * A store whose file can keep bytes of what was erased (#1471 AC7): `scrubStorage` rewrites the file when an erasure asked for
- * it, then checkpoints and truncates its write-ahead log. One try; the engine retries while it is not clean.
+ * A store whose file can keep bytes of what was erased (#1471 AC7): `scrubStorage` rewrites the file when it owes that, then
+ * checkpoints and truncates its write-ahead log. One try; the engine retries while it is not clean. With `erasure`, a request
+ * that is about to complete asks: the file is rewritten once for it, also when the request found no row to erase, since a sweep
+ * may have deleted its rows before. It is one object for all calls of the request; a retention sweep gives none.
  */
 export interface ScrubbableStore {
-  scrubStorage(): Promise<StorageScrub>;
+  scrubStorage(asked?: { readonly erasure: object }): Promise<StorageScrub>;
 }
 
 /** Whether `store` scrubs its file. */

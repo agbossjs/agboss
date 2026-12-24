@@ -5080,7 +5080,9 @@ export class SqliteCheckpointSaver extends BaseCheckpointSaver implements Latest
     put(config: RunnableConfig, checkpoint: Parameters<BaseCheckpointSaver["put"]>[1], metadata: Parameters<BaseCheckpointSaver["put"]>[2]): Promise<RunnableConfig>;
     // (undocumented)
     putWrites(...input: Parameters<BaseCheckpointSaver["putWrites"]>): Promise<void>;
-    readonly scrubStorage: () => Promise<StorageScrub>;
+    readonly scrubStorage: (asked?: {
+        readonly erasure: object;
+    }) => Promise<StorageScrub>;
 }
 
 // @public

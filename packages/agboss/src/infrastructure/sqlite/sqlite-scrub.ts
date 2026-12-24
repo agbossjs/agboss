@@ -22,7 +22,7 @@ export function scrubAtOpen(database: DatabaseSync): void {
 }
 
 /**
- * `scrubStorage` of a SQLite store (#1471 AC7, Decision 118): the rewrite the file owes (`sqlite-rewrite.ts`), then
+ * `scrubStorage` of a SQLite store (#1471 AC7, Decision 118): the rewrite the file owes or a request asks for (`sqlite-rewrite.ts`), then
  * `PRAGMA wal_checkpoint(TRUNCATE)`, so that what an erasure overwrote or deleted is gone from the main file and from the
  * write-ahead log — the log holds the earlier image of a page until a checkpoint moves the new one and the log is truncated.
  * The checkpoint is complete only when no reader of another connection holds the log (`busy` is 0): then the log is
@@ -30,9 +30,9 @@ export function scrubAtOpen(database: DatabaseSync): void {
  */
 export const scrubbingOn =
   (connection: () => SqliteConnection): ScrubbableStore["scrubStorage"] =>
-  async () => {
+  async (asked) => {
     const { path, rewrite, database } = connection();
-    const problem = await rewrite.problem();
+    const problem = await rewrite.problem(asked?.erasure);
     // tried also when the rewrite was not: a log that a reader held at an earlier scrub is emptied by a later one
     const isLogEmpty = await connection().serve(() => truncatedLog(database));
     if (problem === undefined) return { file: path, isClean: isLogEmpty };

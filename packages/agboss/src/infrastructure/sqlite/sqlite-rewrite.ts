@@ -10,7 +10,8 @@ import { sqliteCodeOf } from "./sqlite-outcome.js";
  * The rewrite a SQLite file owes after an erasure (#1471 AC7). `secure_delete` zeroes a row that is deleted, but not the place
  * a row was moved from when SQLite balanced its pages: a copy can stay in a page's unused part, where no statement finds it.
  * `VACUUM` writes every page anew from the rows that are there. An erasure records the debt in the transaction of its deletes,
- * so a process that dies before the rewrite leaves it to the next scrub.
+ * so a process that dies before the rewrite leaves it to the next scrub. An erasure that finds no row changes none, the debt's
+ * included: its request asks for the rewrite before it completes, also when another process takes it over.
  */
 
 const TABLE = "agboss_file_rewrites";
@@ -76,17 +77,53 @@ interface RewrittenFile {
   serve<TValue>(work: () => TValue): Promise<Awaited<TValue>>;
 }
 
-/** One try: the file owes nothing, was rewritten up to the debt `paid`, or was not, and why. */
+/** One try: the file needs no rewrite, was rewritten (and pays the debt up to `paid`, if any), or was not, and why. */
 interface Try {
-  readonly paid?: number;
+  readonly paid?: number | undefined;
   readonly problem?: string;
+  /** Whether the table says that the file owes one. */
+  readonly isRecorded?: boolean;
 }
+
+/**
+ * Records the rewrite an erasure asked for in vain, for the next sweep: the erasure changed no row, so nothing else says it. `false`
+ * when another process held the lock past the wait.
+ */
+const isDebtRecorded = async (file: RewrittenFile): Promise<boolean> => {
+  try {
+    await file.serve(() => {
+      oweRewrite(file.database);
+    });
+    return true;
+  } catch (error) {
+    if (!(error instanceof StoreError.LockTimeout)) throw error;
+    return false;
+  }
+};
+
+/** Writes down that the file was rewritten up to the debt `paid`; why it could not, or `undefined`. */
+const debtPaid = async (file: RewrittenFile, paid: number): Promise<string | undefined> => {
+  try {
+    await file.serve(() =>
+      file.database.prepare(`UPDATE ${TABLE} SET done = MAX(done, ?) WHERE id = 1`).run(paid),
+    );
+    return undefined;
+  } catch (error) {
+    // rewritten, but not written down: the next scrub does it again
+    if (!(error instanceof StoreError.LockTimeout)) throw error;
+    return error.message;
+  }
+};
 
 export class FileRewrite {
   readonly #file: RewrittenFile;
   readonly #limit: number;
   /** A rewrite that failed for another reason than a lock, and when. */
   #failed: { readonly at: number; readonly problem: string } | undefined;
+  /** The erasures the file was rewritten for: their other stores ask for the same rewrite, also while another erasure completes. */
+  readonly #paidFor = new WeakSet();
+  /** An erasure that asked for a rewrite that was not made, and whose debt could not be recorded either. */
+  #unrecorded: object | undefined;
 
   constructor(file: RewrittenFile, limit: number) {
     this.#file = file;
@@ -94,50 +131,55 @@ export class FileRewrite {
   }
 
   /**
-   * Rewrites the file when it owes it; why it still does, or `undefined`. Never waits for another process's lock: the caller tries
-   * again. It holds the file's write lock and this process's event loop for its whole time, which the limit bounds.
+   * Rewrites the file when it owes it, or once for `erasure`; why it was not, or `undefined`. The rewrite never waits for another
+   * process's lock: the caller tries again. It holds the file's write lock and this process's event loop for its whole time, which
+   * the limit bounds.
    */
-  async problem(): Promise<string | undefined> {
-    const { path, database } = this.#file;
-    if (path === ":memory:") return undefined;
+  async problem(erasure?: object): Promise<string | undefined> {
+    if (this.#file.path === ":memory:") return undefined;
+    const isAsked = erasure !== undefined && !this.#paidFor.has(erasure);
     // queued behind an open `runOnce`, and outside every transaction: SQLite refuses a VACUUM inside one
-    const { paid, problem } = await this.#file.serve(() => this.#tried());
-    if (paid === undefined) return problem;
-    try {
-      await this.#file.serve(() =>
-        database.prepare(`UPDATE ${TABLE} SET done = MAX(done, ?) WHERE id = 1`).run(paid),
-      );
-    } catch (error) {
-      // rewritten, but not written down: the next scrub does it again
-      if (!(error instanceof StoreError.LockTimeout)) throw error;
-      return error.message;
+    const { paid, problem, isRecorded } = await this.#file.serve(() => this.#tried(isAsked));
+    if (problem !== undefined) {
+      if (isRecorded !== true) await this.#record(erasure);
+      return problem;
     }
-    return undefined;
+    if (isAsked) this.#paidFor.add(erasure);
+    return paid === undefined ? undefined : debtPaid(this.#file, paid);
   }
 
-  #tried(): Try {
+  /** Has a rewrite that was not made recorded. The other stores and tries of one request wait for the lock once; a later sweep waits again. */
+  async #record(erasure: object | undefined): Promise<void> {
+    if (erasure !== undefined && erasure === this.#unrecorded) return;
+    const isRecorded = await isDebtRecorded(this.#file);
+    this.#unrecorded = isRecorded ? undefined : (erasure ?? this.#unrecorded);
+  }
+
+  #tried(isAsked: boolean): Try {
     const { database } = this.#file;
     // read before the rewrite: what another process erases after this read is a debt of its own
     const { owed, done } = Debts.parse(
       database.prepare(`SELECT owed, done FROM ${TABLE} WHERE id = 1`).get(),
     );
-    if (done >= owed) return {};
+    const isRecorded = owed > done;
+    if (!isRecorded && !isAsked && this.#unrecorded === undefined) return {};
     const tooLarge = this.#tooLarge();
-    if (tooLarge !== undefined) return { problem: tooLarge };
+    if (tooLarge !== undefined) return { problem: tooLarge, isRecorded };
     const now = systemClock.monotonicNow();
     if (this.#failed !== undefined && now - this.#failed.at < LEFT_ALONE)
-      return { problem: this.#failed.problem };
+      return { problem: this.#failed.problem, isRecorded };
     try {
       // `isWriteSql` does not name VACUUM, so the attempt opens no transaction around it: SQLite would refuse it there.
-      // `summaries` stores undeclared rowids of `terns`. SQLite promises to keep only declared ones; its VACUUM keeps the others too
-      // while the table has an index, and numbers a table without one anew. `erase-actor-privacy.test.ts` pins it for `terns`.
+      // A summary stores the undeclared rowids of the Turns it covers. SQLite promises to keep only declared ones; its VACUUM keeps the
+      // others too while the table has an index, and numbers a table without one anew. `erase-actor-privacy.test.ts` pins it for Turns.
       database.exec("VACUUM");
-      return { paid: owed };
+      this.#unrecorded = undefined;
+      return { paid: isRecorded ? owed : undefined };
     } catch (error) {
       const own = sqliteErrorOf(error);
       // a lock is refused before anything is read, and may be gone at the next try
       if (!isBusy(own)) this.#failed = { at: now, problem: own.message };
-      return { problem: own.message };
+      return { problem: own.message, isRecorded };
     }
   }
 

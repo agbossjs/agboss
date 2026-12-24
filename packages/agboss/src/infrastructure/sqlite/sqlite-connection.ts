@@ -69,7 +69,7 @@ const ColumnRow = z.looseObject({ name: z.string() });
 export class SqliteConnection implements OnDestroy {
   /** The file (`SqliteDriver`'s `path`); `:memory:` keeps the database in this connection only. */
   readonly path: string;
-  /** The rewrite the file owes after an erasure. */
+  /** @internal The rewrite the file owes after an erasure. */
   readonly rewrite: FileRewrite;
   readonly #prepared = new Set<string>();
   readonly #database: DatabaseSync;

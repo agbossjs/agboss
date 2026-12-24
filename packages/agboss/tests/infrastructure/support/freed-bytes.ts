@@ -17,7 +17,6 @@ import { temporarySqlitePath } from "../contracts/store-kinds.js";
 
 /** What every payload of ann's roots holds, and nothing else does. */
 export const SECRET = "secret~ann~";
-const ANN = { tenantId: "default", ownerId: "ann" };
 
 export interface Stores {
   readonly path: string;
@@ -76,12 +75,18 @@ export async function filled({ connection, queue }: Stores, seed: number): Promi
   }
 }
 
-/** Ann's erasure in the queue, without what comes after it. */
-export const annErased = ({ queue }: Stores): ReturnType<Stores["queue"]["eraseData"]> =>
+/** An owner's erasure in the queue, without what comes after it. */
+export const ownerErased = (
+  { queue }: Stores,
+  ownerId: "ann" | "bob",
+): ReturnType<Stores["queue"]["eraseData"]> =>
   queue.eraseData({
-    scope: { kind: ErasureKind.Owner, ...ANN },
+    scope: { kind: ErasureKind.Owner, tenantId: "default", ownerId },
     keys: () => Promise.resolve({ roots: [], threads: [] }),
   });
+
+export const annErased = (stores: Stores): ReturnType<typeof ownerErased> =>
+  ownerErased(stores, "ann");
 
 export const isInMainFile = (path: string): boolean => readFileSync(path).includes(SECRET);
 

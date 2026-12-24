@@ -4200,7 +4200,9 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
         readonly status: ErasureStatus;
         readonly state: string;
     }, duration: Milliseconds): Promise<boolean>;
-    readonly scrubStorage: () => Promise<StorageScrub>;
+    readonly scrubStorage: (asked?: {
+        readonly erasure: object;
+    }) => Promise<StorageScrub>;
     // (undocumented)
     treeGoneOf(execution: ClaimedExecution): Promise<TreeGone | undefined>;
     // (undocumented)

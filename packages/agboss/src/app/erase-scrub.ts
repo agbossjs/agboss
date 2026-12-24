@@ -21,13 +21,15 @@ export type Residue = Omit<StorageScrub, "isClean">;
 export async function residueOf(surface: EraseSurface): Promise<readonly Residue[]> {
   const stores = [surface.leases, ...Object.values(surface.stores)].map(targetOf);
   let pending = stores.filter(isScrubbable);
+  // one object for the whole request: a file many stores live on is rewritten for it once
+  const erasure = {};
   const unclean = new Map<string, Residue>();
   for (let attempt = 0; attempt < TRIES && pending.length > 0; attempt += 1) {
     if (attempt > 0) await surface.clock.sleep(PAUSE);
     unclean.clear();
     const next: typeof pending = [];
     for (const store of pending) {
-      const { isClean, ...found } = await store.scrubStorage();
+      const { isClean, ...found } = await store.scrubStorage({ erasure });
       if (!isClean) {
         unclean.set(found.file, found);
         next.push(store);

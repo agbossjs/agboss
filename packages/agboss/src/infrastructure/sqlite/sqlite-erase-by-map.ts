@@ -1,12 +1,7 @@
+import { actedOn } from "./sqlite-erase-actions.js";
 import { oweRewrite } from "./sqlite-rewrite.js";
 import type { DatabaseSync } from "node:sqlite";
-import {
-  DataKey,
-  DataKind,
-  ErasureAction,
-  type DataMap,
-  type DataMapCollection,
-} from "../data-map.js";
+import { DataKey, ErasureAction, type DataMap, type DataMapCollection } from "../data-map.js";
 import type { ProbedTree } from "../tree-data-probe.js";
 import {
   ErasureKind,
@@ -35,76 +30,10 @@ export type { ScopeKeys } from "./sqlite-erase-select.js";
  */
 
 /**
- * What a payload tombstone sets (#1471): the key, the mark and the row stay, every payload goes and `erased`
- * is raised, so a replay of the key is refused (`EffectErasedError`) before anything is compared. An
- * outbound call's record is one JSON object whose other fields (its status, attempt and owner) are what its
- * readers and the double-charge protection need: its request, result, failure text and who settled it and why are cleared in it;
- * one that is no JSON goes whole, for nobody can say what it holds (it was unreadable before).
- */
-const TOMBSTONES: Readonly<Record<string, string>> = {
-  fenced_effect_results: "result = NULL, erased = 1",
-  fenced_effect_business_results: "result = NULL, facts = NULL, erased = 1",
-  // a root still queued or running when its scope is erased ends here (no claim takes it, no worker's end reaches it) so it
-  // never counts as waiting or running, and its ended row is cleaned up with its key's time
-  root_execution_queue: `payload = NULL, erased = 1,
-    ended_at = CASE WHEN status IN ('queued', 'running') THEN COALESCE(ended_at, queued_at) ELSE ended_at END,
-    status = CASE WHEN status IN ('queued', 'running') THEN 'cancelled' ELSE status END`,
-  outbound_calls: `erased = 1, record = CASE WHEN NOT json_valid(record) THEN '{}' WHEN json_type(record, '$.failure') IS NULL
-    THEN json_set(json_remove(record, '$.result', '$.settlement.actor', '$.settlement.reason'), '$.request', '')
-    ELSE json_set(json_remove(record, '$.result', '$.settlement.actor', '$.settlement.reason'), '$.request', '', '$.failure.message', '') END`,
-};
-
-/** The assignments that make a tombstone of a row of `name`. */
-export const tombstoneOf = (name: string): string => TOMBSTONES[name] ?? "erased = 1";
-
-/**
- * The rows of a tombstoned collection that are deleted all the same (#1614): a queued root with no business key has nothing a
- * replay would be refused by, so it goes outright; one with a key is tombstoned.
- */
-const DELETED_ANYWAY: Readonly<Record<string, string>> = {
-  root_execution_queue: "idempotency_key_digest IS NULL",
-};
-
-/** The rows `where` selects that the collection deletes though it tombstones the rest; how many. */
-function deletedAnyway(database: DatabaseSync, name: string, where: Where): number {
-  const condition = DELETED_ANYWAY[name];
-  if (condition === undefined) return 0;
-  const sql = `DELETE FROM ${name} WHERE (${where.sql}) AND ${condition}`;
-  return Number(database.prepare(sql).run(...where.values).changes);
-}
-
-/**
  * Collections of a tenant that an owner's or a thread's erasure leaves alone without saying it cannot select them: the actor
  * index goes with the rows it indexes (its `AFTER DELETE` triggers), the rewrites keep protecting an anonymised actor.
  */
 const TENANT_WIDE: ReadonlySet<string> = new Set(["agboss_actor_index", "agboss_actor_rewrites"]);
-
-const payloadsOf = (collection: DataMapCollection): readonly string[] =>
-  Object.entries(collection.columns).flatMap(([name, kind]) =>
-    kind === DataKind.Payload ? [name] : [],
-  );
-
-/** The assignments of an update: a tombstone's own, else every payload column nulled. */
-const setOf = (name: string, collection: DataMapCollection): string =>
-  collection.erasure === ErasureAction.PayloadTombstone
-    ? tombstoneOf(name)
-    : payloadsOf(collection)
-        .map((column) => `${column} = NULL`)
-        .join(", ");
-
-/** Applies one collection's action to the rows `where` selects; the number of rows it touched. */
-function applied(
-  database: DatabaseSync,
-  name: string,
-  collection: DataMapCollection,
-  where: Where,
-): number {
-  const sql =
-    collection.erasure === ErasureAction.Delete
-      ? `DELETE FROM ${name} WHERE ${where.sql}`
-      : `UPDATE ${name} SET ${setOf(name, collection)} WHERE ${where.sql}`;
-  return Number(database.prepare(sql).run(...where.values).changes);
-}
 
 /**
  * Every way the scope reaches the collection: by the keys it has, and — below a tenant — through the parent row it hangs
@@ -124,6 +53,14 @@ function whereAll(
     : [...(direct ?? []), ...(viaParent ?? [])];
 }
 
+type Counts = Record<"erased" | "tombstoned" | "cleared", Record<string, number>>;
+
+/** Where the rows of a collection are counted, by its action. */
+function countsOf({ erasure }: DataMapCollection, counts: Counts): Record<string, number> {
+  if (erasure === ErasureAction.Delete) return counts.erased;
+  return erasure === ErasureAction.PayloadTombstone ? counts.tombstoned : counts.cleared;
+}
+
 /** Executes the map's actions for the scope on `database`. */
 export function erasedByMap(
   database: DatabaseSync,
@@ -131,10 +68,9 @@ export function erasedByMap(
   scope: ErasureScope,
   lists?: ScopeKeys,
 ): StoreErasure {
-  const erased: Record<string, number> = {};
-  const tombstoned: Record<string, number> = {};
-  const cleared: Record<string, number> = {};
+  const counts: Counts = { erased: {}, tombstoned: {}, cleared: {} };
   const notSelected: string[] = [];
+  const changed: string[] = [];
   // the rows that hang on others go first (a child before its parent, the turns before their thread)
   const rank = (name: string): number => (name in CHILDREN ? 0 : name === "threads" ? 2 : 1);
   const selection =
@@ -148,23 +84,14 @@ export function erasedByMap(
       notSelected.push(name);
       continue;
     }
-    const gone = wheres.reduce((sum, where) => sum + deletedAnyway(database, name, where), 0);
-    if (gone > 0) erased[name] = gone;
-    const count = wheres.reduce(
-      (sum, where) => sum + applied(database, name, collection, where),
-      0,
-    );
-    const into =
-      collection.erasure === ErasureAction.Delete
-        ? erased
-        : collection.erasure === ErasureAction.PayloadTombstone
-          ? tombstoned
-          : cleared;
-    into[name] = count;
+    const { gone, count, isChanged } = actedOn(database, name, collection, wheres);
+    if (isChanged) changed.push(name);
+    if (gone > 0) counts.erased[name] = gone;
+    countsOf(collection, counts)[name] = count;
   }
-  // also when no row was left to erase: one that a sweep deleted before may have left a copy
-  oweRewrite(database);
-  return { erased, tombstoned, cleared, notSelected };
+  // rows that a sweep deleted before may have left a copy too: the request itself asks for that rewrite (`scrubStorage`)
+  if (changed.length > 0) oweRewrite(database);
+  return { ...counts, notSelected };
 }
 
 /**
