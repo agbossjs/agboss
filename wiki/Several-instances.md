@@ -748,12 +748,13 @@ same on every attempt, replay and holder.
   word only. A value the execution does not hold under such a name, and a text encoded twice (percent signs, octal, quoted-printable), are
   the work of the PII policies: declare one for the kinds you expect. The text of a
   failed call's error may quote the request: when that holds such a field, or the A2A agent's contract declares one, it is
-  shown as `<hidden: it may quote a sensitive field>`, its `name` and `code` as they are. A call recorded in
-  plain JSON by an earlier version is read as it is. A sealed call that neither `piiSecret` nor `previousPiiSecret` opens is
-  never sent again or replayed: its execution is **held** (`isHeld`, `holdReason: "checkpoint-unreadable"`,
+  shown as `<hidden: it may quote a sensitive field>`, its `name` and `code` as they are. A stored call that
+  cannot be read is never sent again or replayed — one that neither `piiSecret` nor `previousPiiSecret` opens, one that is not
+  sealed although there is a `piiSecret`, one whose row or result is damaged: its execution is **held** (`isHeld`, `holdReason: "checkpoint-unreadable"`,
   [ADR-0040](ADR-0040-A-tree-that-cannot-be-continued-is-held-not-failed)). `CheckpointUnsealError` is no failure to handle:
   no `.onError`, tool answer, undo, join or parent takes it, and a component that catches it can make no other
-  `Idempotency` call and ends held all the same. Restore the key, then `app.liftHold`: the stored answer is replayed. An
+  `Idempotency` call and ends held all the same. Restore the key or the row, then `app.liftHold`: the stored answer is replayed; or end it with `app.stop`. Calls made before the
+  application had a `piiSecret` are in clear and hold an execution that meets them: let them pass their `ttl`, or remove their rows, before you add the secret. An
   operator's reads show such a call with `unreadable: true`, its texts replaced, the other calls as they are.
 - **Limits:** the call's `maxPayloadSize` (default `kilobytes(64)`), `timeout` (required, at most 24 hours: one attempt, from its start) and `ttl` (required) — a stored request or
   result above `maxPayloadSize` is `OutboundCallError.PayloadTooLarge`

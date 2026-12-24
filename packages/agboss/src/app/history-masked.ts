@@ -1,7 +1,8 @@
 import { currentAuditEventOf } from "../infrastructure/execution-audit-log.repository.js";
 import { withChildPauses } from "../flow/runtime/child-records.js";
 import { keptCallOf } from "./outbound-call-masks.js";
-import type { ExecutionHistoryKeeper } from "./app-deps-parts.js";
+import { StoreError } from "../core/error-families/store-errors.js";
+import type { ExecutionHistoryKeeper, OutboundCallsReader } from "./app-deps-parts.js";
 import { maskedTreeRecordOf, treeMasksFor } from "./record-masks.js";
 import { quotedValuesHidden } from "../pii/known-records.js";
 import type { OutboundCallRecord } from "../infrastructure/outbound-call-record.js";
@@ -21,6 +22,19 @@ function quoting(record: ExecutionHistoryRecord): (call: OutboundCallRecord) => 
   });
 }
 
+/** The tree's calls as stored; `undefined` when one of the rows is damaged, which ends no execution without its record. */
+async function readCallsOf(
+  reader: OutboundCallsReader,
+  { tenantId, executionId }: ExecutionHistoryRecord,
+): Promise<readonly OutboundCallRecord[] | undefined> {
+  try {
+    return await reader.findAllByTenantIdAndRootExecutionId(tenantId, executionId);
+  } catch (error) {
+    if (error instanceof StoreError.UnreadableRecord) return undefined;
+    throw error;
+  }
+}
+
 /**
  * The tree's calls that left the system; none — marked on the record and said in the log — when no key opens one of them (#1763): the execution
  * still ends with its record, as it does when its checkpoint cannot be opened (#1458), and nothing sealed is kept as a call's text.
@@ -31,14 +45,11 @@ async function openedCallsOf(
   record: ExecutionHistoryRecord,
 ): Promise<Pick<ExecutionHistoryRecord, "outboundCalls" | "outboundCallsUnreadable">> {
   const { tenantId, executionId } = record;
-  const calls = await keeper.outboundCalls?.findAllByTenantIdAndRootExecutionId(
-    tenantId,
-    executionId,
-  );
-  if (calls === undefined) return {};
-  if (!calls.some((call) => call.unreadable))
+  if (keeper.outboundCalls === undefined) return {};
+  const calls = await readCallsOf(keeper.outboundCalls, record);
+  if (calls?.some((call) => call.unreadable) === false)
     return { outboundCalls: calls.map(keptCallOf([root])).map(quoting(record)) };
-  const text = `the history of execution ${executionId} is kept without its outbound calls: the application's PII secret does not open them`;
+  const text = `the history of execution ${executionId} is kept without its outbound calls: the application's PII secret does not open them, or a row is damaged`;
   root.log.warn("execution-history.failed", text, { executionId, tenantId });
   return { outboundCallsUnreadable: true };
 }

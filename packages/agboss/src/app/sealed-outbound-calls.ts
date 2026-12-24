@@ -1,4 +1,3 @@
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { StoreError } from "../core/error-families/store-errors.js";
 import type { OutboundCallLeaseState } from "../infrastructure/execution-audit-log.repository.js";
 import type { EffectKey } from "../infrastructure/fenced-effect.repository.js";
@@ -13,50 +12,39 @@ import {
   type OutboundCallStatusQuery,
 } from "../infrastructure/outbound-call.repository.js";
 import { PiiKeyPurpose, purposeKeyOf } from "../pii/key-hierarchy.js";
-import { envelopeOf, MARK, PLAIN, plainOf, unreadableCallOf } from "./outbound-call-envelope.js";
+import {
+  openedText,
+  plainOf,
+  sealedText,
+  unreadableCallOf,
+  type SealSite,
+} from "./outbound-call-envelope.js";
 import type { Page } from "./page.js";
-import { CheckpointUnsealError, UnsealReason, type SealKeys } from "./sealed-checkpointer.js";
+import { damagedCall } from "./hold-reason.js";
+import { CheckpointUnsealError, type SealKeys } from "./sealed-checkpointer.js";
 import { fronts } from "./store-call-bound.js";
 
-/** What a sealed text is bound to: its call's row, and which of its texts it is. */
-interface SealSite extends Pick<
-  OutboundCallRecord,
-  "tenantId" | "rootExecutionId" | "name" | "idempotencyKey"
-> {
-  readonly part: "request" | "result" | "failure";
+/**
+ * A row the store itself cannot read (`StoreError.UnreadableRecord`: it is no JSON, a field is missing) says as little
+ * of what the call did as one no key opens: the same refusal, so the execution is held and nothing takes its place.
+ */
+async function readable<T>(call: Promise<T>): Promise<T> {
+  try {
+    return await call;
+  } catch (error) {
+    throw error instanceof StoreError.UnreadableRecord ? damagedCall(error) : error;
+  }
 }
-
-const IV_BYTES = 12;
-const TAG_BYTES = 16;
-
-/** The site as JSON, so no two sites read as one text. */
-const aadOf = (site: SealSite): Buffer =>
-  Buffer.from(
-    JSON.stringify([
-      site.tenantId,
-      site.rootExecutionId,
-      site.name,
-      site.idempotencyKey,
-      site.part,
-    ]),
-  );
-
-const refused = (site: SealSite, reason: UnsealReason): CheckpointUnsealError =>
-  new CheckpointUnsealError({
-    reason,
-    subject: "an outbound call",
-    // what could not be opened, by name: never its text, never a key
-    cause: new StoreError.UnreadableRecord({ record: "outbound call record", fields: site.part }),
-  });
 
 /**
  * The application's outbound calls sealed at rest (#1763): with a `piiSecret` each call's `request`, `result` and
  * `failure.message` — an error's text often quotes the request — are AES-256-GCM under the key derived for them (`PiiKeyPurpose.OutboundCallSeal`), bound to the call's tenant, tree,
  * name and idempotency key, before they reach the store — any `OutboundCallRepository`, which keeps them in the text columns it has. They
- * are opened on every read, with the current key, then the previous one. A plain text (a call recorded before they
- * were sealed) reads as it is; an envelope neither key opens — or, with no `piiSecret` any more, any envelope — is never
- * handed on as if it were the call's request, result or error: `findByKey`, which decides whether a call is made, throws
- * a `CheckpointUnsealError`; a listing marks that row `unreadable` and shows the others.
+ * are opened on every read, with the current key, then the previous one. Nothing else is read under a key — an
+ * envelope neither opens, one that was cut, a text that is not sealed at all — nor, with no `piiSecret` any more, any
+ * envelope: none is handed on as if it were the call's request, result or error. `findByKey`, which decides whether a
+ * call is made, throws a `CheckpointUnsealError`, as it does for a row its store cannot read; a listing marks a row that
+ * does not open `unreadable` and shows the others. An empty text is one an erasure left: it reads empty.
  */
 export class SealingOutboundCallsRepository extends OutboundCallRepository {
   /** The keys a read tries, the one a write seals under first; none: nothing is sealed. */
@@ -80,7 +68,7 @@ export class SealingOutboundCallsRepository extends OutboundCallRepository {
   }
 
   async findByKey(key: EffectKey): Promise<OutboundCallRecord | undefined> {
-    const found = await this.calls.findByKey(key);
+    const found = await readable(this.calls.findByKey(key));
     return found === undefined ? undefined : this.#opened(found);
   }
 
@@ -93,7 +81,8 @@ export class SealingOutboundCallsRepository extends OutboundCallRepository {
       idempotencyKey: intent.idempotencyKey,
       part: "request",
     };
-    return this.calls.saveIfAbsent(key, { ...intent, request: this.#sealed(site, intent.request) });
+    const request = this.#sealed(site, intent.request);
+    return readable(this.calls.saveIfAbsent(key, { ...intent, request }));
   }
 
   markPending(
@@ -101,7 +90,7 @@ export class SealingOutboundCallsRepository extends OutboundCallRepository {
     expected: OutboundCallState,
     claim: OutboundCallClaim,
   ): Promise<boolean> {
-    return this.calls.markPending(key, expected, claim);
+    return readable(this.calls.markPending(key, expected, claim));
   }
 
   async markCompleted(
@@ -112,7 +101,7 @@ export class SealingOutboundCallsRepository extends OutboundCallRepository {
   ): Promise<boolean> {
     const sealed = await this.#sealedEnd(key, "result", result);
     if (sealed === undefined) return false;
-    return this.calls.markCompleted(key, attemptOwner, sealed, expiresAt);
+    return readable(this.calls.markCompleted(key, attemptOwner, sealed, expiresAt));
   }
 
   async markFailed(
@@ -123,7 +112,7 @@ export class SealingOutboundCallsRepository extends OutboundCallRepository {
   ): Promise<boolean> {
     const message = await this.#sealedEnd(key, "failure", failure.message);
     if (message === undefined) return false;
-    return this.calls.markFailed(key, attemptOwner, { ...failure, message }, expiresAt);
+    return readable(this.calls.markFailed(key, attemptOwner, { ...failure, message }, expiresAt));
   }
 
   async findAllByTenantIdAndRootExecutionId(
@@ -160,18 +149,13 @@ export class SealingOutboundCallsRepository extends OutboundCallRepository {
     text: string,
   ): Promise<string | undefined> {
     if (this.#keys.length === 0) return plainOf(text);
-    const found = await this.calls.findByKey(key);
+    const found = await readable(this.calls.findByKey(key));
     return found === undefined ? undefined : this.#sealed({ ...found, part }, text);
   }
 
   #sealed(site: SealSite, text: string): string {
     const [current] = this.#keys;
-    if (current === undefined) return plainOf(text);
-    const iv = randomBytes(IV_BYTES);
-    const cipher = createCipheriv("aes-256-gcm", current, iv);
-    cipher.setAAD(aadOf(site));
-    const sealed = Buffer.concat([iv, cipher.update(text), cipher.final(), cipher.getAuthTag()]);
-    return JSON.stringify({ [MARK]: 1, d: sealed.toString("base64") });
+    return current === undefined ? plainOf(text) : sealedText(current, site, text);
   }
 
   /** A row of a listing: one that no key opens hides no other from an operator. */
@@ -204,27 +188,6 @@ export class SealingOutboundCallsRepository extends OutboundCallRepository {
   }
 
   #open(site: SealSite, stored: string): string {
-    const envelope = envelopeOf(stored);
-    if (envelope === undefined) return stored;
-    const plain: unknown = Reflect.get(envelope, "plain");
-    if (Reflect.get(envelope, MARK) === PLAIN && typeof plain === "string") return plain;
-    const sealed: unknown = Reflect.get(envelope, "d");
-    if (typeof sealed !== "string") throw refused(site, UnsealReason.Malformed);
-    const raw = Buffer.from(sealed, "base64");
-    for (const key of this.#keys) {
-      try {
-        // bytes too few to hold an iv and a tag fail here too: no key opens them
-        const decipher = createDecipheriv("aes-256-gcm", key, raw.subarray(0, IV_BYTES), {
-          authTagLength: TAG_BYTES,
-        });
-        decipher.setAAD(aadOf(site));
-        decipher.setAuthTag(raw.subarray(raw.length - TAG_BYTES));
-        const body = raw.subarray(IV_BYTES, raw.length - TAG_BYTES);
-        return Buffer.concat([decipher.update(body), decipher.final()]).toString("utf8");
-      } catch {
-        // the other key, if any: the text is never in an error
-      }
-    }
-    throw refused(site, UnsealReason.KeyLost);
+    return openedText(this.#keys, site, stored);
   }
 }

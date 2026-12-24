@@ -155,6 +155,35 @@ describe("#1763: a payment no key opens holds the execution", () => {
       expect(ran.filter((step) => step === "refunded")).toHaveLength(start === UndoStart ? 1 : 0);
     });
 
+  for (const [what, change] of [
+    [
+      "a sealed text cut in the middle",
+      "json_set(record, '$.result', substr(json_extract(record, '$.result'), 1, 40))",
+    ],
+    ["a row that is no JSON", "substr(record, 1, length(record) - 3)"],
+    ["a row that is empty", "''"],
+    ["a row that is no record", "'7'"],
+    [
+      "a payment stored before there was a key",
+      `json_set(record, '$.result', '{"id":"primary-1"}')`,
+    ],
+  ] as const)
+    test(`${what}: held, nothing paid again`, async ({ app }) => {
+      await execute(app, SeedStart, { text: "order 42" });
+      const database = new DatabaseSync(file.path);
+      const { changes } = database.prepare(`UPDATE outbound_calls SET record = ${change}`).run();
+      database.close();
+      expect(changes).toBe(1);
+
+      const output = await execute(app, SideStart, { text: "order 42" });
+
+      expect(output).toMatchObject(HELD);
+      expect(paid).toEqual(["primary"]);
+      // the way out for an operator: the row cannot be repaired, the execution is stopped with its record
+      expect(await app.stop(output.threadId)).toEqual({ state: "stopped" });
+      expect((await app.listHeld()).items).toEqual([]);
+    });
+
   test("the undo of a cancelled tree at rest: nothing paid and nothing taken for undone; with the key back it is undone once", async ({
     app,
     clock,

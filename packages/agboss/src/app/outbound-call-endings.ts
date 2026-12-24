@@ -1,6 +1,6 @@
 import { errorRecordOf } from "../core/error-record.js";
 import { interruptFencedOf } from "./handed-over.js";
-import { unsealErrorOf } from "./hold-reason.js";
+import { damagedCall, holdErrorOf } from "./hold-reason.js";
 import { keepStepHold } from "../flow/context/step-hold.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import { isStoreOutcomeUnknown } from "../infrastructure/store-call-timeout.js";
@@ -168,6 +168,16 @@ export async function unreconciledOf<TRequest, TResult>(
   });
 }
 
+/** The result a completed intent keeps; one that is damaged is a hold: the call happened, nothing may take its place (#1763). */
+function storedResult(name: string, found: OutboundCallRecord): unknown {
+  const text = found.result ?? "null";
+  try {
+    return parsedStoredJson({ what: "outbound call result", text, ids: { name } });
+  } catch (error) {
+    throw error instanceof Error ? damagedCall(error) : error;
+  }
+}
+
 /**
  * A completed intent's stored result — masked by the PII policies — and who made it (#508); one
  * whose result was not stored is `OutboundCallError.ResultNotStored`, nothing sent again.
@@ -176,13 +186,7 @@ export function replayed<TRequest, TResult>(
   run: CallRun<TRequest, TResult>,
   found: OutboundCallRecord,
 ): OutboundCallOutcome<TResult> {
-  const stored = parsedStoredJson({
-    what: "outbound call result",
-    text: found.result ?? "null",
-    ids: {
-      name: run.key.name,
-    },
-  });
+  const stored = storedResult(run.key.name, found);
   // answered, its result not stored (#508): no result to give, never the marker as one
   const notStored = notStoredOf(stored);
   if (notStored !== undefined)
@@ -207,8 +211,8 @@ export function replayed<TRequest, TResult>(
 export const cancelledBy =
   <TRequest, TResult>(run: CallRun<TRequest, TResult>) =>
   async (error: unknown): Promise<never> => {
-    const unsealed = unsealErrorOf(error);
-    if (unsealed !== undefined) keepStepHold(unsealed);
+    const held = holdErrorOf(error);
+    if (held !== undefined) keepStepHold(held);
     const cancelled = interruptFencedOf(error);
     if (cancelled !== undefined) {
       told(run, OutboundCallEventOutcome.Cancelled, [OutboundCallStatus.Pending, 0]);
