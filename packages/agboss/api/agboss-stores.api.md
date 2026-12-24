@@ -2240,7 +2240,13 @@ export interface OnAbandon {
 }
 
 // @public
+export type OnAnswered = (root: AnsweredRoot) => void;
+
+// @public
 export function onceNotices(pause: PauseRecord, kind: PauseNoticeKind, facts: PauseNoticeFacts, at: Date, recipients: PauseRecipients): readonly PlannedNotice[];
+
+// @public
+export type OnWatchLost = (error: unknown) => void;
 
 // @public
 export function openingNotices(pause: PauseRecord, sent: PauseRecord, recipients: PauseRecipients): readonly PlannedNotice[];
@@ -2585,7 +2591,7 @@ export abstract class PausedExecutionRepository extends PausePollRepository {
     abstract setAsideNotices(claim: PauseNoticeClaim, at: Date, problem: string): Promise<boolean>;
     abstract setAsideStaleNoticesBefore(writtenBefore: Date, at: Date, problem: string, limit: number): Promise<readonly SetAsideMailbox[]>;
     abstract shiftForHoldByTenantIdAndPauseId(tenantId: string, pauseId: string, shift: HoldShift): Promise<PauseRecord | undefined>;
-    watchAnswered?(onAnswered: (root: AnsweredRoot) => void, onBroken?: (error: unknown) => void): Promise<ChildExecutionQueueWatch>;
+    watchAnswered?(onAnswered: OnAnswered, onBroken?: OnWatchLost): Promise<ChildExecutionQueueWatch>;
 }
 
 // @public

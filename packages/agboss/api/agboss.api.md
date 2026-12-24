@@ -7917,6 +7917,9 @@ export function onAction<const TClass extends Class>(source: TClass & KindCheck<
 export function onAgent<const TClass extends Class>(source: TClass & KindCheck<TClass, ComponentKind.Agent, KindLabel<ComponentKind.Agent>>): AfterStep<InstanceType<TClass>, SourceHead>;
 
 // @public
+export type OnAnswered = (root: AnsweredRoot) => void;
+
+// @public
 export interface OnBeforeDestroy {
     // (undocumented)
     onBeforeDestroy(): Promise<void> | void;
@@ -8017,6 +8020,9 @@ export function onStart<const TClass extends Class>(source: TClass & KindCheck<T
 export interface OnStop {
     onStop(): Promise<void> | void;
 }
+
+// @public
+export type OnWatchLost = (error: unknown) => void;
 
 // @public
 export function onWorkflow<const TRef extends TargetRef>(source: TRef & KindCheck<ClassOf<TRef>, ComponentKind.Workflow, KindLabel<ComponentKind.Workflow>>): AfterStep<InstanceType<ClassOf<TRef>>, SourceHead>;
@@ -8662,7 +8668,7 @@ export abstract class PausedExecutionRepository extends PausePollRepository {
     abstract setAsideNotices(claim: PauseNoticeClaim, at: Date, problem: string): Promise<boolean>;
     abstract setAsideStaleNoticesBefore(writtenBefore: Date, at: Date, problem: string, limit: number): Promise<readonly SetAsideMailbox[]>;
     abstract shiftForHoldByTenantIdAndPauseId(tenantId: string, pauseId: string, shift: HoldShift): Promise<PauseRecord | undefined>;
-    watchAnswered?(onAnswered: (root: AnsweredRoot) => void, onBroken?: (error: unknown) => void): Promise<ChildExecutionQueueWatch>;
+    watchAnswered?(onAnswered: OnAnswered, onBroken?: OnWatchLost): Promise<ChildExecutionQueueWatch>;
 }
 
 // @public
@@ -11061,7 +11067,7 @@ export class SqlitePausedExecutionRepository extends SqlitePollDelegates {
     // (undocumented)
     remindByTenantIdAndPauseId(...args: Parameters<PausedExecutionRepository["remindByTenantIdAndPauseId"]>): Promise<boolean>;
     renewNotice(...args: Parameters<PausedExecutionRepository["renewNotice"]>): Promise<PauseNoticeClaim | undefined>;
-    resolveByTenantIdAndPauseId(...input: Parameters<PausedExecutionRepository["resolveByTenantIdAndPauseId"]>): Promise<PauseRecord | undefined>;
+    resolveByTenantIdAndPauseId(...args: Parameters<PausedExecutionRepository["resolveByTenantIdAndPauseId"]>): Promise<PauseRecord | undefined>;
     // (undocumented)
     retryNotice(claim: PauseNoticeClaim, nextAttemptAt: Date, problem: string): Promise<boolean>;
     // (undocumented)
