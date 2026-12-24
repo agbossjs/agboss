@@ -99,6 +99,7 @@ export const EXECUTION_CHANGE_ROUTES: readonly ChangeRoute[] = [
     path: "/executions/export",
     capability: "operate",
     action: "executions.export",
+    isReadOnly: true,
     plan: exportRecords,
   },
   {

@@ -69,9 +69,11 @@ const outcomeOf = ({ refusal }: ChangeEnd): string => {
  * The audit of one change (#1626, ADR-0047): two `control.audit` entries under the request's id, which the answer carries as
  * `x-request-id` — `attempted` before the application is asked, `outcome` once the change and its answer are over. Both say the
  * action, the operator (the principal's actor, never the request's), the tenant the request named and the ids of what it is
- * about; the outcome adds the status, what became of it and the code of its refusal. A request refused before it was
+ * about, whatever the application's PII policies mask; the outcome adds the status, what became of it, whether a failure may
+ * have come after the change was made (`mayHaveRun`) and the code of its refusal. A request refused before it was
  * attempted leaves the outcome alone. An erasure's entries name the operator and what is forgotten by keyed pseudonyms:
- * those ids are what a request may ask the system to forget. No entry holds a body, a reason, an instruction or a pause's id.
+ * those ids are what a request may ask the system to forget (one refused before its tenant was read has the operator's
+ * pseudonym in the default tenant). No entry holds a body, a reason, an instruction or a pause's id.
  */
 export class ChangeAudit {
   constructor(
@@ -92,6 +94,8 @@ export class ChangeAudit {
       status: end.status,
       outcome: outcomeOf(end),
       ...(end.refusal === undefined ? {} : { errorCode: end.refusal.code }),
+      ...(end.refusal?.mayHaveRun === true ? { mayHaveRun: true } : {}),
+      ...change?.result?.(),
       ...(end.isAborted ? { aborted: true } : {}),
     });
   }
@@ -103,7 +107,8 @@ export class ChangeAudit {
       level: LogLevel.Info,
       code: "control.audit",
       message: `control plane: ${action} (${phase})`,
-      attributes: { phase, action, requestId: this.requestId, ...this.#about(change), ...more },
+      // the plane's own words and ids, checked as keys: the application's masks would make two operators one
+      own: { phase, action, requestId: this.requestId, ...this.#about(change), ...more },
       ...(change?.tenantId === undefined ? {} : { given: { tenantId: change.tenantId } }),
     });
     const late = timeoutOn(clock, WRITE_WITHIN, () => new Error("the audit entry was not taken"));

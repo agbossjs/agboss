@@ -32,7 +32,7 @@ describe("#1626: POST /erase", () => {
   it("erases a selection of the caller's tenant with the options it names", async () => {
     fake.outcomes.set("eraseData", { jobId: "j1", status: "dry-run" });
     const answer = await post(served, "/control/v1/erase", TOKENS.eraser, {
-      selection: { tenantId: "acme", ownerId: "u-42" },
+      selection: { tenantId: "acme", actorId: "u-42" },
       dryRun: true,
       abandonUndo: true,
       undoDrainTimeoutMs: 5000,
@@ -41,7 +41,7 @@ describe("#1626: POST /erase", () => {
     });
     expect(answer.body).toEqual({ ok: true, data: { jobId: "j1", status: "dry-run" } });
     expect(only("eraseData")[0]?.args).toEqual([
-      { tenantId: "acme", ownerId: "u-42" },
+      { tenantId: "acme", actorId: "u-42" },
       {
         dryRun: true,
         abandonUndo: true,

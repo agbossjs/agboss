@@ -421,7 +421,8 @@ const server = createServer(
 
 An application's own authenticator is a `@ControlPlaneAuthenticator()` class listed in `@Application({ services })` and named by the
 listener's `authenticator`; its `authenticate(request)` answers with `ControlPlaneAuthResult.authenticated({ actor, roles, allowedTenants })`,
-`.unauthenticated(reason)` or `.forbidden(reason)`.
+`.unauthenticated(reason)` or `.forbidden(reason)`. Answer `.unauthenticated(…)` for a bad credential, also when your token library throws for
+one: an `authenticate` that throws is `500`, told to `onError`, and with `rateLimit` it counts against the caller's address all the same.
 
 The routes read (every role): `GET /health?probe=readiness|liveness`, `/pauses` (`includePauseIds=true` and `pauseId=` need an
 `operator` or `admin`: a pause's id is the right to answer it), `/threads/:id/history`, `/holds`, `/executions` (`compact=true`),
@@ -432,7 +433,7 @@ control.tenant-forbidden`. A parameter a route does not take is `400`,
 and so is a request target that is not a plain path (`//`, a dot segment, an absolute URL: `control.target-invalid`). Every JSON answer is
 `Cache-Control: no-store` and `{ "ok": true, "data": … }` or
 `{ "ok": false, "error": { "code", "message" } }`; the message is the plane's own fixed text. A client that was told `--actor` sends it
-as `X-AGBoss-Expected-Actor`; when it is not the authenticated principal the request is `403 control.actor-mismatch` and nothing runs.
+percent-encoded as `X-AGBoss-Expected-Actor` (and `X-AGBoss-Expected-Org`); when it is not the authenticated principal the request is `403 control.actor-mismatch` and nothing runs.
 
 ### What an operator may change
 
@@ -451,20 +452,23 @@ fills one in. A parameter in the query of a change is `400` too: `?dryRun=true` 
 | `POST /executions/:id/feedback`                            | `operate`  | `score`, `kind`, `tags?`, `comment?`, `outcome?`                            |
 | `POST /executions/export`                                  | `operate` (one tenant) or `admin` (`allTenants`) | `tenantId` or `allTenants: true`, `since?`, `until?` (ISO 8601, a time with its offset), `includeRunning?`, `workflow?`; answers JSON lines |
 | `POST /snapshots/activate`                                 | `admin`, every tenant | `buildId`, `dryRun?`                                              |
-| `POST /erase`, `GET /erase/:job`, `POST /erase/:job/cancel` | `erase`    | `selection` (`tenantId` and an `ownerId`, `threadId` or `actorId`; else `wholeTenant: true`), `dryRun?`, `abandonUndo?`, `undoDrainTimeoutMs?`, `anonymiseOrgId?`, `reassignOpenPausesTo?`, `streamProvenance?` |
+| `POST /erase`, `GET /erase/:job`, `POST /erase/:job/cancel` | `erase`    | `selection` (`tenantId` and exactly one of `ownerId`, `threadId` and `actorId`; or `wholeTenant: true`), `dryRun?`, `abandonUndo?`, `undoDrainTimeoutMs?`, `anonymiseOrgId?` and `reassignOpenPausesTo?` (with an `actorId` only), `streamProvenance?` |
 
 A refusal of the application (an owner that does not match, a pause that is closed) is `409` — or `404` for something it did not
-find — with the error's code and a fixed text. A pause change never names an `ownerId`: the operator is always the one recorded.
+find — with the error's code and a fixed text: nothing was changed. An error that is not known to come before the change — a step that failed after
+the answer that woke it, an undo that failed in a cancel — is `500` with the error's code and `"mayHaveRun": true` next to it.
+`dryRun` of a cancel or a stop does not say whether the thread is the named owner's; the change itself does. A pause change never names an `ownerId`: the operator is always the one recorded.
 
 Each change writes two `control.audit` entries under one `requestId` (the `x-request-id` of the answer): `attempted` before the application is
-asked, and `outcome` when the request is over, with the `status`, `succeeded`, `refused` or `failed`, the `errorCode`, and `aborted` when the
-client left first. Both name the action, the principal's id, the tenant the request named, the ids the change is about and `dryRun`; neither
-holds a body, a reason, an instruction or a pause's id (its key instead). An erasure's entries name the operator and what is forgotten by
+asked, and `outcome` when the request is over, with the `status`, `succeeded`, `refused` or `failed`, the `errorCode`, `mayHaveRun` when a failure may have come after the change, `aborted` when the
+client left first, and what the change says of itself (an erasure's status as `result`, a bulk's `matched` and `changed`). Both name the action, the principal's id, the tenant the request named, the ids the change is about and `dryRun`; neither
+holds a body, a reason, an instruction or a pause's id (its key instead). These names and ids are not masked by your `piiPolicies`, or two
+operators known by their e-mail would be one: use an actor id that is no personal data, because an erasure does not reach a log. An erasure's entries name the operator and what is forgotten by
 keyed pseudonyms: give the listener an `auditKey`, a `secret("…")` of at least 32 bytes, or they change at every start.
 
-**A change that cannot be audited does not run**: when your `Logger` throws, or the entry is not taken within five seconds, the answer is
+**A change that cannot be audited does not run**: when your `Logger` throws, a PII detector of yours fails, or the entry is not taken within five seconds, the answer is
 `503 control.audit-unavailable`. Stopping, pausing and cancelling a thread are the exception: they run, and the answer says
 `x-agboss-audit-degraded: true`. Ship the entries to durable storage: a logger that buffers can lose what it took.
 
-A change whose answer never came may have run. Do not send it again blindly: steering and feedback are recorded once per request, and the rest
+A change whose answer never came, or whose answer says `mayHaveRun`, may have run. Do not send it again blindly: steering and feedback are recorded once per request, and the rest
 leaves the same state ([the table](ADR-0047-Remote-control-plane-derives-actor-from-authenticated-identity)). Read the state first.

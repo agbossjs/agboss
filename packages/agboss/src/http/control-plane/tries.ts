@@ -21,6 +21,8 @@ export interface Reservation {
   readonly refund: () => void;
   /** The try was refused: a known pair is charged as a stranger's try now, and forgotten. */
   readonly refused: () => void;
+  /** The authenticator failed: the credential gets its try back, the address does not — a caller with many cannot ask for ever. */
+  readonly failed: () => void;
   /** The pair of this try, to remember once the caller is accepted. */
   readonly pair: string | undefined;
 }
@@ -47,6 +49,8 @@ function knownTry(
     refund: () => {
       limits.known.refund(pair);
     },
+    // the pair's own bucket is finite, and holds none of the strangers' tokens: the try stays taken
+    failed: () => undefined,
     refused: () => {
       limits.known.refund(pair);
       limits.credential.take(pair);
@@ -78,6 +82,7 @@ function strangerTry(
       giveBack();
       limits.address.refund(address);
     },
+    failed: giveBack,
     // a stranger's try keeps its tokens
     refused: () => undefined,
   };

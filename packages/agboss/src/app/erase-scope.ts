@@ -6,7 +6,12 @@ import {
   type ScopedTree,
 } from "../infrastructure/execution-erasure.js";
 import type { ExecutionLeaseRepository } from "../infrastructure/execution-lease.repository.js";
-import type { ActorSelection, EraseSelection, ProvenanceSink } from "./erase-types.js";
+import type {
+  ActorSelection,
+  EraseOptions,
+  EraseSelection,
+  ProvenanceSink,
+} from "./erase-types.js";
 
 /** The scope of an erasure request, and the trees and keys it reaches (#1471, ADR-0037). */
 
@@ -47,12 +52,27 @@ export class ErasureBlockedByPausesError extends ErasureError {
 export const SAMPLE = 100;
 const PAGE = 500;
 
+/**
+ * An erasure cannot be undone, so nothing of its request is passed over: a selection names one of an owner, a thread and an
+ * actor (none: the tenant), and an option only an actor request reads is refused of any other.
+ */
+export function assertOneSelector(selection: EraseSelection, options: EraseOptions): void {
+  const { ownerId, threadId, actorId }: Partial<Record<string, unknown>> = { ...selection };
+  if ([ownerId, threadId, actorId].filter((key) => key !== undefined).length > 1)
+    throw new ErasureError(
+      "erase an owner, a thread or an actor, one of them: they are three selectors",
+    );
+  if (actorId !== undefined) return;
+  if (options.anonymiseOrgId === true || options.reassignOpenPausesTo !== undefined)
+    throw new ErasureError(
+      "anonymiseOrgId and reassignOpenPausesTo are an actor request's: name an actorId",
+    );
+}
+
 /** The scope a selection names (`tenantId` defaults to `"default"`); a key that is no text is refused. */
 export function scopeOf(selection: Exclude<EraseSelection, ActorSelection>): ErasureScope {
   const tenantId = selection.tenantId ?? "default";
   const { ownerId, threadId }: { ownerId?: string; threadId?: string } = selection;
-  if (ownerId !== undefined && threadId !== undefined)
-    throw new ErasureError("erase an owner or a thread, not both: they are two selectors");
   for (const [name, value] of Object.entries({ tenantId, ownerId, threadId }))
     if (value !== undefined && (typeof value !== "string" || value === ""))
       throw new ErasureError(`${name} is a non-empty text`);

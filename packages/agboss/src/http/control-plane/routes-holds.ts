@@ -1,4 +1,4 @@
-import type { HeldCommand } from "../../app/hold-types.js";
+import type { HeldChangeOutput, HeldCommand } from "../../app/hold-types.js";
 import { HoldReason } from "../../infrastructure/execution-hold.js";
 import {
   choiceField,
@@ -10,7 +10,7 @@ import {
   selectorField,
   textField,
 } from "./mutation-input.js";
-import type { Change, ChangeRoute, RouteContext } from "./route-types.js";
+import type { Change, ChangeResult, ChangeRoute, RouteContext } from "./route-types.js";
 
 /** The bulk routes on held executions (#1626): lift or cancel what a selection names. The actor is the principal's. */
 
@@ -58,6 +58,7 @@ const hold =
       ...scope,
       actor: context.principal.actor,
     } as HeldCommand;
+    let output: HeldChangeOutput | undefined;
     return {
       ...("tenantId" in scope ? { tenantId: scope.tenantId } : {}),
       target: {
@@ -66,8 +67,15 @@ const hold =
         ...("allTenants" in scope ? scope : {}),
       },
       isDryRun: command.dryRun === true,
-      run: () =>
-        kind === "lift" ? context.app.liftHold(command) : context.app.cancelHeld(command),
+      // a bulk call reports what it could not change, and answers all the same
+      result: (): ChangeResult =>
+        output === undefined ? {} : { matched: output.matched, changed: output.changed },
+      run: async () => {
+        output = await (kind === "lift"
+          ? context.app.liftHold(command)
+          : context.app.cancelHeld(command));
+        return output;
+      },
     };
   };
 

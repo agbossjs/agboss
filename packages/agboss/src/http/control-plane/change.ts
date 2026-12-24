@@ -1,6 +1,6 @@
 import type { ServerResponse } from "node:http";
 import { ChangeAudit, type AuditParts, type ChangeEnd } from "./audit.js";
-import { answerFor } from "./failure.js";
+import { answerFor, answerForChange } from "./failure.js";
 import { wasStreamFailure } from "./ndjson.js";
 import { ControlPlaneRefusal, sendData } from "./refusal.js";
 import type { Change, ChangeRoute, RouteContext } from "./route-types.js";
@@ -10,7 +10,8 @@ import { requireCapability } from "./scope.js";
 const AUDIT_DEGRADED_HEADER = "x-agboss-audit-degraded";
 
 /** A stream that broke after its first line: its status was sent, its last line says it failed. */
-const STREAM_FAILED = new ControlPlaneRefusal(200, "control.stream-failed", "the stream failed");
+const streamFailed = (mayHaveRun: boolean): ControlPlaneRefusal =>
+  new ControlPlaneRefusal(200, "control.stream-failed", "the stream failed", { mayHaveRun });
 
 /** What the client was sent, told when its response is over. */
 type Sent = Pick<ChangeEnd, "status" | "isAborted">;
@@ -65,6 +66,22 @@ async function attempted(
   res.setHeader(AUDIT_DEGRADED_HEADER, "true");
 }
 
+/** Whether running a change writes anything: a dry run and an export do not. */
+const writes = (route: ChangeRoute, change: Change): boolean =>
+  change.isDryRun !== true && route.isReadOnly !== true;
+
+/** Asks the application and answers what it said; a failure of either is that of a change which may have been made. */
+async function ran(route: ChangeRoute, change: Change, context: RouteContext): Promise<boolean> {
+  try {
+    const data = await change.run();
+    const hasLeft = isUnanswered(context);
+    if (data !== undefined) sendData(context.res, data);
+    return hasLeft;
+  } catch (error) {
+    throw writes(route, change) ? answerForChange(error) : answerFor(error);
+  }
+}
+
 /** Runs a changing route: planned, audited, run, answered, and audited again once all of it is over. */
 export async function changed(
   parts: AuditParts,
@@ -81,16 +98,15 @@ export async function changed(
   try {
     change = await planned(route, context);
     await attempted(audit, route, change, res);
-    const data = await change.run();
-    hasLeft = isUnanswered(context);
-    if (data !== undefined) sendData(res, data);
+    hasLeft = await ran(route, change, context);
   } catch (error) {
     refusal = answerFor(error);
     hasLeft = isUnanswered(context);
-    throw error;
+    throw refusal;
   } finally {
     void sent.then(async (end) => {
-      const broken = wasStreamFailure(res) ? STREAM_FAILED : undefined;
+      const mayHaveRun = change !== undefined && writes(route, change);
+      const broken = wasStreamFailure(res) ? streamFailed(mayHaveRun) : undefined;
       await audit.outcome(change, {
         ...(hasLeft ? NOTHING_SENT : end),
         refusal: refusal ?? broken,

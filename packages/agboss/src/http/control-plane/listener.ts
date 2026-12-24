@@ -12,7 +12,7 @@ import { pseudonymizer, type AuditParts } from "./audit.js";
 import { changed } from "./change.js";
 import { answerFor } from "./failure.js";
 import type { ControlPlaneHttpOptions } from "./options.js";
-import { sendData, sendError } from "./refusal.js";
+import { sendData, sendError, sendRefusal } from "./refusal.js";
 import { matched, type Route } from "./route-types.js";
 import { ERASE_ROUTES } from "./routes-erase.js";
 import { EXECUTION_CHANGE_ROUTES } from "./routes-executions-change.js";
@@ -111,10 +111,10 @@ export function controlPlaneHttpListener(
     serve(serving, req, res).catch((error: unknown) => {
       const refusal = answerFor(error);
       if (refusal.status === 500) {
-        notifyHost(options.onError, error, req);
+        notifyHost(options.onError, refusal.cause ?? error, req);
         serving.log.error("control.failed", "a control-plane request failed");
       }
-      if (!res.headersSent) sendError(res, refusal.status, refusal.code, refusal.message);
+      if (!res.headersSent) sendRefusal(res, refusal);
       else res.destroy();
     });
   };

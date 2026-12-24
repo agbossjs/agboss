@@ -1,6 +1,7 @@
 import { checkedInterruptMode } from "./interrupt-mode.js";
 import { operatorCallerOf } from "./operator-caller.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
+import { withinChange } from "../core/made-change.js";
 import { ExecutionOperation } from "../core/observability.js";
 import { keyTextRuleOf } from "../core/errors.js";
 import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
@@ -61,6 +62,24 @@ export async function stopThread(
     kind: InterruptKind.Stop,
     mode,
   };
+  // what fails from here on may have marked a tree already
+  return withinChange(() => stoppedEverywhere(parts, thread, { command, reason, mode }));
+}
+
+/** A stop as it is written: its command, masked reason and mode. */
+interface TreeStop {
+  readonly command: CancelCommand;
+  readonly reason: string | undefined;
+  readonly mode: InterruptMode;
+}
+
+/** The thread's trees and its queued roots stopped, as far as this instance's role reaches. */
+async function stoppedEverywhere(
+  parts: CancelThreadParts,
+  thread: ThreadKey,
+  call: TreeStop,
+): Promise<StopOutput> {
+  const { command } = call;
   // an ingress holds no lease: it settles the queue's roots and writes the request, a worker ends the tree (#1614)
   if (!runsForeground(parts.role ?? DEFAULT_EXECUTION_ROLE)) {
     const { interruptedQueued } = await lazyLoad(import("./cancel-queued.js"));
@@ -71,7 +90,7 @@ export async function stopThread(
   }
   // the trees and the queued roots (#1614) are two stores' business: asked together, so a stop answers when it did before the queue
   const [stopped, queued] = await Promise.all([
-    stoppedTrees(parts, thread, { command, reason, mode }),
+    stoppedTrees(parts, thread, call),
     queuedStopped(parts, thread, command),
   ]);
   return {
@@ -93,11 +112,7 @@ async function queuedStopped(
 async function stoppedTrees(
   parts: CancelThreadParts,
   thread: ThreadKey,
-  call: {
-    readonly command: CancelCommand;
-    readonly reason: string | undefined;
-    readonly mode: InterruptMode;
-  },
+  call: TreeStop,
 ): Promise<StopRequestState> {
   const { live } = parts;
   const { command, reason, mode } = call;

@@ -12,6 +12,7 @@ import {
 } from "../../../src/http/control-plane/auth-result.js";
 import { ControlPlaneAuthenticator } from "../../../src/http/control-plane/authenticator.decorator.js";
 import { controlPlaneHttpListener } from "../../../src/http/control-plane/listener.js";
+import { JwksUnavailableError } from "../../../src/http/control-plane/jwks-cache.js";
 import { minutes, seconds } from "../../../src/units/index.js";
 import {
   bearerAuthenticator,
@@ -466,7 +467,7 @@ describe("#1626: the limits of the rate limit", () => {
     let isDown = true;
     const authenticator: ControlPlaneAuthenticatorHandler = {
       authenticate: () => {
-        if (isDown) throw new Error("issuer down");
+        if (isDown) throw new JwksUnavailableError();
         return ControlPlaneAuthResult.authenticated({
           actor: { id: "a" },
           roles: new Set(["viewer"]),
@@ -478,6 +479,53 @@ describe("#1626: the limits of the rate limit", () => {
     for (let call = 0; call < 12; call += 1) expect((await get(served, GET, "t")).status).toBe(500);
     isDown = false;
     expect((await get(served, GET, "t")).status).toBe(200);
+  });
+
+  it("holds strangers to the address's ceiling when the authenticator throws for a bad credential, and locks no credential out for it", async () => {
+    let asked = 0;
+    const authenticator: ControlPlaneAuthenticatorHandler = {
+      authenticate: (request) => {
+        asked += 1;
+        if (!String(request.http.headers.authorization).includes("good"))
+          throw new Error("jwt malformed");
+        return ControlPlaneAuthResult.authenticated({
+          actor: { id: "a" },
+          roles: new Set(["viewer"]),
+          allowedTenants: "all",
+        });
+      },
+    };
+    served = await serve(fakeApp(), { authenticator, rateLimit: { burst: 1, perSecond: 0.001 } });
+    const statuses: number[] = [];
+    for (let guess = 0; guess < 30; guess += 1)
+      statuses.push((await get(served, GET, guess < 5 ? "bad" : `g-${String(guess)}`)).status);
+    // one credential's own bucket (one) is given back: five tries of it are asked, as an outage would need
+    expect(statuses).toEqual([
+      ...Array.from({ length: 10 }, () => 500),
+      ...Array.from({ length: 20 }, () => 429),
+    ]);
+    expect(asked).toBe(10);
+  });
+
+  it("caps the tries of a known pair whose credential began to make the authenticator throw", async () => {
+    let isDown = false;
+    const authenticator: ControlPlaneAuthenticatorHandler = {
+      authenticate: () => {
+        if (isDown) throw new Error("jwt expired");
+        return ControlPlaneAuthResult.authenticated({
+          actor: { id: "a" },
+          roles: new Set(["viewer"]),
+          allowedTenants: "all",
+        });
+      },
+    };
+    served = await serve(fakeApp(), { authenticator, rateLimit: { burst: 1, perSecond: 0.001 } });
+    expect((await get(served, GET, "t")).status).toBe(200);
+    isDown = true;
+    const statuses: number[] = [];
+    for (let call = 0; call < 15; call += 1) statuses.push((await get(served, GET, "t")).status);
+    expect(statuses.filter((status) => status === 500)).toHaveLength(10);
+    expect(statuses.slice(10).every((status) => status === 429)).toBe(true);
   });
 
   it("counts a request that names no credential, and a refusal of a known caller", async () => {
@@ -509,5 +557,28 @@ describe("#1626: the actor and organisation the client expects", () => {
     const noOrg = await get(served, GET, TOKENS.operator, { "x-agboss-expected-org": "ops" });
     expect([ok.status, wrongOrg.status, noOrg.status]).toEqual([200, 403, 403]);
     expect(wrongOrg.body.error?.code).toBe("control.actor-mismatch");
+  });
+
+  it("reads both as percent-encoded text: an id outside Latin-1 can be expected, and one it cannot read is a mismatch", async () => {
+    const authenticator: ControlPlaneAuthenticatorHandler = {
+      authenticate: () =>
+        ControlPlaneAuthResult.authenticated({
+          actor: { id: "Иван 100%", orgId: "отдел" },
+          roles: new Set(["viewer"]),
+          allowedTenants: "all",
+        }),
+    };
+    served = await serve(fakeApp(), { authenticator });
+    const as = async (actor: string, org: string) =>
+      (
+        await get(running(), GET, "t", {
+          "x-agboss-expected-actor": actor,
+          "x-agboss-expected-org": org,
+        })
+      ).status;
+    const [id, org] = ["Иван 100%", "отдел"].map((text) => encodeURIComponent(text));
+    expect(await as(id ?? "", org ?? "")).toBe(200);
+    expect(await as(encodeURIComponent("Пётр"), org ?? "")).toBe(403);
+    expect(await as("%E0%A4%A", org ?? "")).toBe(403);
   });
 });
