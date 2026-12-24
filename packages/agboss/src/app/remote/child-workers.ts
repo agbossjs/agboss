@@ -17,8 +17,8 @@ import { executeClaimed } from "./claimed-child-run.js";
 import type { QueuedChildParts } from "./queued-child-run.js";
 import { ChildQueueWatch } from "./child-queue-watch.js";
 import { LookPacing, requeueIfStillClaimed } from "./look-pacing.js";
-import { AsyncResource } from "node:async_hooks";
 import { orReleased } from "../lease-guard.js";
+import { inNobodysCall } from "./nobodys-call.js";
 import { childGivenBack, releasedUnlessUsed, requeuedOf } from "./pre-held.js";
 
 /**
@@ -67,10 +67,10 @@ class Workers implements ChildWorkers {
   constructor(private readonly parts: ChildWorkerParts) {
     this.#pacing = new LookPacing(parts.clock, this.#stopped.signal);
     // the hints call back inside the call that queued or awaits a child: a claim gets nothing of its context (#1865)
-    this.#onQueued = AsyncResource.bind(() => void this.#look());
+    this.#onQueued = inNobodysCall(() => void this.#look());
     const unq = remoteChildSignals.onQueued(this.#onQueued);
     const unr = remoteChildSignals.onRunning(
-      AsyncResource.bind((row: QueuedChildExecution) => void this.#reclaim(row)),
+      inNobodysCall((row: QueuedChildExecution) => void this.#reclaim(row)),
     );
     this.#unsubscribe = () => {
       unq();

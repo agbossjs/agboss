@@ -434,6 +434,12 @@ database itself whether work needs a worker (#786).
 
 `app.readClusterDemand()` gives that answer to any live instance, an `Ingress` front included:
 
+<!-- snippet-context
+import type { App } from "@agboss/core";
+declare const app: App;
+declare function startAWorker(): Promise<void>;
+-->
+
 ```ts
 const demand = await app.readClusterDemand();
 if (demand.totalWakeDemand > 0) await startAWorker();
