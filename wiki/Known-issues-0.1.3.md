@@ -4,7 +4,8 @@ This page lists the defects we know of in the released version 0.1.3 and says wh
 
 **Status: the fixes for all of them are planned for 0.1.4, which is not released yet.** There is no separate fix release for 0.1.3.
 The lines "After the upgrade" describe 0.1.4 as planned. They can still change until it is released.
-0.1.1 and 0.1.2 have most of the same defects; each section names the versions. 0.1.0 was not checked.
+0.1.1 and 0.1.2 have most of the same defects; the table names the versions. We checked 0.1.3 with tests or by reading the code, and
+0.1.1 and 0.1.2 by reading the code only. 0.1.0 was not checked.
 
 A link in the last column goes to the public pull request with the fix, or to its issue when the pull request is not open yet. "Planned"
 means that there is no public page for it yet.
