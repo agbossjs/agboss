@@ -1,10 +1,9 @@
 import { defineConfig } from "vitest/config";
 
 /**
- * The tests Stryker runs on the files for models and the PII key hierarchy (#1269, shard `files-pii` of
- * `stryker.config.mjs`): the views, the redacted copy and its cache, the transcription cache, the redactor's
- * values and regions, the answer and tool files, the start rules, and every digest of the PII key — tokens,
- * the policy set's hash, the redaction and mask cache keys. One process, no sockets.
+ * The tests Stryker runs on the PII key hierarchy and what it masks (#1269, shard `pii` of `stryker.config.mjs`; split
+ * from the shard `files-pii` in #1696): every digest of the PII key — tokens, the policy set's hash, the redaction and
+ * mask cache keys — the media of a decision, the observer's view of a value, the sealed checkpoint. One process, no sockets.
  */
 export default defineConfig({
   test: {
@@ -14,7 +13,8 @@ export default defineConfig({
     expect: { requireAssertions: true },
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
     include: [
-      "tests/files/*.test.ts",
+      // the start rules a sensitive field of a file is read under
+      "tests/files/pii-start-rules.test.ts",
       // #1689: a heavy field is a summary in what an observer keeps, whole in the run
       "tests/dto/observability-summary.test.ts",
       "tests/dto/observability-summary-corners.test.ts",
@@ -29,15 +29,6 @@ export default defineConfig({
       "tests/application/pii-secret-durable.test.ts",
       "tests/application/sealed-infrastructure.test.ts",
       "tests/run/file-processors-hash.test.ts",
-      // #1356: the inline offload
-      "tests/config/file-policies-shelf.test.ts",
-      "tests/app/inline-cap-answer-1316c.test.ts",
-      // #1356: the file policy's problems, expiry and errors are pinned beside the A2A file options
-      "tests/a2a/files/mutation/a2a-file-options-pins.test.ts",
-      "tests/a2a/files/mutation/a2a-file-errors-pins.test.ts",
-      "tests/a2a/files/file-ttl-1316b.test.ts",
-      "tests/a2a/files/a2a-file-store-rules.test.ts",
-      "tests/a2a/files/a2a-file-units.test.ts",
     ],
   },
 });

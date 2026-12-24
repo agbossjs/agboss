@@ -131,6 +131,7 @@ export function generateDeployment(
           request.target === DeployTarget.Kubernetes
             ? migrationNameOf(facts, request, migration.name)
             : migration.name,
+        release: migrationNameOf(facts, request, migration.name),
         workloads: manifests.filter((one) => one !== migration),
       }),
     );

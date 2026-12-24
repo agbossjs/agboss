@@ -22,12 +22,8 @@ import {
 } from "../../src/metrics/model-metrics.js";
 import { ModelCallError } from "../../src/models/circuit-breaker.js";
 import { outcomeOfFailure } from "../../src/models/calls/call-outcome.js";
-import {
-  countedCall,
-  measuredCall,
-  meteredChat,
-  type CallAbout,
-} from "../../src/models/calls/metered-call.js";
+import { countedCall, measuredCall, type CallAbout } from "../../src/models/calls/metered-call.js";
+import { meteredChat } from "../../src/models/calls/metered-chat.js";
 import {
   currentOperation,
   operationOfCaller,
@@ -125,7 +121,7 @@ describe("#1612 AC1: what a model call is for", () => {
     ["router:triage", "router"],
     ["judge:quality", "judge"],
     ["arbiter:pick", "arbiter"],
-    ["compaction:thread", "compaction"],
+    ["memory:thread", "compaction"],
     ["guardrail:injection", "guardrail"],
     ["reranker:docs", "reranker"],
     ["channel-interpreter:slack", "channel-interpreter"],

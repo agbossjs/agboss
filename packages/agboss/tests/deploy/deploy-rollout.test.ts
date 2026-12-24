@@ -112,15 +112,23 @@ describe("#1617: ROLLOUT.md on Kubernetes", () => {
 describe("#1617: ROLLOUT.md on ECS", () => {
   interface Task {
     readonly started?: string;
+    /** The task of this release that a script cut before left running. */
+    readonly running?: string;
     readonly status?: string;
     readonly code?: string;
   }
-  const ecs = ({ started = "arn:task", status = "echo STOPPED", code = "0" }: Task): void => {
+  const ecs = ({
+    started = "arn:task",
+    running = "None",
+    status = "echo STOPPED",
+    code = "0",
+  }: Task): void => {
     stub(
       "aws",
       `case "$*" in
   *register-task-definition*migration*) echo arn:migration:7 ;;
   *register-task-definition*) echo arn:workload:9 ;;
+  *list-tasks*) echo "${running}" ;;
   *run-task*) echo "${started}" ;;
   *lastStatus*) S=$(cat "${dir}/seen" 2>/dev/null | wc -l); echo x >> "${dir}/seen"; ${status} ;;
   *exitCode*) echo "${code}" ;;
@@ -169,10 +177,37 @@ esac`,
     ]);
   }, 60_000);
 
-  it("with TASK set it waits for that one and starts none", async () => {
-    ecs({});
-    const { code, counted } = await release(DeployTarget.Ecs, { TASK: "arn:running" });
+  it("a script that was cut and is started again waits for the task it left, and starts none", async () => {
+    ecs({ running: "arn:running" });
+    const { code, counted } = await release(DeployTarget.Ecs);
     expect([code, counted("run-task"), counted("--tasks arn:running")]).toEqual([0, 0, 2]);
+  });
+
+  it("a TASK, exported for the last release, does not stand for the migration of this one", async () => {
+    ecs({});
+    const { code, counted } = await release(DeployTarget.Ecs, { TASK: "arn:of-the-last-release" });
+    expect([code, counted("run-task"), counted("arn:of-the-last-release")]).toEqual([0, 1, 0]);
+    expect(counted("--tasks arn:task")).toBe(2);
+    expect(rolloutOf(DeployTarget.Ecs)).not.toContain("exported before the script");
+  });
+
+  it("asks for the task by what it starts it with, a name of the release and of no other", async () => {
+    ecs({});
+    const { calls } = await release(DeployTarget.Ecs);
+    const names = calls.flatMap((call) => /--started-by (\S+)/.exec(call)?.[1] ?? []);
+    expect(names).toHaveLength(2);
+    expect(new Set(names).size).toBe(1);
+    expect(names[0]).toMatch(/^[\w/-]{1,128}$/);
+    const list = calls.find((call) => call.includes("list-tasks")) ?? "";
+    // ECS refuses a second filter beside --started-by
+    expect(list).not.toMatch(/--family|--desired-status/);
+    const other = generateDeployment(QUICK, {
+      ...REQUEST,
+      target: DeployTarget.Ecs,
+      image: "registry/orders:next",
+    }).files.find(({ path }) => path === "ROLLOUT.md")?.content;
+    expect(other).toContain("--started-by");
+    expect(other).not.toContain(names[0]);
   });
 
   it("a task ECS no longer knows ends it", async () => {
@@ -210,6 +245,7 @@ it.each([
   "%s: how the old instances are stopped, and that their leases end a minute later",
   (target, stop, more) => {
     const text = rolloutOf(target);
+    expect(text).toContain("Give every release a tag or");
     const after = text.slice(text.indexOf("db.stop-required"));
     for (const part of [stop, more, "60 s", "--online-only"]) expect(after).toContain(part);
     for (const store of ["@agboss/postgres", "@agboss/mysql", "@agboss/mongodb"])

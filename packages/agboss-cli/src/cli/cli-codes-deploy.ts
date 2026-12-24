@@ -102,8 +102,8 @@ export const DEPLOY_CODES: readonly CliCode[] = [
     ],
     [
       "deploy.workload-left-out",
-      "a warning: workloads that nothing says are the application's: no rule was held to them and their connections are not counted",
-      "nothing, when they are another's; one that is the application's needs the label agboss.dev/role: <role>, or --workload <name>",
+      "not verified: a Deployment, a StatefulSet, a Cloud Run service or an ECS definition that nothing says is the application's or another's: no rule was held to it and its connections are not counted. A warning for a CronJob, for what is labelled agboss.dev/role: none, and for all that --workload does not name",
+      "the label agboss.dev/role: none on another's, once; agboss.dev/role: <role> on the application's, or the list of its workloads in --workload",
     ],
     [
       "deploy.kind-not-known",
