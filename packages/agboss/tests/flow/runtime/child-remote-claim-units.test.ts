@@ -4,9 +4,10 @@
  * has it to withdraw), what the parent's step fails with, and the claim that won the race, which the parent reads again.
  */
 import { describe, expect, it, vi } from "vitest";
+import { withBuild } from "../../../src/application/instance-own-build.js";
 import { StepError } from "../../../src/core/error-families/step-errors.js";
 import { ChildPlacement } from "../../../src/flow/child-placement.js";
-import { lostToClaim } from "../../../src/flow/runtime/remote/remote-claim.js";
+import { lostToClaim, savedChild } from "../../../src/flow/runtime/remote/remote-claim.js";
 import { ExecutionRecordStatus } from "../../../src/infrastructure/execution-record.repository.js";
 
 const NOW = new Date("2026-01-01T00:00:10.000Z");
@@ -103,5 +104,62 @@ describe("#1286 D9: the claim timeout of an OtherWorker child", () => {
         'Child workflow "vendor-check-workflow" (execution child-1) was claimed by no other worker in 6000 ms: ChildPlacement.OtherWorker never runs on the instance that launched it',
       details: { childExecutionId: "child-1", workflow: "vendor-check-workflow", waitedMs: 6000 },
     });
+  });
+});
+
+describe("#1614: the snapshot a queued child names", () => {
+  /** A child's site whose queue and snapshot tell the order they are asked in. */
+  const asked = (isQueued: boolean, keepSnapshot?: () => Promise<void>) => {
+    const calls: string[] = [];
+    const site = siteOf(() => Promise.resolve(false), {
+      checkpointer: {
+        serde: { dumpsTyped: () => Promise.resolve(["json", new Uint8Array()]) },
+      },
+      children: {
+        clock: { now: () => NOW },
+        queue: {
+          saveIfAbsent: () => {
+            calls.push("row");
+            return Promise.resolve(isQueued);
+          },
+        },
+        ...(keepSnapshot === undefined
+          ? {}
+          : {
+              keepSnapshot: () => {
+                calls.push("snapshot");
+                return keepSnapshot();
+              },
+            }),
+      },
+    });
+    return { calls, site };
+  };
+
+  it("is looked after once the row is there, never before it", async () => {
+    const { calls, site } = asked(true, () => Promise.resolve());
+
+    expect(await savedChild(site, {} as never)).toBe(true);
+    expect(calls).toEqual(["row", "snapshot"]);
+  });
+
+  it("does not fail the child when the store does not answer; an instance with no build looks after none", async () => {
+    const failing = asked(false, () => Promise.reject(new Error("the store blinked")));
+    expect(await savedChild(failing.site, {} as never)).toBe(false);
+
+    const plain = asked(true);
+    expect(await savedChild(plain.site, {} as never)).toBe(true);
+    expect(plain.calls).toEqual(["row"]);
+  });
+
+  it("is the instance's own build's to keep", async () => {
+    const keepSnapshot = vi.fn(() => Promise.resolve());
+    const parts = withBuild({ ownBuild: { keepSnapshot } as never }, {
+      remoteChildren: {},
+    } as never);
+
+    await parts.remoteChildren.keepSnapshot?.();
+
+    expect(keepSnapshot).toHaveBeenCalledTimes(1);
   });
 });

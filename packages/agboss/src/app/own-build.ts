@@ -12,6 +12,7 @@ import type {
   BuildStore,
   StampOutcome,
   BuildWorkflowConfig,
+  RegisteredBuild,
 } from "../turns/index.js";
 import { seconds, type Milliseconds } from "../units/index.js";
 import { deploymentOf, type ApplicationDeployment } from "../application/deployment.js";
@@ -88,6 +89,7 @@ export class OwnBuild {
   #beatAt = Number.NEGATIVE_INFINITY;
   #refreshedAt = Number.NEGATIVE_INFINITY;
   #isRetired = false;
+  #configs: Readonly<Record<string, BuildWorkflowConfig>> = {};
   readonly #olds = new Map<string, OldSnapshot>();
 
   /** The deployment this instance runs with: what it beats and judges liveness by. */
@@ -142,14 +144,8 @@ export class OwnBuild {
   ): Promise<readonly BuildDrift[]> {
     const { sources } = this;
     if (sources.registers === false) return [];
-    const registered = await sources.records.registerBuild({
-      application: sources.application,
-      buildId: sources.buildId,
-      snapshotHash: sources.snapshotHash,
-      snapshotFormatVersion: SNAPSHOT_FORMAT_VERSION,
-      payload: JSON.stringify(sources.snapshot),
-      workflowConfigs,
-    });
+    this.#configs = workflowConfigs;
+    const registered = await this.#saved();
     this.#ref = {
       buildId: registered.buildId,
       snapshotHash: registered.snapshotHash,
@@ -159,7 +155,43 @@ export class OwnBuild {
     return registered.drift;
   }
 
-  /** Renews the liveness row when it is due (or `force`d); a rollback's new rank arrives with it. */
+  /** The build saved in the store, its snapshot with it: a build already there keeps its rank. */
+  #saved(): Promise<RegisteredBuild> {
+    const { sources } = this;
+    return sources.records.registerBuild({
+      application: sources.application,
+      buildId: sources.buildId,
+      snapshotHash: sources.snapshotHash,
+      snapshotFormatVersion: SNAPSHOT_FORMAT_VERSION,
+      payload: JSON.stringify(sources.snapshot),
+      workflowConfigs: this.#configs,
+    });
+  }
+
+  /** Whether the liveness row was renewed so lately that no sweep can have found this instance gone (half the time to live, for clocks that differ). */
+  #isSurelyAlive(): boolean {
+    return this.clock.now().getTime() - this.#beatAt < this.deployment.livenessTtl / 2;
+  }
+
+  /** The snapshot looked for in the store, and saved again when a sweep removed it. */
+  async #restored(ref: BuildRef): Promise<void> {
+    if ((await this.records.findSnapshot(this.application, ref.snapshotHash)) === undefined)
+      await this.#saved();
+  }
+
+  /**
+   * Called once a row this build queued is in its queue: the snapshot it names is stored, or is saved again. A sweep keeps the
+   * snapshot of a row from then on, but one before it may have found no instance of the build alive: an ingress front has no
+   * liveness row, a stalled process does not renew its own. An instance whose row is fresh asks nothing.
+   */
+  async keepSnapshot(): Promise<void> {
+    if (this.#ref !== undefined && !this.#isSurelyAlive()) await this.#restored(this.#ref);
+  }
+
+  /**
+   * Renews the liveness row when it is due (or `force`d); a rollback's new rank arrives with it. After a gap in which a sweep may
+   * have found the instance gone, its snapshot is saved again if it was removed: the renewed row keeps it from then on.
+   */
   async beat(force = false): Promise<void> {
     const ref = this.#ref;
     if (ref === undefined || this.#isRetired) return;
@@ -176,6 +208,8 @@ export class OwnBuild {
       // an `Api` instance is alive but no background worker: `liveBuilds` never counts it as a sweeper (#1614)
       isWorker: this.sources.role === undefined || runsBackground(this.sources.role),
     });
+    // after the row, and before the beat counts as made: a restore that fails is tried again at the next beat
+    if (!this.#isSurelyAlive()) await this.#restored(ref);
     this.#beatAt = now;
     this.#rank(rank);
   }
@@ -184,6 +218,8 @@ export class OwnBuild {
   async retire(): Promise<void> {
     if (this.#ref === undefined || this.#isRetired) return;
     this.#isRetired = true;
+    // its row is about to go: what it still queues while it stops looks after the snapshot itself
+    this.#beatAt = Number.NEGATIVE_INFINITY;
     await this.sources.records.retireInstance(this.sources.application, this.sources.instanceId);
   }
 

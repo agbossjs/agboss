@@ -79,7 +79,11 @@ export const withBuild = <
 ): TOwn & TInstance & { readonly remoteChildren: RemoteChildren } => ({
   ...own,
   ...instance,
-  remoteChildren: { ...instance.remoteChildren, build: () => own.ownBuild?.ref },
+  remoteChildren: {
+    ...instance.remoteChildren,
+    build: () => own.ownBuild?.ref,
+    keepSnapshot: async () => own.ownBuild?.keepSnapshot(),
+  },
 });
 
 /** The instance's expectations (#1550), their module loaded when the instance is built, never with the root. */

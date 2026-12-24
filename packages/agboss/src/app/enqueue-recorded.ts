@@ -1,4 +1,5 @@
 import { ExecutionError } from "../core/error-families/run-errors.js";
+import { ExecutionRecordStatus } from "../infrastructure/execution-record-status.js";
 import { FileRepository } from "../infrastructure/file.repository.js";
 import type { EnqueueRootOutcome } from "../infrastructure/root-queue-results.js";
 import { isStoreOutcomeUnknown } from "../infrastructure/store-call-timeout.js";
@@ -102,6 +103,26 @@ function deferred(
     `root ${root.executionId} is queued; its ${what} is left to the worker that claims it: ${String(error)}`,
     { executionId: root.executionId, tenantId: root.tenantId },
   );
+}
+
+/**
+ * The snapshot of this build kept for a root it queued, now or by the call a replay answers: a later build reads it to start the
+ * root. Before the call is answered; a failure is logged and the root stays queued — its own build can start it, and the next
+ * root this build queues, or its next start, saves the snapshot.
+ */
+export async function keptSnapshot(parts: EnqueueParts, row: OpenedRoot["row"]): Promise<void> {
+  const { ownBuild, deps } = parts;
+  const { Queued, Running } = ExecutionRecordStatus;
+  const isWaiting = row.status === Queued || row.status === Running;
+  if (ownBuild?.ref === undefined || row.snapshotHash !== ownBuild.ref.snapshotHash || !isWaiting)
+    return;
+  await ownBuild.keepSnapshot().catch((error: unknown) => {
+    deps.log.warn(
+      "root-queue.snapshot-unsaved",
+      `root ${row.executionId} is queued; whether the snapshot of its build is stored is unknown, and without it another build cannot start the root: ${String(error)}`,
+      { executionId: row.executionId, tenantId: row.tenantId },
+    );
+  });
 }
 
 /** The root's `queued` record, its build stamp, the workers' wake-up: once the queue holds the root and its thread exists. */

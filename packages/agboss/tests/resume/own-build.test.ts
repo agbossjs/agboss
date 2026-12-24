@@ -1,6 +1,6 @@
 import { asFixture } from "../helpers/as-fixture.js";
 import type { StartedBuild } from "../../src/manifest/build-status.js";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   buildDepsOf,
   OwnBuild,
@@ -17,7 +17,7 @@ import { ApplicationStoppingError } from "../../src/core/errors.js";
 import { SNAPSHOT_FORMAT_VERSION, type ResumeSnapshot } from "../../src/resume/resume-snapshot.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import type { BuildBeat, BuildStamp, BuildStore } from "../../src/turns/index.js";
-import { seconds } from "../../src/units/index.js";
+import { ms, seconds } from "../../src/units/index.js";
 
 /** #1465: what an instance knows of its own build — its rank, its beat, the snapshots it reads, what it stamps. */
 
@@ -56,6 +56,10 @@ const DRIFT = [{ workflow: "desk-workflow", version: "1.0.0", configHash: "d".re
 const store = (): BuildStore => ({
   registerBuild: (registration) => {
     registrations.push(registration.workflowConfigs);
+    rows[registration.snapshotHash] = {
+      format: registration.snapshotFormatVersion,
+      payload: registration.payload,
+    };
     return Promise.resolve({
       buildId: "b-1",
       snapshotHash: "h-1",
@@ -375,5 +379,84 @@ describe("an instance's own build", () => {
       build: started,
       buildStamp: own,
     });
+  });
+});
+
+describe("the snapshot of a build that a sweep may have removed", () => {
+  /** A registered build whose snapshot is stored, with what its start read and saved forgotten. */
+  const started = async (): Promise<OwnBuild> => {
+    const own = build();
+    await own.register({ desk: { version: "1.0.0", configHash: "c" } });
+    reads.length = 0;
+    registrations.length = 0;
+    return own;
+  };
+  const HALF = deploymentOf(undefined).livenessTtl / 2;
+
+  it("a start beats, then saves a snapshot that went between the two", async () => {
+    const own = build();
+    const beat = own.records.heartbeatBuild;
+    vi.spyOn(own.records, "heartbeatBuild").mockImplementationOnce((made) => {
+      rows = {};
+      return beat(made);
+    });
+
+    await own.register({});
+
+    expect(registrations).toHaveLength(2);
+    expect(Object.keys(rows)).toEqual(["h-1"]);
+  });
+
+  it("a beat on time reads nothing; one after half the time to live reads, and saves only a snapshot that is gone", async () => {
+    const own = await started();
+    await clock.advance(ms(HALF - 1));
+    await own.beat();
+    expect(reads).toEqual([]);
+
+    await clock.advance(ms(HALF));
+    await own.beat();
+    expect(reads).toEqual(["h-1"]);
+    expect(registrations).toEqual([]);
+
+    rows = {};
+    await clock.advance(ms(HALF));
+    await own.beat();
+    expect(registrations).toEqual([{ desk: { version: "1.0.0", configHash: "c" } }]);
+  });
+
+  it("a beat whose restore failed is made again at the next look, not at the next interval", async () => {
+    const own = await started();
+    await clock.advance(ms(HALF));
+    vi.spyOn(own.records, "findSnapshot").mockRejectedValueOnce(new Error("the store blinked"));
+    await expect(own.beat()).rejects.toThrow("the store blinked");
+    rows = {};
+
+    await own.beat();
+
+    expect(registrations).toHaveLength(1);
+  });
+
+  it("keepSnapshot asks nothing while the instance is surely alive, and looks once it is not", async () => {
+    const own = await started();
+    rows = {};
+    await clock.advance(ms(HALF - 1));
+    await own.keepSnapshot();
+    expect(reads).toEqual([]);
+
+    await clock.advance(ms(1));
+    await own.keepSnapshot();
+    expect(registrations).toHaveLength(1);
+  });
+
+  it("keepSnapshot looks after a retirement, and does nothing for an instance that registered no build", async () => {
+    const own = await started();
+    await own.retire();
+    rows = {};
+    await own.keepSnapshot();
+    expect(registrations).toHaveLength(1);
+
+    reads.length = 0;
+    await build().keepSnapshot();
+    expect(reads).toEqual([]);
   });
 });
