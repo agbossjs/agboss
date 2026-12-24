@@ -40,7 +40,7 @@ afterEach(() => {
 
 const STORES = [
   ["in memory", testWith(WeekApplication)],
-  ["SQLite", testWith(WeekSqliteApplication)],
+  ["SQLite", testWith(WeekSqliteApplication, { storage: "listed" })],
 ] as const;
 
 /** Past every retention of the fixture, and before the approval runs out: that would close the pause too. */

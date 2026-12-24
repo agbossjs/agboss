@@ -115,7 +115,7 @@ const POINTS = [
 
 const STORES = [
   ["in memory", testWith(KeptRecoveryApplication)],
-  ["SQLite", testWith(KeptRecoverySqliteApplication)],
+  ["SQLite", testWith(KeptRecoverySqliteApplication, { storage: "listed" })],
 ] as const;
 
 describe.each(STORES)(
