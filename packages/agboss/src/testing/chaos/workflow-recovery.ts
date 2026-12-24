@@ -4,6 +4,7 @@ import type { RuntimeGraph, RuntimeNode } from "../../flow/runtime/graph-model.j
 import { defined } from "../defined.js";
 import { TestEnvironment, type TestWithOptions } from "../environment.js";
 import { FuzzRng, fuzzSeedOf } from "../fuzz/fuzz-rng.js";
+import { pickingAgentsOf } from "../fuzz/answer-files.js";
 import { fileReadersOf, filesFor, type FileReader } from "../fuzz/file-values.js";
 import { isModelNode, patchFileModels, scriptedTurnOf } from "../fuzz/path-drivers.js";
 import { untilTaken } from "../fuzz/refused-files.js";
@@ -36,20 +37,23 @@ interface Values {
   readonly seed: number;
   /** The nominal value of each DTO, and the files it holds. */
   readonly dto: ValueOptions;
+  /** The agents whose answer names a file by its number. */
+  readonly picking: ReadonlySet<string>;
 }
 
 const rngOf = (graph: RuntimeGraph, nodeId: string, seed: number): FuzzRng =>
   new FuzzRng(seed).fork(`chaos:${graph.workflow}:${nodeId}`);
 
 /** A model node's answer, made anew and equal at every call. */
-function answerOf(graph: RuntimeGraph, node: RuntimeNode, { seed, dto }: Values): ScriptedTurn {
+function answerOf(
+  graph: RuntimeGraph,
+  node: RuntimeNode,
+  { seed, dto, picking }: Values,
+  request: unknown,
+): ScriptedTurn {
   const rng = rngOf(graph, node.id, seed);
-  return scriptedTurnOf(node, {
-    orderFor: (nodeId) => scenarioOrder(graph.analysis.graph.edges, nodeId, rng),
-    rng,
-    dto,
-    graphs: [graph],
-  });
+  const orderFor = (nodeId: string) => scenarioOrder(graph.analysis.graph.edges, nodeId, rng);
+  return scriptedTurnOf(node, { orderFor, rng, dto, graphs: [graph], picking }, request);
 }
 
 /** Scripts every agent and model router the run can reach. */
@@ -61,7 +65,7 @@ function scriptModels(
   for (const graph of graphs)
     for (const node of graph.nodes.values())
       if (isModelNode(node))
-        mockModel(node.component).respondWith(() => answerOf(graph, node, values));
+        mockModel(node.component).respondWith((request) => answerOf(graph, node, values, request));
 }
 
 /** What of `testWith`'s options the runs take. */
@@ -73,6 +77,7 @@ interface Verifying {
   readonly graph: RuntimeGraph;
   readonly graphs: readonly RuntimeGraph[];
   readonly readers: readonly FileReader[];
+  readonly picking: ReadonlySet<string>;
   readonly seed: number;
   readonly test: RecoveryTestOptions;
 }
@@ -82,7 +87,7 @@ type StartOutcome = { readonly run: WorkflowRecoveryRun } | { readonly error: un
 
 /** Verifies one start, with files that suit `agents`; a violation is in its run's summary. */
 async function verifyWithFiles(
-  { application, graph, graphs, readers, seed, test }: Verifying,
+  { application, graph, graphs, readers, picking, seed, test }: Verifying,
   startId: string,
   agents: readonly string[],
 ): Promise<StartOutcome> {
@@ -96,7 +101,7 @@ async function verifyWithFiles(
       // a start that reaches no seam is fine while another one does: the workflow is judged below
       allowZeroSeams: true,
       setup: (context) => {
-        scriptModels(context, graphs, { seed, dto });
+        scriptModels(context, graphs, { seed, dto, picking });
       },
       onCreate: patchFileModels,
       execute: ({ app }) =>
@@ -144,7 +149,8 @@ export async function verifyWorkflowRecovery(
   const graph = defined(graphs.find((one) => one.type === workflow));
   const runs: WorkflowRecoveryRun[] = [];
   const readers = fileReadersOf(environment.assembled.workflows);
-  const verifying = { application, graph, graphs, readers, seed, test };
+  const picking = pickingAgentsOf(environment.assembled.workflows);
+  const verifying = { application, graph, graphs, readers, picking, seed, test };
   for (const start of graph.starts) runs.push(await verifyStart(verifying, start));
   if (!hasSeams || !isUnverified(runs)) return runs;
   const none = new CrashRecoveryViolationError({

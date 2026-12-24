@@ -6,6 +6,11 @@ import { fuzzWorkflowPaths } from "../../../src/testing/fuzz/fuzz-workflow-paths
 
 import { defined } from "../../../src/testing/defined.js";
 import { kilobytes } from "../../../src/units/index.js";
+import {
+  optionalFiles,
+  RecordAction,
+  returnedFiles,
+} from "../chaos/fixtures/chaos-files.application.js";
 import { readerApplication } from "../../files/reader.factory.js";
 import {
   ChainedApplication,
@@ -124,6 +129,24 @@ describe("the files a path is given", () => {
 
     expect(violations).toEqual([]);
     expect(defined(workflows[0]).uncoveredEdges).toEqual([]);
+  });
+
+  it.each([
+    ["the file it was shown", returnedFiles],
+    ["that file or none, when it was shown none", optionalFiles],
+  ])("an agent that answers with a file gives %s (#1873)", async (_, { application }) => {
+    for (const seed of [1, 2, 3]) {
+      const report = await fuzzWorkflowPaths(application, {
+        seed,
+        // more paths than the values of the start have, whether or not coverage needs them
+        maxPathsPerWorkflow: 12,
+        realComponents: [RecordAction],
+        throwOnViolation: false,
+      });
+
+      expect(report.violations).toEqual([]);
+      expect(defined(report.workflows[0]).pathsRun).toBe(12);
+    }
   });
 
   it("a path through two agents no file suits both of is a violation", async () => {

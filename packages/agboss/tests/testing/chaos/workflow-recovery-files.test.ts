@@ -6,6 +6,7 @@ import {
   chainedFiles,
   pdfFiles,
   redactedFiles,
+  returnedFiles,
   routedFiles,
   transcribedFiles,
 } from "./fixtures/chaos-files.application.js";
@@ -23,6 +24,7 @@ describe("the files of a recovery run with no test", () => {
     ["its redacted copy, made with no model", redactedFiles],
     ["its transcription, made with no model", transcribedFiles],
     ["one that a model gave", answeredFiles],
+    ["one that an agent hands back by its number (#1873)", returnedFiles],
   ])("are of a type the agent takes: %s", async (_, { application, workflow }) => {
     expect(await verifyWorkflowRecovery(application, workflow, 1)).toMatchObject([HELD]);
   });

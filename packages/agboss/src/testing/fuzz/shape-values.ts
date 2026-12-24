@@ -69,13 +69,15 @@ function fieldValueOf(shape: ValueShape, rng: FuzzRng, options: ValueOptions): u
   return outputValueOf(shape, rng, options).value;
 }
 
-/** A start's input: a DTO, a list of one, or a map of fields. */
+/** A start's input: a DTO, a list of one (of `items`), or a map of fields. */
 export function startInputOf(
   input: WorkflowStartInput,
   rng: FuzzRng,
   options: ValueOptions,
+  items?: number,
 ): unknown {
-  if (isClass(input) || isListWrapper(input)) return outputValueOf(input, rng, options).value;
+  if (isClass(input) || isListWrapper(input))
+    return outputValueOf(input, rng, options, { items }).value;
   return Object.fromEntries(
     Object.entries(input).map(([name, shape]) => [
       name,

@@ -1,5 +1,11 @@
 import { codeOfErrorClass } from "../../core/error-record.js";
-import { EdgeKind, edgeKey, isStrictItems, type FlowEdge } from "../../flow/analyse/flow-graph.js";
+import {
+  EdgeKind,
+  edgeKey,
+  isStrictItems,
+  type FlowEdge,
+  type FlowLaunch,
+} from "../../flow/analyse/flow-graph.js";
 import type { RuntimeGraph } from "../../flow/runtime/graph-model.js";
 import type { FuzzRng } from "./fuzz-rng.js";
 import { defined } from "../defined.js";
@@ -24,8 +30,15 @@ export type NodeOrder =
   | { readonly kind: "route"; readonly target: string }
   | { readonly kind: "throw"; readonly error: abstract new (...args: never[]) => unknown };
 
-/** How many items a launch whose join fails gets (its last branch throws, two finished before it). */
+/** The most items a launch whose join fails gets (its last branch throws, two finished before it). */
 const BRANCHES_OF_FAILED_JOIN = 3;
+
+/** How many branches of `launch` run when its join is to fail: a fixed launch has the ones it lists. */
+function failingBranchesOf({ form, listed, maxItems, takeFirst }: FlowLaunch): number {
+  const most = BRANCHES_OF_FAILED_JOIN;
+  if (form === "in-parallel") return Math.min(most, listed.length);
+  return Math.min(most, maxItems ?? most, takeFirst ?? most);
+}
 
 /** The code `LimitError.Items` is matched by. */
 const ITEMS_LIMIT = "limit.items";
@@ -84,6 +97,14 @@ export class PathDirector {
     this.#hot = hotNodesOf(graph.analysis.graph.edges, covered);
   }
 
+  /** How many items the input of `start` holds, when the start launches a join this path is to fail; undefined for any. */
+  itemsOfStart(start: string): number | undefined {
+    const { edges } = this.graph.analysis.graph;
+    // a start has nothing to decide but this
+    if (!edges.some((edge) => edge.from === start && edge.kind === EdgeKind.JoinError)) return;
+    return (this.orderFor(start) as GiveOrder).items;
+  }
+
   /** The order for a visit of `nodeId`; `undefined` for a node this graph does not hold. */
   orderFor(nodeId: string): NodeOrder | undefined {
     if (!this.graph.nodes.has(nodeId)) return undefined;
@@ -125,7 +146,7 @@ export class PathDirector {
     const error = edge.error as ErrorClass;
     if (codeOfErrorClass(error) === ITEMS_LIMIT)
       return { kind: "give", items: defined(launch.maxItems) + 1 };
-    const items = Math.min(BRANCHES_OF_FAILED_JOIN, launch.maxItems ?? BRANCHES_OF_FAILED_JOIN);
+    const items = failingBranchesOf(launch);
     this.#branchFailure = { error, at: items, seen: 0 };
     return { kind: "give", items };
   }

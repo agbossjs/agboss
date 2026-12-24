@@ -12,6 +12,7 @@ import {
 import { ComponentKind } from "../../flow/runtime/records.js";
 import { replyWith, routeTo } from "../script.js";
 import type { ScriptedTurn } from "../turns.js";
+import { pickedAnswerOf } from "./answer-files.js";
 import { fuzzedErrorOf } from "./fuzzed-errors.js";
 import type { FuzzRng } from "./fuzz-rng.js";
 import type { GiveOrder, NodeOrder } from "./path-director.js";
@@ -31,6 +32,8 @@ export interface Driving {
   readonly rng: FuzzRng;
   readonly dto: ValueOptions;
   readonly graphs: readonly RuntimeGraph[];
+  /** The agents whose answer names a file by its number. */
+  readonly picking: ReadonlySet<string>;
 }
 
 /** The node of `component` in the first graph that holds it (the fuzzed workflow's first). */
@@ -110,15 +113,21 @@ export function patchInstance(instance: unknown, driving: Driving, real: Readonl
       Promise.resolve(givenBy(node, driving.orderFor(node.id), driving).value);
 }
 
-/** An agent's or a model router's answer for one model call. */
-export function scriptedTurnOf(node: RuntimeNode, driving: Driving): ScriptedTurn {
+/** An agent's or a model router's answer for one model call, `request`. */
+export function scriptedTurnOf(
+  node: RuntimeNode,
+  driving: Driving,
+  request: unknown,
+): ScriptedTurn {
   const order = driving.orderFor(node.id);
   if (node.declaration.kind === ComponentKind.Router) return routeTo(routeOf(node, order, driving));
-  const given = givenBy(node, order, driving);
-  if (given.dto === undefined) return replyWith("a reply the path fuzzer gave (#1623)");
-  return given.isList
-    ? replyWith(given.dto, given.value as readonly object[])
-    : replyWith(given.dto, given.value as object);
+  const { dto, value, isList } = givenBy(node, order, driving);
+  if (dto === undefined) return replyWith("a reply the path fuzzer gave (#1623)");
+  const answerOf = (one: object): object =>
+    driving.picking.has(node.id) ? pickedAnswerOf(dto, one, request) : one;
+  return isList
+    ? replyWith(dto, (value as readonly object[]).map(answerOf))
+    : replyWith(dto, answerOf(value as object));
 }
 
 /** Whether a node's answers come from a model script: an agent, a model router. */

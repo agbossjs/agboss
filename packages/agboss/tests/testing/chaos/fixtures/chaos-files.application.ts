@@ -12,7 +12,7 @@ import {
 } from "../../../../src/index.js";
 import { Application } from "../../../../src/application/application.js";
 import type { Class } from "../../../../src/components/injection.js";
-import { FileDto, KeyText, Nested } from "../../../../src/dto/index.js";
+import { FileDto, KeyText, List, Nested } from "../../../../src/dto/index.js";
 import type { DtoClass } from "../../../../src/dto/types.js";
 import { FilePolicy } from "../../../../src/files/file-policy.js";
 import { AnswerFiles, FileView, ModelFiles } from "../../../../src/files/model-files.js";
@@ -74,7 +74,7 @@ const TranscribedAgent = reader("chaos-heard-agent", ["audio/mpeg"], {
   input: { read: ReadDto },
   output: ReadDto,
 })
-class RecordAction {
+export class RecordAction {
   constructor(private readonly idempotency: Idempotency) {}
 
   async execute(input: { readonly read: ReadDto }): Promise<ReadDto> {
@@ -205,4 +205,48 @@ export const chainedFiles = filesApplication("chaos-chained", [
     .toAgent(NotedAgent)
     .toAction(RecordAction)
     .toFinish(FilesFinish),
+]);
+
+const ReturningAgent = reader("chaos-returning-agent", ["image/png"], { output: ScanDto });
+
+/** An agent that hands back a file it was shown, by its number. */
+export const returnedFiles = filesApplication("chaos-returned", [
+  onStart(FilesStart)
+    .toAgent(ReturningAgent)
+    .toAgent(ScanAgent)
+    .toAction(RecordAction)
+    .toFinish(FilesFinish),
+]);
+
+class AskDto {
+  @Nested(FileDto, { prompt: "the scan", optional: true })
+  scan?: FileDto;
+
+  @KeyText({ maxLength: 24 }) askId!: string;
+}
+
+class GivenDto {
+  @Nested(FileDto, { prompt: "the scan", optional: true })
+  scan?: FileDto;
+
+  @List(FileDto, { prompt: "more scans", optional: true })
+  pages?: FileDto[];
+
+  @KeyText({ maxLength: 24 }) givenId!: string;
+}
+
+@WorkflowStart({ name: "chaos-ask-workflow-start", description: "An ask", input: AskDto })
+class AskStart {}
+
+@WorkflowFinish({ name: "chaos-given-workflow-finish", description: "Given", output: GivenDto })
+class GivenFinish {}
+
+const GivingAgent = reader("chaos-giving-agent", ["image/png"], {
+  input: { ask: AskDto },
+  output: GivenDto,
+});
+
+/** The file may be missing from the question, and then from the answer. */
+export const optionalFiles = filesApplication("chaos-optional", [
+  onStart(AskStart).toAgent(GivingAgent).toFinish(GivenFinish),
 ]);

@@ -16,7 +16,7 @@ import { defined } from "../defined.js";
 /** What a workflow's paths share. */
 export interface WorkflowFuzzSetup extends Omit<
   PathRunSetup,
-  "graph" | "start" | "rng" | "orderFor" | "dto" | "files"
+  "graph" | "start" | "startItems" | "rng" | "orderFor" | "dto" | "files"
 > {
   readonly graph: RuntimeGraph;
   /** The generator's options; each path adds its cursor. */
@@ -74,6 +74,7 @@ async function runSteered(
     rng,
     dto: valuesOf(setup, pathIndex, again),
     files,
+    startItems: director.itemsOfStart(start),
     orderFor: (nodeId) => director.orderFor(nodeId),
   });
   return { start, director, outcome };
@@ -191,7 +192,9 @@ function failedPathOf(
 ): ExploredFuzzPath {
   return {
     ...basePathOf(place, start, outcome),
-    visitedNodes: [start, ...director.chosen.map((choice) => choice.node)],
+    visitedNodes: [start, ...director.chosen.map(({ node }) => node)].filter(
+      (node, at) => at === 0 || node !== start,
+    ),
     traversedEdges: [],
     status: "failed",
     errorCode: codeOf(outcome.error),

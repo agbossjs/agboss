@@ -1515,12 +1515,20 @@ expect(shortlists.length).toBeGreaterThan(0);
   path the limit allows runs and edge coverage is not required (`requireFullEdgeCoverage`).
 - **Loops.** A path visits a node of a loop at most `maxLoopVisits` times (default 1) before it is
   steered to a way out.
-- **Not steered yet (#1736).** Four kinds of edge are covered only when the generated values
-  happen to reach them, else they are reported as `fuzz.uncovered-edges`: a quorum's arbiters
-  (`joinQuorum` / `joinQuorumGroups`), a child workflow's finish and failure (the parent's
-  `.onFinish(F, …)` and its `.onError(…)` after `.toWorkflow(W)`), pauses (external tasks, tool
-  approvals) and a model router in `toRouter(R).chooseMany([…])`. Scope such a run with `workflows`
-  or `requireFullEdgeCoverage: false`; the report lists every uncovered edge either way.
+- **Not steered yet (#1736).** A correct workflow with one of these does not hold, unless the generated values happen to reach every edge:
+
+  | The workflow has | What it ends with |
+  | --- | --- |
+  | an arbiter with a `model` | `fuzz.unexpected-runtime-error`: `test.live-call-blocked`, "arbiter:… has no script" |
+  | an arbiter in code that rejects what is generated | `fuzz.uncovered-edges` |
+  | `.joinQuorumGroups(…)` whose groups are complete at once: the first by `priority` always wins | `fuzz.uncovered-edges` |
+  | an external task or a tool approval: nobody answers, so the run stops there | `fuzz.uncovered-edges` |
+  | `.onFinish(F, …)` or `.onError(…)` after `.toWorkflow(W)` | `fuzz.uncovered-edges` |
+  | a model router in `toRouter(R).chooseMany([…])` | `fuzz.uncovered-edges` |
+
+  Give such a workflow a test of its own: script the arbiter with `mockModel(TheArbiter)`, answer the pause, make one group late. In a fuzz suite
+  scope the run with `workflows`, or set `requireFullEdgeCoverage: false` for the uncovered edges; the report lists them either way. `agboss test
+  <workflow> --fuzz` with no test has no such setting: exit 7 there is no finding about the workflow.
 - **Failures read as a summary.** `GraphFuzzError.message` opens with the count by code and the seed
   to rerun with, then one line per violation: its code, workflow, path index and what was found
   (an uncovered edge as `from|to|kind|error|writes|case`).

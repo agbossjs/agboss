@@ -175,6 +175,14 @@ function launchGraphOf(error: ErrorClass, bound: Bound): RuntimeGraph {
   return { ...shop, analysis: { ...shop.analysis, graph: { ...shop.analysis.graph, edges } } };
 }
 
+describe("PathDirector at a start (#1873)", () => {
+  it("decides nothing at a start that catches no join's error", () => {
+    const director = directorOf(shop, []);
+    expect(director.itemsOfStart(defined(shop.starts[0]))).toBeUndefined();
+    expect(director.chosen).toEqual([]);
+  });
+});
+
 describe("PathDirector over a launch's bounds", () => {
   const orderOfLauncher = (error: ErrorClass, bound: Bound) =>
     new PathDirector(launchGraphOf(error, bound), new Set(), new FuzzRng(1), 1).orderFor(
@@ -185,6 +193,7 @@ describe("PathDirector over a launch's bounds", () => {
     expect(orderOfLauncher(PackingError, {})).toEqual({ kind: "give", items: 3 });
     expect(orderOfLauncher(PackingError, { maxItems: 2 })).toEqual({ kind: "give", items: 2 });
     expect(orderOfLauncher(PackingError, { maxItems: 5 })).toEqual({ kind: "give", items: 3 });
+    expect(orderOfLauncher(PackingError, { takeFirst: 2 })).toEqual({ kind: "give", items: 2 });
   });
 
   it("passes a strict maxItems for LimitError.Items, and never a bound that only slices", () => {
