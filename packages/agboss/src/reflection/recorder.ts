@@ -81,13 +81,19 @@ export class ReflectionRecorder {
     this.#add({ run, late, attempts: 1, write: (facts) => this.#writeFeedback(facts, feedback) });
   }
 
+  /** Until everything that waits is written, or `signal` aborts: what still waits then goes on waiting. */
+  async written(signal?: AbortSignal): Promise<void> {
+    if (this.#writing === undefined) return;
+    if (signal === undefined) return this.#writing;
+    const done = new AbortController();
+    await Promise.race([this.#writing, abortOf(signal, done.signal)]);
+    done.abort();
+  }
+
   /** Until everything that waits is written, or `deadline` aborts: what still waits then is dropped and counted. */
   async flush(deadline?: AbortSignal): Promise<void> {
-    if (this.#writing === undefined) return;
-    if (deadline === undefined) return this.#writing;
-    const done = new AbortController();
-    await Promise.race([this.#writing, abortOf(deadline, done.signal)]);
-    done.abort();
+    await this.written(deadline);
+    if (deadline?.aborted !== true) return;
     this.#countDropped(this.#pending.splice(0).length);
     this.#sayDropped();
   }

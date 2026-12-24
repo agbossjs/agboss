@@ -1,5 +1,5 @@
 /** #1664: a process that died between a run's end and its rollup loses no run: the next start hands the kept runs over again. */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { InMemoryExecutionHistoryRepository } from "../../src/infrastructure/execution-history.repository.js";
 import { ExecutionHistoryStatus } from "../../src/infrastructure/execution-history-types.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
@@ -63,11 +63,46 @@ describe("the kept runs an instance records again when it starts (#1664)", () =>
     expect(await totals()).toBe(0);
   });
 
+  it("a close that stops it drops no rollup of a run that ended meanwhile", async () => {
+    const { history, recorder, repeat, totals } = world();
+    await history.save(kept("kept"));
+    recorder.recordEnded(factsOfRecord(kept("live"), { buildId: "b", profile: "p" }));
+
+    expect(await repeat(after(1000), AbortSignal.abort())).toBe(0);
+    await recorder.flush();
+
+    expect(recorder.droppedRollups).toBe(0);
+    expect(await totals()).toBe(1);
+  });
+
+  it("a close while a page is written waits no longer, and leaves the page to the close's own flush", async () => {
+    const { store, history, recorder, repeat, totals } = world();
+    await history.save(kept("kept"));
+    const closing = new AbortController();
+    const write = store.recordRunDelta.bind(store);
+    let goOn = (): void => undefined;
+    const gate = new Promise<void>((resolve) => {
+      goOn = resolve;
+    });
+    vi.spyOn(store, "recordRunDelta").mockImplementation(async (...given) => {
+      closing.abort();
+      await gate;
+      return write(...given);
+    });
+
+    expect(await repeat(after(1000), closing.signal)).toBe(1);
+    goOn();
+    await recorder.flush();
+
+    expect(recorder.droppedRollups).toBe(0);
+    expect(await totals()).toBe(1);
+  });
+
   it("goes through every page, and stops at the instance's close", async () => {
     const { history, repeat, totals } = world();
     for (let at = 0; at < 201; at += 1) await history.save(kept(`run-${String(at)}`));
 
-    expect(await repeat(after(1000), AbortSignal.abort())).toBe(200);
+    expect(await repeat(after(1000), AbortSignal.abort())).toBe(0);
     expect(await repeat(after(1000))).toBe(201);
     expect(await totals()).toBe(201);
   });
