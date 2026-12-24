@@ -1,3 +1,4 @@
+import { PiiError } from "../core/error-families/limit-errors.js";
 import { SystemClock, timeoutOn, type Clock } from "../infrastructure/clock.js";
 import type { Milliseconds } from "../units/index.js";
 import {
@@ -59,4 +60,26 @@ export function boundedDetector<TResult>(
         },
       );
   });
+}
+
+/** The refusal of a model call whose project detector (or refusal text) did not answer in time (#1685). */
+export const detectorTimedOut = (policy: string): PiiError.DetectionFailed =>
+  new PiiError.DetectionFailed({
+    message: `${policy}: the PII policy did not answer in time`,
+    usage: [],
+  });
+
+/**
+ * What a project's code answers, its errors replaced: one may quote the text it was given, and the caller of the workflow gets the
+ * error. It names the policy, without the detector's message and cause.
+ */
+export async function answerOf<TAnswer>(
+  policy: string,
+  work: () => TAnswer | Promise<TAnswer>,
+): Promise<TAnswer> {
+  try {
+    return await work();
+  } catch {
+    throw new PiiError.DetectionFailed({ message: `${policy}: the PII policy failed`, usage: [] });
+  }
 }
