@@ -167,13 +167,14 @@ class TreeMover implements TreeMoves {
         ) => {
           if (reason !== ResumeReason.Unpaused) return this.announce(reason, resume, at);
           const event = executionEventAt(at, this.parts.deps);
-          await this.parts.deps.observer.onExecutionResume({
+          const told = {
             ...event,
             reason,
             decision: undefined,
             actor: undefined,
             ...(unpauseReason === undefined ? {} : { unpauseReason }),
-          });
+          };
+          await inPassOf(treeOf(at), () => this.parts.deps.observer.onExecutionResume(told));
         },
         drained: (at: TreeState, held: HeldExecutionLease, planned: PlannedPass) =>
           this.drained(at, call, held, planned),
@@ -223,9 +224,12 @@ class TreeMover implements TreeMoves {
     return endedAtTakeOf(this.parts, state, lease);
   }
 
+  /** Tells the observers under the lease: a hook is of the pass it announces (#1894), so it cannot wait for that lease. */
   announce(reason: ResumeReason, resume: TreeResume | undefined, state: TreeState): Promise<void> {
     const event = executionEventAt(state, this.parts.deps);
-    return announceResume(this.parts.deps.observer, event, reason, resume);
+    return inPassOf(treeOf(state), () =>
+      announceResume(this.parts.deps.observer, event, reason, resume),
+    );
   }
 
   /** The drain, in flight until its lease is released (what the graceful stop awaits, #367). */
