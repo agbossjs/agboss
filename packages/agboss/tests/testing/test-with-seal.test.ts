@@ -98,7 +98,7 @@ describe("a sealed test", () => {
       expect(() => new Worker("0", { eval: true })).toThrow("start a worker thread");
       // its hooks run in the loader's own thread, where nothing is guarded
       expect(() => {
-        register("data:text/javascript,");
+        register(new URL("data:text/javascript,"));
       }).toThrow("register code in the module loader's thread");
       return Promise.resolve();
     });
