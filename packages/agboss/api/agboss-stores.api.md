@@ -1473,6 +1473,7 @@ export abstract class ExecutionLeaseRepository extends WakeDemandLeases {
     abstract erasureJobOf(jobId: string): Promise<ErasureJob | undefined>;
     abstract finishErasure(job: ErasureJob, report: string): Promise<boolean>;
     abstract isCancelRequested(tree: ExecutionTree): Promise<boolean>;
+    isLeaseRemoved?(tree: ExecutionTree): Promise<boolean>;
     readonly keepsFenceRows: string | undefined;
     abstract latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined>;
     abstract listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage>;
@@ -3992,6 +3993,8 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
     // (undocumented)
     finishErasure(job: ErasureJob, report: string): Promise<boolean>;
     // (undocumented)
+    isLeaseRemoved(tree: ExecutionTree): Promise<boolean>;
+    // (undocumented)
     markErased(tree: ExecutionTree & Pick<TreeKeys, "ownerId" | "threadId">): Promise<boolean>;
     // (undocumented)
     openErasure(request: ErasureOpen): Promise<ErasureJob>;
@@ -5272,6 +5275,7 @@ export interface WrittenTree {
 // src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "cancelErasure".
 // src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "treesOfScope".
 // src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "markErased".
+// src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "isLeaseRemoved".
 // src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "treeGoneOf".
 // src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "clock".
 // src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "raiseFrameworkHold".
