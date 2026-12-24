@@ -126,10 +126,14 @@ export interface OutboundCallLease {
   readonly holderInstanceId?: string | undefined;
 }
 
-/** A new attempt as its caller claims it: its number and the owner id the caller minted. */
+/** A new attempt as its caller claims it: its number, the owner id the caller minted, and its own deadlines. */
 export interface OutboundCallClaim {
   readonly attempt: number;
   readonly attemptOwner: string;
+  /** This attempt's `OutboundCallIntent.timeout`: until it has passed nobody settles the call; left out: the one before stays. */
+  readonly timeout?: number;
+  /** `OutboundCallIntent.ttl` from now on; left out: the one before stays. */
+  readonly ttl?: number | null;
 }
 
 /** An intent's state as a caller read it: what `markPending` compares before it moves it. */

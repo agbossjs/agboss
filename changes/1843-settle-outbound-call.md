@@ -19,6 +19,7 @@ the whole application.
 
 **For a store of your own:** `OutboundCallRepository` has three new abstract methods,
 `findByTenantIdAndIdempotencyKey`, `settle` and `pendingSince`, and it names an actor now: it needs
-`bindActorKeyring` and `anonymiseActor`, or an actor's anonymisation is refused. The outbound-call and the erasure
+`bindActorKeyring` and `anonymiseActor`, or an actor's anonymisation is refused. The claim of `markPending` carries the
+new attempt's `timeout` and `ttl`, which the store writes over the earlier ones. The outbound-call and the erasure
 contracts test them. A SQLite file is brought to schema 112 when it is
 opened (`agboss db status` shows the step `outbound-call-settlement`, stop-required), and no older build reads it then.

@@ -114,6 +114,33 @@ const pendingAgain: OutboundCallCase = {
   },
 };
 
+const claimedWithItsDeadlines: OutboundCallCase = {
+  name: "#1843 markPending keeps the claim's own timeout and ttl (null: for good); left out of it, those of the attempt before stay",
+  run: async ({ first }) => {
+    const key = keyOf(await leaseOf(first));
+    await first.calls.saveIfAbsent(key, intentOf(key, { timeout: 5000, ttl: 60_000 }));
+    const deadlines = [];
+    for (const [attempt, own] of [
+      [2, { timeout: 60_000, ttl: null }],
+      [3, {}],
+      [4, { timeout: 1000, ttl: 3000 }],
+    ] as const) {
+      const status = OutboundCallStatus.Pending;
+      const read = { status, attempt: attempt - 1, attemptOwner: `owner-${String(attempt - 1)}` };
+      const claim = { attempt, attemptOwner: `owner-${String(attempt)}`, ...own };
+      expect(await first.calls.markPending(key, read, claim)).toBe(true);
+      const found = await first.calls.findByKey(key);
+      deadlines.push([found?.timeout, found?.ttl]);
+    }
+
+    expect(deadlines).toEqual([
+      [60_000, null],
+      [60_000, null],
+      [1000, 3000],
+    ]);
+  },
+};
+
 const newerHolderReads: OutboundCallCase = {
   name: "the holder of a newer lease reads the intent recorded under the older token, and its writes carry the newer token",
   run: async ({ clock, first, second }) => {
@@ -171,6 +198,7 @@ export const outboundWriteCases = (): ContractGroup<OutboundCallTarget> => ({
     completed,
     failed,
     pendingAgain,
+    claimedWithItsDeadlines,
     newerHolderReads,
     namesApart,
     raceOneSave,

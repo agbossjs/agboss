@@ -119,6 +119,25 @@ async function pendingCall(...answers: readonly (() => Promise<{ paid: string }>
   return { frame, key, ...made, id: (await onlyCall(frame)).idempotencyKey };
 }
 
+/** The same call, made by another execution under the same business key. */
+async function sentByAnother(frame: OutboundFrame, options: ReturnType<typeof charge>["options"]) {
+  const other = await frame.keyIn("execution-2");
+  return frame.inFrame(other.key, async () => {
+    const step = currentFrame();
+    if (step === undefined) throw new Error("no frame");
+    const execution = { ...step.execution, executionId: "another-execution" };
+    return runInFrame({ ...step, execution }, () =>
+      frame.idempotency.sendOnce({
+        ...options,
+        name: other.key.name,
+        key: "order:42",
+        timeout: seconds(15),
+        ttl: hours(48),
+      }),
+    );
+  });
+}
+
 describe("#1843: an operator settles a call of unknown outcome", () => {
   it("executed with a result: the step goes on with it, nothing is sent again", async () => {
     const { frame, key, options, sent, id } = await pendingCall();
@@ -175,22 +194,8 @@ describe("#1843: an operator settles a call of unknown outcome", () => {
     const paid = () => Promise.resolve({ paid: "p-2" });
     const { frame, options, id } = await pendingCall(paid);
     await operatorOf(frame).settle({ id, outcome: "not-executed" });
-    const other = await frame.keyIn("execution-2");
 
-    const outcome = await frame.inFrame(other.key, async () => {
-      const step = currentFrame();
-      if (step === undefined) throw new Error("no frame");
-      const execution = { ...step.execution, executionId: "another-execution" };
-      return runInFrame({ ...step, execution }, () =>
-        frame.idempotency.sendOnce({
-          ...options,
-          name: other.key.name,
-          key: "order:42",
-          timeout: seconds(15),
-          ttl: hours(48),
-        }),
-      );
-    });
+    const outcome = await sentByAnother(frame, options);
 
     expect(outcome).toMatchObject({ status: OutboundCallSendStatus.Sent, attempt: 2 });
     expect((await onlyCall(frame)).settlement).toBeUndefined();
@@ -241,6 +246,26 @@ describe("#1843: what cannot be settled", () => {
     expect(await rejectionOf(operator.settle({ id }))).toBeInstanceOf(OutboundCallError.InFlight);
     await frame.clock.advance(seconds(1));
     expect((await operator.settle({ id })).status).toBe(OutboundCallStatus.Completed);
+  });
+
+  it("a later attempt with a longer timeout than the first one's: InFlight until its own has passed", async () => {
+    const { frame, key, options, id } = await pendingCall(lost);
+    const recovery = OutboundRecovery.permanentLookup<{ paid: string }>(() =>
+      Reconciliation.notExecuted(),
+    );
+    await rejectionOf(
+      frame.send(key, { ...options, recovery, timeout: seconds(60), ttl: hours(1) }),
+    );
+    const operator = operatorOf(frame);
+
+    await frame.clock.advance(seconds(59));
+    expect(await rejectionOf(operator.settle({ id }))).toBeInstanceOf(OutboundCallError.InFlight);
+    await frame.clock.advance(seconds(1));
+    await operator.settle({ id });
+
+    const end = frame.clock.now().getTime() + hours(1);
+    expect(await frame.store.deleteExpired(new Date(end - 1))).toBe(0);
+    expect(await frame.store.deleteExpired(new Date(end))).toBe(1);
   });
 
   it("another tenant's call and no call at all: NotFound, the same error", async () => {
@@ -499,6 +524,79 @@ describe("#1843: the other system answers after the settlement", () => {
     });
     expect(entry?.message).not.toContain("4242");
   });
+
+  /** The step runs again, and an operator settles its call as `outcome` while the lookup runs; the lookup then says `verdict`. */
+  async function settledDuringLookup(
+    outcome: "executed" | "not-executed",
+    verdict: Reconciliation<{ paid: string }>,
+  ) {
+    const pending = await pendingCall();
+    const { frame, key, options, id } = pending;
+    const recovery = OutboundRecovery.permanentLookup(async () => {
+      await operatorOf(frame).settle({ id, outcome });
+      return verdict;
+    });
+    const end = await frame.send(key, { ...options, recovery }).catch((error: unknown) => error);
+    return { ...pending, end, entry: frame.logger.entries.at(-1) };
+  }
+
+  it.each(["executed", "not-executed"] as const)(
+    "settled as %s while a lookup runs that finds it carried out: its result is kept and used, told and logged",
+    async (outcome) => {
+      const found = Reconciliation.completed({ paid: "p-9" });
+      const { frame, end, entry } = await settledDuringLookup(outcome, found);
+
+      expect(end).toMatchObject({
+        status: OutboundCallSendStatus.Reconciled,
+        result: { paid: "p-9" },
+      });
+      expect(await onlyCall(frame)).toMatchObject({
+        status: OutboundCallStatus.Completed,
+        result: '{"paid":"p-9"}',
+        settlement: { outcome },
+      });
+      expect(frame.reports.at(-1)?.outcome).toBe(OutboundCallEventOutcome.AnsweredAfterSettlement);
+      expect(entry).toMatchObject({
+        code: "outbound-call.answered-after-settlement",
+        level: outcome === "executed" ? "warn" : "error",
+      });
+      expect(entry?.message).not.toContain("p-9");
+    },
+  );
+
+  it("settled as not executed while a lookup finds it carried out: another execution under its business key sends nothing", async () => {
+    const found = Reconciliation.completed({ paid: "p-9" });
+    const { frame, options, sent } = await settledDuringLookup("not-executed", found);
+
+    const outcome = await sentByAnother(frame, options);
+
+    expect(outcome).toMatchObject({
+      status: OutboundCallSendStatus.Replayed,
+      result: { paid: "p-9" },
+    });
+    expect(sent()).toBe(1);
+  });
+
+  it.each([
+    ["executed", OutboundCallError.ResultNotStored, "error"],
+    ["not-executed", OutboundCallError.NotExecuted, "warn"],
+  ] as const)(
+    "settled as %s while a lookup runs that finds it not carried out: the word is kept, told and logged, nothing is sent",
+    async (outcome, expected, level) => {
+      const { frame, end, entry, sent } = await settledDuringLookup(
+        outcome,
+        Reconciliation.notExecuted(),
+      );
+
+      expect(end).toBeInstanceOf(expected);
+      expect((await onlyCall(frame)).settlement?.outcome).toBe(outcome);
+      expect(frame.reports.map((report) => report.outcome)).toContain(
+        OutboundCallEventOutcome.AnsweredAfterSettlement,
+      );
+      expect(entry).toMatchObject({ code: "outbound-call.answered-after-settlement", level });
+      expect(sent()).toBe(1);
+    },
+  );
 
   it("an answer nobody settled before is recorded as ever: Sent", async () => {
     const { frame, answer } = await stillOut();

@@ -153,7 +153,7 @@ export class InMemoryOutboundCallRepository extends OutboundCallRepository {
     idempotencyKey: string,
   ): Promise<OutboundCallRecord | undefined> {
     const { inMemorySentWith } = await this.#settling;
-    return structuredClone(inMemorySentWith(this.database, tenantId, idempotencyKey)?.record);
+    return structuredClone(inMemorySentWith(this.database, tenantId, idempotencyKey)[0]?.record);
   }
 
   async settle(settling: OutboundCallSettling): Promise<boolean> {

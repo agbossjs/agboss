@@ -18,15 +18,21 @@ const kept = (database: InMemoryDatabase) =>
     .filter(([row]) => database.outboundCallScopes.get(row)?.isErased !== true)
     .map(([row, record]) => ({ row, record }));
 
-/** The tenant's call sent with `idempotencyKey`, and its row. */
+/** The tenant's calls sent with `idempotencyKey`, and their rows: a pending one first, then the last. */
 export const inMemorySentWith = (
   database: InMemoryDatabase,
   tenantId: string,
   idempotencyKey: string,
-): { readonly row: string; readonly record: OutboundCallRecord } | undefined =>
-  kept(database).find(
-    ({ record }) => record.tenantId === tenantId && record.idempotencyKey === idempotencyKey,
-  );
+): readonly { readonly row: string; readonly record: OutboundCallRecord }[] => {
+  const sent = kept(database)
+    .filter(
+      ({ record }) => record.tenantId === tenantId && record.idempotencyKey === idempotencyKey,
+    )
+    .reverse();
+  const isPending = ({ record }: { readonly record: OutboundCallRecord }) =>
+    record.status === OutboundCallStatus.Pending;
+  return [...sent.filter(isPending), ...sent.filter((call) => !isPending(call))];
+};
 
 /** The call ended as `settling` says, while it is as its caller read it. */
 export function inMemorySettled(
@@ -34,11 +40,19 @@ export function inMemorySettled(
   settling: OutboundCallSettling,
   endedAt: string,
 ): boolean {
-  const found = inMemorySentWith(database, settling.tenantId, settling.idempotencyKey);
-  const settled = found === undefined ? undefined : settledOf(found.record, settling, endedAt);
-  if (found === undefined || settled === undefined) return false;
+  const [found] = inMemorySentWith(database, settling.tenantId, settling.idempotencyKey).flatMap(
+    ({ row, record }) => {
+      const settled = settledOf(record, settling, endedAt);
+      return settled === undefined ? [] : [{ row, settled }];
+    },
+  );
+  if (found === undefined) return false;
   // an operator who was anonymised never comes back under their id (#1471)
-  const record = database.actors.guard.value(settling.tenantId, ActorShape.OutboundCall, settled);
+  const record = database.actors.guard.value(
+    settling.tenantId,
+    ActorShape.OutboundCall,
+    found.settled,
+  );
   database.outboundCalls.set(found.row, structuredClone(record));
   database.outboundCallExpiries.set(found.row, settling.expiresAt?.getTime() ?? null);
   return true;

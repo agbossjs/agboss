@@ -753,11 +753,10 @@ same on every attempt, replay and holder.
   `app.pendingOutboundCallsOf` and the error show it. The other system is never asked, nothing is
   sent, no lease is taken and an ended execution is not started again.
 
-  | `outcome`        | The intent                                          | The step that made it, when it runs again                                                       |
-  | ---------------- | --------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-  | `"executed"`     | `Completed` with `result`, masked, at most 64 KB    | gets `result` as a replay; with none given, `OutboundCallError.ResultNotStored`                 |
-  | `"not-executed"` | `Failed` with `outbound-call.not-executed`          | `OutboundCallError.NotExecuted`; another step or execution under its business key makes the call |
-
+  | `outcome`        | The intent                                       | The step that made it, when it runs again                                                        |
+  | ---------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+  | `"executed"`     | `Completed` with `result`, masked, at most 64 KB | gets `result` as a replay; with none given, `OutboundCallError.ResultNotStored`                  |
+  | `"not-executed"` | `Failed` with `outbound-call.not-executed`       | `OutboundCallError.NotExecuted`; another step or execution under its business key makes the call |
   - Only a `Pending` call whose attempt can no longer be answered (its `timeout` has passed; until then
     `OutboundCallError.InFlight`), and one winner: a reconciliation, a new attempt or another operator
     that was first leaves `OutboundCallError.NotPending` and changes nothing. No such call of this
@@ -766,7 +765,7 @@ same on every attempt, replay and holder.
     policies). The audit log gets an `OutboundCallSettled` row with the outcome and a tenant's pseudonym of
     the actor, never the reason or the result. An erasure takes the actor and the reason; an anonymisation
     of the actor reaches the call.
-  - **An answer that comes after it is never lost.** The other system says that it was carried out: its
+  - **An answer that comes after it is never lost**, whether an attempt's own or what a reconciliation learned meanwhile. The other system says that it was carried out: its
     answer takes the operator's word's place, their settlement kept beside it. It says that it was not:
     the operator's word stays. Both are told (`AnsweredAfterSettlement`) and logged as
     `outbound-call.answered-after-settlement`, an error when the two contradict each other.
@@ -774,6 +773,7 @@ same on every attempt, replay and holder.
     `@Application({ pendingCallWarningAfter })` (default `hours(24)`, from its last attempt) is a warning
     `outbound-call.unsettled` of each instance that sweeps, again when there are more and once more after the
     same time; `agboss.cluster.outbound_calls.pending` and `….oldest_pending.age` are its [metrics](Metrics).
+
 - **What exactly-once means here:** the framework never sends twice without a definite failure
   (`isDefiniteFailure`) or a `Reconciliation.notExecuted()` — a `permanentLookup`'s, or a `lookupWithin`'s and a `replayWithin`'s inside
   their window;
@@ -798,7 +798,7 @@ same on every attempt, replay and holder.
 A store of another database implements `OutboundCallRepository` (fenced `findByKey` — the record
 with `readAt`, the store's time of the read —, `saveIfAbsent` — `attemptStartedAt` and
 `firstAttemptStartedAt` at the store's time —, `markPending` — the next `attemptStartedAt` at the
-store's time, the first kept; a compare-and-set, `UPDATE … WHERE status = ? AND attempt = ? AND
+store's time, the first kept, and the claim's `timeout` and `ttl` (left out: the ones before); a compare-and-set, `UPDATE … WHERE status = ? AND attempt = ? AND
 attempt_owner = ?` with one row changed —, `markCompleted` and `markFailed` — each a compare-and-set
 on the attempt owner, repeating the state it read in its `WHERE` and requiring one row changed —;
 the two listings — #825: `findAllByTenantIdAndStatus({ tenantId, status, limit, after? })` paged

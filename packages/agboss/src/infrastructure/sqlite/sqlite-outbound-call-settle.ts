@@ -18,19 +18,18 @@ const Counted = z.object({ count: z.number().int() });
 
 const PENDING = `status = 'pending' AND erased = 0 AND ${PENDING_FROM} < ?`;
 
-/** The tenant's call sent with `idempotencyKey`, and its row; none when its data was erased. */
-export function sentWith(
+/** The tenant's rows sent with `idempotencyKey`, a pending one first, then the last; none whose data was erased. */
+export const sentWith = (
   database: DatabaseSync,
   tenantId: string,
   idempotencyKey: string,
-): { readonly seq: number; readonly record: OutboundCallRecord } | undefined {
-  const row = database
+): readonly { readonly seq: number; readonly record: OutboundCallRecord }[] =>
+  database
     .prepare(
-      `SELECT seq, record FROM outbound_calls WHERE tenant_id = ? AND ${SENT_KEY} = ? AND erased = 0 ORDER BY seq LIMIT 1`,
+      `SELECT seq, record FROM outbound_calls WHERE tenant_id = ? AND ${SENT_KEY} = ? AND erased = 0 ORDER BY status = 'pending' DESC, seq DESC`,
     )
-    .get(tenantId, idempotencyKey);
-  return row === undefined ? undefined : { seq: Place.parse(row).seq, record: recordOf(row) };
-}
+    .all(tenantId, idempotencyKey)
+    .map((row) => ({ seq: Place.parse(row).seq, record: recordOf(row) }));
 
 /** The call ended as `settling` says, while it is as its caller read it. */
 export function settledInFile(
@@ -38,12 +37,16 @@ export function settledInFile(
   settling: OutboundCallSettling,
   endedAt: string,
 ): boolean {
-  const found = sentWith(database, settling.tenantId, settling.idempotencyKey);
-  const settled = found === undefined ? undefined : settledOf(found.record, settling, endedAt);
-  if (found === undefined || settled === undefined) return false;
+  const [found] = sentWith(database, settling.tenantId, settling.idempotencyKey).flatMap(
+    ({ seq, record }) => {
+      const settled = settledOf(record, settling, endedAt);
+      return settled === undefined ? [] : [{ seq, settled }];
+    },
+  );
+  if (found === undefined) return false;
   const actors = actorsOf(database);
   // an operator who was anonymised never comes back under their id (#1471)
-  const record = actors.guard.value(settling.tenantId, ActorShape.OutboundCall, settled);
+  const record = actors.guard.value(settling.tenantId, ActorShape.OutboundCall, found.settled);
   const { changes } = database
     .prepare("UPDATE outbound_calls SET status = ?, expires_at = ?, record = ? WHERE seq = ?")
     .run(record.status, settling.expiresAt?.getTime() ?? null, JSON.stringify(record), found.seq);

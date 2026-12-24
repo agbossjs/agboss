@@ -148,7 +148,7 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
   ): Promise<OutboundCallRecord | undefined> {
     const { sentWith } = await this.#settling;
     return this.connection.serve(
-      () => sentWith(this.connection.database, tenantId, idempotencyKey)?.record,
+      () => sentWith(this.connection.database, tenantId, idempotencyKey)[0]?.record,
     );
   }
 

@@ -5,7 +5,7 @@ import {
   type OutboundCallRecord,
 } from "../infrastructure/outbound-call.repository.js";
 import { stateOf } from "./outbound-call-business.js";
-import { fencedEnd } from "./outbound-call-endings.js";
+import { fencedEnd, superseded } from "./outbound-call-endings.js";
 import { endExpiryOf, subjectOf, told, type CallRun } from "./outbound-call-parts.js";
 
 /**
@@ -99,6 +99,34 @@ export async function answerKept<TRequest, TResult>(
     throw error;
   }
   return replacesSettlement(run, ended, stored);
+}
+
+/**
+ * Records what a lookup learned of the pending attempt `ended`, that it was carried out with `stored`: `true` once it
+ * is kept, as the attempt's end or in place of the word an operator gave while the lookup ran. `false` when another
+ * lookup ended it first, or a newer attempt has the call: that one is told and logged, for both may have been carried out.
+ */
+export async function lookupKept<TRequest, TResult>(
+  run: CallRun<TRequest, TResult>,
+  ended: EndedAttempt,
+  stored: string,
+): Promise<boolean> {
+  const { attempt, owner } = ended;
+  const { repository } = run.parts;
+  try {
+    if (await repository.markCompleted(run.key, owner, stored, endExpiryOf(run))) {
+      told(run, OutboundCallEventOutcome.Reconciled, [OutboundCallStatus.Completed, attempt]);
+      return true;
+    }
+  } catch (error) {
+    if (error instanceof ExecutionError.Fenced)
+      await replacesSettlement(run, ended, stored).catch(() => false);
+    throw error;
+  }
+  if (await replacesSettlement(run, ended, stored)) return true;
+  const now = await repository.findByKey(run.key);
+  if (now !== undefined && now.attempt > attempt) await superseded(run, attempt);
+  return false;
 }
 
 /** Whether an operator had settled the attempt that now failed for certain: told and logged, their word kept. */
