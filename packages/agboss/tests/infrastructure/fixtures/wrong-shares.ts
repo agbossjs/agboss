@@ -230,6 +230,15 @@ function givingBack(
         super(clock, application, rows);
       }
 
+      override requeueIfClaimed(
+        tenantId: string,
+        id: string,
+        ...claim: readonly [claimedAt: Date, queuedAt: Date]
+      ): Promise<boolean> {
+        const at = { queue: "child", rowKey: treeKeyOf(tenantId, id) } as const;
+        return around(this.rows, at, () => super.requeueIfClaimed(tenantId, id, ...claim));
+      }
+
       override saveIfAbsent(child: QueuedChildExecution): Promise<boolean> {
         const at = {
           queue: "child",
