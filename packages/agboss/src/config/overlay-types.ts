@@ -1,4 +1,5 @@
 import type { ApplicationOptions } from "../application/application.js";
+import type { ApplicationQueueFairnessOptions } from "../application/queue-fairness.js";
 import type { EnvOverrides } from "../environments/define-env.js";
 import type { EnvContract } from "../environments/env-ref.js";
 import type { Class } from "../components/injection.js";
@@ -111,6 +112,9 @@ export interface MeshOverlay {
   readonly maxClockSkew?: Milliseconds;
 }
 
+/** What a profile changes of the application's `queueFairness` (#1616): field by field over `@Application({ queueFairness })`. */
+export type QueueFairnessOverlay = ApplicationQueueFairnessOptions;
+
 /** What a profile changes of one workflow (`workflows: { "credit-workflow": { … } }`). */
 export interface WorkflowOverlay {
   /** The config version the workflow's runs carry under this profile. */
@@ -191,6 +195,11 @@ export interface ConfigSpec {
    * record never clobbers an earlier profile's class, nor the other way round. A `.config.yaml` holds only the record.
    */
   readonly mesh?: Class | Readonly<Record<string, MeshOverlay>>;
+  /**
+   * How the cluster's workers share the durable queues between tenants (#1616), field by field over
+   * `@Application({ queueFairness })`: `balancing`, `maxConcurrentPerTenant`, `maxConcurrentPerTenantOnInstance`. A later profile wins per field.
+   */
+  readonly queueFairness?: QueueFairnessOverlay;
   /** How long the pauses of each `@ToolApproval` wait (`timeout`, `remindBefore`), by its `name`: the channel, the deadline and the listeners all see it. */
   readonly toolApprovals?: Readonly<Record<string, PauseTargetOverlay>>;
   /** The same for each `@ExternalTask`, by its `name`. */

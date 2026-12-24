@@ -61,16 +61,12 @@ class AskOutputDto {
   status!: string;
 }
 
-describe("which codes certainly did nothing: an allowlist", () => {
-  it("the codes before the agent acts are definite; a server's own or an unknown one is not", () => {
-    for (const code of [-32700, -32600, -32601, -32602, -32001, -32004, -32005, -32008, -32009]) {
-      expect(isDefiniteSendFailure(protocol({ rpcCode: code }))).toBe(true);
-    }
-    for (const code of [-32603, -32000, -32099, -32002, -32003, -32006, -32007, -1, 42]) {
+describe("which sends certainly did nothing", () => {
+  it("#1619: a code or a status alone is no proof (the answer is judged at the wire, mesh/remote-answer)", () => {
+    for (const code of [-32700, -32602, -32001, -32004, -32008, -32009, -32603, -32000, 42])
       expect(isDefiniteSendFailure(protocol({ rpcCode: code }))).toBe(false);
-    }
-    expect(isDefiniteSendFailure(protocol({ httpStatus: 429 }))).toBe(false);
-    expect(isDefiniteSendFailure(protocol({ httpStatus: 400 }))).toBe(true);
+    for (const status of [400, 401, 403, 429])
+      expect(isDefiniteSendFailure(protocol({ httpStatus: status }))).toBe(false);
   });
 
   it("a request never sent is definite: nothing reached the agent", () => {

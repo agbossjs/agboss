@@ -33,6 +33,25 @@ an untrusted PR could otherwise delete the Step 1 trust check. **Never switch to
 | `release` | Protected release tags (`v*`) | Protected Environment with `attester` key + `AGBOSS_HOLDOUT_STORE` + `AGBOSS_HOLDOUT_CHECKPOINT` | Runs `supply-chain` + unpinned alias checks first (so a compromised package never burns a monthly holdout query), then `eval` with `holdout: true` and `replayCache: false` against the pinned immutable `holdoutReference` ([Eval Suites](Eval-Suites#the-hidden-set-the-holdout-in-custody-1468)), then `build` + `[prod]` attestation. |
 | `schedule` | Cron on protected ref | Protected Environment with `AGBOSS_HOLDOUT_STORE` + `AGBOSS_HOLDOUT_CHECKPOINT` | Runs with `judgeGateTtl: 0` and `replayCache: false` to detect live model/provider drift (`driftMinSamples`) and holdout gap (`[eval.holdout-gap]`). |
 
+## The job summary
+
+Both steps of the pull-request gate append a Markdown verdict to `$GITHUB_STEP_SUMMARY` on their own, where a reviewer looks
+first (`--no-summary` turns it off; `--summary <file>` writes a file instead, for another CI system).
+
+- **Step 1** (`--pr ./pr`, *Trusted Base Verification*) is folded into a `<details>` block when it passes — the stages it left
+  to step 2 are named in its line — and open when it fails, with every trust and ledger finding by code and item and the
+  command that settles it (`eval review --list`, `eval approve --key <your-key> --item …`, `agboss explain <code>`).
+- **Step 2** (*Candidate Stages*) shows the stage table, the failed cases per suite, how many each `FailureAttribution`
+  holds (`judge-unreliable`, `eval.simulator-invalid`, `suspected-provider-drift`, `inconclusive`, `RegressionDetected`
+  with its `intentDriftSuspected` count, `against-rewritten-expectation`, `unsigned-rewrite`) and, for each failed case, the
+  exact next command (`agboss eval calibrate`, `eval triage`, `eval run --mode stability`, `eval approve`). At most 100
+  cases are listed; the rest are counted.
+
+The summary is built from names, codes and counts only: never a case's input or expectation, a judge's reason, an error's
+message, an evidence text or a hidden case. It is written once the gate has settled, from the trusted workspace, so the pull
+request's code cannot choose where it goes, and the job keeps `permissions: contents: read`: nothing is posted to the pull
+request from a job that runs its code (a comment would need `pull-requests: write` there).
+
 ## Packaging and deploying an attested build
 
 Never rebuild TypeScript inside the container image — doing so changes file hashes and invalidates

@@ -49,7 +49,10 @@ export declare namespace PauseError {
   export type NotPaused = ErrorVariant<PauseErrorKind.NotPaused, "pause.not-paused">;
   /** No such pause. */
   export type UnknownPause = ErrorVariant<PauseErrorKind.UnknownPause, "pause.unknown-pause">;
-  /** The pause was closed before the answer came. */
+  /**
+   * The pause was closed before the answer came. It is told before anybody is asked who they are, to a stranger too: never add who
+   * answered the pause, or what.
+   */
   export type Closed = ErrorVariant<PauseErrorKind.Closed, "pause.closed"> & {
     /** The pause the caller answered: the id they passed. Never in `details`: a pause id is a credential. */
     readonly pauseId: string;
@@ -86,6 +89,8 @@ export declare namespace PauseError {
   > & {
     /** Why the reply was not read: the interpreter's own reason, or its error's message. */
     readonly reason?: string | undefined;
+    /** What a reply must look like, to tell the person: names of the code, never a value. Absent when nobody knows. */
+    readonly expected?: string | undefined;
   };
   /** The channel has no reply interpreter. */
   export type ChannelInterpreterMissing = ErrorVariant<

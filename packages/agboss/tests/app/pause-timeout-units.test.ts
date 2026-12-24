@@ -20,6 +20,9 @@ const PAUSE: PauseRecord = { ...pauseOf("p-1"), isSent: true, expiresAt: at(3_60
 const KEY = pauseKeyOf(PAUSE.tenantId, PAUSE.pauseId);
 const CALL = { actor: { id: "ops-1" } };
 
+/** The pause's channel: it verifies nothing. */
+const CHANNELS = new Map([[PAUSE.channel, { name: PAUSE.channel, sender: {} }]]);
+
 function appOf(
   options: {
     pause?: PauseRecord;
@@ -33,7 +36,7 @@ function appOf(
   );
   const delivered = vi.fn();
   const timeoutChanged = vi.fn();
-  const target = "target" in options ? options.target : { name: PAUSE.target, channels: new Map() };
+  const target = "target" in options ? options.target : { name: PAUSE.target, channels: CHANNELS };
   const stored = options.pause ?? PAUSE;
   const parts = {
     pauses: {
@@ -46,6 +49,7 @@ function appOf(
     deps: {
       config: { name: PAUSE.workflow },
       graph: { nodes: new Map() },
+      log: { warn: () => undefined },
       targetOf: () => {
         if (target instanceof Error) throw target;
         return target;
@@ -104,7 +108,7 @@ describe("#1307: a timeout change", () => {
   it("that shortens the deadline of a target that guards answers but declares no permitTimeoutChange is refused, a longer one is not", async () => {
     const guarded = {
       name: PAUSE.target,
-      channels: new Map(),
+      channels: CHANNELS,
       permitAnswer: () => Promise.resolve(true),
     };
     const { set } = appOf({ target: guarded });
@@ -128,8 +132,8 @@ describe("#1307: a timeout change", () => {
     const error = await refusal(set({ pauseId: "p-1", timeout: seconds(60) }, CALL));
 
     expect(error).toBeInstanceOf(PauseError.PermissionDenied);
-    expect(error.message).toBe(
-      `pause ${KEY}: its target cannot be resolved, the timeout change is refused`,
+    expect(error.message).toMatch(
+      new RegExp(`^pause ${KEY}: its target .* is not in this build .* the pause stays open`),
     );
   });
 

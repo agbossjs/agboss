@@ -5,6 +5,7 @@ import { ExecutionContextUnavailableError } from "../flow/context/errors.js";
 import { currentFrame, type Frame } from "../flow/context/frame.js";
 import { SpendOutsideStepError } from "../components/spend-recorder.js";
 import type { RagSearchResultsDto } from "./dto.js";
+import { searchFieldOf } from "./search-identity.js";
 import { retrievalRecordsOf } from "./retrieval-spend.js";
 import type { RagSearchReport } from "../flow/runtime/rag-calls.js";
 import type {
@@ -138,6 +139,7 @@ export abstract class RagSource<TFilter = never> {
       query,
       results: retrieval.results,
       ...runtime.retrieval,
+      ...searchFieldOf(retrieval),
     });
     return { results: retrieval.results };
   }

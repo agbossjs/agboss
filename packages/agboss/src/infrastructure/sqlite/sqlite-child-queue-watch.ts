@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ms, type Milliseconds } from "../../units/index.js";
-import { systemClock } from "../clock.js";
+import { systemClock, type Clock } from "../clock.js";
 import type { ChildExecutionQueueWatch } from "../child-queue-results.js";
 import { ExecutionRecordStatus } from "../execution-record.repository.js";
 import type { SqliteConnection } from "./sqlite-connection.js";
@@ -17,18 +17,11 @@ export const QUEUE_WATCH_EVERY: Milliseconds = ms(100);
 /** The one row `PRAGMA data_version` answers. */
 const Version = z.object({ data_version: z.number() });
 
-/** How the watch waits between two looks: `Clock.sleep`'s shape, resolving at once when `signal` aborts. */
-export type WatchSleep = (delay: Milliseconds, signal: AbortSignal) => Promise<void>;
+/** What the watch waits on between two looks: `sleep` resolves at once when its signal aborts. */
+export type WatchClock = Pick<Clock, "sleep">;
 
 /** The watch of a database that has one connection: nobody to wake it, nothing to poll, closed at once. */
 const NO_WATCH: ChildExecutionQueueWatch = { close: () => Promise.resolve() };
-
-/**
- * The wait between two looks by default: the host's own clock, as the lock wait's (`whileBusy`) —
- * another process commits in real time, so a framework clock a test drives by hand has no say in when
- * it is noticed.
- */
-const hostSleep: WatchSleep = (delay, signal) => systemClock.sleep(delay, signal);
 
 /**
  * The wake-up of a SQLite file's child queue (#1555, `ChildExecutionQueueRepository.watchQueued`):
@@ -57,13 +50,15 @@ export class SqliteQueueWatch implements ChildExecutionQueueWatch {
 
   /**
    * Opens the watch: reads the file's version now — so it is made inside a served group, a gated
-   * method of the store — and looks at it every `every` after.
+   * method of the store — and looks at it every `every` after. `clock` is the host's own by default, as
+   * the lock wait's (`whileBusy`): another process commits in real time, so a framework clock a test
+   * drives by hand has no say in when it is noticed.
    */
   constructor(
     private readonly connection: SqliteConnection,
     private readonly onQueued: () => void,
     private readonly every: Milliseconds = QUEUE_WATCH_EVERY,
-    private readonly sleep: WatchSleep = hostSleep,
+    private readonly clock: WatchClock = systemClock,
     private readonly table:
       "child_execution_queue" | "root_execution_queue" = "child_execution_queue",
   ) {
@@ -79,7 +74,7 @@ export class SqliteQueueWatch implements ChildExecutionQueueWatch {
 
   async #run(): Promise<void> {
     while (!this.#isClosed() && this.connection.database.isOpen) {
-      await this.sleep(this.every, this.#closed.signal);
+      await this.clock.sleep(this.every, this.#closed.signal);
       if (this.#isClosed()) return;
       try {
         if (await this.connection.serve(() => this.#moved())) this.onQueued();
@@ -126,4 +121,4 @@ export const openedWatch = (
 ): ChildExecutionQueueWatch =>
   connection.path === ":memory:"
     ? NO_WATCH
-    : new SqliteQueueWatch(connection, onQueued, QUEUE_WATCH_EVERY, hostSleep, table);
+    : new SqliteQueueWatch(connection, onQueued, QUEUE_WATCH_EVERY, systemClock, table);

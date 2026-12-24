@@ -10,7 +10,7 @@ import { SqliteChildExecutionQueueRepository } from "../../../src/infrastructure
 import {
   QUEUE_WATCH_EVERY,
   SqliteQueueWatch,
-  type WatchSleep,
+  type WatchClock,
 } from "../../../src/infrastructure/sqlite/sqlite-child-queue-watch.js";
 import type { SqliteConnection } from "../../../src/infrastructure/sqlite/sqlite-connection.js";
 import { queuedChild } from "../../../src/testing/contracts/queued-child.js";
@@ -27,11 +27,11 @@ afterEach(async () => {
 function hand() {
   let release: (() => void) | undefined;
   const delays: number[] = [];
-  const sleep: WatchSleep = (delay, signal) =>
+  const sleep: WatchClock["sleep"] = (delay, signal) =>
     new Promise<void>((resolve) => {
       delays.push(delay);
       release = resolve;
-      signal.addEventListener("abort", () => {
+      signal?.addEventListener("abort", () => {
         resolve();
       });
     });
@@ -70,7 +70,7 @@ function twoOn(every?: ReturnType<typeof ms>) {
   const waits = hand();
   const onQueued = vi.fn();
   const watchNow = (connection: SqliteConnection = mine): SqliteQueueWatch => {
-    const watch = new SqliteQueueWatch(connection, onQueued, every, waits.sleep);
+    const watch = new SqliteQueueWatch(connection, onQueued, every, waits);
     watches.push(watch);
     return watch;
   };

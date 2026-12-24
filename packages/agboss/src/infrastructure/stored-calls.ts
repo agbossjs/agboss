@@ -30,6 +30,7 @@ export const StoredA2ACall: z.ZodType<A2ACallRecord> = z.object({
   operation: z.enum(A2ACallOperation),
   taskId: text.optional(),
   key: text.optional(),
+  contextId: text.optional(),
   input: z.unknown(),
   output: z.unknown().optional(),
   status: z.enum(A2ACallStatus),

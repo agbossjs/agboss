@@ -4,10 +4,9 @@ import type { ChannelPollOutcome } from "../channels/channel-outcome.js";
 import type { PauseActor } from "../channels/pause-contexts.js";
 import type { Class } from "../components/injection.js";
 import { nameOf } from "../components/name-of.js";
-import type { EvalPauseOptions } from "../eval/suite/pauses.js";
 import type { PauseOutputOf } from "../flow/generated-types.js";
 import { Timeout, type Milliseconds, type WorkingDuration } from "../units/index.js";
-import { CardActs } from "./channel-simulator-acts.js";
+import { CardActs, type SimulatedAnswerOptions } from "./channel-simulator-acts.js";
 import { CardBook } from "./channel-simulator-book.js";
 import { recordOf } from "./channel-simulator-caller.js";
 import {
@@ -127,18 +126,18 @@ export class ChannelSimulator {
   decide<const TTarget extends Class>(
     target: TTarget,
     decision: PauseOutputOf<InstanceType<TTarget>>,
-    options?: EvalPauseOptions,
+    options?: SimulatedAnswerOptions,
   ): Promise<ExecutionOutput>;
   /** The same for a card the simulator gave: its decision is typed by the card's own target. */
   decide<TTarget>(
     card: SimulatedCard<TTarget>,
     decision: PauseOutputOf<TTarget>,
-    options?: EvalPauseOptions,
+    options?: SimulatedAnswerOptions,
   ): Promise<ExecutionOutput>;
   async decide(
     target: CardRef<Class>,
     decision: unknown,
-    options: EvalPauseOptions = {},
+    options: SimulatedAnswerOptions = {},
   ): Promise<ExecutionOutput> {
     return await this.#acts.resume(this.#acts.clickable(target), { decision }, options);
   }
@@ -147,7 +146,7 @@ export class ChannelSimulator {
   async reply<const TTarget extends Class>(
     target: CardRef<TTarget>,
     text: string,
-    options: EvalPauseOptions = {},
+    options: SimulatedAnswerOptions = {},
   ): Promise<ExecutionOutput> {
     return await this.#acts.resume(this.#acts.clickable(target), { reply: text }, options);
   }

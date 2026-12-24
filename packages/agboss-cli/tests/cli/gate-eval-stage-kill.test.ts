@@ -11,11 +11,10 @@ import type { CommandContext } from "../../src/cli/context.js";
 import { CliError } from "../../src/cli/errors.js";
 import type { HoldoutStage } from "../../src/cli/gate-eval-holdout.js";
 import { evalPlanOf } from "../../src/cli/gate-eval-plan.js";
+import { evalRunValuesOf, runContextOf } from "../../src/cli/gate-eval-run.js";
 import {
-  evalRunValuesOf,
   evalStage,
   reportsOf,
-  runContextOf,
   skippedOf,
   withEval,
   type EvalStage,

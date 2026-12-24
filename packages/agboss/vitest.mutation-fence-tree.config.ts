@@ -19,6 +19,9 @@ export default defineConfig({
       // #1065: the drain's passes and the expiry look
       "tests/app/drain-passes-units.test.ts",
       "tests/application/pause-expiry-look.test.ts",
+      // #1341c: a child and a branch met by a pause
+      "tests/flow/runtime/child-parked-units.test.ts",
+      "tests/app/unpause-tree.test.ts",
     ],
   },
 });
