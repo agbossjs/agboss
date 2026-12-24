@@ -1,3 +1,4 @@
+import { StoreError } from "../core/error-families/store-errors.js";
 import { CheckpointUnsealError, UnsealReason } from "../core/unseal-error.js";
 import { HeldStepError } from "../flow/runtime/hold-errors.js";
 import { HoldReason } from "../infrastructure/execution-hold.js";
@@ -14,6 +15,19 @@ export const damagedCall = (cause: Error): CheckpointUnsealError =>
     subject: "an outbound call",
     cause,
   });
+
+/**
+ * Whether what holds the tree is an outbound call stored unsealed although there is a PII secret (0.1.3 stored every
+ * call so): no secret helps, and a lift meets it again. A checkpoint value's error names no record as its cause.
+ */
+export function isUnsealedCall(error: unknown): boolean {
+  const found = unsealErrorOf(error);
+  return found?.reason === UnsealReason.Plain && found.cause instanceof StoreError.UnreadableRecord;
+}
+
+/** What an operator is told of a tree such a call holds: ids are the caller's, no value is in it. */
+export const UNSEALED_CALL_ADVICE =
+  "it needs an outbound call that was stored unsealed, by 0.1.3 or before the application had a PII secret: no PII secret helps, and a lifted hold comes back; look up in the other system what the call did, then stop the execution (app.stop)";
 
 /** An error that is a hold, and why the tree is held by it. */
 interface HoldFound {

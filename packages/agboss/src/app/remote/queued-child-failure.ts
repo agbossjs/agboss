@@ -56,7 +56,7 @@ export async function heldChildTree(
   await keptEntries(deps, state, lease);
   // a cancel ends the child: the tree's own undo meets the hold, and raises it
   if (signal.aborted) return false;
-  await raisedHold({ deps, leases: parts.leases }, state, reason);
+  await raisedHold({ deps, leases: parts.leases }, state, reason, error);
   return true;
 }
 

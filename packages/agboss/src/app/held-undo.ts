@@ -3,7 +3,7 @@ import type { FrameLease } from "../flow/context/frame.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
 import { heldNow, heldOutputOf } from "./framework-hold.js";
-import { holdReasonOf } from "./hold-reason.js";
+import { holdReasonOf, isUnsealedCall, UNSEALED_CALL_ADVICE } from "./hold-reason.js";
 import { interruptCauseOf, isStop } from "./interrupt-requests.js";
 import { treeOf } from "./tree-ends.js";
 import type { TreeMoveParts, TreeState } from "./tree-move-types.js";
@@ -34,9 +34,12 @@ export async function undoHeld(
   const { keptEntries } = await lazyLoad(import("./compensation/kept-entries.js"));
   await keptEntries(parts.deps, state, lease);
   await parts.trees.saveIfAbsentInTree(treeOf(state), UNDO_HELD_KEY, { reason });
-  await heldNow(parts, state, lease, reason);
+  await heldNow(parts, state, lease, reason, error);
+  const advice = isUnsealedCall(error)
+    ? `${UNSEALED_CALL_ADVICE}, which undoes nothing more`
+    : "its undo needs a stored outbound call that cannot be read — restore the PII secret or the row and lift the hold, or stop it (app.stop), which undoes nothing more";
   throw new ExecutionError.HoldUndoBlocked({
-    message: `execution ${state.runId} is held: its undo needs a stored outbound call that cannot be read — restore the PII secret or the row and lift the hold, or stop it (app.stop), which undoes nothing more`,
+    message: `execution ${state.runId} is held: ${advice}`,
     cause: error,
   });
 }

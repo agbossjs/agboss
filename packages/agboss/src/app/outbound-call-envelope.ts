@@ -27,7 +27,8 @@ export const plainOf = (text: string): string =>
     : JSON.stringify({ [MARK]: PLAIN, plain: text });
 
 /** What a listed row that no key opens shows in place of each of its texts. */
-const UNREADABLE = "<unreadable: the application's PII secret does not open it, or it is damaged>";
+const UNREADABLE =
+  "<unreadable: the application's PII secret does not open it, it was stored unsealed, or it is damaged>";
 
 /** A listed row that no key opens: marked, none of its sealed text shown. */
 export const unreadableCallOf = (record: OutboundCallRecord): OutboundCallRecord => ({

@@ -7,7 +7,7 @@ import { compensationRecordsOf } from "../flow/compensation.js";
 import { traceUrlFieldOf } from "../tracing/trace-url.js";
 import type { AppDeps } from "./app-deps.js";
 import type { HeldExecutionLease } from "./execution-leases.js";
-import { holdReasonOf } from "./hold-reason.js";
+import { holdReasonOf, isUnsealedCall, UNSEALED_CALL_ADVICE } from "./hold-reason.js";
 import { parkedRecord } from "./parked-output.js";
 import { executionEventAt } from "./run-events.js";
 import { checkpointOf } from "./cancelled-output.js";
@@ -36,12 +36,13 @@ const holdTransitionOf = (state: TreeState, reason: HoldReason): NewStatusTransi
 /**
  * Raises the hold on `state`'s tree — durable, fencing the root lease's token, its history row in the
  * same step — and logs it once, when this call raised it (the hold's `heldAt` is the store's: a repeat
- * returns the hold as it stands).
+ * returns the hold as it stands). `error`, what called for the hold, decides the advice in the log.
  */
 export async function raisedHold(
   parts: Pick<TreeMoveParts, "deps" | "leases">,
   state: TreeState,
   reason: HoldReason,
+  error?: unknown,
 ): Promise<FrameworkHold> {
   const { deps } = parts;
   const hold = await parts.leases.raiseFrameworkHold(
@@ -49,9 +50,10 @@ export async function raisedHold(
     { reason, heldByBuildId: deps.build?.buildId ?? executionVersions(deps).configHash },
     holdTransitionOf(state, reason),
   );
+  const advice = isUnsealedCall(error) ? UNSEALED_CALL_ADVICE : "fix the cause, then lift the hold";
   deps.log.warn(
     "execution.held",
-    `execution ${state.runId} is held by the framework (${hold.reason}): no step ran and nothing was undone — fix the cause, then lift the hold`,
+    `execution ${state.runId} is held by the framework (${hold.reason}): no step ran and nothing was undone — ${advice}`,
     { executionId: state.runId, tenantId: state.tenantId },
   );
   return hold;
@@ -99,8 +101,9 @@ export async function heldNow(
   state: TreeState,
   lease: Pick<HeldExecutionLease, "token">,
   reason: HoldReason,
+  error: unknown,
 ): Promise<PausedExecutionOutput> {
-  const hold = await raisedHold(parts, state, reason);
+  const hold = await raisedHold(parts, state, reason, error);
   const output = await heldOutputOf(parts.deps, state, hold);
   await parts.deps.observer.onExecutionPause({
     ...executionEventAt(state, parts.deps),
@@ -128,7 +131,7 @@ export async function heldAtPlan(
   const reason = holdReasonOf(error);
   if (reason === undefined) return undefined;
   try {
-    return await heldNow(parts, state, lease, reason);
+    return await heldNow(parts, state, lease, reason, error);
   } finally {
     await lease.release();
   }
