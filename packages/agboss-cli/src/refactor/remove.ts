@@ -1,6 +1,11 @@
 import ts from "typescript";
 import type { SourceProject } from "../analysis/source-project.js";
-import { flagOption, textOption, type CommandHandler } from "../cli/context.js";
+import {
+  flagOption,
+  textOption,
+  type CommandHandler,
+  type CommandOutcome,
+} from "../cli/context.js";
 import { singleTarget, type ComponentTarget } from "../targets/component-targets.js";
 import { targetsInWorkflow } from "../targets/workflow-scope.js";
 import { argumentsOf, dryRunOf } from "./confirm.js";
@@ -9,7 +14,8 @@ import { moveCandidates } from "./moves.js";
 import { stemOf, suffixOf } from "./names.js";
 import { isSource, refactorProjectOf, type RefactorProject } from "./project-files.js";
 import { signedIntentIdsOf, staleApprovalsOf } from "./rename-data.js";
-import { findTargetReferences, type SymbolReference } from "./symbol-refs.js";
+import { CliError } from "../cli/errors.js";
+import { findAliasedImports, findTargetReferences, type SymbolReference } from "./symbol-refs.js";
 import { applyWorkspace } from "./transaction.js";
 import { unwireEdits, withoutUnusedImport } from "./unwire.js";
 import { verifyVirtualProject } from "./verify-virtual.js";
@@ -23,7 +29,7 @@ import { VirtualWorkspace } from "./virtual-workspace.js";
 
 const REVIEW = "agboss eval review --list --json";
 
-/** Resolved component files that `path` imports/references by symbol (never bare className). */
+/** Resolved component files that `path` references by symbol (never bare className). */
 function referencedComponentFiles(
   project: SourceProject,
   path: string,
@@ -31,26 +37,22 @@ function referencedComponentFiles(
 ): boolean {
   const source = project.sourceFile(path);
   if (source === undefined) return false;
-  const { checker } = project;
   let shared = false;
   const scan = (node: ts.Node): void => {
-    if (shared) return;
-    if (ts.isImportDeclaration(node) || ts.isImportSpecifier(node)) return;
-    if (ts.isIdentifier(node)) {
-      const symbol = checker.getSymbolAtLocation(node);
-      if (symbol !== undefined) {
-        const resolved =
-          symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
-        if (
-          (resolved.declarations ?? []).some((decl) => {
-            const declPath = project.pathOf(decl.getSourceFile());
-            return declPath !== undefined && otherFiles.has(declPath);
-          })
-        ) {
-          shared = true;
-          return;
-        }
-      }
+    if (shared || ts.isImportDeclaration(node) || ts.isImportSpecifier(node)) return;
+    const symbol = ts.isIdentifier(node) ? project.checker.getSymbolAtLocation(node) : undefined;
+    const resolved =
+      symbol !== undefined && symbol.flags & ts.SymbolFlags.Alias
+        ? project.checker.getAliasedSymbol(symbol)
+        : symbol;
+    if (
+      resolved?.declarations?.some((decl) => {
+        const declPath = project.pathOf(decl.getSourceFile());
+        return declPath !== undefined && otherFiles.has(declPath);
+      })
+    ) {
+      shared = true;
+      return;
     }
     ts.forEachChild(node, scan);
   };
@@ -121,11 +123,8 @@ function hasExactStringLiteral(path: string, text: string, name: string): boolea
   let found = false;
   const scan = (node: ts.Node): void => {
     if (found) return;
-    if (ts.isStringLiteralLike(node) && node.text === name) {
-      found = true;
-      return;
-    }
-    ts.forEachChild(node, scan);
+    if (ts.isStringLiteralLike(node) && node.text === name) found = true;
+    else ts.forEachChild(node, scan);
   };
   ts.forEachChild(source, scan);
   return found;
@@ -138,11 +137,60 @@ function suitesReferencing(
   target: ComponentTarget,
   refFiles: ReadonlySet<string>,
 ): readonly string[] {
-  return found.files.filter((file) => {
-    if (!/\.eval-suite\.[cm]?tsx?$/u.test(file)) return false;
-    if (refFiles.has(file)) return true;
-    return hasExactStringLiteral(file, workspace.read(file) ?? "", target.name);
-  });
+  return found.files.filter(
+    (file) =>
+      /\.eval-suite\.[cm]?tsx?$/u.test(file) &&
+      (refFiles.has(file) || hasExactStringLiteral(file, workspace.read(file) ?? "", target.name)),
+  );
+}
+
+/** With `--workflow`, refuse if any non-test file outside that workflow also uses `target`. */
+function refuseSharedOutsideWorkflow(
+  target: ComponentTarget,
+  only: string | undefined,
+  scoped: readonly ComponentTarget[],
+  refFiles: ReadonlySet<string>,
+): void {
+  if (only === undefined) return;
+  const workflowFiles = new Set(scoped.map((one) => one.file));
+  const outside = [...refFiles]
+    .filter((f) => f !== target.file && !workflowFiles.has(f) && !/\.test\.[cm]?tsx?$/u.test(f))
+    .sort();
+  if (outside.length === 0) return;
+  throw new CliError(
+    "language",
+    "refactor.breaks-graph",
+    `${target.name} is also used outside workflow ${only}: ${outside.join(", ")}; nothing was written`,
+    { details: { files: outside } },
+  );
+}
+
+/** Formats the command outcome and warnings for `agboss remove`. */
+function removeOutcomeOf(
+  dryRun: boolean,
+  changes: ReturnType<VirtualWorkspace["changes"]>,
+  stale: readonly string[],
+  checkByHand: readonly string[],
+): CommandOutcome {
+  const warnings = [
+    ...(stale.length === 0
+      ? []
+      : [`${String(stale.length)} signed approvals name what changed: ${REVIEW}`]),
+    ...(checkByHand.length === 0
+      ? []
+      : [`check by hand (aliased or default imports): ${checkByHand.join(", ")}`]),
+  ];
+  return {
+    result: {
+      dryRun,
+      ...changes,
+      staleApprovals: stale,
+      ...(checkByHand.length === 0 ? {} : { checkByHand }),
+      ...(stale.length === 0 ? {} : { nextCommand: REVIEW }),
+    },
+    warnings,
+    modified: changes.modified,
+  };
 }
 
 export const handle: CommandHandler = async (context) => {
@@ -158,6 +206,8 @@ export const handle: CommandHandler = async (context) => {
   const workspace = new VirtualWorkspace(found.root);
   const refs = findTargetReferences(found.project, workspace, target);
   const refFiles = new Set(refs.map((ref) => ref.file));
+  refuseSharedOutsideWorkflow(target, only, scoped, refFiles);
+  const checkByHand = findAliasedImports(found.project, target);
   // Capture matching eval suites before unwire edits their decorator arrays.
   const suites = suitesReferencing(found, workspace, target, refFiles);
   const own = flagOption(context.values, "keep-files")
@@ -167,22 +217,11 @@ export const handle: CommandHandler = async (context) => {
   for (const path of own) workspace.delete(path);
   const changes = workspace.changes();
   await verifyVirtualProject(workspace, context.io);
-  if (!dryRun) applyWorkspace(workspace);
+  // Validate ledger and intent changes before applying any disk writes.
   const stale = staleApprovalsOf(workspace, suites, signedIntentIdsOf(workspace, target.name));
+  if (!dryRun) applyWorkspace(workspace);
   context.say(
     `${dryRun ? "would remove" : "removed"} ${target.name}: ${String(changes.modified.length)} modified, ${String(changes.deleted.length)} deleted`,
   );
-  return {
-    result: {
-      dryRun,
-      ...changes,
-      staleApprovals: stale,
-      ...(stale.length === 0 ? {} : { nextCommand: REVIEW }),
-    },
-    warnings:
-      stale.length === 0
-        ? []
-        : [`${String(stale.length)} signed approvals name what changed: ${REVIEW}`],
-    modified: changes.modified,
-  };
+  return removeOutcomeOf(dryRun, changes, stale, checkByHand);
 };

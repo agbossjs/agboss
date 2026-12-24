@@ -139,7 +139,7 @@ describe("#1625 review fixes", () => {
 
     const clean = freshRoot("cassette-rfc8785");
     writeFiles(clean, {
-      "order.cassette.json": JSON.stringify({
+      "content-only.cassette.json": JSON.stringify({
         version: 2,
         interactions: [
           {
@@ -149,6 +149,11 @@ describe("#1625 review fixes", () => {
             request: "r",
             reply: { "2": 2, "10": 10, a: 1, content: '{"name":"old-tool"}' },
           },
+        ],
+      }),
+      "real-call.cassette.json": JSON.stringify({
+        version: 2,
+        interactions: [
           {
             key: "agent:b",
             kind: "chat",
@@ -160,13 +165,13 @@ describe("#1625 review fixes", () => {
       }),
     });
     const ws = new VirtualWorkspace(clean);
+    // old-tool only appears inside reply.content JSON text in content-only.cassette.json (NOT tool_calls[].name)
     const out = renameInCassettes(ws, "old-tool", "new-tool");
-    expect(out.stale).toEqual(["order.cassette.json"]);
+    expect(out.stale).toEqual(["real-call.cassette.json"]);
 
     const ws2 = new VirtualWorkspace(clean);
-    const onlyContent = renameInCassettes(ws2, "old-agent", "new-agent");
-    expect(onlyContent.stale).toEqual([]);
-    const written = ws2.read("order.cassette.json") ?? "";
+    renameInCassettes(ws2, "old-agent", "new-agent");
+    const written = ws2.read("content-only.cassette.json") ?? "";
     // RFC 8785 UTF-16 code-unit order: "10" comes before "2" before "a" (not JS integer order)
     expect(written.indexOf('"10": 10')).toBeLessThan(written.indexOf('"2": 2'));
     expect(written.indexOf('"2": 2')).toBeLessThan(written.indexOf('"a": 1'));
@@ -324,14 +329,17 @@ describe("#1625 review fixes", () => {
     expect(envelope.result.staleApprovals).toEqual(["suite-policy:direct-suite"]);
   }, 180_000);
 
-  it("P2-6: rename refuses a symlink inside eval-suites/intent-changes before writing anything", async () => {
+  it("P2-6: rename refuses an in-repo symlink inside eval-suites/intent-changes before writing anything", async () => {
     const desk = await makeDesk("rename-symlink");
-    const outside = freshRoot("rename-outside");
-    writeFiles(outside, {
-      "evil.intent.yaml": INTENT("desk-workflow", "evil", "billing-agent"),
+    // In-repo target passes VirtualWorkspace.inside; only safeWalk catches the symlink itself
+    writeFiles(desk, {
+      "eval-suites/other/evil.intent.yaml": INTENT("desk-workflow", "evil", "billing-agent"),
     });
     mkdirSync(join(desk, "eval-suites/intent-changes"), { recursive: true });
-    symlinkSync(outside, join(desk, "eval-suites/intent-changes/desk-workflow-link"));
+    symlinkSync(
+      join(desk, "eval-suites/other"),
+      join(desk, "eval-suites/intent-changes/desk-workflow-link"),
+    );
 
     const res = await agboss(["rename", "billing-agent", "invoice-agent", "--yes", "--json"], desk);
     expect(res.code).toBe(2);

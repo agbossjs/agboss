@@ -362,9 +362,11 @@ guesses. `rename` moves the class and every reference to it (the TypeScript lang
 sibling prompt and test files with the imports that name them, the wiring, the `component` of every VCR cassette interaction
 in canonical sorted JSON (a recorded reply is never edited: a cassette that holds the old name in a reply is listed in
 `staleCassettes`) and the `scope.nodes` of the **unsigned** draft intent files (with `--workflow` or a duplicate component name,
-cassettes and intents that cannot be told apart by component name alone are left untouched and listed in `checkByHand`). Corrupt
-ledgers (`refactor.ledger-invalid`), corrupt cassettes (`refactor.cassette-invalid`) and symlinks (`refactor.path-outside`) stop the
-command before any write. `remove` unwires the resolved symbol from the arrays
+cassettes and intents that cannot be told apart by component name alone are left untouched and listed in `checkByHand`, along with
+files using aliased or default imports of the target). Corrupt ledgers (`refactor.ledger-invalid`), corrupt cassettes
+(`refactor.cassette-invalid`) and symlinks at any path segment, including symlinked cassettes (`refactor.path-outside`), stop both
+commands before any write. `remove --workflow` refuses (exit 3) when the component is also used outside that workflow; otherwise
+`remove` unwires the resolved symbol from the arrays
 of `@Application`, `@Workflow`, `@Agent` and the other component decorators and from `.onRoute(toAgent(X)…)` side branches,
 drops the import and deletes the component's files and the tests that reference no other component. Then the project as it would be is written to a throw-away copy
 and `agboss check` runs there: a project that fails is exit 3 (`refactor.breaks-graph`) with the problems and **nothing** is

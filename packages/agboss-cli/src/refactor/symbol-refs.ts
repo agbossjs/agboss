@@ -68,3 +68,54 @@ export function findTargetReferences(
     ];
   });
 }
+
+/** Whether an import clause brings `targetName` (or `default`) in under a different local name. */
+function importsAliased(clause: ts.ImportClause, targetName: string): boolean {
+  if (clause.name !== undefined) return true;
+  const bindings = clause.namedBindings;
+  if (bindings === undefined || !ts.isNamedImports(bindings)) return false;
+  return bindings.elements.some((element) => {
+    const exported = element.propertyName?.text;
+    return exported === targetName || exported === "default";
+  });
+}
+
+/** Whether `statement` imports `target`'s module with a default or aliased binding. */
+function importsTargetAliased(
+  project: SourceProject,
+  source: ts.SourceFile,
+  statement: ts.Statement,
+  target: ComponentTarget,
+): boolean {
+  if (!ts.isImportDeclaration(statement) || statement.importClause === undefined) return false;
+  if (!ts.isStringLiteral(statement.moduleSpecifier)) return false;
+  const { resolvedModule } = ts.resolveModuleName(
+    statement.moduleSpecifier.text,
+    source.fileName,
+    project.options,
+    project.host,
+  );
+  if (resolvedModule === undefined) return false;
+  const resolved = resolvedModule.resolvedFileName.startsWith(`${project.root}/`)
+    ? resolvedModule.resolvedFileName.slice(project.root.length + 1)
+    : resolvedModule.resolvedFileName;
+  const resolvedPath = project.pathOf(project.sourceFile(resolved) ?? source);
+  return resolvedPath === target.file && importsAliased(statement.importClause, target.className);
+}
+
+/** Files importing `target`'s module with a default or aliased binding (missed by `findRenameLocations`). */
+export function findAliasedImports(
+  project: SourceProject,
+  target: ComponentTarget,
+): readonly string[] {
+  const found = project.files.filter((path) => {
+    if (path === target.file) return false;
+    const source = project.sourceFile(path);
+    return (
+      source?.statements.some((statement) =>
+        importsTargetAliased(project, source, statement, target),
+      ) ?? false
+    );
+  });
+  return found.sort();
+}

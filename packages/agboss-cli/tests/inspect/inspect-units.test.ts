@@ -6,7 +6,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import type { AssembledWorkflow } from "@agboss/core/internal";
+import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 import { openProjectSource } from "../../src/cli/project-source.js";
 import { cassetteLinksOf, workflowCassetteLinksOf } from "../../src/inspect/eval-links.js";
 import { singleTarget, targetsOf } from "../../src/targets/component-targets.js";
@@ -16,6 +16,27 @@ import { freshRoot, removeRoots, writeFiles } from "../day2-project.js";
 afterAll(() => {
   removeRoots();
 });
+
+type WorkflowSource = Parameters<typeof cassetteLinksOf>[1][number];
+
+function agentNode(id: string) {
+  return [
+    id,
+    {
+      id,
+      kind: "agent",
+      component: class FakeAgent {
+        readonly id = id;
+      },
+      declaration: {
+        kind: "agent",
+        options: { name: id, description: id, prompt: id },
+      },
+      fields: [],
+      exits: { cases: new Map(), routes: new Map(), errors: [], launches: new Map() },
+    },
+  ] as const;
+}
 
 describe("#1625 AC1: cassette links", () => {
   it("matches stale entries by component field, not message substring, and deduplicates shared cassettes", () => {
@@ -43,33 +64,14 @@ describe("#1625 AC1: cassette links", () => {
         ],
       })}\n`,
     );
-    const workflow = {
-      name: "desk-workflow",
-      config: { agents: { "billing-agent": {}, billing: {} }, routers: {} },
+    const workflow = asFixture<WorkflowSource>({
       prompts: { "billing-agent": "current prompt", billing: "other prompt" },
+      routers: [],
       graph: {
         launches: [],
-        nodes: new Map([
-          [
-            "billing-agent",
-            {
-              id: "billing-agent",
-              kind: "agent",
-              declaration: { kind: "agent", options: {} },
-            },
-          ],
-          [
-            "billing",
-            {
-              id: "billing",
-              kind: "agent",
-              declaration: { kind: "agent", options: {} },
-            },
-          ],
-        ]),
+        nodes: new Map([agentNode("billing-agent"), agentNode("billing")]) as unknown,
       },
-      routers: [],
-    } as unknown as AssembledWorkflow;
+    });
 
     // "billing-agent" is stale because its promptHash changed; "billing" is a substring of "billing-agent"
     // in the stale message, so message.includes("billing") used to falsely mark "billing" stale.

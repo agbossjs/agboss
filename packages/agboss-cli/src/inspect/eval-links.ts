@@ -1,7 +1,6 @@
 import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { cassetteFilesUnder, checkCassettes } from "@agboss/core/internal";
-import type { AssembledWorkflow } from "@agboss/core/internal";
 import { readIntentFiles } from "../eval/intent-files.js";
 import type { InspectCassette, InspectEvals } from "./types.js";
 
@@ -62,7 +61,7 @@ function readCassetteInteractions(
 
 export function cassetteLinksOf(
   root: string,
-  workflows: readonly AssembledWorkflow[],
+  workflows: Parameters<typeof checkCassettes>[1],
   name: string,
 ): readonly InspectCassette[] {
   return workflowCassetteLinksOf(root, workflows, [name]);
@@ -71,7 +70,7 @@ export function cassetteLinksOf(
 /** The cassettes under the root that hold an interaction of any component in `names`, once per cassette file. */
 export function workflowCassetteLinksOf(
   root: string,
-  workflows: readonly AssembledWorkflow[],
+  workflows: Parameters<typeof checkCassettes>[1],
   names: readonly string[],
 ): readonly InspectCassette[] {
   const wanted = new Set(names);

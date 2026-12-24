@@ -1,15 +1,9 @@
-import { posix } from "node:path";
-import {
-  cassetteFilesUnder,
-  INTENT_CHANGES_DIR,
-  INTENT_FILE_SUFFIX,
-  itemIdOf,
-} from "@agboss/core/internal";
+import { INTENT_CHANGES_DIR, INTENT_FILE_SUFFIX, itemIdOf } from "@agboss/core/internal";
 import { isScalar, isSeq, parseDocument } from "yaml";
 import { CliError } from "../cli/errors.js";
 import { canonicalPrettyJson } from "./canonical-json.js";
 import { ledgerItemsOf } from "./ledger.js";
-import { safeWalk } from "./safe-fs.js";
+import { safeCassetteFiles, safeWalk } from "./safe-fs.js";
 import type { VirtualWorkspace } from "./virtual-workspace.js";
 
 export { ledgerItemsOf };
@@ -18,8 +12,6 @@ export { ledgerItemsOf };
  * What a rename leaves besides code (#1625): VCR cassettes and intent change files. Fails closed on corrupt ledger
  * lines, corrupt cassettes, and symlinks before any write. Cassettes are written in direct RFC 8785 canonical order.
  */
-
-const toPosix = (path: string): string => path.split("\\").join("/");
 
 export interface CassetteRename {
   readonly renamed: readonly string[];
@@ -63,8 +55,7 @@ export function renameInCassettes(
 ): CassetteRename {
   const renamed: string[] = [];
   const stale: string[] = [];
-  for (const file of cassetteFilesUnder(workspace.root)) {
-    const path = toPosix(posix.relative(toPosix(workspace.root), toPosix(file)));
+  for (const path of safeCassetteFiles(workspace.root)) {
     const parsed = readCassette(workspace, path);
     if (parsed === undefined) continue;
     const own = (parsed.interactions ?? []).filter((one) => one.component === oldName);
@@ -80,8 +71,7 @@ export function renameInCassettes(
 /** Cassette and intent files referencing `name` when disambiguation is ambiguous (left untouched for manual review). */
 export function ambiguousDataOf(workspace: VirtualWorkspace, name: string): readonly string[] {
   const found: string[] = [];
-  for (const file of cassetteFilesUnder(workspace.root)) {
-    const path = toPosix(posix.relative(toPosix(workspace.root), toPosix(file)));
+  for (const path of safeCassetteFiles(workspace.root)) {
     const parsed = readCassette(workspace, path);
     if (
       parsed !== undefined &&

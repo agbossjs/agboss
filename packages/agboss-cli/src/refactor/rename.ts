@@ -16,9 +16,9 @@ import {
   staleApprovalsOf,
 } from "./rename-data.js";
 import { specifierEdits } from "./specifiers.js";
-import { findTargetReferences } from "./symbol-refs.js";
-import { applyWorkspace } from "./transaction.js";
+import { findAliasedImports, findTargetReferences, type SymbolReference } from "./symbol-refs.js";
 import { renameEdits } from "./ts-rename.js";
+import { applyWorkspace } from "./transaction.js";
 import { verifyVirtualProject } from "./verify-virtual.js";
 import { VirtualWorkspace } from "./virtual-workspace.js";
 
@@ -47,17 +47,15 @@ function refuseTaken(found: RefactorProject, target: ComponentTarget, newName: s
 
 /** The edits of the class and of the decorator's `name`, applied to the workspace. */
 function renameCode(
-  found: RefactorProject,
   workspace: VirtualWorkspace,
   target: ComponentTarget,
   newName: string,
+  refs: readonly SymbolReference[],
 ): void {
   const newClass = classNameFor(target, newName);
   const literal = nameLiteralOf(target.decoratorNode);
   const edits: Edit[] = [
-    ...(newClass === target.className
-      ? []
-      : renameEdits(found.project, workspace, target, newClass)),
+    ...(newClass === target.className ? [] : renameEdits(refs, newClass)),
     ...(literal === undefined
       ? []
       : [
@@ -126,10 +124,10 @@ function plan(
   validNewName(newName, target.decorator);
   refuseTaken(found, target, newName);
   const workspace = new VirtualWorkspace(found.root);
-  const refFiles = new Set(
-    findTargetReferences(found.project, workspace, target).map((r) => r.file),
-  );
-  renameCode(found, workspace, target, newName);
+  const refs = findTargetReferences(found.project, workspace, target);
+  const refFiles = new Set(refs.map((r) => r.file));
+  const aliased = findAliasedImports(found.project, target);
+  renameCode(workspace, target, newName, refs);
   moveFiles(found, workspace, target, newName, refFiles);
   const sharesName = found.targets.some(
     (one) => one.file !== target.file && one.name === target.name,
@@ -140,7 +138,7 @@ function plan(
       workspace,
       cassettes: { renamed: [], stale: [] },
       signed: [],
-      checkByHand: ambiguousDataOf(workspace, target.name),
+      checkByHand: [...new Set([...ambiguousDataOf(workspace, target.name), ...aliased])].sort(),
     };
   }
   const cassettes = renameInCassettes(workspace, target.name, newName);
@@ -154,7 +152,7 @@ function plan(
     workspace,
     cassettes,
     signed: [...intents.signed, ...(moved?.signed ?? [])],
-    checkByHand: [],
+    checkByHand: aliased,
   };
 }
 
@@ -208,8 +206,9 @@ export const handle: CommandHandler = async (context) => {
     textOption(context.values, "workflow"),
   );
   await verifyVirtualProject(made.workspace, context.io);
-  if (!dryRun) applyWorkspace(made.workspace);
+  // Compute stale approvals (reads ledger + intent changes) before writing anything to disk.
   const outcome = outcomeOf(dryRun, newName, made);
+  if (!dryRun) applyWorkspace(made.workspace);
   const { modified, created } = outcome;
   context.say(
     `${dryRun ? "would rename" : "renamed"} ${made.target.name} to ${newName}: ${String(modified?.length)} modified, ${String(created?.length)} created`,
