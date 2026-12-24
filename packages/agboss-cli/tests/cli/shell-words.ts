@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 
 /** An id as a hostile or careless user may name a thing: a quote, a space, a command substitution. */
-export const NASTY = `b'1 "x" $(touch ran) ;\`id\``;
+export const NASTY = `b'1 "x" $(echo ran) ;\`id\``;
 
 /** The words after `agboss` as a POSIX shell reads `line`. */
 export function wordsOf(line: string): readonly string[] {
