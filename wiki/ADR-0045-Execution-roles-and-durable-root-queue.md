@@ -107,6 +107,9 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
     - *`W` in the core's SQLite queues* is exact below 128 waiting tenants of a level, and counted anew once in `tenants / 64` claims above. When many
       tenants leave at once `V` moves too slowly until the next count, so a tenant can wait longer than the bound by at most the tenants last counted
       divided by 64, once: 157 claims, not 3, after 10 000 tenants left together. When many come at once one claim moves `V` too far.
+    - *Large numbers.* `V` would pass 2^53, where a double is no longer exact, after nine billion claims of a level with one tenant alone: 104 days at
+      1 000 a second. A claim that finds `V` at 2^52 or above first takes it off the level's virtual times and sets it to 0. What is behind `V` starts at
+      `V` before and after, so the order, the charges and the proof stay as they are.
     - *The end of a level.* The retention of the root queue deletes a level nobody claimed from since its cutoff and nothing waits at, its tenants with it:
       no one is owed a turn there, and all start level again. A claim given back after that returns nothing, which costs its tenant one turn at most.
 

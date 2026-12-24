@@ -67,6 +67,16 @@ export interface QueueLevelState {
 /** The virtual time one claim of weight 1 costs: a whole number large enough that a third or a seventh of it is exact enough. */
 export const CLAIM_CHARGE = 1_000_000;
 
+/**
+ * From this `V` on a claim first takes `V` off every virtual time of its level (`rebasedTime`), which leaves the order as it is: a
+ * whole number is exact in JavaScript below 2^53 alone, and one tenant alone at a level gets there after nine billion claims.
+ */
+export const REBASE_FROM = 2 ** 52;
+
+/** A tenant's virtual time once `systemTime` was taken off its level; one behind `V` starts at `V` before and after. */
+export const rebasedTime = (virtualTime: number, systemTime: number): number =>
+  Math.max(0, virtualTime - systemTime);
+
 /** What a claim costs its tenant: only `TenantWeighted` reads the row's weight, the others charge the whole. */
 export const chargeOf = (strategy: QueueBalancingStrategy, weight: number | undefined): number =>
   strategy === QueueBalancingStrategy.TenantWeighted
