@@ -47,7 +47,7 @@ const versionOf = (path: string): number => {
 describe("#1529: the 0.1.2 baseline is migrated, not refused", () => {
   it("a 0.1.2 file opens: stamped with this build's version, pending_steer added, its rows kept", () => {
     expect(MIGRATED_FROM).toBe(107);
-    expect(SQLITE_SCHEMA_VERSION).toBe(110);
+    expect(SQLITE_SCHEMA_VERSION).toBe(111);
     const path = releasedFile(MIGRATED_FROM);
 
     const connection = connectionTo(path);
@@ -140,8 +140,8 @@ describe("#1689: the GC of fence rows' columns and index are added to a file tha
       connection.database
         .prepare(`SELECT type FROM pragma_table_info('${table}') WHERE name = ?`)
         .get(column);
-    // a 0.1.3 file is stamped 110 at open: a 0.1.3 build then refuses it (it would ignore a collected tree's last token)
-    expect(versionOf(path)).toBe(110);
+    // a 0.1.3 file is stamped 111 at open: a 0.1.3 build then refuses it (it would ignore a collected tree's last token)
+    expect(versionOf(path)).toBe(111);
     expect(typeOf("agboss_tree_fences", "lease_ended_at")).toEqual({ type: "INTEGER" });
     expect(typeOf("execution_ids", "ended_token")).toEqual({ type: "INTEGER" });
     expect(typeOf("execution_ids", "fence_collected")).toEqual({ type: "INTEGER" });
@@ -182,21 +182,24 @@ describe("#1689: what a migrated file has still to apply", () => {
     expect(of013.rollout).toBe("stop-required");
     expect(of013.pending.map((step) => [step.name, step.version, step.safety])).toEqual([
       ["root-execution-queue", 109, "stop-required"],
-      ["tree-ends-fence-gc", 110, "stop-required"],
+      ["schema-min-reader-version", 110, "online-safe"],
+      ["tree-ends-fence-gc", 111, "stop-required"],
     ]);
-    // a step for every stamp between: none is left out of what an operator reads
-    expect(of013.pending.every((step) => step.minReaderVersion === SQLITE_SCHEMA_VERSION)).toBe(
-      true,
-    );
+    // a step for every stamp between, and no older build reads the file after the last one
+    expect(of013.pending.map((step) => step.minReaderVersion)).toEqual([109, 109, 111]);
     const ofDevelopment = await inspectedSqliteSchema(at(109));
-    expect(ofDevelopment.pending.map((step) => step.name)).toEqual(["tree-ends-fence-gc"]);
+    expect(ofDevelopment.pending.map((step) => step.name)).toEqual([
+      "schema-min-reader-version",
+      "tree-ends-fence-gc",
+    ]);
     const of012 = await inspectedSqliteSchema(at(107));
     expect(of012.pending.map((step) => step.name)).toEqual([
       "tree-fences-pending-steer",
       "root-execution-queue",
+      "schema-min-reader-version",
       "tree-ends-fence-gc",
     ]);
-    expect((await inspectedSqliteSchema(at(110))).rollout).toBe("current");
+    expect((await inspectedSqliteSchema(at(111))).rollout).toBe("current");
   });
 });
 
