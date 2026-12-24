@@ -13,7 +13,7 @@ export enum CostSource {
   /**
    * The provider answered and billed the call, and how many tokens it counted is not known (review 0.1.4 M2): the answer
    * broke off, or reported no usage. The tokens are estimated from the sizes of the request and of what came; `costUsd` is
-   * the estimate at the model's price, 0 when it has none. It counts against budgets as any spend does.
+   * the estimate at the model's price, 0 when it has none. It counts against budgets like every spend.
    */
   Estimated = "estimated",
   /** Reported by a paid tool (or a service step) itself. */
