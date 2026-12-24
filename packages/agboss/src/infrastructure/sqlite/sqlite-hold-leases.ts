@@ -15,7 +15,13 @@ import type {
 } from "../execution-hold.js";
 import type { ExecutionTree } from "../execution-tree.repository.js";
 import type { DemandQuery } from "../wake-demand.js";
-import type { RefusedWork, WakeRefusal, WakeRow } from "../wake-refusals.js";
+import type {
+  RefusedWork,
+  WaitingKind,
+  WaitingPage,
+  WakeRefusal,
+  WakeRow,
+} from "../wake-refusals.js";
 import {
   refusedOn,
   refusedWorkOn,
@@ -31,6 +37,7 @@ import {
   plannedHoldActionOn,
   raisedHoldOn,
 } from "./sqlite-framework-hold.js";
+import { waitingPageOf } from "./sqlite-wake-queues.js";
 import { dueHoldActionsOf } from "./sqlite-wake-demand.js";
 
 /**
@@ -83,6 +90,17 @@ export abstract class SqliteHoldLeases extends SqliteClusterMirror {
   override async refuseWake(refusal: WakeRefusal): Promise<boolean> {
     const now = this.clock.now().getTime();
     return this.connection.transaction(() => refusedOn(this.connection.database, refusal, now));
+  }
+
+  override async findWaitingRows(
+    kind: WaitingKind,
+    page: {
+      readonly query: DemandQuery;
+      readonly limit: number;
+      readonly after?: string | undefined;
+    },
+  ): Promise<WaitingPage> {
+    return waitingPageOf(this.connection.database, kind, this.clock.now().getTime(), page);
   }
 
   override async countRefusedWork(): Promise<readonly RefusedWork[]> {

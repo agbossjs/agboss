@@ -1,5 +1,5 @@
 import { treeOfKey, type InMemoryDatabase } from "./in-memory-database.js";
-import { demandRecordsOf, isAsked } from "./in-memory-demand.js";
+import { demandRecordsOf, isAsked } from "./in-memory-wake-clauses.js";
 import type { DemandQuery } from "./wake-demand.js";
 
 /** `ExecutionLeaseRepository.countDueHoldActions` of the in-memory lease store (#786), as `sqlite/sqlite-wake-demand.ts` counts them. */

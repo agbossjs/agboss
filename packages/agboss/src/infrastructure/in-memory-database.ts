@@ -28,6 +28,7 @@ import type { ErasureJob } from "./execution-erasure.js";
 import type { OutboundCallRecord } from "./outbound-call.repository.js";
 import type { PendingSteer } from "./execution-steer.js";
 import { InMemoryActors } from "./in-memory-actors.js";
+import type { StoredMailbox } from "./pause-mailboxes.js";
 import type { PauseRecord } from "./pause-record.js";
 import type { StoredRefusal } from "./in-memory-wake-refusals.js";
 import type { DemandRecords } from "./in-memory-demand-records.js";
@@ -67,12 +68,8 @@ export class InMemoryDatabase {
   hasOpenPause?: (tree: ExecutionTree) => boolean;
   /** The pauses and mailboxes a refusal names (#786), set by the in-memory pause store. */
   pauseRows?: {
-    readonly pauseOf: (
-      tenantId: string,
-      pauseId: string,
-    ) => Pick<PauseRecord, "expiresAt" | "nextPollAt" | "askedAt"> | undefined;
-    /** By the row id of a notice (`noticeRowId`). */
-    readonly headWrittenAt: (tenantId: string, rowId: string) => Date | undefined;
+    readonly pauses: () => readonly PauseRecord[];
+    readonly mailboxes: () => readonly StoredMailbox[];
   };
   /** The work a worker refused (#786, `agboss_wake_refusals`). */
   readonly wakeRefusals = new Map<string, StoredRefusal>();

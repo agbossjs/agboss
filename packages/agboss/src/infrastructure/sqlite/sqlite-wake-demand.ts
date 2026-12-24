@@ -1,10 +1,23 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { z } from "zod";
-import { CLUSTER_LEASE_EXPIRY } from "../cluster-lease-types.js";
 import type { ExecutionTree } from "../execution-tree.repository.js";
 import type { ChildDemandCounts, DemandQuery, UnleasedRootCounts } from "../wake-demand.js";
-import { START_WAIT, RESEND_WAIT } from "../wake-demand-waits.js";
+import { RESEND_WAIT } from "../wake-demand-waits.js";
 import { WakeRefusalKind } from "../wake-refusals.js";
+import {
+  askedOf,
+  countOf,
+  ENDING,
+  FENCE_OF_RECORD,
+  FREE,
+  FROZEN,
+  MIRRORED,
+  MOVABLE,
+  RECORD_OF,
+  ROOT_MOVABLE,
+  type Clause,
+} from "./sqlite-wake-clauses.js";
+import { CHILDREN, waitingOf } from "./sqlite-wake-queues.js";
 import { notRefused } from "./sqlite-wake-refusals.js";
 
 /**
@@ -12,49 +25,6 @@ import { notRefused } from "./sqlite-wake-refusals.js";
  * nothing reads the same as one that works. The clauses name the rows by alias: `r` a root's record (`terns`), `f` its fence,
  * `l` a lease. A tree with no fence row is neither frozen nor marked; one with no lease row is held by nobody.
  */
-
-const FROZEN = "(COALESCE(f.is_externally_paused, 0) = 1 OR f.hold_reason IS NOT NULL)";
-/** A cancel or a stop ends a tree whatever freezes it. */
-const ENDING = "(f.cancel_requested_at IS NOT NULL OR f.stop_mode IS NOT NULL)";
-const MOVABLE = `(f.erased_at IS NULL AND (NOT ${FROZEN} OR ${ENDING}))`;
-/** A root whose record says `running` under an operator's pause: a worker writes that it rests. A held one is the hold policy's. */
-const ROOT_MOVABLE = `(f.erased_at IS NULL AND (f.hold_reason IS NULL OR ${ENDING}))`;
-/** Released 3 is retired: nobody gets that lease again. */
-const FREE =
-  "(l.root_execution_id IS NULL OR l.released IN (1, 2) OR (l.released = 0 AND l.expires_at <= ?))";
-/** The row only mirrors a cluster's lease: the cluster says whether it is live. */
-const MIRRORED = `(l.released = 0 AND l.expires_at = ${String(CLUSTER_LEASE_EXPIRY.getTime())})`;
-const FENCE_OF_RECORD =
-  "LEFT JOIN agboss_tree_fences f ON f.tenant_id = r.tenant_id AND f.root_execution_id = r.run_id";
-const RECORD_OF = (alias: string): string =>
-  `r.tenant_id = ${alias}.tenant_id AND r.run_id = ${alias}.root_execution_id`;
-
-interface Clause {
-  readonly sql: string;
-  readonly values: readonly SQLInputValue[];
-}
-
-/** `AND …` for the trees `query` asks for, over the record `r`; `isRecordKept`: also a tree with no record. */
-function askedOf(query: DemandQuery, tree = "r.tenant_id, r.run_id", isRecordKept = false): Clause {
-  const { buildId, workflows } = query;
-  const clauses: string[] = [];
-  const values: SQLInputValue[] = [];
-  if (workflows !== undefined) {
-    const listed = `r.bundle IN (${workflows.map(() => "?").join(", ")})`;
-    clauses.push(isRecordKept ? `(r.run_id IS NULL OR ${listed})` : listed);
-    values.push(...workflows);
-  }
-  if (buildId !== undefined) {
-    clauses.push(`(${tree}) IN (SELECT b.tenant_id, b.root_execution_id FROM agboss_execution_builds b
-      WHERE b.latest_build_id = ?)`);
-    values.push(buildId);
-  }
-  return { sql: clauses.map((clause) => ` AND ${clause}`).join(""), values };
-}
-
-const Counted = z.object({ n: z.number() });
-const countOf = (database: DatabaseSync, sql: string, values: readonly SQLInputValue[]): number =>
-  Counted.parse(database.prepare(sql).get(...values)).n;
 
 const TreeRow = z.object({ tenant_id: z.string(), id: z.string() });
 const treesOf = (
@@ -95,7 +65,7 @@ const rootNotRefused = (query: DemandQuery, now: number): Clause =>
     {
       tenant: "r.tenant_id",
       row: "r.run_id",
-      kind: `CASE WHEN ${ENDING} THEN 'ending' ELSE 'root' END`,
+      kind: `CASE WHEN ${ENDING} OR r.status NOT IN ('running', 'paused') THEN 'ending' ELSE 'root' END`,
     },
     query,
     now,
@@ -125,8 +95,6 @@ export function unleasedRootsOf(
   };
 }
 
-const CHILDREN = `FROM child_execution_queue c
-  LEFT JOIN agboss_tree_fences f ON f.tenant_id = c.tenant_id AND f.root_execution_id = c.root_execution_id`;
 /** A child's own lease row is keyed by its execution id; its parent takes it back only while the root runs. */
 const RUNNING_CHILDREN = `${CHILDREN}
   LEFT JOIN execution_leases l ON l.tenant_id = c.tenant_id AND l.root_execution_id = c.execution_id
@@ -142,15 +110,14 @@ export function childDemandOf(
   const build = buildId === undefined ? "" : " AND c.build_id = ?";
   const builds = buildId === undefined ? [] : [buildId];
   const ofRoot = askedOf({ workflows });
+  // a root nobody continues waits for no child: `l` is the root's lease inside, the child's outside
+  const left = rootNotRefused(query, now);
   const running = `${RUNNING_CHILDREN}${build} AND EXISTS (SELECT 1 FROM terns r
-    WHERE ${RECORD_OF("c")} AND r.status = 'running'${ofRoot.sql})`;
-  const values = [...builds, ...ofRoot.values];
+    LEFT JOIN execution_leases l ON l.tenant_id = r.tenant_id AND l.root_execution_id = r.run_id
+    WHERE ${RECORD_OF("c")} AND r.status = 'running'${ofRoot.sql}${left.sql})`;
+  const values = [...builds, ...ofRoot.values, ...left.values];
   return {
-    queued: countOf(
-      database,
-      `SELECT COUNT(*) AS n ${CHILDREN} WHERE c.status = 'queued' AND ${MOVABLE}${build}`,
-      builds,
-    ),
+    queued: waitingOf(database, WakeRefusalKind.QueuedChild, now, query),
     unleasedRunning: countOf(database, `SELECT COUNT(*) AS n ${running} AND ${FREE}`, [
       ...values,
       now,
@@ -161,29 +128,6 @@ export function childDemandOf(
       values,
     ),
   };
-}
-
-/** `AND …` for the queued roots the asked pool takes: those pinned to a canary's build, or a primary's own and the unpinned. */
-function lineOf({ buildId, primaryBuildId }: DemandQuery): Clause {
-  if (buildId !== undefined) return { sql: " AND q.target_build_id = ?", values: [buildId] };
-  if (primaryBuildId === undefined) return { sql: "", values: [] };
-  const sql = " AND (q.target_build_id IS NULL OR q.target_build_id = ?)";
-  return { sql, values: [primaryBuildId] };
-}
-
-/** `RootExecutionQueueRepository.countDemand` at `now` (ms): what waits, and what a claimer died with before it began; never a shadow (#1665). */
-export function rootDemandOf(database: DatabaseSync, now: number, query: DemandQuery = {}): number {
-  const line = lineOf(query);
-  const row = { tenant: "q.tenant_id", row: "q.execution_id" };
-  const left = notRefused(WakeRefusalKind.QueuedRoot, row, query, now);
-  return countOf(
-    database,
-    `SELECT COUNT(*) AS n FROM root_execution_queue q
-     WHERE q.erased = 0 AND COALESCE(q.is_shadow_dry_run, 0) = 0${line.sql} AND (q.status = 'queued'
-       OR (q.status = 'running' AND q.claimed_at <= ? AND NOT EXISTS (SELECT 1 FROM terns r
-         WHERE r.tenant_id = q.tenant_id AND r.run_id = q.execution_id AND r.status <> 'queued')))${left.sql}`,
-    [...line.values, now - START_WAIT, ...left.values],
-  );
 }
 
 const pauseField = (name: string): string =>
@@ -214,34 +158,23 @@ function pendingDueOf(now: Date, query: DemandQuery): Clause {
 
 function duePausesOf(database: DatabaseSync, now: Date, query: DemandQuery): number {
   const due = pendingDueOf(now, query);
+  const left = rootNotRefused(query, now.getTime());
   const asked = askedOf(query);
   return countOf(
     database,
     `SELECT COUNT(*) AS n FROM pauses p JOIN terns r ON ${RECORD_OF("p")} ${FENCE_OF_RECORD}
+  LEFT JOIN execution_leases l ON l.tenant_id = r.tenant_id AND l.root_execution_id = r.run_id
   WHERE p.status IN ('pending', 'resolved') AND f.erased_at IS NULL AND (
-    r.status NOT IN ('queued', 'running', 'paused')
-    OR (p.status = 'resolved' AND r.status = 'paused' AND NOT ${FROZEN})
+    (r.status NOT IN ('queued', 'running', 'paused')${left.sql})
+    OR (p.status = 'resolved' AND r.status = 'paused' AND NOT ${FROZEN}${left.sql})
     OR (${due.sql}))${asked.sql}`,
-    [...due.values, ...asked.values],
+    [...left.values, ...left.values, ...due.values, ...asked.values],
   );
 }
 
-/** A notice outlives its root's record: with none it is nobody else's. */
-const DUE_NOTICES = `SELECT COUNT(*) AS n FROM pause_notices n
-  LEFT JOIN pauses p ON p.tenant_id = n.tenant_id AND p.pause_id = n.pause_id
-  LEFT JOIN terns r ON ${RECORD_OF("p")}
-  LEFT JOIN agboss_tree_fences f ON f.tenant_id = p.tenant_id AND f.root_execution_id = p.root_execution_id
-  WHERE n.is_dead = 0 AND n.next_attempt_at <= ? AND n.head_written_at IS NOT NULL
-    AND (n.claimed_until IS NULL OR n.claimed_until <= ?) AND f.erased_at IS NULL`;
-
 /** `PausedExecutionRepository.countDueActions`. */
 export function dueActionsOf(database: DatabaseSync, now: Date, query: DemandQuery = {}): number {
-  const at = now.toISOString();
-  const asked = askedOf(query, "p.tenant_id, p.root_execution_id", true);
-  const row = { tenant: "n.tenant_id", row: "n.pause_id || ':' || n.recipient" };
-  const left = notRefused(WakeRefusalKind.Notice, row, query, now.getTime());
-  const values = [at, at, ...asked.values, ...left.values];
-  const notices = countOf(database, `${DUE_NOTICES}${asked.sql}${left.sql}`, values);
+  const notices = waitingOf(database, WakeRefusalKind.Notice, now.getTime(), query);
   return duePausesOf(database, now, query) + notices;
 }
 

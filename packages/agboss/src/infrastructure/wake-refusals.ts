@@ -10,10 +10,12 @@ import type { Milliseconds } from "../units/index.js";
 export enum WakeRefusalKind {
   /** A running or parked root that this build may not continue. */
   Root = "root",
-  /** A cancelled or stopped root whose end failed. */
+  /** The end of a root that was cancelled or stopped, or that ended with a pause left open, and that failed. */
   Ending = "ending",
   /** A queued root this build may not start. */
   QueuedRoot = "queued-root",
+  /** A queued child this build may not run. */
+  QueuedChild = "queued-child",
   /** A pause past its deadline that this build may not expire. */
   Expiry = "expiry",
   /** A poll of a channel that polls no more. */
@@ -42,8 +44,25 @@ export enum WakeRefusalReason {
 export interface WakeRow {
   readonly kind: WakeRefusalKind;
   readonly tenantId: string;
-  /** A root's or a queued root's execution id, a pause's id, `<pause id>:<recipient>`, an erasure's job id. */
+  /** A root's, a queued root's or a queued child's execution id, a pause's id, `<pause id>:<recipient>`, an erasure's job id. */
   readonly rowId: string;
+}
+
+/** The work a worker claims, and finds what it may not take only by looking at what is left. */
+export type WaitingKind =
+  WakeRefusalKind.QueuedRoot | WakeRefusalKind.QueuedChild | WakeRefusalKind.Notice;
+
+/** One row that waits for a claimer (`ExecutionLeaseRepository.findWaitingRows`). */
+export interface WaitingRow extends WakeRow {
+  readonly rootExecutionId: string;
+  readonly version: string;
+}
+
+/** A page of them, in the order of `(tenantId, rowId)`. */
+export interface WaitingPage {
+  readonly items: readonly WaitingRow[];
+  /** The `after` of the next page; none: this was the last. */
+  readonly next?: string;
 }
 
 /** How long a refusal hides its row: `first`, doubled with each further refusal of the same version, `most` at the longest. */

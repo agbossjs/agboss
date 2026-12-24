@@ -22,7 +22,13 @@ import type {
   HoldActionPlan,
 } from "./execution-hold.js";
 import type { DemandQuery } from "./wake-demand.js";
-import type { RefusedWork, WakeRefusal, WakeRow } from "./wake-refusals.js";
+import type {
+  RefusedWork,
+  WaitingKind,
+  WaitingPage,
+  WakeRefusal,
+  WakeRow,
+} from "./wake-refusals.js";
 import type { PendingSteer, SteerClaim, SteerRecorded, SteerRecording } from "./execution-steer.js";
 
 export type { PendingSteer, SteerClaim, SteerRecorded, SteerRecording };
@@ -439,6 +445,18 @@ export abstract class ExecutionLeaseRepository {
    * `refusal.version` says. A refusal of the same version that still hides the row is left as it is.
    */
   refuseWake?(refusal: WakeRefusal): Promise<boolean>;
+  /**
+   * The rows of `kind` that the demand of `query` counts, a page at a time (#786): what a worker that has claimed all it may is left
+   * with, and refuses. Never a refused one, so a second look finds nothing.
+   */
+  findWaitingRows?(
+    kind: WaitingKind,
+    page: {
+      readonly query: DemandQuery;
+      readonly limit: number;
+      readonly after?: string | undefined;
+    },
+  ): Promise<WaitingPage>;
   /** The work that is hidden now, by kind and reason, over all builds (#786). */
   countRefusedWork?(): Promise<readonly RefusedWork[]>;
   /** Removes the refusals of builds the application no longer lists and of rows that are gone or moved on (#786); how many. */

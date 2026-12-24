@@ -45,7 +45,11 @@ const isRefused = (tree: TreePlan, kind: WakeRefusalKind, query: DemandQuery): b
   (tree.refusedBy === "everybody" || tree.refusedBy === (query.buildId ?? query.primaryBuildId));
 /** A root is refused as work to continue or as an end to make. */
 const isRootRefused = (tree: TreePlan, query: DemandQuery): boolean =>
-  isRefused(tree, isEnding(tree) ? WakeRefusalKind.Ending : WakeRefusalKind.Root, query);
+  isRefused(
+    tree,
+    isEnding(tree) || ENDED.includes(tree.record) ? WakeRefusalKind.Ending : WakeRefusalKind.Root,
+    query,
+  );
 
 /** Whether a timer or a look of a live worker has something to do with the pending pause now. */
 function isPendingDue(tree: TreePlan, pause: PausePlan, query: DemandQuery): boolean {
@@ -70,8 +74,9 @@ function isPauseDue(tree: TreePlan, query: DemandQuery): boolean {
   const { pause } = tree;
   // the pauses of a root nobody recorded are another application's, or not begun: no look touches them
   if (!isOpen(pause) || tree.record === "none" || tree.isErased) return false;
-  if (ENDED.includes(tree.record)) return true;
-  if (pause.status === "resolved") return tree.record === "paused" && !isFrozen(tree);
+  if (ENDED.includes(tree.record)) return !isRootRefused(tree, query);
+  if (pause.status === "resolved")
+    return tree.record === "paused" && !isFrozen(tree) && !isRootRefused(tree, query);
   return isPendingDue(tree, pause, query);
 }
 
@@ -129,9 +134,15 @@ export function modelOf(tree: TreePlan, query: DemandQuery = {}): ModelDemand {
         isOfPrimary(tree, query) &&
         !isRefused(tree, WakeRefusalKind.QueuedRoot, query),
     ),
-    queuedChildren: countRow(tree.childRow === "queued" && isMovable(tree)),
-    // a child's holder died: taken back only by the wait of a parent that runs
-    unleasedRunningChildren: count(tree.childRow === "lost" && isRunning),
+    queuedChildren: countRow(
+      tree.childRow === "queued" &&
+        isMovable(tree) &&
+        !isRefused(tree, WakeRefusalKind.QueuedChild, query),
+    ),
+    // a child's holder died: taken back only by the wait of a parent that runs, and none runs under a root nobody continues
+    unleasedRunningChildren: count(
+      tree.childRow === "lost" && isRunning && !isRootRefused(tree, query),
+    ),
     duePauseActions: count(isPauseDue(tree, query)) + oneIf(isNoticeDue(tree, query)),
     // what the hold policy's look has to do; a hold that waits for an operator says so
     dueHoldActions: count(isPolicyDue(tree)),

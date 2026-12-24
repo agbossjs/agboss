@@ -4,6 +4,7 @@ import { isUnfinishedErasure } from "./execution-erasure.js";
 import type { ExecutionTree } from "./execution-tree.repository.js";
 import type { DemandQuery } from "./wake-demand.js";
 import {
+  noticeRowId,
   refusalWaitOf,
   WakeRefusalKind,
   type RefusedWork,
@@ -29,13 +30,22 @@ const msOf = (at: Date | undefined): string | undefined =>
 export function versionIn(database: InMemoryDatabase, row: WakeRow): string | undefined {
   const { kind, tenantId, rowId } = row;
   const key = treeKeyOf(tenantId, rowId);
-  const pause = () => database.pauseRows?.pauseOf(tenantId, rowId);
+  const pause = () =>
+    database.pauseRows?.pauses().find((one) => one.tenantId === tenantId && one.pauseId === rowId);
+  const mailbox = () =>
+    database.pauseRows
+      ?.mailboxes()
+      .find(
+        (box) => box.tenantId === tenantId && noticeRowId(box.pauseId, box.recipient) === rowId,
+      );
   switch (kind) {
     case WakeRefusalKind.Root:
     case WakeRefusalKind.Ending:
       return String(database.executionLeases.get(key)?.lease.token ?? 0);
     case WakeRefusalKind.QueuedRoot:
       return msOf(database.rootQueue.get(key)?.queuedAt);
+    case WakeRefusalKind.QueuedChild:
+      return msOf(database.childQueue.get(key)?.queuedAt);
     case WakeRefusalKind.Expiry:
       return msOf(pause()?.expiresAt);
     case WakeRefusalKind.Poll:
@@ -43,7 +53,7 @@ export function versionIn(database: InMemoryDatabase, row: WakeRow): string | un
     case WakeRefusalKind.Resend:
       return msOf(pause()?.askedAt);
     case WakeRefusalKind.Notice:
-      return msOf(database.pauseRows?.headWrittenAt(tenantId, rowId));
+      return msOf(mailbox()?.headWrittenAt);
     case WakeRefusalKind.Erasure: {
       const job = database.erasureJobs.get(rowId)?.job;
       return job === undefined || !isUnfinishedErasure(job.status) ? undefined : String(job.epoch);

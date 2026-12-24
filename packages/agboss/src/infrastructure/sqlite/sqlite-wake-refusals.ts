@@ -32,6 +32,7 @@ export const VERSION_SQL: Readonly<Record<WakeRefusalKind, string>> = {
   [WakeRefusalKind.Root]: "CAST(COALESCE(l.lease_epoch, 0) AS TEXT)",
   [WakeRefusalKind.Ending]: "CAST(COALESCE(l.lease_epoch, 0) AS TEXT)",
   [WakeRefusalKind.QueuedRoot]: "CAST(q.queued_at AS TEXT)",
+  [WakeRefusalKind.QueuedChild]: "CAST(c.queued_at AS TEXT)",
   [WakeRefusalKind.Expiry]: msOf("p.expires_at"),
   [WakeRefusalKind.Poll]: msOf("p.next_poll_at"),
   [WakeRefusalKind.Resend]: msOf(
@@ -48,6 +49,8 @@ const ROW_SQL: Readonly<Record<WakeRefusalKind, string>> = {
   [WakeRefusalKind.Ending]: LEASE_OF_ROW,
   [WakeRefusalKind.QueuedRoot]:
     "SELECT 1 FROM root_execution_queue q WHERE q.tenant_id = ? AND q.execution_id = ?",
+  [WakeRefusalKind.QueuedChild]:
+    "SELECT 1 FROM child_execution_queue c WHERE c.tenant_id = ? AND c.execution_id = ?",
   [WakeRefusalKind.Expiry]: "SELECT 1 FROM pauses p WHERE p.tenant_id = ? AND p.pause_id = ?",
   [WakeRefusalKind.Poll]: "SELECT 1 FROM pauses p WHERE p.tenant_id = ? AND p.pause_id = ?",
   [WakeRefusalKind.Resend]: "SELECT 1 FROM pauses p WHERE p.tenant_id = ? AND p.pause_id = ?",

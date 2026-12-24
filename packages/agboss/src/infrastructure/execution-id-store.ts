@@ -31,6 +31,7 @@ export type ExecutionIdStore = Pick<
   | "countDueHoldActions"
   | "wakeVersionOf"
   | "refuseWake"
+  | "findWaitingRows"
   | "countRefusedWork"
   | "sweepWakeRefusals"
   | "recordSteer"

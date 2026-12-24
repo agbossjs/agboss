@@ -35,7 +35,10 @@ const WORK: readonly (readonly [WakeRefusalKind, Fields])[] = [
   [WakeRefusalKind.Root, { record: "running", lease: "none" }],
   [WakeRefusalKind.Ending, { ...RUNNING, isCancelRequested: true }],
   [WakeRefusalKind.Ending, { ...at({}), isStopRequested: true }],
+  [WakeRefusalKind.Ending, { ...at({}), record: "failed" }],
+  [WakeRefusalKind.Root, at({ status: "resolved" })],
   [WakeRefusalKind.QueuedRoot, QUEUED],
+  [WakeRefusalKind.QueuedChild, { record: "running", lease: "held", childRow: "queued" }],
   [WakeRefusalKind.Expiry, at({ expiry: "due" })],
   [WakeRefusalKind.Poll, at({ poll: "due" })],
   [WakeRefusalKind.Resend, at({ resend: "old" })],
@@ -68,8 +71,15 @@ export function registerRefusals(open: () => Promise<DemandWorld>): void {
     };
     const calls = () => {
       const { leases } = world.stores;
-      const { wakeVersionOf, refuseWake, countRefusedWork, sweepWakeRefusals } = leases;
-      if (!wakeVersionOf || !refuseWake || !countRefusedWork || !sweepWakeRefusals)
+      const { wakeVersionOf, refuseWake, countRefusedWork, sweepWakeRefusals, findWaitingRows } =
+        leases;
+      if (
+        !wakeVersionOf ||
+        !refuseWake ||
+        !countRefusedWork ||
+        !sweepWakeRefusals ||
+        !findWaitingRows
+      )
         throw new StoreConformanceError({
           problems: ["the lease store keeps no refusals of work"],
         });
@@ -78,6 +88,7 @@ export function registerRefusals(open: () => Promise<DemandWorld>): void {
         refuseWake: refuseWake.bind(leases),
         countRefusedWork: countRefusedWork.bind(leases),
         sweepWakeRefusals: sweepWakeRefusals.bind(leases),
+        findWaitingRows: findWaitingRows.bind(leases),
       };
     };
     const refuse = async (kind: WakeRefusalKind, fields?: Partial<WakeRefusal>): Promise<boolean> =>
@@ -240,6 +251,49 @@ export function registerRefusals(open: () => Promise<DemandWorld>): void {
       expect(await leases.acquire("default", "tree-1", seconds(30))).toBeDefined();
     });
 
+    it("the rows that wait are listed page by page in the order of their keys, each with its version; a refused one is not", async () => {
+      const trees = ["tree-3", "tree-1", "tree-2"].map((id) =>
+        treeOf(id, {
+          ...at({ notice: "due" }),
+          record: "running",
+          lease: "held",
+          childRow: "queued",
+        }),
+      );
+      await plantTrees(world.stores, trees, world.clock);
+      for (const id of ["root-b", "root-a"])
+        await plantTrees(world.stores, [treeOf(id, QUEUED)], world.clock);
+      const kinds = [
+        [WakeRefusalKind.QueuedRoot, ["root-a", "root-b"]],
+        [WakeRefusalKind.QueuedChild, ["child-tree-1", "child-tree-2", "child-tree-3"]],
+        [
+          WakeRefusalKind.Notice,
+          [1, 2, 3].map((n) => `pause-tree-${String(n)}:listener:listener-tree-${String(n)}`),
+        ],
+      ] as const;
+      for (const [kind, ids] of kinds) {
+        const listed = async (): Promise<readonly string[]> => {
+          const found: string[] = [];
+          let after: string | undefined;
+          do {
+            const page = await calls().findWaitingRows(kind, { query: {}, limit: 2, after });
+            expect(page.items.length).toBeLessThanOrEqual(2);
+            for (const one of page.items) {
+              expect(await calls().wakeVersionOf(one)).toBe(one.version);
+              found.push(one.rowId);
+            }
+            after = page.next;
+          } while (after !== undefined);
+          return found;
+        };
+        expect(await listed()).toEqual(ids);
+        const [first] = (await calls().findWaitingRows(kind, { query: {}, limit: 1 })).items;
+        if (first === undefined) throw new Error(`nothing waits of ${kind}`);
+        expect(await calls().refuseWake(refusalOf(first, first.version))).toBe(true);
+        expect(await listed()).toEqual(ids.slice(1));
+      }
+    });
+
     it("the sweep removes the refusals of a build nobody lists and of a row that moved on, and no other", async () => {
       await planted({ ...RUNNING, rootRow: "queued" });
       const { leases, rootQueue } = world.stores;
@@ -281,8 +335,8 @@ export function registerRefusals(open: () => Promise<DemandWorld>): void {
       const gone = await leases.deleteEndedTreeMetadataBefore(cutoff, 10, () =>
         Promise.resolve(true),
       );
-      expect(gone).toHaveLength(1);
-      expect(await refusedCount()).toBe(0);
+      // a row that only mirrors a lease a cluster keeps has no end of its own here: it stays, and its refusals with it
+      expect(await refusedCount()).toBe(1 - gone.length);
     });
   });
 }

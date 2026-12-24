@@ -7,6 +7,7 @@ const READS = [
   "planHoldAction",
   "wakeVersionOf",
   "refuseWake",
+  "findWaitingRows",
   "countRefusedWork",
   "sweepWakeRefusals",
 ] as const;

@@ -1,4 +1,6 @@
-import { rootDemandIn } from "./in-memory-demand.js";
+import { byBytes } from "./text-order.js";
+import { waitingIn } from "./in-memory-wake-queues.js";
+import { WakeRefusalKind } from "./wake-refusals.js";
 import type { DemandQuery } from "./wake-demand.js";
 import { Injectable } from "../components/decorators.js";
 import { ApplicationContext, applicationContextAs } from "../flow/context/application-context.js";
@@ -31,11 +33,6 @@ import {
 } from "./root-execution-queue.repository.js";
 import { ROOT_EXECUTION_QUEUE_DATA_MAP } from "./service-data-maps.js";
 import type { ChildExecutionQueueWatch } from "./child-queue-results.js";
-
-/** Whether the key of an in-memory row is one of a queued row the claim may take. */
-/** Two texts as a store compares them: by their UTF-8 bytes, the order of the cursor and of the page alike. */
-const byBytes = (first: string, second: string): number =>
-  Buffer.compare(Buffer.from(first), Buffer.from(second));
 
 /**
  * The built-in default: the queue in this instance's memory — every operation is one synchronous step, so it is atomic.
@@ -213,7 +210,9 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
   }
 
   override countDemand(query: DemandQuery = {}): Promise<number> {
-    return stepOf(() => rootDemandIn(this.database, this.clock.now(), query));
+    return stepOf(
+      () => waitingIn(this.database, WakeRefusalKind.QueuedRoot, this.clock.now(), query).length,
+    );
   }
 
   override watchQueued(onQueued: () => void): Promise<ChildExecutionQueueWatch> {

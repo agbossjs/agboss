@@ -17,7 +17,14 @@ import {
 } from "./in-memory-hold-mark.js";
 import { dueHoldActionsIn } from "./in-memory-due-holds.js";
 import type { DemandQuery } from "./wake-demand.js";
-import type { RefusedWork, WakeRefusal, WakeRow } from "./wake-refusals.js";
+import { waitingPageIn } from "./in-memory-wake-queues.js";
+import type {
+  RefusedWork,
+  WaitingKind,
+  WaitingPage,
+  WakeRefusal,
+  WakeRow,
+} from "./wake-refusals.js";
 import { refusedIn, refusedWorkIn, sweptRefusalsIn, versionIn } from "./in-memory-wake-refusals.js";
 import { lazyLoad, type StoreClock } from "./clock.js";
 import type { PendingSteer, SteerClaim, SteerRecorded, SteerRecording } from "./execution-steer.js";
@@ -76,6 +83,17 @@ export abstract class InMemoryHoldLeases extends InMemoryClusterMirror {
 
   override async refuseWake(refusal: WakeRefusal): Promise<boolean> {
     return refusedIn(this.database, refusal, this.clock.now());
+  }
+
+  override async findWaitingRows(
+    kind: WaitingKind,
+    page: {
+      readonly query: DemandQuery;
+      readonly limit: number;
+      readonly after?: string | undefined;
+    },
+  ): Promise<WaitingPage> {
+    return waitingPageIn(this.database, kind, this.clock.now(), page);
   }
 
   override async countRefusedWork(): Promise<readonly RefusedWork[]> {
