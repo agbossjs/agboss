@@ -94,12 +94,10 @@ describe("a parked tree whose cancel or stop only left its request", () => {
       const tree = await parkedTree(app);
       await app.resolve(ExecutionLeaseRepository).requestCancel(tree);
       if (hasKey)
-        await app
-          .resolve(ExecutionTreeRepository)
-          .saveIfAbsentInTree(tree, CANCEL_REQUEST_KEY, {
-            requestedAt: clock.now().toISOString(),
-            ownerId: null,
-          });
+        await app.resolve(ExecutionTreeRepository).saveIfAbsentInTree(tree, CANCEL_REQUEST_KEY, {
+          requestedAt: clock.now().toISOString(),
+          ownerId: null,
+        });
 
       await swept(clock);
 
@@ -125,7 +123,8 @@ describe("a parked tree whose cancel or stop only left its request", () => {
     "app.cancel on an Ingress, which ends no tree itself: the sweep of an instance that does ends it, its undo run once",
     async ({ apps, clock }) => {
       const [worker, ingress] = apps;
-      if (worker === undefined || ingress === undefined) throw new Error("the test runs two instances");
+      if (worker === undefined || ingress === undefined)
+        throw new Error("the test runs two instances");
       await worker.ready();
       await ingress.ready();
       await parkedTree(worker);
