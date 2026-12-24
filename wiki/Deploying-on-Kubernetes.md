@@ -107,7 +107,9 @@ spec:
   namespace ignores.
 - **`maxConcurrentSteps`** is the pod's capacity, the autoscaler's target per pod (4 in #487). Size
   it to the pod's CPU and memory requests for the steps the application runs; a step waiting on a
-  model or an API takes a slot but little CPU.
+  model or an API takes a slot but little CPU. With `IsolatedWorker` children size the memory for more processes than slots: up to
+  `maxConcurrentSteps` at each depth of a tree, since one that waits for its children holds no slot but stays alive
+  ([Several instances](Several-instances#an-instances-cap-on-steps-332)).
 - **Autoscaling**: KEDA on the slot demand, `threshold` = `maxConcurrentSteps`; scale-in stabilized
   (300 s in production) and one pod at a time ([Autoscaling](Autoscaling)). To stop the autoscaler
   for maintenance, annotate the ScaledObject `autoscaling.keda.sh/paused-replicas: "<n>"`

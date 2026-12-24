@@ -1823,7 +1823,7 @@ export class DeskApplication {}
   no step, and one of those may need the room.
 - **An `IsolatedWorker` child's process** holds a slot while it works and none while it only waits for its own children, so a chain of
   children longer than the slots ends on one instance. When it goes on it takes the next free slot, before any new process, and does not wait
-  for it: for a moment one process more than there are slots may be at work. An instance has at most as many processes at one depth of
+  for it: until a slot is free, each process that went on is one more at work than there are slots. An instance has at most as many processes at one depth of
   the trees as it has slots, waiting ones included: size its memory for that times the depth of your trees.
 - **Readiness**: a full instance reports `isBusy: true` on its `HealthReport` (and `isReady: false`,
   `isAlive` unchanged) until a slot frees — `status` stays what its components say, so a `Degraded`

@@ -194,7 +194,8 @@ executions of a tree — the root and its child workflows — work at once; the 
 `@Application({ executionLimits: { maxConcurrentSteps } })` (#332, unset → no cap; a whole number from 1,
 `[limits.max-concurrent-steps-invalid]`) is the instance's throttle: how many agent, router and
 action steps of one application instance work at once, over every tree and tenant; the rest wait
-in its queue, a full instance is `Degraded` in readiness and leaves orphaned executions to the others
+in its queue, a full instance is `Degraded` in readiness and leaves orphaned executions to the others. It does not limit the memory of
+`IsolatedWorker` processes: one that only waits for its children holds no slot but stays alive
 ([Several instances → An instance's cap on steps](Several-instances#an-instances-cap-on-steps-332)).
 `@Application({ queueFairness })` (#1616, unset → the order of 0.1.3): how the workers of the cluster share what waits in the
 durable queues — roots queued by `app.enqueue` and `@Schedule`, and `AnyWorker` children — between tenants. `balancing` is a

@@ -54,6 +54,10 @@ export interface ApplicationExecutionLimits {
    * queue (a step closing a branch first, then the deepest) — never an error; a full instance is
    * `Degraded` in `app.checkReadiness()` and its recovery sweep leaves orphaned executions to other
    * instances. Unset → no cap.
+   *
+   * Not a limit of memory where children run as `IsolatedWorker`: a process that only waits for its own children holds no slot but
+   * stays alive, so an instance has up to this many processes at each depth of a tree, and for a moment one more at work for each
+   * process that goes on before a slot is free.
    */
   readonly maxConcurrentSteps?: number;
   /**
