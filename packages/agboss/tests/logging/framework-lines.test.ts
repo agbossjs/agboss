@@ -11,6 +11,7 @@ import { Observer, PiiAction, PiiPolicy } from "../../src/index.js";
 import type { PiiMatch, PiiPolicyHandler } from "../../src/index.js";
 import {
   frameworkLogOf,
+  LogLevel,
   maskedLogOf,
   withLateWrite,
   type LineMask,
@@ -367,7 +368,7 @@ describe("a detector that is stuck", () => {
     const { state, mask } = stuckMask();
     const { entries, clock, pipeline } = rig(mask);
     for (const code of ["a", "b", "c"])
-      pipeline.log({ level: "info", code, message: "raw", attributes: { note: "raw" } });
+      pipeline.log({ level: LogLevel.Info, code, message: "raw", attributes: { note: "raw" } });
     await asked();
     await clock.advance(seconds(2));
     await pipeline.settled();

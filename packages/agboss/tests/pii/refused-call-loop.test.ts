@@ -9,7 +9,7 @@ import {
   callTools,
   replyWith,
   testWith,
-  type ScriptedAnswer,
+  type ScriptedTurn,
   type ToolCallTurn,
 } from "../../src/testing/index.js";
 import { ScriptedChatModel } from "../../src/testing/scripted-chat-model.js";
@@ -128,7 +128,7 @@ describe("a call refused for a key", () => {
       args: { [EMAIL]: "x" },
     };
     const script = mockModel(SupportAgent);
-    script.respondWith((): ScriptedAnswer =>
+    script.respondWith((): ScriptedTurn =>
       script.requests.length === 1 ? unknown : replyWith("done"),
     );
 

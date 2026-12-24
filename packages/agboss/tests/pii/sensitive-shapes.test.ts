@@ -260,7 +260,7 @@ describe("an instance of a DTO that marks nothing", () => {
     refund!: number;
 
     @Text({ prompt: "free", optional: true })
-    note?: unknown;
+    note?: string;
   }
 
   it("keeps its fields, whatever another DTO marks; what is in them is still read", () => {
