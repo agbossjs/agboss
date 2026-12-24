@@ -14,7 +14,13 @@ import type { ExecutionOutput } from "./types.js";
 import { runningOutcome } from "../run/execute.js";
 import { answeredPassOf, recoveryPassOf } from "./recovery-pass.js";
 import { duePausesOf, expirePauses } from "./pause-expiry.js";
-import type { PlannedPass, TreeCall, TreeMoveParts, TreeState } from "./tree-move-types.js";
+import type {
+  ExpiryTaking,
+  PlannedPass,
+  TreeCall,
+  TreeMoveParts,
+  TreeState,
+} from "./tree-move-types.js";
 
 /**
  * The part of moving a tree that an expiry adds (#941, I4, I6): the pass that takes the answers
@@ -151,7 +157,7 @@ export async function expiredMove(
   hooks: ExpiryHooks,
   interrupted: InterruptedRun,
   call: TreeCall,
-  onTaken?: () => void,
+  taking: ExpiryTaking = {},
 ): Promise<void> {
   const { runId, threadId, tenantId, startedVersion } = interrupted;
   const state = { runId, threadId, tenantId, startedVersion };
@@ -172,10 +178,11 @@ export async function expiredMove(
       return;
     }
     const resting = await isResting(parts, state, interrupted.turnId);
+    if (resting) await taking.admit?.();
     // a resting tree is this instance's to move: from here the expiry is real work — the channel's
     // handler, and the pass after it — and counts against the cap (#1092); the look waits only
     // for this decision, never for the work
-    if (resting) onTaken?.();
+    if (resting) taking.onTaken?.();
     const planned = resting
       ? await expiredPassOf(parts, state, call, {
           tried: new Set(),
