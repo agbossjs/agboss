@@ -33,19 +33,25 @@ export enum ChannelRefusalReason {
   /**
    * Nobody could say whether the answer is good: this build has not the pause's channel or may not continue the execution (another
    * build's, in a rolling deployment), or a hook, a directory or an interpreter failed. It says nothing about the person or the
-   * answer: "not possible right now, please try again". The pause waits on.
+   * answer. Two texts, and neither says that the answer was not taken. With `mayPass`: "We could not check your answer yet. We keep
+   * trying for a few minutes and it may still count; you need not answer again." Without it, for any failure that lasted: "We could
+   * not confirm your answer. Look at the card before you answer again."
    */
   NotPossibleNow = "not-possible-now",
 }
 
-/** A refusal to tell the person about: acknowledged, never delivered again, unless it `mayPass`. */
+/**
+ * A refusal to tell the person about: acknowledged, never delivered again, unless it `mayPass`. It never says who answered, or what:
+ * whoever holds a card, a stranger too, reads it.
+ */
 export interface ChannelRefusal {
   readonly reason: ChannelRefusalReason;
   /** How the pause closed; with `Closed` only. */
   readonly closedAs?: PauseClosedReason;
   /**
    * The same answer may be taken when it is delivered again: tell the person once, and answer the vendor with a `5xx`, never a `2xx`.
-   * With `NotPossibleNow` only, and only for `ANSWER_RETRY_FOR` after the answer was given; absent, the answer is not taken: `2xx`.
+   * With `NotPossibleNow` only, and only for `ANSWER_RETRY_FOR` after the answer was given. Absent, no redelivery helps: `2xx`. With `NotPossibleNow` it does not say
+   * that the answer was not taken: a store that failed after its write recorded it.
    */
   readonly mayPass?: true;
   /** What a reply must look like, in words for the person; with `NotUnderstood`, when it is known. */
@@ -95,7 +101,8 @@ const isWrongPerson = (error: unknown): boolean =>
  * failed), and its redelivery may be taken. `undefined` for every other failure (a store that is down, an instance that stops, a
  * pause changed meanwhile): answer a 5xx and record nothing about the delivery.
  *
- * Neither lasts: once `age` is past `retryFor`, whatever still fails is `not-possible-now` without `mayPass` — acknowledged and told —
+ * Neither lasts: once `age` is past `retryFor`, whatever still fails is `not-possible-now` without `mayPass` — acknowledged, and told as
+ * an answer nobody could confirm, for it may be recorded —
  * so no answer fails a webhook for ever, and a vendor never switches it off for one pause.
  *
  * **For channel transport packages only.** A pause's message or id is never part of it.

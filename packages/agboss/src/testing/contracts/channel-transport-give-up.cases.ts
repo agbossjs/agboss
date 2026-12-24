@@ -1,4 +1,5 @@
 import { expect } from "vitest";
+import { isNotNow } from "../../app/answer-verdict.js";
 import { ANSWER_RETRY_FOR } from "../../app/channel-answers.js";
 import { ChannelOutcomeKind } from "../../channels/channel-outcome.js";
 import { seconds } from "../../units/index.js";
@@ -9,7 +10,7 @@ import {
   type TransportCase,
 } from "./channel-transport-case.js";
 import { TRANSPORT_CHANNEL, TransportUser } from "./channel-transport-data.js";
-import { NOT_NOW_FAILURES, STORE_FAILURE } from "./channel-transport-retry.cases.js";
+import { NOT_NOW_FAILURES, otherBuilds, STORE_FAILURE } from "./channel-transport-retry.cases.js";
 
 /**
  * An answer that is never taken is not asked for again for ever (#1614): a vendor slows down or switches off a webhook that keeps
@@ -21,11 +22,22 @@ const FORMER_CHANNEL = "former-transport-channel";
 
 const FAILURES = [...NOT_NOW_FAILURES, STORE_FAILURE] as const;
 
-const pastTheRetries = ({ clock }: TransportCase): Promise<void> =>
+export const pastTheRetries = ({ clock }: TransportCase): Promise<void> =>
   clock.advance(seconds(ANSWER_RETRY_FOR / 1000 + 1));
 
+/** The person's texts of an answer nobody could confirm: that it may still count, where they were told so, and then that nobody knows. */
+function expectToldOnceEach({ harness }: TransportCase, failure: Error): void {
+  const told = harness.told();
+  expect(told, "the person was told nothing, or at every delivery").toHaveLength(
+    isNotNow(failure) ? 2 : 1,
+  );
+  expect(new Set(told).size, "one text says both that it may still count and that it may not").toBe(
+    told.length,
+  );
+}
+
 const givesUp = ([why, failure]: (typeof FAILURES)[number]): ChannelTransportCase => ({
-  name: `an answer that is never taken (${why}) is acknowledged after ANSWER_RETRY_FOR, and the person is told once`,
+  name: `an answer that is never taken (${why}) is acknowledged after ANSWER_RETRY_FOR, and the person is told once that nobody could confirm it`,
   run: async (one: TransportCase): Promise<void> => {
     const { harness, app } = one;
     for (let tries = 0; tries < 4; tries += 1) app.failWith(failure());
@@ -39,12 +51,12 @@ const givesUp = ([why, failure]: (typeof FAILURES)[number]): ChannelTransportCas
       "one pause fails the webhook for as long as the vendor delivers",
     ).toBe(true);
     expect(app.recorded).toStrictEqual([]);
-    expect(harness.told(), "the person was told nothing, or at every delivery").toHaveLength(1);
+    expectToldOnceEach(one, failure());
   },
 });
 
 const givesUpReading = ([why, failure]: (typeof FAILURES)[number]): ChannelTransportCase => ({
-  name: `NAT-free: an answer that is never taken (${why}) is let go after ANSWER_RETRY_FOR, and the person is told once`,
+  name: `NAT-free: an answer that is never taken (${why}) is let go after ANSWER_RETRY_FOR, and the person is told once that nobody could confirm it`,
   run: async (one: TransportCase): Promise<void> => {
     const { harness, app } = one;
     for (let tries = 0; tries < 4; tries += 1) app.failWith(failure());
@@ -56,13 +68,14 @@ const givesUpReading = ([why, failure]: (typeof FAILURES)[number]): ChannelTrans
       expect(outcome.kind).not.toBe(ChannelOutcomeKind.AwaitReply);
       return;
     }
+    await harness.natFreeAgain();
     await pastTheRetries(one);
     await harness.natFreeAgain();
     const { length } = app.seen;
     await harness.natFreeAgain();
     expect(app.seen, "the answer is tried for ever").toHaveLength(length);
     expect(app.recorded).toStrictEqual([]);
-    expect(harness.told(), "the person was told nothing, or at every round").toHaveLength(1);
+    expectToldOnceEach(one, failure());
   },
 });
 
@@ -89,7 +102,7 @@ const FORMER_CASES: readonly ChannelTransportCase[] = [
       expect(await harness.handle(signed)).toBeGreaterThanOrEqual(500);
       await pastTheRetries(one);
       expect(isAcknowledged(await harness.handle(await harness.redelivery(signed)))).toBe(true);
-      expect(harness.told()).toHaveLength(1);
+      expectToldOnceEach(one, otherBuilds());
       expect(app.seen).toStrictEqual([]);
     },
   },

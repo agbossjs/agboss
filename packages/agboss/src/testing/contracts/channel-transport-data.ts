@@ -201,8 +201,9 @@ export interface ChannelTransportHarness {
    */
   natFreeAgain(): Promise<TransportPollOutcome | undefined>;
   /**
-   * What the transport told the person of answers that were not taken, one text for one answer however often it is delivered, in order, as they read it at the vendor (an ephemeral
-   * message, a callback's text, a comment).
+   * What the transport told the person of answers it could not say were taken, in order, as they read it at the vendor (an ephemeral
+   * message, a callback's text, a comment): one text for one answer and one refusal however often it is delivered. `not-possible-now` is two:
+   * with `mayPass` the answer may still count, without it nobody could confirm it. Neither says that it was not taken: it may be recorded.
    */
   told(): readonly string[];
   /** How many edits of its message for `pauseId` the transport made at the vendor (button removal, a status line). */

@@ -1998,8 +1998,10 @@ waiting for `AnyWorker` children never deadlocks behind roots.
   `Pending → Resolved`); a worker continues the tree. It is what a channel webhook calls on an `Ingress` instance. The answer stands once the call resolves.
   An instance that recorded the answer and also runs the background (`All`, `Worker`) continues that tree at once, in process, under its
   lease and within its free step slots; one whose lease is held or that finds no slot is looked at again a second later, then left to the
-  sweep. An answer recorded on an `Ingress` or `Api` instance waits for a worker's next sweep, up to 30 s: no store wakes another
-  instance for an answer yet, so let an `All` instance take the clicks where that is too long.
+  sweep. An answer recorded on an `Ingress` or `Api` instance waits for a worker's sweep: no store wakes another
+  instance for an answer yet, so let an `All` instance take the clicks where that is too long. A sweep runs every 30 s and starts at most as
+  many executions as step slots are free, and nothing looks for the next answer when one of them ends. So under a step limit up to 30 s is the
+  wait of one batch, not of every answer: a burst of answers larger than the free slots takes several sweeps.
 - **Cancelling a queued root** (`app.cancel`, `app.stop`) withdraws its row and ends its record `cancelled` before any worker claims it; a root a
   worker claimed but did not start ends cancelled with no step. `app.eraseData` stops new `enqueue` calls of its scope at once and cancels
   the queued roots of it; the rows' payloads are tombstoned or deleted ([the data map](Your-own-store)).

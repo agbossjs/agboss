@@ -14,14 +14,26 @@ import { execute } from "../helpers/flow.js";
 import { sqliteFilePerTest } from "../infrastructure/sqlite/fixtures/sqlite.workflow.js";
 import {
   resetWorld,
+  ReviewChannel,
   ReviewSqliteApplication,
   ReviewStart,
   world,
 } from "./fixtures/channel-answers.fixture.js";
-import { RenamedChannel, RenamedChannelApplication } from "./fixtures/other-builds.fixture.js";
+import {
+  ChatChannel,
+  desk,
+  DeskSqliteApplication,
+  DeskStart,
+  RenamedChannel,
+  RenamedChannelApplication,
+  resetDesk,
+} from "./fixtures/other-builds.fixture.js";
 
 sqliteFilePerTest();
-beforeEach(resetWorld);
+beforeEach(() => {
+  resetWorld();
+  resetDesk();
+});
 
 type App = Awaited<ReturnType<typeof createTestAppWith>>;
 const APPROVED = { approved: true };
@@ -170,6 +182,55 @@ describe("a listener that looks its pause up by the channel's new name", () => {
         expect((await findChannelPauses(other, { ...query, ...by })).items).toEqual([]);
     });
   });
+});
+
+describe("a pause of another application on the same store", () => {
+  const review = {
+    application: ReviewSqliteApplication,
+    channel: ReviewChannel,
+    ask: async (app: App) => {
+      await execute(app, ReviewStart, { orderId: "o-1" }, { threadId: "review-1" });
+      return world.sent.at(-1)?.pauseId ?? "";
+    },
+  };
+  const chat = {
+    application: DeskSqliteApplication,
+    channel: ChatChannel,
+    ask: async (app: App) => {
+      await execute(app, DeskStart, { orderId: "o-1" }, { threadId: "desk-1" });
+      return desk.sent.at(-1)?.pauseId ?? "";
+    },
+  };
+
+  test.for([
+    ["the review's listener, the desk's pause", review, chat, false],
+    ["the desk's listener, the review's pause", chat, review, false],
+    ["the review's listener, started after the desk", review, chat, true],
+    ["the desk's listener, started after the review", chat, review, true],
+  ] as const)(
+    "is not this one's to refuse: %s — nothing is found and nothing is logged",
+    async ([, listens, asks, isLate]) => {
+      const first = await createTestAppWith((isLate ? asks : listens).application);
+      const second = await createTestAppWith((isLate ? listens : asks).application);
+      const [listening, asking] = isLate ? [second, first] : [first, second];
+      try {
+        const pauseId = await asks.ask(asking);
+        const written = vi.spyOn(listening.resolve(Logger), "write");
+
+        const query = { channel: listens.channel, pauseId, allTenants: true } as const;
+        expect((await findChannelPauses(listening, query)).items).toEqual([]);
+
+        expect(written.mock.calls.map(([{ code }]) => code)).not.toContain(
+          "pause.channel-not-found",
+        );
+        const own = { channel: asks.channel, pauseId, allTenants: true } as const;
+        expect((await findChannelPauses(asking, own)).items).toHaveLength(1);
+      } finally {
+        await second.close();
+        await first.close();
+      }
+    },
+  );
 });
 
 describe("a pause opened before the upgrade", () => {

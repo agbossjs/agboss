@@ -233,6 +233,7 @@ export class FakeTransportApp implements ChannelTransportApp {
     moveToChannel(channel: string): void;
     get recorded(): readonly SeenResume[];
     recordExternalRef(externalRef: string): void;
+    recordThenFailWith(error: Error): void;
     refuse(actorId: string): void;
     renameChannelFrom(former: string): void;
     resolve<T>(token: Class<T>): T;

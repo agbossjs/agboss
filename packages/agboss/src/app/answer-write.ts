@@ -1,10 +1,13 @@
 import { definedOf } from "../infrastructure/clock.js";
 import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
 import {
+  logPauseAnswer,
   PauseResolution,
   type PauseAnswer,
   type PauseRecord,
 } from "../infrastructure/pause-record.js";
+import type { FrameworkLog } from "../infrastructure/logger.js";
+import type { PauseAnswerLog } from "../infrastructure/pause-answer-log.js";
 import type { PauseRecipients } from "../infrastructure/pause-notices.js";
 import { seenOf } from "../infrastructure/pause-seen.js";
 
@@ -47,4 +50,25 @@ export function recordedOnStore(
       seen,
     );
   return pauses.resolveByTenantIdAndPauseId(tenantId, pauseId, answer, at, recipients, seen);
+}
+
+/**
+ * Writes the entry of a recorded answer into the answer log. The answer counts already, so a write that fails is told and never
+ * fails the call: the person would be told that their answer was not taken. The retention writes a missing entry before it
+ * removes the pause (`pause-log-repair.ts`).
+ */
+export async function answerLogged(
+  { answers, log }: { readonly answers: PauseAnswerLog; readonly log: Pick<FrameworkLog, "warn"> },
+  pause: PauseRecord,
+  source: PauseResolution,
+): Promise<void> {
+  try {
+    await logPauseAnswer(answers, pause, source);
+  } catch (error) {
+    log.warn(
+      "pause.answer-log-failed",
+      `the answer of execution ${pause.rootExecutionId} is recorded, but its entry in the answer log was not written (${error instanceof Error ? error.name : typeof error}): the retention writes it before it removes the pause`,
+      { executionId: pause.rootExecutionId, tenantId: pause.tenantId },
+    );
+  }
 }

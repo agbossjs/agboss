@@ -13,11 +13,7 @@ import type { ResumeOptions, ResumeRequest } from "./types.js";
 import { lazyLoad, type Clock } from "../infrastructure/clock.js";
 import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
 import type { PauseAnswerLog } from "../infrastructure/pause-answer-log.js";
-import {
-  logPauseAnswer,
-  PauseResolution,
-  type PauseAnswer,
-} from "../infrastructure/pause-record.js";
+import { PauseResolution, type PauseAnswer } from "../infrastructure/pause-record.js";
 import type { ReplyAnswering, ReadReply } from "./reply-answer.js";
 import type { AppDeps } from "./app-deps.js";
 import { invalidDto } from "../dto/errors.js";
@@ -27,7 +23,7 @@ import { markAnswered, refusedAnswer } from "./paused-runs.js";
 import { noticesWritten, recipientsIn, type PauseNotices } from "../pause/index.js";
 import { pauseTallyOf } from "../pause/pause-tally.js";
 import { pauseClosed } from "./pause-closed.js";
-import { recordedOnStore } from "./answer-write.js";
+import { answerLogged, recordedOnStore } from "./answer-write.js";
 import { actorOf } from "./pause-respondent.js";
 import type { PauseActor } from "../channels/pause-contexts.js";
 import { anyAssigneeOf, assertAssigned, type ActingPerson } from "./answer-assignee.js";
@@ -245,7 +241,7 @@ export async function recordedAnswer(
   noticesWritten(parts);
   // a channel's own decision was never opened; a poll's answer closes a pause that was (its time is no person's to answer)
   if (source !== PauseResolution.Decided) pauseTallyOf(parts)?.closed(resolved);
-  await logPauseAnswer(parts.answers, resolved, source);
+  await answerLogged(parts, resolved, source);
   return { pause: resolved, run };
 }
 

@@ -1725,19 +1725,21 @@ stores.
   actor })`: it is validated and written before the call resolves, and a worker continues the execution. Never wait for `app.resume` in
   a webhook, nor fall back to it: a vendor gives a few seconds and delivers again. An answer is recorded once however often it is
   delivered, on whichever pod; report `accepted` to `reportChannelInbound` once it is. An instance that also runs the background
-  continues the execution at once; an `Ingress` one leaves it to a worker's next sweep, up to 30 s
+  continues the execution at once; an `Ingress` one leaves it to a worker's sweep, every 30 s
   ([Several instances](Several-instances#roles-and-the-root-queue-1614)).
 - **Tell a refusal from a failure** with `channelRefusalOf(error, { answeredAt, now, retryFor? })` (`@agboss/core/channel-transport`): `{ reason, closedAs?,
   expected?, mayPass? }`, and for what no redelivery changes — `closed` (a second delivery of a recorded answer too: `closedAs` is `answered`),
   `unknown-pause`, `wrong-person`, `invalid-value`, `not-understood` (tell the person `expected`), `on-hold`, `limit-reached` — answer
   a `2xx` and tell the person why. `not-possible-now` alone may have `mayPass: true`: nobody could check the answer now — this build has not the
   pause's channel or target or may not continue the execution, as in a rolling deployment, or `permitAnswer`, a directory or the
-  interpreter failed. Nobody refused the person, so tell them "not possible right now, please try again", once however often the
-  answer is delivered, answer a `5xx` and forget the delivery id. `undefined` is a failure that may pass (a store that is down, a
+  interpreter failed. Nobody refused the person: tell them "We could not check your answer yet. We keep trying for a few
+  minutes and it may still count; you need not answer again.", once however often the answer is delivered, answer a `5xx` and forget the delivery id. `undefined` is a failure that may pass (a store that is down, a
   pod that stops): answer a `5xx` and forget the delivery id, so the redelivery is taken.
 - **A `5xx` has an end: five minutes after the answer was given** (`ANSWER_RETRY_FOR`). `answeredAt` is the vendor's own time of the
   event, or when your transport first saw it, the same at every delivery; `now` is `app.resolve(Clock).now()`. Past it every
-  failure is `not-possible-now` without `mayPass`: acknowledge it with a `2xx`, tell the person, log the error. So a pause that can
+  failure is `not-possible-now` without `mayPass`: acknowledge it with a `2xx`, tell the person "We could not confirm your answer. Look
+  at the card before you answer again.", and log the error. Never say that the answer was not taken: a store whose reply was lost
+  after its write recorded it. Somebody who read the first text reads this one too, so the two must differ. So a pause that can
   never be answered costs a few failed deliveries and not the webhook. Vendors differ: Slack's Events API delivers again at once,
   after 1 minute and after 5, and may switch off the subscription of an app that gets 1,000 events an hour or more when over 95 % of
   its deliveries within 60 minutes fail; Telegram repeats an update and gives up after a number of attempts it does not name; GitHub never delivers again by
@@ -1746,7 +1748,8 @@ stores.
 - **An answer to a pause of a renamed channel is not lost in silence.** `findChannelPauses` by a `pauseId` or an `externalRef` rejects with
   `PauseError.PermissionDenied` when the open pause it names was asked through a channel this build has no longer: give the error to
   `channelRefusalOf` as one of `app.enqueueResume`. The log says `pause.channel-not-found` with the old name and the listener's. A
-  pause of another channel this build does have is still not found.
+  pause of another channel this build does have is still not found, and so is one of a workflow this application does not have: on a
+  store that several applications share, the listener of its own application answers for it.
 - **A second delivery is told "already answered", never "you answered this".** The redelivery of an answer that was recorded and a
   second person's click both find the pause `closed` with `closedAs: answered`: the application does not say whose answer it was.
   Word the message to the person so that it is true for both, and acknowledge it with a `2xx`.
@@ -1776,7 +1779,7 @@ stores.
   never `400` — and that nothing is resumed. The request your harness's `webhookRequest` returns must carry the header.
 - **The fixtures are public.** `FakeTransportApp`, `TRANSPORT_PAUSE` and `TRANSPORT_TENANT` are exported from
   `@agboss/core/testing/contracts` for the package's own tests: `new FakeTransportApp(clock)` is an application whose
-  pause `findChannelPauses` finds (`recordExternalRef(ref)` gives it the card), answers `enqueueResume` as the core does (`failWith(error)`
+  pause `findChannelPauses` finds (`recordExternalRef(ref)` gives it the card), answers `enqueueResume` as the core does (`recordThenFailWith(error)` records and then fails, `failWith(error)`
   makes the next one fail), and `resolve`s the three
   services a listener or a poller needs: `Clock`, `Logger` (its entries are `app.logged`) and `RateLimitRepository` (in memory).
 - **Which clock.** Inject `Clock` (`deps: [Clock]`, `app.resolve(Clock)`): the application's business clock, which is the

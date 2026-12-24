@@ -54,8 +54,9 @@ export const goneChannel = (channel: string, pause: string): PauseError.Permissi
 };
 
 /**
- * The refusal of an answer that a listener of `asked` got for a pause whose own channel is in none of the application's `workflows`;
- * `undefined` where one of them has it: the pause is that channel's. The log names both channels, never the pause's id.
+ * The refusal of an answer that a listener of `asked` got for a pause of one of the application's `workflows` whose own channel
+ * is in none of them; `undefined` where one of them has it (the pause is that channel's), and where the pause's workflow is in none:
+ * it is another application's on the same store, whose own listener answers for it. The log names both channels, never the pause's id.
  */
 export function goneChannelIn(
   workflows: readonly AppDeps[],
@@ -70,10 +71,11 @@ export function goneChannelIn(
       return false;
     }
   };
-  if (pause.channel === undefined || workflows.some(isIn)) return undefined;
+  const own = workflows.filter((deps) => graphDepsNamed(deps, pause.workflow) !== undefined);
+  if (pause.channel === undefined || own.length === 0 || own.some(isIn)) return undefined;
   const { rootExecutionId, tenantId, target, channel } = pause;
   const text = `the listener of channel ${asked} got an answer to a pause of execution ${rootExecutionId} that was asked through channel ${channel} (target ${target}), which is not in this build; the pause stays open — keep the old name until its pauses are answered, use the build that has it, or reassign it to a channel this one has with anyAssignee`;
-  workflows[0]?.log.warn("pause.channel-not-found", text, {
+  own[0]?.log.warn("pause.channel-not-found", text, {
     tenantId,
     executionId: rootExecutionId,
   });

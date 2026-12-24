@@ -49,7 +49,10 @@ export declare namespace PauseError {
   export type NotPaused = ErrorVariant<PauseErrorKind.NotPaused, "pause.not-paused">;
   /** No such pause. */
   export type UnknownPause = ErrorVariant<PauseErrorKind.UnknownPause, "pause.unknown-pause">;
-  /** The pause was closed before the answer came. */
+  /**
+   * The pause was closed before the answer came. It is told before anybody is asked who they are, to a stranger too: never add who
+   * answered the pause, or what.
+   */
   export type Closed = ErrorVariant<PauseErrorKind.Closed, "pause.closed"> & {
     /** The pause the caller answered: the id they passed. Never in `details`: a pause id is a credential. */
     readonly pauseId: string;
