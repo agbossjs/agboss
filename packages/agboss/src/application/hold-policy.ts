@@ -56,6 +56,12 @@ export interface UnreadableHoldPolicy extends Omit<HoldReasonPolicy, "ttl"> {
   readonly ttl?: never;
 }
 
+/** The policy of a tree held for a reason this build does not know: nothing is done about it but telling somebody. */
+export interface UnrecognisedHoldPolicy extends Pick<HoldReasonPolicy, "escalation"> {
+  readonly autoLift?: never;
+  readonly ttl?: never;
+}
+
 /**
  * Asking a person to supply a missing required input (#1571): opt-in, off by default. When a node's required input has
  * no value, a durable pause of the built-in `HoldMissingInputTask` is opened before the step runs, instead of holding
@@ -101,6 +107,8 @@ export interface HoldPolicy {
   readonly [HoldReason.ModelSnapshotMismatch]?: HoldReasonPolicy;
   /** A recorded answer reached no step: escalated by default; a lift tries the answer once more. */
   readonly [HoldReason.AnswerNotTaken]?: HoldReasonPolicy;
+  /** A newer build held it for a reason this one does not know: escalated by default, never lifted or cancelled on its own. */
+  readonly [HoldReason.Unrecognised]?: UnrecognisedHoldPolicy;
 }
 
 /** How long after the first notice a tree still held is told again. */
@@ -135,6 +143,12 @@ const LIFTED_BY_DEFAULT: ReadonlySet<HoldReason> = new Set([
   HoldReason.ModelSnapshotMismatch,
 ]);
 
+/** The reasons a timer never cancels for: the undo cannot be read, or the cause is not known. */
+const NEVER_TIMED: ReadonlySet<HoldReason> = new Set([
+  HoldReason.CheckpointUnreadable,
+  HoldReason.Unrecognised,
+]);
+
 /** One level's policy of a reason as an object: `true` / `false` / absent read as `enabled` alone. */
 function levelOf<T extends { readonly enabled?: boolean }>(
   value: boolean | T | undefined,
@@ -164,7 +178,8 @@ const autoLiftOf = (
   lift: Partial<HoldAutoLiftPolicy>,
   reason: HoldReason,
 ): ResolvedHoldPolicy["autoLift"] => ({
-  enabled: lift.enabled ?? LIFTED_BY_DEFAULT.has(reason),
+  // whatever a JavaScript caller wrote: what this build cannot name it does not lift
+  enabled: reason !== HoldReason.Unrecognised && (lift.enabled ?? LIFTED_BY_DEFAULT.has(reason)),
   minHoldAge: lift.minHoldAge ?? (0 as Milliseconds),
   maxAttempts: lift.maxAttempts ?? DEFAULT_MAX_AUTO_LIFT_ATTEMPTS,
 });
@@ -207,7 +222,7 @@ export function resolvedHoldPolicy(
     autoLift: autoLiftOf(lift, reason),
     escalation: escalationOf(told),
     // never on an unreadable checkpoint, whatever a JavaScript caller wrote (`[hold-policy.ttl-on-unreadable]` at assembly)
-    ...(ttl === undefined || reason === HoldReason.CheckpointUnreadable ? {} : { ttl }),
+    ...(ttl === undefined || NEVER_TIMED.has(reason) ? {} : { ttl }),
   };
 }
 

@@ -5,6 +5,7 @@
  */
 import { pingOf, registerContract } from "../../src/testing/contracts/define.js";
 import { LEASE_HOLD_CASES } from "../../src/testing/contracts/execution-lease-hold.cases.js";
+import { LEASE_HOLD_UNKNOWN_CASES } from "../../src/testing/contracts/execution-lease-hold-unknown.cases.js";
 import { inMemoryStores, sqliteStores } from "./contracts/core-store-sets.js";
 
 for (const stores of [inMemoryStores(), sqliteStores()]) {
@@ -12,7 +13,10 @@ for (const stores of [inMemoryStores(), sqliteStores()]) {
   registerContract(
     "lease contract",
     stores.executionLease as never,
-    [{ title: "a tree's framework hold (#1458)", cases: LEASE_HOLD_CASES }],
+    [
+      { title: "a tree's framework hold (#1458)", cases: LEASE_HOLD_CASES },
+      { title: "a hold of an unknown reason (#1851)", cases: LEASE_HOLD_UNKNOWN_CASES },
+    ],
     pingOf,
   );
 }

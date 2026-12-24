@@ -2,6 +2,7 @@ import { memoryStatusLog, type NewStatusTransition } from "../turns/index.js";
 import {
   heldCursorOf,
   heldCursorParsed,
+  holdReasonOfWord,
   type FrameworkHold,
   type FrameworkHoldRequest,
   type HeldTree,
@@ -29,7 +30,7 @@ const newHoldOf = (
   request: FrameworkHoldRequest,
   now: number,
 ): NonNullable<TreeFenceRow["hold"]> => ({
-  reason: request.reason,
+  ...holdReasonOfWord(request.reason),
   ...(request.heldByBuildId === undefined ? {} : { heldByBuildId: request.heldByBuildId }),
   heldAt: now,
   liftAt: null,

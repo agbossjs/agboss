@@ -31,6 +31,7 @@ describe("#1552 AC1: the defaults", () => {
     [HoldReason.CheckpointUnreadable, false],
     [HoldReason.RequiredInputMissing, false],
     [HoldReason.AnswerNotTaken, false],
+    [HoldReason.Unrecognised, false],
   ])("%s: auto-lift %s, escalated after 4 hours, never cancelled", (reason, lifts) => {
     const policy = resolvedHoldPolicy(reason, undefined, undefined);
 
@@ -50,6 +51,21 @@ describe("#1552 AC1: the defaults", () => {
   it("the defaults are 4 hours and 3 attempts", () => {
     expect(DEFAULT_ESCALATE_AFTER).toBe(hours(4));
     expect(DEFAULT_MAX_AUTO_LIFT_ATTEMPTS).toBe(3);
+  });
+});
+
+describe("#1851: a reason this build does not know", () => {
+  it("is never lifted or cancelled on its own, whatever a JavaScript caller wrote; it is escalated as told", () => {
+    const written = {
+      escalation: { assignees: ["ops"] },
+      [HoldReason.Unrecognised]: { autoLift: true, ttl: days(1) },
+    } as unknown;
+
+    const policy = resolvedHoldPolicy(HoldReason.Unrecognised, written as HoldPolicy, undefined);
+
+    expect(policy.autoLift.enabled).toBe(false);
+    expect("ttl" in policy).toBe(false);
+    expect(policy.escalation).toMatchObject({ enabled: true, assignees: ["ops"] });
   });
 });
 

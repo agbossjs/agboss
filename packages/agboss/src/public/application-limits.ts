@@ -13,4 +13,5 @@ export type {
   HoldReasonPolicy,
   RequiredInputMissingHoldPolicy,
   UnreadableHoldPolicy,
+  UnrecognisedHoldPolicy,
 } from "../application/hold-policy.js";

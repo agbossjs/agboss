@@ -67,6 +67,7 @@ export async function shownOf(surface: HoldSurface, held: HeldTree): Promise<Hel
     tenantId: held.tenantId,
     ...(record === undefined ? {} : { threadId: record.threadId }),
     reason: hold.reason,
+    ...(hold.recordedReason === undefined ? {} : { recordedReason: hold.recordedReason }),
     ...(hold.heldByBuildId === undefined ? {} : { heldByBuildId: hold.heldByBuildId }),
     heldAt: new Date(hold.heldAt),
     ...(hold.liftAt === null ? {} : { liftAt: new Date(hold.liftAt) }),

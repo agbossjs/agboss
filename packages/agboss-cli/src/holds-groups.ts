@@ -36,6 +36,8 @@ const ACTION_BY_REASON: Readonly<Record<HoldReason, string>> = {
     "re-attest the build that seals the served model snapshot (`agboss build`) or roll the provider snapshot back, then lift them",
   [HoldReason.AnswerNotTaken]:
     "look at the pauses they wait at (app.listPauses; the log's pause.answer-not-taken names the answer that reached no step), deploy the fix and lift them: the recorded answer is given once more, and no new one is accepted while they are held; or cancel them (`agboss holds cancel`)",
+  [HoldReason.Unrecognised]:
+    "a newer build held them for a reason this one does not know (its word is on each line): act on them with that build's agboss, or lift them once the cause is gone",
 };
 
 const ORDER: readonly HoldReason[] = Object.values(HoldReason);
@@ -116,7 +118,7 @@ export function groupLines(group: HeldGroup): readonly string[] {
 
 /** One held execution as a line of `holds list`. */
 export const heldLine = (held: HeldExecution): string =>
-  `${held.executionId}  ${held.threadId ?? "(no record)"}  ${held.reason}  build ${held.heldByBuildId ?? "-"}  held ${held.heldAt.toISOString()}${held.liftAt === undefined ? "" : `  lifting since ${held.liftAt.toISOString()}`}`;
+  `${held.executionId}  ${held.threadId ?? "(no record)"}  ${held.reason}${held.recordedReason === undefined ? "" : ` (${held.recordedReason})`}  build ${held.heldByBuildId ?? "-"}  held ${held.heldAt.toISOString()}${held.liftAt === undefined ? "" : `  lifting since ${held.liftAt.toISOString()}`}`;
 
 /** What a bulk change did, as lines. */
 export const changeLines = (

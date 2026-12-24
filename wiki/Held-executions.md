@@ -7,7 +7,7 @@ Since 0.1.3 (#1552) the framework also **acts on its own** about a held tree, by
 a tree onto a build proven to continue it, tells somebody through a channel, and — only when you opt in — cancels it
 with its undo after a time. The defaults never lose money: they never cancel.
 
-## The six reasons and their runbooks
+## The seven reasons and their runbooks
 
 | Reason | Why it is held | What to do | The command |
 | --- | --- | --- | --- |
@@ -17,9 +17,10 @@ with its undo after a time. The defaults never lose money: they never cancel.
 | `required-input-missing` | A node's required input has no value | Deploy the fix of the graph that produces it, then lift. | `agboss holds lift --reason required-input-missing --dry-run` |
 | `model-snapshot-mismatch` | A provider served another model snapshot than the attested build sealed (#1461) | Re-attest the build so that it seals the served snapshot (`agboss build`), or roll the provider back. An attested build of another manifest, or an explicit override, lifts it on its own. | `agboss holds lift --reason model-snapshot-mismatch --dry-run` |
 | `answer-not-taken` | A recorded answer reached none of the steps that wait, and the pass moved nothing else (#333): the same pass would only repeat | Look at the pauses it waits at (`app.listPauses`); the log's warning `pause.answer-not-taken` names the one whose answer reached no step. Deploy the fix, then lift: the recorded answer is given once more, and the execution is held again if it still reaches no step. No answer is accepted while it is held (`execution.held`), and the recorded one is not replaced by another. If it cannot be repaired, cancel it with its undo (`agboss holds cancel --reason answer-not-taken --dry-run`). | `agboss holds lift --reason answer-not-taken --dry-run` |
+| `unrecognised` | A newer build held it for a reason this build does not know (#1851) | `agboss holds list` shows the word the newer build recorded (`recordedReason` in `app.listHeld`). Act on it with that build's `agboss`, or lift it once its cause is gone. This build never lifts or cancels it on its own. | `agboss holds lift --reason unrecognised --dry-run` |
 
 `agboss holds list` groups the held executions by `(reason, heldByBuildId)` with the count, the oldest age and the
-recommended action and command of each group (`--json`: `items` as in 0.1.2, plus `groups`); `--reason` takes all six
+recommended action and command of each group (`--json`: `items` as in 0.1.2, plus `groups`); `--reason` takes all seven
 reasons on `list`, `lift` and `cancel`.
 
 ## The policy
@@ -36,6 +37,7 @@ one of its root workflow.
 | `checkpoint-unreadable` | escalation; `ttl` refused |
 | `required-input-missing` | escalation; a person is asked first only with `ask` |
 | `answer-not-taken` | escalation |
+| `unrecognised` | escalation; `autoLift` and `ttl` are not offered |
 
 ```ts
 import { HoldReason, type HoldPolicy } from "@agboss/core";

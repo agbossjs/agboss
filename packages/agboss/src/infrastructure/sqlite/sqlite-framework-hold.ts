@@ -5,6 +5,8 @@ import {
   heldCursorOf,
   heldCursorParsed,
   HoldReason,
+  holdReasonOfWord,
+  KNOWN_HOLD_WORDS,
   type FrameworkHold,
   type FrameworkHoldRequest,
   type HeldTree,
@@ -139,7 +141,7 @@ export function clearedHoldOn(
 const HeldRow = z.object({
   tenant_id: z.string(),
   root_execution_id: z.string(),
-  hold_reason: z.enum(HoldReason),
+  hold_reason: z.string(),
   hold_build: z.string().nullable(),
   held_at: z.number(),
   lift_at: z.number().nullable(),
@@ -151,7 +153,7 @@ const heldTreeOf = (row: z.infer<typeof HeldRow>): HeldTree => ({
   tenantId: row.tenant_id,
   rootExecutionId: row.root_execution_id,
   hold: {
-    reason: row.hold_reason,
+    ...holdReasonOfWord(row.hold_reason),
     ...(row.hold_build === null ? {} : { heldByBuildId: row.hold_build }),
     heldAt: row.held_at,
     liftAt: row.lift_at,
@@ -162,21 +164,26 @@ const heldTreeOf = (row: z.infer<typeof HeldRow>): HeldTree => ({
 /** The `WHERE` of a listing and its values: the filters the query gives, and the keyset after the cursor. */
 function whereOf(query: HeldTreeQuery): { readonly clauses: string[]; readonly values: string[] } {
   const after = heldCursorParsed(query.after);
+  const isUnrecognised = query.reason === HoldReason.Unrecognised;
   const filters: [string, string | undefined][] = [
     ["tenant_id = ?", query.tenantId],
-    ["hold_reason = ?", query.reason],
+    ["hold_reason = ?", isUnrecognised ? undefined : query.reason],
     ["hold_build = ?", query.heldByBuildId],
   ];
   const given = filters.filter((filter): filter is [string, string] => filter[1] !== undefined);
   return {
     clauses: [
       "hold_reason IS NOT NULL",
+      ...(isUnrecognised
+        ? [`hold_reason NOT IN (${KNOWN_HOLD_WORDS.map(() => "?").join(", ")})`]
+        : []),
       ...given.map(([clause]) => clause),
       ...(after === undefined
         ? []
         : ["(tenant_id > ? OR (tenant_id = ? AND root_execution_id > ?))"]),
     ],
     values: [
+      ...(isUnrecognised ? KNOWN_HOLD_WORDS : []),
       ...given.map(([, value]) => value),
       ...(after === undefined ? [] : [after.tenantId, after.tenantId, after.rootExecutionId]),
     ],

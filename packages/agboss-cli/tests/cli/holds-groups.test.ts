@@ -1,7 +1,7 @@
 /** #1552 AC3: the grouping of `agboss holds list`, on a fixed clock. */
 import { describe, expect, it } from "vitest";
 import { HoldReason, type HeldExecution } from "@agboss/core";
-import { ageText, groupHeld } from "../../src/holds-groups.js";
+import { ageText, groupHeld, heldLine } from "../../src/holds-groups.js";
 
 const held = (
   id: string,
@@ -57,6 +57,17 @@ describe("#1552 groupHeld", () => {
       expect(group.recommendedAction.length).toBeGreaterThan(0);
       expect(group.oldestAgeMs).toBe(0);
     }
+  });
+
+  it("#1851: the line of a hold this build does not know the reason of shows the recorded word", () => {
+    const one = held("a", HoldReason.Unrecognised, "b", "2026-12-13T10:00:00.000Z");
+
+    expect(heldLine({ ...one, recordedReason: "reason-of-a-later-build" })).toContain(
+      "  unrecognised (reason-of-a-later-build)  build b  ",
+    );
+    expect(
+      heldLine(held("a", HoldReason.AnswerNotTaken, "b", "2026-12-13T10:00:00.000Z")),
+    ).toContain("  answer-not-taken  build b  ");
   });
 
   it("ageText names the largest whole unit", () => {

@@ -381,6 +381,9 @@ export abstract class ExecutionLeaseRepository {
    * is set inherits the fence. `holdEpoch` rises by one and `heldAt` is the store's clock, only when this
    * call raised the hold: a repeat on a held tree changes nothing and returns the hold as it is (the
    * first reason stays). The thread's history row, when given, is written in the same transaction, once.
+   *
+   * Whoever reads a hold reads its word through `holdReasonOfWord` (#1851): one this build does not know is a
+   * hold too (`HoldReason.Unrecognised`, the word in `recordedReason`), never "no hold" and never an error.
    */
   abstract raiseFrameworkHold(
     tree: ExecutionTree,
@@ -407,7 +410,8 @@ export abstract class ExecutionLeaseRepository {
 
   /**
    * The trees the framework holds (#1458), in the order of `(tenantId, rootExecutionId)`: one page of at
-   * most `limit`, after the cursor, filtered by tenant, reason and build. What `app.listHeld`, the held
+   * most `limit`, after the cursor, filtered by tenant, reason and build (`HoldReason.Unrecognised`: every word
+   * that is none of `KNOWN_HOLD_WORDS`, #1851). What `app.listHeld`, the held
    * gauge and the health component read.
    */
   abstract listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage>;
