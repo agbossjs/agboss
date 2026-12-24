@@ -302,6 +302,7 @@ export enum ActorShape {
     AnswerRecord = "answer-record",
     History = "history",
     Notices = "notices",
+    OutboundCall = "outbound-call",
     Pause = "pause",
     PauseAnswer = "pause-answer",
     PausedRun = "paused-run",
@@ -1179,11 +1180,12 @@ export enum ExecutionAuditEventKind {
     HandedOver = "handed-over",
     IdempotencyRun = "idempotency-run",
     OutboundCall = "outbound-call",
+    OutboundCallSettled = "outbound-call-settled",
     Takeover = "takeover"
 }
 
 // @public
-export type ExecutionAuditEventRecord = LeaseTakeoverRecord | StepHandedOverRecord | IdempotencyRunRecord | OutboundCallEventRecord;
+export type ExecutionAuditEventRecord = LeaseTakeoverRecord | StepHandedOverRecord | IdempotencyRunRecord | OutboundCallEventRecord | OutboundCallSettledRecord;
 
 // @public (undocumented)
 export abstract class ExecutionAuditLogRepository {
@@ -2261,6 +2263,7 @@ export interface OutboundCallClosedLease {
 // @public
 export enum OutboundCallEventOutcome {
     Ambiguous = "ambiguous",
+    AnsweredAfterSettlement = "answered-after-settlement",
     AttemptSuperseded = "attempt-superseded",
     Cancelled = "cancelled",
     Failed = "failed",
@@ -2316,6 +2319,8 @@ export interface OutboundCallIntent {
     // (undocumented)
     readonly step: OutboundCallStep;
     readonly target: string;
+    readonly timeout?: number;
+    readonly ttl?: number | null;
     readonly workflow: string;
 }
 
@@ -2365,6 +2370,7 @@ export interface OutboundCallRecord extends OutboundCallIntent {
     readonly readAt?: string;
     readonly recordedAt: string;
     readonly result?: string;
+    readonly settlement?: OutboundCallSettlement;
     // (undocumented)
     readonly status: OutboundCallStatus;
     // (undocumented)
@@ -2378,16 +2384,19 @@ export abstract class OutboundCallRepository {
     abstract findAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<readonly OutboundCallRecord[]>;
     abstract findAllByTenantIdAndStatus(query: OutboundCallStatusQuery): Promise<Page<OutboundCallRecord>>;
     abstract findByKey(key: EffectKey): Promise<OutboundCallRecord | undefined>;
+    abstract findByTenantIdAndIdempotencyKey(tenantId: string, idempotencyKey: string): Promise<OutboundCallRecord | undefined>;
     abstract leaseStateOf(lease: OutboundCallLease): Promise<OutboundCallLeaseState>;
     abstract markCompleted(key: EffectKey, attemptOwner: string, result: string, expiresAt: Date | null): Promise<boolean>;
     abstract markFailed(key: EffectKey, attemptOwner: string, failure: OutboundCallFailure, expiresAt: Date | null): Promise<boolean>;
     abstract markPending(key: EffectKey, expected: OutboundCallState, claim: OutboundCallClaim): Promise<boolean>;
+    abstract pendingSince(before: Date): Promise<StalePendingCalls>;
     abstract ping(): Promise<void>;
     abstract saveIfAbsent(key: EffectKey, intent: OutboundCallIntent): Promise<boolean>;
+    abstract settle(settling: OutboundCallSettling): Promise<boolean>;
     static readonly store: StoreDescriptor;
 }
 
-// @public (undocumented)
+// @public
 export interface OutboundCallState {
     // (undocumented)
     readonly attempt: number;
@@ -4436,7 +4445,6 @@ export interface WrittenTree {
 // src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "token".
 // src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "attempt".
 // src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "attemptOwner".
-// src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "OutboundCallState".
 // src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "status".
 // src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "attempt".
 // src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "attemptOwner".
