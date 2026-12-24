@@ -49,7 +49,9 @@ control.capability-forbidden` otherwise), because a pause id is a capability tok
    `allTenants` needs `"all"`.
 7. **A pause's change is the operator's, never its owner's.** The routes take no `ownerId`: answering an owner's pause "as its owner" would
    record the end user. An operator answers a pause of the channel's kind; for an owner's, a later decision is needed (an override path in the
-   application that records both).
+   application that records both). The plane passes the application the principal's actor and the tenant and nothing else: whatever rule the
+   application has for a pause's assignees and organisation holds for an operator too, an `admin` included. An override or a membership
+   named in a body is an unknown field, `400`. No role grants an override today; one that did would be a capability of its own, audited.
 8. **A change is audited before it runs, and again when it is over; it does not run unaudited.** A changing route reads and checks its whole
    request first, then writes a `control.audit` entry `attempted`, then asks the application, and writes `outcome` once the answer is sent or
    the client is gone. Both carry the request's id (`x-request-id`), the action, the operator, the tenant the request named, the ids of what

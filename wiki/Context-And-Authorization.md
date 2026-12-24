@@ -438,7 +438,7 @@ percent-encoded as `X-AGBoss-Expected-Actor` (and `X-AGBoss-Expected-Org`); when
 ### What an operator may change
 
 Every changing route is a `POST` whose `Content-Type` is `application/json` (else `415`: a cross-site form cannot send it) with a JSON body of at most `maxBodySize` (256 KB); a field the route does not take — above all
-`actor` — is `400`, because the operator is the authenticated principal's and nobody else's. A request names its tenant with
+`actor`, or an override or a group membership for a pause (`anyAssignee`, `anyOrg`, `groups`) — is `400`, because the operator is the authenticated principal's and nobody else's. A request names its tenant with
 `tenantId` in the body; one that names none is refused by an application of many tenants (`400 validation.tenant-required`), and no route
 fills one in. A parameter in the query of a change is `400` too: `?dryRun=true` would be ignored.
 
