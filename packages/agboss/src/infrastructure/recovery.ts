@@ -11,7 +11,7 @@ import {
 } from "./execution-record.repository.js";
 import type { FrameworkLog } from "./logger.js";
 import type { ExecutionObserverManager } from "../core/observer-manager.js";
-import type { StepCapacity } from "../app/step-slots.js";
+import { claimRoomOf, type StepCapacity } from "../app/step-slots.js";
 import type { ErasureResume } from "./execution-erasure.js";
 import { removeExpired, type RetentionSources } from "./retention-sweep.js";
 import { RootWakes, type AnsweredRoot, type StartedRecovery } from "./root-wakes.js";
@@ -83,6 +83,11 @@ export interface RecoverySources extends RetentionSources {
 class Sweeper implements RecoverySweep {
   readonly #stopped = new AbortController();
   readonly #inFlight = new Map<string, Promise<void>>();
+  /** The trees of the recoveries in flight: one that holds no step slot yet is about to take one. */
+  readonly #recovering = new Map<
+    string,
+    { readonly tenantId: string; readonly executionId: string }
+  >();
   readonly #logged = new Set<string>();
   readonly #loop: Promise<void>;
   #lastSweptAt: Date;
@@ -231,11 +236,11 @@ class Sweeper implements RecoverySweep {
     }
   }
 
-  /** The recovery of a root woken by its answer: the one at work, or one started within the free step slots. */
+  /** The recovery of a root woken by its answer: the one at work, or one started within the free step slots, less the recoveries that take one next. */
   #recoveryOf(record: Turn): StartedRecovery | undefined {
     const atWork = this.#inFlight.get(record.id);
     if (atWork !== undefined) return { done: atWork, isJoined: true };
-    if (this.#recoveriesAllowed() <= 0) return undefined;
+    if (claimRoomOf(this.sources.capacity, this.#recovering.values()) <= 0) return undefined;
     this.#recover(record);
     const done = this.#inFlight.get(record.id);
     return done === undefined ? undefined : { done, isJoined: false };
@@ -253,8 +258,10 @@ class Sweeper implements RecoverySweep {
       })
       .finally(() => {
         this.#inFlight.delete(record.id);
+        this.#recovering.delete(record.id);
       });
     this.#inFlight.set(record.id, recovery);
+    this.#recovering.set(record.id, { tenantId: record.tenantId, executionId: record.runId });
     return true;
   }
 

@@ -121,6 +121,11 @@ deadline follow the same rule, unless the target has `permitReassign` or `permit
   another channel or target. A list that names an `orgId` changes it; `anyOrg: true` drops it.
 - **A target with `permitAnswer` decides alone** (the hold policy's ask has its own `ask.permitAnswer`): it is told `assignees`,
   `assigneeGroups` and `assigneeOrgId` and may let others answer, or fewer. A channel's own `orgId` holds all the same.
+- **Give the hooks a time limit.** `permitAnswer`, a directory and an interpreter are cut by `defaults.actions.timeout`, which has no
+  built-in value. Without it a hook that never returns lets nobody in, and holds the channel's webhook open for as long.
+- **Whom it is for is checked first.** Somebody else is told "wrong person" on a closed or an expired pause too, not that it is
+  closed. A call that names nobody (`actor.id` empty, `ownerId` for `actor`) is the caller's fault, not the person's:
+  `channelRefusalOf` gives `not-possible-now`, never `wrong-person`.
 - **An operator** overrides the rule with `anyAssignee: true` beside their `actor` (`--any-assignee`), on `app.resume`,
   `app.enqueueResume`, `app.reassignPause` and `app.setPauseTimeout`. Let only an authenticated and authorised operator reach it;
   the target's hooks are asked as ever.
@@ -1243,15 +1248,15 @@ The approver is on leave: the request must go to a deputy, and the agent or the 
 `await app.reassignPause({ pauseId, assignees: ["deputy-3"] }, { actor })` (`target` and `channel` take the class or its
 component name, #1624) — the `ownerId` for a thread
 owner's pause: whoever may answer may reassign; `PauseCallerOptions`, as `setPauseTimeout` — moves the open pause
-to another addressee of **the same channel** and returns `PauseReassignment { pauseKey }`, the new pause's key.
-It is the same role's implementation that routes on `assignee` (a Slack user, an address, a queue): no other
-role, no other implementation, no change of the injection (`[di.ambiguous-implementation]` stays: a channel
+to other assignees, on the same channel unless `target` or `channel` names another, and returns `PauseReassignment { pauseKey }`, the new pause's key.
+The channel routes on `assignees` (a Slack user, a group, an address, a queue): no
+change of the injection (`[di.ambiguous-implementation]` stays: a channel
 and its addressee are one thing), and no new deadline — the replacement keeps the deadline, its source and
 its reminder; change its timeout separately ("A timeout change" above).
 
 What the channel hears, in no fixed order:
 
-- **`send` again** — with a **new `pauseId`**, `ChannelAsk.assignees` (the `assignee` of the call) and
+- **`send` again** — with a **new `pauseId`**, `ChannelAsk.assignees` (the `assignees` of the call) and
   `ChannelAsk.replaces: { pauseId }`, the old message's id. A first send carries neither field. A `send`
   that returns `ChannelOutcome.decided(…)` answers the replacement at once, through the normal answer path
   (the decision validated, recorded by the store's compare-and-set, the tree moved): the answer is the
@@ -1708,9 +1713,9 @@ stores.
 - **Find the pause with `findChannelPauses`**, from `@agboss/core/channel-transport`, an entry for transport packages only
   (`agboss/no-internal-import` refuses it in a project):
   `findChannelPauses(app, { channel, pauseId?, externalRef?, tenantId? | allTenants?, cursor?, limit? })` gives `Page<ChannelPause>` —
-  `pauseId`, `tenantId`, `status`, `kind`, `target`, `channel`, `externalRef`, `askedAt`, `expiresAt`, `assignees`,
-  `assigneeGroups`, `assigneeOrgId`, and nothing the person wrote or was
-  asked. Its `externalRef` is as your `send` returned it, where `app.listPauses` masks it by the PII policies: a Slack `ts` or
+  `pauseId`, `tenantId`, `status`, `kind`, `target`, `channel`, `externalRef`, `askedAt`, `expiresAt`,
+  `assigneeGroups`, `assigneeOrgId`, and nothing the person wrote or was asked. The persons it is for are left out on purpose: the
+  core checks them when the answer comes. Its `externalRef` is as your `send` returned it, where `app.listPauses` masks it by the PII policies: a Slack `ts` or
   a chat id looks like a phone number, and a masked one never matches. By `pauseId` it gives the pause in any status, else the
   pending ones; a query that names no `channel` is `ValidationError.DtoInvalid`, so a listener never
   answers another channel's pause, and one that names no tenant in an application with a `tenantContext` is

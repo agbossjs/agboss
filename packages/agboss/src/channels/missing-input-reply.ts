@@ -1,6 +1,8 @@
 import { ValidationError } from "../core/error-families/effect-errors.js";
-import type { FieldSpec } from "../dto/types.js";
+import { fieldsOf } from "../dto/metadata.js";
+import type { DtoClass, FieldSpec } from "../dto/types.js";
 import {
+  dtosOf,
   isBareValue,
   isSaidByName,
   kindText,
@@ -49,20 +51,48 @@ function scalarOf(spec: FieldSpec, text: string): unknown {
   }
 }
 
-/** What follows `field:` in the reply; a `SyntaxError` when it does not say so, or says only what the card showed. */
+/** What follows `field:` in the reply; a `SyntaxError` when it does not say so, says it twice, or repeats the card's own line. */
 function saidValueOf(spec: FieldSpec, text: string): string {
   const label = `${spec.name}:`;
   const value = text.startsWith(label) ? text.slice(label.length).trim() : "";
-  if (value === "" || value === kindText(spec.kind))
+  const isSaidTwice = value.split("\n").some((line, at) => at > 0 && line.trim().startsWith(label));
+  if (value === "" || isSaidTwice || value.startsWith(kindText(spec.kind)))
     throw new SyntaxError(`the reply does not say what ${spec.name} is`);
   return value;
+}
+
+const itemsOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : [value]);
+
+const fieldOf = (value: unknown, name: string): unknown =>
+  typeof value === "object" && value !== null ? Reflect.get(value, name) : undefined;
+
+/** Whether a decimal string of the DTO, at any depth, can be read in two ways, as `scalarOf` refuses a plain one. */
+const hasGrouped = (dto: DtoClass, value: unknown): boolean =>
+  fieldsOf(dto).some(({ name, kind, element }) => {
+    const items = itemsOf(fieldOf(value, name));
+    if (element?.kind === "dto") return items.some((item) => hasGrouped(element.dto, item));
+    const isDecimal =
+      kind === "decimal-string" ||
+      (element?.kind === "scalar" && element.scalar === "decimal-string");
+    return isDecimal && items.some((item) => typeof item === "string" && isGrouped(item));
+  });
+
+/** The JSON answer; a `SyntaxError` for a decimal string that says one and one thousand. */
+function exactAnswerOf(fields: readonly MissingInputField[], answer: unknown): unknown {
+  const isTwofold = fields.some(({ name, shape }) =>
+    itemsOf(fieldOf(answer, name)).some((item) =>
+      dtosOf(shape).dtos.some((dto) => hasGrouped(dto, item)),
+    ),
+  );
+  if (isTwofold) throw new SyntaxError("a number of the reply can be read in two ways");
+  return answer;
 }
 
 /** The answer the text spells, before validation; a `SyntaxError` for a text that spells none, or two. */
 function answerIn(fields: readonly MissingInputField[], text: string): unknown {
   const scalar = scalarAnswerOf(fields);
   // a text that opens an object is meant as one: never taken as a plain text by accident
-  if (scalar === undefined || text.startsWith("{")) return exactJsonOf(text);
+  if (scalar === undefined || text.startsWith("{")) return exactAnswerOf(fields, exactJsonOf(text));
   const { field, spec } = scalar;
   const isBare =
     !isSaidByName(spec) || (!text.startsWith(`${spec.name}:`) && isBareValue(spec, text));

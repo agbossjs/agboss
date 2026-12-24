@@ -21,13 +21,16 @@ import {
   IsoDateTime,
   IsoDuration,
   KeyText,
+  List,
   MediaType,
+  Nested,
   PhoneNumber,
   Text,
   TimeZone,
   Url,
   Uuid,
 } from "../../src/dto/decorators.js";
+import { listOf } from "../../src/flow/dto-wrappers.js";
 import { missingInputsValueOf } from "../../src/flow/runtime/missing-input-answer.js";
 
 class OrderDto {
@@ -84,6 +87,10 @@ class FloatDto {
 }
 class MoneyDto {
   @DecimalString({ scale: 2 })
+  v!: string;
+}
+class MoneyKeptDto {
+  @DecimalString({ scale: 3 })
   v!: string;
 }
 class BoolDto {
@@ -189,6 +196,70 @@ describe("a kind that a bare reply answers", () => {
   it.each(BARE)("%s: anything said around the value asks again", (_what, shape, reply) => {
     for (const around of AROUND)
       expect(valueOf(shape, around(reply)), around(reply)).toBeUndefined();
+  });
+});
+
+describe("a reply that says two things", () => {
+  it.each([
+    "v: ACC-1\nv: ACC-2",
+    "v: ACC-1\n  v:ACC-2",
+    "v: ACC-1\r\nv: ACC-1",
+    "v: <text>\nwhat do I write here?",
+    "v: <text> ACC-1",
+  ])("%j: the field twice, or the card's own line, asks again", (reply) => {
+    expect(valueOf(TextDto, reply)).toBeUndefined();
+  });
+
+  it("a text of several lines, or one that names the field in a line, is one value", () => {
+    expect(valueOf(TextDto, "v: line one\nline two")).toBe("line one\nline two");
+    expect(valueOf(TextDto, "v: see v: below\nand av: too")).toBe("see v: below\nand av: too");
+  });
+});
+
+class PriceDto {
+  @DecimalString()
+  price!: string;
+
+  @Text()
+  note!: string;
+}
+class OfferDto {
+  @Nested(PriceDto)
+  main!: PriceDto;
+
+  @List(PriceDto)
+  more!: PriceDto[];
+
+  @List(DecimalString)
+  steps!: string[];
+}
+
+describe("money in a JSON reply is read as in a plain one", () => {
+  const price = (value: string) => ({ price: value, note: "1.000" });
+  const offer = (main: string, more: string, step: string) => ({
+    in: { main: price(main), more: [price("1.5"), price(more)], steps: ["2", step] },
+  });
+  const kindOf = (shape: Shape, value: unknown): string => {
+    const fields = fieldsOf(shape);
+    return readPlainReply(fields, JSON.stringify(value), (given) =>
+      missingInputsValueOf(fields, given),
+    ).kind;
+  };
+
+  it("one that says a thousand or one, at any depth, asks again; a text that looks so does not", () => {
+    expect(valueOf(MoneyKeptDto, '{"in":{"v":"1.000"}}')).toBeUndefined();
+    expect(valueOf(MoneyKeptDto, '{"in":{"v":"1.00"}}')).toBe("1.00");
+    expect(kindOf(OfferDto, offer("1.5", "2.5", "3.5"))).toBe("read");
+    expect(kindOf(OfferDto, offer("1.000", "2.5", "3.5"))).toBe("unread");
+    expect(kindOf(OfferDto, offer("1.5", "-12.500", "3.5"))).toBe("unread");
+    expect(kindOf(OfferDto, offer("1.5", "2.5", "999.999"))).toBe("unread");
+    expect(kindOf(listOf(PriceDto), { in: [price("1.5"), price("1.000")] })).toBe("unread");
+    expect(kindOf(listOf(PriceDto, MoneyKeptDto), { in: [{ v: "1.000" }] })).toBe("unread");
+  });
+
+  it("a value of another shape is the validation's to refuse", () => {
+    for (const value of [null, 1, "x", [], [null], { in: null }, { in: [1] }, { in: { more: 5 } }])
+      expect(kindOf(OfferDto, value)).toBe("unread");
   });
 });
 

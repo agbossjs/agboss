@@ -7,6 +7,13 @@ import type { AnswerParts } from "./resume.js";
 import type { ResumeOptions } from "./types.js";
 import { PauseRespondent } from "../pause/respondent.js";
 
+/** The caller did not say who answers, or in the wrong field: with a cause, so no channel tells the person that they may not (#1614). */
+const misnamed = (message: string): PauseError.PermissionDenied =>
+  new PauseError.PermissionDenied({
+    message,
+    cause: new TypeError("the call does not name who answers as the pause needs it"),
+  });
+
 /**
  * Who answers, as the pause's role says — checked; `undefined` for an unowned thread's owner.
  * An extension (#942) and a reassignment (#946) are checked the same way: who may answer may act.
@@ -20,24 +27,17 @@ export async function actorOf(
   const { ownerId, actor } = call;
   const key = pauseKeyOf(pause.tenantId, pause.pauseId);
   if (pauseRespondentOf(pause) === PauseRespondent.Owner) {
-    if (actor !== undefined) {
-      throw new PauseError.PermissionDenied({
-        message: `pause ${key} is answered by the thread's owner (${pause.target}): pass ownerId, not actor`,
-      });
-    }
+    if (actor !== undefined)
+      throw misnamed(
+        `pause ${key} is answered by the thread's owner (${pause.target}): pass ownerId, not actor`,
+      );
     await parts.owned({ tenantId: pause.tenantId, threadId: pause.threadId, ownerId });
     return ownerId === undefined ? undefined : { id: ownerId };
   }
-  if (ownerId !== undefined) {
-    throw new PauseError.PermissionDenied({
-      message: `pause ${key} is answered through its channel (${pause.target}): pass actor, not ownerId`,
-    });
-  }
-  if (typeof actor?.id !== "string" || actor.id.trim() === "") {
-    throw new PauseError.PermissionDenied({
-      message: `pause ${key} is answered through its channel (${pause.target}): actor.id must name who answered`,
-    });
-  }
+  const answered = `pause ${key} is answered through its channel (${pause.target})`;
+  if (ownerId !== undefined) throw misnamed(`${answered}: pass actor, not ownerId`);
+  if (typeof actor?.id !== "string" || actor.id.trim() === "")
+    throw misnamed(`${answered}: actor.id must name who answered`);
   return actor;
 }
 

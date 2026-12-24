@@ -5,7 +5,7 @@ issue: 1520
 
 **Only an assignee may answer a pause that names assignees** (#1520): a pause's `assignees` were told to its channel and to
 `permitAnswer`, and nothing checked them. The core now refuses anybody else with `PauseError.PermissionDenied` before the answer
-is read, by `app.resume`, `app.enqueueResume` or a `poll`, and the same for `app.reassignPause` and `app.setPauseTimeout`; the
+is read, also on a pause that is closed already, by `app.resume`, `app.enqueueResume` or a `poll`, and the same for `app.reassignPause` and `app.setPauseTimeout`; the
 pause stays pending. A text is a person; `{ group: "<chat, channel or team id>" }` is a group, whose members the pause's channel
 proves with `verifiedActor` (`@agboss/core/channel-transport`); an `orgId` on an entry, or a channel's own, holds everybody to one
 organisation and stays with the pause when it is moved. A channel says what it verifies in `verifies`, and a pause it could
