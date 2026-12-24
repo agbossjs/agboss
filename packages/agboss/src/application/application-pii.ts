@@ -18,6 +18,7 @@ import type { DtoClass } from "../dto/types.js";
 import type { TreeRules } from "../pii/tree-rules.js";
 import { newPiiKey } from "../pii/tokens.js";
 import type { AssembledApplication } from "./assemble.js";
+import { variableOfBinding } from "./secret-coordinates.js";
 import { variableOfSecretRef } from "../environments/secret.js";
 import type { SecretRef } from "../environments/env-ref.js";
 
@@ -64,14 +65,16 @@ const tokenizingOf = (assembled: AssembledApplication): readonly string[] => [
 
 /**
  * The policies whose surrogates of object keys (#1774) are the same within one execution only, by name: no `secret` of their own, and the
- * application has no `piiSecret` with a value.
+ * application has no `piiSecret` with a value. One that a secret store holds (#1619) has a value, or no instance starts: it is not fetched.
  */
 export function policiesWithoutSecretOf(
   assembled: AssembledApplication,
   env: NodeJS.ProcessEnv,
 ): readonly string[] {
   const named = assembled.storage?.database?.meta.piiSecret;
-  if (named !== undefined && (env[variableOfSecretRef(named)] ?? "") !== "") return [];
+  const variable = named === undefined ? undefined : variableOfSecretRef(named);
+  const isHeld = assembled.secretBindings.some((one) => variableOfBinding(one) === variable);
+  if (isHeld || (variable !== undefined && (env[variable] ?? "") !== "")) return [];
   return policiesOf(assembled).flatMap((cls) => {
     const meta = piiPolicyMetaOf(cls);
     const hasOwn = meta !== undefined && !isCustomPolicy(meta) && meta.secret !== undefined;

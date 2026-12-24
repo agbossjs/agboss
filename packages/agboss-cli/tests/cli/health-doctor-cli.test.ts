@@ -13,6 +13,7 @@ import { agboss, envelope, fixture } from "./agboss.js";
 const HEALTH_APP = fixture("cli/health/health.application.ts");
 const KEYLESS_APP = fixture("cli/keyless-pii.application.ts");
 const KEYED_APP = fixture("cli/keyed-pii.application.ts");
+const STORE_KEYED_APP = fixture("cli/store-keyed-pii.application.ts");
 const NEEDS_APP = fixture("cli/env-needs.application.ts");
 const SECRET = "sk-live-do-not-print-0123456789";
 
@@ -207,6 +208,15 @@ describe("AC4: agboss doctor", () => {
     expect(line?.message).not.toContain("own-key-pii-policy");
     expect(keyed.code, keyed.call.stderr).toBe(0);
     expect(told(keyed.body)).toEqual([]);
+  });
+
+  it("#1774: a PII secret that a secret store holds is a secret: no line, the report ok", async () => {
+    const held = await call(project(), ["doctor"], STORE_KEYED_APP);
+
+    const { checks } = held.body.result as { readonly checks: { check: string }[] };
+    expect(held.code, held.call.stderr).toBe(0);
+    expect(checks.map((one) => one.check)).toContain("readiness");
+    expect(checks.map((one) => one.check)).not.toContain("pii-secret");
   });
 
   it("AC4: a failing project check is a failing readiness finding", async () => {
