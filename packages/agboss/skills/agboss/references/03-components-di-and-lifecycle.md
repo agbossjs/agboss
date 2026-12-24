@@ -1167,27 +1167,28 @@ export class SeatWorkflow {}
 
 ## Rule codes you will meet here
 
-| Code                                       | Cause → fix                                                                                                                                 |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `[name.kind-suffix]`                       | `name: "support"` → `name: "support-agent"` (agents, routers, actions, workflows and budgets end with their kind)                           |
-| `[name.not-kebab-case]`                    | a non-persisted component's `name` is not kebab-case → `name: "crm-check"`, or leave it out for the class name in kebab-case                |
-| `[di.instance-provider]`                   | `provide(CrmClientService, new CrmClientService(…))` → list the class; values only for tokens                                               |
-| `[di.infrastructure-in-workflow]`          | a store, `Clock`, `IdGenerator`, channel or model provider in `@Workflow({ providers })` → move it to `@Application({ providers })`         |
-| `[di.ambiguous-implementation]`            | two listed classes `extends` one contract → keep one                                                                                        |
-| `[environment.missing-variable]`           | a `defineEnv` variable that is not set (`ConfigError.Environment`) → set the process variable, give it `{ default }` or make it `.optional` |
-| `[environment.invalid-value]`              | a variable set to a value of the wrong type (`PORT=soon` for `env.integer`) → fix the value                                                 |
-| `[prompt.input-in-instructions]`           | `{{input.message}}` in a prompt → delete it: the input message carries the field                                                            |
-| `[prompt.secret-in-instructions]`          | a `secret(…)` in any `promptVariables` → a text or an `env(…)`: a secret never reaches a model                                              |
-| `[prompt.unused-variable]`                 | a component's `promptVariables.tone` no `{{tone}}` uses → delete it                                                                         |
-| `[prompt.unknown-variable]`                | `{{tone}}` without `promptVariables: { tone }` → add it                                                                                     |
-| `[judge.wrong-output]`                     | the judge's `output` is not the agent's `output` shape → make them the same                                                                 |
-| `[memory.uncompacted-turns-invalid]`       | `uncompactedTurns: -1` or a fraction → a whole number from 0, or `TurnLimit.All`                                                            |
-| `[memory.conflicting-compaction]`          | a `@Memory` with `compaction` in its decorator and a `compact(input)` method → choose one                                                   |
-| `[health.not-a-health-check]`              | a class in `healthChecks` without `@HealthCheck` → decorate it                                                                              |
-| `[context.not-declared]`                   | a `TenantContext` subclass injected but not declared → `@Application({ tenantContext })`                                                    |
-| `[tool-interceptor.missing-handler]`       | a `@ToolInterceptor` class with no `@BeforeTool` / `@AfterTool` / `beforeAnyTool` / `afterAnyTool`                                          |
-| `[tool-interceptor.exclude-not-inherited]` | `excludeToolInterceptors` names one no level above lists → drop it                                                                          |
-| `[action.invalid-compensator-input]`       | the undo reads a field not on the path right after its action → read what the action returned (`SeatHoldDto`)                               |
+| Code                                       | Cause → fix                                                                                                                                   |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `[name.kind-suffix]`                       | `name: "support"` → `name: "support-agent"` (agents, routers, actions, workflows and budgets end with their kind)                             |
+| `[name.not-kebab-case]`                    | a non-persisted component's `name` is not kebab-case → `name: "crm-check"`, or leave it out for the class name in kebab-case                  |
+| `[di.instance-provider]`                   | `provide(CrmClientService, new CrmClientService(…))` → list the class; values only for tokens                                                 |
+| `[di.infrastructure-in-workflow]`          | a store, `Clock`, `IdGenerator`, channel or model provider in `@Workflow({ providers })` → move it to `@Application({ providers })`           |
+| `[di.ambiguous-implementation]`            | two listed classes `extends` one contract → keep one                                                                                          |
+| `[environment.missing-variable]`           | a `defineEnv` variable that is not set (`ConfigError.Environment`) → set the process variable, give it `{ default }` or make it `.optional`   |
+| `[environment.invalid-value]`              | a variable set to a value of the wrong type (`PORT=soon` for `env.integer`) → fix the value                                                   |
+| `[environment.secret-fetch-failed]`        | a secret of `secrets` (`configureSecrets`) its store did not give at the start → check the id, its `#key` and the identity's right to read it |
+| `[prompt.input-in-instructions]`           | `{{input.message}}` in a prompt → delete it: the input message carries the field                                                              |
+| `[prompt.secret-in-instructions]`          | a `secret(…)` in any `promptVariables` → a text or an `env(…)`: a secret never reaches a model                                                |
+| `[prompt.unused-variable]`                 | a component's `promptVariables.tone` no `{{tone}}` uses → delete it                                                                           |
+| `[prompt.unknown-variable]`                | `{{tone}}` without `promptVariables: { tone }` → add it                                                                                       |
+| `[judge.wrong-output]`                     | the judge's `output` is not the agent's `output` shape → make them the same                                                                   |
+| `[memory.uncompacted-turns-invalid]`       | `uncompactedTurns: -1` or a fraction → a whole number from 0, or `TurnLimit.All`                                                              |
+| `[memory.conflicting-compaction]`          | a `@Memory` with `compaction` in its decorator and a `compact(input)` method → choose one                                                     |
+| `[health.not-a-health-check]`              | a class in `healthChecks` without `@HealthCheck` → decorate it                                                                                |
+| `[context.not-declared]`                   | a `TenantContext` subclass injected but not declared → `@Application({ tenantContext })`                                                      |
+| `[tool-interceptor.missing-handler]`       | a `@ToolInterceptor` class with no `@BeforeTool` / `@AfterTool` / `beforeAnyTool` / `afterAnyTool`                                            |
+| `[tool-interceptor.exclude-not-inherited]` | `excludeToolInterceptors` names one no level above lists → drop it                                                                            |
+| `[action.invalid-compensator-input]`       | the undo reads a field not on the path right after its action → read what the action returned (`SeatHoldDto`)                                 |
 
 ## Pitfalls
 
