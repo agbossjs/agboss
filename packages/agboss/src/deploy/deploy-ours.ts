@@ -1,7 +1,7 @@
 import { runOf } from "./deploy-command.js";
 import { commandOf } from "./deploy-containers.js";
 import { containersIn } from "./deploy-kinds.js";
-import { at, Reading } from "./deploy-read.js";
+import { at, Reading, textAt } from "./deploy-read.js";
 import { isGivenRole } from "./deploy-role.js";
 import type { DeployUnit } from "./deploy-model.js";
 import { CLOUD_RUN_ROLE_LABEL, LEFT_OUT, ROLE_LABEL } from "./generate-types.js";
@@ -22,7 +22,7 @@ const marksOf = (document: Parsed): ReadonlyMap<string, Parsed | undefined> =>
     ),
     ...[at(document, "tags")].flatMap((tags) =>
       Array.isArray(tags)
-        ? tags.map((tag) => [String(at(tag, "key")), at(tag, "value")] as const)
+        ? tags.map((tag) => [textAt(tag, "key") ?? "", at(tag, "value")] as const)
         : [],
     ),
   ]);
@@ -75,6 +75,7 @@ export function oursOf(
   const isOurs = (unit: DeployUnit): boolean =>
     known.includes(unit) || unit.image === undefined || images.has(unit.image);
   const serving = units.filter(isServingUnit);
-  if (known.length > 0 && serving.some(isOurs)) return units.filter(isOurs);
+  if (known.length > 0 && (serving.length === 0 || serving.some(isOurs)))
+    return units.filter(isOurs);
   return serving.length === 1 || (serving.length > 0 && imagesOf(serving).size <= 1) ? units : [];
 }

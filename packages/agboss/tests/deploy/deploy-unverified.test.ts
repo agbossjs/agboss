@@ -182,13 +182,17 @@ describe("#1617: a migration is a command that migrates and nothing else", () =>
     for (const command of [
       ["sh", "-c", both],
       ["sh", "-c", "agboss db migrate && node dist/main.js"],
-      ["sh", "-c", 'agboss db migrate "$MODE"'],
+      ["sh", "-c", "agboss db migrate && $START"],
     ])
       expect(check([deployment(), job(command, "agboss.dev/role: migrate")])).toMatchObject({
         units: [{ role: "all" }],
         said: ["unverified workload-not-checked"],
       });
     expect(check([deployment(), job(["./migrate.sh"])]).units).toHaveLength(2);
+    // a variable is an argument: it adds no command
+    expect(
+      check([deployment(), job(["sh", "-c", 'agboss db migrate "$MODE"'])]).units,
+    ).toHaveLength(2);
   });
 
   it("ECS says neither how many tasks run nor, off Fargate, a grace that is not given", () => {

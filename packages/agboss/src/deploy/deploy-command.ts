@@ -93,7 +93,7 @@ function isMigration(words: readonly string[]): boolean {
  * where the other goes (`2>&1`), and a variable that is a whole word (`--port $PORT`) — which is no program and no part of one.
  */
 const TOKEN =
-  /\s*(?:(\d?>&\d(?=[\s;&|]|$))|(&&|\|\||[;|&\n])|("?\$(?:[A-Za-z_]\w*|\{[A-Za-z_]\w*\})"?(?=[\s;&|]|$))|((?:'[^']*'|"[^"$`\\]*"|[^\s'"`$\\(){}<>;|&#*?])+))/y;
+  /\s*(?:(\d?>&\d(?=[\s;&|]|$))|(&&|\|\||[;|&\n])|((?<=^|[\s;&|])"?\$(?:[A-Za-z_]\w*|\{[A-Za-z_]\w*\})"?(?=[\s;&|]|$))|((?:'[^']*'|"[^"$`\\]*"|[^\s'"`$\\(){}<>;|&#*?])+))/y;
 
 /** The commands of a shell script, in order; `undefined` when it holds an expansion, a redirection, a group or a comment. */
 function commandsOf(script: string): readonly (readonly string[])[] | undefined {

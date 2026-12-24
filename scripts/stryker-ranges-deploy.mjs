@@ -26,6 +26,7 @@ export function cliDeployShard() {
       "src/deploy.ts",
       "src/cli/deploy-{commands,files,options}.ts",
       "src/cli/cli-codes-deploy.ts",
+      "src/cli/cli-codes-deploy-unverified.ts",
     ],
   };
 }

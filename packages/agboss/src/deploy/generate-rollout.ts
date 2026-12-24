@@ -125,7 +125,7 @@ fi`,
       ({ name, path }) => `DEFINITION=$(${REGISTER(path)})
 aws ecs update-service --cluster "$CLUSTER" --service ${name} --task-definition "$DEFINITION"`,
     ),
-    failed: `The script ends, no service is updated, and the tasks of the last release go on serving. With the exit code \`None\` the container never ran:
+    failed: `The migration is a task of the family \`${rollout.migration}\`. When it fails the script ends, no service is updated, and the tasks of the last release go on serving. With the exit code \`None\` the container never ran:
 \`stoppedReason\` says why.
 
 \`\`\`sh

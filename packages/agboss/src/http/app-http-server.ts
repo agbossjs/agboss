@@ -1,39 +1,19 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { App, CloseOptions } from "../app/types.js";
-import { Clock } from "../infrastructure/clock.js";
+import { Clock, keepingAlive } from "../infrastructure/clock.js";
 import { frameworkLogOf, Logger } from "../infrastructure/logger.js";
-import { ms, seconds } from "../units/index.js";
+import { seconds } from "../units/index.js";
+import { Connections } from "./app-http-connections.js";
 import { adapterOf, type AppHttpAdapter } from "./app-http-handler.js";
 import type { RunningAppHttpServer, ServeAppHttpOptions } from "./app-http-types.js";
 
 const SIGNALS = ["SIGTERM", "SIGINT"] as const;
-const IDLE_SWEEP = ms(50);
-
-/** Closes the idle connections every `IDLE_SWEEP` until aborted: a keep-alive connection that went idle during the drain. */
-function sweepingIdle(server: Server, clock: Clock): AbortController {
-  const sweep = new AbortController();
-  void (async () => {
-    while (!sweep.signal.aborted) {
-      await clock.sleep(IDLE_SWEEP, sweep.signal);
-      server.closeIdleConnections();
-    }
-  })();
-  return sweep;
-}
-
 const listening = (server: Server, port: number, host: string): Promise<void> =>
   new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(port, host, () => {
       server.off("error", reject);
-      resolve();
-    });
-  });
-
-const closed = (server: Server): Promise<void> =>
-  new Promise((resolve) => {
-    server.close(() => {
       resolve();
     });
   });
@@ -49,11 +29,11 @@ function warnOfLocalUrl(options: ServeAppHttpOptions, log: Log): void {
   );
 }
 
-/** The exit code of a stop a signal began: `0`, or `1` and a line of the log when it failed. */
-function exitingWith(stopped: Promise<void>, log: Log): void {
+/** The exit code of a stop a signal began: `0`, or `1` when it failed (and a line of the log) or `drainTimeout` cut the drain short. */
+function exitingWith(stopped: Promise<StopEnd>, log: Log): void {
   stopped.then(
-    () => {
-      process.exitCode = 0;
+    ({ isCutShort }) => {
+      process.exitCode = isCutShort ? 1 : 0;
     },
     (error: unknown) => {
       const what = error instanceof Error ? error.name : typeof error;
@@ -64,38 +44,41 @@ function exitingWith(stopped: Promise<void>, log: Log): void {
 }
 
 /**
- * The HTTP part of a stop, `drainTimeout` at most or until `cut` aborts: no new connection, no request after the one a
- * connection is on, then what is in flight and what the mounts still do. Connections node does not call idle (one that never
- * sent a request, one still uploading) are closed after the wait, and the wait is asked once more: a request may have been
- * taken between the two.
+ * The HTTP part of a stop, `drainTimeout` at most or until `cut` aborts: no new connection, no request after the ones a
+ * connection is on, then what is in flight — an answer until its last byte has left — and what the mounts still do. A connection that never
+ * sent a request, or is still sending one, is closed after the wait, and the wait is asked once more: a request may have been
+ * taken between the two. Resolves with whether all of it ended by itself.
  */
 async function drained(
-  server: Server,
+  connections: Connections,
   adapter: AppHttpAdapter,
-  { clock, cut }: { readonly clock: Clock; readonly cut: AbortSignal },
-): Promise<void> {
+  cut: AbortSignal,
+): Promise<boolean> {
   adapter.begin();
   await adapter.waitPreStop(cut);
   const deadline = adapter.deadline();
   cut.addEventListener("abort", deadline.cut, { once: true });
   if (cut.aborted) deadline.cut();
   adapter.closeConnections();
-  const done = closed(server);
-  const sweep = sweepingIdle(server, clock);
+  const closed = connections.close();
   try {
-    server.closeIdleConnections();
     await adapter.waitIdle(deadline);
-    server.closeAllConnections();
-    await deadline.within(done);
-    await adapter.waitIdle(deadline);
+    connections.closeUnasked();
+    return await adapter.waitIdle(deadline);
   } finally {
-    sweep.abort();
+    connections.cut();
+    await closed;
     deadline.cut();
   }
 }
 
+/** How a stop ended: whether `drainTimeout` passed with work of the drain still going on. */
+interface StopEnd {
+  readonly isCutShort: boolean;
+}
+
 interface Stopper {
-  stop(options: CloseOptions | undefined): Promise<void>;
+  stop(options: CloseOptions | undefined): Promise<StopEnd>;
   /** Cuts the drain, and has `app.close` interrupt the running steps at once and hand them over. */
   interrupt(): void;
 }
@@ -105,16 +88,18 @@ const INTERRUPTING: CloseOptions = { timeout: seconds(0) };
 /** The stop of a server, begun once however often it is asked for: the drain, then `app.close`, whatever became of the drain. */
 function stopperOf(
   app: Pick<App, "close">,
-  { drain, ended }: { drain: (cut: AbortSignal) => Promise<void>; ended: () => void },
+  { drain, ended }: { drain: (cut: AbortSignal) => Promise<boolean>; ended: () => void },
 ): Stopper {
   const cut = new AbortController();
   let isClosing = false;
-  let stopping: Promise<void> | undefined;
+  let stopping: Promise<StopEnd> | undefined;
   return {
     stop(options) {
-      stopping ??= (async () => {
+      // the waits of the drain are on the clock, whose timers let a process exit: with no other handle it would, before `app.close`
+      stopping ??= keepingAlive(async () => {
+        let isWhole = false;
         try {
-          await drain(cut.signal);
+          isWhole = await drain(cut.signal);
         } finally {
           isClosing = true;
           try {
@@ -123,7 +108,9 @@ function stopperOf(
             ended();
           }
         }
-      })();
+        // a second signal asked for the cut
+        return { isCutShort: !isWhole && !cut.signal.aborted };
+      });
       return stopping;
     },
     interrupt() {
@@ -174,19 +161,21 @@ export async function serveAppHttp<TApp>(
     publicUrl: options.publicUrl ?? (() => `http://localhost:${String(port)}`),
   });
   const server = createServer(adapter.handler.listener);
+  const connections = new Connections(server);
   await listening(server, options.port ?? 8080, options.host ?? "0.0.0.0");
   port = (server.address() as AddressInfo).port;
   let release: () => void = () => undefined;
   const stopper = stopperOf(app, {
-    drain: (cut) => drained(server, adapter, { clock, cut }),
+    drain: (cut) => drained(connections, adapter, cut),
     ended: () => {
       release();
     },
   });
   if (options.handleSignals ?? true) release = handlingSignals(stopper, log);
+  let closing: Promise<void> | undefined;
   return {
     port,
     url: `http://localhost:${String(port)}`,
-    close: (given) => stopper.stop(given),
+    close: (given) => (closing ??= stopper.stop(given).then(() => undefined)),
   };
 }
