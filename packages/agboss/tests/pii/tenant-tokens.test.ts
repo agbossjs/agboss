@@ -204,7 +204,7 @@ const emailTokensIn = (value: unknown): readonly string[] => [
 ];
 
 describe("a run, all that is told and all that is kept of it", () => {
-  const test = testWith(TenantTokensApplication);
+  const test = testWith(TenantTokensApplication, { storage: "listed" });
   beforeEach(() => {
     vi.stubEnv(SECRET, "app-key");
     told.length = 0;

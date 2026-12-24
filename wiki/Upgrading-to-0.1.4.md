@@ -610,7 +610,7 @@ Nothing here breaks your build. Read it before somebody asks why.
 **Files**
 
 - A transcription that was cut fails the step with `StepError.TranscriptionIncomplete`. 0.1.3 gave the agent the part it had. Raise
-  `transcriptionMaxTokens` where long files fail (#899).
+  `transcriptionMaxTokens` where long files fail (#899). For a file of a tool's result the answer is withheld and the step goes on.
 
 **Answers in free text**
 

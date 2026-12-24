@@ -62,7 +62,7 @@ for (const [under, Desk, address] of [
   ["no policy", PlainDesk, "zoe@example.com"],
 ] as const)
   describe(`a tool's answer that holds a sensitive value of the execution, under ${under}`, () => {
-    const test = testWith(Desk, seams);
+    const test = testWith(Desk, { storage: "listed", ...seams });
     const shown = `opened by <user-id>, write to ${address}`;
 
     for (const [what, tool] of [

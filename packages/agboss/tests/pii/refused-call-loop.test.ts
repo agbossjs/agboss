@@ -151,7 +151,7 @@ describe("a call refused for a key", () => {
 });
 
 describe("a refused call beside one that waits for an approval", () => {
-  const test = testWith(MailApplication);
+  const test = testWith(MailApplication, { storage: "listed" });
 
   test("the model reads the refusal after the pause and a restart, never the key", async ({
     app,

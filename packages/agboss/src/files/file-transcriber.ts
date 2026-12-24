@@ -19,8 +19,9 @@ export interface TranscriptionResult {
   readonly text: string;
   /**
    * Why `text` is not the whole file, when it is not: cut at a limit, filtered, pages skipped. The step fails with
-   * `StepError.TranscriptionIncomplete`: a model never decides on part of a file it takes for the whole. It is the
-   * error's `reason`, read in logs and records: say why in a few words, never with the file's text in it.
+   * `StepError.TranscriptionIncomplete`: a model never decides on part of a file it takes for the whole. For a file of a
+   * tool's result the answer is withheld instead, since the tool has run (#1763). It is the error's `reason`, read in logs
+   * and records: say why in a few words, never with the file's text in it.
    */
   readonly incomplete?: string;
   /** The model call's tokens, for a transcriber that calls one. */

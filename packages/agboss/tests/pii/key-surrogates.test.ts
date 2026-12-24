@@ -531,7 +531,7 @@ class TotalsWorkflow {}
 class TotalsApplication {}
 
 describe("an agent whose call and whose answer had such a key", () => {
-  const test = testWith(TotalsApplication);
+  const test = testWith(TotalsApplication, { storage: "listed" });
   const generate = vi.spyOn(ScriptedChatModel.prototype, "_generate");
   beforeEach(() => {
     vi.stubEnv("KEYS_PII_KEY", "test-key");

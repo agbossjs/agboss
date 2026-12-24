@@ -158,6 +158,8 @@ content filter or for a reason the framework does not know — fails the step wi
 whole. The call is billed, nothing is cached, and `.onError(StepError.TranscriptionIncomplete, …)` takes it. Your own
 `FileTranscriber` says so with `incomplete: "pages 2-9 were skipped"` beside its `text`. A provider that gives no reason at
 all is believed, with a warning in the log (`files.transcription-end-unknown`): a text it cut without a word is not noticed.
+A file of a tool's result does not fail the step, since the tool has run (#1763): its answer is [withheld](Core-PII-Policies), and
+the model reads that, never the part.
 
 A file of an earlier turn (`FileSource.History`) does not fail the step, or one bad file would fail and bill every later message
 of its thread: the model reads its descriptor, `(transcription incomplete)`, the log says why (`files.transcription-incomplete`),

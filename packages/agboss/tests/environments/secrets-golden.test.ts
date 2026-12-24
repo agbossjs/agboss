@@ -185,9 +185,11 @@ describe("#1324b golden: PII tokens", () => {
 
   // computed apart from the code: HMAC(HKDF(HMAC(HKDF(secret), "default")), value), label `agboss-pii-tokenize-v1` (0.1.4: bound to the tenant)
   it("a run's token of each value", () => {
-    expect(runTokenOf("employee-token", "EMP-0042", key)).toBe("<employee-token:38e27c>");
-    expect(runTokenOf("user-id", "zoe-7", key)).toBe("<user-id:6459d9>");
-    expect(runTokenOf("phone", "+1 555 123 4567", key)).toBe("<phone:cbbedc>");
-    expect(runTokenOf("email", "alice@example.com", "golden-pii-secret")).toBe("<email:ad25ff>");
+    expect(runTokenOf("employee-token", "EMP-0042", key)).toBe("<employee-token:38e27c416dcfb1ff>");
+    expect(runTokenOf("user-id", "zoe-7", key)).toBe("<user-id:6459d9e0870581c2>");
+    expect(runTokenOf("phone", "+1 555 123 4567", key)).toBe("<phone:cbbedca762e5bb0c>");
+    expect(runTokenOf("email", "alice@example.com", "golden-pii-secret")).toBe(
+      "<email:ad25ff375137edce>",
+    );
   });
 });

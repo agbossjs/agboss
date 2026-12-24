@@ -53,6 +53,7 @@ processors:
           - agboss.instance.pauses.reassigned
           - agboss.instance.pauses.time_to_answer
           - agboss.instance.pauses.timeout_changed
+          - agboss.instance.pii.tool_answers_withheld
           - agboss.instance.queue.quota_skips
           - agboss.instance.rag.rerank.duration
           - agboss.instance.rag.reranks

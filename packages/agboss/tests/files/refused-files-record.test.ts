@@ -50,7 +50,7 @@ const reader = readerApplication({
   storage: sqliteTestStorage({ keyed: false, pii: { secret: "PII_APP_KEY" } }),
   keepsHistory: true,
 });
-const test = testWith(reader.Application);
+const test = testWith(reader.Application, { storage: "listed" });
 
 const letter = (text: string) => inline(Buffer.from(text), "text/plain", "letter.txt");
 

@@ -46,8 +46,8 @@ describe("#120: the application's secret", () => {
       const employee = runTokenOf("employee-token", "EMP-0042", APP_KEY);
       const author = runTokenOf("user-id", "zoe-7", APP_KEY);
       // computed apart from the code: the tokens of the application's key at the default tenant
-      expect(employee).toBe("<employee-token:38e27c>");
-      expect(author).toBe("<user-id:6459d9>");
+      expect(employee).toBe("<employee-token:38e27c416dcfb1ff>");
+      expect(author).toBe("<user-id:6459d9e0870581c2>");
       expect(one).toContain(employee);
       expect(two).toContain(employee);
       expect(one).toContain(author);

@@ -173,9 +173,7 @@ export async function buildApp(
       // before anything is written: no thread, no record, no checkpoint
       const budgets = await admit({ ...requested, tenantId }, () =>
         openExecutionBudgets(deps, {
-          executionId: runId,
-          threadId: call.threadId,
-          start: checked.name,
+          ...{ executionId: runId, threadId: call.threadId, start: checked.name },
           ownerId: call.ownerId,
           signal: call.signal,
           contexts: values,

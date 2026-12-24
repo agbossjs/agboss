@@ -48,7 +48,7 @@ for (const [under, Desk] of [
   ["no policy", PlainDesk],
 ] as const)
   describe(`what is kept and told of an execution, under ${under}`, () => {
-    const test = testWith(Desk);
+    const test = testWith(Desk, { storage: "listed" });
 
     for (const [what, tool] of [
       ["a tool", TicketTool],
@@ -126,7 +126,7 @@ function settledByHand() {
 }
 
 describe("an execution that another instance recovers", () => {
-  testWith(SharedDesk, { instances: 2 })(
+  testWith(SharedDesk, { storage: "listed", instances: 2 })(
     "its events hide the value and keep the rest of their texts",
     async ({ apps, clock, leases, mockModel }) => {
       const [first, second] = apps;

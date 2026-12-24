@@ -78,9 +78,7 @@ class TreeMover implements TreeMoves {
     const leaving = this.#resuming.enter(pause.rootExecutionId);
     try {
       const state = await withTreeOrigin(deps, {
-        runId: pause.rootExecutionId,
-        threadId: pause.threadId,
-        tenantId: pause.tenantId,
+        ...{ runId: pause.rootExecutionId, threadId: pause.threadId, tenantId: pause.tenantId },
         startedVersion: run?.startedVersion ?? deps.config.version,
       });
       // answered: the tree has work again — the answer's own mark made its record `running` (#850);

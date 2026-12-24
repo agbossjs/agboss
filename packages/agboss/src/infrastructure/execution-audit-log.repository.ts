@@ -8,13 +8,9 @@ import type { FencedEffectOrigin } from "./fenced-effect.repository.js";
 import type { OutboundCallSettledRecord } from "./outbound-call-record.js";
 import type { OutboundCallStatus } from "./outbound-call.repository.js";
 import type { ExecutionTree } from "./execution-tree.repository.js";
-
 import type { ToolAnswerWithheldRecord } from "./tool-answer-withheld-record.js";
 
-export {
-  ToolAnswerWithheldReason,
-  type ToolAnswerWithheldRecord,
-} from "./tool-answer-withheld-record.js";
+export * from "./tool-answer-withheld-record.js";
 
 /**
  * Infrastructure (#501): the audit log — an append-only record of what happened to the leases of an

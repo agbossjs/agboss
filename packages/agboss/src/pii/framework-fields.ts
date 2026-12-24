@@ -21,10 +21,10 @@ const FRAMEWORK_FIELDS: ReadonlySet<string> = new Set(
     "isTaken itemIndex items itemType judge key kind lastError launchedBy launchId ledger " +
     "ledgerKey lexical liftAt limit limits lineage listeners maskedError maxAttempts maxExpiresAt " +
     "maxExtensions maxReassignments maxTotalTimeout mediaType message messages mode model name " +
-    "next node nodeId nodes observed operation orgId origin outdated outdatedValues output " +
+    "next nextActionAt node nodeId nodes observed operation orgId origin outdated outdatedValues output " +
     "outputTokens overrideInput ownerId parentExecutionId parts path pauseId pauseKey pauses " +
     "pending probability problem producer promptHash provider queryVector reason reassignedFrom " +
-    "reassignedTo record remindAt rerank resolution resolvedAt respondent results retrieval " +
+    "reassignedTo record recordedReason remindAt rerank resolution resolvedAt respondent results retrieval " +
     "retrievalMode retrievals retrieve role rootExecutionId route run schemaHash scope scopeId " +
     "sequence servedBy sha256 shiftedHoldEpoch side signal sizeBytes skipped slot source spend " +
     "stack start startedAt startedVersion state status step stepKey steps summary target tenantId " +

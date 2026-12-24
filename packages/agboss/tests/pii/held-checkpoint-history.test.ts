@@ -125,7 +125,7 @@ describe("#1666: a stopped root whose checkpoint is unreadable, on the SQLite hi
 });
 
 describe("the end of a root whose checkpoint is unreadable, when its context holds a sensitive value", () => {
-  testWith(HeldMailForCustomerApplication)(
+  testWith(HeldMailForCustomerApplication, { storage: "listed" })(
     "its record keeps the error without its texts: nobody can tell which value they quote",
     async ({ app, mockModel, recoverApp }) => {
       mockModel(MailerAgent).respondWith(() =>
@@ -146,7 +146,7 @@ describe("the end of a root whose checkpoint is unreadable, when its context hol
     },
   );
 
-  testWith(HeldMailForCustomerApplication)(
+  testWith(HeldMailForCustomerApplication, { storage: "listed" })(
     "a root whose start was never written: neither its event nor its record tells the reason of its stop",
     async ({ app, mockModel, recoverApp }) => {
       mockModel(MailerAgent).respondWith(() =>

@@ -19,7 +19,7 @@ import {
   type Failing,
 } from "./tool-answer-withheld-reasons.fixture.js";
 
-const test = testWith(DeskApplication);
+const test = testWith(DeskApplication, { storage: "listed" });
 
 beforeEach(() => {
   desk.reset();
@@ -218,7 +218,7 @@ describe("#1763: a file of a tool's answer that the framework cannot take", () =
     ["over the inline cap with no file store", StorelessDeskApplication, "nothing", overTheCap],
     ["with a digest of other bytes", DeskApplication, "wrong-digest", wrongDigest],
   ] as const)
-    testWith(application)(
+    testWith(application, { storage: "listed" })(
       `${what}: paid once; the log and the record say what to do, the model does not`,
       async ({ app, mockModel }) => {
         desk.fails = fails;
