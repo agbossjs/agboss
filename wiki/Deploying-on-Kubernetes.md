@@ -380,7 +380,9 @@ spec:
   the older build's pool rests, the newer build's is asked for it. What failed is tried again after 1 minute (an erasure
   after 5), then after a wait that doubles up to 1 hour. An answer or `app.enqueueResume` for an execution whose last attempt
   failed does not shorten that wait: at zero pods it goes on with the next attempt. On a store that two applications share, work
-  one of them does not know, or has no key for, rests for its own pool only. `agboss.cluster.work.refused` counts such work by `kind` and `reason`. Alert on it when it stays:
+  one of them does not know, or has no key for, rests for its own pool only. An
+  owner's or a tenant's erasure that holds an execution of the other application wakes that application's pool to end it, and is
+  itself finished at its next attempt, up to 1 hour later. `agboss.cluster.work.refused` counts such work by `kind` and `reason`. Alert on it when it stays:
   `incompatible` or `unknown` means that a build is missing, `blocked` that a key or an undo is.
 
 ## Known limitations
