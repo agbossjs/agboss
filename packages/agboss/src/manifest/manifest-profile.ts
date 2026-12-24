@@ -1,3 +1,4 @@
+import { sentTemperatureOf } from "../models/sampling.js";
 import { canonicalDigest, sha256Hex, withoutKey } from "../trust/canonical.js";
 import { modelIdentityDigest } from "../trust/digests.js";
 import { versionOf } from "../turns/index.js";
@@ -83,8 +84,13 @@ export function chatUse(
   workflow: AssembledWorkflow,
 ): ModelUse {
   const resolved = resolveSettings(settings, workflow.config.defaults.models);
+  // the temperature its provider sends: an unset one is its default, or absent where none is sent (Azure)
+  const temperature = sentTemperatureOf(resolved, workflow.modelProviders);
   const parameters = Object.fromEntries(
-    Object.entries(resolved).filter(([key]) => !OWN_KEYS.has(key)),
+    Object.entries({ ...resolved, temperature }).filter(
+      // an unset temperature is absent where none is sent; nothing else here is ever undefined
+      ([key, value]) => !OWN_KEYS.has(key) && value !== undefined,
+    ),
   );
   return {
     model: resolved.model,

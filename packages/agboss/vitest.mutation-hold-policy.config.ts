@@ -17,6 +17,8 @@ export default defineConfig({
       "tests/application/hold-auto-lift.test.ts",
       "tests/application/hold-notices.test.ts",
       "tests/application/hold-policy-look.test.ts",
+      // #786: when the policy acts on a held tree next, which an autoscaler is woken by
+      "tests/application/hold-action-plan.test.ts",
       "tests/flow/analyse/hold-policy-rules.test.ts",
       "tests/application/hold-policy-ask.test.ts",
       "tests/flow/runtime/missing-input-{pause,answer,visit,epoch,epoch-lift}.test.ts",

@@ -78,8 +78,13 @@ it give two charges. The contract suites race exactly those gaps, so a store wit
 | `RateLimitRepository`                              | slots, windows, pauses                                                          | count and take under one lock                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | the limit is exceeded under load                                                                                                                                                                                                                                                                                                                                            |
 | `ExecutionAuditLogRepository`                      | `save`                                                                          | an append, read back as it was                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | an operator cannot tell a zombie from a takeover — no atomicity with the lease is needed                                                                                                                                                                                                                                                                                    |
 | `ExecutionStreamRepository` (#1613)                | `appendBatch`, `readAfter`                                                      | one transaction: refuse an erased tree (`ExecutionError.Erased`), give the next sequences, trim the ring buffer, set the head; `readAfter` reads the erased check, head and events in one step | two writers of one tree get one sequence, or a late writer's text outlives an erasure — `executionStreamContract` races writers across two instances and the erasure contract freezes one |
+| `ScheduleRepository` (#1615) | `declare`, `claimDue`, `reserveFire`, `commitEvaluation`, `holdReservation`, `pause`, `resume`, `eraseData`, `holdsDataOf`, `readmitTenant` | one transaction each: read the row, check the claim's token (or the build's sequence, and that the tenant is not marked erased), write the row where its token is still the one read, and move the token; the ledger row of a fire is inserted in the commit's transaction, a conflict leaves it as it is | two instances evaluate one schedule, a slot fires twice after a crash, an operator's pause is lost, or an erased tenant's schedule fires again |
 
 `ExecutionStreamRepository` (#1613) is the stream of an execution tree's events (text deltas, tool calls, pauses, the end), kept so that any instance reads it from any `afterSequence` cursor. It needs the same atomicity as the other payload stores: its write looks at the tree's `erased_at` inside its own transaction, so it lives on the lease store's database (`SqliteExecutionStreamRepository` ships; `storeConformance({ stores: { executionStream } })` runs `executionStreamContract`, and `erasure` proves the rows of both its tables go). `watchTree` is optional: polling on the `Clock` is the floor.
+
+`ScheduleRepository` (#1615) keeps a row per `@Schedule` and a ledger of the slots that fired. A claim is a token, and every write of the row moves it but `reserveFire`: a pause, a changed definition, a commit and an erasure end the evaluation under way, whose writes then answer `claim-lost`. So a write that names the token it read (`WHERE claim_token = ?`, `updateOne({ _id, claim_token })`) never undoes another one; a pause that leaves the token as it was can be written over by a reservation, and the operator never learns of it. The time is the store's own (`StoreClock`): `claimDue` holds a schedule for `holdFor(schedule)` and answers `claimedAt`, which the evaluation takes for now. `holdsDataOf` answers for the ledger: a slot that fired names the tree it started, so that tree's fence row stays until the fire goes ([below](#ended-trees-fence-rows-holdsdataof-1689)).
+
+`reserveFire` writes the slot, the execution id and the tenant **before** the root is enqueued, so the next claimer of a crashed instance finishes that slot under that id instead of choosing another. It also writes `skipped`, the slots that look passed over, by reason: keep it as given, through every declaration, until the reservation is settled, and leave it as it is when the same fire is reserved again. After a change of the cadence nobody can count those slots a second time; whoever settles the reservation tells them, so `declare` does not answer them as `dropped`. The keys of `skipped` are not yours to know: keep a reason you have never seen. `next` is where the schedule goes on after the slot: write its `nextFireAt`, `nextSlotAt` and `search` with the reservation, an absent field as none; without `next` the row stays where it was. A reservation never goes in silence: `reserveFire` of another slot and a `commitEvaluation` that neither fires it nor names it in `givenUp` answer `reservation-open`. It is due whatever became of its schedule since — paused, disabled, moved to another tenant —, until it is settled; `holdReservation` leaves a paused schedule's to whoever lifts the pause. `declare` loses no slot either: the first that had come goes to `passedSlotAt` when the cadence changes, and is answered as `dropped` when the schedule stops, each time with `{ until, cadence }` — your time of the declaration, and the cadence the row had — as `passedRest` or `rest`: that is how the scheduler counts those after it. It writes over a higher build's row only when that build is in `rolledBack`, and then sets `takeover`; it answers which rows it took and which it refused for an erased tenant. `resume` leaves `resumed` on the row, which the next evaluation reads and clears. A tenant's erasure marks the tenant in a collection of its own, so a tenant that had no schedule yet gets none either ([Erasure](Erasure)). The rules of a row are in the contract (`scheduleContract`): run it with `storeConformance({ schedule })`.
 
 The audit log is never written inside a lease's transaction: the framework writes the row after the
 move it records. So it may live on any backend. So may rate limits and the child queue.
@@ -198,7 +203,7 @@ contract** (`PauseRecord`, its chain of custody, `PauseNotice`, `PauseMailbox`, 
 log's `PauseAnswerRecord`) and **ISO 8601 text only in your raw columns and JSON**:
 
 - Write `date.toISOString()` into every text column and JSON, and bind a `timestamptz` parameter only as a `Date` on a
-  column of that type. A `Date` passed to a driver for a *text* column is formatted in local time with an offset
+  column of that type. A `Date` passed to a driver for a _text_ column is formatted in local time with an offset
   (`2026-01-05T11:00:00.000+02:00`): the column stops sorting by instant and a later compare-and-set fails for ever. A
   BSON `Date` and a text must not sit in one MongoDB field either: a sort over both orders every date before every text.
 - Read a text back with `instantOfText(text, field)`: it accepts exactly what `toISOString()` writes (four-digit year,
@@ -476,11 +481,30 @@ checkpoint. Anywhere else the caller gets `StoreError.CallTimeout`. So:
 - **Classify what you cannot tell, and only that.** Unknown: an error of a _write_ (or of a COMMIT)
   after the request was sent — a reset, a broken pipe, a timeout on the wire, the server going away
   mid-commit; when you are unsure, unknown: a wrong "unknown" costs one takeover, a wrong "known"
-  undoes an order whose charge was taken. Known, an ordinary error: a connect that never got
+  undoes an order whose charge was taken. Known: a connect that never got
   through, a pool or queue wait, a statement refused by the database (a constraint, a
   serialization failure), an error before the COMMIT was sent (the session died, the transaction
   rolled back), and every read — a read has no effect. `fencedEffectContract` has a case for it: an
   ambiguous error thrown inside the effect must reach the caller as it is.
+- **Say "nothing changed, try again" apart from "refused"** (#1609): `StoreError.Unavailable`, with the `store`, the
+  `operation`, a `source` and the driver's error as the `cause`. It is for a read whose connection was lost, a connect that
+  never got through, a pool wait that ran out, a session that died before the COMMIT was sent (`source` `Transport`, or
+  `Command` for your own timeout), and for what the server itself takes back or does not take now: a deadlock or a
+  serialization failure (40P01, 40001, 1213) and a server that is read-only during a failover (`source` `Store`). Never use
+  it for a write that may have been applied. What the database refused for good (a constraint, a syntax error) keeps its
+  own error.
+- **What the name is for.** Under a lease such a call hands the tree over, as one of unknown outcome does: the lease expires
+  and the next holder goes on from the last checkpoint. A root that `app.enqueue` accepted is tried again when it happens
+  before its first step. With any other error the run ends `failed`, and its steps are undone: a store that throws its
+  driver's plain `ECONNRESET` fails its runs at a short outage. Without a lease the caller gets the error as it is, and
+  `isStoreOutcomeUnknown` is `false` for it. One that the application's own code throws inside `Idempotency.runOnce` is that
+  code's error, not the store's.
+- **What a long outage costs.** While the whole store is gone, a tree is handed over once: a takeover reads the running
+  records and writes the lease, both in your store, so nobody takes the tree before the store answers again. While the
+  store fails only in part (the lease can be taken, a later write of the run cannot be made), each next holder gives the
+  tree up too, about once per lease (30 s), until that write passes.
+- `storeConformance` does not check the name, since it has no way to cut your store's connection: test it with a
+  connection that you cut.
 - **A late commit must be fenced.** The abandoned call may still commit after the next holder took
   over: it lands under the old token, which the store refuses (A2) — or before the takeover, which
   then waits for it.
@@ -672,7 +696,8 @@ reset?, close?, capabilities? }` when it needs a reset, a close or a capability 
   contract the set does not claim as a skipped case, `does not claim stores.<key>`, with the reason
   (left out in `without`, or not given).
 - **A store declares its optional capabilities** (#831). The child queue's `watchQueued` (#777) and
-  the checkpoint saver's `latestByStep` (#962, above) are two. For the child queue: `childExecutionQueue: { instance: (context) => new PgChildQueue(pool, context.clock),
+  the checkpoint saver's `latestByStep` (#962, above) are two, the pause store's `watchAnswered`
+  (#1614, [below](#an-answer-that-wakes-the-workers-1614)) a third. For the child queue: `childExecutionQueue: { instance: (context) => new PgChildQueue(pool, context.clock),
 capabilities: [StoreCapability.WatchQueued] }` (`StoreCapability`, `@agboss/core/testing/contracts`).
   A declared capability's cases must pass on both instances' stores (else
   `[store-conformance.capability-missing]`); one not declared is skipped, with the reason, on a store
@@ -1058,7 +1083,7 @@ changes nothing an erasure finds, so it asks **every store an erasure reaches** 
 ```ts
 import type { ProbedTree, TreeDataProbe } from "@agboss/core/stores";
 
-// ProbedTree = { tenantId, rootExecutionId, executionIds, threadId? }
+// ProbedTree = { tenantId, rootExecutionId, executionIds, threadId?, isUnused? }
 export class MyFileStore implements TreeDataProbe {
   holdsDataOf(tree: ProbedTree): Promise<boolean> {
     return Promise.resolve(tree.executionIds.includes("kept-by-my-store"));
@@ -1080,6 +1105,9 @@ last fence row while any store holds its data. When in doubt answer `true`: a wr
   `holdsDataOfEach(trees): Promise<readonly boolean[]>`, one answer per tree in their order, and reads once for the whole
   page (the core's local-disk store). It reads after the call, never from something it read before: the trees are marked by
   then. It is asked last, about the trees no other store holds; an answer that is missing counts as holding.
+- **What is left of a swept thread is no data.** A record store that keeps a tombstone for a thread with an owner, so that
+  nobody else claims its id, answers `false` for it: an erasure finds the tombstone by its own owner and thread keys, and
+  counting it would keep one fence row for every owned thread there ever was.
 - **Pauses are asked before the records**, and erased before them: the retention writes a closed pause's answer to the
   record store and then removes the pause, so in this order one of the two is always seen holding it. A store of your own
   that moves data between two stores needs the same: write there first, remove here second, and be asked here first.
@@ -1114,20 +1142,31 @@ last fence row while any store holds its data. When in doubt answer `true`: a wr
   the look, as the tree is marked, and in the removal. A child that crashed and was never taken over keeps it for good. And
   once the row went, `acquire` refuses every execution of the tree, a child that never had a lease included.
 - **Mark first, then ask.** Before it asks the stores the GC marks the root's `execution_ids` row (`fence_collected`, a
-  random value of its own sweep) in one transaction, and reads the question in **that same transaction** — the tree's
+  value of its own sweep, see below) in one transaction, and reads the question in **that same transaction** — the tree's
   execution ids and whether another row of the thread is there: an execution claimed between two transactions would be
   missing from the question, and what is kept by its id alone (history, files) with it. From then on every payload write of the tree that already refuses
   an erased tree — a checkpoint, a tree key (`saveInTree`), a queued child, an execution history row, an execution-stream
-  append, a pause, a pause's answer (`savePauseAnswer`, `markPauseAnswerNotTaken`) — is refused too (`ExecutionError.Erased`), so nothing lands between "holds nothing" and the removal.
+  append, a pause, a pause's answer (`savePauseAnswer`, `markPauseAnswerNotTaken`), an execution record (`append`, `appendIfRunAbsent`, `stampExecution`), the thread
+  a root is started for (`createThread` with `rootExecutionId`), its summary (`addSummary` with `rootExecutionId`), a paused run (`save`), an A2A follow-up
+  (`saveMessageIfAbsent`) — is refused too (`ExecutionError.Erased`), so nothing lands between "holds nothing" and the removal.
   The removal deletes the row only while the mark is still its own; a store that holds the tree, a row that changed or a
   store that failed lifts the mark — only its own, and only while the fence row is still there — and the tree's writes
   are taken again. Two overlapping sweeps never lose a collected tree: the later mark wins, the earlier sweep removes
-  nothing, and a mark is never lifted from a tree whose row another sweep removed. A sweep that dies between the mark and
-  the removal leaves the tree refusing payload writes until the next sweep takes the mark over.
-- Writers that take no lease and read no mark: an owner's records (turns, `thread_owners`), A2A tasks, messages and
-  direct messages, and the root queue. They are keyed by their **own** owner or thread (A2A by the `Owner` key, the root
-  queue by `Owner` / `Thread`, turns by their thread's `thread_owners` row), so an erasure by that owner reaches what they
-  write after a fence row went without the row; a tenant's erasure reaches everything.
+  nothing, and a mark is never lifted from a tree whose row another sweep removed. **No mark outlives its sweep, and no two
+  sweeps ever share one.** A sweep that dies between the mark and the removal cannot lift its mark, and no page comes by a row
+  that an open erasure blocks. So a mark says when it was set: `fence_collected = MAX(now, ABS(previous) + 1)`, `now` the store's
+  time in ms. Each call starts by lifting every mark older than twice the lease (or as far in the future) whose fence row is still
+  there, blocked and held rows included. A lift keeps the value as a negative number, so the next mark is greater even at the same
+  moment: a slow sweep never finds its lifted mark again. The removal sets `0`: collected for good. "Being or was collected" is
+  therefore `fence_collected >= 0`, never `IS NOT NULL`. Index the marks above 0 (SQLite: `execution_ids_fence_marks`, partial).
+- **Every write that brings data of a tree looks at the tree's mark inside itself** (#1471): in one transaction with the row, on both
+  stores of the core. What a stalled instance writes late — after an erasure's report, or after a GC's mark — is refused with
+  `ExecutionError.Erased` and leaves nothing: no row, no activity time, no status history row. `erasureContract` has a refused case for each such
+  write. The writes that change a row that is there (`complete`, a pause's changes, an A2A task's status) need no look, and must
+  never insert one.
+- Writers that read no mark: the first write of a request that has no execution yet — a new A2A task, a direct message, a mesh
+  request. They are keyed by their **own** owner (the `Owner` key), so an erasure by that owner reaches them without the tree's row; a tenant's
+  erasure reaches everything. The root queue's `enqueue` reads the erased mark alone and answers `erased`: its rows carry their own owner and thread.
 - **Files are the exception**: a file is kept by its tenant and its execution, never by a person, so an owner's or a
   thread's erasure finds it only through the tree's fence row, and its store shares no transaction with the marks. So the
   framework looks after its own save: once the file landed it asks the lease store `treeGoneOf({ tenantId, executionId })`
@@ -1153,6 +1192,20 @@ last fence row while any store holds its data. When in doubt answer `true`: a wr
   lease the sweep removed, so no token is handed out again. A cluster mirror (`syncClusterLease`) refuses such a key the
   same way (`ClusterLeaseSyncOutcome.Retired`), and `claimExecutionId` (a child under a collected root: no new id) and
   `raiseFrameworkHold` (`ExecutionError.Erased`) write no fence row for a collected tree.
+- **An id nothing ran under is closed.** `app.enqueue` claims an id before the queue says whether its business key is new, so a
+  redelivered webhook leaves one. The framework then calls `closeUnusedExecutionId`: in one transaction, and only when the id
+  has no lease row and no `ended_token`, set `ended_token = -1` (it is never taken) and `lease_ended_at = now` on its fence row
+  (the GC removes it past the horizon, asking the stores as ever). Without the method that row stays for good, one per
+  redelivery. The id row stays either way: about 200 bytes on SQLite, against 360 for a fence row. When the GC asks about such
+  a tree its question carries `isUnused: true`. Only the `-1` says so — never a token of 0, which a store may use for a lease
+  row it seeded, and never a missing token: a queued run that another application accepted and has not taken yet has none.
+- **Only its own trees.** Two applications may share a lease store and not their records or files. A tree with no record here may
+  be alive there, and data no store here holds may be in a store of the other. So an application's sweep ends and collects only a
+  tree whose build identity (`BuildStore.executionBuild`) it finds in **its own** records under its own name, or one that is
+  `isUnused`; it leaves every other row, and `onTtlSweep` counts them (`notOurs`). The build identity goes **last**
+  (`forgetExecutionBuilds`, after the fence row): it is the proof. A sweep that dies in between leaves it behind, and later looks
+  find it with `BuildStore.unrecordedBuilds` — the application's build identities whose root has no record, in pages by tenant and
+  root; a page looks at `limit` rows at most, so it may be empty and still carry `next` — and forget those whose tree `treeGoneOf` calls `collected`. The method is optional: without it such a row stays.
 - **The lease sweep needs an index too.** A tree kept for good (`Ttl.Forever`) stays a candidate of
   `deleteEndedTreeMetadataBefore` at every look: read them in the order of the lease's end by an index of exactly the ended
   leases (SQLite: `execution_leases_ended` on `expires_at, tenant_id, root_execution_id`, partial), read `isOver` between
@@ -1242,11 +1295,39 @@ write after the GC of the tree's rows`. Broken stores fail them (`tests/testing/
       above the floor for a set with fencing stores (#799); its report's skipped cases are the
       contracts it does not claim and the capabilities it does not declare, nothing else; a store
       with `watchQueued` declares `StoreCapability.WatchQueued` (#831), a checkpoint saver with
-      `latestByStep` declares `StoreCapability.LatestByStep` (#962).
+      `latestByStep` declares `StoreCapability.LatestByStep` (#962), a pause store with
+      `watchAnswered` declares `StoreCapability.WatchAnswered` (#1614).
 - [ ] `faultSuite` passes on the set, against a real database, in CI, its sabotages included
       (#831). An opted-out set fails its `fences atomically …` case (#584).
       `faultStores.storeTime` says what the stores decide by (#799).
 - [ ] The README lists the stores together, links this page, and says which backend they declare.
+
+## An answer that wakes the workers (#1614)
+
+`PausedExecutionRepository.watchAnswered(onAnswered, onBroken?)` is optional. Without it an answer that `app.enqueueResume` records on
+an `Ingress` or `Api` instance waits for a worker's sweep, every 30 s. A store that has a push builds it like this:
+
+- **Tell of a recorded answer, once.** `resolveByTenantIdAndPauseId` gets a seventh argument, `isForWorkers`. When it is `true` and the
+  compare-and-set applied, the store sends `{ tenantId, rootExecutionId }`, once, after the write committed. When it is absent, or the
+  write was refused, send nothing. Nor does any other write send one: `decide…`, `expire…`, `resolveOnPoll…`.
+- **The signal never fails the answer.** The person's answer is the write; the signal is a hint, and a lost one costs a wait until the
+  sweep. So a signal that cannot be sent is logged and `resolveByTenantIdAndPauseId` still returns the record. Never let it throw, and
+  never put it where its failure rolls the answer back.
+- **The tree's two ids and nothing else.** `rootExecutionId` is the tree's, never the `executionId` of the child that paused, and the tenant is
+  the pause's own. Whoever has a pause's id may answer it, so it never travels in a notification.
+- **`onAnswered` may be called for a tree that needs nothing.** It is called only after the commit, so the answer is readable by then.
+- **Reconnect by yourself.** When the connection breaks, call `onBroken` once, open it again, and go on calling `onAnswered`. The
+  instance logs it (`answers.watch-failed`); what was answered meanwhile is the sweep's. Reject only when the first open fails: the instance asks again 30 s later.
+- **PostgreSQL**: `pg_notify` in a statement of its own after the update committed, on a channel of its own beside the child queue's,
+  its error caught and logged; the payload is the two ids as JSON. Do not put it in the statement or the transaction of the update: a
+  payload of 8,000 bytes or more is an error, and so is a full notification queue, which one listener stuck in a transaction is enough
+  to fill, and either would take the answer back. Send nothing when the payload is too long, and watch `pg_notification_queue_usage()`.
+- **MongoDB**: a change stream on the pauses for a document that becomes `resolved`. The stream sees the document and not the call, so the
+  update also sets a field that says the answer is for the workers, and the stream filters on it; without it every poll and every
+  `app.resume` would wake them all. Project the two ids only.
+- **MySQL** has no push: leave the method out, and tell your users of the 30 s.
+
+Declare `StoreCapability.WatchAnswered`: the group "an answer for the workers wakes them (#1614)" of `pausedExecutionContract` then runs.
 
 ## A knowledge-base backend (#1551)
 

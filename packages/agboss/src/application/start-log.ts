@@ -1,4 +1,3 @@
-import { ComponentKind } from "../flow/runtime/records.js";
 import { BaseCheckpointSaver } from "../langchain-adapter/checkpoints.js";
 import { budgetOf, BudgetScope } from "../budgets/budget.js";
 import type { Class, Provider } from "../components/injection.js";
@@ -13,8 +12,6 @@ import { ExecutionHistoryRepository } from "../infrastructure/execution-history.
 import { ChildExecutionQueueRepository } from "../infrastructure/child-execution-queue.repository.js";
 import { launchesQueued } from "../flow/analyse/child-placements.js";
 import type { AssembledWorkflow } from "../workflow.js";
-import { componentOf } from "../components/metadata.js";
-import type { DtoClass } from "../dto/types.js";
 import { piiChainTexts } from "../describe/pii-policies.js";
 import { implementationsOf, isInMemory, notAtomicStoresOf } from "./implementations.js";
 import { inlineFilesWarningOf } from "../a2a/a2a-file-store-rule.js";
@@ -23,6 +20,8 @@ import type { ProviderModule } from "../components/container/registrations.js";
 import type { ComponentOptions } from "../components/component-options.js";
 import { unboundedStorageWarnings, type RunTtlDefaults } from "./run-ttl.js";
 import { AskLevel } from "./hold-policy.js";
+import type { ApplicationDeployment } from "./deployment.js";
+import { coldStartGraceWarnings } from "./schedule-warnings.js";
 
 /**
  * What an application instance logs at start, once (#261): only what the decorators say — no
@@ -53,6 +52,9 @@ export interface WarningSources {
   readonly runTtl?: RunTtlDefaults["runTtl"];
   /** The application's own and its workflows' providers (#812: where an `@A2AAgent` is listed). */
   readonly modules?: readonly ProviderModule[];
+  /** Its schedules, and whether it scales to zero (#1615): a slot may wait for a cold start. */
+  readonly schedules?: readonly Class[];
+  readonly deployment?: ApplicationDeployment;
 }
 
 const IN_MEMORY_LEDGER: AssemblyWarning = {
@@ -93,17 +95,6 @@ const notAtomic = (store: Class): AssemblyWarning => ({
   code: "application.lease-check-not-atomic",
   message: `${store.name} declares LeaseCheck.WithoutDoubleChargeProtection: it checks the lease outside its write's transaction, so a holder whose lease was taken over can still write — no protection against a double charge or a second owner's write; it passes no fencing case of storeConformance and must never back payments; P2 and P3 do not hold on it. Its reason: ${leaseCheckReasonOf(store) ?? "(none)"} (Wiki → Your-own-store#an-opted-out-store-and-storeconformance-543)`,
 });
-
-/** The DTOs of a workflow's tools: an agent's `@Tool` input and output. */
-export const toolDtosOf = (workflow: AssembledWorkflow): readonly DtoClass[] =>
-  [...workflow.graph.nodes.values()].flatMap((node) => {
-    const { declaration } = node;
-    if (declaration.kind !== ComponentKind.Agent) return [];
-    return (declaration.options.tools ?? []).flatMap((cls): readonly DtoClass[] => {
-      const component = componentOf(cls);
-      return component?.kind === "tool" ? [component.meta.input, component.meta.output] : [];
-    });
-  });
 
 /** Whether a tenant or an application budget is listed (counted across executions). */
 const hasPeriodBudget = (budgets: readonly Provider[]): boolean =>
@@ -164,6 +155,7 @@ export function assemblyWarningsOf(sources: WarningSources): readonly AssemblyWa
     ...a2aCardWarningsOf(sources),
     ...unboundedStorageWarnings(sources.workflows, sources),
     ...askChannelIgnoredWarnings(sources.workflows),
+    ...coldStartGraceWarnings(sources),
   ];
 }
 

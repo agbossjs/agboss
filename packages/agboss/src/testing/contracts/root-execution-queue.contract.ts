@@ -13,7 +13,7 @@ import { rootQueuePagingCases } from "./root-execution-queue-paging.cases.js";
 import { rootQueueKeyCases } from "./root-execution-queue-key.cases.js";
 import { rootQueueThreadCases } from "./root-execution-queue-thread.cases.js";
 import { ROOT_QUEUE_WATCH_CASES } from "./root-execution-queue-watch.cases.js";
-import { queuedRoot as root, rootsOfThread } from "./queued-root.js";
+import { queuedRoot as root } from "./queued-root.js";
 import type { ContractTarget } from "./instance-context.js";
 
 const claimNext = (queue: RootExecutionQueueRepository): Promise<QueuedRootExecution | undefined> =>
@@ -132,18 +132,17 @@ const ROOT_QUEUE_CASES: readonly ContractCase<RootExecutionQueueRepository>[] = 
     },
   },
   {
-    name: "a withdrawal takes the queued roots of a thread and nothing else: a claimed root stays",
+    name: "a withdrawal takes one queued root of its tenant and nothing else: a claimed root stays",
     run: async ({ first, second }) => {
       await first.enqueue(root("r-1", { queuedAt: new Date("2026-01-05T09:00:01Z") }));
       await first.enqueue(root("r-2", { queuedAt: new Date("2026-01-05T09:00:02Z") }));
-      await first.enqueue(
-        root("r-3", { threadId: "thread-2", queuedAt: new Date("2026-01-05T09:00:03Z") }),
-      );
+      await first.enqueue(root("r-3", { queuedAt: new Date("2026-01-05T09:00:03Z") }));
       await claimNext(first);
 
-      const withdrawn = await second.withdrawQueuedByThread(rootsOfThread());
+      expect(await second.withdrawQueuedByExecutionId("default", "r-1")).toBe(false);
+      expect(await second.withdrawQueuedByExecutionId("other", "r-2")).toBe(false);
+      expect(await second.withdrawQueuedByExecutionId("default", "r-2")).toBe(true);
 
-      expect(withdrawn.map((one) => one.executionId)).toEqual(["r-2"]);
       expect(await second.findByTenantIdAndExecutionId("default", "r-2")).toBeUndefined();
       expect(await second.findByTenantIdAndExecutionId("default", "r-1")).toMatchObject({
         status: ExecutionRecordStatus.Running,
@@ -151,11 +150,6 @@ const ROOT_QUEUE_CASES: readonly ContractCase<RootExecutionQueueRepository>[] = 
       expect(await second.findByTenantIdAndExecutionId("default", "r-3")).toMatchObject({
         status: ExecutionRecordStatus.Queued,
       });
-      expect(
-        await second.withdrawQueuedByThread(
-          rootsOfThread({ tenantId: "other", threadId: "thread-2" }),
-        ),
-      ).toEqual([]);
     },
   },
   {

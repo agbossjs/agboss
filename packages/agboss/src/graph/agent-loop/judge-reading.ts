@@ -30,6 +30,21 @@ export class JudgeReading {
     return read.texts[0] ?? text;
   };
 
+  /**
+   * `read` (a request read through this reading), what it cost added to `spent` whatever becomes of it: the caller
+   * wraps a refusal as a cause, where nobody counts what the refusal itself carries.
+   */
+  async into<T>(spent: UsageRecord[], read: () => Promise<T>): Promise<T> {
+    try {
+      return await read();
+    } catch (error) {
+      if (error instanceof PiiError) this.usage.push(...error.usage);
+      throw error;
+    } finally {
+      spent.push(...this.usage);
+    }
+  }
+
   /** A chat call's input as the model reads it. */
   async input(input: string | readonly BaseMessage[]): Promise<string | BaseMessage[]> {
     if (typeof input === "string") return this.text(input);

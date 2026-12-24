@@ -15,6 +15,9 @@ import { join, relative, resolve } from "node:path";
 /** The files that wait for `drain`, relative to the repository root. */
 export const ALLOWED = new Set([
   "packages/agboss/src/a2a/server/a2a-sse-write.ts",
+  // #1617: relays the `drain` of its in-memory socket to the response and writes nothing itself; that socket takes every
+  // write whole, a string as bytes (`tests/http/app-fetch-bridge.test.ts` pipes long non-ASCII strings through it)
+  "packages/agboss/src/http/app-fetch-bridge.ts",
   "packages/agboss/src/http/control-plane/ndjson.ts",
 ]);
 

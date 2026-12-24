@@ -7,6 +7,7 @@ import type {
   EmbeddingAnswer,
   ProviderHandler,
 } from "../handler.js";
+import { wireTemperatureOf } from "../sampling.js";
 import { LateModel } from "../late-model.js";
 import { LazyChatModel } from "../lazy-chat-model.js";
 import type { BedrockEmbeddingsHandler } from "./bedrock-embeddings.js";
@@ -32,12 +33,12 @@ export class LazyBedrockHandler implements ProviderHandler {
 
   /** A chat model that is the real one on its first call. */
   chat(request: ChatRequest): BaseChatModel {
-    const { settings, connection } = request;
+    const { settings, connection, reasoning } = request;
     return new LazyChatModel(new LateModel(async () => (await this.#load()).chat(request)), {
       ls_provider: connection.provider,
       ls_model_type: "chat",
       ls_model_name: settings.model,
-      ls_temperature: settings.temperature,
+      ls_temperature: wireTemperatureOf("bedrock", settings, reasoning),
       ls_max_tokens: settings.maxTokens,
     });
   }

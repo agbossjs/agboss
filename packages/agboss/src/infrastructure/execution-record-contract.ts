@@ -15,6 +15,7 @@ import type { EndedTree } from "./execution-audit-log.repository.js";
 import type { ExpectedThread, PinnedRun } from "../turns/index.js";
 import type { PauseAnswerRecord } from "../flow/runtime/execution-record.js";
 import type { ExecutionRecordStatus } from "./execution-record-status.js";
+import type { DemandQuery, UnleasedRootCounts } from "./wake-demand.js";
 
 /**
  * Infrastructure (#261, S28): the records of the application's executions — threads and their
@@ -33,7 +34,11 @@ export abstract class ExecutionRecordRepository {
   /**
    * A new thread (#261 S72: its key is `tenantId` + `threadId` — the same id in two tenants is two threads); with an `ownerId`,
    * only that owner may continue it; with a `threadId`, the caller's own id (#262 Q4) — one the tenant has already is kept as
-   * it is — else one is made, never an id the tenant has a thread of (#550: an `IdGenerator` may repeat one — mint the next).
+   * it is, and a swept one is made again only by its owner **and** for its own workflow: asked for another workflow it stays swept
+   * and the call resolves as for any thread that is there (the caller's `threadOwner` says it is unknown) — else one is made,
+   * never an id the tenant has a thread of (#550: an `IdGenerator` may repeat one — mint the next). A caller who may not use the
+   * thread gets `ExecutionError.UnknownThread`, or `ExecutionError.ThreadOwnerMismatch` from a lease store that compares the owner as
+   * it claims the execution's id: both are allowed, and neither names an owner or a workflow.
    * Its id. Every read by thread below names the thread by both, `(tenantId, threadId, …)`. With `rootExecutionId` (#1609) it
    * throws `ExecutionError.Erased` (`erasedWriteOf`) and writes nothing once that tree's fence row has `erased_at`. The
    * check is the first thing the write's transaction does, before any other lock (a run's, a thread's): seed the tree's fence
@@ -43,7 +48,7 @@ export abstract class ExecutionRecordRepository {
    * never put `erased_at` in the `WHERE` of the locking read. The transaction is READ COMMITTED: under a snapshot taken before
    * the seed (REPEATABLE READ) the locking read may not see the row; one that returns no row is an error, never "not erased".
    * A tree that was collected has no fence row any more (#1689): before the seed read `fence_collected` on the tree's id row in the
-   * same transaction, locked, and refuse a tree that has it as an erased one — a seed would make the collected row again.
+   * same transaction, locked, and refuse a tree where it is 0 or more as an erased one — a seed would make the collected row again.
    * MongoDB: an upsert that changes a field of the fence document every time (`$inc: { fenceChecks: 1 }`) — `$setOnInsert` alone
    * changes nothing on a document that is there, so nothing conflicts and nothing is locked —, the transaction run again on a
    * `WriteConflict` (the ingress and the worker of one tree conflict too, not only an erasure). The fence row is always the
@@ -64,6 +69,10 @@ export abstract class ExecutionRecordRepository {
    * behind it (`trigger`, `reason`, `actor`, `leaseToken`) when there is one. With `expected` the thread's workflow and owner
    * are compared in that same transaction: another owner's thread is `ExecutionError.ThreadOwnerMismatch`, a thread that is
    * gone, swept or of another workflow `ExecutionError.UnknownThread`, and nothing is written (review 0.1.4, C3).
+   * It throws `ExecutionError.Erased` (`erasedWriteOf`) and writes nothing once the tree `(turn.tenantId, turn.runId)` has
+   * `erased_at` (#1471), checked first in the transaction as `appendIfRunAbsent` says; a record with no `runId` checks no tree.
+   * `complete`, `completeIfStatus` and `completeUnlessInterrupted` only change the row that is there: with none they write
+   * nothing, no history row either.
    */
   abstract append(turn: NewTurn, context?: StatusContext, expected?: ExpectedThread): Promise<Turn>;
   /**
@@ -131,6 +140,13 @@ export abstract class ExecutionRecordRepository {
    */
   abstract findByStatus(query: ExecutionRecordStatusQuery): Promise<Page<Turn>>;
   /**
+   * The roots that need a worker and have none (#786), counted in one read by the store's own time: `running` with no live
+   * lease, and resting ones an operator's call died on (`UnleasedRootCounts`). Read beside the lease and fence rows, on the
+   * same backend, and on a partial index of the running roots. Optional until every store has it:
+   * `app.readClusterDemand()` refuses a store without it (`store.deployment-unsupported`), it never reads 0 for it.
+   */
+  countUnleasedRunningRoots?(query?: DemandQuery): Promise<UnleasedRootCounts>;
+  /**
    * The record an execution of the tenant wrote (#808), by its id (`runId`, a root's: its A2A task
    * id) — the latest one if it wrote several —, however many later records its thread has;
    * `undefined` when it wrote none. Read repair finds a task's root record this way.
@@ -176,7 +192,11 @@ export abstract class ExecutionRecordRepository {
   ): Promise<Turn[]>;
   /** 1-based position of a record in its thread. */
   abstract turnNumber(tenantId: string, threadId: string, turnId: string): Promise<number>;
-  /** A summary of a thread: it carries the thread's `tenantId` and `threadId`. */
+  /**
+   * A summary of a thread: it carries the thread's `tenantId` and `threadId`. With a `rootExecutionId` it throws
+   * `ExecutionError.Erased` and writes nothing once that tree has `erased_at` (#1471), checked first in the insert's own
+   * transaction as `createThread` says; the id is not stored.
+   */
   abstract addSummary(summary: NewSummary): Promise<Summary>;
   /** The compaction's latest `limit` summaries of the thread, oldest first. */
   abstract latestSummaries(

@@ -231,6 +231,7 @@ describe("historySourcesOf: a stored file of an earlier turn", () => {
       ...sourceOf(gone),
       field: "turn 1 start n0",
       producer: "an earlier turn",
+      fromTurn: "gone",
       isRemoved: true,
     });
   });

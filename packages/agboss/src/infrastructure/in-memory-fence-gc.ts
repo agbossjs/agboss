@@ -7,11 +7,13 @@ import {
   type TreeFenceRow,
 } from "./in-memory-database.js";
 import type { HoldsDataOfEach, ProbedTree } from "./tree-data-probe.js";
-import { randomInt } from "node:crypto";
+import { CLOSED_UNUSED } from "./tree-gone.js";
 import {
   inMemoryTreeOfLease,
+  liftStaleMarks,
   isInMemoryMarkedBy,
   markInMemoryFenceCollected,
+  settleInMemoryFenceCollected,
   unmarkInMemoryFenceCollected,
 } from "./in-memory-erasure-reach.js";
 import type { IsSweepOver } from "./expiry.js";
@@ -89,7 +91,8 @@ function questionOf(
   const executionIds = [...database.executionIds].flatMap(([id, root]) =>
     root === rootExecutionId ? [id] : [],
   );
-  const base = { tenantId, rootExecutionId, executionIds };
+  const isUnused = database.treeEnds.get(key)?.endedToken === CLOSED_UNUSED;
+  const base = { tenantId, rootExecutionId, executionIds, ...(isUnused ? { isUnused } : {}) };
   // a row of no owner locates no thread for one (an owner's erasure reads the threads of its own rows only)
   const thread = fence.ownerId === undefined ? undefined : fence.threadId;
   const reliesOnSibling = thread !== undefined && hasSibling(database, key, fence, earlier);
@@ -126,6 +129,7 @@ function isSettledGone(
     return false;
   }
   database.treeFences.delete(key);
+  settleInMemoryFenceCollected(database, tree);
   return true;
 }
 
@@ -156,9 +160,6 @@ async function answersOf(
   }
 }
 
-/** Above every sweep's mark (2^47). */
-const MARK_RANGE = 140_737_488_355_328;
-
 /** A page of candidates: marked in one step, asked about at once, settled in another. */
 const CANDIDATES_PER_READ = 100;
 
@@ -178,7 +179,7 @@ const isAfter = (
 /** The next page of candidates in the order of their lease's end, each marked (#1689 re-review): a payload write of the trees is refused from here on. */
 function markedPage(
   database: InMemoryDatabase,
-  cutoff: number,
+  { cutoff, now }: { readonly cutoff: number; readonly now: number },
   after: InMemoryFenceGcCursor["position"],
   size: number,
 ): readonly MarkedRow[] {
@@ -194,8 +195,7 @@ function markedPage(
   return page.map(([key, fence], at) => {
     const earlier = page.slice(0, at).map(([other]) => other);
     const question = questionOf(database, key, fence, earlier);
-    const mark = randomInt(1, MARK_RANGE);
-    markInMemoryFenceCollected(database, question.tree, mark);
+    const mark = markInMemoryFenceCollected(database, question.tree, now);
     return { key, position: { endedAt: fence.leaseEndedAt ?? 0, key }, mark, ...question };
   });
 }
@@ -215,6 +215,8 @@ export async function deleteInMemoryCollectableFences(
   database: InMemoryDatabase,
   look: {
     readonly cutoff: Date;
+    /** The store's time. */
+    readonly now: () => Date;
     readonly limit: number;
     readonly holdsData: HoldsDataOfEach;
     readonly isOver?: IsSweepOver | undefined;
@@ -223,11 +225,14 @@ export async function deleteInMemoryCollectableFences(
 ): Promise<readonly ExecutionTree[]> {
   const { cursor, holdsData } = look;
   const cutoff = look.cutoff.getTime();
+  const now = () => look.now().getTime();
+  liftStaleMarks(database, now());
   const gone: ExecutionTree[] = [];
+  // every page is a full one: a store that lists a folder is asked as seldom as it can be
+  const size = Math.min(look.limit, CANDIDATES_PER_READ);
   do {
-    const size = Math.min(look.limit - gone.length, CANDIDATES_PER_READ);
     const after = cursor.position;
-    const page = markedPage(database, cutoff, after, size);
+    const page = markedPage(database, { cutoff, now: now() }, after, size);
     cursor.position = page.at(-1)?.position;
     if (page.length === 0) return gone;
     const answers = await answersOf(database, page, { cutoff, holdsData });
@@ -238,6 +243,6 @@ export async function deleteInMemoryCollectableFences(
     if (answers.length < size) return gone;
     // a page the stores hold whole: the rows are asked about a page a look, never all of them at every one
     if (went.length === 0) return gone;
-  } while (gone.length < look.limit && look.isOver?.() === false);
+  } while (gone.length + size <= look.limit && look.isOver?.() === false);
   return gone;
 }

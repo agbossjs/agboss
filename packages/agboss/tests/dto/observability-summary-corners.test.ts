@@ -13,7 +13,7 @@ import { canonicalJsonOf, summaryOf, type SummaryScope } from "../../src/dto/sum
 import { PiiAction } from "../../src/index.js";
 import { maskedOwnOf } from "../../src/flow/runtime/child-own.js";
 import { PiiKeyPurpose, purposeKeyOf } from "../../src/pii/key-hierarchy.js";
-import { maskedSensitiveValue } from "../../src/pii/final-output-mask.js";
+import { maskedSensitiveValue } from "../../src/pii/sensitive-parts.js";
 import { observabilityMaskOf } from "../../src/pii/observability-mask.js";
 import { NO_OBSERVABILITY_MASK } from "../../src/pii/no-observability-mask.js";
 import { currentTenantId, observerScopeOf } from "../../src/pii/observed-value.js";
@@ -317,7 +317,7 @@ describe("#1689 AC5: the tenant a digest at an observer's call is bound to", () 
   it("a child's own records are summarised under the tenant of the step that records them, none outside one", async () => {
     const pii = { summaryKey: key, fieldKey: "field-key", previousFieldKey: undefined };
     const dtos = new Map<string, new () => object>([["Sheet", Sheet]]);
-    const child = { stored: { pii }, records: { graph: { dtos } } } as never;
+    const child = { stored: { pii }, records: { graph: { nodes: new Map(), dtos } } } as never;
     const own = {
       actionCalls: [
         {

@@ -1,3 +1,4 @@
+import type { FencedEffectResultRow } from "./in-memory-fenced-effect-rows.js";
 import { inMemoryProbing, fencedEffectRows } from "./in-memory-tree-probe.js";
 import { EffectErasedError } from "../core/erasure-errors.js";
 import { erasing, tombstonedFencedEffects } from "./in-memory-erase.js";
@@ -37,7 +38,6 @@ import {
   laterExpiry,
   prunedFencedAt,
   treeKeyOf,
-  type FencedEffectResultRow,
   type InMemoryDatabase,
 } from "./in-memory-database.js";
 import { assertFingerprintDecided } from "./fenced-effect-fingerprint.js";

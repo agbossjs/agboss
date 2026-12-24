@@ -26,6 +26,7 @@ import type { FeatureSet } from "../llm/features/feature-set.js";
 import type { ExecutionOrigin } from "../mesh/mesh-envelope.js";
 import type { TakeoverFacts } from "../tracing/takeover-link.js";
 import type { TraceOrigin } from "../tracing/trace-origin.js";
+import type { QueuedTurn } from "./queued-turn.js";
 export type { TraceCallOptions } from "../tracing/trace-origin.js";
 
 /** Graph dependencies plus the application's budgets and the Turn store. */
@@ -134,10 +135,10 @@ export interface AgentExecutionOptions {
   /** The execution's id, made once by the app (its observer events use it too); default: a new one. */
   readonly executionId?: string;
   /**
-   * The id of the root's record a worker already moved `queued → running` (#1614): the run keeps it instead of appending a
-   * second one — its steps, its end and its failure complete this record.
+   * The root's record a worker already moved `queued → running` (#1614): the run keeps it instead of appending a second one —
+   * its steps, its end and its failure complete this record — and starts from what earlier tries spent (#1609).
    */
-  readonly queuedTurn?: string | undefined;
+  readonly queuedTurn?: QueuedTurn | undefined;
   /** Id of the Turn this run replays (eval). */
   readonly replayOf?: string;
   /** Aborts the run (graph and in-flight model calls), e.g. when the user presses Esc. */
@@ -194,6 +195,8 @@ export interface AgentExecutionOutput {
   /** The start it began at and its validated input (the thread's history line, S8). */
   readonly start: string;
   readonly startInput: unknown;
+  /** Its contexts as its state holds them: what its record's texts may quote (#1763). */
+  readonly contexts?: unknown;
   /** Node ids in the order the execution visited them (a paused one: up to the waiting agent). */
   readonly path: readonly string[];
   /** The workflow finish it reached and the finish's output DTO. */

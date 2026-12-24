@@ -3,6 +3,7 @@ import type { ExecutionTree } from "../infrastructure/execution-tree.repository.
 import type { CancelParts } from "./cancel-requests.js";
 import {
   CANCEL_REQUEST_KEY,
+  HELD_STOP_KEY,
   InterruptKind,
   requestValueOf,
   type RequestValue,
@@ -43,9 +44,9 @@ export async function writeStopRequest(
   const transition =
     threadId === undefined ? undefined : stopTransitionOf({ ...tree, threadId }, request);
   await parts.leases.requestStop(tree, mode, transition);
-  await parts.trees.saveIfAbsentInTree(
-    tree,
-    CANCEL_REQUEST_KEY,
-    requestValueOf({ ...request, kind: InterruptKind.Stop }),
-  );
+  const value = requestValueOf({ ...request, kind: InterruptKind.Stop });
+  await parts.trees.saveIfAbsentInTree(tree, CANCEL_REQUEST_KEY, value);
+  // #1763: a held tree is ended by a stop also when a cancel was asked first and its undo cannot go on
+  if ((await parts.leases.pauseOf(tree)).hold !== undefined)
+    await parts.trees.saveIfAbsentInTree(tree, HELD_STOP_KEY, value);
 }

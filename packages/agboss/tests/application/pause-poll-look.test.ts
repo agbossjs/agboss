@@ -298,8 +298,10 @@ describe("#1492: the poll look", () => {
 
   it("is a look of the timers named polls, whose settled() waits for its polls", async () => {
     let release: () => void = () => undefined;
-    const open = new Promise<void>((resolve) => {
-      release = resolve;
+    const open = new Promise<undefined>((resolve) => {
+      release = () => {
+        resolve(undefined);
+      };
     });
     const polled = vi.fn((_pause: unknown, _signal: unknown, onClaimed: () => void) => {
       onClaimed();

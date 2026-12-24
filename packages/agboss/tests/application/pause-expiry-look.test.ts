@@ -429,7 +429,7 @@ describe("#941: the expiry look as a look of the pause timers", () => {
         { deps: { config: { name: "other" } }, expire: otherExpire },
       ],
       controller.signal,
-      extra.capacity,
+      { capacity: extra.capacity },
     );
     return { timer, find, findRecord, deskExpire, otherExpire, warn, controller, finishers };
   }

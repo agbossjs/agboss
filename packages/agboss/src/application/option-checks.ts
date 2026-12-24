@@ -75,6 +75,20 @@ export function checkListed(folded: FoldedConfig, options: ApplicationOptions): 
   }
 }
 
+/** The `@Schedule` names the application lists: the `schedules` shelf may name only those. */
+export function checkSchedules(folded: FoldedConfig, options: ApplicationOptions): void {
+  const has = (options.schedules ?? []).flatMap((cls) => {
+    const component = componentOf(cls);
+    return component?.kind === "schedule" ? [component.meta.name] : [];
+  });
+  const [lost] = Object.keys(folded.schedules).filter((name) => !has.includes(name));
+  if (lost !== undefined)
+    throw failure(
+      ProfileErrorReason.Unknown,
+      `profile ${folded.profiles.join(",")}: schedules.${lost}: no such @Schedule in the application — it has: ${has.join(", ") || "none"}`,
+    );
+}
+
 /** An `a2aAgents` address a profile gives is a URL, as a declared one must be (`[a2a.url-invalid]`). */
 export function checkAgentUrls(folded: FoldedConfig): void {
   const [bad] = Object.entries(folded.a2aAgents).filter(

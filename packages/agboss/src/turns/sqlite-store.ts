@@ -6,6 +6,7 @@ import { pauseAnswerWrites } from "./pause-answer-writes.js";
 import { appendOnceWrites, interruptibleWrites, turnWrites } from "./writes.js";
 import { sqliteStatusLog, type StatusLog } from "./status-log.js";
 import { idleThreadMethods, type ServedStatements } from "./idle-threads.js";
+import type { QueuedSnapshots } from "./builds-executions.js";
 import { memoryMethods } from "./summaries.js";
 import { pruneMethods } from "./prune-turns.js";
 import { threadMethods, type ThreadIds } from "./threads.js";
@@ -15,6 +16,8 @@ import type { ErasedWriteGuard, Turn, TurnStore } from "./types.js";
 type Now = () => Date;
 export type { ThreadIds } from "./threads.js";
 
+/** A store with no queue beside it: no queued work names a snapshot. */
+const NO_QUEUES: QueuedSnapshots = () => [];
 /** A store with no fence rows beside it: no tree's erasure is visible to its writes. */
 const NO_ERASURES: ErasedWriteGuard = () => undefined;
 
@@ -78,8 +81,13 @@ export function createSqliteTurnStore(
   threadIds: ThreadIds = RANDOM_THREAD_IDS,
   log?: StatusLog,
   refuseErased: ErasedWriteGuard = NO_ERASURES,
+  queuedSnapshots?: QueuedSnapshots,
 ): TurnStore {
-  return turnStoreOn(openTurnDatabase(path), now, threadIds, { log, refuseErased });
+  return turnStoreOn(openTurnDatabase(path), now, threadIds, {
+    log,
+    refuseErased,
+    queuedSnapshots,
+  });
 }
 
 /**
@@ -96,11 +104,15 @@ export function sharedTurnStore(
   return turnStoreOn(db, now, threadIds, options);
 }
 
-/** What a Turn store is made with besides its database: its status log, its served statements, its erased check (#1614). */
+/**
+ * What a Turn store is made with besides its database: its status log, its served statements, its erased check (#1614), what the
+ * queues beside it name.
+ */
 interface StoreOptions {
   readonly log?: StatusLog | undefined;
   readonly served?: ServedStatements | undefined;
   readonly refuseErased?: ErasedWriteGuard | undefined;
+  readonly queuedSnapshots?: QueuedSnapshots | undefined;
 }
 
 function turnStoreOn(
@@ -109,7 +121,7 @@ function turnStoreOn(
   threadIds: ThreadIds,
   options: StoreOptions,
 ): TurnStore {
-  const { served, refuseErased = NO_ERASURES } = options;
+  const { served, refuseErased = NO_ERASURES, queuedSnapshots = NO_QUEUES } = options;
   const log = options.log ?? sqliteStatusLog(db);
   const rows: Rows = (sql, ...params) =>
     db
@@ -118,14 +130,14 @@ function turnStoreOn(
       .map(toTurn);
   return {
     ...threadMethods(db, now, threadIds, refuseErased),
-    ...turnWrites(db, now, log),
+    ...turnWrites(db, now, log, refuseErased),
     ...appendOnceWrites(db, now, log, refuseErased),
     ...interruptibleWrites(db, now, log),
     ...pauseAnswerWrites(db),
     ...turnReads(rows),
     ...statusReads(rows),
-    ...memoryMethods(db, now),
-    ...buildMethods(db, now, refuseErased),
+    ...memoryMethods(db, now, refuseErased),
+    ...buildMethods(db, now, queuedSnapshots, refuseErased),
     ...idleThreadMethods(db, log, served),
     ...pruneMethods(db, log, served),
     onDatabase: (work) => work(db),

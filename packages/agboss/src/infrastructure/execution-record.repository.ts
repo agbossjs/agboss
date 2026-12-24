@@ -1,8 +1,8 @@
 import type { ProbedTree } from "./tree-data-probe.js";
 import * as TurnErase from "./turn-store-erase.js";
 import { scopeKeysOf } from "./in-memory-erase.js";
-import type { ErasureReach, ErasureScope, ErasureTarget } from "./execution-erasure.js";
-import type { StoreErasure } from "./execution-erasure.js";
+import type { ErasureReach, ErasureScope, StoreErasure } from "./execution-erasure.js";
+import type { ErasureTarget } from "./execution-erasure.js";
 import { ActorTurnRecords } from "./actor-turn-records.js";
 import type { ScopeKeys } from "./sqlite/sqlite-erase-by-map.js";
 import type { DataMap } from "./data-map.js";
@@ -30,6 +30,8 @@ import {
   type TurnTree,
 } from "../turns/index.js";
 import { IN_MEMORY_DATABASE, InMemoryDatabase } from "./in-memory-database.js";
+import { countingUnleasedRoots } from "./in-memory-demand.js";
+import type { DemandQuery, UnleasedRootCounts } from "./wake-demand.js";
 import type { PinnedRun } from "../turns/index.js";
 import { inMemoryInterruptedOf } from "./in-memory-tree-fence.js";
 import type { EndedTree } from "./execution-audit-log.repository.js";
@@ -193,6 +195,7 @@ export class TurnStoreRecordRepository extends ActorTurnRecords {
 @Injectable({ deps: [Clock, IdGenerator, IN_MEMORY_DATABASE] })
 export class InMemoryExecutionRecordRepository extends TurnStoreRecordRepository {
   readonly #database: InMemoryDatabase;
+  readonly #unleasedRoots: (query?: DemandQuery) => Promise<UnleasedRootCounts>;
 
   constructor(
     clock: Clock,
@@ -207,6 +210,11 @@ export class InMemoryExecutionRecordRepository extends TurnStoreRecordRepository
       database,
     );
     this.#database = database;
+    this.#unleasedRoots = countingUnleasedRoots(database, clock, this.store);
+  }
+
+  override countUnleasedRunningRoots(query?: DemandQuery): Promise<UnleasedRootCounts> {
+    return this.#unleasedRoots(query);
   }
 
   /** The turn tables, and the thread status history this instance keeps beside them (#1689). */

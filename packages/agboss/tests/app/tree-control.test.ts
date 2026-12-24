@@ -18,10 +18,10 @@ import { applicationContextOf } from "../../src/flow/context/application-context
 import {
   executionIdsOf,
   IdGenerator,
-  reservedExecutionIdsOf,
   StoreClock,
   StoreTimeSource,
 } from "../../src/infrastructure/clock.js";
+import { reservedExecutionIdsOf } from "../../src/infrastructure/reserved-execution-ids.js";
 import { ErasureKind } from "../../src/infrastructure/execution-erasure.js";
 import { InMemoryExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";

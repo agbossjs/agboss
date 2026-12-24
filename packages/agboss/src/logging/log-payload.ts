@@ -3,6 +3,7 @@ import type { LogAttributes, LogAttributeValue } from "../infrastructure/logger.
 import { MASK_FAILED } from "../pii/detector-timeout.js";
 import type { ObservabilityMask } from "../pii/observability-mask.js";
 import type { PiiPolicySet } from "../pii/policy-set.js";
+import type { HideOwn } from "../pii/known-records.js";
 import { mappedStrings } from "../pii/strings.js";
 
 /**
@@ -96,6 +97,30 @@ export function payloadOf(message: string, raw: unknown): LogPayload {
     return { message, ...(attributes === undefined ? {} : { attributes }) };
   } catch {
     return { message: MASK_FAILED, attributes: { maskedError: MASK_FAILED } };
+  }
+}
+
+/** What hides a step's `sensitive` fields in an entry (#1763): by their names, and the values the step was given. */
+export interface LogHides {
+  readonly named: HideOwn;
+  readonly known: () => HideOwn;
+}
+
+/**
+ * The payload with the attributes named like a `sensitive` field hidden, then every value the step was given in such a
+ * field, in the text, the attributes and their keys; `MASK_FAILED` when that cannot be done.
+ */
+export function hiddenPayload(payload: LogPayload, hides: LogHides | undefined): LogPayload {
+  if (hides === undefined) return payload;
+  try {
+    const known = hides.known();
+    const text = (part: string): string => String(known(part));
+    const { message, attributes } = payload;
+    if (attributes === undefined) return { message: text(message) };
+    const shown = keysMasked(known(hides.named(attributes)), text) as LogAttributes;
+    return { message: text(message), attributes: shown };
+  } catch {
+    return failedPayload(payload);
   }
 }
 
