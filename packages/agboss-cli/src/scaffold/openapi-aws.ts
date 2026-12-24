@@ -120,9 +120,9 @@ export const signMethodOf = (scheme: string): string =>
     .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
     .join("")}`;
 
-/** The line of `request` that signs the call, after every other credential is on it. */
+/** The line of `request` that signs the call, after every other credential is on it; what it sends of the credentials is kept. */
 export const awsSignLine = (scheme: string): string =>
-  `    await this.${signMethodOf(scheme)}(headers, { method, url, body });`;
+  `    credentials.push(...(await this.${signMethodOf(scheme)}(headers, { method, url, body })));`;
 
 /**
  * The credential source of a scheme. A key id without its secret, or the other way round, is refused by name. The static
@@ -171,15 +171,16 @@ export function awsMember(
 ): string {
   const method = signMethodOf(scheme);
   return `${credentialsMember(scheme, secretKey, aws)}
-  /** Signs a call of \`${scheme}\` with AWS Signature Version 4; no key is ever printed. */
+  /** Signs a call of \`${scheme}\` with AWS Signature Version 4 and gives what it sends of the credentials; no key is ever printed. */
   private async ${method}(
     headers: Record<string, string>,
     call: { readonly method: string; readonly url: URL; readonly body: unknown },
-  ): Promise<void> {
+  ): Promise<readonly string[]> {
     call.url.search = call.url.search.replaceAll("+", "%20");
     // no prototype: a parameter may be called \`__proto__\`
     const query = Object.create(null) as Record<string, string[]>;
     for (const [name, value] of call.url.searchParams) query[name] = [...(query[name] ?? []), value];
+    const keys = await this.${method}Credentials().credentials();
     const signed = signAwsRequest(
       {
         method: call.method,
@@ -192,9 +193,10 @@ export function awsMember(
         region: this.config.${aws.regionKey},
         now: this.clock.now(),
       },
-      await this.${method}Credentials().credentials(),
+      keys,
     );
     Object.assign(headers, signed);
+    return [keys.sessionToken ?? "", signed.authorization ?? ""];
   }
 `;
 }
@@ -202,9 +204,3 @@ export function awsMember(
 /** The import the signing needs. */
 export const AWS_IMPORT =
   'import { awsCredentialSourceOf, signAwsRequest } from "@agboss/core/cloud";';
-
-/** What a signed call reads of a refusal: AWS answers a bad signature with the request it expected, the session token in it. */
-export const AWS_REFUSAL = `      // a refused signature is answered with the signed request, its session token too
-      const token = headers["x-amz-security-token"];
-      const said = token === undefined ? text : text.replaceAll(token, "[session token]");
-`;
