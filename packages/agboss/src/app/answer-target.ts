@@ -2,6 +2,7 @@ import type { ChannelVerifies } from "../channels/channel-handler.js";
 import type { PermitAnswer } from "../channels/pause-contexts.js";
 import type { PauseChannel, PauseTarget } from "../flow/runtime/pause-channel.js";
 import type { PauseRecord } from "../infrastructure/pause-record.js";
+import { OtherBuildError } from "./answer-verdict.js";
 import type { AppDeps } from "./app-deps.js";
 import { graphDepsNamed } from "./own-deps.js";
 
@@ -14,8 +15,15 @@ import { graphDepsNamed } from "./own-deps.js";
 /** The pause's target; throws for a workflow or a target this build does not have: it is unknown whether it has a `permitAnswer`. */
 export function targetOfPause(deps: AppDeps, pause: PauseRecord): PauseTarget {
   // never another workflow's target of the same name
-  const target = graphDepsNamed(deps, pause.workflow)?.targetOf?.(pause.target);
-  if (target === undefined) throw new TypeError(`no pause target ${pause.target}`);
+  const targetOf = graphDepsNamed(deps, pause.workflow)?.targetOf;
+  let target: PauseTarget | undefined;
+  let cause: unknown;
+  try {
+    target = targetOf?.(pause.target);
+  } catch (error) {
+    cause = error;
+  }
+  if (target === undefined) throw new OtherBuildError(`no pause target ${pause.target}`, { cause });
   return target;
 }
 
@@ -31,7 +39,7 @@ export function channelOfPause(deps: AppDeps, pause: PauseRecord): PauseChannel 
   if (pause.channel === undefined && channels.size === 0) return undefined;
   const channel = channels.get(pause.channel ?? "");
   if (channel === undefined)
-    throw new TypeError(`channel ${pause.channel ?? "(none recorded)"} is not in this build`);
+    throw new OtherBuildError(`channel ${pause.channel ?? "(none recorded)"} is not in this build`);
   return channel;
 }
 

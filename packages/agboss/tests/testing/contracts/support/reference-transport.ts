@@ -44,6 +44,8 @@ export interface Flaws {
   readonly swallowsFailure?: boolean;
   /** Every error the application has a type for is taken for a refusal: a pause changed meanwhile, a check that failed. */
   readonly acknowledgesTyped?: boolean;
+  /** An answer another instance may take is acknowledged like one refused for good. */
+  readonly acknowledgesNotNow?: boolean;
   /** NAT-free: an answer read is gone, whether or not it was recorded. */
   readonly dropsFailedRound?: boolean;
   /** A pause its own channel does not have is looked for under another channel's name. */
@@ -162,7 +164,13 @@ export function referenceHarness(
   };
   const channel = podChannel();
   void channel.send({ pauseId: TRANSPORT_PAUSE, input: {}, trail: [] });
-  /** The status an answer ends in: recorded or refused for good is acknowledged, anything else is delivered again. */
+  /** The person is told; an answer another instance may take is delivered again. */
+  const refused = (refusal: ChannelRefusal): number => {
+    if (!flaws.tellsNothing) told.push(flaws.tellsOneText ? "Not taken." : textOf(refusal));
+    if (refusal.mayPass && !flaws.acknowledgesNotNow) return 503;
+    return flaws.failsOnRefusal ? 500 : 200;
+  };
+  /** The status an answer ends in: recorded or refused for good is acknowledged, anything else (told or not) is delivered again. */
   const recorded = async (answer: Delivered, tenantId: string): Promise<number> => {
     try {
       await app.enqueueResume(
@@ -173,8 +181,7 @@ export function referenceHarness(
     } catch (error) {
       const refusal = channelRefusalOf(error);
       if (refusal !== undefined) {
-        if (!flaws.tellsNothing) told.push(flaws.tellsOneText ? "Not taken." : textOf(refusal));
-        return flaws.failsOnRefusal ? 500 : 200;
+        return refused(refusal);
       }
       if (flaws.acknowledgesTyped && error instanceof AGBossError) return 200;
       return flaws.swallowsFailure ? 200 : 503;

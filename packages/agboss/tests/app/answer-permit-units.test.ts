@@ -4,6 +4,7 @@
  * target, a throw, a rejection and any value but `true` refuse — with the message that names the pause and never the hook's
  * text — and when an operator act is refused because the target guards answers but not that act.
  */
+import { OtherBuildError } from "../../src/app/answer-verdict.js";
 import { describe, expect, it, vi } from "vitest";
 import {
   assertAnswerPermitted,
@@ -82,7 +83,7 @@ const deniedOf = (error: unknown) => ({
 });
 
 describe("#1307c: the target a pause asks", () => {
-  it("is its workflow's target of the pause's name; none of a workflow without targets is a TypeError naming it", () => {
+  it("is its workflow's target of the pause's name; none of a workflow without targets is another build's, and named", () => {
     const target = { permitAnswer: () => Promise.resolve(true) };
 
     expect(targetOfPause(depsOf(target), PAUSE)).toBe(target);
@@ -92,12 +93,12 @@ describe("#1307c: the target a pause asks", () => {
         { config: { name: PAUSE.workflow }, graph: { nodes: new Map() } } as never,
         PAUSE,
       ),
-    ).toThrow(new TypeError("no pause target refund-tool-approval"));
+    ).toThrow(new OtherBuildError("no pause target refund-tool-approval"));
     expect(() => targetOfPause(depsOf(undefined), PAUSE)).toThrow(
-      new TypeError("no pause target refund-tool-approval"),
+      new OtherBuildError("no pause target refund-tool-approval"),
     );
     expect(() => targetOfPause(depsOf(target), { ...PAUSE, target: "gone" })).toThrow(
-      "Unknown pause target: gone",
+      new OtherBuildError("no pause target gone"),
     );
   });
 });
@@ -295,7 +296,7 @@ describe("#1307d: a reassignment's permission", () => {
 
     expect(deniedOf(error).isDenied).toBe(true);
     expect(deniedOf(error).message).toMatch(/: its target gone .* is not in this build/);
-    expect((error as Error).cause).toHaveProperty("message", "Unknown pause target: gone");
+    expect((error as Error).cause).toHaveProperty("message", "no pause target gone");
     // the override asks nothing of the channel, and the target itself still has to be there
     const overridden = await thrownBy(() =>
       assertReassignPermitted(
@@ -561,7 +562,7 @@ describe("#1520: the target and the channel of a pause in this build", () => {
   ])("a %s that is not found throws and is logged, with no pause id", (_what, pause) => {
     const deps = depsOf({ channels });
     warned.mockClear();
-    expect(() => verifiesOf(deps)(pause)).toThrow();
+    expect(() => verifiesOf(deps)(pause)).toThrow(OtherBuildError);
     expect(warned).toHaveBeenCalledExactlyOnceWith(
       "pause.channel-not-found",
       expect.stringContaining("is not in this build"),

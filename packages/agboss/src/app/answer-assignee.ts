@@ -7,6 +7,7 @@ import { PauseError } from "../core/error-families/pause-errors.js";
 import { pauseKeyOf, pauseRespondentOf, type PauseRecord } from "../infrastructure/pause-record.js";
 import { PauseRespondent } from "../pause/respondent.js";
 import { invalidDto } from "../dto/errors.js";
+import { OtherBuildError } from "./answer-verdict.js";
 import type { AnswerParts } from "./resume.js";
 
 /**
@@ -109,7 +110,8 @@ function assertIsAssignee(
   what: string,
 ): void {
   const why = unverifiedWhy(pause.channel ?? "", found, pause);
-  if (why !== undefined) throw denied(pause, `: ${why}`);
+  // whether they are one of them is unknown here: a build whose channel verifies it may say so
+  if (why !== undefined) throw denied(pause, `: ${why}`, new OtherBuildError(why));
   if (!isAssignee(pause, actor))
     throw denied(pause, ` is assigned to someone else: only an assignee may ${what}`);
 }

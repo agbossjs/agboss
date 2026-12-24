@@ -8,6 +8,7 @@ import {
   type ChannelTransportCase,
   type TransportCase,
 } from "./channel-transport-case.js";
+import { otherBuilds } from "./channel-transport-retry.cases.js";
 import {
   TRANSPORT_CHANNEL,
   TRANSPORT_PAUSE,
@@ -32,6 +33,9 @@ const TOLD_REFUSALS: readonly (() => Error)[] = [
   () =>
     new PauseError.UninterpretableReply({ message: "the reply is not read", expected: EXPECTED }),
 ];
+
+/** What a person reads of an answer this instance cannot take now, and another one may. */
+const TOLD_NOT_NOW = otherBuilds;
 
 /** What a person reads when the application refuses their answer with `refusal`, on a transport of its own. */
 async function toldOf(one: TransportCase, refusal: Error): Promise<string> {
@@ -81,6 +85,9 @@ export const LOOKUP_CASES: readonly ChannelTransportCase[] = [
         TOLD_REFUSALS.length,
       );
       expect(told.at(-1)).toContain(EXPECTED);
+      expect(told, "nobody refused this person or their answer").not.toContain(
+        await toldOf(one, TOLD_NOT_NOW()),
+      );
     },
   },
 ];

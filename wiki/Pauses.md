@@ -87,7 +87,10 @@ console.log(result.threadId, result.executionId, result.pending.length);
   carries `threadId` and `executionId`, so a webhook that needs them gets them back.
 - **The decision is validated before it is recorded**: a `ToolCallApprovalDecisionDto` —
   `approved`, `reason?`, `overrideInput?` (only with `approved: true`, and a valid input of the
-  tool) — else `ValidationError.DtoInvalid` and the pause keeps waiting. The same check applies to a
+  tool) — else `ValidationError.DtoInvalid` and the pause keeps waiting. A key the answer does not have, at any depth,
+  is refused too, never dropped: a misspelt `overrideInput` would approve the call uncorrected. That holds for every answer
+  from outside, an external task's `output` DTO included: `app.resume` and `app.enqueueResume`, a channel's `poll()`, a reply's
+  interpreter, an expiry handler's `decide(…)` (the expiry then fails), and a
   channel's `ChannelOutcome.decided(…)` (the step fails). Approved → the tool runs once (with the
   `overrideInput`, if given); rejected → the model reads `Tool error: the call was rejected by
 <who answered>[: <reason>]`.
@@ -1720,9 +1723,12 @@ stores.
   continues the execution at once; an `Ingress` one leaves it to a worker's next sweep, up to 30 s
   ([Several instances](Several-instances#roles-and-the-root-queue-1614)).
 - **Tell a refusal from a failure** with `channelRefusalOf(error)` (`@agboss/core/channel-transport`): `{ reason, closedAs?,
-  expected? }` for what no redelivery changes — `closed` (a second delivery of a recorded answer too: `closedAs` is `answered`),
+  expected?, mayPass? }`, and for what no redelivery changes — `closed` (a second delivery of a recorded answer too: `closedAs` is `answered`),
   `unknown-pause`, `wrong-person`, `invalid-value`, `not-understood` (tell the person `expected`), `on-hold`, `limit-reached` — answer
-  a `2xx` and tell the person why. `undefined` is a failure that may pass (a store that is down, a pod that stops): answer a `5xx` and
+  a `2xx` and tell the person why. `not-possible-now` alone has `mayPass: true`: this instance cannot take the answer and
+  another may, as in a rolling deployment (its build has not the pause's channel or target, or may not continue the execution).
+  Nobody refused the person, so tell them "not possible right now, please try again", answer a `5xx` and forget the delivery
+  id. `undefined` is a failure that may pass (a store that is down, a pod that stops): answer a `5xx` and
   forget the delivery id, so the redelivery is taken.
 - **A second delivery is told "already answered", never "you answered this".** The redelivery of an answer that was recorded and a
   second person's click both find the pause `closed` with `closedAs: answered`: the application does not say whose answer it was.

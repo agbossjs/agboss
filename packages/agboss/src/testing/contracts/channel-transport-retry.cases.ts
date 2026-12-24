@@ -1,5 +1,6 @@
 import { expect } from "vitest";
 import { ChannelOutcomeKind } from "../../channels/channel-outcome.js";
+import { OtherBuildError } from "../../app/answer-verdict.js";
 import { PauseError } from "../../core/error-families/pause-errors.js";
 import { isAcknowledged } from "./channel-transport-answer.cases.js";
 import {
@@ -81,7 +82,48 @@ const readAgain = ([why, failure]: (typeof PASSING_FAILURES)[number]): ChannelTr
   },
 });
 
+/** What the core answers on a build without the pause's channel: another instance may take the very same answer. */
+export const otherBuilds = (): Error =>
+  new PauseError.PermissionDenied({
+    message: "the pause's channel is not in this build, the answer is refused",
+    cause: new OtherBuildError("the channel is not in this build"),
+  });
+
+const OTHER_BUILD_CASES: readonly ChannelTransportCase[] = [
+  {
+    name: "an answer this instance cannot take now (its build has no such channel) is a 5xx, the person is told to try again, and the redelivery is recorded once",
+    run: async ({ harness, app }: TransportCase): Promise<void> => {
+      app.failWith(otherBuilds());
+      const signed = await harness.webhookRequest(answerBy(TransportUser.Authorized));
+      const status = await harness.handle(signed);
+      expect(status, "an instance that has the channel never gets it").toBeGreaterThanOrEqual(500);
+      expect(harness.told(), "the person waits and does not know why").toHaveLength(1);
+      expect(isAcknowledged(await harness.handle(signed))).toBe(true);
+      expect(app.recorded).toHaveLength(1);
+    },
+  },
+  {
+    name: "NAT-free: an answer this instance cannot take now (its build has no such channel) is recorded once by a later round",
+    run: async ({ harness, app }: TransportCase): Promise<void> => {
+      app.failWith(otherBuilds());
+      const outcome = await harness
+        .natFree(answerBy(TransportUser.Authorized))
+        .catch(() => undefined);
+      // read by the channel's `poll()`: a build without the channel never polls it
+      if (outcome !== undefined) {
+        expect(outcome.kind).not.toBe(ChannelOutcomeKind.AwaitReply);
+        return;
+      }
+      expect(app.recorded).toStrictEqual([]);
+      expect(harness.told(), "the person waits and does not know why").toHaveLength(1);
+      await harness.natFreeAgain();
+      expect(app.recorded, "the answer is lost").toHaveLength(1);
+    },
+  },
+];
+
 export const RETRY_CASES: readonly ChannelTransportCase[] = [
+  ...OTHER_BUILD_CASES,
   ...PASSING_FAILURES.map(redelivered),
   ...PASSING_FAILURES.map(readAgain),
 ];

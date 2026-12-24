@@ -1,5 +1,6 @@
 import { ValidationError } from "../core/error-families/effect-errors.js";
 import { PauseError } from "../core/error-families/pause-errors.js";
+import { ExecutionError } from "../core/error-families/run-errors.js";
 
 /**
  * Whether the core refused an answer, or only could not check it. A `PermissionDenied` or an `UninterpretableReply` with a cause
@@ -9,9 +10,20 @@ import { PauseError } from "../core/error-families/pause-errors.js";
 const isUnchecked = ({ cause }: Error): boolean =>
   cause !== undefined && !(cause instanceof ValidationError.DtoInvalid);
 
+/** The pause's target, channel or what it verifies is another build's: who may answer is unknown on this one, and known there. */
+export class OtherBuildError extends TypeError {}
+
 /** This person may not answer the pause. */
 export const isPersonRefused = (error: unknown): error is PauseError.PermissionDenied =>
   error instanceof PauseError.PermissionDenied && !isUnchecked(error);
+
+/**
+ * This build cannot take the answer, and another one may: it has not what the pause was asked through, or may not continue the
+ * execution (an older build of a rolling deployment).
+ */
+export const isOtherBuilds = (error: unknown): boolean =>
+  error instanceof ExecutionError.IncompatibleResume ||
+  (error instanceof PauseError.PermissionDenied && error.cause instanceof OtherBuildError);
 
 /** Nobody can read this reply. */
 export const isReplyRefused = (error: unknown): error is PauseError.UninterpretableReply =>

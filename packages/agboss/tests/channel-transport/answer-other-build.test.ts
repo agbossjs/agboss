@@ -6,6 +6,7 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import type { PauseActor } from "../../src/channels/pause-contexts.js";
 import { PauseError } from "../../src/core/error-families/pause-errors.js";
+import { channelRefusalOf } from "../../src/channel-transport.js";
 import { ExecutionStatus } from "../../src/index.js";
 import { createTestAppWith } from "../../src/testing/create-app-with.js";
 import { hours } from "../../src/units/index.js";
@@ -25,6 +26,8 @@ beforeEach(resetWorld);
 type App = Awaited<ReturnType<typeof createTestAppWith>>;
 const APPROVED = { approved: true };
 const ANN = { id: "U-ANN" };
+/** What a channel tells the person, and that the vendor's redelivery may be taken. */
+const NOT_NOW = { reason: "not-possible-now", mayPass: true };
 
 /** Both builds on one database, each closed after `run`. */
 async function onBothBuilds(run: (asking: App, other: App) => Promise<void>): Promise<void> {
@@ -85,6 +88,7 @@ describe("a build without the pause's channel", () => {
           expect((refused as Error).message).toMatch(
             /channel review-channel is not in this build.*renamed.*reassign/,
           );
+          expect(channelRefusalOf(refused)).toEqual(NOT_NOW);
         }
         expect((await other.listPauses({ allTenants: true })).items).toHaveLength(1);
         expect(world.shipped).toEqual([]);
@@ -131,6 +135,7 @@ describe("a pause opened before the upgrade", () => {
         asking.resume({ pauseId, decision: APPROVED }, { actor: { id: "U-EVE" } }),
       );
       expect(await eve).toBeInstanceOf(PauseError.PermissionDenied);
+      expect(channelRefusalOf(await eve)).toEqual({ reason: "wrong-person" });
       await asking.resume({ pauseId, decision: APPROVED }, { actor: ANN });
       expect(world.shipped).toEqual(["o-1"]);
     });
@@ -159,6 +164,8 @@ describe("a pause opened before the upgrade", () => {
         const refused = await errorOf(act());
         expect(refused).toBeInstanceOf(PauseError.PermissionDenied);
         expect((refused as Error).message).toMatch(/channel review-channel does not verify/);
+        // nobody can say it is not them: a build whose channel verifies it takes the same answer
+        expect(channelRefusalOf(refused)).toEqual(NOT_NOW);
       }
     });
   });

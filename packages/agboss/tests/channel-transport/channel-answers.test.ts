@@ -3,7 +3,7 @@
  * may succeed, the start on an instance whose answers nobody continues, and one answer applied once — two fronts, two workers and a
  * crash in between — on the in-memory and the SQLite store.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, test, vi } from "vitest";
 import { unansweredWhyOf } from "../../src/application/channel-parts.js";
 import {
   assertTakesChannelAnswers,
@@ -110,6 +110,20 @@ describe.each(STORES)("an answer refused on the $store store", ({ application })
       reason: "closed",
       closedAs: PauseClosedReason.Expired,
     });
+  });
+});
+
+describe("a refusal that says nothing of the person or the answer", () => {
+  test("a build that may not continue the execution: not possible now", () => {
+    const versions = { workflowVersion: "1.0.0", configHash: "a" };
+    const error = new ExecutionError.IncompatibleResume({
+      threadId: "review-1",
+      executionId: "e-1",
+      paused: versions,
+      current: { ...versions, configHash: "b" },
+      problems: [],
+    });
+    expect(channelRefusalOf(error)).toEqual({ reason: "not-possible-now", mayPass: true });
   });
 });
 
@@ -250,7 +264,6 @@ describe("what a failure of app.enqueueResume means to a transport", () => {
     [new PauseError.UpdateContended({})],
     // the hook threw: nobody said no
     [new PauseError.PermissionDenied({ message: "hook failed", cause: new Error("db down") })],
-    [new ExecutionError.IncompatibleResume({ message: "older build" } as never)],
     ["a text"],
     [undefined],
   ])("%s may succeed later", (error) => {

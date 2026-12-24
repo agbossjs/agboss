@@ -4,7 +4,7 @@ import { LimitError } from "../core/error-families/limit-errors.js";
 import { PauseError } from "../core/error-families/pause-errors.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import type { PauseClosedReason } from "../infrastructure/pause-record.js";
-import { isPersonRefused, isReplyRefused } from "./answer-verdict.js";
+import { isOtherBuilds, isPersonRefused, isReplyRefused } from "./answer-verdict.js";
 import { channelSeamOf } from "./channel-seam.js";
 
 /**
@@ -13,7 +13,7 @@ import { channelSeamOf } from "./channel-seam.js";
  * recorded once however often it is delivered. Whether anybody continues it is checked when the listener starts.
  */
 
-/** Why the core refused an answer in a way no redelivery changes. */
+/** Why the core refused an answer: for good, but for `NotPossibleNow` (`mayPass`). */
 export enum ChannelRefusalReason {
   /** The pause is closed: answered (this very answer delivered twice, too), expired, cancelled or reassigned (`closedAs`). */
   Closed = "closed",
@@ -29,13 +29,23 @@ export enum ChannelRefusalReason {
   OnHold = "on-hold",
   /** Reading the text would cross a budget or a deadline of the execution. The pause waits on. */
   LimitReached = "limit-reached",
+  /**
+   * This instance cannot tell who may answer, or may not continue the execution: another build's, in a rolling deployment. It says
+   * nothing about the person or the answer: "not possible right now, please try again". The pause waits on.
+   */
+  NotPossibleNow = "not-possible-now",
 }
 
-/** A refusal to tell the person about: never one to have delivered again. */
+/** A refusal to tell the person about: acknowledged, never delivered again, unless it `mayPass`. */
 export interface ChannelRefusal {
   readonly reason: ChannelRefusalReason;
   /** How the pause closed; with `Closed` only. */
   readonly closedAs?: PauseClosedReason;
+  /**
+   * The same answer may be taken when it is delivered again (another instance has the pause's channel): tell the person, and answer
+   * the vendor with a `5xx`, never a `2xx`. With `NotPossibleNow` only; absent, no redelivery changes the refusal.
+   */
+  readonly mayPass?: true;
   /** What a reply must look like, in words for the person; with `NotUnderstood`, when it is known. */
   readonly expected?: string;
 }
@@ -61,9 +71,11 @@ const isWrongPerson = (error: unknown): boolean =>
   error instanceof ExecutionError.ThreadOwnerMismatch;
 
 /**
- * Why `app.enqueueResume` refused an answer for good; `undefined` for every other failure (a store that is down, an instance
- * that stops, a pause changed meanwhile, an interpreter whose service is down, a build that may not continue it): the same delivery may succeed later, so the
- * transport answers a 5xx and records nothing about the delivery.
+ * Why `app.enqueueResume` refused an answer, to tell the person; acknowledge it with a 2xx, but one that `mayPass` with a 5xx:
+ * this instance cannot take the answer now (another build's channel, a build that may not continue the execution), another may.
+ * `undefined` for every other failure (a store that is down, an instance that stops, a pause changed meanwhile, an
+ * interpreter whose service is down): the same delivery may succeed later, so the transport answers a 5xx and records nothing
+ * about the delivery.
  *
  * **For channel transport packages only.** A pause's message or id is never part of it.
  */
@@ -72,6 +84,7 @@ export function channelRefusalOf(error: unknown): ChannelRefusal | undefined {
     return refusedAs(ChannelRefusalReason.InvalidValue);
   if (error instanceof ExecutionError.Held || error instanceof ExecutionError.ExternallyPaused)
     return refusedAs(ChannelRefusalReason.OnHold);
+  if (isOtherBuilds(error)) return { reason: ChannelRefusalReason.NotPossibleNow, mayPass: true };
   if (error instanceof LimitError) return refusedAs(ChannelRefusalReason.LimitReached);
   return pauseRefusalOf(error);
 }
