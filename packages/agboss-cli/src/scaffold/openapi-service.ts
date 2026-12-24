@@ -9,7 +9,7 @@ import {
 } from "./openapi-effect.js";
 import { render } from "./plan.js";
 import { constructorOf, decoratorOf, headerOf, importsOf } from "./openapi-class.js";
-import { awsMember, awsSignLine } from "./openapi-aws.js";
+import { AWS_REFUSAL, awsMember, awsSignLine } from "./openapi-aws.js";
 
 const WIDTH = 100;
 
@@ -204,6 +204,8 @@ export function serviceSource(
     schemes: settings.perOperation ? "    auth: schemes,\n" : "",
     // a signature is of one host and path: sent on to another, it would only give the session token away
     redirect: has("clock") ? '      redirect: "error",\n' : "",
+    refusal: has("clock") ? AWS_REFUSAL : "",
+    said: has("clock") ? "said" : "text",
     timeout: String(settings.timeoutMs),
     // the signature covers the request as it goes out: it is added after every other credential
     authorize: [...auth]

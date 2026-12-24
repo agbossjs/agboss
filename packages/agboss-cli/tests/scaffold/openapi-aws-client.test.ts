@@ -156,6 +156,27 @@ describe("AC4: what the generated SigV4 client signs with", () => {
     ]);
   });
 
+  it("a refusal that quotes the signed request back says what AWS said, without the session token", async () => {
+    vi.stubGlobal("fetch", (_url: string, init: { headers: Record<string, string> }) =>
+      Promise.resolve(
+        new Response(
+          `The Canonical String should have been 'x-amz-security-token:${String(init.headers["x-amz-security-token"])}'`,
+          { status: 403 },
+        ),
+      ),
+    );
+
+    const refused: unknown = await call({
+      ...STATIC,
+      gatewayAwsSessionToken: secret("static-token/en+=="),
+    }).catch((thrown: unknown) => thrown);
+
+    expect(refused).toBeInstanceOf(Error);
+    expect((refused as Error).message).toBe(
+      "GET /items answered 403: The Canonical String should have been 'x-amz-security-token:[session token]'",
+    );
+  });
+
   it("L1, L5: the signature is dated by the application's Clock, and the signed call follows no redirect", async () => {
     await call(STATIC);
 
