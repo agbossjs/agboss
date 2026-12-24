@@ -415,9 +415,15 @@ describe("#1629 AC2: writes to GITHUB_STEP_SUMMARY automatically and honors flag
   it("--summary with --no-summary is a usage error, checked on its own", () => {
     const context = invoked(tempDir(), { summary: "a.md", "no-summary": true }, {});
 
-    expect(() => summaryFlagsOf(context)).toThrow(/--summary and --no-summary are exclusive/u);
-    expect(() => summaryFlagsOf(invoked(tempDir(), { summary: "a.md" }, {}))).not.toThrow();
-    expect(() => summaryFlagsOf(invoked(tempDir(), { "no-summary": true }, {}))).not.toThrow();
+    expect(() => {
+      summaryFlagsOf(context);
+    }).toThrow(/--summary and --no-summary are exclusive/u);
+    expect(() => {
+      summaryFlagsOf(invoked(tempDir(), { summary: "a.md" }, {}));
+    }).not.toThrow();
+    expect(() => {
+      summaryFlagsOf(invoked(tempDir(), { "no-summary": true }, {}));
+    }).not.toThrow();
   });
 });
 

@@ -36,6 +36,35 @@ function append(file: string, text: string): void {
 /** The errno code of a failed write (`EACCES`), never the message that names a path. */
 const reasonOf = (error: unknown): string => String((error as NodeJS.ErrnoException).code);
 
+/** Writes the summary to the file the person named: a failed write is exit 2. */
+function writeNamed(file: string, cwd: string, text: string): void {
+  try {
+    append(resolve(cwd, file), text);
+  } catch (error) {
+    throw new CliError(
+      "usage",
+      "usage.option-value",
+      `--summary ${file}: not written (${reasonOf(error)}) — see agboss help gate run`,
+    );
+  }
+}
+
+/** The outcome, the summary appended to the job's file: a failed write is a warning on it. */
+function withJobSummary(file: string, text: string, outcome: CommandOutcome): CommandOutcome {
+  try {
+    append(file, text);
+    return outcome;
+  } catch (error) {
+    return {
+      ...outcome,
+      warnings: [
+        ...(outcome.warnings ?? []),
+        `summary: GITHUB_STEP_SUMMARY not written (${reasonOf(error)})`,
+      ],
+    };
+  }
+}
+
 /**
  * The outcome, once its summary is written: to `--summary <file>` when given (a failed write is exit 2, the gate's verdict
  * still stands in the file the log shows), else appended to `GITHUB_STEP_SUMMARY` unless `--no-summary` (a failed write is
@@ -47,35 +76,13 @@ export function summarized(
   outcome: CommandOutcome,
   asData: boolean,
 ): CommandOutcome {
-  const explicit = textOption(invoked.values, "summary");
-  const fromEnv =
-    explicit === undefined && !flagOption(invoked.values, "no-summary")
-      ? trustedEnvOf(invoked.io).GITHUB_STEP_SUMMARY
-      : undefined;
-  if (explicit === undefined && (fromEnv === undefined || fromEnv === "")) return outcome;
-  const text = renderGateSummary(summaryInputOf(trigger, outcome, asData));
-  if (explicit !== undefined) {
-    try {
-      append(resolve(invoked.io.cwd, explicit), text);
-    } catch (error) {
-      throw new CliError(
-        "usage",
-        "usage.option-value",
-        `--summary ${explicit}: not written (${reasonOf(error)}) — see agboss help gate run`,
-      );
-    }
+  const render = (): string => renderGateSummary(summaryInputOf(trigger, outcome, asData));
+  const named = textOption(invoked.values, "summary");
+  if (named !== undefined) {
+    writeNamed(named, invoked.io.cwd, render());
     return outcome;
   }
-  try {
-    append(fromEnv ?? "", text);
-    return outcome;
-  } catch (error) {
-    return {
-      ...outcome,
-      warnings: [
-        ...(outcome.warnings ?? []),
-        `summary: GITHUB_STEP_SUMMARY not written (${reasonOf(error)})`,
-      ],
-    };
-  }
+  if (flagOption(invoked.values, "no-summary")) return outcome;
+  const job = trustedEnvOf(invoked.io).GITHUB_STEP_SUMMARY;
+  return job === undefined || job === "" ? outcome : withJobSummary(job, render(), outcome);
 }

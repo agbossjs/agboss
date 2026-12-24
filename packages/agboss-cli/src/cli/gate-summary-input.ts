@@ -26,6 +26,9 @@ export interface GateSummaryInput {
   readonly switched: readonly { readonly suite: string; readonly cases: number }[];
 }
 
+/** A list the outcome's result holds, or none. */
+const listOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
+
 /** The input of a settled outcome: what `gate run`'s result and failure hold, nothing else. */
 export function summaryInputOf(
   trigger: Trigger,
@@ -33,8 +36,6 @@ export function summaryInputOf(
   asData: boolean,
 ): GateSummaryInput {
   const result = (outcome.result ?? {}) as Record<string, unknown>;
-  const list = <T>(key: string): readonly T[] =>
-    Array.isArray(result[key]) ? (result[key] as T[]) : [];
   const matrix = (
     result.modelSwitch as
       | {
@@ -49,10 +50,10 @@ export function summaryInputOf(
     asData,
     exitCode: outcome.failure === undefined ? 0 : EXIT_CODES[outcome.failure.kind],
     ...(outcome.failure === undefined ? {} : { code: safeCodeOf(outcome.failure.code) }),
-    stages: list<StageReport>("stages"),
-    deferred: list<string>("deferred"),
-    problems: list<GateProblemSummary>("problems"),
-    verdicts: list<GateSuiteEvalVerdict>("evalVerdicts"),
+    stages: listOf(result.stages) as readonly StageReport[],
+    deferred: listOf(result.deferred) as readonly string[],
+    problems: listOf(result.problems) as readonly GateProblemSummary[],
+    verdicts: listOf(result.evalVerdicts) as readonly GateSuiteEvalVerdict[],
     ...(result.holdout === undefined ? {} : { holdout: result.holdout as GateHoldoutFinding }),
     switched: (matrix?.comparisons ?? [])
       .filter((one) => one.comparison.regressed.length > 0)
