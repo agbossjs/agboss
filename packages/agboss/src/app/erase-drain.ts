@@ -109,6 +109,9 @@ async function cancelledOf(
     failed.delete(tree.rootExecutionId);
     try {
       const isCancelled = await cancelled(surface, tree, (error) => {
+        surface.onLateFailure?.(
+          `the end of execution ${tree.rootExecutionId} failed after its erasure went on: ${String(error)}`,
+        );
         if (error instanceof ExecutionError.CompensationFailed) return;
         failed.set(tree.rootExecutionId, { tree, error, isCounted: true });
       });

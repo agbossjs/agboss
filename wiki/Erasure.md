@@ -31,14 +31,19 @@ pipe (`usage.confirmation-required`, exit 2). `app.eraseData(selection, options)
    its undo drains within `undoDrainTimeout` (default 30 s). An undo that does not drain fails the request closed
    (`erase.blocked-by-undo`, exit 4: the block stays, nothing was erased); `--abandon-undo` goes on and reports
    the trees whose undo was left. An execution at rest, paused for an answer or parked by `app.pause`, is ended by the request
-   itself, its undo run right away (#1863): it does not wait for the recovery sweep, so `--abandon-undo` does not give up an undo
-   for want of somebody to start it. An undo that takes longer than a second goes on while the other trees are cancelled. A tree that cannot be cancelled or read keeps no other from its turn, and is tried again
+   itself, its undo run right away (#1863), without waiting for the recovery sweep. An undo that takes longer than a second goes
+   on while the other trees are cancelled. An instance that does not have the execution's workflow (another application on the
+   same database, or this one after a deploy that removed the workflow) knows none of its undos and leaves it as it is: its undo
+   blocks the request until an instance with that workflow finishes it, and `--abandon-undo` gives it up by name.
+   A tree that cannot be cancelled or read keeps no other from its turn, and is tried again
    every second until `undoDrainTimeout`; only then the request fails by name (`erasure.trees-failed` with its `jobId` and the
    `executionIds`; `erase.trees-failed`, exit 4). Nothing of the selector is erased then, for a store erases by the selector
    and not by tree; the block stays, the same request can be made again at once (the recovery sweep does so too), and
    `--abandon-undo` erases those trees with their undo unknown.
    The instance that runs the request renews its hold on it all the while, and stops when it was taken over or called off.
-   The recovery sweep never waits for an undo to drain (a second at most for the end of each tree at rest): it looks again and again, and goes past an undo with `abandonUndo` only once the request's
+   The recovery sweep never waits for an undo to drain. It gives the end of a tree at rest a second, one tree after another, so many
+   slow undos in one request hold the sweep's other work for as many seconds, once.
+   It looks again and again, and goes past an undo with `abandonUndo` only once the request's
    own `undoDrainTimeout` has passed over its looks. That time starts anew
    when a live tree could be told to stop only by a later look, after an instance died in this phase, or when nobody looked
    for ten minutes.

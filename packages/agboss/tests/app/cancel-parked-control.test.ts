@@ -4,7 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
-import { eraseDataIn } from "../../src/app/erase-data.js";
+import { eraseDataIn, resumedErasures } from "../../src/app/erase-data.js";
 import { EraseStatus } from "../../src/app/erase-types.js";
 import {
   DurableExecutionStatus,
@@ -87,6 +87,28 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
         trees: { total: 1, cancelled: 1 },
         unfinishedUndo: [],
       });
+    });
+
+    it("is told to the log in a sweep's look, which nobody waits for", async () => {
+      const backend = make();
+      await backend.leases.claimExecutionId({
+        ...{ executionId: "live", tenantId: "default", ownerId: "ann", threadId: "t" },
+      });
+      const late = new ExecutionError.CompensationFailed({
+        ...{ failures: [], cause: new Error("cancelled") },
+      });
+      const { control, clock } = failingLate(late);
+      const surface = backend.surface({ control, clock, stores: {} });
+      await eraseDataIn({ ...surface, runsJobs: false }, { ownerId: "ann" }, {});
+      const told: string[] = [];
+
+      await resumedErasures(surface, {
+        failed: new Map(),
+        onFailure: (text) => told.push(text),
+      });
+
+      expect(told).toHaveLength(1);
+      expect(told[0]).toContain("the end of execution live failed after its erasure went on");
     });
   },
 );

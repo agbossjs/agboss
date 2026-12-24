@@ -1,6 +1,10 @@
-import { Text, WorkflowStartTextDto } from "../../../src/dto/index.js";
+import { Bool, Text, WorkflowStartTextDto } from "../../../src/dto/index.js";
 import {
   Action,
+  Channel,
+  ChannelOutcome,
+  ExternalTask,
+  PauseRespondent,
   Ttl,
   Workflow,
   WorkflowFinish,
@@ -129,9 +133,67 @@ export class ParkedOrderFinish {}
 })
 export class ParkedOrderWorkflow {}
 
+export class ReviewDto {
+  @Bool({ prompt: "whether the order goes on" })
+  approved!: boolean;
+}
+
+@ExternalTask({
+  name: "review-order-external-task",
+  description: "Asks a person about the order",
+  input: PaymentDto,
+  output: ReviewDto,
+  respondent: PauseRespondent.Delegate,
+  timeout: days(365),
+})
+export class ReviewOrderTask {}
+
+/** Nobody is sent anything: the question waits. */
+@Channel({
+  name: "review-order-channel",
+  description: "Waits for the answer",
+  target: ReviewOrderTask,
+  ttl: days(1),
+})
+export class ReviewOrderChannel {
+  send(): Promise<ChannelOutcome<ReviewOrderTask>> {
+    return Promise.resolve(ChannelOutcome.awaitReply());
+  }
+}
+
+@WorkflowStart({
+  name: "reviewed-order-workflow-start",
+  description: "An order a person looks at",
+  input: WorkflowStartTextDto,
+})
+export class ReviewedOrderStart {}
+
+@WorkflowFinish({
+  name: "reviewed-order-workflow-finish",
+  description: "Looked at",
+  output: ReviewDto,
+})
+export class ReviewedOrderFinish {}
+
+/** Paid for, then paused for a person's answer: the refund is open while it waits. */
+@Workflow({
+  name: "reviewed-order-workflow",
+  version: "1.0.0",
+  runTtl: days(7),
+  historyTtl: Ttl.Forever,
+  flow: [
+    onStart(ReviewedOrderStart)
+      .toAction(PayParkedOrderAction)
+      .toExternalTask(ReviewOrderTask)
+      .toFinish(ReviewedOrderFinish),
+  ],
+})
+export class ReviewedOrderWorkflow {}
+
 const declared = {
   version: "1.0.0",
-  workflows: [ParkedOrderWorkflow],
+  workflows: [ParkedOrderWorkflow, ReviewedOrderWorkflow],
+  providers: [ReviewOrderChannel],
   budgets: TEST_BUDGETS,
 };
 
@@ -144,3 +206,83 @@ export class ParkedOrderApplication {}
   storage: sqliteTestStorage(),
 })
 export class ParkedOrderSqliteApplication {}
+
+@WorkflowStart({
+  name: "unrelated-workflow-start",
+  description: "A message",
+  input: WorkflowStartTextDto,
+})
+export class UnrelatedStart {}
+
+@WorkflowStart({
+  name: "unrelated-second-workflow-start",
+  description: "A message",
+  input: WorkflowStartTextDto,
+})
+export class UnrelatedSecondStart {}
+
+@WorkflowFinish({
+  name: "unrelated-workflow-finish",
+  description: "Noted",
+  output: PaymentDto,
+})
+export class UnrelatedFinish {}
+
+@Action({
+  timeout: hours(1),
+  name: "note-message-action",
+  description: "Notes the message; nothing to undo",
+  effect: "read-only",
+  input: { message: WorkflowStartTextDto },
+  output: PaymentDto,
+})
+export class NoteMessageAction {
+  execute({ message }: { readonly message: Tracked<WorkflowStartTextDto> }): Promise<PaymentDto> {
+    return Promise.resolve({ paymentId: message.text });
+  }
+}
+
+@Workflow({
+  name: "unrelated-workflow",
+  version: "1.0.0",
+  runTtl: days(7),
+  historyTtl: Ttl.Forever,
+  flow: [
+    onStart(UnrelatedStart) // nothing here has an undo
+      .toAction(NoteMessageAction)
+      .toFinish(UnrelatedFinish),
+  ],
+})
+export class UnrelatedWorkflow {}
+
+@Workflow({
+  name: "unrelated-second-workflow",
+  version: "1.0.0",
+  runTtl: days(7),
+  historyTtl: Ttl.Forever,
+  flow: [
+    onStart(UnrelatedSecondStart) // nothing here has an undo
+      .toAction(NoteMessageAction)
+      .toFinish(UnrelatedFinish),
+  ],
+})
+export class UnrelatedSecondWorkflow {}
+
+const unrelated = { version: "1.0.0", budgets: TEST_BUDGETS };
+
+/** On the same database without the order's workflows: another application, or this one after a deploy that removed them. */
+@Application({
+  name: "unrelated-application",
+  ...unrelated,
+  workflows: [UnrelatedWorkflow],
+  storage: sqliteTestStorage(),
+})
+export class UnrelatedApplication {}
+
+@Application({
+  name: "unrelated-pair-application",
+  ...unrelated,
+  workflows: [UnrelatedWorkflow, UnrelatedSecondWorkflow],
+  storage: sqliteTestStorage(),
+})
+export class UnrelatedPairApplication {}

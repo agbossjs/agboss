@@ -194,27 +194,45 @@ export async function cancelExecution(
 }
 
 /**
- * A tree whose record rests `paused` with no paused run is parked: `app.pause` or the framework's hold stopped it between two
- * steps (#1341c, #1863). Nobody moves it, so its request would wait for the recovery sweep's next look: it is ended here,
- * under its lease, as `app.cancel` ends it. An undo that failed rejects with `ExecutionError.CompensationFailed`.
+ * A tree parked by `app.pause` or the framework's hold between two steps (#1341c, #1863: its record rests `paused` with no paused
+ * run) ended under its lease, as `app.cancel` ends it: nobody moves it, so its request would wait for the recovery sweep's next
+ * look. `Requested` for a tree that is not parked. An undo that failed rejects with `ExecutionError.CompensationFailed`.
  */
 async function endedParked(
   parts: ExecutionTreeParts,
-  tree: ExecutionTreeOfThread & { readonly threadId: string },
+  state: TreeState,
+  record: Turn | undefined,
 ): Promise<ExecutionCancelOutcome> {
-  if (!runsForeground(parts.role ?? DEFAULT_EXECUTION_ROLE))
+  const isIngress = !runsForeground(parts.role ?? DEFAULT_EXECUTION_ROLE);
+  if (isIngress || record?.status !== ExecutionRecordStatus.Paused)
     return ExecutionCancelOutcome.Requested;
-  const state = stateOf(parts, tree, tree.threadId);
-  const record = await rootRecordOf(parts.deps, state);
-  if (record?.status !== ExecutionRecordStatus.Paused) return ExecutionCancelOutcome.Requested;
-  const ended = await endHeld(parts, {
-    ...state,
-    startedVersion: record.configVersion ?? state.startedVersion,
-  });
+  const startedVersion = record.configVersion ?? state.startedVersion;
+  const ended = await endHeld(parts, { ...state, startedVersion });
   if (ended === undefined) return ExecutionCancelOutcome.Requested;
   if (ended instanceof ExecutionError.CompensationFailed) throw ended;
   // any other error is how the tree ended before this call had its lease
   return ended instanceof Error ? ExecutionCancelOutcome.AlreadyOver : ExecutionCancelOutcome.Ended;
+}
+
+/**
+ * A tree at rest ended here, paused for an answer or parked. One of a workflow this instance does not have is left to an
+ * instance that has it (#1863): another workflow's graph knows none of its undos.
+ */
+async function endedAtRest(
+  parts: ExecutionTreeParts,
+  tree: ExecutionTreeOfThread & { readonly threadId: string },
+  isPausedRun: boolean,
+): Promise<ExecutionCancelOutcome> {
+  const state = stateOf(parts, tree, tree.threadId);
+  const record = await rootRecordOf(parts.deps, state);
+  if (record !== undefined && record.workflow !== parts.deps.config.name)
+    return ExecutionCancelOutcome.Requested;
+  if (!isPausedRun) return endedParked(parts, state, record);
+  // `false`: moved on meanwhile (a resume took it), its holder reads the request
+  const { tenantId, threadId, runId } = state;
+  return (await cancelledPaused(parts, { tenantId, threadId }, runId))
+    ? ExecutionCancelOutcome.Ended
+    : ExecutionCancelOutcome.Requested;
 }
 
 /** The cancel of a tree that does not run here: a tree at rest ended now, a run elsewhere left to its holder, an ended one left as it is. */
@@ -222,17 +240,12 @@ async function cancelledAtRest(
   parts: ExecutionTreeParts,
   tree: ExecutionTreeOfThread & { readonly threadId: string },
 ): Promise<ExecutionCancelOutcome> {
-  const { tenantId, rootExecutionId, threadId } = tree;
+  const { tenantId, rootExecutionId } = tree;
   const durable = await executionStateOf(parts, tree);
   switch (durable.status) {
-    case DurableExecutionStatus.Paused: {
-      // moved on meanwhile (a resume took it): its holder reads the request
-      return (await cancelledPaused(parts, { tenantId, threadId }, rootExecutionId))
-        ? ExecutionCancelOutcome.Ended
-        : ExecutionCancelOutcome.Requested;
-    }
+    case DurableExecutionStatus.Paused:
     case DurableExecutionStatus.Running:
-      return endedParked(parts, tree);
+      return endedAtRest(parts, tree, durable.status === DurableExecutionStatus.Paused);
     case DurableExecutionStatus.NotStarted:
       return ExecutionCancelOutcome.AwaitingStart;
     default:

@@ -159,7 +159,7 @@ export async function resumedErasures(surface: EraseSurface, state: SweepState):
         continue;
       }
       try {
-        if (await resumed(surface, job)) taken += 1;
+        if (await resumed({ ...surface, onLateFailure: state.onFailure }, job)) taken += 1;
       } catch (error) {
         state.failed.set(job.jobId, now);
         state.onFailure(`recovery could not finish erasure ${job.jobId}: ${String(error)}`);
