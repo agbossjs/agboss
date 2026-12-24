@@ -31,7 +31,7 @@ const ENDED: readonly ExecutionHistoryStatus[] = [
 /** Where the kept runs are read, and who records them. */
 export interface RepeatParts {
   readonly history: Pick<ExecutionHistoryRepository, "query">;
-  readonly recorder: Pick<ReflectionRecorder, "recordEnded" | "flush">;
+  readonly recorder: Pick<ReflectionRecorder, "recordEnded" | "written">;
   readonly now: Date;
   /** The thread's owner of a record, read in the background. */
   readonly lateOf: (record: ExecutionHistoryRecord) => LateFactsRead;
@@ -53,6 +53,8 @@ export async function repeatEndedRuns(parts: RepeatParts): Promise<number> {
       limit: PAGE,
       ...(cursor === undefined ? {} : { cursor }),
     });
+    // the instance closes: its last flush is for the runs that ended here
+    if (signal.aborted) return repeated;
     for (const record of page.items) {
       // a compacted record has no steps left: a run counted from it would show no node
       if (record.payloadCompacted === true) continue;
@@ -62,7 +64,7 @@ export async function repeatEndedRuns(parts: RepeatParts): Promise<number> {
       );
       repeated += 1;
     }
-    await recorder.flush(signal);
+    await recorder.written(signal);
     cursor = page.nextCursor;
   } while (cursor !== undefined && !signal.aborted);
   return repeated;
