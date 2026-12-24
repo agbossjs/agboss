@@ -87,6 +87,7 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
       "toolInterceptors",
       "defaults",
       "holdPolicy",
+      "pendingCallWarningAfter",
     ],
     nested: {
       holdPolicy: HOLD_POLICY,

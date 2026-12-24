@@ -1,4 +1,5 @@
 import type { ResolvedAskMissingInput } from "./application/hold-policy-ask.js";
+import type { JudgeLevels } from "./eval/judge-model.js";
 import type { EnvContract } from "./environments/env-ref.js";
 import type { BudgetOverlays } from "./budgets/budget-overlay.js";
 import type { ComponentOptions } from "./components/component-options.js";
@@ -110,6 +111,8 @@ export interface AssembledWorkflow<TName extends string = string> {
   readonly routers: readonly LoadedRouter[];
   /** Where a `DecisionModel` call goes: the model and provider its options and the cascade resolve (#1313). */
   readonly decisionTargetOf?: DecisionTargetOf;
+  /** Where a judge only an eval suite names finds its model: the application's provider and the profile's model names. */
+  readonly judgeLevels?: JudgeLevels;
   /** Its model arbiters (#279), by `name` and `model`: model uses like the routers'. */
   readonly arbiters?: readonly ModelArbiterUse[];
   /** The reply interpreters of its tree's channel roles (#267 PR 3). */

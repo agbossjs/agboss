@@ -36,6 +36,13 @@ const REFUSALS: ReadonlyMap<string, Refusal> = new Map<string, Refusal>([
   ["pause.wrong-respondent", usage("run.pause-permission-denied")],
   ["pause.incompatible-target", usage("pause.target-incompatible")],
   ["pause.invalid-timeout", usage("usage.option-value")],
+  [
+    "outbound-call.not-found",
+    usage("outbound-call.unknown", { hint: "check the call's id and --tenant" }),
+  ],
+  ["outbound-call.not-pending", conflict("outbound-call.not-pending")],
+  ["outbound-call.in-flight", conflict("outbound-call.in-flight")],
+  ["outbound-call.payload-too-large", usage("usage.option-value")],
   ["pause.closed", conflict("pause.closed")],
   ["pause.escalation-limit-exceeded", conflict("pause.escalation-limit-exceeded")],
   ["pause.update-contended", conflict("pause.update-contended")],

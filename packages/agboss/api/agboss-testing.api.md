@@ -1578,7 +1578,7 @@ export interface TestAgentOptions extends Omit<TestModuleOptions, "components"> 
 }
 
 // @public
-export interface TestApp extends Pick<AnyTenantApp, "execute" | "enqueue" | "enqueueResume" | "role" | "simulate" | "resume" | "setPauseTimeout" | "reassignPause" | "close" | "cancel" | "stop" | "pause" | "unpause" | "steer" | "getStatusHistory" | "readClusterDemand" | "checkLiveness" | "checkReadiness" | "executionExpectations" | "auditLogOf" | "watchExecution" | "outboundCallsOf" | "pendingOutboundCallsOf" | "listPauses" | "recordFeedback" | "fork" | "listHeld" | "liftHold" | "cancelHeld" | "eraseData" | "cancelErasure" | "erasureStatus" | "resolve"> {
+export interface TestApp extends Pick<AnyTenantApp, "execute" | "enqueue" | "enqueueResume" | "role" | "simulate" | "resume" | "setPauseTimeout" | "reassignPause" | "close" | "cancel" | "stop" | "pause" | "unpause" | "steer" | "getStatusHistory" | "readClusterDemand" | "checkLiveness" | "checkReadiness" | "executionExpectations" | "auditLogOf" | "watchExecution" | "outboundCallsOf" | "pendingOutboundCallsOf" | "listPauses" | "recordFeedback" | "fork" | "listHeld" | "liftHold" | "cancelHeld" | "settleOutboundCall" | "eraseData" | "cancelErasure" | "erasureStatus" | "resolve"> {
     // (undocumented)
     readonly clock: VirtualClock;
     get<TToken extends Token>(token: TToken): Resolved<TToken>;

@@ -16,7 +16,7 @@ import { streamOf } from "./ndjson.js";
 import { pathValue, type Change, type ChangeRoute, type RouteContext } from "./route-types.js";
 import { requireAllTenants, requireCapability, requireKeptRecords } from "./scope.js";
 
-/** The remaining changes (#1626): an execution's feedback, the export of kept executions, the activation of a build. */
+/** The remaining changes (#1626): an execution's feedback, an operator's word on an outbound call (#1843), the export of kept executions, the activation of a build. */
 
 const EARLIEST = new Date("1970-01-01T00:00:00.000Z");
 const LATEST = new Date("9999-12-31T23:59:59.999Z");
@@ -31,6 +31,18 @@ async function feedback(context: RouteContext): Promise<Change> {
     target: { executionId },
     // the application checks every field of the request itself
     run: () => context.app.recordFeedback(request as never),
+  };
+}
+
+async function settleOutbound(context: RouteContext): Promise<Change> {
+  const { body, tenant } = await changeOf(context, ["outcome", "result", "reason"]);
+  const request = { ...body, ...tenant, id: pathValue(context, "id") };
+  return {
+    ...tenant,
+    target: { outboundCall: request.id },
+    // the application checks every field of the request itself
+    run: () =>
+      context.app.settleOutboundCall({ ...request, actor: context.principal.actor } as never),
   };
 }
 
@@ -94,6 +106,13 @@ export const EXECUTION_CHANGE_ROUTES: readonly ChangeRoute[] = [
     capability: "operate",
     action: "executions.feedback",
     plan: feedback,
+  },
+  {
+    method: "POST",
+    path: "/outbound-calls/:id/settle",
+    capability: "operate",
+    action: "outbound-calls.settle",
+    plan: settleOutbound,
   },
   {
     method: "POST",

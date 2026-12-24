@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { Class } from "../../src/components/injection.js";
 import { applicationOf } from "../../src/application/assemble.js";
 import { describeWorkflow } from "../../src/describe/describe-workflow.js";
-import { modelSlotsOf } from "../../src/manifest/manifest-profile.js";
+import { modelSlotsOf } from "../../src/manifest/model-slots.js";
 import { Reasoning, ReasoningEffort } from "../../src/models/index.js";
 import type { AssembledWorkflow } from "../../src/workflow.js";
 import { JobSearchApplication } from "../app/fixtures/run-input.workflow.js";

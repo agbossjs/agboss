@@ -1,7 +1,7 @@
 import type { AssembledWorkflow } from "../workflow.js";
 import { directoryOf } from "../models/workflow-models.js";
 import { ModelKind } from "../models/model-kind.js";
-import type { Slot } from "./manifest-profile.js";
+import type { Slot } from "./model-slots.js";
 
 /**
  * The embedding models of its knowledge bases (#1519): `<workflow>/embeddings:<rag>`, the provider that serves

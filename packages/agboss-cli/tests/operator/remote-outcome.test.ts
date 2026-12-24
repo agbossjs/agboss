@@ -116,6 +116,22 @@ describe("#1626 F6: a change whose answer was lost", () => {
     [["threads", "stop", "t1", "--yes"], "threads history", " t1"],
     [["threads", "pause", "it's; t1"], "threads history", ` 'it'\\''s; t1'`],
     [["executions", "feedback", "e1", "--score", "1", "--kind", "k"], "executions get", " e1"],
+    [
+      [
+        "executions",
+        "settle-outbound",
+        "c1",
+        "--outcome",
+        "executed",
+        "--reason",
+        "r",
+        "--actor",
+        "a",
+        "--yes",
+      ],
+      "executions pending-outbound",
+      "",
+    ],
     [["pauses", "timeout", "p-secret", "--clear", "--yes"], "pauses list", ""],
     // G8: what begins with a dash is an id and a value, never an option
     [["threads", "stop", "--tenant=-acme", "--yes"], "threads history", " --tenant=-acme -- -t1"],

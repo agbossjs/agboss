@@ -41,6 +41,11 @@ describe("#1626: the roles and the changing routes", () => {
       ["/control/v1/holds/lift", { all: true }, ["operator", "admin"]],
       ["/control/v1/holds/cancel", { all: true }, ["operator", "admin"]],
       ["/control/v1/executions/e1/feedback", { score: 1, kind: "k" }, ["operator", "admin"]],
+      [
+        "/control/v1/outbound-calls/c1/settle",
+        { outcome: "executed", reason: "in the books" },
+        ["operator", "admin"],
+      ],
       ["/control/v1/executions/export", { tenantId: "acme" }, ["operator", "admin"]],
       ["/control/v1/snapshots/activate", { buildId: "b" }, ["admin"]],
       ["/control/v1/erase", { selection: { tenantId: "acme", ownerId: "u" } }, ["eraser", "admin"]],
@@ -500,6 +505,34 @@ describe("#1626: threads, holds, feedback, builds", () => {
         })
       ).status,
     ).toBe(400);
+  });
+
+  it("#1843: settles the outbound call of the path as the principal, in the tenant, and takes no actor", async () => {
+    await post(served, "/control/v1/outbound-calls/key%2F1/settle", TOKENS.operator, {
+      outcome: "executed",
+      result: { paid: "p-1" },
+      reason: "in the books",
+      tenantId: "acme",
+    });
+    expect(only("settleOutboundCall").map((call) => call.args)).toEqual([
+      [
+        {
+          outcome: "executed",
+          result: { paid: "p-1" },
+          reason: "in the books",
+          tenantId: "acme",
+          id: "key/1",
+          actor: { id: "sre-olga" },
+        },
+      ],
+    ]);
+    const forged = await post(served, "/control/v1/outbound-calls/c1/settle", TOKENS.operator, {
+      outcome: "executed",
+      reason: "in the books",
+      actor: { id: "somebody-else" },
+    });
+    expect([forged.status, forged.body.error?.code]).toEqual([400, "control.body-invalid"]);
+    expect(only("settleOutboundCall")).toHaveLength(1);
   });
 
   it("activates a build for a caller of every tenant only, and says what a dry run would do", async () => {

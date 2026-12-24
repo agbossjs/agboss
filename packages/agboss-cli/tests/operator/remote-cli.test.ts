@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   controlPlaneHttpListener,
+  OutboundCallError,
   secret,
   StaticBearerControlPlaneAuthenticator,
   type AnyTenantApp,
@@ -43,6 +44,7 @@ function fakeApp(): AnyTenantApp {
     "listPauses",
     "getStatusHistory",
     "cancel",
+    "settleOutboundCall",
     "getExecution",
     "listExecutions",
   ])
@@ -171,6 +173,36 @@ describe("#1626 AC5: --remote from a directory with no project", () => {
       TOKEN.acme,
     );
     expect([result.code, body.error?.code]).toEqual([2, "remote.forbidden"]);
+  });
+
+  it("#1843: executions settle-outbound: the operator is the token's, and a call that ended first is exit 4", async () => {
+    const settle = [
+      ...["executions", "settle-outbound", "key/1", "--remote", origin, "--tenant", "acme"],
+      ...["--outcome", "executed", "--result", '{"paid":"p-1"}', "--reason", "seen", "--yes"],
+    ];
+    outcomes.set("settleOutboundCall", { name: "charge", status: "completed" });
+
+    const { result, body } = await run(settle);
+
+    expect(result.code, result.stderr).toBe(0);
+    expect(body.result).toMatchObject({ status: "completed" });
+    const request = { id: "key/1", tenantId: "acme", outcome: "executed", reason: "seen" };
+    expect(calls).toEqual([
+      {
+        method: "settleOutboundCall",
+        args: [{ ...request, result: { paid: "p-1" }, actor: { id: "sre-olga" } }],
+      },
+    ]);
+    const spoof = await run([...settle, "--actor", "someone-else"]);
+    expect([spoof.result.code, spoof.body.error?.code]).toEqual([2, "control.actor-mismatch"]);
+
+    const call = { call: "charge", target: "bank", operation: "transfer", idempotencyKey: "key/1" };
+    outcomes.set(
+      "settleOutboundCall",
+      new OutboundCallError.NotPending({ message: "m", ...call, status: "completed" }),
+    );
+    const late = await run(settle);
+    expect([late.result.code, late.body.error?.code]).toEqual([4, "outbound-call.not-pending"]);
   });
 
   it("threads cancel: the actor is the token's — no --actor needed, even for --any-owner — and a different --actor is refused", async () => {

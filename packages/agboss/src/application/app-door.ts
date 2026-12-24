@@ -40,6 +40,7 @@ const METHODS: Readonly<Record<AppMethod, AppCall>> = {
   reassignPause: AppCall.Acts,
   liftHold: AppCall.Acts,
   cancelHeld: AppCall.Acts,
+  settleOutboundCall: AppCall.Acts,
   recordFeedback: AppCall.Acts,
   eraseData: AppCall.Acts,
   cancelErasure: AppCall.Acts,

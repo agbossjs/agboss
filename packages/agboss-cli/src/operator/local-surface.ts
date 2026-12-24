@@ -8,6 +8,7 @@ import {
   type ListedPause,
   type PauseCallerOptions,
   type PausesQuery,
+  type SettleOutboundCallRequest,
   type StopOptions,
 } from "@agboss/core";
 import {
@@ -171,6 +172,8 @@ function surfaceOn(app: AnyTenantApp, release: () => Promise<void>): OperatorSur
     getAuditLog: (tree) => app.auditLogOf(tree),
     getOutboundCalls: (tree) => app.outboundCallsOf(tree),
     getPendingOutboundCalls: (query) => app.pendingOutboundCallsOf(query),
+    // the application refuses a request that names no actor
+    settleOutboundCall: (request) => app.settleOutboundCall(request as SettleOutboundCallRequest),
     recordFeedback: (request) => app.recordFeedback(request),
     checkHealth: (probe) => (probe === "liveness" ? app.checkLiveness() : app.checkReadiness()),
     close: release,

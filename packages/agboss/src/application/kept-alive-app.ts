@@ -33,6 +33,7 @@ export const keptAlive = (tenanted: boolean, app: AnyTenantApp): AnyTenantApp =>
       fork: (request) => keepingAlive(() => app.fork(request)),
       liftHold: (command) => keepingAlive(() => app.liftHold(command)),
       cancelHeld: (command) => keepingAlive(() => app.cancelHeld(command)),
+      settleOutboundCall: (request) => keepingAlive(() => app.settleOutboundCall(request)),
       eraseData: (selection, options) => keepingAlive(() => app.eraseData(selection, options)),
       cancelErasure: (jobId) => keepingAlive(() => app.cancelErasure(jobId)),
       erasureStatus: (jobId) => keepingAlive(() => app.erasureStatus(jobId)),

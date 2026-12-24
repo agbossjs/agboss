@@ -454,6 +454,7 @@ fills one in. A parameter in the query of a change is `400` too: `?dryRun=true` 
 | `POST /threads/:id/steer`                                  | `operate`  | `instruction`, `agent?`, `unpause?`, `ownerId?`                             |
 | `POST /holds/lift`, `/holds/cancel`                        | `operate`  | `executionId`, `threadId`, `reason` or `heldByBuildId` (all given apply), or `all: true`; `limit?`, `operatorReason?`, `dryRun?`, `allTenants?` |
 | `POST /executions/:id/feedback`                            | `operate`  | `score`, `kind`, `tags?`, `comment?`, `outcome?`                            |
+| `POST /outbound-calls/:id/settle`                          | `operate`  | `outcome` (`executed` or `not-executed`), `reason`, `result?`: a call of unknown outcome (#1843); `:id` is its `idempotencyKey` |
 | `POST /executions/export`                                  | `operate` (one tenant) or `admin` (`allTenants`) | `tenantId` or `allTenants: true`, `since?`, `until?` (ISO 8601, a time with its offset), `includeRunning?`, `workflow?`; answers JSON lines |
 | `POST /snapshots/activate`                                 | `admin`, every tenant | `buildId`, `dryRun?`                                              |
 | `POST /erase`, `GET /erase/:job`, `POST /erase/:job/cancel` | `erase`    | `selection` (`tenantId` and exactly one of `ownerId`, `threadId` and `actorId`; or `wholeTenant: true`), `dryRun?`, `abandonUndo?`, `undoDrainTimeoutMs?`, `anonymiseOrgId?` and `reassignOpenPausesTo?` (with an `actorId` only), `streamProvenance?` |

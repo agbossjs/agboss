@@ -1,17 +1,15 @@
 import { assertStepNotHeld } from "../flow/context/step-hold.js";
 import { sentInSpan } from "./outbound-call-span.js";
 import { definedOf } from "../infrastructure/clock.js";
-import { OutboundCallEventOutcome } from "../infrastructure/execution-audit-log.repository.js";
-import { OutboundCallStatus } from "../infrastructure/outbound-call.repository.js";
-import { failedOrPending, leftPending, type SentAttempt } from "./outbound-call-ambiguity.js";
-import { fencedEnd, supersededErrorOf } from "./outbound-call-endings.js";
 import {
-  endExpiryOf,
-  outcomeOf,
-  storedResultOf,
-  told,
-  type CallRun,
-} from "./outbound-call-parts.js";
+  failedOrPending,
+  isDefiniteFailureOf,
+  leftPending,
+  type SentAttempt,
+} from "./outbound-call-ambiguity.js";
+import { supersededErrorOf } from "./outbound-call-endings.js";
+import { answerKept, failedAfterSettlement } from "./outbound-call-late.js";
+import { outcomeOf, storedResultOf, type CallRun } from "./outbound-call-parts.js";
 import { OutboundCallSendStatus, type OutboundCallOutcome } from "./outbound-call-types.js";
 
 /**
@@ -63,14 +61,13 @@ async function lateAnswerOf<TRequest, TResult>(
   sending: Promise<TResult>,
 ): Promise<void> {
   try {
-    const answer = await sending;
+    const answer = await sending.catch(async (error: unknown) => {
+      // a failure for certain, after an operator said what became of the call: told, their word kept
+      if (isDefiniteFailureOf(run, error)) await failedAfterSettlement(run, { attempt, owner });
+      throw error;
+    });
     const stored = await storedResultOf(run, answer);
-    const isCompleted = () =>
-      run.parts.repository.markCompleted(run.key, owner, stored, endExpiryOf(run));
-    if (await fencedEnd(run, attempt, isCompleted)) {
-      told(run, OutboundCallEventOutcome.Sent, [OutboundCallStatus.Completed, attempt]);
-      return;
-    }
+    if (await answerKept(run, { attempt, owner }, stored)) return;
     // a newer attempt took the intent over meanwhile: both reached the other system
     await supersededErrorOf(run, attempt);
   } catch {
@@ -90,7 +87,6 @@ export async function sendNow<TRequest, TResult>(
   sent: SentAttempt,
 ): Promise<OutboundCallOutcome<TResult>> {
   const { attempt, owner } = sent;
-  const { repository } = run.parts;
   // a call's key is made under the lease of the step (`callKeyIn` reads its fence), so a call that is sent has one
   const lease = definedOf(
     run.frame.execution.lease,
@@ -131,13 +127,11 @@ export async function sendNow<TRequest, TResult>(
   }
   // stored masked (or a marker: the call happened); the step gets the answer as it is
   const stored = await storedResultOf(run, answer);
-  const isCompleted = () => repository.markCompleted(run.key, owner, stored, endExpiryOf(run));
   // both reached the other system (#795): the step fails, never goes on as if all were well
-  if (!(await fencedEnd(run, attempt, isCompleted))) {
+  if (!(await answerKept(run, { attempt, owner }, stored))) {
     // the other system answered: a call joined to this one shares the error, never sends again
     run.answer.isAnswered = true;
     throw await supersededErrorOf(run, attempt);
   }
-  told(run, OutboundCallEventOutcome.Sent, [OutboundCallStatus.Completed, attempt]);
   return outcomeOf(run, OutboundCallSendStatus.Sent, answer, attempt);
 }

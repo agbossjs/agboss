@@ -391,7 +391,9 @@ move, `outcome` (`OutboundCallEventOutcome.Recorded` — the intent written, not
 the recovery's window, #658) —, `Failed` — a definite failure (`isDefiniteFailure`, #657) —,
 `Ambiguous` — `send` threw an error of unknown outcome: the intent stays pending, the next call
 recovers it (#657) —, `Joined` — the same
-call of this instance was made meanwhile, its outcome shared), the lease's
+call of this instance was made meanwhile, its outcome shared —, `AnsweredAfterSettlement` — the other
+system answered after an operator had [settled the call](Several-instances#calls-that-leave-the-system-505)
+(#1843)), the lease's
 `scopeKey` and `token`, and `holderInstanceId`. Never the request or the result. Its
 `OutboundCall` row of the audit log is written first; an observer that throws is a warning.
 

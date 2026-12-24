@@ -5,10 +5,13 @@ import { effectKeyForTesting } from "./effect-key.js";
 import { CanaryLedger, type ErasureStores, type Subject } from "./erasure-data.js";
 import { keyOf } from "./fenced-effect-data.js";
 import { intentOf } from "./outbound-call-data.js";
+import { actorOf } from "./erasure-plant-records.js";
+import { settledBecause, settlingOf } from "./outbound-call-settle-data.js";
+import type { OutboundCallRepository } from "../../infrastructure/outbound-call.repository.js";
 
 /**
  * What the erasure contract plants through the effect stores and the checkpoint saver (#1472): a fenced effect's result and
- * its business result's facts, an outbound call's request, result and failure, the agent loop's checkpoint and its writes.
+ * its business result's facts, an outbound call's request, result, failure and settlement, the agent loop's checkpoint and its writes.
  */
 
 const scopedOf = (subject: Subject) => ({
@@ -46,7 +49,7 @@ export async function plantFencedEffects(
   }));
 }
 
-/** The outbound call rows of `subject`: one completed and one failed. */
+/** The outbound call rows of `subject`: one completed, one failed and two settled by an operator. */
 export async function plantOutboundCalls(
   stores: ErasureStores,
   subject: Subject,
@@ -82,6 +85,26 @@ export async function plantOutboundCalls(
     { name: "Error", code: "declined", message: ledger.of(subject, "outboundCalls.failure") },
     null,
   );
+  await plantSettledCalls(calls, subject, lease, ledger);
+}
+
+/** Two calls settled by an operator: a person nothing else names (gone with their call's data), and an actor of the plan. */
+async function plantSettledCalls(
+  calls: OutboundCallRepository,
+  subject: Subject,
+  lease: ExecutionLease,
+  ledger: CanaryLedger,
+): Promise<void> {
+  const operators = {
+    settled: ledger.of(subject, "outboundCalls.settledBy"),
+    "settled-by-actor": actorOf(subject.tenantId, "x"),
+  };
+  for (const [name, id] of Object.entries(operators)) {
+    const settled = effectKeyForTesting(keyOf(lease, name), scopedOf(subject));
+    await calls.saveIfAbsent(settled, intentOf(settled));
+    const why = ledger.of(subject, "outboundCalls.settledFor");
+    await calls.settle(settlingOf(settled, settledBecause(why, { id })));
+  }
 }
 
 const configOf = (subject: Subject, checkpointId?: string): RunnableConfig => ({

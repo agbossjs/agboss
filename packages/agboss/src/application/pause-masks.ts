@@ -49,6 +49,21 @@ export function pauseMaskOf(
   };
 }
 
+/**
+ * The observability mask of a workflow by its name alone (#1843): its own, wherever the application has it as a
+ * root or a child; the union of all when it lists none of that name.
+ */
+export function workflowMaskOf(
+  workflows: readonly BuiltApp[],
+): (workflow: string) => ObservabilityMask | undefined {
+  const union = unionMaskOf(workflows);
+  return (name) => {
+    const named = workflows.flatMap((root) => graphDepsNamed(root.deps, name) ?? []);
+    // a child of two roots is masked by the policies of both ways: which one it was run on is not known here
+    return named.length === 1 ? (named[0]?.pii?.observability ?? union) : union;
+  };
+}
+
 /** `app.listPauses` of an application: its pause store, each pause masked by its own workflow's policies. */
 export const listPausesOf = (
   workflows: readonly BuiltApp[],

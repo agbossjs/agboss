@@ -17,7 +17,10 @@ import { InMemoryOutboundCallRepository, OutboundCallStatus } from "../../src/in
 import { HoldReason } from "../../src/infrastructure/execution-hold.js";
 import { InMemoryExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
-import type { OutboundCallRecord } from "../../src/infrastructure/outbound-call-record.js";
+import type {
+  OutboundCallEnding,
+  OutboundCallRecord,
+} from "../../src/infrastructure/outbound-call-record.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { businessKeyOf, keyOf, leaseOf } from "../../src/testing/contracts/fenced-effect-data.js";
 import { intentOf } from "../../src/testing/contracts/outbound-call-data.js";
@@ -320,6 +323,102 @@ describe("#1763: the keys", () => {
     await plain.markCompleted(next, "owner-1", RESULT, null);
     expect(rows()[1]).toMatchObject({ request: REQUEST, result: RESULT });
     expect(await plain.findByKey(next)).toMatchObject({ request: REQUEST, result: RESULT });
+  });
+});
+
+describe("#1843: a call settled outside its lease is sealed like every other", () => {
+  /** A pending call under `keys`, and what settles it with `ending`. */
+  async function pending(keys: SealKeys | undefined = CURRENT) {
+    const it = world();
+    const key = keyOf(await leaseOf(it));
+    const calls = new SealingOutboundCallsRepository(it.store, keys);
+    const intent = intentOf(key, { request: REQUEST });
+    await calls.saveIfAbsent(key, intent);
+    const { idempotencyKey, attempt, attemptOwner } = intent;
+    const settle = (ending: OutboundCallEnding, by = calls) =>
+      by.settle({
+        ...{ tenantId: key.tenantId, idempotencyKey, ending, expiresAt: null },
+        expected: { status: OutboundCallStatus.Pending, attempt, attemptOwner },
+      });
+    return { ...it, key, calls, idempotencyKey, settle };
+  }
+  const EXECUTED = { status: OutboundCallStatus.Completed, result: RESULT } as const;
+  const NOT_EXECUTED = { status: OutboundCallStatus.Failed, failure: FAILURE } as const;
+
+  it("the result an operator gives does not rest in clear, and every read gives it", async () => {
+    const { calls, key, idempotencyKey, rows, settle } = await pending();
+
+    expect(await settle(EXECUTED)).toBe(true);
+
+    expect(JSON.stringify(rows())).not.toContain(PIN);
+    expect(await calls.findByKey(key)).toMatchObject({ request: REQUEST, result: RESULT });
+    expect(await calls.findByTenantIdAndIdempotencyKey(key.tenantId, idempotencyKey)).toMatchObject(
+      { request: REQUEST, result: RESULT },
+    );
+  });
+
+  it("the failure's text is sealed, its name and code are not", async () => {
+    const { calls, key, rows, settle } = await pending();
+
+    expect(await settle(NOT_EXECUTED)).toBe(true);
+
+    expect(JSON.stringify(rows())).not.toContain(CARD);
+    expect(rows()[0]?.failure).toMatchObject({ name: FAILURE.name, code: FAILURE.code });
+    expect((await calls.findByKey(key))?.failure).toEqual(FAILURE);
+  });
+
+  it("with no key the end is kept as it is, and one that looks like an envelope is read back as written", async () => {
+    const it = await pending();
+    const plain = new SealingOutboundCallsRepository(it.store, undefined);
+    const result = JSON.stringify({ "$agboss-sealed": 1, d: "a user's own" });
+    it.tampered(() => ({ request: REQUEST }));
+
+    expect(await it.settle({ ...EXECUTED, result }, plain)).toBe(true);
+
+    expect(await plain.findByKey(it.key)).toMatchObject({ request: REQUEST, result });
+  });
+
+  it("a call of another tenant, or of another key, is not settled", async () => {
+    const { calls, key, rows, idempotencyKey, settle } = await pending();
+    const [before] = rows();
+
+    const asked = {
+      ending: EXECUTED,
+      expiresAt: null,
+      expected: { ...intentOf(key), status: OutboundCallStatus.Pending },
+    };
+    expect(await calls.settle({ ...asked, tenantId: "acme", idempotencyKey })).toBe(false);
+    expect(await calls.settle({ ...asked, tenantId: key.tenantId, idempotencyKey: "none" })).toBe(
+      false,
+    );
+    expect(rows()).toEqual([before]);
+    expect(await settle(EXECUTED)).toBe(true);
+  });
+
+  it("a call no key opens is shown marked to who settles it and to the look at the pending ones, and can be settled", async () => {
+    const it = await pending();
+    const other = it.sealing({ key: "key-b" });
+
+    const marked = { unreadable: true, idempotencyKey: it.idempotencyKey, target: "payments" };
+    const found = await other.findByTenantIdAndIdempotencyKey(it.key.tenantId, it.idempotencyKey);
+    expect(found).toMatchObject(marked);
+    expect(found?.request).toMatch(/^<unreadable: /u);
+    const stale = await other.pendingSince(new Date("2999-01-01T00:00:00.000Z"));
+    expect(stale).toMatchObject({ count: 1, oldest: marked });
+    expect(await it.settle(EXECUTED, other)).toBe(true);
+    expect(it.rows()[0]?.status).toBe(OutboundCallStatus.Completed);
+  });
+
+  it("the look at the pending calls opens the oldest, and names none when there is none", async () => {
+    const { calls, settle } = await pending();
+    const later = new Date("2999-01-01T00:00:00.000Z");
+
+    expect(await calls.pendingSince(later)).toMatchObject({
+      count: 1,
+      oldest: { request: REQUEST },
+    });
+    await settle(EXECUTED);
+    expect(await calls.pendingSince(later)).toEqual({ count: 0 });
   });
 });
 

@@ -14,7 +14,7 @@ import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
 import { ModelProvider } from "../../../src/models/index.js";
 import { OpenAiCompatibleEmbeddingsDriver } from "../../../src/models/embeddings/embeddings-drivers.js";
 import { providerRuleViolations } from "../../../src/models/provider-mode-rules.js";
-import { modelSlotsOf } from "../../../src/manifest/manifest-profile.js";
+import { modelSlotsOf } from "../../../src/manifest/model-slots.js";
 import { callBoundOf } from "../../../src/models/call-bound.js";
 import { directoryOf } from "../../../src/models/workflow-models.js";
 import { workflowModelUsesOf } from "../../../src/models/resolution.js";

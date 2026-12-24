@@ -119,14 +119,7 @@ const readOfTree = (tree: ExecutionTreeQuery, kind: "audit" | "outbound"): Remot
 
 const executionCalls = (
   client: RemoteClient,
-): Calls<
-  | "listExecutions"
-  | "getExecution"
-  | "getAuditLog"
-  | "getOutboundCalls"
-  | "getPendingOutboundCalls"
-  | "recordFeedback"
-> => ({
+): Calls<"listExecutions" | "getExecution" | "recordFeedback"> => ({
   listExecutions: (query) =>
     client.call({
       method: "GET",
@@ -145,10 +138,6 @@ const executionCalls = (
       throw error;
     }
   },
-  getAuditLog: (tree) => client.call(readOfTree(tree, "audit")),
-  getOutboundCalls: (tree) => client.call(readOfTree(tree, "outbound")),
-  getPendingOutboundCalls: (query) =>
-    client.call({ method: "GET", path: "/executions/pending-outbound", query: paramsOf(query) }),
   recordFeedback: (request) => {
     const { executionId, ...feedback } = request;
     return client.call({
@@ -160,11 +149,34 @@ const executionCalls = (
   },
 });
 
+/** The audit log, and the calls that left the system. */
+const recordedCalls = (
+  client: RemoteClient,
+): Calls<
+  "getAuditLog" | "getOutboundCalls" | "getPendingOutboundCalls" | "settleOutboundCall"
+> => ({
+  getAuditLog: (tree) => client.call(readOfTree(tree, "audit")),
+  getOutboundCalls: (tree) => client.call(readOfTree(tree, "outbound")),
+  getPendingOutboundCalls: (query) =>
+    client.call({ method: "GET", path: "/executions/pending-outbound", query: paramsOf(query) }),
+  settleOutboundCall: (request) => {
+    const { id, actor, ...settling } = request;
+    return client.call({
+      method: "POST",
+      path: `/outbound-calls/${encoded(id)}/settle`,
+      check: { command: "executions pending-outbound" },
+      expectedActor: actor,
+      body: bodyOf(settling),
+    });
+  },
+});
+
 export const remoteSurfaceOf = (client: RemoteClient): OperatorSurface => ({
   mode: "remote",
   ...pauseCalls(client),
   ...threadCalls(client),
   ...executionCalls(client),
+  ...recordedCalls(client),
   checkHealth: (probe) => client.call({ method: "GET", path: "/health", query: { probe } }),
   close: () => Promise.resolve(),
 });

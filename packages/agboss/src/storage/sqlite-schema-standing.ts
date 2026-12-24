@@ -55,7 +55,19 @@ const WAKE_DEMAND: MigrationStepInfo = {
   version: 112,
   name: "wake-refusals",
   safety: MigrationSafety.OnlineSafe,
-  minReaderVersion: SQLITE_MIN_READER_VERSION,
+  // the step's own fact, as above
+  minReaderVersion: 111,
+};
+
+/**
+ * The step of an operator's word on an outbound call (#1843): its indexes, and the triggers of who settled it. Stop-required: an
+ * older build's erasure and anonymisation would leave the actor and the reason in the call's record.
+ */
+const CALL_SETTLEMENT: MigrationStepInfo = {
+  version: 113,
+  name: "outbound-call-settlement",
+  safety: MigrationSafety.StopRequired,
+  minReaderVersion: 113,
 };
 
 /**
@@ -70,7 +82,14 @@ const UNFINISHED: MigrationStepInfo = {
   minReaderVersion: SQLITE_MIN_READER_VERSION,
 };
 
-const STEPS = [PENDING_STEER, ROOT_QUEUE, MIN_READER_COLUMN, TREE_ENDS, WAKE_DEMAND];
+const STEPS = [
+  PENDING_STEER,
+  ROOT_QUEUE,
+  MIN_READER_COLUMN,
+  TREE_ENDS,
+  WAKE_DEMAND,
+  CALL_SETTLEMENT,
+];
 
 const isFinished = (database: DatabaseSync): boolean =>
   hasWholeBaseline(database) && !hasPendingTurnMigration(database);

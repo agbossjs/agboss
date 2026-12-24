@@ -5,7 +5,7 @@
  */
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { ActorKeyring } from "../../src/infrastructure/actor-keys.js";
+import { ActorKeyring, auditActorOf } from "../../src/infrastructure/actor-keys.js";
 import { PiiKeyPurpose, purposeKeyOf } from "../../src/pii/key-hierarchy.js";
 
 const macOf = (root: string, parts: readonly string[]): string =>
@@ -105,5 +105,31 @@ describe("#1471: ActorKeyring", () => {
       ring.rewritesOf("t1", "emp-7", whole).map((rewrite) => rewrite.lookupHash),
     ).toStrictEqual(ring.lookupHashesOf("t1", "emp-7"));
     expect(ring.rewritesOf("t1", "emp-7", whole)[0].keyChecks).toStrictEqual(ring.keyChecks());
+  });
+});
+
+describe("#1621, #1843: who acted, as an audit row names them", () => {
+  const ring = new ActorKeyring({ key: "k2", previousKey: "k1" });
+
+  it("the tenant's pseudonyms an anonymisation gives, never the ids", () => {
+    const named = auditActorOf(ring, "t1", { id: "emp-7", orgId: "acme" });
+
+    expect(named).toStrictEqual({
+      id: ring.pseudonymOf("t1", "emp-7"),
+      orgId: ring.orgPseudonymOf("t1", "acme"),
+    });
+    expect(JSON.stringify(named)).not.toMatch(/emp-7|acme/);
+    expect(auditActorOf(ring, "t2", { id: "emp-7", orgId: "acme" })).not.toStrictEqual(named);
+  });
+
+  it("an actor without an organisation: no orgId", () => {
+    expect(auditActorOf(ring, "t1", { id: "emp-7" })).toStrictEqual({
+      id: ring.pseudonymOf("t1", "emp-7"),
+    });
+  });
+
+  it("no key, or nobody named: nobody", () => {
+    expect(auditActorOf(undefined, "t1", { id: "emp-7", orgId: "acme" })).toBeUndefined();
+    expect(auditActorOf(ring, "t1", undefined)).toBeUndefined();
   });
 });

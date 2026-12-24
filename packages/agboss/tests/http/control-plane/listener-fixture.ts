@@ -155,6 +155,7 @@ export function fakeApp(): FakeApp {
     "liftHold",
     "cancelHeld",
     "recordFeedback",
+    "settleOutboundCall",
     "eraseData",
     "erasureStatus",
     "cancelErasure",
