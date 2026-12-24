@@ -243,6 +243,7 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
     readonly healthChecks: readonly Class[];
     readonly idleThreadTtl?: Milliseconds | undefined;
     readonly ledgerEntryRetention?: Milliseconds | undefined;
+    readonly maxAnswerTakes?: number;
     readonly maxConcurrentSteps?: number;
     readonly maxMeshHops: number;
     readonly maxStreamEventsPerTree: number;
@@ -1864,6 +1865,8 @@ export enum ExecutionCancelOutcome {
 
 // @public
 export interface ExecutionCancelRequest extends ExecutionTreeOfThread {
+    readonly endsWithin?: Milliseconds | undefined;
+    readonly onLateFailure?: ((error: unknown) => void) | undefined;
     // (undocumented)
     readonly ownerId?: string | undefined;
 }

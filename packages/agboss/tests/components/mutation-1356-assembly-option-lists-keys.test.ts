@@ -101,7 +101,13 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
         ],
       },
       executionLimits: {
-        keys: ["childClaimTimeout", "shutdownTimeout", "maxConcurrentSteps", "compensationTimeout"],
+        keys: [
+          "childClaimTimeout",
+          "shutdownTimeout",
+          "maxConcurrentSteps",
+          "maxAnswerTakes",
+          "compensationTimeout",
+        ],
       },
       defaults: {
         keys: [

@@ -118,6 +118,19 @@ export function releasedKeyIn(
     database.rootQueue.set(key, withoutKey(stored));
 }
 
+/** The queued roots of an experiment let go of its pinned build, a shadow run's removed; how many there were. */
+export function releasedPinsIn(database: InMemoryDatabase, experimentId: string): number {
+  let count = 0;
+  for (const [key, root] of [...database.rootQueue]) {
+    if (root.experimentId !== experimentId || root.status !== ExecutionRecordStatus.Queued)
+      continue;
+    count += 1;
+    if (root.isShadowDryRun === true) database.rootQueue.delete(key);
+    else database.rootQueue.set(key, { ...root, targetBuildId: undefined });
+  }
+  return count;
+}
+
 /** One queued root removed — or, with a business key, kept `Cancelled` with no payload; `true` when this call did. */
 export function withdrawnRootIn(
   database: InMemoryDatabase,
@@ -167,17 +180,4 @@ export function codecBlockedIn(
 ): { readonly count: number; readonly rows: readonly QueuedRootExecution[] } {
   const { unread, waiting } = skippedForCodecs([...database.rootQueue.values()], codecs);
   return { count: unread.length + waiting.length, rows: unread.slice(0, limit) };
-}
-
-/** The queued roots of an aborted experiment (#1665): a shadow fork is removed, any other loses its build pin; how many. */
-export function releasedPinnedIn(database: InMemoryDatabase, experimentId: string): number {
-  let count = 0;
-  for (const [key, root] of [...database.rootQueue]) {
-    if (root.experimentId !== experimentId || root.status !== ExecutionRecordStatus.Queued)
-      continue;
-    count += 1;
-    if (root.isShadowDryRun === true) database.rootQueue.delete(key);
-    else database.rootQueue.set(key, { ...root, targetBuildId: undefined });
-  }
-  return count;
 }

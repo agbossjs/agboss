@@ -11,10 +11,9 @@ import { reclaimedOf, reportTake, type LeaseTake, type LeaseTaking } from "./exe
 import { FencedHolders, isHandedOver, type FencedRefusalError } from "./handed-over.js";
 import {
   EXECUTION_LEASE,
-  expireInBackground,
+  keptInBackground,
   LeaseFence,
   renewalOf,
-  renewInBackground,
   sentAtOf,
 } from "./lease-fence.js";
 import { ExecutionLeaseLostError, leaseTakenWhileYieldedError, scopeKeyOf } from "./lease-lost.js";
@@ -96,8 +95,7 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
     this.#lost.signal.addEventListener("abort", this.#holder.forget);
     const working = AbortSignal.any([this.#stopped.signal, this.#lost.signal]);
     taking.heldLeases?.hold(working);
-    void renewInBackground(this.clock, working, () => this.renew());
-    void expireInBackground(this.clock, working, this.#fence);
+    keptInBackground(this.clock, working, this.#fence, () => this.renew());
   }
 
   get token(): number | undefined {

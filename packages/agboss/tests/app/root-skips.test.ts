@@ -1,11 +1,14 @@
 /**
  * #1689: what a root worker's look tells of the roots it passed over for a codec it cannot read — the log entry's code, its
- * words and its attributes, and nothing for a store that cannot say or a look that skipped none.
+ * words and its attributes, and nothing for a store that cannot say or a look that skipped none. And what it tells of roots its
+ * build may not start, which would otherwise wait without a word.
  */
 import { describe, expect, it, vi } from "vitest";
-import { skipsLogged } from "../../src/app/remote/root-skips.js";
+import { BlockedRoots, NONE_SKIPPED, skipsLogged } from "../../src/app/remote/root-skips.js";
 import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record-status.js";
 import type { QueuedRootExecution } from "../../src/infrastructure/root-execution-queue.repository.js";
+import { VirtualClock } from "../../src/testing/clock.js";
+import { minutes, ms } from "../../src/units/index.js";
 
 const NOW = new Date("2026-01-05T09:00:10Z");
 const CODECS = { known: ["zstd"], giveUpBefore: new Date("2026-01-05T08:50:00Z") };
@@ -46,7 +49,11 @@ describe("#1689: skipsLogged", () => {
       rows: [row("r-1"), row("r-2", { threadId: "t-8", payloadCodec: "other" })],
     });
 
-    await skipsLogged(made.parts, CODECS);
+    // the count is every root passed over, the ones behind an unread one too
+    await expect(skipsLogged(made.parts, CODECS)).resolves.toEqual({
+      count: 3,
+      unreadSince: [row("r-1").queuedAt.getTime(), row("r-2").queuedAt.getTime()],
+    });
 
     expect(made.codecBlocked).toHaveBeenCalledWith(CODECS, Number.MAX_SAFE_INTEGER);
     expect(made.warn).toHaveBeenCalledTimes(2);
@@ -79,12 +86,122 @@ describe("#1689: skipsLogged", () => {
 
   it("tells nothing when the store has no `codecBlocked`, and nothing when it says no root was skipped", async () => {
     const none = rig(undefined);
-    await expect(skipsLogged(none.parts, CODECS)).resolves.toBeUndefined();
+    await expect(skipsLogged(none.parts, CODECS)).resolves.toEqual(NONE_SKIPPED);
     expect(none.warn).not.toHaveBeenCalled();
 
     // a count of none stands over rows the store names: nothing was skipped
     const zero = rig({ count: 0, rows: [row("r-1")] });
-    await skipsLogged(zero.parts, CODECS);
+    await expect(skipsLogged(zero.parts, CODECS)).resolves.toEqual(NONE_SKIPPED);
     expect(zero.warn).not.toHaveBeenCalled();
+  });
+});
+
+describe("BlockedRoots", () => {
+  /** A look on a queue whose counts a test changes. */
+  function looks(queued: number, oldestQueuedAt?: Date) {
+    const clock = new VirtualClock();
+    const warn = vi.fn();
+    const counts = { queued, running: 0, oldestQueuedAt: oldestQueuedAt ?? clock.now() };
+    const countByStatus = vi.fn(() => Promise.resolve(counts));
+    const blocked = new BlockedRoots({
+      queue: { countByStatus },
+      clock,
+      log: { info: vi.fn(), warn, error: vi.fn() },
+    });
+    return { clock, warn, counts, countByStatus, blocked };
+  }
+
+  it("tells how many roots its build may not start and how long the oldest has waited, once five minutes have passed", async () => {
+    const made = looks(2);
+    for (let minute = 0; minute < 5; minute += 1) {
+      await made.blocked.look(NONE_SKIPPED);
+      await made.clock.advance(minutes(1));
+    }
+    expect(made.warn).not.toHaveBeenCalled();
+
+    await made.blocked.look(NONE_SKIPPED);
+
+    expect(made.warn.mock.calls).toEqual([
+      [
+        "root-queue.build-blocked",
+        "2 queued roots wait that this build may not start: a newer build queued them, or the build that did left no snapshot this one can continue from — start an instance of the build that queued them, or cancel them",
+        { attributes: { blocked: 2, waitedMs: minutes(5) } },
+      ],
+    ]);
+  });
+
+  it("asks the store at most once a minute, and tells again after ten minutes, not a millisecond before", async () => {
+    const made = looks(1, new Date("2025-12-31T00:00:00Z"));
+    await made.blocked.look(NONE_SKIPPED);
+    await made.clock.advance(ms(minutes(1) - 1));
+    await made.blocked.look(NONE_SKIPPED);
+    expect(made.countByStatus).toHaveBeenCalledTimes(1);
+    await made.clock.advance(ms(1));
+    await made.blocked.look(NONE_SKIPPED);
+    expect(made.warn).toHaveBeenCalledTimes(1);
+
+    await made.clock.advance(ms(minutes(10) - 1));
+    await made.blocked.look(NONE_SKIPPED);
+    expect(made.countByStatus).toHaveBeenCalledTimes(2);
+    await made.clock.advance(ms(1));
+    await made.blocked.look(NONE_SKIPPED);
+    expect(made.warn).toHaveBeenCalledTimes(2);
+  });
+
+  it("tells nothing of a queue that moves: another root is the oldest at each look", async () => {
+    const made = looks(3, new Date("2025-12-31T00:00:00Z"));
+    await made.blocked.look(NONE_SKIPPED);
+    await made.clock.advance(minutes(1));
+    made.counts.oldestQueuedAt = new Date("2025-12-31T00:00:01Z");
+    await made.blocked.look(NONE_SKIPPED);
+
+    expect(made.warn).not.toHaveBeenCalled();
+  });
+
+  it("tells nothing of roots passed over for their codec: those are told of already", async () => {
+    const made = looks(2, new Date("2025-12-31T00:00:00Z"));
+    await made.blocked.look({ count: 2, unreadSince: [] });
+    await made.clock.advance(minutes(1));
+    await made.blocked.look({ count: 2, unreadSince: [] });
+    expect(made.warn).not.toHaveBeenCalled();
+
+    // one more waits than the codec explains; the first look that sees it only remembers it
+    made.counts.queued = 3;
+    await made.clock.advance(minutes(1));
+    await made.blocked.look({ count: 2, unreadSince: [] });
+    expect(made.warn).not.toHaveBeenCalled();
+    await made.clock.advance(minutes(1));
+    await made.blocked.look({ count: 2, unreadSince: [] });
+    expect(made.warn.mock.calls[0]?.[2]).toMatchObject({ attributes: { blocked: 1 } });
+  });
+
+  it("does not take the age of an older root passed over for its codec: the others wait since a look first saw them behind it", async () => {
+    const unread = new Date("2025-12-31T00:00:00Z");
+    const made = looks(2, unread);
+    const skipped = { count: 1, unreadSince: [unread.getTime()] };
+    for (let minute = 0; minute < 5; minute += 1) {
+      await made.blocked.look(skipped);
+      await made.clock.advance(minutes(1));
+    }
+    expect(made.warn).not.toHaveBeenCalled();
+
+    await made.blocked.look(skipped);
+
+    expect(made.warn.mock.calls.map((call) => call[2] as unknown)).toEqual([
+      { attributes: { blocked: 1, waitedMs: minutes(5) } },
+    ]);
+  });
+
+  it("begins that wait anew once no root is blocked behind the unread one", async () => {
+    const unread = new Date("2025-12-31T00:00:00Z");
+    const made = looks(2, unread);
+    const skipped = { count: 1, unreadSince: [unread.getTime()] };
+    for (let minute = 0; minute < 9; minute += 1) {
+      made.counts.queued = minute === 4 ? 1 : 2;
+      await made.blocked.look(skipped);
+      await made.clock.advance(minutes(1));
+    }
+
+    expect(made.warn).not.toHaveBeenCalled();
   });
 });

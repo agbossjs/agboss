@@ -118,6 +118,8 @@ export type ExtraRuleCode =
   | "hold-policy.invalid-assignees"
   // the ask's warning (#1571): a level that names a channel beside `enabled: false`, reported by `start-log.ts`
   | "ask.channel-ignored"
+  // how many answered executions an instance tries to take at once (#1614), reported at the application's assembly
+  | "limits.max-answer-takes-invalid"
   | ModelProviderRuleCode
   | ParallelLaunchRuleCode
   | PauseTargetRuleCode

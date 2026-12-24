@@ -152,12 +152,13 @@ export class QueueFairnessWiring {
    * A claim found nothing while a slot is free: counted when rows wait and a cap holds every one of them — by the cluster's when
    * that alone does, else by the instance's. A row this build may not start, or cannot read, is no skip. One or two reads per empty
    * look, none without a cap; a store that cannot be read counts as none. While rows wait under the cluster's cap the instance looks
-   * again after `lookAgainAfter`.
+   * again after `lookAgainAfter`. Whether it was a skip.
    */
-  async skippedWhileWaiting(name: QuotaSkip["queue"], queue: CappedQueue): Promise<void> {
-    if (!this.hasCaps) return;
+  async skippedWhileWaiting(name: QuotaSkip["queue"], queue: CappedQueue): Promise<boolean> {
+    if (!this.hasCaps) return false;
     const scope = await this.#capHolding(queue).catch((): undefined => undefined);
     if (scope !== undefined) this.parts.onSkip?.({ queue: name, scope });
+    return scope !== undefined;
   }
 
   /** After a look that may have left rows waiting under the cluster's cap: one more look after `lookAgainAfter`. A failed read waits for the sweep. */

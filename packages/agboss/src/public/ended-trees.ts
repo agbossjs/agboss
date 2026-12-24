@@ -4,5 +4,5 @@ export type {
   ProbedTree,
   TreeDataProbe,
 } from "../infrastructure/tree-data-probe.js";
-export { TreeGone } from "../infrastructure/tree-gone.js";
+export { TreeGone, type ClaimedExecution } from "../infrastructure/tree-gone.js";
 export type { IsSweepOver } from "../infrastructure/expiry.js";

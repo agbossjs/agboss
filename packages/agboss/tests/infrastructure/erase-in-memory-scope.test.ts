@@ -86,6 +86,11 @@ describe("which rows are in a scope", () => {
     expect(isIn({ tenantId: "a", ownerId: "o1" })).toBe(true);
     expect(isIn({ tenantId: "a", rootExecutionId: "r1" })).toBe(true);
     expect(isIn({ tenantId: "a", threadId: "t1" })).toBe(true);
+    expect(isIn({ tenantId: "a", ownerId: "", threadId: "t1" })).toBe(true);
+    expect(isIn({ tenantId: "a", ownerId: "o2", threadId: "t1" })).toBe(false);
+    expect(isIn({ tenantId: "a", ownerId: "o2", threadId: "t1", rootExecutionId: "r1" })).toBe(
+      true,
+    );
     expect(isIn({ tenantId: "a", ownerId: "o2" })).toBe(false);
     expect(isIn({ tenantId: "a", rootExecutionId: "r2" })).toBe(false);
     expect(isIn({ tenantId: "a", threadId: "t2" })).toBe(false);
@@ -135,9 +140,10 @@ describe("what each deleter takes", () => {
   it("the history of the scope, and a tenant's rewrites with a tenant's history only", () => {
     const database = seeded();
     const rows = {
-      x1: { tenantId: "a", ownerId: "o1" },
-      x2: { tenantId: "a", ownerId: "o2" },
-      x3: { tenantId: "b", ownerId: "o1" },
+      x1: { tenantId: "a", rootExecutionId: "r1", threadId: "t1" },
+      // another owner's tree in the owner's thread: a record names no owner, its tree does
+      x2: { tenantId: "a", rootExecutionId: "r2", threadId: "t1" },
+      x3: { tenantId: "b", rootExecutionId: "r9", threadId: "t1" },
     };
     for (const [key, row] of Object.entries(rows)) database.executionHistory.set(key, row as never);
     database.actors.record("a", [
@@ -154,6 +160,10 @@ describe("what each deleter takes", () => {
     });
     expect(database.actors.hasAny("a")).toBe(false);
     expect([...database.executionHistory.keys()]).toEqual(["x3"]);
+
+    // a thread's erasure takes the records of the thread, whoever's tree they are
+    for (const [key, row] of Object.entries(rows)) database.executionHistory.set(key, row as never);
+    expect(erasedHistory(database, thread("a", "t1")).erased).toEqual({ execution_history: 2 });
   });
 
   it("the queued children of the scope", () => {
@@ -229,11 +239,13 @@ describe("what each deleter takes", () => {
       contextId: "t1",
     } as never);
     database.a2aDirectMessages.set("d3", { tenantId: "a", ownerId: "o2", contextId: "c" } as never);
+    database.a2aDirectMessages.set("d4", { tenantId: "a", contextId: "t1" } as never);
     expect(erasedA2aDirectMessages(database, owner("a", "o1"))).toEqual({
       ...empty,
       erased: { a2a_direct_messages: 2 },
     });
-    expect([...database.a2aDirectMessages.keys()]).toEqual(["d3"]);
+    // another owner's message in a thread of the erased one stays
+    expect([...database.a2aDirectMessages.keys()]).toEqual(["d2", "d3"]);
   });
 });
 

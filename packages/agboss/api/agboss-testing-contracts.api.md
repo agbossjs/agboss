@@ -31,6 +31,7 @@ export interface ChannelTransportContext {
     readonly app: ChannelTransportApp;
     readonly channel: string;
     readonly clock: VirtualClock;
+    readonly isTenantNamed: boolean;
 }
 
 // @public
@@ -57,6 +58,7 @@ export interface ChannelTransportHarness {
 export interface ChannelTransportTarget {
     harness(context: ChannelTransportContext): ChannelTransportHarness | Promise<ChannelTransportHarness>;
     readonly name: string;
+    readonly neverRedelivers?: true;
     readonly replayWindow?: Milliseconds;
     readonly secretHeader?: string;
 }
@@ -380,6 +382,7 @@ export interface SeenResume {
 // @public
 export enum StoreCapability {
     LatestByStep = "latestByStep",
+    WatchAnswered = "watchAnswered",
     WatchQueued = "watchQueued"
 }
 

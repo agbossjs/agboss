@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { StoreError, StoreErrorKind } from "../../core/error-families/store-errors.js";
+import { liveLeasesOf, liveLeasesRefusal } from "./sqlite-old-leases.js";
 import { BASELINE_TABLES } from "./sqlite-baseline-schema.js";
 
 /**
@@ -120,28 +121,51 @@ export function holdsAgbossTables(database: DatabaseSync): boolean {
  * only read (no write lock), and the database is closed when it is refused; the stamp is set inside
  * `BEGIN IMMEDIATE` after reading again, so two builds racing neither lower a stamp nor miss a newer
  * one. The stamp comes before the baseline DDL, which is keyed by the file's shape, never by the
- * stamp, so a crash between them is finished by the next open.
+ * stamp, so a crash between them is finished by the next open. A file of a build that does not read what this one stamps
+ * is `stop-required` (ADR-0044): `StoreError.LiveLeases` while a lease in it is live, unless `allowLiveLeases`.
  */
-export function checkedSchemaVersion(database: DatabaseSync): void {
+export function checkedSchemaVersion(database: DatabaseSync, options: MigratedOpen): void {
   try {
-    stampedOrRefused(database);
+    stampedOrRefused(database, options);
   } catch (error) {
     database.close();
     throw error;
   }
 }
 
-function stampedOrRefused(database: DatabaseSync): void {
+/** How a file is opened that a migration may change. */
+export interface MigratedOpen {
+  /** The time a lease in the file is live by: the stores' own. */
+  readonly now: Date;
+  /** `agboss db migrate --allow-live-leases`: the operator knows that no older process runs. Never an application's own open. */
+  readonly allowLiveLeases?: boolean | undefined;
+}
+
+function stampedOrRefused(database: DatabaseSync, options: MigratedOpen): void {
   if (isCurrent(database, stampOf(database))) return;
   database.exec("BEGIN IMMEDIATE");
   try {
     const applied = stampOf(database);
-    if (!isCurrent(database, applied)) stamped(database, applied);
+    if (!isCurrent(database, applied)) {
+      if (isStopRequired(applied) && options.allowLiveLeases !== true)
+        assertNoLiveLeases(database, options.now);
+      stamped(database, applied);
+    }
     database.exec("COMMIT");
   } catch (error) {
     if (database.isTransaction) database.exec("ROLLBACK");
     throw error;
   }
+}
+
+/** Whether a file at the stamp is migrated from a build that does not read what this one stamps: its processes stop first (ADR-0044). */
+export const isStopRequired = (applied: number): boolean =>
+  applied >= MIGRATED_FROM && applied < SQLITE_MIN_READER_VERSION;
+
+/** The refusal of a migration while an older build may still use the file. */
+function assertNoLiveLeases(database: DatabaseSync, now: Date): void {
+  const live = liveLeasesOf(database, now);
+  if (live.count > 0) throw liveLeasesRefusal(live, now);
 }
 
 /** The stamp of a file below this build's: refused when it predates the baseline, else the column and the stamp written. */

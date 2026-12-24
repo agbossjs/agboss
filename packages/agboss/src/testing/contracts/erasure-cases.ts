@@ -3,6 +3,7 @@ import type { EraseSelection } from "../../app/erase-types.js";
 import { ACTORS, type Canary, type ErasureContractTarget } from "./erasure-data.js";
 import { erasureAppCases } from "./erasure-app-cases.js";
 import { erasureFaultCases } from "./erasure-fault-cases.js";
+import { erasureOwnerlessCases } from "./erasure-ownerless-cases.js";
 import { erasureStoreCases } from "./erasure-schedule-cases.js";
 import { lateCase } from "./erasure-late-case.js";
 import { LATE_WRITERS } from "./erasure-late.js";
@@ -196,6 +197,7 @@ export const erasureCases = (
   ...SCOPES.slice(1).map((scope) => strictCase(target, scope)),
   sharedThreadCase(target),
   actorCase(target),
+  ...erasureOwnerlessCases(target),
   ...erasureStoreCases(target),
   ...(withFaults
     ? [

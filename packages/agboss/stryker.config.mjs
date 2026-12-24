@@ -16,6 +16,7 @@ import * as compression from "../../scripts/stryker-ranges-compression.mjs";
 import * as migrations from "../../scripts/stryker-ranges-migrations.mjs";
 import * as httpAdapter from "../../scripts/stryker-ranges-http.mjs";
 import * as deploy from "../../scripts/stryker-ranges-deploy.mjs";
+import * as observability from "../../scripts/stryker-ranges-observability.mjs";
 
 /**
  * Mutation testing of the payment-relevant modules (#533 item 3, AC3; #626): every mutant is killed
@@ -107,40 +108,12 @@ export const SHARDS = {
   "fence-workers": ranges.fenceWorkersShard(),
   "fence-config": ranges.fenceConfigShard(),
   // #1610: the structured log — the pipeline that stamps, masks and orders an entry, the step logger, the JSON line, the OTel bridge
-  logging: {
-    configFile: "vitest.mutation-logging.config.ts",
-    mutate: [
-      "src/logging/{log-pipeline,call-site,log-payload,step-logger,json-logger,otel-logs}.ts",
-      "src/pii/masked-logger.ts",
-      "src/pii/detector-timeout.ts",
-    ],
-  },
+  logging: observability.loggingShard(),
   // #1611: the W3C trace context across hops — the strict reader, where a pass's trace begins (a caller's, a queued child's, a resume's, a takeover's) and the links it carries
-  tracing: {
-    configFile: "vitest.mutation-tracing.config.ts",
-    mutate: [
-      "src/tracing/{w3c-trace-context,trace-origin,frame-trace-of,pause-links,takeover-link,queued-child-link}.ts",
-      "src/mesh/inbound-trace.ts",
-      // #1763: how every span ends, and the sensitive fields and values of a workflow's tree hidden in its texts
-      "src/tracing/{span-end,span-known}.ts",
-      "src/pii/tree-rules.ts",
-    ],
-  },
+  tracing: observability.tracingShard(),
   schedules: schedules.schedulesShard(),
   // #1613: the execution stream — its stores, the reader and its views, the masker and the recorder, the server-sent events
-  "execution-stream": {
-    configFile: "vitest.mutation-execution-stream.config.ts",
-    mutate: [
-      "src/infrastructure/{execution-stream.repository,sqlite/sqlite-execution-stream.repository,sqlite/sqlite-execution-stream-rows}.ts",
-      "src/app/{watch-execution,execution-stream-view,stream-recorder,stream-recording,stream-observer}.ts",
-      "src/infrastructure/retention-streams.ts",
-      "src/application/stream-recording-setup.ts",
-      "src/application/retention-stream.ts",
-      "src/application/instance-watch.ts",
-      "src/run/stream/{stream-observability-masker,stream-mask-window}.ts",
-      "src/http/{execution-sse-frames,execution-sse-serve}.ts",
-    ],
-  },
+  "execution-stream": observability.executionStreamShard(),
   // #1552: the hold policy — its defaults, the proof before an automatic lift, the notices once across the cluster, the timed cancel
   "hold-policy": ranges.holdPolicyShard(),
   "cancel-x-runs": ranges.cancelRunsShard(),
@@ -217,24 +190,7 @@ export const SHARDS = {
   },
   // #1612: the provider, RAG and channel metrics — what a call, a retrieval, a rerank and a delivery tell the meters,
   // the `model` label's bound, the breaker's state set and the call's outcome read from its failure
-  metrics: {
-    configFile: "vitest.mutation-metrics.config.ts",
-    mutate: [
-      "src/metrics/model-metrics.ts",
-      "src/metrics/model-gauges.ts",
-      "src/metrics/rag-metrics.ts",
-      "src/metrics/channel-meters.ts",
-      "src/metrics/channel-metrics.ts",
-      "src/metrics/guarded-metric.ts",
-      "src/models/calls/call-outcome.ts",
-      "src/models/calls/metered-call.ts",
-      "src/models/calls/metered-chat.ts",
-      "src/models/late-model.ts",
-      "src/models/calls/operation-scope.ts",
-      "src/metrics/delivery-timing.ts",
-      "src/rag/metered-retrieval.ts",
-    ],
-  },
+  metrics: observability.metricsShard(),
   // #1703: decision feature sets — what a feature's version is made of, the set's, a pick, the xor of questions and features,
   // the answers kept with their versions, a workflow's sets checked: a mutant no test kills is a changed feature that keeps
   // its version (a stale build or recording taken as current) or a version that moves with a group; the cassette's check

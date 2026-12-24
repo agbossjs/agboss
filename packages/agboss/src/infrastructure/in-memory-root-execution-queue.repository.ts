@@ -12,9 +12,9 @@ import {
   byBytes,
   codecBlockedIn,
   enqueuedIn,
-  releasedPinnedIn,
   openOfThreadIn,
   releasedKeyIn,
+  releasedPinsIn,
   withdrawnRootIn,
 } from "./in-memory-root-queue-ops.js";
 import {
@@ -36,6 +36,7 @@ import {
   type QueuedRootExecution,
   type QueuedRootsOfThread,
 } from "./root-execution-queue.repository.js";
+import { markedRootsErased } from "./in-memory-erase-marked.js";
 import { ROOT_EXECUTION_QUEUE_DATA_MAP } from "./service-data-maps.js";
 import { activeTenantsIn, anyUnderCap } from "./in-memory-tenant-queue.js";
 import { isMarkedWaitingIn } from "./in-memory-waiting-rows.js";
@@ -153,7 +154,7 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
   }
 
   releasePinnedBuildForExperiment(experimentId: string): Promise<number> {
-    return stepOf(() => releasedPinnedIn(this.database, experimentId));
+    return stepOf(() => releasedPinsIn(this.database, experimentId));
   }
 
   findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage> {
@@ -173,7 +174,7 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
   }
 
   deleteExpiredBefore(cutoff: Date): Promise<number> {
-    return stepOf(() => expiredDeletedIn(this.database, cutoff));
+    return stepOf(() => markedRootsErased(this.database) + expiredDeletedIn(this.database, cutoff));
   }
 
   countByStatus(): Promise<RootExecutionQueueCounts> {

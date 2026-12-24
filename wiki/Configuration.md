@@ -199,6 +199,9 @@ action steps of one application instance work at once, over every tree and tenan
 in its queue, a full instance is `Degraded` in readiness and leaves orphaned executions to the others. It does not limit the memory of
 `IsolatedWorker` processes: one that only waits for its children holds no slot but stays alive
 ([Several instances → An instance's cap on steps](Several-instances#an-instances-cap-on-steps-332)).
+`@Application({ executionLimits: { maxAnswerTakes } })` (#1614, default 10; a whole number from 1, `[limits.max-answer-takes-invalid]`) is
+how many answered executions one instance tries to take at once, not how many it runs
+([Several instances → An answer wakes a worker](Several-instances#an-answer-wakes-a-worker-1614)).
 `@Application({ queueFairness })` (#1616, unset → the order of 0.1.3): how the workers of the cluster share what waits in the
 durable queues — roots queued by `app.enqueue` and `@Schedule`, and `AnyWorker` children — between tenants. `balancing` is a
 `QueueBalancingStrategy` (default `TenantRoundRobin` when `tenantContext` is declared, else `Fifo`);
@@ -372,10 +375,10 @@ export class ClaimsApplication {}
 The sweep drains the rows past their retention in batches (250 ended trees, 100 idle threads of a workflow, 500 payloads), asking
 again while a batch comes back full and yielding the event loop between asks, until it is caught up or `sweepBudgetPerTick` is
 spent; five looks in a row that spend all of it log `retention.sweep-budget-saturated`. Once a tree has ended and is older than the longest of its run TTLs and the execution record, audit log and ledger-entry
-retentions (never less than two leases), its lease row and its build identity are removed — never while the tree is held or
-live, never an erased tree. Its fence row (the owner and thread keys, the `erased_at` tombstone) is how `eraseData` by owner or
+retentions (never less than two leases), its lease row is removed — never while the tree is held or
+live, never an erased tree, never one that is not provably this application's own ([Several instances](Several-instances#two-applications-on-one-lease-store)). Its fence row (the owner and thread keys, the `erased_at` tombstone) is how `eraseData` by owner or
 thread finds a tree's data, so it stays while any store holds data of the tree or, for the last row of a thread, of the thread;
-after that it goes too, erased and held trees' rows aside (#1689, [Your own store](Your-own-store#ended-trees-fence-rows-holdsdataof-1689)).
+after that it goes too, and the tree's build identity after it, erased and held trees' rows aside (#1689, [Your own store](Your-own-store#ended-trees-fence-rows-holdsdataof-1689)).
 Its execution ids stay for good. With leases in a cluster (Redis) neither row is ever removed.
 
 Each is a positive, finite duration (`idleThreadTtl` and `fullPayloadGraceWindow` may also be `Ttl.Forever`, their default: a workflow's own
