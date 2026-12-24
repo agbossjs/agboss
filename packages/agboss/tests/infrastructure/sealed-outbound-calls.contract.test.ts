@@ -42,12 +42,17 @@ describe.each([
   });
 });
 
-it("#1763: every method of a store is the sealing store's too: a new one is answered there, sealed or passed on", () => {
+it("#1763: every method of a store is the sealing store's too: a new one is answered there, sealed or passed on, or named here", () => {
   const methodsOf = (store: { readonly prototype: object }): string[] =>
     Object.getOwnPropertyNames(store.prototype).sort();
 
   // the in-memory store has the contract's methods and no other, optional ones included
   const methods = methodsOf(InMemoryOutboundCallRepository);
   expect(methods).toContain("saveIfAbsent");
-  expect(methodsOf(SealingOutboundCallsRepository)).toEqual(expect.arrayContaining(methods));
+  // #1843: all but the two of an actor's anonymisation, which is asked of the store behind it (`targetOf`), as an erasure is
+  const own = methodsOf(SealingOutboundCallsRepository);
+  expect(methods.filter((name) => !own.includes(name))).toEqual([
+    "anonymiseActor",
+    "bindActorKeyring",
+  ]);
 });
