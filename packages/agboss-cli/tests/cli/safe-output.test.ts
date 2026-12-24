@@ -30,11 +30,10 @@ const CONTROL = /[^\P{Cc}\n\t]/u;
 
 const call = (argv: readonly string[]) => agboss([...argv, ...BASE], CWD, ENV);
 
-interface Refused {
-  readonly error: { readonly code: string; readonly nextCommand: string };
-}
-const nextOf = async (argv: readonly string[]): Promise<readonly string[]> =>
-  wordsOf((envelope(await call([...argv, "--json"])) as unknown as Refused).error.nextCommand);
+const nextOf = async (argv: readonly string[]): Promise<readonly string[]> => {
+  const refused = envelope(await call([...argv, "--json"])) as { error: { nextCommand: string } };
+  return wordsOf(refused.error.nextCommand);
+};
 
 beforeAll(async () => {
   const app = await createAppWith(SqliteCheckoutApplication, { processEnv: ENV });
