@@ -15,8 +15,9 @@ import { bytesWithin } from "./bounded-body.js";
  * its idempotency key — with the value the store gives now.
  *
  * The call may move money, so nothing else is sent twice: no other status, no timeout, no dropped connection, no answer that
- * began, no `401` a server gave as its answer to the message, and nothing once the caller has left. A server that did the work and
- * then answers `401` gets the same idempotency key again: it deduplicates it, or did not promise to.
+ * began, no `401` a server gave as its answer to the message, and nothing once the caller has left — looked at last when the second
+ * request is ready to go, for its headers may take a token exchange to make. A server that did the work and then answers `401` gets
+ * the same idempotency key again: it deduplicates it, or did not promise to.
  */
 
 const HTTP_UNAUTHORIZED = 401;
@@ -26,6 +27,20 @@ const MOST_REFUSAL_BYTES = 16_384;
 /** Whether a body can be sent again as it was: a stream is read once. */
 const isRepeatable = (body: unknown): boolean =>
   body === undefined || body === null || typeof body === "string" || body instanceof Uint8Array;
+
+/** What `promise` gives, its failure too; nothing once `signal` has aborted. */
+async function untilLeft<T>(
+  promise: Promise<T>,
+  signal: AbortSignal | undefined,
+): Promise<T | undefined> {
+  try {
+    const value = await (signal === undefined ? promise : untilAborted(promise, signal));
+    return signal?.aborted === true ? undefined : value;
+  } catch (error) {
+    if (signal?.aborted === true) return undefined;
+    throw error;
+  }
+}
 
 /** `promise`, or `otherwise` once `signal` aborts or it fails. */
 async function unlessLeft<T>(
@@ -40,16 +55,30 @@ async function unlessLeft<T>(
   }
 }
 
-/**
- * Whether a body is what a server's authentication answers: not a JSON-RPC answer to the message (it names the message's `id`, so
- * the server read it past its authentication), and not the mesh's refusal of an envelope or a signature (`mesh.*`).
- */
-function isOfAuthentication(text: string): boolean {
-  if (text.trim() === "") return true;
-  const body: unknown = JSON.parse(text);
+/** Whether a JSON body is an authentication's: none that answers a JSON-RPC message by its `id`, alone or in a batch, none of the mesh's (`mesh.*`). */
+function isJsonOfAuthentication(body: unknown): boolean {
+  if (Array.isArray(body)) return body.every(isJsonOfAuthentication);
   if (!isRecord(body)) return true;
   if ("jsonrpc" in body) return body.id === undefined || body.id === null;
   return !(typeof body.code === "string" && body.code.startsWith("mesh."));
+}
+
+const JSON_TYPE = /\bjson\b/i;
+const EVENTS_TYPE = /^text\/event-stream\b/i;
+/** How a text of events begins, whatever type it is sent with: a field of an event, or a comment. */
+const EVENTS_TEXT = /^\s*(?:data|event|id|retry)?:/;
+/** How a JSON object or list begins, whatever type it is sent with. */
+const JSON_TEXT = /^\s*[[{]/;
+
+/**
+ * Whether a body is what a server's authentication answers: not an answer to the message (the server read it past its
+ * authentication), and not the mesh's refusal of an envelope or a signature. What cannot be told — JSON that does not parse, events,
+ * which only an answer to a message is sent as — is not.
+ */
+function isOfAuthentication(text: string, type: string): boolean {
+  if (text.trim() === "") return true;
+  if (JSON_TYPE.test(type) || JSON_TEXT.test(text)) return isJsonOfAuthentication(JSON.parse(text));
+  return !EVENTS_TEXT.test(text);
 }
 
 /** Whether a `401` came from the server's authentication, before it read the message: the one refusal that proves nothing ran. */
@@ -57,9 +86,11 @@ async function isAuthenticationRefusal(
   response: Response,
   signal: AbortSignal | undefined,
 ): Promise<boolean> {
-  if (!/\bjson\b/i.test(response.headers.get("content-type") ?? "")) return true;
+  const type = response.headers.get("content-type") ?? "";
+  // not read: a stream of events may never end
+  if (EVENTS_TYPE.test(type)) return false;
   const read = bytesWithin(response.clone(), MOST_REFUSAL_BYTES).then(
-    (bytes) => bytes !== undefined && isOfAuthentication(new TextDecoder().decode(bytes)),
+    (bytes) => bytes !== undefined && isOfAuthentication(new TextDecoder().decode(bytes), type),
   );
   return await unlessLeft(read, signal, false);
 }
@@ -92,22 +123,32 @@ function carriedBy(request: AnsweredRequest): AnsweredRequest {
 const isBesideAnother = ({ init, sent }: AnsweredRequest): boolean =>
   sent.every((one) => one.isHeader) && new Headers(init?.headers).has("authorization");
 
+/** What a server knows a repeated request by, when a header says it. */
+const IDEMPOTENCY_HEADER = /^(?:x-)?idempotency-key$/i;
+
+/** The idempotency keys the refused request carried: the second one carries them too, for what makes its headers may make another. */
+export const keptKeysOf = (refused: AnsweredRequest | undefined): Record<string, string> =>
+  Object.fromEntries(
+    [...new Headers(refused?.init?.headers)].filter(([name]) => IDEMPOTENCY_HEADER.test(name)),
+  );
+
+/** Makes a request ready — its headers, which may take a while — and gives what sends it at once; `refused` is the one it repeats. */
+export type ReadyRequest = (refused?: AnsweredRequest) => Promise<() => Promise<AnsweredRequest>>;
+
 /**
- * The answer to `attempt`, made once more when the authentication refused it and the store has another value. `signal` is the
- * call's: once it aborts nothing more is sent. An error answer comes back without the secrets either request carried.
+ * The answer to the request `ready` makes, made once more when the authentication refused it and the store has another value.
+ * `signal` is the call's: once it aborts nothing more is sent, however far the second request is. An error answer comes back without
+ * the secrets either request carried.
  */
-export async function renewedOnce(
-  attempt: () => Promise<AnsweredRequest>,
-  signal?: AbortSignal,
-): Promise<Response> {
-  const first = carriedBy(await attempt());
+export async function renewedOnce(ready: ReadyRequest, signal?: AbortSignal): Promise<Response> {
+  const first = carriedBy(await (await ready())());
   if (first.response.status !== HTTP_UNAUTHORIZED || first.sent.length === 0) return judged(first);
   const isAuthentication = await isAuthenticationRefusal(first.response, signal);
   const refusal = judged(first, { isSure: isAuthentication && !isBesideAnother(first) });
   if (!isAuthentication || !isRepeatable(first.init?.body)) return refusal;
   if (!(await secretsRenewed(first.sent, signal))) return refusal;
-  // the refusal is not read: its connection is given back
-  void refusal.body?.cancel().catch(() => undefined);
+  const send = await untilLeft(ready(first), signal);
+  if (send === undefined) return refusal;
   const others = first.sent.map((one) => one.value);
-  return judged(carriedBy(await attempt()), { others });
+  return judged(carriedBy(await send()), { others });
 }

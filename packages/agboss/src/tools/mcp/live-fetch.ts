@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { secretsIn } from "../../cloud/live-headers.js";
-import { renewedOnce } from "../../cloud/renewed-request.js";
+import { keptKeysOf, renewedOnce } from "../../cloud/renewed-request.js";
 import { McpError } from "../../core/error-families/remote-errors.js";
 import { SecretUnavailableError } from "../../environments/secret-runtime.js";
 import { answered } from "../../models/secret-refusals.js";
@@ -48,15 +48,16 @@ export const mcpFetchOf =
   ): typeof fetch =>
   (input, init) => {
     const signals = [calls.getStore(), init?.signal].filter((one) => one instanceof AbortSignal);
-    return renewedOnce(async () => {
+    return renewedOnce(async (refused) => {
       const fresh = await dynamic();
       const declared = declaredNow(server);
       const headers = mergedHeaders(
         declared,
         fresh,
         Object.fromEntries(new Headers(init?.headers)),
+        keptKeysOf(refused),
       );
       const send = () => signedFetch(fetch, input, init, headers, meshHeader);
-      return answered(send, { ...init, headers }, secretsIn(declared));
+      return () => answered(send, { ...init, headers }, secretsIn(declared));
     }, AbortSignal.any(signals));
   };

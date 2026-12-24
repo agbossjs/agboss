@@ -22,6 +22,7 @@ interface Sent {
   readonly url: string;
   readonly authorization: string | null;
   readonly body: unknown;
+  readonly idempotencyKey?: string;
 }
 
 const BODY = JSON.stringify({ jsonrpc: "2.0", id: 7, method: "SendMessage", params: {} });
@@ -47,10 +48,13 @@ async function wired(
     resolved: resolvedAgentOf("peer", declared, live.env),
     options: {
       fetcher: async (input, init) => {
+        const headers = new Headers(init?.headers);
+        const idempotencyKey = headers.get("idempotency-key");
         const sent = {
           url: urlOf(input),
-          authorization: new Headers(init?.headers).get("authorization"),
+          authorization: headers.get("authorization"),
           body: init?.body,
+          ...(idempotencyKey === null ? {} : { idempotencyKey }),
         };
         return answer(sent, seen.push(sent) - 1);
       },
@@ -310,6 +314,42 @@ describe("#1619: an A2A agent's headers are live", () => {
     open();
     await manager.close();
     expect(seen).toHaveLength(1);
+  });
+
+  it("a caller that left while getHeaders() makes the second request's headers sends nothing more", async () => {
+    const abort = new AbortController();
+    let asked = 0;
+    const { store, seen, wire, manager } = await wired(denied, () => {
+      asked += 1;
+      return asked === 1 ? Promise.resolve({}) : new Promise(() => undefined);
+    });
+    store.value = "k2";
+
+    const call = failureOf(wire(AGENT_URL, { ...POST, signal: abort.signal }));
+    while (asked < 2) await new Promise((resolve) => setImmediate(resolve));
+    abort.abort(new Error("left"));
+
+    // it ends at once, getHeaders() still silent
+    expect(await call).toBeInstanceOf(HttpStatusError);
+    expect(seen).toHaveLength(1);
+    await manager.close();
+  });
+
+  it("the second request keeps the idempotency key getHeaders() made for the first", async () => {
+    let made = 0;
+    const { store, seen, wire, manager } = await wired(
+      (sent) => (sent.authorization === "Bearer k2" ? ok() : denied()),
+      () => {
+        made += 1;
+        return Promise.resolve({ "Idempotency-Key": `key-${String(made)}` });
+      },
+    );
+    store.value = "k2";
+
+    await wire(AGENT_URL, POST);
+
+    expect(seen.map((one) => one.idempotencyKey)).toEqual(["key-1", "key-1"]);
+    await manager.close();
   });
 
   it("a body that can be read once is sent once", async () => {

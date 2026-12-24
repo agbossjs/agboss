@@ -79,6 +79,52 @@ describe("#1619: an MCP request", () => {
     await closed.manager.close();
   });
 
+  it("is not sent again when the call ends while getHeaders() makes the second request's headers", async () => {
+    let open = (): void => undefined;
+    const slow = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    let asked = 0;
+    const { manager, seen, send } = await server(async () => {
+      asked += 1;
+      if (asked === 2) await slow;
+      return {};
+    });
+    let late: Promise<Response> | undefined;
+    await inCall(never, async () => {
+      late = send(URL0, POST);
+      await vi.waitFor(() => {
+        expect(asked).toBe(2);
+      });
+    });
+
+    open();
+
+    expect((await late)?.status).toBe(401);
+    expect(seen).toHaveLength(1);
+    await manager.close();
+  });
+
+  it("keeps the idempotency key getHeaders() made for the first request, whatever its case", async () => {
+    let made = 0;
+    const { manager, seen, send } = await server(() => {
+      made += 1;
+      const key = `key-${String(made)}`;
+      return Promise.resolve({
+        "Idempotency-Key": key,
+        "x-idempotency-key": key,
+        "x-idempotency-key-id": key,
+      });
+    });
+
+    await send(URL0, POST);
+
+    expect(seen.map((one) => one["idempotency-key"])).toEqual(["key-1", "key-1"]);
+    expect(seen.map((one) => one["x-idempotency-key"])).toEqual(["key-1", "key-1"]);
+    expect(seen.map((one) => one["x-idempotency-key-id"])).toEqual(["key-1", "key-2"]);
+    await manager.close();
+  });
+
   it("a call that fails ends it too, and its failure is the call's", async () => {
     const { manager, seen, send } = await server();
     let late: Promise<Response> | undefined;
