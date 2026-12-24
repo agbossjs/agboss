@@ -9,3 +9,9 @@ export const TreeGone = {
 } as const;
 /** One of `TreeGone`. */
 export type TreeGone = (typeof TreeGone)[keyof typeof TreeGone];
+
+/** An execution by the id it was claimed under in its tenant: a root's, a child's or a recursion level's. */
+export interface ClaimedExecution {
+  readonly tenantId: string;
+  readonly executionId: string;
+}

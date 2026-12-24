@@ -246,6 +246,8 @@ const OUTSIDE_THE_GATE: Readonly<Record<string, string>> = {
     "the actor index and rewrites of the file a store's own gated operation runs on (#1471): the statements of its writes, no operation of their own",
   "infrastructure/live-lease.ts":
     "a helper taking the database; its caller is a gated outbound-call store operation",
+  "infrastructure/turn-store-erase.ts":
+    "one SELECT over the in-memory records' own turn store (`:memory:`), inside its onDatabase (#1689): no file, no other connection",
   "rag/sqlite-fts-fingerprint.ts":
     "one read-only SELECT over the RAG index's own file (see sqlite-fts-schema), never a write",
   "rag/sqlite-fts-open.ts":

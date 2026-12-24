@@ -74,6 +74,21 @@ async function replayedAnswer(
   return answerOf(row, true, status);
 }
 
+/**
+ * The id claimed for a root that a replayed, refused or erased business key kept out (#1689): nothing runs under it, so its fence row
+ * goes with the next sweep past the horizon instead of staying for good, one per redelivered webhook. After the blobs: one
+ * whose removal failed keeps the row until the orphan sweep took it. Best effort — a row that stays is harmless.
+ */
+async function closedUnused(
+  parts: EnqueueParts,
+  call: EnqueueOptions,
+  outcome: EnqueueRootOutcome,
+  { tenantId, executionId }: OpenedRoot,
+): Promise<void> {
+  if (outcome.kind === "replayed" && outcome.row.executionId === executionId) return;
+  await parts.closeUnused(call, { tenantId, executionId }).catch(() => undefined);
+}
+
 /** What a queue that did not take the root answers: the first root of a replayed key, or the refusal. */
 async function refusedAnswer(
   parts: EnqueueParts,
@@ -133,6 +148,7 @@ export const enqueueOf =
     const row = ownRowOf(outcome, root);
     if (row === undefined) {
       await droppedBlobs(parts, root);
+      await closedUnused(parts, call, outcome, root);
       return refusedAnswer(parts, outcome, root, call);
     }
     if (isKeyed(root)) await threadAfterRow(parts, root);

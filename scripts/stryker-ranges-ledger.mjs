@@ -111,6 +111,7 @@ export function ledgerRetentionShard() {
       "src/infrastructure/sqlite/sqlite-fence-gc.ts",
       "src/infrastructure/sqlite/sqlite-fence-gc-rows.ts",
       "src/infrastructure/tree-gone.ts",
+      "src/infrastructure/sqlite/sqlite-unused-id.ts",
       "src/infrastructure/in-memory-answer-guard.ts",
       "src/app/file-save-guard.ts",
       "src/infrastructure/local-disk-erase.ts",

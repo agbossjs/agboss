@@ -38,16 +38,16 @@ export interface FenceGcCursor {
   position?: Position | undefined;
 }
 
-/** What the stores answer about the marked page; a store that fails has every mark of the page lifted, and fails the ask. */
+/** What the stores answer about the marked page; when a store fails, `lifted` takes every mark of the page away, and the ask fails. */
 async function answersOf(
-  connection: SqliteConnection,
   page: readonly MarkedRow[],
-  look: { readonly cutoff: number; readonly holdsData: HoldsDataOfEach },
+  holdsData: HoldsDataOfEach,
+  lifted: () => Promise<unknown>,
 ): Promise<readonly boolean[]> {
   try {
-    return await look.holdsData(page.map(({ tree }) => tree));
+    return await holdsData(page.map(({ tree }) => tree));
   } catch (error) {
-    await connection.serve(() => settledPage(connection, page, { ...look, answers: [] }));
+    await lifted();
     throw error;
   }
 }
@@ -77,8 +77,10 @@ export async function deleteCollectableFences(
     const last = page.at(-1);
     cursor.position = last === undefined ? undefined : positionOf(last.row);
     if (last === undefined) return gone;
-    const answers = await answersOf(connection, page, { cutoff, holdsData });
-    const went = await connection.serve(() => settledPage(connection, page, { cutoff, answers }));
+    const settled = (answers: readonly boolean[]) =>
+      connection.serve(() => settledPage(connection, page, { cutoff, answers }));
+    const answers = await answersOf(page, holdsData, () => settled([]));
+    const went = await settled(answers);
     gone.push(...went);
     if (answers.length < page.length) {
       const decided = page[answers.length - 1];
