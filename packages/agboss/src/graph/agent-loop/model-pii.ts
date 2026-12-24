@@ -118,11 +118,7 @@ export async function outgoingMove(
   if (revealed.unknownTokens.length === 0) return { kind: "move", move: revealed.move, usage };
   const problem = unknownTokenMessage(revealed.unknownTokens);
   const messages = unknownTokenMessages(revealed.move, revealed.unknownTokens);
-  return {
-    kind: "invalid",
-    update: {
-      ...(await invalidAnswer(state, deps, problem, messages)),
-      usage: [...spent, ...usage],
-    },
-  };
+  const paid = [...spent, ...usage];
+  const update = await invalidAnswer(state, deps, problem, messages, paid);
+  return { kind: "invalid", update: { ...update, usage: paid } };
 }

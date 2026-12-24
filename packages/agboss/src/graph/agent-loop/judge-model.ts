@@ -71,9 +71,8 @@ function invokeOf(
     const { model, settings } = binding.chat;
     await beforeCall(); // a budget of the execution that is spent stops the judge before this call
     const reading = mask === undefined ? undefined : await judgeReadingOf(mask);
-    // what it read before a text that cannot be searched is spent all the same
-    const keep = () => spent.push(...(reading?.usage ?? []));
-    const sent = reading === undefined ? input : await reading.input(input).finally(keep);
+    const sent =
+      reading === undefined ? input : await reading.into(spent, () => reading.input(input));
     const asked = typeof sent === "string" ? sent : [...sent];
     const spec = {
       caller: judgeCaller(judge),
@@ -113,9 +112,10 @@ function decideOf(
       questions: resolved.questions,
     };
     const allowed = mediaPayloadsOf(pieces);
-    const keep = () => spent.push(...(reading?.usage ?? []));
     const read =
-      reading === undefined ? asked : await reading.request(asked, allowed).finally(keep);
+      reading === undefined
+        ? asked
+        : await reading.into(spent, () => reading.request(asked, allowed));
     const sent = featuresKept(read, resolved);
     // each unmasked media part that goes to a model is on the record, at the send: type, provider, model, caller
     const mediaTypes =

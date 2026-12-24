@@ -17,6 +17,8 @@ by the usage reported, else by an estimate:
 - the PII detections and guardrails that were paid before the next one fails, runs past its timeout or cannot give its
   refusal's text: of an agent's or a router's input, an answer, a tool call's arguments, the headings and names of
   guarded files, a judge's or an arbiter's reading;
+- what a judge or an arbiter had paid when its code runs past its timeout or a block rule refuses its reading, and the
+  call that gave an agent's last invalid answer;
 - a free-text reply's reading that fails, and a provider billed before a fallback read it: also in the tree's budgets.
 
 An estimate is recorded as one: `CostSource.Estimated` (`"estimated"`), at the model's price. Before, it looked like

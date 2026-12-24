@@ -3,7 +3,8 @@
  * step once when what follows it fails — the next text's detection, a guardrail's own code, the refusal's text.
  */
 import { describe, expect, it, vi } from "vitest";
-import { LimitError } from "../../src/core/error-families/limit-errors.js";
+import { LiveJudgeModel } from "../../src/components/judge-call.js";
+import { LimitError, PiiError } from "../../src/core/error-families/limit-errors.js";
 import { isPaidError } from "../../src/core/error-families/paid.js";
 import { StepError } from "../../src/core/error-families/step-errors.js";
 import { BudgetPeriod, BudgetScope, BudgetUnit } from "../../src/budgets/budget.js";
@@ -12,6 +13,7 @@ import { CostSource, ZERO_USAGE, type UsageRecord } from "../../src/finops/usage
 import { runInFrame } from "../../src/flow/context/frame.js";
 import { createArbiterModels } from "../../src/flow/runtime/launch/arbiter-call.js";
 import { routerRunner } from "../../src/flow/runtime/runners/router.js";
+import { makeJudgeNode } from "../../src/graph/agent-loop/judge-node.js";
 import { meteredModel } from "../../src/graph/agent-loop/judge-model.js";
 import { maskedRequest, outgoingMove } from "../../src/graph/agent-loop/model-pii.js";
 import { makePrepareNode } from "../../src/graph/agent-loop/prepare-node.js";
@@ -80,7 +82,15 @@ async function failed(work: () => Promise<unknown>) {
 }
 
 /** Policies whose detector is paid for each text (`pii:<text>`); it fails on `failsOn`, or finds a blocked value. */
-function paidPolicies({ failsOn, isBlocking = false }: { failsOn?: string; isBlocking?: boolean }) {
+function paidPolicies({
+  failsOn,
+  isBlocking = false,
+  refusal,
+}: {
+  failsOn?: string;
+  isBlocking?: boolean;
+  refusal?: string;
+}) {
   const action = { kind: PiiActionKind.Block };
   const finding = {
     policy: "p",
@@ -104,7 +114,7 @@ function paidPolicies({ failsOn, isBlocking = false }: { failsOn?: string; isBlo
             usage: [record(`pii:${text}`)],
           }),
     findNow: () => [],
-    refusalOf: () => Promise.reject(down),
+    refusalOf: () => (refusal === undefined ? Promise.reject(down) : Promise.resolve(refusal)),
   };
   return new PiiPolicySet([policy] as never, "field-key");
 }
@@ -171,6 +181,7 @@ const loopOf = (set: PiiPolicySet, changes: object = {}) => {
     budgets: {
       exhausted: new AbortController().signal,
       tally: (records: readonly UsageRecord[]) => records,
+      check: () => undefined,
       remaining: () => 5,
     },
     pii: set,
@@ -241,6 +252,25 @@ describe("an agent's loop: the paid detections of the step that failed, never th
 
     expect(error).toBe(down);
     expect(told).toEqual(["pii:a"]);
+  });
+
+  it("the last invalid answer, with the call that gave it and its check", async () => {
+    const { deps, state } = loopOf(paidPolicies({}));
+    const move = new AIMessage({ content: "mail <email:abcdef>" });
+
+    const { told, error } = await failed(() =>
+      outgoingMove(move, request, { ...state, invalidAnswers: 2 } as never, deps, [
+        record("the call"),
+      ]),
+    );
+
+    expect(error).toBeInstanceOf(StepError.AgentAnswerInvalid);
+    expect(isPaidError(error) ? error.usage.map((each) => each.caller) : []).toEqual([
+      "in the loop",
+      "the call",
+      "pii:mail <email:abcdef>",
+    ]);
+    expect(told).toEqual([]);
   });
 
   const moveOf = (...values: string[]) =>
@@ -335,6 +365,97 @@ describe("a judge's and an arbiter's reading, when a later text of it cannot be 
     await expect(arbiterOf("jev", spent).decide(asked)).rejects.toBe(down);
 
     expect(callers(spent)).toEqual(["pii:state", "pii:a"]);
+  });
+});
+
+describe("a judge that fails its agent's step", () => {
+  /** All the step gets: what it was told and what the error carries. */
+  const stepGets = ({ told, error }: Awaited<ReturnType<typeof failed>>) => [
+    ...told,
+    ...(isPaidError(error) ? error.usage.map((each) => each.caller) : []),
+  ];
+
+  const nodeOf = (set: PiiPolicySet, judge: object) => {
+    const { deps, state } = loopOf(set, {
+      agent: { name: "alpha", judges: [judge], answerTools: { tools: [] } },
+    });
+    const judged = { reply: "a", answer: null, retries: 0, seen: [], trajectory: [] };
+    return (config?: object) =>
+      makeJudgeNode(deps)({ ...state, ...judged, inputMessage: "task" } as never, config);
+  };
+  const answering = {
+    kind: ModelKind.Chat,
+    model: "m",
+    chat: {
+      settings: { model: "m" },
+      model: {
+        invoke: () =>
+          Promise.resolve(
+            new AIMessage({ content: "ok", response_metadata: { usage: { cost: 0.5 } } }),
+          ),
+      },
+    },
+  };
+  const model = new LiveJudgeModel("q");
+
+  it("its code past its timeout: the calls it paid for are told once, not the loop's earlier spend", async () => {
+    const clock = new VirtualClock();
+    const handler = {
+      judge: async () => {
+        await model.invoke("a");
+        return new Promise(() => undefined);
+      },
+    };
+    const judge = { name: "q", binding: answering, codeTimeout: seconds(5), handler };
+
+    const pending = failed(() => nodeOf(paidPolicies({}), judge)({ configurable: { clock } }));
+    await clock.advance(seconds(6));
+    const result = await pending;
+
+    expect(result.error).toBeInstanceOf(StepError.CodeTimeout);
+    expect(stepGets(result)).toEqual(["pii:a", "judge:q"]);
+  });
+
+  it("a block rule refuses its reading: the detection is kept once, after the loop's spend", async () => {
+    const handler = { judge: () => model.invoke("a") };
+    const set = paidPolicies({ isBlocking: true, refusal: "no cards" });
+
+    const result = await failed(() => nodeOf(set, { name: "q", binding: answering, handler })());
+
+    expect(result.error).toBeInstanceOf(StepError.Agent);
+    expect(stepGets(result)).toEqual(["in the loop", "pii:a"]);
+  });
+});
+
+describe("a refusal that becomes the cause of another error", () => {
+  const refusing = modelReadingMaskOf(paidPolicies({ isBlocking: true, refusal: "no cards" }));
+  const deps = { gateway: {}, chatDefaults: { temperature: 0, maxTokens: 1000 } } as never;
+
+  it("a declarative arbiter's judging fails with what its reading cost", async () => {
+    const model = createArbiterModels("desk-arbiter", { kind: "llm", model: "m" }, deps, "judge");
+    const question = { target: "desk", answer: "ok", criterion: "c", instructions: "i" };
+
+    const verdict = await model.judge(question, refusing);
+
+    expect(verdict).toMatchObject({
+      kind: "failed",
+      cause: expect.any(PiiError.Refused) as unknown,
+    });
+    expect(verdict.usage).toHaveLength(1);
+  });
+
+  it("an arbiter's own call keeps what its reading cost", async () => {
+    const spent: UsageRecord[] = [];
+    const model = createArbiterModels("desk-arbiter", { kind: "llm", model: "m" }, deps, "judge");
+    const calls = model.metered({
+      spent,
+      reading: refusing,
+      beforeCall: () => Promise.resolve(),
+    });
+
+    await expect(calls.invoke("a")).rejects.toBeInstanceOf(PiiError.Refused);
+
+    expect(spent.map((each) => each.caller)).toEqual(["pii:a"]);
   });
 });
 
