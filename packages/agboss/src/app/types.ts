@@ -171,6 +171,7 @@ export interface OwnerPauseOptions {
   /** The thread's owner (omitted for a thread without one; another → `ExecutionError.ThreadOwnerMismatch`); a key's text (#589). */
   readonly ownerId?: string | undefined;
   readonly actor?: never;
+  readonly anyAssignee?: never;
 }
 
 /**
@@ -185,6 +186,12 @@ export interface DelegatePauseOptions {
    */
   readonly actor: PauseActor;
   readonly ownerId?: never;
+  /**
+   * The explicit override of the assignee rule (#1520): application code that answers as the system, or an operator, acts on a
+   * pause assigned to someone else. `actor` still names who acts and is kept with the pause; the target's own permission
+   * hooks are asked as ever. A channel never sets it: an answer that comes through one is its verified person's.
+   */
+  readonly anyAssignee?: boolean | undefined;
 }
 
 /** The answer of a `PauseRespondent.Owner` pause: checked against the thread's `ownerId`. */

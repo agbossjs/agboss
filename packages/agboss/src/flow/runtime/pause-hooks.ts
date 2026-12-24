@@ -1,7 +1,16 @@
 import { PauseError } from "../../core/error-families/pause-errors.js";
 import { isPauseTimeout } from "../../channels/channel-rules.js";
-import type { PauseTrailEntry, PauseToolCallSummary } from "../../channels/pause-contexts.js";
-import { KEY_TEXT_RULE_TEXT, keyTextRuleOf } from "../../core/key-text-rule.js";
+import {
+  assigneesProblemOf,
+  assignmentFrom,
+  assignmentOf,
+} from "../../channels/pause-assignment.js";
+import type {
+  PauseAssignee,
+  PauseAssignment,
+  PauseToolCallSummary,
+  PauseTrailEntry,
+} from "../../channels/pause-contexts.js";
 import { isWorkingDuration } from "../../units/index.js";
 import type { TimeSpan } from "../../units/working-time.js";
 import type { PauseTarget } from "./pause-channel.js";
@@ -12,9 +21,6 @@ import type { PauseTarget } from "./pause-channel.js";
  * stop the opening with an error that names the target and the problem, never the hook's text or the
  * pause's data; nothing is recorded, so the step's re-entry asks again.
  */
-
-/** The most assignees one pause is for. */
-export const MAX_ASSIGNEES = 100;
 
 /** Why a target's hook could not open a pause: names the target and the problem, never the pause's data. */
 export class PauseHookError extends Error {
@@ -32,26 +38,15 @@ export interface OpeningFacts {
   readonly trail: readonly PauseTrailEntry[];
 }
 
-/** The problem of a list of assignees: one to 100 key's texts, none twice; `undefined` when it is one. */
-export function assigneesProblemOf(given: unknown): string | undefined {
-  if (!Array.isArray(given) || given.length === 0 || given.length > MAX_ASSIGNEES)
-    return `assignees are a list of one to ${String(MAX_ASSIGNEES)} key's texts`;
-  const list = given as readonly unknown[];
-  for (const assignee of list) {
-    if (typeof assignee !== "string") return "an assignee is a key's text: a non-empty text";
-    const rule = keyTextRuleOf(assignee);
-    if (rule !== undefined)
-      return `an assignee is a key's text (${rule}): ${KEY_TEXT_RULE_TEXT[rule]}`;
-  }
-  return new Set(list).size === list.length ? undefined : "an assignee is named once";
-}
-
-/** `assign` of the target: who the new pause is for. `undefined` and `[]` mean nobody in particular. */
+/**
+ * `assign` of the target: whom the new pause is for. `undefined`: nobody in particular. An empty list is an error: a lookup
+ * that found nobody on call must not open the pause to everybody.
+ */
 export async function assignedBy(
   target: Pick<PauseTarget, "name" | "assign">,
   facts: OpeningFacts,
-): Promise<readonly string[] | undefined> {
-  if (target.assign === undefined) return undefined;
+): Promise<PauseAssignment> {
+  if (target.assign === undefined) return {};
   let given: unknown;
   try {
     given = await target.assign({
@@ -62,11 +57,11 @@ export async function assignedBy(
   } catch (cause) {
     throw new PauseHookError(target.name, "its assign failed", { cause });
   }
-  if (given === undefined || (Array.isArray(given) && given.length === 0)) return undefined;
+  if (given === undefined) return {};
   const problem = assigneesProblemOf(given);
   if (problem !== undefined)
-    throw new PauseHookError(target.name, `its assign gave a bad list: ${problem}`);
-  return given as readonly string[];
+    throw new PauseHookError(target.name, `its assign gave a bad list: ${problem.reason}`);
+  return assignmentFrom(given as readonly PauseAssignee[]);
 }
 
 /**
@@ -77,14 +72,14 @@ export async function assignedBy(
  */
 export async function resolvedTimeoutBy(
   target: Pick<PauseTarget, "name" | "resolveTimeout" | "calendar" | "remindBefore">,
-  facts: OpeningFacts & { readonly assignees?: readonly string[] | undefined },
+  facts: OpeningFacts & PauseAssignment,
 ): Promise<TimeSpan | undefined> {
   if (target.resolveTimeout === undefined) return undefined;
   let given: unknown;
   try {
     given = await target.resolveTimeout({
       input: facts.input,
-      ...(facts.assignees === undefined ? {} : { assignees: facts.assignees }),
+      ...assignmentOf(facts),
       ...(facts.toolCall === undefined ? {} : { toolCall: facts.toolCall }),
       trail: facts.trail,
     } as never);

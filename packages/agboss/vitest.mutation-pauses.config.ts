@@ -29,6 +29,8 @@ export default defineConfig({
       "tests/flow/pause-record-deadlines.test.ts",
       "tests/flow/pause-open-units.test.ts",
       "tests/app/answer-permit-units.test.ts",
+      // #1520: who may answer a pause that names assignees
+      "tests/channel-transport/assignee-answers.test.ts",
       // #1492: the answer is recorded by the permit-guarded resolve or, for a poll, under the claim's token
       "tests/app/answer-write-units.test.ts",
       // #1492: the first poll a pause marked sent after a lost step write is scheduled

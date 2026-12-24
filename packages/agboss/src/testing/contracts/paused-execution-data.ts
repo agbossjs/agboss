@@ -151,7 +151,10 @@ export const AFTER_DEADLINE = new Date(DEADLINE.getTime() + 1);
 export const expiringPauseOf = (
   pauseId: string,
   stepKey = "run-1:clerk-agent:1:call-1",
-  limits: Pick<PauseRecord, "maxExpiresAt" | "escalationLimits"> = { escalationLimits: {} },
+  limits: Pick<
+    PauseRecord,
+    "maxExpiresAt" | "escalationLimits" | "assignees" | "assigneeGroups" | "assigneeOrgId"
+  > = { escalationLimits: {} },
 ): PauseRecord => ({
   ...pauseOf(pauseId, stepKey),
   ...limits,

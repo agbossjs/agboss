@@ -3,7 +3,11 @@ import type { ErrorRecord } from "../../core/error-record.js";
 import type { CostReport } from "../../finops/usage.js";
 import type { OutdatedValueRecord, ScopeValueRecord } from "./records.js";
 import type { ChildExecutionRecord } from "./child-records.js";
-import type { PauseActor, PauseTrailEntry } from "../../channels/pause-contexts.js";
+import type {
+  PauseActor,
+  PauseTrailEntry,
+  PauseAssignment,
+} from "../../channels/pause-contexts.js";
 import type { PauseResolution } from "../../infrastructure/pause-record.js";
 import type { StepRecord } from "../context/execution-context.js";
 import type { ToolCallRecord } from "./tool-calls.js";
@@ -72,7 +76,7 @@ export interface ExecutionRecord<TPause = PauseAnswerRecord> {
  * ISO 8601 texts (`toISOString()`) in its JSON and reads the canonical text back with
  * `pauseAnswerRecordOfValue`.
  */
-export interface PauseAnswerRecord {
+export interface PauseAnswerRecord extends PauseAssignment {
   /** Its id — `undefined` for a `PauseRespondent.Delegate` pause: only its channel has it (S100 b). */
   readonly pauseId: string | undefined;
   /** The execution it waited in: the root's, or a child's (its `ChildExecutionRecord.pauses`, S124 c). */
@@ -104,8 +108,6 @@ export interface PauseAnswerRecord {
   readonly input: unknown;
   /** The tool call an approval waited on, PII-masked; absent for a question. */
   readonly toolCall?: unknown;
-  /** Who it was for when it closed, PII-masked; absent: nobody in particular. */
-  readonly assignees?: readonly string[];
   /** The id its channel's system gave it (a ticket key), PII-masked. */
   readonly externalRef?: string;
   /** Its chain of custody, newest last, PII-masked: who opened and reassigned it, when, why. */

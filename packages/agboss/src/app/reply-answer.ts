@@ -5,8 +5,12 @@ import {
 } from "../budgets/execution-budgets.js";
 import type { ExecutionObserverManager } from "../core/observer-manager.js";
 import type { ExecutionTracing } from "../tracing/index.js";
-import type { ReplyPii, ReplyReader } from "../channels/reply-reader.js";
+import type { ReplyCall, ReplyPii, ReplyReader } from "../channels/reply-reader.js";
 import { replyReaderOf } from "../channels/reply-reading.js";
+import { HOLD_MISSING_INPUT_TARGET } from "../channels/hold-targets.js";
+import type { MissingInputField } from "../channels/missing-input-format.js";
+import { readPlainReply } from "../channels/missing-input-reply.js";
+import { treeMissingInputFieldsOf } from "./child-deps.js";
 import type { UsageRecord } from "../finops/usage.js";
 import type { FrameSpec } from "../flow/context/frame.js";
 import type { PauseRecord } from "../infrastructure/pause-record.js";
@@ -52,6 +56,8 @@ export interface ReplyAnsweringParts {
   readonly workflow: string;
   readonly budgets?: ApplicationBudgets | undefined;
   readonly tracing?: ExecutionTracing | undefined;
+  /** The fields an ask for missing inputs waits for (#1571): its reply is read without a model first. */
+  readonly missingOf?: MissingFieldsOf;
   /** The tree's state by its root's id: its budgets, contexts and PII tokens. */
   readonly treeStateOf: (pause: {
     readonly tenantId: string;
@@ -59,7 +65,6 @@ export interface ReplyAnsweringParts {
   }) => Promise<TreeState>;
   /** The frame of the pause's execution and waiting step. */
   readonly frameOf: (pause: PauseRecord, state: TreeState) => Promise<FrameSpec>;
-  /** What the interpreter's model reads through: the policies and the execution's tokens. */
   /** The policies the paused execution's interpreter reads through: its workflow's chain (#1150). */
   readonly piiOf: (state: TreeState, pause: PauseRecord) => ReplyPii;
   /**
@@ -69,6 +74,14 @@ export interface ReplyAnsweringParts {
   readonly observerOf?: (pause: PauseRecord) => ExecutionObserverManager | undefined;
 }
 
+/** One reply to read: `ReplyAnswering`'s arguments and the fields its ask waits for. */
+interface ReplyAsked extends Pick<ReplyCall, "pause" | "reply" | "validate" | "missing"> {
+  readonly run: Parameters<ReplyAnswering>[2];
+}
+
+/** The fields the ask `pause` waits for, by their live shapes; `undefined` for any other pause. */
+type MissingFieldsOf = (pause: PauseRecord) => readonly MissingInputField[] | undefined;
+
 /** The tree's budgets as the reading counts them: none without the application's budgets. */
 const treeMeterOf = (
   parts: ReplyAnsweringParts,
@@ -76,6 +89,18 @@ const treeMeterOf = (
   spent: number,
 ): BudgetMeter | undefined =>
   parts.budgets === undefined ? undefined : meterOf(parts.budgets, state.budgets ?? [], spent);
+
+/** The fields an ask of the tree waits for: the ones its pause names, as this build has them. */
+function missingFieldsOf(deps: AppDeps): MissingFieldsOf {
+  const fieldsAt = treeMissingInputFieldsOf(deps);
+  return (pause) => {
+    if (pause.target !== HOLD_MISSING_INPUT_TARGET) return undefined;
+    const { fields } = pause.input;
+    return Array.isArray(fields)
+      ? fieldsAt(pause.workflow, pause.nodeId, fields as readonly string[])
+      : undefined;
+  };
+}
 
 /** The reading parts of a workflow's app: the tree's state read from its root's checkpoint. */
 export const replyAnsweringPartsOf = (deps: AppDeps): ReplyAnsweringParts => ({
@@ -91,6 +116,7 @@ export const replyAnsweringPartsOf = (deps: AppDeps): ReplyAnsweringParts => ({
     }
     return own?.observer;
   },
+  missingOf: missingFieldsOf(deps),
   treeStateOf: (pause) => treeStateOf(deps, pause),
   frameOf: async (pause, state) => pauseFrameOf(deps, pause, await pauseTreeOf(deps, pause, state)),
   piiOf: (state, pause) => {
@@ -105,28 +131,39 @@ export const replyAnsweringPartsOf = (deps: AppDeps): ReplyAnsweringParts => ({
   },
 });
 
-/** The replies of a workflow's app, read by `reader`. */
+/** What the reply's interpreter is called with, and the budgets its call counts against. */
+async function interpretationOf(
+  parts: ReplyAnsweringParts,
+  { pause, run, ...asked }: ReplyAsked,
+): Promise<{ readonly call: ReplyCall; readonly meter: BudgetMeter | undefined }> {
+  const spent = run?.cost.totalUsd ?? 0;
+  const state = await parts.treeStateOf(pause);
+  const meter = treeMeterOf(parts, state, spent);
+  const trace = {
+    bundle: parts.workflow,
+    threadId: pause.threadId,
+    runId: pause.rootExecutionId,
+    tenantId: pause.tenantId,
+  };
+  const beforeModelCall = async (): Promise<void> => {
+    if (meter === undefined) return;
+    await meter.refresh();
+    meter.check(spent, run?.path ?? []);
+  };
+  const callbacks = parts.tracing?.callbacks(trace) ?? [];
+  const frame = await parts.frameOf(pause, state);
+  const pii = parts.piiOf(state, pause);
+  const observer = parts.observerOf?.(pause);
+  return { call: { ...asked, pause, beforeModelCall, callbacks, frame, pii, observer }, meter };
+}
+
+/** The replies of a workflow's app, read by `reader`: an ask's plain answer first, which needs no interpreter. */
 export function replyAnsweringOf(parts: ReplyAnsweringParts, reader: ReplyReader): ReplyAnswering {
   return async (pause, reply, run, validate) => {
-    const spent = run?.cost.totalUsd ?? 0;
-    const state = await parts.treeStateOf(pause);
-    const meter = treeMeterOf(parts, state, spent);
-    const trace = {
-      bundle: parts.workflow,
-      threadId: pause.threadId,
-      runId: pause.rootExecutionId,
-      tenantId: pause.tenantId,
-    };
-    const beforeModelCall = async (): Promise<void> => {
-      if (meter === undefined) return;
-      await meter.refresh();
-      meter.check(spent, run?.path ?? []);
-    };
-    const callbacks = parts.tracing?.callbacks(trace) ?? [];
-    const frame = await parts.frameOf(pause, state);
-    const pii = parts.piiOf(state, pause);
-    const observer = parts.observerOf?.(pause);
-    const call = { pause, reply, validate, beforeModelCall, callbacks, frame, pii, observer };
+    const missing = parts.missingOf?.(pause);
+    const plain = missing === undefined ? undefined : readPlainReply(missing, reply, validate);
+    if (plain?.kind === "read") return { decision: plain.decision, usage: [] };
+    const { call, meter } = await interpretationOf(parts, { pause, reply, run, validate, missing });
     const reading = await reader(call);
     // marked with its ledger id (#727): a later pass that meets it in a child's own state never writes it again
     const usage = meter?.tally(reading.usage) ?? reading.usage;

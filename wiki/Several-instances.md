@@ -1074,8 +1074,9 @@ An instance that caps its steps (`@Application({ executionLimits: { maxConcurren
 many recoveries per look as it has free step slots, and none while it is full
 ([An instance's cap on steps](#an-instances-cap-on-steps-332)).
 
-Each recovery is logged (`execution.recovered`, a warning in the application's
-[log](Observability#the-frameworks-log) with its `executionId` and `tenantId`; a root left to a
+Each recovery of an execution somebody lost is logged (`execution.recovered`, a warning in the application's
+[log](Observability#the-frameworks-log) with its `executionId` and `tenantId`; a worker that takes a recorded answer
+from an execution at rest logs nothing, it is ordinary work; a root left to a
 compatible instance is `recovery.incompatible`, a failed one `recovery.failed`) and traced, and
 observers get `onExecutionResume` with `reason: ResumeReason.Recovered` (`decision` when it took a
 recorded one), then `onExecutionEnd` / `onExecutionPause` / `onExecutionError` as for any pass.
@@ -2007,7 +2008,13 @@ waiting for `AnyWorker` children never deadlocks behind roots.
   `StoreError.CallTimeout`: the root is marked cancelled, but one whose save landed late and that a worker started before the mark was
   written runs beside your retry. Use a key where a second run costs.
 - **`app.enqueueResume(request, options)`** records an answer to a pause (the permission check, the reply interpreter, the atomic
-  `Pending → Resolved`) and wakes the workers; a worker continues the tree. It is what a channel webhook calls on an `Ingress` instance.
+  `Pending → Resolved`); a worker continues the tree. It is what a channel webhook calls on an `Ingress` instance. The answer stands once the call resolves.
+  An instance that recorded the answer and also runs the background (`All`, `Worker`) continues that tree at once, in process, under its
+  lease and within its free step slots; one whose lease is held or that finds no slot is looked at again a second later, then left to the
+  sweep. An answer recorded on an `Ingress` or `Api` instance waits for a worker's sweep: no store wakes another
+  instance for an answer yet, so let an `All` instance take the clicks where that is too long. A sweep runs every 30 s and starts at most as
+  many executions as step slots are free, and nothing looks for the next answer when one of them ends. So under a step limit up to 30 s is the
+  wait of one batch, not of every answer: a burst of answers larger than the free slots takes several sweeps.
 - **Cancelling a queued root** (`app.cancel`, `app.stop`) withdraws its row and ends its record `cancelled` before any worker claims it; a root a
   worker claimed but did not start ends cancelled with no step. `app.eraseData` stops new `enqueue` calls of its scope at once and cancels
   the queued roots of it; the rows' payloads are tombstoned or deleted ([the data map](Your-own-store)).

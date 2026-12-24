@@ -107,7 +107,7 @@ export const SINCE_TEXT = `
   hold-policy.ttl-on-unreadable hold-policy.ttl-without-undo hold-policy.invalid-channel
   hold-policy.invalid-duration
 0.1.4:
-  ask.channel-ignored
+  ask.channel-ignored hold-policy.invalid-assignees
   limits.run-ttl-required limits.run-ttl-invalid limits.run-ttl-conflicts-with-memory
   limits.max-concurrent-per-tenant-invalid
   retention.unbounded-storage

@@ -1,3 +1,4 @@
+import { assignmentOf } from "../channels/pause-assignment.js";
 import { StoreError } from "../core/error-families/store-errors.js";
 import { z } from "zod";
 import { parsedStoredJson } from "../core/stored-json.js";
@@ -44,17 +45,21 @@ export const StoredTrailEntry = z
     target: z.string(),
     channel: z.string().optional(),
     assignees: z.array(z.string()).optional(),
+    assigneeGroups: z.array(z.string()).optional(),
+    assigneeOrgId: z.string().optional(),
     expiresAt: StoredInstant.optional(),
     externalRef: z.string().optional(),
     reason: z.string().optional(),
   })
   .transform((stored): PauseTrailEntry => {
-    const { actor, channel, assignees, expiresAt, externalRef, reason, ...rest } = stored;
+    const { actor, channel, expiresAt, externalRef, reason, action, at, target } = stored;
     return {
-      ...rest,
+      action,
+      at,
+      target,
       ...(actor === undefined ? {} : { actor: actorOf(actor) }),
       ...(channel === undefined ? {} : { channel }),
-      ...(assignees === undefined ? {} : { assignees }),
+      ...assignmentOf(stored),
       ...(expiresAt === undefined ? {} : { expiresAt }),
       ...(externalRef === undefined ? {} : { externalRef }),
       ...(reason === undefined ? {} : { reason }),
@@ -177,6 +182,8 @@ export const PauseAnswerRecordSchema = z
     input: z.unknown().optional(),
     toolCall: z.unknown().optional(),
     assignees: z.array(z.string()).optional(),
+    assigneeGroups: z.array(z.string()).optional(),
+    assigneeOrgId: z.string().optional(),
     externalRef: z.string().optional(),
     trail: z.array(StoredTrailEntry),
     isTaken: z.literal(false).optional(),
