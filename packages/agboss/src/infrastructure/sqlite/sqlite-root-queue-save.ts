@@ -1,5 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
-import { isLate, slotTakenBy, type EnqueueRootOutcome, type KeptRoot } from "../root-queue-results.js";
+import {
+  isLate,
+  slotTakenBy,
+  type EnqueueRootOutcome,
+  type KeptRoot,
+} from "../root-queue-results.js";
 import type { QueuedRootExecution } from "../root-execution-queue.repository.js";
 import { INSERT_SQL, rootOf, valuesOf } from "./sqlite-root-queue-rows.js";
 

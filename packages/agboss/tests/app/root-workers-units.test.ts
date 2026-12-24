@@ -4,6 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { QueuedRootEnd, RunQueuedRoot } from "../../src/app/run-queued-root.js";
+import { remoteChildSignals } from "../../src/flow/runtime/remote/remote-child-signals.js";
 import { startRootWorkers, type RootWorkers } from "../../src/app/remote/root-workers.js";
 import { requeuedStuckRoots } from "../../src/app/remote/root-stuck.js";
 import { stoppedTimersOf } from "../../src/application/stopped-timers.js";
@@ -869,5 +870,33 @@ describe("roots that wait for another build", () => {
 
     expect(made.queue.countByStatus).not.toHaveBeenCalled();
     expect(claimed(made)).toBeGreaterThan(0);
+  });
+});
+
+describe("#1865: a root queued in this process", () => {
+  it("wakes the claims at once with the clock standing still, on a store with no watch", async () => {
+    const made = started(rig());
+    await flush();
+    const before = claimed(made);
+    made.claims.push(rowOf("r-own"));
+
+    remoteChildSignals.rootQueued();
+
+    await vi.waitFor(() => {
+      expect(made.runner).toHaveBeenCalledWith(expect.objectContaining({ executionId: "r-own" }));
+    });
+    expect(before).toBeGreaterThan(0);
+  });
+
+  it("wakes nobody once the workers are stopped", async () => {
+    const made = rig();
+    await flush();
+    await made.workers.stop();
+    const before = claimed(made);
+
+    remoteChildSignals.rootQueued();
+    await flush();
+
+    expect(claimed(made)).toBe(before);
   });
 });

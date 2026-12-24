@@ -18,6 +18,7 @@ import {
   snapshotSweepContract,
 } from "../../src/testing/contracts/snapshot-sweep.contract.js";
 import { sqliteErasureTarget } from "../infrastructure/contracts/erasure-world.js";
+import { storeClockOf } from "../helpers/store-clock.js";
 
 /** The in-memory stores over one database; `records` may be given another one: a store that sees no queue. */
 const inMemory = (
@@ -37,7 +38,11 @@ const inMemory = (
             recordsOn(database),
           ),
           childQueue: new InMemoryChildExecutionQueueRepository(clock, application, database),
-          rootQueue: new InMemoryRootExecutionQueueRepository(clock, application, database),
+          rootQueue: new InMemoryRootExecutionQueueRepository(
+            storeClockOf(clock),
+            application,
+            database,
+          ),
         },
         database,
       ),

@@ -14,7 +14,7 @@ import {
 } from "../infrastructure/outbound-call.repository.js";
 import { refuseUnknownFields } from "../app/query-fields.js";
 import type { AnyTenantApp, ExecutionTreeQuery, PendingOutboundCallsQuery } from "../app/types.js";
-import { clusterDemandOf } from "./cluster-demand.js";
+import { clusterDemandOf, withSchedules } from "./cluster-demand.js";
 import type { InstanceSurface } from "./compose-app.js";
 import { watchExecutionOf } from "./instance-watch.js";
 import { executionReadsOf } from "./execution-listing.js";
@@ -140,7 +140,7 @@ export const instanceReadsOf = (
     },
     // #786: what needs a live worker, by source; the trees of another application on a shared store are its own workers'
     readClusterDemand: async (options) =>
-      clusterDemandOf(surface, {
+      clusterDemandOf(withSchedules(surface, surface.ownBuild?.application), {
         // the pool of this build, unless another build's is asked for
         primaryBuildId: surface.ownBuild?.sources.buildId,
         ...demandQueryOf(options),

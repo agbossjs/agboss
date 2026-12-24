@@ -1,4 +1,5 @@
 import { ExecutionError } from "../core/error-families/run-errors.js";
+import { remoteChildSignals } from "../flow/runtime/remote/remote-child-signals.js";
 import { FileRepository } from "../infrastructure/file.repository.js";
 import type { EnqueueRootOutcome } from "../infrastructure/root-queue-results.js";
 import { isStoreOutcomeUnknown } from "../infrastructure/store-call-timeout.js";
@@ -125,6 +126,8 @@ export async function recordedRoot(
   await buildStamp?.stamp(tenantId, executionId).catch((error: unknown) => {
     deferred(parts, root, "build stamp", error);
   });
+  // this process's own workers first, whatever the store offers (#1865); the store tells the others
+  remoteChildSignals.rootQueued();
   await Promise.resolve(parts.rootQueue.notifyWorkAvailable?.()).catch((error: unknown) => {
     deferred(parts, root, "wake-up", error);
   });

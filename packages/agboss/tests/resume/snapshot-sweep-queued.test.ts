@@ -14,6 +14,7 @@ import {
   connectionTo,
   temporarySqlitePath,
 } from "../infrastructure/contracts/store-kinds.js";
+import { storeClockOf } from "../helpers/store-clock.js";
 
 /**
  * A root accepted by one build waits in the queue under that build's snapshot. When every instance of the build is gone, a
@@ -55,7 +56,11 @@ function deployment() {
       application,
       randomIdGenerator,
     );
-    const queue = new SqliteRootExecutionQueueRepository(connection, clock, application);
+    const queue = new SqliteRootExecutionQueueRepository(
+      connection,
+      storeClockOf(clock),
+      application,
+    );
     const own = new OwnBuild({
       application: APP,
       instanceId: name,

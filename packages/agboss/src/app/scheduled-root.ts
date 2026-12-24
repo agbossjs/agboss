@@ -1,5 +1,6 @@
 import type { Class } from "../components/injection.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record-status.js";
+import { remoteChildSignals } from "../flow/runtime/remote/remote-child-signals.js";
 import type { RootExecutionQueueRepository } from "../infrastructure/root-execution-queue.repository.js";
 import { withdrawnRoot, type QueuedInterruptParts } from "./cancel-queued.js";
 import { writeCancelRequest } from "./cancel-requests.js";
@@ -75,7 +76,10 @@ export interface ScheduledRootParts extends EnqueueParts {
 const { Queued, Running, Paused } = ExecutionRecordStatus;
 const LIVE: readonly string[] = [Queued, Running, Paused];
 
-/** Whether anything says that the root was queued: its row, or the record that outlives it. */
+/**
+ * Whether anything says that the root was queued: its row, or the record that outlives it. One that still waits wakes the claims
+ * of this process: the instance that queued it may have died before it did (#1865).
+ */
 export async function isRootThere(
   stores: {
     readonly rootQueue: Pick<RootExecutionQueueRepository, "findByTenantIdAndExecutionId">;
@@ -85,6 +89,7 @@ export async function isRootThere(
 ): Promise<boolean> {
   const { tenantId, executionId } = root;
   const row = await stores.rootQueue.findByTenantIdAndExecutionId(tenantId, executionId);
+  if (row?.status === Queued) remoteChildSignals.rootQueued();
   return row !== undefined || (await stores.statusOf(root)) !== undefined;
 }
 
@@ -136,6 +141,8 @@ async function enqueuedScheduled(
     case "replayed":
       // an instance queued this very root before: its row stands, with what it may not have written
       if (LIVE.includes(outcome.row.status)) await replayedWrites(parts, outcome.row);
+      // it may have died before it woke the workers (#1865)
+      if (outcome.row.status === Queued) remoteChildSignals.rootQueued();
       return { kind: "queued" };
     case "slot-taken":
       await neverRuns(parts, root);
