@@ -107,7 +107,8 @@ export class SearchIssuesTool {
   list, no lifecycle hook of yours. At start each declared server tool must exist with a compatible
   input schema, else the start fails with `McpError.Contract` naming our tool. Secrets are never in
   the decorator: `url`, `command`, `args`, `env` and `headers` take `defineEnv` references
-  (`EnvRef`, `SecretRef`, `bearer(secretRef)`), read once at start; an `env` entry that resolves to
+  (`EnvRef`, `SecretRef`, `bearer(secretRef)`), read once at start (a header's secret at every request, so one a
+  cloud store rotates needs no restart; a stdio process keeps the `env` it was started with); an `env` entry that resolves to
   `undefined` is left out and `inheritSystemEnv` (default `true`) passes `PATH`, `HOME`, `LANG` and
   `TMPDIR` to a stdio server. The class's `protected getHeaders()` adds headers per HTTP request
   over the declared `headers`.

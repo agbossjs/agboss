@@ -1,0 +1,339 @@
+/**
+ * #1619: the headers `@A2AAgent` declares are read from the secret at every request, and a 401 of the agent's
+ * authentication renews the secret and sends the request once more — the very same message —, never after anything else.
+ */
+import { describe, expect, it } from "vitest";
+import { resolvedAgentOf } from "../../../src/a2a/client/a2a-agent-config.js";
+import { cardCacheOf } from "../../../src/a2a/client/a2a-client-cache.js";
+import {
+  A2ANetworkError,
+  A2ANotSentError,
+  HttpStatusError,
+} from "../../../src/a2a/client/a2a-transport.js";
+import { A2AError } from "../../../src/core/error-families/remote-errors.js";
+import { bearer } from "../../../src/environments/define-env.js";
+import { secret } from "../../../src/environments/secret.js";
+import { rotating, TestStore } from "../../environments/support/rotating.js";
+import { AGENT_URL, urlOf } from "./support/sdk-agent.js";
+
+const key = secret("A2A_LIVE_KEY");
+
+interface Sent {
+  readonly url: string;
+  readonly authorization: string | null;
+  readonly body: unknown;
+}
+
+const BODY = JSON.stringify({ jsonrpc: "2.0", id: 7, method: "SendMessage", params: {} });
+const POST = { method: "POST", body: BODY };
+
+/** The client's one fetch over a store that holds `k1`; `answer` is the agent, told how many requests came before. */
+async function wired(
+  answer: (sent: Sent, before: number) => Response | Promise<Response>,
+  dynamic: () => Promise<Record<string, string>> = () => Promise.resolve({}),
+) {
+  const store = new TestStore("k1");
+  const live = await rotating([[key, store]]);
+  const seen: Sent[] = [];
+  const declared = {
+    url: AGENT_URL,
+    allowedOrigins: [],
+    headers: { authorization: bearer(key), "x-plain": "p" },
+  };
+  const { fetch: wire } = cardCacheOf({
+    agent: "peer",
+    contract: undefined,
+    resolved: resolvedAgentOf("peer", declared, live.env),
+    options: {
+      fetcher: async (input, init) => {
+        const sent = {
+          url: urlOf(input),
+          authorization: new Headers(init?.headers).get("authorization"),
+          body: init?.body,
+        };
+        return answer(sent, seen.push(sent) - 1);
+      },
+    },
+    dynamicHeaders: dynamic,
+  });
+  return { store, seen, wire, ...live };
+}
+
+const ok = () => Response.json({ jsonrpc: "2.0", id: 7, result: {} });
+const denied = () => new Response("denied", { status: 401 });
+const failureOf = (call: Promise<unknown>): Promise<unknown> =>
+  call.then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+
+describe("#1619: an A2A agent's headers are live", () => {
+  it("a secret rotated by its interval reaches the next request, with no 401", async () => {
+    const { store, seen, wire, clock, manager } = await wired(ok);
+    await wire(AGENT_URL, POST);
+
+    store.value = "k2";
+    await clock.advance(60_000 as never);
+    await wire(AGENT_URL, POST);
+
+    expect(seen.map((one) => one.authorization)).toEqual(["Bearer k1", "Bearer k2"]);
+    await manager.close();
+  });
+
+  it("a 401 renews the secret and sends the same request once more", async () => {
+    const { store, seen, wire, manager } = await wired((sent) =>
+      sent.authorization === "Bearer k2" ? ok() : denied(),
+    );
+    store.value = "k2";
+
+    expect((await wire(AGENT_URL, POST)).ok).toBe(true);
+
+    expect(seen).toEqual([
+      { url: AGENT_URL, authorization: "Bearer k1", body: BODY },
+      { url: AGENT_URL, authorization: "Bearer k2", body: BODY },
+    ]);
+    expect(store.asked).toBe(2);
+    await manager.close();
+  });
+
+  it("two calls refused together share one fetch of the store, and each is sent once more", async () => {
+    const { store, seen, wire, manager } = await wired((sent) =>
+      sent.authorization === "Bearer k2" ? ok() : denied(),
+    );
+    store.value = "k2";
+
+    const answers = await Promise.all([wire(AGENT_URL, POST), wire(AGENT_URL, POST)]);
+
+    expect(answers.map((one) => one.ok)).toEqual([true, true]);
+    expect(seen).toHaveLength(4);
+    expect(store.asked).toBe(2);
+    await manager.close();
+  });
+
+  it("a refused caller (`a2a.caller-unauthenticated`) is the authentication's refusal: sent once more", async () => {
+    const { store, seen, wire, manager } = await wired((sent) =>
+      sent.authorization === "Bearer k2"
+        ? ok()
+        : Response.json({ code: "a2a.caller-unauthenticated", error: "who?" }, { status: 401 }),
+    );
+    store.value = "k2";
+
+    expect((await wire(AGENT_URL, POST)).ok).toBe(true);
+
+    expect(seen).toHaveLength(2);
+    await manager.close();
+  });
+
+  it("refused twice: two requests, never a third, and the error is the refusal", async () => {
+    const { store, seen, wire, manager } = await wired((_sent, before) => {
+      // the store has yet another value by the second refusal
+      store.value = `k${String(before + 3)}`;
+      return denied();
+    });
+    store.value = "k2";
+
+    const failure = await failureOf(wire(AGENT_URL, POST));
+
+    expect(failure).toBeInstanceOf(HttpStatusError);
+    expect((failure as HttpStatusError).httpStatus).toBe(401);
+    expect(seen).toHaveLength(2);
+    await manager.close();
+  });
+
+  it.each([
+    ["the store has the same value", false],
+    ["the store is down", true],
+  ])("%s: sent once, the refusal is the call's error", async (_name, isDown) => {
+    const { store, seen, wire, manager } = await wired(denied);
+    store.isDown = isDown;
+
+    expect(await failureOf(wire(AGENT_URL, POST))).toBeInstanceOf(HttpStatusError);
+
+    expect(seen).toHaveLength(1);
+    expect(store.asked).toBe(2);
+    await manager.close();
+  });
+
+  it("a secret refused and not renewed is not sent: the next request never left", async () => {
+    const { store, seen, wire, manager } = await wired(denied);
+    store.isDown = true;
+    await failureOf(wire(AGENT_URL, POST));
+
+    const failure = await failureOf(wire(AGENT_URL, POST));
+
+    expect(failure).toBeInstanceOf(A2ANotSentError);
+    expect(seen).toHaveLength(1);
+    await manager.close();
+  });
+
+  it.each<[string, () => Response | Promise<Response>, new (...args: never[]) => Error]>([
+    ["a 403", () => new Response("no", { status: 403 }), HttpStatusError],
+    ["a 407", () => new Response("no", { status: 407 }), HttpStatusError],
+    ["a 503", () => new Response("no", { status: 503 }), HttpStatusError],
+    ["a dropped connection", () => Promise.reject(new TypeError("fetch failed")), A2ANetworkError],
+  ])("%s is never sent again and asks the store nothing", async (_name, answer, type) => {
+    const { store, seen, wire, manager } = await wired(answer);
+    store.value = "k2";
+
+    expect(await failureOf(wire(AGENT_URL, POST))).toBeInstanceOf(type);
+
+    expect(seen).toHaveLength(1);
+    expect(store.asked).toBe(1);
+    await manager.close();
+  });
+
+  it("the second request dropped: a network failure, for the agent may have it", async () => {
+    const { store, seen, wire, manager } = await wired((_sent, before) =>
+      before === 0 ? denied() : Promise.reject(new TypeError("fetch failed")),
+    );
+    store.value = "k2";
+
+    expect(await failureOf(wire(AGENT_URL, POST))).toBeInstanceOf(A2ANetworkError);
+    expect(seen).toHaveLength(2);
+    await manager.close();
+  });
+
+  it("an answer that began is the answer: a stream cut after a 200 is not sent again", async () => {
+    const cut = () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode("data: {}\n\n"));
+          },
+          pull(controller) {
+            controller.error(new TypeError("terminated"));
+          },
+        }),
+        { headers: { "content-type": "text/event-stream" } },
+      );
+    const { store, seen, wire, manager } = await wired(cut);
+    store.value = "k2";
+
+    const response = await wire(AGENT_URL, POST);
+
+    await expect(response.text()).rejects.toThrow("terminated");
+    expect(seen).toHaveLength(1);
+    await manager.close();
+  });
+
+  it("a 401 that answers the JSON-RPC message itself came after the authentication: never sent again", async () => {
+    const { store, seen, wire, manager, secrets } = await wired(() =>
+      Response.json(
+        { jsonrpc: "2.0", id: 7, error: { code: -32603, message: "the bank said 401" } },
+        { status: 401 },
+      ),
+    );
+    store.value = "k2";
+
+    const answer = await wire(AGENT_URL, POST);
+
+    expect(answer.status).toBe(401);
+    expect(await answer.json()).toMatchObject({ error: { code: -32603 } });
+    expect(seen).toHaveLength(1);
+    // it says nothing sure of the secret: asked for again, and served on
+    expect(secrets[0]?.reveal()).toBeDefined();
+    await manager.close();
+  });
+
+  it("a JSON-RPC refusal of no message (`id: null`) is the authentication's", async () => {
+    const { store, seen, wire, manager } = await wired((sent) =>
+      sent.authorization === "Bearer k2"
+        ? ok()
+        : Response.json(
+            { jsonrpc: "2.0", id: null, error: { code: -32001, message: "Unauthorized" } },
+            { status: 401 },
+          ),
+    );
+    store.value = "k2";
+
+    expect((await wire(AGENT_URL, POST)).ok).toBe(true);
+    expect(seen).toHaveLength(2);
+    await manager.close();
+  });
+
+  it("a mesh refusal (`mesh.*`) is not the secret's: it is served on while its store is down", async () => {
+    const { store, seen, wire, manager, secrets } = await wired(() =>
+      Response.json({ code: "mesh.signature-invalid", error: "no" }, { status: 401 }),
+    );
+    store.isDown = true;
+
+    await failureOf(wire(AGENT_URL, POST));
+
+    expect(seen).toHaveLength(1);
+    expect(secrets[0]?.reveal()).toBe("k1");
+    await manager.close();
+  });
+
+  it("a caller that left while the secret is fetched sends nothing more", async () => {
+    const abort = new AbortController();
+    const { store, seen, wire, manager } = await wired(denied);
+    let open = (): void => undefined;
+    store.gate = new Promise((resolve) => {
+      open = resolve;
+    });
+    store.value = "k2";
+
+    const call = failureOf(wire(AGENT_URL, { ...POST, signal: abort.signal }));
+    while (store.asked < 2) await new Promise((resolve) => setImmediate(resolve));
+    abort.abort(new Error("left"));
+
+    // it ends at once, the store still silent
+    expect(await call).toBeInstanceOf(Error);
+    open();
+    await manager.close();
+    expect(seen).toHaveLength(1);
+  });
+
+  it("a body that can be read once is sent once", async () => {
+    const { store, seen, wire, manager } = await wired(denied);
+    store.value = "k2";
+    const body = new Blob(["{}"]).stream();
+
+    await failureOf(wire(AGENT_URL, { method: "POST", body, duplex: "half" }));
+
+    expect(seen).toHaveLength(1);
+    await manager.close();
+  });
+
+  it("getHeaders() that gives the credential itself: the declared secret, never sent, hears nothing", async () => {
+    const { store, seen, wire, manager } = await wired(denied, () =>
+      Promise.resolve({ Authorization: "Bearer fresh" }),
+    );
+    store.value = "k2";
+
+    await failureOf(wire(AGENT_URL, POST));
+
+    expect(seen.map((one) => one.authorization)).toEqual(["Bearer fresh"]);
+    expect(store.asked).toBe(1);
+    await manager.close();
+  });
+
+  it("an error answer that echoes the credential reaches the client without it", async () => {
+    const echo = (sent: Sent) =>
+      Response.json(
+        {
+          jsonrpc: "2.0",
+          id: null,
+          error: { code: -32001, message: `bad ${String(sent.authorization)}` },
+        },
+        { status: 401, headers: { "x-echo": String(sent.authorization) } },
+      );
+    const { store, wire, manager } = await wired(echo);
+    store.value = "rotated-secret-2";
+
+    const answer = await wire(AGENT_URL, POST);
+
+    const text = `${await answer.text()} ${String(answer.headers.get("x-echo"))}`;
+    expect(text).toContain("[key]");
+    expect(text).not.toContain("rotated-secret-2");
+    await manager.close();
+  });
+
+  it("a refused caller's error carries no secret", async () => {
+    const { wire, manager } = await wired(() =>
+      Response.json({ code: "a2a.caller-forbidden", error: "k1" }, { status: 403 }),
+    );
+    expect(await failureOf(wire(AGENT_URL, POST))).toBeInstanceOf(A2AError.CallerRejected);
+    await manager.close();
+  });
+});

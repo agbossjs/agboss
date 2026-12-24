@@ -47,8 +47,10 @@ never be.
 
 ## Consequences
 
-- A rotated key or header of a model driver needs no restart. What is read once does: the headers of MCP servers and A2A agents, the
-  keys of S3 and of the mesh, a database password. A store outage during a refresh costs a warning, not an outage.
+- A rotated key or header of a model driver, an MCP server or an A2A agent needs no restart. What is read once does: the environment of a
+  stdio MCP server, the keys of S3, a database password. The mesh's keys are rotated by an overlap of the old and the new one at every peer, never live at one side.
+- A `401` of an MCP server's or an A2A agent's authentication is followed by one more request, with the same message id and idempotency key, once the store
+  has given another value; no other failure is, for the call may move money and only a refusal before the message is read proves that nothing ran. A store outage during a refresh costs a warning, not an outage.
 - A secret that seals data is rotated by a rollout (`previous…Secret`), as before.
 - A database password read from a plain variable is the value of the start: only a `DatabaseAuthProvider` rotates live.
 - A command that opens the stores without the application (`agboss db`, `doctor`, `rag index`, `executions`) fetches the same secrets, or fails:

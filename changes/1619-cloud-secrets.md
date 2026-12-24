@@ -16,7 +16,7 @@ reader: one bound twice to different secrets, or also read from the process, ref
 A key a storage or a PII policy seals under must be pinned by an immutable version (`[storage.rotating-encryption-secret]`) — an exact `versionId`
 on AWS, a numeric version on Google and Vault KV v2, an explicit `version` of a store of your own; a stage, `latest` and `Ttl.Forever` alone are no pin, because a pod started after a rotation reads the new value — and no other key
 of the application may sit in the same place of the same store, in any version (`[storage.secret-shared]`). A secret pinned to an immutable
-version is asked once, whatever the refresh interval; so is every key a storage or a PII policy seals under. A rotated key or header reaches the next request of every model driver, with no restart. A test reads the process unless it passes
+version is asked once, whatever the refresh interval; so is every key a storage or a PII policy seals under. A rotated key or header reaches the next request of every model driver, MCP server and A2A agent, with no restart. A test reads the process unless it passes
 `cloudSecrets: true`; a profile takes a key back from the application's binding with `configureSecrets(appEnv, fromProcess, { key: "-" })`; the
 stores have their own transport (`secretsFetch`), never the model providers'. A 401 (and a 403 of Bedrock that names a bad
 credential, Google's 400 of an API key or an `invalid_grant`) refreshes the secret the refused request carried, naming the value and at most once
@@ -30,3 +30,8 @@ stores have answered and before anything is built, a sealing key equal to, or in
 naming the bindings only. One fetch of a store of your own is bounded by `configureSecrets(…, { timeout })`, ten seconds by default (a driver bounds
 its own requests). `agboss db`, `doctor`, `rag index` and `executions` open the database the bindings and the profile's `configureEnv` name, or fail:
 never the one a stale variable of the shell names. An AWS region that is no region's name is refused before it is part of a host name.
+
+The headers of `@McpServer` and `@A2AAgent` are read from the secret at every request. A 401 of the server's authentication fetches the secret again and
+sends the same request once more — the same `messageId` and `_meta.callId`, one call in the record, one charge — when the store has another value; never
+after another status, a timeout, a dropped connection, an answer that began or a 401 that answers the message itself. A stdio MCP server keeps the
+environment it was started with, an open stream the credential it was opened with. The mesh's keys rotate by an overlap of the old and the new one.

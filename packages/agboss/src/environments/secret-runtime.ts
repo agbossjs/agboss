@@ -149,8 +149,14 @@ export class SecretRotationManager {
         });
       return cell.value;
     });
-    secretRotates(secret, (said, value) => {
-      this.#told(group, cell, said, value);
+    secretRotates(secret, {
+      told: (said, value) => {
+        this.#told(group, cell, said, value);
+      },
+      settled: async (value) => {
+        // a fetch that was in flight when the value was refused is followed by another: wait for that one too
+        while (group.flight !== undefined && cell.value === value) await group.flight;
+      },
     });
     return secret;
   }

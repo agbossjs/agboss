@@ -404,6 +404,9 @@ the 0.1.0 wire is gone, on both sides ([Upgrading to 0.1.1](Upgrading-to-0.1.1))
   `allowedOrigins` (`["https://rpc.billing.example"]`), else `A2AError.OriginRefused`
   (`a2a.origin-refused`): no request goes elsewhere — so the client's headers (`headers`,
   `getHeaders()`) never leave its origins — and a redirect off them is refused, never followed.
+- **A rotated credential.** A secret in `headers` that a cloud store holds is read at every request; a `401` of the agent's
+  authentication fetches it again and sends the same message once more, under the same `messageId`
+  ([Environments](Environments#secrets-a-cloud-store-holds-rotating-while-the-application-runs-1619)).
 - **The message.** `execute(input)` sends one `data` part (`application/json`; one `text` part for
   `WorkflowStartTextDto`) and names the skill in `message.metadata["https://agboss.dev/a2a/skills/v1"]
 = { skill }`; `send(message)` takes a text, `{ data }` or the parts; `reply(taskId, answer)`
@@ -610,7 +613,9 @@ Ed25519); its `peers` are the applications whose signatures it checks. Keys are 
 variables read through `defineEnv`: the signing key a `secret(…)` (PKCS #8,
 `-----BEGIN PRIVATE KEY-----`), a peer's public keys — `verifyKeys`, any of them verifies, so a
 rotation lists the old and the new one — `secret(…)` / `secret.optional(…)` references (SPKI,
-`-----BEGIN PUBLIC KEY-----`).
+`-----BEGIN PUBLIC KEY-----`). Mesh keys are read once, at the start, also when a cloud store holds them: a key that
+changed at one side alone would be refused at the other. Rotate in three rollouts: every peer lists both public
+keys, the application signs with the new one, the peers drop the old one.
 
 <!-- snippet-context
 import { Application, Mesh, MeshInboundMode, defineEnv, secret } from "@agboss/core";

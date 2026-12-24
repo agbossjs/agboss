@@ -1,12 +1,13 @@
 import type { A2AAgentConfig } from "../a2a-decorator.js";
 import { resolveReferences } from "../../environments/define-env.js";
 import { Secret } from "../../environments/secret.js";
+import { declaredHeadersOf } from "../../cloud/live-headers.js";
 
 /**
  * What `@A2AAgent` declares of its address and headers, with every `defineEnv` reference read from
  * the application's environment (#1320): read once, on the client's first use inside the running
- * application — or at its construction when nothing in it is a reference. A missing variable is
- * named, never its value.
+ * application — or at its construction when nothing in it is a reference. A secret in a header is
+ * revealed at every request (#1619). A missing variable is named, never its value.
  */
 
 /** The declared address and headers of a client. */
@@ -16,7 +17,7 @@ export interface DeclaredAgent {
   readonly headers: NonNullable<A2AAgentConfig["headers"]>;
 }
 
-/** A declared address and headers with every reference read. */
+/** A declared address and headers with every reference read; `headers` gives what their secrets hold at the access. */
 export interface ResolvedAgent {
   readonly url: string;
   readonly allowedOrigins: readonly string[];
@@ -35,15 +36,6 @@ export const hasReferences = (declared: DeclaredAgent): boolean =>
 const textOf = (value: unknown): string | undefined =>
   value instanceof Secret ? value.reveal() : typeof value === "string" ? value : undefined;
 
-/** The text of a header value: a text, a secret, or a bearer token made of one. */
-function headerOf(value: unknown): string | undefined {
-  if (typeof value === "object" && value !== null && Reflect.get(value, "kind") === "bearer") {
-    const token = textOf(Reflect.get(value, "secret"));
-    return token === undefined ? undefined : `Bearer ${token}`;
-  }
-  return textOf(value);
-}
-
 /** `declared` with every reference read from `env`; a url or an origin that is no text is refused. */
 export function resolvedAgentOf(
   agent: string,
@@ -54,13 +46,14 @@ export function resolvedAgentOf(
   const url = textOf(read.url);
   if (url === undefined) throw new TypeError(`[a2a.url-invalid] ${agent}: its url is no text`);
   const origins = (read.allowedOrigins as readonly unknown[]).flatMap((each) => textOf(each) ?? []);
-  const headers = Object.fromEntries(
-    Object.entries(read.headers as Readonly<Record<string, unknown>>).flatMap(([name, value]) => {
-      const text = headerOf(value);
-      return text === undefined ? [] : [[name, text] as const];
-    }),
-  );
-  return { url, allowedOrigins: origins, headers };
+  return {
+    url,
+    allowedOrigins: origins,
+    // the references are read once, their secrets at every access: what a cloud store rotates is the next request's (#1619)
+    get headers() {
+      return declaredHeadersOf(read.headers as Readonly<Record<string, unknown>>);
+    },
+  };
 }
 
 /** `layers` merged, header names compared without case: a later layer's header replaces an earlier one's. */

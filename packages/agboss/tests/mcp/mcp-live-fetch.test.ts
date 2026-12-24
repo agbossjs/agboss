@@ -1,0 +1,117 @@
+/** #1619: the fetch of an MCP HTTP server on its own: what each request carries, and that a call that ended sends nothing more. */
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { declaredHeadersOf } from "../../src/cloud/live-headers.js";
+import { McpError } from "../../src/core/error-families/remote-errors.js";
+import { SecretUnavailableError } from "../../src/environments/secret-runtime.js";
+import { inCall, mcpFetchOf } from "../../src/tools/mcp/live-fetch.js";
+import { rotating, TestStore } from "../environments/support/rotating.js";
+
+const URL0 = "https://mcp.example/mcp";
+const POST = { method: "POST", body: "{}" };
+const never = new AbortController().signal;
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+/** A server whose key the store holds as `k1` at the start and as `k2` from then on; it admits `k2`. */
+async function server(dynamic: () => Promise<Record<string, string>> = () => Promise.resolve({})) {
+  const store = new TestStore("k1");
+  const { manager, secrets } = await rotating([["ref", store]]);
+  store.value = "k2";
+  const seen: Record<string, string>[] = [];
+  vi.stubGlobal("fetch", (_input: unknown, init: RequestInit) => {
+    const headers = Object.fromEntries(new Headers(init.headers));
+    seen.push(headers);
+    return Promise.resolve(new Response("", { status: headers["x-key"] === "k2" ? 200 : 401 }));
+  });
+  const live = {
+    get headers() {
+      return declaredHeadersOf({ "x-key": secrets[0], "X-Both": "declared" });
+    },
+  };
+  return { store, manager, seen, send: mcpFetchOf(live, dynamic, undefined) };
+}
+
+describe("#1619: an MCP request", () => {
+  it("carries the declared headers, the class's over them, the SDK's own last, and is sent again once renewed", async () => {
+    let asked = 0;
+    const { manager, seen, send } = await server(() => {
+      asked += 1;
+      return Promise.resolve({ "x-both": `dynamic-${String(asked)}`, accept: "never" });
+    });
+
+    const answer = await send(URL0, { ...POST, headers: { Accept: "text/event-stream" } });
+
+    expect(answer.status).toBe(200);
+    expect(seen).toEqual([
+      { "x-key": "k1", "x-both": "dynamic-1", accept: "text/event-stream" },
+      { "x-key": "k2", "x-both": "dynamic-2", accept: "text/event-stream" },
+    ]);
+    await manager.close();
+  });
+
+  it("is sent again inside a call that goes on, and not once the call or the transport has ended", async () => {
+    const going = await server();
+    await inCall(never, () => going.send(URL0, POST));
+    expect(going.seen).toHaveLength(2);
+    await going.manager.close();
+
+    const ended = await server();
+    let late: Promise<Response> | undefined;
+    // the call ends (its timeout) before its request is answered
+    await inCall(never, () => {
+      late = ended.send(URL0, POST);
+      return Promise.resolve();
+    });
+    expect((await late)?.status).toBe(401);
+    expect(ended.seen).toHaveLength(1);
+    await ended.manager.close();
+
+    const left = await server();
+    await inCall(AbortSignal.abort(), () => left.send(URL0, POST));
+    expect(left.seen).toHaveLength(1);
+    await left.manager.close();
+
+    const closed = await server();
+    await closed.send(URL0, { ...POST, signal: AbortSignal.abort() });
+    expect(closed.seen).toHaveLength(1);
+    await closed.manager.close();
+  });
+
+  it("a call that fails ends it too, and its failure is the call's", async () => {
+    const { manager, seen, send } = await server();
+    let late: Promise<Response> | undefined;
+    const timeout = new Error("timed out");
+    await expect(
+      inCall(never, () => {
+        late = send(URL0, POST);
+        return Promise.reject(timeout);
+      }),
+    ).rejects.toBe(timeout);
+    await late;
+    expect(seen).toHaveLength(1);
+    await manager.close();
+  });
+
+  it("a secret that cannot be renewed is McpError.Unavailable with its cause; another failure is itself", async () => {
+    const gone = new SecretUnavailableError({ message: "gone" });
+    const other = new Error("other");
+    const failing = (error: Error) =>
+      mcpFetchOf(
+        {
+          get headers(): Record<string, string> {
+            throw error;
+          },
+        },
+        () => Promise.resolve({}),
+        undefined,
+      );
+
+    const failure = await failing(gone)(URL0, POST).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(McpError.Unavailable);
+    expect((failure as Error).cause).toBe(gone);
+    await expect(failing(other)(URL0, POST)).rejects.toBe(other);
+  });
+});

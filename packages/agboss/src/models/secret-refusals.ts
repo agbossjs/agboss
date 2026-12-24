@@ -15,7 +15,7 @@ import type { LiveSecret } from "./provider-environment.js";
  */
 
 /** A secret of the driver and the value it had when the request was made. */
-interface SentSecret extends LiveSecret {
+export interface SentSecret extends LiveSecret {
   readonly value: string;
 }
 
@@ -45,7 +45,7 @@ function credentialsOf(sent: readonly SentSecret[]): readonly SentSecret[] {
 }
 
 /** Whether the request carried `value` as it is: in a header, or as a field of the form it posted. */
-function isCarried(value: string, init: RequestInit | undefined): boolean {
+export function isCarried(value: string, init: RequestInit | undefined): boolean {
   // a header's outer white space is not sent
   const text = value.trim();
   const { headers, body } = init ?? {};
@@ -61,23 +61,47 @@ function tokenSentOf(init: RequestInit | undefined): string[] {
   return token === undefined ? [] : [token];
 }
 
-/** `send`, telling the rotating secrets of `sent` what each answer says of them; an error answer comes back without them. */
-export function refusalsOf(send: ProviderFetch, sent: readonly SentSecret[]): ProviderFetch {
-  const credentials = new Set(credentialsOf(sent));
-  return async (input, init) => {
-    const response = await send(input, init);
-    const isRefused = isRefusedCredential(response);
-    if (isRefused || response.ok)
-      for (const one of sent) {
-        const isCredential = credentials.has(one) && isCarried(one.value, init);
-        if (response.ok && isCredential) secretAccepted(one.secret, one.value);
-        if (isRefused) (isCredential ? secretInvalidate : secretDoubted)(one.secret, one.value);
-      }
-    return response.ok
-      ? response
-      : withoutEchoed(response, [...sent.map((one) => one.value), ...tokenSentOf(init)]);
-  };
+/** One request's answer, and what the request was made of. */
+export interface AnsweredRequest {
+  readonly response: Response;
+  readonly init: RequestInit | undefined;
+  readonly sent: readonly SentSecret[];
 }
+
+/** Tells each secret what the answer says of it: a refusal that is not `isSure` to be of the credential condemns none, each is only fetched again. */
+function tell({ response, init, sent }: AnsweredRequest, isSure: boolean): void {
+  const isRefused = isRefusedCredential(response);
+  if (!isRefused && !response.ok) return;
+  const credentials = credentialsOf(sent);
+  for (const one of sent) {
+    const isCredential = isSure && credentials.includes(one) && isCarried(one.value, init);
+    if (isRefused) (isCredential ? secretInvalidate : secretDoubted)(one.secret, one.value);
+    else if (isCredential) secretAccepted(one.secret, one.value);
+  }
+}
+
+/** What the judge of an answer knows besides it. */
+export interface Judgement {
+  /** Whether a refusal is sure to be of the credential; default: it is. */
+  readonly isSure?: boolean;
+  /** Values an earlier request of the same call carried. */
+  readonly others?: readonly string[];
+}
+
+/** Tells the secrets of a request what its answer says of them, and gives the answer: an error one comes back without them. */
+export function judged(request: AnsweredRequest, known: Judgement = {}): Response {
+  const { response, init, sent } = request;
+  tell(request, known.isSure ?? true);
+  if (response.ok) return response;
+  const values = sent.map((one) => one.value);
+  return withoutEchoed(response, [...values, ...(known.others ?? []), ...tokenSentOf(init)]);
+}
+
+/** `send`, telling the rotating secrets of `sent` what each answer says of them; an error answer comes back without them. */
+export const refusalsOf =
+  (send: ProviderFetch, sent: readonly SentSecret[]): ProviderFetch =>
+  async (input, init) =>
+    judged({ response: await send(input, init), init, sent });
 
 /** The driver read in the answer that `credential` was refused (a 400 no status tells): the secret that holds it is. */
 export function credentialRefused(secrets: readonly LiveSecret[], credential: string): void {

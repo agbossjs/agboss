@@ -217,8 +217,19 @@ unchanged (`secret("API_KEY")`). `testWith` still reads the process and touches 
   An error answer that echoes one of these values comes back with `[key]` in its place: in its body, its status text and its headers, as it is, without its outer
   white space, escaped in JSON or percent-encoded, and the token of the `Authorization` header as it was sent. The limit: another transform of a secret (a part, a hash, a base64 the
   request did not send) is not found, nor is a value of fewer than four characters. A key that cannot be renewed is the provider's failure (`ModelProviderFailureError`), not a configuration error.
-- What is read once needs a restart after a rotation: the headers of MCP servers and A2A agents, the keys of S3, the mesh's `signingKey`
-  (rotate that one by a rollout: new pods would sign with a key their peers do not list).
+- The headers of an MCP server and of an A2A agent (`headers` of `@McpServer` and `@A2AAgent`) are read at every request, so a rotated value is the next request's.
+  A `401` of the server's authentication fetches the secret again and, when the store gives another value, sends the request once more: the same body, so the same
+  message id and idempotency key (`messageId`, `_meta.callId`), one call in the execution's record, one charge. Nothing else is sent twice: not another status, a timeout or a dropped connection, not an answer that began, not a
+  `401` that answers the JSON-RPC message itself (it names the message's `id`) or refuses the mesh's envelope (`mesh.*`), and nothing once the caller has left or the call has timed out. A server
+  that does the work and only then answers `401` gets the same key a second time: an AGBoss peer answers it from its first run, a server that ignores the key may work twice. An error answer
+  comes back without the secrets, as a model provider's does.
+- A connection that lives long: a **stdio** server is a process, and keeps the `args` and `env` it was started with, so a rotation needs a restart of the application. Over
+  **HTTP** the session goes on, each request with the value of the moment; an open stream (MCP's `GET`, an A2A subscription) keeps the credential it was opened with until it ends, and is
+  opened again with the new one. A server that ends its session with the old credential fails the calls (`McpError.Unavailable`) until the application is started again.
+- The mesh's keys are read once and never rotate live: a new `signingKey` at one side only would be refused by every peer that does not list it. Rotate them by
+  overlap: first every peer lists the old and the new public key (`verifyKeys`), then the new `signingKey` is rolled out, then the old key is taken off the lists
+  ([Trusted peers](A2A#trusted-peers--signed-envelopes-398-pr-2)).
+- What else is read once needs a restart after a rotation: the keys of S3, the address of a server.
 - `agboss db`, `agboss doctor`, `agboss rag index` and `agboss executions …` fetch the bound secrets of the selected profile, as the application does, and fail when a store cannot give one.
   They never open the database a variable of the shell names instead.
 - What the framework reads by variable name — the storage's keys, a PII policy's — and a database password a store package reads from its

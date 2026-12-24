@@ -84,6 +84,7 @@ export function a2aClientShard() {
       "src/a2a/client/a2a-message.ts",
       "src/a2a/client/a2a-reconcile.ts",
       "src/a2a/client/a2a-transport.ts",
+      "src/a2a/client/a2a-sdk-client.ts",
       "src/a2a/client/a2a-wire-errors.ts",
       "src/a2a/client/a2a-origins.ts",
       "src/a2a/client/a2a-task-view.ts",
@@ -96,6 +97,8 @@ export function a2aClientShard() {
       // #1320: what a client signs and to whom — never across an origin
       "src/mesh/outbound-http.ts",
       "src/tools/mcp/signed-fetch.ts",
+      // #1619: when an MCP request is sent again, and that a call that ended sends nothing more
+      "src/tools/mcp/live-fetch.ts",
     ],
   };
 }

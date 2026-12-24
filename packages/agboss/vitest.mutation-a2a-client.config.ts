@@ -25,6 +25,9 @@ export default defineConfig({
       "tests/a2a/client/a2a-mesh-http-sign.test.ts",
       "tests/mcp/mcp-signed-fetch.test.ts",
       "tests/mcp/mcp-signed-fetch-exact.test.ts",
+      // #1619: a request its authentication refused, sent once more with a renewed secret and never otherwise
+      "tests/a2a/client/a2a-live-headers.test.ts",
+      "tests/mcp/mcp-live-fetch.test.ts",
       "tests/mesh/outbound-http-exact.test.ts",
       "tests/mcp/mcp-mesh-trust.test.ts",
       // #810: the mesh end to end, the takeover's charges

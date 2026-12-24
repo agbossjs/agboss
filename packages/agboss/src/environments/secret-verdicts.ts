@@ -5,14 +5,18 @@ import type { Secret } from "./secret.js";
 /** What a server's answer says of a value it was sent: refused, perhaps refused (another part of the request may be), accepted. */
 export type Said = "refused" | "doubted" | "accepted";
 
-const registry = new WeakMap<Secret, (said: Said, value: string | undefined) => void>();
+/** What a rotating secret does with what servers say of its values. */
+export interface RotatingSecret {
+  readonly told: (said: Said, value: string | undefined) => void;
+  /** Ends when no fetch that may replace `value` is in flight: at once when it is replaced already, or none is made. */
+  readonly settled: (value: string) => Promise<void>;
+}
 
-/** `secret` rotates: `told` hears what servers say of its values. */
-export function secretRotates(
-  secret: Secret,
-  told: (said: Said, value: string | undefined) => void,
-): void {
-  registry.set(secret, told);
+const registry = new WeakMap<Secret, RotatingSecret>();
+
+/** `secret` rotates: `rotating` hears what servers say of its values. */
+export function secretRotates(secret: Secret, rotating: RotatingSecret): void {
+  registry.set(secret, rotating);
 }
 
 /**
@@ -20,7 +24,7 @@ export function secretRotates(
  * (`refused`): a refusal of a value the secret has moved on from is ignored. A secret that is not rotating is not touched.
  */
 export function secretInvalidate(secret: Secret, refused?: string): void {
-  registry.get(secret)?.("refused", refused);
+  registry.get(secret)?.told("refused", refused);
 }
 
 /**
@@ -28,10 +32,18 @@ export function secretInvalidate(secret: Secret, refused?: string): void {
  * nothing sure of it: it is fetched again, as rarely as a refused one, and served meanwhile.
  */
 export function secretDoubted(secret: Secret, value: string): void {
-  registry.get(secret)?.("doubted", value);
+  registry.get(secret)?.told("doubted", value);
 }
 
 /** The server accepted a request that carried `value`: an earlier refusal of it was not the value's fault. */
 export function secretAccepted(secret: Secret, value: string): void {
-  registry.get(secret)?.("accepted", value);
+  registry.get(secret)?.told("accepted", value);
+}
+
+/**
+ * Waits for the fetch a refusal of `value` started, or joined: the secret then holds the store's answer, or still `value`.
+ * A secret that is not rotating is settled as it is. Never fails; its bound is the store's own, and the caller's to cut.
+ */
+export async function secretSettled(secret: Secret, value: string): Promise<void> {
+  await registry.get(secret)?.settled(value);
 }
