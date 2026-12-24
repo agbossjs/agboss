@@ -49,6 +49,15 @@ function stagesDue(looked: Looked, isForced: boolean): readonly HoldEscalationSt
     : [HoldEscalationStage.Initial];
 }
 
+/** Another instance is telling it, or it failed: told again later. */
+const OWED: ReadonlySet<NoticeOutcome> = new Set([NoticeOutcome.Busy, NoticeOutcome.Failed]);
+/** Told now, or failed now: counted; told before, by another, busy or no longer this hold: not. */
+const UNCOUNTED: ReadonlySet<NoticeOutcome> = new Set([
+  NoticeOutcome.Already,
+  NoticeOutcome.Busy,
+  NoticeOutcome.Gone,
+]);
+
 /** Tells the due notices, each once across the cluster; `true` when one is still owed (busy, or failed and tried again). */
 async function escalated(
   sources: HoldPolicySources,
@@ -76,13 +85,8 @@ async function escalated(
       },
       { tree: looked.tree, record: looked.record, stage, channel, assignees: target.assignees },
     );
-    isOwed ||= outcome === NoticeOutcome.Busy || outcome === NoticeOutcome.Failed;
-    // told now, or failed now: counted; told before, by another, busy or no longer this hold: not
-    if (
-      outcome !== NoticeOutcome.Already &&
-      outcome !== NoticeOutcome.Busy &&
-      outcome !== NoticeOutcome.Gone
-    )
+    isOwed ||= OWED.has(outcome);
+    if (!UNCOUNTED.has(outcome))
       counted(sources, looked, HoldPolicyAction.Escalation, `${stage}-${outcome}`);
   }
   return isOwed;

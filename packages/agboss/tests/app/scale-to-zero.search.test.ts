@@ -125,13 +125,13 @@ async function plantedTrees(
 
 /** Whether the call was refused; one that waits for the lease of a holder that died gets the time for it to pass. */
 async function carriedOut({ clock }: Cluster, call: Promise<unknown>): Promise<boolean> {
-  let isOver = false;
+  const state: { isOver: boolean } = { isOver: false };
   const refused = rejectionOf(call).then((error) => {
-    isOver = true;
+    state.isOver = true;
     return error !== undefined;
   });
   await settle();
-  if (!isOver) await clock.advance(SWEEP);
+  if (!state.isOver) await clock.advance(SWEEP);
   return refused;
 }
 

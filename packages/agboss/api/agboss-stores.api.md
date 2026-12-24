@@ -985,6 +985,7 @@ export function defineStorageDriver<TRole extends StorageRole>(spec: StorageDriv
 // @public
 export interface DemandQuery {
     readonly buildId?: string | undefined;
+    readonly primaryBuildId?: string | undefined;
     readonly workflows?: readonly string[] | undefined;
 }
 
@@ -1377,6 +1378,7 @@ export abstract class ExecutionLeaseRepository {
     abstract claimSteer(tree: ExecutionTree, steerId: string, claimKey: string): Promise<SteerClaim | undefined>;
     abstract clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
     abstract clearSteer(tree: ExecutionTree, steerId: string): Promise<PendingSteer | undefined>;
+    countDueHoldActions?(query?: DemandQuery): Promise<number>;
     countUnfinishedErasures?(): Promise<number>;
     deleteEndedTreeMetadataBefore(cutoff: Date, limit: number, isEnded: EndedTree): Promise<readonly ExecutionTree[]>;
     abstract erasureJobOf(jobId: string): Promise<ErasureJob | undefined>;
@@ -1391,6 +1393,7 @@ export abstract class ExecutionLeaseRepository {
     abstract pauseOf(tree: ExecutionTree): Promise<PauseMarks>;
     abstract pendingSteerOf(tree: ExecutionTree): Promise<PendingSteer | undefined>;
     abstract ping(): Promise<void>;
+    planHoldAction?(tree: ExecutionTree, plan: HoldActionPlan): Promise<void>;
     abstract raiseFrameworkHold(tree: ExecutionTree, request: FrameworkHoldRequest, transition?: NewStatusTransition): Promise<FrameworkHold>;
     abstract reclaim(executionLease: ExecutionLease, duration: Milliseconds): Promise<ExecutionLease | undefined>;
     abstract recordSteer(tree: ExecutionTree, recording: SteerRecording): Promise<SteerRecorded>;
@@ -3524,11 +3527,15 @@ export abstract class SqliteHoldLeases extends SqliteClusterMirror {
     // (undocumented)
     protected abstract readonly clock: Pick<StoreClock, "now">;
     // (undocumented)
+    countDueHoldActions(query?: DemandQuery): Promise<number>;
+    // (undocumented)
     latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined>;
     // (undocumented)
     listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage>;
     // (undocumented)
     pendingSteerOf(tree: ExecutionTree): Promise<PendingSteer | undefined>;
+    // (undocumented)
+    planHoldAction(tree: ExecutionTree, plan: HoldActionPlan): Promise<void>;
     // (undocumented)
     raiseFrameworkHold(tree: ExecutionTree, request: FrameworkHoldRequest, transition?: NewStatusTransition): Promise<FrameworkHold>;
     // (undocumented)
@@ -4579,6 +4586,8 @@ export interface WrittenTree {
 // src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "latchHoldLift".
 // src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "clearFrameworkHold".
 // src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "listFrameworkHolds".
+// src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "planHoldAction".
+// src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "countDueHoldActions".
 // src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "recordSteer".
 // src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "pendingSteerOf".
 // src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "claimSteer".

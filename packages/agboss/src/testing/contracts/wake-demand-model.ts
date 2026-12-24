@@ -86,6 +86,10 @@ function isRootWaiting({ isErased, isShadow, rootRow, record }: TreePlan): boole
   );
 }
 
+/** A root an operator paused at work: whoever takes its lease writes that it rests; the framework's hold is its policy's. */
+const isParking = (tree: TreePlan): boolean =>
+  tree.record === "running" && !tree.isErased && !tree.isHeld;
+
 /** Whether the look of the hold policy acts on the tree now: it knows a tree by its root's record. */
 const isPolicyDue = (tree: TreePlan): boolean =>
   tree.isHeld && !tree.isErased && tree.record !== "none" && tree.holdAction === "due";
@@ -99,10 +103,8 @@ export function modelOf(tree: TreePlan, query: DemandQuery = {}): ModelDemand {
   // a claimer takes a row whatever workflow it names, and ends one it does not have: the queues are asked by build only
   const countRow = (is: boolean): number => oneIf(isOfBuild(tree, query) && is);
   const isRunning = tree.record === "running" && isMovable(tree);
-  // a root an operator paused at work: whoever takes its lease writes that it rests; the framework's hold is its policy's
-  const isParking = tree.record === "running" && !tree.isErased && !tree.isHeld;
   return {
-    unleasedRunningRoots: count((isRunning || isParking) && isLeaseFree(tree)),
+    unleasedRunningRoots: count((isRunning || isParking(tree)) && isLeaseFree(tree)),
     unfinishedMoves: count(hasUnfinishedMove(tree)),
     // the primary pool takes what is pinned to no build or to its own, and everything else whole
     queuedRoots: countRow(isRootWaiting(tree) && isOfPrimary(tree, query)),

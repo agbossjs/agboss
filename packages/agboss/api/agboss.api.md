@@ -2018,6 +2018,7 @@ export interface ClusterStorageOptions {
 
 // @public
 export interface ClusterWakeDemand {
+    readonly dueHoldActions: number;
     readonly duePauseActions: number;
     readonly dueSchedules: number;
     readonly queuedChildren: number;
@@ -3975,7 +3976,7 @@ export interface ExecutionIds {
 }
 
 // @public
-export type ExecutionIdStore = Pick<ExecutionLeaseRepository, "claimExecutionId" | "requestCancel" | "isCancelRequested" | "requestStop" | "stopOf" | "requestPause" | "unpause" | "pauseOf" | "raiseFrameworkHold" | "latchHoldLift" | "clearFrameworkHold" | "listFrameworkHolds" | "recordSteer" | "pendingSteerOf" | "claimSteer" | "clearSteer" | "markedOf" | "openErasure" | "actorRewriteOf" | "erasureJobOf" | "unfinishedErasures" | "countUnfinishedErasures" | "claimErasure" | "saveErasureState" | "finishErasure" | "cancelErasure" | "treesOfScope" | "markErased"> & ClusterLeaseMirror;
+export type ExecutionIdStore = Pick<ExecutionLeaseRepository, "claimExecutionId" | "requestCancel" | "isCancelRequested" | "requestStop" | "stopOf" | "requestPause" | "unpause" | "pauseOf" | "raiseFrameworkHold" | "latchHoldLift" | "clearFrameworkHold" | "listFrameworkHolds" | "planHoldAction" | "countDueHoldActions" | "recordSteer" | "pendingSteerOf" | "claimSteer" | "clearSteer" | "markedOf" | "openErasure" | "actorRewriteOf" | "erasureJobOf" | "unfinishedErasures" | "countUnfinishedErasures" | "claimErasure" | "saveErasureState" | "finishErasure" | "cancelErasure" | "treesOfScope" | "markErased"> & ClusterLeaseMirror;
 
 // @public
 export type ExecutionInputOf<TInstance> = WorkflowStartEntry<TInstance> extends {
@@ -4021,6 +4022,7 @@ export abstract class ExecutionLeaseRepository {
     abstract claimSteer(tree: ExecutionTree, steerId: string, claimKey: string): Promise<SteerClaim | undefined>;
     abstract clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
     abstract clearSteer(tree: ExecutionTree, steerId: string): Promise<PendingSteer | undefined>;
+    countDueHoldActions?(query?: DemandQuery): Promise<number>;
     countUnfinishedErasures?(): Promise<number>;
     deleteEndedTreeMetadataBefore(cutoff: Date, limit: number, isEnded: EndedTree): Promise<readonly ExecutionTree[]>;
     abstract erasureJobOf(jobId: string): Promise<ErasureJob | undefined>;
@@ -4035,6 +4037,7 @@ export abstract class ExecutionLeaseRepository {
     abstract pauseOf(tree: ExecutionTree): Promise<PauseMarks>;
     abstract pendingSteerOf(tree: ExecutionTree): Promise<PendingSteer | undefined>;
     abstract ping(): Promise<void>;
+    planHoldAction?(tree: ExecutionTree, plan: HoldActionPlan): Promise<void>;
     abstract raiseFrameworkHold(tree: ExecutionTree, request: FrameworkHoldRequest, transition?: NewStatusTransition): Promise<FrameworkHold>;
     abstract reclaim(executionLease: ExecutionLease, duration: Milliseconds): Promise<ExecutionLease | undefined>;
     abstract recordSteer(tree: ExecutionTree, recording: SteerRecording): Promise<SteerRecorded>;
@@ -5733,6 +5736,7 @@ export interface HeldSelection {
 export interface HeldTree {
     // (undocumented)
     readonly hold: FrameworkHold;
+    readonly nextActionAt?: number | null | undefined;
     // (undocumented)
     readonly rootExecutionId: string;
     // (undocumented)
@@ -6773,6 +6777,7 @@ export function kedaWakeQueryOf(driver: Pick<DatabaseDriver, "backend" | "settin
 // @public
 export interface KedaWakeQueryOptions {
     readonly buildId?: string | undefined;
+    readonly primaryBuildId?: string | undefined;
 }
 
 // @public

@@ -3108,6 +3108,7 @@ export const METRICS: {
     readonly rootsCodecSkipped: MetricSpec;
     readonly rootsOldestQueued: MetricSpec;
     readonly rootsUnleased: MetricSpec;
+    readonly rootsUnclaimable: MetricSpec;
     readonly wakeDemand: MetricSpec;
     readonly heldExecutionsByReason: MetricSpec;
     readonly oldestHeldExecutionAge: MetricSpec;
