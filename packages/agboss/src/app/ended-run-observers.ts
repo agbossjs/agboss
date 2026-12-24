@@ -16,6 +16,15 @@ export interface EndedRunObservers {
   readonly reflection?: ReflectionRecorder | undefined;
 }
 
+/** The parts of an instance a workflow takes only when it has them: its expectations (#1550), its reflection recorder (#1664), its stream recording (#1613). */
+type OptionalParts = Pick<AppDeps, "expectations" | "reflection" | "streamRecording">;
+
+export const optionalPartsOf = (parts: OptionalParts): OptionalParts => ({
+  ...(parts.expectations === undefined ? {} : { expectations: parts.expectations }),
+  ...(parts.reflection === undefined ? {} : { reflection: parts.reflection }),
+  ...(parts.streamRecording === undefined ? {} : { streamRecording: parts.streamRecording }),
+});
+
 /**
  * Hands the ended run to the reflection recorder (#1664), when the instance records: its module loads on the first one. It never
  * throws — a rollup is worth no failed run — and reads no store: the recorder writes in the background.

@@ -51,7 +51,6 @@ import {
   connectConfigured,
   mcpIdentityOf,
   observedBy,
-  optionalPartsOf,
   treeDepsOf,
 } from "./app-deps-parts.js";
 import { tracingFor } from "./tracing-for.js";
@@ -74,7 +73,7 @@ import {
 import type { GraphDeps } from "../graph/deps.js";
 import type { ReplyReaderParts } from "../channels/reply-reader.js";
 import type { PauseNoticeHub } from "../application/pause-notice-hub.js";
-import type { EndedRunObservers } from "./ended-run-observers.js";
+import { optionalPartsOf, type EndedRunObservers } from "./ended-run-observers.js";
 
 /** Run dependencies, eval dependencies, and resources to release after the run. */
 export interface AppDeps extends AgentExecutionDeps<string>, EndedRunObservers {

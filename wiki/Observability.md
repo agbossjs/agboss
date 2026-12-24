@@ -578,11 +578,17 @@ a primary one.
 (`reflection.invalid-window`). The retention sweep removes what is past its TTL, also after recording was stopped. A dry run
 (`app.simulate`) is never counted, and a failed write is a warning in the log (`reflection.failed`), never the run's failure.
 
+The rollups are written in the background: no run waits for them. `app.close` writes what waits within the shutdown timeout; past it, and past 1000
+waiting rollups, the oldest are dropped and the log says how many (`reflection.dropped`). An application that keeps its history
+(`retention.executionRecords`) records the runs of the last 47 hours again when it starts, so a crash loses none of them, and each still counts
+once. Without a history a crash loses the rollups that waited; a feedback is never repeated.
+
 **Reading it.** `app.reflection`, or `deps: [ReflectionService]` in an `@Action` of a reflection workflow of your own:
 
 - `summarize({ tenantId, sinceMs?, untilMs?, workflow?, buildId? })` — the totals, `p50` and `p95`, and each workflow with its nodes;
-- `detectHotspots(request, thresholds?)` — the places worth a look, the most severe first, by fixed rules over the counters, each with
-  what to discuss and the runs that show it; `judgeFirstBlocked` says a judge of that workflow is disagreed with, so calibrate it first;
+- `detectHotspots(request, thresholds?)` — `{ hotspots, workflows }`: the places worth a look, the most severe first, by fixed rules over the
+  counters, each with what to discuss and the runs that show it; `workflows` marks one with fewer than 20 runs as `insufficient-data`, which is
+  not health; `judgeFirstBlocked` says a judge of that workflow is disagreed with, so calibrate it first;
 - `listAnomalies({ tenantId, bucketKind?, limit })` and `getSample({ tenantId, executionId })` — the samples.
 
 Every read is of one tenant and names it (`validation.tenant-required`). The rows are in the store of

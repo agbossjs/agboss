@@ -1,5 +1,5 @@
 import { lazyLoad } from "../infrastructure/clock.js";
-import type { Infrastructure } from "../infrastructure/contracts.js";
+import { businessClockOf, type Infrastructure } from "../infrastructure/contracts.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { AssembledApplication } from "./assemble.js";
 import type { ReflectionRecorder } from "../reflection/recorder.js";
@@ -10,7 +10,8 @@ import type { ReflectionRecorder } from "../reflection/recorder.js";
 export interface ReflectionLifeParts {
   /** Absent when the application records nothing. */
   readonly reflection?: ReflectionRecorder | undefined;
-  readonly infrastructure: Pick<Infrastructure, "clock" | "executionHistory" | "records">;
+  readonly infrastructure: Pick<Infrastructure, "executionHistory" | "records"> &
+    Parameters<typeof businessClockOf>[0];
   readonly log: FrameworkLog;
 }
 
@@ -26,7 +27,7 @@ async function repeated(
   { infrastructure, log }: ReflectionLifeParts,
   signal: AbortSignal,
 ): Promise<void> {
-  const { clock, executionHistory: history, records } = infrastructure;
+  const { executionHistory: history, records } = infrastructure;
   try {
     const { repeatEndedRuns } = await lazyLoad(import("../reflection/repeat-ended.js"));
     const { ownerFactsOf } = await lazyLoad(import("../app/reflection-hook.js"));
@@ -35,7 +36,8 @@ async function repeated(
       history,
       recorder,
       signal,
-      now: clock.now(),
+      // the ends were stamped by it
+      now: businessClockOf(infrastructure).now(),
       lateOf:
         ({ workflow, tenantId, threadId }) =>
         () =>
@@ -43,7 +45,10 @@ async function repeated(
     });
   } catch {
     // never the error's text (a connection string is not a log line)
-    log.warn("reflection.failed", "the kept runs could not be recorded again: the next start tries");
+    log.warn(
+      "reflection.failed",
+      "the kept runs could not be recorded again: the next start tries",
+    );
   }
 }
 
@@ -59,11 +64,11 @@ export function reflectionLifeOf(
   const { reflection: recorder } = parts;
   if (recorder === undefined) return undefined;
   const closing = new AbortController();
-  const repeating = isRepeating ? repeated(recorder, parts, closing.signal) : Promise.resolve();
+  if (isRepeating) void repeated(recorder, parts, closing.signal);
   return {
     close: async (deadline) => {
+      // the repeat adds nothing more; a history that does not answer keeps no close waiting
       closing.abort();
-      await repeating;
       await recorder.flush(deadline);
     },
   };

@@ -6,7 +6,13 @@
 import { describe, expect, it } from "vitest";
 import type { Class } from "../../src/components/injection.js";
 import { applicationOf } from "../../src/application/assemble.js";
-import { Application, Reflection, ReflectionService, Ttl, ValidationError } from "../../src/index.js";
+import {
+  Application,
+  Reflection,
+  ReflectionService,
+  Ttl,
+  ValidationError,
+} from "../../src/index.js";
 import { ReflectionRollupRepository } from "../../src/stores/index.js";
 import type { ReflectionPolicyConfig } from "../../src/reflection/policy.js";
 import { callTool, replyWith, testWith } from "../../src/testing/index.js";
@@ -54,7 +60,7 @@ describe("#1664: an application records its runs by default", () => {
       const digest = await execute(app, DigestWorkflowStart, { text: "default" });
 
       expect(digest.output).toEqual({ text: "tool-spin-hotspot at support-agent" });
-      expect(digest.spentUsd).toBe(0);
+      expect(digest.spend.totalUsd).toBe(0);
       expect(agent.requests).toHaveLength(calls);
     },
   );
@@ -97,7 +103,7 @@ describe("#1664: a read is of one tenant", () => {
       mockModel(SupportAgent).thenReturn(replyWith("Done."));
       await execute(app, SupportWorkflowStart, { text: "hi" }, {
         tenant: { tenantId: "acme", plan: "pro" },
-      });
+      } as never);
 
       expect((await app.reflection.summarize({ tenantId: "acme" })).totals.totalRuns).toBe(1);
       expect((await app.reflection.summarize({ tenantId: "globex" })).totals.totalRuns).toBe(0);
@@ -142,7 +148,9 @@ describe("#1664: the policy is checked at the assembly", () => {
     ["reflection.invalid-window", { bucketWindow: "2h" }],
   ])("%s refuses %o", async (code, options) => {
     await expect(
-      assembledWith(Reflection.periodic(asFixture<Omit<ReflectionPolicyConfig, "enabled">>(options))),
+      assembledWith(
+        Reflection.periodic(asFixture<Omit<ReflectionPolicyConfig, "enabled">>(options)),
+      ),
     ).rejects.toThrow(code);
   });
 

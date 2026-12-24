@@ -6,7 +6,12 @@ import type {
   ReflectionScope,
 } from "../infrastructure/reflection-rollup-types.js";
 import { ADVICE } from "./hotspot-advice.js";
-import { hotspotsOf, type HotspotReport, type HotspotThresholds, type ReflectionHotspot } from "./hotspot-detector.js";
+import {
+  hotspotsOf,
+  type HotspotReport,
+  type HotspotThresholds,
+  type ReflectionHotspot,
+} from "./hotspot-detector.js";
 import type {
   ReflectionAnomalyEntry,
   ReflectionAnomalyRequest,
@@ -15,7 +20,13 @@ import type {
   ReflectionSummary,
   ReflectionSummaryRequest,
 } from "./service.js";
-import { percentilesOf, totalOf, workflowsOf, workflowSummaryOf, type WorkflowSummary } from "./summary.js";
+import {
+  percentilesOf,
+  totalOf,
+  workflowsOf,
+  workflowSummaryOf,
+  type WorkflowSummary,
+} from "./summary.js";
 
 /** What the `ReflectionService` answers from the rollup store (#1664), apart from it so that the root loads none of it. */
 

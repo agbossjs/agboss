@@ -87,13 +87,7 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
     nested: {
       holdPolicy: HOLD_POLICY,
       reflection: {
-        keys: [
-          "enabled",
-          "rollupTtl",
-          "bucketWindow",
-          "anomalyReservoirPerBucket",
-          "anomalyTtl",
-        ],
+        keys: ["enabled", "rollupTtl", "bucketWindow", "anomalyReservoirPerBucket", "anomalyTtl"],
       },
       deployment: {
         keys: ["heartbeatInterval", "livenessTtl", "scaleToZero", "allowScaledToZeroOlderBuilds"],

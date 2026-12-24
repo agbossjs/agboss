@@ -27,7 +27,10 @@ const TENANT = { tenantId: "default" } as const;
 const lookup = callTool(LookupTool, { query: "x" });
 
 /** One run that answers (its feedback negative) and three that spin on one tool call; the ids of all. */
-async function fourRuns(app: TestApp, mockModel: WorkflowFixtures["mockModel"]): Promise<readonly string[]> {
+async function fourRuns(
+  app: TestApp,
+  mockModel: WorkflowFixtures["mockModel"],
+): Promise<readonly string[]> {
   mockModel(SupportAgent).thenReturn(
     replyWith("Done."),
     ...[1, 2, 3].flatMap(() => [lookup, lookup, lookup]),
@@ -78,7 +81,10 @@ const outlives = (App: Class, ring: number) => {
         limit: 10,
       });
       expect(spins).toHaveLength(ring);
-      expect(spins[0]).toMatchObject({ primaryNode: "support-agent", errorCode: "limit.tool-spin" });
+      expect(spins[0]).toMatchObject({
+        primaryNode: "support-agent",
+        errorCode: "limit.tool-spin",
+      });
       const { hotspots } = await app.reflection.detectHotspots(TENANT, { minRuns: 4 });
       const [hotspot] = hotspots;
       expect(hotspot).toMatchObject({ kind: "tool-spin-hotspot", node: "support-agent" });
