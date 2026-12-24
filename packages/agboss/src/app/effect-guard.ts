@@ -1,4 +1,10 @@
-import { StepLocal } from "../core/step-local.js";
+import {
+  components,
+  scopes,
+  type ComponentScope,
+  type EffectScope,
+  type EffectScopeKind,
+} from "./component-scope.js";
 import { Idempotency } from "./idempotency.js";
 import { IdempotencyError } from "../core/error-families/effect-errors.js";
 import { isWriting, portEffectOf, type ServiceEffectClass } from "../components/service-effect.js";
@@ -6,42 +12,19 @@ import { componentOf } from "../components/metadata.js";
 import { InjectionToken, type Class, type Token } from "../components/injection.js";
 import { dryRunWrite, refusedUnderDryRun } from "./dry-run-service.js";
 
+export {
+  inComponent,
+  outsideComponent,
+  type EffectScopeKind,
+  type GuardedEffect,
+} from "./component-scope.js";
+
 /**
  * The run-time half of the effect check (#1459, ADR-0041, decisions 41, 48, 57 & 146): in an
  * `idempotent` or `read-only` tool, action or undo, every call on a service that says what it does is
  * checked against where it is made — the component's own body, `runOnce`, `sendOnce` (`send`,
  * `reconcile`, `isDefiniteFailure`), `fenced` or `poll` — before the service runs.
  */
-
-/** The class of a step a guarded component declared. */
-export type GuardedEffect = "read-only" | "idempotent" | "at-least-once" | undefined;
-
-interface ComponentScope {
-  readonly name: string;
-  readonly effect: GuardedEffect;
-}
-
-/** Where inside an `Idempotency` call the code is. */
-export type EffectScopeKind =
-  "run-once" | "send" | "reconcile" | "is-definite-failure" | "fenced" | "poll";
-
-interface EffectScope {
-  readonly kind: EffectScopeKind;
-  readonly name: string;
-  externalWrites: number;
-  isClosed: boolean;
-}
-
-const components = new StepLocal<ComponentScope | undefined>();
-const scopes = new StepLocal<EffectScope | undefined>();
-
-/** `work` as the body of the step `name`, declared `effect`. */
-export const inComponent = <T>(name: string, effect: GuardedEffect, work: () => T): T =>
-  components.run({ name, effect }, () => scopes.run(undefined, work));
-
-/** `work` outside any component: a branch or a child launched from inside one is not in it. */
-export const outsideComponent = <T>(work: () => T): T =>
-  components.run(undefined, () => scopes.run(undefined, work));
 
 const openScope = (): EffectScope | undefined =>
   scopes.getStore()?.isClosed === false ? scopes.getStore() : undefined;

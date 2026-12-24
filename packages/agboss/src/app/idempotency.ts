@@ -5,6 +5,7 @@ import { ttlProblemOf } from "../storage/ttl-problem.js";
 import { currentFrame } from "../flow/context/frame.js";
 import { assertStepNotHeld } from "../flow/context/step-hold.js";
 import { liveExecutionContextOf } from "../flow/context/live-context.js";
+import { asThisComponent } from "./component-scope.js";
 import { assertNoEffectScope, inEffectScope } from "./effect-guard.js";
 import {
   FencedEffectRepository,
@@ -141,7 +142,7 @@ export class Idempotency {
     // `execute` runs in the scope of its runOnce, closed once it ended (a store may call it again)
     const scoped: typeof bounded = () =>
       inRunOnce(name, () => inEffectScope("run-once", name, bounded));
-    return this.effects.runOnce(effectKey, scoped);
+    return this.effects.runOnce<TResult>(effectKey, asThisComponent(scoped));
   }
 
   /**
