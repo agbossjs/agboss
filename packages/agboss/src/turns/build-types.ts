@@ -156,7 +156,13 @@ export interface BuildStore {
   ) => Promise<StoredSnapshot | undefined>;
   /** Every snapshot the application has saved, by hash. */
   readonly listSnapshots: (application: string) => Promise<readonly StoredSnapshot[]>;
-  /** A build takes an execution: written on the first stamp as started and latest, then as latest while the rank is not lower. */
+  /**
+   * A build takes an execution: written on the first stamp as started and latest, then as latest while the rank is not lower.
+   * It throws `ExecutionError.Erased` (`erasedWriteOf`) and writes nothing once the tree `(tenantId, rootExecutionId)` has
+   * `erased_at` (#1609): the first thing its transaction does is seed the tree's fence row when it is absent, lock it by its
+   * key alone (`FOR SHARE`; on MongoDB an upsert that changes a field of it every time, run again on a `WriteConflict`), then test `erased_at` in the
+   * row returned, as `ExecutionRecordRepository.createThread` says.
+   */
   readonly stampExecution: (stamp: BuildStamp) => Promise<StampOutcome>;
   readonly executionBuild: (
     tenantId: string,
@@ -167,7 +173,8 @@ export interface BuildStore {
   /** The executions resting (`paused`, `running`) under each snapshot. */
   readonly restingCounts: (application: string) => Promise<readonly RestingCount[]>;
   /**
-   * Removes the snapshots no instance alive since `since`, no resting execution and no queued child names;
+   * Removes the snapshots no instance alive since `since`, no resting execution and no `Queued` or `Running` row of the root and
+   * child queues names (a root waits under the build that queued it, and a later build reads that snapshot to claim it);
    * serialised against a start. The number removed.
    */
   readonly sweepSnapshots: (application: string, since: number) => Promise<number>;

@@ -1,4 +1,7 @@
+import { ConfigError } from "../core/error-families/config-errors.js";
+import { currentFrame } from "../flow/context/frame.js";
 import { ModelCallError } from "./circuit-breaker.js";
+import { originalErrorOf } from "./transport/failed-call.js";
 import { ModelProviderFailureError } from "./transport/failure-error.js";
 import { isProviderSideCode } from "./model-failure.js";
 
@@ -34,9 +37,13 @@ const NETWORK_NAMES: ReadonlySet<string> = new Set([
 const NETWORK_MESSAGES =
   /fetch failed|socket hang up|connection error|network error|throttl|too many requests|rate limit|service unavailable|timed out/i;
 
-/** The error and its causes, nearest first. */
+/** The error and its causes, nearest first; what carries a failed call's spend is no cause of its own. */
 export function* causesOf(error: unknown): Generator<Error> {
-  for (let cause = error, depth = 0; cause instanceof Error && depth < MAX_CAUSES; depth++) {
+  for (
+    let cause = originalErrorOf(error), depth = 0;
+    cause instanceof Error && depth < MAX_CAUSES;
+    depth++
+  ) {
     yield cause;
     cause = cause.cause;
   }
@@ -79,6 +86,13 @@ function isNetworkFailure(error: unknown): boolean {
 }
 
 /**
+ * Whether who asked has left: by the call's own signal, or by the execution's (`app.cancel`) — a client may call the
+ * request that was given up a broken connection, and nobody waits for a fallback's answer.
+ */
+export const hasCallerLeft = (caller: AbortSignal | undefined): boolean =>
+  caller?.aborted === true || currentFrame()?.execution.signal.aborted === true;
+
+/**
  * Whether a failed call is the provider's to answer for — and so goes to the fallback: its breaker
  * open, or the call failed after its retries with a provider-side failure (a timeout, a 429, a 5xx,
  * a broken connection, a refused credential or quota). Never the caller's own cancel, an input the
@@ -87,11 +101,13 @@ function isNetworkFailure(error: unknown): boolean {
  * class.
  */
 export function isFailoverError(error: unknown, caller: AbortSignal | undefined): boolean {
-  if (caller?.aborted === true) return false;
+  if (hasCallerLeft(caller)) return false;
   for (const cause of causesOf(error)) {
     if (cause instanceof ModelCallError) return cause.code === "model.circuit-open";
     // a transport says it itself: a timeout, a 429, a server error or the network, all the provider's
     if (cause instanceof ModelProviderFailureError) return true;
+    // an answer that is no completion (`completionFetch`): it came and was billed, whatever the client calls its error
+    if (cause instanceof ConfigError.ModelProvider) return false;
   }
   const status = statusOf(error);
   if (status === undefined) return isNetworkFailure(error);

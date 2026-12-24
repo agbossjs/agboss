@@ -6,7 +6,7 @@ import { violation, type RuleViolation } from "../graph/rule-error.js";
 import { resolvedModelUsesOf } from "../models/resolution.js";
 import type { AssembledWorkflow } from "../workflow.js";
 import { hasModelForm, isTextFormat } from "./file-needs.js";
-import { BUILT_IN_REDACTED_TYPES } from "./file-redactor.js";
+import { BUILT_IN_REDACTED_TYPES, ModelImageRedactor } from "./file-redactor.js";
 import type { ResolvedModelFiles } from "./file-settings.js";
 import { MAX_INLINE_REDACTED } from "./redacted-view.js";
 import { isSharpResolvable } from "./sharp-check.js";
@@ -74,6 +74,19 @@ export function redactorViolations(
       violation(
         "files.invalid-setting",
         `${name}: files — the built-in image redactor needs the optional peer dependency sharp (npm i sharp), or list your own FileRedactor`,
+        [name],
+      ),
+    );
+  // only the built-in image redactor makes the second call: any other would be taken for verified and not be
+  if (
+    files.verifyRedaction &&
+    workflow.ownFileRedactor !== undefined &&
+    !(workflow.ownFileRedactor.prototype instanceof ModelImageRedactor)
+  )
+    found.push(
+      violation(
+        "files.invalid-setting",
+        `${name}: files — verifyRedaction: true is made by the built-in image redactor only, and your own FileRedactor ${workflow.ownFileRedactor.name} would not verify: drop verifyRedaction, or verify inside your redactor`,
         [name],
       ),
     );

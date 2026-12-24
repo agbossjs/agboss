@@ -4,11 +4,10 @@ import {
   type ErasureScope,
 } from "../infrastructure/execution-erasure.js";
 import { minutes, type Milliseconds } from "../units/index.js";
-import { isRecord, parsedJson } from "./erase-json.js";
 import { EMPTY, keptOf, progressOf, reported } from "./erase-report.js";
 import { reachedRags } from "./erase-rags.js";
 import { residueOf, withResidue } from "./erase-scrub.js";
-import { census, scopeOf } from "./erase-scope.js";
+import { assertOneSelector, census, scopeOf } from "./erase-scope.js";
 import {
   EraseStatus,
   type EraseOptions,
@@ -16,8 +15,17 @@ import {
   type EraseSelection,
 } from "./erase-types.js";
 import { claimedJob, erasablesOf, sourcesOf, type EraseSurface } from "./erase-surface.js";
-import { draining, erasing } from "./erase-phases.js";
+import {
+  abandonAdded,
+  calledOptionsOf,
+  isAbandonAdded,
+  keptOptionsOf,
+  optionsText,
+} from "./erase-options.js";
+import { draining } from "./erase-drain.js";
+import { erasing } from "./erase-phases.js";
 import { ErasureError } from "./erase-scope.js";
+import { duringChange, withinChange } from "../core/made-change.js";
 import { eraseActorIn } from "./erase-actor.js";
 import { actorJobRun } from "./erase-actor-run.js";
 
@@ -28,25 +36,7 @@ import { actorJobRun } from "./erase-actor-run.js";
  * the runner is fenced by its job epoch, so a crash is finished by any instance with the same report.
  */
 
-/** The options a job keeps (JSON, no payload): what a resuming instance runs it with. */
-const optionsText = (options: EraseOptions): string =>
-  JSON.stringify({
-    abandonUndo: options.abandonUndo === true,
-    undoDrainTimeout: options.undoDrainTimeout,
-  });
-
-/** The options a job's text names; anything unreadable is the default (fail closed: no abandoned undo). */
-export function optionsOfJob(text: string): EraseOptions {
-  const parsed = parsedJson(text);
-  if (!isRecord(parsed)) return {};
-  const { abandonUndo, undoDrainTimeout } = parsed;
-  return {
-    abandonUndo: abandonUndo === true,
-    ...(typeof undoDrainTimeout === "number"
-      ? { undoDrainTimeout: undoDrainTimeout as Milliseconds }
-      : {}),
-  };
-}
+export { optionsOfJob } from "./erase-options.js";
 
 /** The request as a durable job: opened (or found), run by this instance if it can take the job. */
 export async function eraseDataIn(
@@ -54,6 +44,7 @@ export async function eraseDataIn(
   selection: EraseSelection,
   options: EraseOptions = {},
 ): Promise<EraseReport> {
+  assertOneSelector(selection, options);
   if ("actorId" in selection) return eraseActorIn(surface, selection, options);
   const scope = scopeOf(selection);
   if (options.dryRun === true) {
@@ -74,7 +65,9 @@ export async function eraseDataIn(
     selector: scope,
     options: optionsText(options),
   });
-  return jobRun(surface, opened, scope, options);
+  // refused before it writes: the request is as it was, another instance runs it
+  if (isAbandonAdded(opened, options)) await abandonAdded(surface, opened, options);
+  return withinChange(() => jobRun(surface, opened, scope, options));
 }
 
 /** Runs the job if this instance can take it (its runner lease is free), else says another instance runs it. */
@@ -82,7 +75,8 @@ async function jobRun(
   surface: EraseSurface,
   opened: ErasureJob,
   scope: ErasureScope,
-  options: EraseOptions,
+  /** The call's; none: a look of the recovery sweep, which goes by the job's. */
+  called?: EraseOptions,
 ): Promise<EraseReport> {
   const kept = keptOf(surface);
   const found = await census(sourcesOf(surface), scope);
@@ -93,7 +87,10 @@ async function jobRun(
       { jobId: opened.jobId, status: EraseStatus.Running },
       { progress: progressOf(opened.state), census: found, kept },
     );
-  const blocked = await draining(surface, job, { scope, options, from: progressOf(job.state) });
+  const from = progressOf(job.state);
+  const isLook = called === undefined;
+  const options = isLook ? keptOptionsOf(job) : calledOptionsOf(job, called);
+  const blocked = await draining(surface, job, { scope, options, from, isLook });
   if (blocked.stuck)
     return reported(
       scope,
@@ -110,7 +107,9 @@ async function jobRun(
     await residueOf(surface),
   );
   if (!(await surface.leases.finishErasure(job, JSON.stringify(report))))
-    throw new ErasureError("another instance took this erasure over: call it again for its report");
+    throw duringChange(
+      new ErasureError("another instance took this erasure over: call it again for its report"),
+    );
   return report;
 }
 
@@ -129,9 +128,8 @@ export interface SweepState {
 async function resumed(surface: EraseSurface, job: ErasureJob): Promise<boolean> {
   if (job.selector.kind === ErasureKind.Actor)
     return (await actorJobRun(surface, job)).status !== EraseStatus.Running;
-  // one look at the undos, never a wait: the sweep goes on, and the next look finds them drained
-  const options = { ...optionsOfJob(job.options), undoDrainTimeout: 0 as Milliseconds };
-  return (await jobRun(surface, job, job.selector, options)).status !== EraseStatus.Running;
+  // one look at the undos, never a wait: the sweep goes on, and a later look finds them drained or their time over
+  return (await jobRun(surface, job, job.selector)).status !== EraseStatus.Running;
 }
 
 /**

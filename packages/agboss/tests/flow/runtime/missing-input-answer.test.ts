@@ -121,6 +121,24 @@ describe("#1571 HIGH 1: the answer names every missing field, each validated as 
     ).toMatchObject({ limit: { amount: 4 }, notes: [{ note: "a" }] });
   });
 
+  it("a key the field's DTO does not have is refused, never dropped, at any depth", () => {
+    const issuesOf = (decision: unknown) => {
+      try {
+        missingInputsValueOf(fields, decision);
+      } catch (error) {
+        return (error as ValidationError.DtoInvalid).issues.map(({ path }) => path);
+      }
+      return [];
+    };
+
+    expect(issuesOf({ limit: { amount: 4, amuont: 5 }, notes: [{ note: "a" }] })).toEqual([
+      "limit.amuont",
+    ]);
+    expect(issuesOf({ limit: { amount: 4 }, notes: [{ note: "a" }, { note: "b", x: 1 }] })).toEqual(
+      ["notes.[1].x"],
+    );
+  });
+
   it("not an object keyed by field is refused at its root", () => {
     for (const bad of [undefined, null, [], "x", 3])
       expect(() => missingInputsValueOf(fields, bad)).toThrow(

@@ -117,6 +117,7 @@ describe("#1325a: the error families", () => {
         "DecisionError",
         "ExecutionError",
         "FileError",
+        "ForkError",
         "GuardrailError",
         "HistoryError",
         "IdempotencyError",

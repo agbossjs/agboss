@@ -76,7 +76,7 @@ function scripted(
   const queue = [...states];
   const control: ExecutionControl = {
     executionStateOf: (tree) => {
-      asked.push(`state ${tree.rootExecutionId} ${tree.threadId}`);
+      asked.push(`state ${tree.rootExecutionId} ${String(tree.threadId)}`);
       const next = queue.length > 1 ? queue.shift() : queue[0];
       return Promise.resolve(next ?? { status: DurableExecutionStatus.NotStarted });
     },
@@ -557,7 +557,7 @@ describe("#807: read repair on its own", () => {
     expect(asked.filter((call) => !call.startsWith("state"))).toEqual([]);
   });
 
-  it("a start lost: the fence wins → FAILED a2a.start-lost, nothing cancelled — WORKING too (review #2)", async () => {
+  it("a start lost: the fence wins → FAILED a2a.start-lost, its tree marked cancelled first (#1609) — WORKING too (review #2)", async () => {
     const submitted = await storeWith();
     const working = await storeWith(WORKING);
     const first = scripted([NOT_STARTED]);
@@ -580,7 +580,11 @@ describe("#807: read repair on its own", () => {
     });
     expect(lostWorking.status.errorCode).toBe(A2A_START_LOST);
     expect(A2A_START_LOST).toBe("a2a.start-lost");
-    expect(first.asked).toEqual(["state task-1 ctx-1", "claim task-1 default"]);
+    expect(first.asked).toEqual([
+      "state task-1 ctx-1",
+      "claim task-1 default",
+      expect.stringMatching(/^cancel task-1/) as unknown,
+    ]);
   });
 
   it("an invalid acceptance time never settles a task as lost", async () => {

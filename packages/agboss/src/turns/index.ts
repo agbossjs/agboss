@@ -4,7 +4,7 @@
  */
 export { createSqliteTurnStore, sharedTurnStore, type ThreadIds } from "./sqlite-store.js";
 /** The Turn database itself (opened and migrated), for stores that share it (paused runs, #201). */
-export { openTurnDatabase } from "./schema.js";
+export { hasPendingTurnMigration, migrateTurnDatabase, openTurnDatabase } from "./schema.js";
 export { pauseAnswerEntryOf } from "./pause-answer-writes.js";
 // the status history of a thread (#1341d)
 export {
@@ -55,6 +55,7 @@ export {
   type PauseAnswerEntry,
   type TurnRecords,
   type TurnTree,
+  type ErasedWriteGuard,
 } from "./types.js";
 export {
   NonJsonValueError,

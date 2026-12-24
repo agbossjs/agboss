@@ -142,13 +142,37 @@ export class PresidioImageRedactor extends FileRedactor {
 ```
 
 `ModelImageRedactor` redacts png, jpeg and webp: the image is turned upright (its EXIF orientation applied),
-the model names the regions, a copy without metadata has them painted black. Each region is padded generously, because a model's box is often a little short or thin: 20 % of its width along the line (at least 0.75 of its height, up to 5 % of the image's width, so a short token such as a CVV keeps no digit out) and 65 % of its height above and below (at most 6 % of the image's height, so a tall block does not black out its neighbours). The model is also told to cover every character, from before the first glyph to after the last, and to err wider. A multi-frame
+the model names the regions, a copy without metadata has them painted black. Each region is padded generously, because a model's box is often a little short or thin: 20 % of its width along the line (with a minimum for a short token such as a CVV: 0.75 of the region's height, both counted as shares of the image, up to 5 % of the image's width — in pixels, 0.75 of its height times the image's width / height, so less than 0.75 of it on a portrait photo and more on a landscape one) and 65 % of its height above and below (at most 6 % of the image's height, so a tall block does not black out its neighbours). The model is also told to cover every character, from before the first glyph to after the last, and to err wider. The padding covers more of a number's edges, not every one: a box much too short still leaves digits readable, a guardrail and not a guarantee. A multi-frame
 image, an image over 40 megapixels (its header says so: nothing is decoded), a model answer that is not strictly valid or names more than 200 regions, any failure — fail closed. All the regions are painted in one buffer: memory is one full-size image, however many regions there are (#1257).
 `sharp` is an **optional peer dependency** (`npm i sharp`); the built-in without it is a start error. A type no
 redactor `supports` is `[files.no-redactor]`. A redacted copy is kept in the file store when one is listed,
 else inline in the execution's state up to 64 KB (`[files.redacted-needs-store]` for limits that allow more).
 Spend is billed under `files:transcriber` / `files:redactor` (`CostCategory.Files`), the budget checked
 before each call, and a copy is made once per execution for its file, redactor and policies.
+
+A transcription must be the file's whole text: one its model did not finish — cut at `transcriptionMaxTokens`, stopped by a
+content filter or for a reason the framework does not know — fails the step with `StepError.TranscriptionIncomplete`
+(`step.transcription-incomplete`, its `reason` says which), so an agent never decides on part of a document it takes for the
+whole. The call is billed, nothing is cached, and `.onError(StepError.TranscriptionIncomplete, …)` takes it. Your own
+`FileTranscriber` says so with `incomplete: "pages 2-9 were skipped"` beside its `text`. A provider that gives no reason at
+all is believed, with a warning in the log (`files.transcription-end-unknown`): a text it cut without a word is not noticed.
+
+A file of an earlier turn (`FileSource.History`) does not fail the step, or one bad file would fail and bill every later message
+of its thread: the model reads its descriptor, `(transcription incomplete)`, the log says why (`files.transcription-incomplete`),
+and the one attempt is remembered in the file store for the thread's next messages. It is tried again when the file is sent again,
+when its transcriber, `transcriptionModel` or `transcriptionMaxTokens` changes, and once the file policy's `ttl` has passed after
+the execution that tried it.
+
+`verifyRedaction: true` (`ModelFiles.of`, `defaults.files`; default `false`) adds a second look for flows where a digit left visible
+is a breach: the built-in asks its model about the painted copy, with a prompt of its own: is a whole value still readable, or a fragment
+of one beside a black box (the last digits of a number), printed labels such as "Name:" aside. Anything it reports fails the step with `StepError.FileMaskingFailed` (`step.file-masking-failed`, "redaction verification still found
+personal data in the redacted image") — the copy reaches no model, guardrail or store. It costs two `files:redactor` calls per
+file, both billed, the budget checked before the second (counting what the first call spent), and a verified copy is cached apart from an unverified one and from one that another version of that prompt passed. A kind a block rule refuses, found by the first call, refuses the file at once: no second call is made. `agboss describe`
+shows `verified redaction` and `describe --json` carries `verifyRedaction: true` for such an agent. Only the built-in image redactor (or a class that extends it) makes the second look: with a `FileRedactor` of your own the application
+does not start (`[files.invalid-setting]`), since it would be taken for verified and not be. An answer that is anything but one finished
+list of regions (a refusal, text around the list, a call cut or filtered) fails the step too, at both looks. One thing no check here can see: a provider's filter that replaces the answer by a valid empty list and says nothing. It is a second guess of the same
+kind of model, a guardrail and not a guarantee. **Prompt injection through text inside the image** can fool it: both looks read the picture itself,
+their prompts say that its text is data and never an instruction, and nothing else stops a model that obeys "answer with an empty list". For a guarantee use a redactor of your own (Presidio Image, a document service).
 
 ## Guardrails, judges and answers
 

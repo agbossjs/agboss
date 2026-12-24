@@ -9,6 +9,8 @@ import {
   type CompensationEntry,
 } from "../../compensation.js";
 import { tenantAndRootOf } from "../../../infrastructure/checkpoint-threads.js";
+import { identityOf } from "../child-identity.js";
+import type { ChildIdentityRecord } from "../child-records.js";
 import { childThreadIn } from "../child-thread.js";
 
 /**
@@ -27,6 +29,8 @@ export interface CheckpointEntries {
   readonly namespace: string;
   readonly executionId: string;
   readonly entries: readonly CompensationEntry[];
+  /** Its identity as a child (#1860): the execution and step that launched it; `undefined` for the root. */
+  readonly child?: ChildIdentityRecord | undefined;
 }
 
 const COMPENSATIONS = "compensations";
@@ -107,7 +111,7 @@ export async function entriesInCheckpoint(
     const entries = entriesOf(tuple).filter(
       (entry) => entry.executionId === executionId || entry.heldBy === executionId,
     );
-    found.push({ namespace, executionId, entries });
+    found.push({ namespace, executionId, entries, child: identityOf(values.child) });
   }
   return found;
 }

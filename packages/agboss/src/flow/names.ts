@@ -21,7 +21,8 @@ export type NameKind =
   | ComponentKind.Budget
   | ComponentKind.EvalSuite
   | ComponentKind.ExternalTask
-  | ComponentKind.ToolApproval;
+  | ComponentKind.ToolApproval
+  | ComponentKind.Schedule;
 
 /** The decorator each kind is declared with, as a message names it. */
 const DECORATORS: Readonly<Record<NameKind, string>> = {
@@ -36,6 +37,7 @@ const DECORATORS: Readonly<Record<NameKind, string>> = {
   [ComponentKind.EvalSuite]: "@EvalSuite",
   [ComponentKind.ExternalTask]: "@ExternalTask",
   [ComponentKind.ToolApproval]: "@ToolApproval",
+  [ComponentKind.Schedule]: "@Schedule",
 };
 
 /** The stable codes of the name rules. */

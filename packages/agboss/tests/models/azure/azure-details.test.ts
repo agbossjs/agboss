@@ -12,10 +12,7 @@ import { describe, expect, it } from "vitest";
 import { ConfigError } from "../../../src/core/error-families/config-errors.js";
 import { blockOfPart } from "../../../src/models/content.js";
 import { EventStreamError } from "../../../src/models/calls/event-stream-guard.js";
-import {
-  azureCapabilitiesOf,
-  isReasoningModel,
-} from "../../../src/models/azure/azure-capabilities.js";
+import { azureCapabilitiesOf } from "../../../src/models/azure/azure-capabilities.js";
 import {
   AzureError,
   errorOfObject,
@@ -35,73 +32,17 @@ import {
 } from "../../../src/models/index.js";
 import { aiOf, usageOf } from "./azure.fixture.js";
 
-describe("#1618 AC4: the capabilities of a model by its canonical name", () => {
+describe("#1618 AC4: the capabilities of a model by its canonical name (review 0.1.4 I-6: no table of families)", () => {
   it.each([
-    ["gpt-4.1", false, ["text", "image", "file"], true],
-    ["gpt-4.1-mini", false, ["text", "image", "file"], true],
-    ["gpt-4o", false, ["text", "image", "file"], true],
-    ["gpt-4o-audio-preview", false, ["text", "image", "file", "audio"], true],
-    ["gpt-4.5-preview", false, ["text", "image", "file"], false],
-    ["gpt-4-turbo", false, ["text", "image"], false],
-    ["gpt-35-turbo", false, ["text"], false],
-    ["o1", true, ["text", "image"], false],
-    ["o1-mini", true, ["text"], false],
-    ["o3", true, ["text", "image"], false],
-    ["o4-mini", true, ["text", "image"], false],
-    ["gpt-5", true, ["text", "image"], false],
-  ])("%s: reasoning %s, inputs %j, caching %s", (model, reasons, inputs, caches) => {
-    const capabilities = azureCapabilitiesOf(model, "deployments", undefined);
-
-    expect(capabilities?.model).toBe(model);
-    expect(capabilities?.inputs).toEqual(inputs);
-    expect(capabilities?.reasoning?.supported).toBe(reasons);
-    expect(capabilities?.promptCaching?.supported ?? false).toBe(caches);
-    expect(capabilities?.parameters).toEqual(
-      reasons ? ["max_completion_tokens"] : ["temperature", "max_tokens", "max_completion_tokens"],
-    );
-    expect(isReasoningModel(model)).toBe(reasons);
-  });
-
-  it("a reasoning model must reason, with an effort of three (gpt-5: four) and no budget; the others do not", () => {
-    expect(azureCapabilitiesOf("o4-mini", "deployments", undefined)?.reasoning).toEqual({
-      supported: true,
-      efforts: [ReasoningEffort.Low, ReasoningEffort.Medium, ReasoningEffort.High],
-      budget: false,
-      effortWithBudget: false,
-      canTurnOff: false,
-    });
-    expect(azureCapabilitiesOf("gpt-5-mini", "deployments", undefined)?.reasoning?.efforts).toEqual(
-      [ReasoningEffort.Minimal, ReasoningEffort.Low, ReasoningEffort.Medium, ReasoningEffort.High],
-    );
-    expect(azureCapabilitiesOf("gpt-4.1", "deployments", undefined)?.reasoning).toEqual({
-      supported: false,
-      efforts: [],
-      budget: false,
-      effortWithBudget: false,
-      canTurnOff: true,
-    });
-  });
-
-  it("caching: five minutes or a day, the three parts, on gpt-4.1 and gpt-4o", () => {
-    expect(azureCapabilitiesOf("gpt-4.1", "v1", undefined)?.promptCaching).toEqual({
-      supported: true,
-      retentions: [CacheRetention.FiveMinutes, CacheRetention.OneDay],
-      cachedParts: ["system-prompt", "tools", "history"],
-    });
-  });
-
-  it("a catalog model is served in foundry mode or when listed, as a text model; otherwise it is not served", () => {
-    const baseline = {
-      model: "Phi-4",
-      inputs: ["text"],
-      parameters: ["temperature", "max_tokens"],
-    };
-
-    expect(azureCapabilitiesOf("Phi-4", "foundry", undefined)).toEqual(baseline);
-    expect(azureCapabilitiesOf("Phi-4", "deployments", ["Phi-4"])).toEqual(baseline);
-    expect(azureCapabilitiesOf("Phi-4", "v1", ["other"])).toBeUndefined();
-    expect(azureCapabilitiesOf("Phi-4", "v1", undefined)).toBeUndefined();
-    expect(azureCapabilitiesOf("text-embedding-3-small", "deployments", undefined)).toBeUndefined();
+    "gpt-4.1",
+    "gpt-4o-audio-preview",
+    "gpt-35-turbo",
+    "o1-mini",
+    "gpt-5",
+    "gpt-6",
+    "Phi-4",
+  ])("%s: served, nothing declared — the provider says what it takes", (model) => {
+    expect(azureCapabilitiesOf(model)).toEqual({ model });
   });
 });
 
@@ -229,6 +170,7 @@ describe("#1618 AC2: the request body", () => {
     provider: "azure-test",
     model: "gpt-4.1",
     bodyModel: undefined,
+    mode: "deployments",
     maxTokens: 100,
     temperature: 0.5,
     reasoning: Reasoning.off(),
@@ -247,20 +189,20 @@ describe("#1618 AC2: the request body", () => {
   it("a model's body is messages, its ceiling and its temperature; the deployment of a body that names one comes first", () => {
     expect(chatBodyOf(input())).toEqual({
       messages: [{ role: "user", content: "hi" }],
-      max_tokens: 100,
+      max_completion_tokens: 100,
       temperature: 0.5,
     });
     expect(Object.keys(chatBodyOf(input({ bodyModel: "corp" })))).toEqual([
       "model",
       "messages",
-      "max_tokens",
+      "max_completion_tokens",
       "temperature",
     ]);
     expect(chatBodyOf(input({ bodyModel: "corp" })).model).toBe("corp");
   });
 
-  it("a reasoning model: max_completion_tokens, its effort when it has one, no temperature; with reasoning off, no effort", () => {
-    const reasoner = input({ model: "o4-mini" });
+  it("an effort: max_completion_tokens and the effort, no temperature; a budget refused; reasoning off with no temperature set: neither", () => {
+    const reasoner = input({ model: "o4-mini", temperature: undefined });
 
     expect(
       chatBodyOf({ ...reasoner, reasoning: Reasoning.on({ effort: ReasoningEffort.High }) }),
@@ -268,12 +210,9 @@ describe("#1618 AC2: the request body", () => {
       max_completion_tokens: 100,
       reasoning_effort: "high",
     });
-    expect(
+    expect(() =>
       chatBodyOf({ ...reasoner, reasoning: Reasoning.on({ budget: { tokens: 10 } }) }),
-    ).toEqual({
-      messages: [{ role: "user", content: "hi" }],
-      max_completion_tokens: 100,
-    });
+    ).toThrow(ConfigError.Reasoning);
     expect(chatBodyOf(reasoner)).not.toHaveProperty("reasoning_effort");
     expect(chatBodyOf(reasoner)).not.toHaveProperty("temperature");
     expect(chatBodyOf(reasoner)).not.toHaveProperty("max_tokens");

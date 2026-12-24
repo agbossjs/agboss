@@ -1,3 +1,5 @@
+import { definedFields } from "../core/defined-fields.js";
+import { assignmentOf } from "../channels/pause-assignment.js";
 import {
   isInPlace,
   offeredLimitsOf,
@@ -78,14 +80,14 @@ function inPlaceEntryOf(
   expiresAt: Date | undefined,
   at: Date,
 ): PauseTrailEntry {
-  const { assignees, actor, reason } = change;
+  const { actor, reason } = change;
   return {
     action: "reassigned",
     at,
     ...(actor === undefined ? {} : { actor }),
     target: pause.target,
     ...(pause.channel === undefined ? {} : { channel: pause.channel }),
-    ...(assignees === undefined ? {} : { assignees }),
+    ...assignmentOf(change),
     ...(expiresAt === undefined ? {} : { expiresAt }),
     ...(pause.externalRef === undefined ? {} : { externalRef: pause.externalRef }),
     ...(reason === undefined ? {} : { reason }),
@@ -101,9 +103,12 @@ function reassignedInPlace(
   const deadline = change.due ?? change.timeout;
   const expiresAt = deadline === undefined ? pause.expiresAt : deadline.expiresAt;
   return {
-    ...withoutKeys(pause, deadline === undefined ? ["assignees"] : ["assignees", ...DEADLINE_KEYS]),
+    ...withoutKeys(
+      pause,
+      deadline === undefined ? ASSIGNMENT_KEYS : [...ASSIGNMENT_KEYS, ...DEADLINE_KEYS],
+    ),
     ...deadline,
-    ...(change.assignees === undefined ? {} : { assignees: change.assignees }),
+    ...assignmentOf(change),
     trail: [
       ...pause.trail,
       inPlaceEntryOf(pause, change, expiresAt, at),
@@ -114,6 +119,7 @@ function reassignedInPlace(
   };
 }
 
+const ASSIGNMENT_KEYS: readonly string[] = ["assignees", "assigneeGroups", "assigneeOrgId"];
 const DEADLINE_KEYS: readonly string[] = ["expiresAt", "expiryBound", "remindAt"];
 
 /** The pause without the named fields: a reassignment that sets them replaces what was there. */
@@ -133,8 +139,12 @@ function inPlaceNotices(
     writtenAt: at,
     ...(after.expiresAt === undefined ? {} : { expiresAt: after.expiresAt }),
     ...(before.expiresAt === undefined ? {} : { previousExpiresAt: before.expiresAt }),
-    ...(after.assignees === undefined ? {} : { assignees: after.assignees }),
-    ...(before.assignees === undefined ? {} : { previousAssignees: before.assignees }),
+    ...definedFields({
+      assignees: after.assignees,
+      assigneeGroups: after.assigneeGroups,
+      previousAssignees: before.assignees,
+      previousAssigneeGroups: before.assigneeGroups,
+    }),
     previousTarget: before.target,
     ...(before.channel === undefined ? {} : { previousChannel: before.channel }),
     ...(before.externalRef === undefined ? {} : { previousExternalRef: before.externalRef }),

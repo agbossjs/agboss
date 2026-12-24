@@ -121,6 +121,10 @@ const FIXTURES: Readonly<Record<ComponentDecoratorName, string>> = {
     '@HealthCheck({ name: "crm-health-check", timeout: seconds(2) })',
     "async check(): Promise<void>",
   ),
+  Schedule: statefulClass(
+    '@Schedule({ name: "nightly-schedule", every: hours(1), start: DeskWorkflowStart })',
+    "buildInput(): void",
+  ),
   ToolApproval: statefulClass(
     '@ToolApproval({ name: "refund-tool-approval", description: "d", respondent: PauseRespondent.Owner, timeout: hours(1) })',
     "assign(): void",
@@ -135,6 +139,7 @@ const FIXTURES: Readonly<Record<ComponentDecoratorName, string>> = {
   ),
   ChannelListener: statefulClass("@ChannelListener()", "onPauseOpened(): void"),
   HttpAuthenticator: statefulClass("@HttpAuthenticator()", "authenticate(): void"),
+  ControlPlaneAuthenticator: statefulClass("@ControlPlaneAuthenticator()", "authenticate(): void"),
   Observer: statefulClass('@Observer({ name: "desk-observer" })', "onExecutionEnd(): void"),
   WorkingCalendar: statefulClass(
     '@WorkingCalendar({ name: "office-working-calendar" })',

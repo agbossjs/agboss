@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { FileUnavailableReason } from "../../src/files/file-errors.js";
 import { resolvedFilesOf } from "../../src/files/file-settings.js";
 import { NO_FILES, filePiecesOf, type FileRuntime } from "../../src/files/visit-files.js";
+import type { UsageRecord } from "../../src/finops/usage.js";
 import { InMemoryFileRepository } from "../../src/infrastructure/in-memory-file.repository.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { VirtualClock } from "../../src/testing/clock.js";
@@ -46,6 +47,7 @@ const batch = (pins?: readonly string[]) => ({
   first: 1,
   ...(pins === undefined ? {} : { pins }),
   beforeModelCall: () => undefined,
+  tallySpend: (records: readonly UsageRecord[]) => records,
 });
 
 describe("pinned digests", () => {

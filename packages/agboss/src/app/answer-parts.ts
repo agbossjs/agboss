@@ -1,6 +1,6 @@
 import type { Clock } from "../infrastructure/clock.js";
 import type { PauseAnswerLog } from "../infrastructure/pause-answer-log.js";
-import { permitsOf } from "./answer-permit.js";
+import { permitsOf, verifiesOf } from "./answer-target.js";
 import type { AppDeps } from "./app-deps.js";
 import { lazyReplyAnswering, type AnswerParts } from "./resume.js";
 
@@ -9,9 +9,10 @@ export const answerPartsOf = (
   deps: AppDeps,
   clock: Clock,
   answers: PauseAnswerLog,
-): Pick<AnswerParts, "replies" | "clock" | "answers" | "permits"> => ({
+): Pick<AnswerParts, "replies" | "clock" | "answers" | "permits" | "verifies"> => ({
   replies: lazyReplyAnswering(deps),
   clock,
   answers,
   permits: permitsOf(deps),
+  verifies: verifiesOf(deps),
 });

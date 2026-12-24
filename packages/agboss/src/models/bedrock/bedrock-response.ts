@@ -1,6 +1,7 @@
 import { AIMessage, type MessageContent } from "../../langchain-adapter/messages.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import { FinishReason } from "../finish-reason.js";
+import type { PartialSpend } from "../transport/stream-partial.js";
 import { callUsageOf, usageMetadataOf, type CallUsage } from "./bedrock-usage.js";
 import { isRecord } from "./bedrock-types.js";
 
@@ -85,6 +86,11 @@ function blocksOf(content: unknown, provider: string): Parsed {
   }
   return parsed;
 }
+
+/** What an answer that is no message was billed, as it reported it. @throws ConfigError.ModelProvider when it reported none. */
+export const spentOfResponse = (body: unknown, provider: string): PartialSpend => ({
+  usage: callUsageOf(isRecord(body) ? body.usage : undefined, provider),
+});
 
 /** Usage of a message, and the message itself: the call's answer as the agent loop reads it. */
 export function messageOfResponse(

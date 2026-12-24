@@ -26,9 +26,7 @@ function parametersOf(
   model: string,
   workflow: AssembledApplication["workflows"][number] | undefined,
 ): Readonly<Record<string, unknown>> {
-  const defaults = (workflow?.config.defaults.models ?? {}) as Parameters<
-    typeof resolveSettings
-  >[1];
+  const defaults = workflow?.config.defaults.models ?? {};
   return Object.fromEntries(
     Object.entries(resolveSettings({ model }, defaults)).filter(([key]) => key !== "model"),
   );

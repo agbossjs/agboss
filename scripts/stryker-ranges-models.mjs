@@ -46,7 +46,8 @@ export function bedrockShard() {
 export function azureShard() {
   return {
     configFile: "vitest.mutation-azure.config.ts",
-    mutate: ["src/models/azure/*.ts"],
+    // review 0.1.4 Q2: the temperature a provider sends when none is set (Azure sends none)
+    mutate: ["src/models/azure/*.ts", "src/models/sampling.ts"],
   };
 }
 
@@ -80,6 +81,7 @@ export function modelCallsShard() {
 export function controlPlaneAuthShard() {
   return {
     configFile: "vitest.mutation-control-plane.config.ts",
-    mutate: ["src/http/control-plane/*.ts"],
+    // `made-change.ts`: which errors of a change it may answer as a refusal
+    mutate: ["src/http/control-plane/*.ts", "src/core/made-change.ts"],
   };
 }

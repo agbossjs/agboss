@@ -16,6 +16,7 @@ import { ExecutionHistoryStatus } from "../../../src/infrastructure/execution-hi
 import { PauseResolution } from "../../../src/infrastructure/pause-record.js";
 import { PauseRespondent } from "../../../src/pause/respondent.js";
 import { ToolCallStatus } from "../../../src/flow/runtime/tool-calls.js";
+import { RagScope } from "../../../src/rag/index.js";
 import { RagCallMode } from "../../../src/flow/runtime/rag-calls.js";
 import {
   ComponentKind,
@@ -189,6 +190,7 @@ describe("the calls of a kept execution", () => {
       mode: RagCallMode.Context,
       agent: "a",
       turnIndex: 0,
+      search: { topK: 3, scope: RagScope.Shared },
     };
     const child = asFixture<ChildExecutionRecord>({
       toolCalls: [toolCallOf("child-tool", { c: 1 })],
@@ -199,7 +201,8 @@ describe("the calls of a kept execution", () => {
     });
     const calls = shadowCallsOf(
       historyRecordOf("e1", {
-        retrievals: [retrieval],
+        // the last one says nothing of what it asked (0.1.3): it answers no search
+        retrievals: [retrieval, { ...retrieval, search: undefined }],
         children: [child],
         steps: [
           step("open-action", ComponentKind.Action, 1),
@@ -227,6 +230,7 @@ describe("the calls of a kept execution", () => {
       boundary: ShadowBoundary.Rag,
       name: "docs-rag",
       input: "q",
+      options: { topK: 3, scope: "shared" },
       hasInput: true,
       answer: { kind: "returns", value: { results: retrieval.results } },
     };

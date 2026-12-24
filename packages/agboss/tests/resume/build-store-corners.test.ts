@@ -205,3 +205,31 @@ describe("#1465 the stranded scan", () => {
     expect(all).not.toHaveProperty("next");
   });
 });
+
+describe("#1609 the stamp of an erased tree", () => {
+  it("is refused by the store's erased check, named as the stamp's write, and writes nothing", async () => {
+    const clock = new VirtualClock();
+    const asked: { tree: unknown; writer: string }[] = [];
+    const store = createSqliteTurnStore(
+      ":memory:",
+      () => clock.now(),
+      undefined,
+      undefined,
+      (tree, writer) => {
+        asked.push({ tree, writer });
+        throw new Error(`${writer} refused`);
+      },
+    );
+    const stamp = {
+      tenantId: "default",
+      rootExecutionId: "r-erased",
+      application: APP,
+      build: { buildId: "b-1", snapshotHash: "s-1", buildSequence: 1 },
+    };
+
+    await expect(store.stampExecution(stamp)).rejects.toThrow("stampExecution refused");
+
+    expect(asked).toEqual([{ tree: stamp, writer: "stampExecution" }]);
+    expect(await store.executionBuild("default", "r-erased")).toBeUndefined();
+  });
+});

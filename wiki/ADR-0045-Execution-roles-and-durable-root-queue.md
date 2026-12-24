@@ -25,17 +25,18 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
    `ConfigError.Option`.
 2. **The matrix.**
 
-   | | `All` | `Ingress` | `Api` | `Worker` |
-   | --- | --- | --- | --- | --- |
-   | `execute`, `resume`, `unpause` | yes | `ExecutionError.RoleForbidden` | yes | yes |
-   | `enqueue`, `enqueueResume` | yes | yes | yes | yes |
-   | `cancel`, `stop`, `pause`, `steer`, `eraseData`, reads | yes | yes, without a lease (below) | yes | yes |
-   | recovery sweep, pause timers, child and root claims, isolated forks | yes | no | no | yes |
-   | `agboss_build_instances` row | worker | none | beats with `isWorker = false` | worker |
+   |                                                                     | `All`  | `Ingress`                      | `Api`                         | `Worker` |
+   | ------------------------------------------------------------------- | ------ | ------------------------------ | ----------------------------- | -------- |
+   | `execute`, `resume`, `unpause`                                      | yes    | `ExecutionError.RoleForbidden` | yes                           | yes      |
+   | `enqueue`, `enqueueResume`                                          | yes    | yes                            | yes                           | yes      |
+   | `cancel`, `stop`, `pause`, `steer`, `eraseData`, reads              | yes    | yes, without a lease (below)   | yes                           | yes      |
+   | recovery sweep, pause timers, child and root claims, isolated forks | yes    | no                             | no                            | yes      |
+   | `agboss_build_instances` row                                        | worker | none                           | beats with `isWorker = false` | worker   |
 
    `Ingress` registers its build (`registerBuild`: an enqueued root carries its provenance) and writes no liveness row. `Api` beats
    with `isWorker = false`, so `buildLook` never counts an API-only fleet as background workers able to continue a resting
    checkpoint. `checkLiveness()` omits `recovery-loop` and `pause-timers` where the role starts no such loop.
+
 3. **`Ingress` never holds a tree lease and never runs user code or an undo.** `cancel` and `stop` of a queued root withdraw its
    row and end its record; of a running or paused root they write the durable cancel request (a mark on the tree's fence row), and
    the holder, or a worker's sweep for a paused tree, ends it. `eraseData` opens the durable job — an erasure block from that
@@ -48,10 +49,48 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
    30 s sweep claims whatever a lost wake-up left. The same sweep removes an ended row once the pause records' retention (24 h by default) passed, and a keyed
    one the retention after its business key ran out (`deleteExpiredBefore`).
 5. **The order of `app.enqueue` is the order of its guarantees.** Validate and claim the execution id (an erasure block on the
-   tenant, owner or thread refuses it here) → check the budgets → offload inline files under `fileOwnerId = executionId` → `rootQueue.enqueue`
-   (the commit point and the deduplication) → the thread and the root's `queued` record, written by `(tenantId, runId)` at most once
-   (`appendIfRunAbsent`: whoever of the ingress and a fast worker comes first writes it, nobody moves `running` back to `queued`) →
-   wake the workers. A crash anywhere leaves a row a worker repairs: it creates the thread and the record itself.
+   tenant, owner or thread refuses it here) → check the budgets → offload inline files under `fileOwnerId = executionId` → without a
+   business key, the thread → `rootQueue.enqueue` (the commit point and the deduplication) → with a key, the thread → the root's
+   `queued` record, written by `(tenantId, runId)` at most once (`appendIfRunAbsent`: whoever of the ingress and a fast worker comes
+   first writes it, nobody moves `running` back to `queued`) → the build stamp → wake the workers. A crash anywhere past the commit
+   leaves a row a worker repairs: it creates the thread and the record itself. Two rules cover every failure (#1609): _nobody is
+   answered a root whose thread does not exist_ (no cancel could reach it, another owner could take its thread id), and _a committed
+   row is never withdrawn by the `enqueue` that wrote it_ (a replay may have been answered it, a worker may have claimed it).
+
+   | What happens                               | Without a key                                                                                                                                                | With a key                                                                                                                                                                                                                                      |
+   | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | The thread fails                           | before the row: refused, nothing queued, a retry queues the one root                                                                                         | after the row: refused, the row stays; a retry or a replay writes the thread and answers that row, or is refused as this one                                                                                                                    |
+   | Another owner's or workflow's thread       | before the row: refused, nothing queued                                                                                                                      | after the row (the id was taken since the check): refused, the root never runs — its tree is marked cancelled, then its key released (`releaseKey`), so a retry on another thread queues a new root. A worker that meets it first does the same |
+   | The save is refused by the store           | refused, files deleted                                                                                                                                       | the same                                                                                                                                                                                                                                        |
+   | The save's answer is lost                  | the same row saved again: `replayed` under its own id is this root, answered as accepted                                                                     | the same                                                                                                                                                                                                                                        |
+   | The answer is lost twice                   | the row is looked for by its id: there, it is this root, answered as accepted                                                                                | the same                                                                                                                                                                                                                                        |
+   | It is not there, or the look fails         | refused with the unknown outcome, files kept, the tree marked cancelled: a worker that finds the row ends it before its first step, but for the window below | refused, files kept, no mark (a replay may hold the root): a retry under the key replays it or queues it                                                                                                                                        |
+   | The record, the stamp or the wake-up fails | answered, logged; the worker writes the record                                                                                                               | the same                                                                                                                                                                                                                                        |
+   | A worker claimed the row meanwhile         | answered; both write the record by `appendIfRunAbsent`                                                                                                       | the same                                                                                                                                                                                                                                        |
+   | A replay comes meanwhile                   | cannot                                                                                                                                                       | answered the same root, its thread and its record written first when there is no record                                                                                                                                                         |
+   | The tree was erased before the row         | refused: `ExecutionError.Erased`                                                                                                                             | the same                                                                                                                                                                                                                                        |
+   | The tree was erased after the row          | refused; the erasure removed the row and what was written                                                                                                    | the same; a replay is refused as erased                                                                                                                                                                                                         |
+
+   One window is left without a key: the call is refused as unknown, the save is there all the same (it landed after the look, or
+   the look failed), and a worker claims the row and reads the marks before the refused call's mark is written, or that mark
+   cannot be written at all (`root-queue.enqueue-unmarked`). That root begins although its call was refused, and a retry runs
+   beside it; a mark written late still stops it at its next lease renewal. A caller that cannot bear a second run uses a business key.
+
+   While a root waits, its files are kept: the orphan sweep takes a file's owner for live while its row is `Queued` or `Running`,
+   whether its record was written or not, and a look that fails deletes nothing.
+
+   The thread (`createThread` with `rootExecutionId`), the record and the build stamp each refuse a tree whose fence is erased, under
+   the fence row's lock for their transaction (ADR-0037), whoever writes them: nothing of an erased root comes back. They refuse a
+   tree that ended and was collected the same way (#1689): an `enqueue` that stood still past the whole horizon after its row was
+   saved, while its root ran, rejects with `ExecutionError.Erased`; a retry under its business key is answered the root as long as
+   the queue keeps the row.
+
+   The sweep that ends a tree for good asks the queue first when the tree has no record: a `Queued` or `Running` row is a live root,
+   and so is one the queue could not be asked about. The queue may be in another database than the leases, so this is a look and
+   then a close, not one transaction: the lease store closes the tree only while its lease is as it was looked at, so a worker that
+   took the root meanwhile keeps it. What remains is a save that lands between the look and the close, for a tree whose lease was
+   released longer ago than the horizon: that root is refused to every worker.
+
 6. **The payload is sealed for exactly its row.** `{ input, contexts }` (the contexts carry the absolute deadline and the mesh
    data; more top-level keys are kept, for `traceparent` of #1611) is sealed under `piiSecret`, its AAD the JSON array
    `[tenantId, executionId, ownerId, threadId, workflow, start]`: a row moved to another owner, thread or workflow does not open. With
@@ -63,13 +102,72 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
    (`EnqueuedExecution.status` is an `ExecutionRecordStatus`): a retry that arrives after the root was cancelled gets `cancelled`, never a
    resurrected run, and after the root ran, `running` or `answered`. A replay writes no record, reopens no `queued` one and deletes the
    files it offloaded again. A cancelled keyed row stays, without its payload, until its key expires.
+   **A cancel or a stop of queued roots looks at the rows, not only at the records** (#1609), and counts a root only when it ended it
+   or left a mark that ends it:
+
+   | What the cancel finds                                                                                                                                       | What it does                                                                                                 | Its answer                            |
+   | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------- |
+   | A `Queued` row                                                                                                                                              | writes its record when it has none, withdraws the row, ends the record from `queued`                         | done                                  |
+   | A `Queued` row, and the record is `running` by then: a stalled claimer moved it first, or a resend of the save brought the row back and a worker claimed it | withdraws the row, writes the cancel mark; the worker reads it before the first step, or at its next renewal | done                                  |
+   | The same, and the root ran to its end                                                                                                                       | nothing is left to cancel                                                                                    | not done                              |
+   | A `Running` row, its record `queued` or not written                                                                                                         | writes the mark: whichever worker begins the root reads it before the first step                             | done                                  |
+   | No thread, but an open row of the caller's (its `enqueue` was refused, or died, before the thread)                                                          | writes the thread, then as above                                                                             | done                                  |
+   | A crash of the canceller, or a store that refuses it, before the withdrawal                                                                                 | the row waits as it was                                                                                      | none, or the error; asked again: done |
+   | The same, after the withdrawal and before the record's end                                                                                                  | a `queued` record with no row: a repeated cancel, or an erasure, ends it                                     | none, or the error; asked again: done |
+   | A crash after the mark                                                                                                                                      | the worker ends the root                                                                                     | none; asked again: done               |
+
+   A root is queued before its thread is there, so a thread id alone names nobody's roots: two owners' or two workflows' may wait on
+   one. A cancel reaches the rows of its own workflow and owner only, by the store's statement. With no thread yet, the caller's own
+   row is what lets it in: the thread is written, then the access is checked again, on whoever's thread is there by then. Every
+   refusal on that path is `ExecutionError.UnknownThread`, the one of an id nobody uses. An application of several workflows
+   routes such a call to the workflow that has the caller's row.
+
 8. **Children first.** A worker claims queued children (`depth >= 2`) before queued roots, and a root only while it has a free step
    slot and no child waits: a parent that waits for `AnyWorker` children never deadlocks behind queued roots (#332, #333).
 9. **A root is claimed once, and a crash between the claim and the start loses nothing.** A worker claims the row, takes the tree
    lease at token 1 (no false `Takeover` row), moves the record `queued -> running` with a compare-and-set under the lease, emits
    `onExecutionStart` and runs the first pass. A lost lease puts the row back (`requeueIfClaimed`); the sweep requeues a `Running` row
    whose record is still `queued` and whose claim is older than a lease, and ends a row whose record is over or at rest
-   (`completeIfClaimed`). Once the record is `running` or `paused` the recovery sweep owns the tree.
+   (`completeIfClaimed`). A root has *begun* once its tree has a checkpoint: a step runs only after the checkpoint before it is saved
+   (`durability: "sync"`). Before that the queue owns the root, whatever its record says; after it the recovery sweep owns the tree
+   (#1609). A slow store therefore never fails a root that ran no step:
+
+   | A worker stops, or a store call is given up on | What is left | Who goes on |
+   | --- | --- | --- |
+   | after the claim, before the record's move | row `Running`, record `queued` or none | the sweep requeues the row once the claim is older than a lease |
+   | the move to `running` is given up on, not applied | record `queued` | the worker puts the row back after a pause (below) |
+   | the move is given up on, applied (or applied later) | record `running`, no checkpoint | the worker puts the row back after the pause; the next claimer takes the lease, sees no checkpoint and begins the root |
+   | after the move, before the first checkpoint | the same, row `Running` | the recovery sweep takes the free lease and puts the row back; it no longer fails the root as having nothing to continue |
+   | the first checkpoint is given up on, applied | record `running`, a checkpoint | the recovery sweep continues the tree |
+
+   **The pause.** A row put back at once is the longest-waiting one: the next claim would take it again, and the roots behind it
+   would wait. So the worker keeps the claim, without a step slot, for 1 s after the first try, doubled at each further one up to
+   16 s, and claims the other roots meanwhile; past 100 roots held back it claims none until one goes back. A root is never
+   dropped or failed for this: its record stays, each try is a warning (`root-queue.unstarted`, with the number of the try) and
+   `agboss.instance.roots.held_back` counts the roots held back now. A cancel meanwhile is written on the tree and read at the
+   next try, by a strict read: a mark that cannot be read is unknown, never "not cancelled".
+
+   **`onExecutionStart` is told at least once.** It is told after the record's move and before the first checkpoint, so a root
+   begun again tells it again under the same `executionId`: whoever counts executions deduplicates by it.
+
+   **What a root spends before its first checkpoint is kept.** Only a memory compaction that is due runs there, and it is a model
+   call. Each payment is written to the budgets' ledger first and then, under the tree's lease, to the root's `running` record: the
+   whole amount so far, by a compare-and-set, so a repeated write counts nothing twice. The record is therefore told before the
+   row can go back, whoever puts it back — this worker, or the sweep after the worker died. The next try starts from the
+   record's amount (`memory:earlier-tries` in its costs) and does not write it to the ledger again: the budgets of the run, the
+   tenant and the application count every payment once. A stored summary is read by the next try, never paid for again.
+
+   *What remains.* A summary whose own write was not stored is made, and paid for, again; both payments are counted. The ledger, the
+   record and the queue row are three writes, not one: a worker that dies between the provider's answer and the ledger's write
+   leaves a payment nobody counted, and one that dies between the ledger and the record leaves it in the budgets only. An amount
+   that a live worker could not write is a warning with the amount (`root-queue.spend-not-recorded`).
+
+   **A record left `queued`.** Whoever withdraws a row (a cancel, a stop, an erasure) ends the record after it. When it died in
+   between, the sweep of a root worker ends the record (`cancelled`, or `failed` when the row says so): a `queued` record with no
+   open row, found so by two looks in a row, 100 records a look.
+
+   The root is begun only by the holder of its tree's lease, so a row put back never starts it twice. An error that is an answer (a
+   refused budget, a store that says no) still ends the root failed.
 10. **The build gate.** The row carries the enqueuing build (`buildId`, `snapshotHash`, `buildSequence`); a worker claims it only if its
     own build may start the workflow and start (R11, ADR-0043), so an older or incompatible build never takes a root it cannot run.
 11. **GDPR.** `ROOT_EXECUTION_QUEUE_DATA_MAP`: a keyed row's payload is tombstoned (`erased = 1`) and kept until its key expires, so a
@@ -78,25 +176,50 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
 12. **A2A.** On an `Ingress` instance `a2aHttpListener` queues each task under `withReservedExecutionId(task.taskId)` and a follow-up
     with `app.enqueueResume`; a worker's projection moves the task. A skill with `A2AReply.Message` needs a run made where it is
     answered, so the listener of an `Ingress` instance is not created for it (`ConfigError.Option`, `[a2a.message-skill-on-ingress]`).
+    The task's id is kept before its root's row is saved, so an id that is kept is no proof of a queued root (#1609):
+
+    | The accept stops | A resend of the message | The task without a resend |
+    | --- | --- | --- |
+    | before the id is kept | queues the root | `Failed` (`a2a.start-lost`) after the start timeout |
+    | after the id, before the row | queues the root under the same id: the queue saves a root once by its id, whoever is first | the same |
+    | after the row, before the record | finds the row, writes the record | waits as queued; a worker writes the record |
+    | after the record | changes nothing | waits as queued |
+
+    A task that is answered as over (canceled, start lost, refused) has its tree's cancel mark first: a root queued under its id by an
+    accept that thaws later ends before its first step. A refused accept deletes the root's files only once the root cannot run.
 13. **Observability and the CLI.** `agboss.cluster.roots.queued` and `agboss.cluster.roots.oldest_queued.age` (cluster gauges: aggregate
     with `max`); `agboss run --enqueue` and `agboss dev --role <all|ingress|api|worker>`.
 
 ## Consequences
 
 - Satellite stores implement `RootExecutionQueueRepository` and `ExecutionRecordRepository.appendIfRunAbsent` and pass the contract suites
-  (#1628).
-- SQLite stamps 107 and 108 migrate to 109 (`root_execution_queue`, `agboss_build_instances.is_worker`, default `1`): both are online-safe
-  for an `N-1` instance (ADR-0044).
+  (#1628); `createThread` with `NewThread.rootExecutionId`, `appendIfRunAbsent` and `BuildStore.stampExecution` refuse an erased tree
+  (`ExecutionError.Erased`), as `RootExecutionQueueRepository.enqueue` does: first in the transaction, the fence row seeded when
+  absent, locked by its key alone (`FOR SHARE` in SQL at READ COMMITTED; an upsert that changes a field of the fence document every
+  time on MongoDB), then its `erased_at` tested; a locking read that returns no row is an error. A root saved again under its own id
+  is `replayed` with its row. `findOpenByThread` takes a
+  `QueuedRootsOfThread` — the tenant, the thread, the workflow and the owner (`undefined`: the rows of no owner; `anyOwner`: an
+  audited operator) —, compares all of it in its own statement and reads the `Queued` and `Running` rows; a cancel of a thread
+  withdraws each root it finds by its id (`withdrawQueuedByExecutionId`), and there is no withdrawal of a whole thread; `releaseKey`
+  takes the business key from a root.
+- SQLite stamps 107 and 108 migrate to 109 (`root_execution_queue`, `agboss_build_instances.is_worker`, default `1`): both are
+  stop-required (ADR-0044): a 0.1.3 instance does not know the queue, so its erasure would leave the queued roots.
 - A deployment with `Ingress` fronts needs workers on the same database: an enqueued root waits otherwise, visible in the two cluster gauges.
 - A root claimed by a dead worker is requeued after the lease and the next sweep (up to about 60 s).
 - Fairness between tenants is not in this ADR (#1616); a claim takes the longest-waiting root.
+- A `@Schedule` tells its missed slots in the log after the decision is in the store (#1615): an instance that dies between the two loses
+  that count, never a fire.
 
 ## Rejected
 
-- *The queue in `@ClusterStorage`*: a restart of the cluster store would lose acknowledged roots.
-- *`Ingress` takes a short lease to run `cancel` or `unpause` itself*: it would run an undo or a step in a process that has no CPU outside a
+- _Withdrawing the row when the thread or the record fails_ (#1609): a replay may have been answered it, and a withdrawal whose own
+  answer is lost says neither that the root is gone nor that it runs.
+- _The thread before the row for a keyed call too_: every replay, conflict and refusal as erased would leave an empty thread that
+  names the owner.
+- _The queue in `@ClusterStorage`_: a restart of the cluster store would lose acknowledged roots.
+- _`Ingress` takes a short lease to run `cancel` or `unpause` itself_: it would run an undo or a step in a process that has no CPU outside a
   request.
-- *A deterministic turn id for the queued record*: uniqueness by `(tenantId, runId)` in one atomic write is what makes the ingress and the
+- _A deterministic turn id for the queued record_: uniqueness by `(tenantId, runId)` in one atomic write is what makes the ingress and the
   worker safe against each other; an id would need the same check.
-- *A replay of a cancelled keyed root treated as a new root, or refused with an error*: the first resurrects a cancelled run on a
+- _A replay of a cancelled keyed root treated as a new root, or refused with an error_: the first resurrects a cancelled run on a
   network retry; the second makes every retry middleware special-case it. The replay says what the root is.

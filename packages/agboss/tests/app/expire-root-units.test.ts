@@ -46,6 +46,7 @@ function partsOf(owner?: string) {
     moves: asFixture<TreeMoves>(moves),
     current: { workflowVersion: "2.0.0", configHash: "hash-2" },
     policy: undefined,
+    cancel: asFixture<Parameters<typeof expireRootOf>[0]["cancel"]>({}),
     ownBuild: asFixture<NonNullable<Parameters<typeof expireRootOf>[0]["ownBuild"]>>(own),
   };
   return { moves, threadOwner, parts, own };
@@ -148,7 +149,7 @@ describe("#1465 decision 140: expireRoot never holds and never expires what this
     expect(moves.expired).toHaveBeenCalledWith(
       { ...facts, origin: "mesh" },
       { signal, ownerId: "alice" },
-      onTaken,
+      { onTaken, admit: expect.any(Function) },
     );
   });
 
@@ -162,7 +163,7 @@ describe("#1465 decision 140: expireRoot never holds and never expires what this
     expect(moves.expired).toHaveBeenCalledWith(
       expect.anything(),
       { signal, ownerId: undefined },
-      undefined,
+      { onTaken: undefined, admit: expect.any(Function) },
     );
   });
 });

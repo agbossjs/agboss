@@ -21,6 +21,7 @@ export default defineConfig({
       "tests/cli/pauses-cli.test.ts",
       "tests/cli/threads-cli.test.ts",
       "tests/cli/duration-option.test.ts",
+      "tests/cli/db-assigned-pauses.test.ts",
       "tests/cli/db-cli.test.ts",
       "tests/cli/db-handlers.test.ts",
       "tests/cli/redact.test.ts",
@@ -28,6 +29,8 @@ export default defineConfig({
       "tests/cli/operator-options.test.ts",
       "tests/cli/operator-handlers.test.ts",
       "tests/cli/pauses-verbs.test.ts",
+      "tests/operator/remote-cli.test.ts",
+      "tests/operator/remote-outcome.test.ts",
     ],
     // a hang of an async test is vitest's to end (the mutant is then Killed), never Stryker's Timeout (#1367)
     testTimeout: 30_000,

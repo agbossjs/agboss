@@ -1,3 +1,5 @@
+import { assignmentOf } from "../channels/pause-assignment.js";
+import type { PauseAssignment } from "../channels/pause-contexts.js";
 import { originalStepKeyOf } from "./pause-replacement.js";
 import type { PauseAnswerRecord } from "../flow/runtime/execution-record.js";
 import { bareRecordOf, ComponentKind } from "../flow/runtime/records.js";
@@ -79,10 +81,13 @@ function recordOf(
 /** What the log entry keeps of what a pause asked and who had it. */
 const custodyOf = (
   pause: PauseRecord,
-): Pick<PauseAnswerRecord, "input" | "toolCall" | "assignees" | "externalRef" | "trail"> => ({
+): Pick<
+  PauseAnswerRecord,
+  "input" | "toolCall" | keyof PauseAssignment | "externalRef" | "trail"
+> => ({
   input: pause.input,
   ...(pause.toolCall === undefined ? {} : { toolCall: pause.toolCall }),
-  ...(pause.assignees === undefined ? {} : { assignees: pause.assignees }),
+  ...assignmentOf(pause),
   ...(pause.externalRef === undefined ? {} : { externalRef: pause.externalRef }),
   trail: pause.trail,
 });

@@ -1,3 +1,4 @@
+import { releasedWith } from "./lease-guard.js";
 import type {
   ExecutionTree,
   ExecutionTreeRepository,
@@ -144,8 +145,7 @@ export async function endedAtTake(
     if (!(await isEndedAtTakeover(parts.trees, tree)) && !(await isMarkedAlive(parts, state)))
       return undefined;
   } catch (error) {
-    await lease.release();
-    throw error;
+    return releasedWith(lease, error);
   }
   try {
     return await endCancelled(parts, state, lease);

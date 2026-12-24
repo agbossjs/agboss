@@ -2,7 +2,7 @@ import type { PauseActor } from "../channels/pause-contexts.js";
 import { stepOf } from "./in-memory-step.js";
 import { copiedPause } from "./pause-copies.js";
 import { InMemoryPauseQueryRepository } from "./in-memory-pause-queries.js";
-import type { PauseRecipients, PauseScanAfter } from "./pause-notices.js";
+import type { PauseRecipients, PauseScanAfter, PauseSeen } from "./pause-notices.js";
 import {
   claimPollChange,
   isPollDueAt,
@@ -76,11 +76,12 @@ export abstract class InMemoryPausePollStore extends InMemoryPauseQueryRepositor
     at: Date,
     recipients: PauseRecipients,
     claimToken: string,
-    actor?: PauseActor,
+    actor: PauseActor | undefined,
+    seen: PauseSeen,
   ): Promise<PauseRecord | undefined> {
     return stepOf(() =>
       this.book.change(tenantId, pauseId, (pause) =>
-        resolveOnPollChange(pause, claimToken, answer, at, recipients, actor),
+        resolveOnPollChange(pause, claimToken, answer, at, recipients, actor, seen),
       ),
     );
   }

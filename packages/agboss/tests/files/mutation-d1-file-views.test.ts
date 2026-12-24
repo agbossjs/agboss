@@ -50,6 +50,8 @@ const textFile = (text: string, filename?: string): FileContent => {
 interface Calls {
   transcribed: FileContent[];
   checked: number;
+  /** What the batch was told to count. */
+  spent: UsageRecord[];
 }
 
 function setup(
@@ -60,7 +62,7 @@ function setup(
     cache?: Record<string, string>;
   } = {},
 ) {
-  const calls: Calls = { transcribed: [], checked: 0 };
+  const calls: Calls = { transcribed: [], checked: 0, spent: [] };
   const runtime: FileRuntime = {
     agent: "reader",
     settings: resolvedFilesOf({
@@ -106,6 +108,10 @@ function setup(
     beforeModelCall: () => {
       calls.checked += 1;
     },
+    tallySpend: (records) => {
+      calls.spent.push(...records);
+      return records;
+    },
   };
   return { batch, calls, runtime };
 }
@@ -122,16 +128,16 @@ describe("a transcription view: what the transcriber's call costs and leaves", (
     expect(result.made?.entry).toBe("what the image says");
     expect(result.made?.key).toBe(transcriptKeyOf(runtime, content, ""));
     expect(result.made?.key).toBe(`${content.sha256}:tk:inherited:`);
-    expect(result.usage).toEqual([usageOf("files:transcriber")]);
+    expect(calls.spent).toEqual([usageOf("files:transcriber")]);
     expect(result.tokens).toEqual({});
   });
 
   it("a transcriber that reports no usage adds none", async () => {
-    const { batch } = setup();
+    const { batch, calls } = setup();
 
     const result = await viewOf(batch, image(), FileView.Transcription, "H", {});
 
-    expect(result.usage).toEqual([]);
+    expect(calls.spent).toEqual([]);
     expect(result.made?.entry).toBe("what the image says");
   });
 
@@ -148,7 +154,7 @@ describe("a transcription view: what the transcriber's call costs and leaves", (
       bytes,
       sha256: sha256Of(bytes),
     });
-    expect(Object.keys(anonymous.viewed).sort()).toEqual(["bytes", "mediaType", "sha256"]);
+    expect(Object.keys(anonymous.viewed ?? {}).sort()).toEqual(["bytes", "mediaType", "sha256"]);
     expect(named.pieces).toEqual([{ kind: "text", text: "H\nwhat the image says" }]);
   });
 
@@ -157,8 +163,8 @@ describe("a transcription view: what the transcriber's call costs and leaves", (
 
     const result = await viewOf(batch, image(), FileView.Transcription, "H", {});
 
-    expect([...result.viewed.bytes]).toEqual([...Buffer.from("héllo ✓", "utf8")]);
-    expect(result.viewed.sha256).toBe(sha256Of(Buffer.from("héllo ✓", "utf8")));
+    expect([...(result.viewed?.bytes ?? [])]).toEqual([...Buffer.from("héllo ✓", "utf8")]);
+    expect(result.viewed?.sha256).toBe(sha256Of(Buffer.from("héllo ✓", "utf8")));
   });
 });
 
@@ -174,8 +180,8 @@ describe("a transcription view: what is already known is not made again", () => 
     expect(calls.transcribed).toEqual([]);
     expect(calls.checked).toBe(0);
     expect(result.pieces).toEqual([{ kind: "text", text: "H\ncached text" }]);
-    expect(Object.keys(result).sort()).toEqual(["pieces", "tokens", "usage", "viewed"]);
-    expect(result.usage).toEqual([]);
+    expect(Object.keys(result).sort()).toEqual(["pieces", "tokens", "viewed"]);
+    expect(calls.spent).toEqual([]);
   });
 
   it("a text format is its own transcription: no model is asked and nothing is kept for the cache", async () => {
@@ -192,8 +198,8 @@ describe("a transcription view: what is already known is not made again", () => 
     expect(calls.transcribed).toEqual([]);
     expect(calls.checked).toBe(0);
     expect(result.pieces).toEqual([{ kind: "text", text: "H\nplain words" }]);
-    expect(Object.keys(result).sort()).toEqual(["pieces", "tokens", "usage", "viewed"]);
-    expect(result.viewed.filename).toBe("a.txt");
+    expect(Object.keys(result).sort()).toEqual(["pieces", "tokens", "viewed"]);
+    expect(result.viewed?.filename).toBe("a.txt");
   });
 });
 
@@ -205,7 +211,7 @@ describe("a transcription view under masking", () => {
   });
 
   it("the transcriber's spend and the masking's are both the view's; the masked text is what is kept", async () => {
-    const { batch } = setup({
+    const { batch, calls } = setup({
       usage: usageOf("files:transcriber"),
       said: "a secret",
       mask: masking,
@@ -216,7 +222,7 @@ describe("a transcription view under masking", () => {
     expect(result.made?.entry).toBe("a [X]");
     expect(result.made?.key).toBe(`${image().sha256}:tk:inherited:ph`);
     expect(result.tokens).toEqual({ "[X]": "secret" });
-    expect(result.usage).toEqual([usageOf("files:transcriber"), usageOf("pii")]);
+    expect(calls.spent).toEqual([usageOf("files:transcriber"), usageOf("pii")]);
     expect(result.pieces).toEqual([
       { kind: "text", text: "H" },
       { kind: "text", text: "a [X]", isMasked: true },
@@ -231,7 +237,7 @@ describe("a transcription view under masking", () => {
     expect(calls.transcribed).toEqual([]);
     expect(calls.checked).toBe(0);
     expect(result.made?.entry).toBe("a [X]");
-    expect(result.usage).toEqual([usageOf("pii")]);
-    expect(result.viewed.mediaType).toBe("text/plain");
+    expect(calls.spent).toEqual([usageOf("pii")]);
+    expect(result.viewed?.mediaType).toBe("text/plain");
   });
 });

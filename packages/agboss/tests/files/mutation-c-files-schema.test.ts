@@ -28,6 +28,8 @@ describe("AgentFilesSchema", () => {
     expect(AgentFilesSchema.safeParse({ ...resolved, redactionValues: "maybe" }).success).toBe(
       false,
     );
+    expect(AgentFilesSchema.safeParse({ ...resolved, verifyRedaction: "yes" }).success).toBe(false);
+    expect(AgentFilesSchema.safeParse({ ...resolved, verifyRedaction: true }).success).toBe(true);
     expect(AgentFilesSchema.safeParse(null).success).toBe(false);
   });
 });

@@ -176,9 +176,11 @@ export const probesOf = (
   | "cancelHeld"
   | "getStatusHistory"
   | "recordFeedback"
+  | "fork"
 > => ({
   recordFeedback: (request) =>
     checked(environment, async () => (await probed()).app.recordFeedback(request)),
+  fork: (request) => checked(environment, async () => (await probed()).app.fork(request)),
   listHeld: (query) => checked(environment, async () => (await probed()).app.listHeld(query)),
   liftHold: (command) => checked(environment, async () => (await probed()).app.liftHold(command)),
   cancelHeld: (command) =>

@@ -18,7 +18,9 @@ import {
   type CommandOutcome,
 } from "./cli/context.js";
 import { CliError, usageError } from "./cli/errors.js";
+import { assignedPausesTold } from "./db-assigned-pauses.js";
 import { reasonOf } from "./operator/redact.js";
+import { refuseRemote } from "./operator/remote-options.js";
 
 /**
  * `agboss db status | check | migrate` (#1624, #1617): the application's database schema read, judged and migrated
@@ -49,7 +51,7 @@ export function dbErrorOf(error: unknown): unknown {
     return new CliError("compatibility", "db.schema-too-new", error.message);
   if (error instanceof StoreError && error.kind === StoreErrorKind.LiveLeases)
     return new CliError("conflict", "store.live-leases", error.message, {
-      hint: "stop the instances, or pass --allow-live-leases",
+      hint: "wait about 30 s and try again; if they stay live, stop the instances; pass --allow-live-leases only when none runs",
     });
   if (error instanceof AGBossError || error instanceof CliError) return error;
   return new CliError(
@@ -120,7 +122,15 @@ async function check(context: CommandContext): Promise<CommandOutcome> {
       `the ${report.backend} database is at schema ${String(report.appliedVersion)}; this build expects ${String(report.expectedVersion)} (${String(report.pending.length)} pending step(s))`,
       { nextCommand: "agboss db migrate --json" },
     );
-  return { result: { ...shown(report), ready: true } };
+  // an older schema is not read as this build's: the check says it once the migration is done
+  const assignedPauses = isPending ? undefined : await assignedPausesTold(context);
+  return {
+    result: {
+      ...shown(report),
+      ready: true,
+      ...(assignedPauses === undefined ? {} : { assignedPauses }),
+    },
+  };
 }
 
 /** `agboss db migrate [--online-only] [--allow-live-leases] [--dry-run]`. */
@@ -152,6 +162,7 @@ const VERBS: Readonly<Record<string, (context: CommandContext) => Promise<Comman
 };
 
 export const handle: CommandHandler = async (context) => {
+  refuseRemote(context);
   const verb = VERBS[String(context.positionals[0])];
   if (verb === undefined || context.positionals.length > 1)
     throw usageError(

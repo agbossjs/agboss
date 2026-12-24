@@ -1,10 +1,14 @@
 import { StepError } from "../../../core/error-families/step-errors.js";
+import { ExecutionError } from "../../../core/error-families/run-errors.js";
 import { LimitError } from "../../../core/error-families/limit-errors.js";
 import type { RunnableConfig } from "../../../langchain-adapter/runnables.js";
 import { handedOverOf, recordedHandOver } from "../../../app/handed-over.js";
 import { HandOverSite } from "../../../infrastructure/execution-audit-log.repository.js";
 import { ExecutionCancelledError } from "../../../core/errors.js";
+import { ExecutionStoppedError } from "../../../app/lease-stopped.js";
+import { drainedBy } from "../drained.js";
 import { extractRunContext } from "../../../core/run-context.js";
+import { isFailedUndo } from "../failed-undo.js";
 import { isSkippedBranch } from "./branch-skip.js";
 import type { LiveLaunch } from "./launch-registry.js";
 import { BranchStatus, type BranchOutcomeRecord, type BranchTicket } from "./records.js";
@@ -18,7 +22,7 @@ import { isExpiredPause } from "./expired-branch.js";
  * How a branch that threw ended (#273 S21, #279): `Cancelled` when its launch was aborted first (a
  * sibling failed, the quorum was decided, the deadline passed) or its pause was withdrawn (#267); `Skipped` for its own step failure
  * under `.onError(E, skip())` — or under a quorum, where a failed branch only leaves its place empty;
- * `Failed` for anything else (a limit, an `StepError.Arbiter`), which aborts the launch. A hand-over and a
+ * `Failed` when the undo of its child failed, whoever stopped it (#1860), and for anything else (a limit, an `StepError.Arbiter`), which aborts the launch. A hand-over and a
  * cancel of the execution are no outcome of the branch: they stop the whole execution.
  */
 
@@ -31,7 +35,9 @@ export interface BranchFailureSite {
 
 /** The status of a branch that threw `error`. */
 export function failedStatusOf(site: BranchFailureSite, error: unknown): BranchStatus {
-  // first (#945): a pause that expired is the branch's own outcome, though its launch was aborted by
+  // before all (#1860), whatever the undo was for: the side effect it did not take back may still stand
+  if (isFailedUndo(error)) return BranchStatus.Failed;
+  // then (#945): a pause that expired is the branch's own outcome, though its launch was aborted by
   // the quorum's deadline by then
   if (isExpiredPause(error)) return BranchStatus.Expired;
   if (site.live.controller.signal.aborted || isWithdrawn(error)) return BranchStatus.Cancelled;
@@ -40,6 +46,20 @@ export function failedStatusOf(site: BranchFailureSite, error: unknown): BranchS
   const isDropped = isSkippedBranch(site.ticket, error) || site.isQuorum;
   return isDropped ? BranchStatus.Skipped : BranchStatus.Failed;
 }
+
+/**
+ * The first failed branch of a launch, one whose undo failed before any other (#1860): no `.onError` takes that failure,
+ * so the join never goes on past it for a sibling's.
+ */
+export const firstFailedOf = (
+  records: readonly BranchOutcomeRecord[],
+): BranchOutcomeRecord | undefined => {
+  const failed = records.filter((record) => record.status === BranchStatus.Failed);
+  return (
+    failed.find((record) => record.error?.code === ExecutionError.CompensationFailed.code) ??
+    failed[0]
+  );
+};
 
 /** The execution's own signal (`app.cancel`, the caller's signal, a hand-over), not the launch's. */
 export const executionSignalOf = (config: RunnableConfig | undefined, runId: string): AbortSignal =>
@@ -61,6 +81,17 @@ export function passThroughStops(
     throw new ExecutionCancelledError({
       message: "the execution was cancelled during a parallel launch",
     });
+}
+
+/**
+ * An `AfterStep` pause or stop (#1341b, #1341c) aborts no signal: it refused the branch's next step
+ * (`FrameLease.enterStep`), so nothing of the branch failed. It ends the pass, once the branches in
+ * flight beside it ended their steps and saved them — unless the launch was aborted first: the branch
+ * is cancelled then, like every branch still running.
+ */
+export function passThroughRefused(live: LiveLaunch, error: unknown): void {
+  if (error instanceof ExecutionStoppedError && !live.controller.signal.aborted)
+    throw drainedBy(error);
 }
 
 /** How a branch ended, as its record keeps it. */

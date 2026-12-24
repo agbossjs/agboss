@@ -18,6 +18,7 @@ PascalCase:
 | `@Agent`, `@Router`, `@Action`, `@Arbiter` | `ranker-agent`, `main-router`, `enrich-company-action`, `in-range-arbiter` | `RankerAgent`, `MainRouter`, … |
 | `@Tool` | `save-shortlist-tool` | `SaveShortlistTool` |
 | `@Rag` | `jobs-rag` (its tool: `search-jobs-rag-tool`) | `JobsRag` |
+| `@Schedule` | `morning-digest-schedule` | `MorningDigestSchedule` |
 | `@Budget`, `@ModelProvider`, `@HealthCheck`, … | `tenant-daily-budget`, `openrouter-model-provider`, `crm-health-check` | … |
 
 DTO classes end with `Dto` (`ScoreDto`, `[dto.name]`); an `@Injectable` is named by its role —

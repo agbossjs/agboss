@@ -1,4 +1,4 @@
-import { erasingOn } from "./sqlite-erase-by-map.js";
+import { erasingOn, probingOn } from "./sqlite-erase-by-map.js";
 import { scrubbingOn } from "./sqlite-scrub.js";
 import type { DataMap } from "../data-map.js";
 import { ROOT_EXECUTION_QUEUE_DATA_MAP } from "../service-data-maps.js";
@@ -9,6 +9,7 @@ import { Clock, lazyLoad, RUNTIME_CLOCK } from "../clock.js";
 import {
   RootExecutionQueueRepository,
   type QueuedRootExecution,
+  type QueuedRootsOfThread,
 } from "../root-execution-queue.repository.js";
 import type {
   EnqueueRootOutcome,
@@ -20,9 +21,9 @@ import type { ChildExecutionQueueWatch } from "../child-queue-results.js";
 import { ExecutionRecordStatus } from "../execution-record.repository.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
 import { eligibleRootSql, rootOf, unreadRootSql } from "./sqlite-root-queue-rows.js";
-import { savedRoot } from "./sqlite-root-queue-save.js";
+import { releasedKey, savedRoot } from "./sqlite-root-queue-save.js";
 import { codecBlockedOf, countsOf, runningPageOf } from "./sqlite-root-queue-reads.js";
-import { withdrawnOfThread, withdrawnRoot } from "./sqlite-root-queue-withdraw.js";
+import { openOfThread, unpinnedOfExperiment, withdrawnRoot } from "./sqlite-root-queue-withdraw.js";
 
 /**
  * `RootExecutionQueueRepository` on the application's SQLite file (#1614): one row per accepted root. A claim reads the
@@ -151,45 +152,44 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     return Promise.resolve(Number(changes) === 1);
   }
 
-  withdrawQueuedByThread(
-    tenantId: string,
-    threadId: string,
-  ): Promise<readonly QueuedRootExecution[]> {
-    const at = this.clock.now().getTime();
-    return Promise.resolve(withdrawnOfThread(this.connection, at, { tenantId, threadId }));
-  }
-
   withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean> {
     const at = this.clock.now().getTime();
     return Promise.resolve(withdrawnRoot(this.connection, at, { tenantId, executionId }));
   }
 
+  findOpenByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]> {
+    return stepOf(() => openOfThread(this.connection, roots));
+  }
+
+  releaseKey(tenantId: string, executionId: string): Promise<void> {
+    return stepOf(() => {
+      releasedKey(this.connection.database, { tenantId, executionId });
+    });
+  }
+
   releasePinnedBuildForExperiment(experimentId: string): Promise<number> {
-    const { database } = this.connection;
-    return Promise.resolve(
-      this.connection.transaction(() => {
-        const queued = [experimentId, ExecutionRecordStatus.Queued] as const;
-        const shadows = database
-          .prepare(
-            "DELETE FROM root_execution_queue WHERE experiment_id = ? AND status = ? AND is_shadow_dry_run = 1",
-          )
-          .run(...queued).changes;
-        const pinned = database
-          .prepare(
-            "UPDATE root_execution_queue SET target_build_id = NULL WHERE experiment_id = ? AND status = ?",
-          )
-          .run(...queued).changes;
-        return Number(shadows) + Number(pinned);
-      }),
-    );
+    return Promise.resolve(unpinnedOfExperiment(this.connection, experimentId));
   }
 
   findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage> {
     return Promise.resolve(runningPageOf(this.connection.database, limit, after));
   }
 
-  deleteExpiredBefore(cutoff: Date): Promise<number> {
-    const at = cutoff.getTime();
+  /** Rows of trees already erased go first, whatever the cutoff: an older release's erasure left them (`markedRootsErased`). */
+  async deleteExpiredBefore(cutoff: Date): Promise<number> {
+    const { markedRootsErased } = await lazyLoad(import("./sqlite-erase-marked.js"));
+    const finished = await markedRootsErased({
+      step: (batch) =>
+        this.connection.serve(() =>
+          this.connection.transaction(() => batch(this.connection.database)),
+        ),
+      scrub: this.scrubStorage,
+    });
+    // after an await the gate no longer covers this call: the removal is served again
+    return finished + (await this.connection.serve(() => this.#expired(cutoff.getTime())));
+  }
+
+  #expired(at: number): number {
     const { changes } = this.connection.database
       .prepare(
         `DELETE FROM root_execution_queue WHERE ended_at IS NOT NULL AND ended_at < ?
@@ -197,7 +197,7 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
                 OR (idempotency_expires_at IS NOT NULL AND idempotency_expires_at <= ?))`,
       )
       .run(at, at);
-    return Promise.resolve(Number(changes));
+    return Number(changes);
   }
 
   /** One aggregate over the claims index's `status` prefix: the queued and the running rows only. */
@@ -215,6 +215,9 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037): a keyed row is tombstoned, any other deleted. */
   readonly eraseData = erasingOn(() => this.connection, ROOT_EXECUTION_QUEUE_DATA_MAP);
+
+  /** Whether the file still holds data of an ended tree (#1689): its data map's keys, one read. */
+  readonly holdsDataOf = probingOn(() => this.connection, ROOT_EXECUTION_QUEUE_DATA_MAP);
 
   /** Clears the file's write-ahead log of what an erasure overwrote (#1471 AC7). */
   readonly scrubStorage = scrubbingOn(() => this.connection);

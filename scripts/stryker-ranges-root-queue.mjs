@@ -14,6 +14,7 @@ export function rootQueueShard() {
       "src/app/role-refusal.ts",
       "src/application/foreground-calls.ts",
       "src/app/enqueue.ts",
+      "src/app/enqueue-recorded.ts",
       "src/app/enqueue-checks.ts",
       "src/app/enqueue-row.ts",
       "src/app/queued-record.ts",
@@ -21,7 +22,15 @@ export function rootQueueShard() {
       "src/app/root-queue-payload.ts",
       "src/app/root-moves.ts",
       "src/app/run-queued-root.ts",
+      // #1609: what a root spent before its first checkpoint, told to its record
+      "src/run/queued-turn.ts",
       "src/app/cancel-queued.ts",
+      "src/app/cancel-queued-record.ts",
+      "src/app/known-thread.ts",
+      "src/application/thread-routes.ts",
+      "src/app/refused-root.ts",
+      "src/app/enqueue-id.ts",
+      "src/app/unbegun-root.ts",
       // #1689: a payload codec no worker reads — the row waits, then its root fails `queue.codec-unknown`; what a look tells of the rows it skipped
       "src/app/queue-codec-unknown.ts",
       "src/app/queued-unreadable.ts",
@@ -31,6 +40,9 @@ export function rootQueueShard() {
       "src/app/remote/root-workers.ts",
       "src/app/remote/root-eligibility.ts",
       "src/app/remote/root-stuck.ts",
+      // #1609: a root no store answers for waits outside the queue; a record nobody ended
+      "src/app/remote/root-hold-back.ts",
+      "src/app/remote/root-leftovers.ts",
       "src/app/remote/newer-format-once.ts",
       "src/application/root-worker-start.ts",
       "src/application/stopped-timers.ts",
@@ -45,3 +57,5 @@ export function rootQueueShard() {
     ],
   };
 }
+
+export * from "./stryker-ranges-queue-fairness.mjs";

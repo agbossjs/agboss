@@ -1,3 +1,4 @@
+import { assignmentOf } from "../channels/pause-assignment.js";
 import { ChannelOutcome, type ChannelPollOutcome } from "../channels/channel-outcome.js";
 import type { ChannelAsk } from "../channels/channel-handler.js";
 import type { Class } from "../components/injection.js";
@@ -19,6 +20,7 @@ export interface NoticeOf {
   readonly status?: string;
   readonly expiresAt?: Date | undefined;
   readonly assignees?: readonly string[] | undefined;
+  readonly assigneeGroups?: readonly string[] | undefined;
 }
 
 export class CardBook {
@@ -46,7 +48,7 @@ export class CardBook {
       target: nameOf(target),
       input: ask.input,
       ...(ask.toolCall === undefined ? {} : { toolCall: ask.toolCall }),
-      ...(ask.assignees === undefined ? {} : { assignees: ask.assignees }),
+      ...assignmentOf(ask),
       askedAt: this.clock.now(),
       ...(ask.expiresAt === undefined ? {} : { expiresAt: ask.expiresAt }),
       trail: ask.trail,
@@ -94,6 +96,7 @@ export class CardBook {
     if (kind === "timeoutChanged") card.expiresAt = notice.expiresAt;
     if (kind === "reassigned") {
       card.assignees = notice.assignees;
+      card.assigneeGroups = notice.assigneeGroups;
       if (notice.expiresAt !== undefined) card.expiresAt = notice.expiresAt;
     }
   }

@@ -48,7 +48,7 @@ export async function checkedRequest(
   const given = contextValuesOf(parts.contexts, options);
   const values = meshContextValuesOf(given, options, parts.clock.now());
   const access = { tenantId: values.tenant.tenantId, ownerId: call.ownerId };
-  // a given id the tenant has must be the caller's own thread; one it has not is created once the root is queued
+  // a given id the tenant has must be the caller's own thread; one it has not is created for the root (`enqueue.ts`)
   if (call.threadId !== undefined)
     await isNewThread(parts.deps.turns, parts.deps.config.name, {
       ...access,

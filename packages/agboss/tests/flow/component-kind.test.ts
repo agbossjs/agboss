@@ -16,6 +16,7 @@ const KINDS: Readonly<Record<keyof typeof ComponentKind, string>> = {
   Agent: "agent",
   Action: "action",
   Router: "router",
+  Schedule: "schedule",
   Arbiter: "arbiter",
   Tool: "tool",
   ToolInterceptor: "tool-interceptor",
@@ -44,6 +45,7 @@ const KINDS: Readonly<Record<keyof typeof ComponentKind, string>> = {
   ObjectStorage: "object-storage",
   Mesh: "mesh",
   HttpAuthenticator: "http-authenticator",
+  ControlPlaneAuthenticator: "control-plane-authenticator",
   Observer: "observer",
   HealthCheck: "health-check",
   McpServer: "mcp-server",
@@ -52,10 +54,10 @@ const KINDS: Readonly<Record<keyof typeof ComponentKind, string>> = {
   A2AEndpoint: "a2a-endpoint",
 };
 
-describe("#1324: ComponentKind is one enum of 41 kebab-case kinds", () => {
-  it("has exactly the 41 kinds, each the kebab-case name of its decorator", () => {
+describe("#1324: ComponentKind is one enum of 43 kebab-case kinds", () => {
+  it("has exactly the 43 kinds, each the kebab-case name of its decorator", () => {
     expect({ ...ComponentKind }).toEqual(KINDS);
-    expect(Object.keys(ComponentKind)).toHaveLength(41);
+    expect(Object.keys(ComponentKind)).toHaveLength(43);
   });
 
   it("has no two kinds with the same string, and every string is kebab-case", () => {
