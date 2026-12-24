@@ -8,6 +8,8 @@ import {
 import { endedTreeOf } from "../infrastructure/ended-tree.js";
 import { businessClockOf, type Infrastructure } from "../infrastructure/contracts.js";
 import type { RetentionSources } from "../infrastructure/retention-sweep.js";
+import { ExecutionRecordStatus } from "../infrastructure/execution-record-status.js";
+import type { FileOwner } from "../infrastructure/file.repository.js";
 import { fileExpiryOf } from "./file-expiry.js";
 import { a2aExpiriesOf } from "./a2a-expiries.js";
 import type { AssembledApplication } from "./assemble.js";
@@ -69,6 +71,23 @@ const endedTreesOf = (
   };
 };
 
+/**
+ * Whether a file's owner is there: an execution's record, an A2A task, or a root that waits in the durable queue or
+ * was claimed — accepted, its record left to the worker (#1609). A look that fails is no proof of an orphan: the files stay for the next look.
+ */
+const fileOwnerIsLive =
+  ({ records, a2aTasks, rootQueue }: Infrastructure) =>
+  async ({ tenantId, ownerId }: FileOwner): Promise<boolean> => {
+    try {
+      if ((await records.findByTenantIdAndRunId(tenantId, ownerId)) !== undefined) return true;
+      if ((await a2aTasks.findById({ tenantId, taskId: ownerId })) !== undefined) return true;
+      const status = (await rootQueue.findByTenantIdAndExecutionId(tenantId, ownerId))?.status;
+      return status === ExecutionRecordStatus.Queued || status === ExecutionRecordStatus.Running;
+    } catch {
+      return true;
+    }
+  };
+
 export const retentionSourcesOf = (
   infrastructure: Infrastructure,
   assembled: AssembledApplication,
@@ -105,9 +124,7 @@ export const retentionSourcesOf = (
       clock: businessClockOf(infrastructure),
       workflows: assembled.workflows.map((workflow) => workflow.graph.type),
       options: assembled.componentOptions,
-      isLive: async ({ tenantId, ownerId }) =>
-        (await infrastructure.records.findByTenantIdAndRunId(tenantId, ownerId)) !== undefined ||
-        (await infrastructure.a2aTasks.findById({ tenantId, taskId: ownerId })) !== undefined,
+      isLive: fileOwnerIsLive(infrastructure),
     }),
   ],
   outboundCalls: infrastructure.outboundCalls,

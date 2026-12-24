@@ -37,6 +37,7 @@ import {
 import { IN_MEMORY_DATABASE, InMemoryDatabase } from "./in-memory-database.js";
 import type { PinnedRun } from "../turns/index.js";
 import { inMemoryInterruptedOf } from "./in-memory-tree-fence.js";
+import { refusedIfErasedInMemory } from "./in-memory-erasure-late.js";
 import type { EndedTree } from "./execution-audit-log.repository.js";
 import { Injectable } from "../components/decorators.js";
 import type { PauseAnswerRecord } from "../flow/runtime/execution-record.js";
@@ -201,7 +202,16 @@ export class InMemoryExecutionRecordRepository extends TurnStoreRecordRepository
   ) {
     const log: StatusLog = memoryStatusLog(database.statusTransitions, database.actors.guard);
     super(
-      createSqliteTurnStore(":memory:", () => clock.now(), mintedThreadIdsOf(idGenerator), log),
+      createSqliteTurnStore(
+        ":memory:",
+        () => clock.now(),
+        mintedThreadIdsOf(idGenerator),
+        log,
+        // the in-memory lease store's fence rows: an erased tree takes no thread, record or stamp (#1614)
+        (tree, writer) => {
+          refusedIfErasedInMemory(database, tree, writer);
+        },
+      ),
       // the marks are the in-memory lease store's, read in the finish's synchronous step (#1341b)
       inMemoryInterruptedOf(database),
       (scope) => scopeKeysOf(database, scope),

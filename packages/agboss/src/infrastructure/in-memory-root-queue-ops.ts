@@ -6,7 +6,10 @@ import {
   type RootClaimCodecs,
   type RootClaimEligibility,
 } from "./root-claim.js";
-import type { QueuedRootExecution } from "./root-execution-queue.repository.js";
+import type {
+  QueuedRootExecution,
+  QueuedRootsOfThread,
+} from "./root-execution-queue.repository.js";
 import {
   isKeyExpired,
   sameFingerprint,
@@ -16,6 +19,10 @@ import {
 } from "./root-queue-results.js";
 
 /** What the in-memory root queue does to its rows on enqueue and withdrawal (#1614): each a synchronous step, so each is atomic. */
+
+/** Two texts as a store compares them: by their UTF-8 bytes, the order of the cursor and of the page alike. */
+export const byBytes = (first: string, second: string): number =>
+  Buffer.compare(Buffer.from(first), Buffer.from(second));
 
 const isTreeErased = (database: InMemoryDatabase, root: QueuedRootExecution): boolean =>
   database.treeFences.get(treeKeyOf(root.tenantId, root.executionId))?.erasedAt !== undefined;
@@ -83,20 +90,45 @@ function withdrawnRow(
   return root;
 }
 
+/** Whether a row is one of those `roots` names: its tenant, thread and workflow, and its owner unless any owner's are. */
+const isOneOf = (roots: QueuedRootsOfThread, row: QueuedRootExecution): boolean =>
+  row.tenantId === roots.tenantId &&
+  row.threadId === roots.threadId &&
+  row.workflow === roots.workflow &&
+  (roots.anyOwner === true || row.ownerId === roots.ownerId);
+
 /** The queued roots of a thread, withdrawn. */
 export const withdrawnOfThreadIn = (
   database: InMemoryDatabase,
   now: Date,
-  thread: { readonly tenantId: string; readonly threadId: string },
+  roots: QueuedRootsOfThread,
 ): readonly QueuedRootExecution[] =>
   [...database.rootQueue.values()]
-    .filter(
-      (root) =>
-        root.tenantId === thread.tenantId &&
-        root.threadId === thread.threadId &&
-        root.status === ExecutionRecordStatus.Queued,
-    )
+    .filter((root) => root.status === ExecutionRecordStatus.Queued && isOneOf(roots, root))
     .map((root) => withdrawnRow(database, now, root));
+
+/** The roots of a thread that are not over: `Queued` and `Running`. */
+export const openOfThreadIn = (
+  database: InMemoryDatabase,
+  roots: QueuedRootsOfThread,
+): readonly QueuedRootExecution[] =>
+  [...database.rootQueue.values()].filter(
+    (root) =>
+      isOneOf(roots, root) &&
+      (root.status === ExecutionRecordStatus.Queued ||
+        root.status === ExecutionRecordStatus.Running),
+  );
+
+/** The business key taken from a root that is not erased: its row replays nothing. */
+export function releasedKeyIn(
+  database: InMemoryDatabase,
+  root: { readonly tenantId: string; readonly executionId: string },
+): void {
+  const key = treeKeyOf(root.tenantId, root.executionId);
+  const stored = database.rootQueue.get(key);
+  if (stored !== undefined && stored.erased !== true)
+    database.rootQueue.set(key, withoutKey(stored));
+}
 
 /** One queued root, withdrawn; `true` when this call did. */
 export function withdrawnRootIn(

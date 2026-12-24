@@ -1,10 +1,10 @@
 import { checkedInterruptMode } from "./interrupt-mode.js";
-import { operatorCallerOf } from "./operator-caller.js";
+import { accessOf, operatorCallerOf } from "./operator-caller.js";
 import { withinChange } from "../core/made-change.js";
 import { ExecutionOperation } from "../core/observability.js";
 import { keyTextRuleOf } from "../core/errors.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
-import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
+import { namedTenantId } from "../flow/context/tenant-context.js";
 import { StatusTrigger, ThreadStatus, type NewStatusTransition } from "../turns/index.js";
 import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
 import { isAtBusinessPause } from "./answered-wake.js";
@@ -36,7 +36,7 @@ export async function pauseThread(
   options: PauseExecutionOptions,
 ): Promise<PauseOutput> {
   const { live, leases } = parts;
-  const thread = { tenantId: options.tenantId ?? DEFAULT_TENANT_ID, threadId };
+  const thread = { tenantId: namedTenantId(options.tenantId), threadId };
   const { caller, mode } = await parts.admit(
     { operation: ExecutionOperation.Pause, ...thread },
     async () => {
@@ -47,11 +47,7 @@ export async function pauseThread(
           ? InterruptMode.AfterStep
           : checkedInterruptMode("PauseExecutionOptions", options.mode);
       const operator = operatorCallerOf("PauseExecutionOptions", thread.tenantId, options); // #589, #1624
-      await parts.known({
-        ...thread,
-        ownerId: operator.ownerId,
-        ...(operator.anyOwner ? { anyOwner: true as const } : {}),
-      });
+      await parts.known(accessOf(thread, operator));
       return { caller: operator, mode };
     },
   );
