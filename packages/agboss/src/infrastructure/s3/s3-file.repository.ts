@@ -1,3 +1,4 @@
+import type { ProbedTree } from "../tree-data-probe.js";
 import type { DataMap } from "../data-map.js";
 import { FILE_DATA_MAP } from "../service-data-maps.js";
 import { fileConflict } from "../../files/file-errors.js";
@@ -106,6 +107,13 @@ export class S3FileRepository extends FileRepository {
   async deleteByOwner(owner: FileOwner): Promise<void> {
     await this.#sweeps.removedOwner({ ...owner, workflow: "", completedAt: new Date(0) }, false);
     await this.#client.delete(`${this.#prefix}${completionMarkKeyOf(owner)}`);
+  }
+
+  /** Whether the bucket holds a file of an ended tree (#1689): one owned by an execution of the tree, one listing per execution. */
+  async holdsDataOf(tree: ProbedTree): Promise<boolean> {
+    for (const ownerId of new Set([tree.rootExecutionId, ...tree.executionIds]))
+      if (await this.#sweeps.holdsOwner({ tenantId: tree.tenantId, ownerId })) return true;
+    return false;
   }
 
   /**

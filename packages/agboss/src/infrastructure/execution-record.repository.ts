@@ -1,4 +1,5 @@
-import { erasedTurns, ownedThreadsOf, reachedRuns, withErasedHistory } from "./turn-store-erase.js";
+import type { ProbedTree } from "./tree-data-probe.js";
+import * as TurnErase from "./turn-store-erase.js";
 import { scopeKeysOf } from "./in-memory-erase.js";
 import {
   type ErasureReach,
@@ -72,14 +73,19 @@ export class TurnStoreRecordRepository extends ActorTurnRecords {
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
   eraseData(target: ErasureTarget): Promise<StoreErasure> {
-    return erasedTurns(this.store, target, this.scopeKeys?.(target.scope));
+    return TurnErase.erasedTurns(this.store, target, this.scopeKeys?.(target.scope));
+  }
+
+  /** Whether the Turn store holds data of an ended tree (#1689): its tables by the record map's keys; a store it cannot read holds. */
+  holdsDataOf(tree: ProbedTree): Promise<boolean> {
+    return TurnErase.heldInTurns(this.store, tree);
   }
 
   /** The runs the scope reaches through the thread-owner and turn tables (#1471): trees whose fence row has no keys. */
   reachOfScope(
     ...args: Parameters<ErasureReach["reachOfScope"]>
   ): ReturnType<ErasureReach["reachOfScope"]> {
-    return reachedRuns(this.store, ...args);
+    return TurnErase.reachedRuns(this.store, ...args);
   }
 
   ping(): Promise<void> {
@@ -210,9 +216,19 @@ export class InMemoryExecutionRecordRepository extends TurnStoreRecordRepository
     this.#database = database;
   }
 
+  /** The turn tables, and the thread status history this instance keeps beside them (#1689). */
+  override async holdsDataOf(tree: ProbedTree): Promise<boolean> {
+    return (await super.holdsDataOf(tree)) || TurnErase.heldInStatusHistory(this.#database, tree);
+  }
+
   /** The turn tables' erasure, and the thread status history of the threads it reached. */
   override async eraseData(target: ErasureTarget): Promise<StoreErasure> {
-    const owned = ownedThreadsOf(this.store, target.scope);
-    return withErasedHistory(this.#database, target, await super.eraseData(target), owned);
+    const owned = TurnErase.ownedThreadsOf(this.store, target.scope);
+    return TurnErase.withErasedHistory(
+      this.#database,
+      target,
+      await super.eraseData(target),
+      owned,
+    );
   }
 }

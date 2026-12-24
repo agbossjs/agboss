@@ -23,6 +23,10 @@ interface Compressed {
 
 const isCompressed = (value: object): value is Compressed => "$agboss-compressed" in value;
 
+/** A value of the application's own that carries the marker key: stored as an envelope too, so a read never mistakes it for one. */
+const carriesMarker = (value: unknown): boolean =>
+  typeof value === "object" && value !== null && isCompressed(value);
+
 /**
  * The application's checkpointer that compresses what a checkpoint holds (#1661), for a `@DatabaseStorage({ compression })`
  * with no `piiSecret` (with one, the sealing saver compresses before it seals): a channel value, a pending write and the
@@ -82,11 +86,15 @@ export class CompressingCheckpointSaver extends BaseCheckpointSaver {
   /** `value` as the store keeps it: an envelope when it compresses, itself when not. */
   async #compressed(value: unknown): Promise<unknown> {
     if (value === undefined || value === null) return value;
+    // nothing to compress and nothing to escape: the very value, with no serialisation spent on it
+    const isMarked = carriesMarker(value);
+    if (!isMarked && !this.#codec.isCompressing) return value;
     const [type, bytes] = await this.serde.dumpsTyped(value);
     const plain = Buffer.concat([Buffer.from(`${type}\n`), Buffer.from(bytes)]);
     const stored = Buffer.from(await this.#codec.encode(plain));
-    // not compressed: the very value, as a store without compression keeps it
-    if (stored.equals(plain)) return value;
+    // not compressed: the very value, as a store without compression keeps it — unless it would read as an envelope
+    if (stored.equals(plain) && !isMarked) return value;
+    // an uncompressed envelope is the serialised value itself: the codec's decode passes it through
     return { "$agboss-compressed": 1, d: stored.toString() } satisfies Compressed;
   }
 

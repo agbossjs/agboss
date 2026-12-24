@@ -1014,6 +1014,7 @@ export interface EffectKeyFields {
     readonly businessKeyHash?: string;
     readonly expiresAt: Date | null;
     readonly fingerprint?: string;
+    readonly holderInstanceId?: string;
     readonly idempotencyKey: string;
     readonly isCompensation?: true;
     readonly leaseExecutionId: string;
@@ -1238,6 +1239,7 @@ export interface ExecutionFeedbackEntry {
 export interface ExecutionFence {
     assertHeld(): void;
     fencedError(observedToken?: number): ExecutionError.Fenced;
+    readonly holderInstanceId?: string | undefined;
     readonly leaseExecutionId: string;
     renewNow(): Promise<void>;
     readonly scopeKey: string;
@@ -1362,6 +1364,7 @@ export abstract class ExecutionLeaseRepository {
     abstract claimSteer(tree: ExecutionTree, steerId: string, claimKey: string): Promise<SteerClaim | undefined>;
     abstract clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
     abstract clearSteer(tree: ExecutionTree, steerId: string): Promise<PendingSteer | undefined>;
+    deleteCollectableFencesBefore?(cutoff: Date, limit: number, holdsData: HoldsData): Promise<readonly ExecutionTree[]>;
     deleteEndedTreeMetadataBefore(cutoff: Date, limit: number, isEnded: EndedTree): Promise<readonly ExecutionTree[]>;
     abstract erasureJobOf(jobId: string): Promise<ErasureJob | undefined>;
     abstract finishErasure(job: ErasureJob, report: string): Promise<boolean>;
@@ -1787,6 +1790,9 @@ export interface HistoryPosition {
 export function historyPositionOf(cursor: string): HistoryPosition;
 
 // @public
+export type HoldsData = (tree: ProbedTree) => Promise<boolean>;
+
+// @public
 export interface HoldShift {
     readonly delta: number;
     readonly heldAt: Date;
@@ -1856,6 +1862,7 @@ export class InMemoryA2ADirectMessageRepository extends A2ADirectMessageReposito
     findAllInFlightByExpiresAtBefore(now: Date, limit: number): Promise<readonly A2ADirectMessageRecord[]>;
     // (undocumented)
     findByKey(key: A2ADirectMessageKey): Promise<A2ADirectMessageRecord | undefined>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
@@ -1878,6 +1885,7 @@ export class InMemoryA2ATaskRepository extends A2ATaskRepository {
     findById(key: A2ATaskKey): Promise<A2ATaskRecord | undefined>;
     // (undocumented)
     findByMessage(key: A2AMessageKey): Promise<A2AMessageRecord | undefined>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     list(query: A2ATaskQuery): Promise<A2ATaskPage>;
     // (undocumented)
@@ -2336,6 +2344,7 @@ export interface OutboundCallKeyOptions extends BusinessKeyOptions {
 
 // @public
 export interface OutboundCallLease {
+    readonly holderInstanceId?: string | undefined;
     // (undocumented)
     readonly leaseExecutionId: string;
     // (undocumented)
@@ -3032,6 +3041,20 @@ export interface PreviousLeaseHolder {
 }
 
 // @public
+export interface ProbedTree {
+    readonly executionIds: readonly string[];
+    readonly rootExecutionId: string;
+    readonly tenantId: string;
+    readonly threadId?: string | undefined;
+}
+
+// @public
+export const probingOn: (connection: () => {
+    readonly database: DatabaseSync;
+    serve<T>(work: () => T): Promise<Awaited<T>>;
+}, map: DataMap) => (tree: ProbedTree) => Promise<boolean>;
+
+// @public
 export interface QueuedChildExecution {
     readonly buildId?: string | undefined;
     // (undocumented)
@@ -3380,6 +3403,7 @@ export class SqliteA2ADirectMessageRepository extends A2ADirectMessageRepository
     findAllInFlightByExpiresAtBefore(now: Date, limit: number): Promise<readonly A2ADirectMessageRecord[]>;
     // (undocumented)
     findByKey(key: A2ADirectMessageKey): Promise<A2ADirectMessageRecord | undefined>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
@@ -3403,6 +3427,7 @@ export class SqliteA2ATaskRepository extends A2ATaskRepository {
     findById(key: A2ATaskKey): Promise<A2ATaskRecord | undefined>;
     // (undocumented)
     findByMessage(key: A2AMessageKey): Promise<A2AMessageRecord | undefined>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     list(query: A2ATaskQuery): Promise<A2ATaskPage>;
     // (undocumented)
@@ -3465,6 +3490,7 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
     cancelErasure(jobId: string): Promise<ErasureCancelOutcome>;
     // (undocumented)
     claimErasure(jobId: string, duration: Milliseconds): Promise<ErasureJob | undefined>;
+    deleteCollectableFencesBefore(cutoff: Date, limit: number, holdsData: HoldsData): Promise<readonly ExecutionTree[]>;
     // (undocumented)
     deleteEndedTreeMetadataBefore(cutoff: Date, limit: number, isEnded: EndedTree): Promise<readonly ExecutionTree[]>;
     readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
@@ -3992,6 +4018,11 @@ export enum ToolCallStatus {
 
 // @public
 export function transitionOf(next: NewStatusTransition, last: ThreadStatusTransition | undefined, at: Date): ThreadStatusTransition | undefined;
+
+// @public
+export interface TreeDataProbe {
+    holdsDataOf(tree: ProbedTree): Promise<boolean>;
+}
 
 // @public (undocumented)
 export interface Turn {

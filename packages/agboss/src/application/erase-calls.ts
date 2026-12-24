@@ -1,8 +1,6 @@
 import { DEFAULT_EXECUTION_ROLE, runsForeground } from "../app/execution-role.js";
 import type { Class } from "../components/injection.js";
-import type { BaseCheckpointSaver } from "../langchain-adapter/checkpoints.js";
-import { OrderedCheckpointSaver } from "../app/leased-checkpointer.js";
-import { unwrappedSaverOf } from "../app/compressing-checkpointer.js";
+import { erasureStoresOf } from "./erasure-stores.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import type { ErasureResume } from "../infrastructure/execution-erasure.js";
 import type { EraseCommands } from "../app/erase-types.js";
@@ -15,30 +13,6 @@ import type { AssembledApplication } from "./assemble.js";
 import type { AnyTenantApp } from "../app/types.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
 import type { InstanceSurface } from "./compose-app.js";
-
-/**
- * The infrastructure stores `app.eraseData` erases through, by the infrastructure's name for them (#1471, #1664): a store that
- * keeps a person's data and is not here survives an erasure — `tests/application/erase-surface-guard.test.ts` fails it. The
- * lease store is the surface's `leases`, the job's home.
- */
-export const ERASE_STORE_KEYS = [
-  "records",
-  "pausedExecutions",
-  "executionTrees",
-  "checkpointer",
-  "meshRequests",
-  "a2aTasks",
-  "a2aFiles",
-  "a2aDirectMessages",
-  "executionHistory",
-  "childQueue",
-  "rootQueue",
-  "reflectionRollups",
-  "fencedEffects",
-  "outboundCalls",
-  "executionStreams",
-  "auditLog",
-] as const;
 
 /** What `app.eraseData` reaches of an instance beyond the stores `InstanceSurface` has (#1471). */
 export type EraseStores = Pick<
@@ -59,12 +33,6 @@ export type EraseStores = Pick<
   | "actorKeyring"
 >;
 
-/** The saver the application listed, under the sealing and ordering wrappers the instance reads through. */
-const rawSaverOf = (saver: BaseCheckpointSaver): BaseCheckpointSaver => {
-  const ordered = unwrappedSaverOf(saver);
-  return ordered instanceof OrderedCheckpointSaver ? ordered.saver : ordered;
-};
-
 /** The application's knowledge bases (`@Rag`) with their instances, read when an erasure runs (#1471). */
 export const ragTargetsOf =
   (
@@ -83,12 +51,7 @@ export const ragTargetsOf =
 /** What the engine erases through on an instance: its stores, its lease store the jobs' home, its execution control. */
 const eraseSurfaceOf = (surface: InstanceSurface, app: () => AnyTenantApp): EraseSurface => ({
   leases: surface.executionLeases,
-  stores: Object.fromEntries(
-    ERASE_STORE_KEYS.map((key) => [
-      key,
-      key === "checkpointer" ? rawSaverOf(surface[key]) : surface[key],
-    ]),
-  ),
+  stores: erasureStoresOf(surface),
   control: executionControlOf(app()),
   rags: surface.rags(),
   clock: surface.clock,

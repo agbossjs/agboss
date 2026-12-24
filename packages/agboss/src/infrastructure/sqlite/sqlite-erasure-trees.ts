@@ -42,6 +42,7 @@ function sourceOf(scope: ErasureScope): { readonly sql: string; readonly paramet
        FROM execution_ids e WHERE e.tenant_id = ? AND NOT EXISTS (
          SELECT 1 FROM agboss_tree_fences f
          WHERE f.tenant_id = e.tenant_id AND f.root_execution_id = e.root_execution_id)
+       AND ${NOT_COLLECTED}
        GROUP BY e.tenant_id, e.root_execution_id`;
   return scope.kind === ErasureKind.Tenant
     ? {
@@ -93,6 +94,8 @@ export function markedErased(
   },
   now: number,
 ): boolean {
+  // #1689 review: a collected tree holds nothing, and no fence row is written for it again
+  if (isFenceCollected(database, tree)) return false;
   const was =
     database
       .prepare(
@@ -113,3 +116,119 @@ export function markedErased(
     .run(tree.tenantId, tree.rootExecutionId, now, tree.ownerId ?? null, tree.threadId ?? null);
   return !was;
 }
+
+/**
+ * What the GC of ended trees leaves of a tree on a SQLite file (#1689 review), on the lease key's own `execution_ids` row —
+ * which is never removed: `ended_token`, the last token of the lease the sweep removed, and `fence_collected`, set when the
+ * tree's fence row went too. A tree with `ended_token` and no lease row is never taken again (no token restarts at 1 for a
+ * zombie of an old token to write under); a collected tree is never listed again as a tree no key names, and no mark, steer
+ * or erasure writes a fence row for it again. All of it runs in the caller's transaction.
+ */
+
+interface LeaseKey {
+  readonly tenantId: string;
+  readonly rootExecutionId: string;
+}
+
+/**
+ * The lease's last token kept on its id's row, before the lease row goes; `false` when the id was never claimed in this
+ * tenant — the lease row must then stay, for nothing else would refuse a take of it.
+ */
+export function markedLeaseEnded(database: DatabaseSync, lease: LeaseKey): boolean {
+  const { changes } = database
+    .prepare(
+      `UPDATE execution_ids SET ended_token = (SELECT l.lease_epoch FROM execution_leases l
+         WHERE l.tenant_id = execution_ids.tenant_id AND l.root_execution_id = execution_ids.execution_id)
+       WHERE execution_id = ? AND tenant_id = ?`,
+    )
+    .run(lease.rootExecutionId, lease.tenantId);
+  return Number(changes) === 1;
+}
+
+/** A released lease kept for good by its holder (#520, `RETIRED`): never acquired again. */
+const RETIRED = 3;
+
+/**
+ * Whether `acquire` refuses the key: its stored lease still held (`expires_at > now`, #534) or retired (#520) — or, with
+ * no lease row, a lease the sweep removed (#1689 review): a collected tree is never taken again, no token restarts at 1.
+ */
+export const isTakeRefused = (
+  database: DatabaseSync,
+  lease: LeaseKey,
+  stored: { readonly released: number; readonly expires_at: number } | undefined,
+  now: number,
+): boolean =>
+  stored === undefined
+    ? isLeaseEnded(database, lease)
+    : stored.released === RETIRED || (stored.released === 0 && stored.expires_at > now);
+
+/**
+ * Whether the sweep removed the lease of this key, or the fence row of the tree it belongs to: a take of it is refused for
+ * good. The second is a child's: one that never had a lease left no token of its own, and its tree's marks are gone.
+ */
+export const isLeaseEnded = (database: DatabaseSync, lease: LeaseKey): boolean =>
+  database
+    .prepare(
+      `SELECT 1 AS found FROM execution_ids e WHERE e.execution_id = ? AND e.tenant_id = ?
+       AND (e.ended_token IS NOT NULL OR (NOT (${NOT_COLLECTED}) AND NOT EXISTS (
+         SELECT 1 FROM agboss_tree_fences f
+         WHERE f.tenant_id = e.tenant_id AND f.root_execution_id = e.root_execution_id)))`,
+    )
+    .get(lease.rootExecutionId, lease.tenantId) !== undefined;
+
+/**
+ * The tree's fence row is being collected (#1689 re-review), said on its root's id row before the stores are asked: from
+ * then on a payload write of the tree is refused (`refusedIfGone`), so nothing lands between the stores' "holds nothing"
+ * and the removal. `mark` is the sweep's own (#1689 security review): a sweep that overlaps another overwrites it, so the
+ * first neither removes the row nor lifts the mark the second set. A crashed sweep's mark is taken over by the next.
+ */
+export function markFenceCollected(database: DatabaseSync, tree: LeaseKey, mark: number): void {
+  database
+    .prepare(
+      "UPDATE execution_ids SET fence_collected = ? WHERE execution_id = ? AND tenant_id = ?",
+    )
+    .run(mark, tree.rootExecutionId, tree.tenantId);
+}
+
+/** Whether the tree is still marked by this sweep's `mark`: no other sweep took the collection over or called it off. */
+export const isMarkedBy = (database: DatabaseSync, tree: LeaseKey, mark: number): boolean =>
+  database
+    .prepare(
+      "SELECT 1 AS found FROM execution_ids WHERE execution_id = ? AND tenant_id = ? AND fence_collected = ?",
+    )
+    .get(tree.rootExecutionId, tree.tenantId, mark) !== undefined;
+
+/**
+ * The collection called off (a store still holds the tree's data, or the row changed): its writes are taken again — only
+ * while the mark is this sweep's own and the fence row is still there, so a tree another sweep collected stays collected.
+ */
+export function unmarkFenceCollected(database: DatabaseSync, tree: LeaseKey, mark: number): void {
+  database
+    .prepare(
+      `UPDATE execution_ids SET fence_collected = NULL WHERE execution_id = ? AND tenant_id = ? AND fence_collected = ?
+       AND EXISTS (SELECT 1 FROM agboss_tree_fences f WHERE f.tenant_id = ? AND f.root_execution_id = ?)`,
+    )
+    .run(tree.rootExecutionId, tree.tenantId, mark, tree.tenantId, tree.rootExecutionId);
+}
+
+/** Whether the tree is being or was collected: a payload write of it is refused. */
+export const isCollecting = (database: DatabaseSync, tree: LeaseKey): boolean =>
+  database
+    .prepare(
+      `SELECT 1 AS found FROM execution_ids WHERE execution_id = ? AND tenant_id = ?
+       AND fence_collected IS NOT NULL`,
+    )
+    .get(tree.rootExecutionId, tree.tenantId) !== undefined;
+
+/** Whether the tree's fence row was collected — marked and gone: no mark, claim, hold or erasure writes one again. */
+export const isFenceCollected = (database: DatabaseSync, tree: LeaseKey): boolean =>
+  isCollecting(database, tree) &&
+  database
+    .prepare(
+      "SELECT 1 AS found FROM agboss_tree_fences WHERE tenant_id = ? AND root_execution_id = ?",
+    )
+    .get(tree.tenantId, tree.rootExecutionId) === undefined;
+
+/** `e` an `execution_ids` row (a root's or a child's): its tree's fence row was not collected (what a listing of unkeyed trees keeps). */
+export const NOT_COLLECTED = `NOT EXISTS (SELECT 1 FROM execution_ids c WHERE c.execution_id = e.root_execution_id
+  AND c.tenant_id = e.tenant_id AND c.fence_collected IS NOT NULL)`;

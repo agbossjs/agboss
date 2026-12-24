@@ -1,7 +1,7 @@
-import { refusedIfErased } from "./sqlite-erasure-late.js";
+import { refusedIfGone } from "./sqlite-erasure-late.js";
 import { stepOf } from "../in-memory-step.js";
 import { scrubbingOn } from "./sqlite-scrub.js";
-import { erasingOn } from "./sqlite-erase-by-map.js";
+import { erasingOn, probingOn } from "./sqlite-erase-by-map.js";
 import type { DataMap } from "../data-map.js";
 import { EXECUTION_HISTORY_DATA_MAP } from "../service-data-maps.js";
 import { z } from "zod";
@@ -76,7 +76,7 @@ export class SqliteExecutionHistoryRepository extends ExecutionHistoryRepository
   save(record: ExecutionHistoryRecord): Promise<void> {
     return stepOf(() => {
       this.connection.transaction(() => {
-        refusedIfErased(this.connection.database, record, "saveExecutionHistory");
+        refusedIfGone(this.connection.database, record, "saveExecutionHistory");
         this.#write(savedOverStored(record, this.#find(record.tenantId, record.executionId)));
       });
     });
@@ -225,6 +225,9 @@ export class SqliteExecutionHistoryRepository extends ExecutionHistoryRepository
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
   readonly eraseData = erasingOn(() => this.connection, EXECUTION_HISTORY_DATA_MAP);
+
+  /** Whether the file still holds data of an ended tree (#1689): its data map's keys, one read. */
+  readonly holdsDataOf = probingOn(() => this.connection, EXECUTION_HISTORY_DATA_MAP);
 
   /** Clears the file's write-ahead log of what an erasure overwrote (#1471 AC7). */
   readonly scrubStorage = scrubbingOn(() => this.connection);

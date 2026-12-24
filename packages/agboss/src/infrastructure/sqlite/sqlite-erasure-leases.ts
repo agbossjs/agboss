@@ -16,6 +16,8 @@ import type { ExecutionTree } from "../execution-tree.repository.js";
 import type { EndedTree } from "../execution-audit-log.repository.js";
 import { lazyLoad } from "../clock.js";
 import type { EndedTreeCursor } from "./sqlite-ended-tree-gc.js";
+import type { FenceGcCursor } from "./sqlite-fence-gc.js";
+import type { HoldsData } from "../tree-data-probe.js";
 import { sqliteImplementation } from "./sqlite-connection.js";
 import { SqliteHoldLeases } from "./sqlite-hold-leases.js";
 import { actorRewriteById } from "./sqlite-erasure-actors.js";
@@ -36,6 +38,7 @@ import { markedErased, scopedTrees } from "./sqlite-erasure-trees.js";
  */
 export abstract class SqliteErasureLeases extends SqliteHoldLeases {
   readonly #endedCursor: EndedTreeCursor = {};
+  readonly #fenceCursor: FenceGcCursor = {};
 
   override deleteEndedTreeMetadataBefore(
     cutoff: Date,
@@ -45,6 +48,22 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
     // the loaded function serves each of its groups of statements itself (`connection.serve`)
     return lazyLoad(import("./sqlite-ended-tree-gc.js")).then(({ deleteEndedTrees }) =>
       deleteEndedTrees(this.connection, { cutoff, limit, isEnded, cursor: this.#endedCursor }),
+    );
+  }
+
+  /** The GC of ended trees' fence rows on the file (#1689, `sqlite-fence-gc.ts`), going on where the last look stopped. */
+  override deleteCollectableFencesBefore(
+    cutoff: Date,
+    limit: number,
+    holdsData: HoldsData,
+  ): Promise<readonly ExecutionTree[]> {
+    return lazyLoad(import("./sqlite-fence-gc.js")).then(({ deleteCollectableFences }) =>
+      deleteCollectableFences(this.connection, {
+        cutoff,
+        limit,
+        holdsData,
+        cursor: this.#fenceCursor,
+      }),
     );
   }
 

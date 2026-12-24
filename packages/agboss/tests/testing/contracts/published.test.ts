@@ -114,6 +114,8 @@ describe("#481 AC1: the published entry", () => {
         ...kit,
         "ragSourceContract",
         "endedTreeMetadataContract",
+        // #1689: every store's tree-data probe and the GC of fence rows built on it
+        "treeDataProbeContract",
         "threadPruningContract",
         "effectKeyForTesting",
         "channelTransportContract",

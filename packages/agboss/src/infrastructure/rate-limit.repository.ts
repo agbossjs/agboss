@@ -6,7 +6,13 @@ import type { Milliseconds } from "../units/index.js";
 import { ApplicationContext } from "../flow/context/application-context.js";
 import { Clock, RUNTIME_CLOCK } from "./clock.js";
 import { IN_MEMORY_DATABASE } from "./in-memory-database.js";
-import type { InMemoryDatabase, WindowEntry } from "./in-memory-database.js";
+import type { InMemoryDatabase } from "./in-memory-database.js";
+
+/** An amount counted under a window's key, at a moment (the framework clock's milliseconds). */
+export interface WindowEntry {
+  readonly at: number;
+  readonly amount: number;
+}
 
 /** One slot taken under a key (a model provider's `maxConcurrentCalls`, #266), held as a lease. */
 export interface RateLimitLease {

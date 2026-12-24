@@ -14,7 +14,7 @@ import type { ThreadStatusTransition } from "../turns/index.js";
 import type { ExecutionLease } from "./execution-lease.repository.js";
 import type { HoldReason } from "./execution-hold.js";
 import type { ExecutionTreeValue } from "./execution-tree.repository.js";
-import type { RateLimitLease } from "./rate-limit.repository.js";
+import type { RateLimitLease, WindowEntry } from "./rate-limit.repository.js";
 import type { MeshRequestRecord } from "./mesh-request.repository.js";
 import type { A2AMessageRecord, A2ATaskRecord } from "./a2a-task.repository.js";
 import type { FileOwnerCompletion, NewFile } from "./file.repository.js";
@@ -53,11 +53,22 @@ export class InMemoryDatabase {
   /** The anonymised actors and the key the in-memory stores' write guard works under (#1471, `agboss_actor_rewrites`). */
   readonly actors = new InMemoryActors();
   /** The erasure requests by job id (#1471, `agboss_erasure_jobs`). */
-  readonly erasureJobs = new Map<string, ErasureJobRow>();
+  readonly erasureJobs = new Map<
+    string,
+    { readonly job: ErasureJob; readonly leaseUntil: number }
+  >();
   /** Every execution id handed out (#591), by the id alone, with the root of its tree (#1471): never removed, never given twice. */
   readonly executionIds = new Map<string, string>();
   /** The tenant of each tree whose root an id was claimed for (#1471): what a tenant erasure reads where a tree has no fence row. */
   readonly rootTenants = new Map<string, string>();
+  /**
+   * What the GC of ended trees left of a lease key (#1689 review), by `tenantId` + its execution id, never removed: the last
+   * token of the lease the sweep removed (the key is never taken again) and whether the tree's fence row went too.
+   */
+  readonly treeEnds = new Map<
+    string,
+    { readonly endedToken?: number; readonly collectedBy?: number }
+  >();
   /** The status history of each thread (#1341d), by `tenantId` + `threadId`, oldest first. */
   readonly statusTransitions = new Map<string, ThreadStatusTransition[]>();
   /** The keys of each tree, by `tenantId` + `rootExecutionId`. */
@@ -253,18 +264,6 @@ export interface FencedEffectResultRow extends StoredKeyFacts {
   readonly isErased?: true;
 }
 
-/** An amount counted under a window's key, at a moment (the framework clock's milliseconds). */
-export interface WindowEntry {
-  readonly at: number;
-  readonly amount: number;
-}
-
-/** An erasure job as stored in memory, with its runner's lease (#1471). */
-export interface ErasureJobRow {
-  readonly job: ErasureJob;
-  readonly leaseUntil: number;
-}
-
 /** A tree's lease as stored: the lease and whether its holder released it. */
 export interface ExecutionLeaseRow {
   readonly lease: ExecutionLease;
@@ -316,6 +315,8 @@ export interface TreeFenceRow {
   readonly holdEpoch?: number;
   /** The operator's pending directive (#1529, `app.steer`): no actor; cleared by an erasure of the tree. */
   readonly pendingSteer?: PendingSteer;
+  /** When the tree's lease ended (#1689, ms), stamped as the sweep removed its lease row: the GC of fence rows counts from it. */
+  readonly leaseEndedAt?: number;
 }
 
 /** The row key of a tree: its tenant and its root execution (`\u0000` never occurs in an id). */

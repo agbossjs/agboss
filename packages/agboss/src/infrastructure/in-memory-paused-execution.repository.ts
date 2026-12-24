@@ -1,3 +1,5 @@
+import { isRowOf } from "./in-memory-tree-probe.js";
+import type { ProbedTree } from "./tree-data-probe.js";
 import { anonymisingMap } from "../core/actors/actor-guard.js";
 import type { ActorKeyring } from "./actor-keys.js";
 import { PauseStatus } from "./pause-record.js";
@@ -42,6 +44,18 @@ export class InMemoryPausedExecutionRepository
       },
     };
   };
+
+  /** Whether the store holds data of an ended tree (#1689): a pause of the tree, or a paused run of the tree or of the thread asked. */
+  readonly holdsDataOf = (tree: ProbedTree): Promise<boolean> =>
+    Promise.resolve(
+      [
+        ...this.pauses().map((pause) => ({
+          tenantId: pause.tenantId,
+          rootExecutionId: pause.rootExecutionId,
+        })),
+        ...this.pausedRunRows(),
+      ].some((row) => isRowOf(row, tree)),
+    );
 
   /** The key the write guard works under (#1471). */
   bindActorKeyring(keyring: ActorKeyring | undefined): void {

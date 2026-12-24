@@ -1,4 +1,5 @@
 import { erasedFencedOf } from "../../app/cancel-fenced.js";
+import { isFenceCollected } from "./sqlite-erasure-trees.js";
 import { ExecutionError } from "../../core/error-families/run-errors.js";
 import { ErasureInProgressError } from "../../core/erasure-errors.js";
 import type { DatabaseSync } from "node:sqlite";
@@ -132,6 +133,8 @@ function assertClaimable(
 export function claimedWithKeys(database: DatabaseSync, identity: ExecutionIdentity): boolean {
   const root = identity.rootExecutionId ?? identity.executionId;
   const { tenantId, ownerId, threadId } = identity;
+  // #1689 re-review: a collected tree is over and holds nothing — no claim under it writes its fence row again
+  if (isFenceCollected(database, { tenantId, rootExecutionId: root })) return false;
   assertClaimable(database, identity, root, fenceOf(database, tenantId, root));
   const { changes } = database
     .prepare(

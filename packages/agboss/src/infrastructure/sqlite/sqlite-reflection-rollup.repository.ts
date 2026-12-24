@@ -15,8 +15,8 @@ import {
   type ReflectionRollupDelta,
 } from "../reflection-rollup.repository.js";
 import { refusedIfBlocked } from "./sqlite-erasure-claim.js";
-import { refusedIfErased } from "./sqlite-erasure-late.js";
-import { erasingOn } from "./sqlite-erase-by-map.js";
+import { refusedIfGone } from "./sqlite-erasure-late.js";
+import { erasingOn, probingOn } from "./sqlite-erase-by-map.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
 import { answerOf } from "./sqlite-a2a-task-rows.js";
 import { anomalyWhere, bucketWhere } from "./sqlite-reflection-queries.js";
@@ -148,7 +148,7 @@ export class SqliteReflectionRollupRepository extends ReflectionRollupRepository
 
   /** The tree's terminal fence, then the unfinished erasures: a late writer writes nothing behind either (#1664). */
   #refuseErased(tree: WrittenTree, anomaly: ReflectionAnomalySample | undefined): void {
-    refusedIfErased(this.connection.database, tree, "recordReflection");
+    refusedIfGone(this.connection.database, tree, "recordReflection");
     refusedIfBlocked(this.connection.database, tree, anomaly);
   }
 
@@ -215,6 +215,9 @@ export class SqliteReflectionRollupRepository extends ReflectionRollupRepository
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
   readonly eraseData = erasingOn(() => this.connection, REFLECTION_DATA_MAP);
+
+  /** Whether the store holds data of a tree (#1689): asked before its fence row goes. */
+  readonly holdsDataOf = probingOn(() => this.connection, REFLECTION_DATA_MAP);
 }
 
 sqliteImplementation(SqliteReflectionRollupRepository);

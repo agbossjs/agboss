@@ -1,3 +1,4 @@
+import { localDiskErasing, localDiskProbing } from "./local-disk-erase.js";
 import { FILE_DATA_MAP } from "./service-data-maps.js";
 import { fileConflict } from "../files/file-errors.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -21,7 +22,6 @@ import {
   type NewFile,
 } from "./file.repository.js";
 import type { StoreDescriptor } from "./execution-lease.repository.js";
-import { ErasureKind, type ErasureTarget, type StoreErasure } from "./execution-erasure.js";
 import { isMissing, isTaken, parsedOf, type StoredMetadata } from "./local-disk-metadata.js";
 import {
   COMPLETED_OWNERS,
@@ -161,18 +161,13 @@ export class LocalDiskFileRepository extends FileRepository {
   }
 
   /** Executes the data map's erasure (#1471, ADR-0037): a tenant's files whole, else those of the scope's trees (a file is its root execution's). */
-  async eraseData(target: ErasureTarget): Promise<StoreErasure> {
-    const { scope } = target;
-    const roots =
-      scope.kind === ErasureKind.Tenant ? undefined : new Set((await target.keys()).roots);
-    const mine = (await this.#all()).filter(
-      (file) =>
-        file.tenantId === scope.tenantId && (roots === undefined || roots.has(file.ownerId)),
-    );
-    for (const ownerId of new Set(mine.map((file) => file.ownerId)))
-      await this.deleteByOwner({ tenantId: scope.tenantId, ownerId });
-    return { erased: { files: mine.length }, tombstoned: {}, cleared: {}, notSelected: [] };
-  }
+  readonly eraseData = localDiskErasing(
+    () => this.#all(),
+    (owner) => this.deleteByOwner(owner),
+  );
+
+  /** Whether the folder holds a file of an ended tree (#1689). */
+  readonly holdsDataOf = localDiskProbing(() => this.#all());
 
   /** One file removed: its metadata first (a file is gone once it is), then every bytes file of its id. */
   async #remove(file: FileMetadata): Promise<void> {

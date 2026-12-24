@@ -3,7 +3,8 @@ import { erasing } from "./in-memory-erase.js";
 import type { WrittenTree } from "./erasure-write.js";
 import { erasedReflection } from "./in-memory-erase-reflection.js";
 import { IN_MEMORY_DATABASE, type InMemoryDatabase } from "./in-memory-database.js";
-import { refusedIfBlockedInMemory, refusedIfErasedInMemory } from "./in-memory-erasure-late.js";
+import { refusedIfBlockedInMemory, refusedIfGoneInMemory } from "./in-memory-erasure-late.js";
+import { inMemoryProbing, reflectionRows } from "./in-memory-tree-probe.js";
 import { stepOf } from "./in-memory-step.js";
 import { REFLECTION_DATA_MAP } from "./reflection-data-map.js";
 import { bucketOfDelta, feedbackAsBucketDelta, mergedBucket } from "./reflection-rollup-merge.js";
@@ -124,7 +125,7 @@ export class InMemoryReflectionRollupRepository extends ReflectionRollupReposito
 
   /** The tree's terminal fence, then the unfinished erasures: a late writer writes nothing behind either (#1664). */
   #refuseErased(tree: WrittenTree, anomaly: ReflectionAnomalySample | undefined): void {
-    refusedIfErasedInMemory(this.database, tree, "recordReflection");
+    refusedIfGoneInMemory(this.database, tree, "recordReflection");
     refusedIfBlockedInMemory(this.database, tree, anomaly);
   }
 
@@ -163,4 +164,7 @@ export class InMemoryReflectionRollupRepository extends ReflectionRollupReposito
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
   readonly eraseData = erasing(() => this.database, erasedReflection);
+
+  /** Whether the store holds data of a tree (#1689): asked before its fence row goes. */
+  readonly holdsDataOf = inMemoryProbing(() => this.database, reflectionRows);
 }

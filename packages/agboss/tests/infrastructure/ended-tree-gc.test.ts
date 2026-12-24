@@ -16,6 +16,10 @@ import type { ExecutionLeaseRepository } from "../../src/infrastructure/executio
 import { ErasureKind, type ErasureScope } from "../../src/infrastructure/execution-erasure.js";
 import { HoldReason } from "../../src/infrastructure/execution-hold.js";
 import {
+  ClusterLeaseSyncOutcome,
+  type ClusterLeaseSync,
+} from "../../src/infrastructure/cluster-lease-types.js";
+import {
   endedTreesExpiry,
   ENDED_TREES_PER_ASK,
   MIN_TREE_METADATA_HORIZON,
@@ -44,6 +48,14 @@ interface World {
   readonly hasLease: (rootExecutionId: string) => boolean;
   /** When the stored lease row of the tree expires (ms). */
   readonly expiryOf: (rootExecutionId: string) => number;
+  /** A released lease row put back by hand (#1689: what a store that forgot the tree's end would hold). */
+  readonly putLease: (rootExecutionId: string) => void;
+  /** The cluster's take of the tree's lease mirrored into the row (#1596). */
+  readonly sync: (lease: ExecutionLease) => Promise<ClusterLeaseSync>;
+  /** The tree's fence row removed by hand (#1689: what another sweep's removal leaves). */
+  readonly dropFence: (rootExecutionId: string) => Promise<void>;
+  /** Whether a sweep's mark is on the tree's id row. */
+  readonly isMarked: (rootExecutionId: string) => boolean;
 }
 
 const application = (clock: VirtualClock) =>
@@ -69,6 +81,19 @@ function inMemoryWorld(): World {
     hasLease: (root) => database.executionLeases.has(key(root)),
     expiryOf: (root) =>
       database.executionLeases.get(key(root))?.lease.expiresAt.getTime() ?? Number.NaN,
+    putLease: (root) => {
+      const lease = { ...tree(root), holderInstanceId: "elsewhere", token: 9 };
+      database.executionLeases.set(key(root), {
+        lease: { ...lease, expiresAt: new Date(0), remaining: ms(0) },
+        released: true,
+      });
+    },
+    sync: (lease) => leases.syncClusterLease(lease),
+    dropFence: (root) => {
+      database.treeFences.delete(key(root));
+      return Promise.resolve();
+    },
+    isMarked: (root) => database.treeEnds.get(key(root))?.collectedBy !== undefined,
   };
 }
 
@@ -93,20 +118,40 @@ function sqliteWorld(): World {
       count("SELECT COUNT(*) AS n FROM execution_leases WHERE root_execution_id = ?", root) > 0,
     expiryOf: (root) =>
       count("SELECT expires_at AS n FROM execution_leases WHERE root_execution_id = ?", root),
+    putLease: (root) => {
+      connection.database
+        .prepare(
+          `INSERT INTO execution_leases (tenant_id, root_execution_id, holder_instance_id, lease_epoch, expires_at,
+           released, yielded) VALUES ('default', ?, 'elsewhere', 9, 0, 1, 0)`,
+        )
+        .run(root);
+    },
+    sync: (lease) => leases.syncClusterLease(lease),
+    // as another instance's sweep would: through the connection's gate
+    dropFence: (root) =>
+      connection.serve(() => {
+        connection.database
+          .prepare("DELETE FROM agboss_tree_fences WHERE root_execution_id = ?")
+          .run(root);
+      }),
+    isMarked: (root) =>
+      count(
+        "SELECT COUNT(*) AS n FROM execution_ids WHERE execution_id = ? AND fence_collected IS NOT NULL",
+        root,
+      ) > 0,
   };
 }
 
 const tree = (rootExecutionId: string) => ({ tenantId: "default", rootExecutionId });
 
 /** An ended tree: its id claimed, a fence row written (a cancel mark), its lease taken and released. */
-async function endedTree(world: World, root: string, mark = true): Promise<ExecutionLease> {
-  const identity = {
-    tenantId: "default",
-    executionId: root,
-    rootExecutionId: root,
-    ownerId: `owner-of-${root}`,
-    threadId: `thread-of-${root}`,
-  };
+async function endedTree(
+  world: World,
+  root: string,
+  mark = true,
+  keys = { ownerId: `owner-of-${root}`, threadId: `thread-of-${root}` },
+): Promise<ExecutionLease> {
+  const identity = { tenantId: "default", executionId: root, rootExecutionId: root, ...keys };
   expect(await world.leases.claimExecutionId(identity)).toBe(true);
   if (mark) await world.leases.requestCancel(tree(root));
   const lease = await world.leases.acquire("default", root, seconds(30));
@@ -313,8 +358,9 @@ describe.each([
     ]);
   });
 
-  it("AC4: a tree whose lease row has no fence row at all is removed like any other", async () => {
+  it("AC4: a tree whose lease row has no fence row at all is removed like any other (its id claimed with no key)", async () => {
     const world = worldOf();
+    await world.leases.claimExecutionId({ tenantId: "default", executionId: "bare" });
     const lease = await world.leases.acquire("default", "bare", seconds(30));
     if (lease === undefined) throw new Error("the lease is taken");
     await world.leases.release(lease);
@@ -328,6 +374,173 @@ describe.each([
 
     expect(gone).toEqual([tree("bare")]);
     expect(world.hasLease("bare")).toBe(false);
+  });
+
+  it("#1689 review: a take refuses a live lease and a retired one, takes an expired or a released one, and refuses one the sweep removed", async () => {
+    const world = worldOf();
+    for (const root of ["live", "retired", "expired", "released", "swept"])
+      await world.leases.claimExecutionId({ tenantId: "default", executionId: root });
+    const take = (root: string) => world.leases.acquire("default", root, seconds(30));
+    await take("live");
+    const retired = await take("retired");
+    if (retired === undefined) throw new Error("the lease is taken");
+    await world.leases.retire(retired);
+    await take("expired");
+    const released = await take("released");
+    if (released === undefined) throw new Error("the lease is taken");
+    await world.leases.release(released);
+    const swept = await take("swept");
+    if (swept === undefined) throw new Error("the lease is taken");
+    await world.leases.release(swept);
+    await world.clock.advance(seconds(10));
+
+    expect(await take("live")).toBeUndefined();
+    expect(await take("retired")).toBeUndefined();
+    // a released lease is taken at once, within the time it had left
+    expect((await take("released"))?.token).toBe(2);
+    // #534: at its expiry a lease is over — taken at that very instant
+    await world.clock.advance(seconds(20));
+    expect((await take("live"))?.token).toBe(2);
+    await world.clock.advance(minutes(10));
+    expect((await take("expired"))?.token).toBe(2);
+    await world.leases.deleteEndedTreeMetadataBefore(world.clock.now(), 10, everyEnded);
+    expect(world.hasLease("swept")).toBe(false);
+    expect(await take("swept")).toBeUndefined();
+  });
+
+  it("#1689 re-review: a fence row whose lease row is back (a store that forgot the tree's end) is no candidate", async () => {
+    const world = worldOf();
+    await endedTree(world, "lease-back");
+    await world.clock.advance(minutes(10));
+    await world.leases.deleteEndedTreeMetadataBefore(world.clock.now(), 10, everyEnded);
+    world.putLease("lease-back");
+
+    const gone = await world.leases.deleteCollectableFencesBefore?.(world.clock.now(), 10, () =>
+      Promise.resolve(false),
+    );
+
+    expect(gone).toEqual([]);
+    expect(world.hasFence("lease-back")).toBe(true);
+  });
+
+  it("#1689 re-review: a tree whose lease row is back is mirrored like every other — only a swept key with no row is refused", async () => {
+    const world = worldOf();
+    const lease = await endedTree(world, "cluster-back");
+    await world.clock.advance(minutes(10));
+    await world.leases.deleteEndedTreeMetadataBefore(world.clock.now(), 10, everyEnded);
+    world.putLease("cluster-back");
+
+    expect(await world.sync({ ...lease, token: 10 })).toEqual({
+      outcome: ClusterLeaseSyncOutcome.Synced,
+    });
+  });
+
+  it("#1689 security review: the row relied on as the thread's other locator, gone while the stores are asked — the row stays", async () => {
+    const world = worldOf();
+    const keys = { ownerId: "sibling-owner", threadId: "sibling-thread" };
+    await endedTree(world, "sib-a", true, keys);
+    await endedTree(world, "sib-b", true, keys);
+    await world.clock.advance(minutes(10));
+    await world.leases.deleteEndedTreeMetadataBefore(world.clock.now(), 10, everyEnded);
+    const asked: string[] = [];
+
+    const gone = await world.leases.deleteCollectableFencesBefore?.(
+      world.clock.now(),
+      1,
+      async (probed) => {
+        asked.push(`${probed.rootExecutionId}:${probed.threadId ?? "-"}`);
+        await world.dropFence(probed.rootExecutionId === "sib-a" ? "sib-b" : "sib-a");
+        return false;
+      },
+    );
+
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatch(/:-$/u);
+    expect(gone).toEqual([]);
+    expect(world.hasFence("sib-a") || world.hasFence("sib-b")).toBe(true);
+  });
+
+  it("#1689 security review: a candidate that stopped being one before its turn is not asked about, and keeps its row", async () => {
+    const world = worldOf();
+    await endedTree(world, "turn-1");
+    await endedTree(world, "turn-2");
+    await world.clock.advance(minutes(10));
+    await world.leases.deleteEndedTreeMetadataBefore(world.clock.now(), 10, everyEnded);
+    const asked: string[] = [];
+
+    const gone = await world.leases.deleteCollectableFencesBefore?.(
+      world.clock.now(),
+      10,
+      async (probed) => {
+        asked.push(probed.rootExecutionId);
+        const other = probed.rootExecutionId === "turn-1" ? "turn-2" : "turn-1";
+        if (asked.length === 1)
+          await world.leases.raiseFrameworkHold(tree(other), {
+            reason: HoldReason.CheckpointUnreadable,
+            heldByBuildId: "build-a",
+          });
+        return false;
+      },
+    );
+
+    expect(asked).toHaveLength(1);
+    expect(gone?.map(({ rootExecutionId }) => rootExecutionId)).toEqual(asked);
+    expect(world.isMarked(asked[0] === "turn-1" ? "turn-2" : "turn-1")).toBe(false);
+  });
+
+  it("#1689 security review: a store that fails while asked lifts the sweep's mark — the tree's writes are taken again", async () => {
+    const world = worldOf();
+    await endedTree(world, "probe-fails");
+    await world.clock.advance(minutes(10));
+    await world.leases.deleteEndedTreeMetadataBefore(world.clock.now(), 10, everyEnded);
+
+    await expect(
+      world.leases.deleteCollectableFencesBefore?.(world.clock.now(), 10, () =>
+        Promise.reject(new Error("a store failed")),
+      ),
+    ).rejects.toThrow("a store failed");
+
+    expect(world.isMarked("probe-fails")).toBe(false);
+    expect(world.hasFence("probe-fails")).toBe(true);
+  });
+
+  it("#1689 re-review: the cluster's take of a tree whose lease the sweep removed is refused like a retired one", async () => {
+    const world = worldOf();
+    const lease = await endedTree(world, "cluster-taken");
+    await world.clock.advance(minutes(10));
+    await world.leases.deleteEndedTreeMetadataBefore(world.clock.now(), 10, everyEnded);
+
+    expect(await world.sync({ ...lease, token: lease.token + 1 })).toEqual({
+      outcome: ClusterLeaseSyncOutcome.Retired,
+    });
+    expect(world.hasLease("cluster-taken")).toBe(false);
+  });
+
+  it("#1689 review: a lease whose id was claimed in another tenant stays — its tenant never claimed it", async () => {
+    const world = worldOf();
+    await world.leases.claimExecutionId({ tenantId: "other", executionId: "shared-id" });
+    const lease = await world.leases.acquire("default", "shared-id", seconds(30));
+    if (lease === undefined) throw new Error("the lease is taken");
+    await world.leases.release(lease);
+    await world.clock.advance(minutes(10));
+
+    expect(
+      await world.leases.deleteEndedTreeMetadataBefore(world.clock.now(), 10, everyEnded),
+    ).toEqual([]);
+    expect(world.hasLease("shared-id")).toBe(true);
+  });
+
+  it("#1689 review: a lease of an id never claimed in its tenant stays — nothing would refuse a take of it once gone", async () => {
+    const world = worldOf();
+    const lease = await world.leases.acquire("default", "unclaimed", seconds(30));
+    if (lease === undefined) throw new Error("the lease is taken");
+    await world.leases.release(lease);
+    await world.clock.advance(minutes(10));
+
+    expect(
+      await world.leases.deleteEndedTreeMetadataBefore(world.clock.now(), 10, everyEnded),
+    ).toEqual([]);
+    expect(world.hasLease("unclaimed")).toBe(true);
   });
 
   it("AC4: only a tree that can go is asked about: never a lease that expired unreleased, a retired one, an erased or a held tree", async () => {
@@ -391,6 +604,8 @@ describe.each([
       ["b", seconds(40)],
       ["c", seconds(30)],
     ] as const) {
+      // #1689 review: a claimed id (a lease of an unclaimed one is never swept)
+      await world.leases.claimExecutionId({ tenantId: "default", executionId: root });
       const lease = await world.leases.acquire("default", root, duration);
       if (lease === undefined) throw new Error("the lease is taken");
       taken.push(lease);

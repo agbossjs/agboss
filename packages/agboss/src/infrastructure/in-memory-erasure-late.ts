@@ -41,3 +41,19 @@ export function refusedIfBlockedInMemory(
   )
     throw new ErasureInProgressError();
 }
+
+/**
+ * Refuses `writer`'s payload write when the tree was erased — or (#1689 re-review) is being or was collected: the mark is
+ * set before the stores are asked whether they hold its data, so a late write never lands unseen behind that answer.
+ */
+export function refusedIfGoneInMemory(
+  database: InMemoryDatabase,
+  tree: WrittenTree,
+  writer: string,
+): void {
+  refusedIfErasedInMemory(database, tree, writer);
+  if (
+    database.treeEnds.get(treeKeyOf(tree.tenantId, tree.rootExecutionId))?.collectedBy !== undefined
+  )
+    throw erasedWriteOf(tree, writer);
+}

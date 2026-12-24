@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { ErasureAction } from "../../src/infrastructure/data-map.js";
 import { dataMapOf } from "../../src/infrastructure/data-map.js";
-import { ERASE_STORE_KEYS } from "../../src/application/erase-calls.js";
+import { ERASE_STORE_KEYS } from "../../src/application/erasure-stores.js";
 import {
   INFRASTRUCTURE_DEFAULTS,
   infrastructureOf,

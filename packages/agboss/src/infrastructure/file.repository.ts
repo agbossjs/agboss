@@ -137,6 +137,11 @@ export class InlineFileRepository extends FileRepository {
 
   static override readonly store: StoreDescriptor = { backend: "inline" };
 
+  /** Whether it holds data of an ended tree (#1689): never — it keeps nothing. */
+  holdsDataOf(): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+
   ping(): Promise<void> {
     return Promise.resolve();
   }

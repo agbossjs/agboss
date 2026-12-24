@@ -7,11 +7,14 @@ import { ErasureKind } from "../../infrastructure/execution-erasure.js";
 import { days, seconds } from "../../units/index.js";
 import { pingOf, registerContract, type ContractCase } from "./define.js";
 import type { ContractTarget } from "./instance-context.js";
+import { LEASE_CHILD_FENCE_CASES } from "./execution-lease-child-fence.cases.js";
+import { LEASE_CHILD_LEASE_CASES } from "./execution-lease-child-leases.cases.js";
+import { LEASE_FENCE_GC_CASES } from "./execution-lease-fence-gc-races.cases.js";
 import type { ContractInstances } from "./instance-context.js";
 
 /**
  * The sweep of ended trees' lease rows (#1661): a lease released before the cutoff, of a tree the caller calls ended, goes —
- * the tree is then taken at token 1 again; a live lease, a tree not ended and an erased one stay. The fence row and the
+ * the tree is then never taken again (#1689: its last token is kept); a live lease, a tree not ended and an erased one stay. The fence row and the
  * execution ids stay always: after the sweep an erasure by owner, thread or tenant still finds the tree, whatever other
  * store holds its data. A store that sweeps (`deleteEndedTreeMetadataBefore`) runs them with `endedTreeMetadataContract`.
  */
@@ -46,7 +49,7 @@ const found = async (
 
 export const LEASE_ENDED_TREE_CASES: readonly ContractCase<ExecutionLeaseRepository>[] = [
   {
-    name: "a lease released before the cutoff goes: the tree is taken again at token 1; its fence and ids stay, so an erasure still finds it",
+    name: "a lease released before the cutoff goes: the tree is never taken again; its fence and ids stay, so an erasure still finds it",
     run: async ({ clock, first, second }: Instances): Promise<void> => {
       await endedTree(first, "root-1");
       await clock.advance(days(1));
@@ -78,7 +81,8 @@ export const LEASE_ENDED_TREE_CASES: readonly ContractCase<ExecutionLeaseReposit
           rootExecutionId: "root-1",
         }),
       ).toBe(false);
-      expect((await second.acquire("default", "root-1", LEASE))?.token).toBe(1);
+      // #1689: the sweep kept the tree's last token: a collected tree is never taken again (no token restarts at 1)
+      expect(await second.acquire("default", "root-1", LEASE)).toBeUndefined();
     },
   },
   {
@@ -122,9 +126,19 @@ export const LEASE_ENDED_TREE_CASES: readonly ContractCase<ExecutionLeaseReposit
 ];
 
 /**
- * The contract of a lease store that sweeps the lease rows of ended trees (#1661, `deleteEndedTreeMetadataBefore`): a store
- * with the default (it keeps every row) does not run it. A lease store's own `executionLeaseContract` runs beside it.
+ * The contract of a lease store that sweeps the lease rows of ended trees (#1661, `deleteEndedTreeMetadataBefore`) and their
+ * fence rows (#1689, `deleteCollectableFencesBefore`): a store with the defaults (it keeps every row) does not run it. A lease store's own `executionLeaseContract` runs beside it.
  */
 export function endedTreeMetadataContract(target: ContractTarget<ExecutionLeaseRepository>): void {
-  registerContract("ended trees' lease rows", target, [{ cases: LEASE_ENDED_TREE_CASES }], pingOf);
+  registerContract(
+    "ended trees' lease rows",
+    target,
+    [
+      { cases: LEASE_ENDED_TREE_CASES },
+      { title: "the leases of child executions (#1689)", cases: LEASE_CHILD_LEASE_CASES },
+      { title: "the GC of their fence rows (#1689)", cases: LEASE_FENCE_GC_CASES },
+      { title: "child executions in that GC (#1689)", cases: LEASE_CHILD_FENCE_CASES },
+    ],
+    pingOf,
+  );
 }
