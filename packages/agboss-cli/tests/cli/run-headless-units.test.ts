@@ -189,7 +189,7 @@ describe("tty-guard unit branches", () => {
     });
 
     const withExtra = catchCliError(() => {
-      assertServerTty(ctxOf("studio", {}, { stdinIsTTY: false }), "studio", ["--port", "2024"]);
+      assertServerTty(ctxOf("studio", {}, { stdinIsTTY: false }), "studio", [["port", "2024"]]);
     });
     expect(withExtra.advice.nextCommand).toBe("agboss studio --port 2024 --headless");
   });

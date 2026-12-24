@@ -1,5 +1,6 @@
 import type { BuildActivation, LiveSnapshotsExport } from "@agboss/core";
 import { builtApplicationOf } from "@agboss/core/internal";
+import { commandLineOf } from "./cli/command-line.js";
 import { loadCliApplication } from "./cli/cli-application.js";
 import {
   flagOption,
@@ -10,7 +11,7 @@ import {
 } from "./cli/context.js";
 import { CliError, usageError } from "./cli/errors.js";
 import { openControlApp, type ControlApp } from "./operator/control-app.js";
-import { remoteSuffixOf } from "./operator/remote-options.js";
+import { remotePartsOf } from "./operator/remote-options.js";
 
 /**
  * `agboss snapshots export | activate` (#1465, ADR-0043): the application started as `agboss run` starts it — but
@@ -43,7 +44,11 @@ function assertConfirmed(context: CommandContext, buildId: string): void {
     `agboss snapshots activate changes the rank of build ${buildId}: add --dry-run to see it, or --yes to change it${context.io.stdinIsTTY === true ? "" : " (stdin is not a terminal: nothing is asked)"}`,
     {
       hint: "run it with --dry-run first, then with --yes once the build is the one meant",
-      nextCommand: `agboss snapshots activate --build ${buildId}${remoteSuffixOf(context)} --dry-run`,
+      nextCommand: commandLineOf("snapshots activate", [
+        ["build", buildId],
+        ...remotePartsOf(context),
+        ["dry-run", true],
+      ]),
     },
   );
 }
@@ -112,7 +117,7 @@ async function activated(
       `the application never registered build ${buildId}`,
       {
         hint: "agboss snapshots export lists the builds of the store, by rank",
-        nextCommand: `agboss snapshots export${remoteSuffixOf(context)} --json`,
+        nextCommand: commandLineOf("snapshots export", [...remotePartsOf(context), ["json", true]]),
       },
     );
   context.say(activationLine(result));

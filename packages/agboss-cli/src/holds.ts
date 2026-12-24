@@ -1,4 +1,5 @@
 import { HeldChangeOutcome, HoldReason, type HeldSelection } from "@agboss/core";
+import { commandLineOf, type CommandPart } from "./cli/command-line.js";
 import {
   flagOption,
   textOption,
@@ -11,7 +12,7 @@ import { actorOf } from "./cli/operator-options.js";
 import { changeLines, groupHeld, groupLines, heldLine } from "./holds-groups.js";
 import type { TenantScope } from "./operator/operator-surface.js";
 import { openControlApp, type ControlApp } from "./operator/control-app.js";
-import { remoteSuffixOf } from "./operator/remote-options.js";
+import { remotePartsOf } from "./operator/remote-options.js";
 
 /**
  * `agboss holds list | lift | cancel` (#1458): the application started as `agboss run` starts it, its
@@ -96,33 +97,28 @@ function assertConfirmed(context: CommandContext, subcommand: string): void {
     `agboss holds ${subcommand} changes executions: add --dry-run to see which, or --yes to change them${context.io.stdinIsTTY === true ? "" : " (stdin is not a terminal: nothing is asked)"}`,
     {
       hint: "run it with --dry-run first, then with --yes once the selection is the one meant",
-      nextCommand: `agboss holds ${subcommand} ${selectionText(context)}--dry-run`,
+      nextCommand: commandLineOf(`holds ${subcommand}`, [
+        ...selectionPartsOf(context),
+        ["dry-run", true],
+      ]),
     },
   );
 }
 
-/** The selection options as given, to repeat them in the command that follows (`--build 7f3a --all-tenants `). */
-function selectionText(context: CommandContext): string {
-  const given = ["execution", "thread", "reason", "build", "tenant"].flatMap((name) => {
-    const value = textOption(context.values, name);
-    return value === undefined ? [] : [`--${name} ${value} `];
-  });
-  const isAll = flagOption(context.values, "all-tenants");
-  const remote = remoteSuffixOf(context).trimStart();
-  return [
-    ...given,
-    ...(isAll ? ["--all-tenants "] : []),
-    ...(remote === "" ? [] : [`${remote} `]),
-  ].join("");
-}
+/** The selection options as given, to repeat them in the command that follows (`--build 7f3a --all-tenants`). */
+const selectionPartsOf = (context: CommandContext): readonly CommandPart[] => [
+  ...["execution", "thread", "reason", "build"].map(
+    (name) => [name, textOption(context.values, name)] as const,
+  ),
+  ...tenantPartsOf(context),
+];
 
 /** The tenant and the remote of the list, repeated in the commands its groups recommend. */
-function tenantSelectionOf(context: CommandContext): string {
-  const remote = remoteSuffixOf(context);
-  if (flagOption(context.values, "all-tenants")) return ` --all-tenants${remote}`;
-  const tenant = textOption(context.values, "tenant");
-  return `${tenant === undefined ? "" : ` --tenant ${tenant}`}${remote}`;
-}
+const tenantPartsOf = (context: CommandContext): readonly CommandPart[] => [
+  ["tenant", textOption(context.values, "tenant")],
+  ["all-tenants", flagOption(context.values, "all-tenants")],
+  ...remotePartsOf(context),
+];
 
 export const handle: CommandHandler = async (context) => {
   const [subcommand] = context.positionals;
@@ -156,7 +152,7 @@ async function listPage(
     limit,
     ...(cursor === undefined ? {} : { cursor }),
   });
-  const groups = groupHeld(page.items, new Date(), tenantSelectionOf(context));
+  const groups = groupHeld(page.items, new Date(), tenantPartsOf(context));
   context.say(`held: ${String(page.items.length)}`);
   for (const group of groups) {
     context.say("");

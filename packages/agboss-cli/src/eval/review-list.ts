@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { waitingOf, type ChangeGroup, type ItemStatus, type Waiting } from "@agboss/core/internal";
+import { blank, commandLineOf } from "../cli/command-line.js";
 import { usageError } from "../cli/errors.js";
 import type { Analysis } from "./approve-analysis.js";
 
@@ -85,7 +86,11 @@ export function draftsOf(suiteFiles: ReadonlyMap<string, string>): readonly Draf
 
 /** The command that signs one item. */
 const signWith = (itemId: string, suite: string | undefined): string =>
-  `agboss eval approve --item ${itemId}${suite === undefined ? "" : ` --suite ${suite}`} --key <your key>`;
+  commandLineOf("eval approve", [
+    ["item", itemId],
+    ["suite", suite],
+    ["key", blank("<your key>")],
+  ]);
 
 function changedOf(one: Waiting, groups: readonly ChangeGroup[]): readonly string[] {
   return groups.find((group) => group.itemIds.includes(one.itemId))?.parts ?? ["(unknown)"];

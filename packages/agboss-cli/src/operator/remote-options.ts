@@ -1,7 +1,7 @@
 import { flagOption, textOption, trustedEnvOf, type CommandContext } from "../cli/context.js";
 import { CliError } from "../cli/errors.js";
 import type { RemoteTarget } from "../cli/remote-target.js";
-import { shellWordOf } from "../cli/shell-quote.js";
+import type { CommandPart } from "../cli/command-line.js";
 import { remoteTokenOf } from "./token-source.js";
 
 /**
@@ -83,25 +83,20 @@ export async function remoteTargetOf(context: CommandContext): Promise<RemoteTar
 }
 
 /** `--token-env`, `--token-file`, `--token-stdin` and `--allow-insecure-http` as given: names and paths, never a token. */
-const flagsOf = ({ values }: CommandContext): readonly string[] => [
-  ...["token-env", "token-file"].flatMap((name) => {
-    const value = textOption(values, name);
-    return value === undefined ? [] : [`--${name}`, value];
-  }),
-  ...["token-stdin", "allow-insecure-http"].flatMap((name) =>
-    flagOption(values, name) ? [`--${name}`] : [],
+const flagsOf = ({ values }: CommandContext): readonly CommandPart[] => [
+  ...["token-env", "token-file"].map((name) => [name, textOption(values, name)] as const),
+  ...["token-stdin", "allow-insecure-http"].map(
+    (name) => [name, flagOption(values, name)] as const,
   ),
 ];
 
 /**
- * The `--remote` of the command as given, to repeat in the command that follows (` --remote https://… --token-env X`); empty when
+ * The `--remote` of the command as given, to repeat in the command that follows (`--remote https://… --token-env X`); none when
  * it was not an option: the environment that named the remote names it again.
  */
-export function remoteSuffixOf(context: CommandContext): string {
+export function remotePartsOf(context: CommandContext): readonly CommandPart[] {
   const url = textOption(context.values, "remote");
-  return url === undefined
-    ? ""
-    : ` ${["--remote", url, ...flagsOf(context)].map(shellWordOf).join(" ")}`;
+  return url === undefined ? [] : [["remote", url], ...flagsOf(context)];
 }
 
 /**

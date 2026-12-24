@@ -1,3 +1,4 @@
+import { jsonText } from "./printable.js";
 import type { CommandOutcome } from "./context.js";
 import { isExplainable } from "./explainable.js";
 import { EXIT_CODES, type CliError } from "./errors.js";
@@ -96,5 +97,4 @@ export const oneLine = (message: string): string =>
     .filter((line) => line !== "")
     .join(" ");
 
-export const envelopeText = (envelope: Envelope): string =>
-  `${JSON.stringify(envelope, null, 2)}\n`;
+export const envelopeText = (envelope: Envelope): string => `${jsonText(envelope, 2)}\n`;

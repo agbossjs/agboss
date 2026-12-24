@@ -7,11 +7,12 @@ import {
   envelopeOf,
   envelopeText,
   failedEnvelope,
-  oneLine,
   type CallNotices,
 } from "./envelope.js";
 import { CliError, cliErrorOf, EXIT_CODES, usageError } from "./errors.js";
 import { HANDLERS } from "./handlers.js";
+import { errorTextOf, lineTextOf } from "./text-output.js";
+import { printable } from "./printable.js";
 import { closestName } from "./did-you-mean.js";
 import { asksForHelp, parseCommand } from "./parse.js";
 import { describeCommand, describeCommands, helpFor, usage } from "./usage.js";
@@ -134,10 +135,10 @@ function contextOf(
     io: call.io,
     // under --json the human lines are on stderr: --quiet drops them, the envelope has everything
     say: (line: string) => {
-      if (!(call.quiet && call.json)) human.write(`${line}\n`);
+      if (!(call.quiet && call.json)) human.write(`${lineTextOf(call.command, line)}\n`);
     },
     warn: (line: string) => {
-      if (!call.quiet) call.io.stderr.write(`${line}\n`);
+      if (!call.quiet) call.io.stderr.write(`${lineTextOf(call.command, line)}\n`);
     },
     // said once, and under --quiet too: it is no progress line but what became of the change
     auditDegraded: () => {
@@ -151,7 +152,7 @@ function finish(call: Call, outcome: CommandOutcome): number {
   if (call.json)
     call.io.stdout.write(envelopeText(envelopeOf(call.command, outcome, call.notices)));
   if (outcome.failure === undefined) return 0;
-  call.io.stderr.write(`agboss ${call.command}: ${oneLine(outcome.failure.message)}\n`);
+  call.io.stderr.write(errorTextOf(call.command, outcome.failure.message));
   return EXIT_CODES[outcome.failure.kind];
 }
 
@@ -166,8 +167,8 @@ function fail(call: Call, thrown: unknown): number {
   const error = cliErrorOf(thrown);
   if (call.json)
     call.io.stdout.write(envelopeText(failedEnvelope(call.command, error, call.notices)));
-  call.io.stderr.write(`agboss ${call.command}: ${oneLine(error.message)}\n`);
-  if (call.debug) call.io.stderr.write(`${debugText(thrown)}\n`);
+  call.io.stderr.write(errorTextOf(call.command, error.message));
+  if (call.debug) call.io.stderr.write(`${printable(debugText(thrown))}\n`);
   return EXIT_CODES[error.kind];
 }
 

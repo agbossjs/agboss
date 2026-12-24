@@ -132,9 +132,9 @@ export async function* watchedOf(
   const { tenantId, signal } = options;
   let last = options.afterSequence;
   const broken = (): Error => {
-    const after = last === undefined ? [] : ["--after", String(last)];
-    const command = ["executions", "watch", ...after];
-    return streamBroken(commandOf(client.target, { command, id: executionId }, tenantId));
+    const options = [["after", last === undefined ? undefined : String(last)]] as const;
+    const words = { command: "executions watch", options, id: executionId };
+    return streamBroken(commandOf(client.target, words, tenantId));
   };
   const call: RemoteCall = {
     method: "GET",

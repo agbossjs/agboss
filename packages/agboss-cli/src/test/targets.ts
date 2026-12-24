@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
+import { commandLineOf } from "../cli/command-line.js";
 import { coverageOf } from "../analysis/test-coverage.js";
 import { testFilesOf } from "../analysis/test-files.js";
 import { closestName } from "../cli/did-you-mean.js";
@@ -68,7 +69,7 @@ function testsOfName(known: Known, typed: string): readonly string[] {
     );
     if (row === undefined || row.tests.length === 0)
       throw new CliError("gate", "test.missing", `${target.className} has no test that covers it`, {
-        nextCommand: `agboss generate test ${target.file}`,
+        nextCommand: commandLineOf("generate test", [target.file]),
       });
     return row.tests;
   });

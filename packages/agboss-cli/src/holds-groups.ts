@@ -1,4 +1,5 @@
 import { HoldReason, type HeldChangeOutput, type HeldExecution } from "@agboss/core";
+import { commandLineOf, type CommandPart } from "./cli/command-line.js";
 import type { CommandContext } from "./cli/context.js";
 
 /**
@@ -42,20 +43,24 @@ const ORDER: readonly HoldReason[] = Object.values(HoldReason);
 function commandOf(
   reason: HoldReason,
   heldByBuildId: string | undefined,
-  tenantSelection: string,
+  tenantSelection: readonly CommandPart[],
 ): string {
-  const build = heldByBuildId === undefined ? "" : ` --build ${heldByBuildId}`;
-  return `agboss holds lift --reason ${reason}${build}${tenantSelection} --dry-run`;
+  return commandLineOf("holds lift", [
+    ["reason", reason],
+    ["build", heldByBuildId],
+    ...tenantSelection,
+    ["dry-run", true],
+  ]);
 }
 
 /**
  * The groups of `items`, ordered by reason (the order of `HoldReason`), then by build (no build last).
- * `tenantSelection` is repeated in each command (` --tenant acme`, ` --all-tenants`, or empty).
+ * `tenantSelection` is repeated in each command (`--tenant acme`, `--all-tenants`, or none).
  */
 export function groupHeld(
   items: readonly HeldExecution[],
   now: Date,
-  tenantSelection = "",
+  tenantSelection: readonly CommandPart[] = [],
 ): readonly HeldGroup[] {
   const groups = new Map<
     string,

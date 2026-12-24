@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { EvalTier } from "@agboss/core/eval";
 import { baselineItemIdOf, ChangeKind, headsOf, type ItemToSign } from "@agboss/core/internal";
+import { blank, commandLineOf } from "../cli/command-line.js";
 import {
   requiredText,
   textOption,
@@ -62,7 +63,13 @@ function sectionOf(
     throw usageError(
       "eval approve",
       "usage.option-value",
-      `${suite} has no baseline at ${file}: a waiver loosens one that exists (agboss eval run --suite ${suite} --save-baseline first)`,
+      `${suite} has no baseline at ${file}: a waiver loosens one that exists (${commandLineOf(
+        "eval run",
+        [
+          ["suite", suite],
+          ["save-baseline", true],
+        ],
+      )} first)`,
     );
   const order = tier === undefined ? [EvalTier.Full, EvalTier.Core] : [tier];
   for (const one of order) {
@@ -107,7 +114,12 @@ export async function approveWaiverCommand(context: CommandContext): Promise<Com
     context,
     found.trust,
     "eval approve",
-    `agboss eval approve --baseline ${suite} --until ${expiresAt} --reason "${reason}" --key <your hardware key>`,
+    commandLineOf("eval approve", [
+      ["baseline", suite],
+      ["until", expiresAt],
+      ["reason", reason],
+      ["key", blank("<your hardware key>")],
+    ]),
   );
   const itemId = baselineItemIdOf(suite);
   const previous = headsOf(found.trust.ledger?.records ?? new Map()).get(itemId) ?? [];

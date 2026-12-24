@@ -136,7 +136,7 @@ describe("shell quoting of pasted commands", () => {
     ).toBe("agboss run --start '$(x)' \"<task>\" --json");
     expect(
       nextCommandOf(() => {
-        assertServerTty(ctxOf("eval ui"), "eval ui", ["--dir", "my dir'; x"]);
+        assertServerTty(ctxOf("eval ui"), "eval ui", [["dir", "my dir'; x"]]);
       }),
     ).toBe("agboss eval ui --dir 'my dir'\\''; x' --headless");
   });

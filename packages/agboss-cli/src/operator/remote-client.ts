@@ -1,3 +1,4 @@
+import type { CommandPart } from "../cli/command-line.js";
 import { CliError } from "../cli/errors.js";
 import type { RemoteTarget } from "./remote-options.js";
 import {
@@ -22,9 +23,10 @@ import {
  * followed (the token would go with it), and no call is made twice.
  */
 
-/** A command to run next: its words and options, and the id it is for. */
+/** A command to run next: its name, its options, and the id it is for. */
 export interface CommandWords {
-  readonly command: readonly string[];
+  readonly command: string;
+  readonly options?: readonly CommandPart[];
   readonly id?: string;
 }
 
@@ -55,6 +57,18 @@ const CALL_TIMEOUT_MS = 120_000;
 
 /** Where a call goes, its query written: a list as a repeated name, nothing for an absent value. */
 function urlOf(target: RemoteTarget, call: RemoteCall): URL {
+  // an id is percent-encoded, but "." and ".." stay what they are, and a URL resolves them away: another route would be asked
+  if (
+    call.path
+      .split("/")
+      .slice(1)
+      .some((segment) => ["", ".", ".."].includes(segment))
+  )
+    throw new CliError(
+      "usage",
+      "remote.request-invalid",
+      'an empty id, "." or ".." has no address on the control plane',
+    );
   const url = new URL(`${target.base}${call.path}`);
   for (const [name, value] of Object.entries(call.query ?? {}))
     for (const one of [value].flat())
@@ -92,8 +106,9 @@ export class RemoteClient {
     call: RemoteCall,
     signal: AbortSignal = AbortSignal.timeout(CALL_TIMEOUT_MS),
   ): Promise<Response> {
+    const url = urlOf(this.target, call);
     try {
-      const response = await this.fetchWith(urlOf(this.target, call), {
+      const response = await this.fetchWith(url, {
         method: call.method,
         headers: headersOf(this.target, call),
         redirect: "error",

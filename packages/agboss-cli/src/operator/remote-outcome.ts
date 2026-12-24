@@ -1,5 +1,5 @@
 import { CliError } from "../cli/errors.js";
-import { shellWordOf } from "../cli/shell-quote.js";
+import { commandLineOf } from "../cli/command-line.js";
 import type { Envelope } from "./remote-answer.js";
 import type { CommandWords, RemoteCall } from "./remote-client.js";
 import type { RemoteTarget } from "./remote-options.js";
@@ -48,33 +48,23 @@ export const wasNeverSent = (error: unknown): boolean =>
 export const isChange = (call: RemoteCall): boolean =>
   call.method === "POST" && call.isRead !== true && call.body?.dryRun !== true;
 
-/** An option and its value as a command line takes them: a value that begins with a dash is no option of its own. */
-export const optionOf = (name: string, value: string): readonly string[] =>
-  value.startsWith("-") ? [`--${name}=${value}`] : [`--${name}`, value];
-
 /** An `agboss` command line on the same remote, by the same token source and within the tenant; the id it is for comes last. */
 export const commandOf = (
   target: RemoteTarget,
-  { command, id }: CommandWords,
+  { command, options = [], id }: CommandWords,
   tenant: unknown,
 ): string =>
-  [
-    "agboss",
-    ...command,
-    "--remote",
-    target.base,
+  commandLineOf(command, [
+    ...options,
+    ["remote", target.base],
     ...target.flags,
-    ...(typeof tenant === "string" ? optionOf("tenant", tenant) : []),
-    // an id may come from outside: one that begins with a dash is never read as an option
-    ...(id?.startsWith("-") === true ? ["--"] : []),
+    ["tenant", typeof tenant === "string" ? tenant : undefined],
     ...(id === undefined ? [] : [id]),
-  ]
-    .map(shellWordOf)
-    .join(" ");
+  ]);
 
 /** The read-only command that shows what a change did, as it was called. */
 const checkOf = (target: RemoteTarget, call: RemoteCall): string =>
-  commandOf(target, call.check ?? { command: ["pauses", "list"] }, call.body?.tenantId);
+  commandOf(target, call.check ?? { command: "pauses list" }, call.body?.tenantId);
 
 /** The refusals of a server error's status that come before the application is asked: nothing was changed. */
 const BEFORE_THE_CHANGE: ReadonlySet<string> = new Set([

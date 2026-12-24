@@ -46,7 +46,7 @@ describe("#1552 groupHeld", () => {
         held(reason, reason, "b", "2026-12-13T13:00:00.000Z"),
       ),
       now,
-      " --tenant t",
+      [["tenant", "t"]],
     );
 
     expect(groups).toHaveLength(Object.values(HoldReason).length);

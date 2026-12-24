@@ -1,4 +1,5 @@
 import { ChangeKind, headsOf, isRetirement, type VerifiedRecord } from "@agboss/core/internal";
+import { blank, commandLineOf } from "../cli/command-line.js";
 import {
   flagOption,
   requiredText,
@@ -147,7 +148,11 @@ export async function evalDeprecateCommand(context: CommandContext): Promise<Com
     context,
     found.trust,
     "eval deprecate",
-    `agboss eval deprecate ${ids.join(" ")} --reason "${reason}" --key <your hardware key>`,
+    commandLineOf("eval deprecate", [
+      ...ids,
+      ["reason", reason],
+      ["key", blank("<your hardware key>")],
+    ]),
   );
   const heads = headsOf(found.trust.ledger?.records ?? new Map());
   const how = retirementOf(context, found, ids, heads, reason);

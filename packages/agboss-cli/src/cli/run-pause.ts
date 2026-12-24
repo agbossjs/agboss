@@ -8,9 +8,9 @@ import {
   type PendingPause,
   type ResumeRequest,
 } from "@agboss/core";
+import { blank, commandLineOf } from "./command-line.js";
 import { textOption, type CommandContext } from "./context.js";
 import { usageError } from "./errors.js";
-import { shellWordOf } from "./shell-quote.js";
 import {
   answerOf,
   assertNoPauseOnlyFlags,
@@ -86,14 +86,15 @@ export function resumeCommandFor(
   tenantId: string,
   ownerId: string | undefined,
 ): string {
-  const tenantFlag = tenantId === "default" ? "" : ` --tenant ${shellWordOf(tenantId)}`;
-  const callerFlag =
+  return commandLineOf("run", [
+    ["pause", pauseId],
+    ["decision", "<json>"],
+    ["tenant", tenantId === "default" ? undefined : tenantId],
     respondent === PauseRespondent.Delegate
-      ? " --answered-by <actor>"
-      : ownerId === undefined
-        ? ""
-        : ` --owner ${shellWordOf(ownerId)}`;
-  return `agboss run --pause ${shellWordOf(pauseId)} --decision '<json>'${tenantFlag}${callerFlag} --json`;
+      ? ["answered-by", blank("<actor>")]
+      : ["owner", ownerId],
+    ["json", true],
+  ]);
 }
 
 function itemFromListed(pause: ListedPause, ownerId: string | undefined): CliPausedItem {

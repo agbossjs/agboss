@@ -7,8 +7,8 @@ import type {
 } from "@agboss/core";
 import type { ControlApp } from "./control-app.js";
 import { ApplicationRefusal } from "./remote-answer.js";
-import type { RemoteCall, RemoteClient } from "./remote-client.js";
-import { isChange, optionOf, outcomeUnknown, streamBroken } from "./remote-outcome.js";
+import type { CommandWords, RemoteCall, RemoteClient } from "./remote-client.js";
+import { isChange, outcomeUnknown, streamBroken } from "./remote-outcome.js";
 import { kindLineOf, unbrokenLines } from "./remote-stream.js";
 import { bodyOf, paramsOf } from "./remote-values.js";
 import { STEER_REFUSALS } from "./refusals.js";
@@ -31,15 +31,13 @@ const SELECTORS = [
 ] as const satisfies readonly (readonly [string, keyof HeldSelection])[];
 
 /** The words of the listing that shows what a change of this selection left. */
-const listingOf = (selection: HeldSelection & Scope): readonly string[] => [
-  "holds",
-  "list",
-  ...SELECTORS.flatMap(([option, field]) => {
-    const value = selection[field];
-    return value === undefined ? [] : optionOf(option, value);
-  }),
-  ...(selection.allTenants === true ? ["--all-tenants"] : []),
-];
+const listingOf = (selection: HeldSelection & Scope): CommandWords => ({
+  command: "holds list",
+  options: [
+    ...SELECTORS.map(([option, field]) => [option, selection[field]] as const),
+    ["all-tenants", selection.allTenants],
+  ],
+});
 
 function changeOfHeld(verb: "lift" | "cancel", command: HeldCommand & Scope): RemoteCall {
   const { actor, ...fields } = command;
@@ -48,7 +46,7 @@ function changeOfHeld(verb: "lift" | "cancel", command: HeldCommand & Scope): Re
   return {
     method: "POST",
     path: `/holds/${verb}`,
-    check: { command: listingOf(command) },
+    check: listingOf(command),
     expectedActor: actor,
     // the operator is the token's: an owner the local call takes is no field of the route
     body: bodyOf({ ...fields, ownerId: undefined, ...(isAll ? { all: true } : {}) }),
@@ -67,17 +65,18 @@ type Selection = Readonly<Record<"tenantId", string>> &
   Readonly<Partial<Record<"ownerId" | "threadId" | "actorId", string>>>;
 
 /** The words of the dry run that shows what is left of a selection; an actor's id is never one of them. */
-function dryRunOf(selection: Selection): readonly string[] {
-  const { tenantId, ownerId, threadId, actorId } = selection;
-  const narrowed =
-    ownerId !== undefined
-      ? ["owner", ...optionOf("owner", ownerId)]
-      : threadId !== undefined
-        ? ["thread", ...optionOf("thread", threadId)]
-        : actorId !== undefined
-          ? ["actor", "--actor", "<actor-id>"]
-          : ["tenant"];
-  return ["erase", ...narrowed, ...optionOf("tenant", tenantId), "--dry-run"];
+function dryRunOf({ tenantId, ownerId, threadId, actorId }: Selection): CommandWords {
+  const scope = [
+    ["tenant", tenantId],
+    ["dry-run", true],
+  ] as const;
+  if (ownerId !== undefined)
+    return { command: "erase owner", options: [["owner", ownerId], ...scope] };
+  if (threadId !== undefined)
+    return { command: "erase thread", options: [["thread", threadId], ...scope] };
+  return actorId === undefined
+    ? { command: "erase tenant", options: scope }
+    : { command: "erase actor", options: [["actor", "<actor-id>"], ...scope] };
 }
 
 const ERASE_REFUSALS: ReadonlySet<string> = new Set([
@@ -91,7 +90,7 @@ function eraseCall(selection: Selection, options: EraseOptions): RemoteCall {
   return {
     method: "POST",
     path: "/erase",
-    check: { command: dryRunOf(selection) },
+    check: dryRunOf(selection),
     ownCodes: ERASE_REFUSALS,
     body: bodyOf({
       ...given,
@@ -155,7 +154,7 @@ const eraseCalls = (
     client.call({
       method: "POST",
       path: `/erase/${encoded(jobId)}/cancel`,
-      check: { command: ["erase", "status"], id: jobId },
+      check: { command: "erase status", id: jobId },
       ownCodes: new Set(["erasure.cannot-cancel"]),
     }),
 });
@@ -167,7 +166,7 @@ export const remoteControlOf = (client: RemoteClient): ControlApp => ({
     client.call({
       method: "POST",
       path: `/threads/${encoded(threadId)}/steer`,
-      check: { command: ["threads", "history"], id: threadId },
+      check: { command: "threads history", id: threadId },
       expectedActor: actor,
       ownCodes: STEER_REFUSALS,
       body: bodyOf(options),
@@ -177,7 +176,7 @@ export const remoteControlOf = (client: RemoteClient): ControlApp => ({
     client.call({
       method: "POST",
       path: "/snapshots/activate",
-      check: { command: ["snapshots", "export"] },
+      check: { command: "snapshots export" },
       body: bodyOf(request),
     }),
   close: () => Promise.resolve(),

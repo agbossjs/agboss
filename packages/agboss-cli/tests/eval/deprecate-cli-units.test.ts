@@ -186,7 +186,7 @@ describe("eval deprecate", () => {
       "old",
     ]);
     expect(mocks.requireHuman.mock.calls[0]?.[3]).toBe(
-      'agboss eval deprecate judge:a --reason "old (superseded by judge:b)" --key <your hardware key>',
+      "agboss eval deprecate judge:a --reason 'old (superseded by judge:b)' --key <your hardware key>",
     );
   });
 
@@ -199,7 +199,7 @@ describe("eval deprecate", () => {
     expect(mocks.requireHuman.mock.calls[0]?.slice(1)).toEqual([
       found,
       "eval deprecate",
-      'agboss eval deprecate judge:a judge:b --reason "old" --key <your hardware key>',
+      "agboss eval deprecate judge:a judge:b --reason old --key <your hardware key>",
     ]);
   });
 

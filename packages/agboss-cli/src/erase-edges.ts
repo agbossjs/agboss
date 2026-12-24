@@ -1,6 +1,7 @@
 import { closeSync, openSync, writeSync } from "node:fs";
 import { resolve } from "node:path";
 import { type ProvenanceSink } from "@agboss/core";
+import { blank, commandLineOf, type CommandPart } from "./cli/command-line.js";
 import { textOption, type CommandContext } from "./cli/context.js";
 import { CliError } from "./cli/errors.js";
 
@@ -24,7 +25,7 @@ export function manifestOf(
 }
 
 /** A refusal of the engine as the CLI's own failure (exit code and code), never a stored text. */
-export function erasureFailure(error: unknown, flags: string): unknown {
+export function erasureFailure(error: unknown, selection: readonly CommandPart[]): unknown {
   const code = (error as { code?: unknown }).code;
   if (code === "erasure.blocked-by-open-pauses")
     return new CliError(
@@ -33,7 +34,11 @@ export function erasureFailure(error: unknown, flags: string): unknown {
       "the actor is the one assignee of open pauses: nothing was changed",
       {
         hint: "reassign those pauses (app.reassignPause), or pass --reassign-open-pauses-to <assignee>",
-        nextCommand: `agboss erase actor ${flags} --reassign-open-pauses-to <assignee> --dry-run`,
+        nextCommand: commandLineOf("erase actor", [
+          ...selection,
+          ["reassign-open-pauses-to", blank("<assignee>")],
+          ["dry-run", true],
+        ]),
         details: { pauseIds: (error as { pauseIds?: unknown }).pauseIds },
       },
     );
