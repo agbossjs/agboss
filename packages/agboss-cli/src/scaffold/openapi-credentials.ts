@@ -57,13 +57,25 @@ export function authLines(auth: AuthModel): readonly string[] {
 }
 
 const HELPERS = `
-/** \`text\` without the credentials of the call, as they are, in a URL or in JSON: an API may answer with the request it refused. */
+/** \`text\` as JSON writers write it: most as it is, some with \`\\/\` for a slash or with ASCII alone. */
+const inJson = (text: string): readonly string[] => {
+  const json = JSON.stringify(text).slice(1, -1);
+  const ascii = Array.from({ length: json.length }, (_, at) => json.charCodeAt(at))
+    .map((unit) =>
+      unit < 127 ? String.fromCharCode(unit) : \`\\\\u\${unit.toString(16).padStart(4, "0")}\`,
+    )
+    .join("");
+  return [json, ascii].flatMap((one) => [one, one.replaceAll("/", "\\\\/")]);
+};
+
+/** \`text\` without the credentials of the call, as they are, in a URL, in JSON or in JSON within JSON: an API may answer with the request it refused. */
 const withoutCredentials = (text: string, credentials: readonly string[]): string => {
   const forms = credentials
     .filter((one) => one !== "")
     .flatMap((one) => [
       one,
-      JSON.stringify(one).slice(1, -1),
+      ...inJson(one),
+      ...inJson(one).flatMap(inJson),
       encodeURIComponent(one),
       new URLSearchParams([["", one]]).toString().slice(1),
     ])
