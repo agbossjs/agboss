@@ -98,6 +98,20 @@ async function settledWithdrawn(
 }
 
 /**
+ * A row that reads `Queued`, withdrawn — atomically against a claim; `false` when it is not queued or a claim won. Its record is
+ * there first (`recordBeforeWithdrawal`), so an accepted root is never gone without a trace: a call that cannot write the record
+ * withdraws nothing, one that fails past the withdrawal leaves a record a repeated call ends.
+ */
+async function isWithdrawn(
+  { deps, rootQueue }: QueuedInterruptParts,
+  row: QueuedRootExecution,
+): Promise<boolean> {
+  if (row.status !== ExecutionRecordStatus.Queued) return false;
+  await recordBeforeWithdrawal(deps, row);
+  return rootQueue.withdrawQueuedByExecutionId(row.tenantId, row.executionId);
+}
+
+/**
  * One root whose row waits in the queue, withdrawn and its record ended cancelled (an erasure's phase 1, #1614): nothing ran, so
  * nothing is undone and no worker is needed. `false` when a worker claimed it first (the mark the caller wrote is what the worker
  * ends it by) or the root is over. A record still `queued` whose row is gone or ended — another withdrew the row and died before
@@ -114,33 +128,24 @@ export async function withdrawnRoot(
   );
   if (row?.status === ExecutionRecordStatus.Running) return false;
   if (row?.status !== ExecutionRecordStatus.Queued) return endedLeftover(parts.deps, tree, command);
-  if (!(await parts.rootQueue.withdrawQueuedByExecutionId(tree.tenantId, tree.rootExecutionId)))
-    return false;
+  if (!(await isWithdrawn(parts, row))) return false;
   // moved by a stalled claimer first: it is that worker's to end, by the mark the caller wrote
   return (await endedRecord(parts.deps, row, command)) === "ended";
 }
 
-/** A row that reads `Queued` again, withdrawn — atomically against a claim; `false` when it is not queued or a claim won. */
-const withdrawnAgain = async (
-  rootQueue: RootExecutionQueueRepository,
-  row: QueuedRootExecution,
-): Promise<boolean> =>
-  row.status === ExecutionRecordStatus.Queued &&
-  (await rootQueue.withdrawQueuedByExecutionId(row.tenantId, row.executionId));
-
 /**
- * One root of the thread whose row is open after the withdrawal: withdrawn now when it reads `Queued` (claimed during the
- * withdrawal and put back since), else — claimed, again when the withdrawal just now lost to a claim — asked to end: the worker
- * reads the request after whichever claim takes it. A root whose record rests or is over is not the queue's to end. A `running`
- * one's checkpoint must be readable for its undo first, as for any cancel.
+ * One root of the thread whose row is open after the withdrawal: withdrawn now when it reads `Queued` (queued since the first
+ * look, or claimed during the withdrawal and put back since), else — claimed, again when the withdrawal just now lost to a
+ * claim — asked to end: the worker reads the request after whichever claim takes it. A root whose record rests or is over is not
+ * the queue's to end. A `running` one's checkpoint must be readable for its undo first, as for any cancel.
  */
 async function settledRow(
   parts: QueuedInterruptParts,
   row: QueuedRootExecution,
   command: CancelCommand,
 ): Promise<Settled> {
-  const { deps, rootQueue } = parts;
-  if (await withdrawnAgain(rootQueue, row)) return settledWithdrawn(parts, row, command);
+  const { deps } = parts;
+  if (await isWithdrawn(parts, row)) return settledWithdrawn(parts, row, command);
   const { tenantId, executionId, threadId } = row;
   const record = await deps.turns.findByTenantIdAndRunId(tenantId, executionId);
   if (record?.status === RUNNING) {
@@ -169,8 +174,8 @@ async function settledRecord(
 }
 
 /**
- * The thread's queued roots, cancelled or stopped (`command.kind`): a record that was never written is written first, so a cancel
- * that fails half-way can be asked again; then rows withdrawn and their records ended; a root whose row a
+ * The thread's queued roots, cancelled or stopped (`command.kind`): each row withdrawn by its id, its record written first, and
+ * the record ended — only a row that was looked at, so one queued meanwhile is the second look's; a root whose row a
  * worker claimed gets the request, found by its row — its record may not be written yet (#1609); a `queued` record with no row
  * left (a row ended or erased under it) is ended here, so no record waits for ever. A root is counted only when it is ended or
  * was asked to: one that ran to its end first is neither.
@@ -187,11 +192,10 @@ export async function interruptedQueued(
   const settled: Settled[] = [];
   const seen = new Set<string>();
   for (const row of await rootQueue.findOpenByThread(roots))
-    if (row.status === ExecutionRecordStatus.Queued) await recordBeforeWithdrawal(deps, row);
-  for (const row of await rootQueue.withdrawQueuedByThread(roots)) {
-    seen.add(row.executionId);
-    settled.push(await settledWithdrawn(parts, row, command));
-  }
+    if (await isWithdrawn(parts, row)) {
+      seen.add(row.executionId);
+      settled.push(await settledWithdrawn(parts, row, command));
+    }
   for (const row of await rootQueue.findOpenByThread(roots)) {
     if (seen.has(row.executionId)) continue;
     seen.add(row.executionId);

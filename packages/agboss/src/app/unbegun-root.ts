@@ -1,9 +1,11 @@
+import { StoreError } from "../core/error-families/store-errors.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record-status.js";
 import type { RootExecutionQueueRepository } from "../infrastructure/root-execution-queue.repository.js";
 import { runConfig } from "../run/paused.js";
 import { readingGraphOf } from "../run/run-budgets.js";
 import type { AppDeps } from "./app-deps.js";
 import { rootRecordOf } from "./ended-tree.js";
+import { errorOfClass } from "./handed-over-error.js";
 import type { ExecutionLeases } from "./execution-leases.js";
 import { treeOf } from "./tree-ends.js";
 import type { TreeState } from "./tree-move-types.js";
@@ -40,6 +42,11 @@ export async function isUnbegun(deps: AppDeps, state: TreeState): Promise<boolea
 /** Whether the record a compare-and-set from `queued` did not move is `running` for a root that never began. */
 export const isMovedUnbegun = async (deps: AppDeps, state: TreeState): Promise<boolean> =>
   (await rootRecordOf(deps, state))?.status === RUNNING_TEXT && (await isUnbegun(deps, state));
+
+/** Whether a store call of unknown outcome is behind `error`: it was given up on, or its answer was lost. */
+export const isStoreUnanswered = (error: unknown): boolean =>
+  errorOfClass(error, StoreError.CallTimeout) !== undefined ||
+  errorOfClass(error, StoreError.OutcomeUnknown) !== undefined;
 
 /** What leaving a root to the queue needs of its workflow's app. */
 export interface UnbegunRootParts {

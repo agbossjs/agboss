@@ -2,7 +2,7 @@ import { accessOf, operatorCallerOf } from "./operator-caller.js";
 import { ExecutionOperation } from "../core/observability.js";
 import { keyTextRuleOf } from "../core/errors.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
-import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
+import { namedTenantId } from "../flow/context/tenant-context.js";
 import { StatusTrigger, ThreadStatus, type NewStatusTransition } from "../turns/index.js";
 import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
 import { isAtBusinessPause } from "./answered-wake.js";
@@ -34,7 +34,7 @@ export async function pauseThread(
   options: PauseExecutionOptions,
 ): Promise<PauseOutput> {
   const { live, leases } = parts;
-  const thread = { tenantId: options.tenantId ?? DEFAULT_TENANT_ID, threadId };
+  const thread = { tenantId: namedTenantId(options.tenantId), threadId };
   const caller = await parts.admit({ operation: ExecutionOperation.Pause, ...thread }, async () => {
     const rule = keyTextRuleOf(threadId);
     if (rule !== undefined) throw new ExecutionError.InvalidThreadId({ rule });

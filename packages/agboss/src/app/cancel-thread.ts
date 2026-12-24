@@ -2,7 +2,7 @@ import type { ThreadKey } from "./live-runs.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import { ExecutionOperation } from "../core/observability.js";
 import { keyTextRuleOf } from "../core/errors.js";
-import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
+import { namedTenantId } from "../flow/context/tenant-context.js";
 import { type ThreadAccess } from "../run/thread.js";
 import { accessOf, operatorCallerOf } from "./operator-caller.js";
 import type { CancelParts } from "./cancel-requests.js";
@@ -38,7 +38,7 @@ export async function cancelThread(
   threadId: string,
   options: CancelOptions & Pick<CancelCommand, "heldBy">,
 ): Promise<CancelOutput> {
-  const thread = { tenantId: options.tenantId ?? DEFAULT_TENANT_ID, threadId };
+  const thread = { tenantId: namedTenantId(options.tenantId), threadId };
   const request = { operation: ExecutionOperation.Cancel, ...thread };
   const caller = await parts.admit(request, async () => {
     // #552: the tenant id and the thread id are a key's text, as at execute — refused, never echoed
