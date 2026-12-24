@@ -18,8 +18,8 @@ A link in the last column goes to the public pull request with the fix, or to it
 | [A cancel of a paused run is lost when the process dies](#a-cancel-of-a-paused-run-is-lost-when-the-process-dies) | core 0.1.1 to 0.1.3 | [#1845](https://github.com/agbossjs/agboss/pull/1845) |
 | [Commands that only read start a full instance](#commands-that-only-read-start-a-full-instance) | cli 0.1.2, 0.1.3 | [#1625](https://github.com/agbossjs/agboss/issues/1625) |
 | [agboss holds ignores the thread option](#agboss-holds-ignores-the-thread-option) | cli 0.1.2, 0.1.3 | [#1626](https://github.com/agbossjs/agboss/issues/1626) |
-| [A GitHub comment without an id can answer an older request](#a-github-comment-without-an-id-can-answer-an-older-request) | github 0.1.3 | [agbossjs/github#14](https://github.com/agbossjs/github/pull/14) |
-| [A GitHub answer counts although the person took it back](#a-github-answer-counts-although-the-person-took-it-back) | github 0.1.3 | [agbossjs/github#17](https://github.com/agbossjs/github/pull/17) |
+| [A GitHub comment without an id can answer an older request](#a-github-comment-without-an-id-can-answer-an-older-request) | github 0.1.3 | [agbossjs/github#19](https://github.com/agbossjs/github/pull/19) |
+| [A GitHub answer counts although the person took it back](#a-github-answer-counts-although-the-person-took-it-back) | github 0.1.3 | [agbossjs/github#19](https://github.com/agbossjs/github/pull/19) |
 | [A tree of isolated children hangs when a process dies](#a-tree-of-isolated-children-hangs-when-a-process-dies) | core 0.1.1 to 0.1.3 | [#1828](https://github.com/agbossjs/agboss/pull/1828) |
 | [A run three workflows deep can stay paused](#a-run-three-workflows-deep-can-stay-paused) | core 0.1.3 | [#1846](https://github.com/agbossjs/agboss/pull/1846) |
 | [The list of pending outbound calls can miss calls](#the-list-of-pending-outbound-calls-can-miss-calls) | postgres 0.1.1 to 0.1.3, mysql 0.1.3 | [agbossjs/postgres#161](https://github.com/agbossjs/postgres/pull/161), [agbossjs/mysql#13](https://github.com/agbossjs/mysql/pull/13) |
