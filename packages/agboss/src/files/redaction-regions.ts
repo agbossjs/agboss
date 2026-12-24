@@ -4,17 +4,19 @@
  */
 
 /**
- * The padding of a region, as a part of its size: 10 % along a line of text, half a line above and below — a
- * vision model's boxes are often a little off vertically, and a digit half under a box is a digit leaked.
+ * The padding of a region, as a part of its size (#899, the 0.1.4 delta): 20 % of the region's width along a
+ * line of text and 65 % of its height above and below. A vision model's boxes are often a little off — too
+ * short at either end of a long number, too thin over its digits — and a glyph half outside a box is a glyph
+ * leaked, so the margin is generous where the cost of too much is only a wider black bar.
  * Two bounds, because a box's error is about a line, not about the whole region: the vertical padding is at
- * most 5 % of the image (a tall block does not black out its neighbours), and the sideways padding is at
- * least a quarter of the region's height, up to 3 % (a short token — a CVV — keeps no digit out of its box).
+ * most 6 % of the image (a tall block does not black out its neighbours), and the sideways padding is at
+ * least three quarters of the region's height, up to 5 % (a short token — a CVV — keeps no digit out of its box).
  */
-const PADDING_X = 0.1;
-const PADDING_Y = 0.5;
-const MAX_PADDING_Y = 0.05;
-const MIN_PADDING_X_OF_HEIGHT = 0.25;
-const MAX_MIN_PADDING_X = 0.03;
+export const PADDING_X = 0.2;
+export const PADDING_Y = 0.65;
+export const MAX_PADDING_Y = 0.06;
+export const MIN_PADDING_X_OF_HEIGHT = 0.75;
+export const MAX_MIN_PADDING_X = 0.05;
 
 /** The most regions taken from one answer (#1257): more fails the redaction. */
 export const MAX_REGIONS = 200;
