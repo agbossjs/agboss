@@ -4,12 +4,7 @@
  * such fence. Run here on the SQLite world with a folder store that fences, and with one that does not.
  */
 import { describe, expect, it } from "vitest";
-import {
-  ErasureKind,
-  type ErasureTarget,
-  type StoreErasure,
-} from "../../src/infrastructure/execution-erasure.js";
-import type { NewFile } from "../../src/infrastructure/file.repository.js";
+import type { FileOwner, NewFile } from "../../src/infrastructure/file.repository.js";
 import { LocalDiskFileRepository } from "../../src/infrastructure/local-disk-file.repository.js";
 import { erasureCases } from "../../src/testing/contracts/erasure-cases.js";
 import type { ErasureContractTarget } from "../../src/testing/contracts/erasure-data.js";
@@ -25,11 +20,10 @@ class FencedFiles extends LocalDiskFileRepository {
     await super.save(file);
   }
 
-  override async eraseData(target: ErasureTarget): Promise<StoreErasure> {
-    if (target.scope.kind !== ErasureKind.Tenant)
-      for (const ownerId of (await target.keys()).roots)
-        this.erased.add(`${target.scope.tenantId}/${ownerId}`);
-    return await super.eraseData(target);
+  // the erasure removes the files owner by owner (`eraseData` is a field: it cannot be overridden and called)
+  override async deleteByOwner(owner: FileOwner): Promise<void> {
+    this.erased.add(`${owner.tenantId}/${owner.ownerId}`);
+    await super.deleteByOwner(owner);
   }
 }
 

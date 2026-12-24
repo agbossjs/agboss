@@ -13,7 +13,7 @@ import type { FrameworkLog } from "./logger.js";
 import type { ExecutionObserverManager } from "../core/observer-manager.js";
 import type { StepCapacity } from "../app/step-slots.js";
 import type { ErasureResume } from "./erasure-look.js";
-import { removeExpired, type RetentionSources } from "./retention-sweep.js";
+import { removeAndTellExpired, type RetentionSources } from "./retention-sweep.js";
 
 export { removeExpired, type RetentionSources } from "./retention-sweep.js";
 
@@ -207,21 +207,9 @@ class Sweeper implements RecoverySweep {
   }
 
   /** The rows past their retention removed, and told to the observers (`onTtlSweep`). */
-  async #removeExpired(): Promise<void> {
-    const { clock, observer } = this.sources;
-    const at = clock.now();
-    const swept = await removeExpired(this.sources, (text) => {
-      this.#log({ code: "recovery.failed", text, isBroken: true });
-    });
-    if (observer === undefined || swept.length === 0) return;
-    await observer.onTtlSweep({
-      at,
-      durationMs: clock.now().getTime() - at.getTime(),
-      categories: swept.map(({ what, removed, failure }) => ({
-        category: what,
-        removed,
-        ...(failure === undefined ? {} : { error: failure }),
-      })),
+  #removeExpired(): Promise<void> {
+    return removeAndTellExpired(this.sources, (text, isKnown) => {
+      this.#log({ code: "recovery.failed", text, isBroken: true }, isKnown);
     });
   }
 
@@ -276,14 +264,15 @@ class Sweeper implements RecoverySweep {
     return true;
   }
 
-  /** Each problem once per instance (an incompatible root is seen again every sweep). */
-  #log(problem: RecoveryProblem): void {
+  /** Each problem once per instance (an incompatible root is seen again every sweep); a known one is detail. */
+  #log(problem: RecoveryProblem, isKnown = false): void {
     const { code, text, executionId, tenantId } = problem;
     if (this.#logged.has(text)) return;
     this.#logged.add(text);
     const { log } = this.sources;
     const subject = { executionId, tenantId };
-    if (problem.isBroken) log.error(code, text, subject);
+    if (isKnown) log.debug?.(code, text, subject);
+    else if (problem.isBroken) log.error(code, text, subject);
     else log.warn(code, text, subject);
   }
 }

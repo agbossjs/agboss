@@ -13,6 +13,7 @@ import type { CostLedgerRepository } from "./cost-ledger.repository.js";
 import type { ExecutionRecordRepository } from "./execution-record.repository.js";
 import type { Clock } from "./clock.js";
 import type { FrameworkLog } from "./logger.js";
+import type { ExecutionObserverManager } from "../core/observer-manager.js";
 import { pauseKeyOf } from "./pause-record.js";
 import { endedOrSweptTreeOf } from "./ended-tree.js";
 import { idleThreadsExpiry } from "./retention-idle-threads.js";
@@ -21,6 +22,7 @@ import type { Milliseconds } from "../units/index.js";
 import { observedFailureOf, type ObservedFailure } from "../flow/observers/failure.js";
 import { endedTreeExpiries, type EndedTreeSources } from "./ended-tree-gc.js";
 import { budgetOf, drained, noteLook } from "./retention-drain.js";
+import { isUntried } from "./unreadable-records.js";
 
 /**
  * What every look of the recovery sweep removes once its retention is over, on the `Clock`: the
@@ -208,13 +210,13 @@ export interface SweptRows {
 
 /**
  * Removes every kind of rows past its retention and tells what each look removed (and which stores
- * failed, by their error's class and code: `onTtlSweep`); `report` hears of each store that failed. A kind that
+ * failed, by their error's class and code: `onTtlSweep`); `report` hears of each store that failed, and whether it only waits to try again what an earlier look named (`isKnown`). A kind that
  * removes in batches keeps draining within the look's budget (`sweepBudgetPerTick`); five looks in a row that
  * spend it all without catching up log `retention.sweep-budget-saturated` (#1661).
  */
 export async function removeExpired(
   sources: RetentionSources,
-  report: (text: string) => void,
+  report: (text: string, isKnown: boolean) => void,
 ): Promise<readonly SweptRows[]> {
   const swept: SweptRows[] = [];
   const { clock } = sources;
@@ -229,10 +231,32 @@ export async function removeExpired(
       isCutShort ||= done.isCutShort;
       swept.push({ what, removed: done.removed });
     } catch (error) {
-      report(`${what} could not be removed: ${String(error)}`);
+      report(`${what} could not be removed: ${String(error)}`, isUntried(error));
       swept.push({ what, removed: undefined, failure: observedFailureOf(error) });
     }
   }
   noteLook(sources, isCutShort);
   return swept;
+}
+
+/** `removeExpired`, then the observers told of what it removed or failed to remove (`onTtlSweep`), when there is any. */
+export async function removeAndTellExpired(
+  sources: RetentionSources & {
+    readonly observer?: Pick<ExecutionObserverManager, "onTtlSweep"> | undefined;
+  },
+  report: Parameters<typeof removeExpired>[1],
+): Promise<void> {
+  const { clock, observer } = sources;
+  const at = clock.now();
+  const swept = await removeExpired(sources, report);
+  if (observer === undefined || swept.length === 0) return;
+  await observer.onTtlSweep({
+    at,
+    durationMs: clock.now().getTime() - at.getTime(),
+    categories: swept.map(({ what, removed, failure }) => ({
+      category: what,
+      removed,
+      ...(failure === undefined ? {} : { error: failure }),
+    })),
+  });
 }

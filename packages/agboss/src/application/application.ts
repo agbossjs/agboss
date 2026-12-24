@@ -73,7 +73,8 @@ export interface ApplicationExecutionLimits {
   /**
    * The longest an instance leaves alone an erasure that met a record it cannot read (`StoreError.UnreadableRecord`,
    * #1400) before it tries again by itself: 5 minutes after the first failure, twice as long after each next one, up to
-   * this. A request asked again by hand (`app.eraseData`) runs at once. Default `hours(6)`; at most 24 hours
+   * this. A request asked again by hand (`app.eraseData`) runs at once. The same pauses hold for the files the `ttl` and orphan sweeps of `S3FileRepository`
+   * cannot remove for such a record. Default `hours(6)`; at most 24 hours
    * (`[limits.timeout-invalid]`).
    */
   readonly maxErasureRetryPause?: Milliseconds;

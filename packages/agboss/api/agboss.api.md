@@ -5098,6 +5098,7 @@ export interface FileModelOverlay {
 export interface FileOrphanSweep {
     readonly createdBefore: Date;
     readonly isLive: (owner: FileOwner) => Promise<boolean>;
+    readonly maxRetryPause?: Milliseconds;
 }
 
 // @public
@@ -5220,6 +5221,7 @@ export interface FileSummary {
 // @public
 export interface FileSweep {
     readonly cutoffsByWorkflow: ReadonlyMap<string, Date>;
+    readonly maxRetryPause?: Milliseconds;
     readonly now: Date;
 }
 

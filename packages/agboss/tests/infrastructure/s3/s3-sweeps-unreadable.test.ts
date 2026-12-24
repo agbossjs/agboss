@@ -4,78 +4,8 @@
  */
 import { describe, expect, it } from "vitest";
 import { StoreError } from "../../../src/core/error-families/store-errors.js";
-import { segmentOf } from "../../../src/infrastructure/s3/s3-file-layout.js";
-import type { S3FileRepository } from "../../../src/infrastructure/s3/s3-file.repository.js";
-import { fileOf, ms, ofText } from "../../../src/testing/contracts/file-contract-support.js";
-import { PlainBucket } from "./s3-bucket.js";
-import { at, forever, PREFIX, storeOn, urlOf } from "./s3-world.js";
-
-const OWNERS = ["a", "b", "c", "d"];
-const keyOf = (ownerId: string): string =>
-  `files/${segmentOf("acme")}/${segmentOf(`${ownerId}.0`)}`;
-
-/** Four owners that completed one after the other, each with a file; the ones of `spoiltOwners` are spoilt. */
-async function spoilt(
-  ttl?: number,
-  spoiltOwners: readonly string[] = ["a", "c"],
-): Promise<{ bucket: PlainBucket; store: S3FileRepository }> {
-  const bucket = new PlainBucket();
-  const store = storeOn(bucket.fetcher);
-  for (const [n, ownerId] of OWNERS.entries()) {
-    const owner = { tenantId: "acme", ownerId };
-    await store.save(
-      fileOf({
-        ...owner,
-        fileId: `${ownerId}.0`,
-        ...ofText(`FILE ${ownerId}`),
-        ...(ttl === undefined ? {} : { ttl: ms(ttl) }),
-      }),
-    );
-    await store.markOwnerCompleted({ ...owner, workflow: "wf", completedAt: at(n) });
-  }
-  for (const ownerId of spoiltOwners)
-    bucket.objects.set(`${PREFIX}${keyOf(ownerId)}`, { body: Buffer.from("spoilt"), landedAt: 0 });
-  return { bucket, store };
-}
-
-const SWEEPS: readonly (readonly [
-  string,
-  number | undefined,
-  (s: S3FileRepository) => Promise<number>,
-])[] = [
-  [
-    "a workflow's ttl",
-    undefined,
-    (store) => store.deleteExpired({ now: at(60), cutoffsByWorkflow: new Map([["wf", at(30)]]) }),
-  ],
-  ["the files' own ttl", 1_000, (store) => store.deleteExpired(forever(at(60)))],
-  [
-    "the orphans",
-    undefined,
-    (store) => store.deleteOrphans({ createdBefore: at(60), isLive: () => Promise.resolve(false) }),
-  ],
-];
-
-/** The orphans have no completion: what names one goes. */
-function withoutCompletions(what: string, bucket: PlainBucket): void {
-  if (what !== "the orphans") return;
-  for (const key of bucket.keys())
-    if (/\/(?:completed|completion)\//.test(key)) bucket.objects.delete(key);
-}
-
-/** The bucket, which answers 403 to a read of every object `isRefused` names, by its key below the prefix. */
-const refusing =
-  (bucket: PlainBucket, isRefused: (key: string) => boolean): typeof fetch =>
-  (input, init) => {
-    const { pathname, searchParams } = urlOf(input);
-    const key = decodeURIComponent(pathname).slice(`/files/${PREFIX}`.length);
-    const isRead = (init?.method ?? "GET") === "GET" && !searchParams.has("list-type");
-    return isRead && isRefused(key)
-      ? Promise.resolve(
-          new Response("<Error><Code>InvalidObjectState</Code></Error>", { status: 403 }),
-        )
-      : bucket.fetcher(input, init);
-  };
+import { keyOf, OWNERS, refusing, spoilt, SWEEPS, withoutCompletions } from "./s3-sweep-world.js";
+import { at, PREFIX, storeOn } from "./s3-world.js";
 
 describe("#1400: a sweep past a file that cannot be read", () => {
   for (const [what, ttl, sweep] of SWEEPS)

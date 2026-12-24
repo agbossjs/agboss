@@ -20,6 +20,9 @@ import {
 /** How much of a file's object is read for its metadata: past it, the whole object. */
 const METADATA_READ = 16 * 1024;
 
+/** A second look after a failed read (`RefusedReads`). */
+export type ReadAgain = <T>(failure: unknown, key: string, read: () => Promise<T>) => Promise<T>;
+
 /**
  * What the objects of the bucket hold, read closed (#1400): what an answer names must be what its key names, else it is
  * `StoreError.UnreadableRecord`. A delete follows from what is read here — a proxy's page, an answer to another request
@@ -30,19 +33,18 @@ export class S3FileRecords {
     readonly client: S3Client,
     /** The driver's prefix: every key below is without it. */
     readonly prefix: string,
-    /** The record a failure to read `key` stands for, thrown in its place; none given, or none of one record: the failure itself. */
-    private readonly recordOf?: (
-      failure: unknown,
-      key: string,
-    ) => Promise<StoreError.UnreadableRecord | undefined>,
+    /** Asked after a failure to read `key`: what `read` gives now, or the failure to end with; none given, the first one. */
+    private readonly again?: ReadAgain,
   ) {}
 
   /** An object's bytes, from its key without the prefix; none when there is no object. */
   async #read(key: string, limit?: number): Promise<Uint8Array | undefined> {
+    const read = () => this.client.get(`${this.prefix}${key}`, limit);
     try {
-      return await this.client.get(`${this.prefix}${key}`, limit);
+      return await read();
     } catch (error) {
-      throw (await this.recordOf?.(error, key)) ?? error;
+      if (this.again === undefined) throw error;
+      return await this.again(error, key, read);
     }
   }
 

@@ -3,8 +3,22 @@ import { StoreError } from "../core/error-families/store-errors.js";
 /** How many records one failure names: a bucket may refuse every file of a tenant, and the text goes to the log. */
 const MOST_NAMED = 100;
 
-/** What a failure to read a record comes to: the record that cannot be read, `"readable"` when it can be by now, `undefined` when it is of more than that record. */
-export type RefusedRecord = StoreError.UnreadableRecord | "readable" | undefined;
+/** The failures of looks that read nothing: every record they stand for was named by an earlier one. */
+const untried = new WeakSet<Error>();
+
+/** Whether a failure names nothing new: a look that tried none of the records it stands for (#1400). */
+export const isUntried = (failure: unknown): boolean =>
+  failure instanceof Error && untried.has(failure);
+
+/** The failure of a look that left alone every record it could not read before: it fails all the same, as nothing is mended. */
+export function untriedFailure(facts: {
+  readonly record: string;
+  readonly ids: string;
+}): StoreError.UnreadableRecord {
+  const failure = new StoreError.UnreadableRecord({ ...facts, fields: "(not read at this look)" });
+  untried.add(failure);
+  return failure;
+}
 
 /** The distinct texts of a fact the errors carry, as one text. */
 function joined(texts: readonly (string | undefined)[]): string {
@@ -22,35 +36,20 @@ function joined(texts: readonly (string | undefined)[]): string {
 export class UnreadableRecords {
   readonly #found = new Map<string, StoreError.UnreadableRecord>();
 
-  constructor(
-    /** The record that a failure to read `key` stands for, when it is of that record alone; none given: no failure is. */
-    private readonly recordOf?: (failure: unknown, key: string) => Promise<RefusedRecord>,
-  ) {}
-
   get isEmpty(): boolean {
     return this.#found.size === 0;
   }
 
   /**
    * What `work` gives, as `value`, so that an empty answer is never taken for a record passed over; `undefined` when it
-   * met a record that cannot be read, kept here. Any other failure is thrown, unless it is of the record `key` alone; when that
-   * one can be read by now, the work is done once more (it reads and removes, so it may begin anew).
+   * met a record that cannot be read, kept here. Any other failure is thrown.
    */
-  async past<T>(
-    work: () => Promise<T>,
-    key?: string,
-    isAgain = false,
-  ): Promise<{ readonly value: T } | undefined> {
+  async past<T>(work: () => Promise<T>): Promise<{ readonly value: T } | undefined> {
     try {
       return { value: await work() };
     } catch (error) {
-      const record =
-        error instanceof StoreError.UnreadableRecord || key === undefined
-          ? error
-          : await this.recordOf?.(error, key);
-      if (record === "readable" && !isAgain) return await this.past(work, key, true);
-      if (!(record instanceof StoreError.UnreadableRecord)) throw error;
-      this.#found.set(record.message, record);
+      if (!(error instanceof StoreError.UnreadableRecord)) throw error;
+      this.#found.set(error.message, error);
       return undefined;
     }
   }
@@ -60,17 +59,20 @@ export class UnreadableRecords {
     for (const [message, error] of others.#found) this.#found.set(message, error);
   }
 
-  /** Fails when a record could not be read: with its own error, or one that names them all. */
-  check(): void {
+  /** Fails when a record could not be read: with its own error, or one that names them all; `note` goes after the ids. */
+  check(note = ""): void {
     const errors = [...this.#found.values()];
     const [first] = errors;
     if (first === undefined) return;
-    if (errors.length === 1) throw first;
-    throw new StoreError.UnreadableRecord({
+    if (errors.length === 1 && note === "") throw first;
+    const ids = joined(errors.map((error) => error.ids));
+    const failure = new StoreError.UnreadableRecord({
       record: joined(errors.map(({ record }) => record)),
-      ids: joined(errors.map(({ ids }) => ids)),
+      ids: note === "" ? ids : `${ids}; ${note}`,
       fields: joined(errors.map(({ fields }) => fields)),
-      cause: new AggregateError(errors),
+      cause: errors.length === 1 ? first : new AggregateError(errors),
     });
+    if (errors.every((error) => untried.has(error))) untried.add(failure);
+    throw failure;
   }
 }

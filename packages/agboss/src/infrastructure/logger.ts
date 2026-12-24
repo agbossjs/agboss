@@ -132,6 +132,8 @@ export interface LogSubject {
 
 /** The framework's side of the log: entries stamped by the application's clock (internal). */
 export interface FrameworkLog {
+  /** What an earlier entry already said; a log of a test need not have it. */
+  debug?(code: string, message: string, subject?: LogSubject): void;
   info(code: string, message: string, subject?: LogSubject): void;
   warn(code: string, message: string, subject?: LogSubject): void;
   error(code: string, message: string, subject?: LogSubject): void;
@@ -186,6 +188,9 @@ export function frameworkLogOf(
     }
   };
   return {
+    debug: (code, message, subject = {}) => {
+      write(LogLevel.Debug, code, message, subject);
+    },
     info: (code, message, subject = {}) => {
       write(LogLevel.Info, code, message, subject);
     },

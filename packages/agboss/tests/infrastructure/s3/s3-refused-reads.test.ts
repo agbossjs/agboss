@@ -116,7 +116,7 @@ describe("#1400: an erasure the bucket refuses to read an object to", () => {
     expect(bucket.keys()).toEqual([]);
   });
 
-  it("an object refused at every other read is tried again once, then the refusal ends the erasure", async () => {
+  it("goes on with what the second read gives, however often one is refused in between", async () => {
     const bucket = await stranded();
     let reads = 0;
     const store = storeOn(
@@ -127,11 +127,11 @@ describe("#1400: an erasure the bucket refuses to read an object to", () => {
       }),
     );
 
-    await expect(store.eraseData(OWNER)).rejects.toMatchObject({ operation: "GET", status: 403 });
+    await expect(store.eraseData(OWNER)).resolves.toMatchObject({ erased: { files: 3 } });
 
-    // refused, looked at, refused again, looked at
-    expect(reads).toBe(4);
-    expect(bucket.holding("PASSPORT")).toBe(3);
+    // refused, then read: no third request for the same bytes
+    expect(reads).toBe(2);
+    expect(bucket.keys()).toEqual([]);
   });
 
   it("stops at once where its own object is refused too: nothing after it is touched", async () => {

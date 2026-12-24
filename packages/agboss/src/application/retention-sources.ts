@@ -143,6 +143,7 @@ export const retentionSourcesOf = (
       clock: businessClockOf(infrastructure),
       workflows: assembled.workflows.map((workflow) => workflow.graph.type),
       options: assembled.componentOptions,
+      maxRetryPause: assembled.maxErasureRetryPause,
       isLive: fileOwnerIsLive(infrastructure),
     }),
   ],

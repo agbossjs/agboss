@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import type { Clock } from "../clock.js";
 import type {
   FileMetadata,
@@ -7,17 +6,16 @@ import type {
   FileOwnerCompletion,
   FileSweep,
 } from "../file.repository.js";
-import { UnreadableRecords } from "../unreadable-records.js";
+import { RecordPauses, type PausedLook } from "../record-pauses.js";
 import type { S3Client } from "./s3-client.js";
-import { S3OwnerPurge } from "./s3-owner-purge.js";
-import { S3FileRecords } from "./s3-records.js";
-import { RefusedReads } from "./s3-refused-reads.js";
+import type { S3OwnerPurge } from "./s3-owner-purge.js";
+import type { S3FileRecords } from "./s3-records.js";
+import { pastRefused } from "./s3-refused-reads.js";
 import {
   completedFolderOf,
   completedKeyOf,
   completionBodyOf,
   completionMarkKeyOf,
-  deleteProbeKeyOf,
   EXPIRES_FOLDER,
   expiresKeyOf,
   expiryBodyOf,
@@ -52,6 +50,11 @@ export class S3FileSweeps {
     private readonly records: S3FileRecords,
     private readonly purge: S3OwnerPurge,
     private readonly clock: Clock,
+    /** The entries each sweep leaves alone for a while: a record behind them cannot be read. */
+    private readonly pauses = {
+      expired: new RecordPauses(clock, "a2a file"),
+      orphans: new RecordPauses(clock, "a2a file"),
+    },
   ) {
     this.#client = records.client;
     this.#prefix = records.prefix;
@@ -119,42 +122,31 @@ export class S3FileSweeps {
   /**
    * A record that cannot be read, or that the bucket refuses to read alone (403), is passed over, and the sweep fails at
    * its end with each one named: the oldest are read first each time, so one that stopped the sweep would keep every
-   * owner behind it for ever. What finds it again stays, for the next sweep.
+   * owner behind it for ever. What finds it again stays, and is left alone for a growing while (`maxRetryPause`).
    */
   deleteExpired(sweep: FileSweep): Promise<number> {
     return this.#pastRefused((sweeps) => sweeps.#expired(sweep));
   }
 
-  /**
-   * `sweep` by sweeps whose reads tell an object the bucket refuses from keys that ended, as an erasure does. The object
-   * written for that goes at the end; one that stays goes with the left probes of the erasures.
-   */
+  /** `sweep` past the objects the bucket refuses to read, as an erasure goes past them. */
   #pastRefused(sweep: (sweeps: S3FileSweeps) => Promise<number>): Promise<number> {
-    const refused = new RefusedReads(this.records, () =>
-      deleteProbeKeyOf(this.clock.now(), randomUUID()),
+    return pastRefused(this.records, this.clock, (records, purge) =>
+      sweep(new S3FileSweeps(records, purge, this.clock, this.pauses)),
     );
-    const records = new S3FileRecords(this.#client, this.#prefix, refused.recordOf);
-    const sweeps = new S3FileSweeps(records, new S3OwnerPurge(records), this.clock);
-    // its failure to go hides no failure of the sweep
-    return sweep(sweeps).finally(() => refused.end().catch(() => undefined));
   }
 
   async #expired(sweep: FileSweep): Promise<number> {
     let removed = 0;
-    const unreadable = new UnreadableRecords();
+    const look = this.pauses.expired.look(sweep.maxRetryPause);
     for (const [workflow, cutoff] of sweep.cutoffsByWorkflow)
-      removed += await this.#sweptWorkflow(workflow, cutoff, unreadable);
-    removed += await this.#sweptExpiries(sweep.now, unreadable);
-    unreadable.check();
+      removed += await this.#sweptWorkflow(workflow, cutoff, look);
+    removed += await this.#sweptExpiries(sweep.now, look);
+    look.end();
     return removed;
   }
 
   /** The owners of one workflow that completed before its cutoff: the index is read to there only. */
-  async #sweptWorkflow(
-    workflow: string,
-    cutoff: Date,
-    unreadable: UnreadableRecords,
-  ): Promise<number> {
+  async #sweptWorkflow(workflow: string, cutoff: Date, look: PausedLook): Promise<number> {
     let removed = 0;
     const until = cutoff.toISOString();
     const folder = `${this.#prefix}${completedFolderOf(workflow)}`;
@@ -162,7 +154,7 @@ export class S3FileSweeps {
       const at = isoOfKey(key.slice(folder.length));
       // the keys sort by the time: the first not up ends the look
       if (at === undefined || at >= until) break;
-      const swept = await unreadable.past(() => this.#purgedAt(key.slice(this.#prefix.length)));
+      const swept = await look.past(key, () => this.#purgedAt(key.slice(this.#prefix.length)));
       removed += swept?.value ?? 0;
     }
     return removed;
@@ -176,14 +168,14 @@ export class S3FileSweeps {
   }
 
   /** The files with a ttl of their own that are up at `now`: the index is read to there only. */
-  async #sweptExpiries(now: Date, unreadable: UnreadableRecords): Promise<number> {
+  async #sweptExpiries(now: Date, look: PausedLook): Promise<number> {
     let removed = 0;
     const until = now.toISOString();
     const expires = `${this.#prefix}${EXPIRES_FOLDER}`;
     for await (const key of this.#client.keys(expires)) {
       const at = isoOfKey(key.slice(expires.length));
       if (at === undefined || at >= until) break;
-      const swept = await unreadable.past(() => this.#sweptExpiry(key));
+      const swept = await look.past(key, () => this.#sweptExpiry(key));
       if (swept?.value === true) removed += 1;
     }
     return removed;
@@ -232,13 +224,13 @@ export class S3FileSweeps {
 
   async #orphans(sweep: FileOrphanSweep): Promise<number> {
     let removed = 0;
-    const unreadable = new UnreadableRecords();
+    const look = this.pauses.orphans.look(sweep.maxRetryPause);
     let current: OwnerEntry | undefined;
     const settle = async (): Promise<void> => {
       if (current === undefined) return;
       const last = current;
       current = undefined;
-      await unreadable.past(() => settled(last));
+      await look.past(`${last.entry.tenant}/${last.entry.owner}`, () => settled(last));
     };
     const settled = async ({ key, entry, newest }: OwnerEntry): Promise<void> => {
       if (newest >= sweep.createdBefore.getTime()) return;
@@ -257,7 +249,7 @@ export class S3FileSweeps {
       current.newest = Math.max(current.newest, entry.savedAt);
     }
     await settle();
-    unreadable.check();
+    look.end();
     return removed;
   }
 }

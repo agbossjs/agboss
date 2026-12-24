@@ -5,7 +5,8 @@ import {
 } from "../infrastructure/execution-erasure.js";
 import type { ErasureLook } from "../infrastructure/erasure-look.js";
 import { StoreError } from "../core/error-families/store-errors.js";
-import { minutes, type Milliseconds } from "../units/index.js";
+import { FIRST_RETRY_PAUSE, grownPause, type LeftAlone } from "../infrastructure/record-pauses.js";
+import type { Milliseconds } from "../units/index.js";
 import { EMPTY, keptOf, progressOf, reported } from "./erase-report.js";
 import { reachedRags } from "./erase-rags.js";
 import { residueOf, withResidue } from "./erase-scrub.js";
@@ -115,20 +116,13 @@ async function jobRun(
   return report;
 }
 
-/** How many unfinished jobs one look takes, and how long a job this instance could not finish is left alone at first. */
+/** How many unfinished jobs one look takes. */
 const SWEEP_PAGE = 20;
-const RETRY_FAILED_AFTER: Milliseconds = minutes(5);
-
-/** A job this instance failed on: when it asks for it again, and how long it leaves it alone until then. */
-export interface LeftErasure {
-  readonly until: number;
-  readonly pause: Milliseconds;
-}
 
 /** What a sweep remembers between its looks, and where it tells what it could not finish. */
 export interface SweepState extends ErasureLook {
   /** The jobs this instance failed on. */
-  readonly failed: Map<string, LeftErasure>;
+  readonly failed: Map<string, LeftAlone>;
   /** The longest it leaves alone a job that failed on a record nobody can read (`maxErasureRetryPause`). */
   readonly maxRetryPause: Milliseconds;
 }
@@ -138,10 +132,9 @@ export interface SweepState extends ErasureLook {
  * soon; a record that cannot be read waits for an operator, and each look reads the stores in vain: twice as long each
  * time. A request asked again by hand does not wait.
  */
-function pauseAfter(error: unknown, before: LeftErasure | undefined, state: SweepState) {
-  if (!(error instanceof StoreError.UnreadableRecord)) return RETRY_FAILED_AFTER;
-  const grown = before === undefined ? RETRY_FAILED_AFTER : before.pause * 2;
-  return Math.min(grown, state.maxRetryPause) as Milliseconds;
+function pauseAfter(error: unknown, before: LeftAlone | undefined, state: SweepState) {
+  if (!(error instanceof StoreError.UnreadableRecord)) return FIRST_RETRY_PAUSE;
+  return grownPause(before, state.maxRetryPause);
 }
 
 /** One job taken and finished; `true` when it is no longer running. */
@@ -153,7 +146,7 @@ async function resumed(surface: EraseSurface, job: ErasureJob): Promise<boolean>
 }
 
 /** The jobs that are unfinished no more, by whoever finished them, forgotten: `open` is every one that is. */
-function forgetOver(failed: Map<string, LeftErasure>, open: readonly ErasureJob[]): void {
+function forgetOver(failed: Map<string, LeftAlone>, open: readonly ErasureJob[]): void {
   const jobIds = new Set(open.map(({ jobId }) => jobId));
   for (const jobId of failed.keys()) if (!jobIds.has(jobId)) failed.delete(jobId);
 }
@@ -185,7 +178,7 @@ export async function resumedErasures(surface: EraseSurface, state: SweepState):
       looked.add(job.jobId);
       // an actor request is finished by an instance that holds the key it was sealed under; the others leave it
       if (job.selector.kind === ErasureKind.Actor && surface.keyring === undefined) {
-        leave(job.jobId, RETRY_FAILED_AFTER);
+        leave(job.jobId, FIRST_RETRY_PAUSE);
         continue;
       }
       try {

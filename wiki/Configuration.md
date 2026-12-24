@@ -199,7 +199,7 @@ in its queue, a full instance is `Degraded` in readiness and leaves orphaned exe
 `@Application({ executionLimits: { compensationTimeout } })` (#340, default `seconds(15)`) bounds each automatic undo
 action: its clean-up signal aborts after it ([Rollback](Rollback#a-failed-join-undoes-its-finished-branches)).
 `erasureLookTimeout` (#1400, default `seconds(10)`) is how long a look of the recovery sweep waits for the erasures it
-finishes, and `maxErasureRetryPause` (default `hours(6)`) the longest pause before an erasure that met a record it cannot
+finishes, and `maxErasureRetryPause` (default `hours(6)`) the longest pause before an erasure, or a sweep of an S3 bucket's files, that met a record it cannot
 read is tried again ([Erasure](Erasure#the-two-phases)).
 A profile changes any of a workflow's limits (`workflows.<name>.executionLimits` in a `.config.ts` or
 `.config.yaml`, field by field, also under `"*"`) and how long its history is kept

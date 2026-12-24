@@ -48,13 +48,9 @@ export class S3OwnerPurge {
   }
 
   /** `purgeOwner` for a caller with more to remove, which looks at `unreadable` itself. */
-  async purgeReadable(
-    owner: FileOwner,
-    known?: FileOwnerCompletion,
-    unreadable = new UnreadableRecords(),
-  ): Promise<Purge> {
-    const markOf = async () =>
-      (await unreadable.past(() => this.records.markOf(owner), completionMarkKeyOf(owner)))?.value;
+  async purgeReadable(owner: FileOwner, known?: FileOwnerCompletion): Promise<Purge> {
+    const unreadable = new UnreadableRecords();
+    const markOf = async () => (await unreadable.past(() => this.records.markOf(owner)))?.value;
     const completion = (await markOf()) ?? known;
     const purge: Purge = { owner, completion, files: new Map(), unreadable };
     await this.#removeIndexed(purge);
@@ -84,7 +80,7 @@ export class S3OwnerPurge {
       const entry = indexEntryOf(key);
       if (entry === undefined) continue;
       const object = fileKeyOf(entry.tenant, entry.file);
-      await purge.unreadable.past(() => this.#removeNamed(purge, object, key), object);
+      await purge.unreadable.past(() => this.#removeNamed(purge, object, key));
     }
   }
 
