@@ -4,7 +4,7 @@ import { canRequeue, claimedRow, fairClaimOrder, generalClaimable } from "./chil
 import type { ChildExecutionEnd } from "./child-queue-results.js";
 import { ExecutionRecordStatus } from "./execution-record-status.js";
 import { treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
-import { refusedIfErasedInMemory } from "./in-memory-erasure-late.js";
+import { refusedIfGoneInMemory } from "./in-memory-erasure-late.js";
 import { anyUnderCap, fairlyClaimed, givenBackIn } from "./in-memory-tenant-queue.js";
 import type { QueuedChildExecution } from "./queued-child-execution.js";
 import type { QueueClaimFairness } from "./tenant-fairness.js";
@@ -13,7 +13,7 @@ import type { QueueClaimFairness } from "./tenant-fairness.js";
 
 /** `ChildExecutionQueueRepository.saveIfAbsent`: a claim queued again gives its tenant back what it was charged (#1616). */
 export function savedChildIn(database: InMemoryDatabase, child: QueuedChildExecution): boolean {
-  refusedIfErasedInMemory(database, child, "saveQueuedChild");
+  refusedIfGoneInMemory(database, child, "saveQueuedChild");
   const key = treeKeyOf(child.tenantId, child.executionId);
   const stored = database.childQueue.get(key);
   if (stored !== undefined && !canRequeue(stored, child)) return false;

@@ -1,5 +1,5 @@
 import { stepOf } from "./in-memory-step.js";
-import { erasing } from "./in-memory-erase.js";
+import { childQueueProbe, erasing } from "./in-memory-erase.js";
 import { erasedChildQueue } from "./in-memory-erase-child-queue.js";
 import { CHILD_EXECUTION_QUEUE_DATA_MAP } from "./service-data-maps.js";
 import { ChildPlacement } from "../flow/child-placement.js";
@@ -211,9 +211,8 @@ export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRe
     limit: number,
     eligibility?: ChildClaimEligibility,
   ): Promise<readonly QueuedChildExecution[]> {
-    return Promise.resolve(
-      isolatedClaimable(this.database.childQueue.values(), eligibility).slice(0, limit),
-    );
+    const found = isolatedClaimable(this.database.childQueue.values(), eligibility);
+    return Promise.resolve(found.slice(0, limit));
   }
 
   claimIsolatedWorkerByTenantIdAndExecutionId(
@@ -286,4 +285,7 @@ export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRe
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
   readonly eraseData = erasing(() => this.database, erasedChildQueue);
+
+  /** Whether the store holds data of an ended tree (#1689): the rows its erasure selects, by the same keys. */
+  readonly holdsDataOf = childQueueProbe(() => this.database);
 }

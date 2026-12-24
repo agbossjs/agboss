@@ -248,8 +248,16 @@ export {
   erasedByMap,
   erasedOnSqlite,
   erasingOn,
+  probingOn,
   type ScopeKeys,
 } from "../infrastructure/sqlite/sqlite-erase-by-map.js";
+// what the GC of ended trees' fence rows asks every store (#1689)
+export type {
+  HoldsDataOfEach,
+  ProbedTree,
+  TreeDataProbe,
+} from "../infrastructure/tree-data-probe.js";
+export type { IsSweepOver } from "../infrastructure/expiry.js";
 export {
   ActorKeyMismatchError,
   ActorKeyMissingError,

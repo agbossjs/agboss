@@ -1152,6 +1152,137 @@ Every case comes back with its describe path, its state, its errors and a skip's
 that does not load, or one that registers no case, rejects: never an empty run that reads as
 "nothing failed".
 
+## Ended trees' fence rows: `holdsDataOf` (#1689)
+
+A tree's fence row (`agboss_tree_fences`) is the locator an erasure by owner or thread finds the tree's rows by — and, for
+an owner, the threads its trees ran in. The retention sweep removes the fence row of an ended tree only when removing it
+changes nothing an erasure finds, so it asks **every store an erasure reaches** first:
+
+```ts
+import type { ProbedTree, TreeDataProbe } from "@agboss/core/stores";
+
+// ProbedTree = { tenantId, rootExecutionId, executionIds, threadId? }
+export class MyFileStore implements TreeDataProbe {
+  holdsDataOf(tree: ProbedTree): Promise<boolean> {
+    return Promise.resolve(tree.executionIds.includes("kept-by-my-store"));
+  }
+}
+```
+
+Answer `true` while the store keeps a row an erasure would act on (deleted, tombstoned or cleared — never a `Keep`
+collection) of the tenant whose `Root` key is the tree's root, whose `Execution` key is one of `executionIds` (or the
+root), or — when `threadId` is given — whose `Thread` key is that thread. The thread is asked only when the fence row is
+the last one of its owner and thread: a thread that outlives its trees (a `@Memory` thread, a ticker thread) keeps its
+last fence row while any store holds its data. When in doubt answer `true`: a wrong `true` keeps a small row, a wrong
+`false` lets an owner's erasure miss data.
+
+- The core's SQLite stores derive it from their data map (`probingOn(connection, MAP)` from `@agboss/core/stores`'
+  SQLite helpers: one `SELECT 1 … LIMIT 1` per collection keyed below the tenant). A SQL store does the same over its own
+  tables; a MongoDB store one `findOne` per collection; an object store one listing per execution id (the core's S3 store).
+- **A store that has to read all it keeps to answer** (a folder of files) also has
+  `holdsDataOfEach(trees): Promise<readonly boolean[]>`, one answer per tree in their order, and reads once for the whole
+  page (the core's local-disk store). It reads after the call, never from something it read before: the trees are marked by
+  then. It is asked last, about the trees no other store holds; an answer that is missing counts as holding.
+- **Pauses are asked before the records**, and erased before them: the retention writes a closed pause's answer to the
+  record store and then removes the pause, so in this order one of the two is always seen holding it. A store of your own
+  that moves data between two stores needs the same: write there first, remove here second, and be asked here first.
+- **A store without `holdsDataOf` counts as holding.** It stops the GC of fence rows for the whole application: the sweep
+  says so once (`retention.fence-gc-blocked-by-store`, naming the store) and `agboss doctor` shows it under `retention`.
+  Every store package (#1628: PostgreSQL, MySQL, MongoDB, Redis) needs the probe before its users' fence rows are
+  collected.
+- A lease store collects with `deleteCollectableFencesBefore(cutoff, limit, holdsData, isOver?)`. One that cannot (its leases
+  are kept in a cluster, so no ended lease is swept) leaves the method out **and says why** in `keepsFenceRows`, a text; the
+  contract fails a store with neither, and one with both, and proves on a store that declares it that nothing is collected
+  and an ended tree's writes are taken. `holdsData(trees)` is asked about a page of marked trees at once and may answer for
+  fewer of them — the look's budget is over: lift the marks of the ones behind, keep their rows, and go on with them at the
+  next call. With `isOver` go on page after page until it answers `true`, a page gave nothing or every candidate was read;
+  without it read one page. It removes a row only when its lease ended before the cutoff (stamped as
+  `lease_ended_at` by `deleteEndedTreeMetadataBefore`) and its lease row is gone, it is neither erased nor held (P9:
+  those stay for good), no unfinished erasure blocks its keys, `holdsData` answered `false` — and, checked again in the
+  removal's own transaction, the row is still what was looked at, no lease was taken since, and the other row of the
+  thread the look relied on is still there. The execution ids are never removed.
+- **A lease key is an execution id, not always a root's.** A child that runs on another instance leases by its **own** id
+  and gives that lease up un-retired when it pauses, for its resume to take. So `deleteEndedTreeMetadataBefore` resolves
+  every lease key to its root (`execution_ids`: `execution_id` → `root_execution_id`, nested children too) and reads all
+  three of the root, in the look **and** again in the removal: `isEnded` is called with the root's id, and `erased_at` and
+  the hold are read on the root's fence row. Read by the child's id each of them says "nothing here", and a child that waits
+  for a person longer than the horizon would be barred for good while its tree still waits for it. `ended_token` goes on the
+  lease key's own id row, `lease_ended_at` only on the root's fence row (when the root's own lease goes), and the answer
+  lists the lease keys removed.
+- **A lease key its tenant never claimed stays, and is not asked about.** No tree is known for it, so nothing can say that
+  tree ended, was held or was erased, and with no id row to keep the last token on, removing the row would let its tokens
+  restart at 1. The price is one small row.
+- **A child's lease keeps the root's fence row.** A child's fenced writes read the tree's marks (cancel, stop, erasure) on
+  the root's row, so that row is no candidate while any execution of the tree has a lease row that is not retired — read in
+  the look, as the tree is marked, and in the removal. A child that crashed and was never taken over keeps it for good. And
+  once the row went, `acquire` refuses every execution of the tree, a child that never had a lease included.
+- **Mark first, then ask.** Before it asks the stores the GC marks the root's `execution_ids` row (`fence_collected`, a
+  random value of its own sweep) in one transaction, and reads the question in **that same transaction** — the tree's
+  execution ids and whether another row of the thread is there: an execution claimed between two transactions would be
+  missing from the question, and what is kept by its id alone (history, files) with it. From then on every payload write of the tree that already refuses
+  an erased tree — a checkpoint, a tree key (`saveInTree`), a queued child, an execution history row, an execution-stream
+  append, a pause, a pause's answer (`savePauseAnswer`, `markPauseAnswerNotTaken`) — is refused too (`ExecutionError.Erased`), so nothing lands between "holds nothing" and the removal.
+  The removal deletes the row only while the mark is still its own; a store that holds the tree, a row that changed or a
+  store that failed lifts the mark — only its own, and only while the fence row is still there — and the tree's writes
+  are taken again. Two overlapping sweeps never lose a collected tree: the later mark wins, the earlier sweep removes
+  nothing, and a mark is never lifted from a tree whose row another sweep removed. A sweep that dies between the mark and
+  the removal leaves the tree refusing payload writes until the next sweep takes the mark over.
+- Writers that take no lease and read no mark: an owner's records (turns, `thread_owners`), A2A tasks, messages and
+  direct messages, and the root queue. They are keyed by their **own** owner or thread (A2A by the `Owner` key, the root
+  queue by `Owner` / `Thread`, turns by their thread's `thread_owners` row), so an erasure by that owner reaches what they
+  write after a fence row went without the row; a tenant's erasure reaches everything.
+- **Files are the exception**: a file is kept by its tenant and its execution, never by a person, so an owner's or a
+  thread's erasure finds it only through the tree's fence row, and its store shares no transaction with the marks. So the
+  framework looks after its own save: once the file landed it asks the lease store `treeGoneOf({ tenantId, executionId })`
+  — `"erased"`, `"collecting"`, `"collected"` or `undefined`, for any execution id of the tree — and when the tree is over it
+  removes that one file again (`FileRepository.deleteFile`) and throws `ExecutionError.Erased`. The erasure and the GC mark
+  first and look for files second, so one of the two sides always sees the other. What is left is a save whose process died
+  between the write and that look, or one a bucket applies after its client gave up: its execution has no record and no task,
+  so the orphan sweep (`deleteOrphans`) removes it at its first look 30 minutes after it was saved. A tenant's erasure
+  reaches it at any time.
+- Fenced effects and outbound calls are lease-fenced: a write of a collected tree meets no lease row.
+- **A fenced write of a tree whose lease row is gone is refused** (`ExecutionError.Fenced`), never let through for want
+  of a row: a missing lease row is no lease. (A missing fence row alone refuses nothing: the lease row decides.)
+- **A collected tree is never taken again.** As `deleteEndedTreeMetadataBefore` removes a lease row it keeps the lease's
+  last token on the lease key's `execution_ids` row (`ended_token`; an id never claimed in that tenant keeps its lease
+  row instead), and `acquire` of a key with no lease row and an `ended_token` is refused — so no token restarts at 1 for a
+  zombie of the old token 1 to write under. When the fence row goes, the root's id row says so too (`fence_collected`):
+  a tenant's listing of trees no key names leaves it out, and `requestCancel`, `requestStop`, `requestPause`,
+  `recordSteer` and `markErased` of it write no fence row again. A `requestCancel` bound to a hold (`expectedHoldEpoch`)
+  answers `false`: nobody holds a collected tree.
+- **A fenced write compares the holder too** when its key names one (`EffectKey.holderInstanceId`, from the step's
+  lease), and so does `leaseStateOf` when the asked lease names one (`OutboundCallLease.holderInstanceId`). This is
+  **defence in depth**, resting on an `instanceId` unique per process: the guarantee is `acquire`'s refusal of a key whose
+  lease the sweep removed, so no token is handed out again. A cluster mirror (`syncClusterLease`) refuses such a key the
+  same way (`ClusterLeaseSyncOutcome.Retired`), and `claimExecutionId` (a child under a collected root: no new id) and
+  `raiseFrameworkHold` (`ExecutionError.Erased`) write no fence row for a collected tree.
+- **The lease sweep needs an index too.** A tree kept for good (`Ttl.Forever`) stays a candidate of
+  `deleteEndedTreeMetadataBefore` at every look: read them in the order of the lease's end by an index of exactly the ended
+  leases (SQLite: `execution_leases_ended` on `expires_at, tenant_id, root_execution_id`, partial), read `isOver` between
+  candidates, decide a bounded number of them a call (the core: 1,000) and keep a cursor, so the next call goes on behind them.
+- The retention runs beside the recovery of crashed executions, never in its way: a slow store delays the removal alone.
+- The GC reads pages of 100 candidates (the look's budget is read between candidates), in the order of
+  `lease_ended_at` (SQLite: the partial index `agboss_tree_fences_lease_ended`), and keeps a store's "holds" for a horizon:
+  a held tree is asked about again only a horizon later, so an object store is not listed per execution at every tick.
+- The "holds" verdicts are kept for at most one ask's page (`FENCE_ROWS_PER_ASK`), the oldest dropped first: a dropped
+  verdict is only asked again.
+- A SQLite file a build with this GC opened is stamped `110`; a 0.1.3 build refuses it (`StoreError.SchemaTooNew`), so no
+  older instance ignores a collected tree's last token. `agboss db status` shows the step `tree-ends-fence-gc`
+  (stop-required): stop the older instances first.
+- Assumptions: `TREE_CLOCK_SKEW_MARGIN` (one lease, 30 s) bounds how far an instance's clock runs from the store's — the
+  horizon is never below the lease plus it. A row written for the ended tree's thread between the answer and the removal
+  by a new tree of **another** owner (which has a fence row of its own) stays found by its own owner.
+
+`storeConformance` proves it: with an `erasure` target the set runs `tree data probe (<name>)` — each store says it holds
+every planted tree's data (asked with its thread) and nothing of a tree never planted; one row alone in each collection is
+found by each of its keys alone (the root without a thread, only a child's execution id, only the thread), so a probe that
+ignores `executionIds`, answers only when the thread is given or forgets a table fails, by name; each payload writer
+refuses a marked tree; and `eraseData({ ownerId })` /
+`eraseData({ threadId })` act on the same rows of every store after a GC pass as without it; the lease store runs the GC's
+cases in `ended trees' lease rows (<name>)` (erased and held rows kept, the thread locator, a takeover and the sibling row
+racing the removal, the last holder's calls after it; a child's lease judged by its root), and the fenced-effect and outbound-call contracts each run `a late
+write after the GC of the tree's rows`. Broken stores fail them (`tests/testing/contracts/fence-gc-sabotage.test.ts`, `tree-data-probe-sabotage.test.ts`).
+
 ## Checklist
 
 - [ ] A lease's expiry is decided by the store's time (#533): the database's, read inside each
@@ -1197,6 +1328,15 @@ that does not load, or one that registers no case, rejects: never an empty run t
       which counts a pruned entry saved again twice (#798).
 - [ ] Every text and JSON value comes back as it was handed over, a NUL character included.
 - [ ] `ping()` is one fast round trip.
+- [ ] Every store an erasure reaches answers `holdsDataOf(tree)` (#1689) — `true` while it keeps a row an erasure would act
+      on of the tree's root, its executions or the thread asked; without it the application's fence rows are never
+      collected. A lease store that collects them (`deleteCollectableFencesBefore`) never removes an erased or held row,
+      re-checks the row and the sibling row in its removal, and every fenced write of a tree with no lease row is refused; one
+      that keeps them says why (`keepsFenceRows`). It answers `treeGoneOf` for any execution id of a tree.
+- [ ] A lease store that sweeps ended trees (`deleteEndedTreeMetadataBefore`) resolves each lease key to its root and reads
+      ended, held and erased of the root, in the look and in the removal; a key its tenant never claimed stays (#1689). It
+      never removes more than `limit`, and goes on behind the trees it kept at the next call.
+- [ ] A file store removes one file by its owner (`deleteFile`), the owner's others kept (#1689).
 - [ ] `storeConformance` passes with every store the set has; the ones it lacks are in `without`.
       A store that opts out of the lease check passes only with
       `acceptWithoutDoubleChargeProtection: true`, its fencing cases skipped: it is not conformant

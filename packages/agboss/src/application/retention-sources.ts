@@ -7,6 +7,7 @@ import type { RetentionSources } from "../infrastructure/retention-sweep.js";
 import { fileExpiryOf } from "./file-expiry.js";
 import { a2aExpiriesOf } from "./a2a-expiries.js";
 import type { AssembledApplication } from "./assemble.js";
+import { erasureStoresOf } from "./erasure-stores.js";
 
 /**
  * What every look of the recovery sweep removes once its retention is over, and where a closed
@@ -52,6 +53,8 @@ const endedTreesOf = (
       );
       return record === undefined ? true : !forever.has(record.workflow) && (await ended(tree));
     },
+    // #1689: every store an erasure reaches is asked before a tree's fence row goes
+    stores: erasureStoresOf(infrastructure),
     horizon: treeMetadataHorizonOf([
       ...ttls.map(({ ttl }) => (ttl === Ttl.None ? 0 : typeof ttl === "number" ? ttl : undefined)),
       assembled.executionRecordRetention,
