@@ -5,7 +5,7 @@ import type { CloseOptions } from "../app/types.js";
 import { stopComponents } from "../components/container/lifecycle.js";
 import type { ExecutionObserverManager } from "../core/observer-manager.js";
 import { startRecoverySweep, type RecoverySweep } from "../infrastructure/recovery.js";
-import type { Infrastructure } from "../infrastructure/contracts.js";
+import { leasingOf, type Infrastructure } from "../infrastructure/contracts.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { AssembledApplication } from "./assemble.js";
 import { waitOf, type Clock } from "../infrastructure/clock.js";
@@ -28,7 +28,9 @@ import {
   type IsolatedParts,
 } from "./instance-workers.js";
 import { stoppedTimersOf } from "./stopped-timers.js";
-import { stoppingOf, wakesOf } from "./stopping-sweep.js";
+import { stoppingOf } from "./stopping-sweep.js";
+import { refusingSweepOf } from "./refusing-sweep.js";
+import { wakeRefuserOf, type WakeRefuser } from "./wake-refuser.js";
 import { runsBackground, ExecutionRole } from "../app/execution-role.js";
 /**
  * The graceful stop of an application instance (#261, #265 S30 / S51): no new executions anywhere,
@@ -202,6 +204,7 @@ export interface InstanceStop {
   readonly sweep: RecoverySweep;
   readonly timers: PauseTimers;
   readonly erasures: { resume: ErasureResume };
+  readonly refuser: WakeRefuser;
 }
 
 /** The instance's recovery sweep, started now (`onStart` is done, #265 S30), and its graceful stop. */
@@ -217,25 +220,31 @@ export function stopOf(
   const role = parts.role ?? ExecutionRole.All;
   // #1614: only `All` and `Worker` sweep, claim and tick
   const idle = continuesNothing(parts) || !runsBackground(role) ? idleLooks(clock) : undefined;
+  const refuser = wakeRefuserOf(
+    leasingOf(parts.infrastructure).repository,
+    parts.ownBuild,
+    parts.log,
+  );
   const sweep =
     idle?.sweep ??
     startRecoverySweep({
       records: parts.infrastructure.records,
-      workflows: new Map(
-        workflows.map((workflow) => [workflow.deps.config.name, workflow.recover]),
-      ),
+      ...refusingSweepOf(workflows, refuser, interruption.signal),
       log: parts.log,
       signal: interruption.signal,
-      orphans: new Map(workflows.map((one) => [one.deps.config.name, one.closeOrphan])),
-      ...wakesOf(workflows),
       ...retentionSourcesOf(parts.infrastructure, assembled),
       ...{ capacity: parts.stepSlots, observer: parts.observer, erasures },
     });
-  const { workers, supervisor } = workersOf(assembled, workflows, parts, interruption.signal);
+  const { workers, supervisor } = workersOf(
+    assembled,
+    workflows,
+    { ...parts, refuser },
+    interruption.signal,
+  );
   parts.notices.interruptedBy(interruption.signal);
   const timers =
     idle?.timers === undefined
-      ? instanceTimersOf(parts, workflows, interruption.signal)
+      ? instanceTimersOf({ ...parts, refuser }, workflows, interruption.signal)
       : beatOnlyTimersOf(parts, role, interruption.signal, idle.timers);
   const stopTimers = stoppedTimersOf(timers, parts);
   const stopping = stoppingOf(sweep, [workers, supervisor], stopTimers, parts);
@@ -249,5 +258,5 @@ export function stopOf(
     steps: parts.stepsAtStop,
     logs: parts.logs,
   });
-  return { stop, sweep, timers, erasures };
+  return { stop, sweep, timers, erasures, refuser };
 }

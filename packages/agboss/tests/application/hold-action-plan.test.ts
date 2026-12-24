@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import {
   nextHoldActionAt,
+  NOTICE_RETRY_AFTER,
   TTL_RETRY_AFTER,
   type LookedOutcome,
 } from "../../src/application/hold-action-plan.js";
@@ -53,11 +54,14 @@ describe("#786: when a hold's policy acts next", () => {
     expect(nextHoldActionAt(lookedAt(0, QUIET), NOTHING_OWED)).toBeNull();
   });
 
-  it("a notice still owed: now, whatever comes later", () => {
-    const looked = lookedAt(5, { ...QUIET, ttl: hours(2) });
-    expect(nextHoldActionAt(looked, { ttl: TtlOutcome.Held, isNoticeOwed: true })).toBe(
-      HELD_AT + 5,
-    );
+  it("a notice still owed: soon again, at one instant however often a live worker tries", () => {
+    const policy = { ...QUIET, ttl: hours(2) };
+    const owed = { ttl: TtlOutcome.Held, isNoticeOwed: true };
+    const retry = HELD_AT + 5 + NOTICE_RETRY_AFTER;
+    expect(nextHoldActionAt(lookedAt(5, policy, { nextActionAt: HELD_AT }), owed)).toBe(retry);
+    expect(nextHoldActionAt(lookedAt(6, policy, { nextActionAt: retry }), owed)).toBe(retry);
+    // what comes earlier still comes first
+    expect(nextHoldActionAt(lookedAt(hours(2) - 1, policy), owed)).toBe(HELD_AT + hours(2));
   });
 
   it("the second notice, until its instant; then never", () => {
@@ -94,10 +98,12 @@ describe("#786: when a hold's policy acts next", () => {
     expect(nextHoldActionAt(far, NOTHING_OWED)).toBe(retry);
   });
 
-  it("a blocked undo is escalated at once: no cancel and no second notice are left", () => {
+  it("a blocked undo is escalated at once, no second notice is left; the cancel is tried again later", () => {
     const policy = { autoLift: false, ttl: hours(2), escalation: { escalateAfter: hours(9) } };
     const blocked = { ttl: TtlOutcome.UndoBlocked, isNoticeOwed: false };
-    expect(nextHoldActionAt(lookedAt(hours(2), policy), blocked)).toBeNull();
+    expect(nextHoldActionAt(lookedAt(hours(2), policy), blocked)).toBe(
+      HELD_AT + hours(2) + TTL_RETRY_AFTER,
+    );
   });
 
   it("the earliest of all", () => {

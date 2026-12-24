@@ -133,7 +133,9 @@ class WaitingLook {
     const known = this.sources.recipients().map((recipient) => `:${recipient}`);
     return ({ rowId }) =>
       Promise.resolve(
-        known.some((recipient) => rowId.endsWith(recipient)) ? undefined : WakeRefusalReason.Unknown,
+        known.some((recipient) => rowId.endsWith(recipient))
+          ? undefined
+          : WakeRefusalReason.Unknown,
       );
   }
 }

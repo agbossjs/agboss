@@ -28,6 +28,12 @@ export const ROOT_METRICS = {
     "Queued root executions pinned to a build with no live worker, which wake no other build's pool, by state: unregistered (no such build: nobody can take them), offline (a registered build at zero workers) (aggregate with max by state)",
     ["state"],
   ),
+  workRefused: labelledGauge(
+    "agboss.cluster.work.refused",
+    "{work}",
+    "Work a worker looked at and did not do, by kind and reason: incompatible or unknown (another build has to take it), failed or blocked (tried again after a growing wait); until then it is not in the wake demand of the pools it is kept from (aggregate with max by kind and reason)",
+    ["kind", "reason"],
+  ),
   wakeDemand: labelledGauge(
     "agboss.cluster.wake_demand",
     "{work}",

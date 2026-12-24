@@ -2,6 +2,7 @@ import type { BatchObservableCallback, Meter, Observable } from "@opentelemetry/
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { ClusterWakeDemand } from "../infrastructure/wake-demand.js";
 import type { UnclaimableRoots } from "../application/unclaimable-roots.js";
+import type { RefusedWork } from "../infrastructure/wake-refusals.js";
 import { METRICS, type MetricSpec } from "./metric-catalog.js";
 
 /** What the wake demand's gauges read (#786). */
@@ -10,6 +11,8 @@ export interface DemandGaugeSources {
   readonly demand?: (() => Promise<ClusterWakeDemand>) | undefined;
   /** The queued roots no live worker takes; absent, or `undefined` when it is not known: its gauge is never observed. */
   readonly unclaimable?: (() => Promise<UnclaimableRoots | undefined>) | undefined;
+  /** The work workers refused, by kind and reason; absent: its gauge is never observed. */
+  readonly refused?: (() => Promise<readonly RefusedWork[]>) | undefined;
   readonly log: FrameworkLog;
 }
 
@@ -52,6 +55,7 @@ export function demandGaugesOf(
   const unleased = gaugeOf(METRICS.rootsUnleased);
   const wake = gaugeOf(METRICS.wakeDemand);
   const pinned = gaugeOf(METRICS.rootsUnclaimable);
+  const refused = gaugeOf(METRICS.workRefused);
   const toldOf = unregisteredWarningOf(sources.log);
   let isFailing = false;
   const callback: BatchObservableCallback = async (result) => {
@@ -62,6 +66,8 @@ export function demandGaugesOf(
       result.observe(unleased, demand.unleasedRunningRoots);
       for (const [queue, count] of Object.entries(demandByQueue(demand)))
         result.observe(wake, count, { queue, tier: TIER });
+      for (const { kind, reason, count } of (await sources.refused?.()) ?? [])
+        result.observe(refused, count, { kind, reason });
       const roots = await sources.unclaimable?.();
       if (roots === undefined) return;
       for (const state of ["unregistered", "offline"] as const)
@@ -75,5 +81,5 @@ export function demandGaugesOf(
       isFailing = true;
     }
   };
-  return { callback, observables: [unleased, wake, pinned] };
+  return { callback, observables: [unleased, wake, pinned, refused] };
 }

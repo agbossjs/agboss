@@ -52,6 +52,7 @@ const DOCUMENTED = {
   "agboss.instance.roots.codec_skipped": [MetricKind.ObservableGauge, "{execution}", []],
   "agboss.cluster.roots.unleased": [MetricKind.ObservableGauge, "{execution}", []],
   "agboss.cluster.roots.unclaimable": [MetricKind.ObservableGauge, "{execution}", ["state"]],
+  "agboss.cluster.work.refused": [MetricKind.ObservableGauge, "{work}", ["kind", "reason"]],
   "agboss.cluster.wake_demand": [MetricKind.ObservableGauge, "{work}", ["queue", "tier"]],
   "agboss.instance.step_slots.limit": [MetricKind.ObservableGauge, "{slot}", []],
   "agboss.instance.step_slots.busy": [MetricKind.ObservableGauge, "{slot}", []],

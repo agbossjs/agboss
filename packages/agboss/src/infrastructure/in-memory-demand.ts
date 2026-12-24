@@ -131,9 +131,7 @@ function isPendingDue(
   const isPast = (at: Date | undefined): boolean => at !== undefined && isAtOrBefore(at, now);
   return (
     (isPast(pause.expiresAt) && isResting && !isFrozen(fence) && !isLeft(WakeRefusalKind.Expiry)) ||
-    (isPast(pause.remindAt) &&
-      fence?.hold === undefined &&
-      !isLeft(WakeRefusalKind.Reminder)) ||
+    (isPast(pause.remindAt) && fence?.hold === undefined && !isLeft(WakeRefusalKind.Reminder)) ||
     (isPollDueAt(pause, now) &&
       !isFrozen(fence) &&
       !isEnding(fence) &&

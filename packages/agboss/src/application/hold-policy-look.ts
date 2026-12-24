@@ -3,7 +3,7 @@ import { leasingOf } from "../infrastructure/contracts.js";
 import type { HeldTree } from "../infrastructure/execution-hold.js";
 import { sentNotice, NoticeOutcome } from "./hold-notices.js";
 import { resolvedHoldPolicy } from "./hold-policy.js";
-import { nextHoldActionAt, type LookedOutcome } from "./hold-action-plan.js";
+import { nextHoldActionAt, retryAt, type LookedOutcome } from "./hold-action-plan.js";
 import {
   autoLifted,
   counted,
@@ -104,13 +104,29 @@ async function planned(
   const { tree, workflow } = looked;
   if (workflow === undefined) return;
   const at = nextHoldActionAt(looked, outcome);
-  // owed now: the instant kept is due already
-  const isKept = outcome.isNoticeOwed
-    ? typeof tree.nextActionAt === "number" && tree.nextActionAt <= looked.now
-    : tree.nextActionAt === at;
-  if (isKept) return;
+  await kept(sources, tree, at);
+}
+
+/** Writes the instant of the tree's next action, when it is another than the one kept. */
+async function kept(sources: HoldPolicySources, tree: HeldTree, at: number | null): Promise<void> {
+  if (tree.nextActionAt === at) return;
   const { holdEpoch } = tree.hold;
   await leasingOf(sources.infrastructure).repository.planHoldAction?.(tree, { holdEpoch, at });
+}
+
+/** A look that failed: the action that was due is tried again later, not at once by a pool woken for it. */
+async function postponed(sources: HoldPolicySources, tree: HeldTree): Promise<void> {
+  const now = sources.infrastructure.clock.now().getTime();
+  if (typeof tree.nextActionAt !== "number" || tree.nextActionAt > now) return;
+  try {
+    await kept(sources, tree, retryAt({ tree, now }));
+  } catch (error) {
+    sources.log.warn(
+      "hold.policy-failed",
+      `the next look at held execution ${tree.rootExecutionId} could not be kept, it stays due: ${String(error)}`,
+      subjectOf(tree),
+    );
+  }
 }
 
 /** The checkpoint probe of the root's workflow on this build; none when this build has no such workflow. */
@@ -173,6 +189,7 @@ export function holdPolicyLookOf(sources: HoldPolicySources): {
             `the hold policy could not look at held execution ${tree.rootExecutionId}: ${String(error)}`,
             subjectOf(tree),
           );
+          await postponed(sources, tree);
         }
       }
     },

@@ -223,7 +223,7 @@ export function instanceAppOf(
   parts: InstanceAppParts,
 ): Pick<BuiltApplication, "app" | "infrastructure" | "closed" | "log"> {
   const { infrastructure, log, build } = parts;
-  const { stop, sweep, timers, erasures } = stopOf(assembled, workflows, parts);
+  const { stop, sweep, timers, erasures, refuser } = stopOf(assembled, workflows, parts);
   const warnings = startupWarningsOf(assembled, workflows);
   if (build !== undefined) logBuild(log, build);
   if (parts.quiet !== true)
@@ -238,7 +238,7 @@ export function instanceAppOf(
     ...infrastructure,
   };
   const app = composeApp(assembled, workflows, surface, parts.processEnv);
-  erasures.resume = erasureResumeOf(surface, () => app);
+  erasures.resume = erasureResumeOf(surface, () => app, refuser);
   return { app, infrastructure, closed: stop.closed, log };
 }
 

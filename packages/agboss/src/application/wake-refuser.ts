@@ -22,7 +22,11 @@ export interface WakeRefuser {
   /** The row's version now, to read before the look at it; `undefined`: gone, unreadable, or a store that keeps no refusals. */
   seen(row: WakeRow): Promise<string | undefined>;
   /** This build may not do the work of `row`, as it was at `version`. */
-  leftByBuild(row: RefusedRow, version: string | undefined, reason: WakeRefusalReason): Promise<void>;
+  leftByBuild(
+    row: RefusedRow,
+    version: string | undefined,
+    reason: WakeRefusalReason,
+  ): Promise<void>;
   /** The work of `row` was tried and failed, or waits for what nobody here can give. */
   failed(row: RefusedRow, reason: WakeRefusalReason): Promise<void>;
   /** Runs `work` on a root and keeps its refusal; the error goes on to the caller. */
