@@ -145,6 +145,9 @@ export const isDueAt = (record: ScheduleRecord, now: Date): boolean =>
     record.bufferedSlotAt !== undefined ||
     record.reserved !== undefined);
 
+const isBuiltBy = (record: ScheduleRecord, build: ScheduleBuild | undefined): boolean =>
+  record.build?.buildId === build?.buildId && record.build?.buildSequence === build?.buildSequence;
+
 /** Whether the claimer may take it: due, declared by its own build, and nobody else's claim is running. */
 export const isClaimable = (
   { record, claimedUntil }: ScheduleRow,
@@ -152,8 +155,7 @@ export const isClaimable = (
 ): boolean =>
   isDueAt(record, now) &&
   !except.includes(record.schedule) &&
-  record.build?.buildId === build?.buildId &&
-  record.build?.buildSequence === build?.buildSequence &&
+  isBuiltBy(record, build) &&
   (claimedUntil === undefined || claimedUntil.getTime() <= now.getTime());
 
 /** The longest due first; the name decides between two of one instant. */

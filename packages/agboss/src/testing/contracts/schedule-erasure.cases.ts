@@ -57,6 +57,33 @@ const ERASURE_CASES: readonly ContractCase<ScheduleRepository>[] = [
     },
   },
   {
+    name: "a tenant's erasure counts the fires of its ledger and removes them, and no other tenant's",
+    run: async ({ first, second }) => {
+      await first.declare(APPLICATION, [
+        definitionOf(),
+        definitionOf({ schedule: "other-schedule", tenantId: "t-2" }),
+      ]);
+      for (const { claim, record } of await first.claimDue(APPLICATION, claimAt(at(0)))) {
+        const fire = { slotAt: at(0), executionId: `e-${record.tenantId}` };
+        await first.reserveFire(claim, fire);
+        const committed = await first.commitEvaluation(claim, {
+          nextFireAt: at(1),
+          activeExecutionId: fire.executionId,
+          bufferedSlotAt: undefined,
+          fired: { ...fire, firedAt: at(0) },
+        });
+        expect(committed).toBe("committed");
+      }
+
+      const done = await second.eraseData(tenant("t-1"));
+
+      expect(done.erased).toMatchObject({ agboss_schedule_fires: 1 });
+      const again = await second.eraseData(tenant("t-1"));
+      expect(again.erased).toMatchObject({ agboss_schedule_fires: 0 });
+      expect(await first.deleteFiresBefore(APPLICATION, at(1))).toBe(1);
+    },
+  },
+  {
     name: "an erased tenant has no schedule again: none resumed, revived, made or moved to it",
     run: async ({ first, second }) => {
       await declared(first);
