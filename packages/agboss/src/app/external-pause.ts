@@ -3,6 +3,7 @@ import { ExecutionStatus, type ExecutionOutput } from "./types.js";
 import { StatusTrigger, ThreadStatus } from "../turns/index.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record.repository.js";
 import type { HeldExecutionLease } from "./execution-leases.js";
+import { orReleased } from "./lease-guard.js";
 import { treeOf } from "./tree-ends.js";
 import type { TreeMoveParts, TreeState } from "./tree-move-types.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
@@ -86,9 +87,11 @@ export async function heldWhileFrozen(
   state: TreeState,
   lease: HeldExecutionLease,
 ): Promise<boolean> {
-  const marks = await parts.leases.pauseOf(treeOf(state));
+  const marks = await orReleased(lease, () => parts.leases.pauseOf(treeOf(state)));
   if (marks.pause === undefined && marks.hold === undefined) return false;
-  const record = await parts.deps.turns.findByTenantIdAndRunId(state.tenantId, state.runId);
+  const record = await orReleased(lease, () =>
+    parts.deps.turns.findByTenantIdAndRunId(state.tenantId, state.runId),
+  );
   if (isEndedWithoutFinish(record, state)) return false;
   try {
     // the framework's hold (#1458): the thread's status stays `Held`, not the `Paused` a business rest makes

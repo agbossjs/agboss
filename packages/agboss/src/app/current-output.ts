@@ -1,3 +1,4 @@
+import { orReleased } from "./lease-guard.js";
 import { compensationRecordsOf } from "../flow/compensation.js";
 import { CostReport } from "../finops/usage.js";
 import { nodeRecordIn } from "../flow/runtime/workflow-keys.js";
@@ -159,16 +160,20 @@ export async function refusedIfFailed(
   state: TreeState,
   take: ResumeTake,
 ): Promise<void> {
+  await orReleased(take.lease, () => refusedAtEnd(parts, state, take));
+}
+
+async function refusedAtEnd(
+  parts: TreeEndParts,
+  state: TreeState,
+  take: ResumeTake,
+): Promise<void> {
   const { deps } = parts;
   // the root's record by its id on its thread (`rootRecordOf`, whose module loads with an end)
   const record = await deps.turns.findByTenantIdAndRunId(state.tenantId, state.runId);
   if (record === undefined || deps.pause === undefined) return;
   if (!isEndedWithoutFinish(record, state)) return;
-  try {
-    await forgetTree(parts, state, endOfRecord(record));
-    const pause = { tenantId: state.tenantId, pauseId: take.pauseId };
-    throw await pauseClosed(deps.pause.pauses, pause, parts.clock.now());
-  } finally {
-    await take.lease.release();
-  }
+  await forgetTree(parts, state, endOfRecord(record));
+  const pause = { tenantId: state.tenantId, pauseId: take.pauseId };
+  throw await pauseClosed(deps.pause.pauses, pause, parts.clock.now());
 }
