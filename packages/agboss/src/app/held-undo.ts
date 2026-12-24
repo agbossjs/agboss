@@ -1,5 +1,6 @@
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import type { FrameLease } from "../flow/context/frame.js";
+import { lazyLoad } from "../infrastructure/clock.js";
 import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
 import { heldNow, heldOutputOf } from "./framework-hold.js";
 import { holdReasonOf } from "./hold-reason.js";
@@ -29,6 +30,9 @@ export async function undoHeld(
 ): Promise<never> {
   const reason = holdReasonOf(error);
   if (reason === undefined) throw error;
+  // a cancel an operator's pause put off is ended here, by the instance that alone knows of the step it cut off
+  const { keptEntries } = await lazyLoad(import("./compensation/kept-entries.js"));
+  await keptEntries(parts.deps, state, lease);
   await parts.trees.saveIfAbsentInTree(treeOf(state), UNDO_HELD_KEY, { reason });
   await heldNow(parts, state, lease, reason);
   throw new ExecutionError.HoldUndoBlocked({
