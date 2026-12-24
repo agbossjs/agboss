@@ -104,7 +104,7 @@ export class S3FileSweeps {
       const body = await this.#client.get(key);
       if (body === undefined) continue;
       const { completion, fileId } = expiryOfBody(body);
-      if (await this.#removedFile(completion, fileId)) removed += 1;
+      if (await this.removedFile(completion, fileId)) removed += 1;
       await this.#client.delete(key);
       await this.#endedIfEmpty(completion);
     }
@@ -204,10 +204,10 @@ export class S3FileSweeps {
   }
 
   /** One file of an owner removed; whether it was there. */
-  async #removedFile(owner: FileOwner, fileId: string): Promise<boolean> {
+  async removedFile(owner: FileOwner, fileId: string): Promise<boolean> {
     const object = `${this.#prefix}${fileKeyOf(segmentOf(owner.tenantId), segmentOf(fileId))}`;
     const stored = await this.storedAt(object);
-    if (stored === undefined) return false;
+    if (stored?.ownerId !== owner.ownerId) return false;
     await this.#client.delete(object);
     await this.#client.delete(
       `${this.#prefix}${indexKeyOf(metadataOf({ ...stored, createdAt: new Date(stored.createdAt) }))}`,

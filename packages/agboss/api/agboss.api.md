@@ -3951,7 +3951,7 @@ export interface ExecutionIds {
 }
 
 // @public
-export type ExecutionIdStore = Pick<ExecutionLeaseRepository, "claimExecutionId" | "requestCancel" | "isCancelRequested" | "requestStop" | "stopOf" | "requestPause" | "unpause" | "pauseOf" | "raiseFrameworkHold" | "latchHoldLift" | "clearFrameworkHold" | "listFrameworkHolds" | "recordSteer" | "pendingSteerOf" | "claimSteer" | "clearSteer" | "markedOf" | "openErasure" | "actorRewriteOf" | "erasureJobOf" | "unfinishedErasures" | "claimErasure" | "saveErasureState" | "finishErasure" | "cancelErasure" | "treesOfScope" | "markErased"> & ClusterLeaseMirror;
+export type ExecutionIdStore = Pick<ExecutionLeaseRepository, "claimExecutionId" | "requestCancel" | "isCancelRequested" | "requestStop" | "stopOf" | "requestPause" | "unpause" | "pauseOf" | "raiseFrameworkHold" | "latchHoldLift" | "clearFrameworkHold" | "listFrameworkHolds" | "recordSteer" | "pendingSteerOf" | "claimSteer" | "clearSteer" | "markedOf" | "openErasure" | "actorRewriteOf" | "erasureJobOf" | "unfinishedErasures" | "claimErasure" | "saveErasureState" | "finishErasure" | "cancelErasure" | "treesOfScope" | "markErased" | "treeGoneOf"> & ClusterLeaseMirror;
 
 // @public
 export type ExecutionInputOf<TInstance> = WorkflowStartEntry<TInstance> extends {
@@ -3997,11 +3997,12 @@ export abstract class ExecutionLeaseRepository {
     abstract claimSteer(tree: ExecutionTree, steerId: string, claimKey: string): Promise<SteerClaim | undefined>;
     abstract clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
     abstract clearSteer(tree: ExecutionTree, steerId: string): Promise<PendingSteer | undefined>;
-    deleteCollectableFencesBefore?(cutoff: Date, limit: number, holdsData: HoldsData): Promise<readonly ExecutionTree[]>;
-    deleteEndedTreeMetadataBefore(cutoff: Date, limit: number, isEnded: EndedTree): Promise<readonly ExecutionTree[]>;
+    deleteCollectableFencesBefore?(cutoff: Date, limit: number, holdsData: HoldsDataOfEach, isOver?: IsSweepOver): Promise<readonly ExecutionTree[]>;
+    deleteEndedTreeMetadataBefore(cutoff: Date, limit: number, isEnded: EndedTree, isOver?: IsSweepOver): Promise<readonly ExecutionTree[]>;
     abstract erasureJobOf(jobId: string): Promise<ErasureJob | undefined>;
     abstract finishErasure(job: ErasureJob, report: string): Promise<boolean>;
     abstract isCancelRequested(tree: ExecutionTree): Promise<boolean>;
+    readonly keepsFenceRows: string | undefined;
     abstract latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined>;
     abstract listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage>;
     markedOf(tree: ExecutionTree): Promise<TreeMarks>;
@@ -4025,6 +4026,10 @@ export abstract class ExecutionLeaseRepository {
     }, duration: Milliseconds): Promise<boolean>;
     abstract stopOf(tree: ExecutionTree): Promise<StopMark | undefined>;
     static readonly store: StoreDescriptor;
+    abstract treeGoneOf(execution: {
+        readonly tenantId: string;
+        readonly executionId: string;
+    }): Promise<TreeGone | undefined>;
     abstract treesOfScope(scope: ErasureScope, page: {
         readonly after?: string | undefined;
         readonly limit: number;
@@ -5061,6 +5066,7 @@ export enum FileRefusal {
 export abstract class FileRepository {
     abstract deleteByOwner(owner: FileOwner): Promise<void>;
     abstract deleteExpired(sweep: FileSweep): Promise<number>;
+    abstract deleteFile(file: FileKey & FileOwner): Promise<void>;
     abstract deleteOrphans(sweep: FileOrphanSweep): Promise<number>;
     abstract findBytes(key: FileKey): Promise<Uint8Array | undefined>;
     abstract findMetadata(key: FileKey): Promise<FileMetadata | undefined>;
@@ -5922,7 +5928,7 @@ export interface HoldReasonPolicy {
 }
 
 // @public
-export type HoldsData = (tree: ProbedTree) => Promise<boolean>;
+export type HoldsDataOfEach = (trees: readonly ProbedTree[]) => Promise<readonly boolean[]>;
 
 // @public
 export interface HoldShift {
@@ -6525,6 +6531,9 @@ type IsSeveral<TOutput> = TOutput extends readonly unknown[] ? number extends TO
 
 // @public
 export const isStoreOutcomeUnknown: (error: unknown) => error is StoreOutcomeUnknown;
+
+// @public
+export type IsSweepOver = () => boolean;
 
 // @public (undocumented)
 type IsUnion<TValue, TAll = TValue> = TValue extends unknown ? [TAll] extends [TValue] ? false : true : never;
@@ -12367,7 +12376,18 @@ export interface Transitions<THead extends PathHead> {
 // @public
 export interface TreeDataProbe {
     holdsDataOf(tree: ProbedTree): Promise<boolean>;
+    holdsDataOfEach?(trees: readonly ProbedTree[]): Promise<readonly boolean[]>;
 }
+
+// @public
+export const TreeGone: {
+    readonly Erased: "erased";
+    readonly Collecting: "collecting";
+    readonly Collected: "collected";
+};
+
+// @public (undocumented)
+export type TreeGone = (typeof TreeGone)[keyof typeof TreeGone];
 
 // @public
 export interface TreeKeys {
@@ -14178,6 +14198,7 @@ export interface ZlibCodecOptions {
 // src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "ownerId".
 // src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "threadId".
 // src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "TreeGone".
 // src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "Paused".
 // src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "Finished".
 // src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "Failed".

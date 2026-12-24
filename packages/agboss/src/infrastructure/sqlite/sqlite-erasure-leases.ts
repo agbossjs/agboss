@@ -17,7 +17,8 @@ import type { EndedTree } from "../execution-audit-log.repository.js";
 import { lazyLoad } from "../clock.js";
 import type { EndedTreeCursor } from "./sqlite-ended-tree-gc.js";
 import type { FenceGcCursor } from "./sqlite-fence-gc.js";
-import type { HoldsData } from "../tree-data-probe.js";
+import type { IsSweepOver } from "../expiry.js";
+import type { HoldsDataOfEach } from "../tree-data-probe.js";
 import { sqliteImplementation } from "./sqlite-connection.js";
 import { SqliteHoldLeases } from "./sqlite-hold-leases.js";
 import { actorRewriteById } from "./sqlite-erasure-actors.js";
@@ -30,7 +31,8 @@ import {
   savedJobState,
   unfinishedJobs,
 } from "./sqlite-erasure.js";
-import { markedErased, scopedTrees } from "./sqlite-erasure-trees.js";
+import type { TreeGone } from "../tree-gone.js";
+import { markedErased, scopedTrees, treeGoneIn } from "./sqlite-erasure-trees.js";
 
 /**
  * The erasure state of the SQLite lease store (#1471, ADR-0037): jobs, blocks, the trees of a scope
@@ -44,10 +46,17 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
     cutoff: Date,
     limit: number,
     isEnded: EndedTree,
+    isOver?: IsSweepOver,
   ): Promise<readonly ExecutionTree[]> {
     // the loaded function serves each of its groups of statements itself (`connection.serve`)
     return lazyLoad(import("./sqlite-ended-tree-gc.js")).then(({ deleteEndedTrees }) =>
-      deleteEndedTrees(this.connection, { cutoff, limit, isEnded, cursor: this.#endedCursor }),
+      deleteEndedTrees(this.connection, {
+        cutoff,
+        limit,
+        isEnded,
+        isOver,
+        cursor: this.#endedCursor,
+      }),
     );
   }
 
@@ -55,13 +64,15 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
   override deleteCollectableFencesBefore(
     cutoff: Date,
     limit: number,
-    holdsData: HoldsData,
+    holdsData: HoldsDataOfEach,
+    isOver?: IsSweepOver,
   ): Promise<readonly ExecutionTree[]> {
     return lazyLoad(import("./sqlite-fence-gc.js")).then(({ deleteCollectableFences }) =>
       deleteCollectableFences(this.connection, {
         cutoff,
         limit,
         holdsData,
+        isOver,
         cursor: this.#fenceCursor,
       }),
     );
@@ -135,6 +146,13 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
     return Promise.resolve(
       this.connection.transaction(() => markedErased(this.connection.database, tree, now)),
     );
+  }
+
+  treeGoneOf(execution: {
+    readonly tenantId: string;
+    readonly executionId: string;
+  }): Promise<TreeGone | undefined> {
+    return this.connection.serve(() => treeGoneIn(this.connection.database, execution));
   }
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */

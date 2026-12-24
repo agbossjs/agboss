@@ -1,7 +1,6 @@
 import { expect } from "vitest";
 import { ErasureKind } from "../../infrastructure/execution-erasure.js";
 import type { ExecutionLeaseRepository } from "../../infrastructure/execution-lease.repository.js";
-import type { HoldsData } from "../../infrastructure/tree-data-probe.js";
 import type { ContractCase } from "./define.js";
 import {
   TENANT,
@@ -11,6 +10,7 @@ import {
   nothingHeld,
   ownersTrees,
   rootsOf,
+  type HoldsData,
   type Instances,
 } from "./execution-lease-fence-gc.cases.js";
 

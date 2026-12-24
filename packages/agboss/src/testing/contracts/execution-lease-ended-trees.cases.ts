@@ -9,6 +9,7 @@ import { pingOf, registerContract, type ContractCase } from "./define.js";
 import type { ContractTarget } from "./instance-context.js";
 import { LEASE_CHILD_FENCE_CASES } from "./execution-lease-child-fence.cases.js";
 import { LEASE_CHILD_LEASE_CASES } from "./execution-lease-child-leases.cases.js";
+import { LEASE_ENDED_TREE_BOUND_CASES } from "./execution-lease-ended-trees-bounds.cases.js";
 import { LEASE_FENCE_GC_CASES } from "./execution-lease-fence-gc-races.cases.js";
 import type { ContractInstances } from "./instance-context.js";
 
@@ -135,6 +136,7 @@ export function endedTreeMetadataContract(target: ContractTarget<ExecutionLeaseR
     target,
     [
       { cases: LEASE_ENDED_TREE_CASES },
+      { title: "what bounds the sweeps (#1689)", cases: LEASE_ENDED_TREE_BOUND_CASES },
       { title: "the leases of child executions (#1689)", cases: LEASE_CHILD_LEASE_CASES },
       { title: "the GC of their fence rows (#1689)", cases: LEASE_FENCE_GC_CASES },
       { title: "child executions in that GC (#1689)", cases: LEASE_CHILD_FENCE_CASES },

@@ -120,6 +120,12 @@ export class InMemoryFileRepository extends FileRepository {
     return Promise.resolve();
   }
 
+  deleteFile(file: FileKey & FileOwner): Promise<void> {
+    const files = this.database.a2aFiles;
+    if (files.get(rowOf(file))?.ownerId === file.ownerId) files.delete(rowOf(file));
+    return Promise.resolve();
+  }
+
   /** Whether the store holds a file of an ended tree (#1689): one whose owner is an execution of the tree. */
   readonly holdsDataOf = inMemoryProbing(
     () => this.database,

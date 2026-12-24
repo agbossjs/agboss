@@ -6,7 +6,8 @@ import type {
 import type { ExecutionTree } from "../../infrastructure/execution-tree.repository.js";
 import { ErasureKind } from "../../infrastructure/execution-erasure.js";
 import { HoldReason } from "../../infrastructure/execution-hold.js";
-import type { HoldsData, ProbedTree } from "../../infrastructure/tree-data-probe.js";
+import type { HoldsDataOfEach, ProbedTree } from "../../infrastructure/tree-data-probe.js";
+import type { IsSweepOver } from "../../infrastructure/expiry.js";
 import { days, seconds } from "../../units/index.js";
 import type { ContractCase } from "./define.js";
 import type { ContractInstances } from "./instance-context.js";
@@ -21,14 +22,36 @@ import type { ContractInstances } from "./instance-context.js";
 
 export type Instances = ContractInstances<ExecutionLeaseRepository>;
 
-/** The store's GC of fence rows; a store without one collects nothing. */
-export const collect = (
+/** What a case answers about one tree. */
+export type HoldsData = (tree: ProbedTree) => Promise<boolean>;
+
+/** The answers about a page of trees, each asked in its turn. */
+export const eachOf =
+  (holdsData: HoldsData): HoldsDataOfEach =>
+  async (trees) => {
+    const answers: boolean[] = [];
+    for (const tree of trees) answers.push(await holdsData(tree));
+    return answers;
+  };
+
+/**
+ * The store's GC of fence rows, each tree of a page asked about in its turn. A store that declares it keeps them collects
+ * nothing; one that has neither the GC nor a declaration fails the case by name.
+ */
+export const collect = async (
   store: ExecutionLeaseRepository,
   cutoff: Date,
   limit: number,
   holdsData: HoldsData,
-): Promise<readonly ExecutionTree[]> =>
-  store.deleteCollectableFencesBefore?.(cutoff, limit, holdsData) ?? Promise.resolve([]);
+  isOver?: IsSweepOver,
+): Promise<readonly ExecutionTree[]> => {
+  if (store.deleteCollectableFencesBefore !== undefined)
+    return store.deleteCollectableFencesBefore(cutoff, limit, eachOf(holdsData), isOver);
+  if (store.keepsFenceRows !== undefined) return [];
+  throw new Error(
+    `${store.constructor.name} has no deleteCollectableFencesBefore and does not say why (keepsFenceRows)`,
+  );
+};
 
 export const LEASE = seconds(30);
 export const TENANT = "default";

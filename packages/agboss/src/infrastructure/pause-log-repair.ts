@@ -1,3 +1,4 @@
+import { ExecutionError } from "../core/error-families/run-errors.js";
 import type { PauseAnswerLog } from "./pause-answer-log.js";
 import { logPauseNotTaken } from "./pause-answer-log.js";
 import { logPauseAnswer, PauseResolution, PauseStatus, type PauseRecord } from "./pause-record.js";
@@ -33,11 +34,28 @@ function repaired(log: PauseAnswerLog, pause: PauseRecord): Promise<void> {
   return logPauseAnswer(log, pause, resolution);
 }
 
+/** Whether the write was refused because its tree is erased or being collected; any other failure is thrown. */
+const isRefused = async (written: Promise<void>): Promise<boolean> => {
+  try {
+    await written;
+    return false;
+  } catch (error) {
+    if (error instanceof ExecutionError.Erased) return true;
+    throw error;
+  }
+};
+
+const earliest = (cutoff: Date, { resolvedAt }: PauseRecord): Date =>
+  resolvedAt !== undefined && resolvedAt < cutoff ? resolvedAt : cutoff;
+
 /**
  * Writes the log entry of every closed pause the retention removes, then removes them: the store's
  * listing is read whole, page by page by its cursor — a backlog of any size, closed in one
  * millisecond or not — before the one removal, so no close goes before its entry is written. A
  * listing that fails removes nothing; the next sweep reads it again.
+ *
+ * An entry the log refuses because its tree is being collected or erased (#1689) keeps its pause: the pauses closed from that
+ * moment on stay for the next sweep. A collection is called off while a pause is there; an erasure removes the pause itself.
  */
 export async function removeClosedPauses(
   pauses: Pick<
@@ -48,10 +66,13 @@ export async function removeClosedPauses(
   cutoff: Date,
 ): Promise<void> {
   let after: string | undefined;
+  let removedBefore = cutoff;
   do {
     const page = await pauses.findClosedByResolvedAtBefore(cutoff, REPAIR_PAGE, after);
-    for (const pause of page.pauses) await repaired(log, pause);
+    for (const pause of page.pauses) {
+      if (await isRefused(repaired(log, pause))) removedBefore = earliest(removedBefore, pause);
+    }
     after = page.next;
   } while (after !== undefined);
-  await pauses.deleteByResolvedAtBefore(cutoff);
+  await pauses.deleteByResolvedAtBefore(removedBefore);
 }

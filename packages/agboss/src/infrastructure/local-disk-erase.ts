@@ -26,12 +26,19 @@ export const localDiskErasing =
     return { erased: { files: mine.length }, tombstoned: {}, cleared: {}, notSelected: [] };
   };
 
-/** Whether the folder holds a file of an ended tree (#1689): one whose owner is an execution of the tree. */
+/** An execution of a tenant as one text: what a file's owner and a tree's executions are compared by. */
+const ownerKeyOf = (tenantId: string, ownerId: string): string => `${tenantId}\u0000${ownerId}`;
+
+/**
+ * For each ended tree (#1689), whether the folder holds a file of it: one whose owner is an execution of the tree. The
+ * files of the trees' tenants are read once for the whole page, after the call.
+ */
 export const localDiskProbing =
-  (all: () => Promise<readonly FileMetadata[]>) =>
-  async (tree: ProbedTree): Promise<boolean> => {
-    const owners = new Set([tree.rootExecutionId, ...tree.executionIds]);
-    return (await all()).some(
-      (file) => file.tenantId === tree.tenantId && owners.has(file.ownerId),
+  (of: (tenants: ReadonlySet<string>) => Promise<readonly FileMetadata[]>) =>
+  async (trees: readonly ProbedTree[]): Promise<readonly boolean[]> => {
+    const files = await of(new Set(trees.map(({ tenantId }) => tenantId)));
+    const owners = new Set(files.map((file) => ownerKeyOf(file.tenantId, file.ownerId)));
+    return trees.map(({ tenantId, rootExecutionId, executionIds }) =>
+      [rootExecutionId, ...executionIds].some((id) => owners.has(ownerKeyOf(tenantId, id))),
     );
   };

@@ -1,5 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
+import { readStoredRow } from "../../core/stored-json.js";
+import { TreeGone } from "../tree-gone.js";
 import {
   ErasureKind,
   type ErasureScope,
@@ -228,6 +230,29 @@ export const isFenceCollected = (database: DatabaseSync, tree: LeaseKey): boolea
       "SELECT 1 AS found FROM agboss_tree_fences WHERE tenant_id = ? AND root_execution_id = ?",
     )
     .get(tree.tenantId, tree.rootExecutionId) === undefined;
+
+const GoneRow = z.object({ is_erased: z.number(), is_fenced: z.number(), is_marked: z.number() });
+
+/** Whether the execution's tree takes no payload write any more: the marks `refusedIfGone` reads, by any id of the tree. */
+export function treeGoneIn(
+  database: DatabaseSync,
+  { tenantId, executionId }: { readonly tenantId: string; readonly executionId: string },
+): TreeGone | undefined {
+  const row = database
+    .prepare(
+      `SELECT f.erased_at IS NOT NULL AS is_erased, f.root_execution_id IS NOT NULL AS is_fenced,
+         r.fence_collected IS NOT NULL AS is_marked
+       FROM (SELECT ?1 AS tenant_id, COALESCE((SELECT root_execution_id FROM execution_ids
+         WHERE execution_id = ?2 AND tenant_id = ?1), ?2) AS root) t
+       LEFT JOIN execution_ids r ON r.execution_id = t.root AND r.tenant_id = t.tenant_id
+       LEFT JOIN agboss_tree_fences f ON f.tenant_id = t.tenant_id AND f.root_execution_id = t.root`,
+    )
+    .get(tenantId, executionId);
+  const found = readStoredRow({ what: "tree marks", row, schema: GoneRow });
+  if (found.is_erased === 1) return TreeGone.Erased;
+  if (found.is_marked === 0) return undefined;
+  return found.is_fenced === 1 ? TreeGone.Collecting : TreeGone.Collected;
+}
 
 /** `e` an `execution_ids` row (a root's or a child's): its tree's fence row was not collected (what a listing of unkeyed trees keeps). */
 export const NOT_COLLECTED = `NOT EXISTS (SELECT 1 FROM execution_ids c WHERE c.execution_id = e.root_execution_id

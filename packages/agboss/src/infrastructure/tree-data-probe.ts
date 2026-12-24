@@ -1,4 +1,7 @@
 import { targetOf } from "../app/store-call-bound.js";
+import type { IsSweepOver } from "./expiry.js";
+
+export type { IsSweepOver };
 
 /**
  * Whether a store still holds data of an ended tree (#1689, decision C): the question the GC of the trees' fence rows asks
@@ -31,6 +34,12 @@ export interface ProbedTree {
 export interface TreeDataProbe {
   /** Whether the store still keeps data of the tree (or of the thread asked): `true` keeps the tree's fence row. */
   holdsDataOf(tree: ProbedTree): Promise<boolean>;
+  /**
+   * The same for a page of trees at once, one answer per tree in their order: for a store that would read all it keeps for
+   * each single tree (a folder of files). It reads once, after the call — the trees are marked by then, so an answer read
+   * earlier would miss a write that landed in between.
+   */
+  holdsDataOfEach?(trees: readonly ProbedTree[]): Promise<readonly boolean[]>;
 }
 
 /** Whether `store` answers the probe. */
@@ -50,7 +59,7 @@ export const fenceGcBlockersOf = (stores: Readonly<Record<string, object>>): rea
  * holds — the caller has refused the GC before it asks (`fenceGcBlockersOf`), so this is the fail-closed answer, never a skip.
  */
 export async function anyHoldsDataOf(
-  stores: Readonly<Record<string, object>>,
+  stores: Readonly<Record<string, object>> | readonly object[],
   tree: ProbedTree,
 ): Promise<boolean> {
   for (const store of Object.values(stores)) {
@@ -61,5 +70,40 @@ export async function anyHoldsDataOf(
   return false;
 }
 
-/** What the GC of fence rows asks before it removes one (#1689): whether any store holds data of the tree. */
-export type HoldsData = (tree: ProbedTree) => Promise<boolean>;
+/**
+ * What the GC of fence rows asks before it removes a page of them (#1689): whether any store holds data of each tree, in
+ * their order. Fewer answers than trees: the look's budget ran out, and the trees behind them were not asked about.
+ */
+export type HoldsDataOfEach = (trees: readonly ProbedTree[]) => Promise<readonly boolean[]>;
+
+/** Whether `store` answers a whole page at once. */
+const isPagedProbe = (store: object): store is Required<TreeDataProbe> =>
+  isTreeDataProbe(store) && typeof Reflect.get(store, "holdsDataOfEach") === "function";
+
+/**
+ * `anyHoldsDataOf` for a page of marked trees. The stores that answer one tree at a time are asked tree by tree, `isOver`
+ * read between them (one tree at least is decided); then each store that answers a page is asked once, about the trees no
+ * other store holds.
+ */
+export async function heldTreesOf(
+  stores: Readonly<Record<string, object>>,
+  trees: readonly ProbedTree[],
+  isOver: IsSweepOver = () => false,
+): Promise<readonly boolean[]> {
+  const targets = Object.values(stores).map((store) => targetOf(store));
+  const paged = targets.filter((store) => isPagedProbe(store));
+  const single = targets.filter((store) => !isPagedProbe(store));
+  const answers: boolean[] = [];
+  for (const tree of trees) {
+    if (answers.length > 0 && isOver()) break;
+    answers.push(await anyHoldsDataOf(single, tree));
+  }
+  for (const store of paged) {
+    const open = answers.flatMap((isHeld, at) => (isHeld ? [] : [at]));
+    if (open.length === 0) break;
+    const found = await store.holdsDataOfEach(trees.filter((_, at) => open.includes(at)));
+    // an answer that is missing holds: a row goes only on a plain "no"
+    for (const [nth, at] of open.entries()) answers[at] = found[nth] !== false;
+  }
+  return answers;
+}

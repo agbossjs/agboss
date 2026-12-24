@@ -1,6 +1,8 @@
 import type { EndedTree } from "./execution-audit-log.repository.js";
+import type { IsSweepOver } from "./expiry.js";
 import type { ExecutionTree } from "./execution-tree.repository.js";
 import { treeKeyOf, type ExecutionLeaseRow, type InMemoryDatabase } from "./in-memory-database.js";
+import { compareText } from "./in-memory-erase.js";
 import { inMemoryTreeOfLease, markedInMemoryLeaseEnded } from "./in-memory-erasure-reach.js";
 
 /**
@@ -37,9 +39,35 @@ function removed(database: InMemoryDatabase, key: string, row: ExecutionLeaseRow
   return true;
 }
 
+/** The most candidates one ask decides, as `sqlite-ended-tree-gc.ts`. */
+const CANDIDATES_PER_ASK = 1000;
+
+/** Where the last look stopped: the next goes on after it, so trees the look kept never starve the ones behind them. */
+export interface InMemoryEndedTreeCursor {
+  position?: { readonly expiresAt: number; readonly key: string } | undefined;
+}
+
+const isAfter = (
+  [key, { lease }]: readonly [string, ExecutionLeaseRow],
+  { position }: InMemoryEndedTreeCursor,
+): boolean => {
+  const at = lease.expiresAt.getTime();
+  return (
+    position === undefined ||
+    at > position.expiresAt ||
+    (at === position.expiresAt && key > position.key)
+  );
+};
+
 export async function deleteInMemoryEndedTrees(
   database: InMemoryDatabase,
-  look: { readonly cutoff: Date; readonly limit: number; readonly isEnded: EndedTree },
+  look: {
+    readonly cutoff: Date;
+    readonly limit: number;
+    readonly isEnded: EndedTree;
+    readonly isOver?: IsSweepOver | undefined;
+    readonly cursor: InMemoryEndedTreeCursor;
+  },
 ): Promise<readonly ExecutionTree[]> {
   const gone: ExecutionTree[] = [];
   const due = [...database.executionLeases]
@@ -49,14 +77,25 @@ export async function deleteInMemoryEndedTrees(
         row.isRetired !== true &&
         row.lease.expiresAt.getTime() < look.cutoff.getTime(),
     )
-    .sort(([, a], [, b]) => a.lease.expiresAt.getTime() - b.lease.expiresAt.getTime());
+    .filter((entry) => isAfter(entry, look.cursor))
+    .sort(
+      ([keyA, a], [keyB, b]) =>
+        a.lease.expiresAt.getTime() - b.lease.expiresAt.getTime() || compareText(keyA, keyB),
+    );
+  let decided = 0;
   for (const [key, row] of due) {
-    if (gone.length >= look.limit) break;
+    // at least one candidate is decided per look; the next look goes on after the last one
+    if (gone.length >= look.limit || decided >= CANDIDATES_PER_ASK) return gone;
+    if (decided > 0 && look.isOver?.() === true) return gone;
+    decided += 1;
+    look.cursor.position = { expiresAt: row.lease.expiresAt.getTime(), key };
     // read at its turn: the earlier ones took time
     const tree = plainTreeOf(database, row);
     if (tree === undefined || !(await look.isEnded(tree))) continue;
     if (removed(database, key, row))
       gone.push({ tenantId: row.lease.tenantId, rootExecutionId: row.lease.rootExecutionId });
   }
+  // every candidate was read: the next look starts over
+  look.cursor.position = undefined;
   return gone;
 }

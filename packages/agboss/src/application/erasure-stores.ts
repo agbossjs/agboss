@@ -35,8 +35,10 @@ export const rawSaverOf = (saver: BaseCheckpointSaver): BaseCheckpointSaver => {
 export const erasureStoresOf = (
   surface: ErasureStoreSources,
 ): Readonly<Record<string, object>> => ({
-  records: surface.records,
+  // before the records: the retention writes a closed pause's answer to the records, then removes the pause — read in this
+  // order, one of the two is always seen holding it (#1689 re-review)
   pausedExecutions: surface.pausedExecutions,
+  records: surface.records,
   executionTrees: surface.executionTrees,
   checkpointer: rawSaverOf(surface.checkpointer),
   meshRequests: surface.meshRequests,

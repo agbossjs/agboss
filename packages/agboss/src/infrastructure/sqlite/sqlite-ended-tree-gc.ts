@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { EndedTree } from "../execution-audit-log.repository.js";
+import type { IsSweepOver } from "../expiry.js";
 import type { ExecutionTree } from "../execution-tree.repository.js";
 import type { SqliteConnection } from "./sqlite-connection.js";
 import { markedLeaseEnded } from "./sqlite-erasure-trees.js";
@@ -22,6 +23,9 @@ import { markedLeaseEnded } from "./sqlite-erasure-trees.js";
 
 /** A page of candidates: read in one group, decided by `isEnded` (which awaits), removed in another. */
 const CANDIDATES_PER_READ = 100;
+
+/** The most candidates one ask decides: of trees kept for good, a look reads this many and the next goes on behind them. */
+const CANDIDATES_PER_ASK = 1000;
 
 const Candidate = z.object({
   tenant_id: z.string(),
@@ -115,29 +119,40 @@ export interface EndedTreeCursor {
   position?: Position | undefined;
 }
 
-/** The leases this look removed (by their key: a root's or a child's execution id), at most `limit`. */
+/**
+ * The leases this look removed (by their key: a root's or a child's execution id), at most `limit`. The walk ends early once
+ * `isOver`, or after `CANDIDATES_PER_ASK` of them (#1689 review): a tree that is kept for good stays a candidate, so without
+ * a bound a look reads all of them. At least one candidate is decided per look, and the next goes on after the last one.
+ */
 export async function deleteEndedTrees(
   connection: SqliteConnection,
   look: {
     readonly cutoff: Date;
     readonly limit: number;
     readonly isEnded: EndedTree;
+    readonly isOver?: IsSweepOver | undefined;
     readonly cursor: EndedTreeCursor;
   },
 ): Promise<readonly ExecutionTree[]> {
   const cutoff = look.cutoff.getTime();
   const gone: ExecutionTree[] = [];
   let after = look.cursor.position;
+  let decided = 0;
+  const isOver = (): boolean =>
+    decided >= CANDIDATES_PER_ASK || (decided > 0 && look.isOver?.() === true);
   while (gone.length < look.limit) {
     const from = after;
     const page = await connection.serve(() => candidatesOf(connection, cutoff, from));
     for (const { lease, tree, position } of page) {
+      if (isOver()) return gone;
+      decided += 1;
       // the next look goes on after the last candidate this one decided, never past one it did not reach
       after = position;
       look.cursor.position = after;
-      if (await look.isEnded(tree)) {
-        if (await connection.serve(() => removed(connection, lease, cutoff))) gone.push(lease);
-      }
+      const isGone =
+        (await look.isEnded(tree)) &&
+        (await connection.serve(() => removed(connection, lease, cutoff)));
+      if (isGone) gone.push(lease);
       if (gone.length >= look.limit) return gone;
     }
     // a short page: every candidate was read, the next look starts over

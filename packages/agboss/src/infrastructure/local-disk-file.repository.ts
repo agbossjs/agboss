@@ -22,6 +22,7 @@ import {
   type NewFile,
 } from "./file.repository.js";
 import type { StoreDescriptor } from "./execution-lease.repository.js";
+import type { ProbedTree } from "./tree-data-probe.js";
 import { isMissing, isTaken, parsedOf, type StoredMetadata } from "./local-disk-metadata.js";
 import {
   COMPLETED_OWNERS,
@@ -160,14 +161,23 @@ export class LocalDiskFileRepository extends FileRepository {
     await rm(completionPathOf(this.folder, owner), { force: true });
   }
 
+  async deleteFile(file: FileKey & FileOwner): Promise<void> {
+    const kept = await this.findMetadata(file);
+    if (kept?.ownerId === file.ownerId) await this.#remove(kept);
+  }
+
   /** Executes the data map's erasure (#1471, ADR-0037): a tenant's files whole, else those of the scope's trees (a file is its root execution's). */
   readonly eraseData = localDiskErasing(
     () => this.#all(),
     (owner) => this.deleteByOwner(owner),
   );
 
+  /** For each of a page of ended trees, whether the folder holds a file of it (#1689): one reading of the trees' tenants. */
+  readonly holdsDataOfEach = localDiskProbing((tenants) => this.#all(tenants));
+
   /** Whether the folder holds a file of an ended tree (#1689). */
-  readonly holdsDataOf = localDiskProbing(() => this.#all());
+  readonly holdsDataOf = async (tree: ProbedTree): Promise<boolean> =>
+    (await this.holdsDataOfEach([tree]))[0] !== false;
 
   /** One file removed: its metadata first (a file is gone once it is), then every bytes file of its id. */
   async #remove(file: FileMetadata): Promise<void> {
@@ -206,9 +216,10 @@ export class LocalDiskFileRepository extends FileRepository {
     }
   }
 
-  /** Every file's metadata, every tenant's. */
-  async #all(): Promise<readonly FileMetadata[]> {
-    const tenants = await this.#names(this.folder);
+  /** Every file's metadata: every tenant's, or those of `only`. */
+  async #all(only?: ReadonlySet<string>): Promise<readonly FileMetadata[]> {
+    const tenants =
+      only === undefined ? await this.#names(this.folder) : [...only].map((id) => nameOf(id));
     const found: FileMetadata[] = [];
     for (const tenant of tenants.filter((name) => name !== COMPLETED_OWNERS)) {
       for (const name of await this.#names(join(this.folder, tenant))) {

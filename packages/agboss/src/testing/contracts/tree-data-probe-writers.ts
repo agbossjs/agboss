@@ -5,6 +5,7 @@ import { PauseKind, PauseStatus } from "../../infrastructure/pause-record.js";
 import type { ErasureStores } from "./erasure-data.js";
 import { recordOf } from "./execution-history-data.js";
 import { streamDelta } from "./execution-stream-data.js";
+import { answerOf } from "./pause-answer-data.js";
 import { pauseOf } from "./paused-execution-data.js";
 import { queuedChild } from "./queued-child.js";
 
@@ -112,5 +113,28 @@ export const MARKED_WRITES: readonly PlantedRow[] = [
         ...{ threadId: keys.threadId, executionId: keys.child },
         ...{ kind: PauseKind.Approval, status: PauseStatus.Pending },
       }) ?? Promise.resolve(),
+  },
+  {
+    ...{ store: "records", collection: "pause_answers", foundBy: ["root"] },
+    plant: (stores, keys) =>
+      stores.records?.savePauseAnswer(
+        keys.tenantId,
+        keys.root,
+        answerOf("clerk", true, `${keys.child}:clerk-agent:1:call-1`),
+      ) ?? Promise.resolve(),
+  },
+];
+
+/** The writes the tree data probe contract makes under the mark: each row's writer, and a second one of the pause answers. */
+export const LATE_WRITES: readonly PlantedRow[] = [
+  ...MARKED_WRITES,
+  {
+    ...{ store: "records", collection: "pause_answers, not taken", foundBy: ["root"] },
+    plant: (stores, keys) =>
+      stores.records?.markPauseAnswerNotTaken(
+        keys.tenantId,
+        keys.root,
+        answerOf("clerk", false, `${keys.child}:clerk-agent:1:call-1`),
+      ) ?? Promise.resolve(),
   },
 ];

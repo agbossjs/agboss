@@ -6,7 +6,7 @@ import {
   type InMemoryDatabase,
   type TreeFenceRow,
 } from "./in-memory-database.js";
-import type { HoldsData, ProbedTree } from "./tree-data-probe.js";
+import type { HoldsDataOfEach, ProbedTree } from "./tree-data-probe.js";
 import { randomInt } from "node:crypto";
 import {
   inMemoryTreeOfLease,
@@ -14,6 +14,7 @@ import {
   markInMemoryFenceCollected,
   unmarkInMemoryFenceCollected,
 } from "./in-memory-erasure-reach.js";
+import type { IsSweepOver } from "./expiry.js";
 import { compareText } from "./in-memory-erase.js";
 
 /**
@@ -56,23 +57,33 @@ function collectableRow(
   return isStartBlockedInMemory(database, keys) ? undefined : fence;
 }
 
-/** Whether another row of the same tenant, owner and thread is there. */
-function hasSibling(database: InMemoryDatabase, key: string, fence: TreeFenceRow): boolean {
+/** Whether another row of the same tenant, owner and thread is there, one of `but` aside. */
+function hasSibling(
+  database: InMemoryDatabase,
+  key: string,
+  fence: TreeFenceRow,
+  but: readonly string[] = [],
+): boolean {
   const { tenantId } = treeOfKey(key);
   return [...database.treeFences].some(
     ([other, row]) =>
       other !== key &&
+      !but.includes(other) &&
       treeOfKey(other).tenantId === tenantId &&
       row.ownerId === fence.ownerId &&
       row.threadId === fence.threadId,
   );
 }
 
-/** The question for the stores, and whether the look relied on another row of the thread. */
+/**
+ * The question for the stores, and whether the look relied on another row of the thread. `earlier`: the rows of the page
+ * before this one — they may go first, so none of them counts as the row that still locates the thread.
+ */
 function questionOf(
   database: InMemoryDatabase,
   key: string,
   fence: TreeFenceRow,
+  earlier: readonly string[],
 ): { readonly tree: ProbedTree; readonly reliesOnSibling: boolean } {
   const { tenantId, rootExecutionId } = treeOfKey(key);
   const executionIds = [...database.executionIds].flatMap(([id, root]) =>
@@ -81,49 +92,66 @@ function questionOf(
   const base = { tenantId, rootExecutionId, executionIds };
   // a row of no owner locates no thread for one (an owner's erasure reads the threads of its own rows only)
   const thread = fence.ownerId === undefined ? undefined : fence.threadId;
-  const reliesOnSibling = thread !== undefined && hasSibling(database, key, fence);
+  const reliesOnSibling = thread !== undefined && hasSibling(database, key, fence, earlier);
   return { tree: reliesOnSibling ? base : { ...base, threadId: thread }, reliesOnSibling };
 }
 
+/** A row of the page as it was marked. */
+interface MarkedRow {
+  readonly key: string;
+  readonly position: NonNullable<InMemoryFenceGcCursor["position"]>;
+  readonly tree: ProbedTree;
+  readonly reliesOnSibling: boolean;
+  readonly mark: number;
+}
+
 /**
- * The collection settled in one synchronous step: the row removed while the stores hold nothing, the mark is still this
- * sweep's and the row is still one that may go (and the row of the thread the look relied on is there) — else this
- * sweep's mark lifted (never another's) and the row kept.
+ * One row settled in one synchronous step: removed while the stores hold nothing, the mark is still this sweep's and the row
+ * is still one that may go (and the row of the thread the look relied on is there) — else this sweep's mark lifted (never
+ * another's) and the row kept.
  */
-function settled(
+function isSettledGone(
   database: InMemoryDatabase,
-  { key, tree }: { readonly key: string; readonly tree: ProbedTree },
-  look: {
-    readonly cutoff: number;
-    readonly reliesOnSibling: boolean;
-    readonly isHeld: boolean;
-    readonly mark: number;
-  },
+  { key, tree, reliesOnSibling, mark }: MarkedRow,
+  look: { readonly cutoff: number; readonly isHeld: boolean },
 ): boolean {
   const now = collectableRow(database, key, look.cutoff);
   const isGoing =
     !look.isHeld &&
-    isInMemoryMarkedBy(database, tree, look.mark) &&
+    isInMemoryMarkedBy(database, tree, mark) &&
     now !== undefined &&
-    (!look.reliesOnSibling || hasSibling(database, key, now));
+    (!reliesOnSibling || hasSibling(database, key, now));
   if (!isGoing) {
-    unmarkInMemoryFenceCollected(database, tree, look.mark);
+    unmarkInMemoryFenceCollected(database, tree, mark);
     return false;
   }
   database.treeFences.delete(key);
   return true;
 }
 
-/** What the stores answer once the tree is marked; a store that fails lifts this sweep's mark and fails the ask. */
-async function heldAfterMark(
+/** The page settled, each row by its answer; a row without one was not asked about: its mark is lifted. The trees that went. */
+const settledPage = (
   database: InMemoryDatabase,
-  { tree, mark }: { readonly tree: ProbedTree; readonly mark: number },
-  ask: HoldsData,
-): Promise<boolean> {
+  page: readonly MarkedRow[],
+  look: { readonly cutoff: number; readonly answers: readonly boolean[] },
+): readonly ExecutionTree[] =>
+  page.flatMap((marked, at) => {
+    const isHeld = look.answers[at] !== false;
+    if (!isSettledGone(database, marked, { cutoff: look.cutoff, isHeld })) return [];
+    const { tenantId, rootExecutionId } = marked.tree;
+    return [{ tenantId, rootExecutionId }];
+  });
+
+/** What the stores answer about the marked page; a store that fails has every mark of the page lifted, and fails the ask. */
+async function answersOf(
+  database: InMemoryDatabase,
+  page: readonly MarkedRow[],
+  look: { readonly cutoff: number; readonly holdsData: HoldsDataOfEach },
+): Promise<readonly boolean[]> {
   try {
-    return await ask(tree);
+    return await look.holdsData(page.map(({ tree }) => tree));
   } catch (error) {
-    unmarkInMemoryFenceCollected(database, tree, mark);
+    settledPage(database, page, { cutoff: look.cutoff, answers: [] });
     throw error;
   }
 }
@@ -131,8 +159,8 @@ async function heldAfterMark(
 /** Above every sweep's mark (2^47). */
 const MARK_RANGE = 140_737_488_355_328;
 
-/** The most candidates one ask reads (#1689 review): the sweep's budget is checked between asks. */
-const CANDIDATES_PER_ASK = 100;
+/** A page of candidates: marked in one step, asked about at once, settled in another. */
+const CANDIDATES_PER_READ = 100;
 
 /** Where the last ask stopped: the next goes on after it, so rows the stores keep never starve the ones behind them. */
 export interface InMemoryFenceGcCursor {
@@ -147,42 +175,69 @@ const isAfter = (
   (fence.leaseEndedAt ?? 0) > position.endedAt ||
   ((fence.leaseEndedAt ?? 0) === position.endedAt && key > position.key);
 
-/** The trees whose fence row this ask removed, of one page of candidates in the order of their lease's end. */
-export async function deleteInMemoryCollectableFences(
+/** The next page of candidates in the order of their lease's end, each marked (#1689 re-review): a payload write of the trees is refused from here on. */
+function markedPage(
   database: InMemoryDatabase,
-  look: {
-    readonly cutoff: Date;
-    readonly limit: number;
-    readonly holdsData: HoldsData;
-    readonly cursor: InMemoryFenceGcCursor;
-  },
-): Promise<readonly ExecutionTree[]> {
-  const cutoff = look.cutoff.getTime();
-  const size = Math.min(look.limit, CANDIDATES_PER_ASK);
+  cutoff: number,
+  after: InMemoryFenceGcCursor["position"],
+  size: number,
+): readonly MarkedRow[] {
   const leased = leasedTreesOf(database);
   const page = [...database.treeFences]
-    .filter((entry) => isAfter(entry, look.cursor.position))
+    .filter((entry) => isAfter(entry, after))
     .filter(([key]) => collectableRow(database, key, cutoff, leased) !== undefined)
     .sort(
       ([keyA, a], [keyB, b]) =>
         (a.leaseEndedAt ?? 0) - (b.leaseEndedAt ?? 0) || compareText(keyA, keyB),
     )
     .slice(0, size);
-  const gone: ExecutionTree[] = [];
-  for (const [key, fence] of page) {
-    look.cursor.position = { endedAt: fence.leaseEndedAt ?? 0, key };
-    // an earlier candidate's stores took time: this row must still be one that may go
-    const current = collectableRow(database, key, cutoff);
-    if (current === undefined) continue;
-    const { tree, reliesOnSibling } = questionOf(database, key, current);
-    // #1689 re-review: marked before the stores are asked — a payload write of the tree is refused from here on
+  return page.map(([key, fence], at) => {
+    const earlier = page.slice(0, at).map(([other]) => other);
+    const question = questionOf(database, key, fence, earlier);
     const mark = randomInt(1, MARK_RANGE);
-    markInMemoryFenceCollected(database, tree, mark);
-    const isHeld = await heldAfterMark(database, { tree, mark }, look.holdsData);
-    if (settled(database, { key, tree }, { cutoff, reliesOnSibling, isHeld, mark }))
-      gone.push({ tenantId: tree.tenantId, rootExecutionId: tree.rootExecutionId });
-  }
-  // a short page: every candidate was read, the next ask starts over
-  if (page.length < size) look.cursor.position = undefined;
+    markInMemoryFenceCollected(database, question.tree, mark);
+    return { key, position: { endedAt: fence.leaseEndedAt ?? 0, key }, mark, ...question };
+  });
+}
+
+/** Where the next ask goes on: after the last row the stores answered about; from the start once every candidate was read. */
+const positionAfter = (
+  page: readonly MarkedRow[],
+  answered: number,
+  look: { readonly size: number; readonly after: InMemoryFenceGcCursor["position"] },
+): InMemoryFenceGcCursor["position"] => {
+  if (answered < page.length) return page[answered - 1]?.position ?? look.after;
+  return page.length < look.size ? undefined : page.at(-1)?.position;
+};
+
+/** The trees whose fence row this ask removed, page after page, as `sqlite-fence-gc.ts` does. */
+export async function deleteInMemoryCollectableFences(
+  database: InMemoryDatabase,
+  look: {
+    readonly cutoff: Date;
+    readonly limit: number;
+    readonly holdsData: HoldsDataOfEach;
+    readonly isOver?: IsSweepOver | undefined;
+    readonly cursor: InMemoryFenceGcCursor;
+  },
+): Promise<readonly ExecutionTree[]> {
+  const { cursor, holdsData } = look;
+  const cutoff = look.cutoff.getTime();
+  const gone: ExecutionTree[] = [];
+  do {
+    const size = Math.min(look.limit - gone.length, CANDIDATES_PER_READ);
+    const after = cursor.position;
+    const page = markedPage(database, cutoff, after, size);
+    cursor.position = page.at(-1)?.position;
+    if (page.length === 0) return gone;
+    const answers = await answersOf(database, page, { cutoff, holdsData });
+    const went = settledPage(database, page, { cutoff, answers });
+    gone.push(...went);
+    cursor.position = positionAfter(page, answers.length, { size, after });
+    // the budget is over, or every candidate was read
+    if (answers.length < size) return gone;
+    // a page the stores hold whole: the rows are asked about a page a look, never all of them at every one
+    if (went.length === 0) return gone;
+  } while (gone.length < look.limit && look.isOver?.() === false);
   return gone;
 }

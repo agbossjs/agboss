@@ -1,3 +1,4 @@
+import { TreeGone } from "./tree-gone.js";
 import { ActorKeyMismatchError } from "../core/erasure-errors.js";
 import { treeKeyOf, type ExecutionLeaseRow, type InMemoryDatabase } from "./in-memory-database.js";
 import {
@@ -191,6 +192,19 @@ export const isInMemoryCollecting = (database: InMemoryDatabase, tree: LeaseKey)
 export const isInMemoryFenceCollected = (database: InMemoryDatabase, tree: LeaseKey): boolean =>
   isInMemoryCollecting(database, tree) &&
   !database.treeFences.has(treeKeyOf(tree.tenantId, tree.rootExecutionId));
+
+/** Whether the execution's tree takes no payload write any more: the marks `refusedIfGoneInMemory` reads, by any id of the tree. */
+export function inMemoryTreeGone(
+  database: InMemoryDatabase,
+  { tenantId, executionId }: { readonly tenantId: string; readonly executionId: string },
+): TreeGone | undefined {
+  const id = { tenantId, rootExecutionId: executionId };
+  const tree = inMemoryTreeOfLease(database, id) ?? id;
+  const fence = database.treeFences.get(treeKeyOf(tenantId, tree.rootExecutionId));
+  if (fence?.erasedAt !== undefined) return TreeGone.Erased;
+  if (!isInMemoryCollecting(database, tree)) return undefined;
+  return fence === undefined ? TreeGone.Collected : TreeGone.Collecting;
+}
 
 /**
  * Whether `acquire` refuses the key: its stored lease still held (live: `expiresAt > now`, #534) or retired (#520) — or,

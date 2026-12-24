@@ -105,6 +105,23 @@ const threadAskedCase = (target: ErasureContractTarget): ProbeCase => ({
     }),
 });
 
+/** The GC is there, or its absence is declared with a reason (#1689 re-review): "not applicable" is never read from a failure. */
+const declaredCase = (target: ErasureContractTarget): ProbeCase => ({
+  name: "#1689: the lease store collects ended trees' fence rows (deleteCollectableFencesBefore), or declares why it keeps them (keepsFenceRows) — never neither, never both",
+  run: () =>
+    inWorld(target, ({ world }) => {
+      const { leases } = world.stores;
+      const hasGc = leases.deleteCollectableFencesBefore !== undefined;
+      const reason = leases.keepsFenceRows;
+      const isDeclared = reason !== undefined && reason.trim() !== "";
+      expect(
+        hasGc !== isDeclared,
+        `${leases.constructor.name}: deleteCollectableFencesBefore ${hasGc ? "is there" : "is missing"}, keepsFenceRows is ${JSON.stringify(reason)}`,
+      ).toBe(true);
+      return Promise.resolve();
+    }),
+});
+
 const LOCATOR_SELECTIONS = [
   ["owner", { tenantId: TENANT, ownerId: OWNER }],
   ["thread", { tenantId: TENANT, threadId: SUBJECT_THREAD }],
@@ -131,14 +148,15 @@ const locatorCase = (
     expect(withGc.trees.total).toBe(without.trees.total - collectedInScope.length);
     // the pass collected the rows no store holds data of (the extras have the subject's live row beside them) and kept the
     // only locator of the lonely thread's data — a set without a root queue has none there, and that row goes too
-    expect(withGc.gone).toEqual(
-      withGc.hasQueue ? ["bare", "extra-1", "extra-2"] : ["bare", "extra-1", "extra-2", "lonely"],
-    );
+    // (a lease store that declares it keeps the fence rows collects none)
+    const collectable = ["bare", "extra-1", "extra-2", ...(withGc.hasQueue ? [] : ["lonely"])];
+    expect(withGc.gone).toEqual(withGc.keepsFenceRows ? [] : collectable);
   },
 });
 
 /** The cases of the contract on `target`. */
 export const treeDataProbeCases = (target: ErasureContractTarget): readonly ProbeCase[] => [
+  declaredCase(target),
   plantedCase(target),
   threadAskedCase(target),
   ...plantedRowCases(target),

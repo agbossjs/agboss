@@ -40,10 +40,8 @@ it("#1689: every execution claimed before the tree is marked is in the question,
   const claimed = ["root"];
   let wasMarked = false;
   const serve = connection.serve.bind(connection);
-  // another instance claims a child of the tree after each step the sweep makes, until the tree is marked
+  // another instance claims a child of the tree before each step the sweep makes, until the tree is marked
   vi.spyOn(connection, "serve").mockImplementation(async (work) => {
-    const result = await serve(work);
-    wasMarked ||= isMarked();
     if (!wasMarked) {
       const id = `root/late-${String(claimed.length)}`;
       database
@@ -53,6 +51,8 @@ it("#1689: every execution claimed before the tree is marked is in the question,
         .run(id, TENANT);
       claimed.push(id);
     }
+    const result = await serve(work);
+    wasMarked ||= isMarked();
     return result;
   });
   const asked: ProbedTree[] = [];
@@ -61,9 +61,9 @@ it("#1689: every execution claimed before the tree is marked is in the question,
     cutoff: clock.now(),
     limit: 10,
     cursor: {},
-    holdsData: (tree) => {
-      asked.push(tree);
-      return Promise.resolve(true);
+    holdsData: (trees) => {
+      asked.push(...trees);
+      return Promise.resolve(trees.map(() => true));
     },
   });
 

@@ -5,6 +5,7 @@
  * (the coordinator's finding: removing them is an erasure bypass while checkpoints, memory, history, A2A records or files
  * still hold the data). Run on the in-memory store and on SQLite.
  */
+import { collect } from "../../src/testing/contracts/execution-lease-fence-gc.cases.js";
 import { describe, expect, it } from "vitest";
 import { applicationContextOf } from "../../src/flow/context/application-context.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
@@ -415,9 +416,7 @@ describe.each([
     await world.leases.deleteEndedTreeMetadataBefore(world.clock.now(), 10, everyEnded);
     world.putLease("lease-back");
 
-    const gone = await world.leases.deleteCollectableFencesBefore?.(world.clock.now(), 10, () =>
-      Promise.resolve(false),
-    );
+    const gone = await collect(world.leases, world.clock.now(), 10, () => Promise.resolve(false));
 
     expect(gone).toEqual([]);
     expect(world.hasFence("lease-back")).toBe(true);
@@ -444,15 +443,11 @@ describe.each([
     await world.leases.deleteEndedTreeMetadataBefore(world.clock.now(), 10, everyEnded);
     const asked: string[] = [];
 
-    const gone = await world.leases.deleteCollectableFencesBefore?.(
-      world.clock.now(),
-      1,
-      async (probed) => {
-        asked.push(`${probed.rootExecutionId}:${probed.threadId ?? "-"}`);
-        await world.dropFence(probed.rootExecutionId === "sib-a" ? "sib-b" : "sib-a");
-        return false;
-      },
-    );
+    const gone = await collect(world.leases, world.clock.now(), 1, async (probed) => {
+      asked.push(`${probed.rootExecutionId}:${probed.threadId ?? "-"}`);
+      await world.dropFence(probed.rootExecutionId === "sib-a" ? "sib-b" : "sib-a");
+      return false;
+    });
 
     expect(asked).toHaveLength(1);
     expect(asked[0]).toMatch(/:-$/u);
@@ -460,7 +455,7 @@ describe.each([
     expect(world.hasFence("sib-a") || world.hasFence("sib-b")).toBe(true);
   });
 
-  it("#1689 security review: a candidate that stopped being one before its turn is not asked about, and keeps its row", async () => {
+  it("#1689 security review: a candidate that stopped being one while the page was asked about keeps its row, its mark lifted", async () => {
     const world = worldOf();
     await endedTree(world, "turn-1");
     await endedTree(world, "turn-2");
@@ -468,23 +463,20 @@ describe.each([
     await world.leases.deleteEndedTreeMetadataBefore(world.clock.now(), 10, everyEnded);
     const asked: string[] = [];
 
-    const gone = await world.leases.deleteCollectableFencesBefore?.(
-      world.clock.now(),
-      10,
-      async (probed) => {
-        asked.push(probed.rootExecutionId);
-        const other = probed.rootExecutionId === "turn-1" ? "turn-2" : "turn-1";
-        if (asked.length === 1)
-          await world.leases.raiseFrameworkHold(tree(other), {
-            reason: HoldReason.CheckpointUnreadable,
-            heldByBuildId: "build-a",
-          });
-        return false;
-      },
-    );
+    const gone = await collect(world.leases, world.clock.now(), 10, async (probed) => {
+      asked.push(probed.rootExecutionId);
+      const other = probed.rootExecutionId === "turn-1" ? "turn-2" : "turn-1";
+      if (asked.length === 1)
+        await world.leases.raiseFrameworkHold(tree(other), {
+          reason: HoldReason.CheckpointUnreadable,
+          heldByBuildId: "build-a",
+        });
+      return false;
+    });
 
-    expect(asked).toHaveLength(1);
-    expect(gone?.map(({ rootExecutionId }) => rootExecutionId)).toEqual(asked);
+    // the page is asked about as it was marked; the removal reads each row again
+    expect(asked).toHaveLength(2);
+    expect(gone.map(({ rootExecutionId }) => rootExecutionId)).toEqual([asked[0]]);
     expect(world.isMarked(asked[0] === "turn-1" ? "turn-2" : "turn-1")).toBe(false);
   });
 
@@ -495,7 +487,7 @@ describe.each([
     await world.leases.deleteEndedTreeMetadataBefore(world.clock.now(), 10, everyEnded);
 
     await expect(
-      world.leases.deleteCollectableFencesBefore?.(world.clock.now(), 10, () =>
+      collect(world.leases, world.clock.now(), 10, () =>
         Promise.reject(new Error("a store failed")),
       ),
     ).rejects.toThrow("a store failed");

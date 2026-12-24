@@ -22,8 +22,9 @@ export interface ProbeCase {
 }
 
 const STORE_NAMES = [
-  "records",
+  // before the records, as an erasure and the GC ask them: a closed pause's answer moves from here to there
   "pausedExecutions",
+  "records",
   "executionTrees",
   "checkpointer",
   "meshRequests",
@@ -117,6 +118,8 @@ export interface ErasureOutcome {
   readonly acted: readonly string[];
   readonly gone: readonly string[];
   readonly hasQueue: boolean;
+  /** Whether the lease store declares it never collects fence rows (`keepsFenceRows`). */
+  readonly keepsFenceRows: boolean;
   readonly trees: { readonly total: number; readonly notSelected: number };
 }
 
@@ -138,6 +141,7 @@ export async function erasureWith(
     acted: [],
     gone: [],
     hasQueue: false,
+    keepsFenceRows: false,
     trees: { total: 0, notSelected: 0 },
   };
   await inWorld(target, async (world) => {
@@ -148,6 +152,7 @@ export async function erasureWith(
       acted: actedOn(report.stores),
       gone,
       hasQueue: world.world.stores.rootQueue !== undefined,
+      keepsFenceRows: world.world.stores.leases.keepsFenceRows !== undefined,
       trees: { total: report.trees.total, notSelected: report.trees.notSelected },
     };
   });

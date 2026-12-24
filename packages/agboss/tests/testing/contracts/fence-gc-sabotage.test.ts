@@ -4,6 +4,9 @@
  * a store whose probe says it holds nothing, a store without a probe, and fencing stores that let a write through when the
  * tree's lease row is gone.
  */
+import { deleteInMemoryEndedTrees } from "../../../src/infrastructure/in-memory-ended-tree-gc.js";
+import { markInMemoryFenceCollected } from "../../../src/infrastructure/in-memory-erasure-reach.js";
+import { LEASE_ENDED_TREE_BOUND_CASES } from "../../../src/testing/contracts/execution-lease-ended-trees-bounds.cases.js";
 import { describe, expect, it } from "vitest";
 import { seconds } from "../../../src/units/index.js";
 import { IdempotencyRunStatus } from "../../../src/infrastructure/fenced-effect.repository.js";
@@ -16,7 +19,10 @@ import {
 import type { ExecutionTree } from "../../../src/infrastructure/execution-tree.repository.js";
 import type { EffectKey } from "../../../src/infrastructure/fenced-effect.repository.js";
 import { effectKeyForTesting } from "../../../src/testing/contracts/effect-key.js";
-import { fenceGcBlockersOf, type HoldsData } from "../../../src/infrastructure/tree-data-probe.js";
+import {
+  fenceGcBlockersOf,
+  type HoldsDataOfEach,
+} from "../../../src/infrastructure/tree-data-probe.js";
 import { fenceRowsExpiry } from "../../../src/infrastructure/ended-tree-gc.js";
 import { SILENT_LOG, type FrameworkLog } from "../../../src/infrastructure/logger.js";
 import { TEST_START, VirtualClock } from "../../../src/testing/clock.js";
@@ -46,15 +52,17 @@ const failedLocatorByOwner = (failures: ReadonlyMap<string, string>): string | u
 /** The lease store's GC that never asks about the thread: it drops a thread's last locator. */
 const threadBlind = (stores: ErasureStores): ErasureStores => {
   const leases = stores.leases;
-  const real = (cutoff: Date, limit: number, holds: HoldsData) =>
-    collect(leases, cutoff, limit, holds);
+  const real = (cutoff: Date, limit: number, holds: HoldsDataOfEach) =>
+    leases.deleteCollectableFencesBefore?.(cutoff, limit, holds) ?? Promise.resolve([]);
   return {
     ...stores,
     leases: overriding(
       stores.leases,
       "deleteCollectableFencesBefore",
-      (cutoff: Date, limit: number, holds: HoldsData) =>
-        real(cutoff, limit, (tree) => holds({ ...tree, threadId: undefined })),
+      (cutoff: Date, limit: number, holds: HoldsDataOfEach) =>
+        real(cutoff, limit, (trees) =>
+          holds(trees.map((tree) => ({ ...tree, threadId: undefined }))),
+        ),
     ),
   };
 };
@@ -62,14 +70,15 @@ const threadBlind = (stores: ErasureStores): ErasureStores => {
 /** The lease store's GC that ignores the stores' answers. */
 const deaf = (stores: ErasureStores): ErasureStores => {
   const leases = stores.leases;
-  const real = (cutoff: Date, limit: number, holds: HoldsData) =>
-    collect(leases, cutoff, limit, holds);
+  const real = (cutoff: Date, limit: number, holds: HoldsDataOfEach) =>
+    leases.deleteCollectableFencesBefore?.(cutoff, limit, holds) ?? Promise.resolve([]);
   return {
     ...stores,
     leases: overriding(
       stores.leases,
       "deleteCollectableFencesBefore",
-      (cutoff: Date, limit: number) => real(cutoff, limit, () => Promise.resolve(false)),
+      (cutoff: Date, limit: number) =>
+        real(cutoff, limit, (trees) => Promise.resolve(trees.map(() => false))),
     ),
   };
 };
@@ -328,9 +337,18 @@ describe("#1689 review: the probes' cost is bounded per tick", () => {
     const horizon = seconds(60);
     const leases = {
       deleteEndedTreeMetadataBefore: () => Promise.resolve([]),
-      deleteCollectableFencesBefore: async (_cutoff: Date, _limit: number, holds: HoldsData) => {
-        for (const root of ["held", "free"])
-          await holds({ tenantId: "default", rootExecutionId: root, executionIds: [] });
+      deleteCollectableFencesBefore: async (
+        _cutoff: Date,
+        _limit: number,
+        holds: HoldsDataOfEach,
+      ) => {
+        await holds(
+          ["held", "free"].map((root) => ({
+            tenantId: "default",
+            rootExecutionId: root,
+            executionIds: [],
+          })),
+        );
         return [];
       },
     };
@@ -350,5 +368,113 @@ describe("#1689 review: the probes' cost is bounded per tick", () => {
     await expiry.remove?.(new Date(start + seconds(61)));
 
     expect(asked).toEqual(["held", "free", "free", "held", "free"]);
+  });
+});
+
+describe("#1689 re-review: four lease stores the published contract let through are caught", () => {
+  const make = (seam: InstanceSeam) =>
+    new InMemoryExecutionLeaseRepository(seam.storeClock, seam.application, seam.database);
+  type Sweep = Parameters<InMemoryExecutionLeaseRepository["deleteEndedTreeMetadataBefore"]>;
+  type Collection = Parameters<InMemoryExecutionLeaseRepository["deleteCollectableFencesBefore"]>;
+  const CASES = [...LEASE_ENDED_TREE_BOUND_CASES, ...LEASE_FENCE_GC_CASES];
+
+  it("one that does not read the sibling row again at the removal: two sweeps take both rows of a thread that holds data", async () => {
+    const siblingBlind = (store: InMemoryExecutionLeaseRepository, database: InMemoryDatabase) => {
+      const real = store.deleteCollectableFencesBefore.bind(store);
+      return overriding(
+        store,
+        "deleteCollectableFencesBefore",
+        async (...[cutoff, limit, holds, isOver]: Collection) => {
+          // the removal sees the sibling the look saw: the rows that went meanwhile are shown to it, then gone again
+          const shown = new Set<string>();
+          const gone = await real(
+            cutoff,
+            limit,
+            async (trees) => {
+              const seen = new Map(database.treeFences);
+              const answers = await holds(trees);
+              for (const [key, row] of seen)
+                if (!database.treeFences.has(key)) {
+                  database.treeFences.set(key, row);
+                  shown.add(key);
+                }
+              return answers;
+            },
+            isOver,
+          );
+          for (const key of shown) database.treeFences.delete(key);
+          return gone;
+        },
+      );
+    };
+
+    expect(await failedCases(CASES, () => instancesOf(make, siblingBlind))).toEqual([
+      expect.stringContaining("the sibling row the look relied on going before the removal"),
+    ]);
+  });
+
+  it("one whose lease sweep keeps no cursor, and one that removes more than its limit", async () => {
+    const sweeping =
+      (changed: (limit: number) => { readonly limit: number; readonly cursor?: object }) =>
+      (store: InMemoryExecutionLeaseRepository, database: InMemoryDatabase) => {
+        const kept = {};
+        return overriding(
+          store,
+          "deleteEndedTreeMetadataBefore",
+          (...[cutoff, limit, isEnded, isOver]: Sweep) =>
+            deleteInMemoryEndedTrees(database, {
+              ...{ cutoff, isEnded, isOver, cursor: kept },
+              ...changed(limit),
+            }),
+        );
+      };
+
+    expect(
+      await failedCases(CASES, () =>
+        instancesOf(
+          make,
+          sweeping((limit) => ({ limit, cursor: {} })),
+        ),
+      ),
+    ).toEqual([expect.stringContaining("goes on behind the trees it kept")]);
+    expect(
+      await failedCases(CASES, () =>
+        instancesOf(
+          make,
+          sweeping(() => ({ limit: 1_000 })),
+        ),
+      ),
+    ).toEqual([expect.stringContaining("at most `limit` leases an ask")]);
+  });
+
+  it("one that leaves its mark when a store fails", async () => {
+    const markLeft = (store: InMemoryExecutionLeaseRepository, database: InMemoryDatabase) => {
+      const real = store.deleteCollectableFencesBefore.bind(store);
+      return overriding(
+        store,
+        "deleteCollectableFencesBefore",
+        async (...[cutoff, limit, holds, isOver]: Collection) => {
+          let asked: Parameters<HoldsDataOfEach>[0] = [];
+          const noted: HoldsDataOfEach = (trees) => {
+            asked = trees;
+            return holds(trees);
+          };
+          return real(cutoff, limit, noted, isOver).catch((error: unknown) => {
+            for (const tree of asked) markInMemoryFenceCollected(database, tree, 1);
+            throw error;
+          });
+        },
+      );
+    };
+
+    const failed = await failedCases(CASES, () => instancesOf(make, markLeft));
+
+    expect(failed).toContainEqual(
+      expect.stringContaining("fails the ask and leaves no mark: the row stays"),
+    );
+  });
+
+  it("the real store passes them", async () => {
+    expect(await failedCases(CASES, () => instancesOf(make, (store) => store))).toEqual([]);
   });
 });

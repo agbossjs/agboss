@@ -25,7 +25,7 @@ import { isRowOf } from "../../src/infrastructure/in-memory-tree-probe.js";
 import {
   anyHoldsDataOf,
   isTreeDataProbe,
-  type HoldsData,
+  type HoldsDataOfEach,
   type ProbedTree,
 } from "../../src/infrastructure/tree-data-probe.js";
 import { TEST_START, VirtualClock } from "../../src/testing/clock.js";
@@ -48,8 +48,12 @@ function expiryAsking(
   const answers: boolean[] = [];
   const leases = {
     deleteEndedTreeMetadataBefore: () => Promise.resolve([]),
-    deleteCollectableFencesBefore: async (_cutoff: Date, _limit: number, holds: HoldsData) => {
-      for (const one of asked) answers.push(await holds(one));
+    deleteCollectableFencesBefore: async (
+      _cutoff: Date,
+      _limit: number,
+      holds: HoldsDataOfEach,
+    ) => {
+      answers.push(...(await holds(asked)));
       return [];
     },
   };
@@ -93,7 +97,7 @@ describe("#1689: the fence rows' expiry", () => {
     expect(answers).toEqual([true, false, true, false, true, false]);
   });
 
-  it("#1689 re-review: at most one ask's page of verdicts is kept — a page's worth is asked once, one more and the oldest go", async () => {
+  it("#1689 re-review: at most one ask's page of verdicts is kept — a page's worth is asked once, one more and the oldest is asked again", async () => {
     const heldOf = (count: number) =>
       Array.from({ length: count }, (_, at) => tree(`held-${String(at)}`));
     const page = expiryAsking(seconds(60), heldOf(100), () => true);
@@ -105,8 +109,9 @@ describe("#1689: the fence rows' expiry", () => {
     }
 
     expect(page.probed).toHaveLength(100);
-    // 101 verdicts never fit: each ask drops the oldest, the one asked next
-    expect(more.probed).toHaveLength(202);
+    // 101 verdicts never fit: the oldest was dropped, and it alone is asked again
+    expect(more.probed).toHaveLength(102);
+    expect(more.probed.at(-1)).toBe("held-0");
   });
 
   it("a horizon below the lease plus the margin keeps a verdict for the minimum horizon", async () => {

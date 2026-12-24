@@ -130,13 +130,18 @@ const LATER_CASES: readonly ContractCase<ExecutionLeaseRepository>[] = [
       await endedTree(first, "b", keys);
       await leasesSwept(instances);
       const threadHeld = (tree: ProbedTree): boolean => tree.threadId === "thread-r";
+      // the first instance's cursor past "a" (kept): its next ask reads "b" alone and never marks "a" — the second's own
+      // reading of the sibling, not a mark of the first's, is what keeps "a"
+      expect(await collect(first, clock.now(), 1, () => Promise.resolve(true))).toEqual([]);
 
       const gone = await collect(second, clock.now(), 1, async (tree) => {
         // while "a" is asked about (relying on "b"), another instance collects "b" (relying on "a")
         if (tree.rootExecutionId === "a")
-          await collect(first, clock.now(), 10, (other) =>
-            Promise.resolve(other.rootExecutionId === "a" || threadHeld(other)),
-          );
+          expect(
+            rootsOf(
+              await collect(first, clock.now(), 1, (other) => Promise.resolve(threadHeld(other))),
+            ),
+          ).toEqual(["b"]);
         return threadHeld(tree);
       });
 

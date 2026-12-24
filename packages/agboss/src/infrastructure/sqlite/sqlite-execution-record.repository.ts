@@ -26,11 +26,13 @@ import { Clock, IdGenerator, mintedThreadIdsOf } from "../clock.js";
 import {
   ExecutionRecordRepository,
   TurnStoreRecordRepository,
+  type AnswerArgs,
   type ExecutionRecordStatusQuery,
 } from "../execution-record.repository.js";
 import type { EndedTree } from "../execution-audit-log.repository.js";
 import type { StatusContext, ThreadStatusTransition } from "../../turns/index.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
+import { refusedIfGone } from "./sqlite-erasure-late.js";
 import { servedBuildStore } from "./sqlite-served-builds.js";
 import { sqliteInterruptedOf } from "./sqlite-stop.js";
 
@@ -194,13 +196,30 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
   savePauseAnswer(
     ...args: Parameters<ExecutionRecordRepository["savePauseAnswer"]>
   ): Promise<void> {
-    return this.#records.savePauseAnswer(...args);
+    return this.#answered(args, () => this.#records.savePauseAnswer(...args));
   }
 
   markPauseAnswerNotTaken(
     ...args: Parameters<ExecutionRecordRepository["markPauseAnswerNotTaken"]>
   ): Promise<void> {
-    return this.#records.markPauseAnswerNotTaken(...args);
+    return this.#answered(args, () => this.#records.markPauseAnswerNotTaken(...args));
+  }
+
+  /**
+   * A pause answer written in the transaction that reads its tree's marks (#1689 re-review): refused once the tree is erased
+   * or being collected. The Turn store writes before its promise is handed back, so the write is inside.
+   */
+  async #answered(
+    [tenantId, rootExecutionId]: AnswerArgs,
+    write: () => Promise<void>,
+  ): Promise<void> {
+    await this.connection.serve(() =>
+      this.connection.transaction(() => {
+        const tree = { tenantId, rootExecutionId };
+        refusedIfGone(this.connection.database, tree, "savePauseAnswer");
+        return write();
+      }),
+    );
   }
 
   findPauseAnswersByTenantIdAndRootExecutionId(

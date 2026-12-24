@@ -10,6 +10,13 @@ export const EXECUTION_LEASES_SCHEMA = `CREATE TABLE IF NOT EXISTS execution_lea
   yielded INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (tenant_id, root_execution_id));`;
 
+/**
+ * The leases the sweep of ended trees reads, in the order of their end (#1661, #1689): a tree kept for good stays a
+ * candidate, so without it each page of a look scans and sorts the whole table. Laid by the step `tree-ends-fence-gc`.
+ */
+export const EXECUTION_LEASES_ENDED_INDEX = `CREATE INDEX IF NOT EXISTS execution_leases_ended
+  ON execution_leases (expires_at, tenant_id, root_execution_id) WHERE released IN (1, 2);`;
+
 /** The held trees (#1458): what `app.listHeld`, the held gauge and the health component read. */
 export const TREE_FENCES_HELD_INDEX = `CREATE INDEX IF NOT EXISTS agboss_tree_fences_held
   ON agboss_tree_fences (tenant_id, root_execution_id) WHERE hold_reason IS NOT NULL;`;

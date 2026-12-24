@@ -71,7 +71,7 @@ describe("#1471 AC4: an erasure killed in the middle is finished by the recovery
     expect(killed?.status).toBe("erasing");
     const saved = JSON.parse(killed?.state ?? "{}") as { stores: Record<string, unknown> };
     // the stores before the hung one had saved their progress
-    expect(Object.keys(saved.stores)).toStrictEqual(["records", "pausedExecutions"]);
+    expect(Object.keys(saved.stores)).toStrictEqual(["pausedExecutions", "records"]);
     // the dead runner's lease is over (what a minute does)
     const database = new DatabaseSync(file());
     database.exec("UPDATE agboss_erasure_jobs SET lease_until = 0");

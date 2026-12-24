@@ -1,15 +1,12 @@
 import type { ProbedTree } from "./tree-data-probe.js";
 import * as TurnErase from "./turn-store-erase.js";
 import { scopeKeysOf } from "./in-memory-erase.js";
-import {
-  type ErasureReach,
-  type ErasureScope,
-  type ErasureTarget,
-  type StoreErasure,
-} from "./execution-erasure.js";
+import type { ErasureReach, ErasureScope, ErasureTarget } from "./execution-erasure.js";
+import type { StoreErasure } from "./execution-erasure.js";
 import { ActorTurnRecords } from "./actor-turn-records.js";
 import type { ScopeKeys } from "./sqlite/sqlite-erase-by-map.js";
 import type { DataMap } from "./data-map.js";
+import { refusingAnswersOfGoneTrees } from "./in-memory-answer-guard.js";
 import { EXECUTION_RECORD_DATA_MAP } from "./store-data-maps.js";
 import { assertPauseAnswerInstants } from "./pause-answer-instants.js";
 import { statusPageOf, type ExecutionRecordStatusQuery } from "./execution-record-status-page.js";
@@ -206,8 +203,10 @@ export class InMemoryExecutionRecordRepository extends TurnStoreRecordRepository
     database: InMemoryDatabase = new InMemoryDatabase(),
   ) {
     const log: StatusLog = memoryStatusLog(database.statusTransitions, database.actors.guard);
+    const threadIds = mintedThreadIdsOf(idGenerator);
+    const store = createSqliteTurnStore(":memory:", () => clock.now(), threadIds, log);
     super(
-      createSqliteTurnStore(":memory:", () => clock.now(), mintedThreadIdsOf(idGenerator), log),
+      refusingAnswersOfGoneTrees(store, database),
       // the marks are the in-memory lease store's, read in the finish's synchronous step (#1341b)
       inMemoryInterruptedOf(database),
       (scope) => scopeKeysOf(database, scope),

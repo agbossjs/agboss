@@ -1,11 +1,12 @@
 import { expect } from "vitest";
 import { ExecutionError } from "../../core/error-families/run-errors.js";
+import { ErasureKind } from "../../infrastructure/execution-erasure.js";
 import { anyHoldsDataOf } from "../../infrastructure/tree-data-probe.js";
 import { days } from "../../units/index.js";
 import type { ErasureContractTarget } from "./erasure-data.js";
 import { inWorld } from "./erasure-world.js";
 import { collect } from "./execution-lease-fence-gc.cases.js";
-import { MARKED_WRITES, type PlantedRow, type RowKeys } from "./tree-data-probe-writers.js";
+import { LATE_WRITES, type PlantedRow, type RowKeys } from "./tree-data-probe-writers.js";
 import { OWNER, TENANT, emptyTree, probedOf, type ProbeCase } from "./tree-data-probe-world.js";
 
 /**
@@ -17,8 +18,10 @@ import { OWNER, TENANT, emptyTree, probedOf, type ProbeCase } from "./tree-data-
 
 const tree = (rootExecutionId: string) => ({ tenantId: TENANT, rootExecutionId });
 
+type World = Parameters<Parameters<typeof inWorld>[1]>[0];
+
 /** The case's ended tree of no data, its lease row swept: a candidate of the GC of fence rows. */
-async function candidate(world: Parameters<Parameters<typeof inWorld>[1]>[0], root: string) {
+async function candidate(world: World, root: string) {
   await emptyTree(world.world.stores.leases, root, `thread-of-${root}`);
   await world.clock.advance(days(1));
   await world.world.stores.leases.deleteEndedTreeMetadataBefore(world.clock.now(), 100, () =>
@@ -34,15 +37,36 @@ const KEYS: RowKeys = {
   child: "late-target/child",
 };
 
+/** A lease store that keeps every fence row marks no tree: nothing is collected, and the ended tree's writes are taken. */
+async function keptWrite(world: World, row: PlantedRow): Promise<void> {
+  const { stores } = world.world;
+  expect(await collect(stores.leases, world.clock.now(), 10, () => Promise.resolve(false))).toEqual(
+    [],
+  );
+  await row.plant(stores, KEYS);
+  const { tenantId, root, child, threadId } = KEYS;
+  const asked = { tenantId, rootExecutionId: root, executionIds: [root, child], threadId };
+  expect(await anyHoldsDataOf(probedOf(stores), asked)).toBe(true);
+  const { items } = await stores.leases.treesOfScope(
+    { kind: ErasureKind.Thread, tenantId, threadId },
+    { limit: 10 },
+  );
+  expect(items.map(({ rootExecutionId }) => rootExecutionId)).toEqual([root]);
+}
+
 /** The writer of `row` thaws while the stores are asked: every payload writer of a tree refuses, each one on its own. */
 const refusedCase = (target: ErasureContractTarget, row: PlantedRow): ProbeCase => ({
-  name: `#1689 race: a payload write of the tree while the stores are asked is refused (${row.store}: ${row.collection}) — no data lands unseen behind their answer, and the row goes`,
+  name: `#1689 race: a payload write of the tree while the stores are asked is refused (${row.store}: ${row.collection}) — no data lands unseen behind their answer, and the row goes (a lease store that declares it keeps the rows: the write is taken, and the row stays)`,
   run: () =>
     inWorld(target, async (world) => {
       const { stores } = world.world;
       if (stores[row.store] === undefined) return;
       await candidate(world, KEYS.root);
       const probed = probedOf(stores);
+      if (stores.leases.keepsFenceRows !== undefined) {
+        await keptWrite(world, row);
+        return;
+      }
       let refused: unknown;
 
       const gone = await collect(stores.leases, world.clock.now(), 10, async (asked) => {
@@ -67,7 +91,7 @@ const refusedCase = (target: ErasureContractTarget, row: PlantedRow): ProbeCase 
 });
 
 export const lateWriteCases = (target: ErasureContractTarget): readonly ProbeCase[] => [
-  ...MARKED_WRITES.map((row) => refusedCase(target, row)),
+  ...LATE_WRITES.map((row) => refusedCase(target, row)),
   {
     name: "#1689 race: when a store holds the tree's data the collection is called off — the row stays and the tree's writes are taken again",
     run: () =>
@@ -86,6 +110,23 @@ export const lateWriteCases = (target: ErasureContractTarget): readonly ProbeCas
         expect(await trees.saveIfAbsentInTree(tree("kept-target"), "later-key", "later")).toBe(
           true,
         );
+      }),
+  },
+  {
+    name: "#1689 race: a store that fails while it is asked calls the collection off — the tree's writes are taken again",
+    run: () =>
+      inWorld(target, async (world) => {
+        const { leases, executionTrees } = world.world.stores;
+        await candidate(world, "failed-target");
+
+        const ask = collect(leases, world.clock.now(), 10, () =>
+          Promise.reject(new Error("store down")),
+        );
+
+        // a lease store that keeps the fence rows asks nobody
+        if (leases.keepsFenceRows === undefined) await expect(ask).rejects.toThrow("store down");
+        else expect(await ask).toEqual([]);
+        await executionTrees?.saveIfAbsentInTree(tree("failed-target"), "later-key", "later");
       }),
   },
 ];

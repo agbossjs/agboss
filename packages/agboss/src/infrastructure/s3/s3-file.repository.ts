@@ -109,6 +109,10 @@ export class S3FileRepository extends FileRepository {
     await this.#client.delete(`${this.#prefix}${completionMarkKeyOf(owner)}`);
   }
 
+  async deleteFile(file: FileKey & FileOwner): Promise<void> {
+    await this.#sweeps.removedFile(file, file.fileId);
+  }
+
   /** Whether the bucket holds a file of an ended tree (#1689): one owned by an execution of the tree, one listing per execution. */
   async holdsDataOf(tree: ProbedTree): Promise<boolean> {
     for (const ownerId of new Set([tree.rootExecutionId, ...tree.executionIds]))

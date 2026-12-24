@@ -51,6 +51,7 @@ async function fileOf013(clock: VirtualClock): Promise<string> {
   connection.onDestroy();
   const old = openSqliteDatabase(path);
   old.exec("DROP INDEX agboss_tree_fences_lease_ended");
+  old.exec("DROP INDEX execution_leases_ended");
   old.exec("ALTER TABLE agboss_tree_fences DROP COLUMN lease_ended_at");
   old.exec("ALTER TABLE execution_ids DROP COLUMN ended_token");
   old.exec("ALTER TABLE execution_ids DROP COLUMN fence_collected");

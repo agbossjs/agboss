@@ -5,8 +5,10 @@
  */
 import { treeDataProbeContract } from "../../src/testing/contracts/index.js";
 import { inMemoryProbeTarget } from "./contracts/in-memory-probe-world.js";
-import { sqliteErasureTarget } from "./contracts/erasure-world.js";
+import { sqliteClusterErasureTarget, sqliteErasureTarget } from "./contracts/erasure-world.js";
 
 treeDataProbeContract(inMemoryProbeTarget());
 // also inside the SQLite storeConformance; here so a mutation shard of a SQLite store runs it without the whole set
 treeDataProbeContract(sqliteErasureTarget());
+// #1689 re-review: the shape of a cluster lease store (Redis) — it declares that it keeps the fence rows, and passes
+treeDataProbeContract(sqliteClusterErasureTarget());

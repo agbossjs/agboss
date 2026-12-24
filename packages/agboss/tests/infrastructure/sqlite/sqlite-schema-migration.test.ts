@@ -122,6 +122,7 @@ describe("#1689: the GC of fence rows' columns and index are added to a file tha
     connectionTo(path).onDestroy();
     const old = openSqliteDatabase(path);
     old.exec("DROP INDEX agboss_tree_fences_lease_ended");
+    old.exec("DROP INDEX execution_leases_ended");
     old.prepare("UPDATE agboss_schema SET version = 109 WHERE id = 1").run();
     old.exec("ALTER TABLE agboss_tree_fences DROP COLUMN lease_ended_at");
     old.exec("ALTER TABLE execution_ids DROP COLUMN ended_token");
@@ -149,6 +150,13 @@ describe("#1689: the GC of fence rows' columns and index are added to a file tha
       .get("agboss_tree_fences_lease_ended");
     expect(String((index as { sql: unknown } | undefined)?.sql)).toMatch(
       /\(lease_ended_at, tenant_id, root_execution_id\) WHERE lease_ended_at IS NOT NULL/u,
+    );
+    // the lease sweep's own index comes in the same step
+    const swept = connection.database
+      .prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?")
+      .get("execution_leases_ended");
+    expect(String((swept as { sql: unknown } | undefined)?.sql)).toMatch(
+      /\(expires_at, tenant_id, root_execution_id\) WHERE released IN \(1, 2\)/u,
     );
     expect(
       connection.database

@@ -7,7 +7,6 @@ import type { ErasureStores } from "./erasure-data.js";
 import { keyOf, leaseOf } from "./fenced-effect-data.js";
 import { fileOf } from "./file-contract-support.js";
 import { intentOf } from "./outbound-call-data.js";
-import { answerOf } from "./pause-answer-data.js";
 import { pausedRunOf } from "./paused-execution-data.js";
 import { queuedRoot } from "./queued-root.js";
 import { plantedTurn } from "./tree-data-probe-turn.js";
@@ -60,15 +59,6 @@ const SERVICE_ROWS: readonly PlantedRow[] = [
     plant: ({ records }, { tenantId, ownerId, threadId }) =>
       records?.createThread({ workflow: "desk-workflow", tenantId, ownerId, threadId }) ??
       Promise.resolve(),
-  },
-  {
-    ...{ store: "records", collection: "pause_answers", foundBy: ["root"] },
-    plant: (stores, keys) =>
-      stores.records?.savePauseAnswer(
-        keys.tenantId,
-        keys.root,
-        answerOf("clerk", true, `${keys.child}:clerk-agent:1:call-1`),
-      ) ?? Promise.resolve(),
   },
   {
     // a mark's history row: written by the lease store, erased and probed by the record store

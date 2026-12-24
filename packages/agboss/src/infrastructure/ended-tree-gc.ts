@@ -5,7 +5,7 @@ import type { EndedTree } from "./execution-audit-log.repository.js";
 import type { ExecutionLeaseRepository } from "./execution-lease-contract.js";
 import type { Expiry } from "./expiry.js";
 import type { FrameworkLog } from "./logger.js";
-import type { ProbedTree } from "./tree-data-probe.js";
+import type { HoldsDataOfEach, ProbedTree } from "./tree-data-probe.js";
 import { lazyLoad } from "./clock.js";
 
 /**
@@ -53,6 +53,19 @@ export const treeMetadataHorizonOf = (retentions: readonly (number | undefined)[
     ...retentions.filter((value) => value !== undefined),
   ) as Milliseconds;
 
+/** How many trees are asked about before the event loop is yielded to: a store that answers at once never would. */
+const ASKED_PER_TURN = 50;
+
+/** `isEnded` that yields to the event loop every so many trees: a look may walk many it keeps, whose store answers at once. */
+const yieldingBetween = (isEnded: EndedTree): EndedTree => {
+  let asked = 0;
+  return async (tree) => {
+    asked += 1;
+    if (asked % ASKED_PER_TURN === 0) await new Promise((resolve) => setImmediate(resolve));
+    return isEnded(tree);
+  };
+};
+
 export const endedTreesExpiry = ({
   endedTrees,
 }: {
@@ -62,11 +75,12 @@ export const endedTreesExpiry = ({
   batch: ENDED_TREES_PER_ASK,
   remove:
     endedTrees &&
-    (async (cutoff) => {
+    (async (cutoff, isOver) => {
       const trees = await endedTrees.leases.deleteEndedTreeMetadataBefore(
         cutoff,
         ENDED_TREES_PER_ASK,
-        endedTrees.isEnded,
+        yieldingBetween(endedTrees.isEnded),
+        isOver,
       );
       if (trees.length > 0) await endedTrees.builds?.forgetExecutionBuilds(trees);
       return trees.length;
@@ -89,25 +103,36 @@ const heldVerdicts = new WeakMap<EndedTreeSources, Map<string, number>>();
 function verdictsOf(
   sources: EndedTreeSources,
   cutoff: Date,
-): { held(tree: ProbedTree, ask: () => Promise<boolean>): Promise<boolean> } {
+): { heldOf(trees: readonly ProbedTree[], ask: HoldsDataOfEach): Promise<readonly boolean[]> } {
   const now = cutoff.getTime();
   const horizon = Math.max(sources.horizon, MIN_TREE_METADATA_HORIZON);
   const kept = heldVerdicts.get(sources) ?? new Map<string, number>();
   heldVerdicts.set(sources, kept);
   for (const [key, at] of kept) if (at <= now - horizon) kept.delete(key);
+  const keyOf = (tree: ProbedTree): string =>
+    JSON.stringify([tree.tenantId, tree.rootExecutionId, tree.threadId ?? null]);
+  const noted = (tree: ProbedTree): void => {
+    kept.set(keyOf(tree), now);
+    // never more than one ask's page of candidates: the oldest verdict goes first (it is asked about again, no more)
+    for (const oldest of kept.keys()) {
+      if (kept.size <= FENCE_ROWS_PER_ASK) break;
+      kept.delete(oldest);
+    }
+  };
   return {
-    held: async (tree, ask) => {
-      const key = JSON.stringify([tree.tenantId, tree.rootExecutionId, tree.threadId ?? null]);
-      if (kept.has(key)) return true;
-      const isHeld = await ask();
-      if (!isHeld) return false;
-      kept.set(key, now);
-      // never more than one ask's page of candidates: the oldest verdict goes first (it is asked about again, no more)
-      for (const oldest of kept.keys()) {
-        if (kept.size <= FENCE_ROWS_PER_ASK) break;
-        kept.delete(oldest);
+    heldOf: async (trees, ask) => {
+      const known = trees.map((tree) => kept.has(keyOf(tree)));
+      const open = trees.filter((_, at) => known[at] === false);
+      const found = open.length === 0 ? [] : [...(await ask(open))];
+      const answers: boolean[] = [];
+      for (const [at, tree] of trees.entries()) {
+        const isHeld = known[at] === true ? true : found.shift();
+        // the stores stopped here: the trees behind were not asked about
+        if (isHeld === undefined) break;
+        if (isHeld && known[at] === false) noted(tree);
+        answers.push(isHeld);
       }
-      return true;
+      return answers;
     },
   };
 }
@@ -137,10 +162,8 @@ export const fenceRowsExpiry = ({
       endedTrees &&
       stores &&
       collect &&
-      (async (cutoff) => {
-        const { anyHoldsDataOf, fenceGcBlockersOf } = await lazyLoad(
-          import("./tree-data-probe.js"),
-        );
+      (async (cutoff, isOver) => {
+        const { fenceGcBlockersOf, heldTreesOf } = await lazyLoad(import("./tree-data-probe.js"));
         const blockers = fenceGcBlockersOf(stores);
         if (blockers.length > 0) {
           if (!reportedBlocked.has(endedTrees)) {
@@ -154,8 +177,11 @@ export const fenceRowsExpiry = ({
           return 0;
         }
         const verdicts = verdictsOf(endedTrees, cutoff);
-        const gone = await collect(cutoff, FENCE_ROWS_PER_ASK, (tree) =>
-          verdicts.held(tree, () => anyHoldsDataOf(stores, tree)),
+        const gone = await collect(
+          cutoff,
+          FENCE_ROWS_PER_ASK,
+          (trees) => verdicts.heldOf(trees, (open) => heldTreesOf(stores, open, isOver)),
+          isOver,
         );
         return gone.length;
       }),
