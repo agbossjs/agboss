@@ -4,6 +4,7 @@ import type { ChildExecutionQueueRepository } from "../../infrastructure/child-e
 import type { RootExecutionQueueRepository } from "../../infrastructure/root-execution-queue.repository.js";
 import type { CostLedgerRepository } from "../../infrastructure/cost-ledger.repository.js";
 import type { ExecutionHistoryRepository } from "../../infrastructure/execution-history.repository.js";
+import type { ScheduleRepository } from "../../infrastructure/schedule.repository.js";
 import type { ExecutionStreamRepository } from "../../infrastructure/execution-stream.repository.js";
 import type { ExecutionAuditLogRepository } from "../../infrastructure/execution-audit-log.repository.js";
 import type { ExecutionLeaseRepository } from "../../infrastructure/execution-lease.repository.js";
@@ -19,6 +20,7 @@ import { rootExecutionQueueContract } from "./root-execution-queue.contract.js";
 import { costLedgerContract } from "./cost-ledger.contract.js";
 import { executionHistoryContract } from "./execution-history.contract.js";
 import { executionAuditLogContract } from "./execution-audit-log.contract.js";
+import { scheduleContract } from "./schedule.contract.js";
 import { executionStreamContract } from "./execution-stream.contract.js";
 import { executionLeaseContract } from "./execution-lease.contract.js";
 import { executionRecordContract } from "./execution-record.contract.js";
@@ -74,6 +76,7 @@ export interface StoreSet {
   readonly executionAuditLog?: StoreEntry<ExecutionAuditLogRepository>;
   readonly executionRecord?: StoreEntry<ExecutionRecordRepository>;
   readonly executionStream?: StoreEntry<ExecutionStreamRepository>;
+  readonly schedule?: StoreEntry<ScheduleRepository>;
   readonly executionTree?: StoreEntry<ExecutionTreeRepository>;
   readonly fencedEffect?: StoreEntry<FencedEffectTarget>;
   readonly meshRequest?: StoreEntry<MeshRequestRepository>;
@@ -180,54 +183,54 @@ const each = <TStore>(
  * cases; throws `StoreConformanceError` for a set whose fencing contracts do not hold together.
  */
 export function storeConformance(options: StoreConformanceOptions): void {
-  const set = options;
-  const { stores, without = [] } = set;
+  const { stores, without = [] } = options;
   const claimed = Object.entries(stores).flatMap(([key, store]) =>
     store === undefined ? [] : [key],
   );
-  checkStoreSet({ name: set.name, claimed, without, interleavings: set.interleavings });
-  each(set, stores.checkpointSaver, checkpointSaverContract);
-  each(set, stores.childExecutionQueue, childExecutionQueueContract);
-  each(set, stores.rootExecutionQueue, rootExecutionQueueContract);
-  each(set, stores.costLedger, costLedgerContract);
-  each(set, stores.executionHistory, executionHistoryContract);
-  const executionLease = each(set, stores.executionLease, executionLeaseContract);
-  each(set, stores.executionAuditLog, executionAuditLogContract);
-  each(set, stores.executionRecord, executionRecordContract);
-  each(set, stores.executionStream, executionStreamContract);
-  each(set, stores.executionTree, executionTreeContract);
+  checkStoreSet({ name: options.name, claimed, without, interleavings: options.interleavings });
+  each(options, stores.checkpointSaver, checkpointSaverContract);
+  each(options, stores.childExecutionQueue, childExecutionQueueContract);
+  each(options, stores.rootExecutionQueue, rootExecutionQueueContract);
+  each(options, stores.costLedger, costLedgerContract);
+  each(options, stores.executionHistory, executionHistoryContract);
+  const executionLease = each(options, stores.executionLease, executionLeaseContract);
+  each(options, stores.executionAuditLog, executionAuditLogContract);
+  each(options, stores.executionRecord, executionRecordContract);
+  each(options, stores.executionStream, executionStreamContract);
+  each(options, stores.schedule, scheduleContract);
+  each(options, stores.executionTree, executionTreeContract);
   // the set's own suite shows an opt-out (#543): its contracts do not show it again
-  const fencing = optOutOf(set, false);
-  const fencedEffect = each(set, stores.fencedEffect, (target) => {
+  const fencing = optOutOf(options, false);
+  const fencedEffect = each(options, stores.fencedEffect, (target) => {
     registerFencedEffectContract(target, fencing);
   });
-  each(set, stores.meshRequest, meshRequestContract);
-  each(set, stores.a2aTask, a2aTaskContract);
-  each(set, stores.a2aFile, fileContract);
-  each(set, stores.a2aDirectMessage, a2aDirectMessageContract);
-  const outboundCall = each(set, stores.outboundCall, (target) => {
+  each(options, stores.meshRequest, meshRequestContract);
+  each(options, stores.a2aTask, a2aTaskContract);
+  each(options, stores.a2aFile, fileContract);
+  each(options, stores.a2aDirectMessage, a2aDirectMessageContract);
+  const outboundCall = each(options, stores.outboundCall, (target) => {
     registerOutboundCallContract(target, fencing);
   });
-  each(set, stores.pausedExecution, pausedExecutionContract);
-  each(set, stores.rateLimit, rateLimitContract);
-  registerErasure(set.erasure);
-  const interleavings = executionLease === undefined ? undefined : (set.interleavings ?? {});
+  each(options, stores.pausedExecution, pausedExecutionContract);
+  each(options, stores.rateLimit, rateLimitContract);
+  registerErasure(options.erasure);
+  const interleavings = executionLease === undefined ? undefined : (options.interleavings ?? {});
   registerStoreSet(
-    set.name,
+    options.name,
     { executionLease, fencedEffect, outboundCall },
-    { isAccepted: set.acceptWithoutDoubleChargeProtection === true },
+    { isAccepted: options.acceptWithoutDoubleChargeProtection === true },
     { claimed, without, interleavings },
   );
   // #799: an explorer turned off is a skipped case, never nothing
-  if (executionLease !== undefined && set.interleavings === false)
-    registerInterleavingsOff(set.name);
+  if (executionLease !== undefined && options.interleavings === false)
+    registerInterleavingsOff(options.name);
   else if (executionLease !== undefined)
     registerInterleavings(
-      set.name,
+      options.name,
       { executionLease, fencedEffect, outboundCall },
       {
-        ...set.interleavings,
-        isOptOutAccepted: set.acceptWithoutDoubleChargeProtection === true,
+        ...options.interleavings,
+        isOptOutAccepted: options.acceptWithoutDoubleChargeProtection === true,
       },
     );
 }

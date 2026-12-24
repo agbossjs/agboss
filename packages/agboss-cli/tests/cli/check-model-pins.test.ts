@@ -6,11 +6,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ModelProvider, OpenAiCompatibleDriver } from "@agboss/core/models";
 import { minutes, seconds } from "@agboss/core/units";
-import {
-  ProfileError,
-  ProfileErrorReason,
-  type AssembledApplication,
-} from "@agboss/core/internal";
+import { ProfileError, ProfileErrorReason, type AssembledApplication } from "@agboss/core/internal";
 import type { GateCheckTarget } from "../../src/cli/gate-check.js";
 import type { GatesPolicy, Trigger } from "../../src/cli/gates-policy.js";
 import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";

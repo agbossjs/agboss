@@ -30,6 +30,18 @@ export const callTimeoutMessageOf = (
     ? "a store call ran past its timeout"
     : `${facts.store}.${facts.operation} did not answer within ${String(facts.timeout)} ms (${facts.source}): its outcome is unknown — it may have taken effect`;
 
+/** What `StoreError.Unavailable` says: nothing changed, and another try may pass. */
+export const unavailableMessageOf = (
+  facts: Partial<{
+    readonly store: string;
+    readonly operation: string;
+    readonly source: StoreOutcomeSource;
+  }>,
+): string =>
+  facts.store === undefined || facts.operation === undefined || facts.source === undefined
+    ? "a store call changed nothing: it can be tried again"
+    : `${facts.store}.${facts.operation} failed (${facts.source}) and changed nothing: it can be tried again`;
+
 /** What `StoreError.UnreadableRecord` says: the record, its ids and the failing fields — never a value. */
 export const unreadableRecordMessageOf = (
   facts: Partial<{

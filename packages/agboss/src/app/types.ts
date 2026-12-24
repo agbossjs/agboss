@@ -26,6 +26,7 @@ import type { Page, PageQuery } from "./page.js";
 import type { ExecutionFeedbackRequest } from "./feedback-request.js";
 import type { ForkExecutionOutput, ForkExecutionRequest } from "./fork-types.js";
 import type { ExecutionsQuery } from "./executions-query.js";
+import type { PendingOutboundCallsQuery } from "./outbound-calls-query.js";
 import type {
   TenantContextBranded,
   TenantListArgs,
@@ -230,7 +231,12 @@ export interface CloseOptions {
   readonly timeout?: Milliseconds;
 }
 
-/** What `app.cancel(thread)` did: `cancelled` when the thread had a running or a paused run. */
+/**
+ * What `app.cancel(thread)` did: `cancelled` when this request ended a running or a paused run, whichever
+ * instance carried it out. `false` when there was none, when the run ended otherwise first, and when another
+ * instance carried the request out and an undo failed there: that run is recorded `failed`
+ * (`ExecutionError.CompensationFailed`), not cancelled.
+ */
 export interface CancelOutput {
   readonly cancelled: boolean;
 }
@@ -495,15 +501,6 @@ export interface App<TApp = unknown> extends AppCommands<TApp> {
   hasTool(name: string): boolean;
 }
 
-/** Which pending calls `app.pendingOutboundCallsOf` reads (#825): a tenant's, a page of them. */
-export interface PendingOutboundCallsQuery {
-  readonly tenantId: string;
-  /** How many at most: a whole number from 1 to 1000; default 100. */
-  readonly limit?: number;
-  /** The `next` of the page before; none → from the first. */
-  readonly after?: string;
-}
-
 /** Which pauses `app.listPauses` reads (#943, #1307e); the tenant is its scope, named per its application. */
 export interface PausesQuery extends PageQuery {
   /** Default `Pending`; several: any of them. */
@@ -568,3 +565,4 @@ export type AnyTenantApp = App<TenantContextBranded<false>>;
 
 export type * from "./feedback-request.js";
 export type * from "./executions-query.js";
+export type * from "./outbound-calls-query.js";

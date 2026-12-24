@@ -37,6 +37,7 @@ const STORE_NAMES = [
   "executionStreams",
   "fencedEffects",
   "outboundCalls",
+  "schedules",
 ] as const satisfies readonly (keyof ErasureStores)[];
 
 /** The stores of the world an erasure reaches but the lease store, by name. */

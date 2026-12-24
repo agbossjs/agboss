@@ -96,6 +96,13 @@ export const statusHistoryRows = (database: InMemoryDatabase): Iterable<ProbedRo
 export const rootQueueRows = (database: InMemoryDatabase): Iterable<ProbedRow> =>
   [...database.rootQueue.values()].map((row) => ({ ...row, rootExecutionId: row.executionId }));
 
+/** The slots that fired (#1615): by the tree each one started. */
+export const scheduleFireRows = (database: InMemoryDatabase): Iterable<ProbedRow> =>
+  [...database.scheduleFires.values()].map((fire) => ({
+    tenantId: fire.tenantId,
+    rootExecutionId: fire.executionId,
+  }));
+
 /** The child queue's probe over the instance's database. */
 export const childQueueProbe = (
   database: () => InMemoryDatabase,

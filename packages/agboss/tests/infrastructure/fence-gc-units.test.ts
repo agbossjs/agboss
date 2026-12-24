@@ -225,6 +225,7 @@ describe("#1689: the stores that stop the GC, as `agboss doctor` shows them", ()
       fencedEffects: probing,
       outboundCalls: probing,
       executionStreams: probing,
+      schedules: probing,
       auditLog: new Set(),
     };
 

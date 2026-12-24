@@ -19,6 +19,7 @@ export default defineConfig({
       "tests/dto/observability-summary.test.ts",
       "tests/dto/observability-summary-corners.test.ts",
       "tests/pii/*.test.ts",
+      "tests/finops/paid-then-failed.test.ts",
       // #1703: the media builders and what goes on the wire
       "tests/llm/decision-media.test.ts",
       "tests/llm/decision-no-limits.test.ts",

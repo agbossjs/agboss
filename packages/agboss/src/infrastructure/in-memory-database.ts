@@ -9,7 +9,7 @@ import { InterruptMode } from "../app/interrupt-types.js";
 import type { EffectKey } from "./effect-key.js";
 import { cancelTreeOf } from "./issued-keys.js";
 import { OutboundMasking } from "../app/outbound-masking.js";
-import type { StoredKeyFacts } from "./fenced-effect-key.js";
+import type { FencedEffectMarkRow, FencedEffectResultRow } from "./in-memory-fenced-effect-rows.js";
 import type { ThreadStatusTransition } from "../turns/index.js";
 import type { ExecutionLease } from "./execution-lease.repository.js";
 import type { HoldReason } from "./execution-hold.js";
@@ -24,6 +24,8 @@ import type { QueuedChildExecution } from "./child-execution-queue.repository.js
 import type { QueuedRootExecution } from "./root-execution-queue.repository.js";
 import type { ExecutionAuditEventRecord } from "./execution-audit-log.repository.js";
 import type { InMemoryStream } from "./execution-stream.repository.js";
+import type { InMemoryScheduleFire } from "./in-memory-schedule.repository.js";
+import type { ScheduleRow } from "./schedule-row.js";
 import type { ErasureJob } from "./execution-erasure.js";
 import type { OutboundCallRecord } from "./outbound-call.repository.js";
 import type { PendingSteer } from "./execution-steer.js";
@@ -104,6 +106,12 @@ export class InMemoryDatabase {
   readonly executionStreams = new Map<string, InMemoryStream>();
   /** Who is woken when a tree's stream moves (#1613, `watchTree`), by `tenantId` + `rootExecutionId`. */
   readonly executionStreamWatchers = new Map<string, Set<() => void>>();
+  /** The schedules (#1615) by application and name: the row and its claim. */
+  readonly schedules = new Map<string, ScheduleRow>();
+  /** The slots that fired (#1615), by application, schedule and slot. */
+  readonly scheduleFires = new Map<string, InMemoryScheduleFire>();
+  /** The tenants whose erasure ended their schedules (#1615), and when: no declaration gives them one. */
+  readonly scheduleErasedTenants = new Map<string, Date>();
   /** The audit log (#501), in the order saved. */
   readonly executionAuditLog: ExecutionAuditEventRecord[] = [];
   /** The intents of calls that leave the system (#505), by scope, idempotency key and name, in the order recorded. */
@@ -226,31 +234,6 @@ export function prunedCallsAt(database: InMemoryDatabase, now: number): number {
       removed += 1;
     }
   return removed;
-}
-
-/** A scope's high-water mark: the highest token written under it, when (the `Clock`'s ms), and until when. */
-export interface FencedEffectMarkRow {
-  readonly highestToken: number;
-  readonly storedAt: number;
-  /** The latest expiry of every key written under the scope (ms), `null` = never. */
-  readonly expiresAt: number | null;
-}
-
-/** A stored fenced-effect result: its JSON, the token it was written under, when, and until when. */
-export interface FencedEffectResultRow extends StoredKeyFacts {
-  readonly scopeKey: string;
-  readonly token: number;
-  readonly storedAt: number;
-  /** When it may be removed (ms), `null` = never. */
-  readonly expiresAt: number | null;
-  /** `null` once the row was erased (#1471): the key stays, the payload goes. */
-  readonly result: string | null;
-  /** Where an erasure finds the row (#1471). */
-  readonly tenantId: string;
-  readonly rootExecutionId: string;
-  readonly ownerId?: string | undefined;
-  readonly threadId?: string | undefined;
-  readonly isErased?: true;
 }
 
 /** An amount counted under a window's key, at a moment (the framework clock's milliseconds). */

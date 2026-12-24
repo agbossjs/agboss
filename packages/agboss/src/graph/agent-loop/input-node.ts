@@ -16,7 +16,7 @@ import { runGuardrails } from "../../guardrails/runtime.js";
 import { maskedModelText } from "../../pii/model-boundary.js";
 import { modelReadingMaskOf, withModelReading } from "../../pii/model-boundary.js";
 import type { PiiTokenMap } from "../../pii/tokens.js";
-import { billedOnFailure } from "../../finops/charged-call.js";
+import { keepingSpend } from "../../finops/report-to-frame.js";
 import type { UsageRecord } from "../../finops/usage.js";
 import { contentWithPieces } from "../../files/file-pieces.js";
 import { fileMaskOf, type FileMask } from "../../files/file-mask.js";
@@ -89,8 +89,9 @@ async function guardedInput(
       : await maskedModelText(set, input, state.piiTokens);
   // the files its model reads, in the views it reads them (#899 §8): what the guardrails check with the text
   const { guardedFilesOf } = await lazyLoad(import("../../files/guarded-files.js"));
-  const seen = await billedOnFailure(masked.usage, () =>
-    guardedFilesOf(files.viewed, deps.agent.maxResultSize, fileMaskOf(set, state.piiTokens)),
+  const seen = await keepingSpend(
+    () => masked.usage,
+    () => guardedFilesOf(files.viewed, deps.agent.maxResultSize, fileMaskOf(set, state.piiTokens)),
   );
   const checked = {
     text: masked.text,
@@ -99,8 +100,9 @@ async function guardedInput(
     files: seen.files,
   };
   const spent = [...masked.usage, ...seen.usage];
-  const passed = await billedOnFailure(spent, () =>
-    runGuardrails(guardrails, checked, deps.observer),
+  const passed = await keepingSpend(
+    () => spent,
+    () => runGuardrails(guardrails, checked, deps.observer),
   );
   return {
     usage: [...spent, ...passed.usage],
@@ -163,6 +165,19 @@ const filesUpdateOf = (state: AgentLoopStateType, files: FilePieces): AgentLoopU
   }),
 });
 
+/** The searches of the agent's knowledge bases as records of its turn (#887). */
+const retrievalsOf = (
+  searches: Awaited<ReturnType<typeof gatherKnowledge>>["searches"],
+  agent: string,
+  state: AgentLoopStateType,
+): RagCallRecord[] =>
+  searches.map((search) => ({
+    ...search,
+    mode: RagCallMode.Context,
+    agent,
+    turnIndex: state.history.length,
+  }));
+
 /**
  * The agent's request after its static part (#270 Q51), once per call of the agent (a node of its
  * own, so a resume never retrieves, checks or pays for it again): the thread's memory as one message
@@ -197,9 +212,13 @@ export function makeInputNode(deps: AgentLoopDeps): AsyncNode<AgentLoopStateType
     const mask = fileMaskOf(loopPoliciesOf(state, deps), state.piiTokens);
     // counted at once (#338), in the ledger at once (#727): the check before a file's model call sees it
     const searched = deps.budgets.tally(knowledge.records, state.flowPath);
-    const files = await billedOnFailure(searched, () => inputFilesOf(deps, state, mask));
-    const guarded = await billedOnFailure([...searched, ...files.usage], () =>
-      guardedInput(deps, state, content, files),
+    const files = await keepingSpend(
+      () => searched,
+      () => inputFilesOf(deps, state, mask),
+    );
+    const guarded = await keepingSpend(
+      () => [...searched, ...files.usage],
+      () => guardedInput(deps, state, content, files),
     );
     const messages = [
       ...(memory === "" ? [] : [new HumanMessage({ content: memory })]),
@@ -213,12 +232,7 @@ export function makeInputNode(deps: AgentLoopDeps): AsyncNode<AgentLoopStateType
       piiMasked: { ...guarded.piiMasked, ...maskedPiecesOf(files, mask) },
       guardrailDecisions: [...guarded.decisions],
       // what its knowledge bases found for the task (#887)
-      retrievals: knowledge.searches.map((search): RagCallRecord => ({
-        ...search,
-        mode: RagCallMode.Context,
-        agent: agent.name,
-        turnIndex: state.history.length,
-      })),
+      retrievals: retrievalsOf(knowledge.searches, agent.name, state),
       ...filesUpdateOf(state, files),
     };
   };

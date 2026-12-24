@@ -33,7 +33,8 @@ beforeEach(() => {
   readable.isUnreadable.mockReset();
   readable.isUnreadable.mockResolvedValue(false);
   ended.end.mockReset();
-  ended.end.mockResolvedValue({ error: new Error("ended"), isEnded: true });
+  // an end as cancelled or stopped has the tree's output
+  ended.end.mockResolvedValue({ error: new Error("ended"), isEnded: true, output: {} });
 });
 
 /** The take a lease is asked for, as the cancel functions build it. */

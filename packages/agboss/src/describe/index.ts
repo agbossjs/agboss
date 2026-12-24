@@ -4,6 +4,7 @@ import type { ProfileSelection } from "../config/profile-names.js";
 import { childSourcesIn } from "../run/versions.js";
 import { describeAssembledApplication as applicationText } from "./describe-application.js";
 import { describeWorkflow as workflowText } from "./describe-workflow.js";
+import { scheduleTimesOf } from "./schedules.js";
 import { describedDataOf, type DescribedApplicationData } from "./describe-data.js";
 
 /**
@@ -20,6 +21,8 @@ export interface DescribeApplicationOptions {
   readonly processEnv?: NodeJS.ProcessEnv;
   /** The application's path as the caller gave it, for the text's header. */
   readonly source?: string;
+  /** The instant the next firings of its schedules are told from; default: now. */
+  readonly now?: Date;
 }
 
 const WHERE = "describeApplication";
@@ -38,6 +41,7 @@ export async function describeApplication(
   const assembled = await assemblyOf(application, options, WHERE);
   return applicationText(assembled, {
     profile: profileLabel(options.profile),
+    scheduleTimes: await scheduleTimesOf(assembled, options.now),
     ...(options.source === undefined ? {} : { source: options.source }),
   });
 }
@@ -85,6 +89,7 @@ export type {
 export type { ChannelImplementationReason, DescribedChannel } from "./channels.js";
 export type { DescribedChild, DescribedLaunch, DescribedWorkflowTree } from "./tree.js";
 export type { EffectKind, EffectSnapshot } from "./effects.js";
+export type { DescribedSchedule } from "./schedules.js";
 export type { DescribedModelProvider } from "./model-providers.js";
 export type { DescribedStorage } from "../storage/storage-assembly.js";
 export type { DescribedLimits } from "./limits.js";

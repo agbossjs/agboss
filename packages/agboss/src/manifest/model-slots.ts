@@ -3,6 +3,7 @@ import type { Class } from "../components/injection.js";
 import { resolveSettings } from "../llm/registry.js";
 import { hopIdentitiesOf } from "../models/fallback-chain.js";
 import { modelProviderOf } from "../models/model-provider.decorator.js";
+import { sentTemperatureOf } from "../models/sampling.js";
 import { modelIdentityDigest } from "../trust/digests.js";
 import type { AssembledWorkflow } from "../workflow.js";
 import { embeddingSlotsOf } from "./embedding-slots.js";
@@ -80,8 +81,13 @@ export function chatUse(
   workflow: AssembledWorkflow,
 ): ModelUse {
   const resolved = resolveSettings(settings, workflow.config.defaults.models);
+  // the temperature its provider sends: an unset one is its default, or absent where none is sent (Azure)
+  const temperature = sentTemperatureOf(resolved, workflow.modelProviders);
   const parameters = Object.fromEntries(
-    Object.entries(resolved).filter(([key]) => !OWN_KEYS.has(key)),
+    Object.entries({ ...resolved, temperature }).filter(
+      // an unset temperature is absent where none is sent; nothing else here is ever undefined
+      ([key, value]) => !OWN_KEYS.has(key) && value !== undefined,
+    ),
   );
   return {
     model: resolved.model,

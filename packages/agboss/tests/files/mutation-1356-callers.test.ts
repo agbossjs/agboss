@@ -15,11 +15,10 @@ import { sha256Of } from "./reader.factory.js";
 import { testFrame } from "../helpers/frame.js";
 
 /** A failure that carries what the provider billed before it failed. */
-const failure = (): Error => {
-  const error = new Error("model down");
-  withPartialSpend(error, { usage: { ...ZERO_USAGE, inputTokens: 10, outputTokens: 5 } });
-  return error;
-};
+const failure = (): Error =>
+  withPartialSpend(new Error("model down"), {
+    usage: { ...ZERO_USAGE, inputTokens: 10, outputTokens: 5 },
+  });
 
 const failing = (): ModelBinding =>
   ({

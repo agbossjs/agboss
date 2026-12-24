@@ -1,6 +1,6 @@
 import type { QueuedRootExecution } from "../infrastructure/root-execution-queue.repository.js";
 import { storedStartLine } from "../pii/final-output-mask.js";
-import { checkThreadOwner } from "../run/thread.js";
+import { checkThreadAccess } from "../run/thread.js";
 import { executionVersions } from "../run/versions.js";
 import type { NewTurn, Turn } from "../turns/index.js";
 import { usd } from "../units/index.js";
@@ -64,7 +64,8 @@ type RootThread = Pick<
 
 /**
  * The thread of a queued root, there and its owner's: created for the root's tree, or the one that exists — never adopted from
- * another owner (`ExecutionError.ThreadOwnerMismatch`), never brought back for a tree an erasure finished
+ * another owner (`ExecutionError.ThreadOwnerMismatch`) or another workflow of the tenant (`ExecutionError.UnknownThread`, as
+ * `execute` refuses it: no word of whose it is), never brought back for a tree an erasure finished
  * (`ExecutionError.Erased`, checked in the write's own transaction).
  */
 export async function ensuredThread(deps: AppDeps, root: RootThread): Promise<void> {
@@ -77,7 +78,7 @@ export async function ensuredThread(deps: AppDeps, root: RootThread): Promise<vo
     ownerId,
     rootExecutionId: executionId,
   });
-  await checkThreadOwner(deps.turns, workflow, { tenantId, threadId, ownerId });
+  await checkThreadAccess(deps.turns, workflow, { tenantId, threadId, ownerId });
 }
 
 /**

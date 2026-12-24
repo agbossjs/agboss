@@ -1,3 +1,4 @@
+import { keepingSpend } from "../finops/report-to-frame.js";
 import type { UsageRecord } from "../finops/usage.js";
 import type { PiiPolicySet } from "./policy-set.js";
 import { DetectionMode } from "./runtime-policy.js";
@@ -21,7 +22,10 @@ export async function placeholderReadingOf(
   const usage: UsageRecord[] = [];
   const masked: string[] = [];
   for (const text of texts) {
-    const one = await set.mask(text, {}, DetectionMode.WithModel, true);
+    const one = await keepingSpend(
+      () => usage,
+      () => set.mask(text, {}, DetectionMode.WithModel, true),
+    );
     usage.push(...one.usage);
     const refused = await set.refusalError(one.masked.blocked, usage);
     if (refused !== undefined) throw refused;

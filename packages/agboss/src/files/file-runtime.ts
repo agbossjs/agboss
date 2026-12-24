@@ -108,7 +108,7 @@ async function transcribeFile(
   if (instance instanceof ModelFileTranscriber) {
     const binding = deps.registry.fileTranscribers.get(agent);
     if (binding === undefined) throw new TypeError(`${agent}: no transcription model is bound`);
-    return instance.transcribeWith(binding, file, options);
+    return instance.transcribeWith(binding, file, options, deps.log);
   }
   return withReportedCost(
     await instance.transcribe(file, options),
@@ -170,6 +170,7 @@ export function fileRuntimeOf(
     },
     supportsRedaction: (mediaType) => deps.container.get(FileRedactor).supports(mediaType),
     threadOwners: () => threadOwnersOf(deps),
+    log: deps.log,
     context: () => readContextOf(deps, settings),
     transcribe: (file) => transcribeFile(deps, agent.name, file),
     redact: (file, plan, site) => redactFile(deps, agent.name, settings, file, plan, site),
