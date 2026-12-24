@@ -2,7 +2,8 @@
 
 This page lists the defects we know of in the released version 0.1.3 and says what to do about them.
 
-**Status: every defect on this page is fixed in 0.1.4 (not released yet).** There is no separate fix release for 0.1.3.
+**Status: the fixes for all of them are planned for 0.1.4, which is not released yet.** There is no separate fix release for 0.1.3.
+The lines "After the upgrade" describe 0.1.4 as planned. They can still change until it is released.
 0.1.1 and 0.1.2 have most of the same defects; each section names the versions. 0.1.0 was not checked.
 
 A link in the last column goes to the public pull request with the fix, or to its issue when the pull request is not open yet.
@@ -11,7 +12,7 @@ A link in the last column goes to the public pull request with the fix, or to it
 | --- | --- | --- |
 | **Money and lost work** | | |
 | [A child workflow that waits twice fails its run](#a-child-workflow-that-waits-twice-fails-its-run) | core 0.1.1 to 0.1.3 | [#1571](https://github.com/agbossjs/agboss/issues/1571) |
-| [A cancel can miss the undo of an action on another instance](#a-cancel-can-miss-the-undo-of-an-action-on-another-instance) | core 0.1.1 to 0.1.3 | [#1850](https://github.com/agbossjs/agboss/issues/1850) |
+| [A cancel can miss the undo of a running action](#a-cancel-can-miss-the-undo-of-a-running-action) | core 0.1.1 to 0.1.3 | [#1850](https://github.com/agbossjs/agboss/issues/1850), [#1852](https://github.com/agbossjs/agboss/issues/1852) |
 | [An unpause ends a run that has a child or a parallel launch](#an-unpause-ends-a-run-that-has-a-child-or-a-parallel-launch) | core 0.1.1 to 0.1.3 | [#1341](https://github.com/agbossjs/agboss/issues/1341) |
 | [A refused A2A call may be sent again](#a-refused-a2a-call-may-be-sent-again) | core 0.1.1 to 0.1.3 | [#1843](https://github.com/agbossjs/agboss/pull/1843) |
 | [A cancel of a paused run is lost when the process dies](#a-cancel-of-a-paused-run-is-lost-when-the-process-dies) | core 0.1.1 to 0.1.3 | [#1845](https://github.com/agbossjs/agboss/pull/1845) |
@@ -53,15 +54,16 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
   and the child does not help.
 - **After the upgrade.** Look for failed runs with the text above. Check which of their steps were done before you start them again.
 
-### A cancel can miss the undo of an action on another instance
+### A cancel can miss the undo of a running action
 
-- **What you see.** The run ends `cancelled`, but one finished action is not undone, for example a payment without its refund. Nothing is logged.
-- **Who is affected.** Runs with a child workflow placed on `AnyWorker`, `OtherWorker` or `IsolatedWorker` that has actions with
-  `compensateWith`. The run has to be cancelled while such an action is at work and still completes. Children in the parent's
-  process (`CurrentProcess`, the default) are not affected.
-- **Until 0.1.4.** Keep children with such actions on `CurrentProcess`. If you cannot, check the outside system after you cancel such a run,
-  and undo by hand what is left.
-- **After the upgrade.** Check the runs that were cancelled while such a child was at work. The upgrade does not undo their actions.
+- **What you see.** The run ends `cancelled`, but one finished action is not undone, for example a payment without its refund.
+- **Who is affected.** Runs that are cancelled while an action with `compensateWith` is at work and still completes, in two cases:
+  - The action is in a child workflow on another instance or process (`AnyWorker`, `OtherWorker`, `IsolatedWorker`). Nothing is logged.
+  - The action is in the process that cancels, and it goes on for longer than `compensationTimeout` (15 seconds by default) after the cancel. The log
+    says `compensation.step-still-running`. The process undoes the action when it returns, but if the process ends before that, the undo is lost.
+- **Until 0.1.4.** Keep children with such actions on `CurrentProcess`, the default. Let the actions stop when
+  `ExecutionContext.signal` aborts. After you cancel a run while such an action is at work, check the outside system and undo by hand what is left.
+- **After the upgrade.** Check the runs that were cancelled at such a moment. The upgrade does not undo their actions.
 
 ### An unpause ends a run that has a child or a parallel launch
 
@@ -82,7 +84,7 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
   `messageId`. The second message has the same `messageId`, so an agent that checks it does the work once.
 - **Until 0.1.4.** Make sure the called agent treats a repeated `messageId` as the same request. If it cannot, do not repeat the
   step automatically, and check with the agent after such an error.
-- **After the upgrade.** Such a call stays pending and is listed by `app.pendingOutboundCallsOf`. It is not sent again to a foreign agent.
+- **After the upgrade.** Such a call will stay pending and be listed by `app.pendingOutboundCallsOf`. It will not be sent again to a foreign agent.
 
 ### A cancel of a paused run is lost when the process dies
 
@@ -91,7 +93,7 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
   which has no undo.
 - **Who is affected.** Only runs paused with `app.pause`. A run that waits for a person's answer is cancelled correctly.
 - **Until 0.1.4.** Call `app.cancel` again for the thread. The second call ends the run and runs its undo.
-- **After the upgrade.** The recovery sweep ends such runs by itself, also those left by 0.1.3.
+- **After the upgrade.** The recovery sweep will end such runs by itself, also those left by 0.1.3.
 
 ### Commands that only read start a full instance
 
@@ -128,7 +130,7 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
 - **Who is affected.** Runs with `ChildPlacement.IsolatedWorker` children at two or more levels, when the process of a child
   below the first level dies. A dead process of a first-level child is replaced as documented.
 - **Until 0.1.4.** Use isolated children at one level only.
-- **After the upgrade.** Nothing to do. A process that waits for a child now notices that the child's process is gone.
+- **After the upgrade.** Nothing to do. A process that waits for a child will notice that the child's process is gone.
 
 ### A run three workflows deep can stay paused
 
@@ -174,7 +176,7 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
 - **Until 0.1.4.** After an erasure, look into the bucket under your `prefix`, also at old versions. Delete what is left
   there. For a bucket with versions, add a lifecycle rule that removes old versions.
 - **After the upgrade.** Check the bucket once for erasures made by earlier versions. In a bucket with versions an erasure
-  then fails with an error instead of a success; the versions are still yours to remove.
+  will fail with an error instead of a success; the versions are still yours to remove.
 
 ### An erasure fails when a start never got a thread
 
@@ -183,7 +185,7 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
 - **Who is affected.** Owners and tenants with a start that was refused by a budget, or whose process died at the very
   beginning. Such a start has an execution id but no thread.
 - **Until 0.1.4.** Erase the owner's threads one by one, with `threadId` (`agboss erase thread`).
-- **After the upgrade.** The recovery sweep finishes erasures that are still open. Check them with `app.erasureStatus`.
+- **After the upgrade.** The recovery sweep will finish erasures that are still open. Check them with `app.erasureStatus`.
 
 ### An erasure by owner misses some rows
 
@@ -209,7 +211,7 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
 - **Who is affected.** Applications that set `retention.executionRecords` and a shorter duration in `historyTtl`. `Ttl.None` works.
   Without `retention.executionRecords` no history is kept.
 - **Until 0.1.4.** Set `retention.executionRecords` to the shortest duration you need, or use `Ttl.None` for the workflow.
-- **After the upgrade.** The first sweep deletes history that is older than its `historyTtl`, also history written by 0.1.3. To
+- **After the upgrade.** The first sweep will delete history that is older than its `historyTtl`, also history written by 0.1.3. To
   keep it longer, raise `historyTtl` before you upgrade.
 
 ### A generated API client can put a credential into an error
@@ -232,7 +234,7 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
   storage of its own.
 - **Until 0.1.4.** Give the `test` profile a storage of its own, for example SQLite in a temporary file, and keep the address of real databases out of the
   environment of the tests.
-- **After the upgrade.** `testWith` uses storage in memory. Tests of the database itself have to ask for the listed one.
+- **After the upgrade.** `testWith` will use storage in memory. Tests of the database itself will have to ask for the listed one.
 
 ### A phone mask stops the answers from chat channels
 
@@ -249,7 +251,7 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
 - **Who is affected.** Comparisons where the candidate changes how many passages a `@Rag` returns, its filter or its scope. The replay
   gives it the passages that production found. No data of another tenant is shown.
 - **Until 0.1.4.** Do not use the shadow replay to judge such a change. Compare the profiles with `agboss eval matrix`.
-- **After the upgrade.** Records kept by 0.1.3 do not say how a search was made. Their replays are reported as `diverged-boundary`.
+- **After the upgrade.** Records kept by 0.1.3 do not say how a search was made. Their replays will be reported as `diverged-boundary`.
 
 ### Suggested command lines are not quoted
 
