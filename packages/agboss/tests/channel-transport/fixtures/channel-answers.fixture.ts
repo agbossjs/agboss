@@ -18,6 +18,7 @@ import { PiiGroup, PiiPolicy, TenantContext } from "../../../src/index.js";
 import { PauseRespondent } from "../../../src/pause/respondent.js";
 import { days, hours, seconds, Ttl } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
+import { RecordingLogger, resetLogged } from "../../helpers/log.js";
 import { onStart } from "../../flow/fixtures/paths.js";
 import { sqliteTestStorage } from "../../infrastructure/sqlite/fixtures/sqlite-test-storage.js";
 
@@ -29,15 +30,19 @@ export const world = {
   assignees: undefined as readonly PauseAssignee[] | undefined,
   verifies: undefined as ChannelVerifies | undefined,
   reassigned: [] as ChannelPauseReassignedEvent<ReviewTask>[],
+  /** The decision the channel gives at once instead of asking. */
+  atOnce: undefined as unknown,
 };
 
 export function resetWorld(): void {
+  resetLogged();
   world.sent.length = 0;
   world.shipped.length = 0;
   world.externalRef = undefined;
   world.assignees = undefined;
   world.verifies = undefined;
   world.reassigned.length = 0;
+  world.atOnce = undefined;
 }
 
 export class ReviewOrderDto {
@@ -48,6 +53,9 @@ export class ReviewOrderDto {
 export class ReviewDecisionDto {
   @Bool({ prompt: "whether the order ships" })
   approved!: boolean;
+
+  @Text({ prompt: "what has to hold for it", optional: true })
+  condition?: string;
 }
 
 export class ReviewDoneDto {
@@ -90,7 +98,8 @@ export class ReviewChannel {
 
   send(ask: ChannelAsk<ReviewTask>): Promise<ChannelOutcome<ReviewTask>> {
     world.sent.push(ask);
-    const { externalRef } = world;
+    const { externalRef, atOnce } = world;
+    if (atOnce !== undefined) return Promise.resolve(ChannelOutcome.decided(atOnce as never));
     return Promise.resolve(
       ChannelOutcome.awaitReply(externalRef === undefined ? {} : { externalRef }),
     );
@@ -137,7 +146,7 @@ export class ReviewContactPolicy {}
 const declared = {
   version: "1.0.0",
   workflows: [ReviewWorkflow],
-  providers: [ReviewChannel],
+  providers: [ReviewChannel, RecordingLogger],
   piiPolicies: [ReviewContactPolicy],
   budgets: TEST_BUDGETS,
 };

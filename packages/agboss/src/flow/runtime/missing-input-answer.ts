@@ -1,7 +1,7 @@
 import { ValidationError } from "../../core/error-families/effect-errors.js";
-import { droppedKeysOf } from "../../dto/dropped-keys.js";
+import { wholeValueOf } from "../../dto/dropped-keys.js";
 import { invalidDto, pathOf, type DtoIssue } from "../../dto/errors.js";
-import { strictMatchOf, validate } from "../../dto/schema.js";
+import { strictMatchOf } from "../../dto/schema.js";
 import type { DtoClass } from "../../dto/types.js";
 import type { InputFieldShape } from "../decorators/declaration.js";
 import { Wrapper, type ListWrapper } from "../dto-wrappers.js";
@@ -18,20 +18,6 @@ import type { VariantElement } from "./records.js";
 /** The names of a list's classes, as an error names the list. */
 const listLabel = (list: ListWrapper): string =>
   `listOf(${list.variants.map((dto) => dto.name).join(", ")})`;
-
-/**
- * `value` as `dto` has it, every key kept (#688, #1571): a key the DTO does not have, at any depth, is refused — dropped, a
- * misspelt `currency` would leave the default to be paid.
- */
-function wholeValueOf(dto: DtoClass, value: unknown, at: readonly number[] = []): unknown {
-  const valid = validate(dto, value);
-  const dropped = droppedKeysOf(value, valid, at);
-  if (dropped.length === 0) return valid;
-  throw invalidDto({
-    dto: dto.name,
-    issues: dropped.map((path) => ({ path: pathOf(path), reason: "is no field of it" })),
-  });
-}
 
 /** One item of a list as the scope keeps it: the item validated as its class, wrapped when the list is polymorphic. */
 function itemOf(list: ListWrapper, item: unknown, index: number): unknown {

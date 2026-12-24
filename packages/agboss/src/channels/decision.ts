@@ -1,5 +1,5 @@
 import { HOLD_MISSING_INPUT_TARGET } from "./hold-targets.js";
-import { droppedKeysOf } from "../dto/dropped-keys.js";
+import { droppedKeysOf, wholeValueOf } from "../dto/dropped-keys.js";
 import { pathOf, invalidDto } from "../dto/errors.js";
 import { validate } from "../dto/schema.js";
 import { ToolCallApprovalDecisionDto } from "../dto/standard/framework.js";
@@ -40,6 +40,18 @@ export function approvalDecisionOf(
     ...(reason === undefined ? {} : { reason }),
     ...(overrideInput === undefined ? {} : { overrideInput }),
   };
+}
+
+/**
+ * A decision on a tool call as it comes from outside (`app.resume`, a channel, a reply's interpreter): `validDecisionOf`, and a
+ * key no decision has is refused — dropped, a misspelt `overrideInput` would approve the call uncorrected (#1520).
+ */
+export function givenDecisionOf(
+  decision: unknown,
+  tool: Pick<AnyTool, "input">,
+): ToolCallApprovalDecisionDto {
+  wholeValueOf(ToolCallApprovalDecisionDto, decision);
+  return validDecisionOf(decision, tool);
 }
 
 /** The decision as a `ToolCallApprovalDecisionDto`, its `overrideInput` checked by the tool's input. */
@@ -91,7 +103,8 @@ export interface AnswerChecks {
 /**
  * How a pause's answer is validated: a tool call's decision against the tool (#267 AC7); a question
  * role's (#659) as the role's `answer` DTO — a question step's, or the question tool of the agent
- * that asked it (#712), by the role's name on the pause's component.
+ * that asked it (#712), by the role's name on the pause's component. Whole or not at all: a key the answer does not have is
+ * refused (`wholeValueOf`), whoever gives it — a call, a poll, a reply's interpreter, an expiry handler.
  */
 export function answerValidatorOf(
   pause: PauseRecord,
@@ -99,7 +112,7 @@ export function answerValidatorOf(
 ): (decision: unknown) => unknown {
   if (isApprovalPause(pause)) {
     const tool = checks.tools(pause.toolCall.tool);
-    return (decision) => validDecisionOf(decision, tool);
+    return (decision) => givenDecisionOf(decision, tool);
   }
   if (pause.target === HOLD_MISSING_INPUT_TARGET) {
     const { fields } = pause.input;
@@ -114,7 +127,7 @@ export function answerValidatorOf(
   const answer = checks.questions?.(pause.workflow, pause.step) ?? askedByAgent(pause, checks);
   if (answer === undefined)
     throw new TypeError(`pause ${pause.pauseId}: ${pause.step} is no question of this tree`);
-  return (decision) => validate(answer, decision);
+  return (decision) => wholeValueOf(answer, decision);
 }
 
 /** The answer of a question role an agent asked through its tool loop (#712): its tool's. */
