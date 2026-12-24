@@ -35,6 +35,7 @@ export const APPLICATION_COMMANDS: Readonly<Record<string, CommandSpec>> = {
         "output",
         "<file>",
         "write the whole description (JSON) to this file; the command's own output is then its path and size, never the description",
+        { writes: true },
       ),
       text(
         "stats",

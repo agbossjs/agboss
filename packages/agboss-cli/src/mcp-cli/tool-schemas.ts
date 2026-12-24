@@ -1,5 +1,6 @@
 import type { CommandSpec, LeafCommandSpec } from "../cli/command-spec.js";
 import type { OptionSpec } from "../cli/options.js";
+import { refusedOptionsOf } from "./refused-options.js";
 
 /**
  * The MCP tools of `agboss mcp-cli`, synthesized from `COMMANDS` (#1625): one tool per leaf command or subcommand,
@@ -24,17 +25,6 @@ const LONG_LIVED: ReadonlySet<string> = new Set([
  * call asking for more, or for `--fuzz` / `--chaos`, is refused; everywhere else their labels say what the command can do.
  */
 const READ_ONLY_RESTRICTED: ReadonlySet<string> = new Set(["agboss_test"]);
-
-/**
- * The options a restricted command does not have, whatever their value, and why: `vcr-node` records; `fuzz` and `chaos`
- * run a workflow no test covers in the application itself, and `chaos` its actions' own code with nothing mocked — a
- * database or a file they write is written. A plain run stays: it is what the project's own tests do.
- */
-const REFUSED_OPTIONS: ReadonlyMap<string, string> = new Map([
-  ["vcr-node", "records"],
-  ["fuzz", "runs the application's own code"],
-  ["chaos", "runs the application's own code"],
-]);
 
 /**
  * The commands that read nothing of the project, so they run in the server's own process, at once. Every other one, one a
@@ -64,6 +54,8 @@ export interface ToolEntry {
   readonly spec: LeafCommandSpec;
   /** In a `--read-only` server, a command that may only replay (see `READ_ONLY_RESTRICTED`). */
   readonly restricted: boolean;
+  /** The options it does not have in a `--read-only` server, and why; none in any other. */
+  readonly refused: ReadonlyMap<string, string>;
   /** Whether it runs in the server's process: see `IN_SERVER`. */
   readonly inServer: boolean;
 }
@@ -90,7 +82,7 @@ function propertyOf(option: OptionSpec, restricted: boolean): Record<string, unk
 /** The input schema of a command: its options, `cwd`, and `args` when it takes positionals. */
 function inputSchemaOf(
   spec: LeafCommandSpec,
-  restricted: boolean,
+  { restricted, refused }: Pick<ToolEntry, "restricted" | "refused">,
 ): Pick<ToolEntry["tool"], "inputSchema"> & { readonly names: ReadonlyMap<string, OptionSpec> } {
   const names = new Map(spec.options.map((option) => [option.name, option] as const));
   const properties: Record<string, unknown> = {
@@ -100,8 +92,7 @@ function inputSchemaOf(
     },
   };
   for (const option of spec.options)
-    if (!(restricted && REFUSED_OPTIONS.has(option.name)))
-      properties[option.name] = propertyOf(option, restricted);
+    if (!refused.has(option.name)) properties[option.name] = propertyOf(option, restricted);
   if (spec.positionals !== undefined)
     properties.args = {
       type: "array",
@@ -126,17 +117,19 @@ function entryOf(
   readOnlyServer: boolean,
 ): ToolEntry {
   const restricted = readOnlyServer && READ_ONLY_RESTRICTED.has(toolNameOf(words));
+  const refused = readOnlyServer ? refusedOptionsOf(spec, restricted) : new Map<string, string>();
   const title = `agboss ${words.join(" ")}`;
   const readOnly = spec.mutates === "read-only";
   return {
     words,
     spec,
     restricted,
+    refused,
     inServer: IN_SERVER.has(words.join(" ")),
     tool: {
       name: toolNameOf(words),
       description: `${spec.summary}. ${spec.description}`,
-      inputSchema: inputSchemaOf(spec, restricted).inputSchema,
+      inputSchema: inputSchemaOf(spec, { restricted, refused }).inputSchema,
       annotations: {
         title,
         readOnlyHint: readOnly,
@@ -220,27 +213,26 @@ function argumentProblem(
   return option === undefined ? `${key}: no such option` : optionProblem(key, option, value);
 }
 
-/** What a restricted tool (`--read-only`) refuses besides its schema: `REFUSED_OPTIONS`, and any cassette mode but replay. */
-function restrictedProblems(entry: ToolEntry, args: Readonly<Record<string, unknown>>): string[] {
-  if (!entry.restricted) return [];
-  const refused = [...REFUSED_OPTIONS]
+/** What a tool of a `--read-only` server refuses besides its schema: `refused`, and for a restricted one any cassette mode but replay. */
+function refusedProblems(entry: ToolEntry, args: Readonly<Record<string, unknown>>): string[] {
+  const refused = [...entry.refused]
     .filter(([name]) => args[name] !== undefined)
     .map(([name, why]) => `${name}: ${why}, and the server is --read-only`);
-  return args.vcr !== undefined && args.vcr !== READ_ONLY_VCR
+  return entry.restricted && args.vcr !== undefined && args.vcr !== READ_ONLY_VCR
     ? [...refused, "vcr: only replay is allowed, the server is --read-only"]
     : refused;
 }
 
 /** The arguments of a call that do not fit the tool's schema: what is wrong, one line each. */
 export function problemsOf(entry: ToolEntry, args: Readonly<Record<string, unknown>>): string[] {
-  const { names } = inputSchemaOf(entry.spec, entry.restricted);
+  const { names } = inputSchemaOf(entry.spec, entry);
   const wrong = Object.entries(args).flatMap(
     ([key, value]) => argumentProblem(entry, names, key, value) ?? [],
   );
   const missing = entry.spec.options
     .filter((option) => option.required === true && args[option.name] === undefined)
     .map((option) => `${option.name} is required`);
-  return [...wrong, ...restrictedProblems(entry, args), ...missing];
+  return [...wrong, ...refusedProblems(entry, args), ...missing];
 }
 
 /** An option as the command line writes it: a boolean bare when true, a list repeated, a value as `--name=value`. */

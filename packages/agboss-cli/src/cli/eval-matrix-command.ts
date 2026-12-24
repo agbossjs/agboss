@@ -60,6 +60,7 @@ export const EVAL_MATRIX_SUBCOMMAND: Readonly<Record<string, CommandSpec>> = {
         "report",
         "<file.json>",
         "write the matrix (agboss.eval-matrix) and every run's artifact to this file",
+        { writes: true },
       ),
       ...[...JUDGE_GATE_OPTIONS.filter((one) => one.name !== "judge-gate-ttl"), ...REPLAY_OPTIONS],
       APPLICATION,

@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterAll, describe, expect, it } from "vitest";
+import { COMMANDS } from "../../src/cli/commands.js";
 import type { CommandSpec, LeafCommandSpec } from "../../src/cli/command-spec.js";
 import { EXIT } from "../../src/cli/command-spec.js";
 import type { CliIo } from "../../src/cli/context.js";
@@ -29,6 +30,7 @@ import {
   problemsOf,
   toolEntriesOf,
   toolSchemasOf,
+  type ToolEntry,
 } from "../../src/mcp-cli/tool-schemas.js";
 import { request, talk } from "./talk.js";
 
@@ -541,6 +543,49 @@ describe("AC6: the tools read from a command", () => {
       "chaos: runs the application's own code, and the server is --read-only",
     ]);
     expect(test === undefined ? [] : problemsOf(test, { vcr: "replay" })).toEqual([]);
+  });
+});
+
+describe("AC6: a file a command would write", () => {
+  const output = {
+    name: "output",
+    type: "string",
+    value: "<file>",
+    help: "o",
+    writes: true,
+  } as const;
+  const describeOf = (readOnly: boolean): ToolEntry | undefined =>
+    toolEntriesOf({ describe: leaf({ mutates: "read-only", options: [output] }) }, { readOnly })[0];
+
+  it("is no option of a tool of a read-only server: it would write over the project's source", () => {
+    const entry = describeOf(true);
+
+    expect(entry?.tool.inputSchema.properties).not.toHaveProperty("output");
+    expect(entry && problemsOf(entry, { output: "keep.ts" })).toEqual([
+      "output: writes a file, and the server is --read-only",
+    ]);
+  });
+
+  it("every option of a read-only command whose help says it writes a file is marked so", () => {
+    const writing = toolEntriesOf(COMMANDS, { readOnly: true }).flatMap(({ tool, spec, refused }) =>
+      spec.options
+        .filter((option) => option.help.startsWith("write "))
+        .map((option) => `${tool.name} ${option.name} ${String(refused.has(option.name))}`),
+    );
+
+    expect(writing).toEqual([
+      "agboss_eval_matrix report true",
+      "agboss_eval_shadow_replay report true",
+      "agboss_describe output true",
+      "agboss_executions_get output true",
+    ]);
+  });
+
+  it("is one of any other server", () => {
+    const entry = describeOf(false);
+
+    expect(entry?.tool.inputSchema.properties).toHaveProperty("output");
+    expect(entry && problemsOf(entry, { output: "keep.json" })).toEqual([]);
   });
 });
 

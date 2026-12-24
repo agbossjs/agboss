@@ -397,7 +397,7 @@ project names (code, configuration or `.env.example`), read in the call's own fo
 command, so the rules that are stricter there hold. The server names what it holds back once on its stderr, and a failed call that names such a
 variable says so in `warnings`: name it in `.env.example`. With `--read-only` only the commands that change nothing are tools and
 `agboss_test` runs replay only, without `fuzz` and `chaos` (they run the application's own code, unmocked), whatever `AGBOSS_VCR_*`,
-`AGBOSS_FUZZ` or `AGBOSS_CHAOS` the server was started with. A project's `.mcp.json`:
+`AGBOSS_FUZZ` or `AGBOSS_CHAOS` the server was started with, and no tool has an option that writes a file (`output` of `describe` and `executions get`, `report` of `eval matrix` and `eval shadow-replay`). A project's `.mcp.json`:
 
 ```json
 { "mcpServers": { "agboss": { "command": "npx", "args": ["agboss", "mcp-cli", "--read-only"] } } }
