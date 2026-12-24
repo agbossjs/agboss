@@ -366,7 +366,8 @@ describe.each(kinds)("#1552 AC2: the hold policy's look ($name)", (target) => {
 
       expect(cancel).toHaveBeenCalledWith("thread-of-root-1", {
         tenantId: "default",
-        ownerId: "system:hold-policy",
+        actor: { id: "system:hold-policy" },
+        anyOwner: true,
         reason: `hold-ttl-expired (${String(days(1))}ms)`,
         heldBy: { rootExecutionId: "root-1", holdEpoch: 1 },
       });

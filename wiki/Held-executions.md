@@ -78,7 +78,7 @@ export const holdPolicy: HoldPolicy = {
   again (at most 5 attempts), a send whose instance died is sent again by one instance. With no channel the notice is the
   structured log `hold.escalation-due`, once. No store schema changes.
 - **`ttl`** — opt-in, never a default: a tree held this long is cancelled through `app.cancelHeld`'s path, its undo run
-  in full (`ownerId: "system:hold-policy"`). A cancel whose undo is blocked (`ExecutionError.HoldUndoBlocked`) leaves
+  in full, whoever owns the thread: the policy acts as an audited operator, `system:hold-policy` in the history. A cancel whose undo is blocked (`ExecutionError.HoldUndoBlocked`) leaves
   the tree held, logs `hold.ttl-undo-blocked` and sends the `escalated` notice at once. The cancel is bound to the hold
   whose `ttl` passed, in the lease store itself: its durable cancel mark is written only while, under the row's lock,
   the tree is held at that very epoch with no lift latched (`requestCancel(tree, transition, { expectedHoldEpoch })`) —

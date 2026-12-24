@@ -1,6 +1,5 @@
 import { cancelHeldIn, liftedTree } from "../app/hold-changes.js";
 import type { HoldSurface } from "../app/hold-commands.js";
-import type { HeldCancelBinding } from "../app/cancel-paused.js";
 import { HeldChangeOutcome, type HeldChange } from "../app/hold-types.js";
 import type { OwnBuild } from "../app/own-build.js";
 import type { ChannelSender } from "../channels/channel-sender.js";
@@ -42,6 +41,9 @@ export interface HoldPolicyActionRecord {
   readonly outcome: string;
 }
 
+/** How the look cancels a held tree: as an operator, bound to the hold it saw. */
+type HeldCancelOptions = Parameters<Parameters<typeof cancelHeldIn>[2]>[1];
+
 /** One workflow of the instance, as the look needs it. */
 export interface HoldPolicyWorkflow {
   readonly holdPolicy?: HoldPolicy | undefined;
@@ -50,7 +52,7 @@ export interface HoldPolicyWorkflow {
   /** `app.cancel` of the workflow: the undo of a held tree, fail closed. */
   readonly cancel: (
     threadId: string,
-    options: { tenantId: string; ownerId?: string; reason?: string; heldBy: HeldCancelBinding },
+    options: HeldCancelOptions,
   ) => Promise<{ readonly cancelled: boolean }>;
   /** The application's instance of a channel class. */
   readonly channelOf: (channel: Class) => ChannelSender;
@@ -205,7 +207,8 @@ export async function ttlCancelled(
       executionId: tree.rootExecutionId,
       tenantId: tree.tenantId,
       reason: tree.hold.reason,
-      ownerId: HOLD_POLICY_ACTOR,
+      // #1926: an audited operator, whoever owns the thread; as an owner it is refused
+      actor: { id: HOLD_POLICY_ACTOR },
       operatorReason: `hold-ttl-expired (${String(ttl)}ms)`,
     },
     // bound in the lease store to the hold whose ttl passed (#1552) — the look's, not the one the cancel selects: a tree

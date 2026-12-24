@@ -37,8 +37,7 @@ export interface HoldWorkflowParts {
   readonly bundle: { readonly graph: { readonly type: Class } };
   readonly app: {
     cancel(
-      threadId: string,
-      options: { tenantId: string; ownerId?: string; reason?: string },
+      ...call: Parameters<HoldPolicyWorkflow["cancel"]>
     ): Promise<{ readonly cancelled: boolean }>;
     resolve<T>(token: Class<T>): T;
   };

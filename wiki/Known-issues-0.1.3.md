@@ -55,6 +55,7 @@ means that there is no public page for it yet.
 | [A test writes to the storage of the application](#a-test-writes-to-the-storage-of-the-application) | core 0.1.1 to 0.1.3 | Read | [#1625](https://github.com/agbossjs/agboss/issues/1625) |
 | [A phone mask stops the answers from chat channels](#a-phone-mask-stops-the-answers-from-chat-channels) | core, slack, telegram and github 0.1.3 | Run in part | [#1815](https://github.com/agbossjs/agboss/pull/1815) |
 | [A shadow replay can report a wrong match](#a-shadow-replay-can-report-a-wrong-match) | core and cli 0.1.3 | Read | [#1826](https://github.com/agbossjs/agboss/pull/1826) |
+| [The time limit of a hold does not cancel the run](#the-time-limit-of-a-hold-does-not-cancel-the-run) | core 0.1.3 | Read | [#1926](https://github.com/agbossjs/agboss/issues/1926) |
 | [Suggested command lines are not quoted](#suggested-command-lines-are-not-quoted) | cli 0.1.2, 0.1.3 | Read | [#1626](https://github.com/agbossjs/agboss/issues/1626) |
 
 The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mysql`, `@agboss/mongodb`, `@agboss/github`, `@agboss/slack` and
@@ -475,6 +476,16 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
   gives it the passages that production found. No data of another tenant is shown.
 - **Until 0.1.4.** Do not use the shadow replay to judge such a change. Compare the profiles with `agboss eval matrix`.
 - **After the upgrade.** Records kept by 0.1.3 do not say how a search was made. Their replays will be reported as `diverged-boundary`.
+
+### The time limit of a hold does not cancel the run
+
+- **What you see.** A hold policy sets a `ttl`, but a run that is held for longer is not cancelled. It stays held, and the log says
+  `hold.ttl-failed` with `execution.thread-owner-mismatch`. Nothing is cancelled by mistake.
+- **Who is affected.** Applications that set `ttl` in a `holdPolicy`. Lifts and notices of the policy are not affected.
+- **Until 0.1.4.** Look for held runs with `app.listHeld`, and cancel them yourself with `app.cancelHeld`. If the thread has an owner, pass that
+  owner's id as `ownerId`.
+- **After the upgrade.** The `ttl` will work. Runs that are held for longer than it are then cancelled, and their undo runs. Before you upgrade,
+  look at the held runs and check that you want this.
 
 ### Suggested command lines are not quoted
 
