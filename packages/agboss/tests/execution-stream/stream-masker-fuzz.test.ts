@@ -30,6 +30,22 @@ const letters = (next: Next, length: number): string =>
 const NAME = "Zebulon Q. Xanthopoulos-Featherstonehaugh";
 const PHRASE = `Vault phrase: ${"correct horse. battery staple! ".repeat(8)}end`;
 
+/** What a password in quotes may hold between its first and last letters. */
+const IN_PASSWORD = [
+  '"',
+  "\\",
+  '\\"',
+  "\n",
+  " ",
+  "u0022",
+  ":",
+  ",",
+  "}",
+  '"password":"',
+  "日本",
+  "\u{1f600}",
+];
+
 /** What one text may hold: a value and the pieces of it that must not be shown. */
 const SECRETS: readonly ((next: Next) => readonly [string, readonly string[]])[] = [
   () => ["alice.wonder@example-corp.com", ["alice.wonder"]],
@@ -67,6 +83,18 @@ const SECRETS: readonly ((next: Next) => readonly [string, readonly string[]])[]
   (next) => {
     const secret = `hunter2${letters(next, 8)}`;
     return [`password${oneOf(next, [" : ", ":", "=", `:${" ".repeat(200)}`])}${secret}`, [secret]];
+  },
+  // a password in JSON, up to three strings deep, holding anything; now and then cut off
+  (next) => {
+    const inside = Array.from({ length: next(6) }, () => oneOf(next, IN_PASSWORD)).join("");
+    const [first, last] = [`Kx7${letters(next, 9)}`, `Zq4${letters(next, 9)}`];
+    const name = oneOf(next, ["password", "Passwd", "PWD"]);
+    const gap = oneOf(next, ["", " ", "\n", " ".repeat(180)]);
+    let json = `{"id":1,"${name}"${gap}:${gap}${JSON.stringify(first + inside + last)}`;
+    if (next(8) > 0) json += ',"ok":true}';
+    else json = json.slice(0, -1);
+    for (let depth = next(4); depth > 0; depth -= 1) json = JSON.stringify(json).slice(1, -1);
+    return [json, [first, last]];
   },
   // a password whose first letters read as another format's whole value
   (next) => [`password: sk-${letters(next, 40 + next(200))}!Tail9xSecret`, ["Tail9xSecret"]],

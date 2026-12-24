@@ -2,6 +2,7 @@ import { PiiKind } from "../kinds.js";
 import { runStart, SPACE, startAfter } from "./boundary.js";
 import { PASSWORD_NAME } from "./formats.js";
 import { openPrivateKeyAt } from "./private-key.js";
+import { openQuotedPasswordAt } from "./quoted-password.js";
 
 /**
  * The kinds a detector tells only once a later part of the value has arrived, and whose length, or the gap inside them, has
@@ -44,6 +45,10 @@ function openPasswordAt(text: string): number {
   return text.search(OPEN_NAME);
 }
 
+/** The first of the places, a negative one being none. */
+const firstOf = (...places: readonly number[]): number =>
+  Math.min(...places.map((at) => (at < 0 ? Infinity : at)));
+
 /** Where a value of the kind may have begun that the text ends inside; negative for none. */
 const OPEN_AT: ReadonlyMap<PiiKind, (text: string) => number> = new Map<
   PiiKind,
@@ -52,7 +57,7 @@ const OPEN_AT: ReadonlyMap<PiiKind, (text: string) => number> = new Map<
   [PiiKind.PrivateKey, openPrivateKeyAt],
   [PiiKind.Jwt, (text) => text.search(OPEN_JWT)],
   [PiiKind.Email, openAddressAt],
-  [PiiKind.Password, openPasswordAt],
+  [PiiKind.Password, (text) => firstOf(openPasswordAt(text), openQuotedPasswordAt(text))],
   [PiiKind.GeoCoordinates, (text) => text.search(OPEN_COORDINATES)],
 ]);
 

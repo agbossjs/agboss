@@ -1,6 +1,7 @@
 import { PiiKind } from "../kinds.js";
 import { endBefore, runStart, SPACE, startAfter } from "./boundary.js";
 import { PRIVATE_KEY, privateKeyEndOf } from "./private-key.js";
+import { QUOTED_PASSWORD, quotedValueEndOf } from "./quoted-password.js";
 import {
   isGeoValid,
   isIbanValid,
@@ -74,8 +75,11 @@ const ADDRESS = "[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)*\\.[A-Za-z]
 /** What a password is told by: its name before a colon or an equals sign. */
 export const PASSWORD_NAME = `${startAfter("\\w")}(?:password|passwd|pwd)${endBefore("\\w")}_{0,3}`;
 
-/** A name with its sign is no password of the name before it (`password: password: …`): the value comes after the last. */
-const NAME_BEFORE_VALUE = `(?:password|passwd|pwd)${SPACE}[:=]`;
+/**
+ * What a password is made of: up to a whitespace, or to another name with its sign (`password: password: …`, `password: (password: …`),
+ * whose value comes after it.
+ */
+const BARE_VALUE = `(?:(?!${PASSWORD_NAME}${SPACE}[:=])\\S)+`;
 
 /** In order of specificity: of two matches of one span the first kind wins (a card before a phone). */
 export const FORMAT_DETECTORS: readonly FormatDetector[] = [
@@ -148,9 +152,12 @@ export const FORMAT_DETECTORS: readonly FormatDetector[] = [
   },
   {
     kind: PiiKind.Password,
-    pattern: new RegExp(
-      `${PASSWORD_NAME}${SPACE}[:=]${SPACE}(?!${NAME_BEFORE_VALUE})(?<value>\\S+)`,
-      "dgi",
-    ),
+    pattern: new RegExp(`${PASSWORD_NAME}${SPACE}[:=]${SPACE}(?<value>${BARE_VALUE})`, "dgi"),
+  },
+  {
+    kind: PiiKind.Password,
+    pattern: QUOTED_PASSWORD,
+    endOf: quotedValueEndOf,
+    isValid: (match) => match !== "",
   },
 ];
