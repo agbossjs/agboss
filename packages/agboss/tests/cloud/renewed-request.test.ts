@@ -258,10 +258,13 @@ describe("#1619: what comes back", () => {
   });
 
   it("a refusal whose body does not end proves nothing: waited for until the caller leaves, and not sent again", async () => {
-    let isRead = false;
+    let started = (): void => undefined;
+    const reading = new Promise<void>((resolve) => {
+      started = resolve;
+    });
     const endless = new ReadableStream<Uint8Array>({
       pull: (controller) => {
-        isRead = true;
+        started();
         controller.enqueue(new TextEncoder().encode("no"));
         return new Promise(() => undefined);
       },
@@ -271,7 +274,7 @@ describe("#1619: what comes back", () => {
     ]);
     const caller = new AbortController();
     const call = renewedOnce(ready, caller.signal);
-    while (!isRead) await new Promise((resolve) => setImmediate(resolve));
+    await reading;
     caller.abort();
     expect((await call).status).toBe(401);
     expect(carried).toHaveLength(1);

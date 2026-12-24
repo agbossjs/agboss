@@ -177,18 +177,7 @@ export const SHARDS = {
   // #1618: the cloud auth (SigV4, credentials, tokens), and the native Bedrock and Azure OpenAI drivers over it
   "cloud-auth": models.cloudAuthShard(),
   // #1619: a secret a cloud store rotates under the running application — the live cell, the fail-closed start, the fail-open refresh, the refusal
-  "environments-secrets": {
-    configFile: "vitest.mutation-environments-secrets.config.ts",
-    mutate: [
-      "src/environments/secret.ts",
-      "src/environments/secret-*.ts",
-      "src/application/secret-rotation.ts",
-      "src/application/secret-store-bindings.ts",
-      "src/application/storage-rotating-secrets.ts",
-      "src/application/secret-coordinates.ts",
-      "src/application/storage-secret-values.ts",
-    ],
-  },
+  "environments-secrets": models.environmentsSecretsShard(),
   // #1626: the remote control plane's authentication and RBAC: the lattice, the principal's admission, the OIDC verifier, the static bearer
   "control-plane": models.controlPlaneAuthShard(),
   "models-bedrock": models.bedrockShard(),

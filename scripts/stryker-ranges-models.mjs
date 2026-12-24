@@ -89,3 +89,19 @@ export function controlPlaneAuthShard() {
     mutate: ["src/http/control-plane/*.ts"],
   };
 }
+
+/** The secrets a cloud store rotates under the running application (#1619): the live cell, its verdicts, the rules of a start. */
+export function environmentsSecretsShard() {
+  return {
+    configFile: "vitest.mutation-environments-secrets.config.ts",
+    mutate: [
+      "src/environments/secret.ts",
+      "src/environments/secret-*.ts",
+      "src/application/secret-rotation.ts",
+      "src/application/secret-store-bindings.ts",
+      "src/application/storage-rotating-secrets.ts",
+      "src/application/secret-coordinates.ts",
+      "src/application/storage-secret-values.ts",
+    ],
+  };
+}
