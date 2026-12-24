@@ -430,7 +430,7 @@ export class SupportApplication {}
   5xx, a bare 401, a `-32602` or any other error of this request — `error.isNotExecuted` is `true` only
   for a request the server could not read (`-32700`, `-32600` under a null id) or an AGBoss listener's own
   refusal, on `A2AError.Protocol` and `McpError.Unavailable` alike, and for an MCP call whose arguments break the
-  server's `inputSchema`, checked before it is sent (#1843; no `pattern` or `format`; log `mcp.arguments-unchecked`: that schema cannot be checked); no connection at all is
+  server's `inputSchema`, checked before it is sent (#1843; no `pattern`, `format` or `multipleOf`; log `mcp.arguments-unchecked`: that schema or call cannot be checked); no connection at all is
   `A2AError.Unavailable` with `sent: false`, from a custom `fetcher` only when it throws that itself) is resent with the same messageId only to an **AGBoss peer** (its card's mesh extension declares
   `idempotencyRetention`, `OutboundRecovery.replayWithin`); to a **foreign peer** it is never resent:
   `OutboundCallError.Unreconciled`. Two calls of one step with other messages need `call.key`

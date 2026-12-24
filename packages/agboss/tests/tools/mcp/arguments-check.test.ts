@@ -1,7 +1,7 @@
 /** #1843: a call's arguments against the server's own `inputSchema`, before anything is sent. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FrameworkLog } from "../../../src/infrastructure/logger.js";
-import { argumentsCheckOf } from "../../../src/tools/mcp/arguments-check.js";
+import { argumentsCheckOf, MOST_CHARACTERS } from "../../../src/tools/mcp/arguments-check.js";
 import { McpArgumentsRefused, McpCallRefused } from "../../../src/tools/mcp/call-failure.js";
 
 const warned: { readonly code: string; readonly message: string }[] = [];
@@ -121,6 +121,15 @@ describe("#1843: what the schema does not surely forbid goes out", () => {
     ["a pattern that is no regular expression", { pattern: "(" }, "x"],
     ["equal items", { type: "array", uniqueItems: true }, [1, 1]],
     ["a decimal multiple", { type: "number", multipleOf: 0.01 }, 19.99],
+    ["a large amount in cents", { type: "number", multipleOf: 0.01 }, 557_618_759.81],
+    ["a small part of a coin", { type: "number", multipleOf: 0.000_000_01 }, 308.028_756_57],
+    ["a whole number written with a point", { type: "integer" }, Number("1.0")],
+    ["a whole number above 2^53", { type: "integer" }, 2 ** 60],
+    ["a large number at its limits", { minimum: 2 ** 60, maximum: 2 ** 60 }, 2 ** 60],
+    // 2^53 + 1 is read as 2^53 here, and exactly by a server that keeps every digit
+    ["below a limit above 2^53", JSON.parse('{"exclusiveMaximum":9007199254740993}'), 2 ** 53],
+    ["above a limit below -2^53", JSON.parse('{"exclusiveMinimum":-9007199254740993}'), -(2 ** 53)],
+    ["not a number above 2^53", JSON.parse('{"not":{"const":9007199254740993}}'), 2 ** 53],
   ])("%s", (_name, rule, value) => {
     const written = vi.spyOn(console, "warn");
 
@@ -185,6 +194,37 @@ describe("#1843: what the schema does not surely forbid goes out", () => {
     const rule = { type: "array", contains: { pattern: "^a" }, maxContains: 1 };
 
     expect(refusalOf(amount(rule), { amount: ["a", "b"] })).toBeUndefined();
+  });
+
+  it("null is one of two, though the library lets it be both", () => {
+    const rule = { oneOf: [{ type: "string", nullable: true }, { type: "null" }] };
+
+    expect(refusalOf(amount(rule), { amount: null })).toBeUndefined();
+  });
+
+  it("a dynamic reference to a plain anchor is left to the server", () => {
+    const schema = {
+      ...amount({ $dynamicRef: "#n" }),
+      $defs: { n: { $anchor: "n", type: "number" } },
+    };
+
+    expect(refusalOf(schema, { amount: 1 })).toBeUndefined();
+    expect(warned).toEqual([]);
+  });
+
+  it.each([
+    [undefined, { dependencies: false, condition: true }],
+    [DRAFT_07, { dependencies: true, condition: true }],
+    ["http://json-schema.org/draft-06/schema#", { dependencies: true, condition: false }],
+  ])("a keyword is a rule only where the dialect has it: %s", ($schema, expected) => {
+    const isRefused = (rules: object) =>
+      refusalOf({ ...($schema === undefined ? {} : { $schema }), ...rules }, { amount: 1 }) !==
+      undefined;
+
+    expect({
+      dependencies: isRefused({ dependencies: { amount: ["to"] } }),
+      condition: isRefused({ if: { required: ["amount"] }, then: { required: ["to"] } }),
+    }).toEqual(expected);
   });
 
   it("draft-07: what stands beside a reference is no rule", () => {
@@ -260,7 +300,6 @@ describe("#1843: a check never holds up the process", () => {
       { allOf: [1, 2].map(() => ({ $ref: `#/$defs/l${String(level + 1)}` })) },
     ]);
     const check = checkOf({
-      type: "object",
       ...amount({ $ref: "#/$defs/l0" }),
       required: ["to"],
       $defs: { ...Object.fromEntries(levels), l60: {} },
@@ -276,10 +315,23 @@ describe("#1843: a check never holds up the process", () => {
     }).toThrow("must have required property 'to'");
   });
 
+  it("arguments above a fixed size go out unchecked", () => {
+    const check = checkOf(amount({ type: "string", maxLength: 10 }));
+
+    expect(() => {
+      check("pay", { amount: "a".repeat(MOST_CHARACTERS - 100) });
+    }).toThrow(McpArgumentsRefused);
+    expect(warned).toEqual([]);
+    check("pay", { amount: "a".repeat(MOST_CHARACTERS) });
+    check("pay", { amount: "a".repeat(MOST_CHARACTERS) });
+    expect(warned).toHaveLength(1);
+  });
+
   it("the steps of one call are not counted against the next", () => {
-    const items = { type: "array", items: { type: "number" } };
+    // two steps for each item
+    const items = { type: "array", items: { type: "number", allOf: [{}] } };
     const check = checkOf(amount(items));
-    const many = Array.from({ length: 15_000 }, () => 1);
+    const many = Array.from({ length: 6000 }, () => 1);
 
     check("pay", { amount: many });
     check("pay", { amount: many });

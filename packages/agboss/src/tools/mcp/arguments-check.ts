@@ -2,20 +2,30 @@ import { Ajv, type ErrorObject, type ValidateFunction } from "ajv";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import type { FrameworkLog } from "../../infrastructure/logger.js";
 import { McpArgumentsRefused } from "./call-failure.js";
-import { checkableOf, STEP } from "./checkable-schema.js";
+import { checkableOf, STEP, type Reading } from "./checkable-schema.js";
 
 /**
  * The arguments of a `tools/call` against the server's own `inputSchema`, before the call leaves
  * (#1843): a server that refuses them afterwards proves nothing (`-32602` comes after the work too), so
  * a wrong argument would leave a call of unknown outcome. Refused here, it certainly did not run.
+ *
+ * The principle: it refuses only what the server's schema certainly refuses. Whenever we are not sure, the call goes
+ * out: a refusal of ours is final, the server's own check still follows.
  */
 
 /** The dialects that are checked; a schema that names none is MCP's default, 2020-12. */
-const DIALECTS: ReadonlyMap<string, typeof Ajv | typeof Ajv2020> = new Map([
-  ["https://json-schema.org/draft/2020-12/schema", Ajv2020],
-  ["http://json-schema.org/draft-07/schema", Ajv],
-  ["http://json-schema.org/draft-06/schema", Ajv],
-]);
+const DIALECTS: ReadonlyMap<string, Reading & { readonly Dialect: typeof Ajv | typeof Ajv2020 }> =
+  new Map([
+    [
+      "https://json-schema.org/draft/2020-12/schema",
+      { Dialect: Ajv2020, refIsAlone: false, foreign: ["dependencies"] },
+    ],
+    ["http://json-schema.org/draft-07/schema", { Dialect: Ajv, refIsAlone: true, foreign: [] }],
+    [
+      "http://json-schema.org/draft-06/schema",
+      { Dialect: Ajv, refIsAlone: true, foreign: ["if", "then", "else"] },
+    ],
+  ]);
 
 /** How many differences the model is told. */
 const TOLD = 5;
@@ -26,12 +36,17 @@ const TOLD = 5;
  */
 const MOST_STEPS = 20_000;
 
-/** The check only refuses what the schema surely forbids: 0.07 is a multiple of 0.01, and `constructor` is no argument that nobody gave. */
+/**
+ * Longer arguments (as JSON) are not checked: a step takes as long as its text or list is. With both limits the
+ * worst schema that we know holds the process for less than 200 ms; with a text of 1 MB it was 8 s.
+ */
+export const MOST_CHARACTERS = 20_000;
+
+/** `ownProperties`: `constructor` is no argument that somebody gave. */
 const OPTIONS = {
   strict: false,
   validateSchema: false,
   validateFormats: false,
-  multipleOfPrecision: 6,
   ownProperties: true,
   inlineRefs: false,
   allErrors: true,
@@ -47,10 +62,10 @@ function compiled(schema: unknown): Check {
   // an asynchronous schema answers with a promise, which is no answer here
   if (Reflect.get(schema, "$async") === true) throw new TypeError("an asynchronous schema");
   const named: unknown = Reflect.get(schema, "$schema") ?? [...DIALECTS.keys()][0];
-  const Dialect = DIALECTS.get(String(named).replace(/#$/u, ""));
-  if (Dialect === undefined) throw new TypeError("another dialect");
+  const reading = DIALECTS.get(String(named).replace(/#$/u, ""));
+  if (reading === undefined) throw new TypeError("another dialect");
   // an instance per tool: two tools may use one `$id`
-  const ajv = new Dialect(OPTIONS);
+  const ajv = new reading.Dialect(OPTIONS);
   let steps = 0;
   ajv.addKeyword({
     keyword: STEP,
@@ -61,8 +76,9 @@ function compiled(schema: unknown): Check {
       return true;
     },
   });
-  const validate: ValidateFunction = ajv.compile(checkableOf(schema, Dialect === Ajv) as object);
+  const validate: ValidateFunction = ajv.compile(checkableOf(schema, reading) as object);
   return (args) => {
+    if (JSON.stringify(args).length > MOST_CHARACTERS) throw new RangeError("too large");
     steps = 0;
     return validate(args) ? [] : (validate.errors ?? []);
   };
@@ -96,7 +112,7 @@ export function argumentsCheckOf(
       if (!unchecked.has(tool))
         log?.warn(
           "mcp.arguments-unchecked",
-          `${server}.${tool}: the server's inputSchema is of a dialect that is not supported, does not compile, or takes too long to check: ` +
+          `${server}.${tool}: the server's inputSchema is of a dialect that is not supported, does not compile, or takes too long to check (large arguments do): ` +
             "such calls are sent without a check of their arguments, and one that the server refuses is of unknown outcome",
         );
       unchecked.add(tool);

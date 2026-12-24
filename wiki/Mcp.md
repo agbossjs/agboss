@@ -121,11 +121,11 @@ again: the step fails with the error, the steps before it are undone, and
 `.onError(McpError.Unavailable, …)` takes it. A model whose tool made the call reads that it may have
 run and must not be made again before its effect is checked.
 
-The check of the arguments refuses only what the schema surely forbids. It reads the dialects 2020-12 (a
+The check of the arguments refuses only what the schema surely forbids; whenever that is not sure, the call goes out. It reads the dialects 2020-12 (a
 schema that names none), draft-07 and draft-06. No expression of a server runs here, for it could hold up the
 process and may be read differently over there: `pattern`, `patternProperties`, `format`, `uniqueItems`,
-`unevaluatedProperties` and `unevaluatedItems` are left to the server. A schema of another dialect, one that does
-not compile, or a check that takes too many steps stops no call: such a call goes out unchecked, and the log says so
+`multipleOf` (a decimal is no exact multiple in binary), `$dynamicRef`, `unevaluatedProperties` and `unevaluatedItems` are left to the server. A schema of another dialect, one that does
+not compile, a check that takes too many steps, or arguments of more than 20,000 characters as JSON stop no call: such a call goes out unchecked, and the log says so
 once per tool (`mcp.arguments-unchecked`). The text for the model names the arguments, and a map's keys are such names.
 
 A call that moves money goes through [`Idempotency.sendOnce`](Several-instances), which keeps an

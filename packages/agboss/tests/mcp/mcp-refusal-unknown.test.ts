@@ -550,7 +550,7 @@ describe("#1843: arguments that the bank's own schema forbids", () => {
   });
 
   it("are never sent: a definite failure, for an action that does not repeat the value", async () => {
-    bank.inputSchema = priced({ pattern: "^invoice-" });
+    bank.inputSchema = priced({ minLength: 8 });
     const app = await payApp();
 
     await execute(app, SideStart, { text: "order-1" });
@@ -564,7 +564,7 @@ describe("#1843: arguments that the bank's own schema forbids", () => {
   });
 
   it("a model reads which rule it broke, and corrects them", async () => {
-    bank.inputSchema = priced({ pattern: "^invoice-" });
+    bank.inputSchema = priced({ minLength: 8 });
     const book = new ScriptBook();
     const app = await payApp(book);
     const script = book.scriptOf("agent:pay-agent");
@@ -583,7 +583,7 @@ describe("#1843: arguments that the bank's own schema forbids", () => {
   });
 
   it("a schema that cannot be read stops no call", async () => {
-    bank.inputSchema = priced({ pattern: "(" });
+    bank.inputSchema = priced({ minLength: "eight" });
     const app = await payApp();
 
     const run = await execute(app, SideStart, { text: "order-1" });
