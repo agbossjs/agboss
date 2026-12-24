@@ -1,8 +1,15 @@
 import type { BaseCallbackHandler } from "../langchain-adapter/runnables.js";
 import type { TracerProvider } from "@opentelemetry/api";
 import type { SpanEmitter } from "./internal-spans.js";
+import type { ContextFields } from "../flow/context/context-values.js";
 import type { TraceOrigin } from "./trace-origin.js";
 import type { TreeRules } from "../pii/tree-rules.js";
+
+/** The context values of an execution, by which its spans hide the ones marked `sensitive`. */
+export type TracedContexts = Readonly<Record<"tenant" | "execution", ContextFields>>;
+
+/** The mask of an execution's own sensitive values; none when its contexts hold none. */
+export type ValuesMaskOf = (contexts: TracedContexts) => TraceMask | undefined;
 
 /** What a trace is about: the workflow, the conversation thread, the run and its tenant (#261). */
 export interface TraceContext {
@@ -12,6 +19,8 @@ export interface TraceContext {
   readonly tenantId: string;
   /** Where this pass's trace begins (#1611): its remote parent and links; none: a trace of its own. */
   readonly origin?: TraceOrigin | undefined;
+  /** The execution's context values: the `sensitive` ones are hidden in every span; none when none are known. */
+  readonly contexts?: TracedContexts | undefined;
 }
 
 /**
@@ -65,6 +74,13 @@ export interface ExecutionTracing {
    * owned adapter, shuts it down too. A caller-owned `TracerProvider` is only flushed.
    */
   readonly close: () => Promise<void>;
+}
+
+/** Whose spans a tracing makes: the workflow, its application instance and the mask of an execution's own values. */
+export interface TracingRoute {
+  readonly workflow: string;
+  readonly owner: object;
+  readonly valuesMaskOf?: ValuesMaskOf | undefined;
 }
 
 /** What every exported span's input, output and metadata go through (the PII policies, #120 AC7). */

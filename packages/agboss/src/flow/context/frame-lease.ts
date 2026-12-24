@@ -6,6 +6,7 @@ import type {
   IdempotencyRunReport,
   HandOverReport,
   OutboundCallReport,
+  ToolAnswerWithheldReport,
 } from "../../app/audit-log.js";
 
 /**
@@ -48,6 +49,8 @@ export interface FrameLease {
   recordIdempotencyRun?(report: IdempotencyRunReport): void;
   /** A step under it moved a call that leaves the system (#505): its row and `onOutboundCall`. */
   recordOutboundCall?(report: OutboundCallReport): void;
+  /** A tool a step under it ran had its answer withheld (#1763): its row and `onToolAnswerWithheld`. */
+  recordToolAnswerWithheld?(report: ToolAnswerWithheldReport): void;
   /**
    * A fenced write or a call of a step under it was refused because its tree's cancel is durable
    * (#909, `ExecutionError.CancelFenced`): the holder stops the tree as cancelled — its signal

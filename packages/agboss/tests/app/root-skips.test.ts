@@ -5,7 +5,13 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { claimedByLook } from "../../src/app/remote/root-claim-look.js";
-import { BlockedRoots, NONE_SKIPPED, skipsLogged } from "../../src/app/remote/root-skips.js";
+import {
+  BlockedRoots,
+  NONE_SKIPPED,
+  SKIPS_PER_LOOK,
+  SkipsTold,
+  skipsLogged,
+} from "../../src/app/remote/root-skips.js";
 import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record-status.js";
 import type { QueuedRootExecution } from "../../src/infrastructure/root-execution-queue.repository.js";
 import { VirtualClock } from "../../src/testing/clock.js";
@@ -56,7 +62,7 @@ describe("#1689: skipsLogged", () => {
       unreadSince: [row("r-1").queuedAt.getTime(), row("r-2").queuedAt.getTime()],
     });
 
-    expect(made.codecBlocked).toHaveBeenCalledWith(CODECS, Number.MAX_SAFE_INTEGER);
+    expect(made.codecBlocked).toHaveBeenCalledWith(CODECS, SKIPS_PER_LOOK);
     expect(made.warn).toHaveBeenCalledTimes(2);
     expect(made.warn).toHaveBeenNthCalledWith(
       1,
@@ -94,6 +100,61 @@ describe("#1689: skipsLogged", () => {
     const zero = rig({ count: 0, rows: [row("r-1")] });
     await expect(skipsLogged(zero.parts, CODECS)).resolves.toEqual(NONE_SKIPPED);
     expect(zero.warn).not.toHaveBeenCalled();
+  });
+
+  it("tells a root once across looks, and again after a look that skipped none", async () => {
+    const made = rig({ count: 1, rows: [row("r-1")] });
+    const told = new SkipsTold();
+
+    await skipsLogged(made.parts, CODECS, told);
+    await skipsLogged(made.parts, CODECS, told);
+    expect(made.warn).toHaveBeenCalledTimes(1);
+
+    made.codecBlocked.mockResolvedValueOnce({ count: 0, rows: [] });
+    await skipsLogged(made.parts, CODECS, told);
+    await skipsLogged(made.parts, CODECS, told);
+    expect(made.warn).toHaveBeenCalledTimes(2);
+  });
+
+  it("tells the count again when it doubled behind the same first roots, and not at a smaller growth", async () => {
+    const rows = [row("r-1")];
+    const made = rig({ count: 10, rows });
+    const told = new SkipsTold();
+    const look = async (count: number): Promise<number> => {
+      made.codecBlocked.mockResolvedValueOnce({ count, rows });
+      await skipsLogged(made.parts, CODECS, told);
+      return made.warn.mock.calls.length;
+    };
+
+    expect(await look(10)).toBe(1);
+    expect(await look(19)).toBe(1);
+    expect(await look(20)).toBe(2);
+    expect(made.warn).toHaveBeenLastCalledWith(
+      "root-queue.codec-skipped-count",
+      "20 roots are left to workers that read their codec: this one has no decoder for them (10 when last told)",
+      { attributes: { skipped: 20, before: 10 } },
+    );
+    expect(await look(39)).toBe(2);
+    // it went down: a new growth is measured from there
+    expect(await look(5)).toBe(2);
+    expect(await look(10)).toBe(3);
+  });
+
+  it("a root that takes the place of a read one is told, with the count of now", async () => {
+    const made = rig({ count: 4, rows: [row("r-1")] });
+    const told = new SkipsTold();
+    await skipsLogged(made.parts, CODECS, told);
+
+    made.codecBlocked.mockResolvedValueOnce({ count: 8, rows: [row("r-2")] });
+    await skipsLogged(made.parts, CODECS, told);
+    // eight were told with r-2: the same eight say nothing more
+    made.codecBlocked.mockResolvedValueOnce({ count: 8, rows: [row("r-2")] });
+    await skipsLogged(made.parts, CODECS, told);
+
+    expect(made.warn.mock.calls.map(([code]) => code as string)).toEqual([
+      "root-queue.codec-skipped",
+      "root-queue.codec-skipped",
+    ]);
   });
 });
 
@@ -219,7 +280,7 @@ describe("#1616: a look whose rows a tenant's cap holds", () => {
       log: { warn: vi.fn() },
     } as never;
 
-    expect(await claimedByLook(parts, { look })).toBeUndefined();
+    expect(await claimedByLook(parts, { look, told: new SkipsTold() })).toBeUndefined();
 
     expect(queue.claimNextQueued).toHaveBeenCalledTimes(1);
     expect(skippedWhileWaiting).toHaveBeenCalledExactlyOnceWith("root", queue);

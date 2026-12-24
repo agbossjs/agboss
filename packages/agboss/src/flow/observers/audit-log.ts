@@ -5,6 +5,7 @@ import type {
   OutboundCallEventOutcome,
   OutboundCallClosedLease,
   HandOverReason,
+  ToolAnswerWithheldReason,
   HandOverSite,
   LeaseTakeoverReason,
 } from "../../infrastructure/execution-audit-log.repository.js";
@@ -118,8 +119,28 @@ export interface OutboundCallEvent extends NodeEvent {
   readonly closedLease?: OutboundCallClosedLease;
 }
 
+/**
+ * A tool ran and its answer was withheld (#1763, `onToolAnswerWithheld`): something failed on it after the tool, and a step that failed
+ * for it would run the tool again. The step's `step`, the `tool`, the call's id and the `reason`, never the answer. Its row of the audit log is
+ * written first.
+ */
+export interface ToolAnswerWithheldEvent extends NodeEvent {
+  readonly tool: string;
+  readonly callId: string;
+  /** What failed on the answer. */
+  readonly reason: ToolAnswerWithheldReason;
+  readonly scopeKey: string;
+  readonly token: number;
+  /** The instance that made the call. */
+  readonly holderInstanceId: string;
+}
+
 /** The hooks of the audit log (#501, #505): what happened to a tree's leases and its steps' calls. */
 export type AuditLogHooks = Pick<
   ExecutionObserver,
-  "onExecutionLeaseTakeover" | "onStepHandedOver" | "onIdempotencyRun" | "onOutboundCall"
+  | "onExecutionLeaseTakeover"
+  | "onStepHandedOver"
+  | "onIdempotencyRun"
+  | "onOutboundCall"
+  | "onToolAnswerWithheld"
 >;

@@ -18,6 +18,7 @@ import type { InterruptedRun } from "../../src/run/continue-agent.js";
 import type { TreeResume } from "../../src/run/resume-map.js";
 
 const mocks = vi.hoisted(() => ({
+  executionEventAt: vi.fn(() => ({})),
   endIfCancelled: vi.fn(),
   endedAtTake: vi.fn(),
   endIfCancelledAtRest: vi.fn(),
@@ -32,6 +33,7 @@ const mocks = vi.hoisted(() => ({
   passEnded: vi.fn(),
   recoveryPassOf: vi.fn(),
   withTreeOrigin: vi.fn(),
+  withKnownContexts: vi.fn(),
   duePausesOf: vi.fn(),
   expirePauses: vi.fn(),
   byIds: vi.fn(),
@@ -80,8 +82,11 @@ vi.mock("../../src/app/execution-history.js", () => ({
   historyRestOf: () => ({}),
   historyEndOf: () => ({}),
 }));
-vi.mock("../../src/app/run-events.js", () => ({ executionEventAt: () => ({}) }));
-vi.mock("../../src/app/tree-origin.js", () => ({ withTreeOrigin: mocks.withTreeOrigin }));
+vi.mock("../../src/app/run-events.js", () => ({ executionEventAt: mocks.executionEventAt }));
+vi.mock("../../src/app/tree-origin.js", () => ({
+  withTreeOrigin: mocks.withTreeOrigin,
+  withKnownContexts: mocks.withKnownContexts,
+}));
 vi.mock("../../src/app/tree-ends.js", () => ({
   forgetTree: mocks.forgetTree,
   passEnded: mocks.passEnded,
@@ -212,9 +217,8 @@ beforeEach(() => {
   mocks.duePausesOf.mockResolvedValue([]);
   mocks.expirePauses.mockResolvedValue(1);
   mocks.byIds.mockResolvedValue([{ status: "paused" }]);
-  mocks.withTreeOrigin.mockImplementation((_deps: unknown, state: unknown) =>
-    Promise.resolve(state),
-  );
+  for (const read of [mocks.withTreeOrigin, mocks.withKnownContexts])
+    read.mockImplementation((_deps: unknown, state: unknown) => Promise.resolve(state));
 });
 
 describe("#633: the sweep leaves a root a resume of this instance moves", () => {
@@ -366,6 +370,19 @@ describe("#633: a recovery's take", () => {
       token: 6,
       previousToken: 5,
     });
+  });
+
+  it("#1763: its events are made of what was read under the lease, the origin and the contexts too", async () => {
+    const { moves, parts } = partsOf();
+    const origin = { application: "caller" } as never;
+    const contexts = { tenant: { tenantId: "acme" }, execution: {} } as never;
+
+    await moves.recovered(INTERRUPTED, call, () => Promise.resolve({ origin, contexts }));
+
+    expect(mocks.executionEventAt).toHaveBeenCalledWith(
+      expect.objectContaining({ origin, contexts }),
+      parts.deps,
+    );
   });
 
   it("#1611: a lease whose take told nothing gives the reason alone", async () => {
@@ -877,6 +894,26 @@ describe("#1356: the lift of an operator's pause", () => {
     await expect(moves.unpaused(STATE, call, command)).rejects.toThrow("lift failed");
     await moves.endIfEnding(INTERRUPTED);
     expect(mocks.endIfCancelled).toHaveBeenCalledOnce();
+  });
+
+  it("holds the sweep off the tree from its start, while the contexts of its events are read (#1763)", async () => {
+    const { moves } = partsOf();
+    let read = (): void => undefined;
+    mocks.withKnownContexts.mockImplementationOnce(
+      (_deps: unknown, state: unknown) =>
+        new Promise((resolve) => {
+          read = () => {
+            resolve(state);
+          };
+        }),
+    );
+    mocks.unpausedMove.mockResolvedValueOnce(output(ExecutionStatus.Paused));
+    const moving = moves.unpaused(STATE, call, command);
+
+    expect(await moves.endIfEnding(INTERRUPTED)).toBe(false);
+    expect(mocks.endIfCancelled).not.toHaveBeenCalled();
+    read();
+    await moving;
   });
 
   it("its take ends the tree for a cancel or an undo, never for the freeze it lifts", async () => {

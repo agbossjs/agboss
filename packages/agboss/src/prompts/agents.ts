@@ -15,6 +15,21 @@ export const renderAgentInput = (
 export const rejectionMessage = (by: string, reason: string | undefined): string =>
   `Tool error: the call was rejected by ${by}${reason === undefined ? "" : `: ${reason}`}`;
 
+/** What the model reads for a call that ran and whose answer is withheld (#1763): `reason` is its kind, never an error's text. */
+export const withheldAnswerMessage = (callId: string, reason: string): string =>
+  `the tool HAS run and what it did stands: only its answer was withheld, because it could not be made ready for you (reason: ${reason}). Do not call it again to repeat this call; go on without the answer, or say that it is not available (call id: ${callId})`;
+
+/**
+ * What the model reads for a call that ran and whose answer a block rule or an input guardrail refused (#1763): `refusal` is a
+ * guardrail's own words; a block rule's are left out, since they name what it found.
+ */
+export const refusedAnswerMessage = (refusal = ""): string =>
+  `Tool error: the call was refused${refusal === "" ? "" : `: ${refusal}`} (the tool HAS run and what it did stands: only its answer was refused, so do not call it again to repeat this call)`;
+
+/** What the model reads in place of the files of a call's result that could not be shown (#1763). */
+export const filesNotShownMessage = (tool: string, callId: string): string =>
+  `The files of the result of ${tool} could not be shown to you. The tool HAS run and what it did stands: do not call it again for them (call id: ${callId})`;
+
 /** What the model reads when it called a tool the agent does not have. */
 export const unknownToolMessage = (tool: string): string =>
   `Tool error: there is no tool "${tool}"`;
@@ -108,6 +123,9 @@ export const agentLoopPromptTexts: readonly string[] = [
   rejectionMessage("", ""),
   unknownToolMessage(""),
   invalidArgumentsMessage([]),
+  withheldAnswerMessage("", ""),
+  refusedAnswerMessage(),
+  filesNotShownMessage("", ""),
   truncatedResultMarker(0, 0),
   // the business refusal, the sibling-tool links and the trust frame (#1527)
   toolRefusalText(""),

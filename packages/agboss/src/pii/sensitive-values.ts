@@ -1,10 +1,10 @@
-import { fieldLabelOf, hasSensitiveFields } from "../dto/redact.js";
+import { fieldLabelOf, fieldTextOf, hasSensitiveFields } from "../dto/redact.js";
 import { fieldsOf } from "../dto/metadata.js";
 import type { DtoClass } from "../dto/types.js";
 import type { SensitiveValue } from "./policy-set.js";
 
 import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
-import type { ExecutionContextValues } from "../flow/context/context-values.js";
+import type { ContextFields } from "../flow/context/context-values.js";
 /**
  * The identity fields of an execution's contexts marked `sensitive: PiiAction.…` (#120 AC13): their
  * values are masked like a DTO field's wherever they appear — in what a model reads, in logs, traces
@@ -24,10 +24,18 @@ export function sensitiveValuesOf(levels: readonly ContextLevel[]): SensitiveVal
       const action = field.settings.sensitive;
       const value = values[field.name];
       if (action === undefined || value === undefined || value === null) return [];
-      const text = typeof value === "string" ? value : JSON.stringify(value);
+      const text = fieldTextOf(value);
       return text === "" ? [] : [{ value: text, label: fieldLabelOf(field.name), action }];
     }),
   );
+}
+
+/** What a PII runtime knows of the application's contexts. */
+export interface ContextPii {
+  readonly contextValuesOf: (
+    values: Readonly<Record<"tenant" | "execution", ContextFields>>,
+  ) => readonly SensitiveValue[];
+  readonly hasSensitiveContexts: boolean;
 }
 
 /**
@@ -36,10 +44,7 @@ export function sensitiveValuesOf(levels: readonly ContextLevel[]): SensitiveVal
  */
 export const contextPiiOf = (
   contexts: Partial<Pick<RuntimeContexts, "tenantContext" | "executionContext">>,
-): {
-  readonly contextValuesOf: (values: ExecutionContextValues) => readonly SensitiveValue[];
-  readonly hasSensitiveContexts: boolean;
-} => {
+): ContextPii => {
   const { tenantContext, executionContext } = contexts;
   return {
     contextValuesOf: (values) =>

@@ -142,7 +142,7 @@ export interface ToolCallResultContext extends ToolCallContext {
 export enum ToolFailureKind {
   /** The tool declined the call (`ToolRefusal`): its business answer. */
   Refused = "refused",
-  /** The tool threw, timed out, gave an invalid output, or its remote side failed. */
+  /** The tool threw, timed out, or its remote side failed. */
   Error = "error",
 }
 

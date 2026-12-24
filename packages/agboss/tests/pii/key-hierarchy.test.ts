@@ -42,17 +42,24 @@ const DANA: SensitiveValue = {
   action: PiiAction.tokenize(),
 };
 
+/** What a token is cut from: the tenant's key below the purpose's, here outside any tenant (`""`). */
+const tokenDigest = (root: string, value: string): string => {
+  const label = "agboss-pii-tokenize-v1";
+  return hmacHex(hkdfKey(hmacHex(hkdfKey(root, label), ""), label), value);
+};
+
 describe("#1269: one key per purpose, derived by HKDF-SHA256", () => {
   it("each purpose has a label of its own, versioned", () => {
     const labels = Object.values(PiiKeyPurpose);
 
     expect(new Set(labels).size).toBe(labels.length);
     expect(labels).toEqual([
-      "agboss/pii/pseudonym/v2",
+      "agboss-pii-tokenize-v1",
       "agboss/pii/policy-hash/v2",
       "agboss/files/cache-key/v2",
-      "agboss/pii/mask-cache/v2",
-      "agboss/pii/key-id/v2",
+      "agboss/pii/mask-cache/v3",
+      "agboss/pii/key-surrogate/v1",
+      "agboss/pii/key-id/v3",
       "agboss/pii/checkpoint-seal/v1",
       "agboss/pii/actor-anonymisation/v1",
       "agboss/pii/erasure-job-seal/v1",
@@ -73,14 +80,14 @@ describe("#1269: one key per purpose, derived by HKDF-SHA256", () => {
     );
   });
 
-  it("a token is the HMAC of the normalised value under the pseudonym key — never under the root itself", () => {
+  it("a token is the HMAC of the normalised value under the tenant's pseudonym key — never under the root itself", () => {
     const token = tokenOf("email", " Dana@Example.com ", ROOT, {});
-    const pseudonym = hmacHex(hkdfKey(ROOT, "agboss/pii/pseudonym/v2"), "dana@example.com");
+    const pseudonym = tokenDigest(ROOT, "dana@example.com");
 
     expect(normalisedValue("email", " Dana@Example.com ")).toBe("dana@example.com");
-    expect(token).toBe(`<email:${pseudonym.slice(0, 6)}>`);
+    expect(token).toBe(`<email:${pseudonym.slice(0, 16)}>`);
     // the 0.1.0 scheme: the root as the HMAC key
-    expect(token).not.toBe(`<email:${hmacHex(ROOT, "dana@example.com").slice(0, 6)}>`);
+    expect(token).not.toBe(`<email:${hmacHex(ROOT, "dana@example.com").slice(0, 16)}>`);
   });
 
   it("two uses with the same input give different outputs: token, policy hash, redaction key, mask key", () => {
@@ -92,6 +99,7 @@ describe("#1269: one key per purpose, derived by HKDF-SHA256", () => {
       purposeDigestOf(ROOT, PiiKeyPurpose.FileCache, text),
       purposeDigestOf(ROOT, PiiKeyPurpose.MaskCache, text),
       purposeDigestOf(ROOT, PiiKeyPurpose.KeyId, text),
+      purposeDigestOf(ROOT, PiiKeyPurpose.KeySurrogate, text),
       hmacHex(ROOT, text),
       sha256Hex(text),
     ];
@@ -110,7 +118,7 @@ describe("#1269: the policy set's hash is an HMAC, no oracle over its values", (
   const withDana = new PiiPolicySet([], ROOT).withValues([DANA]);
 
   it("is the HMAC of its policies, its token key's id, its policies' key ids and its values under the policy-hash key", () => {
-    const keyId = hmacHex(hkdfKey(ROOT, "agboss/pii/key-id/v2"), "");
+    const keyId = hmacHex(hkdfKey(ROOT, "agboss/pii/key-id/v3"), "");
     const text = JSON.stringify([[], keyId, [], [["email", DANA.value, DANA.action]]]);
 
     expect(withDana.fingerprint).toBe(
@@ -145,7 +153,7 @@ describe("#1269: an execution's own key (#334) roots its tokens only", () => {
 
   it("its tokens are made under it", () => {
     expect(tokenOf("email", DANA.value, under(ROOT).fieldKey, {})).toBe(
-      `<email:${hmacHex(hkdfKey(SEED, "agboss/pii/pseudonym/v2"), DANA.value).slice(0, 6)}>`,
+      `<email:${tokenDigest(SEED, DANA.value).slice(0, 16)}>`,
     );
   });
 
@@ -257,7 +265,7 @@ describe("#1269: a cached transcription beside the execution's own key is keyed 
 
 describe("#1269: what 0.1.0 kept", () => {
   const set = new PiiPolicySet([], ROOT).withValues([DANA]);
-  const v1Token = `<email:${hmacHex(ROOT, DANA.value).slice(0, 6)}>`;
+  const v1Token = `<email:${hmacHex(ROOT, DANA.value).slice(0, 16)}>`;
 
   it("a 0.1.0 token in a kept token map is still revealed: tokens are looked up, never derived again", () => {
     const revealed = revealedText(`write to ${v1Token}`, { [v1Token]: DANA.value });

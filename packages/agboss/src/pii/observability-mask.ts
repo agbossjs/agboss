@@ -1,6 +1,7 @@
 import { isWalkable, likeOriginal } from "../dto/plain.js";
 import { displayMask, maskedDtoValue } from "../dto/redact.js";
-import { observerScopeOf, shownOf } from "./observed-value.js";
+import { observerReading, Reading, type ObserverReading } from "../dto/observer-reading.js";
+import { observerScopeOf, shownOf, storedOf } from "./observed-value.js";
 import { parsedJson } from "./parsed-json.js";
 
 export { NO_OBSERVABILITY_MASK } from "./no-observability-mask.js";
@@ -10,12 +11,13 @@ import type { PiiPolicySet, SensitiveValue } from "./policy-set.js";
 import type { Milliseconds } from "../units/index.js";
 import { PiiError } from "../core/error-families/limit-errors.js";
 import type { Clock } from "../infrastructure/clock.js";
-import { detectorTimeoutOf, MASK_FAILED, SYSTEM_CLOCK } from "./detector-timeout.js";
+import { boundedWalk } from "./bounded-walk.js";
+import { openAtOf } from "./detectors/open-values.js";
+import { detectorTimeoutOf, SYSTEM_CLOCK } from "./detector-timeout.js";
+import { matchBoundOf } from "./match-bound.js";
 import { isCustomPolicy } from "./pii-policy.decorator.js";
-import { DetectionMode } from "./runtime-policy.js";
-import { mappedStrings, mappedStringsAsync } from "./strings.js";
-import { BaseMessage } from "../langchain-adapter/messages.js";
-import { maskedMessageOf } from "./message-mask.js";
+import { NO_SHAPES, type SensitiveShapes } from "./sensitive-shapes.js";
+import { ObservedWalk, walkedLater, walkedNow, type Walk } from "./observed-walk.js";
 
 /**
  * The observability boundary (#120 S38, AC7): logs, traces, observer events and `result.record`
@@ -25,14 +27,19 @@ import { maskedMessageOf } from "./message-mask.js";
  * token map's values, the sensitive values and the context fields marked `sensitive`.
  */
 export interface ObservabilityMask {
-  /** A JSON-like value (an event, the record), every string masked; class instances kept. */
+  /** A value (an event, the record) with every text in it masked, keys and class instances included; its shape stays (`ObservedWalk`). */
   value(value: unknown): Promise<unknown>;
+  /**
+   * `value` for what a run reads back (an outbound call's request and result, #508): the policies mask it, and a field a DTO marks
+   * `sensitive` keeps its value — a replay must get the number the call answered, not a placeholder. Absent = `value`.
+   */
+  stored?(value: unknown): Promise<unknown>;
   /**
    * `value`, but it rejects when the walk gave up on a string (a detector that threw or ran past its deadline, #1685):
    * for a caller that fails a whole entry (the log, #1610) instead of showing `MASK_FAILED` leaves. Absent = `value` cannot fail.
    */
   valueOrThrow?(value: unknown): Promise<unknown>;
-  /** One line of the log, at once. */
+  /** One line of the log, at once: `MASK_FAILED` when a project's detector cannot answer at once. */
   text(text: string): string;
   /** A trace attribute: JSON text masked as its value, any other text as text. */
   traceData(data: unknown): Promise<unknown>;
@@ -45,6 +52,17 @@ export interface ObservabilityMask {
   valueNow?(value: unknown): unknown;
   /** The longest a project's detector may take for one log entry (#1610); absent = the default. */
   readonly detectorTimeout?: Milliseconds;
+  /**
+   * The longest match any project detector among the policies can give (`maxMatchLength`), when every one of them declares it;
+   * absent when one does not (its matches are unbounded) or none is a project's. The execution stream keeps that much of
+   * the newest text back (at least `LOOKAHEAD`); with none declared it holds an attempt's text until its end.
+   */
+  readonly maxMatchLength?: number;
+  /**
+   * Where a value may begin that `text` ends inside and the formats and known values cannot tell yet, else the text's length
+   * (`openAtOf`): the execution stream makes no cut after it. Absent = none is known.
+   */
+  openAt?(text: string): number;
   /** No policy and no sensitive value masks anything (#1613): the execution stream forwards text as it comes. Absent = not known. */
   readonly isEmpty?: boolean;
 }
@@ -93,8 +111,23 @@ function hiddenContexts(contexts: unknown, classes: ObservedContexts | undefined
 const HIDDEN_KEY = "***";
 
 /** The execution's PII channels of a state hidden, wherever a state shows up in a trace. */
-function withHiddenChannels(value: unknown, classes: ObservedContexts | undefined): unknown {
-  if (Array.isArray(value)) return value.map((item: unknown) => withHiddenChannels(item, classes));
+function withHiddenChannels(
+  value: unknown,
+  classes: ObservedContexts | undefined,
+  reading = new Reading(),
+): unknown {
+  if (typeof value !== "object" || value === null) return value;
+  return reading.of(value, () =>
+    channelsHidden(value, classes, (item) => withHiddenChannels(item, classes, reading)),
+  );
+}
+
+function channelsHidden(
+  value: object,
+  classes: ObservedContexts | undefined,
+  each: (item: unknown) => unknown,
+): unknown {
+  if (Array.isArray(value)) return value.map((item: unknown) => each(item));
   if (!isPlain(value)) return value;
   return likeOriginal(
     value,
@@ -104,79 +137,60 @@ function withHiddenChannels(value: unknown, classes: ObservedContexts | undefine
         if (key === "piiValues") return [key, hiddenValues(item)];
         if (key === "piiKey") return [key, typeof item === "string" ? HIDDEN_KEY : item];
         if (key === "contexts") return [key, hiddenContexts(item, classes)];
-        return [key, withHiddenChannels(item, classes)];
+        return [key, each(item)];
       }),
     ),
   );
 }
 
-/**
- * The messages inside an event (a model call's `rawPayload`) are class instances the string walk
- * keeps as they are: each one rebuilt with its content and its calls' arguments masked.
- */
-async function withMaskedMessages(
-  data: unknown,
-  mask: (text: string) => Promise<string>,
-): Promise<unknown> {
-  if (BaseMessage.isInstance(data)) return maskedMessageOf(data, mask);
-  if (Array.isArray(data)) {
-    const items: unknown[] = [];
-    for (const item of data as readonly unknown[]) items.push(await withMaskedMessages(item, mask));
-    return items;
-  }
-  if (!isPlain(data)) return data;
-  const entries: [string, unknown][] = [];
-  for (const [key, item] of Object.entries(data))
-    entries.push([key, await withMaskedMessages(item, mask)]);
-  return likeOriginal(data, Object.fromEntries(entries));
+/** What a walk made of a value, and how many strings it gave up on. */
+interface Walked {
+  readonly value: unknown;
+  readonly failed: number;
 }
 
-/**
- * The text mask of one walk over a value (#1685): one deadline for the whole walk, not one per string. Once it
- * passes, or a detector throws, every string still to mask is `MASK_FAILED` at once — the shape of the value
- * stays, no raw text is shown — and what the stuck detector answers later is swallowed.
- */
-function boundedWalk(
-  set: PiiPolicySet,
-  clock: Clock,
-): {
-  readonly mask: (item: string) => Promise<string>;
-  readonly end: () => void;
-  readonly hasFailed: () => boolean;
-} {
-  const stop = new AbortController();
-  let isFailed = false;
-  let fail = (): void => undefined;
-  const expired = new Promise<string>((resolve) => {
-    fail = () => {
-      isFailed = true;
-      resolve(MASK_FAILED);
-    };
-  });
-  // only a project's detector may be slow: formats answer at once
-  const isBounded = set.policies.some((policy) => isCustomPolicy(policy.meta));
-  if (isBounded)
-    void clock.sleep(detectorTimeoutOf(set), stop.signal).then(() => {
-      if (!stop.signal.aborted) fail();
-    });
-  const masked = (item: string): Promise<string> =>
-    set.mask(item, {}, DetectionMode.WithoutModel).then(
-      (found) => found.masked.text,
-      () => {
-        fail();
-        return MASK_FAILED;
-      },
-    );
+/** Every text of a value's walk through the policies of `set`, under the bounds of one walk. */
+async function walkedOf(set: PiiPolicySet, clock: Clock, texts: Walk): Promise<Walked> {
+  const walk = boundedWalk(set, clock);
+  try {
+    return { value: await walkedLater(texts, walk.mask), failed: walk.failed() };
+  } finally {
+    walk.end();
+  }
+}
+
+/** How a value is read: what is shown of it before the policies, and the walk that asks them. */
+interface ValueReads {
+  readonly set: PiiPolicySet;
+  readonly clock: Clock;
+  readonly onFailed: ((strings: number) => void) | undefined;
+  readonly shown: (data: unknown) => unknown;
+  readonly textsOf: (data: unknown) => Walk;
+}
+
+function readsOf({
+  set,
+  clock,
+  onFailed,
+  shown,
+  textsOf,
+}: ValueReads): Required<Pick<ObservabilityMask, "value" | "valueOrThrow">> {
+  const walked = async (data: unknown): Promise<Walked> =>
+    set.isEmpty ? { value: shown(data), failed: 0 } : walkedOf(set, clock, textsOf(data));
   return {
-    mask: (item) => {
-      if (item === "") return Promise.resolve(item);
-      if (isFailed) return Promise.resolve(MASK_FAILED);
-      return isBounded ? Promise.race([masked(item), expired]) : masked(item);
+    // a caller that shows the placeholder (history, the record, a trace) is told of it: never a silent loss
+    value: async (data) => {
+      const { value: masked, failed } = await walked(data);
+      if (failed > 0) onFailed?.(failed);
+      return masked;
     },
-    end: () => {
-      stop.abort();
+    // the failure is told out of band, never by comparing a string with the placeholder
+    valueOrThrow: async (data) => {
+      const { value: masked, failed } = await walked(data);
+      if (failed > 0)
+        throw new PiiError.DetectionFailed({ message: "the PII mask failed", usage: [] });
+      return masked;
     },
-    hasFailed: () => isFailed,
   };
 }
 
@@ -186,41 +200,44 @@ export function observabilityMaskOf(
   contexts?: ObservedContexts,
   clock: Clock = SYSTEM_CLOCK,
   summaryKey?: Buffer,
+  onFailed?: (strings: number) => void,
+  shapes: SensitiveShapes = NO_SHAPES,
 ): ObservabilityMask {
   const scope = observerScopeOf(summaryKey);
   const text = (line: string): string => set.maskNow(line);
+  const kinds = new Set(set.policies.flatMap((policy) => [...policy.actions.keys()]));
   // a file's bytes are never shown, whatever the policies (#899 §0)
-  const walked = async (data: unknown): Promise<{ value: unknown; hasFailed: boolean }> => {
-    const shown = shownOf(data, scope());
-    if (set.isEmpty) return { value: shown, hasFailed: false };
-    const walk = boundedWalk(set, clock);
-    try {
-      const masked = await mappedStringsAsync(
-        await withMaskedMessages(shown, walk.mask),
-        walk.mask,
-      );
-      return { value: masked, hasFailed: walk.hasFailed() };
-    } finally {
-      walk.end();
-    }
+  const clean = new Set<string>();
+  const shown = (data: unknown, reading?: ObserverReading): unknown =>
+    shownOf(data, scope(), shapes, reading);
+  /** The walk of one value, every step of it one reading of each object. */
+  const textsOf = (data: unknown): Walk => {
+    const reading = observerReading();
+    const called = (tool: string, args: unknown): unknown =>
+      shapes.argumentsOf(tool, args, reading.shapes);
+    const own = (part: unknown): unknown => shown(part, reading);
+    return new ObservedWalk(own, reading.texts, clean, called).value(own(data));
   };
-  const value = async (data: unknown): Promise<unknown> => (await walked(data)).value;
-  // the failure is told out of band, never by comparing a string with the placeholder
-  const valueOrThrow = async (data: unknown): Promise<unknown> => {
-    const { value: masked, hasFailed } = await walked(data);
-    if (hasFailed)
-      throw new PiiError.DetectionFailed({ message: "the PII mask failed", usage: [] });
-    return masked;
+  const kept = (data: unknown, reading?: ObserverReading): unknown =>
+    storedOf(data, scope(), reading);
+  const keptTextsOf = (data: unknown): Walk => {
+    const reading = observerReading();
+    const own = (part: unknown): unknown => kept(part, reading);
+    return new ObservedWalk(own, reading.texts, clean).value(own(data));
   };
+  const { value, valueOrThrow } = readsOf({ set, clock, onFailed, shown, textsOf });
+  const stored = { set, clock, onFailed, shown: kept, textsOf: keptTextsOf };
   return {
     value,
     valueOrThrow,
+    stored: readsOf(stored).value,
     text,
     isSyncOnly: !set.policies.some((policy) => isCustomPolicy(policy.meta)),
     isEmpty: set.isEmpty,
     detectorTimeout: detectorTimeoutOf(set),
-    valueNow: (data) =>
-      set.isEmpty ? shownOf(data, scope()) : mappedStrings(shownOf(data, scope()), text),
+    ...matchBoundOf(set),
+    openAt: (line) => openAtOf(line, kinds, set.values),
+    valueNow: (data) => (set.isEmpty ? shown(data) : walkedNow(textsOf(data), text)),
     traceData: async (data) => {
       if (typeof data !== "string") return value(withHiddenChannels(data, contexts));
       const json = parsedJson(data);

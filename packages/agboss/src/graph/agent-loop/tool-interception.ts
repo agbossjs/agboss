@@ -20,8 +20,9 @@ import { ToolCallStopKind, type ToolCallStop } from "./tool-stops.js";
  * validated against the tool's output before the next reads it. A tool error or refusal goes past
  * the after hooks to the error hooks (#1527: `@AfterToolError`, then `afterAnyToolError`, inner
  * first), which may reword it, add a guide or block the step. Guides — of `allow({ guide })`, of an
- * output given `withToolGuide`, of an error hook — are kept with the call, never in its data. An interceptor that throws, returns no decision or an input or an
- * output its tool does not take stops the call: the step fails.
+ * output given `withToolGuide`, of an error hook — are kept with the call, never in its data. A `before` hook that throws, returns no
+ * decision or an input its tool does not take stops the call: the step fails. One of the hooks after the tool that fails is told as a stop
+ * too (`ToolCallStopKind.Failed`), and the loop withholds the answer: the tool has run (#1763, `ran-call.ts`).
  */
 
 /** What became of a call: the tool ran, an interceptor answered the model, or one stopped it. */

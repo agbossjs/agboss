@@ -101,7 +101,11 @@ export function fenceWorkersShard() {
 export function fenceConfigShard() {
   return {
     configFile: "vitest.mutation-fence-config.config.ts",
-    mutate: ["src/application/implementations.ts", "src/application/retention.ts"],
+    mutate: [
+      "src/application/implementations.ts",
+      "src/application/in-memory-stores.ts",
+      "src/application/retention.ts",
+    ],
   };
 }
 

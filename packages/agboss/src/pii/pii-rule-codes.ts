@@ -5,6 +5,7 @@ export type PiiRuleCode =
   | "pii.conflicting-rules"
   | "pii.duplicate-target"
   | "pii.timeout-invalid"
+  | "pii.max-match-length-invalid"
   | "pii.missing-refusal"
   | "pii.unused-refusal"
   | "pii.kind-needs-model"

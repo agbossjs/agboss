@@ -1,3 +1,4 @@
+import { PLACEHOLDER_FORM, TOKEN_FORM } from "../mask-forms.js";
 import { PiiKind } from "../kinds.js";
 import { KIND_SURROGATES } from "./kind-surrogates.js";
 import type { SurrogateOptions } from "./engine.js";
@@ -13,10 +14,10 @@ export interface Trace {
   readonly sequences: Map<string, number>;
 }
 
-/** `<email:7f3a91>`: a keyed token. */
-const TOKEN = /<([a-z][a-z0-9-]*):([0-9a-f]{6,64})>/g;
+/** `<email:7f3a91c2d4e5b608>`: a keyed token. */
+const TOKEN = new RegExp(TOKEN_FORM, "gu");
 /** `<email>`: a placeholder. */
-const PLACEHOLDER = /<([a-z][a-z0-9-]*)>/g;
+const PLACEHOLDER = new RegExp(PLACEHOLDER_FORM, "gu");
 
 export const newTrace = (options: SurrogateOptions): Trace => ({
   options,

@@ -4,10 +4,11 @@
  */
 import { describe, expect, it } from "vitest";
 import { ComponentOptions } from "../../src/components/component-options.js";
-import { FileError } from "../../src/core/error-families/remote-errors.js";
 import { FileDto } from "../../src/dto/standard/file.js";
 import { MAX_INLINE_FILE_BYTES } from "../../src/files/inline-cap.js";
+import { FileError } from "../../src/core/error-families/remote-errors.js";
 import { inlineFilesOf, toolInlineFilesOf } from "../../src/files/inline-offload.js";
+import { StagedFiles } from "../../src/files/staged-files.js";
 import { runInFrame } from "../../src/flow/context/frame.js";
 import { InlineFileRepository, type NewFile } from "../../src/infrastructure/file.repository.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
@@ -122,9 +123,21 @@ describe("#1356: a tool's output under the frame it runs in", () => {
       (token === (FileRepository as Class) ? store : ComponentOptions.none) as never,
   });
 
+  /** The output held to the caps, as a call of a tool does: offloaded, then saved once it is cleared. */
+  const offloading =
+    (files: ReturnType<typeof toolInlineFilesOf>) =>
+    async (output: unknown): Promise<void> => {
+      const staged = new StagedFiles();
+      files.check(output);
+      await files.offload(output, staged);
+      await staged.save();
+    };
+
   it("is offloaded under the root execution and the clock given; no frame, nothing", async () => {
     const store = new RecordingStore(new InMemoryDatabase());
-    const run = toolInlineFilesOf({ container: container(store), clock: new VirtualClock(NOW) });
+    const run = offloading(
+      toolInlineFilesOf({ container: container(store), clock: new VirtualClock(NOW) }),
+    );
     const frame = testFrame();
     const output = { scan: big() };
 
@@ -139,11 +152,53 @@ describe("#1356: a tool's output under the frame it runs in", () => {
     expect(output.scan.inline).toBeUndefined();
   });
 
+  it("the check refuses a wrong digest under a frame, and changes and saves nothing", async () => {
+    const store = new RecordingStore(new InMemoryDatabase());
+    const files = toolInlineFilesOf({ container: container(store) });
+    const wrong = Object.assign(big(), { sha256: "0".repeat(64) });
+    const checked = big();
+
+    files.check(wrong); // no execution: nothing is held to the caps
+    await runInFrame(testFrame(), () => {
+      expect(() => {
+        files.check(wrong);
+      }).toThrow(FileError.Unavailable);
+      files.check(checked);
+      return Promise.resolve();
+    });
+
+    expect(checked.inline).toBeDefined();
+    expect(store.saved).toEqual([]);
+  });
+
+  it("what is offloaded is read from the staged files, and saved only when that is asked", async () => {
+    const store = new RecordingStore(new InMemoryDatabase());
+    const files = toolInlineFilesOf({ container: container(store) });
+    const staged = new StagedFiles();
+    const output = big();
+    const frame = testFrame();
+
+    await runInFrame(frame, () => files.offload(output, staged));
+
+    const key = { tenantId: frame.execution.tenant.tenantId, fileId: output.fileId ?? "" };
+    expect(store.saved).toEqual([]);
+    expect((await staged.over(store).findMetadata(key))?.sha256).toBe(output.sha256);
+    expect((await staged.over(store).findBytes(key))?.byteLength).toBe(output.sizeBytes);
+    expect(await store.findMetadata(key)).toBeUndefined();
+
+    await staged.save();
+    await staged.save();
+    expect(store.saved).toHaveLength(1);
+    expect((await staged.over(store).findMetadata(key))?.sha256).toBe(output.sha256);
+  });
+
   it("without a clock it reads the system's", async () => {
     const store = new RecordingStore(new InMemoryDatabase());
     const before = Date.now();
 
-    await runInFrame(testFrame(), () => toolInlineFilesOf({ container: container(store) })(big()));
+    await runInFrame(testFrame(), () =>
+      offloading(toolInlineFilesOf({ container: container(store) }))(big()),
+    );
 
     const at = store.saved[0]?.createdAt.getTime() ?? 0;
     expect(at).toBeGreaterThanOrEqual(before);

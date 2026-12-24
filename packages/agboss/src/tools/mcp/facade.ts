@@ -6,7 +6,7 @@ import type { Milliseconds } from "../../units/index.js";
 import { McpError } from "../../core/error-families/remote-errors.js";
 import { MESH_ERROR_META_KEY } from "../../mesh/mesh-envelope.js";
 import { meshLimitErrorOf } from "../../mesh/mesh-wire.js";
-import { MAY_HAVE_RUN } from "./call-failure.js";
+import { HAS_RUN, MAY_HAVE_RUN } from "./call-failure.js";
 
 /** Calls a tool on a connected server and returns the raw MCP result. */
 export type McpCaller = (
@@ -91,7 +91,7 @@ const isTextOutput = (output: z.ZodType): boolean =>
  */
 export function mcpResultValue(raw: unknown, output: z.ZodType): unknown {
   const parsed = CallResultSchema.safeParse(raw);
-  if (!parsed.success) throw new McpError.Contract();
+  if (!parsed.success) throw new McpError.Contract({ message: HAS_RUN });
   const result = parsed.data;
   const text = textOf(result.content);
   if (result.isError === true) {
@@ -110,7 +110,7 @@ export function mcpResultValue(raw: unknown, output: z.ZodType): unknown {
     const value: unknown = JSON.parse(text);
     return value;
   } catch {
-    throw new McpError.Contract();
+    throw new McpError.Contract({ message: HAS_RUN });
   }
 }
 
@@ -153,7 +153,7 @@ export function mcpServer<TServer extends string>(
           if (dry !== undefined) return dry.value as never;
           const raw = await caller(definition.tool, input, ctx.signal);
           const parsed = definition.output.safeParse(mcpResultValue(raw, definition.output));
-          if (!parsed.success) throw new McpError.Contract();
+          if (!parsed.success) throw new McpError.Contract({ message: HAS_RUN });
           return parsed.data;
         },
       });

@@ -97,6 +97,24 @@ describe("MCP facades", () => {
     await connections.close();
   });
 
+  it("an answer that does not fit tells the model that the call has run (#1763)", async () => {
+    const facades = declare();
+    const { name, inputSchema } = repoPrs;
+    // a server that declares no output schema: only the facade can see that the answer does not fit
+    const call = () => ({ content: [], structuredContent: { count: "two" } });
+    const misfit: FakeTool = { name, inputSchema, call };
+    const connections = await connect([misfit], facades);
+
+    const failed = await facades.prs.invoke({ owner: "o", repo: "r" }, ctx);
+
+    expect(failed).toMatchObject({
+      kind: "error",
+      message: expect.stringContaining("has run") as unknown,
+      cause: expect.any(McpError.Contract) as unknown,
+    });
+    await connections.close();
+  });
+
   it("is unavailable before connection and after close", async () => {
     const facades = declare();
 

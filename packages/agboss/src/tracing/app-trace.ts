@@ -1,7 +1,13 @@
 import { awaitAllCallbacks } from "../langchain-adapter/runnables.js";
 import type { Span, TracerProvider } from "@opentelemetry/api";
 import type { HideOwn } from "../pii/known-records.js";
-import type { TraceLinkContext, TraceMask, TracingAdapter } from "./types.js";
+import type {
+  TracedContexts,
+  TraceLinkContext,
+  TraceMask,
+  TracingAdapter,
+  ValuesMaskOf,
+} from "./types.js";
 
 /** What an attribute shows when its mask failed: never its value. */
 export { MASK_FAILED } from "../pii/detector-timeout.js";
@@ -47,6 +53,8 @@ export class AppTrace {
   readonly live = new Map<string, OpenSpan>();
   private readonly pending = new Set<Promise<void>>();
   private readonly masks = new Map<string, TraceMask | undefined>();
+  /** The mask of an execution's own values: the context classes are the application's, the same for each workflow. */
+  private valuesMaskOf: ValuesMaskOf | undefined;
   private workflows = 0;
   private readonly adapter: TracingAdapter | undefined;
 
@@ -56,21 +64,25 @@ export class AppTrace {
   }
 
   /** A workflow of the application starts tracing with its mask. */
-  join(workflow: string, mask: TraceMask | undefined): void {
+  join(workflow: string, mask: TraceMask | undefined, valuesMaskOf?: ValuesMaskOf): void {
     this.masks.set(workflow, mask);
+    this.valuesMaskOf ??= valuesMaskOf;
     this.workflows += 1;
   }
 
   /**
    * The masks of every workflow of a span's chain (#1150: a child's spans by its ancestors'
    * policies too); the union of the application's when the chain is not known or names a workflow
-   * that has none here (fail closed).
+   * that has none here (fail closed). The sensitive values of the execution's `contexts` are hidden
+   * last: a policy finds its kind in the whole text first.
    */
-  masksOf(chain: readonly string[] | undefined): readonly TraceMask[] {
+  masksOf(chain: readonly string[] | undefined, contexts?: TracedContexts): readonly TraceMask[] {
     const names = [...new Set(chain ?? [])];
     const isKnown = names.length > 0 && names.every((name) => this.masks.has(name));
     const picked = isKnown ? names.map((name) => this.masks.get(name)) : [...this.masks.values()];
-    return [...new Set(picked.filter((mask): mask is TraceMask => mask !== undefined))];
+    const ofValues = contexts === undefined ? undefined : this.valuesMaskOf?.(contexts);
+    const masks = new Set([...picked, ofValues]);
+    return [...masks].filter((mask): mask is TraceMask => mask !== undefined);
   }
 
   /** Keeps `work` (a span's masking or its end) in the pending set until it settles. */

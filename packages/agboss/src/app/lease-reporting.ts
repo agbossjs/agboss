@@ -1,4 +1,9 @@
-import type { IdempotencyRunReport, HandOverReport, OutboundCallReport } from "./audit-log.js";
+import type {
+  IdempotencyRunReport,
+  HandOverReport,
+  OutboundCallReport,
+  ToolAnswerWithheldReport,
+} from "./audit-log.js";
 import type { AuditLogWriter, LeaseTake } from "./execution-leases.js";
 import type { sentAtOf } from "./lease-fence.js";
 import { AuditLogReports, CancelFoundHooks } from "./lease-yields.js";
@@ -27,6 +32,10 @@ export abstract class ReportingLease extends CancelFoundHooks {
 
   recordHandOver(report: HandOverReport): void {
     this.reports.handOver(this.events, report, this.scopeKey);
+  }
+
+  recordToolAnswerWithheld(report: ToolAnswerWithheldReport): void {
+    this.reports.toolAnswerWithheld(this.events, report, this.scopeKey);
   }
 
   recordIdempotencyRun(report: IdempotencyRunReport): void {

@@ -70,6 +70,7 @@ export type AdmitUnderLease = () => Promise<void>;
 /** What a recovery needs of a root and reads only once its lease is held (#1614): its trusted origin, and its thread's owner. */
 export interface AdmittedRoot {
   readonly origin?: ObservedExecution["origin"] | undefined;
+  readonly contexts?: ObservedExecution["contexts"] | undefined;
   readonly ownerId?: string | undefined;
 }
 

@@ -20,7 +20,7 @@ import type { ErrorRecord } from "../../core/error-record.js";
 import type { ToolCallRemote } from "../../mesh/mesh-call.js";
 import type { MeshLimitBody } from "../../mesh/mesh-wire.js";
 import type { ToolCallRecord } from "../../flow/runtime/tool-calls.js";
-import type { SpinEntry, SpinReply, StoredToolData, StoredToolFiles } from "./tool-data.js";
+import type { SpinEntry, SpinReply, StoredCallEnd, StoredToolFiles } from "./tool-data.js";
 
 export type { SpinEntry, SpinOutcome, StoredToolFiles } from "./tool-data.js";
 import type { RagCallBody, RagCallRecord } from "../../flow/runtime/rag-calls.js";
@@ -41,7 +41,7 @@ const merge = <TValue>(
 ): Record<string, TValue> => ({ ...left, ...right });
 
 /** A finished tool call, stored under its call id: after a resume or a restart it is never run again. */
-export interface StoredToolCall {
+export interface StoredToolCall extends StoredCallEnd {
   readonly callId: string;
   readonly tool: string;
   /** What the model reads back: the tool's result, or `Tool error: …`. */
@@ -68,8 +68,6 @@ export interface StoredToolCall {
    * `maxResultSize`: the collect node wraps each in the run's `<system-reminder>`, once.
    */
   readonly reminders?: readonly string[];
-  /** How the call ended as data (#1527): the collect node's `<tool-data>` frame; absent in an old call. */
-  readonly data?: StoredToolData;
 }
 
 /**
@@ -294,6 +292,8 @@ export interface ToolTask {
    * call (a knowledge base's reranker) masks as the agent's own model does; absent in an old task.
    */
   readonly piiValues?: readonly SensitiveValue[];
+  /** The tokens the execution has: a value in the answer keeps its token; absent in an old task. */
+  readonly piiTokens?: PiiTokenMap;
   /**
    * The model call of the visit that made the move, from 1 (#1311): the `attempt` of its
    * `StreamEventKind.ToolCall` event's step; absent in a task from before it.

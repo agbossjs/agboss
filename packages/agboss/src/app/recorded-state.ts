@@ -27,6 +27,16 @@ export type RecordedState = Pick<
   | "handledErrors"
 >;
 
+/**
+ * The contexts of an execution whose start is written, else none: its first checkpoint is saved before the start's writes, and
+ * holds the channels' defaults, which say nothing of the sensitive values the execution has (#1763). The one rule for its events
+ * and its history.
+ */
+export const startedContextsOf = (
+  values: Partial<Pick<ExecutionStateType, "start" | "contexts">>,
+): ExecutionStateType["contexts"] | undefined =>
+  values.start === undefined || values.start === "" ? undefined : values.contexts;
+
 /** Those channels as a state before its first write holds them. */
 export const EMPTY_STATE: RecordedState = {
   start: "",

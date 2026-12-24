@@ -4,16 +4,21 @@ import type { UsageRecord } from "../finops/usage.js";
 import { PiiActionKind, type MaskingPiiAction } from "./actions.js";
 import type { PiiKind } from "./kinds.js";
 import { PiiFileAction } from "./pii-policy.decorator.js";
-import { maskedText, withoutOverlaps, type MaskedText, type PiiFinding } from "./masking.js";
+import { maskedText, type MaskedText, type PiiFinding } from "./masking.js";
+import { MASK_FAILED } from "./detector-timeout.js";
+import { withoutOverlaps } from "./overlaps.js";
 import { DetectionMode, type RuntimePiiPolicy } from "./runtime-policy.js";
 import type { PiiTokenMap } from "./tokens.js";
 import { PiiKeyPurpose, purposeDigestOf } from "./key-hierarchy.js";
+import { keyRefusalOf } from "./key-refusal.js";
+import type { KeySearch } from "./object-keys.js";
 import { searchedBy } from "./policy-searches.js";
+import { valueFindings } from "./value-findings.js";
 import { hashableOf, hashedPoliciesOf, policyKeyIdsOf } from "./policy-hash.js";
 
 /**
  * The policies in effect at one place (an agent's or a router's model, the observability layer),
- * applied together: every policy's findings, overlaps resolved (the longest wins), then the actions.
+ * applied together: every policy's findings, overlaps resolved (`withoutOverlaps`), then the actions.
  * Known sensitive values (the identity fields of the execution's contexts, #120 AC13) are found
  * wherever they appear.
  */
@@ -40,43 +45,13 @@ export interface PreviousPiiKeys {
   readonly rootKey?: string | undefined;
 }
 
-function valueFindings(
-  text: string,
-  values: readonly SensitiveValue[],
-  key: string,
-  previousKey: string | undefined,
-): PiiFinding[] {
-  return values.flatMap((sensitive) => {
-    // Stryker disable next-line ArrayDeclaration: equivalent: a text in the place of no findings is dropped as no finding (it has no range)
-    const found: PiiFinding[] = [];
-    if (sensitive.value.length < 2) return found;
-    for (
-      let at = text.indexOf(sensitive.value);
-      at >= 0;
-      at = text.indexOf(sensitive.value, at + 1)
-    ) {
-      const { label, action } = sensitive;
-      found.push({
-        start: at,
-        end: at + sensitive.value.length,
-        label,
-        action,
-        key,
-        previousKey,
-        policy: label,
-        rank: -2,
-      });
-    }
-    return found;
-  });
-}
-
 export class PiiPolicySet {
   constructor(
     readonly policies: readonly RuntimePiiPolicy[],
     /** The root of the tokens no policy key covers: sensitive fields and values (an execution's own, #334). */
     readonly fieldKey: string,
-    private readonly values: readonly SensitiveValue[] = [],
+    /** The known values found wherever they appear. */
+    readonly values: readonly SensitiveValue[] = [],
     /**
      * The root every other digest of this set is keyed under (#1269): the application's key, or the
      * instance's — never an execution's own key, which its checkpoint keeps: a digest kept beside that key
@@ -219,11 +194,16 @@ export class PiiPolicySet {
     return { masked: maskedText(text, findings, known, isPlaceholder), usage: found.usage };
   }
 
-  /** What the formats find, applied at once (the log); a block rule shows as `<kind>`. */
+  /**
+   * What the formats find, applied at once (the log); a block rule shows as `<kind>`. A text that a project's detector cannot
+   * tell at once (it answers with a promise, throws, breaks its own bound) is `MASK_FAILED`, never shown raw.
+   */
   maskNow(text: string): string {
     if (this.isEmpty || text === "") return text;
+    const found = this.policies.map((policy) => policy.findNow(text));
+    if (found.includes(undefined)) return MASK_FAILED;
     const findings = [
-      ...this.policies.flatMap((policy) => policy.findNow(text)),
+      ...found.flatMap((each) => each ?? []),
       ...valueFindings(text, this.values, this.fieldKey, this.previous.fieldKey),
     ];
     return findings.length === 0 ? text : maskedText(text, withoutOverlaps(findings), {}).text;
@@ -280,6 +260,16 @@ export class PiiPolicySet {
     return undefined;
   }
 
+  /** What every policy finds in the name of an object's field: each finding refuses the call (`refusalError`). */
+  async findInKey(key: string): Promise<KeySearch> {
+    const search = await searchedBy(this.policies, key, DetectionMode.WithModel);
+    const findings = [
+      ...search.findings,
+      ...valueFindings(key, this.values, this.fieldKey, this.previous.fieldKey),
+    ];
+    return { findings: findings.map((each) => ({ ...each, isInKey: true })), usage: search.usage };
+  }
+
   /**
    * The refusal of the first blocked finding, as the error the boundary throws, with `usage`. When its text cannot be
    * made there is no such error: what of `usage` nobody else keeps (`unkept`, all of it by default) goes to the step.
@@ -290,8 +280,9 @@ export class PiiPolicySet {
     unkept = usage,
   ): Promise<PiiError.Refused | undefined> {
     const [finding] = blocked;
+    const policy = this.policies.find(({ name }) => name === finding?.policy);
+    if (finding?.isInKey === true) return keyRefusalOf(finding, usage, policy !== undefined);
     if (finding?.action.kind !== PiiActionKind.Block) return undefined;
-    const policy = this.policies.find((candidate) => candidate.name === finding.policy);
     const { kind, action } = finding;
     const textOf = async () => (await policy?.refusalOf(kind, action)) ?? "";
     const refusal = await keepingSpend(() => unkept, textOf);

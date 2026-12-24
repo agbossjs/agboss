@@ -1,6 +1,7 @@
 /** #1007 AC1, AC2: the unmask state machine, at every split point, on code text and on made-up tokens. */
 import { describe, expect, it } from "vitest";
-import type { PiiTokenMap } from "../../src/pii/tokens.js";
+import { fieldLabelOf } from "../../src/dto/redact.js";
+import { revealedText, tokenOf, type PiiTokenMap } from "../../src/pii/tokens.js";
 import { isTokenPrefix, tokenLabelOf, Unmasker } from "../../src/run/stream/unmask.js";
 
 const TOKEN = "<email:9cf08e>";
@@ -62,7 +63,8 @@ describe("#1007: text that is no token is shown as written", () => {
     "<<<",
     `<email:${"a".repeat(65)}>`,
     `<${"a".repeat(200)}`,
-    "<1abc:123456>",
+    "<-abc:123456>",
+    "at <10:123456> sharp",
     "<email :9cf08e>",
   ]) {
     it(`${code.slice(0, 40)} stays`, () => {
@@ -155,19 +157,30 @@ describe("#1048: the bounds of a held candidate", () => {
 describe("#1353: the token patterns, on their own", () => {
   const hex = (count: number): string => "0123456789abcdef".repeat(5).slice(0, count);
 
-  it.each(["<a", "<ab", "<a1-b", "<a:", "<a:0", "<a:0f9", `<a-b:${hex(64)}`])(
-    "%s is still a prefix of a token",
-    (text) => {
-      expect(isTokenPrefix(text)).toBe(true);
-    },
-  );
+  it.each([
+    "<a",
+    "<ab",
+    "<a1-b",
+    "<1",
+    "<1a",
+    "<a_b",
+    "<$r",
+    "<grö",
+    "<a:",
+    "<a:0",
+    "<a:0f9",
+    `<a-b:${hex(64)}`,
+  ])("%s is still a prefix of a token", (text) => {
+    expect(isTokenPrefix(text)).toBe(true);
+  });
 
   it.each([
     ["no start before the `<`", "x<a"],
     ["no text after the hex digits", "<a:12!"],
-    ["a label that starts with a digit", "<1a"],
+    ["a label with no letter", "<10:"],
+    ["a label that starts with a hyphen", "<-a"],
     ["a label that starts with a capital", "<Ab"],
-    ["a character a label has none of", "<a_b"],
+    ["a character a label has none of", "<a.b"],
     ["a capital in a label's tail", "<aB"],
     ["a character that is no hex digit", "<a:zz"],
     ["a capital hex digit", "<a:AB"],
@@ -182,6 +195,9 @@ describe("#1353: the token patterns, on their own", () => {
     ["<email:9cf08e>", "email"],
     ["<user-id:0a1b2c>", "user-id"],
     ["<k9:0a1b2c3d4e5f>", "k9"],
+    // a field may have any name a class member has: "3dsCard", a_b
+    ["<3ds-card:123456>", "3ds-card"],
+    ["<a_b:123456>", "a_b"],
     [`<a:${hex(64)}>`, "a"],
     [`<a:${hex(6)}>`, "a"],
   ])("%s is a token of kind %s", (text, label) => {
@@ -191,9 +207,11 @@ describe("#1353: the token patterns, on their own", () => {
   it.each([
     ["no start before the `<`", "x<a:123456>"],
     ["no text after the `>`", "<a:123456>x"],
-    ["a label that starts with a digit", "<1a:123456>"],
+    ["a label with no letter", "<10:123456>"],
+    ["signs and digits only", "<_1-2:123456>"],
+    ["a label that starts with a hyphen", "<-a:123456>"],
     ["a label that starts with a capital", "<Ab:123456>"],
-    ["a character a label has none of", "<a_b:123456>"],
+    ["a character a label has none of", "<a.b:123456>"],
     ["a capital in a label's tail", "<aB:123456>"],
     ["five hex digits", "<a:12345>"],
     ["more than 64 hex digits", `<a:${hex(65)}>`],
@@ -202,5 +220,20 @@ describe("#1353: the token patterns, on their own", () => {
     ["no colon", "<a123456>"],
   ])("%s: %s is no token", (_why, text) => {
     expect(tokenLabelOf(text)).toBeUndefined();
+  });
+});
+
+describe("#1774: the token of a sensitive field, whatever a field may be named", () => {
+  it.each(["userId", "national_id", "_private", "$ref", "größe"])("%s", (name) => {
+    const token = tokenOf(fieldLabelOf(name), "31415926", "a-key", {});
+    const text = `The id is ${token}.`;
+    const known = { [token]: "31415926" };
+
+    // in the whole answer, and in the stream however it is cut
+    expect(revealedText(text, known).text).toBe("The id is 31415926.");
+    expect(shown(Array.from(text), known)).toBe("The id is 31415926.");
+    // one nobody made is told, and shown as its field only
+    expect(revealedText(text, {}).unknownTokens).toEqual([token]);
+    expect(shown(Array.from(text), {})).toBe(`The id is <${fieldLabelOf(name)}>.`);
   });
 });

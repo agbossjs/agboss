@@ -15,16 +15,18 @@ import { createHmac, hkdfSync } from "node:crypto";
 
 /** The purposes, each the HKDF `info` its key is derived under. A label is never reused: a new scheme is a new label. */
 export enum PiiKeyPurpose {
-  /** `tokenize()` tokens and `sensitive` fields' tokens: `<label:hex>`. */
-  Pseudonym = "agboss/pii/pseudonym/v2",
+  /** `tokenize()` tokens and `sensitive` fields' tokens, `<label:hex>`: bound to the tenant (`tenantDigestOf`). */
+  Pseudonym = "agboss-pii-tokenize-v1",
   /** What a policy set masks with (`PiiPolicySet.fingerprint`): a cached transcription's key. */
   PolicyHash = "agboss/pii/policy-hash/v2",
   /** What a redactor is asked to hide, and the values it is told: a cached redacted copy's key. */
   FileCache = "agboss/files/cache-key/v2",
   /** A text an agent's loop has masked already (its `piiMasked` channel). */
-  MaskCache = "agboss/pii/mask-cache/v2",
+  MaskCache = "agboss/pii/mask-cache/v3",
+  /** What tells the surrogate of an object's key from every other (`KeySurrogates`): the key itself holds the value. */
+  KeySurrogate = "agboss/pii/key-surrogate/v1",
   /** Which token key a policy set makes tokens with, inside its hash (never shown). */
-  KeyId = "agboss/pii/key-id/v2",
+  KeyId = "agboss/pii/key-id/v3",
   /** What seals the values a checkpoint holds (#1401): AES-256-GCM, never a digest or a token key. */
   CheckpointSeal = "agboss/pii/checkpoint-seal/v1",
   /** What an actor's lookup hash, pseudonym and organisation pseudonym are made with (#1471, `anonymisationSecret`). */
@@ -59,3 +61,11 @@ export const summaryKeyOf = (root: string | undefined): Buffer | undefined =>
 /** The HMAC-SHA256 of `text` under the key of `purpose` below `root`, in hex. */
 export const purposeDigestOf = (root: string, purpose: PiiKeyPurpose, text: string): string =>
   createHmac("sha256", purposeKeyOf(root, purpose)).update(text).digest("hex");
+
+/** `purposeDigestOf` under a key of one tenant's own: the same text at another tenant gives another digest. */
+export const tenantDigestOf = (
+  root: string,
+  purpose: PiiKeyPurpose,
+  tenantId: string,
+  text: string,
+): string => purposeDigestOf(purposeDigestOf(root, purpose, tenantId), purpose, text);

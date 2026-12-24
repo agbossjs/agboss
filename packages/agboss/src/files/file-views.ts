@@ -49,7 +49,7 @@ export const needsTranscriber = (
 ): boolean =>
   view === FileView.Transcription &&
   ownTranscriptOf(content) === undefined &&
-  cache[transcriptKeyOf(runtime, content, mask?.policyHash ?? "")] === undefined;
+  keptTranscriptOf({ runtime, mask, cache }, content) === undefined;
 
 /** A transcription as a file: the masked text, `text/plain`. */
 function transcriptFile(content: FileContent, text: string): FileContent {
@@ -60,6 +60,28 @@ function transcriptFile(content: FileContent, text: string): FileContent {
     bytes,
     sha256: sha256Of(bytes),
   };
+}
+
+/** The text the execution's cache has; one kept under the key that is rotated out is masked the same way: neither transcribed nor searched again. */
+function keptTranscriptOf(
+  { runtime, mask, cache }: Pick<FileBatch, "runtime" | "mask" | "cache">,
+  content: FileContent,
+): string | undefined {
+  const kept = cache[transcriptKeyOf(runtime, content, mask?.policyHash ?? "")];
+  const previous = mask?.previousPolicyHash;
+  if (kept !== undefined || previous === undefined) return kept;
+  return cache[transcriptKeyOf(runtime, content, previous)];
+}
+
+/** The whole text the transcriber gives, its cost counted; a part of it fails (`StepError.TranscriptionIncomplete`). */
+async function transcribedText(batch: FileBatch, content: FileContent): Promise<string> {
+  const { runtime } = batch;
+  batch.beforeModelCall();
+  const { text, usage, incomplete } = await runtime.transcribe(content);
+  if (usage !== undefined) batch.tallySpend([usage]);
+  if (incomplete !== undefined)
+    throw new StepError.TranscriptionIncomplete({ agent: runtime.agent, reason: incomplete });
+  return text;
 }
 
 /**
@@ -75,7 +97,7 @@ async function transcriptionOf(
 ): Promise<ViewResult> {
   const { runtime, mask } = batch;
   const key = transcriptKeyOf(runtime, content, mask?.policyHash ?? "");
-  const cached = batch.cache[key];
+  const cached = keptTranscriptOf(batch, content);
   const own = ownTranscriptOf(content);
   const shown = (text: string, made: string | undefined, tokens: PiiTokenMap) => ({
     pieces:
@@ -88,18 +110,7 @@ async function transcriptionOf(
   });
   if (cached !== undefined) return shown(cached, undefined, {});
   if (own !== undefined && mask === undefined) return shown(own, undefined, {});
-  let raw = own;
-  if (raw === undefined) {
-    batch.beforeModelCall();
-    const result = await runtime.transcribe(content);
-    raw = result.text;
-    if (result.usage !== undefined) batch.tallySpend([result.usage]);
-    if (result.incomplete !== undefined)
-      throw new StepError.TranscriptionIncomplete({
-        agent: runtime.agent,
-        reason: result.incomplete,
-      });
-  }
+  const raw = own ?? (await transcribedText(batch, content));
   if (mask === undefined) return shown(raw, raw, {});
   const masked = await mask.mask(raw, known);
   batch.tallySpend(masked.usage);

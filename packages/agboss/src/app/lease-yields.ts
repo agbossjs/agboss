@@ -1,3 +1,5 @@
+import type { HandedOverLease } from "./hand-over-event.js";
+import type { ToolAnswerWithheldReport } from "./tool-answer-withheld.js";
 import type { Clock } from "../infrastructure/clock.js";
 import type { Milliseconds } from "../units/index.js";
 import type { ExecutionLease } from "../infrastructure/execution-lease.repository.js";
@@ -156,10 +158,35 @@ export class AuditLogReports {
   }
 
   handOver(events: AuditLogWriter | undefined, report: HandOverReport, scopeKey: string): void {
+    this.#underLease(events, scopeKey, (recording, log, lease) =>
+      recording.recordHandOver(log, report, lease),
+    );
+  }
+
+  /** A tool's answer withheld by a step under the lease (#1763). */
+  toolAnswerWithheld(
+    events: AuditLogWriter | undefined,
+    report: ToolAnswerWithheldReport,
+    scopeKey: string,
+  ): void {
+    this.#underLease(events, scopeKey, (recording, log, lease) =>
+      recording.recordToolAnswerWithheld(log, report, lease),
+    );
+  }
+
+  #underLease(
+    events: AuditLogWriter | undefined,
+    scopeKey: string,
+    write: (
+      recording: typeof AuditLog,
+      log: AuditLogWriter,
+      lease: HandedOverLease,
+    ) => Promise<void>,
+  ): void {
     const holder = this.#holder;
     if (holder === undefined) return;
     const lease = { scopeKey, holderInstanceId: holder.holderInstanceId, token: holder.token };
-    this.#append(events, (recording, log) => recording.recordHandOver(log, report, lease));
+    this.#append(events, (recording, log) => write(recording, log, lease));
   }
 
   /**

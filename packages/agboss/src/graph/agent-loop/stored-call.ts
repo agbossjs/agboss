@@ -17,6 +17,8 @@ export interface EndedToolCall {
   readonly searches?: readonly RagCallBody[];
   /** Its trusted guides and its data's frame (#1527). */
   readonly reminders?: CallReminders;
+  /** The tool ran, and its answer is withheld (#1763). */
+  readonly isAnswerWithheld?: true | undefined;
 }
 
 /**
@@ -36,6 +38,7 @@ export function storedCallOf(
     content,
     ...(stop === undefined ? {} : { stop }),
     ...(meshLimit === undefined ? {} : { meshLimit }),
+    ...(ended.isAnswerWithheld === undefined ? {} : { isAnswerWithheld: true }),
     ...(ended.files === undefined ? {} : { files: ended.files }),
     ...(ended.searches === undefined || ended.searches.length === 0
       ? {}

@@ -1,3 +1,4 @@
+import { inTenant } from "../flow/context/tenant-scope.js";
 import { expireRootOf, type ExpireRoot } from "./expire-root.js";
 import { recoverRootOf, type RecoverRoot, type RecoverRootParts } from "./recover-root.js";
 import { queuedRootRunnerOf, type QueuedRootParts, type RunQueuedRoot } from "./run-queued-root.js";
@@ -13,8 +14,12 @@ export interface RootMoves {
 }
 
 /** The moves of one workflow's roots. */
-export const rootMovesOf = (parts: RecoverRootParts & QueuedRootParts): RootMoves => ({
-  recover: recoverRootOf(parts),
-  expire: expireRootOf(parts),
-  runQueued: queuedRootRunnerOf(parts),
-});
+export function rootMovesOf(parts: RecoverRootParts & QueuedRootParts): RootMoves {
+  const runQueued = queuedRootRunnerOf(parts);
+  return {
+    recover: recoverRootOf(parts),
+    expire: expireRootOf(parts),
+    // the root is its tenant's data from the claim on, before its first pass too
+    runQueued: (row) => inTenant(row.tenantId, () => runQueued(row)),
+  };
+}

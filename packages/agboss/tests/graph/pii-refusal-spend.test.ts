@@ -24,12 +24,16 @@ function blocking() {
   const refusals: (readonly UsageRecord[])[] = [];
   const set = {
     isEmpty: false,
+    policies: [],
+    values: [],
     maskCacheKeyOf: (text: string) => text,
     mask: (text: string) =>
       Promise.resolve({
         masked: { text, blocked: [{ kind: "card", start: 0, end: 1 }], tokens: {} },
         usage: [record(0.125, `detect:${text}`)],
       }),
+    findInKey: (key: string) =>
+      Promise.resolve({ findings: [], usage: [record(0.125, `key:${key}`)] }),
     refusalError: (_blocked: unknown, usage: readonly UsageRecord[]) => {
       refusals.push(usage);
       return Promise.resolve(new Error("refused"));
@@ -44,7 +48,7 @@ const callers = (records: readonly UsageRecord[] | undefined): string[] | undefi
 const deps = (set: unknown) =>
   ({
     pii: { withValues: () => ({ withFieldKey: () => set }) },
-    agent: { name: "alpha", instructions: "act", answerTools: { tools: [] } },
+    agent: { name: "alpha", instructions: "act", tools: [], answerTools: { tools: [] } },
   }) as never;
 
 const stateOf = (messages: readonly unknown[] = []) =>
@@ -81,14 +85,14 @@ describe("#1366: the usage of a refusal", () => {
     expect(refusals.map(callers)).toEqual([["in the loop", "the call", "detect:done"]]);
   });
 
-  it("refused tool arguments name the detection of each string, and carry it on the result", async () => {
+  it("refused tool arguments name the detection of each key and string, and carry it on the result", async () => {
     const { set, refusals } = blocking();
 
     const screened = await screenedArguments(set, { to: "a", cc: ["b"] }, {});
     const refusal = await argumentsRefusalOf(set, screened);
 
-    expect(refusals.map(callers)).toEqual([["detect:a", "detect:b"]]);
-    expect(callers(screened.usage)).toEqual(["detect:a", "detect:b"]);
+    expect(refusals.map(callers)).toEqual([["key:to", "key:cc", "detect:a", "detect:b"]]);
+    expect(callers(screened.usage)).toEqual(["key:to", "key:cc", "detect:a", "detect:b"]);
     expect(refusal?.content).toContain("the call was refused");
   });
 });

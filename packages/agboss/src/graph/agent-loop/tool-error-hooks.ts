@@ -25,7 +25,7 @@ import { ToolCallStopKind, type ToolCallStop } from "./tool-stops.js";
  * interceptor first, its `@AfterToolError` method for the tool, then its `afterAnyToolError` — each
  * reads the failure as its model would (the message, whether a remote server is behind it) and gives
  * the text its model reads instead, with a trusted guide, or `ToolCallDecision.block(reason)`, which
- * fails the step. A hook that throws or gives anything else stops the call: the step fails. A chain
+ * fails the step. A hook that throws or gives anything else has its call withheld (#1763). A chain
  * with no error hook leaves the failure as it is.
  */
 

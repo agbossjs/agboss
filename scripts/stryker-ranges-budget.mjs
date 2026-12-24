@@ -167,6 +167,7 @@ export function assemblyInfraShard() {
       "src/app/tenant-gate.ts",
       "src/application/tenant-gated-app.ts",
       "src/application/execution-listing.ts",
+      "src/application/in-memory-queue-warnings.ts",
     ],
   };
 }

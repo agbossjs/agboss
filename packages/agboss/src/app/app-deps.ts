@@ -279,7 +279,7 @@ export async function createWorkflowDeps(
     contexts,
     ...runPartsOf(parts.infrastructure),
     replies: repliesFor(bundle, config, gateway, pricing, components.container),
-    ...observedBy(parts.observer, parts.infrastructure, pii.observability),
+    ...observedBy(parts.observer, parts.infrastructure, pii),
     ...treeDepsOf(parts.infrastructure, chained),
     ...historyKeeperOf(historySourcesOf(parts, bundle), { clock, contexts, pii, answers: turns }),
     close: closeOf(parts.created === undefined ? lifecycle.created : undefined, mcp, told.tracing),

@@ -1,6 +1,7 @@
 import { budgetLeftOf } from "../finops/cost-report.js";
 import type { BaseCallbackHandler } from "../langchain-adapter/runnables.js";
 import { keptTurnsOf, memoryPlanOf } from "../memory/plan.js";
+import type { SensitiveValue } from "../pii/policy-set.js";
 import type { UsageRecord } from "../finops/usage.js";
 import type { Compacted, CompactionOutcome } from "./compaction.js";
 import { NO_THREAD_MEMORY, threadMemoryOf, type ThreadMemory } from "./thread.js";
@@ -25,6 +26,8 @@ export interface MemoryBeforeRun {
   readonly record: (records: readonly UsageRecord[]) => Promise<void>;
   /** Runs work in the frame of the execution's start (a custom compaction's `compact()`, #382). */
   readonly inFrame: <T>(work: () => Promise<T>) => Promise<T>;
+  /** The values of the execution's contexts marked `sensitive`: hidden in what a compaction reads, as in every model's text. */
+  readonly sensitive: readonly SensitiveValue[];
 }
 
 /** The thread's memory for the execution, after its compactions, and what they spent and did. */

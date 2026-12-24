@@ -1,5 +1,15 @@
 import { counter, labelledGauge, type MetricSpec } from "./metric-spec.js";
 
+/** The answers of tools that were withheld from their models (#1763). */
+export const WITHHELD_METRICS = {
+  toolAnswersWithheld: counter(
+    "agboss.instance.pii.tool_answers_withheld",
+    "{call}",
+    "Tool calls that ran and whose answer was withheld because something failed on it (#1763), by workflow and tool",
+    ["workflow", "tool"],
+  ),
+} as const satisfies Readonly<Record<string, MetricSpec>>;
+
 /** The hold policy's metrics (#1552), beside 0.1.2's `agboss.cluster.executions.held`: per reason, the oldest age, what it did. */
 export const HOLD_METRICS = {
   heldExecutionsByReason: labelledGauge(

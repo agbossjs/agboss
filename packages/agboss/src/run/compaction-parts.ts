@@ -5,6 +5,7 @@ import type { ModelCompactionInUse } from "../memory/plan.js";
 import { type Usd } from "../units/index.js";
 import type { UsageRecord } from "../finops/usage.js";
 import { DetectionMode } from "../pii/runtime-policy.js";
+import type { PiiPolicySet } from "../pii/policy-set.js";
 import type { PiiTokenMap } from "../pii/tokens.js";
 import type { Summary, Turn } from "../turns/index.js";
 import type { Compacted, CompactionRun } from "./compaction.js";
@@ -23,14 +24,20 @@ export interface MaskedText {
   readonly usage: readonly UsageRecord[];
 }
 
+/** What a compaction reads through: the application's and the workflow's policies, and the execution's sensitive values. */
+export const compactionPoliciesOf = <TName extends string>(
+  deps: Pick<AgentExecutionDeps<TName>, "pii">,
+  run: Pick<CompactionRun, "sensitive">,
+): PiiPolicySet | undefined => deps.pii?.workflowPolicies.withValues(run.sensitive);
+
 /** One text through the application's and the workflow's PII policies, with its new tokens. */
 export async function maskedTextOf<TName extends string>(
   deps: AgentExecutionDeps<TName>,
   text: string,
-  run: Pick<CompactionRun, "record">,
+  run: Pick<CompactionRun, "record" | "sensitive">,
   tokens: PiiTokenMap,
 ): Promise<MaskedText> {
-  const policies = deps.pii?.workflowPolicies;
+  const policies = compactionPoliciesOf(deps, run);
   if (policies === undefined || policies.isEmpty) return { text, tokens, usage: [] };
   const { masked, usage } = await policies.mask(text, tokens, DetectionMode.WithModel);
   await run.record(usage);

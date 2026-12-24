@@ -3,6 +3,7 @@ import type { ApplicationContainer, ContainerOptions } from "../components/conta
 import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
 import { observabilityMaskOf, type ObservabilityMask } from "../pii/observability-mask.js";
 import { PiiPolicySet } from "../pii/policy-set.js";
+import { NO_SHAPES } from "../pii/sensitive-shapes.js";
 import { piiRuntimeOf, type PiiRuntime } from "../pii/runtime.js";
 import type { ModelDetection } from "../pii/runtime-policy.js";
 import { resolveListed } from "./application-container.js";
@@ -10,6 +11,9 @@ import { applicationPseudonymKeysOf, type ApplicationKeySource } from "../pii/ap
 import { recordDtosOf } from "../pii/record-dtos.js";
 import { toolDtosOf } from "../pii/sensitive-names.js";
 import { policiesTokenizing, tokenizeFieldsOf } from "../pii/tokenize-use.js";
+import { isCustomPolicy } from "../pii/pii-policy.decorator.js";
+import { piiPolicyMetaOf } from "../pii/policy-checks.js";
+import type { Class } from "../components/injection.js";
 import type { DtoClass } from "../dto/types.js";
 import type { TreeRules } from "../pii/tree-rules.js";
 import { newPiiKey } from "../pii/tokens.js";
@@ -44,16 +48,36 @@ export const piiDtosOf = (assembled: AssembledApplication): readonly DtoClass[] 
   ]),
 ];
 
+/** The application's PII policies and its workflows', each once. */
+const policiesOf = (assembled: AssembledApplication): readonly Class[] => [
+  ...new Set([
+    ...assembled.piiPolicies,
+    ...assembled.workflows.flatMap((workflow) => workflow.pii?.classes ?? []),
+  ]),
+];
+
 /** What makes tokens with the application's key: policies and DTO fields, by name (never a value). */
-const tokenizingOf = (assembled: AssembledApplication): readonly string[] => {
-  const policies = [...new Set(assembled.workflows.flatMap((w) => w.pii?.classes ?? []))];
-  return [
-    ...policiesTokenizing([...new Set([...assembled.piiPolicies, ...policies])]).map(
-      (name) => `policy ${name}`,
-    ),
-    ...tokenizeFieldsOf(piiDtosOf(assembled)).map((field) => `field ${field}`),
-  ];
-};
+const tokenizingOf = (assembled: AssembledApplication): readonly string[] => [
+  ...policiesTokenizing(policiesOf(assembled)).map((name) => `policy ${name}`),
+  ...tokenizeFieldsOf(piiDtosOf(assembled)).map((field) => `field ${field}`),
+];
+
+/**
+ * The policies whose surrogates of object keys (#1774) are the same within one execution only, by name: no `secret` of their own, and the
+ * application has no `piiSecret` with a value.
+ */
+export function policiesWithoutSecretOf(
+  assembled: AssembledApplication,
+  env: NodeJS.ProcessEnv,
+): readonly string[] {
+  const named = assembled.storage?.database?.meta.piiSecret;
+  if (named !== undefined && (env[variableOfSecretRef(named)] ?? "") !== "") return [];
+  return policiesOf(assembled).flatMap((cls) => {
+    const meta = piiPolicyMetaOf(cls);
+    const hasOwn = meta !== undefined && !isCustomPolicy(meta) && meta.secret !== undefined;
+    return meta === undefined || hasOwn ? [] : [meta.name];
+  });
+}
 
 /**
  * What a summarised field's digest is keyed from (#1689): the `anonymisationSecret`'s value when it names one that is set, else
@@ -114,7 +138,7 @@ const noDetection = (): ModelDetection => () =>
 export interface ApplicationPiiMask extends ObservabilityMask {
   /** The union grows by a built workflow's observability policies. */
   readonly withWorkflow: (
-    pii: Pick<PiiRuntime, "observed"> | undefined,
+    pii: Pick<PiiRuntime, "observed" | "shapes"> | undefined,
     tree?: { readonly name: string; readonly rules: TreeRules },
   ) => void;
   /** What hides the `sensitive` fields of the tree of the built workflow `name` (#1763); none for a name it does not know. */
@@ -141,6 +165,36 @@ export interface ApplicationMaskParts {
   readonly summaryKey?: Buffer | undefined;
   readonly contexts: RuntimeContexts;
   readonly clock?: Clock | undefined;
+  /** Told how many strings the mask gave up on: never a silent loss (review 0.1.4, M-6). */
+  readonly onMaskFailed?: ((strings: number) => void) | undefined;
+}
+
+/** The application's own `piiPolicies`, formats only. */
+function ownRuntimeOf(
+  assembled: AssembledApplication,
+  application: ApplicationContainer,
+  options: ContainerOptions,
+  parts: ApplicationMaskParts,
+): PiiRuntime {
+  const classes = assembled.piiPolicies;
+  const created = resolveListed(application, options, classes);
+  const instances = new Map(classes.map((cls, index) => [cls, created[index]]));
+  const excludes = { workflow: [], byElement: new Map() };
+  const pii = {
+    ...{ byElement: new Map(), observability: classes, model: classes, excludes, chains: [] },
+    ...{ classes, detectors: [] },
+  };
+  return piiRuntimeOf(pii, {
+    resolve: (cls) => instances.get(cls),
+    processEnv: parts.processEnv,
+    detectionOf: noDetection,
+    contexts: parts.contexts,
+    fieldKey: parts.fieldKey,
+    previousFieldKey: parts.previousFieldKey,
+    summaryKey: parts.summaryKey,
+    ...(parts.clock === undefined ? {} : { clock: parts.clock }),
+    ...(parts.onMaskFailed === undefined ? {} : { onMaskFailed: parts.onMaskFailed }),
+  });
 }
 
 /** The application's mask (#1130): its own `piiPolicies` at first, the union once workflows are added. */
@@ -150,27 +204,11 @@ export function applicationPiiMaskOf(
   options: ContainerOptions,
   parts: ApplicationMaskParts,
 ): ApplicationPiiMask {
-  const classes = assembled.piiPolicies;
-  const created = resolveListed(application, options, classes);
-  const instances = new Map(classes.map((cls, index) => [cls, created[index]]));
-  const excludes = { workflow: [], byElement: new Map() };
-  const pii = {
-    ...{ byElement: new Map(), observability: classes, model: classes, excludes, chains: [] },
-    ...{ classes, detectors: [] },
-  };
-  const own = piiRuntimeOf(pii, {
-    resolve: (cls) => instances.get(cls),
-    processEnv: parts.processEnv,
-    detectionOf: noDetection,
-    contexts: parts.contexts,
-    fieldKey: parts.fieldKey,
-    previousFieldKey: parts.previousFieldKey,
-    summaryKey: parts.summaryKey,
-    ...(parts.clock === undefined ? {} : { clock: parts.clock }),
-  });
+  const own = ownRuntimeOf(assembled, application, options, parts);
   const sets: PiiPolicySet[] = [own.observed];
   const rules = new Map<string, TreeRules>();
   let mask = own.observability;
+  let shapes = NO_SHAPES;
   return {
     value: (data) => mask.value(data),
     valueOrThrow: (data) => (mask.valueOrThrow ?? mask.value)(data),
@@ -189,7 +227,9 @@ export function applicationPiiMaskOf(
       if (workflow === undefined) return;
       // its observability set: never less for a workflow's excludes (#1150)
       sets.push(workflow.observed);
-      mask = observabilityMaskOf(unionOf(sets), parts.contexts, parts.clock, parts.summaryKey);
+      if (workflow.shapes !== undefined) shapes = shapes.with(workflow.shapes);
+      const { contexts, clock, summaryKey, onMaskFailed } = parts;
+      mask = observabilityMaskOf(unionOf(sets), contexts, clock, summaryKey, onMaskFailed, shapes);
     },
   };
 }

@@ -13,6 +13,8 @@ const state: {
   report: unknown;
   run: unknown;
   failure: Error | undefined;
+  /** The refusal of a driver that migrates a schema it cannot inspect. */
+  uninspectable: Error | undefined;
   migrateOptions: unknown[];
   profiles: unknown[];
   envs: unknown[];
@@ -24,6 +26,7 @@ const state: {
   report: undefined,
   run: undefined,
   failure: undefined,
+  uninspectable: undefined,
   migrateOptions: [],
   profiles: [],
   envs: [],
@@ -49,6 +52,7 @@ vi.mock("@agboss/core/internal", async (importOriginal) => ({
       ? Promise.resolve(state.report)
       : Promise.reject(state.failure);
   },
+  uninspectableDatabaseOf: () => state.uninspectable,
   migratedDatabaseOf: (_storage: unknown, env: unknown, options: unknown) => {
     state.envs.push(env);
     state.migrateOptions.push(options);
@@ -109,6 +113,7 @@ beforeEach(() => {
   state.report = undefined;
   state.run = undefined;
   state.failure = undefined;
+  state.uninspectable = undefined;
   state.migrateOptions = [];
   state.profiles = [];
   state.envs = [];
@@ -223,6 +228,31 @@ describe("agboss db check", () => {
     expect(outcome.result).toStrictEqual({ backend: null, rollout: "unknown", ready: true });
   });
 
+  it("--online-only with nothing to migrate is ready too", async () => {
+    const outcome = await handle(contextOf(["check"], { "online-only": true }));
+
+    expect(outcome.result).toStrictEqual({ backend: null, rollout: "unknown", ready: true });
+  });
+
+  it("a driver that migrates a schema it cannot inspect is never said to be ready, and fails --online-only", async () => {
+    state.uninspectable = new MigrationRefusedError({
+      reason: MigrationRefusal.Uninspectable,
+      message: "cannot inspect",
+    });
+
+    const outcome = await handle(contextOf(["check"]));
+
+    expect(said).toEqual([
+      "the application's database driver cannot inspect its schema: whether a migration is pending is not known",
+    ]);
+    expect(outcome.result).toStrictEqual({ backend: null, rollout: "unknown", ready: null });
+    await expect(handle(contextOf(["check"], { "online-only": true }))).rejects.toMatchObject({
+      kind: "compatibility",
+      code: "db.uninspectable",
+      message: "cannot inspect",
+    });
+  });
+
   it("a pending step is db.migration-pending naming the versions and the steps, and the command that migrates", async () => {
     state.report = report({ rollout: "online-safe", pending: [STEP, STEP] });
 
@@ -334,6 +364,7 @@ describe("agboss db: the verb, and the refusals of the core as CLI codes", () =>
     [MigrationRefusal.StopRequired, "compatibility", "db.stop-required"],
     [MigrationRefusal.SchemaIncompatible, "compatibility", "db.schema-incompatible"],
     [MigrationRefusal.MigrationIncomplete, "compatibility", "db.migration-incomplete"],
+    [MigrationRefusal.Uninspectable, "compatibility", "db.uninspectable"],
     [MigrationRefusal.LiveInstances, "conflict", "store.live-instances"],
   ] as const)("a %s refusal is %s %s with its words", (reason, kind, code) => {
     const mapped = dbErrorOf(new MigrationRefusedError({ reason, message: "the words" }));

@@ -27,6 +27,7 @@ import type {
   IdempotencyRunEvent,
   OutboundCallEvent,
   StepHandedOverEvent,
+  ToolAnswerWithheldEvent,
 } from "../flow/observers/audit-log.js";
 import type {
   ActionEndEvent,
@@ -174,6 +175,11 @@ export interface ExecutionObserver extends SteerObserverHooks {
    * order of the moves; a throw never reaches the call or its step.
    */
   onOutboundCall?(event: OutboundCallEvent): void | Promise<void>;
+  /**
+   * A tool ran and its answer was withheld (#1763): its PII detection failed. Called once per call, after its row of the audit
+   * log; a throw never reaches the step.
+   */
+  onToolAnswerWithheld?(event: ToolAnswerWithheldEvent): void | Promise<void>;
 }
 
 /** The name of a hook, e.g. `"onToolEnd"`. */

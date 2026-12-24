@@ -1,3 +1,5 @@
+import { SPACE } from "./boundary.js";
+
 /**
  * Check digits and issuance rules of the formats the detectors find (#120 AC3): a string of the
  * right shape that fails its check is not that kind (a random 16-digit number is not a card).
@@ -94,9 +96,12 @@ export function isUsEinValid(value: string): boolean {
 export const isIpv4Valid = (value: string): boolean =>
   value.split(".").every((octet) => octet.length <= 3 && Number(octet) <= 255);
 
+/** What stands between two coordinates: a comma and any gap, also one written as an escape (`,\n` in JSON). */
+const BETWEEN = new RegExp(`\\s*,${SPACE}`);
+
 /** Coordinates: latitude within ±90, longitude within ±180. */
 export function isGeoValid(value: string): boolean {
-  const [latitude, longitude] = value.split(/\s*,\s*/).map(Number);
+  const [latitude, longitude] = value.split(BETWEEN).map(Number);
   return (
     latitude !== undefined &&
     longitude !== undefined &&

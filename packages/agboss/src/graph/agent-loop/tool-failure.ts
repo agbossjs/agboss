@@ -13,8 +13,8 @@ import type { AgentLoopUpdate, ToolTask } from "./state.js";
 import { keepStopCause } from "./tool-stops.js";
 
 /**
- * A tool call whose failure fails the step (#899): a file of its result that is over a limit, that cannot be
- * read, transcribed or redacted, a guardrail that could not check it, a reranking that must not be skipped.
+ * A tool call whose failure fails the step (#899): a budget that ends while its result is read, a reranking that
+ * must not be skipped. What else fails after the tool ran withholds its answer (`withheld-answer.ts`, #1763).
  * The task never throws it: a throw drops what the move's other calls did and spent. It stores the failure
  * as a stopped call's (#384), and the collect node, which holds the whole move, fails the step with it.
  */

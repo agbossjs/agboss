@@ -130,6 +130,7 @@ async function preparedRoot(
     tenantId,
     startedVersion: deps.config.version,
     origin: contexts.mesh?.trusted?.origin,
+    contexts,
   };
   let input: unknown;
   try {

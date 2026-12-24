@@ -9,12 +9,12 @@ import { ExecutionLeaseLostError } from "../../src/index.js";
 import { TEST_PSEUDONYM_KEY } from "../../src/pii/application-key.js";
 import { observabilityMaskOf } from "../../src/pii/observability-mask.js";
 import { PiiPolicySet } from "../../src/pii/policy-set.js";
-import { tokenOf } from "../../src/pii/tokens.js";
 import { callTool, replyWith, testWith, type ModelRequest } from "../../src/testing/index.js";
 import { withInstancePiiKeys } from "../../src/testing/pii-parts.js";
 import type { TestApp } from "../../src/testing/test-app.js";
 import { seconds } from "../../src/units/index.js";
 import { answerOf, execute } from "../helpers/flow.js";
+import { runTokenOf } from "../helpers/tokens.js";
 import { ends, kill, levers, resetRecovery } from "../infrastructure/fixtures/recovery.workflow.js";
 import { requestText, tokensIn } from "./boundary.helpers.js";
 import {
@@ -77,7 +77,7 @@ describe("#334 AC1, AC3: a key per root execution, on any instance", () => {
       expect(resumed.output).toEqual({ text: "followed up" });
       expect(asked).toHaveLength(1);
       expect(answered).toEqual(asked);
-      expect(asked).not.toEqual([tokenOf("user-id", AUTHOR, TEST_PSEUDONYM_KEY, {})]);
+      expect(asked).not.toEqual([runTokenOf("user-id", AUTHOR, TEST_PSEUDONYM_KEY)]);
     },
   );
 
@@ -174,7 +174,7 @@ describe("#334: the application's key (here the test's) changes nothing", () => 
 
       await app.resume(answerOf(await execute(app, DeskStart, MESSAGE, EXECUTION), APPROVE));
 
-      const fixed = [tokenOf("user-id", AUTHOR, TEST_PSEUDONYM_KEY, {})];
+      const fixed = [runTokenOf("user-id", AUTHOR, TEST_PSEUDONYM_KEY)];
       expect(authorTokens(desk.requests)).toEqual([fixed, fixed]);
       expect(keysSaved()).toEqual([null]);
     },

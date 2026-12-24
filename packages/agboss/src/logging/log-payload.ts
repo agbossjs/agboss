@@ -1,6 +1,7 @@
 import { redactedFilesIn } from "../a2a/files/a2a-file-scrub.js";
 import type { LogAttributes, LogAttributeValue } from "../infrastructure/logger.js";
 import { MASK_FAILED } from "../pii/detector-timeout.js";
+import { FreeKeys } from "../pii/free-keys.js";
 import type { ObservabilityMask } from "../pii/observability-mask.js";
 import type { PiiPolicySet } from "../pii/policy-set.js";
 import type { HideOwn } from "../pii/known-records.js";
@@ -143,23 +144,14 @@ function checkedPayload(masked: unknown, asked: LogPayload): LogPayload {
   return { message, attributes: attributes as LogAttributes };
 }
 
-/** A key that no other of the object has: the masked one, else with a `#2`, `#3`… suffix, so no entry is dropped. */
-function freeKey(key: string, taken: ReadonlySet<string>): string {
-  let free = key;
-  for (let n = 2; taken.has(free); n += 1) free = `${key}#${String(n)}`;
-  return free;
-}
-
 /** The attributes with every key (at any depth) through `mask`; masked keys that collide are kept apart. */
 function keysMasked(value: unknown, mask: (key: string) => string): unknown {
   if (Array.isArray(value)) return value.map((item: unknown) => keysMasked(item, mask));
   if (typeof value !== "object" || value === null) return value;
-  const taken = new Set<string>();
+  const keys = new FreeKeys();
   const entries: [string, unknown][] = [];
   for (const [key, item] of Object.entries(value)) {
-    const own = freeKey(mask(key), taken);
-    taken.add(own);
-    entries.push([own, keysMasked(item, mask)]);
+    entries.push([keys.free(mask(key)), keysMasked(item, mask)]);
   }
   return Object.fromEntries(entries);
 }
@@ -175,12 +167,10 @@ async function keysMaskedLater(
     return items;
   }
   if (typeof value !== "object" || value === null) return value;
-  const taken = new Set<string>();
+  const keys = new FreeKeys();
   const entries: [string, unknown][] = [];
   for (const [key, item] of Object.entries(value)) {
-    const own = freeKey(await mask(key), taken);
-    taken.add(own);
-    entries.push([own, await keysMaskedLater(item, mask)]);
+    entries.push([keys.free(await mask(key)), await keysMaskedLater(item, mask)]);
   }
   return Object.fromEntries(entries);
 }

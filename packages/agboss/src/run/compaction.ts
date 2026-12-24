@@ -1,6 +1,5 @@
 import { budgetLeftAfter, isBudgetLeftUsed } from "../finops/cost-report.js";
 import { type Usd } from "../units/index.js";
-import type { BaseCallbackHandler } from "../langchain-adapter/runnables.js";
 import type { AIMessage } from "../langchain-adapter/messages.js";
 import { observedCompaction } from "./compaction-events.js";
 import { isMemoryError, memoryError } from "../memory/memory-error.js";
@@ -14,6 +13,7 @@ import { revealedText, type PiiTokenMap } from "../pii/tokens.js";
 import { SHORTER_SUMMARY_REQUEST } from "../prompts/compaction.js";
 import type { Summary, Turn } from "../turns/index.js";
 import { maskedTextOf, storedCompaction, summaryAnswer } from "./compaction-parts.js";
+import type { MemoryBeforeRun } from "./compact-before-run.js";
 import { summaryInputTextOf } from "./compaction-input.js";
 
 export { summaryInputTextOf, type SummaryInputParts } from "./compaction-input.js";
@@ -47,20 +47,17 @@ export interface Compacted {
 }
 
 /** The thread compacted and what it may spend; every model call's spend is recorded at once. */
-export interface CompactionRun {
-  readonly tenantId: string;
-  readonly threadId: string;
+export interface CompactionRun extends Pick<
+  MemoryBeforeRun,
+  "tenantId" | "threadId" | "callbacks" | "inFrame" | "record" | "sensitive"
+> {
   /** The execution that compacts it (`NewSummary.rootExecutionId`); `undefined` outside one (a unit test's call). */
   readonly rootExecutionId: string | undefined;
   readonly budgetLeftUsd: Usd | undefined;
   /** The tokens the execution may still use (input plus output), `undefined` when no token budget limits it (#1318a). */
   readonly budgetLeftTokens: number | undefined;
-  readonly callbacks: BaseCallbackHandler[];
   /** The execution's PII tokens: a value already tokenised keeps its token. */
   readonly tokens: PiiTokenMap;
-  /** Runs work in the frame of the execution's start: a custom compaction's `ExecutionContext` (#382). */
-  readonly inFrame: <T>(work: () => Promise<T>) => Promise<T>;
-  readonly record: (records: readonly UsageRecord[]) => Promise<void>;
 }
 
 /** What compacting before an execution spent (already recorded) and did. */

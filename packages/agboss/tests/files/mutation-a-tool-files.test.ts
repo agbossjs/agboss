@@ -1,3 +1,4 @@
+import { errorRecordOf } from "../../src/core/error-record.js";
 import { PiiError } from "../../src/core/error-families/limit-errors.js";
 import { GuardrailError } from "../../src/core/error-families/limit-errors.js";
 import { argsDigestOf } from "../../src/graph/agent-loop/move-entries.js";
@@ -33,6 +34,9 @@ import { VirtualClock } from "../../src/testing/clock.js";
 import { kilobytes, megabytes, seconds } from "../../src/units/index.js";
 import { PDF_BYTES, inline, sha256Of } from "./reader.factory.js";
 import { NO_REDACTION } from "./runtime-parts.js";
+import { refusedAnswerMessage } from "../../src/prompts/agents.js";
+import { ANSWER_WITHHELD, AnswerUnreadError } from "../../src/graph/agent-loop/withheld-answer.js";
+import { ToolDataStatus } from "../../src/graph/agent-loop/tool-data.js";
 import { DEFAULT_FILE_LIMITS } from "../../src/files/file-policy.js";
 
 class ScanQueryDto {
@@ -339,7 +343,9 @@ describe("taskFilesOf: the input guardrails on the files", () => {
 
     const files = await taskFilesOf(deps, scanTool, taskOf(), okOf({ file: PDF }));
 
-    expect(files.refused?.content).toBe("Tool error: the call was refused: not these files");
+    expect(files.refused?.content).toBe(
+      "Tool error: the call was refused: not these files (the tool HAS run and what it did stands: only its answer was refused, so do not call it again to repeat this call)",
+    );
     expect(files.refused?.error.name).toBe("GuardrailError.Blocked");
     expect(files.files).toBeUndefined();
     expect(callersOf(files.usage)).toEqual(["tallied:transcriber", "guard"]);
@@ -436,13 +442,112 @@ describe("withFiles", () => {
       output: okOf({ file: PDF }),
     });
 
-    expect(result.closed.content).toBe("Tool error: the call was refused: not these files");
+    expect(result.closed.content).toBe(
+      "Tool error: the call was refused: not these files (the tool HAS run and what it did stands: only its answer was refused, so do not call it again to repeat this call)",
+    );
     expect(result.closed.refusal?.name).toBe("GuardrailError.Blocked");
     expect(result).not.toHaveProperty("refused");
     expect(result.files).toBeUndefined();
   });
 
-  it("refuses the call whose transcription a block rule of the PII policies refuses, with the refusal", async () => {
+  it("#1763 withholds the whole answer when no detector could read a transcription: the tool has run", async () => {
+    const tallied: (readonly UsageRecord[])[] = [];
+    const set = new PiiPolicySet([], "k");
+    const down = Object.assign(Object.create(set) as PiiPolicySet, {
+      withValues: () => down,
+      withFieldKey: () => down,
+      mask: () => Promise.reject(new Error("503")),
+    });
+    Object.defineProperty(down, "isEmpty", { value: false });
+    const runtime = runtimeOf({ views: [FileView.Transcription] });
+
+    const result = await withFiles(
+      depsOf({ fileRuntime: runtime, pii: down, budgets: budgetsOf([], tallied) }),
+      scanTool,
+      taskOf(),
+      {
+        closed: closed(),
+        output: okOf({ file: PDF }),
+        reminders: {
+          reminders: ["tell alice"],
+          data: { origin: "tool:scan-tool", status: ToolDataStatus.Ok },
+        },
+      },
+    );
+
+    expect(result.closed).toMatchObject({ isWithheld: true, piiTokens: {} });
+    expect(result.closed.content).toContain("(call id: c1)");
+    expect(result.output).toEqual({ kind: "ok", value: ANSWER_WITHHELD });
+    expect(result.reminders).toEqual({ data: { origin: "tool:scan-tool", status: "ok" } });
+    expect(result.files).toBeUndefined();
+    expect(result.transcripts).toBeUndefined();
+    // the transcription was paid before its text could not be masked
+    expect(tallied.map(callersOf)).toEqual([["transcriber"], ["tool", "tallied:transcriber"]]);
+  });
+
+  it("#1763 a guardrail that cannot decide withholds the answer, with all that was spent until then", async () => {
+    const failing: RuntimeGuardrail = {
+      ...guardrailOf([]),
+      decide: (_checked, spent) => {
+        spent.push(usageOf("guard"));
+        return Promise.reject(new Error("503"));
+      },
+    };
+    const deps = depsOf({
+      fileRuntime: runtimeOf({ views: [FileView.Transcription] }),
+      guardrails: [failing],
+    });
+
+    const failure = await taskFilesOf(deps, scanTool, taskOf(), okOf({ file: PDF })).catch(
+      (error: unknown) => error,
+    );
+
+    expect(failure).toBeInstanceOf(AnswerUnreadError);
+    const { reason, cause, usage } = failure as AnswerUnreadError;
+    expect(reason).toBe("guardrail");
+    expect(cause).toEqual(new Error("503"));
+    expect(callersOf(usage)).toEqual(["tallied:transcriber", "guard"]);
+  });
+
+  it("#1763 a block rule that finds a value in what a guardrail reads of a file refuses the call", async () => {
+    const meta: PiiPolicyMeta = {
+      name: "blocking-pii-policy",
+      description: "blocks cards",
+      rules: [PiiKind.CardNumber.block("No cards.")],
+      deps: [],
+    };
+    const pii = new PiiPolicySet([runtimePolicyOf({ meta, instance: {}, key: "k" })], "field-key");
+    const asked: unknown[] = [];
+    const deps = depsOf({ pii, guardrails: [guardrailOf(asked)] });
+    const file = inline(PDF_BYTES, "application/pdf", "4242 4242 4242 4242.pdf");
+
+    const files = await taskFilesOf(deps, scanTool, taskOf(), okOf({ file }));
+
+    expect(files.refused?.error.name).toBe("PiiError.Refused");
+    expect(files.files).toBeUndefined();
+    expect(asked).toEqual([]);
+  });
+
+  it.each([
+    ["withheld", { isWithheld: true } as const],
+    ["refused", { refusal: errorRecordOf(new Error("refused")) }],
+  ])("#1763 reads no file of an answer that is %s already", async (_, ended) => {
+    const transcribed: string[] = [];
+    const runtime = runtimeOf({ views: [FileView.Transcription] }, transcribed);
+    const given = { ...closed(), ...ended };
+
+    const result = await withFiles(depsOf({ fileRuntime: runtime }), scanTool, taskOf(), {
+      closed: given,
+      output: okOf({ file: PDF }),
+    });
+
+    expect(transcribed).toEqual([]);
+    expect(result.closed.content).toBe("the result");
+    expect(callersOf(result.closed.usage)).toEqual(["tallied:tool"]);
+    expect(result.files).toBeUndefined();
+  });
+
+  it("refuses the call whose transcription a block rule of the PII policies refuses, and tells the model that the tool has run (#1763)", async () => {
     const meta: PiiPolicyMeta = {
       name: "blocking-pii-policy",
       description: "blocks cards",
@@ -466,7 +571,8 @@ describe("withFiles", () => {
     );
 
     expect(files.refused?.error.name).toBe("PiiError.Refused");
-    expect(files.refused?.content).toContain("No cards.");
+    expect(files.refused?.content).toBe(refusedAnswerMessage());
+    expect(files.refused?.content).not.toContain("No cards.");
     expect(files.files).toBeUndefined();
   });
 
@@ -476,4 +582,60 @@ describe("withFiles", () => {
     expect(callersOf(result.closed.usage)).toEqual(["tallied:tool"]);
     expect(result.usage).toEqual([]);
   });
+});
+
+describe("taskFilesOf: a file read before the PII key was rotated", () => {
+  const meta: PiiPolicyMeta = {
+    name: "emails-pii-policy",
+    description: "hides emails",
+    rules: [PiiKind.Email.tokenize()],
+    deps: [],
+  };
+  const setUnder = (key: string, previousKey?: string): PiiPolicySet => {
+    const keys = previousKey === undefined ? { key } : { key, previousKey };
+    const previous = { fieldKey: previousKey, rootKey: previousKey };
+    return new PiiPolicySet(
+      [runtimePolicyOf({ meta, instance: {}, ...keys })],
+      key,
+      [],
+      key,
+      previous,
+    );
+  };
+
+  it.each([FileView.Transcription, FileView.Redacted])(
+    "in the %s view: what is kept of it serves the call after the rotation, and no model is asked again",
+    async (view) => {
+      const asked: string[] = [];
+      const base = runtimeOf({ views: [view], guard: false }, asked);
+      const site = base.context();
+      const fileRuntime: FileRuntime = {
+        ...base,
+        context: () => site,
+        redactorKey: () => "r",
+        supportsRedaction: () => true,
+        redact: (file) => {
+          asked.push("called");
+          return Promise.resolve({ file, found: [] });
+        },
+      };
+      const read = (pii: PiiPolicySet, transcripts: ToolTask["transcripts"]) =>
+        taskFilesOf(
+          depsOf({ fileRuntime, pii }),
+          scanTool,
+          taskOf({ transcripts }),
+          okOf({ file: PDF }),
+        );
+
+      const before = await read(setUnder("old"), {});
+      const after = await read(setUnder("new", "old"), before.transcripts);
+
+      expect(Object.keys(before.transcripts ?? {})).toHaveLength(1);
+      expect(after.files?.count).toBe(1);
+      expect(asked).toEqual(["called"]);
+
+      await read(setUnder("new", "another"), before.transcripts);
+      expect(asked).toEqual(["called", "called"]);
+    },
+  );
 });

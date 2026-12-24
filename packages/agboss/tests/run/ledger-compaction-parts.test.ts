@@ -19,15 +19,20 @@ const record = (costUsd: number): UsageRecord => ({
 });
 
 describe("#1366: a text through the policies", () => {
+  /** The policies as they are: the execution has no sensitive value. */
+  function withValues<TSet>(this: TSet): TSet {
+    return this;
+  }
+
   it("without policies, or with empty ones, is the text as it is, its tokens kept, nothing spent", async () => {
     const recorded = vi.fn();
     const tokens = { a: "1" } as never;
 
-    const none = await maskedTextOf({} as never, "t", { record: recorded }, tokens);
+    const none = await maskedTextOf({} as never, "t", { record: recorded, sensitive: [] }, tokens);
     const empty = await maskedTextOf(
-      { pii: { workflowPolicies: { isEmpty: true } } } as never,
+      { pii: { workflowPolicies: { isEmpty: true, withValues } } } as never,
       "t",
-      { record: recorded },
+      { record: recorded, sensitive: [] },
       tokens,
     );
 
@@ -43,9 +48,9 @@ describe("#1366: a text through the policies", () => {
       Promise.resolve({ masked: { text: "<m>", tokens: { b: "2" } }, usage: [record(0.25)] }),
     );
     const recorded = vi.fn(() => Promise.resolve());
-    const deps = { pii: { workflowPolicies: { isEmpty: false, mask } } } as never;
+    const deps = { pii: { workflowPolicies: { isEmpty: false, mask, withValues } } } as never;
 
-    const out = await maskedTextOf(deps, "secret", { record: recorded }, { a: "1" });
+    const out = await maskedTextOf(deps, "secret", { record: recorded, sensitive: [] }, { a: "1" });
 
     expect(mask).toHaveBeenCalledWith("secret", { a: "1" }, DetectionMode.WithModel);
     expect(recorded).toHaveBeenCalledWith([record(0.25)]);

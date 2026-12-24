@@ -438,7 +438,7 @@ it with an empty last chunk before its final status. `agboss run` prints `[Retra
 to stderr.
 
 The stream is **revealed and trimmed as the reply is** (#1007): when the agent has PII policies, a
-token the model wrote (`<email:9cf08e>`) is shown as the value the run's map holds, also when the
+token the model wrote (`<email:9cf08e2b7a4d1c35>`) is shown as the value the run's map holds, also when the
 model writes it in pieces — a `<` is held back only while what follows can still be a token, so a
 `<` in code text costs one character of delay; a token the run never minted is shown as its kind
 (`<email>`) and the attempt is refused as an invalid answer. Leading whitespace of a reply is not

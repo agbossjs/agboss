@@ -23,6 +23,7 @@ import { TestModelProvider } from "../../src/testing/test-model-provider.js";
 import { days, seconds } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart } from "../helpers/flow.js";
+import { RecordingLogger } from "../helpers/log.js";
 
 /** What the detector was asked, and whether it answers (never, unless a test says so). */
 export const stuckDetector = {
@@ -140,6 +141,7 @@ export class ExcludingWorkflow {}
   workflows: [ReadingWorkflow, ExcludingWorkflow],
   piiPolicies: [StuckPiiPolicy],
   observers: [BoundsObserver],
+  providers: [RecordingLogger],
   budgets: TEST_BUDGETS,
 })
 export class StuckDetectorApplication {}

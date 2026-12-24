@@ -3,6 +3,7 @@ import { BaseMessage, type ContentBlock } from "../../langchain-adapter/messages
 import { definedOf } from "../../infrastructure/clock.js";
 import { partMetaOf, partOfBlock } from "../../models/content.js";
 import { messageWithBlocks } from "../../pii/message-mask.js";
+import { Reading, TOO_DEEP } from "../../dto/observer-reading.js";
 import { isDtoOrPlainObject, likeOriginal } from "../../dto/plain.js";
 import { fieldsOf } from "../../dto/metadata.js";
 import type { DtoClass } from "../../dto/types.js";
@@ -29,7 +30,6 @@ export function isFileDescriptor(value: unknown): value is FileDto {
 
 /** The deepest value the walks go into: past it nothing is shown. */
 const MAX_DEPTH = 64;
-const TOO_DEEP = "[too deep]";
 
 /** A block of a message to a model: a file part shows as its meta, never its bytes. */
 const blockShown = (block: ContentBlock): ContentBlock => {
@@ -37,17 +37,34 @@ const blockShown = (block: ContentBlock): ContentBlock => {
   return part === undefined ? block : { ...partMetaOf(part) };
 };
 
+/** A value of plain data with every file descriptor in it as `redactedFileOf` shows it; read as an observer's value is (`Reading`). */
+export function redactedFilesIn(value: unknown, reading = new Reading()): unknown {
+  if (typeof value !== "object" || value === null) return value;
+  return reading.of(value, () =>
+    shallowMapped(value, redactedFileOf, (item) => redactedFilesIn(item, reading)),
+  );
+}
+
 /** A value with every descriptor in it through `onFile`; anything else as it is. */
 function mapped(value: unknown, onFile: (file: FileDto) => unknown, depth = 0): unknown {
   if (depth > MAX_DEPTH) return TOO_DEEP;
+  return shallowMapped(value, onFile, (item) => mapped(item, onFile, depth + 1));
+}
+
+/** One value: a file or a message as it is shown, an array's items and a record's fields through `each`. */
+function shallowMapped(
+  value: unknown,
+  onFile: (file: FileDto) => unknown,
+  each: (item: unknown) => unknown,
+): unknown {
   // a message to a model (an event's `rawPayload`): its file parts without their bytes (#899 §9)
   if (BaseMessage.isInstance(value)) return messageWithBlocks(value, blockShown);
-  if (Array.isArray(value)) return value.map((item: unknown) => mapped(item, onFile, depth + 1));
+  if (Array.isArray(value)) return value.map((item: unknown) => each(item));
   const part = partOfBlock(value);
   if (part !== undefined) return { ...partMetaOf(part) };
   if (isFileDescriptor(value)) return onFile(value);
   if (!isPlain(value)) return value;
-  return rebuilt(value, (item) => mapped(item, onFile, depth + 1));
+  return rebuilt(value, each);
 }
 
 /** The record with each value through `change`; its symbol keys (a variant's brand) kept as they are. */
@@ -66,9 +83,6 @@ function rebuilt(value: Plain, change: (item: unknown, key: string) => unknown):
   }
   return copy;
 }
-
-/** A value of plain data with every file descriptor in it as `redactedFileOf` shows it. */
-export const redactedFilesIn = (value: unknown): unknown => mapped(value, redactedFileOf);
 
 /**
  * A value with the bytes (`inline`) of every file descriptor in it left out — what a turn keeps:

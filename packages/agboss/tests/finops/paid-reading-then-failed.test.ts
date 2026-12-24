@@ -3,6 +3,7 @@
  * step once when what follows it fails — the next text's detection, a guardrail's own code, the refusal's text.
  */
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { LiveJudgeModel } from "../../src/components/judge-call.js";
 import { LimitError, PiiError } from "../../src/core/error-families/limit-errors.js";
 import { isPaidError } from "../../src/core/error-families/paid.js";
@@ -174,7 +175,7 @@ const loopOf = (set: PiiPolicySet, changes: object = {}) => {
   const tool = {
     name: "write-tool",
     timeout: 30_000,
-    input: { safeParse: (args: unknown) => ({ success: true, data: args }) },
+    input: z.object({ to: z.string() }),
   };
   const deps = {
     agent: { name: "alpha", instructions: "act", tools: [tool], answerTools: { tools: [] } },
@@ -248,7 +249,11 @@ describe("an agent's loop: the paid detections of the step that failed, never th
   it("a tool call's arguments whose later string cannot be searched", async () => {
     const set = paidPolicies({ failsOn: "b" });
 
-    const { told, error } = await failed(() => screenedArguments(set, { to: "a", cc: "b" }, {}));
+    const tool = { input: z.object({ to: z.string(), cc: z.string() }) };
+
+    const { told, error } = await failed(() =>
+      screenedArguments(set, { to: "a", cc: "b" }, {}, tool),
+    );
 
     expect(error).toBe(down);
     expect(told).toEqual(["pii:a"]);

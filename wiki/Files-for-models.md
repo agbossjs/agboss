@@ -65,7 +65,9 @@ policies apply, in any view.
 
 `maxFiles` (source files per model call), `maxFileSize`, `maxTotalFileSize` (all views of all files of one call)
 and `allowedMediaTypes` are checked before any model call; a file over one is `StepError.ModelFileLimit`
-(`step.model-file-limit`), never a silent truncation. The limits cascade: the agent's own, its workflow's and
+(`step.model-file-limit`), never a silent truncation. For a tool's files the tool has run already, so the step does not fail (#1763): the answer
+is [withheld](Core-PII-Policies) and the model reads that. Files that are gone, or over the visit's limits, only when the results of a turn are put together
+are left out: the model reads "The files of the result of … could not be shown to you" and the log has `tool.files-not-shown`. The limits cascade: the agent's own, its workflow's and
 application's `defaults.files`, then the workflow's `@FilePolicy` (#1316: the limits, the types, the origins, the fetch
 timeout and pool), the built-ins. Every file passes the guarded path once per visit — allowed origins, no private address, no user
 info, size, digest, magic bytes of its media type — and every model call of the visit carries the same bytes.

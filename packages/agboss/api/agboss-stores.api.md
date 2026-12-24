@@ -1307,11 +1307,12 @@ export enum ExecutionAuditEventKind {
     IdempotencyRun = "idempotency-run",
     OutboundCall = "outbound-call",
     OutboundCallSettled = "outbound-call-settled",
-    Takeover = "takeover"
+    Takeover = "takeover",
+    ToolAnswerWithheld = "pii.tool-answer-withheld"
 }
 
 // @public
-export type ExecutionAuditEventRecord = LeaseTakeoverRecord | StepHandedOverRecord | IdempotencyRunRecord | OutboundCallEventRecord | OutboundCallSettledRecord;
+export type ExecutionAuditEventRecord = LeaseTakeoverRecord | StepHandedOverRecord | IdempotencyRunRecord | OutboundCallEventRecord | OutboundCallSettledRecord | ToolAnswerWithheldRecord;
 
 // @public (undocumented)
 export abstract class ExecutionAuditLogRepository {
@@ -3318,11 +3319,12 @@ export enum PiiKeyPurpose {
     ErasureJobSeal = "agboss/pii/erasure-job-seal/v1",
     FieldSummary = "agboss-field-summary-v1",
     FileCache = "agboss/files/cache-key/v2",
-    KeyId = "agboss/pii/key-id/v2",
-    MaskCache = "agboss/pii/mask-cache/v2",
+    KeyId = "agboss/pii/key-id/v3",
+    KeySurrogate = "agboss/pii/key-surrogate/v1",
+    MaskCache = "agboss/pii/mask-cache/v3",
     OutboundCallSeal = "agboss/pii/outbound-call-seal/v1",
     PolicyHash = "agboss/pii/policy-hash/v2",
-    Pseudonym = "agboss/pii/pseudonym/v2",
+    Pseudonym = "agboss-pii-tokenize-v1",
     RagSearch = "agboss/rag/search-identity/v1",
     RootQueueSeal = "agboss/pii/root-queue-seal/v1",
     SteerSeal = "agboss/pii/steer-seal/v1"
@@ -4725,6 +4727,30 @@ export interface TokenUsage {
 }
 
 // @public
+export enum ToolAnswerWithheldReason {
+    Detection = "detection",
+    Files = "files",
+    FileStore = "file-store",
+    Guardrail = "guardrail",
+    Interceptor = "interceptor",
+    Output = "output",
+    Processing = "processing"
+}
+
+// @public
+export interface ToolAnswerWithheldRecord extends ExecutionAuditEventBase {
+    readonly callHash: string;
+    // (undocumented)
+    readonly kind: ExecutionAuditEventKind.ToolAnswerWithheld;
+    // (undocumented)
+    readonly reason: ToolAnswerWithheldReason;
+    // (undocumented)
+    readonly step: AuditEventStep;
+    // (undocumented)
+    readonly tool: string;
+}
+
+// @public
 export interface ToolCallRecord {
     // (undocumented)
     readonly endedAt: string;
@@ -5540,6 +5566,10 @@ export interface WrittenTree {
 // src/infrastructure/sqlite/sqlite-transaction.ts - (ae-undocumented) Missing documentation for "all".
 // src/infrastructure/sqlite/sqlite-transaction.ts - (ae-undocumented) Missing documentation for "prepare".
 // src/infrastructure/sqlite/sqlite-transaction.ts - (ae-undocumented) Missing documentation for "exec".
+// src/infrastructure/tool-answer-withheld-record.ts - (ae-undocumented) Missing documentation for "kind".
+// src/infrastructure/tool-answer-withheld-record.ts - (ae-undocumented) Missing documentation for "tool".
+// src/infrastructure/tool-answer-withheld-record.ts - (ae-undocumented) Missing documentation for "reason".
+// src/infrastructure/tool-answer-withheld-record.ts - (ae-undocumented) Missing documentation for "step".
 // src/infrastructure/wake-refusals.ts - (ae-undocumented) Missing documentation for "kind".
 // src/infrastructure/wake-refusals.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/infrastructure/wake-refusals.ts - (ae-undocumented) Missing documentation for "rootExecutionId".

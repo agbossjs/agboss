@@ -52,7 +52,7 @@ export async function pauseThread(
     },
   );
   // the reason is kept by the tree (history, lease row): masked by the workflow's PII policy
-  const reason = await maskedOperatorReason(parts.deps, options.reason);
+  const reason = await maskedOperatorReason(parts.deps, thread.tenantId, options.reason);
   const request = { mode, ...(reason === undefined ? {} : { reason }) };
   let marked = 0;
   const mark: Mark = async (tree, status) => {

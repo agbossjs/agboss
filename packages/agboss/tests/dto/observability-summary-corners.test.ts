@@ -16,7 +16,8 @@ import { PiiKeyPurpose, purposeKeyOf } from "../../src/pii/key-hierarchy.js";
 import { maskedSensitiveValue } from "../../src/pii/sensitive-parts.js";
 import { observabilityMaskOf } from "../../src/pii/observability-mask.js";
 import { NO_OBSERVABILITY_MASK } from "../../src/pii/no-observability-mask.js";
-import { currentTenantId, observerScopeOf } from "../../src/pii/observed-value.js";
+import { observerScopeOf } from "../../src/pii/observed-value.js";
+import { inTenant } from "../../src/flow/context/tenant-scope.js";
 import { PiiPolicySet } from "../../src/pii/policy-set.js";
 import { inTenantFrame } from "../helpers/frame.js";
 import { addField } from "./fixtures-cycles.js";
@@ -171,11 +172,12 @@ describe("#1689 AC5: a live value is walked once and left whole where it is no D
       second: { body: { $summary: string } };
     };
 
-    expect(shown.loop[1]).toBe(loop);
-    expect(shown.self.self).toBe(self);
+    // never the live value itself: its heavy fields would be shown whole below the place it repeats
+    expect(shown.loop[1]).toBe("[Circular]");
+    expect(shown.self.self).toBe("[Circular]");
     expect(shown.first.body.$summary).toBe("text");
     expect(shown.second.body.$summary).toBe("text");
-    // a plain object holding a DTO, held twice, is walked twice
+    // a plain object holding a DTO, held twice
     const wrapper = { inner: sheet };
     const wrapped = summarisedForObservers({ a: wrapper, b: wrapper }, scope) as {
       a: { inner: { body: { $summary: string } } };
@@ -183,7 +185,7 @@ describe("#1689 AC5: a live value is walked once and left whole where it is no D
     };
     expect(wrapped.a.inner.body.$summary).toBe("text");
     expect(wrapped.b.inner.body.$summary).toBe("text");
-    // and an array held twice is walked twice
+    // and an array held twice
     const shared = [sheet];
     const twice = summarisedForObservers([shared, shared], scope) as {
       body: { $summary: string };
@@ -282,9 +284,12 @@ describe("#1689 AC5: the tenant a digest at an observer's call is bound to", () 
   const bound = (tenantId: string): string =>
     createHmac("sha256", key).update(`agboss:summary:v1\0${tenantId}\0"heavy"`).digest("hex");
 
-  it("the tenant of the running step, none outside a step", async () => {
-    expect(currentTenantId()).toBe("");
-    expect(await inTenantFrame("acme", () => Promise.resolve(currentTenantId()))).toBe("acme");
+  it("the tenant of the work at hand: the scope's, else the running step's, none outside both", async () => {
+    // as a token is: a span's digest is its tenant's, whichever step's context the work runs in
+    expect(inTenant("acme", observerScopeOf(key))).toEqual({ key, tenantId: "acme" });
+    expect(
+      await inTenantFrame("globex", () => Promise.resolve(inTenant("acme", observerScopeOf(key)))),
+    ).toEqual({ key, tenantId: "acme" });
     expect(observerScopeOf(key)()).toEqual({ key, tenantId: "" });
     expect(await inTenantFrame("globex", () => Promise.resolve(observerScopeOf(key)()))).toEqual({
       key,

@@ -7,11 +7,13 @@ import type { ModelGateway } from "../llm/gateway.js";
 import type { ModelPricing } from "../models/model-pricing.js";
 import { resolveSettings } from "../llm/registry.js";
 import { modelDetectionOf } from "../pii/detectors/model.js";
+import { maskFailedOn } from "../pii/mask-failed-log.js";
 import { piiRuntimeOf, type PiiRuntime } from "../pii/runtime.js";
 import { newPiiKey } from "../pii/tokens.js";
 import { knowSearchKey } from "../rag/search-identity.js";
 import { knowOutsidePolicies } from "../components/embeddings.js";
 import type { AssembledWorkflow, WorkflowServices } from "../workflow.js";
+import { workflowShapesOf } from "./workflow-shapes.js";
 import type { ApplicationPiiKey } from "../application/application-pii.js";
 
 /** What a workflow's PII runtime is built from at its start. */
@@ -77,7 +79,15 @@ export function piiFor(
     previousFieldKey: key.previousKey,
     summaryKey: summaryKeyOf(key.summaryRoot),
     isInstanceKey: key.isInstanceKey,
+    shapes: workflowShapesOf(bundle, parts.contexts),
     clock: instance.infrastructure.clock,
+    onPolicyViolation: (policy) => {
+      log.warn(
+        "pii.match-too-long",
+        `${policy}: a match of this PII policy is longer than its maxMatchLength: the text is masked as failed (MASK_FAILED); raise the declared bound, or leave it out`,
+      );
+    },
+    onMaskFailed: maskFailedOn(log),
     detectionOf: (policy, model) => {
       const settings = detectionSettingsOf(bundle, config, parts.pricing, { policy, model });
       const user = { kind: "pii-policy", policy } as const;

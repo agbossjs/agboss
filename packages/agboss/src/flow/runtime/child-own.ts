@@ -1,7 +1,7 @@
 import type { EndedChildRecord } from "./child-records.js";
 import type { ExecutionStateType } from "./state.js";
 import { carriedRecordsOf, type CarriedRecords } from "./carried-records.js";
-import { currentTenantId } from "../../pii/observed-value.js";
+import { workTenantId } from "../context/tenant-scope.js";
 import { storedFieldMask, summaryScopeOf } from "../../pii/final-output-mask.js";
 import type { EndedChild } from "./child-exit.js";
 import type { PiiRuntime } from "../../pii/runtime.js";
@@ -140,4 +140,4 @@ export const maskedOwnOf = (
   hideOwn: HideOwn = childValuesHidden(child, undefined, own),
 ): ReturnType<typeof ownRecordsOf> =>
   // a child belongs to its root's tenant: the step that records it runs in it
-  maskedOwnRecords(ownDepsOf(child), own, currentTenantId(), hideOwn);
+  maskedOwnRecords(ownDepsOf(child), own, workTenantId(), hideOwn);

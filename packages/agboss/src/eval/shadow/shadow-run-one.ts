@@ -1,3 +1,4 @@
+import { inTenant } from "../../flow/context/tenant-scope.js";
 import type { AppDeps } from "../../app/app-deps.js";
 import type { ExecutionOutput } from "../../app/types.js";
 import type { BuiltApplication } from "../../application/create-app.js";
@@ -194,7 +195,7 @@ export function replayRecord(run: ShadowRun, input: ShadowInput): Promise<Shadow
         seams: { ...change.seams, observers: [parts.spend] },
       });
       try {
-        return await replayOn(built, run, input, parts);
+        return await inTenant(input.record.tenantId, () => replayOn(built, run, input, parts));
       } finally {
         await built.app.close();
       }

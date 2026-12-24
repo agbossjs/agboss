@@ -1372,10 +1372,16 @@ const replayed = rows.some(
 `Failed`, `Joined`) — never the request or the result. A crash before the answer reads `recorded`, the
 `takeover`, then the new holder's `reconciled` (or `not-sent` and `sent`): the call went out once.
 
+**A tool's answer withheld** (#1763, [PII policies](Core-PII-Policies)) is a `ToolAnswerWithheld` row (`ToolAnswerWithheldRecord`): the
+tool ran, something failed on its answer, and nobody got it. It has the step, the `tool`, the `reason` (`ToolAnswerWithheldReason`) and the
+`callHash`, and is written as it is, not masked: the detector that would mask it may have just failed, and it holds the tenant,
+ids and the tool's name only, never a thread or an owner. A call's id is the model provider's own text, so the row keeps a hash instead: the SHA-256 (hex) of the
+step's `idempotencyKey`, a zero character and the `callId`, which finds the row of a call whose id you have.
+
 A kept execution ([Execution history](Execution-history)) carries its tree's rows as they stood when
 it was saved, `ExecutionHistoryRecord.auditLog`, and so does its line of `agboss executions export`.
 
-The rows carry identities and tokens only — never a payload — masked like observer events. They are
+The rows carry identities and tokens only — never a payload — masked like observer events (a withheld answer's row as it is). They are
 **always written**, whatever `retention.executionRecords` says, before the observers hear of them, and
 read while the tree runs, from any instance, through the public API:
 
@@ -1538,14 +1544,14 @@ return { researcher: claimed ? "this branch" : "another branch" };
 ## PII tokens across instances
 
 A `tokenize()` token is an HMAC of the value (under the pseudonym key derived from the PII
-key, #1269), so one value is one token only under one key
+key, #1269, and the tenant id), so one value is one token only under one key and within one tenant
 ([Guards → PII policies](Guards#pii-policies), [the key hierarchy](Guards#the-pii-key-hierarchy)). With `@DatabaseStorage({ piiSecret })` every instance
-has the same key: one value is one token everywhere. Without it (S94, #334) the key is the
+has the same key: one value of a tenant is one token everywhere. Without it (S94, #334) the key is the
 **execution's**: each root execution makes a random one when it starts and keeps it in its
 checkpoint (the state's `piiKey`, next to its token map `piiTokens`); its child workflows get it
 with the tokens. Whichever instance continues it — `app.resume` on another instance, a recovery
 after its holder died — reads the key from the checkpoint, so a value the model saw as
-`<author:3f9a1c>` before the pause is `<author:3f9a1c>` after it, in the parent and in its children
+`<author:3f9a1c5e7b2d8046>` before the pause is `<author:3f9a1c5e7b2d8046>` after it, in the parent and in its children
 alike. Another execution gives the same value another token. The key never leaves the checkpoint:
 traces show it as `***`, and logs and traces mask with a key of the instance. A checkpoint written
 before #334 has no key: its execution goes on with the key of the instance that continues it.

@@ -121,6 +121,7 @@ describe("#1366: recovery continues an execution from its last checkpoint", () =
       budgetUsd: 2,
       budgets: [{ budget: { name: "b" } }],
       deadline: undefined,
+      contexts: {},
       spent: [record(0.5)],
     });
     expect(continued().options).toEqual({ signal: undefined });

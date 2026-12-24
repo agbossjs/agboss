@@ -55,15 +55,36 @@ JSON Schema, with each field's `prompt` as its description.
 
 ## Contract
 
-| Step of `tool.invoke(raw)`                                | On failure                                                                        |
-| --------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| input validated against the input DTO                     | `error: invalid input: <path>: <issue>` (`jobs[2].url`) — `execute` is not called |
-| run is not started if the run is already cancelled        | `error: <abort reason>`                                                           |
-| `execute` under its `timeout` and the run's `AbortSignal` | `error: timed out after 10 s` / `error: <message>`                                |
-| output validated against the output DTO                   | `error: invalid output: …` — a contract bug of the tool                           |
+| Step of `tool.invoke(raw)`                                | On failure                                                                                                                                                           |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| input validated against the input DTO                     | `error: invalid input: <path>: <issue>` (`jobs[2].url`) — `execute` is not called                                                                                    |
+| run is not started if the run is already cancelled        | `error: <abort reason>`                                                                                                                                              |
+| `execute` under its `timeout` and the run's `AbortSignal` | `error: timed out after 10 s` / `error: <message>`                                                                                                                   |
+| output validated against the output DTO                   | `error: invalid output: …` — a contract bug of the tool; an agent's model does not read it: the tool has run, so its answer is [withheld](Core-PII-Policies) (#1763) |
 
 Results are values — `{ kind: "ok", value, guide? } | { kind: "refused", reason, guide? } |
 { kind: "error", message }` — never exceptions: the model sees `Tool error: …` and can recover.
+
+### After a tool has run
+
+A tool that has run may have made a payment, so its model must never read an error that invites the same call again (#1763). The ways out, and
+what the model reads:
+
+| What happens after the tool has run                                              | What the model reads, and why                                                                                                    |
+| -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| a file over the inline cap with no file store, or one that is not what its digest says | the answer is [withheld](Core-PII-Policies): the tool HAS run, do not call it again                                              |
+| an output that does not fit its DTO                                              | withheld                                                                                                                         |
+| an output that throws while it is read                                           | withheld                                                                                                                         |
+| an `@AfterTool` / `afterAnyTool` hook that throws, or gives no output of the tool | withheld |
+| an MCP server's answer that does not fit its declared output                     | a tool error, thrown inside your own tool; its text says that the server's tool has run and must not be called again             |
+| an MCP call that failed                                                          | a tool error; its text says that it [may have run](Mcp) (#1619)                                                                  |
+| the tool's own code throws                                                       | a tool error with its message: only the tool knows how far it got                                                                |
+| the tool gives `ToolRefusal`                                                     | `Tool refused the call: …`, the tool's own business answer                                                                       |
+| the tool's `timeout` passes                                                      | a tool error; its text says that the tool may have run and must not be called again before its effect is checked                 |
+| a `block` rule finds a value in the answer, or an input guardrail blocks its files | a tool error; its text says that the tool HAS run and must not be called again, never what a `block` rule found; a guardrail's own refusal text is passed on                        |
+| a cancel, a limit, a hold, a lost lease, a reranking that must not be skipped    | nothing: the step ends                                                                                                           |
+
+An `@AfterToolError` / `afterAnyToolError` hook may replace the text of a tool error: keep in it that the tool has run, or may have run. These texts are requests to the model, not locks: a tool that pays makes its call through [`Idempotency`](Several-instances).
 
 ## Refusals and guides
 
@@ -400,7 +421,7 @@ export class Scout {}
   In the call, `executionContext.signal` is the call's (#280 S45): the execution's signal (cancel
   included) combined with a timer of the tool's `timeout` (default 30 s), cleared when the call ends — so
   `fetch(url, { signal: this.executionContext.signal })` stops on a cancel and on the call's own
-  timeout, while the execution goes on (the model reads `Tool error: timed out after 10 s`).
+  timeout, while the execution goes on (the model reads `Tool error: timed out after 10 s: it may have run, …`).
 - `executionContext.step.callId` is the call's id — the same when a call interrupted by a crash
   runs again — and `executionContext.step.idempotencyKey`
   (`${executionId}:${nodeId}:${visitNumber}[:${itemIndex}]:${callId}`) the key a tool with side
@@ -546,11 +567,11 @@ application's.
 **The before hooks decide**, in list order (outer first; an interceptor's `beforeAnyTool(call)` before its
 `@BeforeTool` method); the first decision that is not `allow()` ends the chain:
 
-| Decision                            | The tool           | The step                                                                                                               |
-| ----------------------------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| `ToolCallDecision.allow()`          | runs               | goes on (the next interceptor decides first)                                                                           |
-| `ToolCallDecision.allow({ input })` | runs, with `input` | goes on (validated against the tool's input DTO again; the next hooks and the tool get it)                             |
-| `ToolCallDecision.reply(message)`   | not called         | goes on: the model reads `message` as the call's text result in its loop and may try again                             |
+| Decision                            | The tool           | The step                                                                                                              |
+| ----------------------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| `ToolCallDecision.allow()`          | runs               | goes on (the next interceptor decides first)                                                                          |
+| `ToolCallDecision.allow({ input })` | runs, with `input` | goes on (validated against the tool's input DTO again; the next hooks and the tool get it)                            |
+| `ToolCallDecision.reply(message)`   | not called         | goes on: the model reads `message` as the call's text result in its loop and may try again                            |
 | `ToolCallDecision.block(reason)`    | not called         | fails at once: `StepError.ToolBlocked` (`step.tool-blocked`, a `StepError`: `agent`, `tool`, `interceptor`, `reason`) |
 
 A decision is built only by its factories (a plain object does not compile); in tests compare it
@@ -566,7 +587,7 @@ next one reads it.
 
 **The order of one call**: the arguments checked against the tool's input → the arguments'
 PII block rules → each before hook — the arguments as the tool gets them, PII tokens revealed
-(`alice@example.com`, never `<email:7f3a91>`; `call.input` is `unknown`: narrow it) → the
+(`alice@example.com`, never `<email:7f3a91c2d4e5b608>`; `call.input` is `unknown`: narrow it) → the
 approval, when the tool has one (its approver sees the arguments masked, as the hooks left them, and
 nothing above is run again on resume) → the tool → each after hook → the
 `maxResultSize` cut ([Result size](#result-size)) → the PII policies' masking. A `reply`
@@ -576,10 +597,15 @@ message is cut and masked the same way.
 `step.idempotencyKey` with the call id, the call's `signal` (the execution's and the tool's
 `timeout`). The interceptors themselves have no timer of their own.
 
-**Failures.** An interceptor that throws, returns no `ToolCallDecision` or an output its tool does
-not give fails the step: `StepError.Agent`, its error as the `cause` (`ScopeServiceDownError`,
+**Failures.** A before hook that throws, returns no `ToolCallDecision` or an input its tool does
+not take fails the step: `StepError.Agent`, its error as the `cause` (`ScopeServiceDownError`,
 `TypeError`, `ValidationError.DtoInvalid`), so `.onError(DomainError, …)` takes it through the cause; the
-tool does not run after a failed before hook.
+tool does not run. After the tool has run a failure must not make it run again (#1763): an after or error hook that throws,
+or gives no output of the tool, does not fail the step. The answer is [withheld](Core-PII-Policies), the model reads that the tool has run,
+and the log has an error `tool.answer-withheld` with the tool, the interceptor and the name of the error. **To refuse a call,
+decide before the tool runs**: a before hook with `ToolCallDecision.block(reason)` fails the step with `StepError.ToolBlocked`. An error hook can block too. A hook on a
+successful answer can change the answer, not refuse the call: a `ToolCallDecision` it returns is no output of the tool, so the answer is withheld. Code that must
+end the run after an answer cancels its thread (`app.cancel(threadId, …)`), from the hook too.
 
 **What is intercepted**: an agent's calls to the project's `@Tool` classes — never
 its answer tools, a knowledge base's `search-…-tool`, or a tool called on its own (over MCP,

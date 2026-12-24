@@ -66,7 +66,7 @@ export async function unpauseThread(
   };
   const call = { ...options, ownerId: await movingOwnerOf(deps, thread, caller) };
   // kept in the status history: masked by the workflow's PII policy
-  const reason = await maskedOperatorReason(deps, options.reason);
+  const reason = await maskedOperatorReason(deps, thread.tenantId, options.reason);
   return withinChange(async () =>
     reportedResultOf(await moves.unpaused(state, call, { ownerId: caller.audit, reason }), deps),
   );

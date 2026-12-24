@@ -22,6 +22,7 @@ import {
 import { InterruptMode } from "../../src/app/interrupt-types.js";
 import { ExecutionStoppedError } from "../../src/app/lease-stopped.js";
 import { ExecutionCancelledError } from "../../src/core/errors.js";
+import { workTenantId } from "../../src/flow/context/tenant-scope.js";
 import { RequestChecks } from "../../src/app/request-checks.js";
 import { stopTransitionOf, writeStopRequest } from "../../src/app/stop-requests.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
@@ -31,17 +32,18 @@ const TREE = { tenantId: "acme", rootExecutionId: "root-1" };
 
 describe("maskedOperatorReason", () => {
   it("is the reason as given when there is no mask, or no reason", async () => {
-    expect(await maskedOperatorReason({}, "why")).toBe("why");
-    expect(await maskedOperatorReason({}, undefined)).toBeUndefined();
+    expect(await maskedOperatorReason({}, "acme", "why")).toBe("why");
+    expect(await maskedOperatorReason({}, "acme", undefined)).toBeUndefined();
     const value = vi.fn(() => Promise.resolve("masked"));
     const deps = { pii: { observability: { value } } };
-    expect(await maskedOperatorReason(deps, undefined)).toBeUndefined();
+    expect(await maskedOperatorReason(deps, "acme", undefined)).toBeUndefined();
     expect(value).not.toHaveBeenCalled();
   });
 
-  it("is what the mask makes of the reason", async () => {
-    const value = vi.fn((text: unknown) => Promise.resolve(`<${String(text)}>`));
-    expect(await maskedOperatorReason({ pii: { observability: { value } } }, "why")).toBe("<why>");
+  it("is what the mask makes of the reason, as the data of the tree's tenant", async () => {
+    const value = vi.fn((text: unknown) => Promise.resolve(`<${workTenantId()}: ${String(text)}>`));
+    const deps = { pii: { observability: { value } } };
+    expect(await maskedOperatorReason(deps, "acme", "why")).toBe("<acme: why>");
   });
 });
 

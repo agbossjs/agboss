@@ -1,6 +1,4 @@
 import type { AnyTool, ToolInvocationContext, ToolOutput } from "../../tools/index.js";
-import { FileError } from "../../core/error-families/remote-errors.js";
-import { FileRefusal, FileUnavailableReason } from "../../files/file-errors.js";
 import type { AgentLoopDeps } from "./deps.js";
 import { runTool } from "./run-tool.js";
 import type { ToolTask } from "./state.js";
@@ -31,31 +29,14 @@ export const callOf = (
     : questionResultOf(tool, task, () => runTool(tool, args, context));
 
 /**
- * A tool's output with its inline files under the cap (#1316): offloaded to the file store, or
- * refused with no store — the model reads the refusal as the tool's error, never the bytes.
+ * A tool's output whose inline files the cap (#1316) can take; with no store for what is over it, or with a digest that is not the
+ * bytes', it throws the refusal: the tool has run, so its answer is withheld (#1763). Nothing is offloaded yet: the hooks after the
+ * tool read the bytes inline, and the files of an answer that is withheld are never written.
  */
-export async function offloadedOutput(
+export function offloadableOutput(
   deps: Pick<AgentLoopDeps, "inlineFiles">,
-  call: Promise<ToolOutput<unknown>>,
-): Promise<ToolOutput<unknown>> {
-  const output = await call;
-  if (output.kind !== "ok" || deps.inlineFiles === undefined) return output;
-  try {
-    await deps.inlineFiles(output.value);
-    return output;
-  } catch (error) {
-    // only the framework's own file refusals reach the model, as a fixed text; any other error (a
-    // store's, with whatever its text holds) is the step's failure, never prompt text
-    if (error instanceof FileError.Refused && error.refusal === FileRefusal.InlineTooLarge)
-      return { kind: "error", message: INLINE_TOO_LARGE, cause: error };
-    if (
-      error instanceof FileError.Unavailable &&
-      error.reason === FileUnavailableReason.DigestMismatch
-    )
-      return { kind: "error", message: DIGEST_MISMATCH, cause: error };
-    throw error;
-  }
+  output: ToolOutput<unknown>,
+): ToolOutput<unknown> {
+  if (output.kind === "ok") deps.inlineFiles?.check(output.value);
+  return output;
 }
-
-const INLINE_TOO_LARGE = "the output's inline files are over the cap and no file store is listed";
-const DIGEST_MISMATCH = "a file in the output does not match its digest or size";

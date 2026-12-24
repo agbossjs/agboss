@@ -3,6 +3,7 @@ import { ExecutionCancelledError } from "../../core/errors.js";
 import type { ExecutionEndEvent } from "../../core/observability.js";
 import type { ExecutionEvent } from "../../flow/observers/execution-event.js";
 import { CostReport } from "../../finops/usage.js";
+import { eventContextsOf } from "../../pii/event-mask.js";
 import type { RemoteChildRun } from "../../flow/runtime/remote/remote-child-run.js";
 import type { ExecutionStateType } from "../../flow/runtime/state.js";
 import { nodeRecordIn, workflowIdentityOf } from "../../flow/runtime/workflow-keys.js";
@@ -53,6 +54,7 @@ function eventOf({ deps, row, run }: ClaimedChild): ExecutionEvent {
     threadId: run.threadId,
     tenantId: row.tenantId,
     workflow: { name, version, startedVersion: version, configHash },
+    ...eventContextsOf(run.initial.contexts),
   };
 }
 

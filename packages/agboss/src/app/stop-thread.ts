@@ -52,7 +52,7 @@ export async function stopThread(
     return { caller: operator, mode };
   });
   // the reason is kept by the tree (history, mark, key): masked by the workflow's PII policy
-  const reason = await maskedOperatorReason(parts.deps, options.reason);
+  const reason = await maskedOperatorReason(parts.deps, thread.tenantId, options.reason);
   const command: CancelCommand = {
     ownerId: caller.audit,
     reason,

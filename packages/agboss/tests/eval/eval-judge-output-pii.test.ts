@@ -84,7 +84,7 @@ describe("the eval judge's output", () => {
     const sent = JSON.stringify(script.requests);
     expect(sent).not.toContain("alice.in");
     expect(sent).not.toContain("bob.out");
-    expect(sent).toMatch(/u003cemail:[0-9a-f]{6}>/u);
+    expect(sent).toMatch(/u003cemail:[0-9a-f]{16}>/u);
   });
 
   it("#1290: is an instance of its class, and the input has no variant", async () => {

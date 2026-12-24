@@ -76,7 +76,7 @@ function historyRecordOf(
 ): ExecutionHistoryRecord {
   // the failed visit's calls too (#899): the values they hold are hidden as the state's are (#1763)
   const values = withFailedVisit(kept, end.failedVisit);
-  const hide = heldValuesHidden(deps, values, end.error);
+  const hide = heldValuesHidden(deps, values, end.error, state.contexts);
   const finish = finishPartOf(deps, values, state.tenantId);
   const record: ExecutionHistoryRecord = {
     ...recordPartOf(deps, values, end, state.tenantId, hide),

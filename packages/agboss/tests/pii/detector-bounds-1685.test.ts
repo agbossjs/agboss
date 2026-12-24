@@ -84,6 +84,8 @@ class WatchedClock extends VirtualClock {
   }
 }
 
+// the names of the fields are the framework's own: no detector is asked about them (any other key a stuck detector cannot tell is
+// masked too: `observed-walk.test.ts`)
 describe("#1685 AC1: the observability mask walks a value under one deadline", () => {
   it("AC1: every string leaf is MASK_FAILED once the one deadline passes, the shape and the numbers stay", async () => {
     const clock = new VirtualClock();
@@ -94,20 +96,20 @@ describe("#1685 AC1: the observability mask walks a value under one deadline", (
       clock,
     );
     const walked = mask.value({
-      a: "one",
-      n: 7,
-      nested: { list: ["two", "three"], flag: true },
-      empty: "",
+      input: "one",
+      count: 7,
+      output: { steps: ["two", "three"], isHeld: true },
+      text: "",
     });
 
     expect(await settled(walked)).toBe("pending");
     await clock.advance(seconds(5));
 
     expect(await walked).toEqual({
-      a: MASK_FAILED,
-      n: 7,
-      nested: { list: [MASK_FAILED, MASK_FAILED], flag: true },
-      empty: "",
+      input: MASK_FAILED,
+      count: 7,
+      output: { steps: [MASK_FAILED, MASK_FAILED], isHeld: true },
+      text: "",
     });
     // the stuck detector was asked once; the rest did not wait for it
     expect(detector.calls).toEqual(["one"]);
@@ -168,17 +170,17 @@ describe("#1685 AC1: the observability mask walks a value under one deadline", (
     );
 
     const shown = await mask.value({
-      first: "fine",
-      second: "bad",
-      third: "after",
-      list: ["more"],
+      input: "fine",
+      output: "bad",
+      reason: "after",
+      steps: ["more"],
     });
 
     expect(shown).toEqual({
-      first: "fine",
-      second: MASK_FAILED,
-      third: MASK_FAILED,
-      list: [MASK_FAILED],
+      input: "fine",
+      output: MASK_FAILED,
+      reason: MASK_FAILED,
+      steps: [MASK_FAILED],
     });
     expect(calls).toEqual(["fine", "bad"]);
   });
@@ -218,13 +220,13 @@ describe("#1685 AC1: the observability mask walks a value under one deadline", (
       undefined,
       clock,
     );
-    const json = mask.traceData(JSON.stringify({ input: "alice", n: 1, list: ["a"] }));
+    const json = mask.traceData(JSON.stringify({ input: "alice", count: 1, steps: ["a"] }));
     await clock.advance(seconds(5));
 
     expect(JSON.parse((await json) as string)).toEqual({
       input: MASK_FAILED,
-      n: 1,
-      list: [MASK_FAILED],
+      count: 1,
+      steps: [MASK_FAILED],
     });
 
     const plain = observabilityMaskOf(
@@ -325,14 +327,16 @@ describe("#1685 AC2: the model boundary fails closed", () => {
     await clock.advance(seconds(10));
   });
 
-  it("AC2: a detector that throws is that error, not a placeholder", async () => {
+  it("AC2: a detector that throws refuses the call with a PII error that names its policy, not its own text", async () => {
     const clock = new VirtualClock();
     const set = setOf(
       clock,
       policyOf("broken-pii-policy", () => Promise.reject(new Error("boom"))),
     );
 
-    await expect(maskForModel(set, [new HumanMessage("alice")], {})).rejects.toThrow("boom");
+    const refused = expect(maskForModel(set, [new HumanMessage("alice")], {})).rejects;
+    await refused.toBeInstanceOf(PiiError.DetectionFailed);
+    await refused.toThrow("broken-pii-policy: the PII policy failed");
   });
 
   it("AC2: late answers and rejections of the detector after the refusal are swallowed", async () => {

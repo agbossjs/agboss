@@ -40,11 +40,13 @@ means that there is no public page for it yet.
 | [A GitHub answer counts although the person took it back](#a-github-answer-counts-although-the-person-took-it-back) | github 0.1.3 | Run | [agbossjs/github#19](https://github.com/agbossjs/github/pull/19) |
 | [A tree of isolated children hangs when a process dies](#a-tree-of-isolated-children-hangs-when-a-process-dies) | core 0.1.1 to 0.1.3 | Read | [#1828](https://github.com/agbossjs/agboss/pull/1828) |
 | [A run three workflows deep can stay paused](#a-run-three-workflows-deep-can-stay-paused) | core 0.1.3 | Run | [#1846](https://github.com/agbossjs/agboss/pull/1846) |
+| [A tool whose file is not accepted may be called again](#a-tool-whose-file-is-not-accepted-may-be-called-again) | core 0.1.1 to 0.1.3 | Read | [#1763](https://github.com/agbossjs/agboss/issues/1763) |
 | [A run that waits after a failed tool call fails](#a-run-that-waits-after-a-failed-tool-call-fails) | core 0.1.1 to 0.1.3 | Run | [#1923](https://github.com/agbossjs/agboss/issues/1923) |
 | [An MCP call is cancelled some time after its client left](#an-mcp-call-is-cancelled-some-time-after-its-client-left) | core 0.1.1 to 0.1.3 | Read | [#1856](https://github.com/agbossjs/agboss/issues/1856) |
 | [The list of pending outbound calls can miss calls](#the-list-of-pending-outbound-calls-can-miss-calls) | postgres 0.1.1 to 0.1.3, mysql 0.1.3 | Read | [agbossjs/postgres#161](https://github.com/agbossjs/postgres/pull/161), [agbossjs/mysql#13](https://github.com/agbossjs/mysql/pull/13) |
 | **Data protection** | | | |
 | [Personal data inside JSON text is not always masked](#personal-data-inside-json-text-is-not-always-masked) | core 0.1.1 to 0.1.3 | Run | [#1813](https://github.com/agbossjs/agboss/pull/1813) |
+| [A sensitive context value can appear in clear text](#a-sensitive-context-value-can-appear-in-clear-text) | core 0.1.1 to 0.1.3 | Read | [#1763](https://github.com/agbossjs/agboss/issues/1763) |
 | [An erasure of files in S3 can report success too early](#an-erasure-of-files-in-s3-can-report-success-too-early) | core 0.1.1 to 0.1.3 | Run | [#1858](https://github.com/agbossjs/agboss/pull/1858) |
 | [An erasure fails when a start never got a thread](#an-erasure-fails-when-a-start-never-got-a-thread) | core 0.1.2, 0.1.3 | Run | [#1471](https://github.com/agbossjs/agboss/issues/1471) |
 | [An erasure gives up the undo of a paused run](#an-erasure-gives-up-the-undo-of-a-paused-run) | core 0.1.2, 0.1.3 | Read | [#1863](https://github.com/agbossjs/agboss/issues/1863) |
@@ -351,6 +353,12 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
 - **Until 0.1.4.** Put the question in the root workflow or in its direct child. A run in this state can be ended with `app.cancel`.
 - **After the upgrade.** Nothing to do for new runs.
 
+### A tool whose file is not accepted may be called again
+
+- **What you see.** A tool that returns a file over the inline cap (64 KB a file, 256 KB together) with no file store listed, or an
+  inline file over that cap whose digest or size is wrong, has run, but its model reads a tool error and may call it again.
+- **Until 0.1.4.** List a file store, return the right digest and size, and make a tool's effect through `Idempotency`.
+
 ### A run that waits after a failed tool call fails
 
 - **What you see.** `app.execute` throws `StoreError.UnreadableRecord` ("a stored paused run is not readable") when the run has to
@@ -391,6 +399,15 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
 - **Until 0.1.4.** Return long texts from a tool as a plain string, not as a field of an object. Remove personal data in the
   tool itself where it must not reach the model.
 - **After the upgrade.** Stored traces and logs are not masked again. Check them, and delete them where needed.
+
+### A sensitive context value can appear in clear text
+
+- **What you see.** A value that a tenant or execution context field marks `sensitive` can appear in clear text when a tool returns it,
+  in its answer or in a file's name: in traces, observers' events, the execution record and its history; in the model's request when
+  a PII policy is declared; and in the checkpoint when no `piiSecret` is set.
+- **Until 0.1.4.** Do not let a tool return such a value: leave it out of the tool's output DTO and of file names, or replace it in the
+  tool.
+- **After the upgrade.** 0.1.4 hides it.
 
 ### An erasure of files in S3 can report success too early
 

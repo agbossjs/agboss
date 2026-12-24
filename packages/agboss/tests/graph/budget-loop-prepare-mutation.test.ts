@@ -8,6 +8,7 @@
 import { createHash } from "node:crypto";
 import { AIMessage } from "../../src/langchain-adapter/index.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { ExecutionCancelledError } from "../../src/core/errors.js";
 import { newRunContext } from "../../src/core/run-context.js";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../src/finops/usage.js";
@@ -68,11 +69,15 @@ const oneCall = (name: string, args: Record<string, unknown>, changes: object = 
 const tally = vi.fn((records: readonly UsageRecord[]) => records);
 const budgets = { exhausted: new AbortController().signal, tally, remaining: () => 5 };
 
+/** An input that declares no names, whose check is `safeParse`. */
+const inputOf = (safeParse: (args: unknown) => object) =>
+  Object.assign(z.looseObject({}), { safeParse });
+
 /** A tool whose input check is `safeParse`; by default it takes any arguments as they are. */
 const toolOf = (changes: object = {}) => ({
   name: "write-tool",
   timeout: 30_000,
-  input: { safeParse: (args: unknown) => ({ success: true, data: args }) },
+  input: inputOf((args) => ({ success: true, data: args })),
   ...changes,
 });
 
@@ -80,6 +85,8 @@ const toolOf = (changes: object = {}) => ({
 const piiSet = (changes: object = {}) => {
   const set = {
     isEmpty: false,
+    policies: [],
+    values: [],
     withValues: () => set,
     withFieldKey: () => set,
     mask: vi.fn((text: string, _known: unknown) =>
@@ -88,6 +95,7 @@ const piiSet = (changes: object = {}) => {
         usage: [record(0.125, "pii:detect")],
       }),
     ),
+    findInKey: () => Promise.resolve({ findings: [], usage: [] }),
     refusalError: vi.fn(() => Promise.resolve(undefined)),
     ...changes,
   };
@@ -194,7 +202,7 @@ describe("#1356: the arguments of a call, checked and kept", () => {
 
   it("a plain tool's arguments are kept as the model gave them, not as its input parsed them", async () => {
     const tool = toolOf({
-      input: { safeParse: () => ({ success: true, data: { parsed: true } }) },
+      input: inputOf(() => ({ success: true, data: { parsed: true } })),
     });
 
     const out = await nodeOf({ tools: [tool] })(oneCall("write-tool", { raw: 1 }), undefined);
@@ -208,7 +216,7 @@ describe("#1356: the arguments of a call, checked and kept", () => {
     const tool = toolOf({
       name: "ask-tool",
       question: {},
-      input: { safeParse: () => ({ success: true, data: { to: "ada", defaulted: 1 } }) },
+      input: inputOf(() => ({ success: true, data: { to: "ada", defaulted: 1 } })),
     });
     const set = piiSet();
 

@@ -1,3 +1,4 @@
+import { inTenant } from "../flow/context/tenant-scope.js";
 import { isExecutionCancelled } from "../core/execution-cancelled.js";
 import type { FrameLease } from "../flow/context/frame.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record.repository.js";
@@ -19,6 +20,7 @@ import { isCheckpointUnreadable } from "./checkpoint-readable.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import { endOfRecord } from "./tree-end-pauses.js";
 import type { TreeMoveParts, TreeState } from "./tree-move-types.js";
+import { withKnownContexts } from "./tree-origin.js";
 import { undoneTreeEnd, type EndedTreeUndo } from "./tree-unwind.js";
 import { undoHeld } from "./held-undo.js";
 import { isUnwinding } from "../flow/runtime/compensation/unwinding-marks.js";
@@ -136,7 +138,17 @@ export interface TreeEnd {
 }
 
 /** Ends the tree as described above. */
-export async function endedWithoutPass(
+export const endedWithoutPass = (
+  parts: EndedTreeParts,
+  state: TreeState,
+  end: TreeEnd,
+): Promise<EndedTree> =>
+  inTenant(state.tenantId, async () =>
+    // before the tree's checkpoint goes: its end's event is told after it
+    endedOutsidePass(parts, await withKnownContexts(parts.deps, state), end),
+  );
+
+async function endedOutsidePass(
   parts: EndedTreeParts,
   state: TreeState,
   end: TreeEnd,

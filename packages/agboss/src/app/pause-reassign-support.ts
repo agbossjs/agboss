@@ -1,3 +1,4 @@
+import { inTenant } from "../flow/context/tenant-scope.js";
 import { isDeadlineDue } from "../infrastructure/instants.js";
 import { PauseError } from "../core/error-families/pause-errors.js";
 import type { PauseTarget } from "../flow/runtime/pause-channel.js";
@@ -21,7 +22,9 @@ export async function maskedReason(
 ): Promise<string | undefined> {
   if (reason === undefined) return undefined;
   const mask = ownDepsOf(deps, pause.workflow).pii?.observability;
-  return mask === undefined ? reason : ((await mask.value(reason)) as string);
+  return mask === undefined
+    ? reason
+    : ((await inTenant(pause.tenantId, () => mask.value(reason))) as string);
 }
 
 /** The pause's own target as its workflow has it now; a deploy that removed it refuses the call. */

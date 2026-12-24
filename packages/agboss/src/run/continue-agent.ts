@@ -101,6 +101,7 @@ export async function continueAgent<TName extends string>(
     budgetUsd: before.budgetUsd ?? 0,
     budgets: before.budgets,
     deadline: before.contexts?.deadline,
+    contexts: before.contexts,
     spent,
   };
   // a trace of its own, linked to the span the lost pass got to (#1611)

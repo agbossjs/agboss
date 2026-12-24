@@ -21,6 +21,8 @@ export interface MaskedFileText {
 export interface FileMask {
   /** `PiiPolicySet.fingerprint` (keyed, #1269): part of a masked transcription's cache key. */
   readonly policyHash: string;
+  /** `policyHash` under the key that is rotated out (`PiiPolicySet.previousFingerprint`): looked up after it. */
+  readonly previousPolicyHash?: string | undefined;
   /** The tokens the execution has so far. */
   readonly known: PiiTokenMap;
   /** The text masked against `known`; a block rule in it throws the refusal. */
@@ -29,6 +31,8 @@ export interface FileMask {
   readonly redaction: PiiPolicySet["redaction"];
   /** What a redacted copy is made for, keyed (#1269): the policies and the values the redactor is told. */
   readonly redactionDigestOf: PiiPolicySet["redactionDigestOf"];
+  /** `redactionDigestOf` under the key that is rotated out: looked up after it. */
+  readonly previousRedactionDigestOf?: PiiPolicySet["previousRedactionDigestOf"];
   /** The key a masked text is kept under in the agent's loop (`piiMasked`), keyed (#1269). */
   readonly maskCacheKeyOf: (text: string) => string;
   /** The refusal for a kind a redactor found, when a block rule names it. */
@@ -43,9 +47,11 @@ export function fileMaskOf(
   if (set === undefined || set.isEmpty) return undefined;
   return {
     policyHash: set.fingerprint,
+    previousPolicyHash: set.previousFingerprint,
     known,
     redaction: set.redaction,
     redactionDigestOf: (sent) => set.redactionDigestOf(sent),
+    previousRedactionDigestOf: (sent) => set.previousRedactionDigestOf(sent),
     maskCacheKeyOf: (text) => set.maskCacheKeyOf(text, true),
     refusalForKind: (kind) => set.refusalForKind(kind),
     mask: async (text, tokens) => {

@@ -1,3 +1,4 @@
+import { TOKEN_FORM } from "../mask-forms.js";
 import { fieldLabelOf } from "../../dto/redact.js";
 import { fieldsOf } from "../../dto/metadata.js";
 import { isWalkable } from "../../dto/plain.js";
@@ -10,7 +11,7 @@ import { newTrace, replacedTokens, sequentialToken, streamOf, type Trace } from 
 
 /**
  * The surrogate engine of one trace (#885): synthetic values for what the execution history kept
- * masked — keyed tokens (`<email:7f3a91>`), hashless placeholders (`<email>`), and the
+ * masked — keyed tokens (`<email:7f3a91c2d4e5b608>`), hashless placeholders (`<email>`), and the
  * `{ sensitive: PiiAction.* }` fields of DTOs — so a case drafted from it replays through the
  * DTOs' checks. A value's surrogate is `HMAC-SHA256(salt, "<tenantId>:<kind>:<maskedToken>")` and
  * nothing else: the same token is the same surrogate in every turn, tool call, pause, retrieved
@@ -44,7 +45,7 @@ export interface Surrogates {
   readonly synthesizedPiiKinds: () => readonly string[];
 }
 
-const WHOLE_TOKEN = /^<([a-z][a-z0-9-]*):([0-9a-f]{6,64})>$/;
+const WHOLE_TOKEN = new RegExp(`^${TOKEN_FORM}$`, "u");
 
 /** The kind a field stands for: its scalar kind's, else its label when that is a PII kind's id, else the label. */
 function kindIdOfField(field: FieldSpec): string {

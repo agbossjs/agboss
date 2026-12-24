@@ -1,17 +1,18 @@
+import { LABEL_START, MASK_LABEL, TOKEN_FORM } from "../../pii/mask-forms.js";
 import type { PiiTokenMap } from "../../pii/tokens.js";
 
 /**
  * Reveals PII tokens in a model's stream (#1007) as `revealedText` does in its whole answer: a
  * token the run's map knows becomes its value; one it does not know — a hallucinated one — is never
  * shown as written, only as its kind (`<email>`). A `<` starts a candidate that is held only while
- * what follows is still a prefix of `<kind:hex>` (`^<[a-z][a-z0-9-]*:[0-9a-f]{6,64}>$`), so the text
+ * what follows is still a prefix of `<label:hex>` (`TOKEN_FORM`), so the text
  * around it is not delayed: any other character flushes the candidate as it was written.
  */
 
 /** A buffer of two characters or more that is still a prefix of a token (`<` alone is never tested). */
-const PREFIX = /^<[a-z][a-z0-9-]*(?::[0-9a-f]{0,64})?$/;
+const PREFIX = new RegExp(`^<(?:${LABEL_START}|${MASK_LABEL}:[0-9a-f]{0,64})$`, "u");
 /** A complete token, its label captured. */
-const COMPLETE = /^<([a-z][a-z0-9-]*):[0-9a-f]{6,64}>$/;
+const COMPLETE = new RegExp(`^${TOKEN_FORM}$`, "u");
 
 /** Whether `text` is still a prefix of a token (the anchors are the whole text's, tested apart from the reader). */
 export const isTokenPrefix = (text: string): boolean => PREFIX.test(text);

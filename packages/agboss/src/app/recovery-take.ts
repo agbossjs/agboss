@@ -41,20 +41,35 @@ export function warnedOfRecovery(
   deps.log.warn("execution.recovered", text, { executionId: runId, tenantId });
 }
 
+/** The tree a recovery moves: its interrupted run, the call of its passes and the state its events are made of. */
+interface AdmittedTree {
+  readonly interrupted: InterruptedRun;
+  readonly call: TreeCall;
+  readonly state: TreeState;
+}
+
 /**
  * This build's admission to the tree under the lease just taken, with what is read of the tree only then (#1614); a refusal,
  * like a store that fails, gives the lease back and rejects.
  */
 export async function admittedUnder(
   lease: Pick<HeldExecutionLease, "release">,
-  { interrupted, call }: { readonly interrupted: InterruptedRun; readonly call: TreeCall },
+  found: AdmittedTree,
   admit: AdmitRecovery | undefined,
-): Promise<{ readonly interrupted: InterruptedRun; readonly call: TreeCall }> {
-  if (admit === undefined) return { interrupted, call };
+): Promise<AdmittedTree> {
+  if (admit === undefined) return found;
+  const { interrupted, call, state } = found;
   try {
-    const { origin, ownerId } = await admit();
-    const own = origin === undefined ? interrupted : { ...interrupted, origin };
-    return { interrupted: own, call: { ...call, ownerId } };
+    const { origin, contexts, ownerId } = await admit();
+    const own = {
+      ...(origin === undefined ? {} : { origin }),
+      ...(contexts === undefined ? {} : { contexts }),
+    };
+    return {
+      interrupted: { ...interrupted, ...own },
+      call: { ...call, ownerId },
+      state: { ...state, ...own },
+    };
   } catch (error) {
     await lease.release();
     throw error;

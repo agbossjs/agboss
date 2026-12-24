@@ -20,6 +20,8 @@ import type { ProviderModule } from "../components/container/registrations.js";
 import type { ComponentOptions } from "../components/component-options.js";
 import { unboundedStorageWarnings, type RunTtlDefaults } from "./run-ttl.js";
 import { AskLevel } from "./hold-policy-ask.js";
+import type { ExecutionStreamRetention } from "./retention-stream.js";
+import { inMemoryQueueWarningsOf } from "./in-memory-queue-warnings.js";
 import type { ApplicationDeployment } from "./deployment.js";
 import { coldStartGraceWarnings } from "./schedule-warnings.js";
 
@@ -43,6 +45,8 @@ export interface WarningSources {
   readonly workflows: readonly AssembledWorkflow[];
   /** `@Application({ retention: { executionRecords } })` (#401): root executions are kept when it is set. */
   readonly executionRecordRetention?: number | undefined;
+  /** `retention.executionStream` (#1613): the streams are recorded when it is set. */
+  readonly executionStreamRetention?: ExecutionStreamRetention | undefined;
   /** The application's name and exposes (#859): where its A2A files ride. */
   readonly name?: string;
   readonly endpoints?: readonly Class[];
@@ -150,6 +154,7 @@ export function assemblyWarningsOf(sources: WarningSources): readonly AssemblyWa
   ];
   return [
     ...found.flatMap(([applies, warning]) => (applies ? [warning] : [])),
+    ...inMemoryQueueWarningsOf(choices, sources.executionStreamRetention !== undefined),
     ...notAtomicStoresOf(sources.providers).map(notAtomic),
     ...inlineFilesOf(sources),
     ...a2aCardWarningsOf(sources),

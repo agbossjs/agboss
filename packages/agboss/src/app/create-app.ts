@@ -1,3 +1,4 @@
+import { tenantMovesOf } from "./tenant-moves.js";
 import { interruptControlsOf } from "./interrupt-controls.js";
 import { cancelPartsOf } from "./cancel-parts.js";
 import { runIdOf, treeControlOf, type TreeControl } from "./tree-control.js";
@@ -108,6 +109,7 @@ export async function buildApp(
   const newThread = threadBoundTo(newThreadOf(deps, owned), () => byId);
   const inline = containerInlineFilesOf(deps.container, clock, bundle.graph.type);
   const contexts = deps.contexts ?? contextsOutsideExecution(deps.config);
+  const { version: startedVersion } = deps.config;
   let closed = false;
   let released = false;
   const admit = <T>(request: ExecutionRequest, checks: () => Promise<T>) =>
@@ -117,7 +119,7 @@ export async function buildApp(
     parts,
   );
   // a caller's wait ends when the stop gives the run up (#954)
-  const moves = live.abandonable(treeMovesOf({ ...cancelParts, auditLog }));
+  const moves = live.abandonable(tenantMovesOf(treeMovesOf({ ...cancelParts, auditLog })));
   // its trees by id and the ids transports reserve (#807)
   const byId = treeControlOf(parts.infrastructure, cancelParts);
   /** From `app.close()` on (`onStop`), no new execution is accepted; running ones go on (#261). */
@@ -185,7 +187,7 @@ export async function buildApp(
         : (call.threadId ?? "");
       await inline.offloadNew(checked.input, { tenantId, ownerId: runId });
       const origin = values.mesh?.trusted?.origin;
-      const tree = { runId, threadId, tenantId, startedVersion: deps.config.version, origin };
+      const tree = { ...{ runId, threadId, tenantId, startedVersion, origin }, contexts: values };
       await deps.observer.onExecutionStart(executionEventAt(tree, deps));
       const begun = { start: checked.name, input: checked.input, threadId };
       const result = await moves.first(tree, call, (moving, signal) =>

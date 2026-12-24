@@ -16,6 +16,7 @@ import {
   type ExecutionTreeQuery,
   type OutboundCallEvent,
   type RetentionOptions,
+  type ToolAnswerWithheldEvent,
 } from "../../src/index.js";
 
 const reports = new URL("../../api/", import.meta.url).pathname;
@@ -101,6 +102,15 @@ describe("#889 AC3: the observer's hooks are exported", () => {
         ),
         name,
       ).toEqual([]);
+  });
+
+  it("#1763: a withheld tool answer has its hook, optional, and its event and row are exported", () => {
+    expectTypeOf<ExecutionObserver["onToolAnswerWithheld"]>().toEqualTypeOf<
+      ((event: ToolAnswerWithheldEvent) => void | Promise<void>) | undefined
+    >();
+    const root = reportOf("agboss.api.md");
+    expect(root).toContain("interface ToolAnswerWithheldEvent");
+    expect(root).toContain("interface ToolAnswerWithheldRecord");
   });
 
   it("AC3: ExecutionObserver has the audit log's four hooks, each optional", () => {

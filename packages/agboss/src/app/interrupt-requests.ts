@@ -1,3 +1,4 @@
+import { inTenant } from "../flow/context/tenant-scope.js";
 import { isExecutionCancelled } from "../core/execution-cancelled.js";
 import { ExecutionCancelledError } from "../core/errors.js";
 import { ExecutionStoppedError } from "../app/lease-stopped.js";
@@ -56,12 +57,13 @@ export interface RequestValue {
  */
 export async function maskedOperatorReason(
   deps: { readonly pii?: { readonly observability: { value(value: unknown): Promise<unknown> } } },
+  tenantId: string,
   reason: string | undefined,
 ): Promise<string | undefined> {
   const mask = deps.pii?.observability;
   return reason === undefined || mask === undefined
     ? reason
-    : ((await mask.value(reason)) as string);
+    : ((await inTenant(tenantId, () => mask.value(reason))) as string);
 }
 
 /** The value a request key keeps: the fields it has, never an `undefined`. */

@@ -39,9 +39,29 @@ interface KeptRedacted {
  */
 export const redactedKeyOf = (batch: FileBatch, content: FileContent, mask: FileMask): string => {
   const sent = valuesForRedactor(batch.runtime.settings, mask.redaction.values);
-  const told = sent.length === 0 ? "kinds-only" : "values";
-  return `redacted:${content.sha256}:${batch.runtime.redactorKey()}:${told}:${mask.redactionDigestOf(sent)}`;
+  return redactedKeyUnder(batch, content, sent, mask.redactionDigestOf(sent));
 };
+
+const redactedKeyUnder = (
+  batch: FileBatch,
+  content: FileContent,
+  sent: readonly string[],
+  digest: string,
+): string => {
+  const told = sent.length === 0 ? "kinds-only" : "values";
+  return `redacted:${content.sha256}:${batch.runtime.redactorKey()}:${told}:${digest}`;
+};
+
+/** The copy kept in the execution: under its key, else under the key that is rotated out (the same copy, not made again). */
+function keptCopyOf(batch: FileBatch, content: FileContent, mask: FileMask): string | undefined {
+  const sent = valuesForRedactor(batch.runtime.settings, mask.redaction.values);
+  const digests = [mask.redactionDigestOf(sent), mask.previousRedactionDigestOf?.(sent)];
+  return digests
+    .flatMap((digest) =>
+      digest === undefined ? [] : [batch.cache[redactedKeyUnder(batch, content, sent, digest)]],
+    )
+    .find((kept) => kept !== undefined);
+}
 
 const parsed = (kept: string): KeptRedacted => JSON.parse(kept) as KeptRedacted;
 
@@ -171,7 +191,7 @@ export async function redactedViewOf(
       reason: `no redactor takes ${content.mediaType}`,
     });
   const key = redactedKeyOf(batch, content, mask);
-  const cached = batch.cache[key];
+  const cached = keptCopyOf(batch, content, mask);
   if (cached !== undefined) return shown(await keptContentOf(batch, parsed(cached)));
   const asked = await askedOf(batch, mask);
   batch.beforeModelCall();

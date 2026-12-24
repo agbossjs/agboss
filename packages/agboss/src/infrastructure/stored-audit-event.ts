@@ -3,6 +3,7 @@ import {
   ExecutionAuditEventKind,
   IdempotencyRunEventOutcome,
   HandOverReason,
+  ToolAnswerWithheldReason,
   HandOverSite,
   LeaseTakeoverReason,
   OutboundCallEventOutcome,
@@ -87,6 +88,14 @@ export const StoredAuditEvent: z.ZodType<ExecutionAuditEventRecord> = z.discrimi
     attempt: count,
     settledAs: z.enum(["executed", "not-executed"]),
     actor: z.object({ id: text, orgId: text.optional() }).optional(),
+  }),
+  z.object({
+    ...eventBase,
+    kind: z.literal(ExecutionAuditEventKind.ToolAnswerWithheld),
+    tool: text,
+    callHash: text,
+    reason: z.enum(ToolAnswerWithheldReason),
+    step: auditStep,
   }),
 ]);
 

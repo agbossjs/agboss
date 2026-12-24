@@ -110,6 +110,12 @@ export async function offloadedInlineFiles(
   }
 }
 
+/** Refuses what `offloadedInlineFiles` refuses — a file over the caps with no store, a wrong claim —, and changes nothing. */
+export function assertOffloadable(files: readonly FileDto[], store: FileRepository): void {
+  assertInlineFits(files, store);
+  leavingOf(files).forEach(ownBytesOf);
+}
+
 /** A file's decoded bytes with their own digest; a claimed digest or size that differs is refused. */
 function ownBytesOf({ file, inline }: SizedInline): {
   readonly file: FileDto;

@@ -2,7 +2,7 @@ import type { TracerProvider } from "@opentelemetry/api";
 import { AppTrace } from "./app-trace.js";
 import { bindTrace, runInternalSpan } from "./otel-internal-span.js";
 import { OtelCallbackHandler } from "./otel-handler.js";
-import type { ExecutionTracing, TraceMask, TracingAdapter } from "./types.js";
+import type { ExecutionTracing, TraceMask, TracingAdapter, TracingRoute } from "./types.js";
 
 /** One tracing per application instance: its workflows share the provider, the masks and the runs in flight. */
 const apps = new WeakMap<object, AppTrace>();
@@ -15,11 +15,11 @@ const apps = new WeakMap<object, AppTrace>();
 export function otelTracing(
   source: TracerProvider | TracingAdapter,
   mask: TraceMask | undefined,
-  route: { readonly workflow: string; readonly owner: object },
+  route: TracingRoute,
 ): ExecutionTracing {
   const app = apps.get(route.owner) ?? new AppTrace(source);
   apps.set(route.owner, app);
-  app.join(route.workflow, mask);
+  app.join(route.workflow, mask, route.valuesMaskOf);
   const tracer = app.provider.getTracer("@agboss/core");
   let isClosed = false;
   return {

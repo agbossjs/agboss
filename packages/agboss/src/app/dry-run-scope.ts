@@ -1,3 +1,4 @@
+import { inTenant } from "../flow/context/tenant-scope.js";
 import type { Class } from "../components/injection.js";
 import { currentFrame } from "../flow/context/frame.js";
 import type { StepRecord } from "../flow/context/execution-context.js";
@@ -62,6 +63,8 @@ export interface PendingEffect extends Omit<
   hasOutput: boolean;
   partialStep?: true;
   readonly mask: ObservabilityMask | undefined;
+  /** Whose data the payloads are. */
+  readonly tenantId: string;
 }
 
 /** What a recorded effect is made of, besides its payloads. */
@@ -140,6 +143,7 @@ export class DryRunScope {
       simulatedOutput: facts.output,
       recordedAt: this.now().toISOString(),
       mask: frame.execution.observability,
+      tenantId: frame.execution.tenant.tenantId,
     };
     this.#effects.push(entry);
     return entry;
@@ -172,9 +176,10 @@ export class DryRunScope {
 }
 
 async function maskedEntry(entry: PendingEffect): Promise<SimulatedEffectEntry> {
-  const { mask, hasOutput, simulatedOutput, input, partialStep, businessKey, ...rest } = entry;
+  const { mask, tenantId, hasOutput, simulatedOutput, input, partialStep, businessKey, ...rest } =
+    entry;
   const show = async (value: unknown): Promise<unknown> =>
-    mask === undefined ? value : await mask.value(value);
+    mask === undefined ? value : await inTenant(tenantId, () => mask.value(value));
   return {
     ...rest,
     ...(businessKey === undefined ? {} : { businessKey: (await show(businessKey)) as string }),

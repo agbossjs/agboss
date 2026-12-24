@@ -6,6 +6,7 @@ import { PiiActionKind, actionText, isSameAction, type AnyPiiAction } from "./ac
 import { isPiiGroup, MODEL_ONLY_KINDS, type PiiKind } from "./kinds.js";
 import {
   isCustomPolicy,
+  MAX_PII_MATCH_LENGTH,
   PiiFileAction,
   type CustomPiiPolicyMeta,
   type DeclarativePiiPolicyMeta,
@@ -78,6 +79,24 @@ function timeoutViolations(cls: Class, meta: CustomPiiPolicyMeta): RuleViolation
     : [violation("pii.timeout-invalid", `${meta.name}: ${problem}`, [cls.name])];
 }
 
+function maxMatchViolations(cls: Class, meta: CustomPiiPolicyMeta): RuleViolation[] {
+  const { maxMatchLength } = meta;
+  if (maxMatchLength === undefined) return [];
+  const isValid =
+    Number.isInteger(maxMatchLength) &&
+    maxMatchLength >= 1 &&
+    maxMatchLength <= MAX_PII_MATCH_LENGTH;
+  return isValid
+    ? []
+    : [
+        violation(
+          "pii.max-match-length-invalid",
+          `${meta.name}: maxMatchLength is ${String(maxMatchLength)}, not a whole number from 1 to ${String(MAX_PII_MATCH_LENGTH)}`,
+          [cls.name],
+        ),
+      ];
+}
+
 function ownViolations(cls: Class, meta: PiiPolicyMeta): RuleViolation[] {
   const problem = kebabNameProblem(meta.name, "a PII policy");
   const name = problem === undefined ? [] : [violation(problem.code, problem.message, [cls.name])];
@@ -91,7 +110,8 @@ function ownViolations(cls: Class, meta: PiiPolicyMeta): RuleViolation[] {
             [cls.name],
           ),
         ];
-  if (isCustomPolicy(meta)) return [...name, ...files, ...timeoutViolations(cls, meta)];
+  if (isCustomPolicy(meta))
+    return [...name, ...files, ...timeoutViolations(cls, meta), ...maxMatchViolations(cls, meta)];
   const own = duplicateTargetsOf(meta.rules).map((target) =>
     violation(
       "pii.duplicate-target",

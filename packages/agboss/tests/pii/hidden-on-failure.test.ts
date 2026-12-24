@@ -125,7 +125,10 @@ describe("#1763: what cannot be hidden is shown as nothing of it", () => {
     await manager.onActionEnd({ name: "charge", output: CARD } as never);
 
     expect(seen).toEqual([]);
-    expect(failures).toEqual([["Object", "onActionEnd", new Error("the mask failed")]]);
+    // never what the mask threw: it may hold the value it could not read
+    expect(failures).toEqual([
+      ["Object", "onActionEnd", new Error("the event could not be masked")],
+    ]);
   });
 
   it("a result whose record cannot be masked is reported without it, and says so in the log", async () => {

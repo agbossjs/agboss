@@ -17,7 +17,18 @@ export interface SkipParts {
   readonly log: FrameworkLog;
 }
 
-/** The queued roots a look passed over for their codec: how many in all, and when each unread one was queued (ms). */
+/** How many unread roots one look reads and tells: the count says how many there are in all (review 0.1.4, M-1). */
+export const SKIPS_PER_LOOK = 10;
+
+/** What a worker told of its skips: each root once, and their number again when it doubled. */
+export class SkipsTold {
+  /** The unread roots of the last look that were told: one that is read no more is forgotten. */
+  roots: ReadonlySet<string> = new Set();
+  /** The number of skipped roots the log last said, or fewer when it went down since. */
+  count = 0;
+}
+
+/** The queued roots a look passed over for their codec: how many in all, and when each unread one it read was queued (ms). */
 export interface SkippedRoots {
   readonly count: number;
   readonly unreadSince: readonly number[];
@@ -26,18 +37,50 @@ export interface SkippedRoots {
 export const NONE_SKIPPED: SkippedRoots = { count: 0, unreadSince: [] };
 
 /**
- * Tells every unread root a look passed over for a codec this worker has no decoder for (#1689): its codec, its thread, how long it
+ * The roots a look reads are the first few: more that queue behind them change no row, only the count. It is told again when it has at
+ * least doubled, so a growing backlog is seen and a steady one does not fill the log.
+ */
+function countLogged({ log }: SkipParts, count: number, told: SkipsTold): void {
+  if (told.count > 0 && count >= 2 * told.count) {
+    log.warn(
+      "root-queue.codec-skipped-count",
+      `${String(count)} roots are left to workers that read their codec: this one has no decoder for them (${String(told.count)} when last told)`,
+      { attributes: { skipped: count, before: told.count } },
+    );
+    told.count = count;
+  }
+  told.count = told.count === 0 ? count : Math.min(told.count, count);
+}
+
+/**
+ * Tells (once per root, in `told`) every unread root a look passed over for a codec this worker has no decoder for (#1689): its codec, its thread, how long it
  * has waited and how many roots were skipped in all (the unread ones and the later roots of their threads). A store with no
  * `codecBlocked` skips nothing by codec, and there is nothing to tell. What was skipped.
  */
 export async function skipsLogged(
   parts: SkipParts,
-  codecs: RootClaimCodecs,
+  codecs: RootClaimCodecs | undefined,
+  told = new SkipsTold(),
 ): Promise<SkippedRoots> {
-  const skipped = await parts.queue.codecBlocked?.(codecs, Number.MAX_SAFE_INTEGER);
-  if (skipped === undefined || skipped.count === 0) return NONE_SKIPPED;
+  if (codecs === undefined) return NONE_SKIPPED;
+  // oldest first: a root that waits longest of all is among the first few
+  const skipped = await parts.queue.codecBlocked?.(codecs, SKIPS_PER_LOOK);
+  if (skipped === undefined) return NONE_SKIPPED;
+  if (skipped.count === 0) {
+    told.roots = new Set();
+    told.count = 0;
+    return NONE_SKIPPED;
+  }
   const now = parts.clock.now().getTime();
-  for (const row of skipped.rows)
+  const known = told.roots;
+  const keyOf = (row: { readonly tenantId: string; readonly executionId: string }): string =>
+    `${row.tenantId}/${row.executionId}`;
+  told.roots = new Set(skipped.rows.map(keyOf));
+  const fresh = skipped.rows.filter((row) => !known.has(keyOf(row)));
+  // a new root's entry says the count itself
+  if (fresh.length > 0) told.count = skipped.count;
+  else countLogged(parts, skipped.count, told);
+  for (const row of fresh) {
     parts.log.warn(
       "root-queue.codec-skipped",
       `root ${row.executionId} is left to a worker that reads codec "${row.payloadCodec ?? "?"}": this one has no decoder for it (later roots of thread ${row.threadId} wait behind it)`,
@@ -52,6 +95,7 @@ export async function skipsLogged(
         },
       },
     );
+  }
   return { count: skipped.count, unreadSince: skipped.rows.map((row) => row.queuedAt.getTime()) };
 }
 
@@ -64,6 +108,8 @@ export async function skipsLogged(
  * told apart then, so different roots that wait one after the other look like one.
  */
 export class BlockedRoots {
+  /** The skips told: each root once, not on every empty look. */
+  readonly told = new SkipsTold();
   #lookAt = Number.NEGATIVE_INFINITY;
   #oldest: number | undefined;
   /** Since when roots of other builds wait behind an older one that is passed over for its codec. */

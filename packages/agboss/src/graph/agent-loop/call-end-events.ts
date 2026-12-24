@@ -3,6 +3,7 @@ import type { AnyTool } from "../../tools/index.js";
 import type { ClosedResult } from "./tool-pii.js";
 import type { AgentLoopDeps } from "./deps.js";
 import { reportInvalidInput } from "./retry-event.js";
+import { ANSWER_WITHHELD } from "./withheld-answer.js";
 import type { ToolTask } from "./state.js";
 
 /**
@@ -22,7 +23,7 @@ export async function reportCallEnd(
     deps.observer?.onToolEnd({
       ...base,
       ...call.event,
-      output: closed.content,
+      output: closed.isWithheld === true ? ANSWER_WITHHELD : closed.content,
       isResultTruncated: closed.isTruncated,
     }),
   );

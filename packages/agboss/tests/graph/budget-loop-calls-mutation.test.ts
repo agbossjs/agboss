@@ -10,7 +10,11 @@ import {
   fileRefused,
   fileUnavailable,
 } from "../../src/files/file-errors.js";
-import { callOf, invalidInputOf, offloadedOutput } from "../../src/graph/agent-loop/call-output.js";
+import {
+  callOf,
+  invalidInputOf,
+  offloadableOutput,
+} from "../../src/graph/agent-loop/call-output.js";
 import { toolMeshCallOf } from "../../src/graph/agent-loop/mesh-call.js";
 import { runTool } from "../../src/graph/agent-loop/run-tool.js";
 import type { ToolTask } from "../../src/graph/agent-loop/state.js";
@@ -100,68 +104,47 @@ describe("#1356: what a call gives", () => {
 });
 
 describe("#1356: a tool's output over the inline cap", () => {
-  const ok = Promise.resolve({ kind: "ok", value: { f: 1 } } as const);
-  const failingWith = (error: unknown) => ({
-    inlineFiles: vi.fn(() => Promise.reject(error instanceof Error ? error : new Error("x"))),
+  const ok = { kind: "ok", value: { f: 1 } } as const;
+  const failingWith = (error: Error) => ({
+    inlineFiles: {
+      check: () => {
+        throw error;
+      },
+      offload: () => Promise.resolve(),
+    },
   });
-  const caught = (promise: Promise<unknown>) =>
-    promise.then(
-      () => undefined,
-      (error: unknown) => error,
-    );
+  const listed = () => ({ inlineFiles: { check: vi.fn(), offload: () => Promise.resolve() } });
 
-  it("an output that is no success is as the tool gave it, and its files are not looked at", async () => {
-    const deps = { inlineFiles: vi.fn() };
+  it("an output that is no success is as the tool gave it, and its files are not looked at", () => {
+    const deps = listed();
     const error = { kind: "error", message: "boom" } as const;
 
-    expect(await offloadedOutput(deps as never, Promise.resolve(error))).toBe(error);
-    expect(deps.inlineFiles).not.toHaveBeenCalled();
+    expect(offloadableOutput(deps, error)).toBe(error);
+    expect(deps.inlineFiles.check).not.toHaveBeenCalled();
   });
 
-  it("with no offload listed the output is as it is; with one it is offered the value", async () => {
-    const deps = { inlineFiles: vi.fn(() => Promise.resolve()) };
+  it("with no cap listed the output is as it is; with one its value is checked", () => {
+    const deps = listed();
 
-    expect(await offloadedOutput({}, ok)).toEqual({ kind: "ok", value: { f: 1 } });
-    expect(await offloadedOutput(deps as never, ok)).toEqual({ kind: "ok", value: { f: 1 } });
-    expect(deps.inlineFiles).toHaveBeenCalledWith({ f: 1 });
-  });
-
-  it("a file over the inline cap is a fixed text with the refusal as its cause", async () => {
-    const refusal = fileRefused({ refusal: FileRefusal.InlineTooLarge, sizeBytes: 99 });
-
-    const out = await offloadedOutput(failingWith(refusal), ok);
-
-    expect(out).toStrictEqual({
-      kind: "error",
-      message: "the output's inline files are over the cap and no file store is listed",
-      cause: refusal,
-    });
-  });
-
-  it("a file that does not match its digest is a fixed text with the error as its cause", async () => {
-    const mismatch = fileUnavailable({ reason: FileUnavailableReason.DigestMismatch });
-
-    const out = await offloadedOutput(failingWith(mismatch), ok);
-
-    expect(out).toStrictEqual({
-      kind: "error",
-      message: "a file in the output does not match its digest or size",
-      cause: mismatch,
-    });
+    expect(offloadableOutput({}, ok)).toBe(ok);
+    expect(offloadableOutput(deps, ok)).toBe(ok);
+    expect(deps.inlineFiles.check).toHaveBeenCalledWith({ f: 1 });
   });
 
   it.each([
+    ["a file over the inline cap", fileRefused({ refusal: FileRefusal.InlineTooLarge })],
+    [
+      "a file that does not match its digest",
+      fileUnavailable({ reason: FileUnavailableReason.DigestMismatch }),
+    ],
     ["a refusal for another reason", fileRefused({ refusal: FileRefusal.TooLarge, sizeBytes: 9 })],
     [
       "a file that is unavailable for another reason",
       fileUnavailable({ reason: FileUnavailableReason.NotFound }),
     ],
     ["an error of the store", new Error("s3 says: secret-bucket")],
-  ])("%s is the step's failure, never text the model reads", async (_why, error) => {
-    const failure = await caught(offloadedOutput(failingWith(error), ok));
-
-    expect(failure).toBe(error);
-    expect(FileError.Refused).toBeDefined();
+  ])("%s is thrown as it is, never text the model reads", (_why, error) => {
+    expect(() => offloadableOutput(failingWith(error), ok)).toThrow(error);
   });
 });
 

@@ -141,6 +141,7 @@ export function makeCollectNode(
       trajectory,
       retrievals,
       ...(spins === undefined ? {} : { spinLog: spins.entries }),
+      ...(files.usage.length === 0 ? {} : { usage: [...files.usage] }),
       ...(files.messages.length === 0
         ? {}
         : {
@@ -148,7 +149,6 @@ export function makeCollectNode(
             seen: [...files.seen],
             piiTokens: files.tokens,
             piiMasked: files.piiMasked,
-            usage: [...files.usage],
           }),
     };
   };

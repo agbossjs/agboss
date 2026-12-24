@@ -1,11 +1,14 @@
 import { createHmac, randomBytes } from "node:crypto";
-import { PiiKeyPurpose, purposeDigestOf } from "./key-hierarchy.js";
+import { workTenantId } from "../flow/context/tenant-scope.js";
+import { PiiKeyPurpose, tenantDigestOf } from "./key-hierarchy.js";
+import { TOKEN_FORM } from "./mask-forms.js";
 
 /**
- * The tokens of `tokenize()` (#120 S38): `<email:7f3a91>` — the first hex digits of the
+ * The tokens of `tokenize()` (#120 S38): `<email:7f3a91c2d4e5b608>` — the first hex digits of the
  * HMAC-SHA256 of the normalised value under the pseudonym key derived from the policy's
- * `secret` (#1269: `PiiKeyPurpose.Pseudonym`, never the key itself), so one value is one token
- * everywhere. The token → value map is the execution's `piiTokens` channel (in its checkpoint);
+ * `secret` (#1269: `PiiKeyPurpose.Pseudonym`, never the key itself) and the tenant of the work at hand
+ * (`workTenantId`), so one value is one token everywhere within a tenant, and another one at another tenant.
+ * The token → value map is the execution's `piiTokens` channel (in its checkpoint);
  * only these tokens are revealed, `mask()` / `mask()` are one-way.
  */
 
@@ -19,9 +22,10 @@ export const newPiiKey = (): string => randomBytes(32).toString("hex");
 export type PiiTokenMap = Readonly<Record<string, string>>;
 
 /** A token in text: `<label:hex>`. */
-const TOKEN = /<([a-z][a-z0-9-]*):([0-9a-f]{6,64})>/g;
+const TOKEN = new RegExp(TOKEN_FORM, "gu");
 
-const SHORT = 6;
+/** 64 bits: two calls or branches that run at once do not see each other's tokens, so no two values may meet on one. */
+const SHORT = 16;
 
 /** The value as hashed: NFC, trimmed; emails lower-cased; numbers without separators. */
 export function normalisedValue(label: string, value: string): string {
@@ -35,9 +39,13 @@ export function normalisedValue(label: string, value: string): string {
 export const keyedDigestOf = (key: string, text: string): string =>
   createHmac("sha256", key).update(text).digest("hex");
 
+/** The digest a token of the value is cut from. */
+const digestOf = (key: string, normalised: string): string =>
+  tenantDigestOf(key, PiiKeyPurpose.Pseudonym, workTenantId(), normalised);
+
 /**
  * The token `known` already holds for the value under `key`: key rotation (`previousSecret`) looks
- * under the key rotated out, so a thread that holds `<email:ab12cd>` keeps one token for that
+ * under the key rotated out, so a thread that holds `<email:ab12cd34ef56ab78>` keeps one token for that
  * value and a model that sees it twice sees one token. None when `known` holds none.
  */
 function heldToken(
@@ -46,7 +54,7 @@ function heldToken(
   key: string,
   known: PiiTokenMap,
 ): string | undefined {
-  const digest = purposeDigestOf(key, PiiKeyPurpose.Pseudonym, normalised);
+  const digest = digestOf(key, normalised);
   for (let length = SHORT; length <= digest.length; length += 2) {
     const token = `<${label}:${digest.slice(0, length)}>`;
     const held = known[token];
@@ -56,8 +64,8 @@ function heldToken(
 }
 
 /**
- * The token of a value: the shortest prefix (6 hex digits and up, by two) that does not stand for another
- * value in `known` — one token per value within an execution; the whole digest (64 digits, reached from 6
+ * The token of a value: the shortest prefix (16 hex digits and up, by two) that does not stand for another
+ * value in `known` — one token per value within an execution; the whole digest (64 digits, reached from 16
  * by twos) when every shorter prefix is taken, even if it is too (an HMAC-SHA256 collision).
  */
 export function tokenOf(
@@ -73,7 +81,7 @@ export function tokenOf(
     heldToken(label, normalised, key, known) ??
     (previousKey === undefined ? undefined : heldToken(label, normalised, previousKey, known));
   if (held !== undefined) return held;
-  const digest = purposeDigestOf(key, PiiKeyPurpose.Pseudonym, normalised);
+  const digest = digestOf(key, normalised);
   for (let length = SHORT; ; length += 2) {
     const token = `<${label}:${digest.slice(0, length)}>`;
     // a prefix that stands for this very value was found by `heldToken`: one that is held stands for another

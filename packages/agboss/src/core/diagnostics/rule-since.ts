@@ -112,7 +112,7 @@ export const SINCE_TEXT = `
   limits.run-ttl-required limits.run-ttl-invalid limits.run-ttl-conflicts-with-memory
   limits.max-concurrent-per-tenant-invalid application.fair-queue-required
   retention.unbounded-storage
-  pii.timeout-invalid
+  pii.timeout-invalid pii.max-match-length-invalid
   schedule.calendar-search-window-invalid schedule.cron-invalid schedule.cron-unreachable schedule.duplicate-name
   schedule.input-conflict schedule.input-invalid schedule.input-missing schedule.interval-invalid
   schedule.misfire-grace-invalid schedule.misfire-grace-too-short-for-scale-to-zero schedule.not-a-schedule

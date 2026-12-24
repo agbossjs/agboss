@@ -1,21 +1,23 @@
 import type { Clock } from "../infrastructure/clock.js";
 import type { Class } from "../components/injection.js";
-import type { ExecutionContextValues } from "../flow/context/context-values.js";
+import type { KnownContexts } from "../flow/context/context-values.js";
 import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
 import type { AssembledPii } from "./assembly.js";
 import { NO_PII } from "./no-pii.js";
 import { isCustomPolicy } from "./pii-policy.decorator.js";
 import { piiPolicyMetaOf } from "./policy-checks.js";
+import { observabilityMasksOf } from "./execution-mask.js";
 import { policyKeysOf } from "./policy-keys.js";
-import { PiiPolicySet, type PreviousPiiKeys, type SensitiveValue } from "./policy-set.js";
+import { PiiPolicySet, type PreviousPiiKeys } from "./policy-set.js";
 import {
   runtimePolicyOf,
   type ModelDetection,
   type ResolvedDetector,
   type RuntimePiiPolicy,
 } from "./runtime-policy.js";
-import { contextPiiOf } from "./sensitive-values.js";
-import { observabilityMaskOf, type ObservabilityMask } from "./observability-mask.js";
+import type { SensitiveShapes } from "./sensitive-shapes.js";
+import type { ContextPii } from "./sensitive-values.js";
+import type { ObservabilityMask } from "./observability-mask.js";
 
 /**
  * A workflow's PII policies at run time (#120): the instances from the container with their keys
@@ -29,6 +31,8 @@ export interface PiiRuntime {
   readonly policiesOf: (element: string) => PiiPolicySet;
   /** Logs, traces, events and the record: the application's, the chain's and the workflow's lists. */
   readonly observability: ObservabilityMask;
+  /** `observability` for one execution: the values its contexts hold under `sensitive` fields are hidden too, in every text. */
+  readonly observabilityOf: (contexts: KnownContexts) => ObservabilityMask;
   /**
    * What `observability` masks with — never less for an exclusion — and what a child of this
    * workflow inherits (#1150).
@@ -45,7 +49,7 @@ export interface PiiRuntime {
   /** Whether a context declares a `sensitive` field (#1713): a call that cannot read the run's refuses. */
   readonly hasSensitiveContexts?: boolean;
   /** The values of an execution's contexts marked `sensitive` (#120 AC13). */
-  readonly contextValuesOf: (contexts: ExecutionContextValues) => readonly SensitiveValue[];
+  readonly contextValuesOf: ContextPii["contextValuesOf"];
   /** The key of the tokens of `sensitive` fields. */
   readonly fieldKey: string;
   /** The key a summarised field's digest is made under (#1689); none without an `anonymisationSecret` or a `piiSecret`. */
@@ -63,6 +67,8 @@ export interface PiiRuntime {
    * Added up: a chained runtime's `inChain` adds to what it already inherits.
    */
   readonly inChain: (inherited: readonly RuntimePiiPolicy[]) => PiiRuntime;
+  /** The `sensitive` fields of the workflow's DTOs, by which `observability` masks a value that lost its class. */
+  readonly shapes?: SensitiveShapes | undefined;
   /** The policies the workflow declares, none inherited: what its `configHash` covers (#1150). */
   readonly declared: PiiRuntime;
   /** A policy this workflow's runtime made, by its `@PiiPolicy` name; `undefined` for none. */
@@ -87,8 +93,14 @@ export interface PiiRuntimeParts {
   readonly summaryKey?: Buffer | undefined;
   /** The key is the instance's own (S94); absent = the application's (or a test's). */
   readonly isInstanceKey?: boolean;
+  /** The `sensitive` fields of the workflow's DTOs: what an observer sees of a value is masked by them; absent = none is known. */
+  readonly shapes?: SensitiveShapes | undefined;
   /** The clock the project detectors' bounds run on (#1685); the system's when absent. */
   readonly clock?: Clock;
+  /** Told how many strings the observability mask gave up on (`MASK_FAILED`) in one value: never a silent loss (review 0.1.4, I-4). */
+  readonly onMaskFailed?: (strings: number) => void;
+  /** Told the name of a policy whose match was longer than its declared `maxMatchLength`. */
+  readonly onPolicyViolation?: (policy: string) => void;
 }
 
 /** What the cascade resolved a policy's detection model to, when it has one (`pii.detectors`). */
@@ -112,6 +124,7 @@ function runtimePoliciesOf(
         meta,
         instance: parts.resolve(cls),
         clock: parts.clock,
+        onViolation: parts.onPolicyViolation,
         ...policyKeysOf(meta, parts),
         ...detectorOf(pii, meta.name),
         ...(model === undefined ? {} : { detection: parts.detectionOf(meta.name, model) }),
@@ -195,6 +208,7 @@ function runtimeOf(
   declared?: PiiRuntime,
 ): PiiRuntime {
   const { parts } = own;
+  const { shapes, fieldKey, summaryKey, previousFieldKey } = parts;
   const removed = own.excludedAt(undefined);
   const atModels = inherited.filter((policy) => !removed.has(policy.name));
   const observed =
@@ -204,15 +218,10 @@ function runtimeOf(
   const byName = new Map([...own.policies.values()].map((policy) => [policy.name, policy]));
   const runtime: PiiRuntime = {
     policiesOf: elementSetsOf(own, inherited, workflowPolicies),
-    observability: observabilityMaskOf(observed, parts.contexts, parts.clock, parts.summaryKey),
-    observed,
-    workflowPolicies,
+    ...observabilityMasksOf(observed, parts),
+    ...{ shapes, fieldKey, summaryKey, previousFieldKey, observed, workflowPolicies },
     applicationPolicies: own.application,
-    fieldKey: parts.fieldKey,
-    summaryKey: parts.summaryKey,
-    previousFieldKey: parts.previousFieldKey,
     isInstanceKey: parts.isInstanceKey === true,
-    ...contextPiiOf(parts.contexts),
     inChain: (more) => runtimeOf(own, [...inherited, ...more], declared ?? runtime),
     get declared() {
       return declared ?? runtime;

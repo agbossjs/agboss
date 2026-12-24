@@ -4,10 +4,14 @@ import { isMemoryError, memoryError } from "../memory/memory-error.js";
 import type { CustomCompactionInUse } from "../memory/plan.js";
 import { summaryTextsOf } from "../memory/stored-summaries.js";
 import type { UsageRecord } from "../finops/usage.js";
+import { inTenant } from "../flow/context/tenant-scope.js";
+import { KeySurrogates } from "../pii/key-surrogates.js";
+import type { PiiFinding } from "../pii/masking.js";
+import { namesOfDtos } from "../pii/object-keys.js";
 import { mappedStringsAsync } from "../pii/strings.js";
 import { revealedText, type PiiTokenMap } from "../pii/tokens.js";
 import type { Turn } from "../turns/index.js";
-import { maskedTextOf, storedCompaction } from "./compaction-parts.js";
+import { compactionPoliciesOf, maskedTextOf, storedCompaction } from "./compaction-parts.js";
 import type { CompactedOne, CompactionRun } from "./compaction.js";
 import type { AgentExecutionDeps } from "./types.js";
 
@@ -55,14 +59,54 @@ interface MaskedInput {
   readonly usage: readonly UsageRecord[];
 }
 
+/** The turns with their keys as `compact()` reads them, and the tokens and spend of the search. */
+interface TurnsWithKeys {
+  readonly turns: readonly CompactionTurn[];
+  readonly tokens: PiiTokenMap;
+  readonly usage: readonly UsageRecord[];
+}
+
+/**
+ * A surrogate for each key of a turn's value a policy finds a value in, the stored turn as it was: `compact()` may hand the turns to a
+ * model. A block rule refuses (`PiiError.Refused`). The names the workflow's DTOs declare are its code, and not searched.
+ */
+async function turnsWithKeys<TName extends string>(
+  deps: AgentExecutionDeps<TName>,
+  given: readonly CompactionTurn[],
+  run: CompactionRun,
+): Promise<TurnsWithKeys> {
+  const policies = compactionPoliciesOf(deps, run);
+  if (policies === undefined || policies.isEmpty)
+    return { turns: given, tokens: run.tokens, usage: [] };
+  const usage: UsageRecord[] = [];
+  const blocked: PiiFinding[] = [];
+  const tokens: Record<string, string> = {};
+  const keys = new KeySurrogates(
+    policies,
+    { tokens, usage, blocked, cached: {} },
+    { known: run.tokens, declared: namesOfDtos(deps.graph.dtos.values()) },
+  );
+  const turns: CompactionTurn[] = [];
+  for (const turn of given) {
+    const input = await keys.shown(turn.input);
+    turns.push({ ...turn, input, output: await keys.shown(turn.output) });
+  }
+  await run.record(usage);
+  // the spend is recorded already: the error carries none
+  const refused = await policies.refusalError(blocked, []);
+  if (refused !== undefined) throw refused;
+  return { turns, tokens: { ...run.tokens, ...tokens }, usage };
+}
+
 /** Every text of the input through the policies, one after the other (each may call a model). */
 async function maskedInputOf<TName extends string>(
   deps: AgentExecutionDeps<TName>,
   input: CompactionInput,
   run: CompactionRun,
 ): Promise<MaskedInput> {
-  let tokens = run.tokens;
-  const usage: UsageRecord[] = [];
+  const keyed = await turnsWithKeys(deps, input.turnsToCompact, run);
+  let { tokens } = keyed;
+  const usage = [...keyed.usage];
   const mask = async (text: string): Promise<string> => {
     const masked = await maskedTextOf(deps, text, run, tokens);
     tokens = masked.tokens;
@@ -72,7 +116,7 @@ async function maskedInputOf<TName extends string>(
   const previousSummaries: string[] = [];
   for (const summary of input.previousSummaries) previousSummaries.push(await mask(summary));
   const turnsToCompact: CompactionTurn[] = [];
-  for (const turn of input.turnsToCompact) {
+  for (const turn of keyed.turns) {
     const value = await mappedStringsAsync(turn.input, mask);
     const output = await mappedStringsAsync(turn.output, mask);
     turnsToCompact.push({ ...turn, input: value, output });
@@ -145,7 +189,7 @@ export async function compactWithHandler<TName extends string>(
     previousSummaries: current === undefined ? [] : summaryTextsOf(current.text),
     turnsToCompact: due.map(turnOf),
   };
-  const masked = await maskedInputOf(deps, input, run);
+  const masked = await inTenant(tenantId, () => maskedInputOf(deps, input, run));
   const given = await compacted(deps, compaction, run, masked.input);
   const summaries = given.map((text) => revealedText(text, masked.tokens).text);
   const stored = await storedCompaction(deps, run, {

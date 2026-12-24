@@ -14,6 +14,8 @@ export {
   type ToolDefinition,
 } from "./define-tool.js";
 
+export { InvalidToolOutputError } from "./invalid-output.js";
+
 export {
   ToolRefusal,
   isToolRefusal,

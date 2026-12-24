@@ -1,3 +1,4 @@
+import { inTenant } from "./tenant-scope.js";
 import { z } from "zod";
 import { KEY_TEXT_RULE_TEXT, keyTextRuleOf } from "../../core/errors.js";
 import { pathOf, dtoClassError, invalidDto } from "../../dto/errors.js";
@@ -78,6 +79,9 @@ export interface ExecutionContextValues {
    */
   readonly quorumDeadlineAt?: string;
 }
+
+/** The values an execution's `sensitive` context fields are read from, where only they are at hand. */
+export type KnownContexts = Pick<ExecutionContextValues, "tenant" | "execution">;
 
 /** The tenant of an execution that passes none. */
 export const DEFAULT_TENANT: TenantFields = Object.freeze({
@@ -174,7 +178,7 @@ export function checkedCallers(
 /** `read`, once `tenantId` is checked as a key's text (#568: the operator's reads by tenant). */
 export async function tenantRead<T>(tenantId: string, read: () => Promise<T>): Promise<T> {
   checkedTenantId(tenantId);
-  return read();
+  return inTenant(tenantId, read);
 }
 
 /** The query of a tree's reads (`app.auditLogOf`, `app.outboundCallsOf`): its error's DTO. */
@@ -198,7 +202,7 @@ export async function treeRead<T>(
       issues: [{ path: "rootExecutionId", reason }],
     });
   }
-  return read();
+  return inTenant(tree.tenantId, read);
 }
 
 const TenantBuiltIns = z.object({

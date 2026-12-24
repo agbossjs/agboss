@@ -149,9 +149,7 @@ describe("#708: a block rule in a candidate follows the rule of what the agent r
 
     expect(book.scriptOf(RERANKER).requests).toHaveLength(0);
     const agentRead = requestText(book.scriptOf("agent:cards-tool-agent").lastRequest);
-    expect(agentRead).toContain(
-      "Tool error: the call was refused: Please do not send a card-number.",
-    );
+    expect(agentRead).toContain("Tool error: the call was refused (the tool HAS run");
     expect(agentRead).not.toContain(CARD);
     expect(result.toolCalls[0]?.output).toBeUndefined();
   });

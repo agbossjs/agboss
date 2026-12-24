@@ -7,6 +7,7 @@ import {
   MigrationRefusedError,
   refusalOfMigration,
   withApplicationEnv,
+  uninspectableDatabaseOf,
   type DatabaseMigrationRun,
 } from "@agboss/core/internal";
 import type { StorageSchemaReport } from "@agboss/core/stores";
@@ -36,6 +37,7 @@ const REFUSED: Readonly<Record<MigrationRefusal, readonly [CliError["kind"], str
   [MigrationRefusal.StopRequired]: ["compatibility", "db.stop-required"],
   [MigrationRefusal.SchemaIncompatible]: ["compatibility", "db.schema-incompatible"],
   [MigrationRefusal.MigrationIncomplete]: ["compatibility", "db.migration-incomplete"],
+  [MigrationRefusal.Uninspectable]: ["compatibility", "db.uninspectable"],
   [MigrationRefusal.LiveInstances]: ["conflict", "store.live-instances"],
 };
 
@@ -115,11 +117,24 @@ async function status(context: CommandContext): Promise<CommandOutcome> {
   return { result: shown(report) };
 }
 
-/** `agboss db check [--online-only]`: exit 0 when the database is ready for this build, else a compatibility failure (exit 6). */
+/**
+ * `agboss db check [--online-only]`: exit 0 when the database is ready for this build, else a compatibility failure (exit 6).
+ * A driver that migrates a schema it cannot inspect is never said to be ready (`ready: null`), and `--online-only` refuses it.
+ */
 async function check(context: CommandContext): Promise<CommandOutcome> {
   const onlineOnly = flagOption(context.values, "online-only");
-  const report = await onStorage(context, inspectedDatabaseOf);
+  const { report, uninspectable } = await onStorage(context, async (storage, env) => ({
+    report: await inspectedDatabaseOf(storage, env),
+    uninspectable: uninspectableDatabaseOf(storage),
+  }));
   if (report === undefined) {
+    if (uninspectable !== undefined && onlineOnly) throw dbErrorOf(uninspectable);
+    if (uninspectable !== undefined) {
+      context.say(
+        "the application's database driver cannot inspect its schema: whether a migration is pending is not known",
+      );
+      return { result: { backend: null, rollout: "unknown", ready: null } };
+    }
     context.say("the application's database driver reports no schema: nothing to check");
     return { result: { backend: null, rollout: "unknown", ready: true } };
   }

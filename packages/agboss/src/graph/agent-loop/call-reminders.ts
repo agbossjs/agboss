@@ -1,7 +1,15 @@
 import { lazyLoad } from "../../infrastructure/clock.js";
 import type { AnyTool, ToolOutput } from "../../tools/index.js";
+import type { PiiTokenMap } from "../../pii/tokens.js";
 import type { PiiPolicySet } from "../../pii/policy-set.js";
 import { closedResult, type ClosedResult } from "./tool-pii.js";
+import {
+  AnswerUnreadError,
+  onAnswer,
+  withheldReminders,
+  withheldResult,
+} from "./withheld-answer.js";
+import { ToolAnswerWithheldReason } from "../../infrastructure/execution-audit-log.repository.js";
 import type { Bytes } from "../../units/index.js";
 import type { PreparedCall } from "./state.js";
 import { ToolDataStatus, type StoredToolData } from "./tool-data.js";
@@ -90,9 +98,12 @@ export async function callRemindersOf(
 /** Where a call's result is closed: its policies, its tool, how it was prepared, its bound. */
 export interface CallClosing {
   readonly set: PiiPolicySet | undefined;
+  /** The tokens the execution has: a value that has one keeps it. */
+  readonly known: PiiTokenMap;
   readonly tool: AnyTool;
   readonly prepared: PreparedCall;
   readonly maxResultSize: Bytes;
+  readonly callId: string;
 }
 
 /** What the call gave: its tool's output after its hooks, or an interceptor's reply. */
@@ -103,18 +114,33 @@ export interface ClosingOutput {
   readonly isReply: boolean;
 }
 
+/**
+ * The closed result; withheld when a tool's answer could not be read, masked or written as text (#1763). A failure on an
+ * interceptor's reply, or on arguments that are no input of the tool, fails the step: no tool ran.
+ */
+async function closedOrWithheld(closing: CallClosing, given: ClosingOutput): Promise<ClosedResult> {
+  const { set, known, tool, maxResultSize, callId, prepared } = closing;
+  try {
+    const from = given.isReply ? undefined : tool;
+    return await onAnswer(ToolAnswerWithheldReason.Processing, () =>
+      closedResult(set, from, given.output, maxResultSize, known),
+    );
+  } catch (error) {
+    if (!(error instanceof AnswerUnreadError)) throw error;
+    if (given.isReply || prepared.kind === "invalid") throw error.cause;
+    return withheldResult(set, callId, error);
+  }
+}
+
 /** The call's result closed for its model (#120, #336) and its guides and frame (#1527). */
 export async function closedCallOf(
   closing: CallClosing,
   given: ClosingOutput,
 ): Promise<{ readonly closed: ClosedResult; readonly reminders: CallReminders }> {
-  const { set, tool, prepared, maxResultSize } = closing;
-  const closed = await closedResult(
-    set,
-    given.isReply ? undefined : tool,
-    given.output,
-    maxResultSize,
-  );
+  const { tool, prepared, maxResultSize } = closing;
+  const closed = await closedOrWithheld(closing, given);
+  // nothing of the tool's own reaches the model, its guide neither (#1763)
+  if (closed.isWithheld === true) return { closed, reminders: withheldReminders(tool) };
   const isRefusedByPolicy = closed.refusal !== undefined;
   const ended = given.isReply
     ? { prepared, isRefusedByPolicy }

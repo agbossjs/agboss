@@ -6,11 +6,11 @@
 import { createTestAppWith } from "../../src/testing/create-app-with.js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { TEST_PSEUDONYM_KEY } from "../../src/pii/application-key.js";
-import { tokenOf } from "../../src/pii/tokens.js";
 import { replyWith, testWith } from "../../src/testing/index.js";
 import { ScriptBook } from "../../src/testing/script-book.js";
 import { createScriptedGateway } from "../../src/testing/scripted-gateway.js";
 import { execute } from "../helpers/flow.js";
+import { runTokenOf } from "../helpers/tokens.js";
 import { requestText } from "./boundary.helpers.js";
 import { KeyedAgent, KeyedStart } from "./keyed.fixture.js";
 import { KeyedApplication } from "./keyed.fixture.js";
@@ -38,8 +38,8 @@ describe("#778: the application's key under testWith, its variable not set", () 
     await execute(app, KeyedStart, MESSAGE, EXECUTION);
 
     const sent = requestText(agent.onlyRequest);
-    expect(sent).toContain(tokenOf("employee-token", "EMP-0042", TEST_PSEUDONYM_KEY, {}));
-    expect(sent).toContain(tokenOf("user-id", "zoe-7", TEST_PSEUDONYM_KEY, {}));
+    expect(sent).toContain(runTokenOf("employee-token", "EMP-0042", TEST_PSEUDONYM_KEY));
+    expect(sent).toContain(runTokenOf("user-id", "zoe-7", TEST_PSEUDONYM_KEY));
   });
 
   test("an empty variable counts as not set", async ({ app, mockModel }) => {
@@ -49,7 +49,7 @@ describe("#778: the application's key under testWith, its variable not set", () 
     await execute(app, KeyedStart, MESSAGE, EXECUTION);
 
     expect(requestText(agent.onlyRequest)).toContain(
-      tokenOf("employee-token", "EMP-0042", TEST_PSEUDONYM_KEY, {}),
+      runTokenOf("employee-token", "EMP-0042", TEST_PSEUDONYM_KEY),
     );
   });
 });
@@ -70,8 +70,8 @@ describe("#778: the application's key under testWith, its variable set by the te
     await execute(app, KeyedStart, MESSAGE, EXECUTION);
 
     const sent = requestText(agent.onlyRequest);
-    expect(sent).toContain(tokenOf("employee-token", "EMP-0042", OWN_APP_KEY, {}));
-    expect(sent).not.toContain(tokenOf("employee-token", "EMP-0042", TEST_PSEUDONYM_KEY, {}));
+    expect(sent).toContain(runTokenOf("employee-token", "EMP-0042", OWN_APP_KEY));
+    expect(sent).not.toContain(runTokenOf("employee-token", "EMP-0042", TEST_PSEUDONYM_KEY));
   });
 });
 

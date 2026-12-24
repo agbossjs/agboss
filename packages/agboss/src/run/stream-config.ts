@@ -4,6 +4,7 @@ import type { PiiRuntime } from "../pii/runtime.js";
 import { ROOT_EXECUTION_ID_KEY } from "../infrastructure/checkpoint-threads.js";
 import { runConfig } from "./paused.js";
 import { rootChainOf } from "../tracing/workflow-chain.js";
+import type { TracedContexts } from "../tracing/types.js";
 import { traceOriginOfInbound } from "../mesh/inbound-trace.js";
 import { passTraceOf } from "../tracing/frame-trace-of.js";
 import { RunStream } from "./stream/run-stream.js";
@@ -18,6 +19,8 @@ export interface RunIdentity {
   readonly runId: string;
   /** The start's validated input (the internal `run.input` when it is an object). */
   readonly input?: unknown;
+  /** Its context values, when it continues with those of its checkpoint; a start's are in its options. */
+  readonly contexts?: TracedContexts | undefined;
 }
 
 /** The run's `RunContext`: built once here, read by every node through `configurable.run`. */
@@ -114,7 +117,8 @@ export function streamConfig<TName extends string>(
   const { threadId, runId, tenantId } = identity;
   // a start's caller (the mesh request it came with) decides where its trace begins (#1611)
   const origin = traceOriginOfInbound(options.contexts?.mesh, options.traceOrigin);
-  const trace = { bundle: deps.config.name, threadId, runId, tenantId, origin };
+  const contexts = identity.contexts ?? options.contexts;
+  const trace = { bundle: deps.config.name, threadId, runId, tenantId, origin, contexts };
   // tracing only: the stream is no callback of the run (#1004), so no internal model call hears it
   const callbacks = deps.tracing?.callbacks(trace) ?? [];
   const run = runContextOf(identity, { ...options, traceOrigin: origin }, deps);

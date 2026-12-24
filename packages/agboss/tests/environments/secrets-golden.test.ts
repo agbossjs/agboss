@@ -12,13 +12,13 @@ import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect, it } from "vitest";
 import { Application } from "../../src/application/application.js";
 import { fingerprintsUnder } from "../../src/infrastructure/fenced-effect-fingerprint.js";
-import { tokenOf } from "../../src/pii/tokens.js";
 import { createAppWith } from "../../src/application/create-app.js";
 import { createTestAppWith } from "../../src/testing/create-app-with.js";
 import { DatabaseStorage, SqliteDriver, env, secret } from "../../src/index.js";
 import { hours } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { execute } from "../helpers/flow.js";
+import { runTokenOf } from "../helpers/tokens.js";
 import {
   BookOrderStart,
   BookOrderWorkflow,
@@ -183,10 +183,11 @@ describe("#1324b golden: the production path, piiSecret and idempotencySecret un
 describe("#1324b golden: PII tokens", () => {
   const key = "shared-app-key";
 
-  it("tokenOf: the same tokens as before the flip", () => {
-    expect(tokenOf("employee-token", "EMP-0042", key, {})).toBe("<employee-token:076cf8>");
-    expect(tokenOf("user-id", "zoe-7", key, {})).toBe("<user-id:102389>");
-    expect(tokenOf("phone", "+1 555 123 4567", key, {})).toBe("<phone:fad6cc>");
-    expect(tokenOf("email", "alice@example.com", "golden-pii-secret", {})).toBe("<email:95b0ec>");
+  // computed apart from the code: HMAC(HKDF(HMAC(HKDF(secret), "default")), value), label `agboss-pii-tokenize-v1` (0.1.4: bound to the tenant)
+  it("a run's token of each value", () => {
+    expect(runTokenOf("employee-token", "EMP-0042", key)).toBe("<employee-token:38e27c>");
+    expect(runTokenOf("user-id", "zoe-7", key)).toBe("<user-id:6459d9>");
+    expect(runTokenOf("phone", "+1 555 123 4567", key)).toBe("<phone:cbbedc>");
+    expect(runTokenOf("email", "alice@example.com", "golden-pii-secret")).toBe("<email:ad25ff>");
   });
 });
