@@ -8,7 +8,9 @@ import {
   type ChannelTransportCase,
   type TransportCase,
 } from "./channel-transport-case.js";
-import { otherBuilds } from "./channel-transport-retry.cases.js";
+import { isAcknowledged } from "./channel-transport-answer.cases.js";
+import { pastTheRetries } from "./channel-transport-give-up.cases.js";
+import { otherBuilds, STORE_FAILURE } from "./channel-transport-retry.cases.js";
 import {
   TRANSPORT_CHANNEL,
   TRANSPORT_PAUSE,
@@ -53,7 +55,45 @@ async function toldOf(one: TransportCase, refusal: Error): Promise<string> {
   }
 }
 
+/** What the store's reply is when the connection broke after its write. */
+const lostReply = STORE_FAILURE[1];
+
+/** An answer the application recorded and then failed: the person must not read that it was refused. */
+const RECORDED_CASES: readonly ChannelTransportCase[] = [
+  {
+    name: "an answer that was recorded before the application failed is a 5xx nobody is told of, and its redelivery is acknowledged",
+    run: async ({ harness, app }: TransportCase): Promise<void> => {
+      app.recordThenFailWith(lostReply());
+      const signed = await harness.webhookRequest(answerBy(TransportUser.Authorized));
+      expect(await harness.handle(signed)).toBeGreaterThanOrEqual(500);
+      expect(harness.told(), "the answer counts, and the person was told otherwise").toEqual([]);
+      expect(isAcknowledged(await harness.handle(await harness.redelivery(signed)))).toBe(true);
+      expect(app.recorded).toHaveLength(1);
+    },
+  },
+  {
+    name: "an answer that was recorded before the application failed, past ANSWER_RETRY_FOR: the person reads that nobody could confirm it, never a refusal",
+    run: async (one: TransportCase): Promise<void> => {
+      const { harness, app } = one;
+      app.failWith(lostReply());
+      app.recordThenFailWith(lostReply());
+      const signed = await harness.webhookRequest(answerBy(TransportUser.Authorized));
+      expect(await harness.handle(signed)).toBeGreaterThanOrEqual(500);
+      await pastTheRetries(one);
+      expect(isAcknowledged(await harness.handle(await harness.redelivery(signed)))).toBe(true);
+      expect(app.recorded).toHaveLength(1);
+      expect(harness.told()).toHaveLength(1);
+      const refusals: string[] = [];
+      for (const refusal of TOLD_REFUSALS) refusals.push(await toldOf(one, refusal()));
+      expect(refusals, "the answer counts, and the person reads that it was refused").not.toContain(
+        harness.told()[0],
+      );
+    },
+  },
+];
+
 export const LOOKUP_CASES: readonly ChannelTransportCase[] = [
+  ...RECORDED_CASES,
   {
     name: "an answer to a pause asked through another channel is acknowledged with a 2xx and never reaches the application",
     run: async ({ harness, app }: TransportCase): Promise<void> => {

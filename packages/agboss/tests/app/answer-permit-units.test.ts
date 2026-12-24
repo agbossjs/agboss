@@ -17,6 +17,7 @@ import {
 import {
   channelOfPause,
   permitsOf,
+  goneChannelIn,
   targetOfPause,
   verifiesOf,
 } from "../../src/app/answer-target.js";
@@ -569,5 +570,23 @@ describe("#1520: the target and the channel of a pause in this build", () => {
       { tenantId: pause.tenantId, executionId: pause.rootExecutionId },
     );
     expect(JSON.stringify(warned.mock.calls)).not.toContain(PAUSE.pauseId);
+  });
+
+  it("of an application's workflows only the pause's own can say its channel is gone", () => {
+    const own = depsOf({ channels: new Map() });
+    const other = { config: { name: "other-workflow" }, graph: { nodes: new Map() } } as never;
+    const said = (...workflows: never[]) => goneChannelIn(workflows, PAUSE, "new-channel");
+    warned.mockClear();
+
+    // no workflow of that name: another application's pause
+    expect(said()).toBeUndefined();
+    expect(said(other)).toBeUndefined();
+    // one of them has the channel
+    expect(said(own, depsOf({ channels }))).toBeUndefined();
+    expect(warned).not.toHaveBeenCalled();
+    // its channel, or its whole target, is gone
+    for (const gone of [own, depsOf(undefined)])
+      expect(said(other, gone)).toBeInstanceOf(PauseError.PermissionDenied);
+    expect(warned).toHaveBeenCalledTimes(2);
   });
 });

@@ -178,3 +178,14 @@ export class DeskWorkflow {}
   budgets: TEST_BUDGETS,
 })
 export class DeskApplication {}
+
+/** The desk beside the review application: another application on the same SQLite file. */
+@Application({
+  name: "desk-sqlite-application",
+  version: "1.0.0",
+  workflows: [DeskWorkflow],
+  providers: [ChatChannel, BoardChannel, LeadChannel, DeskSelector],
+  budgets: TEST_BUDGETS,
+  storage: sqliteTestStorage({ keyed: false }),
+})
+export class DeskSqliteApplication {}

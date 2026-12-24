@@ -4,6 +4,7 @@ import { ChannelOutcome } from "../../../../src/channels/channel-outcome.js";
 import {
   assertTakesChannelAnswers,
   channelRefusalOf,
+  ChannelRefusalReason,
   findChannelPauses,
   type ChannelRefusal,
 } from "../../../../src/channel-transport.js";
@@ -64,6 +65,14 @@ export interface Flaws {
   readonly tellsNothing?: boolean;
   /** A refused person is told one text, whatever the reason. */
   readonly tellsOneText?: boolean;
+  /** One text for an answer that may still count and for one nobody could confirm. */
+  readonly tellsUnconfirmedAlike?: boolean;
+  /** A person told that the answer may still count hears nothing more, though it was let go. */
+  readonly tellsFirstTextOnly?: boolean;
+  /** An answer nobody could confirm is told as this person's refusal. */
+  readonly tellsUnconfirmedAsRefused?: boolean;
+  /** A failure that may pass is told at once as an answer nobody could confirm. */
+  readonly tellsPassingFailure?: boolean;
   /** A delivery whose answer could not be recorded is remembered as done: its redelivery is dropped. */
   readonly remembersFailedDelivery?: boolean;
   /** A pause no lookup finds is a 404 the vendor delivers again. */
@@ -105,9 +114,25 @@ const sign = (timestamp: string, body: string): string =>
 
 const actorOf = (user: TransportUser) => ({ id: `vendor:${user}` });
 
+/** The two texts of an answer nobody could confirm: it may be recorded, so neither says that it was not taken. */
+const MAY_STILL_COUNT =
+  "We could not check your answer yet. We keep trying for a few minutes and it may still count; you need not answer again.";
+const UNCONFIRMED = "We could not confirm your answer. Look at the card before you answer again.";
+
 /** A refusal in the vendor's words. */
-const textOf = ({ reason, expected }: ChannelRefusal): string =>
-  expected === undefined ? `Not taken: ${reason}.` : `Not taken: ${reason}. Write ${expected}`;
+function textOf({ reason, expected, mayPass, closedAs }: ChannelRefusal, flaws: Flaws): string {
+  if (flaws.tellsOneText) return "Not taken.";
+  if (reason === ChannelRefusalReason.NotPossibleNow) {
+    if (mayPass || flaws.tellsUnconfirmedAlike) return MAY_STILL_COUNT;
+    return flaws.tellsUnconfirmedAsRefused
+      ? `Not taken: ${ChannelRefusalReason.WrongPerson}.`
+      : UNCONFIRMED;
+  }
+  if (closedAs !== undefined) return `This question is closed: ${closedAs}.`;
+  return expected === undefined
+    ? `Not taken: ${reason}.`
+    : `Not taken: ${reason}. Write ${expected}`;
+}
 
 /** The decision a refund approval takes, in the vendor's words. */
 const decisionOf = (approve: boolean) => ({ approved: approve });
@@ -139,7 +164,7 @@ export function referenceHarness(
   const told: string[] = [];
   /** The answers the NAT-free round still has to record. */
   const unread: Delivered[] = [];
-  /** The answers whose person was told already. */
+  /** The answers whose person was told already, each with what they were told. */
   const toldOf = new Set<string>();
   let sequence = 0;
   /** One pod's channel: its own notice ledger and the cards it sent itself. */
@@ -176,9 +201,10 @@ export function referenceHarness(
   void channel.send({ pauseId: TRANSPORT_PAUSE, input: {}, trail: [] });
   /** The person is told; an answer another instance may take is delivered again. */
   const refused = (refusal: ChannelRefusal, answer: Delivered): number => {
-    const key = `${answer.pauseId}:${answer.user}:${String(answer.at)}`;
+    const state = flaws.tellsFirstTextOnly ? "" : `${refusal.reason}:${String(refusal.mayPass)}`;
+    const key = `${answer.pauseId}:${answer.user}:${String(answer.at)}:${state}`;
     if (!flaws.tellsNothing && (flaws.tellsEveryDelivery === true || !toldOf.has(key)))
-      told.push(flaws.tellsOneText ? "Not taken." : textOf(refusal));
+      told.push(textOf(refusal, flaws));
     toldOf.add(key);
     if (refusal.mayPass && !flaws.acknowledgesNotNow) return 503;
     return flaws.failsOnRefusal ? 500 : 200;
@@ -189,6 +215,7 @@ export function referenceHarness(
     const answeredAt = flaws.retriesForEver ? now : new Date(answer.at);
     const refusal = channelRefusalOf(error, { answeredAt, now });
     if (refusal !== undefined) return refused(refusal, answer);
+    if (flaws.tellsPassingFailure) told.push(UNCONFIRMED);
     if (flaws.acknowledgesTyped && error instanceof AGBossError) return 200;
     return flaws.swallowsFailure ? 200 : 503;
   };

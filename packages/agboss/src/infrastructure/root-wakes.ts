@@ -21,7 +21,8 @@ export interface AnsweredRoot {
 
 /**
  * How soon a tree that could not be continued is looked at once more: its holder was between its last look for answers and the
- * release of its lease, or no step slot was free. After that the sweep has it.
+ * release of its lease, or no step slot was free. After that the sweep
+ * has it, which starts one batch as large as the free slots at each look: of a burst, not every answer is reached at the next one.
  */
 export const WAKE_RECHECK = seconds(1);
 

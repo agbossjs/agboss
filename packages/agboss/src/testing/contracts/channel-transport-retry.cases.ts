@@ -39,7 +39,7 @@ export const otherBuilds = (): Error =>
     cause: new OtherBuildError("the channel is not in this build"),
   });
 
-/** Nobody could say whether the person may answer, or what they wrote: they are told to try again, and the answer may still be taken. */
+/** Nobody could say whether the person may answer, or what they wrote: they are told that the answer may still count. */
 export const NOT_NOW_FAILURES: readonly Failure[] = [
   ["its build has no such channel", otherBuilds],
   [
@@ -105,7 +105,7 @@ const readAgain = ([why, failure]: Failure): ChannelTransportCase => ({
 /** The person is told, and the answer is delivered again. */
 const notNow = ([why, failure]: Failure): readonly ChannelTransportCase[] => [
   {
-    name: `an answer this instance cannot take now (${why}) is a 5xx, the person is told to try again, and the redelivery is recorded once`,
+    name: `an answer this instance cannot take now (${why}) is a 5xx, the person is told that it may still count, and the redelivery is recorded once`,
     run: async ({ harness, app }: TransportCase): Promise<void> => {
       app.failWith(failure());
       const signed = await harness.webhookRequest(answerBy(TransportUser.Authorized));

@@ -61,7 +61,7 @@ class KeptLog extends Logger {
  * The application a `channelTransportContract` case gives its transport (#1520): one delegate pause of a tenanted
  * application, as `findChannelPauses` and `app.enqueueResume` answer for it. It records an answer as the core does — the first
  * one with the right tenant and an allowed actor, a second `PauseError.Closed`, another tenant's `PauseError.UnknownPause`,
- * the refused actor `PauseError.PermissionDenied`, and what `failWith` names — and remembers every call it saw. Its pause has the
+ * the refused actor `PauseError.PermissionDenied`, and what `failWith` and `recordThenFailWith` name — and remembers every call it saw. Its pause has the
  * `externalRef` the harness's channel sent it with (`recordExternalRef`), so a transport binds an
  * answer to that card, and it `resolve`s the runtime services a listener or a poller reads: the `Clock`, a `Logger` that keeps
  * its entries (`logged`) and an in-memory `RateLimitRepository`.
@@ -73,6 +73,7 @@ export class FakeTransportApp implements ChannelTransportApp {
   readonly #seen: SeenResume[] = [];
   readonly #lookups: SeenLookup[] = [];
   readonly #failures: Error[] = [];
+  readonly #lateFailures: Error[] = [];
   #isForgotten = false;
   #channel = TRANSPORT_CHANNEL;
   #isInBuild = true;
@@ -152,6 +153,11 @@ export class FakeTransportApp implements ChannelTransportApp {
     this.#failures.push(error);
   }
 
+  /** The next answer that is recorded fails its `enqueueResume` with `error` all the same: as when the store's reply was lost after its write. */
+  recordThenFailWith(error: Error): void {
+    this.#lateFailures.push(error);
+  }
+
   /** Records the ref the channel's `send` returned for the pause (what the core keeps as its `externalRef`). */
   recordExternalRef(externalRef: string): void {
     this.#externalRef = externalRef;
@@ -218,7 +224,8 @@ export class FakeTransportApp implements ChannelTransportApp {
   enqueueResume(request: ResumeRequest, options?: ResumeOptions): Promise<unknown> {
     const refusal = this.#failures.shift() ?? this.#refusalOf(request, options);
     this.#seen.push({ request, options, isRecorded: refusal === undefined });
-    return refusal === undefined ? Promise.resolve({}) : Promise.reject(refusal);
+    const failure = refusal ?? this.#lateFailures.shift();
+    return failure === undefined ? Promise.resolve({}) : Promise.reject(failure);
   }
 
   /** Why the core would refuse this answer; `undefined` when it records it. */

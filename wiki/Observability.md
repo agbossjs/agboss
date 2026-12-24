@@ -665,7 +665,7 @@ component and can be injected).
 **While it runs**, only problems of the system: `LogLevel.Warn` at risk (`execution.recovered`,
 `recovery.incompatible`, `observer.failed`, `pause.notice-failed`, `pause.notice-recipient-unknown`,
 `pause.expiry-handler-failed`, `pause.expiry-failed`, `pause.reminder-failed`, `pause.reassign-send-failed`,
-`pause.resend-failed`, `pause.channel-not-found`) and
+`pause.resend-failed`, `pause.channel-not-found`, `pause.answer-log-failed`) and
 `LogLevel.Error` broken (`recovery.failed`, `app.close-failed`, `pause.notice-dead`,
 `pause-timers.failed`), each with its `executionId` / `tenantId` for search. The pause notices
 (#940, [Pauses → Telling the channel and the listeners](Pauses#telling-the-channel-and-the-listeners-940))
@@ -680,7 +680,8 @@ expiry machinery itself failing for a pause (`pause.expiry-failed`) and a remind
 tenant and the root execution and never the new pause's id: the new send that failed right after the write
 (`pause.reassign-send-failed`) and the re-send look's failed attempt (`pause.resend-failed`); the look asks again. An
 act on a pause whose target or channel this build does not have, or an answer that a listener under a channel's new name got for
-a pause of the old one, is refused and told as `pause.channel-not-found` (#1520). One execution's details
+a pause of the old one, is refused and told as `pause.channel-not-found` (#1520). An answer that was recorded, but whose entry in the answer log
+could not be written, counts and is told as `pause.answer-log-failed` (#1614): the retention writes the entry before it removes the pause. One execution's details
 are its trace; a tenant's spend is the cost ledger; a rejected execution is `onExecutionRejected`.
 
 **Assembly warnings** (in `app.warnings` and the start log; errors under `language: { warnings: error }`;
