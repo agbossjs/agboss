@@ -2397,6 +2397,20 @@ export abstract class OutboundCallRepository {
 }
 
 // @public
+export interface OutboundCallSettling {
+    // (undocumented)
+    readonly ending: OutboundCallEnding;
+    readonly expected: OutboundCallState & {
+        readonly settledAs?: OutboundCallSettledAs;
+    };
+    readonly expiresAt: Date | null;
+    readonly idempotencyKey: string;
+    readonly settlement?: OutboundCallSettlement;
+    // (undocumented)
+    readonly tenantId: string;
+}
+
+// @public
 export interface OutboundCallState {
     // (undocumented)
     readonly attempt: number;
@@ -3552,6 +3566,13 @@ export interface SqliteTransactionStatement {
 }
 
 // @public
+export interface StalePendingCalls {
+    // (undocumented)
+    readonly count: number;
+    readonly oldest?: OutboundCallRecord;
+}
+
+// @public
 export const startedMillisecondsOf: (startedAt: string) => number;
 
 // @public
@@ -4448,6 +4469,9 @@ export interface WrittenTree {
 // src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "status".
 // src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "attempt".
 // src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "attemptOwner".
+// src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "ending".
+// src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "count".
 // src/infrastructure/pause-mailboxes.ts - (ae-undocumented) Missing documentation for "recipient".
 // src/infrastructure/pause-mailboxes.ts - (ae-undocumented) Missing documentation for "at".
 // src/infrastructure/pause-mailboxes.ts - (ae-undocumented) Missing documentation for "notice".

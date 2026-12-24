@@ -53,6 +53,7 @@ export { OutboundCallLeaseState } from "../infrastructure/execution-audit-log.re
 export type {
   OutboundCallClaim,
   OutboundCallIntent,
+  OutboundCallEnding,
   OutboundCallLease,
   OutboundCallState,
   OutboundCallSettling,
