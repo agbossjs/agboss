@@ -31,10 +31,10 @@ const isOpen = (pause: PausePlan | undefined): pause is PausePlan =>
 function hasUnfinishedMove(tree: TreePlan): boolean {
   // a live holder is finishing the move itself, or died holding it: counted either way, no sooner than its lease ends
   if (tree.record !== "paused" || tree.isErased || tree.lease === "retired") return false;
-  // the orphan look finds a cancelled resting tree through its open pauses, frozen or not
-  if (isOpen(tree.pause)) return tree.isCancelRequested;
-  // the parked look: only a tree the history says an operator parked, whose freeze is gone
-  return !isFrozen(tree) && tree.history !== "rest";
+  // the looks find a resting tree whose cancel or stop died, at a pause or not, frozen or not
+  if (isEnding(tree)) return true;
+  // the parked look: only a tree the history says an operator parked, whose freeze is gone and that waits at no pause
+  return !isOpen(tree.pause) && !isFrozen(tree) && tree.history !== "rest";
 }
 
 /** Whether a timer or a look of a live worker has something to do with the pending pause now. */
@@ -89,8 +89,10 @@ export function modelOf(tree: TreePlan, query: DemandQuery = {}): ModelDemand {
   // a claimer takes a row whatever workflow it names, and ends one it does not have: the queues are asked by build only
   const countRow = (is: boolean): number => oneIf(isOfBuild(tree, query) && is);
   const isRunning = tree.record === "running" && isMovable(tree);
+  // a root an operator paused at work: whoever takes its lease writes that it rests; the framework's hold is its policy's
+  const isParking = tree.record === "running" && !tree.isErased && !tree.isHeld;
   return {
-    unleasedRunningRoots: count(isRunning && isLeaseFree(tree)),
+    unleasedRunningRoots: count((isRunning || isParking) && isLeaseFree(tree)),
     unfinishedMoves: count(hasUnfinishedMove(tree)),
     queuedRoots: countRow(isRootWaiting(tree)),
     queuedChildren: countRow(tree.childRow === "queued" && isMovable(tree)),

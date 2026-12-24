@@ -8,12 +8,10 @@
  */
 import { beforeEach, describe, expect } from "vitest";
 import { ExecutionRole } from "../../src/app/execution-role.js";
+import { InterruptMode } from "../../src/app/interrupt-types.js";
 import { HoldReason } from "../../src/infrastructure/execution-hold.js";
 import { ExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
-import {
-  ExecutionRecordRepository,
-  ExecutionRecordStatus,
-} from "../../src/infrastructure/execution-record.repository.js";
+import { ExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
 import { PausedExecutionRepository } from "../../src/infrastructure/paused-execution.repository.js";
 import { RootExecutionQueueRepository } from "../../src/infrastructure/root-execution-queue.repository.js";
 import { callTool, replyWith, testWith } from "../../src/testing/index.js";
@@ -74,6 +72,8 @@ const OPERATIONS: Readonly<Record<string, Operation>> = {
   "cancel died after its mark": (cluster, tree) => leasesOf(cluster).requestCancel(keyOf(tree)),
   held: (cluster, tree) =>
     leasesOf(cluster).raiseFrameworkHold(keyOf(tree), { reason: HoldReason.ModelSnapshotMismatch }),
+  "stop died after its mark": (cluster, tree) =>
+    leasesOf(cluster).requestStop(keyOf(tree), InterruptMode.AfterStep),
   "holder died": (cluster, tree) =>
     leasesOf(cluster).acquire("default", tree.executionId, seconds(30)),
   "a lease passed": ({ clock }) => clock.advance(SWEEP),
@@ -141,16 +141,6 @@ async function walked(
   return story.join("; ");
 }
 
-/**
- * A worker that is awake writes `paused` on the record of a tree that was stopped while it was at work. That moves nothing: the tree
- * rests either way until somebody lets it go on, so no pool is woken for it.
- */
-const settled = (state: Awaited<ReturnType<typeof statesOf>>[number]) => ({
-  ...state,
-  record:
-    state.record === ExecutionRecordStatus.Running ? ExecutionRecordStatus.Paused : state.record,
-});
-
 /** The two properties: a demand of 0 leaves a real worker nothing to do, and its sweeps bring any demand to 0. */
 async function provenAtZero(
   { ingress, clock }: Cluster,
@@ -168,8 +158,7 @@ async function provenAtZero(
 
   const after = await statesOf(ingress, trees);
   const told = `${story} — ${JSON.stringify(demand)} ${JSON.stringify(before)} → ${JSON.stringify(after)}`;
-  if (demand.totalWakeDemand === 0)
-    expect(after.map(settled), `slept: ${told}`).toEqual(before.map(settled));
+  if (demand.totalWakeDemand === 0) expect(after, `slept: ${told}`).toEqual(before);
   const left = await ingress.readClusterDemand();
   expect(left.totalWakeDemand, `loops: ${told} left ${JSON.stringify(left)}`).toBe(0);
 }
@@ -197,13 +186,15 @@ describe("#786: a pool at zero, against a real worker", () => {
 
   // a tree at work that an operator or the framework stopped is rare in the random walks
   test.for([
-    { names: ["answered", "paused"], demand: 0 },
+    // the record says `running` until a worker writes that the tree rests
+    { names: ["answered", "paused"], demand: 1 },
     { names: ["answered", "held"], demand: 0 },
     { names: ["answered", "held", "holder died"], demand: 0 },
     // the caller's own process went on with it
     { names: ["answered", "paused", "unpaused"], demand: 0 },
     { names: ["answered", "paused", "unpause died after its mark"], demand: 1 },
     { names: ["answered", "paused", "cancel died after its mark"], demand: 1 },
+    { names: ["paused", "stop died after its mark"], demand: 1 },
   ])("$names: a demand of $demand", async ({ names, demand }, { apps, clock, mockModel }) => {
     const { api, ingress, worker } = await started(apps);
     mockModel(Searcher)

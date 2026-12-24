@@ -48,7 +48,12 @@ const ROOT_CASES: readonly WakeCase[] = [
     lease: "retired",
   }),
   rests("a held root", HELD_RUNNING),
-  rests("an externally paused root", PAUSED_RUNNING),
+  wakes("a root its operator paused at work: a worker writes that it rests", UNLEASED, PAUSED_RUNNING),
+  rests("a root its operator paused at work whose holder is alive", {
+    ...PAUSED_RUNNING,
+    lease: "held",
+  }),
+  rests("a held root its operator paused too", { ...HELD_RUNNING, isPaused: true }),
   rests("an erased root", { record: "running", lease: "released", isErased: true }),
   wakes("a held root whose cancel was requested", UNLEASED, {
     ...HELD_RUNNING,
@@ -68,6 +73,19 @@ const MOVE_CASES: readonly WakeCase[] = [
     MOVE,
     at({}, { isCancelRequested: true, isHeld: true }),
   ),
+  wakes("a resting root whose stop died", MOVE, at({}, { isStopRequested: true })),
+  wakes("a resting root with no open pause whose cancel died", MOVE, {
+    record: "paused",
+    lease: "released",
+    isCancelRequested: true,
+  }),
+  wakes("a root its operator paused, with no open pause, whose stop died", MOVE, {
+    record: "paused",
+    lease: "released",
+    history: "externally-paused",
+    isPaused: true,
+    isStopRequested: true,
+  }),
   wakes("a parked root an unpause died on", MOVE, {
     record: "paused",
     lease: "released",
