@@ -86,8 +86,8 @@ slots it holds, so only a calendar that closes many slots one by one comes near 
 on at the next evaluation: the bound never makes a schedule dormant.
 
 A closed slot alone does not make a schedule dormant: the search goes on to the next open one **within the window**. A cron
-with fewer dates than one a window (29 February with the default year) is dormant from a closed date until the window ends,
-and is looked for again from there, so no slot is lost; a longer `calendarSearchWindow` shows the next date at once.
+with fewer dates than one a window (29 February with the default year) is dormant once one of its dates is closed, and stays so
+until a change or a resume: give it a longer `calendarSearchWindow`, such as `days(366 * 5)`.
 
 ## Deployments and rollbacks
 
