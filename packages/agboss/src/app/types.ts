@@ -263,8 +263,11 @@ export interface App<TApp = unknown> extends AppCommands<TApp> {
    * Answers one pause (#267): found by `(options.tenantId, request.pauseId)` anywhere in its
    * execution tree (unknown, or another tenant's → `PauseError.UnknownPause`), checked against who may
    * answer it, its decision validated, then recorded (`Pending → Resolved`, atomic; a second
-   * answer → `NotPausedError`) and the tree moved under its lease. With other pauses left the
+   * answer → `PauseError.Closed`) and the tree moved under its lease. With other pauses left the
    * execution pauses again with the rest. The result carries `threadId` and `executionId`.
+   *
+   * A rejection with a store's error does not say that the answer was refused: once recorded it is
+   * durable, and the next take of the tree carries it out, on any instance. Do not act on it another way.
    */
   resume(
     request: ResumeRequest,
@@ -315,7 +318,7 @@ export interface App<TApp = unknown> extends AppCommands<TApp> {
    * Cancels the thread's run: a running one is aborted (`executionContext.signal`; its `execute`
    * resolves with `ExecutionStatus.Cancelled` once what it had undoable is undone — an undo that
    * failed rejects with `ExecutionError.CompensationFailed`), a paused one is dropped (its `resume`
-   * throws `NotPausedError`).
+   * throws `PauseError.Closed`).
    * A thread the tenant does not have → `ExecutionError.UnknownThread`.
    */
   cancel(threadId: string, ...options: TenantPointArgs<TApp, CancelOptions>): Promise<CancelOutput>;
