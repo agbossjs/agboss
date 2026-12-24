@@ -1,5 +1,5 @@
-import { camelOfVariable, secretsOf, type AuthModel } from "./openapi-auth.js";
-import { access, call, comment } from "./openapi-format.js";
+import { secretsOf, type AuthModel } from "./openapi-auth.js";
+import { call, comment } from "./openapi-format.js";
 import {
   PORT_OF,
   PORTS,
@@ -9,7 +9,8 @@ import {
 } from "./openapi-effect.js";
 import { render } from "./plan.js";
 import { constructorOf, decoratorOf, headerOf, importsOf } from "./openapi-class.js";
-import { AWS_REFUSAL, awsMember, awsSignLine } from "./openapi-aws.js";
+import { authLines, credentialParts, tokenMethod } from "./openapi-credentials.js";
+import { awsMember } from "./openapi-aws.js";
 
 const WIDTH = 100;
 
@@ -23,30 +24,6 @@ function portSource(api: ApiNames, port: PortSpec): string {
     "  abstract request(request: ApiRequest): Promise<unknown>;",
     "}",
   ].join("\n");
-}
-
-const tokenMethod = (auth: AuthModel): string =>
-  `${camelOfVariable(auth.scheme.replace(/\W+/gu, "_"))}Token`;
-
-/** The line of code that adds one scheme's secret to the request. */
-function authLine(auth: AuthModel): string {
-  const secret = `this.config.${auth.key}.reveal()`;
-  switch (auth.kind) {
-    case "oauth2":
-      return `    headers.authorization = \`Bearer \${await this.${tokenMethod(auth)}(signal)}\`;`;
-    case "oidc":
-      return "    headers.authorization = `Bearer ${await this.tokens.getBearerToken(signal)}`;";
-    case "sigv4":
-      return awsSignLine(auth.scheme);
-    case "bearer":
-      return `    headers.authorization = \`Bearer \${${secret}}\`;`;
-    case "basic":
-      return `    headers.authorization = \`Basic \${btoa(${secret})}\`;`;
-    case "header":
-      return `    ${access("headers", (auth.parameter ?? "").toLowerCase())} = ${secret};`;
-    case "query":
-      return `    url.searchParams.set(${JSON.stringify(auth.parameter)}, ${secret});`;
-  }
 }
 
 /** The port an OpenID Connect scheme's bearer token comes through: the project implements it. */
@@ -83,7 +60,9 @@ function oauthMember(auth: AuthModel): string {
     });
     const text = await response.text();
     if (!response.ok) {
-      throw new Error(\`token request answered \${String(response.status)}: \${text.slice(0, 200)}\`);
+      const secret = this.config.${auth.key}.reveal();
+      const said = withoutCredentials(text, [secret]);
+      throw new Error(\`token request answered \${String(response.status)}: \${said.slice(0, 200)}\`);
     }
     const token = JSON.parse(text) as { access_token: string; expires_in?: number };
     this.${method}Cache = {
@@ -123,12 +102,12 @@ export interface ApiSettings {
   readonly provenance: string;
 }
 
-/** One scheme's line, run only when the request's `auth` list (when it has one) names the scheme. */
+/** One scheme's lines, run only when the request's `auth` list (when it has one) names the scheme. */
 function guarded(auth: AuthModel, perOperation: boolean): string {
-  const line = authLine(auth);
+  const lines = authLines(auth);
   return perOperation
-    ? `    if (schemes === undefined || schemes.includes(${JSON.stringify(auth.scheme)})) {\n  ${line}\n    }\n`
-    : `${line}\n`;
+    ? `    if (schemes === undefined || schemes.includes(${JSON.stringify(auth.scheme)})) {\n${lines.map((line) => `  ${line}\n`).join("")}    }\n`
+    : lines.map((line) => `${line}\n`).join("");
 }
 
 /** One constructor parameter of the client: its name, its type and the token of `deps`. */
@@ -204,8 +183,7 @@ export function serviceSource(
     schemes: settings.perOperation ? "    auth: schemes,\n" : "",
     // a signature is of one host and path: sent on to another, it would only give the session token away
     redirect: has("clock") ? '      redirect: "error",\n' : "",
-    refusal: has("clock") ? AWS_REFUSAL : "",
-    said: has("clock") ? "said" : "text",
+    ...credentialParts(auth.length > 0),
     timeout: String(settings.timeoutMs),
     // the signature covers the request as it goes out: it is added after every other credential
     authorize: [...auth]

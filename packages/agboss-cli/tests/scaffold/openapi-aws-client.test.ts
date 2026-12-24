@@ -173,7 +173,7 @@ describe("AC4: what the generated SigV4 client signs with", () => {
 
     expect(refused).toBeInstanceOf(Error);
     expect((refused as Error).message).toBe(
-      "GET /items answered 403: The Canonical String should have been 'x-amz-security-token:[session token]'",
+      "GET /items answered 403: The Canonical String should have been 'x-amz-security-token:[credential]'",
     );
   });
 
