@@ -21,6 +21,22 @@ export interface SlotTaken {
   readonly executionId: string | undefined;
 }
 
+/** A root whose row outlives the retention: a schedule still has to learn that it was queued (#1615). */
+export interface KeptRoot {
+  readonly tenantId: string;
+  readonly executionId: string;
+}
+
+/**
+ * Whether the row of a root that is withdrawn stays, `Cancelled` and with no payload: a business key replays it, and a schedule's
+ * slot stays taken (#1615) — the root was started for it, and was cancelled.
+ */
+export const isKeptWithdrawn = ({
+  idempotencyKeyDigest,
+  scheduleSlotKey,
+}: QueuedRootExecution): boolean =>
+  idempotencyKeyDigest !== undefined || scheduleSlotKey !== undefined;
+
 /** What the holder of a schedule slot's key makes of `root`: refused when it is an erased root of the same tenant, else the slot is taken. */
 export const slotTakenBy = (
   holder: QueuedRootExecution,

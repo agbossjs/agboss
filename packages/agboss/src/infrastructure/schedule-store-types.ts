@@ -56,6 +56,12 @@ export interface ReservedFire {
   readonly executionId: string;
 }
 
+/** The execution a reserved fire names. */
+export interface ReservedRoot {
+  readonly tenantId: string;
+  readonly executionId: string;
+}
+
 /** A reserved fire as the row keeps it. */
 export interface OpenReservation extends ReservedFire {
   /** Whose execution it is: a schedule that moved to another tenant still settles what it reserved for the first. */

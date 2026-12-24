@@ -1,49 +1,45 @@
-/** #1615: this version has no scheduler, so an application that counts on a schedule does not start; one that switched it off does. */
+/** #1615: every listed schedule is created at the start, and one whose `buildInput` no rule could see is refused by its name. */
 import { describe, expect, it } from "vitest";
-import { Application } from "../../src/application/application.js";
 import type { Class } from "../../src/components/injection.js";
 import { ConfigError } from "../../src/core/error-families/config-errors.js";
-import { Schedule } from "../../src/index.js";
+import { Schedule, type ScheduleTickDto } from "../../src/index.js";
 import { createTestAppWith } from "../../src/testing/create-app-with.js";
-import { TestModelProvider } from "../../src/testing/test-model-provider.js";
-import { minutes } from "../../src/units/index.js";
-import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
-import { DigestWorkflow, TickStart } from "./fixtures/digest.js";
+import { EVERY_FIVE, scheduledApplication, scheduleWith } from "./fixtures/firing.application.js";
 
-@Schedule({ name: "poll-schedule", every: minutes(5), start: TickStart })
-class PollSchedule {}
-
-@Schedule({ name: "off-schedule", every: minutes(5), start: TickStart, enabled: false })
-class OffSchedule {}
-
-function applicationWith(schedules: readonly Class[]): Class {
-  @Application({
-    name: "scheduled-application",
-    version: "1.0.0",
-    modelProvider: TestModelProvider,
-    workflows: [DigestWorkflow],
-    budgets: TEST_BUDGETS,
-    schedules,
-  })
-  class ScheduledApplication {}
-  return ScheduledApplication;
+@Schedule({ ...EVERY_FIVE, name: "property-schedule" })
+class PropertySchedule {
+  readonly buildInput = (tick: ScheduleTickDto): ScheduleTickDto => tick;
 }
 
-describe("#1615: an application with a schedule nothing fires", () => {
-  it("does not start, and names the schedule that is enabled", async () => {
-    const refused = await createTestAppWith(applicationWith([PollSchedule, OffSchedule])).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
+@Schedule({ ...EVERY_FIVE, name: "method-schedule" })
+class MethodSchedule {
+  buildInput(tick: ScheduleTickDto): ScheduleTickDto {
+    return tick;
+  }
+}
 
-    expect(refused).toBeInstanceOf(ConfigError.Option);
-    expect(String(refused)).toContain("poll-schedule would never fire");
-    expect(String(refused)).not.toContain("off-schedule");
+const started = (schedules: readonly Class[]) =>
+  createTestAppWith(scheduledApplication("memory", schedules)).then(
+    async (app) => {
+      await app.close();
+      return undefined;
+    },
+    (error: unknown) => error,
+  );
+
+describe("#1615: the start of an application with schedules", () => {
+  it("starts with an enabled schedule, a disabled one and one with a buildInput method", async () => {
+    const off = scheduleWith({ name: "off-schedule", enabled: false });
+
+    expect(await started([scheduleWith(), off, MethodSchedule])).toBeUndefined();
   });
 
-  it("starts when every schedule is disabled", async () => {
-    const app = await createTestAppWith(applicationWith([OffSchedule]));
+  it("refuses a buildInput that is a property, and says how to write it", async () => {
+    const refused = await started([scheduleWith(), PropertySchedule]);
 
-    await expect(app.close()).resolves.toBeUndefined();
+    expect(refused).toBeInstanceOf(ConfigError.Option);
+    expect(String(refused)).toContain(
+      "@Schedule PropertySchedule: buildInput is a property — write it as a method",
+    );
   });
 });

@@ -23,6 +23,7 @@ import {
   rootClaimOrder,
   rootCountsOf,
   type EnqueueRootOutcome,
+  type KeptRoot,
   type RootExecutionQueueCounts,
   type RunningRootPage,
 } from "./root-queue-results.js";
@@ -196,13 +197,14 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
     });
   }
 
-  deleteExpiredBefore(cutoff: Date): Promise<number> {
+  deleteExpiredBefore(cutoff: Date, kept: readonly KeptRoot[] = []): Promise<number> {
+    const named = new Set(kept.map((root) => treeKeyOf(root.tenantId, root.executionId)));
     return stepOf(() => {
       let count = 0;
       for (const [key, root] of [...this.database.rootQueue]) {
         const isEnded = root.endedAt !== undefined && root.endedAt.getTime() < cutoff.getTime();
         const isKept = root.idempotencyKeyDigest !== undefined && !isKeyExpired(root, cutoff);
-        if (!isEnded || isKept) continue;
+        if (!isEnded || isKept || named.has(key)) continue;
         this.database.rootQueue.delete(key);
         count += 1;
       }

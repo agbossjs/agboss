@@ -1,0 +1,281 @@
+import { ErasureKind } from "../../../src/infrastructure/execution-erasure.js";
+import {
+  ScheduleMisfirePolicy,
+  ScheduleOverlapPolicy,
+} from "../../../src/schedules/schedule-policies.js";
+import type { ScheduleMeta } from "../../../src/schedules/schedule.decorator.js";
+import { hours, minutes, ms, seconds } from "../../../src/units/index.js";
+import type { Draws } from "../../app/support/root-queue-search-stores.js";
+import {
+  KEY,
+  settled,
+  type HeldCall,
+  type Moment,
+  type WorldInstance,
+} from "./firing-world-instance.js";
+import type { StoreKind } from "./firing-world-stores.js";
+import { FiringWorld, type StartedRun } from "./firing-world.js";
+
+/**
+ * One seeded trial over the firing world (#1615): instances of several builds that die or stall at any call of a fire, deployments, moves,
+ * rollbacks, pauses, cancels, retention, erasures and a clock set back, in any order. The model beside it knows only what was started,
+ * what was told and what an operator did; at rest it is the judge.
+ */
+
+const EVERY = minutes(5);
+const TENANTS = ["default", "latter"] as const;
+
+const CALLS: readonly HeldCall[] = [
+  "reserveFire",
+  "commitEvaluation",
+  "holdReservation",
+  "enqueue",
+  "mark",
+  "withdraw",
+];
+
+/** What a trial may do beside crashes and time; a steady one keeps its one definition, so that every slot can be counted. */
+export type TrialKind = "steady" | "changing";
+
+export class WorldTrial {
+  readonly world: FiringWorld;
+  readonly story: string[] = [];
+  readonly problems: string[] = [];
+  readonly #held: (() => void)[] = [];
+  readonly #running: StartedRun[] = [];
+  #instances: WorldInstance[] = [];
+  #meta: Partial<ScheduleMeta>;
+  #build = 1;
+  #isPaused = false;
+  #hasMoved = false;
+  #erased: string | undefined;
+
+  constructor(
+    private readonly draws: Draws,
+    private readonly kind: TrialKind,
+    store: StoreKind,
+  ) {
+    this.world = new FiringWorld(store);
+    this.#meta = {
+      every: EVERY,
+      overlapPolicy: this.#one(Object.values(ScheduleOverlapPolicy)),
+      misfirePolicy: this.#one(Object.values(ScheduleMisfirePolicy)),
+      misfireGrace: this.#one([minutes(1), minutes(15)]),
+    };
+  }
+
+  #one<T>(of: readonly T[]): T {
+    const one = of[this.draws.pick(of.length)];
+    if (one === undefined) throw new Error("a draw is from something");
+    return one;
+  }
+
+  #tell(what: string): void {
+    const at = this.world.clock.now().toISOString().slice(0, 19);
+    this.story.push(`${at} ${what}`);
+  }
+
+  async runs(): Promise<void> {
+    await this.#deploys({});
+    const steps = 30 + this.draws.pick(40);
+    for (let step = 0; step < steps; step += 1) await this.#steps();
+    await this.#rests();
+    await this.#judged();
+  }
+
+  async #steps(): Promise<void> {
+    const drawn = this.draws.pick(100);
+    if (drawn < 30) await this.#timePasses();
+    else if (drawn < 62) await this.#looks();
+    else if (drawn < 74) await this.#works();
+    else if (drawn < 82) await this.#runEnds();
+    else if (drawn < 88) await this.#letsGo();
+    else if (drawn < 92) await this.#pausesOrResumes();
+    else if (drawn < 95) await this.#sweeps();
+    else if (this.kind === "changing") await this.#changes();
+  }
+
+  async #timePasses(): Promise<void> {
+    const by = this.draws.chance(0.1)
+      ? hours(1 + this.draws.pick(30))
+      : seconds(5 + this.draws.pick(240));
+    await this.world.clock.advance(by);
+  }
+
+  /** An instance looks; it may stop at a call of the fire, and a new one of its build takes its place. */
+  async #looks(): Promise<void> {
+    const index = this.draws.pick(this.#instances.length);
+    const one = this.#instances[index];
+    if (one === undefined) return;
+    if (this.draws.chance(0.35)) {
+      // a report that is lost with its instance leaves the count of a steady trial short
+      const sides = ["before", "after"] as const;
+      const drawn: Moment = `${this.#one(sides)} ${this.#one(CALLS)}`;
+      const moment = drawn === "after commitEvaluation" ? "before commitEvaluation" : drawn;
+      this.#held.push(one.holds(moment));
+      this.#tell(`instance ${String(index)} stops ${moment}`);
+      this.#instances[index] = this.#instance(index);
+    }
+    if (await one.looks()) this.#tell(`instance ${String(index)} looked`);
+  }
+
+  async #letsGo(): Promise<void> {
+    const [release] = this.#held.splice(this.draws.pick(this.#held.length), 1);
+    if (release === undefined) return;
+    this.#tell("a stalled instance goes on");
+    release();
+    await settled();
+  }
+
+  async #works(): Promise<void> {
+    const run = await this.world.works();
+    if (run === undefined) return;
+    this.#tell(`${run.executionId} starts for ${new Date(run.slotAt).toISOString().slice(11, 16)}`);
+    const beside = this.#running.find(({ tenantId }) => tenantId === run.tenantId);
+    if (beside !== undefined && !this.#hasMoved && !this.#mayOverlap())
+      this.problems.push(`${run.executionId} runs beside ${beside.executionId}`);
+    if (run.tenantId === this.#erased) this.problems.push(`${run.executionId} runs after erasure`);
+    this.#running.push(run);
+  }
+
+  #mayOverlap(): boolean {
+    return this.#meta.overlapPolicy === ScheduleOverlapPolicy.AllowParallel;
+  }
+
+  async #runEnds(): Promise<void> {
+    const [run] = this.#running.splice(this.draws.pick(this.#running.length), 1);
+    if (run === undefined) return;
+    this.#tell(`${run.executionId} ends`);
+    await this.world.ends(run);
+  }
+
+  async #pausesOrResumes(): Promise<void> {
+    const { schedules } = this.world.stores;
+    if (this.#isPaused) await schedules.resume(KEY, { catchesUp: this.draws.chance(0.5) });
+    else await schedules.pause(KEY);
+    this.#isPaused = !this.#isPaused;
+    this.#tell(this.#isPaused ? "paused" : "resumed");
+  }
+
+  async #sweeps(): Promise<void> {
+    this.#tell("the retention sweeps");
+    const { clock } = this.world;
+    await this.world.sweeps(new Date(clock.now().getTime() - this.#one([0, minutes(10)])));
+  }
+
+  async #changes(): Promise<void> {
+    const drawn = this.draws.pick(12);
+    if (drawn < 2) return this.#deploys({ every: this.#one([EVERY, minutes(1), minutes(10)]) });
+    if (drawn < 4) return this.#deploys({ enabled: this.draws.chance(0.5) });
+    if (drawn < 6) return this.#moves();
+    if (drawn < 7) return this.#deploys("none");
+    if (drawn < 9) return this.#clockGoesBack();
+    if (drawn < 11) return this.#threadErased();
+    return this.#tenantErased();
+  }
+
+  async #moves(): Promise<void> {
+    this.#hasMoved = true;
+    await this.#deploys({ tenant: { tenantId: this.#one(TENANTS) } });
+  }
+
+  #clockGoesBack(): void {
+    const by = ms(seconds(10 + this.draws.pick(600)));
+    this.world.clock.setBack(by);
+    this.#tell(`the clock goes back ${String(by / 1000)} s`);
+  }
+
+  async #threadErased(): Promise<void> {
+    const over = this.world.started.filter((run) => !this.#running.includes(run));
+    const run = over[this.draws.pick(over.length)];
+    if (run === undefined) return;
+    this.#tell(`the thread of ${run.executionId} is erased`);
+    const threadId = `th-${run.executionId}`;
+    await this.world.erases({ kind: ErasureKind.Thread, tenantId: run.tenantId, threadId });
+  }
+
+  async #tenantErased(): Promise<void> {
+    if (this.#erased !== undefined) return;
+    const tenantId = this.#one(TENANTS);
+    this.#tell(`tenant ${tenantId} is erased`);
+    await this.world.erases({ kind: ErasureKind.Tenant, tenantId });
+    this.#erased = tenantId;
+    for (const run of this.#running.filter((one) => one.tenantId === tenantId))
+      this.#running.splice(this.#running.indexOf(run), 1);
+  }
+
+  #instance(index: number): WorldInstance {
+    const buildSequence = this.#build;
+    const build = { buildId: `build-${String(buildSequence)}`, buildSequence };
+    const meta = this.#isDropped ? undefined : this.#meta;
+    return this.world.instance({ build, meta }, `i-${String(buildSequence)}-${String(index)}`);
+  }
+
+  #isDropped = false;
+
+  /** A build takes over; one instance of the old may live on beside it. */
+  async #deploys(change: Partial<ScheduleMeta> | "none"): Promise<void> {
+    this.#isDropped = change === "none";
+    if (change !== "none") this.#meta = { ...this.#meta, ...change };
+    this.#build += 1;
+    this.#tell(`build ${String(this.#build)}: ${JSON.stringify(change)}`);
+    const old = this.draws.chance(0.5) ? this.#instances.slice(0, 1) : [];
+    const next = [this.#instance(0), this.#instance(1)];
+    await next[0]?.declares();
+    this.#instances = [...next, ...old];
+  }
+
+  /** The faults end, every run too, and two quiet slots pass. */
+  async #rests(): Promise<void> {
+    this.#tell("calm");
+    for (const release of this.#held.splice(0)) {
+      if (this.draws.chance(0.5)) release();
+      await settled();
+    }
+    if (this.#isPaused) await this.#pausesOrResumes();
+    if (this.#isDropped) await this.#deploys({});
+    this.#instances = [this.#instance(0)];
+    for (let turn = 0; turn < 40; turn += 1) await this.#quietMinute();
+  }
+
+  async #quietMinute(): Promise<void> {
+    while (this.#running.length > 0) await this.#runEnds();
+    await this.#instances[0]?.looks();
+    while ((await this.world.stores.queue.countByStatus()).queued > 0) await this.#works();
+    await this.world.clock.advance(minutes(1));
+  }
+
+  async #judged(): Promise<void> {
+    const row = await this.world.row();
+    const slots = this.world.started.map(({ slotAt }) => slotAt);
+    for (const slot of new Set(slots.filter((one, index) => slots.indexOf(one) !== index)))
+      this.problems.push(`the slot ${new Date(slot).toISOString()} was started twice`);
+    if (row.reserved !== undefined) this.problems.push("a reservation is still open");
+    if (row.bufferedSlotAt !== undefined) this.problems.push("a slot is still buffered");
+    if (this.kind === "steady") this.#counted(slots.length, row.lastSlotAt);
+    const tenantId = (this.#meta.tenant as { tenantId?: string } | undefined)?.tenantId;
+    const isAlive = this.#meta.enabled !== false && (tenantId ?? "default") !== this.#erased;
+    if (isAlive) this.#isAlive(slots);
+  }
+
+  /** Every slot up to the last looked at started an execution or was told, once. */
+  #counted(started: number, lastSlotAt: Date | undefined): void {
+    const first = Date.parse("2026-01-05T09:05:00.000Z");
+    const due = lastSlotAt === undefined ? 0 : (lastSlotAt.getTime() - first) / EVERY + 1;
+    const skipped = Object.values(this.world.skipped()).reduce((sum, count) => sum + count, 0);
+    if (started + skipped !== due)
+      this.problems.push(
+        `${String(due)} slots, ${String(started)} started, ${JSON.stringify(this.world.skipped())} told`,
+      );
+  }
+
+  /** The two last whole slots of the calm were started. */
+  #isAlive(slots: readonly number[]): void {
+    const every = this.#meta.every ?? EVERY;
+    const now = this.world.clock.now().getTime() - minutes(1);
+    const last = Math.floor(now / every) * every;
+    for (const slot of [last, last - every])
+      if (!slots.includes(slot))
+        this.problems.push(`${new Date(slot).toISOString()} of the calm did not start`);
+  }
+}

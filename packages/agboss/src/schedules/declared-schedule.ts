@@ -1,10 +1,12 @@
 import { walkerOf, type PauseCalendar } from "../calendar/calendar-call.js";
 import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
+import { calendarNameOf } from "../calendar/calendar-source.js";
 import type { ScheduleDefinition, ScheduleRecord } from "../infrastructure/schedule.repository.js";
 import type { RawSlots } from "./raw-slots.js";
 import { cadenceSpecOf, slotsOf, zoneOf } from "./schedule-cadence.js";
-import { calendarProbeOf, nextDueSlot, type CalendarProbe } from "./schedule-calendar.js";
-import { nextFireAtOf } from "./due-slots.js";
+import { calendarProbeOf, CalendarProbes, type CalendarProbe } from "./calendar-probes.js";
+import { nextDueSlot, type NextDueOptions, type NoDueSlot } from "./schedule-calendar.js";
+import { plannedNextOf, storedNext } from "./schedule-next.js";
 import { ScheduleTickDto } from "./schedule-tick.dto.js";
 import type { EvaluationTime } from "./schedule-timeout.js";
 import type { ScheduleMeta, ScheduleTick } from "./schedule.decorator.js";
@@ -14,16 +16,21 @@ export interface DeclaredSchedule {
   readonly meta: ScheduleMeta;
   readonly workflow: string;
   readonly slots: RawSlots;
-  /** The calendar, each question of it inside the evaluation's time; none without one. */
-  calendarIn(time: Pick<EvaluationTime, "run">): CalendarProbe | undefined;
+  /** What a search of its slots is made of, for one evaluation: each question to the calendar inside its time, and counted. */
+  searchIn(time: Pick<EvaluationTime, "run">): NextDueOptions;
   /** What the run of a slot starts with. */
   inputOf(tick: ScheduleTick): Promise<unknown>;
-  /** What it says to the store, its next slot counted from `now`. */
-  definitionAt(now: Date, time: Pick<EvaluationTime, "run">): Promise<ScheduleDefinition>;
+  /** What it says to the store, its next slot counted from `now`; `dormant`: why it has none. */
+  definitionAt(now: Date, time: Pick<EvaluationTime, "run">): Promise<DeclaredDefinition>;
   /** The same with the next slot of the cadence alone, for when the calendar cannot be asked. */
   definitionBeforeCalendar(now: Date): ScheduleDefinition;
   /** Whether a row says what this build declares. */
   isAsStored(record: ScheduleRecord): boolean;
+}
+
+export interface DeclaredDefinition {
+  readonly definition: ScheduleDefinition;
+  readonly dormant?: NoDueSlot | undefined;
 }
 
 /** What the assembly and the container give of a schedule. */
@@ -71,37 +78,47 @@ const probeIn = (
     tenantId,
   );
 
+/** What the calendar lets through, as one text: a change of it takes the next slot anew. */
+const calendarSpecOf = ({
+  calendar,
+  whenNonWorking,
+  calendarSearchWindow,
+}: ScheduleMeta): string =>
+  calendar === undefined
+    ? "none"
+    : `${calendarNameOf(calendar)}, ${whenNonWorking}, within ${String(calendarSearchWindow)} ms`;
+
 export function declaredScheduleOf(source: DeclaredScheduleSource): DeclaredSchedule {
   const { meta, workflow, start, calendar } = source;
   const slots = slotsOf(meta);
   const tenantId = tenantIdOfSchedule(meta);
-  const calendarIn = (time: Pick<EvaluationTime, "run">): CalendarProbe | undefined =>
-    calendar === undefined ? undefined : probeIn(calendar, tenantId, time);
+  const searchIn = (time: Pick<EvaluationTime, "run">): NextDueOptions => ({
+    ...{ slots, policy: meta.whenNonWorking, calendarSearchWindow: meta.calendarSearchWindow },
+    ...(calendar === undefined
+      ? {}
+      : {
+          calendar: new CalendarProbes(probeIn(calendar, tenantId, time), meta.maxCalendarProbes),
+        }),
+  });
   const row = {
     ...{ schedule: meta.name, tenantId, workflow, start },
-    ...{ cadence: cadenceSpecOf(meta), timeZone: zoneOf(meta) },
+    ...{ cadence: cadenceSpecOf(meta), timeZone: zoneOf(meta), calendar: calendarSpecOf(meta) },
     ...{ overlapPolicy: meta.overlapPolicy, isEnabled: meta.enabled },
   };
   return {
-    ...{ meta, workflow, slots, calendarIn },
+    ...{ meta, workflow, slots, searchIn },
     inputOf: (tick) => inputOf(source, tick),
     async definitionAt(now, time) {
-      const probe = calendarIn(time);
-      const next = await nextDueSlot(
-        {
-          slots,
-          policy: meta.whenNonWorking,
-          calendarSearchWindow: meta.calendarSearchWindow,
-          ...(probe === undefined ? {} : { calendar: probe }),
-        },
-        now.getTime(),
-      );
-      const at = nextFireAtOf(next);
-      return { ...row, nextFireAt: at === undefined ? undefined : new Date(at) };
+      const at = now.getTime();
+      const next = await nextDueSlot(searchIn(time), at);
+      return {
+        definition: { ...row, ...storedNext(plannedNextOf(next, at)) },
+        ...("none" in next ? { dormant: next } : {}),
+      };
     },
     definitionBeforeCalendar(now) {
       const at = slots.next(now.getTime());
-      return { ...row, nextFireAt: at === undefined ? undefined : new Date(at) };
+      return { ...row, ...storedNext({ nextFireAt: at, nextSlotAt: at }) };
     },
     isAsStored: (record) =>
       Object.entries(row).every(([key, value]) => Reflect.get(record, key) === value),

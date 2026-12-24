@@ -1,11 +1,6 @@
+import type { CalendarProbes } from "./calendar-probes.js";
 import type { RawSlots } from "./raw-slots.js";
-import {
-  isDueSlot,
-  nextDueSlot,
-  type DueSlot,
-  type NextDueOptions,
-  type NoDueSlot,
-} from "./schedule-calendar.js";
+import { nextDueSlot, type NextDueOptions, type NextSlot } from "./schedule-calendar.js";
 import { ScheduleCalendarPolicy } from "./schedule-policies.js";
 
 /**
@@ -27,10 +22,8 @@ export interface DueLook {
   readonly closed: number;
   /** The last raw slot it is done with; none when the only ones due are deferred past the instant. */
   readonly lastSlotAt?: number | undefined;
-  readonly next: DueSlot | NoDueSlot;
+  readonly next: NextSlot;
 }
-
-type Probe = NonNullable<NextDueOptions["calendar"]>;
 
 /** The raw slots in `[from, upTo]`, `from` being one. */
 const countOf = (slots: RawSlots, from: number, upTo: number): number =>
@@ -42,7 +35,7 @@ const countOf = (slots: RawSlots, from: number, upTo: number): number =>
  */
 async function firstOfClosure(
   slots: RawSlots,
-  calendar: Probe,
+  calendar: CalendarProbes,
   from: number,
   closed: number,
   opensAt: number,
@@ -59,37 +52,47 @@ async function firstOfClosure(
   }
 }
 
-/** The latest open slot in `[from, upTo]`, how many closed ones lie past it, and the first that is deferred past `now`. */
+/** What the search for the latest open slot found on its way back. */
+interface Behind extends Pick<DueLook, "latest" | "closed"> {
+  /** The first of the slots that are deferred past the instant. */
+  readonly pendingFrom?: number | undefined;
+  /** The slot a broken calendar answered an earlier instant for: nothing it says is built on. */
+  readonly goesBackAt?: number | undefined;
+}
+
+/**
+ * The latest open slot in `[from, upTo]`, how many closed ones lie past it, and the first that is deferred past `now`. With
+ * its probes spent, or behind the last closure it looks at, there is none: the slots left are too late.
+ */
 async function latestOpen(
   { slots, policy }: NextDueOptions,
-  calendar: Probe,
+  calendar: CalendarProbes,
   from: number,
   upTo: number,
   now: number,
-): Promise<Pick<DueLook, "latest" | "closed"> & { readonly pendingFrom?: number }> {
+): Promise<Behind> {
   const defers = policy === ScheduleCalendarPolicy.NextWorkingInstant;
   let slot = upTo;
   let closed = 0;
   let pendingFrom: number | undefined;
-  for (let looks = 0; looks < CLOSURES_LOOKED_BEHIND; looks += 1) {
+  // the latest slot is asked about whatever the search before it has spent: open, it fires
+  for (
+    let looks = 0;
+    looks === 0 || (looks < CLOSURES_LOOKED_BEHIND && !calendar.isSpent);
+    looks += 1
+  ) {
     const opensAt = await calendar.nextWorkingAt(slot);
+    if (opensAt < slot) return { latest: undefined, closed, goesBackAt: slot };
     if (opensAt === slot || (defers && opensAt <= now))
-      return { latest: { slotAt: slot, dueAt: opensAt }, closed, ...pending(pendingFrom) };
+      return { latest: { slotAt: slot, dueAt: opensAt }, closed, pendingFrom };
     const first = await firstOfClosure(slots, calendar, from, slot, opensAt);
     if (defers) pendingFrom = first;
     else closed += countOf(slots, first, slot);
     if (first === from) break;
     slot = slots.within(from, first - 1).latest ?? from;
   }
-  return { closed, ...pending(pendingFrom) };
+  return { latest: undefined, closed, pendingFrom };
 }
-
-const pending = (pendingFrom: number | undefined): { readonly pendingFrom?: number } =>
-  pendingFrom === undefined ? {} : { pendingFrom };
-
-/** The raw slot a schedule due at `dueAt` stands at: the latest one by then, for a deferred slot runs after its own instant. */
-export const rawSlotOf = (slots: RawSlots, dueAt: number, window: number): number | undefined =>
-  slots.within(dueAt - 1, dueAt).latest ?? slots.within(dueAt - window - 1, dueAt).latest;
 
 /** The look at the raw slots from `from` (one of them) up to `now`. */
 export async function dueSlotsOf(
@@ -107,7 +110,8 @@ export async function dueSlotsOf(
       lastSlotAt: upTo,
       next: await nextDueSlot(options, upTo),
     };
-  const { latest, closed, pendingFrom } = await latestOpen(options, calendar, from, upTo, now);
+  const behind = await latestOpen(options, calendar, from, upTo, now);
+  const { latest, closed, pendingFrom, goesBackAt } = behind;
   // slots deferred past `now` are not due yet: the schedule goes on with them
   const last = pendingFrom === undefined ? upTo : slots.within(from - 1, pendingFrom - 1).latest;
   return {
@@ -115,10 +119,9 @@ export async function dueSlotsOf(
     passed: last === undefined ? 0 : countOf(slots, from, last),
     closed,
     lastSlotAt: last,
-    next: await nextDueSlot(options, last ?? from - 1),
+    next:
+      goesBackAt === undefined
+        ? await nextDueSlot(options, last ?? from - 1)
+        : { none: "calendar-goes-back", checkedUntil: goesBackAt },
   };
 }
-
-/** When a schedule is looked at next: its next slot's time, or the end of the window its calendar closed. */
-export const nextFireAtOf = (next: DueSlot | NoDueSlot): number | undefined =>
-  isDueSlot(next) ? next.dueAt : next.checkedUntil;

@@ -51,11 +51,14 @@ export function schedulesOf(
   };
 }
 
-/** Two workers as one: stopped together, and the first start that failed is told. */
-export const bothOf = (
-  one: ScheduleWorkerHandle,
-  other: ScheduleWorkerHandle,
+/** Workers as one: stopped together, and the first start that failed is told. */
+export const allOf = (
+  ...workers: readonly {
+    readonly stop: () => Promise<void>;
+    readonly startFailure?: () => string | undefined;
+  }[]
 ): ScheduleWorkerHandle => ({
-  stop: () => Promise.all([one.stop(), other.stop()]).then(() => undefined),
-  startFailure: () => one.startFailure() ?? other.startFailure(),
+  stop: () => Promise.all(workers.map((one) => one.stop())).then(() => undefined),
+  startFailure: () =>
+    workers.reduce<string | undefined>((found, one) => found ?? one.startFailure?.(), undefined),
 });

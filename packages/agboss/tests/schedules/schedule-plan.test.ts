@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { ScheduleRecord } from "../../src/infrastructure/schedule.repository.js";
 import { everySlots } from "../../src/schedules/interval-slots.js";
 import type { RawSlots } from "../../src/schedules/raw-slots.js";
-import type { CalendarProbe } from "../../src/schedules/schedule-calendar.js";
+import { CalendarProbes } from "../../src/schedules/calendar-probes.js";
 import {
   planPastReserved,
   schedulePlanOf,
@@ -18,7 +18,7 @@ import {
   ScheduleOverlapPolicy,
 } from "../../src/schedules/schedule-policies.js";
 import { minutes } from "../../src/units/index.js";
-import { at, EVERY_MINUTE, MINUTE, PLAN_META, recordOf } from "./support/plan-data.js";
+import { at, dueAt, EVERY_MINUTE, MINUTE, PLAN_META, recordOf } from "./support/plan-data.js";
 
 /** A look at a schedule of one slot a minute, due since minute 10; `now` in minutes. */
 const planned = (
@@ -33,7 +33,7 @@ const planned = (
   } = {},
 ): Promise<SchedulePlan> =>
   schedulePlanOf({
-    record: recordOf({ nextFireAt: at(10), lastSlotAt: at(9), ...record }),
+    record: recordOf({ ...dueAt(10), lastSlotAt: at(9), ...record }),
     meta: { ...PLAN_META, ...meta },
     options: EVERY_MINUTE,
     now: Math.round(now * MINUTE),
@@ -48,6 +48,7 @@ describe("#1615: the plan of one look", () => {
     expect(await planned(9.5)).toEqual({
       skipped: {},
       nextFireAt: 10 * MINUTE,
+      nextSlotAt: 10 * MINUTE,
       lastSlotAt: 9 * MINUTE,
     });
   });
@@ -57,6 +58,7 @@ describe("#1615: the plan of one look", () => {
       fire: { slotAt: 10 * MINUTE, isBufferedCatchUp: false },
       skipped: {},
       nextFireAt: 11 * MINUTE,
+      nextSlotAt: 11 * MINUTE,
       lastSlotAt: 10 * MINUTE,
     });
   });
@@ -70,7 +72,7 @@ describe("#1615: the plan of one look", () => {
   });
 
   it("the grace is met to the millisecond, and one past it drops the slot; CatchUpOne has none", async () => {
-    const due = { record: { nextFireAt: at(60), lastSlotAt: at(0) }, options: HOURLY };
+    const due = { record: { ...dueAt(60), lastSlotAt: at(0) }, options: HOURLY };
 
     expect((await planned(75, due)).fire?.slotAt).toBe(60 * MINUTE);
     const late = await planned(75 + 1 / MINUTE, due);
@@ -98,7 +100,7 @@ describe("#1615: the plan of one look", () => {
 
     const old = await planned(500, {
       meta,
-      record: { nextFireAt: at(600), bufferedSlotAt: at(9) },
+      record: { ...dueAt(600), bufferedSlotAt: at(9) },
     });
     expect(old.fire).toEqual({ slotAt: 9 * MINUTE, isBufferedCatchUp: true });
     expect(old.nextFireAt).toBe(600 * MINUTE);
@@ -131,7 +133,7 @@ describe("#1615: the plan after a pause was lifted", () => {
     const plan = await planned(359, {
       options: HOURLY,
       record: {
-        ...{ resumed: { at: at(300), catchesUp: true }, nextFireAt: at(60), lastSlotAt: at(0) },
+        ...{ resumed: { at: at(300), catchesUp: true }, ...dueAt(60), lastSlotAt: at(0) },
       },
     });
 
@@ -157,57 +159,70 @@ describe("#1615: the plan when no slot is to come", () => {
     expect(over.dormant).toEqual({ none: "no-raw-slot" });
   });
 
-  it("a calendar with nothing open parks the schedule at the window's end, and is asked again from there", async () => {
+  it("a calendar with nothing open parks the schedule; woken, it looks again from there and tells what was closed", async () => {
     const opensAt = 100 * MINUTE;
-    const shut: CalendarProbe = {
-      nextWorkingAt: (time) => Promise.resolve(Math.max(time, opensAt)),
-    };
-    const calendarSearchWindow = minutes(50);
-    const options = { ...EVERY_MINUTE, calendar: shut, calendarSearchWindow };
-    const meta = { calendarSearchWindow };
+    const calendar = () =>
+      new CalendarProbes({ nextWorkingAt: (time) => Promise.resolve(Math.max(time, opensAt)) });
+    const options = () => ({
+      ...{ ...EVERY_MINUTE, calendar: calendar(), calendarSearchWindow: minutes(50) },
+    });
 
-    const closed = await planned(10, { options, meta });
+    const closed = await planned(10, { options: options() });
     expect(closed.fire).toBeUndefined();
-    expect(closed.nextFireAt).toBe(61 * MINUTE);
+    expect(closed.nextFireAt).toBeUndefined();
     expect(closed.dormant).toEqual({ none: "no-slot-within-window", checkedUntil: 61 * MINUTE });
 
-    const parked = { nextFireAt: at(61), lastSlotAt: at(10) };
-    const again = await planned(61, { options, meta, record: parked });
+    const woken = { nextFireAt: at(70), nextSlotAt: undefined, lastSlotAt: at(10) };
+    const again = await planned(71, { options: options(), record: woken });
     expect([again.fire, again.dormant]).toEqual([undefined, undefined]);
-    expect(again.nextFireAt).toBe(opensAt);
-    const late = await planned(100, { options, meta, record: parked });
+    expect(again.nextSlotAt).toBe(opensAt);
+    expect(again.skipped).toEqual({ "non-working": 89 });
+    const late = await planned(100, { options: options(), record: woken });
     expect(late.fire?.slotAt).toBe(opensAt);
+    expect(late.skipped).toEqual({ "non-working": 89 });
   });
 });
 
 describe("#1615: the plan past a reserved slot", () => {
   const past = (record: Partial<ScheduleRecord>, slotAt: number): Promise<SchedulePlan> =>
-    planPastReserved(
-      { record: recordOf(record), meta: PLAN_META, options: EVERY_MINUTE },
-      slotAt * MINUTE,
-    );
+    planPastReserved(recordOf(record), EVERY_MINUTE, slotAt * MINUTE, 30 * MINUTE);
 
   it("goes on from the reserved slot, the ones before it counted", async () => {
-    expect(await past({ nextFireAt: at(10), lastSlotAt: at(9) }, 14)).toEqual({
+    expect(await past({ ...dueAt(10), lastSlotAt: at(9) }, 14)).toEqual({
       nextFireAt: 15 * MINUTE,
+      nextSlotAt: 15 * MINUTE,
       lastSlotAt: 14 * MINUTE,
       skipped: { misfire: 4 },
     });
   });
 
   it("a kept slot that was reserved leaves the next one as it stood", async () => {
-    const row = { nextFireAt: at(20), lastSlotAt: at(19), bufferedSlotAt: at(12) };
+    const row = { ...dueAt(20), lastSlotAt: at(19), bufferedSlotAt: at(12) };
 
     expect(await past(row, 12)).toEqual({
       nextFireAt: 20 * MINUTE,
+      nextSlotAt: 20 * MINUTE,
       lastSlotAt: 19 * MINUTE,
       skipped: {},
     });
   });
 
-  it("a cadence with no next slot stays over", async () => {
-    expect((await past({ lastSlotAt: at(9), bufferedSlotAt: at(9) }, 9)).nextFireAt).toBe(
-      undefined,
-    );
+  it("a slot kept or passed over since the reservation stays to be looked at", async () => {
+    const newer = { ...dueAt(20), bufferedSlotAt: at(13), passedSlotAt: at(14) };
+    expect(await past(newer, 12)).toMatchObject({
+      bufferedSlotAt: 13 * MINUTE,
+      passedSlotAt: 14 * MINUTE,
+    });
+    const older = { ...dueAt(20), bufferedSlotAt: at(11), passedSlotAt: at(12) };
+    const plan = await past(older, 12);
+    expect([plan.bufferedSlotAt, plan.passedSlotAt]).toEqual([undefined, undefined]);
+  });
+
+  it("a cadence with no next slot stays over, and a search keeps its place", async () => {
+    const over = await past({ lastSlotAt: at(9), bufferedSlotAt: at(9) }, 9);
+    expect(over.nextFireAt).toBeUndefined();
+    const search = { slotAt: at(40), until: at(90) };
+    const going = await past({ nextFireAt: at(20), search }, 9);
+    expect(going.search).toEqual({ slotAt: 40 * MINUTE, until: 90 * MINUTE });
   });
 });

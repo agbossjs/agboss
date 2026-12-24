@@ -22,6 +22,7 @@ import {
   type HoldReservationOutcome,
   type PauseScheduleOutcome,
   type ReservedFire,
+  type ReservedRoot,
   type ReserveFireOutcome,
   type ResumeScheduleOutcome,
   type ScheduleBuild,
@@ -142,6 +143,21 @@ export class SqliteScheduleRepository extends ScheduleRepository {
   async countDue(application: string): Promise<number> {
     const rows = await this.list(application);
     return rows.filter((record) => isWaiting(record, this.clock.now())).length;
+  }
+
+  findReservedRoots(): Promise<readonly ReservedRoot[]> {
+    return stepOf(() =>
+      this.connection.database
+        .prepare(
+          `SELECT reserved_tenant_id, reserved_execution_id FROM agboss_schedules
+           WHERE reserved_execution_id IS NOT NULL`,
+        )
+        .all()
+        .map((row) => ({
+          tenantId: String(row.reserved_tenant_id),
+          executionId: String(row.reserved_execution_id),
+        })),
+    );
   }
 
   deleteFiresBefore(application: string, cutoff: Date): Promise<number> {

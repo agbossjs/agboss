@@ -5,6 +5,7 @@ import type {
   HoldReservationOutcome,
   PauseScheduleOutcome,
   ReservedFire,
+  ReservedRoot,
   ReserveFireOutcome,
   ResumeScheduleOutcome,
   ScheduleBuild,
@@ -112,6 +113,12 @@ export abstract class ScheduleRepository {
    * worker runs is not counted.
    */
   abstract countDue(application: string): Promise<number>;
+
+  /**
+   * The roots the open reservations of every application name, held ones too: the root queue keeps their rows past the
+   * retention, for the row is what says that the reserved slot was started.
+   */
+  abstract findReservedRoots(): Promise<readonly ReservedRoot[]>;
 
   /** Removes the application's fires of slots before `cutoff`; how many went. */
   abstract deleteFiresBefore(application: string, cutoff: Date): Promise<number>;

@@ -107,7 +107,17 @@ export const retentionSourcesOf = (
     // the ended roots of the durable queue (#1614), as long as the pause records stay: an unkeyed row then, a keyed one once its business key ran out too
     {
       what: "the ended roots of the root queue",
-      remove: (cutoff) => infrastructure.rootQueue.deleteExpiredBefore(cutoff),
+      // a root an open reservation names stays past it (#1615): its row says that the slot was started
+      remove: async (cutoff) =>
+        infrastructure.rootQueue.deleteExpiredBefore(
+          cutoff,
+          await infrastructure.schedules.findReservedRoots(),
+        ),
+      retention: assembled.pauseRecordRetention,
+    },
+    {
+      what: "the fired slots of the schedules",
+      remove: (cutoff) => infrastructure.schedules.deleteFiresBefore(assembled.name, cutoff),
       retention: assembled.pauseRecordRetention,
     },
     ...a2aExpiriesOf(infrastructure, assembled.endpoints, assembled.componentOptions),

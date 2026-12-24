@@ -2,7 +2,9 @@ import { expect } from "vitest";
 import type { RootExecutionQueueRepository } from "../../infrastructure/root-execution-queue.repository.js";
 import { ExecutionRecordStatus } from "../../infrastructure/execution-record.repository.js";
 import type { ContractCase } from "./define.js";
-import { queuedRoot as root } from "./queued-root.js";
+import { definedOf } from "../../infrastructure/clock.js";
+import { seconds } from "../../units/index.js";
+import { queuedRoot as root, rootsOfThread } from "./queued-root.js";
 
 const SLOT = "shop:daily-schedule:1767600000000";
 
@@ -75,6 +77,55 @@ const ROOT_QUEUE_SLOT_CASES: readonly ContractCase<RootExecutionQueueRepository>
         executionId: undefined,
       });
       expect(await second.findByTenantIdAndExecutionId("default", "r-2")).toBeUndefined();
+    },
+  },
+  {
+    name: "a queued root of a slot that is withdrawn stays Cancelled with no payload, by its id and by its thread, and its slot stays taken",
+    run: async ({ first, second }) => {
+      const threads = ["thread-1", "thread-2"];
+      for (const [index, threadId] of threads.entries())
+        await first.enqueue(
+          root(`r-${String(index)}`, { threadId, scheduleSlotKey: `${SLOT}${String(index)}` }),
+        );
+
+      expect(await second.withdrawQueuedByExecutionId("default", "r-0")).toBe(true);
+      const withdrawn = await second.withdrawQueuedByThread(
+        rootsOfThread({ threadId: "thread-2" }),
+      );
+      expect(withdrawn.map(({ executionId }) => executionId)).toEqual(["r-1"]);
+
+      for (const index of [0, 1]) {
+        const id = `r-${String(index)}`;
+        expect(await first.findByTenantIdAndExecutionId("default", id)).toMatchObject({
+          ...{ status: ExecutionRecordStatus.Cancelled, payload: null },
+        });
+        const slot = { scheduleSlotKey: `${SLOT}${String(index)}` };
+        expect(await first.enqueue(root("r-9", slot))).toEqual({
+          ...{ kind: "slot-taken", executionId: id },
+        });
+        expect(await first.enqueue(root(id, slot))).toMatchObject({ kind: "replayed" });
+      }
+      expect(await first.claimNextQueued()).toBeUndefined();
+    },
+  },
+  {
+    name: "the retention leaves the ended rows of the roots it is told to keep, of their tenant alone",
+    run: async ({ first, second, clock }) => {
+      for (const tenantId of ["default", "other"])
+        for (const id of ["r-1", "r-2"]) await first.enqueue(root(id, { tenantId }));
+      for (let left = 4; left > 0; left -= 1) {
+        const one = definedOf(await first.claimNextQueued(), "four roots wait");
+        await first.completeByTenantIdAndExecutionId(
+          ...([one.tenantId, one.executionId, ExecutionRecordStatus.Answered] as const),
+        );
+      }
+      await clock.advance(seconds(5));
+
+      const kept = [{ tenantId: "default", executionId: "r-1" }];
+      expect(await second.deleteExpiredBefore(clock.now(), kept)).toBe(3);
+
+      expect(await first.findByTenantIdAndExecutionId("default", "r-1")).toBeDefined();
+      expect(await second.deleteExpiredBefore(clock.now(), [])).toBe(1);
     },
   },
   {

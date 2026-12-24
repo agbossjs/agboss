@@ -27,7 +27,7 @@ export type TrialPolicies = Required<
 >;
 
 /** The policies of a trial's schedule: drawn before the application is built. */
-export const policiesOf = (draws: Draws) => ({
+export const policiesOf = (draws: Draws): TrialPolicies => ({
   overlapPolicy: Object.values(ScheduleOverlapPolicy)[draws.pick(3)] ?? ScheduleOverlapPolicy.Skip,
   misfirePolicy: draws.chance(0.3)
     ? ScheduleMisfirePolicy.CatchUpOne
@@ -68,7 +68,10 @@ export interface FiringTrial {
 }
 
 const CALLS: readonly (readonly [Parameters<TestApp["resolve"]>[0], readonly string[]])[] = [
-  [ScheduleRepository, ["claimDue", "reserveFire", "commitEvaluation", "declare"]],
+  [
+    ScheduleRepository,
+    ["claimDue", "reserveFire", "commitEvaluation", "holdReservation", "declare"],
+  ],
   [RootExecutionQueueRepository, ["enqueue", "withdrawQueuedByExecutionId"]],
   [ExecutionLeaseRepository, ["requestCancel"]],
 ];
@@ -91,7 +94,7 @@ class Operator {
       this.stores.tell("the operator pauses it");
       return;
     }
-    await this.store.resume(KEY, { at: now, catchesUp });
+    await this.store.resume(KEY, { catchesUp });
     this.pauses.push({ from: this.#pausedAt, to: now.getTime(), catchesUp });
     this.#pausedAt = undefined;
     this.stores.tell(`the operator resumes it, catch-up ${String(catchesUp)}`);
@@ -144,8 +147,8 @@ export async function firingTrialOf(
   if (app === undefined) throw new Error("a trial runs three instances");
   const stores = new FaultyStores(draws, clock);
   for (const one of apps) {
-    for (const [token, ops] of CALLS) stores.wrap(one.resolve(token) as object, ops);
     await one.ready();
+    for (const [token, ops] of CALLS) stores.wrap(one.resolve(token) as object, ops);
   }
   await pass(clock, seconds(10));
   const operator = new Operator(app.resolve(ScheduleRepository), clock, stores);

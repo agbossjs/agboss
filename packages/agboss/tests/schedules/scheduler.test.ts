@@ -2,7 +2,7 @@
  * #1615: the scheduler's loop — many schedules due at one instant are taken a few at a time, one that hangs holds no other
  * back, a store that fails does not end the loop, and a stop waits for what is under way and claims nothing more.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { InMemoryScheduleRepository } from "../../src/infrastructure/in-memory-schedule.repository.js";
 import type {
@@ -19,7 +19,12 @@ import {
   type SchedulerParts,
 } from "../../src/schedules/scheduler.js";
 import { VirtualClock } from "../../src/testing/clock.js";
-import { APPLICATION, at, definitionOf } from "../../src/testing/contracts/schedule-data.js";
+import {
+  APPLICATION,
+  at,
+  definitionOf,
+  goingOn,
+} from "../../src/testing/contracts/schedule-data.js";
 import { ms, seconds } from "../../src/units/index.js";
 import { recordingLog } from "../helpers/log.js";
 
@@ -33,7 +38,11 @@ async function world(count: number, more: Partial<SchedulerParts> = {}) {
   await store.declare(
     APPLICATION,
     Array.from({ length: count }, (_, index) =>
-      definitionOf({ schedule: nameOf(index), nextFireAt: new Date(at(9).getTime() - index) }),
+      definitionOf({
+        schedule: nameOf(index),
+        nextFireAt: new Date(at(9).getTime() - index),
+        nextSlotAt: new Date(at(9).getTime() - index),
+      }),
     ),
     BUILD,
   );
@@ -45,10 +54,7 @@ async function world(count: number, more: Partial<SchedulerParts> = {}) {
     seen.now += 1;
     seen.most = Math.max(seen.most, seen.now);
     await clock.sleep(seconds(1));
-    await store.commitEvaluation(claim, {
-      nextFireAt: new Date(clock.now().getTime() + 3_600_000),
-      ...{ activeExecutionId: undefined, bufferedSlotAt: undefined },
-    });
+    await store.commitEvaluation(claim, goingOn(70));
     seen.now -= 1;
   };
   const start = (instance: string, parts: Partial<SchedulerParts> = {}) =>
@@ -62,7 +68,7 @@ async function world(count: number, more: Partial<SchedulerParts> = {}) {
         },
       },
       firing: { evaluate },
-      ...{ clock, timer: clock, log, stopping: stopping.signal },
+      ...{ timer: clock, log, stopping: stopping.signal },
       ...more,
       ...parts,
     });
@@ -122,18 +128,19 @@ describe("#1615: the scheduler's loop", () => {
   });
 
   it("a claim outlasts the schedule's own timeout", async () => {
-    const untils: number[] = [];
+    const holds: number[] = [];
     const { clock, stopping, start } = await world(1);
     const loop = start("instance-1", {
       store: {
-        claimDue: (_, { until, now }) => {
-          untils.push(until(nameOf(0)).getTime() - now.getTime());
+        claimDue: (_, { holdFor }) => {
+          holds.push(holdFor(nameOf(0)), holdFor("dropped-schedule"));
           return Promise.resolve([]);
         },
       },
     });
     await clock.advance(ms(0));
-    expect(untils).toEqual([seconds(15) + CLAIM_MARGIN]);
+    // a schedule the build no longer has is claimed for what it left reserved
+    expect(holds).toEqual([seconds(15) + CLAIM_MARGIN, CLAIM_MARGIN]);
     stopping.abort();
     await loop.ended;
   });
@@ -189,14 +196,15 @@ describe("#1615: the scheduler's loop", () => {
     expect(seen.order).toHaveLength(SCHEDULES_AT_ONCE);
   });
 
-  it("an instance without schedules looks once a minute, for the rows an older build left", async () => {
-    const { clock, seen, stopping, start } = await world(0);
+  it("an instance without schedules looks once a minute, for the rows and the fires an older build left", async () => {
+    const { clock, store, seen, stopping, start } = await world(0);
+    const claims = vi.spyOn(store, "claimDue");
     const loop = start("instance-1");
     await clock.advance(ms(0));
     await clock.advance(ms(NO_SCHEDULES_EVERY - 1));
     expect(seen.synced).toBe(1);
     await clock.advance(ms(1));
-    expect(seen.synced).toBe(2);
+    expect([seen.synced, claims.mock.calls.length]).toEqual([2, 2]);
     stopping.abort();
     await loop.ended;
   });

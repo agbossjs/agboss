@@ -13,6 +13,7 @@ import {
 } from "../root-execution-queue.repository.js";
 import type {
   EnqueueRootOutcome,
+  KeptRoot,
   RootExecutionQueueCounts,
   RunningRootPage,
 } from "../root-queue-results.js";
@@ -196,15 +197,17 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     return Promise.resolve(runningPageOf(this.connection.database, limit, after));
   }
 
-  deleteExpiredBefore(cutoff: Date): Promise<number> {
+  deleteExpiredBefore(cutoff: Date, kept: readonly KeptRoot[] = []): Promise<number> {
     const at = cutoff.getTime();
     const { changes } = this.connection.database
       .prepare(
         `DELETE FROM root_execution_queue WHERE ended_at IS NOT NULL AND ended_at < ?
            AND (idempotency_key_digest IS NULL
-                OR (idempotency_expires_at IS NOT NULL AND idempotency_expires_at <= ?))`,
+                OR (idempotency_expires_at IS NOT NULL AND idempotency_expires_at <= ?))
+           AND (tenant_id, execution_id) NOT IN
+               (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))`,
       )
-      .run(at, at);
+      .run(at, at, JSON.stringify(kept.map((root) => [root.tenantId, root.executionId])));
     return Promise.resolve(Number(changes));
   }
 

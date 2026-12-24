@@ -2,12 +2,19 @@ import { ExecutionRecordStatus } from "./execution-record.repository.js";
 import type { CodecBlocked, RootClaimCodecs, RootClaimEligibility } from "./root-claim.js";
 import {
   type EnqueueRootOutcome,
+  type KeptRoot,
   type RootExecutionQueueCounts,
   type RunningRootPage,
 } from "./root-queue-results.js";
 import type { ChildExecutionQueueWatch } from "./child-queue-results.js";
 
-export type { EnqueueRootOutcome, RootClaimEligibility, RootExecutionQueueCounts, RunningRootPage };
+export type {
+  EnqueueRootOutcome,
+  KeptRoot,
+  RootClaimEligibility,
+  RootExecutionQueueCounts,
+  RunningRootPage,
+};
 export type { CodecBlocked, RootClaimCodecs, RootClaimEntry } from "./root-claim.js";
 
 /** One queued root execution, as the queue keeps it (#1614, ADR-0045). */
@@ -151,7 +158,8 @@ export abstract class RootExecutionQueueRepository {
   /**
    * Withdraws the `Queued` roots `roots` names — of a thread, a workflow and an owner —, atomically: a claim and a withdrawal of
    * one row never both win, and the filter is the statement's own: a row outside it is never touched, not even for a moment. A
-   * row with a business key stays as a `Cancelled` row with no payload (a replay finds it), any other is removed. Those withdrawn.
+   * row with a business key (a replay finds it) or a `scheduleSlotKey` (the slot stays taken, #1615) stays as a `Cancelled` row
+   * with no payload, any other is removed. Those withdrawn.
    */
   abstract withdrawQueuedByThread(
     roots: QueuedRootsOfThread,
@@ -173,8 +181,11 @@ export abstract class RootExecutionQueueRepository {
   abstract releasePinnedBuildForExperiment(experimentId: string): Promise<number>;
   /** The `Running` roots, a page at a time in key order: what the recovery sweep looks at for a claim whose worker died. */
   abstract findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage>;
-  /** Removes the ended rows that ended before `cutoff` and whose business key ran out by then; how many. */
-  abstract deleteExpiredBefore(cutoff: Date): Promise<number>;
+  /**
+   * Removes the ended rows that ended before `cutoff` and whose business key ran out by then, but for those of the roots `kept`
+   * names: a schedule still has to learn that they were queued (#1615). How many went.
+   */
+  abstract deleteExpiredBefore(cutoff: Date, kept?: readonly KeptRoot[]): Promise<number>;
   /** How many roots are `Queued` and `Running` over every tenant, and when the longest-waiting queued one was queued: one round trip. */
   abstract countByStatus(): Promise<RootExecutionQueueCounts>;
   /**

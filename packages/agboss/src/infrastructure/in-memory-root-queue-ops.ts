@@ -11,6 +11,7 @@ import type {
   QueuedRootsOfThread,
 } from "./root-execution-queue.repository.js";
 import {
+  isKeptWithdrawn,
   isKeyExpired,
   sameFingerprint,
   sameKey,
@@ -88,14 +89,14 @@ export function enqueuedIn(
   return { kind: "enqueued", row };
 }
 
-/** Removes a queued row — or, with a business key, keeps it `Cancelled` with no payload; the row as it was. */
+/** Removes a queued row — or, with a business key or a schedule's slot, keeps it `Cancelled` with no payload; the row as it was. */
 function withdrawnRow(
   database: InMemoryDatabase,
   now: Date,
   root: QueuedRootExecution,
 ): QueuedRootExecution {
   const key = treeKeyOf(root.tenantId, root.executionId);
-  if (root.idempotencyKeyDigest === undefined) database.rootQueue.delete(key);
+  if (!isKeptWithdrawn(root)) database.rootQueue.delete(key);
   else
     database.rootQueue.set(key, {
       ...root,

@@ -1,7 +1,6 @@
 import type { NamedRoot } from "../app/scheduled-root.js";
 import { ApplicationStoppingError } from "../core/errors.js";
 import type { ClaimedSchedule, ScheduleRecord } from "../infrastructure/schedule.repository.js";
-import type { DeclaredSchedule } from "./declared-schedule.js";
 import {
   activeAfter,
   committed,
@@ -13,7 +12,7 @@ import { firedSlot } from "./schedule-fire.js";
 import { schedulePlanOf, type SchedulePlanInput } from "./schedule-plan.js";
 import { ScheduleOverlapPolicy } from "./schedule-policies.js";
 import { settledReservation } from "./schedule-reserved.js";
-import { evaluationTimeOf, type EvaluationTime } from "./schedule-timeout.js";
+import { evaluationTimeOf } from "./schedule-timeout.js";
 
 /**
  * One look at one claimed schedule (#1615), carried out. A fire is, in this order: the calendar and `buildInput` (nothing is
@@ -22,6 +21,15 @@ import { evaluationTimeOf, type EvaluationTime } from "./schedule-timeout.js";
  * the id: the next instance finishes that very slot under that very id, or — too late for it — cancels the id's tree and
  * then gives the slot up. A write under a claim that another instance took over since is refused, and nothing is done twice.
  */
+
+const activeOf = ({ tenantId, activeExecutionId = "" }: ScheduleRecord): NamedRoot => ({
+  tenantId,
+  executionId: activeExecutionId,
+});
+
+/** Whether the claim is for a reservation the schedule left behind: it was disabled, dropped or moved, or its tenant erased. */
+const isLeftOver = ({ reserved, isEnabled, tenantId }: ScheduleRecord): boolean =>
+  reserved !== undefined && (!isEnabled || reserved.tenantId !== tenantId);
 
 export class ScheduleFiring {
   /** The schedules whose row says something else than this instance: each warned of once. */
@@ -33,14 +41,16 @@ export class ScheduleFiring {
   async evaluate(claimed: ClaimedSchedule): Promise<void> {
     const { log, timer, stopping } = this.parts;
     const { record } = claimed;
-    const declared = this.parts.schedules.get(record.schedule);
-    if (declared?.isAsStored(record) !== true) {
+    const known = this.parts.schedules.get(record.schedule);
+    const declared = known?.isAsStored(record) === true ? known : undefined;
+    // another definition under this very build is another instance's to fire; what stopped is anybody's to settle
+    if (declared === undefined && !isLeftOver(record)) {
       this.#warnForeign(record);
       return;
     }
-    const time = evaluationTimeOf(timer, declared.meta.timeout, stopping);
+    const time = declared && evaluationTimeOf(timer, declared.meta.timeout, stopping);
     try {
-      await this.#look(await this.#evaluationOf(claimed, declared, time));
+      await this.#look(claimed, declared && time && { declared, time });
     } catch (error) {
       if (stopping.aborted || error instanceof ApplicationStoppingError) {
         // an instance that stops gives its claim back; one with a fire reserved runs out, and that fire is finished then
@@ -55,7 +65,7 @@ export class ScheduleFiring {
         { tenantId: record.tenantId },
       );
     } finally {
-      time.release();
+      time?.release();
     }
   }
 
@@ -71,44 +81,35 @@ export class ScheduleFiring {
 
   async #evaluationOf(
     claimed: ClaimedSchedule,
-    declared: DeclaredSchedule,
-    time: EvaluationTime,
+    { declared, time }: Pick<Evaluation, "declared" | "time">,
   ): Promise<Evaluation> {
-    const { record } = claimed;
-    const { meta, slots } = declared;
-    const now = this.parts.clock.now();
-    const calendar = declared.calendarIn(time);
+    const { record, claimedAt } = claimed;
+    const { meta } = declared;
     const isOverlapAsked =
       record.activeExecutionId !== undefined &&
       meta.overlapPolicy !== ScheduleOverlapPolicy.AllowParallel;
     const plan: SchedulePlanInput = {
-      record,
-      meta,
-      options: {
-        slots,
-        policy: meta.whenNonWorking,
-        calendarSearchWindow: meta.calendarSearchWindow,
-        ...(calendar === undefined ? {} : { calendar }),
-      },
-      now: now.getTime(),
+      ...{ record, meta },
+      options: declared.searchIn(time),
+      now: claimedAt.getTime(),
       // an execution that ends while it is asked about is read as live: the slot is dropped or kept, never run beside it
-      isActive: isOverlapAsked && (await this.parts.roots.isLive(this.#activeOf(record))),
+      isActive: isOverlapAsked && (await this.parts.roots.isLive(activeOf(record))),
     };
-    return { ...claimed, declared, now, time, plan };
+    return { ...claimed, declared, time, plan };
   }
 
-  readonly #activeOf = ({ tenantId, activeExecutionId = "" }: ScheduleRecord): NamedRoot => ({
-    tenantId,
-    executionId: activeExecutionId,
-  });
-
-  async #look(evaluation: Evaluation): Promise<void> {
+  async #look(
+    claimed: ClaimedSchedule,
+    own: Pick<Evaluation, "declared" | "time"> | undefined,
+  ): Promise<void> {
     const { parts } = this;
-    const { reserved } = evaluation.record;
+    const evaluation = own && (await this.#evaluationOf(claimed, own));
+    const { reserved } = claimed.record;
     if (reserved !== undefined) {
-      await settledReservation(parts, evaluation, reserved);
+      await settledReservation(parts, claimed, evaluation, reserved);
       return;
     }
+    if (evaluation === undefined) return;
     const plan = await schedulePlanOf(evaluation.plan);
     if (plan.fire === undefined) {
       await committed(parts, evaluation, plan, { activeExecutionId: activeAfter(evaluation) });

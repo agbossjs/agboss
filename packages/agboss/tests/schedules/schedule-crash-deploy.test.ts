@@ -1,0 +1,196 @@
+/**
+ * #1615 AC1, AC2: a deployment, a move to another tenant or a rollback meets a fire that is under way, on both core stores. Every slot
+ * that had come starts one execution or is told, and what was reserved is settled whatever became of the schedule.
+ */
+import { describe, expect, it } from "vitest";
+import {
+  ScheduleMisfirePolicy,
+  ScheduleOverlapPolicy,
+} from "../../src/schedules/schedule-policies.js";
+import type { ScheduleMeta } from "../../src/schedules/schedule.decorator.js";
+import { days, minutes, seconds } from "../../src/units/index.js";
+import { settled, V1, V2 } from "./support/firing-world-instance.js";
+import { STORE_KINDS, type StoreKind } from "./support/firing-world-stores.js";
+import { FiringWorld } from "./support/firing-world.js";
+
+const slot = (time: string): number => Date.parse(`2026-01-05T${time}:00.000Z`);
+const FORMER = { tenantId: "former" };
+const CLAIM_OVER = seconds(31);
+
+/** An instance of the old build whose slot of 09:05 is due, and one of the new build; `none`: it lists no schedule. */
+async function deployment(
+  kind: StoreKind,
+  old: Partial<ScheduleMeta>,
+  next: Partial<ScheduleMeta> | "none",
+) {
+  const world = new FiringWorld(kind);
+  const former = world.instance({ build: V1, meta: old }, "old");
+  const latter = world.instance({ build: V2, meta: next === "none" ? undefined : next }, "new");
+  await former.declares();
+  await world.clock.advance(minutes(4.5));
+  return { world, former, latter };
+}
+
+const STOPS: readonly (readonly [string, Partial<ScheduleMeta> | "none"])[] = [
+  ["drops the schedule", "none"],
+  ["disables it", { enabled: false }],
+  ["moves it to another tenant", { tenant: { tenantId: "latter" } }],
+];
+
+describe.each(STORE_KINDS)("#1615: a deployment meets a fire (%s)", (kind) => {
+  it.each(STOPS)(
+    "R2: it %s after the enqueue — the run is written down, for the tenant it was started for",
+    async (_name, next) => {
+      const { world, former, latter } = await deployment(kind, { tenant: FORMER }, next);
+      former.holds("after enqueue");
+      await former.looks();
+
+      await latter.declares();
+      await world.clock.advance(CLAIM_OVER);
+      expect(await latter.looks()).toBe(true);
+
+      expect((await world.row()).reserved).toBeUndefined();
+      await world.worksOff();
+      expect(world.started).toMatchObject([{ executionId: "e-1", tenantId: "former" }]);
+      expect(world.skipped()).toEqual({});
+    },
+  );
+
+  it.each(STOPS)(
+    "R2: it %s before the enqueue — the execution is cancelled and the slot told",
+    async (_name, next) => {
+      const { world, former, latter } = await deployment(kind, { tenant: FORMER }, next);
+      const wakes = former.holds("before enqueue");
+      await former.looks();
+
+      await latter.declares();
+      await world.clock.advance(CLAIM_OVER);
+      await latter.looks();
+      wakes();
+      await settled();
+      await world.worksOff();
+
+      expect([...world.cancelled]).toEqual(["e-1"]);
+      expect([world.started, world.skipped()]).toEqual([[], { dropped: 1 }]);
+      expect(world.entries.map(({ code }) => code)).toContain("schedule.reservation-given-up");
+    },
+  );
+
+  it("14, R3: the cadence changes during an evaluation — the old one writes nothing, the slot is decided by the new", async () => {
+    const ten = await deployment(kind, {}, { every: minutes(10) });
+    const wakes = ten.former.holds("before reserveFire");
+    await ten.former.looks();
+    await ten.latter.declares();
+    wakes();
+    await settled();
+    await ten.latter.looks();
+    await ten.world.worksOff();
+    expect([ten.world.started, ten.world.skipped()]).toEqual([[], { misfire: 1 }]);
+
+    const one = await deployment(kind, {}, { every: minutes(1) });
+    await one.latter.declares();
+    await one.latter.looks();
+    await one.world.worksOff();
+    expect(one.world.started.map(({ slotAt }) => slotAt)).toEqual([slot("09:05")]);
+    expect(one.world.skipped()).toEqual({});
+  });
+
+  it("14: a reserved slot the new cadence does not have is cancelled and told; one it has fires under its id", async () => {
+    for (const [every, starts, skipped] of [
+      [10, [], { dropped: 1 }],
+      [1, ["e-1"], {}],
+    ] as const) {
+      const { world, former, latter } = await deployment(kind, {}, { every: minutes(every) });
+      former.holds("before enqueue");
+      await former.looks();
+      await latter.declares();
+      await latter.looks();
+      await world.worksOff();
+
+      expect(world.started.map(({ executionId }) => executionId)).toEqual(starts);
+      expect(world.skipped()).toEqual(skipped);
+    }
+  });
+
+  it("8, Q1: a slot the former tenant's root holds is not started again, is told, and nothing of that root is named", async () => {
+    const { world, former } = await deployment(kind, { tenant: { tenantId: "latter" } }, "none");
+    await world.takesSlot({ tenantId: "former", executionId: "e-former" }, slot("09:05"));
+    await former.looks();
+
+    expect(world.skipped()).toEqual({ dropped: 1 });
+    expect([...world.cancelled]).toEqual(["e-1"]);
+    expect(await world.row()).toMatchObject({ lastSlotAt: new Date(slot("09:05")) });
+    expect(JSON.stringify([await world.row(), world.entries])).not.toContain("e-former");
+    await world.worksOff();
+    expect(world.started).toMatchObject([{ tenantId: "former" }]);
+  });
+
+  it("8: another root of the tenant holds the slot — it is the one written down, and this one is cancelled", async () => {
+    const { world, former } = await deployment(kind, {}, "none");
+    const other = world.instance({ build: V1, meta: {} }, "other");
+    const wakes = other.holds("before enqueue");
+    await other.looks();
+    await world.takesSlot({ tenantId: "default", executionId: "e-lost" }, slot("09:05"));
+    wakes();
+    await settled();
+
+    expect((await world.row()).activeExecutionId).toBe("e-lost");
+    expect([...world.cancelled]).toEqual(["e-1"]);
+    await world.clock.advance(CLAIM_OVER);
+    expect(await former.looks()).toBe(false);
+  });
+
+  it("15: a rollback — the old build fires again once the new one is gone, and no slot twice", async () => {
+    const { world, former, latter } = await deployment(kind, {}, {});
+    await latter.declares();
+    await former.declares();
+    expect(await former.looks()).toBe(false);
+    await latter.looks();
+
+    await former.declares([V2]);
+    await former.looks();
+    await world.worksOff();
+    expect(world.started).toHaveLength(1);
+
+    await world.clock.advance(minutes(5));
+    expect([await latter.looks(), await former.looks()]).toEqual([false, true]);
+    await world.worksOff();
+    expect(world.started.map(({ slotAt }) => slotAt)).toEqual([slot("09:05"), slot("09:10")]);
+  });
+
+  it("R16: a buffered slot does not outlive the schedule's months of being disabled", async () => {
+    const buffers = { overlapPolicy: ScheduleOverlapPolicy.BufferOne };
+    const { world, former, latter } = await deployment(kind, buffers, {
+      ...buffers,
+      enabled: false,
+    });
+    await former.looks();
+    await world.works();
+    await world.clock.advance(minutes(5));
+    await former.looks();
+    expect((await world.row()).bufferedSlotAt).toEqual(new Date(slot("09:10")));
+
+    const { dropped } = await latter.declares();
+    expect(dropped.map(({ slotAt }) => slotAt.getTime())).toEqual([slot("09:10")]);
+    await world.clock.advance(days(90));
+    const again = world.instance(
+      { build: { buildId: "build-3", buildSequence: 3 }, meta: buffers },
+      "again",
+    );
+    await again.declares();
+    await again.looks();
+    expect(world.started).toHaveLength(1);
+  });
+
+  it("CatchUpOne: a slot that came under the old definition fires under the new, once", async () => {
+    const catches = { misfirePolicy: ScheduleMisfirePolicy.CatchUpOne };
+    const { world, latter } = await deployment(kind, catches, { ...catches, every: minutes(15) });
+    await world.clock.advance(days(2));
+    await latter.declares();
+    await latter.looks();
+    await latter.looks();
+    await world.worksOff();
+    expect(world.started).toEqual([]);
+    expect(world.skipped()).toEqual({ misfire: 1 });
+  });
+});

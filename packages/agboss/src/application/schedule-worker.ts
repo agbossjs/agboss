@@ -12,6 +12,7 @@ import { declaredScheduleOf, type DeclaredSchedule } from "../schedules/declared
 import type { ScheduleFiringParts } from "../schedules/schedule-evaluation.js";
 import { ScheduleFiring } from "../schedules/schedule-firing.js";
 import { startsOf } from "../schedules/schedule-input-rules.js";
+import { toldDormant } from "../schedules/schedule-report.js";
 import { ScheduleSync } from "../schedules/schedule-sync.js";
 import { evaluationTimeOf } from "../schedules/schedule-timeout.js";
 import type { ScheduleMeta, ScheduleTick } from "../schedules/schedule.decorator.js";
@@ -73,7 +74,7 @@ const definitionsOf =
       timer,
       stopping,
       log,
-    }: Pick<ScheduleFiringParts, "clock" | "timer" | "stopping" | "log">,
+    }: Pick<ScheduleFiringParts, "timer" | "stopping" | "log"> & { readonly clock: Clock },
   ) =>
   (): Promise<readonly ScheduleDefinition[]> =>
     Promise.all(
@@ -81,7 +82,14 @@ const definitionsOf =
         const time = evaluationTimeOf(timer, one.meta.timeout, stopping);
         const now = clock.now();
         try {
-          return await one.definitionAt(now, time);
+          const { definition, dormant } = await one.definitionAt(now, time);
+          const { schedule, tenantId } = definition;
+          if (dormant !== undefined && one.meta.enabled)
+            toldDormant(log, {
+              ...{ schedule, tenantId, dormant },
+              window: one.meta.calendarSearchWindow,
+            });
+          return definition;
         } catch (error) {
           stopping.throwIfAborted();
           log.warn(
@@ -106,7 +114,8 @@ const rootsOf = (
       (await records.findByTenantIdAndRunId(tenantId, executionId))?.status,
   };
   return {
-    of: (workflow) => definedOf(built.get(workflow), "a schedule starts a built one").scheduled(),
+    of: (workflow) =>
+      definedOf(built.get(workflow) ?? workflows[0], "an instance runs a workflow").scheduled(),
     isThere: (root) => isRootThere(stores, root),
     isLive: (root) => isRootLive(stores, root),
   };

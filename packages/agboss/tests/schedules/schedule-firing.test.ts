@@ -200,7 +200,7 @@ for (const on of ["memory", "sqlite"] as const)
         await pass(clock, minutes(11));
         expect(ranSlots()).toEqual([]);
 
-        await store?.resume(KEY, { at: clock.now(), catchesUp: false });
+        await store?.resume(KEY, { catchesUp: false });
         await pass(clock, minutes(5));
 
         expect(ranSlots()).toEqual([slot("09:15")]);

@@ -24,6 +24,7 @@ import {
   type HoldReservationOutcome,
   type PauseScheduleOutcome,
   type ReservedFire,
+  type ReservedRoot,
   type ReserveFireOutcome,
   type ResumeScheduleOutcome,
   type ScheduleBuild,
@@ -146,6 +147,16 @@ export class InMemoryScheduleRepository extends ScheduleRepository {
       const now = this.clock.now();
       return this.#tables.rowsOf(application).filter(({ record }) => isWaiting(record, now)).length;
     });
+  }
+
+  findReservedRoots(): Promise<readonly ReservedRoot[]> {
+    return stepOf(() =>
+      [...this.database.schedules.values()].flatMap(({ record: { reserved } }) =>
+        reserved === undefined
+          ? []
+          : [{ tenantId: reserved.tenantId, executionId: reserved.executionId }],
+      ),
+    );
   }
 
   deleteFiresBefore(application: string, cutoff: Date): Promise<number> {

@@ -8,7 +8,9 @@ export class ScheduleTimeoutError extends Error {
   override name = "ScheduleTimeoutError";
 
   constructor(timeout: Milliseconds) {
-    super(`its calendar and buildInput took longer than ${String(timeout / 1000)} s`);
+    super(
+      `its calendar and buildInput took longer than ${String(timeout / 1000)} s: give the schedule a longer timeout, or fewer maxCalendarProbes when its calendar is slow`,
+    );
   }
 }
 

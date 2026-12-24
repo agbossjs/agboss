@@ -20,7 +20,7 @@ import type { StepsAtStop } from "./instance-steps.js";
 import { startPauseTimers, type PauseTimers } from "./pause-timers.js";
 import { ExecutionRole, runsBackground } from "../app/execution-role.js";
 import { rootWorkersOf } from "./root-worker-start.js";
-import { bothOf, schedulesOf } from "./schedule-worker-start.js";
+import { allOf, schedulesOf } from "./schedule-worker-start.js";
 
 /**
  * The workers of one application instance besides its executions: the claims of queued children
@@ -248,14 +248,12 @@ export function workersOf(
   // #1614: an `Ingress` or an `Api` instance claims nothing in the background
   if (parts.role !== undefined && !runsBackground(parts.role))
     return { workers: NO_WORKER, supervisor: NO_WORKER };
-  const children = childWorkersOf(workflows, parts, signal);
-  const schedules = schedulesOf(assembled, workflows, parts, signal);
-  const roots = bothOf(rootWorkersOf(workflows, parts, signal), schedules);
   return {
-    workers: {
-      stop: () => Promise.all([children.stop(), roots.stop()]).then(() => undefined),
-      startFailure: roots.startFailure,
-    },
+    workers: allOf(
+      childWorkersOf(workflows, parts, signal),
+      rootWorkersOf(workflows, parts, signal),
+      schedulesOf(assembled, workflows, parts, signal),
+    ),
     supervisor: isolatedSupervisorOf(assembled, parts),
   };
 }

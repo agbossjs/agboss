@@ -134,6 +134,16 @@ const reservationNotCounted: Breakage = (store, database) => {
     ).length;
 };
 
+/** The roots the retention must keep, without those of the rows `isLeftOut` names. */
+const keepsNotAll =
+  (isLeftOut: (record: ScheduleRecord) => boolean): Breakage =>
+  (store, database) => {
+    store.findReservedRoots = async () =>
+      [...database.schedules.values()].flatMap(({ record }) =>
+        record.reserved === undefined || isLeftOut(record) ? [] : [record.reserved],
+      );
+  };
+
 const keyOf = ({ application, schedule }: ScheduleKey): string =>
   JSON.stringify([application, schedule]);
 
@@ -215,6 +225,12 @@ export const BROKEN: Readonly<Record<string, Breakage>> = {
   "a changed start or workflow does not end the claim": claimOutlives("start", "workflow"),
   "an unfinished reservation alone is not due": reservationNotClaimed,
   "countDue leaves reservations out": reservationNotCounted,
+  "a held reservation is not named to the retention": keepsNotAll(
+    ({ reserved }) => reserved?.isHeld === true,
+  ),
+  "another application's reservation is not named to the retention": keepsNotAll(
+    ({ application }) => application !== "contract-application",
+  ),
   "a buffered slot is never cleared": keeps("commitEvaluation", "bufferedSlotAt"),
   "a next slot of none is left as it was": keeps("commitEvaluation", "nextFireAt"),
   "the end of a search is left as it was": keeps("commitEvaluation", "search"),

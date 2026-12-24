@@ -40,8 +40,10 @@ export interface NamedRoot {
 
 /** What came of queueing a slot's root. */
 export type ScheduledOutcome =
-  /** The slot is started, by this very root or by the one that held the slot first. */
-  | { readonly kind: "queued"; readonly executionId: string }
+  /** This very root starts the slot. */
+  | { readonly kind: "queued" }
+  /** Another root started it; `undefined`: one of another tenant, which the schedule belonged to before. */
+  | { readonly kind: "taken"; readonly executionId: string | undefined }
   /** The root's tree was erased: it never runs. */
   | { readonly kind: "erased" };
 
@@ -118,14 +120,14 @@ async function enqueuedScheduled(
     case "enqueued":
       await threadAfterRow(parts, root);
       await recordedRoot(parts, root, record);
-      return { kind: "queued", executionId: root.executionId };
+      return { kind: "queued" };
     case "replayed":
       // an instance queued this very root before: its row stands, with what it may not have written
       if (LIVE.includes(outcome.row.status)) await replayedWrites(parts, outcome.row);
-      return { kind: "queued", executionId: root.executionId };
+      return { kind: "queued" };
     case "slot-taken":
       await droppedBlobs(parts, root);
-      return { kind: "queued", executionId: outcome.row.executionId };
+      return { kind: "taken", executionId: outcome.executionId };
     case "erased":
       await droppedBlobs(parts, root);
       return { kind: "erased" };

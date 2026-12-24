@@ -117,9 +117,7 @@ function vanished(
 /** No slot that came due while the operator held the schedule runs, unless the resume asked for the last one. */
 function paused({ pauses }: FiringTrial, executions: ReadonlyMap<string, Execution>) {
   return pauses.flatMap(({ from, to, catchesUp }) => {
-    const ran = [...executions.values()].filter(
-      ({ slot }) => slot > from + SKEW && slot <= to,
-    );
+    const ran = [...executions.values()].filter(({ slot }) => slot > from + SKEW && slot <= to);
     return ran.length > (catchesUp ? 1 : 0)
       ? [`${ran.map(({ slot }) => timeOf(slot)).join(", ")} ran, due during a pause`]
       : [];

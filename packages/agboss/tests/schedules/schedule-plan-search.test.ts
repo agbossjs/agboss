@@ -4,7 +4,8 @@
  * executions that last — and must agree on every slot that fires, is kept or is dropped. The test's name has the seed.
  */
 import { describe, expect, it } from "vitest";
-import { nextFireAtOf } from "../../src/schedules/due-slots.js";
+import type { ScheduleRecord } from "../../src/infrastructure/schedule.repository.js";
+import { CalendarProbes } from "../../src/schedules/calendar-probes.js";
 import type { RawSlots } from "../../src/schedules/raw-slots.js";
 import {
   isDueSlot,
@@ -21,6 +22,7 @@ import {
   ScheduleMisfirePolicy,
   ScheduleOverlapPolicy,
 } from "../../src/schedules/schedule-policies.js";
+import { plannedNextOf, storedNext } from "../../src/schedules/schedule-next.js";
 import { ms } from "../../src/units/index.js";
 import { drawsOf, type Draws } from "../app/support/root-queue-search-stores.js";
 import { recordOf } from "./support/plan-data.js";
@@ -114,34 +116,44 @@ const dateOf = (time: number | undefined): Date | undefined =>
 const toldIn = ({ skipped }: SchedulePlan): number =>
   Object.values(ScheduleSkipReason).reduce((sum, reason) => sum + (skipped[reason] ?? 0), 0);
 
-const optionsOf = (world: World): NextDueOptions => ({
+/** The options of one look: its probes are its own, `max` of them. */
+const optionsOf = (world: World, max: number): NextDueOptions => ({
   ...{ slots: listed(world.raw), policy: world.policy, calendarSearchWindow: WINDOW },
   ...(world.open === undefined
     ? {}
-    : { calendar: { nextWorkingAt: (time) => Promise.resolve(opensAt(world, time)) } }),
+    : {
+        calendar: new CalendarProbes(
+          { nextWorkingAt: (time) => Promise.resolve(opensAt(world, time)) },
+          max,
+        ),
+      }),
 });
+
+const MANY = 10_000;
 
 describe("#1615: the plan against slots stepped through one by one", () => {
   it.each(Array.from({ length: 400 }, (_, seed) => seed))("seed %i", async (seed) => {
     const draws = drawsOf(seed);
     const world = worldOf(draws);
-    const options = optionsOf(world);
     const meta = {
       ...{ overlapPolicy: world.overlapPolicy, misfirePolicy: world.misfirePolicy },
-      ...{ misfireGrace: ms(world.grace), calendarSearchWindow: WINDOW },
+      misfireGrace: ms(world.grace),
     };
     const isFolded =
       world.open !== undefined && world.policy === ScheduleCalendarPolicy.NextWorkingInstant;
     const oracle = new Stepped(world);
-    const first = await nextDueSlot(options, 0);
-    let record = recordOf({ nextFireAt: dateOf(nextFireAtOf(first)) });
+    const first = await nextDueSlot(optionsOf(world, MANY), 0);
+    let record: ScheduleRecord = recordOf(storedNext(plannedNextOf(first, 0)));
     let told = isDueSlot(first) ? first.skippedNonWorking : 0;
     let fires = 0;
     for (let now = 0; now < LIFE; now += 1 + draws.pick(draws.chance(0.1) ? 500 : 25)) {
       const isActive = draws.chance(0.4);
       const expected = oracle.look(now, isActive);
 
-      const plan = await schedulePlanOf({ record, meta, options, now, isActive });
+      const plan = await schedulePlanOf({
+        ...{ record, meta, now, isActive },
+        options: optionsOf(world, MANY),
+      });
 
       const { fire, bufferedSlotAt: kept, nextFireAt: next } = plan;
       expect({ fire: fire?.slotAt, kept, next }, `at ${String(now)}`).toEqual(expected);
@@ -152,10 +164,33 @@ describe("#1615: the plan against slots stepped through one by one", () => {
       if (!isFolded)
         expect(fires + told + (kept === undefined ? 0 : 1), `told at ${String(now)}`).toBe(gone);
       record = recordOf({
-        nextFireAt: dateOf(next),
-        lastSlotAt: dateOf(plan.lastSlotAt),
-        bufferedSlotAt: dateOf(kept),
+        ...storedNext(plan),
+        ...{ lastSlotAt: dateOf(plan.lastSlotAt), bufferedSlotAt: dateOf(kept) },
       });
     }
   });
+});
+
+describe("#1615: a search cut into evaluations of few probes", () => {
+  it.each(Array.from({ length: 200 }, (_, seed) => seed))(
+    "seed %i: it goes on where it stood, tells each closed slot once and finds the slot one long search finds",
+    async (seed) => {
+      const draws = drawsOf(seed);
+      const world = worldOf(draws);
+      const max = 1 + draws.pick(3);
+      const whole = await nextDueSlot(optionsOf(world, MANY), 0);
+      let next = await nextDueSlot(optionsOf(world, max), 0);
+      let closed = 0;
+      for (let looks = 0; "search" in next; looks += 1) {
+        expect(looks).toBeLessThan(world.raw.length);
+        closed += next.skippedNonWorking;
+        next = await nextDueSlot(optionsOf(world, max), next.search);
+      }
+
+      expect(isDueSlot(whole) && isDueSlot(next)).toBe(true);
+      if (!isDueSlot(whole) || !isDueSlot(next)) return;
+      expect([next.slotAt, next.dueAt]).toEqual([whole.slotAt, whole.dueAt]);
+      expect(closed + next.skippedNonWorking).toBe(whole.skippedNonWorking);
+    },
+  );
 });

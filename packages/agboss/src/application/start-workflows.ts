@@ -2,7 +2,6 @@ import type { BuildOptions, WorkflowDepsParts } from "../app/app-deps.js";
 import { buildApp, type BuiltApp } from "../app/create-app.js";
 import type { Class } from "../components/injection.js";
 import { childrenFirst } from "../flow/analyse/child-workflow.js";
-import { ConfigError } from "../core/error-families/config-errors.js";
 import type { GraphDeps } from "../graph/deps.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
 import { startMeshSigner } from "../mesh/mesh-start.js";
@@ -55,18 +54,6 @@ const historyOf = (assembled: AssembledApplication, infrastructure: Infrastructu
     ? {}
     : { executionHistory: infrastructure.executionHistory };
 
-/** #1615: nothing fires a schedule yet, so an application that counts on one does not start; the scheduler takes this away. */
-function refuseUnfiredSchedules({ schedules, componentOptions }: AssembledApplication): void {
-  const names = schedules.flatMap((cls) => {
-    const meta = componentOptions.scheduleMetaOf(cls);
-    return meta?.enabled === true ? [meta.name] : [];
-  });
-  if (names.length === 0) return;
-  throw new ConfigError.Option({
-    message: `@Application({ schedules }): ${names.join(", ")} would never fire — this version declares and checks a schedule and has no scheduler; take it out, or give it enabled: false`,
-  });
-}
-
 /** Builds and starts every workflow of the instance; one that fails to start releases the ones built. */
 export async function startWorkflows(
   assembled: AssembledApplication,
@@ -78,7 +65,6 @@ export async function startWorkflows(
   },
   workflows: BuiltApp[],
 ): Promise<void> {
-  refuseUnfiredSchedules(assembled);
   try {
     await buildWorkflows(assembled, build.options, build.parts, workflows, build.mask);
     createListed(assembled, workflows);

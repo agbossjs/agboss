@@ -9,8 +9,14 @@ import type {
   ScheduleRepository,
 } from "../infrastructure/schedule.repository.js";
 import type { DeclaredSchedule } from "./declared-schedule.js";
+import { dateOf, storedNext } from "./schedule-next.js";
 import { ScheduleOverlapPolicy } from "./schedule-policies.js";
-import type { SchedulePlan, SchedulePlanInput } from "./schedule-plan.js";
+import {
+  added,
+  type SchedulePlan,
+  type SchedulePlanInput,
+  type ScheduleSkipReason,
+} from "./schedule-plan.js";
 import { reported, type ScheduleReport } from "./schedule-report.js";
 import type { EvaluationTime } from "./schedule-timeout.js";
 
@@ -18,17 +24,16 @@ import type { EvaluationTime } from "./schedule-timeout.js";
 
 export interface ScheduleFiringParts {
   readonly application: string;
-  readonly store: Pick<ScheduleRepository, "reserveFire" | "commitEvaluation">;
+  readonly store: Pick<ScheduleRepository, "reserveFire" | "commitEvaluation" | "holdReservation">;
   readonly schedules: ReadonlyMap<string, DeclaredSchedule>;
   readonly roots: {
+    /** The calls of a workflow; for one the build no longer has, those of another: enough to give a root up. */
     of(workflow: string): Promise<ScheduledRoots>;
     /** Whether the root was queued, by its row or its record. */
     isThere(root: NamedRoot): Promise<boolean>;
     isLive(root: NamedRoot): Promise<boolean>;
   };
-  /** The time the slots are told in. */
-  readonly clock: Clock;
-  /** The time an evaluation is cut off by. */
+  /** The time an evaluation is cut off by. The slots are told in the store's: that of the claim. */
   readonly timer: Clock;
   readonly log: FrameworkLog;
   /** Aborted when the instance stops: a slot that is not reserved yet is left to another instance. */
@@ -36,10 +41,9 @@ export interface ScheduleFiringParts {
   readonly onReport?: ((report: ScheduleReport) => void) | undefined;
 }
 
-/** One evaluation: the claim, the schedule as this build declares it, the instant it looks from, its time. */
+/** One evaluation: the claim, the schedule as this build declares it, its time; it looks from the instant of the claim. */
 export interface Evaluation extends ClaimedSchedule {
   readonly declared: DeclaredSchedule;
-  readonly now: Date;
   readonly time: EvaluationTime;
   readonly plan: SchedulePlanInput;
 }
@@ -47,12 +51,10 @@ export interface Evaluation extends ClaimedSchedule {
 /** What a commit says besides the plan. */
 type Settlement = Pick<ScheduleEvaluation, "fired" | "givenUp" | "resumed" | "activeExecutionId">;
 
-const dateOf = (at: number | undefined): Date | undefined =>
-  at === undefined ? undefined : new Date(at);
-
 /** The evaluation that changes nothing and gives the claim back. */
 export const unchanged = (record: ScheduleRecord): ScheduleEvaluation => ({
-  nextFireAt: record.nextFireAt,
+  ...{ nextFireAt: record.nextFireAt, nextSlotAt: record.nextSlotAt, search: record.search },
+  passedSlotAt: record.passedSlotAt,
   activeExecutionId: record.activeExecutionId,
   bufferedSlotAt: record.bufferedSlotAt,
   resumed: record.resumed,
@@ -64,23 +66,37 @@ export function activeAfter({ record, plan, declared }: Evaluation): string | un
   return isAsked && !plan.isActive ? undefined : record.activeExecutionId;
 }
 
+/** The plan with one more slot that started nothing. */
+export const withSkipped = (plan: SchedulePlan, reason: ScheduleSkipReason): SchedulePlan => ({
+  ...plan,
+  skipped: added(plan.skipped, reason, 1),
+});
+
+const reportOf = (
+  { schedules }: ScheduleFiringParts,
+  { schedule, tenantId, workflow, start }: ScheduleRecord,
+  plan: SchedulePlan,
+  fired: ScheduleEvaluation["fired"],
+): ScheduleReport => ({
+  ...{ schedule, tenantId, workflow, start, fired },
+  ...{ skipped: plan.skipped, dormant: plan.dormant, nextFireAt: dateOf(plan.nextFireAt) },
+  window: schedules.get(schedule)?.meta.calendarSearchWindow,
+});
+
 /** The decision written, then told; whether it was: under a lost claim another instance decides. */
 export async function committed(
-  { store, log, onReport }: ScheduleFiringParts,
-  { claim, record, declared }: Evaluation,
+  parts: ScheduleFiringParts,
+  { claim, record }: ClaimedSchedule,
   plan: SchedulePlan,
   settlement: Settlement,
 ): Promise<boolean> {
-  const { workflow, meta } = declared;
-  const report: ScheduleReport = {
-    ...{ schedule: meta.name, tenantId: record.tenantId, workflow, start: record.start },
-    ...{ fired: settlement.fired, skipped: plan.skipped },
-    ...{ dormant: plan.dormant, nextFireAt: dateOf(plan.nextFireAt) },
-  };
+  const { store, log, onReport } = parts;
+  const report = reportOf(parts, record, plan, settlement.fired);
   const outcome = await store
     .commitEvaluation(claim, {
-      nextFireAt: dateOf(plan.nextFireAt),
+      ...storedNext(plan),
       lastSlotAt: dateOf(plan.lastSlotAt),
+      passedSlotAt: dateOf(plan.passedSlotAt),
       bufferedSlotAt: dateOf(plan.bufferedSlotAt),
       ...settlement,
     })
@@ -98,15 +114,18 @@ export async function committed(
 /** A slot whose root is queued, written into the ledger. */
 export async function committedFire(
   parts: ScheduleFiringParts,
-  evaluation: Evaluation,
+  claimed: ClaimedSchedule,
   plan: SchedulePlan,
-  fire: ReservedFire,
+  { slotAt, executionId }: ReservedFire,
 ): Promise<void> {
-  const { record, now } = evaluation;
-  await committed(parts, evaluation, plan, {
-    fired: { ...fire, firedAt: now },
-    activeExecutionId: fire.executionId,
+  const { record, claimedAt } = claimed;
+  const { reserved, tenantId } = record;
+  // a run of the tenant the schedule left is not one its overlap policy waits for
+  const isOwn = reserved === undefined || reserved.tenantId === tenantId;
+  await committed(parts, claimed, plan, {
+    fired: { slotAt, executionId, firedAt: claimedAt },
+    activeExecutionId: isOwn ? executionId : record.activeExecutionId,
     // slots that came due during a lifted pause are still to be passed over: only the reserved one was looked at
-    resumed: record.reserved === undefined ? undefined : record.resumed,
+    resumed: reserved === undefined ? undefined : record.resumed,
   });
 }

@@ -1,13 +1,15 @@
 import type { OpenedRoot } from "../app/enqueue-row.js";
 import type { ScheduledRoots } from "../app/scheduled-root.js";
 import {
+  activeAfter,
   committed,
   committedFire,
   unchanged,
+  withSkipped,
   type Evaluation,
   type ScheduleFiringParts,
 } from "./schedule-evaluation.js";
-import type { SchedulePlan } from "./schedule-plan.js";
+import { ScheduleSkipReason, type SchedulePlan } from "./schedule-plan.js";
 import { zoneOf } from "./schedule-cadence.js";
 
 /** The slot to fire; `executionId`: the one a reservation names already. */
@@ -24,14 +26,14 @@ export const slotKeyOf = (application: string, schedule: string, slotAt: Date): 
 /** The slot's root with its input made, its id claimed and its budgets asked: nothing is reserved or queued yet. */
 async function openedFor(
   parts: ScheduleFiringParts,
-  { declared, now, time }: Evaluation,
+  { declared, claimedAt, time }: Evaluation,
   roots: ScheduledRoots,
   { slotAt, isBufferedCatchUp, executionId }: SlotToFire,
 ): Promise<OpenedRoot> {
   const { meta } = declared;
   const tick = {
     scheduleName: meta.name,
-    ...{ scheduledFor: slotAt, firedAt: now },
+    ...{ scheduledFor: slotAt, firedAt: claimedAt },
     ...{ timeZone: zoneOf(meta), isBufferedCatchUp },
   };
   const input = await time.run(() => declared.inputOf(tick));
@@ -39,6 +41,13 @@ async function openedFor(
     ...{ start: meta.start, input, tenant: meta.tenant, executionId },
     slotKey: slotKeyOf(parts.application, meta.name, slotAt),
   });
+}
+
+/** A slot whose root is opened. */
+interface OpenedSlot {
+  readonly roots: ScheduledRoots;
+  readonly root: OpenedRoot;
+  readonly slotAt: Date;
 }
 
 /** Opens the slot's root, reserves the slot under its id, queues it, commits (#1615). */
@@ -53,14 +62,15 @@ export async function firedSlot(
   const roots = await parts.roots.of(declared.workflow);
   const root = await openedFor(parts, evaluation, roots, slot);
   const { executionId } = root;
+  const opened = { roots, root, slotAt };
   const outcome = await parts.store.reserveFire(claim, { slotAt, executionId });
   if (outcome.kind === "reserved") {
-    await queued(parts, evaluation, plan, { roots, root, slotAt });
+    await queued(parts, evaluation, plan, opened);
     return;
   }
   await roots.drop(root);
   if (outcome.kind === "already-fired")
-    await committedFire(parts, evaluation, plan, { slotAt, executionId: outcome.executionId });
+    await firedElsewhere(parts, evaluation, plan, opened, outcome.executionId);
   // paused or disabled meanwhile: whoever lifts that decides on the slot
   if (outcome.kind === "stopped") await parts.store.commitEvaluation(claim, unchanged(record));
 }
@@ -69,17 +79,52 @@ async function queued(
   parts: ScheduleFiringParts,
   evaluation: Evaluation,
   plan: SchedulePlan,
-  fire: { readonly roots: ScheduledRoots; readonly root: OpenedRoot; readonly slotAt: Date },
+  opened: OpenedSlot,
 ): Promise<void> {
-  const { roots, root, slotAt } = fire;
+  const { roots, root, slotAt } = opened;
+  const { executionId } = root;
   const outcome = await roots.enqueue(root);
-  if (outcome.kind === "queued") {
-    await committedFire(parts, evaluation, plan, { slotAt, executionId: outcome.executionId });
+  if (outcome.kind === "queued")
+    await committedFire(parts, evaluation, plan, { slotAt, executionId });
+  else if (outcome.kind === "taken")
+    await firedElsewhere(parts, evaluation, plan, opened, outcome.executionId);
+  // the tree was erased under the evaluation: nothing of it will run, and the slot is not tried again
+  else
+    await committed(parts, evaluation, withSkipped(plan, ScheduleSkipReason.Erased), {
+      givenUp: { slotAt, executionId },
+      resumed: resumedAfter(evaluation),
+      activeExecutionId: activeAfter(evaluation),
+    });
+}
+
+/** The lifted pause is read to its end unless only a reserved slot was looked at. */
+const resumedAfter = ({ record }: Evaluation) =>
+  record.reserved === undefined ? undefined : record.resumed;
+
+/**
+ * The slot was started by another root: `by`, or — `undefined` — one of the tenant the schedule belonged to, which is not named
+ * and leaves nothing to wait for. This one is cancelled first when it was reserved: an instance that stalled before its
+ * enqueue must start nothing once the queue has forgotten the other root.
+ */
+async function firedElsewhere(
+  parts: ScheduleFiringParts,
+  evaluation: Evaluation,
+  plan: SchedulePlan,
+  { roots, root, slotAt }: OpenedSlot,
+  by: string | undefined,
+): Promise<void> {
+  const { tenantId, executionId } = root;
+  const isThis = by === executionId || (await roots.giveUp({ tenantId, executionId })) === "queued";
+  if (isThis || by !== undefined) {
+    await committedFire(parts, evaluation, plan, {
+      slotAt,
+      executionId: isThis ? executionId : by,
+    });
     return;
   }
-  // the tree was erased under the evaluation: nothing of it will run, and the slot is not tried again
-  await committed(parts, evaluation, plan, {
-    givenUp: { slotAt, executionId: root.executionId },
-    activeExecutionId: undefined,
+  await committed(parts, evaluation, withSkipped(plan, ScheduleSkipReason.Dropped), {
+    givenUp: { slotAt, executionId },
+    resumed: resumedAfter(evaluation),
+    activeExecutionId: activeAfter(evaluation),
   });
 }

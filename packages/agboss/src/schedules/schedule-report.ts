@@ -1,6 +1,17 @@
 import type { FrameworkLog } from "../infrastructure/logger.js";
+import type { Milliseconds } from "../units/index.js";
+import { durationLabel } from "../units/duration-label.js";
 import type { NoDueSlot } from "./schedule-calendar.js";
 import { ScheduleSkipReason, type SkippedSlots } from "./schedule-plan.js";
+
+/** A schedule that no slot is to come of: how it is told. */
+export interface DormantSchedule {
+  readonly schedule: string;
+  readonly tenantId: string;
+  readonly dormant: NoDueSlot;
+  /** Its `calendarSearchWindow`. */
+  readonly window: Milliseconds | undefined;
+}
 
 /** What happened to a schedule's slots in one evaluation, told once it is committed (#1615): no slot is dropped unsaid. */
 export interface ScheduleReport {
@@ -12,6 +23,7 @@ export interface ScheduleReport {
   readonly skipped: SkippedSlots;
   /** Set when no slot is to come. */
   readonly dormant?: NoDueSlot | undefined;
+  readonly window: Milliseconds | undefined;
   readonly nextFireAt?: Date | undefined;
 }
 
@@ -20,7 +32,13 @@ const WORDS: Readonly<Record<ScheduleSkipReason, string>> = {
   [ScheduleSkipReason.Overlap]: "the previous execution was not over",
   [ScheduleSkipReason.NonWorking]: "outside working time",
   [ScheduleSkipReason.Paused]: "came due during the pause",
+  [ScheduleSkipReason.Dropped]: "the schedule was disabled, moved or given other slots",
+  [ScheduleSkipReason.Erased]: "the data of its execution was erased",
 };
+
+/** A slot lost to an outage is a problem of the system; the others are what the policies, an operator or a deployment ask for. */
+const levelOf = ({ misfire }: SkippedSlots): "info" | "warn" =>
+  misfire === undefined ? "info" : "warn";
 
 function toldSkips(log: FrameworkLog, { schedule, tenantId, skipped }: ScheduleReport): void {
   const counts = Object.values(ScheduleSkipReason).flatMap((reason) => {
@@ -29,25 +47,37 @@ function toldSkips(log: FrameworkLog, { schedule, tenantId, skipped }: ScheduleR
   });
   if (counts.length === 0) return;
   const text = counts.map(([reason, count]) => `${String(count)} ${WORDS[reason]}`).join(", ");
-  // a slot lost to an outage is a problem of the system; the others are what the schedule's policies ask for
-  log[skipped.misfire === undefined ? "info" : "warn"](
+  log[levelOf(skipped)](
     "schedule.slots-skipped",
     `${schedule}: slots that start nothing: ${text}`,
     { tenantId, attributes: { schedule, ...Object.fromEntries(counts) } },
   );
 }
 
-/** Writes what is worth a line: the slots that started nothing, and a schedule with none to come. */
-export function reported(log: FrameworkLog, report: ScheduleReport): void {
-  toldSkips(log, report);
-  const { schedule, tenantId, dormant, nextFireAt } = report;
-  if (dormant === undefined) return;
-  if (nextFireAt === undefined)
+/** Why it is parked; the window is named when that is what ended the search. */
+function dormancyOf({ dormant, window }: DormantSchedule): string {
+  if (dormant.none === "calendar-goes-back")
+    return `its calendar answered an instant before ${new Date(dormant.checkedUntil ?? 0).toISOString()}, the slot it was asked about`;
+  const span = window === undefined ? "its search window" : durationLabel(window);
+  return `its calendar leaves no slot open within ${span} (calendarSearchWindow) of the next one`;
+}
+
+/** The one line of a schedule that is parked: it is not looked at again by itself. */
+export function toldDormant(log: FrameworkLog, parked: DormantSchedule): void {
+  const { schedule, tenantId, dormant } = parked;
+  if (dormant.none === "no-raw-slot")
     log.warn("schedule.no-more-slots", `${schedule}: its cadence has no slot left`, { tenantId });
   else
     log.warn(
       "schedule.dormant-no-working-slot",
-      `${schedule} is dormant: its calendar leaves no slot open until ${nextFireAt.toISOString()}, when it is looked at again`,
+      `${schedule} is dormant: ${dormancyOf(parked)} — it is looked at again after a change of the schedule or of its calendar, or a resume`,
       { tenantId },
     );
+}
+
+/** Writes what is worth a line: the slots that started nothing, and a schedule with none to come. */
+export function reported(log: FrameworkLog, report: ScheduleReport): void {
+  toldSkips(log, report);
+  const { schedule, tenantId, dormant, window } = report;
+  if (dormant !== undefined) toldDormant(log, { schedule, tenantId, dormant, window });
 }

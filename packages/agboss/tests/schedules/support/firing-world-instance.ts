@@ -1,0 +1,128 @@
+import type {
+  ScheduleBuild,
+  ScheduleKey,
+} from "../../../src/infrastructure/schedule.repository.js";
+import { pauseCalendarOf } from "../../../src/calendar/calendar-source.js";
+import { definedOf } from "../../../src/infrastructure/clock.js";
+import { declaredScheduleOf } from "../../../src/schedules/declared-schedule.js";
+import type { ScheduleFiringParts } from "../../../src/schedules/schedule-evaluation.js";
+import { ScheduleFiring } from "../../../src/schedules/schedule-firing.js";
+import { evaluationTimeOf } from "../../../src/schedules/schedule-timeout.js";
+import {
+  scheduleOf,
+  type ScheduleMeta,
+  type ScheduleTick,
+} from "../../../src/schedules/schedule.decorator.js";
+import type { VirtualClock } from "../../../src/testing/clock.js";
+import { minutes, seconds } from "../../../src/units/index.js";
+import { turns } from "../../app/support/root-queue-search-stores.js";
+import { scheduleWith } from "../fixtures/firing.application.js";
+import type { WorldStores } from "./firing-world-stores.js";
+
+/**
+ * One instance of the firing world (#1615), with the definition of its build. A test holds a call of it — before the store sees
+ * it, or before the instance hears the answer — for ever (it died) or until later (it stalled).
+ */
+
+export const APPLICATION = "firing-world";
+export const KEY: ScheduleKey = { application: APPLICATION, schedule: "five-schedule" };
+
+/** The calls of a fire a test may hold. */
+export type HeldCall =
+  "reserveFire" | "commitEvaluation" | "holdReservation" | "enqueue" | "mark" | "withdraw";
+
+export type Moment = `${"before" | "after"} ${HeldCall}`;
+
+export type Gate = <T>(op: HeldCall, call: () => Promise<T>) => Promise<T>;
+
+/** What a deployment declares: nothing for one that lists no schedule. */
+export interface Version {
+  readonly build: ScheduleBuild;
+  readonly meta?: Partial<ScheduleMeta> | undefined;
+  readonly buildInput?: ((tick: ScheduleTick) => unknown) | undefined;
+}
+
+export const V1: ScheduleBuild = { buildId: "build-1", buildSequence: 1 };
+export const V2: ScheduleBuild = { buildId: "build-2", buildSequence: 2 };
+
+/** What an instance needs of the world it runs in. */
+export interface InstanceWorld {
+  readonly clock: VirtualClock;
+  readonly stores: WorldStores;
+  partsFor(schedules: ScheduleFiringParts["schedules"], gate: Gate): ScheduleFiringParts;
+}
+
+/** What is under way ends, or waits for a hold. */
+export const settled = (): Promise<void> => turns(12);
+
+const metaOf = (more: Partial<ScheduleMeta>): ScheduleMeta => ({
+  ...definedOf(scheduleOf(scheduleWith()), "the class has its @Schedule"),
+  ...more,
+});
+
+/** One instance: it looks when it is told to. */
+export class WorldInstance {
+  readonly #holds = new Map<Moment, Promise<void>>();
+  readonly #firing: ScheduleFiring;
+  readonly #schedules: ScheduleFiringParts["schedules"];
+
+  constructor(
+    private readonly world: InstanceWorld,
+    private readonly version: Version,
+    private readonly name: string,
+  ) {
+    const { meta, buildInput } = version;
+    const full = meta && metaOf(meta);
+    const declared =
+      full &&
+      declaredScheduleOf({
+        ...{ meta: full, workflow: "slot-workflow", start: "slot-workflow-start" },
+        ...{ startInput: undefined, buildInput },
+        calendar: pauseCalendarOf(full.calendar, () => undefined),
+      });
+    this.#schedules = new Map(declared && [[declared.meta.name, declared]]);
+    this.#firing = new ScheduleFiring(world.partsFor(this.#schedules, this.#gate));
+  }
+
+  readonly #gate: Gate = async (op, call) => {
+    await this.#holds.get(`before ${op}`);
+    const answer = await call();
+    await this.#holds.get(`after ${op}`);
+    return answer;
+  };
+
+  /** Holds every such call from now on; the answer lets them go. */
+  holds(moment: Moment): () => void {
+    let release = (): void => undefined;
+    this.#holds.set(moment, new Promise<void>((resolve) => (release = resolve)));
+    return () => {
+      this.#holds.delete(moment);
+      release();
+    };
+  }
+
+  /** Declares what its build declares; `rolledBack`: builds with no live worker. */
+  async declares(rolledBack: readonly ScheduleBuild[] = []) {
+    const { clock, stores } = this.world;
+    const definitions = await Promise.all(
+      [...this.#schedules.values()].map(async (one) => {
+        const time = evaluationTimeOf(clock, minutes(1), new AbortController().signal);
+        const { definition } = await one.definitionAt(clock.now(), time);
+        time.release();
+        return definition;
+      }),
+    );
+    return stores.schedules.declare(APPLICATION, definitions, this.version.build, { rolledBack });
+  }
+
+  /** One look: what is due is claimed and carried out, as far as nothing holds it. */
+  async looks(): Promise<boolean> {
+    const claimed = await this.world.stores.schedules.claimDue(APPLICATION, {
+      ...{ instanceId: this.name, build: this.version.build, limit: 1 },
+      holdFor: () => seconds(30),
+    });
+    for (const one of claimed) void this.#firing.evaluate(one);
+    await settled();
+    return claimed.length > 0;
+  }
+}

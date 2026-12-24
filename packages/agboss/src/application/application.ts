@@ -138,7 +138,7 @@ export interface ApplicationOptions {
   readonly healthChecks?: readonly Class[];
   /**
    * The recurring starts of the application (#1615): `@Schedule` classes, the only place they are listed — created by the
-   * container. This version declares and checks them and has no scheduler: an instance with an enabled one refuses to start.
+   * container, fired by the instances that run the background work: one slot starts one execution, whatever crashes.
    */
   readonly schedules?: readonly Class[];
   /**

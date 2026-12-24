@@ -26,7 +26,7 @@ async function planMisfire(input: {
 }): Promise<{ fire?: number; missed: number; next: number | undefined }> {
   const { slots, dueAt, now, grace, policy } = input;
   const { fire, skipped, nextFireAt } = await schedulePlanOf({
-    record: recordOf({ nextFireAt: new Date(dueAt) }),
+    record: recordOf({ nextFireAt: new Date(dueAt), nextSlotAt: new Date(dueAt) }),
     meta: { ...PLAN_META, misfireGrace: ms(grace), misfirePolicy: policy },
     options: { ...EVERY_MINUTE, slots },
     ...{ now, isActive: false },

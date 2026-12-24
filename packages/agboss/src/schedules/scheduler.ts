@@ -5,7 +5,7 @@ import type {
   ScheduleBuild,
   ScheduleRepository,
 } from "../infrastructure/schedule.repository.js";
-import { minutes, seconds, type Milliseconds } from "../units/index.js";
+import { minutes, ms, seconds, type Milliseconds } from "../units/index.js";
 
 /**
  * The scheduler of one instance (#1615): every few seconds it brings the store's rows in line with its build and evaluates
@@ -17,7 +17,7 @@ import { minutes, seconds, type Milliseconds } from "../units/index.js";
 
 /** How often it looks: what a slot is late by at most when nothing else holds it. */
 export const SCHEDULES_EVERY: Milliseconds = seconds(5);
-/** How often an instance that declares no schedule looks: only for rows an earlier build left. */
+/** How often an instance that declares no schedule looks: only for what an earlier build left. */
 export const NO_SCHEDULES_EVERY: Milliseconds = minutes(1);
 /** How many schedules one instance evaluates at once. */
 export const SCHEDULES_AT_ONCE = 8;
@@ -34,8 +34,6 @@ export interface SchedulerParts {
   readonly timeouts: ReadonlyMap<string, Milliseconds>;
   readonly sync: { run(): Promise<void> };
   readonly firing: { evaluate(claimed: ClaimedSchedule): Promise<void> };
-  /** The time the slots are told in. */
-  readonly clock: Clock;
   /** The time the loop waits on. */
   readonly timer: Clock;
   readonly log: FrameworkLog;
@@ -62,7 +60,8 @@ class Loop implements Scheduler {
     const every = timeouts.size === 0 ? NO_SCHEDULES_EVERY : SCHEDULES_EVERY;
     while (!stopping.aborted) {
       await this.#safely("sync", () => this.parts.sync.run());
-      if (timeouts.size > 0) await this.#safely("claim", () => this.#claimed());
+      // with no schedule of its own there may still be a fire to settle, reserved for one the build no longer has
+      await this.#safely("claim", () => this.#claimed());
       await timer.sleep(every, stopping);
     }
     await Promise.all(this.#running.values());
@@ -99,13 +98,12 @@ class Loop implements Scheduler {
   }
 
   async #due(limit: number, except: readonly string[]): Promise<readonly ClaimedSchedule[]> {
-    const { store, application, instanceId, clock, timeouts, build } = this.parts;
+    const { store, application, instanceId, timeouts, build } = this.parts;
     const own = build();
     if (own === undefined) return [];
-    const now = clock.now();
     return store.claimDue(application, {
-      ...{ instanceId, build: own, now, limit, except },
-      until: (schedule) => new Date(now.getTime() + (timeouts.get(schedule) ?? 0) + CLAIM_MARGIN),
+      ...{ instanceId, build: own, limit, except },
+      holdFor: (schedule) => ms((timeouts.get(schedule) ?? 0) + CLAIM_MARGIN),
     });
   }
 
