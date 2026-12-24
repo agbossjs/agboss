@@ -1,3 +1,4 @@
+import { BaseCheckpointSaver, emptyCheckpoint } from "../../src/langchain-adapter/index.js";
 import { expect, vi, type TestAPI } from "vitest";
 import { ApplicationStoppingError } from "../../src/core/errors.js";
 import { ExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
@@ -9,6 +10,7 @@ import {
   RootExecutionQueueRepository,
   type QueuedRootExecution,
 } from "../../src/infrastructure/root-execution-queue.repository.js";
+import { runConfig } from "../../src/run/paused.js";
 import { type WorkflowFixtures } from "../../src/testing/index.js";
 import { seconds, usd } from "../../src/units/index.js";
 import { SearchStart, seen } from "./fixtures/run-input.workflow.js";
@@ -339,6 +341,16 @@ export function rootWorkerCornerCases(makeTest: () => TestAPI<WorkflowFixtures>)
           worker.resolve(RootExecutionQueueRepository),
           "completeByTenantIdAndExecutionId",
         );
+        // a root that began has a checkpoint: `running` with none is a root nobody began (root-start-slow-store.test.ts)
+        if (status === "running")
+          await worker
+            .resolve(BaseCheckpointSaver)
+            .put(
+              runConfig("r-moved-by", "default"),
+              emptyCheckpoint(),
+              { source: "input", step: -1, parents: {} },
+              {},
+            );
         const moved = vi.spyOn(records, "completeIfStatus").mockResolvedValueOnce(false);
         vi.spyOn(records, "findByTenantIdAndRunId").mockImplementation(async (...args) => {
           const turn = await found(...args);

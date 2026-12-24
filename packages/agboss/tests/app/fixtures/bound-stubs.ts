@@ -1,4 +1,4 @@
-import type { StoreOutcomeUnknown } from "../../../src/infrastructure/store-call-timeout.js";
+import type { StoreWithoutVerdict } from "../../../src/infrastructure/store-call-timeout.js";
 import { StoreError } from "../../../src/core/error-families/store-errors.js";
 import type { MockInstance } from "vitest";
 import type { Class } from "../../../src/components/injection.js";
@@ -56,9 +56,9 @@ export const outcomeOf = (call: Promise<unknown>): Promise<unknown> =>
 /** A lease held with `left` ms of trust: the hand-overs it was asked for, and a way to lose it. */
 export function heldLease(left: number): {
   readonly lease: FrameLease;
-  readonly abandoned: StoreOutcomeUnknown[];
+  readonly abandoned: StoreWithoutVerdict[];
 } {
-  const abandoned: StoreOutcomeUnknown[] = [];
+  const abandoned: StoreWithoutVerdict[] = [];
   const lease: FrameLease = {
     tenantId: "default",
     leaseExecutionId: "root-1",

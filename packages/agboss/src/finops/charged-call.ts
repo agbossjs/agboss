@@ -3,9 +3,11 @@ import { currentFrame } from "../flow/context/frame.js";
 import { operationOfCaller, withOperation } from "../models/calls/operation-scope.js";
 import { ChunkCounter, withChunkCounter } from "../graph/agent-loop/chunk-counter.js";
 import type { ResolvedModelSettings } from "../config/types.js";
+import { originalErrorOf } from "../models/transport/failed-call.js";
 import { earlierUsageRecordsOf, partialUsageRecordsOf } from "./partial-usage.js";
 import { ConfigError } from "../core/error-families/config-errors.js";
-import { recordUsage, unpricedUsageOf, type UsageRecord } from "./usage.js";
+import { reportToFrame } from "./report-to-frame.js";
+import { recordUsage, unpricedUsageOf, type UsageCarrier, type UsageRecord } from "./usage.js";
 
 /**
  * A model call of a component that is not the agent loop — a judge, a router, an arbiter, a guardrail,
@@ -27,25 +29,20 @@ export interface ChargedSpec {
   readonly sink: (records: readonly UsageRecord[]) => void;
 }
 
-/** The records go to the current execution's frame (accounted like a tool's reported cost). */
-export const reportToFrame = (records: readonly UsageRecord[]): void => {
-  const report = currentFrame()?.services.reportUsage;
-  records.forEach((record) => report?.(record));
-};
+export { reportToFrame } from "./report-to-frame.js";
 
 /**
- * `work` done after paid calls whose records only its own result would carry (#899): when it fails, `spent` is
- * reported to the step, so a paid call is billed whatever came after it. On success nothing is reported: the
- * caller's result carries the records — into its loop's checkpointed state, where a pause keeps them.
+ * The record of an answered call. One that cannot be priced (`ConfigError.ModelCost`) fails the call as it did, but its
+ * provider billed it: its tokens go to the sink, unpriced, so a token budget counts them (review 0.1.4 L4).
  */
-export async function billedOnFailure<T>(
-  spent: readonly UsageRecord[],
-  work: () => Promise<T>,
-): Promise<T> {
+export function answeredUsageOf(
+  { caller, settings, sink }: Pick<ChargedSpec, "caller" | "settings" | "sink">,
+  response: UsageCarrier,
+): UsageRecord {
   try {
-    return await work();
+    return recordUsage(caller, settings, response);
   } catch (error) {
-    reportToFrame(spent);
+    if (error instanceof ConfigError.ModelCost) sink([unpricedUsageOf(caller, settings, response)]);
     throw error;
   }
 }
@@ -99,30 +96,6 @@ export async function chargedCall<T extends { readonly response_metadata?: unkno
       answerChars: counter.chars,
     });
     if (spent.length > 0) spec.sink(spent);
-    throw error;
+    throw originalErrorOf(error);
   }
 }
-
-/**
- * The record of an answered call. One its accounting cannot price was paid for all the same: its tokens go to
- * the sink, unpriced, before the `ConfigError.ModelCost` rises as it did (#899).
- */
-export function answeredUsageOf(
-  { caller, settings, sink }: Omit<ChargedSpec, "sent">,
-  response: Parameters<typeof recordUsage>[2],
-): UsageRecord {
-  try {
-    return recordUsage(caller, settings, response);
-  } catch (error) {
-    if (error instanceof ConfigError.ModelCost) sink([unpricedUsageOf(caller, settings, response)]);
-    throw error;
-  }
-}
-
-/** `chargedCall` for a component whose extra spend is reported to the step it runs in. */
-export const reportedCall = <T extends { readonly response_metadata?: unknown }>(
-  caller: string,
-  settings: ChargedSpec["settings"],
-  sent: unknown,
-  call: (callbacks: Callbacks) => Promise<T>,
-): Promise<T> => chargedCall({ caller, settings, sent, sink: reportToFrame }, call);

@@ -14,7 +14,6 @@ import type { Clock } from "../infrastructure/clock.js";
 import type { ExecutionLeaseRepository } from "../infrastructure/execution-lease.repository.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import { versionOf } from "./framework-version.js";
-import { claimCodecsOf } from "../infrastructure/root-claim.js";
 import { rootGaugesOf, type RootQueueGaugeSources } from "./root-queue-gauges.js";
 import { demandGaugesOf, type DemandReads } from "./cluster-demand-gauges.js";
 import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
@@ -52,7 +51,7 @@ export interface MetricSources extends DemandReads {
   /** The root queue (#1614): its queued roots and the longest wait are gauges. */
   readonly rootQueue: RootQueueGaugeSources["rootQueue"];
   /** The instance's payload codec (#1689): the queued roots it passes over for want of a decoder are a gauge. */
-  readonly payloadCodec?: Parameters<typeof claimCodecsOf>[0];
+  readonly payloadCodec?: RootQueueGaugeSources["payloadCodec"];
   /** The pause store: its mailboxes are counted at collection (#943). */
   readonly pauses: Pick<PausedExecutionRepository, "countNotices">;
   /** The lease store: the trees the framework holds are counted at collection (#1458). */
@@ -225,10 +224,9 @@ export class InstanceMetrics {
     this.holdPolicyActions = counterOf(this.#meter, METRICS.holdPolicyActions);
     this.unknownCosts = unknownCostTallyOf(this.#meter, sources.log);
     this.pauses = pauseTallyOn(this.#meter, sources.log);
-    const codecs = () => claimCodecsOf(sources.payloadCodec, sources.clock);
     this.#registrations = [
       clusterGaugesOf(this.#meter, sources),
-      rootGaugesOf(this.#meter, { ...sources, codecs }),
+      rootGaugesOf(this.#meter, { ...sources, heldRoots: this.heldLeases.roots }),
       demandGaugesOf(this.#meter, sources),
       noticeGaugesOf(this.#meter, sources),
       heldGaugesOf(this.#meter, sources),

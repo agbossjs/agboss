@@ -8,3 +8,6 @@ export const REFUSED_BY_BUILD: RefusalWait = { first: hours(24), most: hours(24)
 
 /** Work that failed or is blocked: tried again soon, then less often, and never given up. */
 export const REFUSED_BY_FAILURE: RefusalWait = { first: minutes(1), most: hours(1) };
+
+/** An erasure: a worker leaves one it could not finish alone for as long, so an earlier wake would find nothing to try. */
+export const REFUSED_ERASURE: RefusalWait = { first: minutes(5), most: hours(1) };

@@ -4,6 +4,8 @@ import {
   type MigrationStepInfo,
   type SchemaRolloutState,
 } from "./storage-driver.js";
+import { hasPendingTurnMigration } from "../turns/index.js";
+import { hasWholeBaseline } from "../infrastructure/sqlite/sqlite-baseline-schema.js";
 import {
   holdsAgbossTables,
   MIGRATED_FROM,
@@ -56,7 +58,22 @@ const WAKE_DEMAND: MigrationStepInfo = {
   minReaderVersion: SQLITE_MIN_READER_VERSION,
 };
 
+/**
+ * What an interrupted migration left to do: the stamp is there, a table or column of it is not (a process was killed between them).
+ * Online-safe: every older build refuses the stamp already. `agboss db migrate` does it, and so does the next start,
+ * its Turn part only in an application that keeps turns.
+ */
+const UNFINISHED: MigrationStepInfo = {
+  version: SQLITE_SCHEMA_VERSION,
+  name: "finish-interrupted-migration",
+  safety: MigrationSafety.OnlineSafe,
+  minReaderVersion: SQLITE_MIN_READER_VERSION,
+};
+
 const STEPS = [PENDING_STEER, ROOT_QUEUE, MIN_READER_COLUMN, TREE_ENDS, WAKE_DEMAND];
+
+const isFinished = (database: DatabaseSync): boolean =>
+  hasWholeBaseline(database) && !hasPendingTurnMigration(database);
 
 export interface SchemaStanding {
   readonly rollout: SchemaRolloutState;
@@ -64,14 +81,16 @@ export interface SchemaStanding {
 }
 
 /**
- * Where a stamp stands against this build's (#1624, #1617): a file of this build's stamp, or a newer one it may read
- * (its `min_reader_version` at most this build's), is `current`; a newer one it may not is `too-new`. An older
- * file from the 0.1.2 baseline (`MIGRATED_FROM`) on has every step above its stamp, and is `online-safe` only from
+ * Where a stamp stands against this build's (#1624, #1617): a file of this build's stamp with every table and column of it, or
+ * a newer one it may read (its `min_reader_version` at most this build's), is `current`; a newer one it may not is `too-new`.
+ * This build's stamp without them has the one step that finishes the migration. An older file from the 0.1.2 baseline (`MIGRATED_FROM`) on has every step above its stamp, and is `online-safe` only from
  * `SQLITE_MIN_READER_VERSION`: a build below it — the released 0.1.2 (`107`) and 0.1.3 (`108`) — refuses the file once it is
  * migrated, so it is `stop-required`. Below the baseline, a file with one of its tables is `incompatible`, and one with
  * none, `uninitialized`.
  */
 export function standingOf(database: DatabaseSync, applied: number): SchemaStanding {
+  if (applied === SQLITE_SCHEMA_VERSION && !isFinished(database))
+    return { rollout: "online-safe", pending: [UNFINISHED] };
   if (applied >= SQLITE_SCHEMA_VERSION)
     return {
       rollout: minReaderOf(database) > SQLITE_SCHEMA_VERSION ? "too-new" : "current",

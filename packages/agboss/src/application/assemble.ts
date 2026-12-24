@@ -14,9 +14,8 @@ import { childFieldsOf, type ChildFields } from "./child-fields.js";
 import type { AssembledWorkflow } from "../workflow.js";
 import { requireApplication, type ApplicationOptions } from "./application.js";
 import type { BudgetOverlays, OverlaidBudgets } from "../budgets/budget-overlay.js";
-import { applicationRuleViolations, budgetsOfApplication } from "./application-rules.js";
-import { lazyLoad } from "../infrastructure/clock.js";
-import type { RuleViolation } from "../graph/rule-error.js";
+import { budgetsOfApplication } from "./application-rules.js";
+import { ownViolationsOf } from "./own-violations.js";
 import { deploymentOf, type ApplicationDeployment } from "./deployment.js";
 import { queueFairnessOf, type QueueFairness } from "./queue-fairness.js";
 import { assembledRetentionsOf, retentionOf } from "./retention.js";
@@ -28,13 +27,13 @@ import { keyFieldsOf } from "./assembled-keys.js";
 import { storageFieldsOf, type StorageFields } from "../storage/storage-fields.js";
 import { crossWorkflowViolations } from "./workflow-rules.js";
 import { throwIfAny } from "./application-errors.js";
-import { unknownOptionViolations } from "./unknown-option-rules.js";
 import type { ExecutionContextClass, TenantContextClass } from "../flow/context/context-values.js";
 import { contextTokensOf } from "../components/context-tokens.js";
 import { checkContextFields } from "../flow/context/context-rules.js";
 import { checkObservers } from "../components/observer-checks.js";
 import { withChildWorkflows } from "../flow/analyse/child-workflow.js";
 import { decoratedHealthChecksOf } from "../health/health-check.js";
+import { decoratedSchedulesOf } from "../schedules/schedule.decorator.js";
 import type { ApplicationAssembly } from "./assembly-options.js";
 import type { ProfileSelection } from "../config/profile-names.js";
 import { meshOptionsOf } from "../mesh/mesh-assembly.js";
@@ -68,6 +67,8 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
   readonly observers: readonly Class[];
   /** `@Application({ healthChecks })` (#300): the project's readiness checks, in the order listed. */
   readonly healthChecks: readonly Class[];
+  /** `@Application({ schedules })` (#1615): its recurring starts, in the order listed. */
+  readonly schedules: readonly Class[];
   /** The workflows in the order listed, then the child workflows they launch that are not listed. */
   readonly workflows: readonly AssembledWorkflow[];
   /** How long a stop waits for the running executions (`@Application({ executionLimits: { shutdownTimeout } })`). */
@@ -144,6 +145,7 @@ export const applicationModule = (
     ...budgetsOfApplication({ ...options, budgetOverlays }),
     ...(options.observers ?? []),
     ...decoratedHealthChecksOf(options.healthChecks ?? []),
+    ...decoratedSchedulesOf(options.schedules ?? []),
   ],
 });
 
@@ -201,22 +203,6 @@ function checkAssembled(result: AssembledApplication, assembly: ApplicationAssem
   rememberProfileEnv(result.workflows, result.envOverrides);
 }
 
-/** The rules of the application's own options; `holdPolicy`'s (#1552) loaded with the assembly, never by the root import. */
-async function ownViolationsOf(
-  application: Class,
-  options: ApplicationOptions,
-  budgetOverlays: BudgetOverlays | undefined,
-): Promise<readonly RuleViolation[]> {
-  const { holdPolicyViolations } = await lazyLoad(
-    import("../flow/analyse/rules/hold-policy-rules.js"),
-  );
-  return [
-    ...unknownOptionViolations([application]),
-    ...applicationRuleViolations(application, options, budgetOverlays),
-    ...holdPolicyViolations(options),
-  ];
-}
-
 export async function applicationOf(
   application: Class,
   assembly: ApplicationAssembly = {},
@@ -225,7 +211,7 @@ export async function applicationOf(
   const applied = await P.appliedProfilesOf(requireApplication(application, where), assembly);
   const { options, source, budgetOverlays } = applied;
   checkedOptions(options);
-  const own = await ownViolationsOf(application, options, budgetOverlays);
+  const own = await ownViolationsOf(application, applied);
   // a child workflow is a workflow of the application, listed or not (#263 S74 c)
   const all = withChildWorkflows(options.workflows);
   const modules = [applicationModule(options, budgetOverlays), ...workflowModules(all)];

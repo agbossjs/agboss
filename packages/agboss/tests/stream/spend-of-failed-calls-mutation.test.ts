@@ -28,6 +28,7 @@ import {
   withChunkCounter,
 } from "../../src/graph/agent-loop/chunk-counter.js";
 import { ModelCost } from "../../src/models/cost.js";
+import { originalErrorOf } from "../../src/models/transport/failed-call.js";
 import {
   failoverTraceOf,
   partialSpendOf as partialSpendOfError,
@@ -70,7 +71,7 @@ describe("#1356: a decision that was answered and could not be used", () => {
     });
   });
 
-  it("no cost reported: the tokens as reported, else estimated from the sizes, unpriced", () => {
+  it("no cost reported: the tokens as reported, else estimated from the sizes, and said to be", () => {
     const request = { text: "x".repeat(10) }; // {"text":"xxxxxxxxxx"} is 21 characters
     const answer = { text: "y".repeat(30) }; // 41 characters
 
@@ -88,7 +89,7 @@ describe("#1356: a decision that was answered and could not be used", () => {
       outputTokens: 11,
       provider: "acme",
       costUsd: 0,
-      costSource: CostSource.Unpriced,
+      costSource: CostSource.Estimated,
     });
     expect(partly.inputTokens).toBe(7);
     expect(partly.outputTokens).toBe(
@@ -111,18 +112,21 @@ describe("#1356: a decision that was answered and could not be used", () => {
     });
     expect(
       billedDecisionRecord(call, undefined, { usage: { input_tokens: -1, cost: 1 } }),
-    ).toMatchObject({ costSource: CostSource.Unpriced });
+    ).toMatchObject({ costSource: CostSource.Estimated });
   });
 
-  it("is carried by the error, found through its causes, and a thrown text is wrapped so it is never dropped", () => {
+  it("is carried by this call's own error, found through its causes, never by the original other calls may share", () => {
     const record = billedDecisionRecord(call, {}, {});
     const own = new Error("own");
-    const outer = new Error("outer", { cause: new Error("middle", { cause: own }) });
+    const carrier = withDecisionSpend(own, record);
+    const outer = new Error("outer", { cause: new Error("middle", { cause: carrier }) });
 
-    expect(withDecisionSpend(own, record)).toBe(own);
-    expect(decisionSpendOf(own)).toBe(record);
+    expect(originalErrorOf(carrier)).toBe(own);
+    expect(carrier.message).toBe("own");
+    expect(decisionSpendOf(carrier)).toBe(record);
+    expect(decisionSpendOf(own)).toBeUndefined();
     expect(decisionSpendOf(outer)).toBe(record);
-    const wrapped = withDecisionSpend("a text", record) as Error;
+    const wrapped = withDecisionSpend("a text", record);
     expect(wrapped).toBeInstanceOf(Error);
     expect(wrapped.message).toBe("a text");
     expect(wrapped.cause).toBe("a text");
@@ -216,15 +220,17 @@ describe("#1356: a decision priced by its provider's table", () => {
 });
 
 describe("#1356: the spend a failed streamed call carries", () => {
-  it("is on the error itself, found through its causes; a thrown text is wrapped", () => {
+  it("is on an error of the call's own over the failure, found through its causes; a thrown text is wrapped", () => {
     const spend = { usage: { ...ZERO_USAGE, inputTokens: 5 }, cost: usd(0.5) };
-    const own = new Error("own");
+    const failure = new Error("own");
+    const own = withPartialSpend(failure, spend);
     const outer = new Error("outer", { cause: own });
 
-    expect(withPartialSpend(own, spend)).toBe(own);
+    expect(own.cause).toBe(failure);
+    expect(partialSpendOfError(failure)).toBeUndefined();
     expect(partialSpendOfError(own)).toBe(spend);
     expect(partialSpendOfError(outer)).toBe(spend);
-    const wrapped = withPartialSpend("a text", spend) as Error;
+    const wrapped = withPartialSpend("a text", spend);
     expect(wrapped.message).toBe("a text");
     expect(wrapped.cause).toBe("a text");
     expect(partialSpendOfError(wrapped)).toBe(spend);
@@ -238,13 +244,15 @@ describe("#1356: the spend a failed streamed call carries", () => {
       server: { provider: "backup", model: "b/m", cost: undefined },
       earlier: [{ chars: 4 }],
     };
-    const own = new Error("own");
+    const failure = new Error("own");
+    const own = withFailoverTrace(failure, trace);
     const outer = new Error("outer", { cause: own });
 
-    expect(withFailoverTrace(own, trace)).toBe(own);
+    expect(own.cause).toBe(failure);
+    expect(failoverTraceOf(failure)).toBeUndefined();
     expect(failoverTraceOf(outer)).toBe(trace);
     expect(partialSpendOfError(outer)).toBeUndefined();
-    const wrapped = withFailoverTrace("a text", trace) as Error;
+    const wrapped = withFailoverTrace("a text", trace);
     expect([wrapped.message, wrapped.cause]).toEqual(["a text", "a text"]);
     expect(failoverTraceOf(wrapped)).toBe(trace);
     expect(failoverTraceOf(new Error("none"))).toBeUndefined();
@@ -259,7 +267,7 @@ describe("#1356: the records of a call that failed mid-way", () => {
   const settings = { model: "base/model", modelProvider: "acme", price };
   const failure = new Error("stream cut");
 
-  it("counted from the chunks that came, a token being four characters, the prompt's the request's: priced as a completed call", () => {
+  it("counted from the chunks that came, a token being four characters, the prompt's the request's: priced as a completed call, an estimate", () => {
     const records = partialUsageRecordsOf("agent:clerk", settings, failure, {
       requestChars: 5,
       answerChars: 9,
@@ -274,7 +282,7 @@ describe("#1356: the records of a call that failed mid-way", () => {
         outputTokens: 3,
         provider: "acme",
         costUsd: 8,
-        costSource: CostSource.PriceTable,
+        costSource: CostSource.Estimated,
       },
     ]);
     expect(
@@ -328,7 +336,7 @@ describe("#1356: the records of a call that failed mid-way", () => {
     ]);
   });
 
-  it("a call that cannot be priced is its tokens unpriced, under its model and provider, never dropped; any other failure is not hidden", () => {
+  it("a call that cannot be priced is its counted tokens at no cost, an estimate, under its model and provider, never dropped; any other failure is not hidden", () => {
     const unpriceable = { model: "base/model", modelProvider: "acme" };
     const noProvider = { model: "base/model" };
     const free = { ...unpriceable, unpriced: true as const };
@@ -348,12 +356,12 @@ describe("#1356: the records of a call that failed mid-way", () => {
         outputTokens: 2,
         provider: "acme",
         costUsd: 0,
-        costSource: CostSource.Unpriced,
+        costSource: CostSource.Estimated,
       },
     ]);
     expect(partialUsageRecordsOf("c", noProvider, failure, call)[0]?.provider).toBe(NO_PROVIDER);
     expect(partialUsageRecordsOf("c", free, failure, call)[0]).toMatchObject({
-      costSource: CostSource.Unpriced,
+      costSource: CostSource.Estimated,
     });
     expect(() => partialUsageRecordsOf("c", broken as never, failure, call)).toThrow(TypeError);
     expect(ConfigError.ModelCost).toBeDefined();
@@ -391,9 +399,9 @@ describe("#1356: the records of a call that failed mid-way", () => {
         r.costSource,
       ]),
     ).toEqual([
-      ["acme", "base/model", 1, 2, 5, CostSource.PriceTable],
+      ["acme", "base/model", 1, 2, 5, CostSource.Estimated],
       ["acme", "base/model", 6, 7, 0.125, CostSource.Api],
-      ["backup", "backup/m", 1, 2, 0.00005, CostSource.PriceTable],
+      ["backup", "backup/m", 1, 2, 0.00005, CostSource.Estimated],
     ]);
   });
 
@@ -601,7 +609,7 @@ describe("#1356: a failed call's records, the cases that settle which are spend"
     });
   });
 
-  it("a fallback that can be priced neither by its report nor by a table is its tokens unpriced, under its own model and provider", () => {
+  it("a fallback that can be priced neither by its report nor by a table is its counted tokens at no cost, under its own model and provider", () => {
     const error = withFailoverTrace(new Error("cut"), {
       server: { provider: "serving", model: "serving/m", cost: ModelCost.fromResponse() },
       earlier: [],
@@ -620,7 +628,7 @@ describe("#1356: a failed call's records, the cases that settle which are spend"
       outputTokens: 2,
       provider: "serving",
       costUsd: 0,
-      costSource: CostSource.Unpriced,
+      costSource: CostSource.Estimated,
     });
   });
 
@@ -649,9 +657,9 @@ describe("#1356: a failed call's records, the cases that settle which are spend"
     const record = billedDecisionRecord({ caller: "c", model: "m" }, {}, {});
 
     for (const wrapped of [
-      withPartialSpend(null, spend) as Error,
-      withFailoverTrace(null, trace) as Error,
-      withDecisionSpend(null, record) as Error,
+      withPartialSpend(null, spend),
+      withFailoverTrace(null, trace),
+      withDecisionSpend(null, record),
     ]) {
       expect(wrapped).toBeInstanceOf(Error);
       expect(wrapped.message).toBe("null");

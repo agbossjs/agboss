@@ -9,6 +9,7 @@ import { fileOf } from "./file-contract-support.js";
 import { intentOf } from "./outbound-call-data.js";
 import { pausedRunOf } from "./paused-execution-data.js";
 import { queuedRoot } from "./queued-root.js";
+import { firedFor } from "./erasure-plant-schedule.js";
 import { plantedTurn } from "./tree-data-probe-turn.js";
 import { MARKED_WRITES, treeOf, type PlantedRow, type RowKeys } from "./tree-data-probe-writers.js";
 
@@ -112,6 +113,13 @@ const SERVICE_ROWS: readonly PlantedRow[] = [
       const call = await childEffect(stores, keys);
       const intent = intentOf(call, { rootExecutionId: keys.root, executionId: keys.child });
       await stores.outboundCalls?.saveIfAbsent(call, intent);
+    },
+  },
+  {
+    // a slot that fired names the tree it started (#1615)
+    ...{ store: "schedules", collection: "agboss_schedule_fires", foundBy: ["root"] },
+    plant: async ({ schedules }, { tenantId, root }) => {
+      if (schedules !== undefined) await firedFor(schedules, tenantId, root);
     },
   },
 ];

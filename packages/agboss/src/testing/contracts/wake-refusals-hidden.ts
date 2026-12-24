@@ -1,11 +1,20 @@
 import { expect } from "vitest";
 import { ErasureKind } from "../../infrastructure/execution-erasure.js";
-import { WakeRefusalKind, WakeRefusalReason } from "../../infrastructure/wake-refusals.js";
+import { definedOf } from "../../infrastructure/clock.js";
+import {
+  WakeRefusalKind,
+  WakeRefusalReason,
+  type WakeRow,
+} from "../../infrastructure/wake-refusals.js";
 import { minutes, seconds } from "../../units/index.js";
 import { treeOf } from "./wake-demand-data.js";
 import { plantTrees } from "./wake-demand-plant.js";
 import { at, QUEUED, RUNNING, type RefusalCases } from "./wake-refusals-desk.js";
-import { refusalOf, registered } from "./wake-refusals-plant.js";
+import { refusalOf, registered, rowsOf } from "./wake-refusals-plant.js";
+
+/** The due notice of a planted tree. */
+const noticeOf = (id: string): WakeRow =>
+  definedOf(rowsOf(treeOf(id))[WakeRefusalKind.Notice], "a notice");
 
 /** What a refusal hides (#786), from which pool, and how what waits and what is refused is told. */
 export const HIDDEN_CASES: RefusalCases = {
@@ -83,6 +92,36 @@ export const HIDDEN_CASES: RefusalCases = {
     await desk.world.clock.advance(minutes(1));
     expect(await desk.leases.countRefusedWork()).toEqual([]);
   },
+  "of two applications on one store each is listed its own notices, and a refusal of one's build hides nothing from the other's pool":
+    async (desk) => {
+      const { stores, clock } = desk.world;
+      const fields = { ...at({ notice: "due" }), record: "running", lease: "held" } as const;
+      const trees = [
+        treeOf("tree-1", { ...fields, workflow: "order-workflow" }),
+        treeOf("tree-2", { ...fields, workflow: "refund-workflow" }),
+      ];
+      await plantTrees(stores, trees, clock);
+      const pools = [
+        ["build-a", "order-workflow", "tree-1"],
+        ["build-b", "refund-workflow", "tree-2"],
+      ] as const;
+      for (const [buildId, workflow, tree] of pools) {
+        const build = await registered(stores, buildId);
+        const query = { primaryBuildId: buildId, workflows: [workflow] };
+        const { items } = await desk.leases.findWaitingRows(WakeRefusalKind.Notice, {
+          query,
+          limit: 10,
+        });
+        expect(items.map((row) => row.rootExecutionId)).toEqual([tree]);
+        expect(await desk.demand(query)).toBe(1);
+        // the other pool's notice, refused by this build: only this build is not woken for it
+        const other = noticeOf(tree === "tree-1" ? "tree-2" : "tree-1");
+        const refusal = refusalOf(other, await desk.versionOf(other), { build });
+        expect(await desk.leases.refuseWake(refusal)).toBe(true);
+      }
+      for (const [primaryBuildId, workflow] of pools)
+        expect(await desk.demand({ primaryBuildId, workflows: [workflow] })).toBe(1);
+    },
   "the rows that wait are listed page by page in the order of their keys, each with its version; a refused one is not":
     async (desk) => {
       const trees = ["tree-3", "tree-1", "tree-2"].map((id) =>

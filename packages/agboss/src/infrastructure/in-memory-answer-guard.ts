@@ -1,4 +1,5 @@
 import { createSqliteTurnStore, memoryStatusLog, type TurnStore } from "../turns/index.js";
+import { queuedSnapshotsIn } from "./queued-snapshots.js";
 import { type Clock, type IdGenerator, mintedThreadIdsOf } from "./clock.js";
 import type { InMemoryDatabase } from "./in-memory-database.js";
 import { refusedIfGoneInMemory } from "./in-memory-erasure-late.js";
@@ -37,6 +38,7 @@ export const inMemoryTurnStoreOf = (
     (tree, writer) => {
       refusedIfGoneInMemory(database, tree, writer);
     },
+    () => queuedSnapshotsIn(database),
   );
   return refusingAnswersOfGoneTrees(store, database);
 };

@@ -1,6 +1,6 @@
 import type { BuiltApp } from "../app/create-app.js";
 import { lazyLoad } from "../infrastructure/clock.js";
-import { WakeRefusalKind } from "../infrastructure/wake-refusals.js";
+import { leaveRootOf } from "./left-work.js";
 import type { WorkerParts } from "./instance-workers.js";
 
 /** The root workers: their stop, and why they did not start when they did not (#1609: the instance's probes report it). */
@@ -42,10 +42,8 @@ export function rootWorkersOf(
         runners: new Map(workflows.map((one) => [one.deps.config.name, one.runQueued])),
         eligibility: eligible.rootEligibilityOf(parts.ownBuild),
         codec: infrastructure.payloadCodec,
-        onLeft: async ({ tenantId, executionId }, reason) => {
-          const row = { kind: WakeRefusalKind.QueuedRoot, tenantId, rowId: executionId };
-          await parts.refuser?.failed({ ...row, rootExecutionId: executionId }, reason);
-        },
+        onLeft: leaveRootOf(parts.refuser),
+        heldRoots: parts.auditLog?.heldLeases?.roots,
       }),
     )
     .catch((error: unknown) => {

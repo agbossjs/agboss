@@ -7,7 +7,7 @@ import type { PauseScanAfter } from "../infrastructure/pause-notices.js";
 import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
 import type { PauseRecipients, PauseRecord } from "../infrastructure/pause-record.js";
 import { WakeRefusalKind, WakeRefusalReason } from "../infrastructure/wake-refusals.js";
-import type { LeavePause } from "./pause-refusals.js";
+import type { LeavePause } from "./left-work.js";
 import type { TimerLook } from "./pause-timers.js";
 
 /**

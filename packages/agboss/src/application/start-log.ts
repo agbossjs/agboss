@@ -23,6 +23,8 @@ import type { ProviderModule } from "../components/container/registrations.js";
 import type { ComponentOptions } from "../components/component-options.js";
 import { unboundedStorageWarnings, type RunTtlDefaults } from "./run-ttl.js";
 import { AskLevel } from "./hold-policy.js";
+import type { ApplicationDeployment } from "./deployment.js";
+import { coldStartGraceWarnings } from "./schedule-warnings.js";
 
 /**
  * What an application instance logs at start, once (#261): only what the decorators say — no
@@ -53,6 +55,9 @@ export interface WarningSources {
   readonly runTtl?: RunTtlDefaults["runTtl"];
   /** The application's own and its workflows' providers (#812: where an `@A2AAgent` is listed). */
   readonly modules?: readonly ProviderModule[];
+  /** Its schedules, and whether it scales to zero (#1615): a slot may wait for a cold start. */
+  readonly schedules?: readonly Class[];
+  readonly deployment?: ApplicationDeployment;
 }
 
 const IN_MEMORY_LEDGER: AssemblyWarning = {
@@ -164,6 +169,7 @@ export function assemblyWarningsOf(sources: WarningSources): readonly AssemblyWa
     ...a2aCardWarningsOf(sources),
     ...unboundedStorageWarnings(sources.workflows, sources),
     ...askChannelIgnoredWarnings(sources.workflows),
+    ...coldStartGraceWarnings(sources),
   ];
 }
 

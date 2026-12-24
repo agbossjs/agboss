@@ -1,7 +1,10 @@
 /** #1617: where a stamp stands against this build's — the rollout and the steps between — for every band of stamps. */
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { BASELINE_TABLES } from "../../../src/infrastructure/sqlite/sqlite-baseline-schema.js";
+import {
+  BASELINE_TABLES,
+  ensureBaselineSchema,
+} from "../../../src/infrastructure/sqlite/sqlite-baseline-schema.js";
 import {
   MIGRATED_FROM,
   SQLITE_MIN_READER_VERSION,
@@ -9,6 +12,7 @@ import {
 } from "../../../src/infrastructure/sqlite/sqlite-schema-version.js";
 import { standingOf } from "../../../src/storage/sqlite-schema-standing.js";
 import { MigrationSafety } from "../../../src/storage/storage-driver.js";
+import { migrateTurnDatabase } from "../../../src/turns/index.js";
 
 /** A file stamped `version`, readable from `minReader`; with a table of the baseline when asked. */
 function fileAt(version: number, minReader: number, hasTable = false): DatabaseSync {
@@ -58,14 +62,51 @@ const WAKE = {
 };
 
 describe("#1617: where a stamp stands", () => {
+  /** A file as this build leaves it, then changed by `statement`. */
+  const wholeFile = (statement = ""): DatabaseSync => {
+    const database = fileAt(SQLITE_SCHEMA_VERSION, SQLITE_MIN_READER_VERSION);
+    ensureBaselineSchema(database);
+    migrateTurnDatabase(database);
+    database.exec(statement);
+    return database;
+  };
+
   it("this build's stamp is current, with nothing between", () => {
-    expect(
-      standingOf(fileAt(SQLITE_SCHEMA_VERSION, SQLITE_MIN_READER_VERSION), SQLITE_SCHEMA_VERSION),
-    ).toEqual({
+    expect(standingOf(wholeFile(), SQLITE_SCHEMA_VERSION)).toEqual({
       rollout: "current",
       pending: [],
     });
   });
+
+  it("is current without the Turn tables: the first store that opens makes them", () => {
+    const database = fileAt(SQLITE_SCHEMA_VERSION, SQLITE_MIN_READER_VERSION);
+    ensureBaselineSchema(database);
+
+    expect(standingOf(database, SQLITE_SCHEMA_VERSION).rollout).toBe("current");
+  });
+
+  it.each([
+    ["a table", "DROP TABLE root_execution_queue"],
+    ["a column", "ALTER TABLE execution_ids DROP COLUMN fence_collected"],
+    ["the refused work", "DROP TABLE agboss_wake_refusals"],
+    ["a hold's next act", "ALTER TABLE agboss_tree_fences DROP COLUMN hold_action_at"],
+    ["a step of the Turn tables", "PRAGMA user_version = 3"],
+  ])(
+    "this build's stamp without %s is not current: a killed migration is to be finished",
+    (_, statement) => {
+      expect(standingOf(wholeFile(statement), SQLITE_SCHEMA_VERSION)).toEqual({
+        rollout: "online-safe",
+        pending: [
+          {
+            version: SQLITE_SCHEMA_VERSION,
+            name: "finish-interrupted-migration",
+            safety: MigrationSafety.OnlineSafe,
+            minReaderVersion: SQLITE_MIN_READER_VERSION,
+          },
+        ],
+      });
+    },
+  );
 
   it("a newer stamp is current while its min reader is at most this build's, too-new above", () => {
     const newer = SQLITE_SCHEMA_VERSION + 1;

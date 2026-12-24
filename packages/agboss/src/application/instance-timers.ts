@@ -16,7 +16,7 @@ import type { StartedBuild } from "../manifest/build-status.js";
 import type { HoldPolicy } from "./hold-policy.js";
 import type { HoldPolicyActionRecord } from "./hold-policy-look.js";
 import type { HoldPolicyParts, HoldWorkflowParts } from "./hold-policy-wiring.js";
-import { leavePauseOf } from "./pause-refusals.js";
+import { leavePauseOf } from "./left-work.js";
 import { waitingLookOf } from "./waiting-look.js";
 import type { WakeRefuser } from "./wake-refuser.js";
 import type { TimerLook } from "./pause-timers.js";

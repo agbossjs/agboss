@@ -32,6 +32,7 @@ means that there is no public page for it yet.
 | [A failed read of the store can block a run](#a-failed-read-of-the-store-can-block-a-run) | core 0.1.1 to 0.1.3 | Read | Planned |
 | [A retry in your own model provider can end the process](#a-retry-in-your-own-model-provider-can-end-the-process) | core 0.1.1 to 0.1.3 | Run | Planned |
 | [A cancel does not stop a model call that waits for its retry](#a-cancel-does-not-stop-a-model-call-that-waits-for-its-retry) | core 0.1.1 to 0.1.3 | Run | Planned |
+| [A cancelled run does not show all it paid](#a-cancelled-run-does-not-show-all-it-paid) | core 0.1.1 to 0.1.3 | Read | [#1872](https://github.com/agbossjs/agboss/issues/1872) |
 | [Commands that only read start a full instance](#commands-that-only-read-start-a-full-instance) | cli 0.1.2, 0.1.3 | Read | [#1625](https://github.com/agbossjs/agboss/issues/1625) |
 | [agboss holds ignores the thread option](#agboss-holds-ignores-the-thread-option) | cli 0.1.2, 0.1.3 | Read | [#1626](https://github.com/agbossjs/agboss/issues/1626) |
 | [A GitHub comment without an id can answer an older request](#a-github-comment-without-an-id-can-answer-an-older-request) | github 0.1.3 | Run | [agbossjs/github#19](https://github.com/agbossjs/github/pull/19) |
@@ -46,6 +47,7 @@ means that there is no public page for it yet.
 | [An erasure fails when a start never got a thread](#an-erasure-fails-when-a-start-never-got-a-thread) | core 0.1.2, 0.1.3 | Run | [#1471](https://github.com/agbossjs/agboss/issues/1471) |
 | [An erasure gives up the undo of a paused run](#an-erasure-gives-up-the-undo-of-a-paused-run) | core 0.1.2, 0.1.3 | Read | [#1863](https://github.com/agbossjs/agboss/issues/1863) |
 | [An erasure by owner misses some rows](#an-erasure-by-owner-misses-some-rows) | postgres 0.1.2, 0.1.3, mysql 0.1.3 | Read | [agbossjs/postgres#163](https://github.com/agbossjs/postgres/pull/163), [agbossjs/mysql#15](https://github.com/agbossjs/mysql/pull/15) |
+| [An erasure of one person keeps the reference of a pause](#an-erasure-of-one-person-keeps-the-reference-of-a-pause) | core 0.1.2, 0.1.3 | Read | Planned |
 | [A slow instance can write after an erasure](#a-slow-instance-can-write-after-an-erasure) | core 0.1.2, 0.1.3 | Read | [#1471](https://github.com/agbossjs/agboss/issues/1471) |
 | [A duration in historyTtl is not applied](#a-duration-in-historyttl-is-not-applied) | core 0.1.1 to 0.1.3 | Read | [#1318](https://github.com/agbossjs/agboss/issues/1318) |
 | [A generated API client can put a credential into an error](#a-generated-api-client-can-put-a-credential-into-an-error) | cli 0.1.3 | Read | [#1830](https://github.com/agbossjs/agboss/pull/1830) |
@@ -260,6 +262,16 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
   not stop the fallback.
 - **After the upgrade.** Nothing to do.
 
+### A cancelled run does not show all it paid
+
+- **What you see.** A run is cancelled while a step works. What this step has paid by then is missing from the run's history, from the
+  cost of its turn and from the cancelled output. Budgets and the cost ledger have it, with one exception: a model call of a
+  quorum's arbiter that the cancel interrupts is in neither.
+- **Who is affected.** Everybody who reads the cost of cancelled runs. The exception concerns only a quorum whose arbiter asks a model.
+- **Until 0.1.4.** Take the cost of a cancelled run from the cost ledger or from the provider's bill. Leave some room in a budget
+  where a quorum's arbiter asks a model.
+- **After the upgrade.** The records of runs that were cancelled earlier stay as they are.
+
 ### Commands that only read start a full instance
 
 - **What you see.** `agboss holds list`, `agboss erase status` and the `--dry-run` of the `holds` and `erase` commands start the
@@ -388,6 +400,17 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
 - **Until 0.1.4.** Erase the owner, and then each thread of the owner with `threadId`. An erasure of a thread or of a whole
   tenant takes these rows.
 - **After the upgrade.** Repeat the erasure for owners that you erased with an earlier version.
+
+### An erasure of one person keeps the reference of a pause
+
+- **What you see.** `app.eraseData` with `actorId` (`agboss erase actor`) reports success and replaces the person's id. The
+  `externalRef` of the pauses this person answered or was assigned to stays, also in the history. In a private Telegram chat it
+  holds the chat number, and that is the person's own number.
+- **Who is affected.** Erasures by `actorId` when a channel puts something about a person into the reference. An erasure by thread,
+  owner or tenant deletes the pauses with their references.
+- **Until 0.1.4.** Also erase the threads or the owners of these pauses. This deletes all data of the thread or the owner, not only
+  the person's part.
+- **After the upgrade.** References that an earlier erasure left are still there. Erase their threads or owners.
 
 ### A slow instance can write after an erasure
 

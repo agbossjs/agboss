@@ -1,3 +1,4 @@
+import type { FrameworkLog } from "../infrastructure/logger.js";
 import { ConfigError } from "../core/error-families/config-errors.js";
 import type { BaseChatModel } from "../langchain-adapter/models.js";
 import type { ResolvedModelSettings } from "../config/types.js";
@@ -44,6 +45,8 @@ export interface ProviderClientOptions {
   readonly chaos?: ModelChaos;
   /** The application's clock (timeouts, retry waits). Default: the system's. */
   readonly clock?: Clock;
+  /** The framework's log, for what a driver says once (review 0.1.4 M-5). */
+  readonly log?: FrameworkLog;
   /** Creates a transport provider's instance (the application's container), on its first call. */
   readonly transports?: TransportResolver;
   /**

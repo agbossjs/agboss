@@ -140,7 +140,9 @@ pseudonym; the replacement becomes irreversible only once the key is rotated out
   it after a crash; the sealed id is wiped in the transaction that completes the job, or ends it (a tenant's erasure ends
   the tenant's unfinished actor jobs in its own transaction). Before any erasure completes, every SQLite file of its
   stores is checkpointed and its write-ahead log truncated; a log a reader holds ends the request as
-  `completed-with-residue` (`agboss erase` exit 4, `erase.completed-with-residue`), never as plain `completed`. A repeated request under a
+  `completed-with-residue` (`agboss erase` exit 4, `erase.completed-with-residue`), never as plain `completed`.
+  The text can stay in that log until a later try empties it: every instance tries at each retention sweep and when it
+  opens the file; only a reader that never ends its read keeps it there. A repeated request under a
   rotated key finds the unfinished job by either key's hash. After the file is checkpointed no byte of it holds the
   id (SQLite runs with `secure_delete`).
 - **Open pauses.** An actor that is the one assignee of an open pause could never be asked again: the request is refused
@@ -184,3 +186,7 @@ not offered; the SQLite file is the proof for the core.
 ## The execution stream (#1613)
 
 `ExecutionStreamRepository` keeps one timeline of events per execution tree. Its two collections, `execution_stream_heads` and `execution_stream_events`, are deleted by tenant, owner, thread and root; the event is masked before it is kept and carries no actor, so an actor's anonymisation never rewrites a stream row. Every write and every read looks at the tree's `erased_at` inside its own step and fails with `ExecutionError.Erased`, so a writer frozen across an erasure leaves nothing in the raw rows.
+
+`ScheduleRepository` (#1615) keeps three collections. A row of `agboss_schedule_fires` goes with the tree it started. A row of `agboss_schedules` belongs to a tenant, so only a tenant's erasure reaches it: the operator's pause reason is cleared, and the schedule is paused for good with `erased_at` set. A slot that a schedule had reserved for the tenant before it moved to another one goes too. It cannot be resumed, and a deployment that declares a schedule for the same tenant is refused; an erasure of an owner or a thread names the collection in `notSelected`.
+
+**The tenant's id stays** in `agboss_schedule_erased_tenants (tenant_id, erased_at)` after a tenant's erasure, as it does in the request's own row (`agboss_erasure_jobs`) and in the fence rows of its trees (`agboss_tree_fences.erased_at`): the id and an instant, nothing a person wrote. The code of the application still names the tenant in `@Schedule({ tenant })`, so without the mark the next deployment would start the tenant's schedules again and write new data for a tenant that was erased. The mark is the schedules' own because the declaration checks it in the transaction that writes the row, and the leases, which hold the other two, may be in another database. `readmitTenant(tenantId)` of the store deletes it when the tenant begins anew.

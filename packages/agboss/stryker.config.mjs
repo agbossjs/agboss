@@ -11,6 +11,7 @@ import * as expectations from "../../scripts/stryker-ranges-expectations.mjs";
 import * as models from "../../scripts/stryker-ranges-models.mjs";
 import * as gemini from "../../scripts/stryker-ranges-gemini.mjs";
 import * as embeddings from "../../scripts/stryker-ranges-embeddings.mjs";
+import * as schedules from "../../scripts/stryker-ranges-schedules.mjs";
 import * as compression from "../../scripts/stryker-ranges-compression.mjs";
 import * as migrations from "../../scripts/stryker-ranges-migrations.mjs";
 import * as httpAdapter from "../../scripts/stryker-ranges-http.mjs";
@@ -122,6 +123,7 @@ export const SHARDS = {
       "src/mesh/inbound-trace.ts",
     ],
   },
+  schedules: schedules.schedulesShard(),
   // #1613: the execution stream — its stores, the reader and its views, the masker and the recorder, the server-sent events
   "execution-stream": {
     configFile: "vitest.mutation-execution-stream.config.ts",

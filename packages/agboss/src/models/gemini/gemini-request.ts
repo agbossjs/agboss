@@ -1,3 +1,4 @@
+import { temperatureOf } from "../sampling.js";
 import type { BaseMessage } from "../../langchain-adapter/messages.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import type { ResolvedModelSettings } from "../../config/types.js";
@@ -41,7 +42,7 @@ export function requestBodyOf(call: GeminiCall): Record<string, unknown> {
       ? {}
       : { tools: [{ functionDeclarations: tools }], ...toolConfigOf(call.options) }),
     generationConfig: {
-      temperature: settings.temperature,
+      temperature: temperatureOf(settings),
       maxOutputTokens: settings.maxTokens + thinking.extraOutputTokens,
       ...(thinking.thinkingConfig === undefined ? {} : { thinkingConfig: thinking.thinkingConfig }),
       ...structured,

@@ -1,0 +1,4 @@
+schedules:
+  nightly-schedule:
+    enabled: false
+    misfireGrace: 60000

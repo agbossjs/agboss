@@ -7,6 +7,7 @@ import type {
   EmbeddingAnswer,
   ProviderHandler,
 } from "../handler.js";
+import { wireTemperatureOf } from "../sampling.js";
 import { LateModel } from "../late-model.js";
 import { LazyChatModel } from "../lazy-chat-model.js";
 import type { AzureEmbeddingsHandler } from "./azure-embeddings.js";
@@ -31,12 +32,12 @@ export class LazyAzureHandler implements ProviderHandler {
   }
 
   chat(request: ChatRequest): BaseChatModel {
-    const { settings, connection } = request;
+    const { settings, connection, reasoning } = request;
     return new LazyChatModel(new LateModel(async () => (await this.#load()).chat(request)), {
       ls_provider: connection.provider,
       ls_model_type: "chat",
       ls_model_name: settings.model,
-      ls_temperature: settings.temperature,
+      ls_temperature: wireTemperatureOf("azure-openai", settings, reasoning),
       ls_max_tokens: settings.maxTokens,
     });
   }

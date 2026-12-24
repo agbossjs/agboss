@@ -4,16 +4,20 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import type { OwnBuild } from "../../src/app/own-build.js";
-import { leavePauseOf } from "../../src/application/pause-refusals.js";
+import { leaveErasureOf, leavePauseOf, leaveRootOf } from "../../src/application/left-work.js";
 import { wakeRefuserOf, type RefusalStore } from "../../src/application/wake-refuser.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
+import type { ErasureJob } from "../../src/infrastructure/execution-erasure.js";
 import type { FrameworkLog } from "../../src/infrastructure/logger.js";
 import type { PauseRecord } from "../../src/infrastructure/pause-record.js";
 import {
   REFUSED_BY_BUILD,
   REFUSED_BY_FAILURE,
+  REFUSED_ERASURE,
 } from "../../src/infrastructure/wake-refusal-waits.js";
 import { WakeRefusalKind, WakeRefusalReason } from "../../src/infrastructure/wake-refusals.js";
+import type { QueuedRootExecution } from "../../src/infrastructure/root-execution-queue.repository.js";
+import { minutes } from "../../src/units/index.js";
 import { asFixture } from "../helpers/as-fixture.js";
 
 const TREE = { tenantId: "t", rootExecutionId: "root-1" };
@@ -68,6 +72,18 @@ describe("#786: a worker's refusals", () => {
       [{ ...ROOT, ...of, versionBefore: "6", reason: WakeRefusalReason.Failed }],
       [{ ...queued, ...of, versionBefore: undefined, reason: WakeRefusalReason.Blocked }],
     ]);
+  });
+
+  it("what this instance lacks a key for is kept for its own pool, and tried again as a failure is", async () => {
+    const { refuser, refuseWake } = world();
+    await refuser.blockedHere(ROOT);
+    expect(refuseWake).toHaveBeenCalledExactlyOnceWith({
+      ...{ ...ROOT, application: "shop", version: "7", versionBefore: "6", build: BUILD },
+      ...{ reason: WakeRefusalReason.Blocked, wait: REFUSED_BY_FAILURE },
+    });
+    const buildless = world({}, null);
+    await buildless.refuser.blockedHere(ROOT);
+    expect(buildless.refuseWake).not.toHaveBeenCalled();
   });
 
   it("is said once for each piece of work, and only when it was kept", async () => {
@@ -157,13 +173,54 @@ describe("#786: a pause a timer's look left", () => {
   const pause = asFixture<PauseRecord>({ ...TREE, pauseId: "p-1", expiresAt: new Date(1_000) });
   const row = { ...TREE, kind: WakeRefusalKind.Expiry, rowId: "p-1" };
 
-  it("another build's by its instant; a failure for every build; one with no such instant not at all", async () => {
+  it("another build's and one unknown here by its instant; a failure for every build; one with no such instant not at all", async () => {
     const refuser = { ...world().refuser, leftByBuild: vi.fn(), failed: vi.fn() };
     const leave = leavePauseOf(asFixture<ReturnType<typeof wakeRefuserOf>>(refuser));
     await leave(pause, WakeRefusalKind.Expiry, WakeRefusalReason.Incompatible);
     await leave(pause, WakeRefusalKind.Expiry, WakeRefusalReason.Failed);
-    await leave(pause, WakeRefusalKind.Poll, WakeRefusalReason.Unknown);
-    expect(refuser.leftByBuild.mock.calls).toEqual([[row, "1000", WakeRefusalReason.Incompatible]]);
+    await leave(pause, WakeRefusalKind.Resend, WakeRefusalReason.Failed);
+    const polled = asFixture<PauseRecord>({ ...pause, nextPollAt: new Date(2_000) });
+    await leave(polled, WakeRefusalKind.Poll, WakeRefusalReason.Unknown);
+    expect(refuser.leftByBuild.mock.calls).toEqual([
+      [row, "1000", WakeRefusalReason.Incompatible],
+      [{ ...row, kind: WakeRefusalKind.Poll }, "2000", WakeRefusalReason.Unknown],
+    ]);
     expect(refuser.failed.mock.calls).toEqual([[row, WakeRefusalReason.Failed]]);
+  });
+});
+
+describe("#786: a claimed root and an erasure an instance left", () => {
+  const { tenantId } = TREE;
+
+  it("a root whose payload it cannot open is its own build's to rest for; one that failed every build's", async () => {
+    const { refuser, refuseWake } = world();
+    const leave = leaveRootOf(refuser);
+    const root = asFixture<QueuedRootExecution>({ tenantId, executionId: "root-1" });
+    await leave(root, WakeRefusalReason.Blocked);
+    await leave(root, WakeRefusalReason.Failed);
+    const row = { ...TREE, kind: WakeRefusalKind.QueuedRoot, rowId: "root-1" };
+    const of = { ...row, wait: REFUSED_BY_FAILURE };
+    expect(refuseWake.mock.calls).toEqual([
+      [expect.objectContaining({ ...of, reason: WakeRefusalReason.Blocked, build: BUILD })],
+      [expect.not.objectContaining({ build: BUILD })],
+    ]);
+  });
+
+  it("an erasure sealed under another key is its own build's; a failed or undrained one every build's, first after 5 minutes", async () => {
+    const { refuser, refuseWake } = world();
+    const leave = leaveErasureOf(refuser);
+    const job = asFixture<ErasureJob>({ jobId: "job-1", selector: { tenantId } });
+    await leave(job, { reason: WakeRefusalReason.Blocked, isKeyMissing: true });
+    await leave(job, { reason: WakeRefusalReason.Blocked });
+    await leave(job, { reason: WakeRefusalReason.Failed });
+    const row = { kind: WakeRefusalKind.Erasure, tenantId, rowId: "job-1", rootExecutionId: "" };
+    const of = { ...row, application: "shop", version: "7", versionBefore: "6" };
+    const wait = REFUSED_ERASURE;
+    expect(refuseWake.mock.calls).toEqual([
+      [{ ...of, wait, reason: WakeRefusalReason.Blocked, build: BUILD }],
+      [{ ...of, wait, reason: WakeRefusalReason.Blocked }],
+      [{ ...of, wait, reason: WakeRefusalReason.Failed }],
+    ]);
+    expect(wait.first).toBe(minutes(5));
   });
 });

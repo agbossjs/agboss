@@ -3,7 +3,8 @@ import type { Milliseconds } from "../units/index.js";
 /**
  * Work a worker looked at and did not do (#786). It stays in its store and in every listing, and a claim and a sweep meet it as
  * before; only the wake demand leaves it out for a while, so that a pool at zero is not started again and again for what it has
- * just refused. A mark names the version of the row that was refused: once anybody moves the row, it counts again.
+ * just refused. A mark names the version of the row that was refused: once that version moves, the row counts again. A root's
+ * version is its lease's epoch, so an answer to a root whose last attempt failed waits for the next attempt.
  */
 
 /** Which piece of work was refused; each hides one clause of the wake demand and no other. */
@@ -38,7 +39,7 @@ export enum WakeRefusalReason {
   Unknown = "unknown",
   /** It was tried and failed. */
   Failed = "failed",
-  /** It waits for something nobody here can give: a key, an undo. */
+  /** It waits for something: a key or a codec the refusing build lacks, or an undo. */
   Blocked = "blocked",
 }
 

@@ -124,8 +124,19 @@ export interface SweepState {
   readonly failed: Map<string, number>;
   readonly onFailure: (text: string) => void;
   /** Called of a job this look leaves unfinished (#786). */
-  readonly onLeft?: ((job: ErasureJob, reason: WakeRefusalReason) => Promise<void>) | undefined;
+  readonly onLeft?: ((job: ErasureJob, left: ErasureLeft) => Promise<void>) | undefined;
 }
+
+/** Why a look left a job unfinished. */
+export interface ErasureLeft {
+  readonly reason: WakeRefusalReason;
+  /** The actor is sealed under a key this instance does not hold: one that holds it may finish the job at once. */
+  readonly isKeyMissing?: boolean;
+}
+
+/** Whether an actor's job is sealed, and under no key of this instance; one with no seal is read by nobody. */
+const isKeyMissing = ({ keyring }: EraseSurface, { jobId, sealedActorId }: ErasureJob): boolean =>
+  sealedActorId !== undefined && keyring?.unseal(sealedActorId, jobId) === undefined;
 
 /** One job taken and, when nothing blocks it, finished: how it stands. */
 async function resumed(surface: EraseSurface, job: ErasureJob): Promise<EraseStatus> {
@@ -144,18 +155,24 @@ async function lookedAt(
   // an actor request is finished by an instance that holds the key it was sealed under; the others leave it
   if (job.selector.kind === ErasureKind.Actor && surface.keyring === undefined) {
     state.failed.set(job.jobId, now);
-    await state.onLeft?.(job, WakeRefusalReason.Blocked);
+    await state.onLeft?.(job, { reason: WakeRefusalReason.Blocked, isKeyMissing: true });
     return false;
   }
   let isTaken = false;
   try {
     const status = await resumed(surface, job);
     isTaken = status !== EraseStatus.Running;
-    if (status === EraseStatus.BlockedByUndo) await state.onLeft?.(job, WakeRefusalReason.Blocked);
+    if (status === EraseStatus.BlockedByUndo)
+      await state.onLeft?.(job, { reason: WakeRefusalReason.Blocked });
   } catch (error) {
     state.failed.set(job.jobId, now);
     state.onFailure(`recovery could not finish erasure ${job.jobId}: ${String(error)}`);
-    await state.onLeft?.(job, WakeRefusalReason.Failed);
+    await state.onLeft?.(
+      job,
+      isKeyMissing(surface, job)
+        ? { reason: WakeRefusalReason.Blocked, isKeyMissing: true }
+        : { reason: WakeRefusalReason.Failed },
+    );
   }
   return isTaken;
 }

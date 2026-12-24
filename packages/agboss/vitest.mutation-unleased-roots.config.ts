@@ -16,6 +16,7 @@ export default defineConfig({
       "tests/app/cluster-demand.test.ts",
       "tests/app/demand-refused.test.ts",
       "tests/application/hold-action-plan.test.ts",
+      "tests/application/waiting-look.test.ts",
       "tests/application/wake-refuser.test.ts",
       "tests/app/unclaimable-roots.test.ts",
       "tests/app/cluster-demand-hybrid.test.ts",

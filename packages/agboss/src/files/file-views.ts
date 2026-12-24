@@ -1,3 +1,4 @@
+import { StepError } from "../core/error-families/step-errors.js";
 import type { PiiTokenMap } from "../pii/tokens.js";
 import { sha256Of, type FileContent } from "./file-bytes.js";
 import {
@@ -31,13 +32,24 @@ export const transcriptKeyOf = (
   `${content.sha256}:${runtime.transcriberKey()}:${String(runtime.settings.transcriptionMaxTokens ?? "inherited")}:${policyHash}`;
 
 /** What one file in one view gave; what it cost is counted by the batch as it is made (`tallySpend`). */
-interface ViewResult {
+export interface ViewResult {
   readonly pieces: readonly FilePiece[];
-  readonly viewed: FileContent;
+  /** The file as the model saw it; none when only its descriptor is shown. */
+  readonly viewed?: FileContent;
   /** What was newly made for the cache (a masked text, a redacted copy), and the key it is kept under. */
   readonly made?: MadeEntry;
   readonly tokens: PiiTokenMap;
 }
+
+/** Whether showing the file in `view` calls the transcriber: no text of its own, none made in this execution. */
+export const needsTranscriber = (
+  { runtime, mask, cache }: Pick<FileBatch, "runtime" | "mask" | "cache">,
+  content: FileContent,
+  view: FileView,
+): boolean =>
+  view === FileView.Transcription &&
+  ownTranscriptOf(content) === undefined &&
+  cache[transcriptKeyOf(runtime, content, mask?.policyHash ?? "")] === undefined;
 
 /** A transcription as a file: the masked text, `text/plain`. */
 function transcriptFile(content: FileContent, text: string): FileContent {
@@ -82,6 +94,11 @@ async function transcriptionOf(
     const result = await runtime.transcribe(content);
     raw = result.text;
     if (result.usage !== undefined) batch.tallySpend([result.usage]);
+    if (result.incomplete !== undefined)
+      throw new StepError.TranscriptionIncomplete({
+        agent: runtime.agent,
+        reason: result.incomplete,
+      });
   }
   if (mask === undefined) return shown(raw, raw, {});
   const masked = await mask.mask(raw, known);
