@@ -1,0 +1,238 @@
+# Known issues of 0.1.3
+
+This page lists the defects we know of in the released version 0.1.3 and says what to do about them.
+
+**Status: every defect on this page is fixed in 0.1.4 (not released yet).** There is no separate fix release for 0.1.3.
+0.1.1 and 0.1.2 have most of the same defects; each section names the versions. 0.1.0 was not checked.
+
+A link in the last column goes to the public pull request with the fix, or to its issue when the pull request is not open yet.
+
+| Defect | Packages and versions | Fix |
+| --- | --- | --- |
+| **Money and lost work** | | |
+| [A child workflow that waits twice fails its run](#a-child-workflow-that-waits-twice-fails-its-run) | core 0.1.1 to 0.1.3 | [#1571](https://github.com/agbossjs/agboss/issues/1571) |
+| [An unpause ends a run that has a child or a parallel launch](#an-unpause-ends-a-run-that-has-a-child-or-a-parallel-launch) | core 0.1.1 to 0.1.3 | [#1341](https://github.com/agbossjs/agboss/issues/1341) |
+| [A refused A2A call may be sent again](#a-refused-a2a-call-may-be-sent-again) | core 0.1.1 to 0.1.3 | [#1843](https://github.com/agbossjs/agboss/pull/1843) |
+| [A cancel of a paused run is lost when the process dies](#a-cancel-of-a-paused-run-is-lost-when-the-process-dies) | core 0.1.1 to 0.1.3 | [#1845](https://github.com/agbossjs/agboss/pull/1845) |
+| [agboss holds ignores the thread option](#agboss-holds-ignores-the-thread-option) | cli 0.1.2, 0.1.3 | [#1626](https://github.com/agbossjs/agboss/issues/1626) |
+| [A GitHub comment without an id can answer an older request](#a-github-comment-without-an-id-can-answer-an-older-request) | github 0.1.3 | [agbossjs/github#14](https://github.com/agbossjs/github/pull/14) |
+| [A tree of isolated children hangs when a process dies](#a-tree-of-isolated-children-hangs-when-a-process-dies) | core 0.1.1 to 0.1.3 | [#1828](https://github.com/agbossjs/agboss/pull/1828) |
+| [A run three workflows deep can stay paused](#a-run-three-workflows-deep-can-stay-paused) | core 0.1.3 | [#1846](https://github.com/agbossjs/agboss/pull/1846) |
+| [The list of pending outbound calls can miss calls](#the-list-of-pending-outbound-calls-can-miss-calls) | postgres 0.1.1 to 0.1.3, mysql 0.1.3 | [agbossjs/postgres#161](https://github.com/agbossjs/postgres/pull/161), [agbossjs/mysql#13](https://github.com/agbossjs/mysql/pull/13) |
+| [The cost of a reply is counted twice](#the-cost-of-a-reply-is-counted-twice) | core 0.1.1 to 0.1.3 | [#1847](https://github.com/agbossjs/agboss/pull/1847) |
+| **Data protection** | | |
+| [Personal data inside JSON text is not always masked](#personal-data-inside-json-text-is-not-always-masked) | core 0.1.1 to 0.1.3 | [#1813](https://github.com/agbossjs/agboss/pull/1813) |
+| [An erasure of files in S3 can report success too early](#an-erasure-of-files-in-s3-can-report-success-too-early) | core 0.1.1 to 0.1.3 | [#1797](https://github.com/agbossjs/agboss/pull/1797) |
+| [An erasure fails when a start never got a thread](#an-erasure-fails-when-a-start-never-got-a-thread) | core 0.1.2, 0.1.3 | [#1831](https://github.com/agbossjs/agboss/pull/1831) |
+| [An erasure by owner misses some rows](#an-erasure-by-owner-misses-some-rows) | postgres 0.1.2, 0.1.3, mysql 0.1.3 | [agbossjs/postgres#163](https://github.com/agbossjs/postgres/pull/163), [agbossjs/mysql#15](https://github.com/agbossjs/mysql/pull/15) |
+| [A slow instance can write after an erasure](#a-slow-instance-can-write-after-an-erasure) | core 0.1.2, 0.1.3 | [#1471](https://github.com/agbossjs/agboss/issues/1471) |
+| [A duration in historyTtl is not applied](#a-duration-in-historyttl-is-not-applied) | core 0.1.1 to 0.1.3 | [#1318](https://github.com/agbossjs/agboss/issues/1318) |
+| [A generated API client can put a credential into an error](#a-generated-api-client-can-put-a-credential-into-an-error) | cli 0.1.3 | [#1810](https://github.com/agbossjs/agboss/pull/1810) |
+| **The rest** | | |
+| [A test writes to the storage of the application](#a-test-writes-to-the-storage-of-the-application) | core 0.1.1 to 0.1.3 | [#1625](https://github.com/agbossjs/agboss/issues/1625) |
+| [A phone mask stops the answers from chat channels](#a-phone-mask-stops-the-answers-from-chat-channels) | core, slack, telegram and github 0.1.3 | [#1815](https://github.com/agbossjs/agboss/pull/1815) |
+| [A shadow replay can report a wrong match](#a-shadow-replay-can-report-a-wrong-match) | core and cli 0.1.3 | [#1826](https://github.com/agbossjs/agboss/pull/1826) |
+| [Suggested command lines are not quoted](#suggested-command-lines-are-not-quoted) | cli 0.1.2, 0.1.3 | [#1626](https://github.com/agbossjs/agboss/issues/1626) |
+
+The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mysql`, `@agboss/github`, `@agboss/slack` and
+`@agboss/telegram`.
+
+## Money and lost work
+
+### A child workflow that waits twice fails its run
+
+- **What you see.** The run ends `failed` after the first answer. The text is "stopped at no finish node and waits for nothing".
+- **Who is affected.** Runs with a child workflow that waits for more than one answer: an agent in a child that needs two
+  approvals, two `@ExternalTask` steps in a child, or two questions open at once in one child. The same steps directly in the
+  root workflow work. A child that waits once works.
+- **What is lost.** The run cannot be continued. Steps with `compensateWith` are undone, other finished steps stay done. A
+  new run on the same thread works, but it starts from the beginning.
+- **Until 0.1.4.** Give each child at most one pause, or put the questions in the root workflow. A workflow between the root
+  and the child does not help.
+- **After the upgrade.** Look for failed runs with the text above. Check which of their steps were done before you start them again.
+
+### An unpause ends a run that has a child or a parallel launch
+
+- **What you see.** `app.pause` stops a run while a child workflow is at work. `app.unpause` then ends the run `cancelled` and
+  runs its undo steps, instead of going on. With a parallel launch and the `AfterStep` mode, the run ends `failed`.
+- **Who is affected.** Runs paused by an operator while a child works in its parent's process (the default), or while the
+  branches of a parallel launch work. Waiting for a person's answer is another mechanism and is not affected.
+- **Until 0.1.4.** Do not call `app.pause` on workflows with such children or parallel launches. There is no way to continue a
+  run that was already paused there: an unpause ends it.
+- **After the upgrade.** Nothing to do for new pauses.
+
+### A refused A2A call may be sent again
+
+- **What you see.** An agent called through `@A2AAgent` answers with an HTTP status of 400 to 499 (other than 408 and 429).
+  AGBoss records the call as "nothing was done". If the step runs again, the message is sent again. If the agent had done the
+  work before it refused, the work is done twice.
+- **Who is affected.** Calls to agents that can act and then answer with such a status, and that do not recognise a repeated
+  `messageId`. The second message has the same `messageId`, so an agent that checks it does the work once.
+- **Until 0.1.4.** Make sure the called agent treats a repeated `messageId` as the same request. If it cannot, do not repeat the
+  step automatically, and check with the agent after such an error.
+- **After the upgrade.** Such a call stays pending and is listed by `app.pendingOutboundCallsOf`. It is not sent again to a foreign agent.
+
+### A cancel of a paused run is lost when the process dies
+
+- **What you see.** An operator pauses a run with `app.pause` and then cancels it. If the process dies during the cancel, the
+  run stays `paused`, and its undo steps (a refund, a released reservation) do not run. The same happens with `app.stop`,
+  which has no undo.
+- **Who is affected.** Only runs paused with `app.pause`. A run that waits for a person's answer is cancelled correctly.
+- **Until 0.1.4.** Call `app.cancel` again for the thread. The second call ends the run and runs its undo.
+- **After the upgrade.** The recovery sweep ends such runs by itself, also those left by 0.1.3.
+
+### agboss holds ignores the thread option
+
+- **What you see.** `agboss holds list`, `lift` and `cancel` accept `--thread <id>` and ignore it. The command works on every
+  held execution of the tenant that matches the other options, up to `--limit` (100 by default). `cancel` ends them and runs their undo.
+- **Who is affected.** Everybody who uses `--thread` with these commands. `app.listHeld`, `app.liftHold` and `app.cancelHeld`
+  with `threadId` work correctly.
+- **Until 0.1.4.** Use `--execution <id>`, and look at the result of `--dry-run` first.
+- **After the upgrade.** If you used `--thread` with `lift` or `cancel`, check which executions it changed.
+
+### A GitHub comment without an id can answer an older request
+
+- **What you see.** Two requests for approval are open on one issue or pull request. A comment without an id is meant for the
+  newer one. If the newer one has just been closed or has expired, the comment answers the older one.
+- **Who is affected.** Users of the webhook of `@agboss/github` with more than one open request on a thread. With one request per thread
+  there is nothing older to answer.
+- **Until 0.1.4.** Always answer with the id that the card shows: `/approve <id>` or `/reject <id>`. Do not use free-text replies on
+  threads with several requests.
+- **After the upgrade.** Check the approvals of threads that had several open requests.
+
+### A tree of isolated children hangs when a process dies
+
+- **What you see.** The run stays `running` and does not go on.
+- **Who is affected.** Runs with `ChildPlacement.IsolatedWorker` children at two or more levels, when the process of a child
+  below the first level dies. A dead process of a first-level child is replaced as documented.
+- **Until 0.1.4.** Use isolated children at one level only.
+- **After the upgrade.** Nothing to do. A process that waits for a child now notices that the child's process is gone.
+
+### A run three workflows deep can stay paused
+
+- **What you see.** The run stays `paused`, but no question is open, so nobody can answer it.
+- **Who is affected.** Runs where a child of a child waits for an answer, all in one process, when the instance stops just
+  after it took the answer.
+- **Until 0.1.4.** Put the question in the root workflow or in its direct child. A run in this state can be ended with `app.cancel`.
+- **After the upgrade.** Nothing to do for new runs.
+
+### The list of pending outbound calls can miss calls
+
+- **What you see.** `app.pendingOutboundCallsOf` returns the calls in a wrong order as soon as their row numbers have a
+  different number of digits. When the list has more than one page, some calls can be on no page.
+- **Who is affected.** Applications on PostgreSQL or MySQL that read this list page by page. The default page has 100 calls.
+  Only the list is wrong: no call is lost, sent again or delayed. SQLite, MongoDB and the in-memory store are not affected.
+- **Until 0.1.4.** Ask for all calls in one page, with a `limit` above the number of pending calls (for example 1000).
+- **After the upgrade.** Read the list once more if you used it to settle payments.
+
+### The cost of a reply is counted twice
+
+- **What you see.** A budget is used up earlier than the spend of the runs explains. The `spend` of the run itself is right.
+- **Who is affected.** Runs where a child workflow waits for free-text replies that a model reads (`@ChannelInterpreter` with a model).
+- **Until 0.1.4.** Answer with a decision instead of a text, or put the question in the root workflow. No budget is exceeded because of this defect.
+- **After the upgrade.** Wrong amounts stay in a budget until its period ends. They cannot be told from right ones.
+
+## Data protection
+
+### Personal data inside JSON text is not always masked
+
+- **What you see.** A PII policy does not find some values when they stand in JSON text, for example in a field that holds
+  several lines. The value reaches the model, a trace or a log line in clear, or only a part of it is masked. A `block` rule does not refuse the call.
+- **Who is affected.** Applications that rely on the built-in formats of PII policies, such as card numbers, account numbers, phone
+  numbers and passwords, for text inside objects. A tool result that is an object is the usual case.
+- **Until 0.1.4.** Return long texts from a tool as a plain string, not as a field of an object. Remove personal data in the
+  tool itself where it must not reach the model.
+- **After the upgrade.** Stored traces and logs are not masked again. Check them, and delete them where needed.
+
+### An erasure of files in S3 can report success too early
+
+- **What you see.** `app.eraseData` or a retention sweep reports that files are gone, but bytes are still in the bucket.
+- **Who is affected.** Applications with `S3Driver`. Three cases are known: the bucket keeps versions, so a delete only hides the
+  file; a process died while it saved a file; the storage answered a listing incompletely.
+- **Until 0.1.4.** After an erasure, look into the bucket under your `prefix`, also at old versions. Delete what is left
+  there. For a bucket with versions, add a lifecycle rule that removes old versions.
+- **After the upgrade.** Check the bucket once for erasures made by earlier versions. In a bucket with versions an erasure
+  then fails with an error instead of a success; the versions are still yours to remove.
+
+### An erasure fails when a start never got a thread
+
+- **What you see.** `app.eraseData` and `agboss erase` for an owner or a tenant fail with `ExecutionError.InvalidThreadId`. They
+  fail again at each try, and the data stays.
+- **Who is affected.** Owners and tenants with a start that was refused by a budget, or whose process died at the very
+  beginning. Such a start has an execution id but no thread.
+- **Until 0.1.4.** Erase the owner's threads one by one, with `threadId` (`agboss erase thread`).
+- **After the upgrade.** The recovery sweep finishes erasures that are still open. Check them with `app.erasureStatus`.
+
+### An erasure by owner misses some rows
+
+- **What you see.** The erasure succeeds, but some rows in the owner's threads stay.
+- **Who is affected.** Applications on `@agboss/postgres` or `@agboss/mysql`. The rows are A2A tasks and messages, results of
+  idempotent effects and outbound calls that were stored without an owner. SQLite is not affected.
+- **Until 0.1.4.** Erase the owner, and then each thread of the owner with `threadId`. An erasure of a thread or of a whole
+  tenant takes these rows.
+- **After the upgrade.** Repeat the erasure for owners that you erased with an earlier version.
+
+### A slow instance can write after an erasure
+
+- **What you see.** After a finished erasure, a record or a thread of the erased owner is there again.
+- **Who is affected.** Applications with several instances, or with slow starts, when an instance stands still during the erasure and goes on after it.
+  Most writes of an erased run are refused. The start of a run and its record are not.
+- **Until 0.1.4.** Repeat the erasure when the instances that ran at that time are done or restarted.
+- **After the upgrade.** Repeat the erasure for owners where you are not sure.
+
+### A duration in historyTtl is not applied
+
+- **What you see.** `@Workflow({ historyTtl: days(7) })` is accepted, but the history is kept for the whole
+  `retention.executionRecords` of the application. The history holds inputs and outputs.
+- **Who is affected.** Applications that set `retention.executionRecords` and a shorter duration in `historyTtl`. `Ttl.None` works.
+  Without `retention.executionRecords` no history is kept.
+- **Until 0.1.4.** Set `retention.executionRecords` to the shortest duration you need, or use `Ttl.None` for the workflow.
+- **After the upgrade.** The first sweep deletes history that is older than its `historyTtl`, also history written by 0.1.3. To
+  keep it longer, raise `historyTtl` before you upgrade.
+
+### A generated API client can put a credential into an error
+
+- **What you see.** A client written by `agboss generate openapi` puts the beginning of an error answer into its error. If the API
+  repeats the request in that answer, the error can hold the API key, token or password. The error goes to the log and to the model.
+- **Who is affected.** Projects with a generated client that sends a credential, for APIs that repeat the request in an error answer. Clients made by
+  0.1.1 and 0.1.2 send no credential of their own, but have the same error text if you added one.
+- **Until 0.1.4.** In the generated service, remove the answer's text from the `throw new Error(…)` in `request`. Keep the
+  method, the path and the status.
+- **After the upgrade.** Generate the clients again. An upgrade alone does not change them. Replace a key that may have reached a log.
+
+## The rest
+
+### A test writes to the storage of the application
+
+- **What you see.** `testWith(App)` uses the storage that `@Application` lists. If that storage points to a real database, the
+  test writes rows there. Only HTTP is blocked in a test, a database connection is not.
+- **Who is affected.** Projects whose tests run with the environment of a shared or real database, and whose `test` profile names no
+  storage of its own.
+- **Until 0.1.4.** Give the `test` profile a storage of its own, for example SQLite in a temporary file, and keep the address of real databases out of the
+  environment of the tests.
+- **After the upgrade.** `testWith` uses storage in memory. Tests of the database itself have to ask for the listed one.
+
+### A phone mask stops the answers from chat channels
+
+- **What you see.** A person presses Approve or Reject, or writes a command, and is refused. The run keeps waiting. No wrong answer is recorded.
+- **Who is affected.** Applications whose PII policies mask phone numbers (`PiiKind.Phone`, `PiiGroup.Contact`) and that ask
+  through `@agboss/slack`, `@agboss/telegram` or `@agboss/github`. The mask takes the number of the message for a phone number.
+- **Until 0.1.4.** Leave the phone rule out of the policies of the workflow that asks, if your data allows it. Else answer from your own code
+  with `app.resume` and the `pauseId`.
+- **After the upgrade.** Upgrade the core and the channel packages together. Runs that still wait can then be answered.
+
+### A shadow replay can report a wrong match
+
+- **What you see.** `agboss eval shadow-replay` reports `matched`, although the candidate searches differently from production.
+- **Who is affected.** Comparisons where the candidate changes how many passages a `@Rag` returns, its filter or its scope. The replay
+  gives it the passages that production found. No data of another tenant is shown.
+- **Until 0.1.4.** Do not use the shadow replay to judge such a change. Compare the profiles with `agboss eval matrix`.
+- **After the upgrade.** Records kept by 0.1.3 do not say how a search was made. Their replays are reported as `diverged-boundary`.
+
+### Suggested command lines are not quoted
+
+- **What you see.** Some commands, such as `agboss holds` and `agboss erase`, print the next command to run. A value with a space or another special
+  character is not quoted in it, so the shell can read the line differently.
+- **Who is affected.** People and scripts that run a suggested line as it is.
+- **Until 0.1.4.** Read the line before you run it, and put quotes around ids and names. Do not let a script run it.
+- **After the upgrade.** Nothing to do.
