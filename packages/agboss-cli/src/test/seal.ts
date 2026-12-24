@@ -1,28 +1,16 @@
 import { createRequire, syncBuiltinESMExports } from "node:module";
 import type { Socket } from "node:net";
+import { tellPermissions } from "./seal-permissions.js";
 import { closeSqlite } from "./seal-sqlite.js";
+import { SealedError, type Refuse, type Surface } from "./sealed-error.js";
 
 /**
  * Closes the ways out of the proofs' process (#1625): from `sealProcess` on, a socket, a name lookup, a listening port,
- * another process, a worker thread, a signal to another process or a `node:sqlite` file is refused and told, whether
- * the project's code reports the refusal or swallows it. Built-ins are changed for good: only a process that exists for
+ * another process, a worker thread, code for the module loader's thread, a signal to another process or a `node:sqlite`
+ * file is refused and told, whether the project's code reports the refusal or swallows it; what Node's own permission
+ * model refuses is told as well (`seal-permissions.ts`). Built-ins are changed for good: only a process that exists for
  * the proofs calls it. It keeps ordinary code in; it is no sandbox for code that means to get out.
  */
-
-/** The refusal the project's code gets. */
-export class SealedError extends Error {
-  override name = "SealedError";
-  readonly code = "proof.sealed";
-  constructor(readonly attempt: string) {
-    super(`${attempt}: refused, a proof with no test reaches nothing outside its own process`);
-  }
-}
-
-/** A built-in module's exports, or a prototype, as what is changed. */
-export type Surface = Record<string, unknown>;
-
-/** Tells an attempt and gives its refusal. */
-export type Refuse = (attempt: string) => SealedError;
 
 const isObject = (value: unknown): value is Surface => typeof value === "object" && value !== null;
 
@@ -88,12 +76,19 @@ function closeLookups(dns: Surface, refuse: Refuse): void {
   }
 }
 
+/** The program a command starts: its arguments, and a variable set before it, may hold a secret. */
+function programOf(command: unknown): string {
+  const [first = ""] = String(command).trim().split(/\s/u, 1);
+  const name = first.split(/[\\/]/u).at(-1) ?? "";
+  return /^[\w.+-]+$/u.test(name) && !first.includes("=") ? name : "a command";
+}
+
 /** Other processes and threads: what runs there is not sealed. */
 function closeProcesses(processes: Surface, threads: Surface, refuse: Refuse): void {
   close(
     processes,
     ["exec", "execFile", "execFileSync", "execSync", "fork", "spawn", "spawnSync"],
-    (name, [command]) => `${name} ${String(command)}`,
+    (name, [command]) => `${name} ${programOf(command)}`,
     refuse,
   );
   // what every one of them, `node:cluster` too, starts a process with
@@ -105,7 +100,7 @@ function closeProcesses(processes: Surface, threads: Surface, refuse: Refuse): v
 /** What `sealProcess` changes: the built-ins of this process, or a test's stand-ins. */
 export interface Builtins {
   readonly load: (name: string) => Surface;
-  readonly process: Pick<NodeJS.Process, "pid" | "kill">;
+  readonly process: Pick<NodeJS.Process, "pid" | "kill" | "dlopen">;
 }
 
 const own: Builtins = {
@@ -127,6 +122,16 @@ export function sealProcess(
   closeLookups(load("node:dns"), refuse);
   closeProcesses(load("node:child_process"), load("node:worker_threads"), refuse);
   closeSqlite(load("node:sqlite"), refuse);
+  // the hooks given to it run in the loader's thread, started before the seal; those of `registerHooks` run in this one
+  close(
+    load("node:module"),
+    ["register"],
+    () => "register code in the module loader's thread",
+    refuse,
+  );
+  // written past the permission model, in the working directory
+  close(load("node:trace_events"), ["createTracing"], () => "write a trace file", refuse);
+  tellPermissions(load("node:fs"), self, onAttempt);
   close(load("node:inspector"), ["open"], () => "open the inspector", refuse);
   close(self, ["execve"], () => "replace the process", refuse);
   const kill = self.kill.bind(self);

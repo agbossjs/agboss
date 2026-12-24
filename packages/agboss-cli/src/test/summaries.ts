@@ -62,7 +62,25 @@ export function violationCountOf(summaries: readonly object[]): number {
   }, 0);
 }
 
-/** Which of the proofs asked for the summaries hold no run of. */
+/** The workflows proved, by name and proof. */
+export interface ProvedNames {
+  readonly fuzz: readonly string[];
+  readonly chaos: readonly string[];
+}
+
+const namesIn = (summaries: readonly object[]): readonly string[] =>
+  summaries.flatMap((one) => {
+    const names = field(one, "workflows");
+    return Array.isArray(names) ? names.filter((name) => typeof name === "string") : [];
+  });
+
+/** The workflows the suites' runs name: a run answers for those alone. */
+export const provedNamesOf = ({ fuzz, chaos }: Summaries): ProvedNames => ({
+  fuzz: namesIn(fuzz),
+  chaos: namesIn(chaos),
+});
+
+/** Which of the proofs asked for the summaries hold no run of, whatever its workflow. */
 export const missingOf = (asked: Asked, found: Summaries): Asked => ({
   fuzz: asked.fuzz && found.fuzz.length === 0,
   chaos: asked.chaos && found.chaos.length === 0,

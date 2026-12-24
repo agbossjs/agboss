@@ -136,7 +136,10 @@ describe("AC5: --fuzz, --chaos and --seed", () => {
       ).replace("SEEN", '["1", "42", undefined]'),
     });
 
-    const run = await agboss(["test", "--fuzz", "--seed", "42", "--json"], root);
+    const run = await agboss(
+      ["test", "tests/fuzz.test.ts", "--fuzz", "--seed", "42", "--json"],
+      root,
+    );
 
     expect(run.code, run.stdout).toBe(0);
     expect(JSON.parse(run.stdout).result).toMatchObject({
@@ -155,7 +158,7 @@ describe("AC5: --fuzz, --chaos and --seed", () => {
       ).replace("SEEN", '[undefined, undefined, "1"]'),
     });
 
-    const run = await agboss(["test", "--chaos", "--json"], root);
+    const run = await agboss(["test", "tests/chaos.test.ts", "--chaos", "--json"], root);
 
     expect(run.code, run.stdout).toBe(0);
     expect(JSON.parse(run.stdout).result).toMatchObject({
@@ -174,7 +177,10 @@ describe("AC5: --fuzz, --chaos and --seed", () => {
       ).replace("SEEN", '["1", "5", undefined]'),
     });
 
-    const run = await agboss(["test", "--fuzz", "--seed", "5", "--json"], root);
+    const run = await agboss(
+      ["test", "tests/fuzz.test.ts", "--fuzz", "--seed", "5", "--json"],
+      root,
+    );
 
     expect(run.code).toBe(7);
     const envelope = JSON.parse(run.stdout) as {
@@ -264,6 +270,52 @@ describe("AC5: --fuzz and --chaos when the tests that ran make no proof", () => 
       "look-workflow",
       "break-workflow",
     ]);
+  }, 120_000);
+
+  /** A test of `covered` that tells of proofs of the workflows `proved` names, as a suite of the toolkit does. */
+  const PROVES = (kind: string, ...proved: readonly string[]): string =>
+    `require("node:fs").appendFileSync(process.env.AGBOSS_TEST_SUMMARY_FILE, '${JSON.stringify({ kind, summary: { workflow: "by the suite", workflows: proved, violations: [] } })}\\n'); ${COVERS}`;
+  const provedBy = (run: AgbossCall): readonly string[] =>
+    toldBy(run).result.fuzz.runs.map((one) => one.workflow);
+
+  it("AC5: a suite answers for the workflows it fuzzed alone: the others are proved beside it", async () => {
+    const run = await agboss(["test", "--fuzz", "--json"], tested(PROVES("fuzz", "pay-workflow")));
+
+    expect(run.code, run.stderr).toBe(0);
+    expect(provedBy(run)).toEqual(["by the suite", "look-workflow", "break-workflow"]);
+  }, 120_000);
+
+  it("AC5: a suite that proved every workflow leaves none to prove", async () => {
+    const run = await agboss(
+      ["test", "--fuzz", "--json"],
+      tested(PROVES("fuzz", "pay-workflow", "look-workflow", "break-workflow")),
+    );
+
+    expect(run.code, run.stderr).toBe(0);
+    expect(provedBy(run)).toEqual(["by the suite"]);
+  }, 120_000);
+
+  it("AC5: a named workflow whose test fuzzed another one is proved itself", async () => {
+    const run = await agboss(
+      ["test", "pay-workflow", "--fuzz", "--json"],
+      tested(PROVES("fuzz", "look-workflow")),
+    );
+
+    expect(run.code, run.stderr).toBe(0);
+    expect(provedBy(run)).toEqual(["by the suite", "pay-workflow"]);
+  }, 120_000);
+
+  it("AC5: --fuzz with no target needs the application, to know its workflows: exit 3 before a test runs", async () => {
+    const root = freshRoot("test-no-application");
+    writeFiles(root, {
+      "package.json": '{"name":"p","type":"module"}',
+      "tests/a.test.ts": PASSING,
+    });
+
+    const run = await agboss(["test", "--fuzz", "--json"], root);
+
+    expect(run.code).toBe(3);
+    expect(run.stderr).not.toContain("a.test.ts");
   }, 120_000);
 
   it("AC5: a proof that holds does not hide a failing test", async () => {

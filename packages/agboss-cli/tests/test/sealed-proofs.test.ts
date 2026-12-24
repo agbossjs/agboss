@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { agboss, type AgbossCall } from "../cli/agboss.js";
 import { freshRoot, removeRoots } from "../day2-project.js";
-import { projectConnectingAtLoad, projectOnFiles, projectTrying } from "./sealed-project.js";
+import { projectLoading, projectOnFiles, projectTrying } from "./sealed-project.js";
 
 afterAll(() => {
   removeRoots();
@@ -93,7 +93,7 @@ describe("what an action's own code reaches in a proof with no test", () => {
   it("a module that connects while it loads is refused by name, exit 7", async () => {
     const { port } = (await listening(0)).address() as AddressInfo;
 
-    const run = await chaosOf(projectConnectingAtLoad(port));
+    const run = await chaosOf(projectLoading(`net.connect(${String(port)}, "127.0.0.1");`));
 
     expect(connections).toBe(0);
     expect(run.code).toBe(7);
@@ -162,17 +162,98 @@ describe("what an action's own code reaches in a proof with no test", () => {
     120_000,
   );
 
-  it("a file is written in the temporary folder only: elsewhere the action gets ERR_ACCESS_DENIED", async () => {
-    const file = join(freshRoot("outside"), "made");
-
-    const outside = await chaosOf(projectTrying("file", file));
+  it("a file is written in the temporary folder", async () => {
     const inside = await chaosOf(projectTrying("scratch"));
 
-    expect(existsSync(file)).toBe(false);
-    expect(outside.stderr).toMatch(/swallowed .*restricted/u);
     expect(inside.code, inside.stderr).toBe(0);
     expect(inside.stderr).toContain("scratch written");
   }, 120_000);
+
+  it.each(["file", "promiseFile", "callbackFile", "streamFile"])(
+    "%s: a write elsewhere is refused with Node's own error and told, though the action swallows it",
+    async (way) => {
+      const file = join(freshRoot("outside"), "made");
+
+      const run = await chaosOf(projectTrying(way, file));
+
+      expect(existsSync(file)).toBe(false);
+      expect(run.code, run.stderr).toBe(7);
+      expect(toldBy(run).result.failures).toMatchObject([
+        {
+          code: "proof.sealed",
+          message: expect.stringContaining(`write ${file}: refused`) as string,
+        },
+      ]);
+      expect(run.stdout).not.toContain("--allow-fs-write");
+    },
+    120_000,
+  );
+
+  it("a refused write that ends the run is told once, as what it is, before anything it led to", async () => {
+    const file = join(freshRoot("outside"), "made");
+
+    const run = await chaosOf(projectTrying("file", file, false));
+
+    expect(run.code, run.stderr).toBe(7);
+    expect(toldBy(run).result.failures).toMatchObject([
+      {
+        code: "proof.sealed",
+        message: expect.stringContaining(`write ${file}: refused`) as string,
+      },
+    ]);
+    expect(run.stdout).not.toContain("--allow-fs-write");
+  }, 120_000);
+
+  it("a native addon is refused by name: in an action, and while the module loads", async () => {
+    const inAction = await chaosOf(projectTrying("addon", "/opt/pay/native.node"));
+    const atLoad = await chaosOf(
+      projectLoading('process.dlopen({ exports: {} }, "/opt/pay/native.node");'),
+    );
+
+    const message = expect.stringMatching(
+      /^load the native addon native\.node: refused/u,
+    ) as string;
+    expect([inAction.code, atLoad.code], atLoad.stderr).toEqual([7, 7]);
+    expect(toldBy(inAction).result.failures).toMatchObject([{ code: "proof.sealed", message }]);
+    expect(JSON.parse(atLoad.stdout)).toMatchObject({ error: { code: "proof.sealed", message } });
+  }, 120_000);
+
+  it("code for the module loader's own thread, which is not sealed, is refused before it runs", async () => {
+    const file = join(freshRoot("outside"), "made");
+
+    const run = await chaosOf(projectTrying("loaderHook", file));
+
+    expect(existsSync(file)).toBe(false);
+    expect(run.code, run.stderr).toBe(7);
+    expect(toldBy(run).result.failures[0]?.message).toMatch(
+      /^register code in the module loader's thread: refused/u,
+    );
+  }, 120_000);
+
+  it("a trace file is not written in the project's folder", async () => {
+    const root = projectTrying("trace");
+
+    const run = await chaosOf(root);
+
+    expect(readdirSync(root).filter((name) => name.startsWith("node_trace"))).toEqual([]);
+    expect(run.code, run.stderr).toBe(7);
+    expect(toldBy(run).result.failures[0]?.message).toMatch(/^write a trace file: refused/u);
+  }, 120_000);
+
+  it.each([
+    ["secretCommand", /^exec a command: refused/u],
+    ["secretProgram", /^spawn psql: refused/u],
+  ])(
+    "%s: the answer names the program, never the command line",
+    async (way, message) => {
+      const run = await chaosOf(projectTrying(way, "hunter2"));
+
+      expect(run.code).toBe(7);
+      expect(toldBy(run).result.failures[0]?.message).toMatch(message);
+      expect(run.stdout).not.toContain("hunter2");
+    },
+    120_000,
+  );
 
   it("the shell's credentials are not in the environment, and the home folder is not the person's", async () => {
     const run = await chaosOf(projectTrying("environment"), {

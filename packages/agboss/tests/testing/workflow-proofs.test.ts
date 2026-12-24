@@ -27,7 +27,7 @@ describe("workflow proofs", () => {
     expect(run).toMatchObject({
       workflow: "shop-workflow",
       seed: 42,
-      workflows: 1,
+      workflows: ["shop-workflow"],
       violations: [],
     });
     expect(run.coveredEdges).toBe(run.edges);

@@ -82,10 +82,10 @@ async function verifyStart(
           startInputOf(input, rngOf(graph, startId, seed), valuesFrom(seed)) as never,
         ),
     });
-    return { ...place, ...chaosSummaryOf(report) };
+    return { ...place, ...chaosSummaryOf(report, [graph.workflow]) };
   } catch (error) {
     if (error instanceof CrashRecoveryViolationError)
-      return { ...place, ...chaosViolationOf(error) };
+      return { ...place, ...chaosViolationOf(error, [graph.workflow]) };
     throw error;
   }
 }
@@ -113,6 +113,6 @@ export async function verifyWorkflowRecovery(
     detail: `no start of ${graph.workflow} reached an Idempotency seam with seed ${String(seed)}: nothing was verified — protect its effects with Idempotency.runOnce / sendOnce, or script the path that does in a test with verifyCrashRecovery`,
   });
   return runs.map((run, at) =>
-    at === 0 ? { ...run, violations: chaosViolationOf(none).violations } : run,
+    at === 0 ? { ...run, violations: chaosViolationOf(none, run.workflows).violations } : run,
   );
 }

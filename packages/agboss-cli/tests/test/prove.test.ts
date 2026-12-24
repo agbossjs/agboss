@@ -4,14 +4,9 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterAll, describe, expect, it } from "vitest";
 import { CliError } from "../../src/cli/errors.js";
-import {
-  linesOf,
-  NOTHING_PROVED,
-  prove,
-  refusalOf,
-  type ProofRequest,
-} from "../../src/test/prove.js";
-import { SealedError } from "../../src/test/seal.js";
+import { failuresOf, refusalOf } from "../../src/test/proof-failures.js";
+import { linesOf, NOTHING_PROVED, prove, type ProofRequest } from "../../src/test/prove.js";
+import { SealedError } from "../../src/test/sealed-error.js";
 import { childEntryOf, runProofs } from "../../src/test/run-proofs.js";
 import { fixture } from "../cli/agboss.js";
 import { freshRoot, removeRoots, writeFiles } from "../day2-project.js";
@@ -51,6 +46,7 @@ describe("AC5: the proofs of a workflow with no test", () => {
           workflow: "pay-workflow",
           start: "pay-workflow-start",
           seed: 42,
+          workflows: ["pay-workflow"],
           seams: 1,
           scenarios: 1,
           violations: [],
@@ -105,6 +101,55 @@ describe("AC5: the proofs of a workflow with no test", () => {
     ]);
   });
 
+  it("AC5: a proof a suite made already is not made again: by workflow and by flag", async () => {
+    const proved = { fuzz: ["pay-workflow", "break-workflow"], chaos: ["look-workflow"] };
+
+    const every = await proveHere({ targets: "every", fuzz: true, proved });
+    const named = await proveHere({ targets: [pay, look], fuzz: true, chaos: true, proved });
+
+    expect(every.fuzz.map((run) => run.workflow)).toEqual(["look-workflow"]);
+    expect(named.fuzz.map((run) => run.workflow)).toEqual(["look-workflow"]);
+    expect(named.chaos.map((run) => run.workflow)).toEqual(["pay-workflow"]);
+  });
+
+  it("AC5: a refusal of Node's own is told as the seal's, never with the flags of node", () => {
+    const denied = (code: string, more: object = {}) =>
+      Object.assign(new Error("Use --allow-fs-write to manage permissions."), { code, ...more });
+    const write = denied("ERR_ACCESS_DENIED", { permission: "FileSystemWrite", resource: "/x/a" });
+    const ended = (error: unknown, ...attempts: SealedError[]) =>
+      failuresOf(pay, "chaos", attempts, { error }).map((one) => [one.code, one.message]);
+    const told = (attempt: string) => ["proof.sealed", new SealedError(attempt).message];
+
+    expect(ended(write)).toEqual([told("write /x/a")]);
+    expect(
+      ended(new Error("the step failed", { cause: write }), new SealedError("write /x/a")),
+    ).toEqual([told("write /x/a")]);
+    expect(ended(denied("ERR_DLOPEN_DISABLED"))).toEqual([told("load a native addon")]);
+    expect(ended(denied("ERR_ACCESS_DENIED", { permission: "WASI", resource: "" }))).toEqual([
+      told("use what needs a permission (WASI)"),
+    ]);
+    // an error of the project's own stays, after what was refused before it
+    expect(ended(new Error("no receipt"), new SealedError("write /x/a"))).toEqual([
+      told("write /x/a"),
+      [undefined, "no receipt"],
+    ]);
+    expect(refusalOf(new Error("app.ts does not load", { cause: write }), [])).toMatchObject({
+      kind: "gate",
+      code: "proof.sealed",
+      message: new SealedError("write /x/a").message,
+    });
+  });
+
+  it("AC5: a blocked request is not told to allow a host in a testWith that is not there", () => {
+    const blocked = Object.assign(new Error("fetch to api.pay — allow it with testWith"), {
+      code: "test.live-call-blocked",
+    });
+
+    expect(failuresOf(pay, "chaos", [], { error: blocked })[0]?.message).toBe(
+      "fetch to api.pay — allow it with testWith — a proof with no test has no testWith to allow it in: write a test of the workflow",
+    );
+  });
+
   it("AC5: what the code tried to reach is a failure of the run that did, each once, though the run held", async () => {
     const attempts = ["connect to db:5432", "connect to db:5432", "look up db"].map(
       (attempt) => new SealedError(attempt),
@@ -150,7 +195,7 @@ describe("AC5: the proofs of a workflow with no test", () => {
   });
 
   it("AC5: a person reads a line per run and per failure", () => {
-    const run = { workflow: "pay-workflow", seed: 4, violations: [] };
+    const run = { workflow: "pay-workflow", workflows: ["pay-workflow"], seed: 4, violations: [] };
     const violations = [
       { code: "chaos.primary-hung", detail: "x" },
       { code: "chaos.ghost-write", detail: "y" },
@@ -159,14 +204,14 @@ describe("AC5: the proofs of a workflow with no test", () => {
     expect(linesOf(NOTHING_PROVED)).toEqual([]);
     expect(
       linesOf({
-        fuzz: [{ ...run, workflows: 1, pathsRun: 3, edges: 7, coveredEdges: 6 }],
+        fuzz: [{ ...run, pathsRun: 3, edges: 7, coveredEdges: 6 }],
         chaos: [{ ...run, start: "pay-workflow-start", violations }],
         failures: [{ file, test: "pay-workflow --fuzz", message: "broken" }],
       }),
     ).toEqual([
+      "pay-workflow --fuzz: broken",
       "fuzz pay-workflow: held (seed 4, 3 paths, 6 of 7 edges)",
       "chaos pay-workflow from pay-workflow-start: chaos.primary-hung, chaos.ghost-write (seed 4)",
-      "pay-workflow --fuzz: broken",
     ]);
   });
 });
