@@ -592,6 +592,67 @@ describe("#633: the drain", () => {
 /** The paused run a resting root keeps. */
 const STORED = { run: { runId: ROOT, turnId: "tern-1", path: [], cost: { totalUsd: usd(0) } } };
 
+describe("#1614: the build is admitted under the lease just taken", () => {
+  const refused = new Error("another build moved it on");
+  const admitting = (lease: { released: () => number }, how: () => Promise<void>) =>
+    vi.fn(() => {
+      expect(lease.released()).toBe(0);
+      return how();
+    });
+
+  it("a recovery: asked after the take, before the pass; a refusal gives the lease back and runs nothing", async () => {
+    const { moves, lease, leases } = partsOf();
+    const admit = admitting(lease, () => Promise.reject(refused));
+
+    await expect(moves.recovered(INTERRUPTED, call, admit)).rejects.toBe(refused);
+
+    expect(leases.tryHold).toHaveBeenCalledBefore(admit);
+    expect(mocks.recoveryPassOf).not.toHaveBeenCalled();
+    expect(mocks.heldAtPlan).not.toHaveBeenCalled();
+    expect(lease.released()).toBe(1);
+  });
+
+  it("a recovery that loses the lease, or finds the tree ended at the take, asks nothing", async () => {
+    const { moves, lease, leases } = partsOf();
+    const admit = admitting(lease, () => Promise.resolve());
+    leases.tryHold.mockResolvedValueOnce(undefined as never);
+
+    await moves.recovered(INTERRUPTED, call, admit);
+    mocks.endedAtTake.mockResolvedValueOnce(new Error("cancelled at the take"));
+    await moves.recovered(INTERRUPTED, call, admit);
+
+    expect(admit).not.toHaveBeenCalled();
+    await moves.recovered(INTERRUPTED, call, admit);
+    expect(admit).toHaveBeenCalledOnce();
+    expect(mocks.recoveryPassOf).toHaveBeenCalledOnce();
+  });
+
+  it("an expiry: only of a tree that rests, before its look counts it and before a pause expires", async () => {
+    const { moves, lease, paused } = partsOf();
+    paused.find.mockResolvedValue(STORED as never);
+    const onTaken = vi.fn();
+    const admit = admitting(lease, () => Promise.reject(refused));
+
+    await expect(moves.expired(INTERRUPTED, call, { admit, onTaken })).rejects.toBe(refused);
+
+    expect(onTaken).not.toHaveBeenCalled();
+    expect(mocks.duePausesOf).not.toHaveBeenCalled();
+    expect(lease.released()).toBe(1);
+  });
+
+  it("an expiry of a tree that moves asks nothing", async () => {
+    const { moves, lease } = partsOf();
+    mocks.byIds.mockResolvedValueOnce([{ status: "running" }]);
+    const admit = admitting(lease, () => Promise.resolve());
+    const onTaken = vi.fn();
+
+    await moves.expired(INTERRUPTED, call, { admit, onTaken });
+
+    expect(admit).not.toHaveBeenCalled();
+    expect(onTaken).not.toHaveBeenCalled();
+  });
+});
+
 describe("#941: the expiry look's move (expired)", () => {
   it("a root a resume of this instance moves is left alone: no take", async () => {
     const { moves, leases } = partsOf();
