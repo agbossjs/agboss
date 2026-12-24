@@ -1193,6 +1193,7 @@ export interface DeployUnit {
     } | undefined;
     // (undocumented)
     readonly target: DeployTarget;
+    readonly triggers?: readonly ScaleTrigger[];
 }
 
 // @public
@@ -4571,6 +4572,14 @@ export interface S3Location {
 export function sampleOfRecord(record: ExecutionHistoryRecord): ExpectationSample | undefined;
 
 // @public
+export interface ScaleTrigger {
+    readonly isCompared: boolean;
+    readonly threshold: number | undefined;
+    // (undocumented)
+    readonly type: string;
+}
+
+// @public
 export function scopeProblemsOf(intent: IntentChange): readonly string[];
 
 // @public
@@ -6122,6 +6131,7 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "liveness".
 // src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "readiness".
 // src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "fargate".
+// src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "type".
 // src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "DeploySeverity".
 // src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "Error".
 // src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "Warning".
