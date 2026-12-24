@@ -8,6 +8,8 @@ import { serveAppHttp } from "../../src/http/app-http-server.js";
 import { drainStreams } from "../../src/http/stream-drain.js";
 import type { RunningAppHttpServer } from "../../src/http/app-http-types.js";
 import { ExecutionStatus } from "../../src/app/types.js";
+import { HttpAuthResult } from "../../src/http/http-auth.js";
+import { HttpAuthenticator } from "../../src/http/http-authenticator.js";
 import { McpEndpoint } from "../../src/mcp/mcp-endpoint.decorator.js";
 import { mcpHttpListener } from "../../src/mcp/mcp-http-listener.js";
 import { seconds } from "../../src/units/index.js";
@@ -17,6 +19,13 @@ import { ChatStart } from "../testing/fixtures/desk.workflow.js";
 
 @McpEndpoint({ name: "drain-mcp", version: "1.0.0", tools: [ChatStart] })
 class DrainMcp {}
+
+@HttpAuthenticator()
+class AnyoneAuthenticator {
+  authenticate() {
+    return HttpAuthResult.authenticated({ ownerId: "alice" });
+  }
+}
 
 const running: RunningAppHttpServer[] = [];
 afterEach(async () => {
@@ -49,8 +58,12 @@ async function world() {
   const fake = fakeApp();
   const answer = deferred<undefined>();
   const state = { calls: 0 };
-  Object.assign(fake.app, {
+  const { app } = fake;
+  const resolved = app.resolve.bind(app) as (token: unknown) => unknown;
+  Object.assign(app, {
     name: "drain-app",
+    resolve: (token: unknown) =>
+      token === AnyoneAuthenticator ? new AnyoneAuthenticator() : resolved(token),
     resume: async () => {
       state.calls += 1;
       await answer.promise;
@@ -59,7 +72,7 @@ async function world() {
   });
   const listener = mcpHttpListener(fake.app, {
     endpoint: DrainMcp,
-    allowAnonymous: true,
+    authenticator: AnyoneAuthenticator,
     base: "/mcp",
   });
   const server = await serveAppHttp(fake.app, {
@@ -124,10 +137,9 @@ describe("#1617: MCP clients at a stop", () => {
 
   it("a call that outlasts drainTimeout still makes the stop one that was cut short", async () => {
     const { server, connected, post, state, answer, isCut, clock } = await world();
-    const called = post(CALL, await connected()).then(
-      (response) => response.text(),
-      () => "cut",
-    );
+    const called = post(CALL, await connected())
+      .then((response) => response.text())
+      .catch(() => "cut");
     await until(() => state.calls === 1);
 
     const closing = server.close();
