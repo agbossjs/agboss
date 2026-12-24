@@ -10,7 +10,7 @@ import { EXIT_CODES, type CliErrorKind } from "./errors.js";
  * - `runtime` — an error a running application throws: no CLI exit code;
  * - `usage`, `conflict`, `quality`, `eval-blocked`, `unverified`, `internal` — the other ways a command ends (#1494):
  *   a wrong command line (2), a file that exists (4), an eval that regressed (5) or was stopped (8), manifests that
- *   leave something open (9), a bug (1).
+ *   leave something open (10), a bug (1).
  */
 export type CodeLayer =
   | "language"

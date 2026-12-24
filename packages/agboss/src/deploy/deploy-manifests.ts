@@ -1,7 +1,22 @@
-import { noteUnchecked } from "./deploy-kinds.js";
+import { posix } from "node:path";
+import { besideOf, noteNoKind, type Beside, type BesideFound } from "./deploy-kinds.js";
+import {
+  isKustomization,
+  namespacesOf,
+  noteKustomization,
+  type Located,
+} from "./deploy-kustomize.js";
+import { labelOf, noWorkload, sideLines } from "./deploy-left-out.js";
 import { DeploySeverity, type DeployProblem, type DeployUnit } from "./deploy-model.js";
+import { isLeftOut, isMarked, isServingUnit, oursOf } from "./deploy-ours.js";
 import { at, Reading, textAt } from "./deploy-read.js";
-import { scaleBoundsOf, scaledUnit, strayBounds, type ScaleBounds } from "./deploy-scaling.js";
+import {
+  repeatedUnits,
+  scaleBoundsOf,
+  scaledUnit,
+  unmatchedBounds,
+  type ScaleBounds,
+} from "./deploy-scaling.js";
 import { cloudRunUnit, ecsUnit } from "./deploy-units-cloud.js";
 import { kubernetesUnit, nameOf } from "./deploy-units.js";
 import { ROLLOUT_FILE, type GeneratedFile } from "./generate-types.js";
@@ -32,70 +47,133 @@ function flattened(document: Parsed): readonly Parsed[] {
     : [document];
 }
 
-/** What one document of a file is: a workload, an autoscaler, or neither — said, unless its kind is known to be inert. */
-function readDocument(document: Parsed, reading: Reading): DeployUnit | ScaleBounds | undefined {
-  const known = reading.problems.length;
-  const found =
-    kubernetesUnit(document, reading) ??
-    cloudRunUnit(document, reading) ??
-    ecsUnit(document, reading) ??
-    scaleBoundsOf(document, reading);
-  if (found !== undefined || reading.problems.length > known) return found;
-  noteUnchecked(document, nameOf(document), reading);
-  return undefined;
+/** One document of the manifests, read: a workload, an autoscaler, or something beside them. */
+interface ReadDocument extends Beside {
+  readonly unit?: DeployUnit | undefined;
+  readonly bounds?: ScaleBounds | undefined;
+  /** It says that it is no instance of the application. */
+  readonly isLeftOut: boolean;
 }
 
-const isUnit = (found: DeployUnit | ScaleBounds): found is DeployUnit => "role" in found;
+function readDocument(
+  { document, file }: Located,
+  namespaceOf: (one: Located) => string | undefined,
+): ReadDocument {
+  const reading = new Reading(file);
+  const one = {
+    document,
+    reading,
+    kind: textAt(document, "kind") ?? "TaskDefinition",
+    name: textAt(document, "family") ?? nameOf(document),
+  };
+  if (isLeftOut(document)) return { ...one, isLeftOut: true };
+  const namespace = namespaceOf({ file, document });
+  const unit =
+    kubernetesUnit(document, reading) ??
+    cloudRunUnit(document, reading) ??
+    ecsUnit(document, reading);
+  if (unit !== undefined)
+    return {
+      ...one,
+      isLeftOut: false,
+      unit: { ...unit, namespace, isMarked: isMarked(document) },
+    };
+  const bounds = scaleBoundsOf(document, reading);
+  return {
+    ...one,
+    isLeftOut: false,
+    bounds: bounds === undefined ? undefined : { ...bounds, namespace },
+  };
+}
 
-function readFile({ path, text }: ManifestFile) {
-  const reading = new Reading(path);
-  const { documents, problem } = readManifests(text);
-  if (problem !== undefined)
-    reading.note(
-      "deploy.manifest-unreadable",
-      DeploySeverity.Error,
-      `${path} is not a manifest agboss reads: ${problem}`,
-    );
-  const found = documents
-    .flatMap(flattened)
-    .flatMap((document) => readDocument(document, reading) ?? []);
-  return { found, problems: reading.problems };
+/** The documents of the files, and what is no manifest among them. */
+function parsedFiles(files: readonly ManifestFile[]) {
+  const problems: DeployProblem[] = [];
+  const documents = files.flatMap(({ path, text }) => {
+    const read = readManifests(text);
+    if (read.problem !== undefined)
+      problems.push({
+        code: "deploy.manifest-unreadable",
+        severity: DeploySeverity.Error,
+        file: path,
+        message: `${path} is not a manifest agboss reads: ${read.problem}`,
+      });
+    return read.documents.flatMap(flattened).map((document) => ({ file: path, document }));
+  });
+  return { documents, problems };
+}
+
+/** Whether nothing of `one` is a workload or an autoscaler, or is said to be unreadable already: what is left to tell. */
+const isBeside = ({ unit, bounds, isLeftOut: out, reading }: ReadDocument): boolean =>
+  unit === undefined && bounds === undefined && !out && reading.problems.length === 0;
+
+function kustomizationProblems(one: Located, files: readonly ManifestFile[]) {
+  const reading = new Reading(one.file);
+  noteKustomization(one.document, reading, new Set(files.map(({ path }) => posix.normalize(path))));
+  return reading.problems;
+}
+
+/** The documents that are not the application's: its own word, another's workload, containers of another image; and the kinds nobody knows. */
+function leftOutOf(
+  read: readonly ReadDocument[],
+  units: readonly DeployUnit[],
+  ours: readonly DeployUnit[],
+): BesideFound {
+  const others = units.filter((unit) => !ours.includes(unit));
+  const names = new Set(others.map(({ name }) => name));
+  const found = read.filter(isBeside).map((one): BesideFound => {
+    if (at(one.document, "kind") !== undefined) return besideOf(one, ours, names);
+    noteNoKind(one.reading);
+    return { foreign: [], unknown: [] };
+  });
+  return {
+    foreign: [
+      ...[...others, ...read.filter((one) => one.isLeftOut)].map(labelOf),
+      ...found.flatMap(({ foreign }) => foreign),
+    ],
+    unknown: found.flatMap(({ unknown }) => unknown),
+  };
+}
+
+/** What `agboss deploy check` is told of the manifests. */
+export interface ReadDeploymentOptions {
+  /** The names of the application's workloads (`orders`, `prod/orders`), when no label says which they are. */
+  readonly workloads?: readonly string[];
 }
 
 /**
- * The workloads of `files` (Kubernetes, Cloud Run, ECS; YAML or JSON), each with the replicas of the autoscaler that names it,
- * and what could not be read of them. Manifests with no workload that serves — a migration alone — are no deployment.
+ * The workloads of the application in `files` (Kubernetes, Cloud Run, ECS; YAML or JSON), each with the replicas of the autoscaler that names
+ * it, and what could not be read of them. Those of others are left out, in one line; manifests with no workload of the application that
+ * serves — a migration alone — are no deployment.
  */
-export function readDeployment(files: readonly ManifestFile[]): ReadDeployment {
-  const read = files.map(readFile);
-  const found = read.flatMap((one) => one.found);
-  const problems = read.flatMap((one) => one.problems);
-  // an autoscaler may sit in a file of its own
-  const bounds = found.flatMap((one) => (isUnit(one) ? [] : [one]));
-  const units = found.filter(isUnit).map((unit) => scaledUnit(unit, bounds));
-  for (const { replicasUnknown, file } of units)
-    if (replicasUnknown !== undefined)
-      problems.push({
-        code: "deploy.replicas-not-verified",
-        severity: DeploySeverity.Unverified,
-        file,
-        message: replicasUnknown,
-      });
-  for (const { file, target } of strayBounds(bounds, units))
-    problems.push({
-      code: "deploy.workload-not-checked",
-      severity: DeploySeverity.Unverified,
-      file,
-      message: `an autoscaler scales ${target}, which is in none of the manifests: its replicas are not counted`,
-    });
-  const isEmpty = units.every(({ role }) => role === "migrate");
-  if (isEmpty && !problems.some(({ severity }) => severity === DeploySeverity.Error))
-    problems.push({
-      code: "deploy.no-workload",
-      severity: DeploySeverity.Error,
-      file: files[0]?.path ?? "",
-      message:
-        "no Deployment, StatefulSet, Cloud Run Service or WorkerPool, or ECS task definition of the application in the manifests given",
-    });
-  return { units, problems };
+export function readDeployment(
+  files: readonly ManifestFile[],
+  { workloads: names = [] }: ReadDeploymentOptions = {},
+): ReadDeployment {
+  const { documents, problems } = parsedFiles(files);
+  const kustomizations = documents.filter((one) => isKustomization(one));
+  problems.push(...kustomizations.flatMap((one) => kustomizationProblems(one, files)));
+  const { namespaceOf, severalOf } = namespacesOf(kustomizations);
+  const read = documents
+    .filter((one) => !kustomizations.includes(one))
+    .map((one) => readDocument(one, namespaceOf));
+  const units = read.flatMap(({ unit }) => unit ?? []);
+  const bounds = read.flatMap((one) => one.bounds ?? []);
+  const ours = oursOf(units, names);
+  const aside = leftOutOf(read, units, ours);
+  // what is wrong with another's workload is not the application's to repair
+  problems.push(
+    ...read
+      .filter(({ unit }) => unit === undefined || ours.includes(unit))
+      .flatMap(({ reading }) => reading.problems),
+    ...severalOf(ours),
+    ...repeatedUnits(ours),
+    ...unmatchedBounds(bounds, units),
+  );
+  const path = files[0]?.path ?? "";
+  const isKnown = problems.some(({ severity }) => severity === DeploySeverity.Error);
+  if (!ours.some(isServingUnit) && !isKnown)
+    problems.push(noWorkload(path, units.filter(isServingUnit), names));
+  problems.push(...sideLines(path, aside));
+  return { units: ours.map((unit) => scaledUnit(unit, bounds)), problems };
 }

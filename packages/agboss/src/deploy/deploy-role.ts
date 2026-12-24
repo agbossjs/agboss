@@ -58,6 +58,9 @@ export function roleOf(
 ): ExecutionRole {
   const { label, run } = given;
   const flagged = run.kind === "process" ? flaggedRoles(run.words) : [];
+  const expanded = flagged.find((role) => role.startsWith("$"));
+  if (expanded !== undefined)
+    return undecided(name, `its command takes it from ${expanded}`, reading);
   const unknown = [label, ...flagged].find((role) => role !== undefined && !ROLES.has(role));
   if (unknown !== undefined) {
     reading.unreadable(`the role of ${name}`, `is "${unknown}", which no serving instance runs`);
@@ -89,4 +92,19 @@ export function isMigrationJob(
       ({ words, run }) => run.kind === "migration" || /\bmigrate\b/.test(words.join(" ")),
     )
   );
+}
+
+/**
+ * Whether an ECS task definition is the rollout's migration: its command runs one, or its tag says so and its command names one
+ * (`make migrate`) — the tag alone does not, since a definition may be a service's.
+ */
+export function isMigrationTask(
+  tag: string | undefined,
+  words: readonly string[],
+  run: CommandRun,
+): boolean {
+  if (run.kind === "migration") return true;
+  if (tag !== ("migrate" satisfies DeployRole)) return false;
+  if (run.kind !== "process" || run.migratesFirst || isGivenRole(run.words)) return false;
+  return words.some((word) => !word.startsWith("-") && /\bmigrate\b/.test(word));
 }

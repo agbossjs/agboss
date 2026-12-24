@@ -34,6 +34,13 @@ export function drainTimeoutOption(context: CommandContext): Milliseconds | unde
   return seconds(countOption(context, "drain-timeout", 1, 1));
 }
 
+/** `--workload <list>`: the names of the application's workloads, when no label of the manifests says which they are. */
+export const workloadsOption = (context: CommandContext): readonly string[] =>
+  (textOption(context.values, "workload") ?? "")
+    .split(",")
+    .map((name) => name.trim())
+    .filter((name) => name !== "");
+
 /** The platforms by their text. */
 const TARGETS: ReadonlyMap<string, DeployTarget> = new Map(
   Object.values(DeployTarget).map((target) => [target, target]),

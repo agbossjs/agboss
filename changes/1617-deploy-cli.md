@@ -9,5 +9,6 @@ the liveness window (90 s) is longer than the 60 s a lease takes to be taken ove
 and a `worker` (`split`), with the `agboss db migrate --online-only` Job that runs before a rollout, named for its release. A SQLite application gets a `PersistentVolumeClaim` on
 Kubernetes and is refused on Cloud Run and ECS, which keep no file. `check` proves any manifests, hand-written ones too (`Deployment`, `StatefulSet`, `List`, `ScaledObject`,
 `HorizontalPodAutoscaler`, Cloud Run, ECS), exit 3 with the `[deploy.*]` code of what is wrong. Exit 0 is only for manifests it understood: a role that only a label says, a replica count, a grace period
-or a place of the SQLite file that the manifests leave open, a `Kustomization` or a kind it does not know is `unverified`, the new **exit code 10**. `generate` also writes `ROLLOUT.md`, the
-commands that run the migration to its end before the workloads, and what to do when it fails. The KEDA `ScaledObject` and its wake query are not written yet (a follow-up of #786).
+or a place of the SQLite file that the manifests leave open, a kustomization that changes something is `unverified`, the new **exit code 10**, with what settles it. The rules are held to the application's
+workloads (an `agboss.dev/` label, `--role`, `--workload <list>`, their image); others in the folder are left out in one line. `generate` also writes `ROLLOUT.md`, one
+script that waits for the migration, however long, stops when it has failed and only then applies the workloads. The KEDA `ScaledObject` and its wake query are not written yet (a follow-up of #786).

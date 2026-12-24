@@ -44,6 +44,13 @@ export const THREAD: OptionSpec = {
   help: "continue a conversation",
 };
 /** What `agboss deploy` cannot read from the source (#1617): the HTTP runtime's options are the host's own code. */
+/** Which workloads of a folder `agboss deploy check` holds to the rules. */
+export const WORKLOAD = text(
+  "workload",
+  "<list>",
+  "the application's workloads by name (orders or prod/orders), comma separated, when the manifests hold others too and no agboss.dev/ label or --role tells them apart",
+);
+
 export const DRAIN_TIMEOUT: OptionSpec = {
   name: "drain-timeout",
   type: "string",

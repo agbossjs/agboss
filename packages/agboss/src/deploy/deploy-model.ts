@@ -78,6 +78,12 @@ export interface DeployUnit {
   /** The kind of its document: an autoscaler names it with the name. */
   readonly kind: string;
   readonly role: DeployRole;
+  /** The namespace the manifests put it in: its own, or that of the kustomization that lists its file. */
+  readonly namespace?: string | undefined;
+  /** The repository of its image, with no tag. */
+  readonly image?: string | undefined;
+  /** Whether the manifest says that it is the application's (a label, a role in its command). */
+  readonly isMarked?: boolean;
   /** `undefined` when the manifest does not say. */
   readonly minReplicas: number | undefined;
   readonly maxReplicas: number | undefined;

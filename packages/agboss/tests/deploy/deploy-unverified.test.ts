@@ -156,7 +156,7 @@ describe("#1617: a migration is a command that migrates and nothing else", () =>
     ]) {
       const { units, said } = check([
         task({}),
-        task({ ...command, stopTimeout: 2, healthCheck: undefined }),
+        task({ ...command, stopTimeout: 2, healthCheck: undefined }, { family: "w2" }),
       ]);
       expect(units.map(({ role }) => role)).toEqual(["all", "worker"]);
       expect(said).toEqual(["error grace-period-too-short", "warning probe-missing"]);
@@ -170,10 +170,9 @@ describe("#1617: a migration is a command that migrates and nothing else", () =>
     [["agboss-postgres", "migrate"]],
     [["sh", "-c", "sleep 2; agboss db migrate"]],
   ])("%j is one", (command) => {
-    expect(check([task({}), task({ command })]).units.map(({ role }) => role)).toEqual([
-      "all",
-      "migrate",
-    ]);
+    expect(
+      check([task({}), task({ command }, { family: "m" })]).units.map(({ role }) => role),
+    ).toEqual(["all", "migrate"]);
   });
 
   const job = (command: readonly string[], labels = ""): string =>
@@ -193,7 +192,11 @@ describe("#1617: a migration is a command that migrates and nothing else", () =>
   });
 
   it("ECS says neither how many tasks run nor, off Fargate, a grace that is not given", () => {
-    expect(check(task({}, { tags: [] })).said).toEqual(["unverified replicas-not-verified"]);
+    const open = task({}, { tags: [] });
+    expect(check(open).said).toEqual([]);
+    expect(check(open, FACTS, { maxDbConnections: 100 }).said).toEqual([
+      "unverified replicas-not-verified",
+    ]);
     const ec2 = task({ stopTimeout: undefined }, { requiresCompatibilities: ["EC2"] });
     expect(check(ec2)).toMatchObject({
       units: [{ graceSeconds: undefined }],
@@ -286,17 +289,17 @@ describe("#1617: what changes the manifests, or runs beside them, is said", () =
     ["HelmRelease", "helm.toolkit.fluxcd.io/v2", "helm template"],
     ["Application", "argoproj.io/v1alpha1", "argocd app manifests"],
   ])("a %s is not applied here: render it first", (kind, api, tool) => {
-    const override = `apiVersion: ${api}\nkind: ${kind}\nreplicas: [{ name: orders, count: 50 }]\n`;
+    const override = `apiVersion: ${api}\nkind: ${kind}\nmetadata: { name: o }\nreplicas: [{ name: orders, count: 50 }]\n`;
     const { said, problems } = check([GOOD, override], FACTS, { maxDbConnections: 100 });
     expect(said).toEqual(["unverified overrides-not-applied"]);
     expect(problems[0]?.message).toContain(tool);
   });
 
-  it("nor is a kustomization that names no kind, a patch list, or a kind that is not known", () => {
+  it("nor is a document that names no kind, a patch list, or a kind that is not known and names the workload", () => {
     for (const text of [
       "resources: [0.yaml]\nreplicas: [{ name: orders, count: 50 }]\n",
       "- { op: replace, path: /spec/replicas, value: 50 }\n",
-      "apiVersion: example.com/v1\nkind: ReplicaBooster\nspec: { replicas: 50 }\n",
+      "apiVersion: example.com/v1\nkind: ReplicaBooster\nspec: { of: { kind: Deployment, name: orders }, replicas: 50 }\n",
     ])
       expect(check([GOOD, text]).said).toEqual(["unverified workload-not-checked"]);
   });
@@ -313,7 +316,7 @@ describe("#1617: what changes the manifests, or runs beside them, is said", () =
       "kind: ScaledJob\nmetadata: { name: w }\nspec: { jobTargetRef: { template: { spec: { containers: [{ name: a, image: orders:1 }] } } } }\n";
     expect(check([GOOD, scaled]).problems[0]).toMatchObject({
       severity: "unverified",
-      message: "ScaledJob w runs containers and is not checked",
+      message: expect.stringContaining("ScaledJob w runs containers that may be the application's"),
     });
   });
 
@@ -345,7 +348,9 @@ describe("#1617: what changes the manifests, or runs beside them, is said", () =
 describe("#1617: replicas, grace and probes that are not established", () => {
   it("a Deployment that says no replicas, unless an autoscaler names it", () => {
     const open = deployment({ replicas: "minReadySeconds: 0" });
-    const { said, problems } = check(open);
+    // no rule counts them: nothing is left open
+    expect(check(open).said).toEqual([]);
+    const { said, problems } = check(open, FACTS, { maxDbConnections: 100 });
     expect(said).toEqual(["unverified replicas-not-verified"]);
     expect(problems[0]).toMatchObject({ file: "0.yaml" });
     const scaler =
@@ -433,11 +438,13 @@ spec:
   });
 
   it("one that does not say its count is not verified, and is not said to be at zero", () => {
-    expect(check(resource("WorkerPool", ""), QUICK).said).toEqual([
+    const budget = { maxDbConnections: 2000 };
+    expect(check(resource("WorkerPool", ""), QUICK).said).toEqual([]);
+    expect(check(resource("WorkerPool", ""), QUICK, budget).said).toEqual([
       "unverified replicas-not-verified",
     ]);
     const mode = "run.googleapis.com/scalingMode: manual";
-    expect(check(resource("Service", mode), QUICK).said).toEqual([
+    expect(check(resource("Service", mode), QUICK, budget).said).toEqual([
       "unverified replicas-not-verified",
     ]);
   });
