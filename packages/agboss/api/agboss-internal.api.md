@@ -1086,9 +1086,19 @@ export interface DeployHttpOptions {
 }
 
 // @public
+export interface DeployMount {
+    readonly keeps: boolean | undefined;
+    // (undocumented)
+    readonly path: string;
+    readonly what: string;
+}
+
+// @public
 export interface DeployProbe {
+    readonly elsewhere?: string | undefined;
     // (undocumented)
     readonly failureThreshold: number;
+    readonly graceSeconds?: number | undefined;
     // (undocumented)
     readonly path: string | undefined;
     // (undocumented)
@@ -1129,6 +1139,7 @@ export type DeployRole = ExecutionRole | "migrate";
 export enum DeploySeverity {
     // (undocumented)
     Error = "error",
+    Unverified = "unverified",
     // (undocumented)
     Warning = "warning"
 }
@@ -1136,8 +1147,9 @@ export enum DeploySeverity {
 // @public
 export interface DeployStorage {
     readonly environment: ReadonlyMap<string, string | undefined>;
-    readonly mounts: readonly string[];
+    readonly mounts: readonly DeployMount[];
     readonly overlapsOnUpdate: boolean;
+    readonly workingDir: string | undefined;
 }
 
 // @public
@@ -1169,9 +1181,16 @@ export interface DeployUnit {
     readonly preStopSeconds: number;
     // (undocumented)
     readonly readiness: DeployProbe | undefined;
+    readonly replicasUnknown?: string | undefined;
     // (undocumented)
     readonly role: DeployRole;
+    readonly startup?: DeployProbe | undefined;
     readonly storage: DeployStorage | undefined;
+    readonly surge?: {
+        readonly percent: number;
+    } | {
+        readonly pods: number;
+    } | undefined;
     // (undocumented)
     readonly target: DeployTarget;
 }
@@ -3241,6 +3260,9 @@ export interface ManifestPrompt {
     // (undocumented)
     readonly renderedPromptDigest: string;
 }
+
+// @public
+export const manifestsOf: (files: readonly GeneratedFile[]) => readonly ManifestFile[];
 
 // @public
 export const MAX_DATASET_RECORDS = 20000;
@@ -6091,6 +6113,7 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "periodSeconds".
 // src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "timeoutSeconds".
 // src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "failureThreshold".
+// src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "path".
 // src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "file".
 // src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "target".
 // src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "name".

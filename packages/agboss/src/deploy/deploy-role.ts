@@ -26,6 +26,26 @@ function undecided(name: string, why: string, reading: Reading): ExecutionRole {
   return ExecutionRole.All;
 }
 
+/** The role of a process that gives `flagged` (at most one of them, a role that is one), beside the `label` of its workload. */
+function confirmedRole(
+  name: string,
+  label: string | undefined,
+  flagged: string | undefined,
+  reading: Reading,
+): ExecutionRole {
+  const all: string = ExecutionRole.All;
+  if (flagged === undefined)
+    return label === undefined || label === all
+      ? ExecutionRole.All
+      : undecided(name, `its label says "${label}" and its command says no role`, reading);
+  if (label === undefined || label === flagged) return ROLES.get(flagged) ?? ExecutionRole.All;
+  reading.unreadable(
+    `the role of ${name}`,
+    `is "${label}" by its label and "${flagged}" by its command`,
+  );
+  return ExecutionRole.All;
+}
+
 /**
  * The role a workload runs: the `--role` of the process its command starts. A label is a second statement of it and never
  * switches a rule off: one the command does not confirm leaves the role unverified, one that says another, or a role that is
@@ -38,27 +58,15 @@ export function roleOf(
 ): ExecutionRole {
   const { label, run } = given;
   const flagged = run.kind === "process" ? flaggedRoles(run.words) : [];
-  for (const role of [label, ...flagged])
-    if (role !== undefined && !ROLES.has(role)) {
-      reading.unreadable(`the role of ${name}`, `is "${role}", which no serving instance runs`);
-      return ExecutionRole.All;
-    }
-  if (run.kind === "undecided") return undecided(name, run.why, reading);
-  const [first, ...others] = flagged;
-  if (others.some((role) => role !== first))
-    return undecided(name, `its command gives --role ${flagged.join(" and ")}`, reading);
-  if (first === undefined)
-    return label === undefined || label === ExecutionRole.All
-      ? ExecutionRole.All
-      : undecided(name, `its label says "${label}" and its command says no role`, reading);
-  if (label !== undefined && label !== first) {
-    reading.unreadable(
-      `the role of ${name}`,
-      `is "${label}" by its label and "${first}" by its command`,
-    );
+  const unknown = [label, ...flagged].find((role) => role !== undefined && !ROLES.has(role));
+  if (unknown !== undefined) {
+    reading.unreadable(`the role of ${name}`, `is "${unknown}", which no serving instance runs`);
     return ExecutionRole.All;
   }
-  return ROLES.get(first) ?? ExecutionRole.All;
+  if (run.kind === "undecided") return undecided(name, run.why, reading);
+  if (new Set(flagged).size > 1)
+    return undecided(name, `its command gives --role ${flagged.join(" and ")}`, reading);
+  return confirmedRole(name, label, flagged[0], reading);
 }
 
 /**

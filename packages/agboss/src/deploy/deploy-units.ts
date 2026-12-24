@@ -1,5 +1,5 @@
 import { DeployTarget, type DeployUnit, type DeployRole } from "./deploy-model.js";
-import { runOf } from "./deploy-command.js";
+import { runOf, type CommandRun } from "./deploy-command.js";
 import { appContainerOf, commandOf, preStopSecondsOf, probeOf } from "./deploy-containers.js";
 import { at, textAt, type Reading } from "./deploy-read.js";
 import { isMigrationJob, roleOf } from "./deploy-role.js";
@@ -20,7 +20,10 @@ export const labelOf = (document: Parsed, reading: Reading): string | undefined 
   reading.text(document, "metadata", "labels", ROLE_LABEL);
 
 /** The words of a container, and what they run. */
-export function processOf(container: Parsed | undefined, reading: Reading) {
+export function processOf(
+  container: Parsed | undefined,
+  reading: Reading,
+): { readonly words: readonly string[]; readonly run: CommandRun } {
   const words = commandOf(container, reading);
   return { words, run: runOf(words) };
 }
