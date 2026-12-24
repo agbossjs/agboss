@@ -202,11 +202,14 @@ describe("coordinates on two lines, or with another gap written as an escape", (
     expect(mask.text("At 91.085300,\\n34.781768 now")).toBe("At 91.085300,\\n34.781768 now");
   });
 
-  it("no other check reads a value with an escape inside: its pattern takes none", () => {
+  it("no other check reads a value with an escape inside: a quoted password's asks only whether there is a value", () => {
     const checked = FORMAT_DETECTORS.filter(
       ({ isValid, pattern }) => isValid !== undefined && pattern.source.includes(SPACE),
     );
-    expect(checked.map(({ kind }) => kind)).toEqual([PiiKind.GeoCoordinates]);
+    expect(checked.map(({ kind }) => kind)).toEqual([PiiKind.GeoCoordinates, PiiKind.Password]);
+    expect(
+      [String.raw`\n`, String.raw`\"`, ""].map((value) => checked[1]?.isValid?.(value)),
+    ).toEqual([true, true, false]);
   });
 });
 
