@@ -1,6 +1,6 @@
 import type { AssembledApplication } from "../application/assemble.js";
 import type { Class } from "../components/injection.js";
-import { resolveSettings } from "../llm/registry.js";
+import { cascadedSettings } from "../llm/registry.js";
 import { hopIdentitiesOf } from "../models/fallback-chain.js";
 import { modelProviderOf } from "../models/model-provider.decorator.js";
 import { sentTemperatureOf } from "../models/sampling.js";
@@ -31,7 +31,7 @@ export interface ModelUse {
   readonly parameters: Readonly<Record<string, unknown>>;
 }
 
-/** What `resolveSettings` returns of a model's identity and account: not a generation parameter. */
+/** What `cascadedSettings` returns of a model's identity and account: not a generation parameter. */
 const OWN_KEYS = new Set(["model", "modelProvider", "price", "unpriced"]);
 
 /**
@@ -73,19 +73,22 @@ export function modelOf(
   };
 }
 
-type Settings = Parameters<typeof resolveSettings>[0];
+type Settings = Parameters<typeof cascadedSettings>[0];
 
-/** The settings of a chat model as they run: its own over the workflow's defaults, without the identity keys. */
+/**
+ * The settings of a model as they run: its own over the workflow's defaults, without the identity keys. A `maxTokens`
+ * set nowhere is absent: a decision model needs none, and assembly refuses a chat model without one (#1462).
+ */
 export function chatUse(
   settings: Settings & { modelSnapshot?: string },
   workflow: AssembledWorkflow,
 ): ModelUse {
-  const resolved = resolveSettings(settings, workflow.config.defaults.models);
+  const resolved = cascadedSettings(settings, workflow.config.defaults.models);
   // the temperature its provider sends: an unset one is its default, or absent where none is sent (Azure)
   const temperature = sentTemperatureOf(resolved, workflow.modelProviders);
   const parameters = Object.fromEntries(
     Object.entries({ ...resolved, temperature }).filter(
-      // an unset temperature is absent where none is sent; nothing else here is ever undefined
+      // an unset temperature is absent where none is sent, an unset maxTokens where none is needed
       ([key, value]) => !OWN_KEYS.has(key) && value !== undefined,
     ),
   );

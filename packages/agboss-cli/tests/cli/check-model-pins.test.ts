@@ -89,6 +89,19 @@ describe("where an alias fails the gate", () => {
     expect(arePinsEnforced({ trigger, policy: policyOf({}) })).toBe(isEnforced);
     expect(arePinsEnforced({ trigger, policy: undefined })).toBe(false);
   });
+
+  it.each(["pull-request", "schedule", "model-switch"] as const)(
+    "%s too, where it attests: what is signed names no alias",
+    (trigger) => {
+      const attesting = (attest: string[]) => policyOf({ gates: { [trigger]: { attest } } });
+
+      expect(arePinsEnforced({ trigger, policy: attesting(["prod"]) })).toBe(true);
+      expect(arePinsEnforced({ trigger, policy: attesting([]) })).toBe(true);
+      expect(arePinsEnforced({ trigger, policy: policyOf({ gates: { [trigger]: {} } }) })).toBe(
+        false,
+      );
+    },
+  );
 });
 
 describe("what is an alias", () => {
@@ -108,6 +121,39 @@ describe("what is an alias", () => {
     expect(rest).toEqual([]);
     expect(message).toContain("backup/fast is an alias");
     expect(message).toContain("(dev: desk/agent:clerk fallback backup)");
+    expect(message).toContain("name a dated or versioned model for the hop, or allow it");
+    expect(message).not.toContain("modelSnapshot");
+  });
+
+  it("a name both a slot and a hop use: the slot's modelSnapshot is no way out for the hop", () => {
+    const [message] = unpinnedAliasMessagesOf(
+      [applicationOf("backup/fast"), applicationOf(PINNED, { modelProviders: [Main, Backup] })],
+      undefined,
+    );
+
+    expect(message).toContain(
+      "set the slot's modelSnapshot in the profile (a fallback hop has none)",
+    );
+  });
+
+  it("is read of a decision model that has no maxTokens: a pull request warns, protected refuses", async () => {
+    const assembled = asFixture<AssembledApplication>({
+      workflows: [
+        {
+          config: { name: "desk", defaults: { models: {}, tools: {} }, agents: {} },
+          routers: [{ name: "triage", model: "vendor/decide", modelProvider: "main" }],
+          prompts: {},
+          graph: { nodes: new Map() },
+          modelProviders: [],
+        },
+      ],
+    });
+
+    expect(pinWarningsOf({ assembled, trigger: "pull-request", policy: undefined })[0]).toContain(
+      "vendor/decide is an alias",
+    );
+    const target = targetOf({ assembled, trigger: "protected", policy: policyOf({}) });
+    expect(await MODEL_PINS_CHECK.run(target)).toHaveLength(1);
   });
 
   it("is said once per model, with every profile and place that uses it", () => {
@@ -182,7 +228,7 @@ describe("the check", () => {
     expect(said).toEqual([]);
   });
 
-  it("says which attested profile it could not read, and still checks the others", async () => {
+  it("fails for an attested profile it could not read, with the cause, and still checks the others", async () => {
     mocks.assembleApplication.mockImplementation((_context, _loaded, profile: string) =>
       profile === "prod"
         ? Promise.reject(
@@ -198,9 +244,10 @@ describe("the check", () => {
 
     const problems = await MODEL_PINS_CHECK.run(target);
 
-    expect(problems.map((one) => one.message.split(" ")[0])).toEqual(["vendor/fast"]);
-    expect(said).toEqual([
-      "warning: the models of profile prod are not checked, it does not assemble: no such profile",
+    expect(problems.map((one) => one.message)).toEqual([
+      "the models of profile prod cannot be read, it does not assemble: no such profile",
+      expect.stringMatching(/^vendor\/fast is an alias/) as string,
     ]);
+    expect(said).toEqual([]);
   });
 });

@@ -20,10 +20,9 @@ import type { RagCallRecord } from "../../flow/runtime/rag-calls.js";
 import type { HistoryTurn } from "../../flow/runtime/history.js";
 import { modelReadingMaskOf } from "../../pii/model-boundary.js";
 import { meteredModel } from "../../graph/agent-loop/judge-model.js";
-import { DEFAULT_MODEL_ALIAS } from "../../models/model-cascade.js";
-import { modelProviderOf } from "../../models/model-provider.decorator.js";
 import type { Class } from "../../components/injection.js";
 import type { EvalDeps } from "../eval.js";
+import { judgeModelOf, type JudgeModel } from "../judge-model.js";
 import { asDeclared } from "../../models/model-pricing.js";
 import { judgeBindingOf, type JudgeBinding } from "../../llm/registry.js";
 import { judgeThroughReplay, markVerdict, type JudgeReplayAsk } from "../replay/judge-replay.js";
@@ -77,7 +76,7 @@ function notJudged(meta: JudgeRecord, output: DtoClass | undefined, finish: stri
 /** What binding an eval judge's model reads of the application: its config and the evaluation's gateway and pricing. */
 export interface JudgeBindingDeps {
   readonly config: AppDeps["config"];
-  readonly evaluation: Pick<EvalDeps, "gateway" | "pricing">;
+  readonly evaluation: Pick<EvalDeps, "gateway" | "pricing" | "judgeLevels">;
 }
 
 /** What binding a judge's model reads of the judge. */
@@ -86,20 +85,17 @@ export type JudgeModelUse = Pick<
   "name" | "deps" | "prompt" | "model" | "modelProvider"
 >;
 
-function judgeModelSpecOf(
-  deps: Pick<AppDeps, "config">,
+/** The model and provider a judge is asked on in these dependencies. */
+export const judgeModelSpecOf = (
+  deps: JudgeBindingDeps,
   meta: JudgeModelUse,
   suiteProvider: Class | undefined,
-): { readonly model: string; readonly modelProvider?: string } {
-  const profiled = deps.config.judges?.[meta.name];
-  const provider = meta.modelProvider ?? suiteProvider;
-  const fallbackProvider = provider === undefined ? undefined : modelProviderOf(provider).name;
-  const modelProvider = profiled?.modelProvider ?? fallbackProvider;
-  return {
-    model: profiled?.model ?? meta.model ?? DEFAULT_MODEL_ALIAS,
-    ...(modelProvider === undefined ? {} : { modelProvider }),
-  };
-}
+): JudgeModel =>
+  judgeModelOf(meta, {
+    profiled: deps.config.judges?.[meta.name],
+    suiteProvider,
+    levels: deps.evaluation.judgeLevels,
+  });
 
 /**
  * The judge's own model, bound for the eval and pinned: the judge's `modelProvider`, else the

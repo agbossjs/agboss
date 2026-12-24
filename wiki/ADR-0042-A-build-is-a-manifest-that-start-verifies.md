@@ -52,7 +52,10 @@ checked; here the source is compiled again at every start.
    profile's workflows, runtime configuration, models and prompts, and refuses naming what differs — files,
    workflows and slots, never a value.
 6. **One override, with a reason.** `AGBOSS_UNATTESTED_START_REASON=<reason>` lets an unattested build start
-   (decision 63: no second variable). The reason (one line, bounded) is in the start log, the health report
+   (decision 63: no second variable). It does not let through a manifest whose format this version does not read:
+   nothing in it can be compared, so that start is refused (`[build.format-unsupported]`) until the build is written
+   and attested again with this version; a profile that manifest does not list as attested still starts where the
+   root is not pinned. The reason (one line, bounded) is in the start log, the health report
    (`build` component, `Degraded`); a metric of the build is owed; a switch with no reason is refused.
 7. **A model served as another snapshot is held, not trusted.** Start stays offline: no probe. Where a provider
    reports the model it served and the attested manifest sealed an explicit `modelSnapshot` for the agent's slot,

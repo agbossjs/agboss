@@ -41,7 +41,16 @@ import {
   JudgeGateProfile,
 } from "../../src/eval/judge-gate/gate.js";
 import { runJudgeGate } from "../../src/eval/judge-gate/run.js";
-import { AnswerGroundedJudge, EvalDeskApplication } from "../flow/fixtures/eval-desk.fixture.js";
+import {
+  AnswerGroundedJudge,
+  EvalDeskApplication,
+  EvalDeskModelProvider,
+} from "../flow/fixtures/eval-desk.fixture.js";
+import { hopIdentitiesOf } from "../../src/models/fallback-chain.js";
+import { judgeUseOf } from "../../src/eval/run/judge-use.js";
+import { TsApplication } from "../config/fixtures/ts-app/ts.application.js";
+
+const DESK = "eval-desk-model-provider";
 
 @EvalSuite({
   name: "grounded-eval-suite",
@@ -370,6 +379,120 @@ describe("the model identity of a judge", () => {
     expect(
       await identityOf(RoleJudge, {}, { model: "main/judge", modelProvider: "judge-main" }),
     ).toBe(await digestOf({ provider: "judge-main", model: "main/judge", fallbackChain: CHAIN }));
+  });
+});
+
+describe("the model a judge's run asks for", () => {
+  const common = {
+    timeout: seconds(5),
+    maxStreamDuration: minutes(5),
+    driver: OpenAiCompatibleDriver({ baseUrl: "http://x.test/v1" }),
+  };
+  @ModelProvider({ ...common, name: "run-backup", models: { quick: "backup/quick" } })
+  class RunBackup {}
+  @ModelProvider({
+    ...common,
+    name: "run-main",
+    model: "main/standard",
+    models: { quick: "main/quick" },
+    fallback: RunBackup,
+  })
+  class RunMain {}
+
+  @Judge({
+    output: DeskAnswerDto,
+    prompt: inline("Is it?"),
+    model: "quick",
+    modelProvider: RunMain,
+  })
+  class QuickJudge {}
+  @Judge({ output: DeskAnswerDto, prompt: inline("Is it?") })
+  class PlainJudge {}
+
+  it.each([
+    ["a role of its own provider", QuickJudge, undefined, "run-main", "main/quick"],
+    ["no model, on the suite's provider", PlainJudge, RunMain, "run-main", "main/standard"],
+    ["no provider: the application's", AnswerGroundedJudge, undefined, DESK, "test/judge"],
+  ] as const)(
+    "%s: the vendor's name, with its provider",
+    async (_, judge, pinned, provider, model) => {
+      const env = await TestEnvironment.of(EvalDeskApplication);
+      environment = env;
+      const built = await env.newApp();
+      const deps = built.workflows[0]?.deps;
+      if (deps === undefined) throw new Error("the desk has a workflow");
+      const suite = { ...checkEvalSuite(EvalDeskApplication, GroundedEvalSuite), judges: [judge] };
+      const meta = asFixture<EvalSuiteMeta>({ ...suite, modelProvider: pinned });
+
+      const asked = judgeUseOf(deps, judge, pinned);
+      const worlds = await judgeWorldsOf(built.assembled, meta, {});
+
+      expect(asked).toMatchObject({ provider, model });
+      const { model: _model, ...generationParameters } = resolveSettings(
+        { model },
+        deps.config.defaults.models,
+      );
+      expect(worlds.get(judge)?.modelIdentityDigest).toBe(
+        modelIdentityDigest({
+          provider,
+          model,
+          generationParameters,
+          fallbackChain: provider === DESK ? [] : hopIdentitiesOf(RunMain, model),
+        }),
+      );
+    },
+  );
+
+  it("follows the model names a profile gives the provider, wherever it is read", async () => {
+    const levels = {
+      application: RunMain,
+      providerOverlays: {
+        "run-main": { model: "profile/standard", models: { quick: "profile/quick" } },
+      },
+    };
+    const env = await TestEnvironment.of(EvalDeskApplication);
+    environment = env;
+    const built = await env.newApp();
+    const deps = built.workflows[0]?.deps;
+    if (deps === undefined) throw new Error("the desk has a workflow");
+    const profiled = { ...deps, evaluation: { ...deps.evaluation, judgeLevels: levels } };
+    const workflows = built.assembled.workflows.map((one) => ({ ...one, judgeLevels: levels }));
+    const suite = checkEvalSuite(EvalDeskApplication, GroundedEvalSuite);
+    const worlds = await judgeWorldsOf(
+      { ...built.assembled, workflows },
+      { ...suite, judges: [QuickJudge, PlainJudge] },
+      {},
+    );
+
+    expect(judgeUseOf(profiled, QuickJudge, undefined)?.model).toBe("profile/quick");
+    expect(judgeUseOf(profiled, PlainJudge, undefined)).toMatchObject({
+      provider: "run-main",
+      model: "profile/standard",
+    });
+    const { model: _model, ...generationParameters } = resolveSettings(
+      { model: "profile/quick" },
+      deps.config.defaults.models,
+    );
+    expect(worlds.get(QuickJudge)?.modelIdentityDigest).toBe(
+      modelIdentityDigest({
+        provider: "run-main",
+        model: "profile/quick",
+        generationParameters,
+        fallbackChain: hopIdentitiesOf(RunMain, "profile/quick"),
+      }),
+    );
+  });
+
+  it("a workflow is assembled with the application's provider and the names its profile gives", async () => {
+    const plain = await applicationOf(TsApplication);
+    const economy = await applicationOf(TsApplication, { profile: "economy" });
+
+    expect(plain.workflows[0]?.judgeLevels?.providerOverlays ?? {}).toEqual({});
+    expect(economy.workflows[0]?.judgeLevels?.providerOverlays).toMatchObject({
+      "config-models": { model: "economy/default" },
+    });
+    const desk = await applicationOf(EvalDeskApplication, {}, "test");
+    expect(desk.workflows[0]?.judgeLevels?.application).toBe(EvalDeskModelProvider);
   });
 });
 

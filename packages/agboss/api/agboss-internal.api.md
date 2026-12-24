@@ -286,6 +286,7 @@ export interface AssembledWorkflow<TName extends string = string> {
     readonly graph: RuntimeGraph;
     readonly guardrails?: AssembledGuardrails;
     readonly hasFileStore?: boolean;
+    readonly judgeLevels?: JudgeLevels;
     readonly judges?: (services: WorkflowServices) => ReadonlyMap<string, JudgeInstance>;
     readonly knowledge?: (services: WorkflowServices) => ReadonlyMap<string, readonly KnowledgeSource[]>;
     readonly knowledgeBases?: (services: WorkflowServices) => readonly {

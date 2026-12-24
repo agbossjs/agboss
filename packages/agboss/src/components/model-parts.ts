@@ -16,7 +16,6 @@ import type { WorkflowDefaults, WorkflowOptions } from "../flow/decorators/workf
 import type { Class, Provider } from "./injection.js";
 import { componentOf } from "./metadata.js";
 import { decisionTargetOfWorkflow } from "./decision-target.js";
-import type { DecisionTargetOf } from "./decision-model.js";
 import { rerankerModelsOf, rerankerPromptsOf } from "./rag-reranker.js";
 import { arbiterPromptsOf } from "../flow/runtime/launch/arbiter-prompts.js";
 import type { PromptLoader } from "./prompt-render.js";
@@ -150,13 +149,16 @@ interface WorkflowModelParts {
   readonly modelPrompts: ModelPrompts;
 }
 
+/** What a run resolves later through the workflow's cascade. */
+type CascadeReaders = Required<Pick<AssembledWorkflow, "decisionTargetOf" | "judgeLevels">>;
+
 /** The workflow's model parts: its policies', interpreters' and rerankers' models resolved with its cascade (#1313). */
 export const workflowModelPartsOf = (
   parts: WorkflowModelParts,
   users: Omit<ModelUsers, "rerankers" | "embeddings"> & {
     readonly rags: Parameters<typeof rerankerModelsOf>[0];
   },
-): ReturnType<typeof modelPartsOf> & { readonly decisionTargetOf: DecisionTargetOf } => {
+): ReturnType<typeof modelPartsOf> & CascadeReaders => {
   const { owner, bundle, agents, config, routers, graph, resolver, modelPrompts } = parts;
   const { rags, ...rest } = users;
   // every model through its cascade; a model that resolves to nothing fails the assembly here
@@ -182,6 +184,7 @@ export const workflowModelPartsOf = (
   };
   return {
     decisionTargetOf: decisionTargetOfWorkflow(bundle.name, base, config),
+    judgeLevels: { application: base.application, providerOverlays: base.providerOverlays },
     ...modelPartsOf(
       owner,
       { config, routers },

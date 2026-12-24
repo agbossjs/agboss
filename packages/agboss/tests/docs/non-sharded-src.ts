@@ -732,6 +732,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/eval/index.ts",
       "src/eval/eval.ts",
       "src/eval/internal-eval.ts",
+      "src/eval/judge-model.ts",
       "src/eval/percentile.ts",
       "src/eval/calibrate/**",
       "src/eval/chaos/**",

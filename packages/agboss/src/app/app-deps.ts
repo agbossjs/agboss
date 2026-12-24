@@ -273,7 +273,7 @@ export async function createWorkflowDeps(
     ...buildDepsOf(parts),
     ...optionalPartsOf(parts),
     turns,
-    evaluation: evaluationFor({ turns, budgets }, evalGateway ?? gateway, pricing),
+    evaluation: evaluationFor(bundle, { turns, budgets }, evalGateway ?? gateway, pricing),
     ...told,
     contexts,
     ...runPartsOf(parts.infrastructure),

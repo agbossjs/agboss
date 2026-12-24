@@ -328,18 +328,39 @@ describe("the manifest file start reads", () => {
     );
   });
 
-  it("refuses a format this build does not read, naming both", async () => {
-    const write = (version: unknown) => (directory: string) =>
-      writeFile(
-        path.join(directory, MANIFEST_FILE),
-        JSON.stringify({ formatVersion: version, profiles: {} }),
-      );
-    expect((await failure(start(write(1))))?.message).toBe(
-      `[${BuildCode.FormatUnsupported}] ${MANIFEST_FILE} has format 1; this build reads 2`,
-    );
-    expect((await failure(start(write(undefined))))?.message).toBe(
-      `[${BuildCode.FormatUnsupported}] ${MANIFEST_FILE} has format undefined; this build reads 2`,
-    );
+  describe("a format this build does not read", () => {
+    const written = (body: object) => (directory: string) =>
+      writeFile(path.join(directory, MANIFEST_FILE), JSON.stringify({ profiles: {}, ...body }));
+    const refusalOf = (format: string) =>
+      `[${BuildCode.FormatUnsupported}] ${MANIFEST_FILE} has format ${format}, this version reads 2: build and attest again with this version (\`agboss gate run <trigger>\` of the trigger that attests the profile; \`agboss build\` alone writes it unsigned). ${OVERRIDE_VARIABLE} does not let a manifest of another format through`;
+
+    it("is refused for a profile the gate attests, naming both formats and what to run", async () => {
+      const held = { formatVersion: 1, policyAttestedProfiles: ["dev"] };
+      expect((await failure(start(written(held))))?.message).toBe(refusalOf("1"));
+    });
+
+    it("is refused where the root is pinned, or where it does not say what the gate attests", async () => {
+      const pinned = { env: { AGBOSS_SIGNERS_ROOT: "x" } };
+      const other = { formatVersion: 1, policyAttestedProfiles: ["prod"] };
+      expect((await failure(start(written(other), pinned)))?.message).toBe(refusalOf("1"));
+      expect((await failure(start(written({}))))?.message).toBe(refusalOf("undefined"));
+      for (const policyAttestedProfiles of ["prod", [1], null])
+        await expect(start(written({ formatVersion: 1, policyAttestedProfiles }))).rejects.toThrow(
+          BuildCode.FormatUnsupported,
+        );
+    });
+
+    it("is refused with an override reason too, which its message says", async () => {
+      const held = { formatVersion: 1, policyAttestedProfiles: ["dev"] };
+      const reasoned = { env: { [OVERRIDE_VARIABLE]: "hotfix" } };
+      expect((await failure(start(written(held), reasoned)))?.message).toBe(refusalOf("1"));
+    });
+
+    it("does not stop a profile the gate does not attest: an old manifest lies beside it", async () => {
+      const other = { formatVersion: 1, policyAttestedProfiles: ["prod", "prod,eu"] };
+      expect(await start(written(other))).toBe(UNATTESTED_BUILD);
+      expect(await start(written({ ...other, policyAttestedProfiles: [] }))).toBe(UNATTESTED_BUILD);
+    });
   });
 
   it("says in these words that the manifest is missing where the root is pinned", async () => {

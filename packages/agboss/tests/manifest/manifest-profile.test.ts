@@ -504,6 +504,21 @@ describe("review 0.1.4: the manifest records the temperature that is sent", () =
       ]),
     );
 
+  it("a model with no maxTokens anywhere has none in its slot: a decision router needs none", () => {
+    const workflow = asFixture<AssembledWorkflow>({
+      ...fakeWorkflow({
+        defaults: { models: { temperature: 0 }, tools: { maxToolCalls: 3 } },
+        agents: {},
+        judges: { j: { model: "vendor/decide-1.0", modelProvider: "p" } },
+      }),
+      routers: [{ name: "r", model: "vendor/decide-1.0", modelProvider: "p" }],
+    });
+    const slots = Object.fromEntries(modelSlotsOf(workflow));
+
+    expect(slots["w/router:r"]?.parameters).toStrictEqual({ temperature: 0 });
+    expect(slots["w/judge:j"]?.parameters).toStrictEqual({ temperature: 0 });
+  });
+
   it("on Azure an unset temperature is absent, so it digests apart from an explicit 0", () => {
     const slots = Object.fromEntries(
       modelSlotsOf(

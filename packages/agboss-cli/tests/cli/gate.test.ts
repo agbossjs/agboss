@@ -18,10 +18,10 @@ const COMPACTION_GRACE = fixture("cli/compaction-grace.application.ts");
 
 /** The four gates a lean Day-0 policy declares (#998, decision 49; the tests lines are in gate-tests.test.ts). */
 const GATES = `
-gates:
+${DESK_ALIASES_ALLOWED}gates:
   pull-request: {}
-  protected: { attest: [staging] }
-  release: { attest: [prod] }
+  protected: { attest: [dev] }
+  release: { attest: [dev] }
   schedule: {}
 `;
 

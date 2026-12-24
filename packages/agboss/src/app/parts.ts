@@ -64,14 +64,11 @@ export function knows(lookup: (name: string) => AnyTool, name: string): boolean 
 
 /** The evaluation's stores and gateway: its judge calls count in the application's budgets. */
 export const evaluationFor = (
+  { judgeLevels }: Pick<AssembledWorkflow, "judgeLevels">,
   stores: Pick<EvalDeps, "turns" | "budgets">,
   gateway: ModelGateway,
   pricing: ModelPricing,
-): EvalDeps => ({
-  ...stores,
-  gateway,
-  pricing,
-});
+): EvalDeps => ({ ...stores, gateway, pricing, judgeLevels });
 
 /** Core services for the workflow's components; one object, so tools and knowledge share instances. */
 export const servicesFor = (

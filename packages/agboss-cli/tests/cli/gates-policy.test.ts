@@ -90,6 +90,9 @@ describe("#1464: gates.yaml, the project gate's policy", () => {
       "models: { allowUnpinnedAliases: [{ model: local/llama }] }",
       "models: { allowUnpinnedAliases: [{ model: local/llama, reason: '' }] }",
       "models: { allowUnpinnedAliases: [{ model: '', reason: local }] }",
+      "models: { allowUnpinnedAliases: [{ model: local/llama, reason: '  ' }] }",
+      "models: { allowUnpinnedAliases: [{ model: '  ', reason: local }] }",
+      "supplyChain: { allowUnverifiedPackages: [{ packageName: '@agboss/core', reason: ' ' }] }",
     ]) {
       const error = failureOf(yaml);
 
