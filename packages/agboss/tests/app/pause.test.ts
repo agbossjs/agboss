@@ -11,6 +11,7 @@ import {
 import { DEFAULT_TENANT_ID } from "../../src/flow/context/tenant-context.js";
 import { callTool, replyWith, testWith } from "../../src/testing/index.js";
 import { answerOf, execute } from "../helpers/flow.js";
+import { deferred } from "../http/fixtures/deferred.js";
 import {
   Charge,
   Clerk,
@@ -38,6 +39,7 @@ beforeEach(() => {
   stopSeen.cleanups.length = 0;
   stopSeen.cleanupErrors.length = 0;
   delete stopSeen.open;
+  delete stopSeen.cleanupHeld;
   delete stopSeen.started;
 });
 
@@ -265,8 +267,12 @@ describe("#1341c: cancel while the pause is still parking", () => {
     const run = execute(app, GateStart, { text: "go" });
     const threadId = await started;
 
+    // the cancelled tree is still ending when the pause is asked for: one that has ended answers `not-running`
+    const held = deferred<undefined>();
+    stopSeen.cleanupHeld = held.promise;
     await app.cancel(threadId);
     const refused = await app.pause(threadId).catch((error: unknown) => error);
+    held.resolve(undefined);
     await run;
 
     expect(refused).toBeInstanceOf(ExecutionError.AlreadyTerminal);

@@ -81,7 +81,7 @@ const endedTreesOver = (leases: SqliteExecutionLeaseRepository, clock: VirtualCl
       ...{ checkpointer: {}, a2aFiles: {}, a2aTasks: {} },
     }),
     asFixture<AssembledApplication>({
-      ...{ workflows: [], endpoints: [], componentOptions: new Map() },
+      ...{ workflows: [], schedules: [], endpoints: [], componentOptions: new Map() },
       ...{ auditLogRetention: hours(24), ledgerEntryRetention: hours(24) },
       pauseRecordRetention: hours(24),
     }),
