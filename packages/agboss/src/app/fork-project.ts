@@ -1,15 +1,11 @@
-import { errorHandlerOf } from "../flow/runtime/graph-model.js";
-import type { HandledErrorRecord } from "../flow/runtime/child-records.js";
-import type { SidePathRecord } from "../flow/runtime/limits.js";
 import {
-  bareRecordOf,
-  ComponentKind,
   type OutdatedValueRecord,
   type ScopeRecords,
   type ScopeValueRecord,
 } from "../flow/runtime/records.js";
 import { CostReport } from "../finops/usage.js";
 import type { ExecutionStepRecord } from "../flow/runtime/step-records.js";
+import { countersAfter } from "./fork-counters.js";
 import type { ForkGraph, ForkRehydrated, ForkSource, ForkVisit } from "./fork-types.js";
 
 /**
@@ -58,41 +54,6 @@ function valuesBefore(source: ForkSource, index: number) {
   return { done, scope: scope as ScopeRecords, outdatedValues };
 }
 
-const isStepCounted = (graph: ForkGraph, nodeId: string): boolean => {
-  const kind = graph.nodes.get(nodeId)?.kind;
-  return kind === ComponentKind.Agent || kind === ComponentKind.Router;
-};
-
-/** The failures the steps before the visit handled, each with the first node of the side path that took it. */
-function handledBefore(
-  done: readonly ExecutionStepRecord[],
-  graph: ForkGraph,
-  entered: ForkVisit,
-): readonly HandledErrorRecord[] {
-  return done.flatMap((one) => {
-    const exits = graph.nodes.get(one.step.nodeId)?.exits;
-    if (one.error === undefined || exits === undefined) return [];
-    const by = errorHandlerOf(exits, one.error)?.to ?? entered.nodeId;
-    const kind = graph.nodes.get(by)?.kind ?? ComponentKind.Agent;
-    return [{ error: one.error, at: one.step.component, by: bareRecordOf(by, kind) }];
-  });
-}
-
-/** The side path a visit is entered on when the step before it failed and its `.onError` took the failure in. */
-const sidePathOf = (
-  last: ExecutionStepRecord | undefined,
-  handled: HandledErrorRecord | undefined,
-  entered: ForkVisit,
-): SidePathRecord | null =>
-  last?.error === undefined
-    ? null
-    : {
-        next: entered.nodeId,
-        isAfterLimit: last.error.code.startsWith("limit."),
-        owed: [],
-        ...(handled === undefined ? {} : { handled }),
-      };
-
 /** The state right before `target`: what the graph is entered with, as `ExecutionState` channels. */
 export function stateBefore(
   source: ForkSource,
@@ -100,23 +61,14 @@ export function stateBefore(
   target: ForkVisit,
 ): ForkRehydrated {
   const { done, scope, outdatedValues } = valuesBefore(source, target.index);
-  const path = done.map((one) => one.step.nodeId);
-  const visits: Record<string, number> = {};
-  for (const nodeId of path) visits[nodeId] = (visits[nodeId] ?? 0) + 1;
-  const last = done.at(-1);
-  const handledErrors = handledBefore(done, graph, target);
   return {
     target,
     start: source.start.name,
     startInput: source.input,
     scope,
     outdatedValues,
-    path,
-    visits,
-    steps: path.filter((nodeId) => isStepCounted(graph, nodeId)).length,
-    lastError: last?.error ?? null,
-    sidePath: sidePathOf(last, handledErrors.at(-1), target),
-    handledErrors,
+    path: done.map((one) => one.step.nodeId),
+    ...countersAfter(source, done, graph, target.nodeId),
     stepRecords: done.map((one) => ({ ...one, spend: CostReport.fromUsage([]), isReplayed: true })),
     skippedUpstreamSteps: done.length,
     rehydratedSlots: Object.keys(scope),

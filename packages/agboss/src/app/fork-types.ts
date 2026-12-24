@@ -29,6 +29,7 @@ export type ForkSource = Pick<
   | "scope"
   | "outdatedValues"
   | "lastError"
+  | "compensations"
   | "payloadCompacted"
   | "checkpointUnreadable"
 >;

@@ -13,6 +13,7 @@ export function forkShard() {
       "src/core/error-families/fork-errors.ts",
       "src/app/fork-visits.ts",
       "src/app/fork-project.ts",
+      "src/app/fork-counters.ts",
       "src/app/fork-rehydrate.ts",
       "src/app/fork.ts",
       "src/run/fork-run.ts",

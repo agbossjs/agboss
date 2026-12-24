@@ -1,5 +1,7 @@
 import { ForkError } from "../core/error-families/fork-errors.js";
+import { RequiredInputMissingError } from "../flow/runtime/hold-errors.js";
 import { assertInputPresent } from "../flow/runtime/scope.js";
+import type { RuntimeNode } from "../flow/runtime/graph-model.js";
 import { ExecutionHistoryStatus } from "../infrastructure/execution-history-types.js";
 import { stateBefore } from "./fork-project.js";
 import type { ForkGraph, ForkRehydrated, ForkSource, ForkStepTarget } from "./fork-types.js";
@@ -24,6 +26,17 @@ export function rehydrate(
   const target = resolveVisit(fromStep, source, graph);
   const state = stateBefore(source, graph, target);
   const node = graph.nodes.get(target.nodeId);
-  if (node !== undefined) assertInputPresent(graph, node, state);
+  if (node !== undefined) checkInput(graph, node, state);
   return state;
+}
+
+/** Refuses a state that lacks what the step reads, as a refusal of the fork: at run time the same lack would hold the tree. */
+function checkInput(graph: ForkGraph, node: RuntimeNode, state: ForkRehydrated): void {
+  try {
+    assertInputPresent(graph, node, state);
+  } catch (error) {
+    if (!(error instanceof RequiredInputMissingError)) throw error;
+    const { field, producers } = error;
+    throw new ForkError.MissingInput({ nodeId: node.id, field, producers });
+  }
 }

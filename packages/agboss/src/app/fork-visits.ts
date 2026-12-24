@@ -1,6 +1,7 @@
 import { ForkError } from "../core/error-families/fork-errors.js";
 import { errorHandlerOf, type NodeExits } from "../flow/runtime/graph-model.js";
 import { ExecutionHistoryStatus } from "../infrastructure/execution-history-types.js";
+import { knownStepsOf } from "./fork-counters.js";
 import type { ForkGraph, ForkSource, ForkStepTarget, ForkVisit } from "./fork-types.js";
 
 /**
@@ -60,7 +61,10 @@ const ENDED_EARLY = new Set<ExecutionHistoryStatus>([
   ExecutionHistoryStatus.Cancelled,
 ]);
 
-/** Every visit a fork can start from: the ended main-path steps, then the frontier of a source that ended early. */
+/**
+ * Every visit a fork can start from: the ended main-path steps, then the frontier of a source that ended early. None after a
+ * launch that failed with an error the record does not have: the state there cannot be rebuilt.
+ */
 export function addressableVisits(source: ForkSource, graph: ForkGraph): readonly ForkVisit[] {
   const counts = new Map<string, number>();
   const visits: ForkVisit[] = [];
@@ -76,7 +80,8 @@ export function addressableVisits(source: ForkSource, graph: ForkGraph): readonl
       visitNumber: (counts.get(frontier) ?? 0) + 1,
       index: source.steps.length,
     });
-  return visits;
+  const known = knownStepsOf(source, graph);
+  return visits.filter((one) => one.index <= known);
 }
 
 /** The visit `fromStep` names, or the typed refusal: unknown, ambiguous or inside a parallel launch. */
