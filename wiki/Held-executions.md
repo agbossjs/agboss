@@ -221,6 +221,9 @@ export const holdPolicy: HoldPolicy = {
   | `@CountryCode`, `@CurrencyCode`, `@MediaType` | never: `NO` is Norway, `ALL` the lek, `n/a` a media type | `field: value` |
   | a list, a nested DTO, several fields | never | the JSON object |
 
+  A `field: value` reply that names the field in two lines, or repeats the card's `<text>`, asks again. In the JSON object a
+  `@DecimalString` such as `"1.000"` asks again too, at any depth: it says one and one thousand. Write `1` or `1000`.
+
 - **Same visit** — the answered values go into the path scope (producer `ask:agboss-hold-missing-input`, value id
   `ask:agboss-hold-missing-input@<node>:<visit>/<slot>`) for this node and the nodes after it, also where the visit
   writes nothing itself. `Metadata.of(value)` names `HoldMissingInputTask` as what made it, so a value built from it keeps

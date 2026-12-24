@@ -13,3 +13,5 @@ names an order is never recorded as the order. A misspelt or doubled key is not 
 new `expected` ("a plain value: <whole number>", "a line: note: <text>"), never `ChannelInterpreterMissing`; the pause stays pending. The ask tells
 its card the same: `HoldMissingInputAskDto.expectedReply` and `HoldMissingInputFieldDto.description`. `agboss describe`
 prints the interpreter. No migration.
+A `field: value` reply that names the field twice or repeats the card's placeholder, and a decimal string such as `"1.000"` in a
+JSON reply, are asked again.

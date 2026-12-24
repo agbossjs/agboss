@@ -107,6 +107,35 @@ describe.each(STORES)("an answer refused on the $store store", ({ application })
     await until(() => world.shipped.length === 1);
   });
 
+  test("a click on a closed pause by a person it was never for: they learn no more than that it is not theirs", async ({
+    app,
+  }) => {
+    const pauseId = await reviewedOn(app, ["U-ANN"]);
+    await app.enqueueResume({ pauseId, decision: APPROVED }, ANN);
+
+    for (const call of [
+      app.enqueueResume({ pauseId, decision: APPROVED }, BOB),
+      app.resume({ pauseId, reply: "yes" }, BOB),
+    ])
+      expect(await refusalOf(call)).toEqual({ reason: "wrong-person" });
+    expect(await refusalOf(app.enqueueResume({ pauseId, decision: APPROVED }, ANN))).toEqual({
+      reason: "closed",
+      closedAs: PauseClosedReason.Answered,
+    });
+  });
+
+  test("a transport that names nobody, or in the wrong field: its fault, never told as the person's", async ({
+    app,
+  }) => {
+    const pauseId = await reviewedOn(app);
+    const calls = [{ actor: { id: "" } }, { actor: { id: "  " } }, {}, { ownerId: "U-ANN" }];
+    for (const by of calls) {
+      const call = app.enqueueResume({ pauseId, decision: APPROVED }, by);
+      await expect(call).rejects.toBeInstanceOf(PauseError.PermissionDenied);
+      expect(await refusalOf(call)).toEqual({ reason: "not-possible-now", mayPass: true });
+    }
+  });
+
   test("a click after the deadline: closed as expired", async ({ app, clock }) => {
     const pauseId = await reviewedOn(app);
     await clock.advance(hours(25));
