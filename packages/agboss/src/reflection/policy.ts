@@ -18,7 +18,7 @@ export interface ReflectionPolicyConfig {
   readonly bucketWindow?: ReflectionBucketWindow | undefined;
   /** The samples kept per tenant, workflow and kind: a whole number from 0 (keeps none) to 200. Default 25. */
   readonly anomalyReservoirPerBucket?: number | undefined;
-  /** How long a sample is kept. Default `days(14)`. */
+  /** How long a sample is kept, also when `historyTtl` has removed its run. Default `days(14)`. */
   readonly anomalyTtl?: Milliseconds | undefined;
 }
 
@@ -27,6 +27,8 @@ const WINDOW_MS: ReadonlyMap<unknown, number> = new Map([
   ["1d", 86_400_000],
 ]);
 const LARGEST_RESERVOIR = 200;
+/** Ten years: a longer one is a mistake of units, and a much longer one gives an expiry no `Date` holds. */
+const LONGEST_TTL = days(3650);
 const DEFAULTS = {
   rollupTtl: days(30),
   bucketWindow: "1h",
@@ -61,7 +63,7 @@ export function reflectionSettingsOf(
 }
 
 const isFiniteTtl = (value: unknown): boolean =>
-  typeof value === "number" && Number.isFinite(value) && value > 0;
+  typeof value === "number" && value > 0 && value <= LONGEST_TTL;
 
 const isReservoir = (value: unknown): boolean =>
   Number.isInteger(value) && Number(value) >= 0 && Number(value) <= LARGEST_RESERVOIR;
@@ -80,14 +82,14 @@ const RULES: readonly SettingRule[] = [
     isValid: (value) => value === Ttl.None || isFiniteTtl(value),
     code: "reflection.unbounded-ttl",
     expected:
-      "a finite duration — Reflection.periodic({ rollupTtl: days(30) }); Ttl.None disables the rollups",
+      "a duration of at most ten years — Reflection.periodic({ rollupTtl: days(30) }); Ttl.None disables the rollups",
   },
   {
     field: "anomalyTtl",
     isValid: isFiniteTtl,
     code: "reflection.unbounded-ttl",
     expected:
-      "a finite duration — Reflection.periodic({ anomalyTtl: days(14) }); anomalyReservoirPerBucket: 0 keeps no sample",
+      "a duration of at most ten years — Reflection.periodic({ anomalyTtl: days(14) }); anomalyReservoirPerBucket: 0 keeps no sample",
   },
   {
     field: "anomalyReservoirPerBucket",

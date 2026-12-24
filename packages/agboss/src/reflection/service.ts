@@ -4,19 +4,31 @@ import type {
   AnomalyBucketKind,
   ReflectionAnomalySample,
   ReflectionBucketMetrics,
+  ReflectionRollupBucket,
   ReflectionScope,
 } from "../infrastructure/reflection-rollup-types.js";
-import { hotspotsOf, type HotspotThresholds, type ReflectionHotspot } from "./hotspot-detector.js";
+import {
+  hotspotsOf,
+  type HotspotReport,
+  type HotspotThresholds,
+  type ReflectionHotspot,
+} from "./hotspot-detector.js";
 import { ADVICE } from "./hotspot-advice.js";
 import {
   percentilesOf,
   totalOf,
   workflowsOf,
+  workflowSummaryOf,
   type Percentiles,
   type WorkflowSummary,
 } from "./summary.js";
 
-export type { HotspotThresholds, ReflectionHotspot } from "./hotspot-detector.js";
+export type {
+  HotspotEvidence,
+  HotspotReport,
+  HotspotThresholds,
+  ReflectionHotspot,
+} from "./hotspot-detector.js";
 export type { NodeSummary, Percentiles, WorkflowSummary } from "./summary.js";
 
 /** The read side of the reflection rollups (#1664): `$0`, no model call, no text of a person. */
@@ -56,10 +68,10 @@ export interface ReflectionAnomalyRequest {
   readonly limit: number;
 }
 
-/** A sample as the service tells it: its identity and its numbers, never its structure's text nor its preview. */
+/** A sample as the service tells it: its identity and its numbers, never its structure's text, its preview or its thread's owner (often an e-mail address). */
 export type ReflectionAnomalyEntry = Omit<
   ReflectionAnomalySample,
-  "structuralSummaryJson" | "maskedPreviewPayload" | "expiresAt"
+  "structuralSummaryJson" | "maskedPreviewPayload" | "expiresAt" | "ownerId"
 >;
 
 /** One sample with the structure of its run (names, a status, codes). */
@@ -79,7 +91,6 @@ const entryOf = (sample: ReflectionAnomalySample): ReflectionAnomalyEntry => ({
   anomalyId: sample.anomalyId,
   executionId: sample.executionId,
   threadId: sample.threadId,
-  ownerId: sample.ownerId,
   workflow: sample.workflow,
   buildId: sample.buildId,
   profile: sample.profile,
@@ -128,21 +139,45 @@ export class ReflectionService {
 
   /**
    * The hotspots of the window, the most severe first: deterministic rules over the counters, no model call. A threshold
-   * given replaces its default ({@link HotspotThresholds}).
+   * given replaces its default ({@link HotspotThresholds}). `workflows` tells which had too few runs to be judged: no hotspot
+   * there is `insufficient-data`, not health. With a `sinceMs`, the window of the same length before it is read as well.
    */
   async detectHotspots(
     request: ReflectionSummaryRequest,
     thresholds: Partial<HotspotThresholds> = {},
-  ): Promise<readonly ReflectionHotspot[]> {
-    const { workflows } = await this.summarize(request);
+  ): Promise<HotspotReport> {
+    const scope = scopeOf(request);
+    const buckets = await this.store.queryBuckets({ ...request, scope });
+    const found = workflowsOf(buckets);
+    const { workflow } = request;
+    const isSeen = workflow === undefined || found.length > 0;
+    const workflows = isSeen ? found : [workflowSummaryOf(workflow, [])];
+    const earlier = await this.#earlierOf({ ...request, scope }, buckets);
+    const report = hotspotsOf(workflows, thresholds, earlier);
     const hotspots: ReflectionHotspot[] = [];
-    for (const hotspot of hotspotsOf(workflows, thresholds))
+    for (const hotspot of report.hotspots)
       hotspots.push({
         ...hotspot,
         buildId: request.buildId,
         sampleExecutionIds: await this.#runsOf(hotspot, request),
       });
-    return hotspots;
+    return { hotspots, workflows: report.workflows };
+  }
+
+  /** The window of the same length before the one asked for; nothing when that one has no start or holds nothing. */
+  async #earlierOf(
+    request: ReflectionSummaryRequest & { readonly scope: ReflectionScope },
+    buckets: readonly ReflectionRollupBucket[],
+  ): Promise<readonly WorkflowSummary[]> {
+    const { sinceMs } = request;
+    if (sinceMs === undefined || buckets.length === 0) return [];
+    const lastMs = buckets.reduce(
+      (last, one) => Math.max(last, one.bucketStartMs + one.bucketWidthMs),
+      sinceMs,
+    );
+    const lengthMs = (request.untilMs ?? lastMs) - sinceMs;
+    const earlier = { ...request, sinceMs: sinceMs - lengthMs, untilMs: sinceMs };
+    return workflowsOf(await this.store.queryBuckets(earlier));
   }
 
   /** The newest runs the reservoir kept of `hotspot`'s kind and node. */

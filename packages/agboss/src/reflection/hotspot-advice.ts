@@ -55,6 +55,6 @@ export const ADVICE: Readonly<Record<HotspotKind, Advice>> = {
       "Does the pause reach the person who can answer, on a channel they read, with time enough?",
       "Does this decision need a person every time, or could a rule take the plain cases?",
     ],
-    samples: "incident-or-abandoned-pause",
+    // no samples: the ring of its kind holds every failed run beside the abandoned pauses, and names neither
   },
 };

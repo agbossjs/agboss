@@ -62,8 +62,11 @@ export function workflowsOf(
   buckets: readonly ReflectionRollupBucket[],
 ): readonly WorkflowSummary[] {
   const by = new Map<string, ReflectionRollupBucket[]>();
-  for (const bucket of buckets)
-    by.set(bucket.workflow, [...(by.get(bucket.workflow) ?? []), bucket]);
+  for (const bucket of buckets) {
+    const kept = by.get(bucket.workflow);
+    if (kept === undefined) by.set(bucket.workflow, [bucket]);
+    else kept.push(bucket);
+  }
   return [...by.entries()]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([workflow, kept]) => workflowSummaryOf(workflow, kept));
