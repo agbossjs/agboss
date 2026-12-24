@@ -154,10 +154,12 @@ const CLI_ONLY = /node_modules\/(typescript|tsx|esbuild|@inquirer|@apidevtools)\
  * 1,960 with #1626's control-plane authenticators (the root loads 1,945 here): the OIDC verifier, its claims, JWS and key
  * cache, the static bearer, the answer's builder, the roles and the setting reader — ten modules and the bounded body
  * reader they share; the rest of the headroom is CI's few more.
- * 1,980 with #1626's listener (the root loads 1,960 here): the listener, its target, admission and tries, the limits, the
- * read routes, their query, scope and answers, the decorator and its keys — a module each, no dependency of the core's.
+ * 2,000 with #1626's listener, its routes and main as it is then (the root loads 1,977 here, measured with this test's
+ * probe on the merged tree; 35 of them are the control plane's): the listener, its target, admission and tries, the
+ * limits, the read and the changing routes, their query, scope, audit and answers, the decorator and its keys — a module
+ * each, no dependency of the core's; the rest is CI's few more.
  */
-const MODULE_BUDGET = 1_980;
+const MODULE_BUDGET = 2_000;
 
 async function importInFreshProcess(module: string): Promise<Probe> {
   const probe = join(dir, "probe.mjs");
