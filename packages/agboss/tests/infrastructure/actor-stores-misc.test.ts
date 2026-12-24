@@ -184,7 +184,10 @@ describe("#1471: the declared actor collections", () => {
         triggers.split("CREATE TRIGGER").length - 1,
       );
     }
-    expect(BASELINE_ACTOR_TRIGGERS.split("CREATE TRIGGER").length - 1).toBe(5);
+    // #1843: a settled call's operator, gone with its row or with its settlement
+    expect(BASELINE_ACTOR_TRIGGERS).toContain("agboss_actor_index_outbound_calls_delete");
+    expect(BASELINE_ACTOR_TRIGGERS).toContain("agboss_actor_index_outbound_calls_unsettled");
+    expect(BASELINE_ACTOR_TRIGGERS.split("CREATE TRIGGER").length - 1).toBe(7);
     expect(TURN_ACTOR_TRIGGERS.split("CREATE TRIGGER").length - 1).toBe(2);
   });
 });
