@@ -27,6 +27,6 @@ export function limitFieldsOf(options: ApplicationOptions): {
     ...(limits.maxConcurrentSteps === undefined
       ? {}
       : { maxConcurrentSteps: limits.maxConcurrentSteps }),
-    ...(limits?.maxAnswerTakes === undefined ? {} : { maxAnswerTakes: limits.maxAnswerTakes }),
+    ...(limits.maxAnswerTakes === undefined ? {} : { maxAnswerTakes: limits.maxAnswerTakes }),
   };
 }

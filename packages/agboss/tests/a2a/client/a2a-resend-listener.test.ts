@@ -161,7 +161,7 @@ describe("#1619: a message whose outcome is unknown, to a declared AGBoss applic
     const admittedWith = ({ privateKey }: typeof next) => {
       const keys = { signingKey: privateKey, peers: new Map() };
       const signer = { ...MESH_DEFAULTS, application: "a", clock, keys };
-      const header = signMeshHttp(signer as never, request);
+      const header = signMeshHttp(signer, request);
       const received = { header, method: "POST", path: "/a2a", body: "{}" };
       return admitMeshHttp(receiver as never, received, undefined);
     };
