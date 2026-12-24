@@ -30,7 +30,7 @@ export default defineConfig({
       // #1098: a tree lost in the writes window at an answer — a waiting resume, an own-thread child
       "tests/app/writes-window-{resume,pauses}.test.ts",
       // #1187: the drain's mark before it takes an answer, the wake of a paused root beside one
-      "tests/app/{drain-rest-mark,answered-wake-units}.test.ts",
+      "tests/app/{drain-rest-mark,answered-wake-units,left-answers}.test.ts",
       // #1356: the wake of a parked root an `app.unpause` died on
       "tests/app/parked-wake-units.test.ts",
       // #1090: a new run handed over before its first checkpoint write is told it did not start
@@ -43,6 +43,8 @@ export default defineConfig({
       // #1614: an answered tree continued at once by the instance that recorded the answer
       "tests/infrastructure/recovery-wake-burst.test.ts",
       "tests/infrastructure/root-wakes-units.test.ts",
+      "tests/application/answered-watch-units.test.ts",
+      "tests/infrastructure/answered-watch-sweep.test.ts",
       // #1325a: the hand-over kinds and records, the families' classes and how a class is caught
       "tests/errors/{family-routing,error-families,error-record-families,cancel-fenced,family-machinery-units,hand-over-records}.test.ts",
       // #1356: the stop marks and the lease that stops, where they are tested

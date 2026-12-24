@@ -27,6 +27,9 @@ export default defineConfig({
       // #1401: the sealed checkpoint and the piiSecret rule
       "tests/app/sealed-checkpointer.test.ts",
       "tests/app/sealed-checkpointer-units.test.ts",
+      "tests/app/{sealed-outbound-calls,outbound-call-masks}.test.ts",
+      // #1763: a value the run holds, hidden in the texts of its record that do not name it
+      "tests/app/history-known-values.test.ts",
       "tests/application/pii-secret-durable.test.ts",
       "tests/application/sealed-infrastructure.test.ts",
       "tests/run/file-processors-hash.test.ts",

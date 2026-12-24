@@ -1,7 +1,7 @@
 import { isExecutionCancelled } from "../core/execution-cancelled.js";
 import { interruptErrorOf, interruptOf, markedInterruptStrictOf } from "./interrupt-requests.js";
 import { nodeRecordIn } from "../flow/runtime/workflow-keys.js";
-import { maskedRecordOf, runResultOf } from "./result.js";
+import { reportedResultOf, runResultOf } from "./result.js";
 import { maskedPendingOf } from "./record-masks.js";
 import { executionEventAt, observeLeg } from "./run-events.js";
 import { leasedDeps, treeOf } from "./tree-ends.js";
@@ -12,6 +12,8 @@ import { cancelledOutputOf } from "./cancelled-output.js";
 import { isPause } from "./lease-stopped.js";
 import { parkedOutputOf } from "./parked-output.js";
 import { heldOutputOf, raisedHold } from "./framework-hold.js";
+import { lazyLoad } from "../infrastructure/clock.js";
+import type { HoldReason } from "../infrastructure/execution-hold.js";
 import { holdReasonOf } from "./hold-reason.js";
 import { storedOutputOf } from "../pii/final-output-mask.js";
 import { isFencedHolder } from "./fenced-holder.js";
@@ -50,12 +52,11 @@ export function observedPass(
       const result = runResultOf(run, call.includeRecord === true, (name) =>
         nodeRecordIn(deps, name),
       );
-      return await maskedRecordOf(result, deps);
+      return await reportedResultOf(result, deps, [run.startInput, run.contexts]);
     } catch (error) {
       // the framework cannot continue the tree safely (#1458): it is held, no step ran, nothing undone
       const holdReason = holdReasonOf(error);
-      if (holdReason !== undefined)
-        return heldOutputOf(deps, state, await raisedHold(parts, state, holdReason));
+      if (holdReason !== undefined) return heldPassOf(parts, moving, state, holdReason);
       if (!isExecutionCancelled(error)) throw error;
       // an operator's pause parks the tree (#1341c): nothing undone, no record ended — the pass
       // returns the paused output and the drain writes the rest (`passesOf`)
@@ -82,6 +83,18 @@ export function observedPass(
     // #1694: a deferred end is announced at rest, as the end it is — or as a pause, if the tree parks
     (result) => !isDeferredOutput(result),
   );
+}
+
+/** The held output of a pass that met a hold: what the undo after it needs is kept first, under the pass's `moving` deps. */
+async function heldPassOf(
+  parts: TreeMoveParts,
+  moving: TreeMoveParts["deps"],
+  state: TreeState,
+  reason: HoldReason,
+): Promise<ExecutionOutput> {
+  const { keptEntries } = await lazyLoad(import("./compensation/kept-entries.js"));
+  await keptEntries(moving, state);
+  return heldOutputOf(parts.deps, state, await raisedHold(parts, state, reason));
 }
 
 /**

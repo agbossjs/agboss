@@ -144,6 +144,7 @@ export const APPLICATION_KEYS = optionKeys<ApplicationOptions>()(
       "childClaimTimeout",
       "shutdownTimeout",
       "maxConcurrentSteps",
+      "maxAnswerTakes",
       "compensationTimeout",
     ]),
     deployment: optionKeys<ApplicationDeploymentOptions>()([

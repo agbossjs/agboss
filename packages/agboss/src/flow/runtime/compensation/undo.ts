@@ -1,15 +1,20 @@
+import { holdErrorOf } from "../../../app/hold-reason.js";
+import { assertStepNotHeld } from "../../context/step-hold.js";
 import { inComponent } from "../../../app/effect-guard.js";
 import { handedOverOf, handedOverReason, recordedHandOver } from "../../../app/handed-over.js";
 import { assertUndoing, enteredUndo } from "./undo-lease.js";
 import { HandOverSite } from "../../../infrastructure/execution-audit-log.repository.js";
-import { errorRecordOf, type ErrorRecord } from "../../../core/error-record.js";
+import type { ErrorRecord } from "../../../core/error-record.js";
+import {
+  ownValuesHidden,
+  quotedErrorRecordOf,
+  rememberQuoted,
+} from "../../../pii/known-records.js";
 import type { ExecutionObserverManager } from "../../../core/observer-manager.js";
 import type { Class } from "../../../components/injection.js";
 import type { UsageRecord } from "../../../finops/usage.js";
 import type { Clock } from "../../../infrastructure/clock.js";
-import { timeoutOn } from "../../../infrastructure/clock.js";
-import { outcomeUnknown } from "../runners/action.js";
-import { racedWith, undoTimeoutOf } from "./undo-timeout.js";
+import { cleanUpSignalOf, racedWith } from "./undo-timeout.js";
 import type { Milliseconds } from "../../../units/index.js";
 import type { ResolvedField } from "../../analyse/fields.js";
 import { undoOf } from "../../analyse/compensation.js";
@@ -95,32 +100,6 @@ const fieldsOf = (undo: ActionDeclaration): readonly ResolvedField[] =>
     isPassThrough: false,
   }));
 
-/** The clean-up signal: the bound, a lost lease, the app's stop — never the execution's cancel. */
-function cleanUpSignalOf(
-  site: UndoSite,
-  entry: CompensationEntry,
-  declaration: ActionDeclaration,
-): { readonly signal: AbortSignal; readonly expired: AbortSignal; release: () => void } {
-  const bound = undoTimeoutOf(site.timeout, declaration);
-  const timeout = timeoutOn(site.clock, bound, () => outcomeUnknown(entry.compensator, bound));
-  const handedOver = new AbortController();
-  const run = site.execution.signal;
-  const watch = (): void => {
-    const reason = handedOverReason(run);
-    if (reason !== undefined) handedOver.abort(reason);
-  };
-  if (run.aborted) watch();
-  else run.addEventListener("abort", watch);
-  return {
-    signal: AbortSignal.any([timeout.signal, handedOver.signal]),
-    expired: timeout.signal,
-    release: (): void => {
-      timeout.release();
-      run.removeEventListener("abort", watch);
-    },
-  };
-}
-
 /** The undo action's class and declaration, named by the compensated action's own. */
 function undoActionOf(site: UndoSite, entry: CompensationEntry): [Class, ActionDeclaration] {
   const found = undoOf(site.graph.nodes.get(entry.action)?.component);
@@ -181,13 +160,20 @@ async function ranUndo(
         racedWith(Promise.resolve(instance.execute(input)), expired),
       ),
     );
+    // an undo that caught a hold itself undid nothing it can vouch for
+    assertStepNotHeld();
     await reportNodeEvent((base) => site.observer?.onActionEnd({ ...base, name, output: update }));
   } catch (thrown) {
     // a fenced write (#471) is a hand-over, never a failed undo: the instance that holds the lease
     // runs it again
     const handedOver = handedOverOf(thrown, undefined);
     if (handedOver !== undefined) throw recordedHandOver(handedOver, HandOverSite.Compensation);
-    error = errorRecordOf(thrown);
+    // a hold (#1763): the entry stays open, its undo runs once the hold is lifted
+    if (holdErrorOf(thrown) !== undefined) throw thrown;
+    // what it undoes is at hand here only (#1763): neither its record nor a log line quotes a `sensitive` value of it
+    const { tenant, values } = site.execution;
+    rememberQuoted(thrown, ownValuesHidden(site, [entry.input, tenant, values]));
+    error = quotedErrorRecordOf(thrown);
   }
   const status = error === undefined ? CompensationStatus.Compensated : CompensationStatus.Failed;
   const ended = { compensated, reason, status, ...(error === undefined ? {} : { error }) };
@@ -207,6 +193,7 @@ export async function undone(entry: CompensationEntry, site: UndoSite): Promise<
   const frame: FrameSpec = {
     ...frameOf(site, entry, cleanUp.signal),
     services: {
+      held: () => entry.input,
       reportUsage: (record: UsageRecord): void => {
         usage.push({ ...record, caller: `action:${entry.compensator}` });
       },

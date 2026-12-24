@@ -27,6 +27,11 @@ const targets = new WeakMap<object, object>();
 /** The store behind a bounded one; the value itself when it is not. */
 export const targetOf = (store: object): object => targets.get(store) ?? store;
 
+/** Says `front` stands before `store`, itself bounded or not (#1763): `targetOf` finds the store behind both, and `front` is never bounded again. */
+export const fronts = (front: object, store: object): void => {
+  targets.set(front, targetOf(store));
+};
+
 const isThenable = (value: unknown): value is PromiseLike<unknown> =>
   typeof value === "object" && value !== null && typeof Reflect.get(value, "then") === "function";
 

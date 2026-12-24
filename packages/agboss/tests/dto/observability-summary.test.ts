@@ -15,7 +15,7 @@ import { PiiKeyPurpose, purposeKeyOf } from "../../src/pii/key-hierarchy.js";
 import { fieldsOf } from "../../src/dto/metadata.js";
 import { ExecutionHistoryRepository } from "../../src/infrastructure/execution-history.repository.js";
 import { PiiAction } from "../../src/index.js";
-import { maskedSensitiveValue } from "../../src/pii/final-output-mask.js";
+import { maskedSensitiveValue } from "../../src/pii/sensitive-parts.js";
 import { NO_OBSERVABILITY_MASK } from "../../src/pii/observability-mask.js";
 import { textOf } from "../../src/tracing/span-values.js";
 import { testWith } from "../../src/testing/index.js";

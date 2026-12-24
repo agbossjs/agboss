@@ -1,9 +1,12 @@
+import type { ClusterDemandOptions } from "../app/cluster-demand-read.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import { keyTextRuleOf } from "../core/errors.js";
 import { invalidDto } from "../dto/errors.js";
 import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
 import { tenantRead, treeRead } from "../flow/context/context-values.js";
-import { shownCallOf } from "../infrastructure/fenced-effect-key.js";
+import type { OutboundCallRecord } from "../infrastructure/outbound-call-record.js";
+import { operatorCallOf } from "../app/outbound-call-masks.js";
+import type { TreeDeps } from "../app/record-masks.js";
 import {
   DEFAULT_OUTBOUND_CALL_PAGE,
   MAX_OUTBOUND_CALL_PAGE,
@@ -12,7 +15,8 @@ import {
   type OutboundCallRepository,
 } from "../infrastructure/outbound-call.repository.js";
 import { refuseUnknownFields } from "../app/query-fields.js";
-import type { ExecutionTreeQuery, AnyTenantApp, PendingOutboundCallsQuery } from "../app/types.js";
+import type { AnyTenantApp, ExecutionTreeQuery, PendingOutboundCallsQuery } from "../app/types.js";
+import { clusterDemandOf } from "./cluster-demand.js";
 import type { InstanceSurface } from "./compose-app.js";
 import { watchExecutionOf } from "./instance-watch.js";
 import { executionReadsOf } from "./execution-listing.js";
@@ -40,11 +44,12 @@ export async function auditLogIn(
 /**
  * `app.pendingOutboundCallsOf({ tenantId, limit?, after? })` (#505, #825): a page of a tenant's calls
  * left pending, by the store's cursor — its tenant id a key's text, its limit and cursor checked
- * before the store is read, each call shown as every read shows it (a business key by its handle).
+ * before the store is read, each call shown by `shownOf` as every read shows it (a business key by its handle, its texts masked).
  */
 export async function pendingCallsOf(
   outboundCalls: OutboundCallRepository,
   asked: PendingOutboundCallsQuery,
+  shownOf: (record: OutboundCallRecord) => Promise<OutboundCallRecord>,
 ): Promise<OutboundCallPage> {
   refuseUnknownFields(PENDING_QUERY, asked, PENDING_FIELDS);
   const { tenantId, limit, after } = asked;
@@ -52,7 +57,7 @@ export async function pendingCallsOf(
     const status = OutboundCallStatus.Pending;
     const query = { tenantId, status, limit: pageLimitOf(limit), ...cursorOf(after) };
     const page = await outboundCalls.findAllByTenantIdAndStatus(query).catch(cursorRefused);
-    const calls = page.items.map(shownCallOf);
+    const calls = await Promise.all(page.items.map(shownOf));
     return page.nextCursor === undefined ? { calls } : { calls, next: page.nextCursor };
   });
 }
@@ -87,6 +92,20 @@ function cursorOf(after: string | undefined): { readonly cursor?: string } {
   throw invalidDto({ dto: PENDING_QUERY, issues: [{ path: "after", reason }] });
 }
 
+/** What `app.readClusterDemand` reads (#786): its error's DTO. */
+const DEMAND_QUERY = "ClusterDemandOptions";
+const DEMAND_FIELDS: ReadonlySet<string> = new Set(["buildId"]);
+
+/** The build asked for: absent, or the text of one — an empty id would read as no work, and a pool would scale to zero. */
+function demandQueryOf(options: ClusterDemandOptions = {}): ClusterDemandOptions {
+  refuseUnknownFields(DEMAND_QUERY, options, DEMAND_FIELDS);
+  const { buildId } = options;
+  if (buildId === undefined) return {};
+  if (typeof buildId === "string" && buildId !== "") return { buildId };
+  const reason = "a build id is a non-empty text";
+  throw invalidDto({ dto: DEMAND_QUERY, issues: [{ path: "buildId", reason }] });
+}
+
 /** What an operator reads of the instance: its probes, its audit log, its outbound calls. */
 export type InstanceReads = Pick<
   AnyTenantApp,
@@ -100,10 +119,15 @@ export type InstanceReads = Pick<
   | "getExecution"
   | "listExecutions"
   | "getStatusHistory"
+  | "readClusterDemand"
 >;
 
-export const instanceReadsOf = (surface: InstanceSurface): InstanceReads => {
+export const instanceReadsOf = (
+  surface: InstanceSurface,
+  workflows: readonly { readonly deps: TreeDeps }[],
+): InstanceReads => {
   const { health, auditLog, outboundCalls, executionHistory, records, expectations } = surface;
+  const shownOf = operatorCallOf(workflows.map(({ deps }) => deps));
   return {
     ...executionReadsOf(executionHistory),
     // #1613: a tree's stream from a cursor, read from the stream store
@@ -118,6 +142,14 @@ export const instanceReadsOf = (surface: InstanceSurface): InstanceReads => {
         return records.statusHistory(tenantId, threadId);
       });
     },
+    // #786: what needs a live worker, by source; the trees of another application on a shared store are its own workers'
+    readClusterDemand: async (options) =>
+      clusterDemandOf(surface, {
+        // the pool of this build, unless another build's is asked for
+        primaryBuildId: surface.ownBuild?.sources.buildId,
+        ...demandQueryOf(options),
+        workflows: workflows.map(({ deps }) => deps.config.name),
+      }),
     // every call that returns a promise is async: a failure rejects, it is never thrown at the call (#1325)
     checkLiveness: async () => health.checkLiveness(),
     checkReadiness: async () => health.checkReadiness(),
@@ -127,15 +159,17 @@ export const instanceReadsOf = (surface: InstanceSurface): InstanceReads => {
     // t\uD800 would read t\uFFFD's rows
     // rows written before #825 read with this version's names
     auditLogOf: async (tree) => treeRead(tree, () => auditLogIn(auditLog, tree)),
-    // stored masked by the calling workflow's policies (#505); a business key by its handle (#508)
+    // masked by the calling workflow's DTOs and policies (#505, #1763); a business key by its handle (#508)
     outboundCallsOf: async ({ tenantId, rootExecutionId }) =>
       treeRead({ tenantId, rootExecutionId }, async () =>
-        (await outboundCalls.findAllByTenantIdAndRootExecutionId(tenantId, rootExecutionId)).map(
-          shownCallOf,
+        Promise.all(
+          (await outboundCalls.findAllByTenantIdAndRootExecutionId(tenantId, rootExecutionId)).map(
+            shownOf,
+          ),
         ),
       ),
     // #825: a page at a time, by the store's cursor — never every pending call of a tenant at once
-    pendingOutboundCallsOf: async (query) => pendingCallsOf(outboundCalls, query),
+    pendingOutboundCallsOf: async (query) => pendingCallsOf(outboundCalls, query, shownOf),
   };
 };
 

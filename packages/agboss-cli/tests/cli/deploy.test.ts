@@ -26,6 +26,10 @@ const DESK = "src/desk.application.ts";
 const SHARED = fileURLToPath(
   new URL("../fixtures/cli/deploy/shared.application.ts", import.meta.url),
 );
+/** An application on a database whose driver has a KEDA wake query, with `deployment.scaleToZero`. */
+const RESTING = fileURLToPath(
+  new URL("../fixtures/cli/deploy/resting.application.ts", import.meta.url),
+);
 const dirOf = (): string => mkdtempSync(join(tmpdir(), "agboss-deploy-"));
 
 interface Body extends Record<string, unknown> {
@@ -181,6 +185,49 @@ describe("#1617 AC2: agboss deploy generate", () => {
     expect(made.body.error?.code).toBe("deploy.scale-to-zero-without-app-flag");
     expect(JSON.stringify(made.body)).toContain("deploy.scale-to-zero-missing-store-trigger");
   }, 60_000);
+
+  it("--keda: a pool that rests at zero, woken by the wake query of its own driver, passes deploy check", async () => {
+    const dir = dirOf();
+    const zero = ["--topology", "split", "--min-replicas", "0", "--keda"];
+    const argv = ["deploy", "generate", "--target", "kubernetes", "--output", dir, ...zero];
+    const made = await run(argv, RESTING);
+
+    expect(made.code).toBe(0);
+    expect(made.body.warnings?.join(" ")).toContain("Secret resting-application-database");
+    // no build manifest here: the image may be another build than this start
+    expect(made.body.warnings?.join(" ")).toContain("the wake query names no build");
+    expect(parse(readFileSync(join(dir, "worker-scaled-object.yaml"), "utf8"))).toMatchObject({
+      spec: {
+        minReplicaCount: 0,
+        triggers: [
+          {
+            type: "postgresql",
+            metadata: {
+              query: 'SELECT count(*) FROM "app".agboss_execution_records',
+              targetQueryValue: "6",
+            },
+          },
+        ],
+      },
+    });
+    const checked = await run(["deploy", "check", dir], RESTING);
+    expect([checked.code, checked.body.warnings ?? []]).toEqual([0, []]);
+  }, 60_000);
+
+  it.each([
+    ["a driver with no wake query", ["--target", "kubernetes"], SHARED],
+    ["a platform with no KEDA", ["--target", "ecs"], RESTING],
+  ])(
+    "--keda on %s writes nothing (exit 3)",
+    async (_name, target, application) => {
+      const dir = dirOf();
+      const argv = ["deploy", "generate", ...target, "--output", dir, "--keda"];
+      const { code, body } = await run(argv, application);
+      expect([code, body.error?.code]).toEqual([3, "deploy.wake-query-missing"]);
+      expect(readdirSync(dir)).toEqual([]);
+    },
+    60_000,
+  );
 
   it("--max-db-connections: a deployment over the database's limit is not written (exit 3)", async () => {
     const dir = dirOf();

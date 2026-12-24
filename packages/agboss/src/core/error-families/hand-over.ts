@@ -37,6 +37,8 @@ const NO_HANDLER_CODES: ReadonlySet<string> = new Set([
   ExecutionError.Erased.code,
   // a step the runtime did not run (#1458): `HeldStepError.code`, whose subclasses extend it
   "execution.hold",
+  // a sealed value no key opens (#1401, #1763): `CheckpointUnsealError.code`, a hold too
+  "checkpoint.unseal-failed",
 ]);
 
 /** Whether a record is of a cancel, an erasure or a hold: no `.onError` takes it. */

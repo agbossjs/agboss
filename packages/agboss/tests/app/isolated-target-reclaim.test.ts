@@ -7,7 +7,7 @@ import { startTargetWorker } from "../../src/app/remote/child-target-worker.js";
 import type { ChildWorkerParts } from "../../src/app/remote/child-workers.js";
 import { ChildPlacement } from "../../src/flow/child-placement.js";
 import { remoteChildSignals } from "../../src/flow/runtime/remote/remote-child-signals.js";
-import { InMemoryChildExecutionQueueRepository } from "../../src/infrastructure/child-execution-queue.repository.js";
+import { InMemoryChildExecutionQueueRepository } from "../../src/infrastructure/in-memory-child-execution-queue.repository.js";
 import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record.repository.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { SILENT_LOG } from "../../src/infrastructure/logger.js";

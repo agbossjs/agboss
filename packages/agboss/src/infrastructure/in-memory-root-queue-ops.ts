@@ -118,6 +118,19 @@ export function releasedKeyIn(
     database.rootQueue.set(key, withoutKey(stored));
 }
 
+/** The queued roots of an experiment let go of its pinned build, a shadow run's removed; how many there were. */
+export function releasedPinsIn(database: InMemoryDatabase, experimentId: string): number {
+  let count = 0;
+  for (const [key, root] of [...database.rootQueue]) {
+    if (root.experimentId !== experimentId || root.status !== ExecutionRecordStatus.Queued)
+      continue;
+    count += 1;
+    if (root.isShadowDryRun === true) database.rootQueue.delete(key);
+    else database.rootQueue.set(key, { ...root, targetBuildId: undefined });
+  }
+  return count;
+}
+
 /** One queued root removed — or, with a business key, kept `Cancelled` with no payload; `true` when this call did. */
 export function withdrawnRootIn(
   database: InMemoryDatabase,

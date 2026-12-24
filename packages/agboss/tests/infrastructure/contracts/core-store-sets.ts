@@ -4,7 +4,7 @@ import { SqliteA2ADirectMessageRepository } from "../../../src/infrastructure/sq
 import { InMemoryFileRepository } from "../../../src/infrastructure/in-memory-file.repository.js";
 import { randomIdGenerator } from "../../../src/infrastructure/clock.js";
 import { InMemoryCheckpointSaver } from "../../../src/infrastructure/contracts.js";
-import { InMemoryChildExecutionQueueRepository } from "../../../src/infrastructure/child-execution-queue.repository.js";
+import { InMemoryChildExecutionQueueRepository } from "../../../src/infrastructure/in-memory-child-execution-queue.repository.js";
 import { InMemoryRootExecutionQueueRepository } from "../../../src/infrastructure/in-memory-root-execution-queue.repository.js";
 import { InMemoryCostLedgerRepository } from "../../../src/infrastructure/cost-ledger.repository.js";
 import { InMemoryExecutionHistoryRepository } from "../../../src/infrastructure/execution-history.repository.js";
@@ -101,9 +101,12 @@ export const inMemoryStores = (): StoreSet => ({
   fencedEffect: inMemoryTarget(inMemoryFencedEffects(false)),
   meshRequest: inMemoryTarget(({ database }) => new InMemoryMeshRequestRepository(database)),
   outboundCall: inMemoryTarget(inMemoryOutboundCalls),
-  pausedExecution: inMemoryTarget((seam) =>
-    sharedInMemory(seam, "paused", () => new InMemoryPausedExecutionRepository()),
-  ),
+  pausedExecution: {
+    ...inMemoryTarget((seam) =>
+      sharedInMemory(seam, "paused", () => new InMemoryPausedExecutionRepository()),
+    ),
+    capabilities: [StoreCapability.WatchAnswered],
+  },
   rateLimit: inMemoryTarget(
     ({ clock, application, database }) =>
       new InMemoryRateLimitRepository(clock, application, database),

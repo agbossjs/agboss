@@ -42,7 +42,7 @@ a checkpoint against a release:
 | Key                                      | Where                                                         | What                                                                                                                                      |
 | ---------------------------------------- | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | `configHash`                             | `event.workflow`, `executionContext.workflow`, records        | the one key of the workflow: the fingerprint of its config, flow and every text its models read                                           |
-| `component.kind`                         | `event.step.component`, `finish`, errors, handled errors      | `ComponentKind`, stored as the decorator's kebab-case name (`agent`, `external-task`, `channel-interpreter`, …)                       |
+| `component.kind`                         | `event.step.component`, `finish`, errors, handled errors      | `ComponentKind`, stored as the decorator's kebab-case name (`agent`, `external-task`, `channel-interpreter`, …)                           |
 | `component.promptHash`                   | the same                                                      | the hash of what its model is told (an agent's instructions, a model router's prompt and routes); `undefined` without a model             |
 | `component.schemaHash`                   | the same                                                      | the hash of what it reads and writes (`input` fields, `output`), each DTO by its JSON Schema's hash; `undefined` when it declares neither |
 | `step.toolLoopIteration`                 | `event.step`, `executionContext.step`, `record.pauses[].step` | an agent's model call in the visit, from 1 — during the call and the tool calls its move asks for; `undefined` elsewhere                  |
@@ -95,7 +95,7 @@ filter, and a standalone `@Tool` call through an `@McpEndpoint` has no `agent`.
 | `onRerankStart / onRerankEnd`                         | `RerankStartEvent` / `RerankEndEvent` (`rag`, `reranker`, `candidates`, `topK`; the end: `outcome`, `results`, `costUsd`)                                       |
 | `onModelFallback`                                     | `ModelFallbackEvent` (the providers and models, `reason`, `error` as class and code, `caller`), once per hop, in the step that made the call                    |
 | `onChannelInterpreterStart / onChannelInterpreterEnd` | `ChannelInterpreterStartEvent` / `ChannelInterpreterEndEvent` (`interpreter`, `channel`, `isCode`; the end: `outcome`, `costUsd`)                               |
-| `onTtlSweep`                                          | `TtlSweepEvent` (`at`, `durationMs`, `categories`) — the application's, no `workflows` / `agents` filter lets it through                                        |
+| `onTtlSweep`                                          | `TtlSweepEvent` (`at`, `durationMs`, `categories`: `category`, `removed`, `notOurs`, `error`) — the application's, no `workflows` / `agents` filter lets it through |
 | `onPauseTimeoutChanged / onPauseReassigned`           | `PauseTimeoutChangedEvent` / `PauseReassignedEvent` (where the pause waits and its deadlines; never its id or the assignee)                                     |
 | `onRagStart` / `onRagEnd`                             | `RagStartEvent` / `RagEndEvent`                                                                                                                                 |
 | `onActionStart` / `onActionEnd`                       | `ActionStartEvent` / `ActionEndEvent`                                                                                                                           |
@@ -133,15 +133,15 @@ for an `execute` without one), the `tenantId` it named (`"default"` otherwise), 
 `code` and a `message` without the input values. It never carries an `executionId`: no execution
 started, and another owner's is not revealed.
 
-| Refusal                                                              | Operation                     | `code`                   |
-| -------------------------------------------------------------------- | ----------------------------- | ------------------------ |
-| a thread of another owner (`ExecutionError.ThreadOwnerMismatch`)                       | `Execute`, `Resume`, `Cancel` | `execution.thread-owner-mismatch`       |
-| nothing paused on the thread (`NotPausedError`)                      | `Resume`                      | `run.not-paused`         |
-| an unknown thread of the tenant (`ExecutionError.UnknownThread`)               | `Execute`, `Cancel`           | `execution.unknown-thread`     |
-| a class that is not a start of the workflow                          | `Execute`                     | `config.not-a-workflow-start`   |
-| invalid start input or context values (`ValidationError.DtoInvalid`) | `Execute`                     | `validation.dto-invalid` |
-| an exhausted budget before the first step                            | `Execute`                     | `limit.budget`           |
-| the app is stopping (`ApplicationStoppingError`)                     | `Execute`, `Resume`           | `app.stopping`           |
+| Refusal                                                              | Operation                     | `code`                            |
+| -------------------------------------------------------------------- | ----------------------------- | --------------------------------- |
+| a thread of another owner (`ExecutionError.ThreadOwnerMismatch`)     | `Execute`, `Resume`, `Cancel` | `execution.thread-owner-mismatch` |
+| nothing paused on the thread (`NotPausedError`)                      | `Resume`                      | `run.not-paused`                  |
+| an unknown thread of the tenant (`ExecutionError.UnknownThread`)     | `Execute`, `Cancel`           | `execution.unknown-thread`        |
+| a class that is not a start of the workflow                          | `Execute`                     | `config.not-a-workflow-start`     |
+| invalid start input or context values (`ValidationError.DtoInvalid`) | `Execute`                     | `validation.dto-invalid`          |
+| an exhausted budget before the first step                            | `Execute`                     | `limit.budget`                    |
+| the app is stopping (`ApplicationStoppingError`)                     | `Execute`, `Resume`           | `app.stopping`                    |
 
 For invalid input the message names the DTO and its fields (`invalid Voucher at code`), never
 their values; the thrown error keeps the full message. A resume refused after a deploy
@@ -675,7 +675,7 @@ component and can be injected).
 **While it runs**, only problems of the system: `LogLevel.Warn` at risk (`execution.recovered`,
 `recovery.incompatible`, `observer.failed`, `pause.notice-failed`, `pause.notice-recipient-unknown`,
 `pause.expiry-handler-failed`, `pause.expiry-failed`, `pause.reminder-failed`, `pause.reassign-send-failed`,
-`pause.resend-failed`, `pause.channel-not-found`, `pause.answer-log-failed`) and
+`pause.resend-failed`, `pause.channel-not-found`, `pause.answer-log-failed`, `mcp.arguments-unchecked`) and
 `LogLevel.Error` broken (`recovery.failed`, `app.close-failed`, `pause.notice-dead`,
 `pause-timers.failed`), each with its `executionId` / `tenantId` for search. The pause notices
 (#940, [Pauses → Telling the channel and the listeners](Pauses#telling-the-channel-and-the-listeners-940))
@@ -771,6 +771,11 @@ made JSON-safe first (`Error` → `{ name, message, code? }`, `Date` → ISO tex
 or a `Logger` that throws never fails the step — the text becomes `<masked: the PII mask failed>`, and
 a `Logger` that throws is told to the process once (`AGBOSS_LOGGER_FAILED`). The `Logger` a component
 injects directly (`deps: [Logger]`) goes through the same pipeline.
+
+Before the policies, an entry written in a step hides the `sensitive` fields of the workflow chain and of the children they
+launch (#1763): an attribute named like one shows its placeholder at any depth (`{ cardNumber }` → `<card-number>`), and a
+value the step was given in such a field — its input, a tool call's arguments, its contexts — is hidden wherever the message or
+an attribute quotes it. A value the step's own code made, or the same value in another spelling, is found by the policies only.
 
 A project's own detector (`@PiiPolicy({ action, timeout })`, `seconds(5)` by default, `[pii.timeout-invalid]`
 for anything but a positive duration up to a day) bounds one entry's masking: past it the entry is written

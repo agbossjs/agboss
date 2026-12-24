@@ -57,6 +57,13 @@ export interface ApplicationExecutionLimits {
    */
   readonly maxConcurrentSteps?: number;
   /**
+   * How many answered executions this instance tries to take at once (#1614): a whole number from 1
+   * (`[limits.max-answer-takes-invalid]`). A store that tells of answers tells every worker; one gets the execution's lease, the
+   * others tried in vain. A place is free again once the lease is taken or refused, so it does not bound how many executions run:
+   * `maxConcurrentSteps` does. Raise it with the store's connections, lower it when a burst of answers loads the store. Default 10.
+   */
+  readonly maxAnswerTakes?: number;
+  /**
    * How long each automatic undo action may run (#340): an `@Action({ compensateWith })` undone
    * because no path could — its finished branches when a join fails — runs with a clean-up
    * `executionContext.signal` that aborts after this (and on a lost lease or the app's stop), not

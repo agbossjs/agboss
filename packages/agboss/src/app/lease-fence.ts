@@ -211,7 +211,7 @@ export async function renewInBackground(
  * Sleeps until the lease runs out here (`trustedUntil`, moved on by every confirmed renewal) and
  * then expires it (#335): the holder stops at the lease's end even while its store does not answer.
  */
-export async function expireInBackground(
+async function expireInBackground(
   clock: Clock,
   working: AbortSignal,
   fence: LeaseFence,
@@ -243,4 +243,15 @@ export async function renewalOf(
     (): undefined => undefined,
   );
   return { sentAt, renewed };
+}
+
+/** The two loops of a held lease, until `working` ends: its renewals, and its expiry when none is confirmed in time. */
+export function keptInBackground(
+  clock: Clock,
+  working: AbortSignal,
+  fence: LeaseFence,
+  renew: () => Promise<void>,
+): void {
+  void renewInBackground(clock, working, renew);
+  void expireInBackground(clock, working, fence);
 }

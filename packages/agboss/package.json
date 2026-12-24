@@ -142,7 +142,7 @@
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "dev": "tsc -p tsconfig.build.json --watch",
-    "typecheck": "tsc --noEmit -p .",
+    "typecheck": "node --max-old-space-size=8192 ../../node_modules/typescript/bin/tsc --noEmit -p .",
     "test": "vitest run",
     "coverage": "node ../../scripts/check-test-run.mjs --expect test-run.json -- vitest run --coverage",
     "coverage:shard": "AGBOSS_COVERAGE_SHARD=1 vitest run --coverage --reporter=blob --reporter=default",
@@ -158,6 +158,7 @@
     "@langchain/openai": "^1.5.13",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@opentelemetry/api": "^1.9.0",
+    "ajv": "^8.17.1",
     "tsx": "^4.19.0",
     "yaml": "^2.9.1",
     "zod": "^4.6.7"
@@ -187,7 +188,6 @@
     "@opentelemetry/sdk-trace-base": "^2.11.0",
     "@stryker-mutator/core": "^10.1.1",
     "@stryker-mutator/vitest-runner": "^10.1.1",
-    "ajv": "^8.17.1",
     "dotenv": "^18.0.3",
     "esbuild": "0.28.2",
     "fast-check": "^3.23.2",

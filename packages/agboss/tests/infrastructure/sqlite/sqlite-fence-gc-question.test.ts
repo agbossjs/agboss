@@ -59,6 +59,7 @@ it("#1689: every execution claimed before the tree is marked is in the question,
 
   await deleteCollectableFences(connection, {
     cutoff: clock.now(),
+    now: () => clock.now(),
     limit: 10,
     cursor: {},
     holdsData: (trees) => {

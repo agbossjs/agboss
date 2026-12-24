@@ -40,7 +40,8 @@ async function buildWorkflows(
     const workflow = await buildApp(bundle, options, { ...parts, ...history, childDepsOf });
     byClass.set(type, workflow.deps);
     built.push(workflow);
-    mask.withWorkflow(workflow.deps.pii);
+    const { pii, config, treeRules: rules } = workflow.deps;
+    mask.withWorkflow(pii, { name: config.name, rules });
   }
   const order = [...bundles.keys()];
   built.sort(

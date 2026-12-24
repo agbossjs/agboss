@@ -62,6 +62,7 @@ function rig(
     watchRejects?: boolean;
     codec?: { knownIds: readonly string[]; unknownWait: number };
     blocked?: { count: number; rows: QueuedRootExecution[] };
+    waiting?: { queued: number; oldestQueuedAt: Date | undefined };
   } = {},
 ) {
   const clock = new VirtualClock();
@@ -75,6 +76,9 @@ function rig(
       return Promise.resolve(next);
     }),
     ...(codecBlocked === undefined ? {} : { codecBlocked }),
+    countByStatus: vi.fn(() =>
+      Promise.resolve(over.waiting ?? { queued: 0, oldestQueuedAt: undefined }),
+    ),
     completeByTenantIdAndExecutionId: vi.fn(() => Promise.resolve(true)),
     requeueIfClaimed: vi.fn(() => Promise.resolve(true)),
     completeIfClaimed: vi.fn(() => Promise.resolve(true)),
@@ -439,6 +443,32 @@ describe("#1614 AC3: a root this instance leaves to another", () => {
       ]);
     },
   );
+
+  it("#1689: a root that ends with no record left to say why ends its row once, and the log says why", async () => {
+    const status = ExecutionRecordStatus.Failed;
+    const made = started(
+      rig({
+        claims: [rowOf("r-1")],
+        runner: () => Promise.resolve({ kind: "ended", status, unrecorded: "its tree is erased" }),
+      }),
+    );
+
+    await vi.waitFor(() => {
+      expect(made.warnings).toEqual([
+        [
+          "root-queue.ended-unrun",
+          "root r-1 was not run by this worker; it may have run before. Its row ended failed: its tree is erased",
+          { executionId: "r-1", tenantId: "default" },
+        ],
+      ]);
+    });
+    expect(made.queue.completeByTenantIdAndExecutionId).toHaveBeenCalledExactlyOnceWith(
+      "default",
+      "r-1",
+      status,
+    );
+    expect(made.queue.requeueIfClaimed).not.toHaveBeenCalled();
+  });
 
   it("#1609: a root no store answered for is kept out of the queue for a growing pause, told at each try; the roots behind it run at once", async () => {
     const poison = () => rowOf("r-1");
@@ -825,6 +855,47 @@ describe("#1689: what a root worker skips for a codec it cannot read", () => {
     // the first claim ran a root; the look went on, found nothing and then told what it passed over — once, not after the claim
     expect(made.runner).toHaveBeenCalledTimes(1);
     expect(made.codecBlocked?.mock.calls.length).toBe(claimed(made) - 1);
+  });
+});
+
+describe("roots that wait for another build", () => {
+  const waiting = { queued: 2, oldestQueuedAt: new Date("2025-12-31T00:00:00Z") };
+  const filter = () => Promise.resolve({ buildSequence: 3, entries: [] } as never);
+  const told = (made: ReturnType<typeof rig>) =>
+    made.warnings.filter(([code]) => code === "root-queue.build-blocked");
+  /** The looks of the sweep over two minutes. */
+  const twoMinutes = async (made: ReturnType<typeof rig>): Promise<void> => {
+    for (let elapsed = 0; elapsed < 120; elapsed += 5) await made.clock.advance(seconds(5));
+  };
+
+  it("tells of them when the claim keeps finding none its build may start", async () => {
+    const made = started(rig({ eligibility: filter, waiting }));
+    await twoMinutes(made);
+
+    expect(told(made)).toHaveLength(1);
+    expect(told(made)[0]?.[2]).toMatchObject({ attributes: { blocked: 2 } });
+  });
+
+  it("leaves out those it passed over for their codec", async () => {
+    const made = started(
+      rig({
+        eligibility: filter,
+        waiting,
+        codec: { knownIds: ["zstd"], unknownWait: 600_000 },
+        blocked: { count: 2, rows: [rowOf("r-1", { payloadCodec: "foreign-1" })] },
+      }),
+    );
+    await twoMinutes(made);
+
+    expect(told(made)).toEqual([]);
+  });
+
+  it("never asks with no filter of a build: the claim leaves nothing to another one", async () => {
+    const made = started(rig({ waiting }));
+    await twoMinutes(made);
+
+    expect(made.queue.countByStatus).not.toHaveBeenCalled();
+    expect(claimed(made)).toBeGreaterThan(0);
   });
 });
 

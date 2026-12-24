@@ -5,6 +5,9 @@
  * all under the call's lease, writes the undo's spend at once to the budgets its checkpoint keeps,
  * and ends with the cause — or `ExecutionError.CompensationFailed` when an undo failed.
  */
+import { Text } from "../../../src/dto/index.js";
+import { PiiAction } from "../../../src/pii/index.js";
+import { NOT_HIDDEN } from "../../../src/pii/hidden-on-failure.js";
 import { ComponentKind } from "../../../src/flow/runtime/records.js";
 import { ExecutionError } from "../../../src/core/error-families/run-errors.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -84,8 +87,15 @@ const childNode = {
   declaration: { kind: ComponentKind.Workflow, options: {} },
 };
 
+const CARD = "4111-1111-1111-1111";
+class CardDto {
+  @Text({ prompt: "card", sensitive: PiiAction.mask() })
+  cardNumber!: string;
+}
+
 interface DepsOptions {
   readonly nodes: readonly object[];
+  readonly dtos?: readonly (readonly [string, typeof CardDto])[];
   readonly child?: readonly object[];
   readonly pause?: boolean;
   readonly budgets?: boolean;
@@ -99,6 +109,7 @@ function depsOf(options: DepsOptions) {
   const graphOf = (nodes: readonly object[], prefix: string) => {
     const graph: Partial<RuntimeGraph> = {
       nodes: new Map(nodes.map((node, i) => [`${prefix}${String(i)}`, node as RuntimeNode])),
+      dtos: new Map(options.dtos ?? []),
     };
     return graph as RuntimeGraph;
   };
@@ -187,6 +198,30 @@ describe("#633: a tree with nothing to undo", () => {
       reason: CompensationReason.ExecutionFailed,
       cause: { message: "declined" },
     });
+  });
+
+  it.each([
+    [
+      "the values its checkpoint holds hidden",
+      { startInput: { cardNumber: CARD } },
+      "no <card-number>",
+    ],
+    ["nothing of its text when the checkpoint cannot be read", undefined, NOT_HIDDEN],
+  ])("#1763 the mark keeps the error with %s", async (_, checkpoint, message) => {
+    if (checkpoint === undefined) mocks.treeStateOf.mockRejectedValue(new Error("no key"));
+    else mocks.treeStateOf.mockResolvedValue(checkpoint);
+    const { deps, trees } = depsOf({ nodes: [undoable], dtos: [["CardDto", CardDto]] });
+
+    await markTreeUnwinding(deps, STATE, new Error(`no ${CARD}`));
+
+    const mark = await unwindingOf(trees, TREE, UNWINDING_KEY);
+    expect(mark).toMatchObject({ cause: { message }, error: { message, code: "Error" } });
+  });
+
+  it("#1763 a workflow with no sensitive field: its mark reads no checkpoint", async () => {
+    const { deps } = depsOf({ nodes: [undoable] });
+    await markTreeUnwinding(deps, STATE, new Error("declined"));
+    expect(mocks.treeStateOf).not.toHaveBeenCalled();
   });
 
   it("a child's workflow that declares an undo makes the tree undoable", async () => {

@@ -4,10 +4,13 @@ import type { BaseCheckpointSaver } from "../../langchain-adapter/checkpoints.js
 import type { BudgetMeter } from "../../budgets/execution-budgets.js";
 import type { RunContext } from "../../core/run-context.js";
 import type { GraphDeps } from "../../graph/deps.js";
-import { executionScopeOf } from "./carried-scope.js";
-import { takeCarriedRecords } from "./carried-records.js";
+import { executionScopeOf, stepScopeOf } from "./carried-scope.js";
+import { carrySpend } from "./carried-spend.js";
+import { carriedRecordsOf, takeCarriedRecords } from "./carried-records.js";
 import { compensationRecordsOf, type CompensationRecord } from "../compensation.js";
 import { canHoldEntries, isChildsEntry } from "./compensation/held-entries.js";
+import { childValuesHidden, ownRecordsOf } from "./child-own.js";
+import { rememberQuoted } from "../../pii/known-records.js";
 import type { Frame } from "../context/frame.js";
 import type { ExecutionEvent } from "../observers/execution-event.js";
 import type { ChildGraph } from "./child.js";
@@ -156,7 +159,19 @@ export async function failedChild(
   const error = childEndCauseOf(thrown.error, signal);
   await assertNotParked(parent, ended.identity, error, signal);
   const failure = childFailureOf(error, ended, ownUsageOf(last, ended.identity), signal);
-  const undone = await undoneChild(parent, ended, failure.thrown, { last, config, error });
+  // before anything of it is stored: its undo's mark and its claimed failure are the tree's, which has none of its values
+  const own = ownRecordsOf(
+    last,
+    carriedRecordsOf(error, executionScopeOf(ended.identity.executionId)),
+  );
+  rememberQuoted(error, childValuesHidden(ended, last, own));
+  const undone = await undoneChild(parent, ended, failure.thrown, { last, config, error }).catch(
+    (met: unknown) => {
+      // a hold or a hand-over cut the undo: it takes up what the child spent, as one of the child's own does
+      carrySpend(met, failure.usage, stepScopeOf(frame));
+      throw met;
+    },
+  );
   const raised = undone.thrown;
   await keptForParent(parent, failure, raised);
   // the failed visit's calls and step, carried by the child's own error (#395 S6), are the child's

@@ -3,6 +3,7 @@ import { leasingOf } from "../infrastructure/contracts.js";
 import type { HeldTree } from "../infrastructure/execution-hold.js";
 import { sentNotice, NoticeOutcome } from "./hold-notices.js";
 import { resolvedHoldPolicy } from "./hold-policy.js";
+import { nextHoldActionAt, retryAt, type LookedOutcome } from "./hold-action-plan.js";
 import {
   autoLifted,
   counted,
@@ -48,14 +49,24 @@ function stagesDue(looked: Looked, isForced: boolean): readonly HoldEscalationSt
     : [HoldEscalationStage.Initial];
 }
 
-/** Tells the due notices, each once across the cluster. */
+/** Another instance is telling it, or it failed: told again later. */
+const OWED: ReadonlySet<NoticeOutcome> = new Set([NoticeOutcome.Busy, NoticeOutcome.Failed]);
+/** Told now, or failed now: counted; told before, by another, busy or no longer this hold: not. */
+const UNCOUNTED: ReadonlySet<NoticeOutcome> = new Set([
+  NoticeOutcome.Already,
+  NoticeOutcome.Busy,
+  NoticeOutcome.Gone,
+]);
+
+/** Tells the due notices, each once across the cluster; `true` when one is still owed (busy, or failed and tried again). */
 async function escalated(
   sources: HoldPolicySources,
   looked: Looked,
   isForced: boolean,
-): Promise<void> {
+): Promise<boolean> {
   const { escalation } = looked.policy;
-  if (!escalation.enabled) return;
+  if (!escalation.enabled) return false;
+  let isOwed = false;
   for (const stage of stagesDue(looked, isForced)) {
     const isSecond = stage === HoldEscalationStage.Escalated;
     const target = isSecond ? escalation.escalateTo : escalation;
@@ -74,13 +85,47 @@ async function escalated(
       },
       { tree: looked.tree, record: looked.record, stage, channel, assignees: target.assignees },
     );
-    // told now, or failed now: counted; told before, by another, busy or no longer this hold: not
-    if (
-      outcome !== NoticeOutcome.Already &&
-      outcome !== NoticeOutcome.Busy &&
-      outcome !== NoticeOutcome.Gone
-    )
+    isOwed ||= OWED.has(outcome);
+    if (!UNCOUNTED.has(outcome))
       counted(sources, looked, HoldPolicyAction.Escalation, `${stage}-${outcome}`);
+  }
+  return isOwed;
+}
+
+/**
+ * Keeps when the policy acts on the tree next (#786), written only when it changes. A build without the tree's workflow does
+ * not know its policy and keeps nothing.
+ */
+async function planned(
+  sources: HoldPolicySources,
+  looked: Looked,
+  outcome: LookedOutcome,
+): Promise<void> {
+  const { tree, workflow } = looked;
+  if (workflow === undefined) return;
+  const at = nextHoldActionAt(looked, outcome);
+  await kept(sources, tree, at);
+}
+
+/** Writes the instant of the tree's next action, when it is another than the one kept. */
+async function kept(sources: HoldPolicySources, tree: HeldTree, at: number | null): Promise<void> {
+  if (tree.nextActionAt === at) return;
+  const { holdEpoch } = tree.hold;
+  await leasingOf(sources.infrastructure).repository.planHoldAction?.(tree, { holdEpoch, at });
+}
+
+/** A look that failed: the action that was due is tried again later, not at once by a pool woken for it. */
+async function postponed(sources: HoldPolicySources, tree: HeldTree): Promise<void> {
+  const now = sources.infrastructure.clock.now().getTime();
+  if (typeof tree.nextActionAt !== "number" || tree.nextActionAt > now) return;
+  try {
+    await kept(sources, tree, retryAt({ tree, now }));
+  } catch (error) {
+    sources.log.warn(
+      "hold.policy-failed",
+      `the next look at held execution ${tree.rootExecutionId} could not be kept, it stays due: ${String(error)}`,
+      subjectOf(tree),
+    );
   }
 }
 
@@ -115,7 +160,8 @@ async function lookedAt(sources: HoldPolicySources, tree: HeldTree): Promise<voi
   if (await autoLifted(sources, looked)) return;
   const ttl = await ttlCancelled(sources, looked);
   if (ttl === TtlOutcome.Ended) return;
-  await escalated(sources, looked, ttl === TtlOutcome.UndoBlocked);
+  const isNoticeOwed = await escalated(sources, looked, ttl === TtlOutcome.UndoBlocked);
+  await planned(sources, looked, { ttl, isNoticeOwed });
 }
 
 /** The look: a page of held trees per tick, from where the last tick stopped. */
@@ -143,6 +189,7 @@ export function holdPolicyLookOf(sources: HoldPolicySources): {
             `the hold policy could not look at held execution ${tree.rootExecutionId}: ${String(error)}`,
             subjectOf(tree),
           );
+          await postponed(sources, tree);
         }
       }
     },

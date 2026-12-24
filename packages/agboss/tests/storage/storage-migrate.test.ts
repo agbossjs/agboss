@@ -1,10 +1,10 @@
 /**
  * #1321f: `agboss migrate db` runs the migration of the application's database driver on its
  * resolved settings, with the process's variables read once and `allowLiveLeases` only from the
- * command; a driver with no migration (SQLite) migrates nothing.
+ * command; a driver with no migration migrates nothing.
  */
 import { describe, expect, it, vi } from "vitest";
-import { DatabaseStorage, SqliteDriver } from "../../src/index.js";
+import { DatabaseStorage } from "../../src/index.js";
 import { env } from "../../src/environments/index.js";
 import { assembledStorageOf } from "../../src/storage/storage-assembly.js";
 import { migratedDatabaseOf } from "../../src/storage/storage-migrate.js";
@@ -27,12 +27,16 @@ const driver = defineStorageDriver({
 @DatabaseStorage({ driver, auditLogTtl: days(1), ledgerEntriesTtl: days(1) })
 class FakeDatabaseStorage {}
 
-@DatabaseStorage({
-  driver: SqliteDriver({ path: ":memory:" }),
-  auditLogTtl: days(1),
-  ledgerEntriesTtl: days(1),
-})
-class SqliteDatabaseStorage {}
+const unmigrated = defineStorageDriver({
+  role: StorageRole.Database,
+  backend: "schemaless",
+  describes: "fake",
+  settings: { kind: "schemaless" },
+  providers: [],
+});
+
+@DatabaseStorage({ driver: unmigrated, auditLogTtl: days(1), ledgerEntriesTtl: days(1) })
+class SchemalessStorage {}
 
 describe("#1321f: migratedDatabaseOf", () => {
   it("runs the driver's migration on its settings read from the process's variables", async () => {
@@ -84,7 +88,7 @@ describe("#1321f: migratedDatabaseOf", () => {
   it("a driver with no migration, or no database storage, migrates nothing", async () => {
     const none = { allowLiveLeases: false };
 
-    expect(await migratedDatabaseOf(assembledStorageOf(SqliteDatabaseStorage), {}, none)).toBe(
+    expect(await migratedDatabaseOf(assembledStorageOf(SchemalessStorage), {}, none)).toBe(
       undefined,
     );
     expect(await migratedDatabaseOf(undefined, {}, none)).toBe(undefined);

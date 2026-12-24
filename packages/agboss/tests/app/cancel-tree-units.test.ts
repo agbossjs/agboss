@@ -81,6 +81,7 @@ function partsOf(
         : Promise.resolve(options.marked ?? false),
     ),
     // both marks of the lease row in one read (#1341b)
+    pauseOf: vi.fn(() => Promise.resolve({})),
     markedOf: vi.fn(() =>
       options.marked instanceof Error
         ? Promise.reject(options.marked)
