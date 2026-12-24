@@ -143,6 +143,7 @@ export type {
   ForkProvenance,
   ForkSourceKind,
   ForkStepTarget,
+  ForkWorkflowVersion,
 } from "../app/fork-types.js";
 export type { ExecutionId } from "../core/run-context.js";
 export type { OperatorCommands, WatchCommands, WatchExecutionOptions } from "../app/watch-types.js";

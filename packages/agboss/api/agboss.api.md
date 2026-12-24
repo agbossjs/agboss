@@ -5350,7 +5350,7 @@ export interface ForEachItemStep {
 }
 
 // @public
-export type ForkError = ForkError.SourceNotFound | ForkError.UnknownStep | ForkError.AmbiguousVisit | ForkError.ParallelBranchStep | ForkError.PayloadCompacted | ForkError.CheckpointUnreadable | ForkError.RunningHeader | ForkError.SurrogateLiveRefused | ForkError.UnknownOverrideTarget;
+export type ForkError = ForkError.SourceNotFound | ForkError.UnknownStep | ForkError.AmbiguousVisit | ForkError.ParallelBranchStep | ForkError.PayloadCompacted | ForkError.CheckpointUnreadable | ForkError.RunningHeader | ForkError.MissingInput | ForkError.NeedsDryRun | ForkError.UnknownOverrideTarget | ForkError.InvalidRecord;
 
 // @public
 export namespace ForkError {
@@ -5360,6 +5360,18 @@ export namespace ForkError {
     };
     export type CheckpointUnreadable = ErrorVariant<ForkErrorKind.CheckpointUnreadable, "fork.checkpoint-unreadable"> & {
         readonly executionId: string;
+    };
+    export type InvalidRecord = ErrorVariant<ForkErrorKind.InvalidRecord, "fork.invalid-record"> & {
+        readonly executionId: string;
+        readonly problem: string;
+    };
+    export type MissingInput = ErrorVariant<ForkErrorKind.MissingInput, "fork.missing-input"> & {
+        readonly nodeId: string;
+        readonly field: string;
+        readonly producers: readonly string[];
+    };
+    export type NeedsDryRun = ErrorVariant<ForkErrorKind.NeedsDryRun, "fork.needs-dry-run"> & {
+        readonly option: string;
     };
     export type ParallelBranchStep = ErrorVariant<ForkErrorKind.ParallelBranchStep, "fork.parallel-branch-step"> & {
         readonly nodeId: string;
@@ -5373,9 +5385,6 @@ export namespace ForkError {
     };
     export type SourceNotFound = ErrorVariant<ForkErrorKind.SourceNotFound, "fork.source-not-found"> & {
         readonly executionId: string;
-    };
-    export type SurrogateLiveRefused = ErrorVariant<ForkErrorKind.SurrogateLiveRefused, "fork.surrogate-live-refused"> & {
-        readonly sourceKind: string;
     };
     export type UnknownOverrideTarget = ErrorVariant<ForkErrorKind.UnknownOverrideTarget, "fork.unknown-override-target"> & {
         readonly overrideKind: string;
@@ -5396,8 +5405,10 @@ export const ForkError: FamilyConstructor<ForkError, {
     PayloadCompacted: ForkError.PayloadCompacted;
     CheckpointUnreadable: ForkError.CheckpointUnreadable;
     RunningHeader: ForkError.RunningHeader;
-    SurrogateLiveRefused: ForkError.SurrogateLiveRefused;
+    MissingInput: ForkError.MissingInput;
+    NeedsDryRun: ForkError.NeedsDryRun;
     UnknownOverrideTarget: ForkError.UnknownOverrideTarget;
+    InvalidRecord: ForkError.InvalidRecord;
 }>;
 
 // @public
@@ -5407,6 +5418,12 @@ export enum ForkErrorKind {
     // (undocumented)
     CheckpointUnreadable = "checkpoint-unreadable",
     // (undocumented)
+    InvalidRecord = "invalid-record",
+    // (undocumented)
+    MissingInput = "missing-input",
+    // (undocumented)
+    NeedsDryRun = "needs-dry-run",
+    // (undocumented)
     ParallelBranchStep = "parallel-branch-step",
     // (undocumented)
     PayloadCompacted = "payload-compacted",
@@ -5414,8 +5431,6 @@ export enum ForkErrorKind {
     RunningHeader = "running-header",
     // (undocumented)
     SourceNotFound = "source-not-found",
-    // (undocumented)
-    SurrogateLiveRefused = "surrogate-live-refused",
     // (undocumented)
     UnknownOverrideTarget = "unknown-override-target",
     // (undocumented)
@@ -5430,7 +5445,6 @@ export type ForkExecutionOutput<TOutput = unknown> = ExecutionOutput<TOutput> & 
 
 // @public
 export interface ForkExecutionRequest {
-    readonly allowSurrogateLiveEffects?: boolean;
     readonly dryRun?: boolean | DryRunOptions;
     // (undocumented)
     readonly executionId: string;
@@ -5448,7 +5462,6 @@ export interface ForkExecutionRequest {
 
 // @public
 export interface ForkProvenance {
-    // (undocumented)
     readonly appliedOverrides: {
         readonly mocks: readonly string[];
     };
@@ -5457,7 +5470,10 @@ export interface ForkProvenance {
         readonly nodeId: string;
         readonly visitNumber: number;
     };
+    readonly hasRedactedFields: boolean;
+    readonly hasThreadMemory: boolean;
     readonly isSurrogated: boolean;
+    readonly maskedFields: readonly string[];
     // (undocumented)
     readonly rehydratedSlots: readonly string[];
     readonly skippedUpstreamSteps: number;
@@ -5469,6 +5485,11 @@ export interface ForkProvenance {
     readonly sourceStatus: ExecutionHistoryStatus;
     // (undocumented)
     readonly sourceThreadId: string;
+    readonly workflow: {
+        readonly source: ForkWorkflowVersion;
+        readonly current: ForkWorkflowVersion;
+        readonly isChanged: boolean;
+    };
 }
 
 // @public
@@ -13292,7 +13313,6 @@ export interface ZlibCodecOptions {
 // src/app/fork-types.ts - (ae-undocumented) Missing documentation for "sourceKind".
 // src/app/fork-types.ts - (ae-undocumented) Missing documentation for "forkedFromStep".
 // src/app/fork-types.ts - (ae-undocumented) Missing documentation for "rehydratedSlots".
-// src/app/fork-types.ts - (ae-undocumented) Missing documentation for "appliedOverrides".
 // src/app/hold-types.ts - (ae-undocumented) Missing documentation for "executionId".
 // src/app/hold-types.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/app/hold-types.ts - (ae-undocumented) Missing documentation for "reason".
@@ -13732,8 +13752,10 @@ export interface ZlibCodecOptions {
 // src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "PayloadCompacted".
 // src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "CheckpointUnreadable".
 // src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "RunningHeader".
-// src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "SurrogateLiveRefused".
+// src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "MissingInput".
+// src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "NeedsDryRun".
 // src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "UnknownOverrideTarget".
+// src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "InvalidRecord".
 // src/core/error-families/guardrail-errors.ts - (ae-undocumented) Missing documentation for "Blocked".
 // src/core/error-families/guardrail-errors.ts - (ae-undocumented) Missing documentation for "Refused".
 // src/core/error-families/guardrail-errors.ts - (ae-undocumented) Missing documentation for "DetectionFailed".
