@@ -11,6 +11,7 @@ import { EXECUTIONS_COMMAND } from "./executions-commands.js";
 import { DOCTOR_COMMAND, HEALTH_COMMAND } from "./health-commands.js";
 import { PAUSES_COMMAND } from "./pauses-commands.js";
 import { THREADS_COMMAND } from "./threads-commands.js";
+import { REFLECT_COMMAND } from "./reflect-commands.js";
 import { STEER_COMMAND } from "./steer.js";
 import { FEATURES_COMMAND } from "./features-commands.js";
 import { SNAPSHOTS_COMMAND } from "./snapshots-commands.js";
@@ -112,6 +113,7 @@ export const APPLICATION_COMMANDS: Readonly<Record<string, CommandSpec>> = {
   doctor: DOCTOR_COMMAND,
   db: DB_COMMAND,
   threads: THREADS_COMMAND,
+  reflect: REFLECT_COMMAND,
   observability: OBSERVABILITY_COMMAND,
   steer: STEER_COMMAND,
   snapshots: SNAPSHOTS_COMMAND,

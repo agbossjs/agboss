@@ -51,6 +51,12 @@ export const SCAFFOLD_COMMANDS: Readonly<Record<string, CommandSpec>> = {
         "the agent, by its full name, that uses the tool / MCP tool / knowledge base; arbiter: an agent of the launch it judges",
       ),
       text("description", "<text>", "an agent's role, or what a router decides"),
+      text(
+        "template",
+        "<reflection>",
+        "workflow: reflection writes a workflow that reads the application's own hotspots (ReflectionService), with no agent and no model",
+        { choices: ["reflection"] },
+      ),
       text("dir", "<folder>", "mcp: a filesystem server over this folder"),
       text("command", "<cmd>", "mcp: a server started with this command (with --tool <name>)"),
       text("tool", "<name>", "mcp: the server's tool"),
@@ -108,6 +114,7 @@ export const SCAFFOLD_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     examples: [
       { command: "agboss generate agent billing-agent --workflow desk-workflow --dry-run --json" },
       { command: "agboss generate tool refund-tool --agent billing-agent --json" },
+      { command: "agboss generate workflow ops-reflect-workflow --template reflection --json" },
       { command: "agboss generate test --missing --dry-run --json" },
       {
         command:

@@ -57,6 +57,8 @@ export interface GenerateOptions {
   readonly application?: string | undefined;
   readonly agent?: string | undefined;
   readonly description?: string | undefined;
+  /** `workflow`: what it starts as; `reflection` is the only one with a name (the parser holds it to that). */
+  readonly template?: string | undefined;
   readonly dir?: string | undefined;
   readonly command?: string | undefined;
   readonly tool?: string | undefined;
@@ -111,6 +113,8 @@ export async function planGenerate(
   const resolved = KIND_ALIASES[kind] ?? kind;
   if (!(KINDS as readonly string[]).includes(resolved))
     throw new ScaffoldUsageError(`Unknown kind "${kind}" — one of: ${KINDS.join(", ")}`);
+  if (options.template !== undefined && resolved !== "workflow")
+    throw new ScaffoldUsageError(`--template belongs to generate workflow, not to ${resolved}`);
   const plan = await PLANS[resolved as Kind](root, name, options);
   return { ...plan, create: placeTests(root, withDrafts(plan.create)), modify: plan.modify };
 }

@@ -13,6 +13,7 @@ const GENERATE_OPTIONS = [
   "application",
   "agent",
   "description",
+  "template",
   "dir",
   "command",
   "tool",

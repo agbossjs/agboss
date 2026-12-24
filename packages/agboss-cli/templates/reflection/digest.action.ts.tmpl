@@ -1,0 +1,47 @@
+import {
+  Action,
+  Clock,
+  ReflectionService,
+  TenantContext,
+  type ActionHandler,
+  type OutputOf,
+} from "@agboss/core";
+import { WorkflowFinishTextDto, WorkflowStartTextDto } from "@agboss/core/dto";
+import { days, seconds } from "@agboss/core/units";
+
+/** How far back a digest looks; the window of the same length before it is what it compares with. */
+const WINDOW = days(7);
+
+/** Says which places of the application's workflows need a look: counters only, no model call. */
+@Action({
+  name: "{{kebab}}-digest-action",
+  description: "Lists the hotspots of the tenant's runs of the last week",
+  effect: "read-only",
+  timeout: seconds(30),
+  input: { message: WorkflowStartTextDto },
+  output: WorkflowFinishTextDto,
+  deps: [ReflectionService, TenantContext, Clock],
+})
+export class {{pascal}}DigestAction implements ActionHandler<{{pascal}}DigestAction> {
+  constructor(
+    private readonly reflection: ReflectionService,
+    private readonly tenant: TenantContext,
+    private readonly clock: Clock,
+  ) {}
+
+  async execute(): Promise<OutputOf<{{pascal}}DigestAction>> {
+    const { hotspots, workflows } = await this.reflection.detectHotspots({
+      tenantId: this.tenant.tenantId,
+      sinceMs: this.clock.now().getTime() - WINDOW,
+    });
+    const found = hotspots.map(({ severity, kind, workflow, node }) =>
+      [severity, kind, workflow, ...(node === undefined ? [] : [node])].join(" "),
+    );
+    // too few runs to judge is not the same as nothing wrong
+    const unknown = workflows
+      .filter((one) => one.status === "insufficient-data")
+      .map((one) => `${one.workflow}: too few runs to judge`);
+    const lines = [...found, ...unknown];
+    return { text: lines.length === 0 ? "No hotspot." : lines.join("\n") };
+  }
+}

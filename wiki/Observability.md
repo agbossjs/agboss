@@ -593,6 +593,9 @@ once. Without a history a crash loses the rollups that waited; a feedback is nev
   not health; `judgeFirstBlocked` says a judge of that workflow is disagreed with, so calibrate it first;
 - `listAnomalies({ tenantId, bucketKind?, limit })` and `getSample({ tenantId, executionId })` — the samples.
 
+From a terminal: [`agboss reflect`](CLI) reads the same. `agboss generate workflow ops-reflect-workflow --template reflection` writes a workflow whose
+action reads the hotspots of its run's tenant with no model call; start it from your scheduler and send its text where you want it.
+
 Every read is of one tenant and names it (`validation.tenant-required`). The rows are in the store of
 [`ReflectionRollupRepository`](App); [`app.eraseData`](Erasure) deletes a tenant's counters and samples, and an owner's or a thread's samples. A write for keys an
 unfinished erasure blocks is refused, so no sample of an erased person is written behind it.

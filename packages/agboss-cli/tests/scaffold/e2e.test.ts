@@ -205,6 +205,8 @@ describe("agboss create / agboss generate end to end", () => {
         ),
       () => planGenerate("router", "escalation-router", { workflow }, project),
       () => planGenerate("workflow", "onboarding-workflow", {}, project),
+      // #1664: the workflow that reads the application's own hotspots
+      () => planGenerate("workflow", "ops-reflect-workflow", { template: "reflection" }, project),
       // #998: the components written beside a workflow, each with its draft test
       () => planGenerate("action", "close-order-action", { workflow }, project),
       () => planGenerate("service", "order-book-service", { workflow }, project),
@@ -252,8 +254,9 @@ describe("agboss create / agboss generate end to end", () => {
     );
     // #268 AC8: the new workflow is one more of the application, its files next to the first's
     expect(out).toContain("onboarding-workflow 0.1.0");
+    expect(out).toContain("ops-reflect-workflow 0.1.0");
     expect(readFileSync(join(project, "src/desk.application.ts"), "utf8")).toContain(
-      "workflows: [DeskWorkflow, OnboardingWorkflow]",
+      "workflows: [DeskWorkflow, OnboardingWorkflow, OpsReflectWorkflow]",
     );
     expect(
       existsSync(join(project, "tests/workflows/onboarding/onboarding.workflow.test.ts")),

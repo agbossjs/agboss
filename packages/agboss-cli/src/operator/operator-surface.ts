@@ -20,6 +20,7 @@ import type {
   PauseReassignment,
   PauseTimeoutChangeResult,
   ReassignPauseRequest,
+  ReflectionReads,
   ResumeOptions,
   ResumeRequest,
   SetPauseTimeoutRequest,
@@ -98,6 +99,8 @@ export interface OperatorSurface {
   getOutboundCalls(tree: ExecutionTreeQuery): Promise<readonly OutboundCallRecord[]>;
   getPendingOutboundCalls(query: PendingOutboundCallsQuery): Promise<OutboundCallPage>;
   recordFeedback(request: ExecutionFeedbackRequest): Promise<boolean>;
+  /** What the ended runs add up to (#1664). */
+  readonly reflection: ReflectionReads;
   checkHealth(probe: "readiness" | "liveness"): Promise<HealthReport>;
   close(): Promise<void>;
 }

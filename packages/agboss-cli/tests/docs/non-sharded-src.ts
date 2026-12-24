@@ -148,6 +148,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/cli/db-commands.ts",
       "src/cli/executions-write-commands.ts",
       "src/cli/threads-commands.ts",
+      "src/cli/reflect-commands.ts",
       "src/cli/observability-commands.ts",
       "src/cli/steer.ts",
       "src/cli/hub-commands.ts",
