@@ -914,7 +914,7 @@ export function createStartComponents(bundle: AssembledWorkflow, services: Workf
 // @public
 export function createSurrogates(options: SurrogateOptions): Surrogates;
 
-// @public (undocumented)
+// @public
 export function createWorkflowDeps(bundle: AssembledWorkflow, options: BuildOptions, parts: WorkflowDepsParts): Promise<AppDeps>;
 
 // @public
@@ -5740,7 +5740,6 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/app/app-deps.ts - (ae-undocumented) Missing documentation for "ownBuild".
 // src/app/app-deps.ts - (ae-undocumented) Missing documentation for "infrastructure".
 // src/app/app-deps.ts - (ae-undocumented) Missing documentation for "executionHistory".
-// src/app/app-deps.ts - (ae-undocumented) Missing documentation for "createWorkflowDeps".
 // src/app/budget-listing.ts - (ae-undocumented) Missing documentation for "applicationName".
 // src/app/execution-control.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/app/execution-control.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
