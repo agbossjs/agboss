@@ -254,6 +254,44 @@ describe("#633: the sweep leaves a root a resume of this instance moves", () => 
     expect(leases.tryHold).toHaveBeenCalledOnce();
   });
 
+  it("from the resume's start, while the tree's origin is still read", async () => {
+    const { moves, leases } = partsOf();
+    let read = (): void => undefined;
+    mocks.withTreeOrigin.mockImplementationOnce(
+      (_deps: unknown, state: unknown) =>
+        new Promise((resolve) => {
+          read = () => {
+            resolve(state);
+          };
+        }),
+    );
+    mocks.endedAtTake.mockResolvedValue(new Error("cancelled at the take"));
+    const resuming = moves.resumed(answerOf("1.0.0"), call);
+
+    const whileRead = [
+      await moves.recovered(INTERRUPTED, call),
+      await moves.endIfEnding(INTERRUPTED),
+    ];
+    const takesWhileRead = leases.tryHold.mock.calls.length;
+    const endsWhileRead = mocks.endIfCancelled.mock.calls.length;
+    read();
+    await expect(resuming).rejects.toThrow("cancelled at the take");
+
+    expect(whileRead).toEqual([undefined, false]);
+    expect({ takesWhileRead, endsWhileRead }).toEqual({ takesWhileRead: 0, endsWhileRead: 0 });
+  });
+
+  it("a resume whose tree's origin cannot be read leaves the tree to the sweep again", async () => {
+    const { moves, leases } = partsOf();
+    mocks.withTreeOrigin.mockRejectedValueOnce(new Error("store down"));
+    mocks.endedAtTake.mockResolvedValue(new Error("cancelled at the take"));
+
+    await expect(moves.resumed(answerOf("1.0.0"), call)).rejects.toThrow("store down");
+    await moves.recovered(INTERRUPTED, call);
+
+    expect(leases.tryHold).toHaveBeenCalledOnce();
+  });
+
   it("a resume starts from the version its run started on; with no run yet, this one's", async () => {
     const { moves } = partsOf();
     mocks.endedAtTake.mockResolvedValue(new Error("ended"));

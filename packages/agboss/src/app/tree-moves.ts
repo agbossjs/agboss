@@ -74,14 +74,15 @@ class TreeMover implements TreeMoves {
   async resumed(answer: RecordedAnswer, given: TreeCall): Promise<ExecutionOutput> {
     const { deps, paused, leases } = this.parts;
     const { pause, run } = answer;
-    const state = await withTreeOrigin(deps, {
-      runId: pause.rootExecutionId,
-      threadId: pause.threadId,
-      tenantId: pause.tenantId,
-      startedVersion: run?.startedVersion ?? deps.config.version,
-    });
-    const leaving = this.#resuming.enter(state.runId);
+    // before anything is read: the sweep leaves the tree alone from here on (#633)
+    const leaving = this.#resuming.enter(pause.rootExecutionId);
     try {
+      const state = await withTreeOrigin(deps, {
+        runId: pause.rootExecutionId,
+        threadId: pause.threadId,
+        tenantId: pause.tenantId,
+        startedVersion: run?.startedVersion ?? deps.config.version,
+      });
       // answered: the tree has work again — the answer's own mark made its record `running` (#850);
       // a mark again, for a recovery that rested it meanwhile, is made under the lease, once the
       // answer is known to be there to take (`takenPassOf`): a write before the lease could land on
