@@ -1,3 +1,4 @@
+import type { ProbedTree } from "../tree-data-probe.js";
 import type { DataMap } from "../data-map.js";
 import { FILE_DATA_MAP } from "../service-data-maps.js";
 import { StoreError, StoreErrorKind } from "../../core/error-families/store-errors.js";
@@ -130,6 +131,17 @@ export class S3FileRepository extends FileRepository {
 
   async deleteByOwner(owner: FileOwner): Promise<void> {
     await this.#purge.purgeOwner(owner);
+  }
+
+  async deleteFile(file: FileKey & FileOwner): Promise<void> {
+    await this.#purge.removedFile(file, file.fileId);
+  }
+
+  /** Whether the bucket holds a file of an ended tree (#1689): one owned by an execution of the tree, one listing per execution. */
+  async holdsDataOf(tree: ProbedTree): Promise<boolean> {
+    for (const ownerId of new Set([tree.rootExecutionId, ...tree.executionIds]))
+      if (await this.#purge.hasFiles({ tenantId: tree.tenantId, ownerId })) return true;
+    return false;
   }
 
   /**

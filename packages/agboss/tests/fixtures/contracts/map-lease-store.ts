@@ -33,6 +33,7 @@ import {
   type ErasureScope,
   type ScopedTreePage,
   type TreeKeys,
+  TreeGone,
 } from "../../../src/index.js";
 import {
   cancelledErasure,
@@ -57,6 +58,8 @@ export class LeaseTable {
   readonly finished = new Set<string>();
   /** Every execution id handed out (#591), by the id alone. */
   readonly executionIds = new Set<string>();
+  /** The root each execution id was claimed under (#1689). */
+  readonly rootOf = new Map<string, string>();
   /** The trees whose cancel was requested (#909). */
   readonly cancelRequested = new Set<string>();
   /** The trees' stop marks (#1341b): the mode only escalates. */
@@ -113,6 +116,7 @@ export class MapExecutionLeaseRepository extends ExecutionLeaseRepository {
     const { executionId, tenantId } = identity;
     if (this.executionIds.has(executionId)) return Promise.resolve(false);
     this.executionIds.add(executionId);
+    this.table.rootOf.set(executionId, identity.rootExecutionId ?? executionId);
     // a root's row keeps the owner and thread it was started for: where an erasure finds it
     if (identity.rootExecutionId === undefined) {
       const tree = { tenantId, rootExecutionId: executionId };
@@ -300,6 +304,17 @@ export class MapExecutionLeaseRepository extends ExecutionLeaseRepository {
   ): Promise<ScopedTreePage> {
     const isCancelRequested = (key: string): boolean => this.table.cancelRequested.has(key);
     return Promise.resolve(scopedTrees(this.table.erasure, scope, isCancelRequested, query));
+  }
+  treeGoneOf({
+    tenantId,
+    executionId,
+  }: {
+    readonly tenantId: string;
+    readonly executionId: string;
+  }): Promise<TreeGone | undefined> {
+    const root = this.table.rootOf.get(executionId) ?? executionId;
+    const isErased = this.table.erasure.erased.has(keyOf(tenantId, root));
+    return Promise.resolve(isErased ? TreeGone.Erased : undefined);
   }
   markErased(tree: ExecutionTree & Pick<TreeKeys, "ownerId" | "threadId">): Promise<boolean> {
     const key = keyOf(tree.tenantId, tree.rootExecutionId);

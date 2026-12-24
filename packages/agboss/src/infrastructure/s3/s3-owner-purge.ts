@@ -138,7 +138,7 @@ export class S3OwnerPurge {
     return (await isRemoved()) || wasThere;
   }
 
-  /** Whether the owner's index names a file. */
+  /** Whether the owner's index names a file; one whose object is gone still counts: the probe of an ended tree (#1689) fails closed. */
   async hasFiles(owner: FileOwner): Promise<boolean> {
     for await (const key of this.#keys(ownerFolderOf(owner)))
       if (indexEntryOf(key) !== undefined) return true;

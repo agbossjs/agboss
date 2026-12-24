@@ -88,7 +88,8 @@ export function modelCallsShard() {
 export function controlPlaneAuthShard() {
   return {
     configFile: "vitest.mutation-control-plane.config.ts",
-    mutate: ["src/http/control-plane/*.ts"],
+    // `made-change.ts`: which errors of a change it may answer as a refusal
+    mutate: ["src/http/control-plane/*.ts", "src/core/made-change.ts"],
   };
 }
 

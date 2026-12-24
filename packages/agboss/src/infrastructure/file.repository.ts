@@ -124,6 +124,13 @@ export abstract class FileRepository {
 
   /** Removes every file of one owner. */
   abstract deleteByOwner(owner: FileOwner): Promise<void>;
+
+  /**
+   * Removes one file of one owner, the owner's others and its completion mark kept; nothing when it keeps no such file
+   * (#1689). The framework calls it for a file that landed after its tree was erased or collected: a file is found by its
+   * execution alone, and no erasure by owner or thread would reach that one any more.
+   */
+  abstract deleteFile(file: FileKey & FileOwner): Promise<void>;
 }
 
 /**
@@ -136,6 +143,11 @@ export class InlineFileRepository extends FileRepository {
   static readonly dataMap: DataMap = NO_DATA;
 
   static override readonly store: StoreDescriptor = { backend: "inline" };
+
+  /** Whether it holds data of an ended tree (#1689): never — it keeps nothing. */
+  holdsDataOf(): Promise<boolean> {
+    return Promise.resolve(false);
+  }
 
   ping(): Promise<void> {
     return Promise.resolve();
@@ -166,6 +178,10 @@ export class InlineFileRepository extends FileRepository {
   }
 
   deleteByOwner(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  deleteFile(): Promise<void> {
     return Promise.resolve();
   }
 }

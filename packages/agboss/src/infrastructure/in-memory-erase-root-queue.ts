@@ -1,7 +1,18 @@
-import type { ErasureScope, StoreErasure } from "./execution-erasure.js";
+import { ErasureKind, type ErasureScope, type StoreErasure } from "./execution-erasure.js";
 import { ExecutionRecordStatus } from "./execution-record-status.js";
 import type { InMemoryDatabase } from "./in-memory-database.js";
-import { inScopeOf } from "./in-memory-erase.js";
+import { inScopeOf, type RowKeys } from "./in-memory-erase.js";
+import type { QueuedRootExecution } from "./root-execution-queue.repository.js";
+
+/**
+ * What names a queued root to a scope. A row that names its owner is an owner's by that and by its tree, never through its thread
+ * (#1609), as the SQLite store selects: a root is queued before its thread is there, so two owners' may wait on one thread id.
+ */
+const keysOf = (row: QueuedRootExecution, scope: ErasureScope): RowKeys => ({
+  ...row,
+  rootExecutionId: row.executionId,
+  ...(scope.kind === ErasureKind.Owner && row.ownerId !== undefined ? { threadId: undefined } : {}),
+});
 
 /**
  * The queued roots (#1614): a row with a business key is tombstoned — its payload goes, `erased` is raised, the key stays so a
@@ -12,7 +23,7 @@ export function erasedRootQueue(database: InMemoryDatabase, scope: ErasureScope)
   let erased = 0;
   let tombstoned = 0;
   for (const [key, row] of [...database.rootQueue]) {
-    if (!isIn({ ...row, rootExecutionId: row.executionId })) continue;
+    if (!isIn(keysOf(row, scope))) continue;
     if (row.idempotencyKeyDigest === undefined) {
       database.rootQueue.delete(key);
       erased += 1;

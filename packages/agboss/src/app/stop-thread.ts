@@ -1,8 +1,11 @@
-import { operatorCallerOf } from "./operator-caller.js";
+import type { ThreadAccess } from "../run/thread.js";
+import { checkedInterruptMode } from "./interrupt-mode.js";
+import { accessOf, operatorCallerOf } from "./operator-caller.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
+import { withinChange } from "../core/made-change.js";
 import { ExecutionOperation } from "../core/observability.js";
 import { keyTextRuleOf } from "../core/errors.js";
-import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
+import { namedTenantId } from "../flow/context/tenant-context.js";
 import { cancelledPaused, type CancelCommand } from "./cancel-paused.js";
 import { InterruptSettlement, remoteInterrupt } from "./cancel-remote.js";
 import { requestChecksOf } from "./request-checks.js";
@@ -35,20 +38,19 @@ export async function stopThread(
   threadId: string,
   options: StopOptions,
 ): Promise<StopOutput> {
-  const thread = { tenantId: options.tenantId ?? DEFAULT_TENANT_ID, threadId };
+  const thread = { tenantId: namedTenantId(options.tenantId), threadId };
   const request = { operation: ExecutionOperation.Stop, ...thread };
-  const caller = await parts.admit(request, async () => {
+  const { caller, mode } = await parts.admit(request, async () => {
     const rule = keyTextRuleOf(threadId);
     if (rule !== undefined) throw new ExecutionError.InvalidThreadId({ rule });
+    const mode =
+      options.mode === undefined
+        ? InterruptMode.AfterStep
+        : checkedInterruptMode("StopOptions", options.mode);
     const operator = operatorCallerOf("StopOptions", thread.tenantId, options); // #589, #1624
-    await parts.known({
-      ...thread,
-      ownerId: operator.ownerId,
-      ...(operator.anyOwner ? { anyOwner: true as const } : {}),
-    });
-    return operator;
+    await parts.known(accessOf(thread, operator));
+    return { caller: operator, mode };
   });
-  const mode = options.mode ?? InterruptMode.AfterStep;
   // the reason is kept by the tree (history, mark, key): masked by the workflow's PII policy
   const reason = await maskedOperatorReason(parts.deps, options.reason);
   const command: CancelCommand = {
@@ -57,18 +59,38 @@ export async function stopThread(
     kind: InterruptKind.Stop,
     mode,
   };
+  // what fails from here on may have marked a tree already
+  return withinChange(() =>
+    stoppedEverywhere(parts, thread, { command, reason, mode, access: accessOf(thread, caller) }),
+  );
+}
+
+/** A stop as it is written: its command, masked reason and mode. */
+interface TreeStop {
+  readonly command: CancelCommand;
+  readonly reason: string | undefined;
+  readonly mode: InterruptMode;
+}
+
+/** The thread's trees and its queued roots stopped, as far as this instance's role reaches. */
+async function stoppedEverywhere(
+  parts: CancelThreadParts,
+  thread: ThreadKey,
+  call: TreeStop & { readonly access: ThreadAccess },
+): Promise<StopOutput> {
+  const { access, command } = call;
   // an ingress holds no lease: it settles the queue's roots and writes the request, a worker ends the tree (#1614)
   if (!runsForeground(parts.role ?? DEFAULT_EXECUTION_ROLE)) {
     const { interruptedQueued } = await lazyLoad(import("./cancel-queued.js"));
     const { markedOnly } = await lazyLoad(import("./cancel-marked.js"));
-    const queued = await interruptedQueued(parts, thread, command);
+    const queued = await interruptedQueued(parts, access, command);
     const isMarked = await markedOnly(parts, thread, command);
     return { state: stateOfQueued(queued, isMarked) };
   }
   // the trees and the queued roots (#1614) are two stores' business: asked together, so a stop answers when it did before the queue
   const [stopped, queued] = await Promise.all([
-    stoppedTrees(parts, thread, { command, reason, mode }),
-    queuedStopped(parts, thread, command),
+    stoppedTrees(parts, thread, call),
+    queuedStopped(parts, access, command),
   ]);
   return {
     state: stopped === StopRequestState.NotRunning ? stateOfQueued(queued, false) : stopped,
@@ -78,22 +100,18 @@ export async function stopThread(
 /** The thread's queued roots, stopped: a row nobody claimed is withdrawn and stopped, one a worker claimed is left the request. */
 async function queuedStopped(
   parts: CancelThreadParts,
-  thread: ThreadKey,
+  access: ThreadAccess,
   command: CancelCommand,
 ): Promise<QueuedSettlement> {
   const { interruptedQueued } = await lazyLoad(import("./cancel-queued.js"));
-  return interruptedQueued(parts, thread, command);
+  return interruptedQueued(parts, access, command);
 }
 
 /** The thread's trees this instance moves or can reach, stopped: marked and told, ended when paused, or asked of their holder elsewhere. */
 async function stoppedTrees(
   parts: CancelThreadParts,
   thread: ThreadKey,
-  call: {
-    readonly command: CancelCommand;
-    readonly reason: string | undefined;
-    readonly mode: InterruptMode;
-  },
+  call: TreeStop,
 ): Promise<StopRequestState> {
   const { live } = parts;
   const { command, reason, mode } = call;

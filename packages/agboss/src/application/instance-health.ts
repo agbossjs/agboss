@@ -54,6 +54,8 @@ export interface InstanceHealthParts {
   readonly expectations?: ExpectationRecorder | undefined;
   /** Which duties the instance runs (#1614): liveness reads the loops only of a role that runs them. */
   readonly role?: ExecutionRole | undefined;
+  /** Why the instance's workers did not start (#1609). */
+  readonly workerFailure?: (() => string | undefined) | undefined;
 }
 
 /** The project's checks, each with its instance (created at start: its dependencies fail there). */
@@ -90,5 +92,6 @@ export function instanceHealthOf(
     build: parts.build,
     expectations: parts.expectations,
     role: parts.role,
+    workerFailure: parts.workerFailure,
   });
 }

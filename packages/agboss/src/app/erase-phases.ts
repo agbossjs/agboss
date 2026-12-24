@@ -2,19 +2,20 @@ import {
   ErasureStatus,
   type ErasureJob,
   type ErasureScope,
-  type ScopedTree,
 } from "../infrastructure/execution-erasure.js";
 import { UnreadableRecords } from "../infrastructure/unreadable-records.js";
-import type { Milliseconds } from "../units/index.js";
-import { ExecutionError } from "../core/error-families/run-errors.js";
 import { reportOf, type Progress } from "./erase-report.js";
 import { erasedRag, notReachedRags, reachedRags } from "./erase-rags.js";
-import { keysOf, treesOf } from "./erase-scope.js";
-import type { EraseOptions } from "./erase-types.js";
 import {
-  DEFAULT_DRAIN,
-  POLL,
-  TERMINAL,
+  ErasureStep,
+  ErasureTreesFailedError,
+  keysOf,
+  treesOf,
+  type TreeFailures,
+} from "./erase-scope.js";
+import { RunnerLease } from "./erase-runner-lease.js";
+import {
+  RELEASED,
   answeredBy,
   erasablesOf,
   save,
@@ -22,64 +23,42 @@ import {
   type EraseSurface,
 } from "./erase-surface.js";
 
-/** The two phases of an erasure of a scope (#1471, ADR-0037): the block's drain, then `erased_at` and the data maps. */
+/** Phase 2 of an erasure of a scope (#1471, ADR-0037): `erased_at` on every tree, then the data maps. */
 
-/**
- * Phase 1 for one tree: its cancel mark and the cancel of its run, wherever it runs; `false` for a tree another
- * erasure marked erased since the page was read (#1604: its mark refused with `ExecutionError.Erased`) — nothing to
- * cancel there, and the drain goes on without a retry.
- */
-async function cancelled(surface: EraseSurface, tree: ScopedTree): Promise<boolean> {
-  const mark = { tenantId: tree.tenantId, rootExecutionId: tree.rootExecutionId };
-  try {
-    await surface.leases.requestCancel(mark);
-  } catch (error) {
-    if (error instanceof ExecutionError.Erased) return false;
-    throw error;
-  }
-  await surface.control?.cancelExecution({
-    ...mark,
-    threadId: tree.threadId ?? "",
-    ownerId: tree.ownerId,
-  });
-  return true;
-}
-
-/** The roots of the scope that are not over: not finished, failed, cancelled or stopped. */
-async function undrained(surface: EraseSurface, scope: ErasureScope): Promise<string[]> {
-  const live: string[] = [];
-  for await (const page of treesOf(sourcesOf(surface), scope))
-    for (const tree of page) {
-      if (tree.isErased || surface.control === undefined) continue;
-      const state = await surface.control.executionStateOf({
-        tenantId: tree.tenantId,
-        rootExecutionId: tree.rootExecutionId,
-        threadId: tree.threadId ?? "",
-      });
-      if (!TERMINAL.has(state.status)) live.push(tree.rootExecutionId);
-    }
-  return live;
-}
-
-/** Phase 1: every live tree cancelled, then the wait for the undos; the roots still undone when `timeout` passes. */
-async function drained(
+/** `erased_at` on every tree of the scope; the trees that could not be marked, once all the others are. */
+async function markedErased(
   surface: EraseSurface,
   scope: ErasureScope,
-  timeout: Milliseconds,
-): Promise<{ readonly cancelled: number; readonly left: readonly string[] }> {
-  let count = 0;
+  lease: RunnerLease,
+): Promise<TreeFailures> {
+  const failed: TreeFailures = new Map();
   for await (const page of treesOf(sourcesOf(surface), scope))
-    for (const tree of page) {
-      if (tree.isErased) continue;
-      if (await cancelled(surface, tree)) count += 1;
+    for (const { tenantId, rootExecutionId, ownerId, threadId } of page) {
+      await lease.renewed();
+      try {
+        // awaited in the `try`: a store may throw at once instead of rejecting (the SQLite one does)
+        await surface.leases.markErased({ tenantId, rootExecutionId, ownerId, threadId });
+      } catch (error) {
+        failed.set(rootExecutionId, error);
+      }
     }
-  const deadline = surface.clock.now().getTime() + timeout;
-  let left = await undrained(surface, scope);
-  while (left.length > 0 && surface.clock.now().getTime() < deadline) {
-    await surface.clock.sleep(POLL);
-    left = await undrained(surface, scope);
-  }
-  return { cancelled: count, left };
+  return failed;
+}
+
+/**
+ * The request fails by the trees no mark was set on, their ids kept in its progress: a store erases by the selector, not by
+ * tree, and a tree that can still write would put its data back after it. The runner lease is given back.
+ */
+async function failedMarks(
+  surface: EraseSurface,
+  job: ErasureJob,
+  progress: Progress,
+  failed: TreeFailures,
+): Promise<never> {
+  const kept = { ...progress, unmarked: [...failed.keys()] };
+  // the ids are for the status: a store that cannot keep them either does not hide what the marks failed on
+  await save(surface, job, ErasureStatus.Erasing, kept, RELEASED).catch(() => undefined);
+  throw new ErasureTreesFailedError(failed, { jobId: job.jobId, step: ErasureStep.Mark });
 }
 
 /**
@@ -93,15 +72,14 @@ export async function erasing(
   scope: ErasureScope,
   start: Progress,
 ): Promise<Progress> {
-  for await (const page of treesOf(sourcesOf(surface), scope))
-    for (const tree of page)
-      await surface.leases.markErased({
-        tenantId: tree.tenantId,
-        rootExecutionId: tree.rootExecutionId,
-        ownerId: tree.ownerId,
-        threadId: tree.threadId,
-      });
-  let progress = start;
+  const lease = new RunnerLease(surface, job, { status: ErasureStatus.Erasing, progress: start });
+  const failed = await markedErased(surface, scope, lease);
+  // every tree is marked now: what an earlier attempt failed at is over
+  const { unmarked: over, ...marked } = start;
+  if (failed.size > 0) return failedMarks(surface, job, marked, failed);
+  // the status names them no more, whatever a store does next
+  if (over !== undefined) await save(surface, job, ErasureStatus.Erasing, marked);
+  let progress: Progress = marked;
   const unreadable = new UnreadableRecords();
   for (const [name, store] of erasablesOf(surface)) {
     if (name in progress.stores) continue;
@@ -138,18 +116,4 @@ async function ragsErased(
     await save(surface, job, ErasureStatus.Erasing, progress);
   }
   return progress;
-}
-
-/** Phase 1 of a job still blocked: the cancels and the drain; `stuck` when an undo has not drained and `abandonUndo` was not given. */
-export async function draining(
-  surface: EraseSurface,
-  job: ErasureJob,
-  at: { readonly scope: ErasureScope; readonly options: EraseOptions; readonly from: Progress },
-): Promise<{ readonly progress: Progress; readonly stuck: boolean }> {
-  if (job.status !== ErasureStatus.Blocked) return { progress: at.from, stuck: false };
-  const drain = await drained(surface, at.scope, at.options.undoDrainTimeout ?? DEFAULT_DRAIN);
-  const progress = { ...at.from, cancelled: drain.cancelled, unfinishedUndo: drain.left };
-  const stuck = drain.left.length > 0 && at.options.abandonUndo !== true;
-  await save(surface, job, stuck ? ErasureStatus.Blocked : ErasureStatus.Erasing, progress);
-  return { progress, stuck };
 }

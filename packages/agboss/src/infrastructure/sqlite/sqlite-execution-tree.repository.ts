@@ -1,7 +1,7 @@
-import { refusedIfErased } from "./sqlite-erasure-late.js";
+import { refusedIfGone } from "./sqlite-erasure-late.js";
 import { stepOf } from "../in-memory-step.js";
 import { scrubbingOn } from "./sqlite-scrub.js";
-import { erasingOn } from "./sqlite-erase-by-map.js";
+import { erasingOn, probingOn } from "./sqlite-erase-by-map.js";
 import type { DataMap } from "../data-map.js";
 import { EXECUTION_TREE_DATA_MAP } from "../store-data-maps.js";
 import { z } from "zod";
@@ -47,7 +47,7 @@ export class SqliteExecutionTreeRepository extends ExecutionTreeRepository {
 
   #saved(tree: ExecutionTree, key: string, json: string): boolean {
     return this.connection.transaction(() => {
-      refusedIfErased(this.connection.database, tree, "saveInTree");
+      refusedIfGone(this.connection.database, tree, "saveInTree");
       const { changes } = this.connection.database
         .prepare("INSERT OR IGNORE INTO execution_tree_keys VALUES (?, ?, ?, ?)")
         .run(tree.tenantId, tree.rootExecutionId, key, json);
@@ -87,6 +87,9 @@ export class SqliteExecutionTreeRepository extends ExecutionTreeRepository {
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
   readonly eraseData = erasingOn(() => this.connection, EXECUTION_TREE_DATA_MAP);
+
+  /** Whether the file still holds data of an ended tree (#1689): its data map's keys, one read. */
+  readonly holdsDataOf = probingOn(() => this.connection, EXECUTION_TREE_DATA_MAP);
 
   /** Clears the file's write-ahead log of what an erasure overwrote (#1471 AC7). */
   readonly scrubStorage = scrubbingOn(() => this.connection);

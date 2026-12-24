@@ -128,9 +128,10 @@ const BREACHES: readonly (readonly [KeyTextRule, Breach])[] = [
 
 /**
  * The first rule of a key's text (#538, #547, #556) that `text` breaks, in `KeyTextRule`'s order;
- * `undefined` when it is a key.
+ * `undefined` when it is a key. A value that is no text (a JS caller's) is no key's length.
  */
-export function keyTextRuleOf(text: string): KeyTextRule | undefined {
-  if (text.length === 0 || text.length > MAX_KEY_LENGTH) return KeyTextRule.Length;
+export function keyTextRuleOf(text: unknown): KeyTextRule | undefined {
+  if (typeof text !== "string" || text.length === 0 || text.length > MAX_KEY_LENGTH)
+    return KeyTextRule.Length;
   return BREACHES.find(([, breaks]) => breaks(text))?.[0];
 }
