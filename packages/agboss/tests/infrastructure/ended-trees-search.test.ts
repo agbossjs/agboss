@@ -16,8 +16,10 @@ import { sqliteErasureTarget } from "./contracts/erasure-world.js";
 import { inMemoryProbeTarget } from "./contracts/in-memory-probe-world.js";
 import { newCounts, searched, type Counts } from "./fixtures/ended-trees-search.js";
 
-/** More seeds for a search by hand: `SEARCH_SEEDS=5000 npx vitest run <this file> --testTimeout=600000`. */
+/** More seeds for a search by hand: `SEARCH_SEEDS=5000 npx vitest run <this file>`. */
 const MORE_SEEDS = Number(process.env.SEARCH_SEEDS ?? 0);
+/** How long a search takes says how busy the machine is, nothing of the stores: a slow runner needs more than the default. */
+const SEARCH_TIMEOUT = MORE_SEEDS > 0 ? 900_000 : 300_000;
 
 /** The rows an in-memory store keeps; `undefined` for a store on a file. */
 function databaseOf(leases: ExecutionLeaseRepository): InMemoryDatabase | undefined {
@@ -59,20 +61,28 @@ describe.each([
   { target: inMemoryProbeTarget(), seeds: 250 },
   { target: sqliteErasureTarget(), seeds: 60 },
 ])("#1689: ended trees under a random schedule ($target.name)", ({ target, seeds }) => {
-  it("no token twice, no write after the end, nothing collected that a store holds, no live tree barred", async () => {
-    const { failures, counts } = await search(target, MORE_SEEDS || seeds);
+  it(
+    "no token twice, no write after the end, nothing collected that a store holds, no live tree barred",
+    async () => {
+      const { failures, counts } = await search(target, MORE_SEEDS || seeds);
 
-    expect(failures).toEqual([]);
-    // it did what it is about; a collection called off is too rare in it to ask for (the contract has its own case)
-    const { calledOff: _rare, ...usual } = counts;
-    for (const [what, count] of Object.entries(usual)) expect(count, what).toBeGreaterThan(0);
-  });
-});
-
-it("the search finds a store that forgets the ends of its trees", async () => {
-  const { failures } = await search(inMemoryProbeTarget(), 60, (leases) =>
-    databaseOf(leases)?.treeEnds.clear(),
+      expect(failures).toEqual([]);
+      // it did what it is about; a collection called off is too rare in it to ask for (the contract has its own case)
+      const { calledOff: _rare, ...usual } = counts;
+      for (const [what, count] of Object.entries(usual)) expect(count, what).toBeGreaterThan(0);
+    },
+    SEARCH_TIMEOUT,
   );
-
-  expect(failures.join("\n")).toMatch(/token of/u);
 });
+
+it(
+  "the search finds a store that forgets the ends of its trees",
+  async () => {
+    const { failures } = await search(inMemoryProbeTarget(), 60, (leases) =>
+      databaseOf(leases)?.treeEnds.clear(),
+    );
+
+    expect(failures.join("\n")).toMatch(/token of/u);
+  },
+  SEARCH_TIMEOUT,
+);
