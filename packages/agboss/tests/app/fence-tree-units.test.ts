@@ -206,7 +206,7 @@ const ENDED = {
   launchedBy: { nodeId: "child-workflow", visitNumber: 1 },
   start: "start",
   input: {},
-  records: { components: new Map(), graph: { nodes: new Map() } },
+  records: { components: new Map(), graph: { nodes: new Map(), dtos: new Map() } },
 };
 
 function frameOf(
@@ -248,7 +248,7 @@ function parentOf(frame: never, overrides: Record<string, unknown> = {}) {
   const record = vi.fn(() => Promise.resolve());
   const undo = {
     child: {
-      deps: { graph: { nodes: new Map() }, observer: { onExecutionError } },
+      deps: { graph: { nodes: new Map(), dtos: new Map() }, observer: { onExecutionError } },
       workflow: ENDED.workflow,
     },
     run: {},
@@ -587,7 +587,10 @@ describe("#1366: failedChild of a child that has nothing to hand its parent", ()
     const parent = {
       deps: {},
       frame: bare,
-      undo: { child: { deps: { graph: { nodes: new Map() } }, workflow: ENDED.workflow }, run: {} },
+      undo: {
+        child: { deps: { graph: { nodes: new Map(), dtos: new Map() } }, workflow: ENDED.workflow },
+        run: {},
+      },
     } as never;
     const own = new ExecutionCancelledError({ message: "stopped" });
     const spend = [{ costUsd: usd(1) }] as never;
@@ -696,7 +699,7 @@ describe("#1366: failedChild of a child that has nothing to hand its parent", ()
   it("a child with no observer announces to nobody and still throws", async () => {
     const { frame } = frameOf({ assertHeld: vi.fn() });
     const { parent } = parentOf(frame, {
-      child: { deps: { graph: { nodes: new Map() } }, workflow: ENDED.workflow },
+      child: { deps: { graph: { nodes: new Map(), dtos: new Map() } }, workflow: ENDED.workflow },
     });
 
     await expect(

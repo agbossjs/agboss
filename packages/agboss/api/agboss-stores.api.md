@@ -1265,6 +1265,7 @@ export interface ExecutionHistoryRecord extends ExecutionRecord {
     // (undocumented)
     readonly input: unknown;
     readonly outboundCalls?: readonly OutboundCallRecord[];
+    readonly outboundCallsUnreadable?: true;
     // (undocumented)
     readonly output?: unknown;
     readonly parentExecutionId?: string;
@@ -2370,6 +2371,7 @@ export interface OutboundCallRecord extends OutboundCallIntent {
     // (undocumented)
     readonly tenantId: string;
     readonly token: number;
+    readonly unreadable?: true;
 }
 
 // @public

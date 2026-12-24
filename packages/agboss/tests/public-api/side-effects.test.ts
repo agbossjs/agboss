@@ -151,8 +151,11 @@ const CLI_ONLY = /node_modules\/(typescript|tsx|esbuild|@inquirer|@apidevtools)\
  * split out of `visit.ts` for its line limit.
  * 1,940 with #1618's Bedrock and Azure parts over main's #1571 (the root loads 1,934 here with this test's probe): they
  * add no module of the root, every module it loads is one of main's.
+ * 1,950 at #1763 (the root loads 1,945 here): what every run needs to keep a sealed value safe, a module each under the
+ * line limits — the seal of an outbound call and its envelope, what a record shows of a call, the walk by sensitive names,
+ * the unseal error and the hold a frame keeps.
  */
-const MODULE_BUDGET = 1_940;
+const MODULE_BUDGET = 1_950;
 
 async function importInFreshProcess(module: string): Promise<Probe> {
   const probe = join(dir, "probe.mjs");

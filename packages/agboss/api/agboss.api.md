@@ -1800,6 +1800,7 @@ export class CheckpointUnsealError extends AGBossError {
 export interface CheckpointUnsealErrorOptions extends AGBossErrorOptions {
     // (undocumented)
     readonly reason: UnsealReason;
+    readonly subject?: "a checkpoint value" | "an outbound call";
 }
 
 // @public
@@ -3867,6 +3868,7 @@ export interface ExecutionHistoryRecord extends ExecutionRecord {
     // (undocumented)
     readonly input: unknown;
     readonly outboundCalls?: readonly OutboundCallRecord[];
+    readonly outboundCallsUnreadable?: true;
     // (undocumented)
     readonly output?: unknown;
     readonly parentExecutionId?: string;
@@ -8309,6 +8311,7 @@ export interface OutboundCallRecord extends OutboundCallIntent {
     // (undocumented)
     readonly tenantId: string;
     readonly token: number;
+    readonly unreadable?: true;
 }
 
 // @public
@@ -13056,7 +13059,6 @@ export interface ZlibCodecOptions {
 // src/app/outbound-recovery.ts - (ae-undocumented) Missing documentation for "kind".
 // src/app/outbound-recovery.ts - (ae-undocumented) Missing documentation for "reconcile".
 // src/app/paused-runs.ts - (ae-undocumented) Missing documentation for "run".
-// src/app/sealed-checkpointer.ts - (ae-undocumented) Missing documentation for "reason".
 // src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "kind".
 // src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "step".
 // src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "component".
@@ -13640,6 +13642,7 @@ export interface ZlibCodecOptions {
 // src/core/result.ts - (ae-undocumented) Missing documentation for "value".
 // src/core/result.ts - (ae-undocumented) Missing documentation for "ok".
 // src/core/result.ts - (ae-undocumented) Missing documentation for "error".
+// src/core/unseal-error.ts - (ae-undocumented) Missing documentation for "reason".
 // src/describe/expected-bounds.ts - (ae-undocumented) Missing documentation for "workflow".
 // src/describe/expected-bounds.ts - (ae-undocumented) Missing documentation for "start".
 // src/describe/expected-bounds.ts - (ae-undocumented) Missing documentation for "source".
