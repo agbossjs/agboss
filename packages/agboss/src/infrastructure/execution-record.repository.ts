@@ -1,4 +1,5 @@
 import { erasedTurns, ownedThreadsOf, reachedRuns, withErasedHistory } from "./turn-store-erase.js";
+import { queuedSnapshotsIn } from "./queued-snapshots.js";
 import { scopeKeysOf } from "./in-memory-erase.js";
 import {
   type ErasureReach,
@@ -201,7 +202,13 @@ export class InMemoryExecutionRecordRepository extends TurnStoreRecordRepository
   ) {
     const log: StatusLog = memoryStatusLog(database.statusTransitions, database.actors.guard);
     super(
-      createSqliteTurnStore(":memory:", () => clock.now(), mintedThreadIdsOf(idGenerator), log),
+      createSqliteTurnStore(
+        ":memory:",
+        () => clock.now(),
+        mintedThreadIdsOf(idGenerator),
+        log,
+        () => queuedSnapshotsIn(database),
+      ),
       // the marks are the in-memory lease store's, read in the finish's synchronous step (#1341b)
       inMemoryInterruptedOf(database),
       (scope) => scopeKeysOf(database, scope),

@@ -6,6 +6,7 @@ import { pauseAnswerWrites } from "./pause-answer-writes.js";
 import { appendOnceWrites, interruptibleWrites, turnWrites } from "./writes.js";
 import { sqliteStatusLog, type StatusLog } from "./status-log.js";
 import { idleThreadMethods, type ServedStatements } from "./idle-threads.js";
+import type { QueuedSnapshots } from "./builds-executions.js";
 import { memoryMethods } from "./summaries.js";
 import { pruneMethods } from "./prune-turns.js";
 import { threadMethods, type ThreadIds } from "./threads.js";
@@ -14,6 +15,9 @@ import type { Turn, TurnStore } from "./types.js";
 /** The current time (the application's clock, given by the caller). */
 type Now = () => Date;
 export type { ThreadIds } from "./threads.js";
+
+/** A store with no queue beside it: no queued work names a snapshot. */
+const NO_QUEUES: QueuedSnapshots = () => [];
 
 /** Random thread ids: a store made without an application. */
 const RANDOM_THREAD_IDS: ThreadIds = { newThreadId: randomUUID };
@@ -74,8 +78,9 @@ export function createSqliteTurnStore(
   now: Now,
   threadIds: ThreadIds = RANDOM_THREAD_IDS,
   log?: StatusLog,
+  queuedSnapshots?: QueuedSnapshots,
 ): TurnStore {
-  return turnStoreOn(openTurnDatabase(path), now, threadIds, log);
+  return turnStoreOn(openTurnDatabase(path), now, threadIds, { log, queuedSnapshots });
 }
 
 /**
@@ -86,19 +91,27 @@ export function sharedTurnStore(
   db: DatabaseSync,
   now: Now,
   threadIds: ThreadIds = RANDOM_THREAD_IDS,
-  options: { readonly log?: StatusLog; readonly served?: ServedStatements } = {},
+  options: StoreOptions = {},
 ): TurnStore {
   migrateTurnDatabase(db);
-  return turnStoreOn(db, now, threadIds, options.log, options.served);
+  return turnStoreOn(db, now, threadIds, options);
+}
+
+/** What a Turn store is made with besides its database: its status log, its served statements, what the queues beside it name. */
+interface StoreOptions {
+  readonly log?: StatusLog | undefined;
+  readonly served?: ServedStatements | undefined;
+  readonly queuedSnapshots?: QueuedSnapshots | undefined;
 }
 
 function turnStoreOn(
   db: DatabaseSync,
   now: Now,
   threadIds: ThreadIds,
-  log: StatusLog = sqliteStatusLog(db),
-  served?: ServedStatements,
+  options: StoreOptions,
 ): TurnStore {
+  const { served, queuedSnapshots = NO_QUEUES } = options;
+  const log = options.log ?? sqliteStatusLog(db);
   const rows: Rows = (sql, ...params) =>
     db
       .prepare(sql)
@@ -113,7 +126,7 @@ function turnStoreOn(
     ...turnReads(rows),
     ...statusReads(rows),
     ...memoryMethods(db, now),
-    ...buildMethods(db, now),
+    ...buildMethods(db, now, queuedSnapshots),
     ...idleThreadMethods(db, log, served),
     ...pruneMethods(db, log, served),
     onDatabase: (work) => work(db),

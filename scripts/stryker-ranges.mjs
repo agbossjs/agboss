@@ -127,6 +127,7 @@ export function resumeShard() {
       "src/application/{build-look,build-calls,build-scale-to-zero,deployment}.ts",
       "src/turns/builds{,-executions,-forget,-rows}.ts",
       "src/infrastructure/sqlite/sqlite-served-builds.ts",
+      "src/infrastructure/{queued-snapshots,sqlite/sqlite-queued-snapshots}.ts",
     ],
   };
 }

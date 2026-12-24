@@ -44,6 +44,7 @@ import { registerInterleavings, type InterleavingOptions } from "./explorer/regi
 import { registerInterleavingsOff } from "./explorer/floor.js";
 import { erasureContract } from "./erasure.contract.js";
 import type { ErasureContractTarget } from "./erasure-data.js";
+import { snapshotSweepContract } from "./snapshot-sweep.contract.js";
 import { registerStoreSet } from "./store-set.cases.js";
 import type { StoreCapability } from "./store-capability.js";
 
@@ -153,6 +154,8 @@ function targetOf<TStore>(
 function registerErasure(target: ErasureContractTarget | undefined): void {
   if (target !== undefined) {
     erasureContract(target);
+    // the target's stores are the set's on one backing store: what a sweep of the records reads of the queues is proven on them
+    snapshotSweepContract(target);
     return;
   }
   it("erasure is not proven: no erasure target given", (context) => {
