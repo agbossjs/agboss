@@ -40,6 +40,7 @@ means that there is no public page for it yet.
 | [A GitHub answer counts although the person took it back](#a-github-answer-counts-although-the-person-took-it-back) | github 0.1.3 | Run | [agbossjs/github#19](https://github.com/agbossjs/github/pull/19) |
 | [A tree of isolated children hangs when a process dies](#a-tree-of-isolated-children-hangs-when-a-process-dies) | core 0.1.1 to 0.1.3 | Read | [#1828](https://github.com/agbossjs/agboss/pull/1828) |
 | [A run three workflows deep can stay paused](#a-run-three-workflows-deep-can-stay-paused) | core 0.1.3 | Run | [#1846](https://github.com/agbossjs/agboss/pull/1846) |
+| [A run that waits after a failed tool call fails](#a-run-that-waits-after-a-failed-tool-call-fails) | core 0.1.1 to 0.1.3 | Run | [#1923](https://github.com/agbossjs/agboss/issues/1923) |
 | [An MCP call is cancelled some time after its client left](#an-mcp-call-is-cancelled-some-time-after-its-client-left) | core 0.1.1 to 0.1.3 | Read | [#1856](https://github.com/agbossjs/agboss/issues/1856) |
 | [The list of pending outbound calls can miss calls](#the-list-of-pending-outbound-calls-can-miss-calls) | postgres 0.1.1 to 0.1.3, mysql 0.1.3 | Read | [agbossjs/postgres#161](https://github.com/agbossjs/postgres/pull/161), [agbossjs/mysql#13](https://github.com/agbossjs/mysql/pull/13) |
 | **Data protection** | | | |
@@ -349,6 +350,18 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
   answer. The child in the middle runs in the process of the root workflow (the default). The innermost child can run anywhere.
 - **Until 0.1.4.** Put the question in the root workflow or in its direct child. A run in this state can be ended with `app.cancel`.
 - **After the upgrade.** Nothing to do for new runs.
+
+### A run that waits after a failed tool call fails
+
+- **What you see.** `app.execute` throws `StoreError.UnreadableRecord` ("a stored paused run is not readable") when the run has to
+  wait for an answer. The question is not listed by `app.listPauses`, so nobody can answer it. The history has the same defect:
+  `ExecutionHistoryRepository` throws the same error for a run with such a tool call, also when the run finished.
+- **Who is affected.** Applications that keep their data in a database. We ran it with SQLite; from the code, the other stores have the
+  same defect. The run fails when an agent has finished, one of its tool calls had failed, and a later step waits. The history cannot
+  be read after a tool call that failed or was declined, if the application keeps it (`retention.executionRecords`).
+- **Until 0.1.4.** Let a tool catch its own failure and return it as an ordinary output. There is no way around it for a declined call.
+- **After the upgrade.** The history that 0.1.3 stored can be read. Start the runs that failed in this way again, and check first which
+  of their steps were done.
 
 ### An MCP call is cancelled some time after its client left
 

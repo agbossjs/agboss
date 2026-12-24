@@ -23,21 +23,23 @@ export const StoredActionCall: z.ZodType<ActionCallRecord> = z.object({
   endedAt: text,
 });
 
-/** One call to an A2A agent (#1586). */
-export const StoredA2ACall: z.ZodType<A2ACallRecord> = z.object({
-  step: StoredStepRecord,
-  agent: text,
-  operation: z.enum(A2ACallOperation),
-  taskId: text.optional(),
-  key: text.optional(),
-  contextId: text.optional(),
-  input: z.unknown(),
-  output: z.unknown().optional(),
-  status: z.enum(A2ACallStatus),
-  error: StoredError.optional(),
-  startedAt: text,
-  endedAt: text,
-});
+/** One call to an A2A agent (#1586); one that untyped code gave no input has none in its JSON (#1923): it is read as `undefined`. */
+export const StoredA2ACall: z.ZodType<A2ACallRecord> = z
+  .object({
+    step: StoredStepRecord,
+    agent: text,
+    operation: z.enum(A2ACallOperation),
+    taskId: text.optional(),
+    key: text.optional(),
+    contextId: text.optional(),
+    input: z.unknown().optional(),
+    output: z.unknown().optional(),
+    status: z.enum(A2ACallStatus),
+    error: StoredError.optional(),
+    startedAt: text,
+    endedAt: text,
+  })
+  .transform((stored): A2ACallRecord => ({ ...stored, input: stored.input }));
 
 /** The transcriptions of files by cache key (#1586). */
 export const StoredFileTranscripts = z.record(text, text);
