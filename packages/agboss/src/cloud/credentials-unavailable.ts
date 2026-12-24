@@ -34,7 +34,7 @@ export interface ChainEnd {
   /** The driver's `auth` was left out (defaulted), not set explicitly. */
   readonly defaulted: boolean;
   readonly environment: NodeJS.ProcessEnv;
-  readonly log?: FrameworkLog | undefined;
+  readonly log?: Pick<FrameworkLog, "warn"> | undefined;
   /** What to set, named in the error and the warning. */
   readonly advice: string;
 }

@@ -89,6 +89,7 @@ async function serving(
     gateway: createScriptedGateway(new ScriptBook()),
   };
   const seams = {
+    registersBuild: true,
     clock,
     idempotencyTestKeys: TEST_IDEMPOTENCY_KEYS,
     piiTestKey: TEST_PSEUDONYM_KEY,

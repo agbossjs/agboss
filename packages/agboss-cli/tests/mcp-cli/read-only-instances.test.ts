@@ -102,10 +102,13 @@ const STARTING: Readonly<Record<string, Tried>> = {
   "erase status": { args: ["j1"], code: "erase.unknown-job" },
 };
 
+/** It starts one on a database of this build only, for the open pauses that name assignees (#1520); it reads any other without one. */
+const STARTING_ON_CURRENT: Readonly<Record<string, Tried>> = { "db check": { args: [] } };
+
 /** The others: they read files, or what the application declares. */
 const STARTING_NONE: Readonly<Record<string, Tried>> = {
-  "db check": { args: [] },
   "db status": { args: [] },
+  "deploy check": { args: ["deployment"] },
   describe: { args: [] },
   "eval calibrate": { args: ["--report", "run.json"] },
   "eval diff": { args: ["base.json", "candidate.json"] },
@@ -207,12 +210,13 @@ async function writeInputs(): Promise<void> {
   const baseline = baselineOf({ full: sectionOf([{ ...caseOf("a"), tier: EvalTier.Full }]) });
   inCwd("base.json", baseline);
   inCwd("candidate.json", baseline);
-  const made = await agboss(
-    ["observability", "generate", "--out-dir", "observability", "--application", APPLICATION],
-    CWD,
-    ENV,
-  );
-  if (made.code !== 0) throw new Error(made.stderr);
+  for (const args of [
+    ["observability", "generate", "--out-dir", "observability"],
+    ["deploy", "generate", "--target", "kubernetes", "--output", "deployment"],
+  ]) {
+    const made = await agboss([...args, "--application", APPLICATION], CWD, ENV);
+    if (made.code !== 0) throw new Error(made.stderr);
+  }
   for (const args of [
     ["init", "-q"],
     ["add", "package.json", "tsconfig.json"],
@@ -246,12 +250,17 @@ describe("a command of a read-only server", () => {
 
   it("is one this test calls: a new one is added here", () => {
     expect([...offered.keys()].sort()).toEqual(
-      [...Object.keys(STARTING), ...Object.keys(STARTING_NONE), ...ELSEWHERE].sort(),
+      [
+        ...Object.keys({ ...STARTING, ...STARTING_ON_CURRENT, ...STARTING_NONE }),
+        ...ELSEWHERE,
+      ].sort(),
     );
   });
 
   it.each([
-    ...Object.entries(STARTING).map(([words, tried]) => [words, tried, [false]] as const),
+    ...Object.entries({ ...STARTING, ...STARTING_ON_CURRENT }).map(
+      ([words, tried]) => [words, tried, [false]] as const,
+    ),
     ...Object.entries(STARTING_NONE).map(([words, tried]) => [words, tried, []] as const),
   ])(
     "%s changes no file and no row, and starts no instance that works",
