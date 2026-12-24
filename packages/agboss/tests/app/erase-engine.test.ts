@@ -831,7 +831,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       expect(kb.deleted).toHaveLength(1);
     });
 
-    it("a request that meets an unreadable record keeps when its trees were marked: the retry completes with the same time", async () => {
+    it("a request that meets an unreadable record keeps when its trees were marked over every retry, and completes once the record is readable", async () => {
       const backend = make();
       await seedTrees(backend, { "run-1": "u-1" });
       const files = new Counting(
@@ -854,15 +854,19 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       expect(Object.keys(saved.stores)).toStrictEqual(["rows"]);
       expect(saved.markedAt).toBe(marked);
 
+      // still unreadable at the next look, which marks nothing new: the time stays
+      await backend.clock.advance(minutes(2));
+      const jobId = job?.jobId ?? "";
+      expect(await swept(backend.surface({ stores: { files, rows } }))).toBe(0);
+      const again = (await backend.leases.erasureJobOf(jobId))?.state ?? "";
+      expect([files.calls, progressOf(again).markedAt]).toStrictEqual([2, marked]);
+
       await backend.clock.advance(minutes(2));
       const stores = { files: new Counting(1), rows };
       expect(await swept(backend.surface({ stores }))).toBe(1);
 
-      const jobId = job?.jobId ?? "";
       expect((await erasureStatusIn(backend.surface(), jobId))?.status).toBe(EraseStatus.Completed);
       expect(rows.calls).toBe(1);
-      const done = (await backend.leases.erasureJobOf(jobId))?.state ?? "";
-      expect(progressOf(done).markedAt).toBe(marked);
     });
 
     it.each([undefined, null])(
