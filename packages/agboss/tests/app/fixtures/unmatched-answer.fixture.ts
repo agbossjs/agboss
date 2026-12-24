@@ -4,7 +4,6 @@
  */
 import { Application } from "../../../src/application/application.js";
 import { WorkflowStartTextDto, Text } from "../../../src/dto/index.js";
-import { toAgent, toWorkflow } from "../../../src/flow/builder.js";
 import { ChannelOutcome } from "../../../src/channels/channel-outcome.js";
 import { ExternalTask } from "../../../src/channels/pause-targets.js";
 import { Channel } from "../../../src/components/decorators.js";
@@ -24,7 +23,7 @@ import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
 import { days, hours, seconds, Ttl } from "../../../src/units/index.js";
 import { OwnerToolApproval } from "../../flow/fixtures/owner-approval.fixture.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
-import { onStart } from "../../helpers/flow.js";
+import { onStart, toAgent, toWorkflow } from "../../helpers/flow.js";
 import { sqliteTestStorage } from "../../infrastructure/sqlite/fixtures/sqlite-test-storage.js";
 
 /** Everything of the tree that acts outside, and what its observer was told, in order. */

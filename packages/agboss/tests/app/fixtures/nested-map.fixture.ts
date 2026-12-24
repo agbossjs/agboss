@@ -3,7 +3,6 @@
  * children of one kind wait side by side, at the same question. Its applications have the root of `nested-branches.fixture.ts` too.
  */
 import { Application } from "../../../src/application/application.js";
-import { toWorkflow } from "../../../src/flow/builder.js";
 import { Action } from "../../../src/flow/decorators/action.js";
 import { Workflow } from "../../../src/flow/decorators/workflow.js";
 import { WorkflowFinish } from "../../../src/flow/decorators/workflow-finish.js";
@@ -13,7 +12,7 @@ import { ChildPlacement } from "../../../src/index.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
 import { days, seconds, Ttl } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
-import { onStart } from "../../helpers/flow.js";
+import { onStart, toWorkflow } from "../../helpers/flow.js";
 import { sqliteTestStorage } from "../../infrastructure/sqlite/fixtures/sqlite-test-storage.js";
 import { BranchesRootWorkflow } from "./nested-branches.fixture.js";
 import { NestedDoneDto, NestedLeafWorkflow, NestedStartDto } from "./nested-pauses.fixture.js";
