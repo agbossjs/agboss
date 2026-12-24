@@ -148,6 +148,36 @@ describe("the error of a refused call holds no credential", () => {
     }
   });
 
+  it.each([
+    ["PHP, which escapes a slash", (json: string) => json.replaceAll("/", "\\/")],
+    [
+      "a writer of ASCII alone",
+      (json: string) =>
+        json.replace(/[^ -~]/gu, (one) => `\\u${one.charCodeAt(0).toString(16).padStart(4, "0")}`),
+    ],
+    ["JSON within JSON", (json: string) => JSON.stringify({ request: json })],
+    [
+      "PHP's JSON within its JSON",
+      (json: string) => JSON.stringify(json.replaceAll("/", "\\/")).replaceAll("/", "\\/"),
+    ],
+  ])("a key in the JSON of %s", async (_, written) => {
+    const message = await refusalOf(
+      "inHeader",
+      (__, { headers }) => written(JSON.stringify(headers)),
+      'k/é"\\y',
+    );
+
+    expect(message).toMatch(/x-api-key\\*":\\*"\[credential\]\\*"/u);
+  });
+
+  it("a token answer that is no JSON is not quoted", async () => {
+    vi.stubGlobal("fetch", () => Promise.resolve(new Response(`access_token=${KEY}`)));
+
+    await expect(
+      new GateApiService(configOf("s"), {}).request({ method: "GET", path: "/x", auth: ["oauth"] }),
+    ).rejects.toThrow(/^token request answered 200 with a body that is not JSON$/u);
+  });
+
   it("the rest of the answer stays, also where a credential is a word of the placeholder", async () => {
     const message = await refusalOf("bearer", () => "'key cred' for desk", "cred");
 

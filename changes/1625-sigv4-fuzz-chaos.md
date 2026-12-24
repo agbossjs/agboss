@@ -13,5 +13,5 @@ issue: 1625
 the password into the error of the tool, which goes on to the log and to the model.
 
 - Every scheme: bearer, basic, an API key in a header or in the query, OAuth 2 (the client secret too), OpenID Connect, AWS (the session token and the signature). A
-  credential reads `[credential]`, as it was sent, in a URL or in JSON; so does a key that `fetch` refuses as a header value.
+  credential reads `[credential]`, as it was sent, in a URL or in JSON (also with `\/` for a slash); so does a key that `fetch` refuses as a header value.
 - The clients that 0.1.3 and earlier generated have this defect. Generate them again, and replace a key that may have reached a log.
