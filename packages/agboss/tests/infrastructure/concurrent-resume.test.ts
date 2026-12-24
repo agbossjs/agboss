@@ -181,16 +181,18 @@ describe("#265 S66 h: a resume's late `running` write never lands over the holde
     const waited = await answered.call;
     await clock.advance(seconds(31));
 
-    // The four compare-and-set writes happen in this order by themselves; nothing here waits for it
-    // (#1639: a wait for the holder's end sat in the fourth write, which is the holder's own drain
+    // The six compare-and-set writes (each rest is one too, #1152) happen in this order by themselves; nothing here waits for it
+    // (#1639: a wait for the holder's end sat in the last write, which is the holder's own drain
     // mark, made before it ends the tree, so the wait could never hold and only burned 1000 turns).
     // The last write is the holder's drain mark after its rest: the other resume's mark, made once
     // it holds a pass to run, already landed on that rest (#1187), so the drain's mark finds the
     // record running and does not land. What the test proves: no `running` write lands over a
     // record that moved on, and the tree's end is the last word, `answered`.
     expect(seen.guarded).toEqual([
+      { status: "paused", landed: true },
       { status: "running", landed: true },
       { status: "running", landed: false },
+      { status: "paused", landed: true },
       { status: "running", landed: true },
       // #1187: the holder's drain marks its record running after its rest, before it takes the
       // other's answer — already running here: the other's first mark landed on that rest

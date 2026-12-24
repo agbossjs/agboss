@@ -25,6 +25,14 @@ import { reportBranch } from "../../../src/flow/runtime/launch/launch-report.js"
 import { branchVisitOf, withQuorumDeadline } from "../../../src/flow/runtime/launch/branch-view.js";
 import { compensationsOfBranch } from "../../../src/flow/compensation.js";
 
+/** The visit whose timer the branch started. */
+const SITE = vi.hoisted(() => ({
+  frame: {
+    execution: { executionId: "run-1" },
+    step: { nodeId: "n", visitNumber: 1, copyNumber: 0 },
+  },
+}));
+
 vi.mock("../../../src/flow/runtime/launch/branch-view.js", () => ({
   branchLaunchOf: vi.fn(() => ({
     launch: { joinNodeId: "join" },
@@ -75,7 +83,7 @@ vi.mock("../../../src/flow/runtime/launch/launch-report.js", () => ({
 }));
 vi.mock("../../../src/flow/runtime/visit-step.js", () => ({
   visitStepsOf: vi.fn(() => ["steps"]),
-  visitTimerOf: vi.fn(() => () => "site"),
+  visitTimerOf: vi.fn(() => () => SITE),
   failedVisitOf: vi.fn(() => ({ failedVisit: true })),
 }));
 vi.mock("../../../src/flow/compensation.js", async (original) => ({
@@ -173,7 +181,7 @@ describe("#1366: a branch that answered writes the spend of its node, its arbite
     expect(tally).toHaveBeenCalledWith([record(0.25, "arbiter")]);
     expect(out.usage).toEqual(usage);
     expect(live.spent).toEqual(usage);
-    expect(visitStepsOf).toHaveBeenCalledWith("site", {
+    expect(visitStepsOf).toHaveBeenCalledWith(SITE, {
       outcome: expect.objectContaining({ read: ["r"] }),
       usage,
     });
@@ -307,7 +315,7 @@ describe("#1366: a branch that failed carries the spend its error holds and its 
     const usage = [record(0.5, "aborted"), record(0.125, "lost")];
     expect(out.usage).toEqual(usage);
     expect(live.spent).toEqual(usage);
-    expect(failedVisitOf).toHaveBeenCalledWith("site", expect.any(StepError), usage);
+    expect(failedVisitOf).toHaveBeenCalledWith(SITE, expect.any(StepError), usage);
     expect(out).toMatchObject({ failedVisit: true, visited: true });
   });
 
@@ -406,7 +414,7 @@ describe("#1366: a branch that failed carries the spend its error holds and its 
 
     await node(stateOf() as never, { signal: undefined } as never);
 
-    expect(passThroughStops).toHaveBeenCalledWith(expect.anything(), "run-1", error);
+    expect(passThroughStops).toHaveBeenCalledWith(expect.anything(), "run-1", error, SITE.frame);
   });
 
   it("a failure before the branch's frame existed records no step of its own", async () => {
