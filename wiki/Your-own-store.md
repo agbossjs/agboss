@@ -696,7 +696,8 @@ reset?, close?, capabilities? }` when it needs a reset, a close or a capability 
   contract the set does not claim as a skipped case, `does not claim stores.<key>`, with the reason
   (left out in `without`, or not given).
 - **A store declares its optional capabilities** (#831). The child queue's `watchQueued` (#777) and
-  the checkpoint saver's `latestByStep` (#962, above) are two. For the child queue: `childExecutionQueue: { instance: (context) => new PgChildQueue(pool, context.clock),
+  the checkpoint saver's `latestByStep` (#962, above) are two, the pause store's `watchAnswered`
+  (#1614, [below](#an-answer-that-wakes-the-workers-1614)) a third. For the child queue: `childExecutionQueue: { instance: (context) => new PgChildQueue(pool, context.clock),
 capabilities: [StoreCapability.WatchQueued] }` (`StoreCapability`, `@agboss/core/testing/contracts`).
   A declared capability's cases must pass on both instances' stores (else
   `[store-conformance.capability-missing]`); one not declared is skipped, with the reason, on a store
@@ -1294,11 +1295,39 @@ write after the GC of the tree's rows`. Broken stores fail them (`tests/testing/
       above the floor for a set with fencing stores (#799); its report's skipped cases are the
       contracts it does not claim and the capabilities it does not declare, nothing else; a store
       with `watchQueued` declares `StoreCapability.WatchQueued` (#831), a checkpoint saver with
-      `latestByStep` declares `StoreCapability.LatestByStep` (#962).
+      `latestByStep` declares `StoreCapability.LatestByStep` (#962), a pause store with
+      `watchAnswered` declares `StoreCapability.WatchAnswered` (#1614).
 - [ ] `faultSuite` passes on the set, against a real database, in CI, its sabotages included
       (#831). An opted-out set fails its `fences atomically …` case (#584).
       `faultStores.storeTime` says what the stores decide by (#799).
 - [ ] The README lists the stores together, links this page, and says which backend they declare.
+
+## An answer that wakes the workers (#1614)
+
+`PausedExecutionRepository.watchAnswered(onAnswered, onBroken?)` is optional. Without it an answer that `app.enqueueResume` records on
+an `Ingress` or `Api` instance waits for a worker's sweep, every 30 s. A store that has a push builds it like this:
+
+- **Tell of a recorded answer, once.** `resolveByTenantIdAndPauseId` gets a seventh argument, `isForWorkers`. When it is `true` and the
+  compare-and-set applied, the store sends `{ tenantId, rootExecutionId }`, once, after the write committed. When it is absent, or the
+  write was refused, send nothing. Nor does any other write send one: `decide…`, `expire…`, `resolveOnPoll…`.
+- **The signal never fails the answer.** The person's answer is the write; the signal is a hint, and a lost one costs a wait until the
+  sweep. So a signal that cannot be sent is logged and `resolveByTenantIdAndPauseId` still returns the record. Never let it throw, and
+  never put it where its failure rolls the answer back.
+- **The tree's two ids and nothing else.** `rootExecutionId` is the tree's, never the `executionId` of the child that paused, and the tenant is
+  the pause's own. Whoever has a pause's id may answer it, so it never travels in a notification.
+- **`onAnswered` may be called for a tree that needs nothing.** It is called only after the commit, so the answer is readable by then.
+- **Reconnect by yourself.** When the connection breaks, call `onBroken` once, open it again, and go on calling `onAnswered`. The
+  instance logs it (`answers.watch-failed`); what was answered meanwhile is the sweep's. Reject only when the first open fails: the instance asks again 30 s later.
+- **PostgreSQL**: `pg_notify` in a statement of its own after the update committed, on a channel of its own beside the child queue's,
+  its error caught and logged; the payload is the two ids as JSON. Do not put it in the statement or the transaction of the update: a
+  payload of 8,000 bytes or more is an error, and so is a full notification queue, which one listener stuck in a transaction is enough
+  to fill, and either would take the answer back. Send nothing when the payload is too long, and watch `pg_notification_queue_usage()`.
+- **MongoDB**: a change stream on the pauses for a document that becomes `resolved`. The stream sees the document and not the call, so the
+  update also sets a field that says the answer is for the workers, and the stream filters on it; without it every poll and every
+  `app.resume` would wake them all. Project the two ids only.
+- **MySQL** has no push: leave the method out, and tell your users of the 30 s.
+
+Declare `StoreCapability.WatchAnswered`: the group "an answer for the workers wakes them (#1614)" of `pausedExecutionContract` then runs.
 
 ## A knowledge-base backend (#1551)
 

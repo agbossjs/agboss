@@ -51,7 +51,7 @@ export function intakeCallsOf(
           await deps.executionIds?.closeUnused?.(execution);
       },
     }),
-    enqueueResume: enqueueResumeOf(resuming, infrastructure.rootQueue),
+    enqueueResume: enqueueResumeOf(resuming),
     resume: resumeOf(resuming),
   };
 }

@@ -376,6 +376,7 @@ export interface SeenResume {
 // @public
 export enum StoreCapability {
     LatestByStep = "latestByStep",
+    WatchAnswered = "watchAnswered",
     WatchQueued = "watchQueued"
 }
 

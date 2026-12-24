@@ -46,7 +46,9 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
    built in; `rootExecutionQueueContract` in `@agboss/core/testing/contracts`) holds the roots `app.enqueue` accepted. It is a
    database store, never `@ClusterStorage`: an acknowledged `202 Accepted` root with no parent checkpoint is lost with a Redis that
    restarts (`RedisDurabilityOptOut`, A17). A push wake-up (`watchQueued`, `notifyWorkAvailable`) makes the claim immediate; the
-   30 s sweep claims whatever a lost wake-up left. The same sweep removes an ended row once the pause records' retention (24 h by default) passed, and a keyed
+   30 s sweep claims whatever a lost wake-up left. An answer is no queued root, so it has a wake-up of its own on the store that writes
+   it, `PausedExecutionRepository.watchAnswered`: it names the tree, so a worker reads one record instead of sweeping, and it is sent
+   for `app.enqueueResume` only (`isForWorkers`), since the caller of `app.resume` continues the tree itself. The same sweep removes an ended row once the pause records' retention (24 h by default) passed, and a keyed
    one the retention after its business key ran out (`deleteExpiredBefore`).
 5. **The order of `app.enqueue` is the order of its guarantees.** Validate and claim the execution id (an erasure block on the
    tenant, owner or thread refuses it here) → check the budgets → offload inline files under `fileOwnerId = executionId` → without a

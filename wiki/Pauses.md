@@ -1726,8 +1726,8 @@ stores.
   actor })`: it is validated and written before the call resolves, and a worker continues the execution. Never wait for `app.resume` in
   a webhook, nor fall back to it: a vendor gives a few seconds and delivers again. An answer is recorded once however often it is
   delivered, on whichever pod; report `accepted` to `reportChannelInbound` once it is. An instance that also runs the background
-  continues the execution at once; an `Ingress` one leaves it to a worker's sweep, every 30 s
-  ([Several instances](Several-instances#roles-and-the-root-queue-1614)).
+  continues the execution at once; an `Ingress` one leaves it to a worker, which the store wakes, or whose next sweep takes it, up to
+  30 s later ([Several instances](Several-instances#an-answer-wakes-a-worker-1614)).
 - **Tell a refusal from a failure** with `channelRefusalOf(error, { answeredAt, now, retryFor? })` (`@agboss/core/channel-transport`): `{ reason, closedAs?,
   expected?, mayPass? }`, and for what no redelivery changes — `closed` (a second delivery of a recorded answer too: `closedAs` is `answered`),
   `unknown-pause`, `wrong-person`, `invalid-value`, `not-understood` (tell the person `expected`), `on-hold`, `limit-reached` — answer

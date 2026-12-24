@@ -369,6 +369,14 @@ export function anonymisingMap(ring: ActorGuardKeys, tenantId: string, actor: {
 } & RewriteRow): ActorMap;
 
 // @public
+export interface AnsweredRoot {
+    // (undocumented)
+    readonly rootExecutionId: string;
+    // (undocumented)
+    readonly tenantId: string;
+}
+
+// @public
 export interface ApplicationRecord {
     // (undocumented)
     readonly instanceId: string;
@@ -2303,7 +2311,13 @@ export interface OnAbandon {
 }
 
 // @public
+export type OnAnswered = (root: AnsweredRoot) => void;
+
+// @public
 export function onceNotices(pause: PauseRecord, kind: PauseNoticeKind, facts: PauseNoticeFacts, at: Date, recipients: PauseRecipients): readonly PlannedNotice[];
+
+// @public
+export type OnWatchLost = (error: unknown) => void;
 
 // @public
 export function openingNotices(pause: PauseRecord, sent: PauseRecord, recipients: PauseRecipients): readonly PlannedNotice[];
@@ -2650,12 +2664,13 @@ export abstract class PausedExecutionRepository extends PausePollRepository {
     abstract reassignByTenantIdAndPauseId(tenantId: string, pauseId: string, replacement: PauseReassignmentChange, at: Date, recipients: PauseRecipients): Promise<PauseRecord | undefined>;
     abstract remindByTenantIdAndPauseId(tenantId: string, pauseId: string, at: Date, recipients: PauseRecipients): Promise<boolean>;
     abstract renewNotice(claim: PauseNoticeClaim, at: Date, claimFor: Milliseconds): Promise<PauseNoticeClaim | undefined>;
-    abstract resolveByTenantIdAndPauseId(tenantId: string, pauseId: string, answer: PauseAnswer, at: Date, recipients: PauseRecipients, seen?: PauseSeen): Promise<PauseRecord | undefined>;
+    abstract resolveByTenantIdAndPauseId(tenantId: string, pauseId: string, answer: PauseAnswer, at: Date, recipients: PauseRecipients, seen?: PauseSeen, isForWorkers?: boolean): Promise<PauseRecord | undefined>;
     abstract retryNotice(claim: PauseNoticeClaim, nextAttemptAt: Date, problem: string): Promise<boolean>;
     abstract save(paused: PausedExecution): Promise<void>;
     abstract setAsideNotices(claim: PauseNoticeClaim, at: Date, problem: string): Promise<boolean>;
     abstract setAsideStaleNoticesBefore(writtenBefore: Date, at: Date, problem: string, limit: number): Promise<readonly SetAsideMailbox[]>;
     abstract shiftForHoldByTenantIdAndPauseId(tenantId: string, pauseId: string, shift: HoldShift): Promise<PauseRecord | undefined>;
+    watchAnswered?(onAnswered: OnAnswered, onBroken?: OnWatchLost): Promise<ChildExecutionQueueWatch>;
 }
 
 // @public

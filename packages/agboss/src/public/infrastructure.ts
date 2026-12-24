@@ -101,6 +101,7 @@ export {
   type ChildExecutionQueueWatch,
   type QueuedChildExecution,
 } from "../infrastructure/child-execution-queue.repository.js";
+export type { AnsweredRoot, OnAnswered, OnWatchLost } from "../infrastructure/answer-watch.js";
 export type { ChildClaimEligibility, ChildClaimEntry } from "../infrastructure/child-claim.js";
 export { SqliteCostLedgerRepository } from "../infrastructure/sqlite/sqlite-cost-ledger.repository.js";
 export type { LedgerKey } from "../finops/ledger-mark.js";

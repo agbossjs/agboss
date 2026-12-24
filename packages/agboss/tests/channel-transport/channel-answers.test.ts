@@ -181,7 +181,7 @@ async function startedAsNamed(apps: readonly TestApp[]): Promise<void> {
 
 describe.each(STORES)(
   "one answer, delivered many times, on the $store store",
-  ({ application }) => {
+  ({ store, application }) => {
     const test = testWith(application, {
       instances: SPLIT,
     });
@@ -203,7 +203,9 @@ describe.each(STORES)(
           expect(channelRefusalOf(delivery.reason, JUST_NOW)?.reason).toBe(
             ChannelRefusalReason.Closed,
           );
-      expect(world.shipped).toEqual([]);
+      // the in-memory store tells the workers of the answer; on SQLite it waits for their sweep
+      if (store === "in-memory") await until(() => world.shipped.length > 0);
+      else expect(world.shipped).toEqual([]);
       await clock.advance(seconds(31));
       await until(() => world.shipped.length > 0);
       await clock.advance(seconds(62));
