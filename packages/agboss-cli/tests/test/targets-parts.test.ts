@@ -127,7 +127,7 @@ describe("AC1: the names a component answers to", () => {
       kind: "usage",
       code: "x.not-found",
       message: "no component or workflow of the project is named refund-tol",
-      advice: { hint: "did you mean refund-tool?", details: { closest: "refund-tool" } },
+      advice: { hint: 'Did you mean "refund-tool"?', details: { closest: "refund-tool" } },
     });
     const far = thrown(() => singleTarget(all, "zzzzzzzzzzzzzz", "y.code"));
     expect(far).toMatchObject({ code: "y.code" });
