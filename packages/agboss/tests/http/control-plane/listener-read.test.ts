@@ -372,6 +372,9 @@ describe("#1626: threads, holds and executions", () => {
     expect(
       (await get(served, "/control/v1/executions/e1/audit?tenantId=o", TOKENS.acme)).status,
     ).toBe(403);
+    expect(
+      (await get(served, "/control/v1/executions/e1/outbound?tenantId=o", TOKENS.acme)).status,
+    ).toBe(403);
   });
 
   it("hands the stream to the SSE writer in the caller's tenant, with its cursor", async () => {
@@ -388,9 +391,13 @@ describe("#1626: threads, holds and executions", () => {
     );
     expect(writeSse).toHaveBeenCalledTimes(1);
     expect(writeSse.mock.calls[0]?.[1]).toBe("e1");
-    expect(writeSse.mock.calls[0]?.[4]).toEqual({ tenantId: "acme", afterSequence: 4 });
+    expect(writeSse.mock.calls[0]?.[4]).toEqual({
+      tenantId: "acme",
+      view: "operator",
+      afterSequence: 4,
+    });
     await get(served, "/control/v1/executions/e1/stream?tenantId=acme", TOKENS.acme);
-    expect(writeSse.mock.calls[1]?.[4]).toEqual({ tenantId: "acme" });
+    expect(writeSse.mock.calls[1]?.[4]).toEqual({ tenantId: "acme", view: "operator" });
     expect(
       (await get(served, "/control/v1/executions/e1/stream?tenantId=o", TOKENS.acme)).status,
     ).toBe(403);

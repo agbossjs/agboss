@@ -36,6 +36,8 @@ const RAISED_BEFORE_A_WRITE: ReadonlySet<string> = new Set([
   "app.stopping",
   "build.store-unavailable",
   "erasure.abandon-not-kept",
+  "erasure.actor-key-mismatch",
+  "erasure.actor-key-missing",
   "erasure.blocked-by-open-pauses",
   "erasure.cannot-cancel",
   "erasure.no-anonymisation-key",

@@ -2,6 +2,7 @@
  * #1626 (AC3, AC4): the changing routes — each asks its capability and its tenant, the actor is the principal's whatever
  * the body says, a body with a field the route does not take is refused, and each change leaves one audit entry.
  */
+import { request } from "node:http";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Timeout } from "../../../src/units/index.js";
 import {
@@ -83,6 +84,46 @@ describe("#1626: the roles and the changing routes", () => {
     expect(fake.calls).toEqual([]);
   });
 
+  it("enforces the default 256 KB body bound and rejects oversized Content-Length upfront", async () => {
+    const max = 256 * 1024;
+    const overhead = JSON.stringify({ reason: "" }).length;
+    const fits = JSON.stringify({ reason: "x".repeat(max - overhead) });
+    expect(Buffer.byteLength(fits)).toBe(max);
+    expect((await post(served, "/control/v1/threads/t1/cancel", TOKENS.admin, fits)).status).toBe(
+      200,
+    );
+    const over = JSON.stringify({ reason: "x".repeat(max - overhead + 1) });
+    expect(Buffer.byteLength(over)).toBe(max + 1);
+    expect((await post(served, "/control/v1/threads/t1/cancel", TOKENS.admin, over)).status).toBe(
+      413,
+    );
+    // Oversized declared Content-Length fails with 413 without needing a full body read
+    const declared = await new Promise<number>((resolve, reject) => {
+      const req = request(
+        `${served.origin}/control/v1/threads/t1/cancel`,
+        {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${TOKENS.admin}`,
+            "content-type": "application/json",
+            "content-length": String(max + 1),
+          },
+        },
+        (res) => {
+          res.resume();
+          res.on("end", () => {
+            resolve(res.statusCode ?? 0);
+          });
+        },
+      );
+      req.on("error", reject);
+      req.write("{}");
+      req.end();
+    });
+    expect(declared).toBe(413);
+    expect(only("cancel")).toHaveLength(1);
+  });
+
   it("refuses a body over its bound with 413, and takes a body at it", async () => {
     await served.stop();
     served = await serve(fake, { maxBodySize: 40 as never });
@@ -135,14 +176,31 @@ describe("#1626: the roles and the changing routes", () => {
 
   it("is 405 for a GET of a change and 403 for a tenant the caller does not reach", async () => {
     expect((await get(served, "/control/v1/threads/t1/cancel", TOKENS.admin)).status).toBe(405);
-    for (const path of [
-      "/control/v1/threads/t1/cancel",
-      "/control/v1/pauses/p1/answer",
-      "/control/v1/holds/lift",
-    ])
-      expect((await post(served, path, TOKENS.acme, { tenantId: "other" })).body.error?.code).toBe(
+    for (const [path, body] of [
+      ["/control/v1/pauses/p1/answer", { decision: { ok: true }, tenantId: "other" }],
+      ["/control/v1/pauses/p1/reassign", { assignees: ["a"], tenantId: "other" }],
+      ["/control/v1/pauses/p1/timeout", { clear: true, tenantId: "other" }],
+      ["/control/v1/threads/t1/cancel", { tenantId: "other" }],
+      ["/control/v1/threads/t1/stop", { tenantId: "other" }],
+      ["/control/v1/threads/t1/pause", { tenantId: "other" }],
+      ["/control/v1/threads/t1/unpause", { tenantId: "other" }],
+      ["/control/v1/threads/t1/steer", { instruction: "go", tenantId: "other" }],
+      ["/control/v1/holds/lift", { all: true, tenantId: "other" }],
+      ["/control/v1/holds/cancel", { all: true, tenantId: "other" }],
+      ["/control/v1/executions/e1/feedback", { score: 1, kind: "k", tenantId: "other" }],
+      [
+        "/control/v1/outbound-calls/c1/settle",
+        { outcome: "executed", reason: "r", tenantId: "other" },
+      ],
+      ["/control/v1/executions/export", { tenantId: "other" }],
+    ] as const) {
+      const answer = await post(served, path, TOKENS.acme, body);
+      expect([answer.status, answer.body.error?.code, path]).toEqual([
+        403,
         "control.tenant-forbidden",
-      );
+        path,
+      ]);
+    }
     expect(
       (await post(served, "/control/v1/holds/lift", TOKENS.acme, { allTenants: true })).status,
     ).toBe(403);

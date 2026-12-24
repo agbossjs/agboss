@@ -39,6 +39,10 @@ const ofThread = (
  * `cancel` and `stop`: `dryRun` says what would be affected and writes nothing. Its body is read and refused as the change's
  * is; whether the thread is the named owner's is the application's to say, and only the change asks it.
  */
+/** Whether the caller asked to override thread ownership, recorded in the audit target. */
+const anyOwnerTarget = (body: Readonly<Record<string, unknown>>): { readonly anyOwner?: true } =>
+  flagField(body, "anyOwner") === true ? { anyOwner: true } : {};
+
 const interrupt =
   (kind: "cancel" | "stop") =>
   async (context: RouteContext): Promise<Change> => {
@@ -47,7 +51,7 @@ const interrupt =
     const { app } = context;
     const threadId = pathValue(context, "threadId");
     const options = { ...ownerFields(body), ...modeField(body), ...callerOf(context, tenant) };
-    const target = { threadId, ...modeField(body) };
+    const target = { threadId, ...modeField(body), ...anyOwnerTarget(body) };
     if (flagField(body, "dryRun") === true)
       return ofThread(target, tenant, () => interruptDryRun(app, threadId, tenant), true);
     return ofThread(target, tenant, () =>
@@ -59,7 +63,7 @@ async function pause(context: RouteContext): Promise<Change> {
   const { body, tenant } = await changeOf(context, [...OWNER, "mode"]);
   const threadId = pathValue(context, "threadId");
   const options = { ...ownerFields(body), ...modeField(body), ...callerOf(context, tenant) };
-  const target = { threadId, ...modeField(body) };
+  const target = { threadId, ...modeField(body), ...anyOwnerTarget(body) };
   return ofThread(target, tenant, () => context.app.pause(threadId, options));
 }
 
@@ -71,7 +75,9 @@ async function unpause(context: RouteContext): Promise<Change> {
     ...given({ includeRecord: flagField(body, "includeRecord") }),
     ...callerOf(context, tenant),
   };
-  return ofThread({ threadId }, tenant, () => context.app.unpause(threadId, options));
+  return ofThread({ threadId, ...anyOwnerTarget(body) }, tenant, () =>
+    context.app.unpause(threadId, options),
+  );
 }
 
 async function steer(context: RouteContext): Promise<Change> {

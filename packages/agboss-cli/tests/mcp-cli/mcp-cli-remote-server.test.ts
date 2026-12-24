@@ -2,6 +2,8 @@
  * #1626 AC5: `agboss mcp-cli --remote <url>` serves the operator commands against one control plane, named with its token when the
  * server starts. A call says neither, and a command that cannot go there is no tool.
  */
+import { chmodSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runCli } from "../../src/cli/run-cli.js";
@@ -108,13 +110,36 @@ describe("#1626 AC5: agboss mcp-cli --remote", () => {
 
   it("takes the token from the variable or the file its start names", async () => {
     plane.outcomes.set("listHeld", { items: [] });
-    const { replies } = await serve(
+    const byEnv = await serve(
       ["--remote", plane.origin, "--token-env", "OPS_TOKEN"],
       { OPS_TOKEN: TOKENS.VIEWER },
       [call(1, "agboss_holds_list", {})],
     );
-    expect(replies[0]?.result?.structuredContent).toMatchObject({ ok: true });
+    expect(byEnv.replies[0]?.result?.structuredContent).toMatchObject({ ok: true });
     expect(plane.calls).toHaveLength(1);
+
+    const tokenFile = join(plane.cwd, "operator.token");
+    writeFileSync(tokenFile, `${TOKENS.VIEWER}\n`, { mode: 0o600 });
+    chmodSync(tokenFile, 0o600);
+    const byFile = await serve(["--remote", plane.origin, "--token-file", tokenFile], {}, [
+      call(1, "agboss_holds_list", {}),
+    ]);
+    expect(byFile.replies[0]?.result?.structuredContent).toMatchObject({ ok: true });
+    expect(plane.calls).toHaveLength(2);
+
+    const looseFile = join(plane.cwd, "loose.token");
+    writeFileSync(looseFile, `${TOKENS.VIEWER}\n`, { mode: 0o644 });
+    chmodSync(looseFile, 0o644);
+    const refused = await serve(
+      ["--remote", plane.origin, "--token-file", looseFile, "--json"],
+      {},
+      [],
+    );
+    expect(refused.code).toBe(2);
+    expect(JSON.parse(refused.stdout)).toMatchObject({
+      ok: false,
+      error: { code: "remote.token-file-unsafe" },
+    });
   });
 
   it("T1: every command a tool recommends names the server's remote and token source, never the token", async () => {

@@ -10,15 +10,25 @@ import { ControlPlaneRefusal } from "./refusal.js";
 const invalid = (message: string): ControlPlaneRefusal =>
   new ControlPlaneRefusal(400, "control.body-invalid", message);
 
-/** The request's body as text; `413` once it is over `max` bytes (the rest is not read). */
+const tooLarge = (): ControlPlaneRefusal =>
+  new ControlPlaneRefusal(413, "control.body-too-large", "the request body is too large");
+
+/** The request's body as text; `413` if `Content-Length` or the stream exceeds `max` bytes (the rest is not read). */
 async function textOf(req: IncomingMessage, max: number): Promise<string> {
+  const header = req.headers["content-length"];
+  const declared =
+    typeof header === "string" && /^\d+$/u.test(header.trim()) ? Number(header) : undefined;
+  if (declared !== undefined && declared > max) {
+    req.resume();
+    throw tooLarge();
+  }
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req as AsyncIterable<Buffer>) {
     size += chunk.length;
     if (size > max) {
       req.resume();
-      throw new ControlPlaneRefusal(413, "control.body-too-large", "the request body is too large");
+      throw tooLarge();
     }
     chunks.push(chunk);
   }

@@ -36,6 +36,20 @@ describe("#1626 F5a: what an entry says was changed", () => {
   const SELECTION = { tenantId: "acme", ownerId: "u" };
   it.each([
     ["/threads/secret-thread-7/cancel", {}, "threads.cancel", { threadId: "secret-thread-7" }],
+    [
+      "/threads/t1/cancel",
+      { anyOwner: true },
+      "threads.cancel",
+      { threadId: "t1", anyOwner: true },
+    ],
+    ["/threads/t1/stop", { anyOwner: true }, "threads.stop", { threadId: "t1", anyOwner: true }],
+    ["/threads/t1/pause", { anyOwner: true }, "threads.pause", { threadId: "t1", anyOwner: true }],
+    [
+      "/threads/t1/unpause",
+      { anyOwner: true },
+      "threads.unpause",
+      { threadId: "t1", anyOwner: true },
+    ],
     ["/threads/t1/stop", {}, "threads.stop", { threadId: "t1" }],
     ["/threads/t1/pause", {}, "threads.pause", { threadId: "t1" }],
     ["/threads/t1/unpause", {}, "threads.unpause", { threadId: "t1" }],
