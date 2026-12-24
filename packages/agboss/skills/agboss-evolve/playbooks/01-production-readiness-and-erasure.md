@@ -124,6 +124,9 @@ npx agboss erase status <jobId> --json
   cancel Phase 1 (`npx agboss erase cancel <jobId> --dry-run --json` → `--yes --json`, `app.cancelErasure`),
   or only with explicit operator sign-off pass `--abandon-undo`. (Once Phase 2 starts, `erase cancel`
   refuses with `[erase.cannot-cancel]`.)
+- **`[erase.trees-failed]` (exit `4`)** — The executions in `details.executionIds` could not be
+  cancelled, read or marked; the others had their turn and the block stays. Cure what they fail on and
+  run the same command again; `--abandon-undo` (operator sign-off) erases them with their undo unknown.
 - **`[erase.blocked-by-open-pauses]` (exit `4`)** — Actor is the sole assignee of open pauses; pass
   `--reassign-open-pauses-to <assignee>` or reassign them first.
 - **`[erase.completed-with-residue]` (exit `4`)** — SQLite WAL could not be truncated due to an

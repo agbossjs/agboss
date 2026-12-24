@@ -15,7 +15,12 @@ import {
   type Progress,
 } from "../../src/app/erase-report.js";
 import { residueOf, withResidue } from "../../src/app/erase-scrub.js";
-import { ErasureError, SAMPLE, type Census } from "../../src/app/erase-scope.js";
+import {
+  ErasureError,
+  ErasureTreesFailedError,
+  SAMPLE,
+  type Census,
+} from "../../src/app/erase-scope.js";
 import type { EraseSurface } from "../../src/app/erase-surface.js";
 import { EraseStatus, type EraseReport } from "../../src/app/erase-types.js";
 import {
@@ -41,7 +46,7 @@ import { RagSource } from "../../src/rag/rag-source.js";
 import { RagScope, type RagDeleteOptions } from "../../src/rag/types.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { storeClockOf } from "../helpers/store-clock.js";
-import { BACKENDS, type ActorBackend } from "./erase-actor.fixture.js";
+import { BACKENDS, swept, type ActorBackend } from "./erase-actor.fixture.js";
 
 const KEPT_WHY = "opaque ids, fence state, amounts or marks: no personal data";
 const owner = (ownerId: string): ErasureScope => ({
@@ -283,6 +288,46 @@ const seedTrees = async (backend: ActorBackend, owners: Record<string, string | 
     });
 };
 
+/** The lease store fails at one tree in a step of the erasure: the trees asked for, and the end of the failure. */
+function failingAtTree(root: string) {
+  const asked: string[] = [];
+  const tell = (tree: { readonly rootExecutionId: string }): void => {
+    asked.push(tree.rootExecutionId);
+    if (tree.rootExecutionId === root) throw new Error("bad row");
+  };
+  return { asked, tell };
+}
+
+function failingCancel({ leases }: ActorBackend, root: string) {
+  const { asked, tell } = failingAtTree(root);
+  const real = leases.requestCancel.bind(leases);
+  const spy = vi.spyOn(leases, "requestCancel").mockImplementation(async (tree, ...rest) => {
+    tell(tree);
+    return real(tree, ...rest);
+  });
+  return {
+    asked,
+    heal: () => {
+      spy.mockRestore();
+    },
+  };
+}
+
+function failingMark({ leases }: ActorBackend, root: string) {
+  const { asked, tell } = failingAtTree(root);
+  const real = leases.markErased.bind(leases);
+  const spy = vi.spyOn(leases, "markErased").mockImplementation(async (tree) => {
+    tell(tree);
+    return real(tree);
+  });
+  return {
+    asked,
+    heal: () => {
+      spy.mockRestore();
+    },
+  };
+}
+
 describe.each(BACKENDS.map((make) => [make().name, make] as const))(
   "#1471: the drain and the erasure of a request (%s)",
   (_name, make) => {
@@ -384,7 +429,112 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       ).rejects.toThrow("the database is down");
     });
 
-    it("a tree with no thread is cancelled under an empty thread, and states of each kind decide who is live", async () => {
+    it.each([
+      ["cancelled", failingCancel],
+      ["marked erased", failingMark],
+    ] as const)(
+      "one tree that cannot be %s keeps no other from its turn, fails the request by name, and is tried again",
+      async (_what, failingAt) => {
+        const backend = make();
+        await seedTrees(backend, { a: "u-1", b: "u-1", c: "u-1" });
+        const control = new Control();
+        for (const id of ["a", "b", "c"]) control.overAfter.set(id, 0);
+        const { asked, heal } = failingAt(backend, "b");
+        const store = new Counting(1);
+        const surface = backend.surface({
+          ...{ control, clock: steppedClock().clock, stores: { store }, newJobId: () => "one-bad" },
+        });
+
+        const refused: unknown = await eraseDataIn(surface, { ownerId: "u-1" }).catch(
+          (error: unknown) => error,
+        );
+
+        expect(refused).toBeInstanceOf(ErasureTreesFailedError);
+        expect(refused).toMatchObject({
+          code: "erasure.trees-failed",
+          executionIds: ["b"],
+          cause: new Error("bad row"),
+        });
+        expect(asked).toStrictEqual(["a", "b", "c"]);
+        // nothing is reported as erased, and nothing was: the store erases by owner, the failed tree's rows with the others
+        expect(store.calls).toBe(0);
+        const [job] = await backend.leases.unfinishedErasures(5);
+        expect(job?.jobId).toBe("one-bad");
+
+        heal();
+        await backend.clock.advance(minutes(2));
+        expect(await swept(surface)).toBe(1);
+        expect(store.calls).toBe(1);
+        expect((await erasureStatusIn(surface, "one-bad"))?.status).toBe(EraseStatus.Completed);
+      },
+    );
+
+    it("a tree whose cancel failed is named by the request's status, and abandonUndo erases it with its undo unknown", async () => {
+      const backend = make();
+      await seedTrees(backend, { a: "u-1", b: "u-1" });
+      const control = new Control();
+      control.overAfter.set("a", 0);
+      const cancel = control.cancelExecution.bind(control);
+      control.cancelExecution = (request) =>
+        request.rootExecutionId === "b" ? Promise.reject(new Error("bad row")) : cancel(request);
+      const store = new Counting(1);
+      const { clock, sleeps } = steppedClock();
+      const surface = backend.surface({ control, clock, stores: { store } });
+
+      await expect(eraseDataIn(surface, { ownerId: "u-1" })).rejects.toThrow(
+        "1 execution(s) of this request failed (b): it is not finished and its block stays — bad row",
+      );
+      // nobody waits for the undo of a tree that was never told to stop
+      expect(sleeps).toStrictEqual([]);
+      const [job] = await backend.leases.unfinishedErasures(5);
+      expect(await erasureStatusIn(surface, job?.jobId ?? "")).toMatchObject({
+        status: EraseStatus.BlockedByUndo,
+        unfinishedUndo: ["b"],
+      });
+
+      await backend.clock.advance(minutes(2));
+      const report = await eraseDataIn(surface, { ownerId: "u-1" }, { abandonUndo: true });
+      expect(report).toMatchObject({ status: EraseStatus.Completed, unfinishedUndo: ["b"] });
+      expect(store.calls).toBe(1);
+      const { items } = await backend.leases.treesOfScope(owner("u-1"), { limit: 5 });
+      expect(items.map((tree) => tree.isErased)).toStrictEqual([true, true]);
+    });
+
+    it("a state that cannot be read is read again until the drain's end, and only then fails the request", async () => {
+      for (const failures of [1, 100]) {
+        const backend = make();
+        await seedTrees(backend, { a: "u-1" });
+        const control = new Control();
+        control.overAfter.set("a", 0);
+        const read = control.executionStateOf.bind(control);
+        let reads = 0;
+        control.executionStateOf = (tree) =>
+          (reads += 1) <= failures ? Promise.reject(new Error("read down")) : read(tree);
+        const { clock, sleeps } = steppedClock();
+        const asked = eraseDataIn(
+          backend.surface({ control, clock, stores: {} }),
+          { ownerId: "u-1" },
+          { undoDrainTimeout: seconds(3) },
+        );
+        if (failures === 1) expect((await asked).status).toBe(EraseStatus.Completed);
+        else await expect(asked).rejects.toBeInstanceOf(ErasureTreesFailedError);
+        expect(sleeps).toHaveLength(failures === 1 ? 1 : 3);
+      }
+    });
+
+    it("a tree that never started is not counted as cancelled live", async () => {
+      const backend = make();
+      await seedTrees(backend, { a: "u-1" });
+      const control = new Control();
+      control.states.set("a", { status: DurableExecutionStatus.NotStarted });
+      control.cancelExecution = () => Promise.resolve(ExecutionCancelOutcome.AwaitingStart);
+      const report = await eraseDataIn(backend.surface({ control, stores: {} }), {
+        ownerId: "u-1",
+      });
+      expect(report.trees).toStrictEqual({ total: 1, cancelled: 0, notSelected: 0 });
+    });
+
+    it("a tree with no thread is cancelled as one, never under an empty thread id", async () => {
       const backend = make();
       await seedTrees(backend, { bare: undefined });
       const control = new Control();
@@ -395,7 +545,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
         { undoDrainTimeout: 0 as Milliseconds },
       );
       expect(control.cancelled).toStrictEqual([
-        { tenantId: "default", rootExecutionId: "bare", threadId: "", ownerId: undefined },
+        { tenantId: "default", rootExecutionId: "bare", threadId: undefined, ownerId: undefined },
       ]);
     });
 
@@ -1091,10 +1241,10 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       expect(store.calls).toBe(1);
     });
 
-    it("asks the state of a tree with no thread under an empty thread", async () => {
+    it("asks the state of a tree with no thread as one, never under an empty thread id", async () => {
       const backend = make();
       await seedTrees(backend, { bare: undefined });
-      const asked: string[] = [];
+      const asked: (string | undefined)[] = [];
       const control = new Control();
       const read = control.executionStateOf.bind(control);
       control.executionStateOf = (tree) => {
@@ -1106,7 +1256,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
         {},
         { undoDrainTimeout: 0 as Milliseconds },
       );
-      expect(asked).toStrictEqual([""]);
+      expect(asked).toStrictEqual([undefined]);
     });
 
     it("takes every job of a long queue once even when none of them ends: a blocked job is not asked for again", async () => {

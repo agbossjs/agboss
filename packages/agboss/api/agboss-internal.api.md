@@ -1814,8 +1814,7 @@ export interface ExecutionTreeOfThread {
     readonly rootExecutionId: string;
     // (undocumented)
     readonly tenantId: string;
-    // (undocumented)
-    readonly threadId: string;
+    readonly threadId: string | undefined;
 }
 
 // @public
@@ -5743,7 +5742,6 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/app/budget-listing.ts - (ae-undocumented) Missing documentation for "applicationName".
 // src/app/execution-control.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/app/execution-control.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
-// src/app/execution-control.ts - (ae-undocumented) Missing documentation for "threadId".
 // src/app/execution-control.ts - (ae-undocumented) Missing documentation for "ownerId".
 // src/app/execution-control.ts - (ae-undocumented) Missing documentation for "DurableExecutionState".
 // src/app/lease-stopped.ts - (ae-undocumented) Missing documentation for "code".

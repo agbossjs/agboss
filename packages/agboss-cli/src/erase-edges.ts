@@ -36,6 +36,16 @@ export function erasureFailure(error: unknown, flags: string): unknown {
         details: { pauseIds: (error as { pauseIds?: unknown }).pauseIds },
       },
     );
+  if (code === "erasure.trees-failed")
+    return new CliError(
+      "conflict",
+      "erase.trees-failed",
+      "some executions of the selector could not be cancelled, read or marked: the request is not finished and its block stays",
+      {
+        hint: "cure what they fail on and run the same command again; --abandon-undo erases them with their undo unknown",
+        details: { executionIds: (error as { executionIds?: unknown }).executionIds },
+      },
+    );
   if (code === "erasure.no-anonymisation-key")
     return new CliError(
       "language",
