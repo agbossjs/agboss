@@ -9,8 +9,8 @@ issue: 1625
 - Every listed store is replaced before anything is constructed: the `storage` (database, cluster and objects; the TTLs, the keys
   and the compression of `@DatabaseStorage` still apply) and each store in `providers`. No two tests share a row; the instances of
   one test and the app of `recoverApp()` do. The suites `fuzzWorkflowPaths` and `verifyCrashRecovery` run on them too.
-- To run on the listed stores, say so: `testWith(App, { storage: "listed" })`, or select a profile that itself names a `storage`.
-  A profile that names none does not bring the listed one back, nor does a `storage` in `base.config`.
+- To run on the listed stores, say so: `testWith(App, { storage: "listed" })`. No profile does: `{ profile: "prod" }` checks the models and the limits of
+  production, not its database. With both, the storage the profile names is opened.
 - What nothing in memory can stand in for is refused by name (`test.setup`), before any connection: a component that injects a
   store, or the connection of the listed storage, by its own class, and a child with `ChildPlacement.IsolatedWorker`.
 - The workflow test `agboss generate workflow` writes runs that workflow only (`only: [XWorkflow]`).
@@ -19,4 +19,7 @@ issue: 1625
   refused as `test.live-call-blocked`. Off by default.
 
 Migration: add `storage: "listed"` to the tests of the database itself, to those whose application has a repository on the
-storage's connection, and to those that spy on a store they list.
+storage's connection, to those that spy on a store they list, and to those whose profile names a test database.
+
+**`agboss test --profile <list>` reaches the tests** (#1625): the option was declared and changed nothing. It sets `AGBOSS_TEST_PROFILE`, the profile of every `testWith` that
+names none; the profile's settings apply, a storage it names is not opened. The proofs of `--fuzz` and `--chaos` run on it as well.

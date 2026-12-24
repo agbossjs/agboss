@@ -186,12 +186,9 @@ function storageWithout(
 }
 
 /** The options with a store in memory in the place of each listed one; the options themselves when they list none. */
-export function withInMemoryStores(
-  options: ApplicationOptions,
-  isStorageKept = false,
-): ReplacedStores {
+export function withInMemoryStores(options: ApplicationOptions): ReplacedStores {
   const { storage, providers = [], services = [] } = options;
-  const listed = isStorageKept ? {} : listedStorageOf(storage);
+  const listed = listedStorageOf(storage);
   const hasListedStorage = Object.keys(listed).length > 0;
   const stores = [...providers, ...services].filter(isListedStore);
   if (!hasListedStorage && stores.length === 0)

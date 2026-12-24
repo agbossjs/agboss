@@ -9,6 +9,8 @@ import type { ExecutionObserver } from "../core/observer-hooks.js";
 export interface EnvironmentHooks {
   readonly onCreate?: (instance: unknown) => void;
   readonly observers?: readonly ExecutionObserver[];
+  /** The application is made by the test itself (`testModule`): it has no profiles, the run's is not for it. */
+  readonly isModule?: boolean;
 }
 
 /** The test's container options with the hooks' look at each instance after the mocks' own. */

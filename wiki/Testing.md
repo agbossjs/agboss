@@ -236,12 +236,12 @@ drivers themselves must hold is checked by `agboss check`, not by such a test.
 | its own rows, shared with no other test | nothing: that is the default, for two tests of one file too |
 | to close the application and open it again on the same rows (recovery) | `await recoverApp()`: it returns a new app over the test's stores, clock and ids |
 | two instances on the same rows | `testWith(App, { instances: 2 })` |
-| the database itself | `testWith(App, { storage: "listed" })`, or a profile that names a `storage` |
+| the database itself | `testWith(App, { storage: "listed" })` |
 | one store of its own (a fake, a spy) | `testWith(App, { services: [SpyLedgerRepository] })` |
 
-- **A profile brings a store back only when it names one.** `defineConfig({ storage: TestDatabaseStorage })` in the selected
-  profile is used. A profile that changes models does not bring back the storage of `@Application`, and neither does a `storage`
-  in `base.config`, which every environment has.
+- **A profile opens no store.** `testWith(App, { profile: "prod" })` runs on the models, the limits and the TTLs of `prod`, in memory, also when `prod.config.ts`
+  names a `storage`. To test on a database of a profile, write both: `testWith(App, { profile: "test-database", storage: "listed" })` opens the storage
+  `test-database.config.ts` names, in the place of the one `@Application` lists.
 - **What cannot be replaced is refused by name** (`test.setup`), before any connection: a component that injects a store by its own class
   instead of its contract, a repository on the connection of the listed storage (`SqliteConnection`), and a child with
   `ChildPlacement.IsolatedWorker`, whose process opens the listed database itself.
@@ -281,7 +281,8 @@ it (`app.execute`, `app.resume`, a slice) throws it.
 workflows too, on the profiles of `src/config/` next to the application file
 (`scout-low-thinking.config.ts|yaml`, over `base.config.*`; several: `"a,b"`, `"a+b"` or `["a", "b"]`,
 layered left to right), as `createApp(App, { profile })` does, with the models still scripted and no
-keys (#895, #1318). Without a `profile` a test runs on `test` — never on dev's values — and no
+keys (#895, #1318). Without a `profile` a test runs on the one `agboss test --profile <list>` names (`AGBOSS_TEST_PROFILE`),
+else on `test` — never on dev's values — and no
 `test.config.*` is no layer. The read-only `app.settings` (by workflow name) is what the profiles
 applied: `expect(app.settings["scout-workflow"]?.agents["scout-agent"]?.thinking).toEqual({ budgetTokens: 2000 })`; its
 `version` is the profile's. An unknown profile is a `ProfileError` listing the profiles that exist,
@@ -1582,7 +1583,7 @@ proved it, the application is loaded in a process of its own and the workflow is
 `test.missing` stays for every other component, and for a workflow without the flags.
 
 - On the `test` profile, or the one `--profile <list>` names (`test,strict` layers both), with the models scripted; `result.profile` says which. A
-  suite chooses its own (`testWith(App, { profile })`, `fuzzWorkflowPaths(App, { profile })`), so with `--profile` every workflow asked for is proved
+  suite may choose its own (`testWith(App, { profile })`, `fuzzWorkflowPaths(App, { profile })`), so with `--profile` every workflow asked for is proved
   directly, whatever the suites proved; without `--fuzz` or `--chaos` the option is a usage error. **Every store the application lists is replaced by the in-memory one before anything
   is constructed**: its `storage`, and each provider that implements an infrastructure contract. ([`testWith`](#stores-in-a-test) replaces the stores too,
   but a test can ask for the listed ones; a proof cannot.)

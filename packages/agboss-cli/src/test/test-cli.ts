@@ -16,10 +16,10 @@ import { projectRootOf, resolveTargets, type ResolvedTargets } from "./targets.j
 import { reportOf, type TestReport } from "./vitest-json.js";
 
 /**
- * `agboss test [<target…>] [--vcr <mode>] [--vcr-node <name>] [--fuzz] [--chaos] [--seed <n>] [--timeout <ms>]`
+ * `agboss test [<target…>] [--vcr <mode>] [--vcr-node <name>] [--fuzz] [--chaos] [--seed <n>] [--timeout <ms>] [--profile <list>]`
  * (#1625): the project's vitest run, reported as one envelope. The runner's own output goes to stderr; stdout carries
  * only the envelope. The cassette mode and the component to record anew reach the tests as `AGBOSS_VCR_MODE` and
- * `AGBOSS_VCR_TARGETS` (#1622), the fuzz and chaos suites' switches as `AGBOSS_FUZZ`, `AGBOSS_FUZZ_SEED` and
+ * `AGBOSS_VCR_TARGETS` (#1622), the profile of the tests that name none as `AGBOSS_TEST_PROFILE`, the fuzz and chaos suites' switches as `AGBOSS_FUZZ`, `AGBOSS_FUZZ_SEED` and
  * `AGBOSS_CHAOS` (#1623): the contract of `@agboss/core/testing`. A workflow with no test, or whose tests make no such
  * proof, is fuzzed, or its recovery verified, without the runner (`direct-proofs.ts`). Exit 0 under a flag means that
  * nothing it asked for failed: a flag nothing answered is exit 7, and a workflow with no seam for `--chaos` to hold is told
@@ -74,13 +74,13 @@ const foundOf = ({ fuzz, chaos }: TestOptions, suites: Summaries, proved: Proved
   chaos: chaos ? [...suites.chaos, ...proved.chaos] : [],
 });
 
-/** The envelope's `fuzz` and `chaos`, each only when its flag is given, and the profile the direct proofs of `job` ran on. */
+/** The envelope's `fuzz` and `chaos`, each only when its flag is given, and the profile named, or the one the direct proofs of `job` ran on. */
 const proofResultOf = (
-  { fuzz, chaos, seed, profile = "test" }: TestOptions,
+  { fuzz, chaos, seed, profile }: TestOptions,
   found: Summaries,
   job: ProofJob | undefined,
 ): object => ({
-  ...(job === undefined ? {} : { profile }),
+  ...(job === undefined && profile === undefined ? {} : { profile: profile ?? "test" }),
   ...(fuzz ? { fuzz: { ...(seed === undefined ? {} : { seed }), runs: found.fuzz } } : {}),
   ...(chaos ? { chaos: { runs: found.chaos } } : {}),
 });
@@ -104,7 +104,7 @@ function warningsOf(job: ProofJob | undefined, { chaos }: Summaries): readonly s
  */
 function unansweredOf(asked: TestOptions, found: Summaries, proved: Proved): readonly string[] {
   const { failures } = proved;
-  // a suite chooses its own profile: it does not answer for one named here
+  // a suite may choose its own profile: it does not answer for one named here
   const missing = missingOf(asked, asked.profile === undefined ? found : proved);
   const isTold = (flag: string): boolean => failures.some((one) => one.test.endsWith(` ${flag}`));
   return [...(missing.fuzz ? ["--fuzz"] : []), ...(missing.chaos ? ["--chaos"] : [])].filter(

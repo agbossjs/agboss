@@ -347,7 +347,26 @@ describe("AC5: --fuzz and --chaos when the tests that ran make no proof", () => 
       expect(tight.stderr).toContain("[limits.max-steps-too-low] pay-workflow");
     }, 120_000);
 
-    it("AC5: a suite chooses its own profile, so its proof does not answer for the one named", async () => {
+    it("AC5: a test that names no profile runs on the one named here, one that names its own does not", async () => {
+      const root = limited(COVERS);
+      const testOn = (options: string): string =>
+        `import { expect } from "vitest";\nimport { testWith } from "@agboss/core/testing";\nimport { PayApplication } from "../pay.application.js";\ntestWith(PayApplication${options})("assembles", async ({ app }) => {\n  await app.ready();\n  expect(app.settings).toBeDefined();\n});\n`;
+      writeFiles(root, {
+        "tests/usual.test.ts": testOn(""),
+        "tests/own.test.ts": testOn(', { profile: "calm" }'),
+      });
+      const run = (...args: readonly string[]) => agboss(["test", ...args, "--json"], root);
+
+      const usual = await run("tests/usual.test.ts");
+      const tight = await run("tests/usual.test.ts", "--profile", "tight");
+      const own = await run("tests/own.test.ts", "--profile", "tight");
+
+      expect([usual.code, tight.code, own.code], usual.stdout + own.stdout).toEqual([0, 7, 0]);
+      expect(tight.stdout).toContain("[limits.max-steps-too-low] pay-workflow");
+      expect([resultOf(usual).profile, resultOf(own).profile]).toEqual([undefined, "tight"]);
+    }, 120_000);
+
+    it("AC5: a suite may choose its own profile, so its proof does not answer for the one named", async () => {
       const root = limited(PROVES("fuzz", "pay-workflow", "look-workflow", "break-workflow"));
 
       const named = await agboss(
@@ -364,7 +383,7 @@ describe("AC5: --fuzz and --chaos when the tests that ran make no proof", () => 
       expect(toldBy(file).error?.code).toBe("test.unproven");
     }, 120_000);
 
-    it("AC5: an unknown profile is the error of every other command; one with no proof to run is a usage error", async () => {
+    it("AC5: an unknown profile is the error of every other command", async () => {
       const root = limited(COVERS);
 
       const unknown = await agboss(["test", ...PROOFS, "--profile", "ghost"], root);
@@ -372,11 +391,9 @@ describe("AC5: --fuzz and --chaos when the tests that ran make no proof", () => 
         ["inspect", "pay-workflow", "--profile", "ghost", "--json"],
         root,
       );
-      const bare = await agboss(["test", "pay-workflow", "--profile", "tight", "--json"], root);
 
       expect(toldBy(unknown).error).toMatchObject({ code: "profile.invalid", exitCode: 3 });
       expect(toldBy(inspected).error).toMatchObject({ code: "profile.invalid", exitCode: 3 });
-      expect(toldBy(bare).error).toMatchObject({ code: "usage.option-value", exitCode: 2 });
     }, 120_000);
   });
 

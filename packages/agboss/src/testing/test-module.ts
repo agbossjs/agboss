@@ -154,11 +154,12 @@ function ApplicationOptionsOf(options: Omit<TestModuleOptions, "components">) {
  * the end of the test (`afterEach`): scripts nothing used fail it then.
  */
 export async function testModule(options: TestModuleOptions): Promise<TestModule> {
-  const environment = await TestEnvironment.of(applicationOf(options), {
-    ...options,
+  const environment = await TestEnvironment.of(
+    applicationOf(options),
     // what a module lists is what the test itself wrote: its stores are the test's choice
-    storage: "listed",
-  });
+    { ...options, storage: "listed" },
+    { isModule: true },
+  );
   const app = createTestApp(environment);
   return {
     clock: environment.clock,

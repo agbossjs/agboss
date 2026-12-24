@@ -115,14 +115,14 @@ export interface TestWithOptions extends TestWithSeams {
    * The profiles layered on the application, its child workflows too (#895, #1318): as
    * `createApp(App, { profile })` applies them — `src/config/<name>.config.ts|yaml` next to the
    * application file, over `base.config.*` — but with the models scripted and no keys. Default
-   * `test`: a test never runs on dev's values. `app.settings` shows what they applied.
+   * the one `agboss test --profile` names (`AGBOSS_TEST_PROFILE`), else `test`: a test never runs on dev's values. `app.settings` shows what they applied.
    */
   readonly profile?: ProfileSelection | undefined;
   /**
    * The stores the test runs on (#1625). Left out: every store the application lists (`storage`: database, cluster and
    * objects, and each store in `providers`) is replaced by a fresh one in memory, before anything is constructed; the
    * instances of the test and `recoverApp()` share it, no other test does. `"listed"`: the ones the application lists, for
-   * a test of the database itself. A selected profile that names a `storage` (`base` aside) is such a choice too. What
+   * a test of the database itself — or the one the selected profile names in its place. A profile alone opens no store. What
    * nothing in memory can stand in for is refused by name.
    */
   readonly storage?: "listed" | undefined;
@@ -220,7 +220,7 @@ export class TestEnvironment {
     hooks: EnvironmentHooks = {},
   ): Promise<TestEnvironment> {
     const stores = testStoresOf(application, options);
-    const assembly = { ...assemblyOf(options), ...stores.assembly };
+    const assembly = { ...assemblyOf(options, hooks), ...stores.assembly };
     const restricted = stores.checked(await applicationOf(application, assembly, "testWith"));
     const env = vcrEnvOf(options.vcr, testEnv());
     return new TestEnvironment(restricted, options, testKeyedProcessEnvOf(restricted, env), hooks);

@@ -26,8 +26,7 @@ interface TestStoreOptions {
 }
 
 /** How a refusal ends: the ways to say what the test runs on. */
-const WAYS =
-  'or run the test on the stores the application lists: storage: "listed" (or a profile that names the storage)';
+const WAYS = 'or run the test on the stores the application lists: storage: "listed"';
 
 /** What a connection is made from: the settings of the storage the application lists. */
 const SETTINGS: ReadonlySet<unknown> = new Set(STORAGE_SETTINGS_TOKENS);
@@ -116,7 +115,7 @@ export interface TestStores {
   readonly checked: (assembled: AssembledApplication) => AssembledApplication;
 }
 
-/** A test's stores: fresh ones in memory in the place of every listed one, unless it asks for the listed. */
+/** A test's stores: fresh ones in memory in the place of every listed one, unless it asks for the listed; no profile does (#1625): one that names a storage is prod's as often as not. */
 export function testStoresOf(application: Class, options: TestStoreOptions): TestStores {
   const asked: unknown = ownStores.has(application) ? "listed" : options.storage;
   const { only } = options;
@@ -128,10 +127,8 @@ export function testStoresOf(application: Class, options: TestStoreOptions): Tes
       message: `storage: ${JSON.stringify(asked)} — a test runs on stores in memory, or on the ones the application lists: storage: "listed"`,
     });
   let taken: Omit<ReplacedStores, "options"> = { gone: new Set(), behind: new Map() };
-  let isKept = false;
   const amend: ApplicationAssembly["amend"] = (written, profiles) => {
-    isKept = profiles.isStorageChosen;
-    const replaced = withInMemoryStores(written, isKept);
+    const replaced = withInMemoryStores(written);
     if (replaced.options !== written) assertNoIsolatedChild(written, profiles, only);
     taken = replaced;
     return replaced.options;
@@ -140,8 +137,6 @@ export function testStoresOf(application: Class, options: TestStoreOptions): Tes
     assembly: { amend },
     checked: (assembled) => {
       const own = restricted(assembled);
-      // the storage a profile names provides its own stores: a component may inject one
-      if (isKept) return own;
       const { replacements } = bindingsOf(options.services);
       const ways = `give the test a stand-in, services: [Fake], ${WAYS}`;
       assertReplaceable(own, taken, replacements, ways);

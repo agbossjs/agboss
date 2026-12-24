@@ -68,7 +68,7 @@ async function effectiveOptionsOf(
   // the replaced lists go through the same step as the declared ones: a replaced `storage` replaces
   // its stores in `providers`, a replaced `channels` its channels
   const effective: ApplicationOptions = { ...replaced, ...changed };
-  const profiles = { isStorageChosen: folded.storageChosenBy !== undefined, placements };
+  const profiles = { placements };
   return declaredOptionsOf(
     amendments.reduce((options, amend) => amend(options, profiles), effective),
   );

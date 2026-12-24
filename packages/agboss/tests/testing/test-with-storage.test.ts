@@ -118,6 +118,23 @@ describe("by default no listed store is opened", () => {
     },
   );
 
+  testWith(ListedStoresApplication, { profile: "with-storage" })(
+    "a profile that names a storage does not open it either: a test of prod's models is none of prod's database",
+    async ({ app }) => {
+      await run(app, "o-1");
+
+      expect(stamps).toEqual(["o-1"]);
+      expect(opened()).toEqual([]);
+    },
+  );
+
+  it("nor do the suites of --fuzz and --chaos on such a profile", async () => {
+    await fuzzWorkflowPaths(ListedStoresApplication, { profile: "with-storage" });
+    await TestEnvironment.of(ListedStoresApplication, { profile: "with-storage" });
+
+    expect(opened()).toEqual([]);
+  });
+
   testWith(ListedOnBaseApplication)(
     "a storage of base.config is every environment's default, not the test's choice",
     async ({ app }) => {
@@ -412,8 +429,8 @@ describe("a store listed in providers", () => {
 });
 
 describe("the way back", () => {
-  testWith(ListedStoresApplication, { profile: "with-storage" })(
-    "a profile that names the storage is the test's choice",
+  testWith(ListedStoresApplication, { profile: "with-storage", storage: "listed" })(
+    'the storage a profile names is opened with storage: "listed", in the place of the application\'s',
     async ({ app }) => {
       await run(app, "o-1");
 

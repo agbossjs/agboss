@@ -233,8 +233,6 @@ export interface ApplicationDeclaration {
 
 /** What the selected profiles say of what an amendment changes. */
 export interface AmendedProfiles {
-  /** Whether a selected profile, `base` aside, names the `storage` itself. */
-  readonly isStorageChosen: boolean;
   /** The placements they give the child workflows. */
   readonly placements: Placements | undefined;
 }
