@@ -4026,10 +4026,7 @@ export abstract class ExecutionLeaseRepository {
     }, duration: Milliseconds): Promise<boolean>;
     abstract stopOf(tree: ExecutionTree): Promise<StopMark | undefined>;
     static readonly store: StoreDescriptor;
-    abstract treeGoneOf(execution: {
-        readonly tenantId: string;
-        readonly executionId: string;
-    }): Promise<TreeGone | undefined>;
+    abstract treeGoneOf(execution: Pick<ExecutionIdentity, "tenantId" | "executionId">): Promise<TreeGone | undefined>;
     abstract treesOfScope(scope: ErasureScope, page: {
         readonly after?: string | undefined;
         readonly limit: number;
@@ -12386,7 +12383,7 @@ export const TreeGone: {
     readonly Collected: "collected";
 };
 
-// @public (undocumented)
+// @public
 export type TreeGone = (typeof TreeGone)[keyof typeof TreeGone];
 
 // @public
@@ -14198,7 +14195,6 @@ export interface ZlibCodecOptions {
 // src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "ownerId".
 // src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "threadId".
 // src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
-// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "TreeGone".
 // src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "Paused".
 // src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "Finished".
 // src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "Failed".

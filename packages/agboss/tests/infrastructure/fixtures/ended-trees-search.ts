@@ -186,7 +186,9 @@ class EndedTreesSearch {
         await this.at
           .gated(this.#executionTrees)
           .saveIfAbsentInTree(treeOf(root), `k-${String(this.at.random())}`, "personal");
-    } catch {
+    } catch (error) {
+      // a fence or an erasure refuses; any other error is the search's or the store's fault, never a refusal
+      if (!/Erasure|Erased|Fenced/u.test(String(error))) throw error;
       this.counts.refusedWrites += 1;
       return;
     }
@@ -206,12 +208,15 @@ class EndedTreesSearch {
         expiresAt: new Date(this.world.clock.now().getTime() + hours(1)),
         ...(this.at.random() < 0.5 ? { holderInstanceId } : {}),
       }),
-      () => "receipt",
+      // looked at inside the write, behind its fence: once the call has answered, the lease may rightly have moved on
+      () => {
+        if (taken.token < this.#topOf(id))
+          this.at.problems.push(
+            `stale write of ${id}@${String(taken.token)}, latest ${String(this.#topOf(id))}`,
+          );
+        return "receipt";
+      },
     );
-    if (taken.token < this.#topOf(id))
-      this.at.problems.push(
-        `stale write of ${id}@${String(taken.token)}, latest ${String(this.#topOf(id))}`,
-      );
   }
 
   /** How the worker leaves: it dies holding the lease, or gives it up — a root's record moves first, under its live lease. */
