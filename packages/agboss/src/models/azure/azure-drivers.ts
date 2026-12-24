@@ -32,10 +32,13 @@ export interface AzureOpenAIDriverOptions {
    * mode, `2024-05-01-preview` in `foundry` mode (the Azure AI Model Inference API's version).
    */
   readonly apiVersion?: string;
-  /** Canonical model names (`"gpt-4.1"`, `"o4-mini"`) to the deployment names of the resource (`"corp-gpt41"`): capability checks stay by the canonical name. */
+  /** Canonical model names (`"gpt-4.1"`, `"o4-mini"`) to the deployment names of the resource (`"corp-gpt41"`). */
   readonly deployments?: Readonly<Record<string, TextSetting>>;
   readonly headers?: DriverHeaders;
-  /** Models this driver serves besides the OpenAI chat families (Foundry's catalog, a custom one). */
+  /**
+   * Models this driver serves (Foundry's catalog, a custom one). Every model is served (review 0.1.4 I-6: no list of
+   * families decides it, the provider does): kept as part of the provider's identity.
+   */
   readonly knownModels?: readonly string[];
 }
 
@@ -93,8 +96,8 @@ function connectionSettings(options: {
 /**
  * Azure OpenAI and Azure AI Foundry, with no OpenAI or Azure SDK: Chat Completions and its server-sent events
  * over `fetch`, with an `api-key` or a Microsoft Entra ID bearer (a service principal, Workload Identity, a
- * managed identity) renewed before it expires. `deployments` maps the canonical model names the checks
- * know (`o4-mini`) to the resource's deployment names.
+ * managed identity) renewed before it expires. `deployments` maps canonical model names (`o4-mini`) to the
+ * resource's deployment names.
  */
 export function AzureOpenAIDriver(options: AzureOpenAIDriverOptions): ChatModelDriver {
   const { endpoint, auth, headers, deployments, knownModels } = options;

@@ -25,6 +25,7 @@ export interface ConverseBody {
     readonly toolChoice?: Readonly<Record<string, unknown>>;
   };
   readonly additionalModelRequestFields?: Readonly<Record<string, unknown>>;
+  readonly outputConfig?: Readonly<Record<string, unknown>>;
   readonly guardrailConfig?: Readonly<Record<string, unknown>>;
 }
 

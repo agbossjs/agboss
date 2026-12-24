@@ -12,7 +12,7 @@ import {
 } from "./deps.js";
 import { loopPoliciesOf } from "./model-pii.js";
 import { loopUsage, type AgentLoopStateType, type AgentLoopUpdate } from "./state.js";
-import { stopErrorOf } from "./tool-stops.js";
+import { stopErrorOf, storedFailureOf } from "./tool-stops.js";
 import type { RagCallRecord } from "../../flow/runtime/rag-calls.js";
 import { totalCost } from "../../finops/usage.js";
 import { meshLimitAt, type MeshLimitPlace } from "../../mesh/mesh-errors.js";
@@ -65,7 +65,8 @@ function decidedCalls(
 /**
  * The first call of the move a tool interceptor stopped (#384), or whose tool met a mesh limit
  * (#398), fails the step, with the loop's spend: a stop as a `StepError`, a mesh limit as
- * itself — at the loop's path, the model never reads it.
+ * itself — at the loop's path, the model never reads it. A call that failed the step (#899) fails it
+ * with its own error.
  */
 function stoppedErrorOf(
   state: AgentLoopStateType,
@@ -76,6 +77,8 @@ function stoppedErrorOf(
     const stored = state.results[call.callId];
     const limit = meshLimitErrorOf(stored?.meshLimit);
     if (limit !== undefined) return meshLimitAt(limit, placeOf(state));
+    if (stored?.failure !== undefined)
+      return storedFailureOf(state.runId, call.callId, stored.failure);
     const stop = stored?.stop;
     if (stop === undefined) continue;
     const stopped = { agent, tool: call.tool, callId: call.callId, runId: state.runId };

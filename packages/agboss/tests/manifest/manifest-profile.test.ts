@@ -18,7 +18,17 @@ import {
 } from "../../src/manifest/manifest-profile.js";
 import { SnapshotKind } from "../../src/manifest/manifest-types.js";
 import { plainDataOf } from "../../src/manifest/plain-data.js";
-import { ModelProvider } from "../../src/models/index.js";
+import {
+  ModelCost,
+  ModelProvider,
+  PromptCaching,
+  Reasoning,
+  ReasoningEffort,
+} from "../../src/models/index.js";
+import { BedrockDriver } from "../../src/models/bedrock/bedrock-drivers.js";
+import { AzureOpenAIDriver } from "../../src/models/azure/azure-drivers.js";
+import { AzureAuth } from "../../src/cloud/auth-descriptors.js";
+import { secret } from "../../src/environments/secret.js";
 import { modelProviderOf } from "../../src/models/model-provider.decorator.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
 import { canonicalDigest, sha256Hex, withoutKey } from "../../src/trust/canonical.js";
@@ -102,6 +112,7 @@ const fakeWorkflow = (extra: object = {}): AssembledWorkflow =>
     routers: [],
     prompts: {},
     graph: { nodes: new Map() },
+    modelProviders: [],
     ...{},
   });
 
@@ -359,5 +370,112 @@ describe("#1527: the prompt slot of a tool that declares words for its model", (
         },
       ],
     ]);
+  });
+});
+
+describe("review 0.1.4: the manifest records the temperature that is sent", () => {
+  @ModelProvider({
+    name: "azure-manifest-provider",
+    description: "Azure: sends no temperature a use left unset",
+    driver: AzureOpenAIDriver({
+      endpoint: "https://res.openai.azure.com",
+      auth: AzureAuth.apiKey(secret("AZURE_OPENAI_API_KEY")),
+    }),
+    timeout: seconds(30),
+    maxStreamDuration: minutes(5),
+    cost: ModelCost.fromPrices({}),
+    reasoning: Reasoning.off(),
+    promptCaching: PromptCaching.off(),
+  })
+  class AzureManifestProvider {}
+
+  @ModelProvider({
+    name: "reasoning-manifest-provider",
+    description: "Bedrock, reasoning unless a use says otherwise",
+    driver: BedrockDriver({ region: "us-east-1" }),
+    timeout: seconds(30),
+    maxStreamDuration: minutes(5),
+    cost: ModelCost.fromPrices({}),
+    reasoning: Reasoning.on({ effort: ReasoningEffort.Low }),
+    promptCaching: PromptCaching.off(),
+  })
+  class ReasoningManifestProvider {}
+
+  const workflowOver = (agents: object) =>
+    asFixture<AssembledWorkflow>({
+      ...fakeWorkflow({
+        defaults: { models: { maxTokens: 100 }, tools: { maxToolCalls: 3 } },
+        agents,
+      }),
+      modelProviders: [AzureManifestProvider, ReasoningManifestProvider],
+    });
+  const digestsOf = (agents: object) =>
+    Object.fromEntries(
+      modelSlotsOf(workflowOver(agents)).map(([key, use]) => [
+        key,
+        modelOf(use).modelIdentityDigest,
+      ]),
+    );
+
+  it("on Azure an unset temperature is absent, so it digests apart from an explicit 0", () => {
+    const slots = Object.fromEntries(
+      modelSlotsOf(
+        workflowOver({
+          unset: { model: "gpt-4.1", modelProvider: "azure-manifest-provider" },
+          zero: { model: "gpt-4.1", modelProvider: "azure-manifest-provider", temperature: 0 },
+        }),
+      ),
+    );
+
+    expect(slots["w/agent:unset"]?.parameters).toStrictEqual({ maxTokens: 100 });
+    expect(slots["w/agent:zero"]?.parameters).toStrictEqual({ temperature: 0, maxTokens: 100 });
+    const digests = digestsOf({
+      unset: { model: "gpt-4.1", modelProvider: "azure-manifest-provider" },
+      zero: { model: "gpt-4.1", modelProvider: "azure-manifest-provider", temperature: 0 },
+    });
+    expect(digests["w/agent:unset"]).not.toBe(digests["w/agent:zero"]);
+  });
+
+  it("beside reasoning none is sent, not even a set one: the use's own reasoning, else its provider's", () => {
+    const temperature = 0.3;
+    const slots = Object.fromEntries(
+      modelSlotsOf(
+        workflowOver({
+          own: {
+            model: "m",
+            modelProvider: "azure-manifest-provider",
+            temperature,
+            thinking: Reasoning.on({ effort: ReasoningEffort.Low }),
+          },
+          inherited: { model: "m", modelProvider: "reasoning-manifest-provider", temperature },
+          off: {
+            model: "m",
+            modelProvider: "reasoning-manifest-provider",
+            temperature,
+            thinking: "none",
+          },
+        }),
+      ),
+    );
+
+    expect(slots["w/agent:own"]?.parameters).not.toHaveProperty("temperature");
+    expect(slots["w/agent:inherited"]?.parameters).not.toHaveProperty("temperature");
+    expect(slots["w/agent:off"]?.parameters).toMatchObject({ temperature });
+  });
+
+  it("any other provider sends 0 for an unset one: recorded as 0, its digest the explicit 0's, as before", () => {
+    const digests = digestsOf({
+      unset: { model: "m", modelProvider: "prov" },
+      zero: { model: "m", modelProvider: "prov", temperature: 0 },
+    });
+
+    expect(digests["w/agent:unset"]).toBe(digests["w/agent:zero"]);
+    expect(digests["w/agent:unset"]).toBe(
+      modelIdentityDigest({
+        provider: "prov",
+        model: "m",
+        generationParameters: { temperature: 0, maxTokens: 100 },
+      }),
+    );
   });
 });

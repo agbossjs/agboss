@@ -189,7 +189,7 @@ async function runOnce<TName extends string>(
     const { history, memory, usage } = read;
     const kept = { budgetUsd, budgets: budgets.records, history, memory, usage, runId };
     const initial = initialOf(deps, { start, startInput: input, contexts, ...kept }, fork);
-    const state = await drainRun(await graph.stream(initial, config), record, usage);
+    const state = await drainRun(await graph.stream(initial, config), record, usage, runId);
     const context = { deps, graph, base, runId, budgetUsd, record, recorded: spent };
     const finish = { ...context, callbacks, compacted: read.compacted };
     return await finishRun(finish, state, turnId);

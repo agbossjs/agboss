@@ -2,13 +2,13 @@ import { withSpan } from "../../tracing/internal-spans.js";
 import { PiiError } from "../../core/error-families/limit-errors.js";
 import { HumanMessage, SystemMessage } from "../../langchain-adapter/messages.js";
 import { z } from "zod";
-import { recordUsage, type UsageRecord } from "../../finops/usage.js";
+import type { UsageRecord } from "../../finops/usage.js";
 import type { ModelBinding } from "../../llm/registry.js";
 import { piiDetectionInstructions } from "../../prompts/pii.js";
 import { SILENT_LOG, type FrameworkLog } from "../../infrastructure/logger.js";
 import { PiiKind } from "../kinds.js";
 import type { ModelDetection, ModelFoundRange } from "../runtime-policy.js";
-import { chargedCall, reportToFrame } from "../../finops/charged-call.js";
+import { answeredUsageOf, chargedCall, reportToFrame } from "../../finops/charged-call.js";
 
 /**
  * A policy's model detection (`model`, #120 AC3): names, street addresses and the other
@@ -106,7 +106,7 @@ export function modelDetectionOf(
         const response = await chargedCall(spec, (callbacks) =>
           binding.model.invoke(messages, { callbacks }),
         );
-        const usage: UsageRecord[] = [recordUsage(caller, binding.settings, response)];
+        const usage: UsageRecord[] = [answeredUsageOf(spec, response)];
         const answer = parsedAnswer(response.content);
         if (answer === undefined)
           throw new PiiError.DetectionFailed({

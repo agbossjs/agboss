@@ -460,7 +460,15 @@ What an execution did step by step is in its result and record too (#395), not o
   last). A side path that takes the failure records them in `toolCalls` and in the visit's `steps`
   entry (with its `error`); a failed parallel branch does the same; a failure no side path takes
   ends a child with them in its `ChildExecutionRecord` (`toolCalls`, `steps`). A root execution that
-  fails returns no result.
+  fails returns no result; its kept history has them ([Execution-history](Execution-history)).
+- **And its spend** (#899): every call the step made before it failed — the model's, its tools', its files'
+  transcriptions and redactions — is in `spend` of its `steps` entry, of the child's record, of the result
+  and of the turn's record, once, whatever failed: a file of a tool's result, a project's own transcriber,
+  an output guardrail. Budgets never depended on it: they read the cost ledger, written at each call.
+  It is kept by step and execution, not on the error object: an error your code keeps and throws again (a
+  constant, a cached rejected promise) carries nothing from one execution to another. Such an object's own
+  `usage` shows the spend of the first execution that threw it, and once a second one throws it only what it
+  was made with; make a new error for each failure if you read `error.usage`.
 - A model call whose tool-call arguments are no JSON (truncated; the provider's
   `invalid_tool_calls`) is an `InvalidArguments` call, counted in `validationAttempts` — the model
   reads why and tries again; a truncated answer is an invalid answer.
