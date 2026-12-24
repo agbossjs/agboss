@@ -27,6 +27,15 @@ export async function everyBucket(
   return [...live, ...(await store.queryBuckets({ tenantId, scope: "shadow-only" }))];
 }
 
+/** The ids of tenant "acme"'s samples, the live canaries' included, newest first; `more` changes the filter. */
+export const idsOf = async (
+  store: ReflectionRollupRepository,
+  more: Partial<Parameters<ReflectionRollupRepository["listAnomalies"]>[0]> = {},
+): Promise<readonly string[]> =>
+  (
+    await store.listAnomalies({ tenantId: "acme", scope: "include-canaries", limit: 100, ...more })
+  ).map((sample) => sample.anomalyId);
+
 /** A node that visited `visits` times and nothing else. */
 export const nodeOf = (
   visits: number,

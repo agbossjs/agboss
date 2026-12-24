@@ -176,6 +176,20 @@ const each = <TStore>(
   return target;
 };
 
+/** The reflection rollups' contract (#1664), with the entry's own way to mark a tree erased. */
+function registerReflection(
+  options: StoreConformanceOptions,
+  entry: StoreSet["reflectionRollup"],
+): void {
+  if (entry === undefined) return;
+  each(options, entry, (target) => {
+    reflectionRollupContract({
+      ...target,
+      markTreeErased: (tree) => entry.markTreeErased(tree),
+    });
+  });
+}
+
 /** The names of the contracts a set gives a store of. */
 const claimedOf = (stores: StoreSet): string[] =>
   Object.entries(stores).flatMap(([key, store]) => (store === undefined ? [] : [key]));
@@ -192,14 +206,7 @@ export function storeConformance(options: StoreConformanceOptions): void {
   each(set, stores.checkpointSaver, checkpointSaverContract);
   each(set, stores.childExecutionQueue, childExecutionQueueContract);
   each(set, stores.rootExecutionQueue, rootExecutionQueueContract);
-  const { reflectionRollup } = stores;
-  if (reflectionRollup !== undefined)
-    each(set, reflectionRollup, (target) => {
-      reflectionRollupContract({
-        ...target,
-        markTreeErased: (tree) => reflectionRollup.markTreeErased(tree),
-      });
-    });
+  registerReflection(set, stores.reflectionRollup);
   each(set, stores.costLedger, costLedgerContract);
   each(set, stores.executionHistory, executionHistoryContract);
   const executionLease = each(set, stores.executionLease, executionLeaseContract);

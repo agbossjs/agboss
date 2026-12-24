@@ -1,11 +1,11 @@
 import type {
   LatencyBuckets,
   NodeRollupMetrics,
+  ReflectionBucketDelta,
   ReflectionBucketKey,
   ReflectionBucketMetrics,
   ReflectionFeedbackDelta,
   ReflectionRollupBucket,
-  ReflectionRollupDelta,
 } from "./reflection-rollup-types.js";
 
 /** The pure arithmetic every rollup store shares: adding deltas, ordering, the ring (#1664). */
@@ -33,7 +33,8 @@ export const NO_METRICS: ReflectionBucketMetrics = {
   totalSpendMicros: 0,
   durationBuckets: NO_LATENCY,
   queueWaitBuckets: NO_LATENCY,
-  openPausedRuns: 0,
+  pausesOpened: 0,
+  pausesClosed: 0,
   stalledPauseRuns: 0,
   nodes: {},
   errorCodeCounts: {},
@@ -58,40 +59,58 @@ export const NO_NODE: NodeRollupMetrics = {
   latencyBuckets: NO_LATENCY,
 };
 
+/** `left + right`, never beyond the largest whole number a reader holds exactly. */
+const added = (left: number, right: number): number =>
+  Math.min(left + right, Number.MAX_SAFE_INTEGER);
+
 const addedLatency = (left: LatencyBuckets, right: LatencyBuckets): LatencyBuckets => [
-  left[0] + right[0],
-  left[1] + right[1],
-  left[2] + right[2],
-  left[3] + right[3],
-  left[4] + right[4],
-  left[5] + right[5],
-  left[6] + right[6],
-  left[7] + right[7],
-  left[8] + right[8],
+  added(left[0], right[0]),
+  added(left[1], right[1]),
+  added(left[2], right[2]),
+  added(left[3], right[3]),
+  added(left[4], right[4]),
+  added(left[5], right[5]),
+  added(left[6], right[6]),
+  added(left[7], right[7]),
+  added(left[8], right[8]),
 ];
 
-const addedNode = (left: NodeRollupMetrics, right: NodeRollupMetrics): NodeRollupMetrics => ({
-  visits: left.visits + right.visits,
-  errors: left.errors + right.errors,
-  judgeRetries: left.judgeRetries + right.judgeRetries,
-  judgeFailures: left.judgeFailures + right.judgeFailures,
-  maxVisitsHits: left.maxVisitsHits + right.maxVisitsHits,
-  toolSpins: left.toolSpins + right.toolSpins,
-  guardrailBlocks: left.guardrailBlocks + right.guardrailBlocks,
-  pauseOpened: left.pauseOpened + right.pauseOpened,
-  pauseExpiredOrAbandoned: left.pauseExpiredOrAbandoned + right.pauseExpiredOrAbandoned,
-  toolApprovalsDeclinedOrEdited:
-    left.toolApprovalsDeclinedOrEdited + right.toolApprovalsDeclinedOrEdited,
-  inputTokens: left.inputTokens + right.inputTokens,
-  cachedInputTokens: left.cachedInputTokens + right.cachedInputTokens,
-  outputTokens: left.outputTokens + right.outputTokens,
-  spendMicros: left.spendMicros + right.spendMicros,
+export const addedNode = (
+  left: NodeRollupMetrics,
+  right: NodeRollupMetrics,
+): NodeRollupMetrics => ({
+  visits: added(left.visits, right.visits),
+  errors: added(left.errors, right.errors),
+  judgeRetries: added(left.judgeRetries, right.judgeRetries),
+  judgeFailures: added(left.judgeFailures, right.judgeFailures),
+  maxVisitsHits: added(left.maxVisitsHits, right.maxVisitsHits),
+  toolSpins: added(left.toolSpins, right.toolSpins),
+  guardrailBlocks: added(left.guardrailBlocks, right.guardrailBlocks),
+  pauseOpened: added(left.pauseOpened, right.pauseOpened),
+  pauseExpiredOrAbandoned: added(left.pauseExpiredOrAbandoned, right.pauseExpiredOrAbandoned),
+  toolApprovalsDeclinedOrEdited: added(
+    left.toolApprovalsDeclinedOrEdited,
+    right.toolApprovalsDeclinedOrEdited,
+  ),
+  inputTokens: added(left.inputTokens, right.inputTokens),
+  cachedInputTokens: added(left.cachedInputTokens, right.cachedInputTokens),
+  outputTokens: added(left.outputTokens, right.outputTokens),
+  spendMicros: added(left.spendMicros, right.spendMicros),
   latencyBuckets: addedLatency(left.latencyBuckets, right.latencyBuckets),
 });
 
+/** The names a bucket keeps of its nodes, and of its error codes; what a name beyond them adds to. */
+const NAMES_PER_BUCKET = 200;
+const OTHER_NAME = "other";
+
+/** The name `name` is counted by: its own while there is room, `other` once 200 others are kept. */
+const countedName = (sum: ReadonlyMap<string, unknown>, name: string): string =>
+  sum.has(name) || sum.size - Number(sum.has(OTHER_NAME)) < NAMES_PER_BUCKET ? name : OTHER_NAME;
+
 /**
- * `left` with `right`'s entries added by name (an entry only one has is kept as it is). Built through a
- * `Map`, so a name like `__proto__` is an entry like any other, never the object's prototype.
+ * `left` with `right`'s entries added by name (an entry only one has is kept as it is), at most 200 names and `other`: a name made
+ * per run cannot grow a bucket without end. Built through a `Map`, so a name like `__proto__` is an entry like any other, never
+ * the object's prototype.
  */
 export function addedByName<TValue>(
   left: Readonly<Record<string, TValue>>,
@@ -99,7 +118,8 @@ export function addedByName<TValue>(
   add: (one: TValue, other: TValue) => TValue,
 ): Record<string, TValue> {
   const sum = new Map(Object.entries(left));
-  for (const [name, value] of Object.entries(right)) {
+  for (const [given, value] of Object.entries(right)) {
+    const name = countedName(sum, given);
     const kept = sum.get(name);
     sum.set(name, kept === undefined ? value : add(kept, value));
   }
@@ -112,29 +132,30 @@ export function addedMetrics(
   delta: ReflectionBucketMetrics,
 ): ReflectionBucketMetrics {
   return {
-    totalRuns: kept.totalRuns + delta.totalRuns,
-    succeededRuns: kept.succeededRuns + delta.succeededRuns,
-    failedRuns: kept.failedRuns + delta.failedRuns,
-    cancelledRuns: kept.cancelledRuns + delta.cancelledRuns,
-    heldRuns: kept.heldRuns + delta.heldRuns,
-    toolSpinRuns: kept.toolSpinRuns + delta.toolSpinRuns,
-    cycleSaturatedRuns: kept.cycleSaturatedRuns + delta.cycleSaturatedRuns,
-    guardrailBlockedRuns: kept.guardrailBlockedRuns + delta.guardrailBlockedRuns,
-    feedbackPositive: kept.feedbackPositive + delta.feedbackPositive,
-    feedbackNegative: kept.feedbackNegative + delta.feedbackNegative,
-    judgePassedRuns: kept.judgePassedRuns + delta.judgePassedRuns,
-    judgeFailedRuns: kept.judgeFailedRuns + delta.judgeFailedRuns,
-    judgeHumanDisagreements: kept.judgeHumanDisagreements + delta.judgeHumanDisagreements,
-    totalInputTokens: kept.totalInputTokens + delta.totalInputTokens,
-    totalCachedInputTokens: kept.totalCachedInputTokens + delta.totalCachedInputTokens,
-    totalOutputTokens: kept.totalOutputTokens + delta.totalOutputTokens,
-    totalSpendMicros: kept.totalSpendMicros + delta.totalSpendMicros,
+    totalRuns: added(kept.totalRuns, delta.totalRuns),
+    succeededRuns: added(kept.succeededRuns, delta.succeededRuns),
+    failedRuns: added(kept.failedRuns, delta.failedRuns),
+    cancelledRuns: added(kept.cancelledRuns, delta.cancelledRuns),
+    heldRuns: added(kept.heldRuns, delta.heldRuns),
+    toolSpinRuns: added(kept.toolSpinRuns, delta.toolSpinRuns),
+    cycleSaturatedRuns: added(kept.cycleSaturatedRuns, delta.cycleSaturatedRuns),
+    guardrailBlockedRuns: added(kept.guardrailBlockedRuns, delta.guardrailBlockedRuns),
+    feedbackPositive: added(kept.feedbackPositive, delta.feedbackPositive),
+    feedbackNegative: added(kept.feedbackNegative, delta.feedbackNegative),
+    judgePassedRuns: added(kept.judgePassedRuns, delta.judgePassedRuns),
+    judgeFailedRuns: added(kept.judgeFailedRuns, delta.judgeFailedRuns),
+    judgeHumanDisagreements: added(kept.judgeHumanDisagreements, delta.judgeHumanDisagreements),
+    totalInputTokens: added(kept.totalInputTokens, delta.totalInputTokens),
+    totalCachedInputTokens: added(kept.totalCachedInputTokens, delta.totalCachedInputTokens),
+    totalOutputTokens: added(kept.totalOutputTokens, delta.totalOutputTokens),
+    totalSpendMicros: added(kept.totalSpendMicros, delta.totalSpendMicros),
     durationBuckets: addedLatency(kept.durationBuckets, delta.durationBuckets),
     queueWaitBuckets: addedLatency(kept.queueWaitBuckets, delta.queueWaitBuckets),
-    openPausedRuns: kept.openPausedRuns + delta.openPausedRuns,
-    stalledPauseRuns: kept.stalledPauseRuns + delta.stalledPauseRuns,
+    pausesOpened: added(kept.pausesOpened, delta.pausesOpened),
+    pausesClosed: added(kept.pausesClosed, delta.pausesClosed),
+    stalledPauseRuns: added(kept.stalledPauseRuns, delta.stalledPauseRuns),
     nodes: addedByName(kept.nodes, delta.nodes, addedNode),
-    errorCodeCounts: addedByName(kept.errorCodeCounts, delta.errorCodeCounts, (a, b) => a + b),
+    errorCodeCounts: addedByName(kept.errorCodeCounts, delta.errorCodeCounts, added),
   };
 }
 
@@ -146,9 +167,10 @@ export const feedbackMetrics = (delta: ReflectionFeedbackDelta): ReflectionBucke
   judgeHumanDisagreements: delta.judgeHumanDisagreements,
 });
 
-/** The delta a feedback is, as a run delta of no run. */
-export const feedbackAsRunDelta = (delta: ReflectionFeedbackDelta): ReflectionRollupDelta => ({
+/** What a feedback adds, as the delta of its bucket. */
+export const feedbackAsBucketDelta = (delta: ReflectionFeedbackDelta): ReflectionBucketDelta => ({
   ...keyOf(delta),
+  rootExecutionId: delta.rootExecutionId,
   metrics: feedbackMetrics(delta),
   expiresAt: delta.expiresAt,
   anomalyReservoirPerBucket: delta.anomalyReservoirPerBucket,
@@ -168,7 +190,7 @@ export const keyOf = (key: ReflectionBucketKey): ReflectionBucketKey => ({
 });
 
 /** The bucket a delta makes when none was kept. */
-export const bucketOfDelta = (delta: ReflectionRollupDelta): ReflectionRollupBucket => ({
+export const bucketOfDelta = (delta: ReflectionBucketDelta): ReflectionRollupBucket => ({
   ...keyOf(delta),
   ...addedMetrics(NO_METRICS, delta.metrics),
   expiresAt: delta.expiresAt,
@@ -177,7 +199,7 @@ export const bucketOfDelta = (delta: ReflectionRollupDelta): ReflectionRollupBuc
 /** `kept` with `delta` added: the later expiry stays. */
 export const mergedBucket = (
   kept: ReflectionRollupBucket,
-  delta: ReflectionRollupDelta,
+  delta: ReflectionBucketDelta,
 ): ReflectionRollupBucket => ({
   ...kept,
   ...addedMetrics(kept, delta.metrics),

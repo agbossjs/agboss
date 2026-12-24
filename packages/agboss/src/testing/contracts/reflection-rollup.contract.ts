@@ -6,6 +6,7 @@ import { reflectionExpiryCases } from "./reflection-rollup-expiry.cases.js";
 import { reflectionOnceCases } from "./reflection-rollup-once.cases.js";
 import { reflectionQueryCases } from "./reflection-rollup-query.cases.js";
 import { reflectionRefusedCases } from "./reflection-rollup-refused.cases.js";
+import { reflectionRingCases } from "./reflection-rollup-ring.cases.js";
 import type { ReflectionRollupTarget } from "./reflection-rollup-target.js";
 
 /**
@@ -25,6 +26,7 @@ export function reflectionRollupContract(target: ReflectionRollupTarget): void {
       { title: "bounds", cases: reflectionBoundCases() },
       { title: "reads", cases: reflectionQueryCases() },
       { title: "the anomaly reservoir", cases: reflectionAnomalyCases() },
+      { title: "the rings of the reservoir", cases: reflectionRingCases() },
       { title: "expiry", cases: reflectionExpiryCases() },
       { title: "refused writes", cases: reflectionRefusedCases() },
     ],

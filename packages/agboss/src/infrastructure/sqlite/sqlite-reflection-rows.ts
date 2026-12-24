@@ -2,9 +2,9 @@ import { z } from "zod";
 import { parsedStoredJson, readStoredRow } from "../../core/stored-json.js";
 import type {
   ReflectionAnomalySample,
-  ReflectionRollupBucket,
+  ReflectionBucketDelta,
   ReflectionBucketMetrics,
-  ReflectionRollupDelta,
+  ReflectionRollupBucket,
 } from "../reflection-rollup-types.js";
 
 /** The rows of the reflection tables, as `SqliteReflectionRollupRepository` reads and writes them (#1664). */
@@ -48,7 +48,8 @@ const Metrics = z.object({
   totalSpendMicros: count,
   durationBuckets: latency,
   queueWaitBuckets: latency,
-  openPausedRuns: count,
+  pausesOpened: count,
+  pausesClosed: count,
   stalledPauseRuns: count,
   nodes: z.record(z.string(), Node),
   errorCodeCounts: z.record(z.string(), count),
@@ -125,7 +126,7 @@ export function bucketOfRow(row: unknown): ReflectionRollupBucket {
 
 /** The key columns of a bucket, in the order of the table's primary key. */
 export const bucketKeyColumns = (
-  key: ReflectionRollupDelta | ReflectionRollupBucket,
+  key: ReflectionBucketDelta | ReflectionRollupBucket,
 ): readonly (string | number)[] => [
   key.tenantId,
   key.bucketStartMs,

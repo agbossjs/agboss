@@ -1,17 +1,21 @@
 import { Injectable } from "../../components/decorators.js";
 import type { DataMap } from "../data-map.js";
+import type { WrittenTree } from "../erasure-write.js";
 import { REFLECTION_DATA_MAP } from "../reflection-data-map.js";
-import { addedMetrics, feedbackAsRunDelta, NO_METRICS } from "../reflection-rollup-merge.js";
-import { assertReflectionWrite } from "../reflection-rollup-check.js";
+import { addedMetrics, feedbackAsBucketDelta, NO_METRICS } from "../reflection-rollup-merge.js";
+import { assertReflectionLimit, assertReflectionWrite } from "../reflection-rollup-check.js";
 import {
   ReflectionRollupRepository,
   type ReflectionAnomalyFilter,
   type ReflectionAnomalySample,
+  type ReflectionBucketDelta,
   type ReflectionFeedbackDelta,
   type ReflectionQueryFilter,
   type ReflectionRollupBucket,
   type ReflectionRollupDelta,
 } from "../reflection-rollup.repository.js";
+import { refusedIfBlocked } from "./sqlite-erasure-claim.js";
+import { refusedIfErased } from "./sqlite-erasure-late.js";
 import { erasingOn } from "./sqlite-erase-by-map.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
 import { answerOf } from "./sqlite-a2a-task-rows.js";
@@ -27,9 +31,16 @@ import {
 const BUCKET_KEY =
   "tenant_id = ? AND bucket_start_ms = ? AND bucket_width_ms = ? AND workflow = ? AND build_id = ? AND profile = ? AND experiment_id = ? AND variant_id = ? AND is_shadow = ?";
 
+/** What a sweep empties, in this order. */
+const EXPIRING_TABLES = [
+  "agboss_reflection_rollups",
+  "agboss_reflection_anomalies",
+  "agboss_reflection_counted_runs",
+] as const;
+
 /**
- * `ReflectionRollupRepository` on the application's SQLite file (#1664). A run's delta — the bucket's
- * read, merge and write, the sample and its ring's trim — is one `BEGIN IMMEDIATE` transaction, so
+ * `ReflectionRollupRepository` on the application's SQLite file (#1664). A run's delta — the erasure's fences, the row that counts
+ * the run once, the bucket's read, merge and write, the sample and its ring's trim — is one `BEGIN IMMEDIATE` transaction, so
  * two instances adding to one bucket lose nothing and a ring never overshoots its size. Needs the
  * application's `SqliteDriver` storage.
  */
@@ -50,9 +61,8 @@ export class SqliteReflectionRollupRepository extends ReflectionRollupRepository
     return answerOf(() => {
       assertReflectionWrite(delta, anomaly);
       this.connection.transaction(() => {
-        this.#add(delta);
-        if (anomaly !== undefined && delta.anomalyReservoirPerBucket > 0)
-          this.#keep(anomaly, delta.anomalyReservoirPerBucket);
+        this.#refuseErased(delta, anomaly);
+        if (this.#isFirst(delta)) this.#write(delta, anomaly);
       });
     });
   }
@@ -61,7 +71,13 @@ export class SqliteReflectionRollupRepository extends ReflectionRollupRepository
     delta: ReflectionFeedbackDelta,
     anomaly?: ReflectionAnomalySample,
   ): Promise<void> {
-    return this.recordRunDelta(feedbackAsRunDelta(delta), anomaly);
+    return answerOf(() => {
+      assertReflectionWrite(delta, anomaly);
+      this.connection.transaction(() => {
+        this.#refuseErased(delta, anomaly);
+        this.#write(feedbackAsBucketDelta(delta), anomaly);
+      });
+    });
   }
 
   queryBuckets(filter: ReflectionQueryFilter): Promise<readonly ReflectionRollupBucket[]> {
@@ -79,15 +95,16 @@ export class SqliteReflectionRollupRepository extends ReflectionRollupRepository
 
   listAnomalies(filter: ReflectionAnomalyFilter): Promise<readonly ReflectionAnomalySample[]> {
     const where = anomalyWhere(filter);
-    return answerOf(() =>
-      this.connection.database
+    return answerOf(() => {
+      assertReflectionLimit(filter.limit);
+      return this.connection.database
         .prepare(
           `SELECT * FROM agboss_reflection_anomalies WHERE ${where.sql}
            ORDER BY recorded_at DESC, anomaly_id DESC LIMIT ?`,
         )
         .all(...where.values, filter.limit)
-        .map(anomalyOfRow),
-    );
+        .map(anomalyOfRow);
+    });
   }
 
   findAnomalyByExecutionId(
@@ -106,13 +123,15 @@ export class SqliteReflectionRollupRepository extends ReflectionRollupRepository
   }
 
   deleteExpiredBefore(now: Date, limit: number): Promise<number> {
-    return answerOf(() =>
-      this.connection.transaction(() => {
-        const at = now.getTime();
-        const rollups = this.#deleteExpired("agboss_reflection_rollups", at, limit);
-        return rollups + this.#deleteExpired("agboss_reflection_anomalies", at, limit - rollups);
-      }),
-    );
+    return answerOf(() => {
+      assertReflectionLimit(limit);
+      return this.connection.transaction(() =>
+        EXPIRING_TABLES.reduce(
+          (deleted, table) => deleted + this.#deleteExpired(table, now.getTime(), limit - deleted),
+          0,
+        ),
+      );
+    });
   }
 
   /** Deletes the `limit` earliest expired rows of `table`; how many. */
@@ -127,8 +146,32 @@ export class SqliteReflectionRollupRepository extends ReflectionRollupRepository
     return Number(changes);
   }
 
+  /** The tree's terminal fence, then the unfinished erasures: a late writer writes nothing behind either (#1664). */
+  #refuseErased(tree: WrittenTree, anomaly: ReflectionAnomalySample | undefined): void {
+    refusedIfErased(this.connection.database, tree, "recordReflection");
+    refusedIfBlocked(this.connection.database, tree, anomaly);
+  }
+
+  /** Whether the run was not counted in its phase yet; it is from this transaction on. */
+  #isFirst({ tenantId, rootExecutionId, runPhase, countedUntil }: ReflectionRollupDelta): boolean {
+    const { changes } = this.connection.database
+      .prepare(
+        `INSERT INTO agboss_reflection_counted_runs (tenant_id, execution_id, run_phase, expires_at)
+         VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+      )
+      .run(tenantId, rootExecutionId, runPhase, countedUntil.getTime());
+    return Number(changes) === 1;
+  }
+
+  /** The delta into its bucket and the sample into its ring, in the transaction the caller holds. */
+  #write(delta: ReflectionBucketDelta, anomaly: ReflectionAnomalySample | undefined): void {
+    this.#add(delta);
+    if (anomaly !== undefined && delta.anomalyReservoirPerBucket > 0)
+      this.#keep(anomaly, delta.anomalyReservoirPerBucket);
+  }
+
   /** Adds the delta to its bucket's counters, read and written in the transaction the caller holds. */
-  #add(delta: ReflectionRollupDelta): void {
+  #add(delta: ReflectionBucketDelta): void {
     const { database } = this.connection;
     const key = bucketKeyColumns(delta);
     const row = database
@@ -146,7 +189,7 @@ export class SqliteReflectionRollupRepository extends ReflectionRollupRepository
       .run(...key, JSON.stringify(addedMetrics(kept ?? NO_METRICS, delta.metrics)), expiresAt);
   }
 
-  /** Writes the sample and deletes the ring's oldest beyond `size`. */
+  /** Writes the sample and deletes the oldest beyond `size` of its ring: its tenant, workflow, kind and slice. */
   #keep(sample: ReflectionAnomalySample, size: number): void {
     const { database } = this.connection;
     database.prepare(INSERT_ANOMALY).run(...anomalyColumns(sample));
@@ -155,9 +198,19 @@ export class SqliteReflectionRollupRepository extends ReflectionRollupRepository
         `DELETE FROM agboss_reflection_anomalies WHERE tenant_id = ? AND anomaly_id IN
            (SELECT anomaly_id FROM agboss_reflection_anomalies
             WHERE tenant_id = ? AND workflow = ? AND bucket_kind = ?
+              AND COALESCE(experiment_id, '') = ? AND COALESCE(variant_id, '') = ? AND is_shadow = ?
             ORDER BY recorded_at DESC, anomaly_id DESC LIMIT -1 OFFSET ?)`,
       )
-      .run(sample.tenantId, sample.tenantId, sample.workflow, sample.bucketKind, size);
+      .run(
+        sample.tenantId,
+        ...[sample.tenantId, sample.workflow, sample.bucketKind],
+        ...[
+          sample.experimentId ?? "",
+          sample.variantId ?? "",
+          sample.isShadowDryRun === true ? 1 : 0,
+        ],
+        size,
+      );
   }
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */

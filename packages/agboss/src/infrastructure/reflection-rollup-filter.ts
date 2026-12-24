@@ -51,6 +51,8 @@ export const selectsAnomaly = (
     [filter.tenantId, sample.tenantId],
     [filter.workflow, sample.workflow],
     [filter.bucketKind, sample.bucketKind],
+    [filter.experimentId, sample.experimentId ?? ""],
+    [filter.variantId, sample.variantId ?? ""],
   ]) &&
   (filter.sinceMs === undefined || sample.recordedAt.getTime() >= filter.sinceMs) &&
   inScope(filter.scope ?? "primary", sample.experimentId, sample.isShadowDryRun === true);

@@ -67,7 +67,10 @@ export interface ReflectionBucketKey {
   readonly isShadowDryRun: boolean;
 }
 
-/** The counters of a bucket: every one adds. */
+/**
+ * The counters of a bucket: whole numbers from 0 that only grow, every one adding (a sum stops at `Number.MAX_SAFE_INTEGER`), so
+ * a window of buckets is the sum of its buckets whichever of them expired.
+ */
 export interface ReflectionBucketMetrics {
   readonly totalRuns: number;
   readonly succeededRuns: number;
@@ -90,10 +93,15 @@ export interface ReflectionBucketMetrics {
   readonly durationBuckets: LatencyBuckets;
   /** The queue and cold-start wait (`claimedAt - queuedAt`). */
   readonly queueWaitBuckets: LatencyBuckets;
-  /** Pauses opened minus closed: the one number of a delta that may be negative. */
-  readonly openPausedRuns: number;
+  /** Pauses that opened in the bucket; with `pausesClosed` two counters that only grow, never the number open now. */
+  readonly pausesOpened: number;
+  /** Pauses that closed in the bucket: answered, expired or abandoned, whenever they opened. */
+  readonly pausesClosed: number;
+  /** Runs found to have had a pause open longer than the limit, each counted once: a count that only grows, not the runs stalled now. */
   readonly stalledPauseRuns: number;
+  /** By node name: a bucket's first 200 names, every later one added under `other`. */
   readonly nodes: Readonly<Record<string, NodeRollupMetrics>>;
+  /** By error code: a bucket's first 200 codes, every later one added under `other`. */
   readonly errorCodeCounts: Readonly<Record<string, number>>;
 }
 
@@ -103,16 +111,33 @@ export interface ReflectionRollupBucket extends ReflectionBucketKey, ReflectionB
   readonly expiresAt: Date;
 }
 
-/** What a finished run adds to its bucket (and its anomaly sample's ring size). */
-export interface ReflectionRollupDelta extends ReflectionBucketKey {
+/** What any write adds to a bucket: counters, for the tree they are of. */
+export interface ReflectionBucketDelta extends ReflectionBucketKey {
+  /** The root execution the delta is of: the store refuses it, with its sample, once that tree was erased. */
+  readonly rootExecutionId: string;
   readonly metrics: ReflectionBucketMetrics;
   readonly expiresAt: Date;
   /** The ring size of the sample that goes with it (`0..200`); `0` keeps no sample. */
   readonly anomalyReservoirPerBucket: number;
 }
 
-/** What a feedback adds to its run's bucket. */
+/** What a run is counted for: that it rested held at a pause, and that it ended. */
+export type ReflectionRunPhase = "held" | "ended";
+
+/** What a run adds to its bucket (and its anomaly sample's ring size), counted once per run and phase. */
+export interface ReflectionRollupDelta extends ReflectionBucketDelta {
+  readonly runPhase: ReflectionRunPhase;
+  /**
+   * Until when a repeat of `(tenantId, rootExecutionId, runPhase)` adds nothing: the expiry of the row that says the run was
+   * counted. A repeat after it would count again, so it outlives every retry and takeover.
+   */
+  readonly countedUntil: Date;
+}
+
+/** What a feedback adds to its run's bucket; each call adds. */
 export interface ReflectionFeedbackDelta extends ReflectionBucketKey {
+  /** The root execution the feedback is on: refused, with its sample, once that tree was erased. */
+  readonly rootExecutionId: string;
   readonly feedbackPositive: number;
   readonly feedbackNegative: number;
   readonly judgeHumanDisagreements: number;
@@ -120,7 +145,7 @@ export interface ReflectionFeedbackDelta extends ReflectionBucketKey {
   readonly anomalyReservoirPerBucket: number;
 }
 
-/** A run kept in the bounded reservoir: its structure, never its text. */
+/** A run kept in the bounded reservoir: its structure, never its text. Its tenant, run, workflow and slice are its delta's. */
 export interface ReflectionAnomalySample {
   readonly tenantId: string;
   readonly anomalyId: string;
@@ -181,5 +206,6 @@ export interface ReflectionAnomalyFilter {
   readonly sinceMs?: number | undefined;
   /** Default `"primary"`: a canary's or a shadow run's anomaly never enters the baseline's diagnosis unasked. */
   readonly scope?: ReflectionScope | undefined;
+  /** A whole number from 1. */
   readonly limit: number;
 }
