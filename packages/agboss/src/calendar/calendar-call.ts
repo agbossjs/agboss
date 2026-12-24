@@ -56,7 +56,7 @@ export interface CalendarSite {
 class InvalidScheduleError extends Error {}
 
 /** The calendar that does the arithmetic: the handler itself, or the schedule it resolves for the request. */
-async function walkerOf(
+export async function walkerOf(
   handler: WorkingCalendarHandler,
   request: WorkingCalendarContext,
 ): Promise<WorkingCalendarHandler> {

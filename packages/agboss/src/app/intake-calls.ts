@@ -26,6 +26,22 @@ export interface IntakeParts extends Pick<
   readonly resuming: ResumeParts;
 }
 
+/** What queueing a root of the workflow is made of: `app.enqueue`'s, and a schedule's (#1615). */
+export function enqueuePartsOf(intake: Omit<IntakeParts, "resuming">): EnqueueParts {
+  const { deps, parts, byId } = intake;
+  const { infrastructure } = parts;
+  return {
+    ...intake,
+    graph: intake.bundle.graph,
+    rootQueue: infrastructure.rootQueue,
+    idGenerator: infrastructure.idGenerator,
+    clock: infrastructure.clock,
+    ownBuild: parts.ownBuild,
+    newRunId: (call, tenantId, threadId) =>
+      runIdOf({ ...call, threadId }, tenantId, deps.executionIds, byId.reservedIds),
+  };
+}
+
 /**
  * `execute`'s sisters (#1614): `resume` — both its phases —, and the two calls that run none of it in this process,
  * `enqueue` (a root accepted into the durable queue) and `enqueueResume` (a pause's answer recorded for a worker).
@@ -33,19 +49,10 @@ export interface IntakeParts extends Pick<
 export function intakeCallsOf(
   intake: IntakeParts,
 ): Pick<WorkflowApp, "enqueue" | "enqueueResume" | "resume"> {
-  const { deps, parts, byId, resuming } = intake;
+  const { parts, resuming } = intake;
   const { infrastructure } = parts;
   return {
-    enqueue: enqueueOf({
-      ...intake,
-      graph: intake.bundle.graph,
-      rootQueue: infrastructure.rootQueue,
-      idGenerator: infrastructure.idGenerator,
-      clock: infrastructure.clock,
-      ownBuild: parts.ownBuild,
-      newRunId: (call, tenantId, threadId) =>
-        runIdOf({ ...call, threadId }, tenantId, deps.executionIds, byId.reservedIds),
-    }),
+    enqueue: enqueueOf(enqueuePartsOf(intake)),
     enqueueResume: enqueueResumeOf(resuming, infrastructure.rootQueue),
     resume: resumeOf(resuming),
   };

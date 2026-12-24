@@ -25,8 +25,12 @@ export async function droppedBlobs(parts: EnqueueParts, root: OpenedRoot): Promi
   }
 }
 
-/** Whether the root has a business key: its row may be replayed to another caller from the moment it is there. */
-export const isKeyed = (root: OpenedRoot): boolean => root.row.idempotencyKeyDigest !== undefined;
+/**
+ * Whether the root has a business key or is a schedule's slot (#1615): its row may be replayed to another caller from the moment
+ * it is there, and a save whose outcome is unknown is asked again under the same key or id.
+ */
+export const isKeyed = (root: OpenedRoot): boolean =>
+  root.row.idempotencyKeyDigest !== undefined || root.row.scheduleSlotKey !== undefined;
 
 /**
  * The refusal of a save whose outcome stayed unknown, its row not found. The row may still land, so its files stay. Without a key

@@ -24,6 +24,15 @@ export interface CalendarProbe {
   nextWorkingAt(at: number): Promise<number>;
 }
 
+/** The instant a calendar's answer names: a project's own code may give anything, and a slot is never placed on a guess. */
+function openedAt(end: unknown, at: number): number {
+  if (!(end instanceof Date) || Number.isNaN(end.getTime()))
+    throw new TypeError("its working calendar answered no valid Date");
+  if (end.getTime() <= at)
+    throw new RangeError("its working calendar answered an instant that is not after the one asked");
+  return end.getTime() - 1;
+}
+
 /**
  * The probe of a calendar for a tenant: an instant `t` is working time iff 1 working millisecond after it ends at
  * `t + 1`, so the first working instant at or after `t` is the end of that millisecond, less one.
@@ -36,7 +45,7 @@ export function calendarProbeOf(handler: WorkingCalendarHandler, tenantId: strin
         amount: ONE_WORKING_MS,
         tenantId,
       });
-      return end.getTime() - 1;
+      return openedAt(end, at);
     },
   };
 }

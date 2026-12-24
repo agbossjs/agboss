@@ -1,0 +1,160 @@
+import type { Class } from "../components/injection.js";
+import { ExecutionRecordStatus } from "../infrastructure/execution-record-status.js";
+import type { RootExecutionQueueRepository } from "../infrastructure/root-execution-queue.repository.js";
+import { withdrawnRoot, type QueuedInterruptParts } from "./cancel-queued.js";
+import { writeCancelRequest } from "./cancel-requests.js";
+import { checkedRequest, requestOf } from "./enqueue-checks.js";
+import type { EnqueueParts } from "./enqueue-parts.js";
+import {
+  droppedBlobs,
+  recordedRoot,
+  replayedWrites,
+  savedRow,
+  threadAfterRow,
+} from "./enqueue-recorded.js";
+import { openedRoot, type OpenedRoot } from "./enqueue-row.js";
+import type { EnqueueOptions } from "./enqueue-types.js";
+import { queuedTurnOf } from "./queued-record.js";
+
+/**
+ * The roots a schedule starts (#1615): the same checks, budgets, files, row and record as `app.enqueue` gives a root, in two
+ * halves, so that the id is known — and reserved in the schedule's row — before the queue holds anything under it. The row
+ * carries the slot's key: of two roots of one slot the queue takes one.
+ */
+
+/** A slot to be started. */
+export interface ScheduledRequest {
+  readonly start: Class;
+  readonly input: unknown;
+  /** The schedule's `tenant`, as declared. */
+  readonly tenant: unknown;
+  readonly slotKey: string;
+  /** The id a reservation names already: the fire of an instance that died is finished under it. */
+  readonly executionId?: string | undefined;
+}
+
+export interface NamedRoot {
+  readonly tenantId: string;
+  readonly executionId: string;
+}
+
+/** What came of queueing a slot's root. */
+export type ScheduledOutcome =
+  /** The slot is started, by this very root or by the one that held the slot first. */
+  | { readonly kind: "queued"; readonly executionId: string }
+  /** The root's tree was erased: it never runs. */
+  | { readonly kind: "erased" };
+
+/** The calls of one workflow for the schedules that start it. */
+export interface ScheduledRoots {
+  /** Checked, its id claimed, its budgets opened, its files stored: nothing is queued yet. */
+  open(request: ScheduledRequest): Promise<OpenedRoot>;
+  /** Queued under its slot; asked again with the same root it answers the same. */
+  enqueue(root: OpenedRoot): Promise<ScheduledOutcome>;
+  /** The files of a root that will not be queued, deleted (best effort). */
+  drop(root: OpenedRoot): Promise<void>;
+  /**
+   * A reserved root nobody queued, given up: its tree is cancelled first, durably, so that an enqueue that comes late starts
+   * nothing, and a row that came meanwhile is withdrawn. `queued`: the root was there after all, and a worker has it.
+   */
+  giveUp(root: NamedRoot): Promise<"given-up" | "queued">;
+}
+
+/** What the roots of a schedule need of their workflow. */
+export interface ScheduledRootParts extends EnqueueParts {
+  readonly interrupt: QueuedInterruptParts;
+}
+
+const { Queued, Running, Paused } = ExecutionRecordStatus;
+const LIVE: readonly string[] = [Queued, Running, Paused];
+
+/** Whether anything says that the root was queued: its row, or the record that outlives it. */
+export async function isRootThere(
+  stores: {
+    readonly rootQueue: Pick<RootExecutionQueueRepository, "findByTenantIdAndExecutionId">;
+    readonly statusOf: (root: NamedRoot) => Promise<string | undefined>;
+  },
+  root: NamedRoot,
+): Promise<boolean> {
+  const { tenantId, executionId } = root;
+  const row = await stores.rootQueue.findByTenantIdAndExecutionId(tenantId, executionId);
+  return row !== undefined || (await stores.statusOf(root)) !== undefined;
+}
+
+/**
+ * Whether the execution is not over: its record says so — queued, running or resting —, or its row does while no record was
+ * written yet. One that nothing knows any more (swept, erased) is over.
+ */
+export async function isRootLive(
+  stores: Parameters<typeof isRootThere>[0],
+  root: NamedRoot,
+): Promise<boolean> {
+  const status = await stores.statusOf(root);
+  if (status !== undefined) return LIVE.includes(status);
+  const row = await stores.rootQueue.findByTenantIdAndExecutionId(root.tenantId, root.executionId);
+  return row !== undefined && row.erased !== true && LIVE.includes(row.status);
+}
+
+async function openedScheduled(
+  parts: ScheduledRootParts,
+  { start, input, tenant, slotKey, executionId }: ScheduledRequest,
+): Promise<OpenedRoot> {
+  const call = (tenant === undefined ? {} : { tenant }) as EnqueueOptions;
+  const requested = requestOf(call);
+  const checked = await parts.admit(requested, () => checkedRequest(parts, start, input, call));
+  const own =
+    executionId === undefined ? parts : { ...parts, newRunId: () => Promise.resolve(executionId) };
+  const root = await openedRoot(own, call, checked, requested);
+  return { ...root, row: { ...root.row, scheduleSlotKey: slotKey } };
+}
+
+async function enqueuedScheduled(
+  parts: ScheduledRootParts,
+  root: OpenedRoot,
+): Promise<ScheduledOutcome> {
+  const record = await queuedTurnOf(parts.deps, root);
+  const outcome = await savedRow(parts, root);
+  switch (outcome.kind) {
+    case "enqueued":
+      await threadAfterRow(parts, root);
+      await recordedRoot(parts, root, record);
+      return { kind: "queued", executionId: root.executionId };
+    case "replayed":
+      // an instance queued this very root before: its row stands, with what it may not have written
+      if (LIVE.includes(outcome.row.status)) await replayedWrites(parts, outcome.row);
+      return { kind: "queued", executionId: root.executionId };
+    case "slot-taken":
+      await droppedBlobs(parts, root);
+      return { kind: "queued", executionId: outcome.row.executionId };
+    case "erased":
+      await droppedBlobs(parts, root);
+      return { kind: "erased" };
+    case "conflict":
+      throw new Error(
+        `unreachable: the root queue answered conflict to a root with no business key (${root.executionId})`,
+      );
+  }
+}
+
+async function givenUp(
+  parts: ScheduledRootParts,
+  root: NamedRoot,
+): Promise<"given-up" | "queued"> {
+  const { tenantId, executionId } = root;
+  const tree = { tenantId, rootExecutionId: executionId };
+  await writeCancelRequest(parts.cancel, tree, {
+    requestedAt: parts.clock.now().toISOString(),
+    ownerId: null,
+  });
+  const row = await parts.rootQueue.findByTenantIdAndExecutionId(tenantId, executionId);
+  if (row === undefined) return "given-up";
+  // it was queued between the caller's look and the mark: withdrawn, or left to the worker that claimed it and reads the mark
+  return (await withdrawnRoot(parts.interrupt, tree, {})) ? "given-up" : "queued";
+}
+
+export const scheduledRootsOf = (parts: ScheduledRootParts): ScheduledRoots => ({
+  open: (request) => openedScheduled(parts, request),
+  enqueue: (root) => enqueuedScheduled(parts, root),
+  drop: (root) => droppedBlobs(parts, root),
+  giveUp: (root) => givenUp(parts, root),
+});
