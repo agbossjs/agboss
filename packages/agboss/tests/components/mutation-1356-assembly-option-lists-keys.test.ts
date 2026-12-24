@@ -625,7 +625,7 @@ const GEMINI: Readonly<Record<string, Shape>> = {
     keys: ["apiKey", "baseUrl", "headers"],
   },
   VERTEX_GEMINI_DRIVER_KEYS: {
-    keys: ["project", "location", "credentials", "tokenUrl", "headers"],
+    keys: ["project", "location", "auth", "credentials", "tokenUrl", "headers"],
   },
 };
 const EMBEDDINGS: Readonly<Record<string, Shape>> = {
@@ -639,6 +639,7 @@ const EMBEDDINGS: Readonly<Record<string, Shape>> = {
     keys: [
       "project",
       "location",
+      "auth",
       "credentials",
       "tokenUrl",
       "headers",

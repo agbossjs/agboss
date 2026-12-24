@@ -95,8 +95,8 @@ export class TurnStoreRecordRepository extends ActorTurnRecords {
   threadOwner(...args: Parameters<TurnStore["threadOwner"]>): ReturnType<TurnStore["threadOwner"]> {
     return this.store.threadOwner(...args);
   }
-  append(turn: NewTurn, context?: StatusContext): Promise<Turn> {
-    return this.store.append(turn, context);
+  append(...call: Parameters<TurnStore["append"]>): Promise<Turn> {
+    return this.store.append(...call);
   }
   appendIfRunAbsent(
     turn: NewTurn,
