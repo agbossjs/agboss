@@ -10,3 +10,8 @@ agent takes PDFs failed with `step.model-file-limit`.
   `@FilePolicy`); the bytes are what the type says, and the built-in redactor and transcriber answer with no model.
 - A file the agent refuses, by its type and by its size, is a case of its own whose expected outcome is the refusal:
   `ExploredFuzzPath.refusedFile` says so. An agent whose model gets such a file is the new violation `fuzz.refused-file-read`.
+
+**A proof of a workflow with no test keeps what its guardrails, judges, tool interceptors and channels inject** (#1625): their dependencies were taken for
+another workflow's, and the call failed as if it were the project's own mistake.
+
+- The connection of a store package that a component reaches through a port, and a store behind a token in `@Workflow({ providers })`, are refused by name.
