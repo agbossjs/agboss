@@ -973,7 +973,15 @@ export class ChargeOrderAction {
   compared under both secrets (`EffectKey.previousFingerprint`, never stored). **Remove the old secret only when no row written
   under it is left.** A `ttl` counts from the end of a call or effect, and a pending call has no end yet: so wait until every
   call and run begun before step 2 was complete has ended, and from the last end the longest `ttl` more (with `Ttl.Forever`:
-  never remove it). A row whose secret is gone is not found, and the same business key is sent again.
+  never remove it). `app.pendingOutboundCallsOf` lists what is still pending. **A row whose secret is gone is not found.** It is no
+  conflict, and nothing warns:
+  - *Removed while a call is pending:* the same business key is sent again, under another key on the wire, and the other system is
+    not asked about the first call. The old call stays pending, and the business key no longer reaches it.
+  - *Removed while a completed call or effect is within its `ttl`:* the call is sent again, the effect runs again.
+  - *Swapped in one step, no previous secret given:* both of the above at once, for every row there is, whichever instance is first.
+  - *Swapped in one step, the old secret given as the previous one:* the new instances find the old rows. An instance that still
+    knows the old secret alone does not find the new ones and sends again. This is safe only when every old instance has stopped
+    before the first new one starts.
 
   To go back from step 2, roll out step 1 again and stay there: the old secret alone does not find what was written under
   the new one, so the new one may go only by the rule above. Before step 2 has begun nothing is written under the new secret,
@@ -1042,7 +1050,8 @@ export class ChargeOrderAction {
   `OutboundCallOutcome.idempotencyKey`, `app.outboundCallsOf`, a kept record and its export show it
   as it is. A store keeps the business key as its HMAC too (never the text); while a secret is replaced
   (`previousIdempotencySecret`, in two rollouts, see above) a row is found by the digest under either secret — keep the
-  previous secret until no row written under it is left, pending calls included: once it is gone, such a row is not found.
+  previous secret until no row written under it is left, pending calls included: once it is gone, such a row is not found,
+  and the call is sent again.
 - **Stores:** the in-memory default; SQLite keeps business results in
   `fenced_effect_business_results` and business intents in `outbound_calls` under a unique index on
   `(tenant_id, name, business_key)`. `fencedEffectContract` and `outboundCallContract` carry the

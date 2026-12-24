@@ -401,9 +401,9 @@ Reconciliation…)` when the lookup reads the other system's own records, `Outbo
   fingerprint a conflict; a keyed `runOnce` needs `fingerprint` or `withoutFingerprint: true`
   (a compile error without), a keyed `sendOnce` needs neither (its
   request the fingerprint). The fingerprint is keyed by `@DatabaseStorage({ idempotencySecret })` — a
-  `Secret` of its own, required where business keys can be made; rotate it with
-  `previousIdempotencySecret` (compared under both, stored under the current one) and drop the
-  previous secret once nothing recorded under it can be retried.
+  `Secret` of its own, required where business keys can be made. Replace it in two rollouts: first the new
+  secret as `previousIdempotencySecret`, then the two swapped. Drop the old secret only when no row written
+  under it is left, pending calls included: such a row is not found, and the call is sent again.
 - **Any instance answers.** A pause made on one instance is resumed on another; `app.cancel` reaches
   the tree on whichever instance moves it.
 - **The cap on steps.** `@Application({ executionLimits: { maxConcurrentSteps } })` (a whole number from 1,

@@ -2,7 +2,8 @@
  * A rolling change of the idempotency secret, two instances on one SQLite file at a time: one business key is
  * charged and booked once whichever instance is asked first, when the secret is rolled out in two steps — first the
  * new one as the previous (`RotationPrepared`), then swapped (`RotationDuring`). A direct swap is not safe: an
- * instance that knows the old secret alone does not find what a new one stored, and pays again.
+ * instance that knows the old secret alone does not find what a new one stored, and pays again. Nor does one that
+ * knows the new secret alone find what is stored under the old one, a call still pending included.
  */
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,6 +19,7 @@ import {
   ChargeOrderStart,
   resetRotation,
   rotation,
+  RotationAfterApplication,
   RotationBeforeApplication,
   RotationDuringApplication,
   RotationPreparedApplication,
@@ -60,6 +62,7 @@ const { Ran } = IdempotencyRunStatus;
 
 const old = ["the old secret alone", RotationBeforeApplication] as const;
 const prepared = ["step 1 (old, the new one as previous)", RotationPreparedApplication] as const;
+const removed = ["the new secret alone", RotationAfterApplication] as const;
 const swapped = ["step 2 (new, the old one as previous)", RotationDuringApplication] as const;
 
 describe("a rollout of the idempotency secret in two steps", { timeout: 60_000 }, () => {
@@ -107,4 +110,39 @@ describe("a direct swap of the idempotency secret", { timeout: 60_000 }, () => {
     expect(new Set(gateway.calls.map((call) => call.idempotencyKey)).size).toBe(2);
     expect(rotation.effects).toEqual([Ran, Ran]);
   });
+});
+
+describe("the old secret removed while a row under it is left", { timeout: 60_000 }, () => {
+  it("a pending call is NOT found: the key is sent again under another wire key, the old call stays pending", async () => {
+    gateway.failNext = 1; // an error of unknown outcome: the intent stays pending
+    const before = await instanceOf(old[1]);
+    await expect(execute(before, ChargeOrderStart, ORDER)).rejects.toThrow();
+    const after = await instanceOf(removed[1]);
+
+    await execute(after, ChargeOrderStart, ORDER);
+
+    expect(rotation.calls).toEqual([Sent]);
+    expect(new Set(gateway.calls.map((call) => call.idempotencyKey)).size).toBe(2);
+    expect(gateway.lookups).toEqual([]);
+    expect((await after.pendingOutboundCallsOf({ tenantId: "default" })).calls).toHaveLength(1);
+  });
+
+  it.each([
+    [old, removed],
+    [removed, old],
+  ])(
+    "a swap in one step with no previous secret is NOT safe in either order: $0.0, then $1.0",
+    async ([, first], [, second]) => {
+      const [one, other] = [await instanceOf(first), await instanceOf(second)];
+
+      for (const app of [one, other]) {
+        await execute(app, ChargeOrderStart, ORDER);
+        await execute(app, BookOrderStart, ORDER);
+      }
+
+      expect(rotation.calls).toEqual([Sent, Sent]);
+      expect(new Set(gateway.calls.map((call) => call.idempotencyKey)).size).toBe(2);
+      expect(rotation.effects).toEqual([Ran, Ran]);
+    },
+  );
 });

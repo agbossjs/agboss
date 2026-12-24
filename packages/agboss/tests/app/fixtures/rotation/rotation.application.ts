@@ -216,7 +216,7 @@ export class RotationPreparedApplication {}
 })
 export class RotationDuringApplication {}
 
-/** After it: `idempotencyKeyV1` removed — what is left of it fails closed. */
+/** After it: `idempotencyKeyV1` removed — what is left of it is not found. */
 @Application({
   name: "rotation-after-application",
   version: "1.0.0",
