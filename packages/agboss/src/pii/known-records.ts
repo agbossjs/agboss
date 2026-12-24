@@ -89,13 +89,44 @@ function errorsIn(error: unknown): readonly object[] {
   return [...seen];
 }
 
+/** What an error has of the framework's or the engine's own: its causes are looked at by themselves, its stack repeats its text. */
+const NOT_ITS_DATA = new Set(["stack", "cause", "errors"]);
+
+/** Whether a value an error holds may be, or hold, one that `hide` hides. */
+function mayHold(value: unknown, hide: HideOwn): boolean {
+  if (typeof value === "object" || typeof value === "function") return value !== null;
+  return hide(value) !== value;
+}
+
+/** Whether `error`, a cause of it or an error it gathers holds anything `hide` hides: only then can someone quote it. */
+const mayQuote = (error: unknown, hide: HideOwn): boolean =>
+  errorsIn(error).some((at) => {
+    const { name, message } = at as { readonly name?: unknown; readonly message?: unknown };
+    const own = Object.entries(Object.getOwnPropertyDescriptors(at)).filter(
+      ([key]) => !NOT_ITS_DATA.has(key),
+    );
+    return (
+      [name, message].some((text) => mayHold(text, hide)) ||
+      own.some(([, held]) => held.get !== undefined || mayHold(held.value, hide))
+    );
+  });
+
+/**
+ * How many places are remembered of one error, the last ones: an error object the code throws again and again must not
+ * keep the values of every execution it ever left.
+ */
+const MOST_PLACES = 64;
+
 export function quoteMemory(): QuoteMemory {
-  const quotedBy = new WeakMap<object, HideOwn>();
+  const quotedBy = new WeakMap<object, readonly HideOwn[]>();
   return {
     remember: (error, hide) => {
       if (typeof error !== "object" || error === null) return;
-      const before = quotedBy.get(error);
-      quotedBy.set(error, before === undefined ? hide : (value) => hide(before(value)));
+      const isNeeded = hiddenOr(
+        () => mayQuote(error, hide),
+        () => true,
+      );
+      if (isNeeded) quotedBy.set(error, [...(quotedBy.get(error) ?? []), hide].slice(-MOST_PLACES));
     },
     hidden: (error) => {
       const found = errorsIn(error).flatMap((at) => quotedBy.get(at) ?? []);

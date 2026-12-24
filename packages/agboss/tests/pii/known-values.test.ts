@@ -5,6 +5,7 @@ import { displayMask } from "../../src/dto/redact.js";
 import { PiiAction } from "../../src/pii/index.js";
 import {
   ownValuesHidden,
+  quotedErrorRecordOf,
   quotedValuesHidden,
   rememberQuoted,
   shownEntriesOf,
@@ -116,10 +117,43 @@ describe("#1763: the errors and the entries of a record", () => {
   });
 
   it("an error that leaves two executions quotes the values of both", () => {
-    const thrown = new Error("x");
+    const thrown = new Error("one two");
     rememberQuoted(thrown, (value) => String(value).replace("one", "1"));
     rememberQuoted(thrown, (value) => String(value).replace("two", "2"));
     expect(quotedValuesHidden(thrown)("one two")).toBe("1 2");
+  });
+
+  it("one error thrown by many executions, a constant of a module: nothing of them is kept", () => {
+    const constant = new Error("the shop is closed");
+    let asked = 0;
+    for (let run = 0; run < 20_000; run += 1)
+      rememberQuoted(constant, (value) => {
+        asked += 1;
+        return value;
+      });
+    asked = 0;
+    expect(quotedErrorRecordOf(constant).message).toBe("the shop is closed");
+    expect(asked).toBe(0);
+  });
+
+  it("one error given a new text by each of many executions: the last ones are remembered, without an overflow", () => {
+    const shared = new Error("");
+    for (let run = 0; run < 20_000; run += 1) {
+      shared.message = `card ${String(run)}.`;
+      rememberQuoted(shared, (value) =>
+        typeof value === "string" ? value.replace(`card ${String(run)}.`, "<card>") : value,
+      );
+    }
+    expect(quotedErrorRecordOf(shared).message).toBe("<card>");
+  });
+
+  it.each([
+    ["a field of its own", { card: CARD }],
+    ["an object of its own", { request: { headers: {} } }],
+  ])("an error that holds a value in %s may be quoted by who reads it", (_, held) => {
+    const thrown = Object.assign(new Error("refused"), held);
+    rememberQuoted(thrown, hide);
+    expect(quotedValuesHidden(thrown)(`no ${CARD}`)).toBe("no <card-number>");
   });
 });
 

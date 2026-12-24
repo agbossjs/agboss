@@ -3,10 +3,10 @@ import { AGBossError, ExecutionCancelledError } from "../../../core/errors.js";
 import {
   durableRecordOf,
   errorRecordFromDurable,
-  errorRecordOf,
   RecordedError,
   type ErrorRecord,
 } from "../../../core/error-record.js";
+import { quotedErrorRecordOf } from "../../../pii/known-records.js";
 import type {
   ExecutionTree,
   ExecutionTreeRepository,
@@ -95,11 +95,14 @@ export const reasonOfCause = (cause: unknown): CompensationReason =>
     ? CompensationReason.ExecutionCancelled
     : CompensationReason.ExecutionFailed;
 
-/** The mark of an undo of an execution that ends with `cause`. */
+/** The mark of an undo of an execution that ends with `cause`, without the values of a child it came from (#1763). */
 export function unwindingMarkOf(cause: unknown): UnwindingMark {
-  const error = cause instanceof Error ? cause : new Error(String(cause));
-  const cut = { name: error.name, message: error.message };
-  return { reason: reasonOfCause(cause), cause: cut, error: errorRecordOf(cause) };
+  const error = quotedErrorRecordOf(cause);
+  return {
+    reason: reasonOfCause(cause),
+    cause: { name: error.name, message: error.message },
+    error,
+  };
 }
 
 /** A mark as the tree's store keeps it. */
