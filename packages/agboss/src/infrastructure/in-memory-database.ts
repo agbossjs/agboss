@@ -102,6 +102,8 @@ export class InMemoryDatabase {
   readonly schedules = new Map<string, ScheduleRow>();
   /** The slots that fired (#1615), by application, schedule and slot. */
   readonly scheduleFires = new Map<string, InMemoryScheduleFire>();
+  /** The tenants whose erasure ended their schedules (#1615), and when: no declaration gives them one. */
+  readonly scheduleErasedTenants = new Map<string, Date>();
   /** The audit log (#501), in the order saved. */
   readonly executionAuditLog: ExecutionAuditEventRecord[] = [];
   /** The intents of calls that leave the system (#505), by scope, idempotency key and name, in the order recorded. */

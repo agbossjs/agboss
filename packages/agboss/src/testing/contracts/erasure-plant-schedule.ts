@@ -15,9 +15,9 @@ export const pausedSchedule = (
   subject: Subject,
   ledger: CanaryLedger,
 ): Promise<PauseScheduleOutcome> =>
-  schedules.setPaused(
+  schedules.pause(
     { application: applicationOf(subject), schedule: definitionOf().schedule },
-    { isPaused: true, reason: ledger.of(subject, "schedules.pauseReason") },
+    ledger.of(subject, "schedules.pauseReason"),
   );
 
 /** A schedule of the tenant that fired the subject's tree and was then paused. */

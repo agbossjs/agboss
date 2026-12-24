@@ -47,6 +47,42 @@ const CLAIM_CASES: readonly ContractCase<ScheduleRepository>[] = [
     },
   },
   {
+    name: "a schedule the claimer leaves alone is not claimed, the next one is",
+    run: async ({ first }) => {
+      await first.declare(APPLICATION, [
+        definitionOf(),
+        definitionOf({ schedule: "other-schedule", nextFireAt: at(1) }),
+      ]);
+
+      const due = await first.claimDue(
+        APPLICATION,
+        claimAt(at(1), { limit: 1, except: ["nightly-schedule"] }),
+      );
+
+      expect(due.map(({ record }) => record.schedule)).toEqual(["other-schedule"]);
+    },
+  },
+  {
+    name: "each schedule is held as long as its claimer says, the others no longer",
+    run: async ({ first, second }) => {
+      await first.declare(APPLICATION, [
+        definitionOf(),
+        definitionOf({ schedule: "slow-schedule" }),
+      ]);
+      const until = (schedule: string): Date => at(schedule === "slow-schedule" ? 9 : 1);
+      await first.claimDue(APPLICATION, claimAt(at(0), { until }));
+
+      const taken = await second.claimDue(APPLICATION, claimAt(at(1)));
+      const late = await second.claimDue(APPLICATION, claimAt(at(9)));
+
+      expect(taken.map(({ record }) => record.schedule)).toEqual(["nightly-schedule"]);
+      expect(late.map(({ record }) => record.schedule).sort()).toEqual([
+        "nightly-schedule",
+        "slow-schedule",
+      ]);
+    },
+  },
+  {
     name: "a claim that ran out is taken again, and its first holder then writes nothing",
     run: async ({ first, second }) => {
       await declared(first);

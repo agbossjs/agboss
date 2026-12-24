@@ -1,7 +1,7 @@
 import { expect } from "vitest";
 import type { ScheduleRepository } from "../../infrastructure/schedule.repository.js";
 import type { ContractCase } from "./define.js";
-import { APPLICATION, at, claimAt, claimedAt, declared, KEY, recordIn } from "./schedule-data.js";
+import { APPLICATION, at, claimAt, claimedAt, declared, recordIn } from "./schedule-data.js";
 
 /** The fires of the schedules (#1615): each slot once, whoever crashed on the way. */
 const FIRE_CASES: readonly ContractCase<ScheduleRepository>[] = [
@@ -72,6 +72,57 @@ const FIRE_CASES: readonly ContractCase<ScheduleRepository>[] = [
     },
   },
   {
+    name: "a reserved fire is never dropped in silence: it is fired, or given up by name, before anything else",
+    run: async ({ first, second }) => {
+      await declared(first);
+      const dead = await claimedAt(first, at(0));
+      await first.reserveFire(dead.claim, { slotAt: at(0), executionId: "e-1" });
+      const { claim } = await claimedAt(second, at(5));
+      const reserved = { slotAt: at(0), executionId: "e-1" };
+      const moved = {
+        nextFireAt: at(6),
+        activeExecutionId: undefined,
+        bufferedSlotAt: undefined,
+      };
+
+      const other = await second.reserveFire(claim, { slotAt: at(5), executionId: "e-2" });
+      const silent = await second.commitEvaluation(claim, moved);
+      const misnamed = await second.commitEvaluation(claim, {
+        ...moved,
+        givenUp: { ...reserved, executionId: "e-2" },
+      });
+
+      expect(other).toEqual({ kind: "reservation-open", reserved });
+      expect([silent, misnamed]).toEqual(["reservation-open", "reservation-open"]);
+      expect(await recordIn(first)).toMatchObject({ reserved, nextFireAt: at(0) });
+
+      expect(await second.commitEvaluation(claim, { ...moved, givenUp: reserved })).toBe(
+        "committed",
+      );
+      const record = await recordIn(first);
+      expect(record).toMatchObject({ nextFireAt: at(6) });
+      expect([record.reserved, record.lastFiredAt]).toEqual([undefined, undefined]);
+    },
+  },
+  {
+    name: "a reserved slot that another execution won is settled by a commit under the winner's id",
+    run: async ({ first }) => {
+      await declared(first);
+      const { claim } = await claimedAt(first, at(0));
+      await first.reserveFire(claim, { slotAt: at(0), executionId: "e-1" });
+
+      const outcome = await first.commitEvaluation(claim, {
+        nextFireAt: at(1),
+        activeExecutionId: "e-0",
+        bufferedSlotAt: undefined,
+        fired: { slotAt: at(0), executionId: "e-0", firedAt: at(0) },
+      });
+
+      expect(outcome).toBe("committed");
+      expect((await recordIn(first)).reserved).toBeUndefined();
+    },
+  },
+  {
     name: "a slot in the ledger is never reserved again, whatever id asks: the answer names its execution",
     run: async ({ first, second }) => {
       await declared(first);
@@ -117,37 +168,6 @@ const FIRE_CASES: readonly ContractCase<ScheduleRepository>[] = [
 
       expect(record.bufferedSlotAt).toEqual(at(0));
       expect(await first.countDue(APPLICATION, at(1))).toBe(1);
-    },
-  },
-  {
-    name: "a paused schedule is not due; paused while it was evaluated, it reserves nothing and stays paused",
-    run: async ({ first, second }) => {
-      await declared(first);
-      const { claim } = await claimedAt(first, at(0));
-
-      const paused = await second.setPaused(KEY, { isPaused: true, reason: "a holiday" });
-
-      expect(paused).toBe("updated");
-      expect(await first.reserveFire(claim, { slotAt: at(0), executionId: "e-1" })).toEqual({
-        kind: "stopped",
-      });
-      await first.commitEvaluation(claim, {
-        nextFireAt: at(1),
-        activeExecutionId: undefined,
-        bufferedSlotAt: undefined,
-      });
-      expect(await recordIn(first)).toMatchObject({ isPaused: true, pauseReason: "a holiday" });
-      expect(await first.claimDue(APPLICATION, claimAt(at(5)))).toEqual([]);
-      expect(await first.countDue(APPLICATION, at(5))).toBe(0);
-
-      await second.setPaused(KEY, { isPaused: false });
-      const resumed = await recordIn(first);
-      expect(resumed.isPaused).toBe(false);
-      expect(resumed.pauseReason).toBeUndefined();
-      expect(await first.countDue(APPLICATION, at(5))).toBe(1);
-      expect(await first.setPaused({ ...KEY, schedule: "no-schedule" }, { isPaused: true })).toBe(
-        "unknown",
-      );
     },
   },
   {

@@ -1,0 +1,222 @@
+/**
+ * #1615 r3: which build's definitions the store holds. The highest build with a live worker owns the schedules; a build
+ * whose workers are all gone after a rollback gives them back to the older one, with a warning; an erased tenant's are not
+ * asked for at every look.
+ */
+import { describe, expect, it } from "vitest";
+import { ErasureKind } from "../../src/infrastructure/execution-erasure.js";
+import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
+import { InMemoryScheduleRepository } from "../../src/infrastructure/in-memory-schedule.repository.js";
+import { RETRY_REFUSED_EVERY, ScheduleSync } from "../../src/schedules/schedule-sync.js";
+import type { ScheduleDefinition } from "../../src/infrastructure/schedule.repository.js";
+import { VirtualClock } from "../../src/testing/clock.js";
+import {
+  APPLICATION,
+  at,
+  claimAt,
+  definitionOf,
+  KEY,
+  recordIn,
+} from "../../src/testing/contracts/schedule-data.js";
+import type { BuildRef } from "../../src/turns/index.js";
+import { recordingLog } from "../helpers/log.js";
+
+const refOf = (buildSequence: number): BuildRef => ({
+  buildId: `build-${String(buildSequence)}`,
+  snapshotHash: `snapshot-${String(buildSequence)}`,
+  buildSequence,
+});
+
+/** One store, the workers alive on it, and a sync per build. */
+function world() {
+  const clock = new VirtualClock(at(0));
+  const store = new InMemoryScheduleRepository(new InMemoryDatabase(), clock);
+  const alive = new Set<number>();
+  const { log, entries } = recordingLog();
+  const declarations: number[] = [];
+  const workerOf = (sequence: number, definitions: readonly ScheduleDefinition[]) => {
+    const own = { ref: refOf(sequence) };
+    alive.add(sequence);
+    const sync = new ScheduleSync({
+      builds: {
+        application: APPLICATION,
+        ref: () => own.ref,
+        liveBuilds: () =>
+          Promise.resolve([...alive].map((one) => ({ ...refOf(one), instances: 1 }))),
+      },
+      store,
+      names: definitions.map(({ schedule }) => schedule),
+      definitions: () => {
+        declarations.push(sequence);
+        return Promise.resolve(definitions);
+      },
+      clock,
+      log,
+    });
+    return { own, run: () => sync.run() };
+  };
+  const codes = () => entries.map(({ code }) => code);
+  return { clock, store, alive, entries, codes, declarations, workerOf };
+}
+
+const OLD = definitionOf({ cadence: "every 600000 ms", nextFireAt: at(10) });
+const NEW = definitionOf();
+
+describe("#1615 r3: the schedules of the highest build alive", () => {
+  it("declares at the first look, and nothing more while the rows are its own", async () => {
+    const { store, declarations, workerOf } = world();
+    const worker = workerOf(1, [OLD]);
+
+    await worker.run();
+    await worker.run();
+
+    expect(declarations).toEqual([1]);
+    expect(await recordIn(store)).toMatchObject({
+      build: { buildId: "build-1", buildSequence: 1 },
+    });
+  });
+
+  it("nothing before the build registered", async () => {
+    const { store, workerOf } = world();
+    const worker = workerOf(1, [OLD]);
+    Reflect.deleteProperty(worker.own, "ref");
+
+    await worker.run();
+
+    expect(await store.list(APPLICATION)).toEqual([]);
+  });
+
+  it("in a rolling upgrade the newer build owns the schedule, and the older one does not ask again and again", async () => {
+    const { store, codes, declarations, workerOf } = world();
+    const old = workerOf(1, [OLD]);
+    const next = workerOf(2, [NEW]);
+    await old.run();
+    await next.run();
+
+    await old.run();
+    await old.run();
+
+    expect(declarations).toEqual([1, 2]);
+    expect(await recordIn(store)).toMatchObject({
+      cadence: NEW.cadence,
+      build: { buildSequence: 2 },
+    });
+    expect(codes()).toEqual([]);
+  });
+
+  it("an older instance that starts beside a live newer build takes nothing", async () => {
+    const { store, codes, workerOf } = world();
+    await workerOf(2, [NEW]).run();
+
+    await workerOf(1, [OLD]).run();
+
+    expect(await recordIn(store)).toMatchObject({
+      cadence: NEW.cadence,
+      build: { buildSequence: 2 },
+    });
+    expect(codes()).toEqual([]);
+  });
+
+  it("after a rollback the older build runs the schedule with its own definition: one warning, and the row says so", async () => {
+    const { store, alive, entries, workerOf } = world();
+    const old = workerOf(1, [OLD]);
+    await old.run();
+    await workerOf(2, [NEW]).run();
+    alive.delete(2);
+
+    await old.run();
+    await old.run();
+
+    expect(await recordIn(store)).toMatchObject({
+      cadence: OLD.cadence,
+      nextFireAt: at(10),
+      build: { buildId: "build-1", buildSequence: 1 },
+      takeover: { from: { buildId: "build-2", buildSequence: 2 }, at: at(0) },
+    });
+    expect(entries.map(({ code, message }) => ({ code, message }))).toEqual([
+      {
+        code: "schedule.build-rollback-takeover",
+        message:
+          "nightly-schedule: build build-2 (sequence 2) has no live worker left; build build-1 (sequence 1) runs the schedule again, as it declares it",
+      },
+    ]);
+  });
+
+  it("of three builds the highest one left takes over, not the lowest", async () => {
+    const { store, alive, workerOf } = world();
+    const first = workerOf(1, [OLD]);
+    const second = workerOf(2, [definitionOf({ cadence: "every 1 ms" })]);
+    await first.run();
+    await second.run();
+    await workerOf(3, [NEW]).run();
+    alive.delete(3);
+
+    await first.run();
+    expect((await recordIn(store)).build?.buildSequence).toBe(3);
+    await second.run();
+    await first.run();
+
+    expect((await recordIn(store)).build?.buildSequence).toBe(2);
+  });
+
+  it("the newer build back again takes the schedule at its next look", async () => {
+    const { store, alive, workerOf } = world();
+    const old = workerOf(1, [OLD]);
+    const next = workerOf(2, [NEW]);
+    await next.run();
+    alive.delete(2);
+    await old.run();
+    alive.add(2);
+
+    await next.run();
+    await old.run();
+
+    const record = await recordIn(store);
+    expect(record).toMatchObject({ cadence: NEW.cadence, build: { buildSequence: 2 } });
+    expect(record.takeover).toBeUndefined();
+  });
+
+  it("a build activated again declares under its new rank", async () => {
+    const { store, workerOf } = world();
+    const old = workerOf(1, [OLD]);
+    await old.run();
+    await workerOf(2, [NEW]).run();
+    old.own.ref = { ...refOf(1), buildSequence: 3 };
+
+    await old.run();
+
+    expect(await recordIn(store)).toMatchObject({
+      cadence: OLD.cadence,
+      build: { buildId: "build-1", buildSequence: 3 },
+    });
+  });
+
+  it("a schedule of an erased tenant is asked for once a minute and warned of once; readmitted, it runs", async () => {
+    const { clock, store, codes, declarations, workerOf } = world();
+    await store.eraseData({
+      scope: { kind: ErasureKind.Tenant, tenantId: "t-1" },
+      keys: () => Promise.resolve({ roots: [], threads: [] }),
+    });
+    const worker = workerOf(1, [NEW]);
+    await worker.run();
+    await worker.run();
+    expect(declarations).toHaveLength(1);
+
+    await clock.advance(RETRY_REFUSED_EVERY);
+    await worker.run();
+    expect(declarations).toHaveLength(2);
+    expect(codes()).toEqual(["schedule.tenant-erased"]);
+
+    await store.readmitTenant("t-1");
+    await clock.advance(RETRY_REFUSED_EVERY);
+    await worker.run();
+
+    expect((await recordIn(store)).schedule).toBe(KEY.schedule);
+    expect(
+      await store.claimDue(
+        APPLICATION,
+        claimAt(clock.now(), { build: { buildId: "build-1", buildSequence: 1 } }),
+      ),
+    ).toHaveLength(1);
+  });
+});

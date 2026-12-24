@@ -216,6 +216,55 @@ describe("#1615 slots against a calendar", () => {
   });
 });
 
+describe("#1615 r3: a cron of rare dates whose first one is closed", () => {
+  const search = (expression: string, after: string, window?: number) =>
+    nextDueSlot(
+      {
+        slots: rawOf(expression, "Europe/Berlin"),
+        policy: ScheduleCalendarPolicy.Skip,
+        calendar: calendarProbeOf(OFFICE, "default"),
+        ...(window === undefined ? {} : { calendarSearchWindow: window }),
+      },
+      Date.parse(after),
+    );
+
+  it("Skip goes on through the window to the next open date, over every closed one on the way", async () => {
+    // the first of a month at 10:00: 1 August 2026 is a Saturday, 1 September a Tuesday
+    expect(await search("0 10 1 * *", "2026-07-20T00:00:00.000Z")).toEqual({
+      slotAt: Date.parse("2026-09-01T08:00:00.000Z"),
+      dueAt: Date.parse("2026-09-01T08:00:00.000Z"),
+      skippedNonWorking: 1,
+      coalesced: 0,
+    });
+    // twice a year: 1 May 2027 is a Saturday, 1 November 2027 a Monday
+    expect(await search("0 10 1 5,11 *", "2027-01-01T00:00:00.000Z")).toMatchObject({
+      slotAt: Date.parse("2027-11-01T09:00:00.000Z"),
+      skippedNonWorking: 1,
+    });
+    // once a year: 13 June 2026 is a Saturday, 13 June 2027 a Sunday; the window of three years reaches Tuesday, 13 June 2028
+    expect(
+      await search("0 10 13 6 *", "2026-01-01T00:00:00.000Z", 3 * 366 * 86_400_000),
+    ).toMatchObject({
+      slotAt: Date.parse("2028-06-13T08:00:00.000Z"),
+      skippedNonWorking: 2,
+    });
+  });
+
+  it("a date past the window is found by the search that starts where the window ended: parked, never lost", async () => {
+    // 29 February 2032 is a Sunday; the next one, 2036, is a Friday and four years past a window of one
+    const parked = await search("0 10 29 2 *", "2031-01-01T00:00:00.000Z");
+    const first = Date.parse("2032-02-29T09:00:00.000Z");
+    expect(parked).toEqual({
+      none: "no-slot-within-window",
+      checkedUntil: first + 365 * 86_400_000,
+    });
+
+    const again = await search("0 10 29 2 *", new Date(first + 365 * 86_400_000).toISOString());
+
+    expect(again).toMatchObject({ slotAt: Date.parse("2036-02-29T09:00:00.000Z") });
+  });
+});
+
 describe("#1615 slots against a probe, by hand", () => {
   /** Working time `[from, to)` pairs. */
   const probeOf = (...open: [number, number][]): CalendarProbe => ({
