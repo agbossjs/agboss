@@ -8,6 +8,7 @@ import {
   type ScaleTrigger,
   type TriggerQuestion,
 } from "./deploy-model.js";
+import type { KedaWakeQuery } from "./keda-queries.js";
 import type { Reading } from "./deploy-read.js";
 import type { Parsed } from "./manifest-read.js";
 
@@ -47,7 +48,11 @@ function questionOf(trigger: Parsed, type: string, reading: Reading): TriggerQue
 }
 
 /** Whether the trigger asks the driver's own wake query, of all its work, and wakes the pool for the first piece of it. */
-function asksWakeQuery({ type, asks }: ScaleTrigger, { wakeQuery }: DeployFacts): boolean {
+function asksWakeQuery(trigger: ScaleTrigger, facts: DeployFacts): boolean {
+  return [facts.wakeQuery, facts.wholeWakeQuery].some((one) => asksQuery(trigger, one));
+}
+
+function asksQuery({ type, asks }: ScaleTrigger, wakeQuery: KedaWakeQuery | undefined): boolean {
   if (asks === undefined || wakeQuery?.scaler !== type) return false;
   const isSame = asks.query?.trim() === wakeQuery.query.trim();
   // the SQL scalers name a database for their connection alone

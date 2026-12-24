@@ -263,7 +263,10 @@ with a warning, and `check` fails until the application's own are lowered (a pro
 application's own database, with the wake query of its driver ([below](#scaling-a-worker-pool-to-zero)), and a `TriggerAuthentication` that takes the connection
 string from the Secret `<application>-database`, key `connection-string`. You make that Secret, for a user that may only read. The scaled `Deployment` names no
 `replicas`: KEDA sets them. With `deployment.scaleToZero`, `--min-replicas 0` lets the pool rest at zero; an ingress and an api keep one replica. `check` knows the
-driver's query: any other one is `unverified`. The query of a canary's build (`kedaWakeQueryOf(driver, { buildId })`) is not generated: write that `ScaledObject` yourself.
+driver's query, for this build or for none: any other one is `unverified`. The generated query names the build (its attested manifest, else the hash an unattested
+instance registers), so it does not count queued work pinned to another build, nor what this build refused: generate it again with every release and apply it with the
+workloads. Where the application would not start from here (a signer is required and the manifest is missing), the query names no build, with a warning: it wakes the pool for
+the queued work of every build, and work this build refuses keeps the pool above zero. The query of a canary's build (`kedaWakeQueryOf(driver, { buildId })`) is not generated: write that `ScaledObject` yourself.
 
 ## Recommended production settings
 

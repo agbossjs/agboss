@@ -1,3 +1,5 @@
+import { buildIdentityOf } from "../application/instance-own-build.js";
+import type { StartedBuild } from "../manifest/build-status.js";
 import type { AssembledApplication } from "../application/assemble.js";
 import type { EnvRef } from "../environments/env-ref.js";
 import { DEFAULT_DRAIN_TIMEOUT } from "../http/app-http-drain.js";
@@ -31,16 +33,21 @@ function sqliteFileOf(settings: Settings): SqliteFile | undefined {
 }
 
 /** The wake query of a database driver that has one (#786). */
-function wakeQueryOf(driver: StorageDriver | undefined): KedaWakeQuery | undefined {
+function wakeQueryOf(
+  driver: StorageDriver | undefined,
+  primaryBuildId?: string,
+): KedaWakeQuery | undefined {
   const kedaWakeQuery = driver?.kedaWakeQuery;
   if (driver === undefined || kedaWakeQuery === undefined) return undefined;
-  return kedaWakeQueryOf({ ...driver, kedaWakeQuery });
+  return kedaWakeQueryOf({ ...driver, kedaWakeQuery }, { primaryBuildId });
 }
 
 /** What the HTTP runtime of the application is given that its manifests must agree with; the rest is the runtime's default. */
 export interface DeployHttpOptions {
   /** `serveAppHttp({ drainTimeout })`. */
   readonly drainTimeout?: Milliseconds | undefined;
+  /** How the application starts where it is deployed, which names its build; absent: not known. */
+  readonly build?: StartedBuild | undefined;
 }
 
 /** What the assembled application declares that its manifests must agree with (#1617). The options of the
@@ -51,6 +58,8 @@ export function deployFactsOf(
 ): DeployFacts {
   const driver = storageDriverOf(assembled.storage?.database?.meta.driver);
   const settings = driver?.settings;
+  const buildId =
+    http.build === undefined ? undefined : buildIdentityOf(assembled, http.build).buildId;
   return {
     applicationName: assembled.name,
     applicationVersion: assembled.version,
@@ -61,6 +70,8 @@ export function deployFactsOf(
     backend: driver?.backend,
     poolSize: poolSizeOf(driver?.backend, settings),
     sqliteFile: sqliteFileOf(settings),
-    wakeQuery: wakeQueryOf(driver),
+    buildId,
+    wakeQuery: wakeQueryOf(driver, buildId),
+    wholeWakeQuery: wakeQueryOf(driver),
   };
 }

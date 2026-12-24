@@ -63,6 +63,23 @@ const triggerMetadataOf = (facts: DeployFacts, wake: KedaWakeQuery): YamlValue =
   dbName: wake.database,
 });
 
+/** What the file says of its query: which pool it speaks for, and what it does when it is out of date. */
+const commentOf = ({ buildId }: DeployFacts): string =>
+  (buildId === undefined
+    ? [
+        "The query names no build, for it is not known here how the application starts: it counts the queued work of every",
+        "build. Work that this build refuses, or that is pinned to another one, then keeps this pool above zero.",
+      ]
+    : [
+        `The query is of build ${buildId}: its own queued work and what is pinned to no build. Generate this`,
+        "file again with every release, and apply it with the workloads: with an older build it does not see work pinned to",
+        "the new one. A query that names no build counts the queued work of every build, and work that this build refuses, or",
+        "that is pinned to another one, then keeps this pool above zero.",
+      ]
+  )
+    .map((line) => `# ${line}\n`)
+    .join("");
+
 /** The trigger's authentication and the `ScaledObject` of one workload; `applicationObject`: the application's name as an object's. */
 export function writeKeda(
   facts: DeployFacts,
@@ -103,7 +120,7 @@ export function writeKeda(
   };
   return [
     { path: "database-trigger-authentication.yaml", content: yamlOf(authentication) },
-    { path: `${workload.role}-scaled-object.yaml`, content: yamlOf(scaled) },
+    { path: `${workload.role}-scaled-object.yaml`, content: commentOf(facts) + yamlOf(scaled) },
   ];
 }
 

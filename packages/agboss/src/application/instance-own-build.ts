@@ -18,6 +18,20 @@ import { applicationDeclarationOf } from "./application.js";
 import type { InstanceParts } from "./graceful-stop.js";
 import type { ExecutionRole } from "../app/execution-role.js";
 
+/** What names the build of an application started as `build` says, from the assembly alone. */
+export function buildIdentityOf(assembled: AssembledApplication, build: StartedBuild | undefined) {
+  const described = describedDataOf(assembled, "base");
+  const snapshot = resumeSnapshotOf(assembled.name, described.workflows);
+  const snapshotHash = snapshotHashOf(snapshot);
+  const buildId =
+    build?.buildId ??
+    versionOf({
+      snapshotHash,
+      workflows: Object.fromEntries(described.workflows.map((one) => [one.name, one.configHash])),
+    });
+  return { buildId, snapshot, snapshotHash };
+}
+
 /**
  * The instance's build for the store (#1465, ADR-0043): its resume snapshot read from the assembly — the same facts
  * `agboss describe --json` carries — and the identity the executions it starts are named by. `buildId` is the
@@ -44,15 +58,7 @@ export function ownBuildOf(
   // a store of its own written before the build store has none: the 0.1.1 rule applies to what it holds
   if (typeof (records.builds as BuildStore | undefined)?.registerBuild !== "function")
     return undefined;
-  const described = describedDataOf(assembled, "base");
-  const snapshot = resumeSnapshotOf(assembled.name, described.workflows);
-  const snapshotHash = snapshotHashOf(snapshot);
-  const buildId =
-    build?.buildId ??
-    versionOf({
-      snapshotHash,
-      workflows: Object.fromEntries(described.workflows.map((one) => [one.name, one.configHash])),
-    });
+  const { buildId, snapshot, snapshotHash } = buildIdentityOf(assembled, build);
   return new OwnBuild({
     application: assembled.name,
     instanceId: parts.contexts.application.instanceId,

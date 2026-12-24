@@ -188,4 +188,31 @@ describe("#1617: deploy generate --keda", () => {
     const { files } = generateDeployment(ZERO, { ...REQUEST, target: DeployTarget.Kubernetes });
     expect(files.map(({ path }) => path).filter((path) => /scaled|trigger/.test(path))).toEqual([]);
   });
+
+  it("the file names the build of its query and says what an older one, or one of no build, does", () => {
+    const fileOf = (facts: DeployFacts) =>
+      generateDeployment(facts, KEDA).files.find(({ path }) => path.includes("scaled-object"))
+        ?.content ?? "";
+    const named = fileOf({ ...ZERO, buildId: "build-7" });
+
+    expect(named).toMatch(/^# The query is of build build-7:/);
+    expect(named).toContain("Generate this\n# file again with every release");
+    expect(named).toContain("A query that names no build counts the queued work of every build");
+    expect(fileOf(ZERO)).toMatch(/^# The query names no build,/);
+  });
+
+  it("the check takes the query of this build and the one of no build, not that of another build", () => {
+    const whole: KedaWakeQuery = { ...POSTGRES, query: `${SQL} /* every build */` };
+    const facts = { ...ZERO, buildId: "build-7", wholeWakeQuery: whole };
+    const written = (wakeQuery: KedaWakeQuery) => {
+      const files = manifestsOf(generateDeployment({ ...facts, wakeQuery }, KEDA).files);
+      return checkDeployment(readDeployment(files).units, facts).map(({ code }) => code);
+    };
+
+    expect(written(POSTGRES)).toEqual([]);
+    expect(written(whole)).toEqual([]);
+    expect(written({ ...POSTGRES, query: `${SQL} /* build-6 */` })).toEqual([
+      "deploy.wake-query-not-verified",
+    ]);
+  });
 });
