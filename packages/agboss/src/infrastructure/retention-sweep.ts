@@ -208,15 +208,23 @@ export interface SweptRows {
   readonly failure?: ObservedFailure;
 }
 
+/** What `report` hears beside the text of a failure. */
+export interface FailedRemoval {
+  /** The kind of rows and of failure: the same at every look, whatever the text names. */
+  readonly about: string;
+  /** Whether the look only waits to try again what an earlier one named. */
+  readonly isKnown: boolean;
+}
+
 /**
  * Removes every kind of rows past its retention and tells what each look removed (and which stores
- * failed, by their error's class and code: `onTtlSweep`); `report` hears of each store that failed, and whether it only waits to try again what an earlier look named (`isKnown`). A kind that
+ * failed, by their error's class and code: `onTtlSweep`); `report` hears of each store that failed. A kind that
  * removes in batches keeps draining within the look's budget (`sweepBudgetPerTick`); five looks in a row that
  * spend it all without catching up log `retention.sweep-budget-saturated` (#1661).
  */
 export async function removeExpired(
   sources: RetentionSources,
-  report: (text: string, isKnown: boolean) => void,
+  report: (text: string, failed: FailedRemoval) => void,
 ): Promise<readonly SweptRows[]> {
   const swept: SweptRows[] = [];
   const { clock } = sources;
@@ -231,8 +239,13 @@ export async function removeExpired(
       isCutShort ||= done.isCutShort;
       swept.push({ what, removed: done.removed });
     } catch (error) {
-      report(`${what} could not be removed: ${String(error)}`, isUntried(error));
-      swept.push({ what, removed: undefined, failure: observedFailureOf(error) });
+      const failure = observedFailureOf(error);
+      const about = `${what}: ${failure.code ?? failure.name}`;
+      report(`${what} could not be removed: ${String(error)}`, {
+        about,
+        isKnown: isUntried(error),
+      });
+      swept.push({ what, removed: undefined, failure });
     }
   }
   noteLook(sources, isCutShort);

@@ -7,6 +7,7 @@ import type { ErasureLook } from "../infrastructure/erasure-look.js";
 import { StoreError } from "../core/error-families/store-errors.js";
 import { FIRST_RETRY_PAUSE, grownPause, type LeftAlone } from "../infrastructure/record-pauses.js";
 import type { Milliseconds } from "../units/index.js";
+import { observedFailureOf } from "../flow/observers/failure.js";
 import { EMPTY, keptOf, progressOf, reported } from "./erase-report.js";
 import { reachedRags } from "./erase-rags.js";
 import { residueOf, withResidue } from "./erase-scrub.js";
@@ -185,7 +186,9 @@ export async function resumedErasures(surface: EraseSurface, state: SweepState):
         if (await resumed(surface, job)) taken += 1;
       } catch (error) {
         leave(job.jobId, pauseAfter(error, state.failed.get(job.jobId), state));
-        state.onFailure(`recovery could not finish erasure ${job.jobId}: ${String(error)}`);
+        const { code, name } = observedFailureOf(error);
+        const text = `recovery could not finish erasure ${job.jobId}: ${String(error)}`;
+        state.onFailure(text, `erasure ${job.jobId}: ${code ?? name}`);
       }
     }
   }

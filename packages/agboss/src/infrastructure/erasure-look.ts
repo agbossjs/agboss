@@ -1,7 +1,7 @@
 /** What a look of the recovery sweep at the erasures nobody runs is told, and tells. */
 export interface ErasureLook {
-  /** Told, per job it could not finish, in words. */
-  readonly onFailure: (text: string) => void;
+  /** Told, per job it could not finish, in words; `about` is the job and the kind of failure, the same at every look. */
+  readonly onFailure: (text: string, about: string) => void;
   /** Whether the instance stops: no further job is begun then. */
   readonly isStopped: () => boolean;
 }

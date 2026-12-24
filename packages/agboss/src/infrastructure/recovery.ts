@@ -2,7 +2,7 @@ import { orphanLookOf, type OrphanLook } from "./orphan-pauses.js";
 import type { WakeAnswered, WakeParked } from "../app/answered-wake.js";
 import type { CloseOrphanTree } from "../app/orphan-tree.js";
 import { isHandedOver } from "../app/handed-over.js";
-import { problemOf, type RecoverRoot, type RecoveryProblem } from "../app/recover-root.js";
+import { problemOf, type RecoverRoot } from "../app/recover-root.js";
 import type { Turn } from "../turns/index.js";
 import { seconds, type Milliseconds } from "../units/index.js";
 import {
@@ -10,6 +10,7 @@ import {
   type ExecutionRecordRepository,
 } from "./execution-record.repository.js";
 import type { FrameworkLog } from "./logger.js";
+import { ProblemLog } from "./problem-log.js";
 import type { ExecutionObserverManager } from "../core/observer-manager.js";
 import type { StepCapacity } from "../app/step-slots.js";
 import type { ErasureResume } from "./erasure-look.js";
@@ -84,7 +85,7 @@ export interface RecoverySources extends RetentionSources {
 class Sweeper implements RecoverySweep {
   readonly #stopped = new AbortController();
   readonly #inFlight = new Map<string, Promise<void>>();
-  readonly #logged = new Set<string>();
+  readonly #problems: ProblemLog;
   readonly #loop: Promise<void>;
   /** The removal of old rows in progress (#1689): beside the looks, never in their way. */
   #retaining: Promise<void> | undefined;
@@ -97,13 +98,14 @@ class Sweeper implements RecoverySweep {
 
   constructor(private readonly sources: RecoverySources) {
     this.#lastSweptAt = sources.clock.now();
+    this.#problems = new ProblemLog(sources.log);
     const { parked } = sources;
     const looked = {
       ...sources,
       parked: parked === undefined ? undefined : { wakes: parked, list: sources.records },
     };
     this.#orphans = orphanLookOf(looked, (text) => {
-      this.#log({ code: "recovery.failed", text, isBroken: true });
+      this.#problems.tell({ code: "recovery.failed", text, isBroken: true });
     });
     this.#loop = this.#run();
   }
@@ -145,7 +147,7 @@ class Sweeper implements RecoverySweep {
       await this.#sweep();
       return true;
     } catch (error) {
-      this.#log({
+      this.#problems.tell({
         code: "recovery.failed",
         text: `recovery could not list the running executions: ${String(error)}`,
         isBroken: true,
@@ -176,13 +178,13 @@ class Sweeper implements RecoverySweep {
   async #finishErasures(resume: ErasureResume): Promise<void> {
     try {
       await resume({
-        onFailure: (text) => {
-          this.#log({ code: "recovery.failed", text, isBroken: true });
+        onFailure: (text, about) => {
+          this.#problems.tell({ code: "recovery.failed", text, about, isBroken: true });
         },
         isStopped: () => this.isStopped(),
       });
     } catch (error) {
-      this.#log({
+      this.#problems.tell({
         code: "recovery.failed",
         text: `recovery could not finish an unfinished erasure: ${String(error)}`,
         isBroken: true,
@@ -199,7 +201,7 @@ class Sweeper implements RecoverySweep {
     this.#retaining ??= this.#removeExpired()
       .catch((error: unknown) => {
         const text = `the rows past their retention could not be removed: ${String(error)}`;
-        this.#log({ code: "recovery.failed", text, isBroken: true });
+        this.#problems.tell({ code: "recovery.failed", text, isBroken: true });
       })
       .finally(() => {
         this.#retaining = undefined;
@@ -208,8 +210,8 @@ class Sweeper implements RecoverySweep {
 
   /** The rows past their retention removed, and told to the observers (`onTtlSweep`). */
   #removeExpired(): Promise<void> {
-    return removeAndTellExpired(this.sources, (text, isKnown) => {
-      this.#log({ code: "recovery.failed", text, isBroken: true }, isKnown);
+    return removeAndTellExpired(this.sources, (text, { about, isKnown }) => {
+      this.#problems.tell({ code: "recovery.failed", text, about, isBroken: true }, isKnown);
     });
   }
 
@@ -255,25 +257,13 @@ class Sweeper implements RecoverySweep {
     const recovery = recoverRoot(record, this.sources.signal)
       .catch((error: unknown) => {
         if (isHandedOver(error)) return;
-        this.#log(problemOf(record, error));
+        this.#problems.tell(problemOf(record, error));
       })
       .finally(() => {
         this.#inFlight.delete(record.id);
       });
     this.#inFlight.set(record.id, recovery);
     return true;
-  }
-
-  /** Each problem once per instance (an incompatible root is seen again every sweep); a known one is detail. */
-  #log(problem: RecoveryProblem, isKnown = false): void {
-    const { code, text, executionId, tenantId } = problem;
-    if (this.#logged.has(text)) return;
-    this.#logged.add(text);
-    const { log } = this.sources;
-    const subject = { executionId, tenantId };
-    if (isKnown) log.debug?.(code, text, subject);
-    else if (problem.isBroken) log.error(code, text, subject);
-    else log.warn(code, text, subject);
   }
 }
 

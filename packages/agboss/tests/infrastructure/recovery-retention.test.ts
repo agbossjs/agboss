@@ -49,6 +49,10 @@ const records = { findByTenantIdAndRunId: () => Promise.resolve(undefined) };
 /** Each kind of rows with a store of its own, whose removal is `remove`. */
 const KINDS: readonly (readonly [string, (remove: () => Promise<never>) => object])[] = [
   ["the pause records", (remove) => ({ pauses: { deleteByResolvedAtBefore: remove } })],
+  [
+    "the notices of unknown receivers",
+    (remove) => ({ pauses: { setAsideStaleNoticesBefore: remove } }),
+  ],
   ["the mesh requests", (remove) => ({ meshRequests: { deleteExpired: remove } })],
   [
     "the kept executions",
@@ -56,6 +60,17 @@ const KINDS: readonly (readonly [string, (remove: () => Promise<never>) => objec
       executionHistory: { deleteExpired: remove },
       executionRecordRetention: hours(1),
     }),
+  ],
+  [
+    "the payloads of kept executions",
+    (remove) => ({
+      executionHistory: { compactPayloadsBefore: remove },
+      fullPayloadGraceWindow: hours(1),
+    }),
+  ],
+  [
+    "the headers of executions that no longer run",
+    (remove) => ({ executionHistory: { query: remove }, treeRecords: records }),
   ],
   ["the fenced effects", (remove) => ({ fencedEffects: { deleteExpired: remove } })],
   [
