@@ -115,6 +115,53 @@ describe("#1626 F5a: what an entry says was changed", () => {
     expect(JSON.stringify(fake.lines)).not.toMatch(/p-secret|secret comment/u);
   });
 
+  it("P2-2: refused thread mutations audit threadId and validated anyOwner, never invalid or forbidden values", async () => {
+    const forbidden = await post(served, "/control/v1/threads/t1/cancel", TOKENS.acme, {
+      tenantId: "other",
+      anyOwner: true,
+    });
+    expect(forbidden.status).toBe(403);
+    expect(forbidden.body.error?.code).toBe("control.tenant-forbidden");
+    expect(await entries(1)).toEqual([
+      {
+        phase: "outcome",
+        action: "threads.cancel",
+        requestId: forbidden.headers.get("x-request-id"),
+        actorId: "acme-ann",
+        threadId: "t1",
+        anyOwner: true,
+        status: 403,
+        outcome: "refused",
+        errorCode: "control.tenant-forbidden",
+      },
+    ]);
+
+    const badMode = await post(served, "/control/v1/threads/t2/stop", TOKENS.admin, {
+      mode: "bogus",
+      anyOwner: true,
+    });
+    expect(badMode.status).toBe(400);
+    expect(await entries(2)).toContainEqual({
+      phase: "outcome",
+      action: "threads.stop",
+      requestId: badMode.headers.get("x-request-id"),
+      actorId: "sre-alice",
+      threadId: "t2",
+      anyOwner: true,
+      status: 400,
+      outcome: "refused",
+      errorCode: "control.body-invalid",
+    });
+
+    const badFlag = await post(served, "/control/v1/threads/t3/pause", TOKENS.admin, {
+      anyOwner: "yes",
+    });
+    expect(badFlag.status).toBe(400);
+    const pauseAudit = (await entries(3))[2];
+    expect(pauseAudit).toMatchObject({ threadId: "t3", status: 400, outcome: "refused" });
+    expect(pauseAudit).not.toHaveProperty("anyOwner");
+  });
+
   it("names an erasure by its kind and a pseudonym of what it forgets, a job by its id, and neither names a person", async () => {
     await asAdmin("/erase", { selection: SELECTION, dryRun: true });
     await asAdmin("/erase", { selection: { tenantId: "acme", ownerId: "other" } });

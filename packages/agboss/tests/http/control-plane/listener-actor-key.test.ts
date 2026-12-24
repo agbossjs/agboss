@@ -9,6 +9,7 @@ import { ActorShape } from "../../../src/core/actors/actor-shapes.js";
 import { ActorKeyMismatchError, ActorKeyMissingError } from "../../../src/core/erasure-errors.js";
 import { duringChange } from "../../../src/core/made-change.js";
 import { ActorKeyring } from "../../../src/infrastructure/actor-keys.js";
+import { answerFor } from "../../../src/http/control-plane/failure.js";
 import { fakeApp, get, post, serve, TOKENS, type Served } from "./listener-fixture.js";
 
 let served: Served | undefined;
@@ -35,13 +36,17 @@ describe("#1626: ActorGuard and anonymisation key errors over HTTP", () => {
       }
     };
 
-    fake.outcomes.set("listPauses", mismatch());
-    fake.outcomes.set("cancel", mismatch());
-    served = await serve(fake);
+    const err = mismatch();
+    expect(answerFor(err).cause).toBe(err);
+    const reported: unknown[] = [];
+    fake.outcomes.set("listPauses", err);
+    fake.outcomes.set("cancel", err);
+    served = await serve(fake, { onError: (error) => reported.push(error) });
 
     const read = await get(served, "/control/v1/pauses?tenantId=acme", TOKENS.acme);
     expect(read.status).toBe(500);
     expect(read.body.error).toMatchObject({ code: "erasure.actor-key-mismatch" });
+    expect(reported[0]).toBeInstanceOf(ActorKeyMismatchError);
 
     const write = await post(served, "/control/v1/threads/t1/cancel", TOKENS.acme, {
       tenantId: "acme",

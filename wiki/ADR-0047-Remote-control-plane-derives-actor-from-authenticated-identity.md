@@ -76,7 +76,7 @@ control.capability-forbidden` otherwise), because a pause id is a capability tok
      tenant-scoped pseudonyms (`auditKey`, at least 32 bytes; a start warning says when it is left out). An erasure refused before its
      tenant was read names its operator by the pseudonym of the tenant `default`.
    - **`refused` means that nothing was changed.** An answer, an unpause and a cancel run the workflow inside the call, so an error can
-     come after the change. Only the errors the application raises before it writes are refusals (a list in `failure.ts`: the request, the tenant,
+     come after the change. Only the errors the application raises before it writes are refusals (a list in `packages/agboss/src/core/made-change.ts`, `RAISED_BEFORE_A_WRITE`: the request, the tenant,
      the owner, a pause that is closed, an execution that is held or has ended); a listed one that comes after the write is
      marked by the call that wrote, and any other error is `500` with `error.mayHaveRun: true`, audited as `failed`. A
      dry run and an export write nothing, so they never say it.

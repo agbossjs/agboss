@@ -31,7 +31,9 @@ export function answerFor(error: unknown): ControlPlaneRefusal {
       : /not-found|unknown/u.test(error.code)
         ? 404
         : 409;
-    return new ControlPlaneRefusal(status, error.code, "the application refused the request");
+    return new ControlPlaneRefusal(status, error.code, "the application refused the request", {
+      cause: error,
+    });
   }
   return new ControlPlaneRefusal(500, "control.failed", "the request failed", { cause: error });
 }

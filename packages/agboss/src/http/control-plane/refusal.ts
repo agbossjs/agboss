@@ -81,13 +81,24 @@ export const sendError = (
 /** The answer of a refusal: a change that may have run says so; the pauses in the way are named to who may answer them, an unfinished erasure to who may erase. */
 export const sendRefusal = (res: ServerResponse, refusal: ControlPlaneRefusal): void => {
   const { status, code, message, mayHaveRun, pauseIds, erasure } = refusal;
-  sendJson(res, status, {
-    ok: false,
-    error: {
-      ...{ code, message },
-      ...(mayHaveRun ? { mayHaveRun } : {}),
-      ...(pauseIds === undefined ? {} : { pauseIds }),
-      ...erasure,
+  const headers: Record<string, string> = status === 413 ? { connection: "close" } : {};
+  if (status === 413) {
+    res.once("finish", () => {
+      if (!res.req.destroyed) res.req.destroy();
+    });
+  }
+  sendJson(
+    res,
+    status,
+    {
+      ok: false,
+      error: {
+        ...{ code, message },
+        ...(mayHaveRun ? { mayHaveRun } : {}),
+        ...(pauseIds === undefined ? {} : { pauseIds }),
+        ...erasure,
+      },
     },
-  });
+    headers,
+  );
 };

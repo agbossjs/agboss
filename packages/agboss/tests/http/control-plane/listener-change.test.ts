@@ -97,8 +97,12 @@ describe("#1626: the roles and the changing routes", () => {
     expect((await post(served, "/control/v1/threads/t1/cancel", TOKENS.admin, over)).status).toBe(
       413,
     );
-    // Oversized declared Content-Length fails with 413 without needing a full body read
-    const declared = await new Promise<number>((resolve, reject) => {
+    // Oversized declared Content-Length: client gets 413 + Connection: close, server stops reading, socket closes
+    const declared = await new Promise<{
+      status: number;
+      connection: string | undefined;
+      closed: boolean;
+    }>((resolve, reject) => {
       const req = request(
         `${served.origin}/control/v1/threads/t1/cancel`,
         {
@@ -106,22 +110,85 @@ describe("#1626: the roles and the changing routes", () => {
           headers: {
             authorization: `Bearer ${TOKENS.admin}`,
             "content-type": "application/json",
-            "content-length": String(max + 1),
+            "content-length": String(max * 40),
           },
         },
         (res) => {
-          res.resume();
+          const chunks: Buffer[] = [];
+          res.on("data", (chunk: Buffer) => chunks.push(chunk));
           res.on("end", () => {
-            resolve(res.statusCode ?? 0);
+            const closeTimer = setTimeout(() => {
+              resolve({
+                status: res.statusCode ?? 0,
+                connection: res.headers.connection,
+                closed: res.socket.destroyed,
+              });
+            }, 200);
+            res.socket.once("close", () => {
+              clearTimeout(closeTimer);
+              resolve({
+                status: res.statusCode ?? 0,
+                connection: res.headers.connection,
+                closed: true,
+              });
+            });
           });
         },
       );
       req.on("error", reject);
       req.write("{}");
-      req.end();
     });
-    expect(declared).toBe(413);
-    expect(only("cancel")).toHaveLength(1);
+    expect(declared).toEqual({ status: 413, connection: "close", closed: true });
+
+    // Chunked body without Content-Length: server rejects with 413 + Connection: close and stops reading
+    const chunked = await new Promise<{
+      status: number;
+      connection: string | undefined;
+      closed: boolean;
+    }>((resolve, reject) => {
+      const req = request(
+        `${served.origin}/control/v1/threads/t1/cancel`,
+        {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${TOKENS.admin}`,
+            "content-type": "application/json",
+            "transfer-encoding": "chunked",
+          },
+        },
+        (res) => {
+          res.resume();
+          res.on("end", () => {
+            const closeTimer = setTimeout(() => {
+              resolve({
+                status: res.statusCode ?? 0,
+                connection: res.headers.connection,
+                closed: res.socket.destroyed,
+              });
+            }, 200);
+            res.socket.once("close", () => {
+              clearTimeout(closeTimer);
+              resolve({
+                status: res.statusCode ?? 0,
+                connection: res.headers.connection,
+                closed: true,
+              });
+            });
+          });
+        },
+      );
+      req.on("error", () => {
+        // expected when server destroys socket after sending 413
+      });
+      req.write(`{"reason":"${"a".repeat(max + 1024)}"}`);
+    });
+    expect(chunked).toEqual({ status: 413, connection: "close", closed: true });
+
+    // Next request on a fresh connection works normally
+    expect((await post(served, "/control/v1/threads/t1/cancel", TOKENS.admin, {})).status).toBe(
+      200,
+    );
+    expect(only("cancel")).toHaveLength(2);
   });
 
   it("refuses a body over its bound with 413, and takes a body at it", async () => {
