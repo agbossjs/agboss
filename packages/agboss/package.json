@@ -146,7 +146,7 @@
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "dev": "tsc -p tsconfig.build.json --watch",
-    "typecheck": "tsc --noEmit -p .",
+    "typecheck": "node --max-old-space-size=8192 ../../node_modules/typescript/bin/tsc --noEmit -p .",
     "test": "vitest run",
     "coverage": "node ../../scripts/check-test-run.mjs --expect test-run.json -- vitest run --coverage",
     "coverage:shard": "AGBOSS_COVERAGE_SHARD=1 vitest run --coverage --reporter=blob --reporter=default",

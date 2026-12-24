@@ -109,10 +109,13 @@ for (const storage of ["memory", "sqlite"] as const)
 
         const refused = app.enqueue(SearchStart, INPUT as never, { ...call, threadId: THREAD });
         expect((await refusalOf(refused)).code).toBe(ExecutionError.UnknownThread.code);
+        // this instance is a worker too: it takes no root before the cancel of the second one
+        const claims = vi.spyOn(queue, "claimNextQueued").mockResolvedValue(undefined);
         const again = await app.enqueue(SearchStart, INPUT as never, { ...call, threadId: "mine" });
 
         expect(again).toMatchObject({ threadId: "mine", deduplicated: false });
         await app.cancel("mine", { ownerId: "me" });
+        claims.mockRestore();
         await worker.ready();
         for (let look = 0; look < 2; look += 1) await clock.advance(seconds(31));
         const [first] = saved;

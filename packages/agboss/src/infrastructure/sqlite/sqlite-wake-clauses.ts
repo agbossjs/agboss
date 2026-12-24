@@ -4,7 +4,7 @@ import { CLUSTER_LEASE_EXPIRY } from "../cluster-lease-types.js";
 import type { DemandQuery } from "../wake-demand.js";
 
 /**
- * The clauses of the wake demand's statements (#786). They name the rows by alias: `r` a root's record (`terns`), `f` its fence,
+ * The clauses of the wake demand's statements (#786). They name the rows by alias: `r` a root's record, `f` its fence,
  * `l` a lease. A tree with no fence row is neither frozen nor marked; one with no lease row is held by nobody.
  */
 

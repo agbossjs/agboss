@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import {
-  BuildError,
+  buildRefusalOf,
   checkBuildAtStart,
   checkDeployment,
   deployFactsOf,
@@ -43,8 +43,9 @@ async function startedBuildOf(
   try {
     return await checkBuildAtStart({ assembled, env: io.env, cwd: io.cwd, entry });
   } catch (error) {
-    if (!(error instanceof BuildError)) throw error;
-    warn(`the build is not known, and the wake query of KEDA names none: ${error.message}`);
+    const refusal = buildRefusalOf(error);
+    if (refusal === undefined) throw error;
+    warn(`the build is not known, and the wake query of KEDA names none: ${refusal}`);
     return undefined;
   }
 }

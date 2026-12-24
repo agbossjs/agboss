@@ -188,6 +188,20 @@ const rotatedStorage = (
 })
 export class RotationBeforeApplication {}
 
+/** The first step of a rollout: still stored under `idempotencyKeyV1`, and `idempotencyKeyV2` known already. */
+@Application({
+  name: "rotation-prepared-application",
+  version: "1.0.0",
+  workflows: [BookOrderWorkflow, ChargeOrderWorkflow],
+  storage: rotatedStorage(
+    "rotation-prepared-storage",
+    secret("ROTATION_IDEMPOTENCY_KEY_V1"),
+    secret("ROTATION_IDEMPOTENCY_KEY_V2"),
+  ),
+  budgets: TEST_BUDGETS,
+})
+export class RotationPreparedApplication {}
+
 /** During it: stored under `idempotencyKeyV2`, compared under both. */
 @Application({
   name: "rotation-during-application",
@@ -202,7 +216,7 @@ export class RotationBeforeApplication {}
 })
 export class RotationDuringApplication {}
 
-/** After it: `idempotencyKeyV1` removed — what is left of it fails closed. */
+/** After it: `idempotencyKeyV1` removed — what is left of it is not found. */
 @Application({
   name: "rotation-after-application",
   version: "1.0.0",
