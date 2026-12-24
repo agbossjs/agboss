@@ -9,6 +9,7 @@ import {
   type CompensationEntry,
   type CompensationRecord,
 } from "../../flow/compensation.js";
+import type { ChildIdentityRecord } from "../../flow/runtime/child-records.js";
 import { entriesInCheckpoint } from "../../flow/runtime/compensation/checkpoint-entries.js";
 import { mergedEntries, unwound } from "../../flow/runtime/compensation/unwind.js";
 import {
@@ -61,18 +62,22 @@ export interface TreeUnwound<TCause> {
   readonly compensations: readonly CompensationRecord[];
 }
 
-/** Every entry the tree's checkpoint holds (its root's and its descendants'), with their namespaces. */
+/** Every entry the tree's checkpoint holds (its root's and its descendants'), with their namespaces and identities. */
 async function checkpointOf(deps: AppDeps, state: TreeState) {
   const namespaces = new Map<string, string>();
+  const children = new Map<string, ChildIdentityRecord>();
   const saver = deps.pause?.checkpointer;
-  if (saver === undefined) return { entries: [], namespaces };
+  if (saver === undefined) return { entries: [], namespaces, children };
   const found = await entriesInCheckpoint(
     saver,
     runConfig(state.runId, state.tenantId),
     state.runId,
   );
-  for (const each of found) namespaces.set(each.executionId, each.namespace);
-  return { entries: found.flatMap((each) => each.entries), namespaces };
+  for (const { executionId, namespace, child } of found) {
+    namespaces.set(executionId, namespace);
+    if (child !== undefined) children.set(executionId, child);
+  }
+  return { entries: found.flatMap((each) => each.entries), namespaces, children };
 }
 
 /** Whether a workflow of the tree (its own, or a child's at any depth) declares an undo. */
@@ -163,6 +168,7 @@ export async function unwoundTree<TCause>(
     ...{ deps, state, checkpoint, ownerId: owner?.owner, signal: call.signal, lease: call.lease },
     reason: reasonOfCause(call.cause),
     namespaces: stored.namespaces,
+    children: stored.children,
   };
   const record = (usage: readonly UsageRecord[]): Promise<void> =>
     recordAtOnce(deps, checkpoint, usage);

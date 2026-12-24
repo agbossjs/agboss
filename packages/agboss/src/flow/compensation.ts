@@ -85,6 +85,15 @@ export enum CompensationEntryStatus {
   Closed = "closed",
 }
 
+/** One step on the way from an entry's holder down to the execution that opened it. */
+export interface EntryLaunch {
+  /** The execution whose step it is. */
+  readonly executionId: string;
+  readonly nodeId: string;
+  readonly visitNumber: number;
+  readonly itemIndex?: number;
+}
+
 /**
  * One undoable action that succeeded, as the execution's state keeps it (internal): the step, its
  * undo and its committer by name, and a snapshot of what the undo reads — its input's slots as the
@@ -117,6 +126,11 @@ export interface CompensationEntry {
    * undo runs; absent: an entry of the holder's own workflow.
    */
   readonly childPath?: readonly string[];
+  /**
+   * The steps that launched those children, in the order of `childPath` (#1860): the parents its undo names; absent on an
+   * entry moved up before.
+   */
+  readonly launchedBy?: readonly EntryLaunch[];
   /** What the undo reads, by slot: as the scope held it right after the action. */
   readonly input: ScopeRecords;
   readonly status: CompensationEntryStatus;
