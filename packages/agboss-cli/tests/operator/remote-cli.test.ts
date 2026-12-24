@@ -231,7 +231,7 @@ describe("#1626 AC5: --remote from a directory with no project", () => {
     expect(absent.result.code).toBe(3);
     outcomes.set("cancel", Object.assign(new Error("x"), {}));
     const failed = await run(["threads", "cancel", "t1", "--remote", origin, "--yes"]);
-    expect([failed.result.code, failed.body.error?.code]).toEqual([1, "remote.server-error"]);
+    expect([failed.result.code, failed.body.error?.code]).toEqual([9, "remote.outcome-unknown"]);
   });
 
   it("is told when its token is not accepted", async () => {
