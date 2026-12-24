@@ -56,6 +56,7 @@ export const TIMEOUTS_MS = {
   manifest: 120_000,
   anthropic: 120_000,
   "cloud-auth": 120_000,
+  "control-plane": 120_000,
   "models-bedrock": 120_000,
   "models-azure": 120_000,
   "model-calls": 120_000,
