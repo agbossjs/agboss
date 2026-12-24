@@ -188,7 +188,7 @@ finished before the stores close. A second signal does not kill the process in t
 and has `app.close` interrupt the running steps at once, as `createApp({ handleSignals: true })` does. The process is kept alive until all of it is done.
 
 **The exit code** of a stop by a signal is `0` when everything ended by itself or a second signal cut the wait, and `1` when `drainTimeout` passed with work left
-(a warning `http.drain-cut-short`; `app.close` ran all the same) or `app.close` failed (an error `http.close-failed`). The framework's own streams below never cause it. A stream your handler
+(a warning `http.drain-cut-short`; `app.close` ran all the same) or `app.close` failed (an error `http.close-failed`). The resumable streams below never cause it. A stream your handler
 writes itself does: end it in the handler's own time.
 
 **Resumable streams.** `writeExecutionSse`, `executionSseResponse` and the streaming methods of an `@A2AEndpoint` do not hold a
@@ -200,8 +200,14 @@ an `EventSource` by itself with `Last-Event-ID`, an A2A client with `SubscribeTo
   balancer must have taken it out by then, so set `preStopDrainDelay` (or a `preStop` hook) to the time that takes.
 - **With one instance** nobody serves the stream until the next process is ready. A refused connection is tried again by an
   `EventSource`, every second. An error answer of a proxy (`502`, `503`) is not: the `EventSource` closes for good, so the page
-  opens a new one with its last event id (your route passes it as `afterSequence`). No event is lost in between: they are in the store. Two
+  opens a new one with its last event id (your route passes it as `afterSequence`, see below). No event is lost in between: they are in the store. Two
   instances, or a rollout that starts the new one first, avoid the gap.
+- **A cursor in the URL** is for the first request only. An `EventSource` that reconnects repeats its URL and adds `Last-Event-ID`,
+  and `afterSequence` wins over that header, so pass it only when the header is not there:
+  `afterSequence: req.headers["last-event-id"] === undefined ? after : undefined`. Else the page gets events a second time.
+- **An A2A task that ended meanwhile** has no stream any more: `SubscribeToTask` answers `-32004`, and `GetTask` gives its result.
+- **The notification stream of an MCP session** (`GET` on an `@McpEndpoint`) is not such a stream: nothing resumes it. One that is open
+  holds the stop until `drainTimeout`, and the exit code is then `1`.
 - **On a server of your own** `handler.drain()` ends them after `preStopDrainDelay`. A stream asked for after that is opened and ended
   with the hint, so stop listening first.
 

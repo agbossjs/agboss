@@ -142,6 +142,27 @@ describe("#1617: a resumable stream at a drain", () => {
     expect(world.watch.after).toEqual([undefined]);
   });
 
+  it("a store that does not answer the read under way holds neither the end of the stream nor the drain", async () => {
+    const world = streamingApp([]);
+    const hung = { reads: 0 };
+    Object.assign(world.app, {
+      watchExecution: async function* () {
+        yield event(1);
+        hung.reads += 1;
+        await new Promise<never>(() => undefined);
+      },
+    });
+    const server = await serve(world);
+    const { seen } = client(server.port);
+    await until(() => seen.text.includes("id: 1") && hung.reads === 1);
+
+    await server.close();
+    await until(() => seen.isEnded);
+
+    expect(seen.text.endsWith("\r\n0\r\n\r\n")).toBe(true);
+    expect(codesOf(world)).not.toContain("http.drain-cut-short");
+  });
+
   it("a reader that takes nothing is cut after the grace, well before the deadline, and does not count either", async () => {
     const world = streamingApp([event(1), event(2, "z".repeat(24_000_000))]);
     const server = await serve(world);

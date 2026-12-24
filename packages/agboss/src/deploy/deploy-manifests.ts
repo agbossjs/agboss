@@ -51,6 +51,7 @@ function flattened(document: Parsed): readonly Parsed[] {
 interface ReadDocument extends Beside {
   readonly unit?: DeployUnit | undefined;
   readonly bounds?: ScaleBounds | undefined;
+  readonly namespace?: string | undefined;
   /** It says that it is no instance of the application. */
   readonly isLeftOut: boolean;
 }
@@ -68,8 +69,8 @@ function readDocument(
     isMarked: isMarked(document),
     mayHaveRole: mayBeGivenRoleIn(document),
   };
-  if (isLeftOut(document)) return { ...one, isLeftOut: true };
   const namespace = namespaceOf({ file, document });
+  if (isLeftOut(document)) return { ...one, namespace, isLeftOut: true };
   const unit =
     kubernetesUnit(document, reading) ??
     cloudRunUnit(document, reading) ??
@@ -175,7 +176,7 @@ export function readDeployment(
       .flatMap(({ reading }) => reading.problems),
     ...severalOf(ours),
     ...repeatedUnits(ours),
-    ...unmatchedBounds(bounds, units),
+    ...unmatchedBounds(bounds, [...units, ...read.filter((one) => one.isLeftOut)]),
   );
   const path = files[0]?.path ?? "";
   const isKnown = problems.some(({ severity }) => severity === DeploySeverity.Error);

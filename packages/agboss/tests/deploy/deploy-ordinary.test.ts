@@ -463,6 +463,28 @@ describe("#1617: a kind that is not known", () => {
   });
 });
 
+describe("#1617: the autoscaler of a workload that is said to be another's", () => {
+  const REDIS_NONE = REDIS.replace(
+    "name: redis }",
+    'name: redis, labels: { "agboss.dev/role": none } }',
+  );
+  const hpa = (name: string, metadata = "name: h") =>
+    `apiVersion: autoscaling/v2\nkind: HorizontalPodAutoscaler\nmetadata: { ${metadata} }\nspec: { scaleTargetRef: { kind: Deployment, name: ${name} }, minReplicas: 1, maxReplicas: 3 }\n`;
+
+  it("scales nothing of the application: the label settles both", () => {
+    expect(check([own(), REDIS_NONE, hpa("redis")]).said).toEqual(LEFT_OUT);
+  });
+
+  it("one of a name that is not here, or of another namespace, is still told", () => {
+    expect(check([own(), REDIS_NONE, hpa("far")]).said).toContain(
+      "unverified workload-not-checked",
+    );
+    expect(check([own(), REDIS_NONE, hpa("redis", "name: h, namespace: prod")]).said).toContain(
+      "unverified scale-target-not-verified",
+    );
+  });
+});
+
 describe("#1617: a variable in a shell script", () => {
   const roleOf = (script: string) => {
     const { units, said } = check([running(["sh", "-c", script])]);

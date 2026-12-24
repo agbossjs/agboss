@@ -61,11 +61,14 @@ export function scaleBoundsOf(document: Parsed, reading: Reading): ScaleBounds |
   };
 }
 
-const isTargetOf = ({ target }: ScaleBounds, unit: DeployUnit): boolean =>
+/** A workload by what an autoscaler names it by. */
+export type ScaleTarget = Pick<DeployUnit, "kind" | "name" | "namespace">;
+
+const isTargetOf = ({ target }: ScaleBounds, unit: ScaleTarget): boolean =>
   target === `${unit.kind}/${unit.name}`;
 
 /** Whether an autoscaler scales `unit`: the same namespace too; `undefined` when only one of the two says one. */
-function scales(bounds: ScaleBounds, unit: DeployUnit): boolean | undefined {
+function scales(bounds: ScaleBounds, unit: ScaleTarget): boolean | undefined {
   if (!isTargetOf(bounds, unit)) return false;
   if (bounds.namespace === unit.namespace) return true;
   return bounds.namespace === undefined || unit.namespace === undefined ? undefined : false;
@@ -78,10 +81,10 @@ const unverified = (code: string, file: string, message: string): DeployProblem 
   message,
 });
 
-/** The autoscalers of which nothing was applied: the workload is in none of the manifests, or may be another namespace's. */
+/** The autoscalers of which nothing was applied: the workload is in none of the manifests, those left out included, or may be another namespace's. */
 export const unmatchedBounds = (
   bounds: readonly ScaleBounds[],
-  units: readonly DeployUnit[],
+  units: readonly ScaleTarget[],
 ): readonly DeployProblem[] =>
   bounds.flatMap((one) => {
     const found = units.map((unit) => scales(one, unit));

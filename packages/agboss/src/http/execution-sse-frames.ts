@@ -140,12 +140,13 @@ export async function* framesOf(
   drain?: SseDrain,
 ): AsyncGenerator<string> {
   yield RETRY_FRAME;
+  let isDrained = false;
   let pending = opened.first;
   try {
     for (;;) {
       const step = await awaitedStep(pending, clock, drain?.signal);
       if (step === "drained") {
-        // the watch first: its iterator returns only once the read it is in has ended
+        isDrained = true;
         drain?.leave();
         yield RETRY_FRAME;
         return;
@@ -161,6 +162,9 @@ export async function* framesOf(
   } catch (error) {
     yield errorFrameOf(error);
   } finally {
-    await opened.events.return?.();
+    // the iterator returns only once the read it is in has ended: a drain does not wait for a store that answers late
+    const returned = opened.events.return?.();
+    if (isDrained) returned?.catch(() => undefined);
+    else await returned;
   }
 }
