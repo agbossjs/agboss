@@ -197,9 +197,10 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
   (`ExecutionError.Erased`), as `RootExecutionQueueRepository.enqueue` does: first in the transaction, the fence row seeded when
   absent, locked by its key alone (`FOR SHARE` in SQL at READ COMMITTED; an upsert that changes a field of the fence document every
   time on MongoDB), then its `erased_at` tested; a locking read that returns no row is an error. A root saved again under its own id
-  is `replayed` with its row. `withdrawQueuedByThread` and `findOpenByThread` take a
+  is `replayed` with its row. `findOpenByThread` takes a
   `QueuedRootsOfThread` — the tenant, the thread, the workflow and the owner (`undefined`: the rows of no owner; `anyOwner`: an
-  audited operator) — and compare all of it in their own statement; the second reads the `Queued` and `Running` rows; `releaseKey`
+  audited operator) —, compares all of it in its own statement and reads the `Queued` and `Running` rows; a cancel of a thread
+  withdraws each root it finds by its id (`withdrawQueuedByExecutionId`), and there is no withdrawal of a whole thread; `releaseKey`
   takes the business key from a root.
 - SQLite stamps 107 and 108 migrate to 109 (`root_execution_queue`, `agboss_build_instances.is_worker`, default `1`): both are online-safe
   for an `N-1` instance (ADR-0044).

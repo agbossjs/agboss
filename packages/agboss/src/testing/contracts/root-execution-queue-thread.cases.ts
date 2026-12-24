@@ -9,8 +9,8 @@ import { queuedRoot, rootsOfThread } from "./queued-root.js";
 
 /**
  * Whose roots a thread's calls reach (#1609): a root is queued before its thread is there, so roots of two owners, two workflows
- * and two tenants may wait on one thread id. `withdrawQueuedByThread` and `findOpenByThread` compare all of them in their own
- * statement: a withdrawal has already ended what the caller would filter out after it.
+ * and two tenants may wait on one thread id. `findOpenByThread` compares all of them in its own statement, and
+ * a cancel withdraws what it finds, each by its id: a root found for the wrong caller is a root that caller ends.
  */
 
 /** One root per owner, workflow and tenant, all on `thread-1`; one on another thread. Each with a time of its own, in this order. */
@@ -90,7 +90,7 @@ const FIXED_CASES: readonly ContractCase<RootExecutionQueueRepository>[] = [
         ["r-2", ExecutionRecordStatus.Running],
         ["r-3", ExecutionRecordStatus.Queued],
       ]);
-      await second.withdrawQueuedByThread(rootsOfThread());
+      for (const id of ["r-2", "r-3"]) await second.withdrawQueuedByExecutionId("default", id);
       expect(idsOf(await second.findOpenByThread(rootsOfThread()))).toEqual(["r-2"]);
     },
   },
@@ -120,8 +120,10 @@ export const rootQueueThreadCases = (): readonly ContractCase<RootExecutionQueue
       }: Parameters<ContractCase<RootExecutionQueueRepository>["run"]>[0]) => {
         await queueAll(first, isKeyed);
 
-        expect(idsOf(await second.findOpenByThread(rootsOfThread(fields)))).toEqual(expected);
-        expect(idsOf(await second.withdrawQueuedByThread(rootsOfThread(fields)))).toEqual(expected);
+        const open = await second.findOpenByThread(rootsOfThread(fields));
+        expect(idsOf(open)).toEqual(expected);
+        for (const { tenantId, executionId } of open)
+          expect(await second.withdrawQueuedByExecutionId(tenantId, executionId)).toBe(true);
 
         expect(await waiting(first)).toEqual(without(expected));
         expect(await first.findOpenByThread(rootsOfThread(fields))).toEqual([]);

@@ -148,18 +148,14 @@ export abstract class RootExecutionQueueRepository {
     status: ExecutionRecordStatus,
   ): Promise<boolean>;
   /**
-   * Withdraws the `Queued` roots `roots` names — of a thread, a workflow and an owner —, atomically: a claim and a withdrawal of
-   * one row never both win, and the filter is the statement's own: a row outside it is never touched, not even for a moment. A
-   * row with a business key stays as a `Cancelled` row with no payload (a replay finds it), any other is removed. Those withdrawn.
+   * Withdraws one `Queued` root, atomically: a claim and a withdrawal of one row never both win; `true` when this call withdrew
+   * it. A row with a business key stays as a `Cancelled` row with no payload (a replay finds it), any other is removed.
    */
-  abstract withdrawQueuedByThread(
-    roots: QueuedRootsOfThread,
-  ): Promise<readonly QueuedRootExecution[]>;
-  /** `withdrawQueuedByThread` for one root; `true` when this call withdrew it. */
   abstract withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean>;
   /**
-   * The roots `roots` names that are not over, `Queued` and `Running` rows, in one read (#1609): what a cancel asks before and
-   * after `withdrawQueuedByThread`. One read, so a row a sweep puts back or a worker claims meanwhile is in it either way.
+   * The roots `roots` names — of a thread, a workflow and an owner — that are not over, `Queued` and `Running` rows, in one read
+   * (#1609): what a cancel asks before and after it withdraws them, each by its id. The filter is the statement's own. One read,
+   * so a row a sweep puts back or a worker claims meanwhile is in it either way.
    */
   abstract findOpenByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]>;
   /**

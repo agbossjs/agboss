@@ -44,10 +44,17 @@ export async function isUnbegun(deps: AppDeps, state: TreeState): Promise<boolea
 export const isMovedUnbegun = async (deps: AppDeps, state: TreeState): Promise<boolean> =>
   (await rootRecordOf(deps, state))?.status === RUNNING_TEXT && (await isUnbegun(deps, state));
 
-/** Whether a store call of unknown outcome is behind `error`: it was given up on, or its answer was lost. */
+/** The errors of a store call with no verdict (`isStoreWithoutVerdict`), looked for behind another error. */
+const WITHOUT_VERDICT: readonly (abstract new (...args: never[]) => Error)[] = [
+  StoreError.CallTimeout,
+  StoreError.OutcomeUnknown,
+  StoreError.Unavailable,
+  StoreError.LockTimeout,
+];
+
+/** Whether a store call with no verdict is behind `error`: nothing says that the root cannot run, so it is tried again. */
 export const isStoreUnanswered = (error: unknown): boolean =>
-  errorOfClass(error, StoreError.CallTimeout) !== undefined ||
-  errorOfClass(error, StoreError.OutcomeUnknown) !== undefined;
+  WITHOUT_VERDICT.some((type) => errorOfClass(error, type) !== undefined);
 
 /** What leaving a root to the queue needs of its workflow's app. */
 export interface UnbegunRootParts {
