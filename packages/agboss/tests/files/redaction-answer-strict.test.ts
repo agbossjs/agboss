@@ -105,6 +105,10 @@ const AMBIGUOUS: readonly [string, Answer][] = [
   ["cut at the output limit", { text: NONE, metadata: { finish_reason: "length" } }],
   ["cut, in a provider's own word", { text: NONE, metadata: { finish_reason: "max_tokens" } }],
   ["stopped to call a tool", { text: NONE, metadata: { finish_reason: "tool_calls" } }],
+  [
+    "paused, a stop its driver has no word for",
+    { text: NONE, metadata: { stop_reason: "pause_turn" } },
+  ],
   ["stopped for a reason nobody knows", { text: NONE, metadata: { finish_reason: "error" } }],
 ];
 
@@ -143,6 +147,7 @@ describe("an answer that is one finished regions list passes", () => {
     ["in one unlabeled fence", { text: `\`\`\`\n${NONE}\n\`\`\`\n` }],
     ["finished", { text: NONE, metadata: { finish_reason: "stop" } }],
     ["finished, in a provider's own word", { text: NONE, metadata: { finish_reason: "end_turn" } }],
+    ["finished, told as a stop reason", { text: NONE, metadata: { stop_reason: "end_turn" } }],
     ["with no reason given", { text: NONE, metadata: { finish_reason: null } }],
   ])("%s", async (_what, answer) => {
     const { copy, error, billed } = await looked([{ text: REGION }, answer]);
