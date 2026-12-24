@@ -99,6 +99,12 @@ export function carrySpend(
   if (!(error instanceof LimitError)) show(error, unrecordedSpendOf(error, scope), scope);
 }
 
+/** The error, carrying what was spent before it. */
+export function withSpend(error: unknown, earlier: readonly UsageRecord[]): unknown {
+  carrySpend(error, earlier);
+  return error;
+}
+
 /** Takes the spend off the error: whoever records it next in this execution does not count it a second time. */
 export function takeSpend(
   error: unknown,

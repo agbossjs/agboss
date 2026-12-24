@@ -1,6 +1,6 @@
 import type { RunnableConfig } from "../../../langchain-adapter/runnables.js";
 import { isGraphInterrupt } from "../../../langchain-adapter/graph.js";
-import { errorRecordOf, type ErrorRecord } from "../../../core/error-record.js";
+import { errorRecordOf } from "../../../core/error-record.js";
 import type { UsageRecord } from "../../../finops/usage.js";
 import { runInFrame } from "../../context/frame.js";
 import { failedVisitOf, visitStepsOf, visitTimerOf, type VisitSite } from "../visit-step.js";
@@ -34,10 +34,10 @@ import {
 import type { LiveLaunch } from "./launch-registry.js";
 import { reportBranch } from "./launch-report.js";
 import { arbiterDepsFor, liveLaunchOf, type BranchQuorumDeps } from "./branch-quorum.js";
-import { leaveQuorum, type MarkedAnswer, type QuorumMark } from "./quorum-branch.js";
+import { leaveQuorum, type MarkedAnswer } from "./quorum-branch.js";
 import { answeredEntriesOf, markedAnswer } from "./branch-answer.js";
 import { BranchStatus, type BranchTicket } from "./records.js";
-import { abortLaunch, settledEnd } from "./branch-settle.js";
+import { abortLaunch, settledEnd, type BranchEnd } from "./branch-settle.js";
 import { isSkippedBranch } from "./branch-skip.js";
 import { gated, inSchedule, type ScheduledBranch } from "./branch-schedule.js";
 import { branchFrameOf, branchVisitOf } from "./branch-view.js";
@@ -91,16 +91,6 @@ interface BranchRun {
   budgetStop?: AbortSignal;
   /** Where its visit ran, once its frame is made: a failure records its step there (#395 S6). */
   visited?: () => VisitSite;
-}
-
-/** How a branch ended: its record and the keys it writes. */
-interface BranchEnd {
-  readonly status: BranchStatus;
-  readonly update: ExecutionStateUpdate;
-  readonly value?: NodeOutcome["value"];
-  readonly read: readonly string[];
-  readonly error?: ErrorRecord;
-  readonly mark?: QuorumMark;
 }
 
 /** How a branch whose node answered ended: finished with its verdict, or cancelled by its quorum. */

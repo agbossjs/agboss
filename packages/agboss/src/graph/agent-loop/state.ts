@@ -305,10 +305,8 @@ export interface ToolTask {
   readonly fileTally?: FileTally;
   /** The transcriptions the execution has made (#899 §7): a file seen again is not transcribed again. */
   readonly transcripts?: Readonly<Record<string, string>>;
-  readonly budget?: {
-    readonly usage: readonly UsageRecord[];
+  readonly budget?: Readonly<Record<"usage" | "loop", readonly UsageRecord[]>> & {
     readonly path: readonly string[];
-    readonly loop: readonly UsageRecord[];
   };
   /** A question call's answer (#712): its result — the call asks, it runs nothing. */
   readonly answer?: unknown;

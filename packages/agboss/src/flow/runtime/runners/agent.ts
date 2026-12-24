@@ -7,7 +7,7 @@ import type { FileRuntime } from "../../../files/visit-files.js";
 import { readerMemoryOf } from "../history.js";
 import { reportNodeEvent } from "../../observers/execution-event.js";
 import type { ExecutionStateType } from "../state.js";
-import { carrySpend } from "../carried-spend.js";
+import { withSpend } from "../carried-spend.js";
 import { isGraphInterrupt } from "../../../langchain-adapter/graph.js";
 import { loopInputOf, loopResultOf, type AgentLoopGraph } from "../../../graph/agent-loop/index.js";
 import type { GraphDeps } from "../../../graph/deps.js";
@@ -155,8 +155,7 @@ export async function agentVisit(
   ).catch((error: unknown) => {
     streamed?.fail();
     // the loop ended well: only this failure still holds what it spent (#899)
-    if (!isGraphInterrupt(error)) carrySpend(error, result.usage);
-    throw error;
+    throw isGraphInterrupt(error) ? error : withSpend(error, result.usage);
   });
   // every check of the answer passed: what was held back goes out now (#1006)
   streamed?.release(guarded.text);
