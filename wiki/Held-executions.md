@@ -203,9 +203,11 @@ export const holdPolicy: HoldPolicy = {
 - **A lift starts a new ask** — an explicit lift (`app.liftHold`, `agboss holds lift`, the control API — never the hold
   policy's own lift) made after the ask closed unanswered starts its next epoch: the lifted visit opens a fresh pause
   under `<step key>:missing-input@<n>`, `n` one above the newest ask of the visit, with an id of its own, so its channel
-  is told again. The epoch is read from the ask's own pause records and only the thread's newest lift, never from a
-  count of the history: a retention that prunes the history never lowers it, so a later lift still asks again. A lift
-  made before the ask closed is no lift of it — the tree is held again. An ask that still waits, or was answered, keeps
+  is told again. The lift marks every pause of the tree that had closed unanswered (`@agboss/ask-lifted/<pauseId>` among
+  the tree's keys, removed with the tree), and the epoch is read from the ask's own pause records and those marks: never
+  from the status history, so a retention that prunes it changes nothing, and never from a clock, so two instances whose
+  clocks differ agree. A lift made while the ask still waited does not mark it — once it expires the tree is held
+  again. An ask that still waits, or was answered, keeps
   its key: a lift never asks twice for it. While the tree is held its waiting ask's deadline does not run out — the
   lift moves it by the time held; one that closed meanwhile is asked again after the lift. No cap. The epoch is in the
   ask's key only, never in the step's own: checkpoints, replays and cassettes of the step are as before.
