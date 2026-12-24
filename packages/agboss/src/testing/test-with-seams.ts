@@ -3,6 +3,7 @@ import type { Class } from "../components/injection.js";
 import type { ApplicationAssembly } from "../application/assembly-options.js";
 import { TEST_DEFAULT_PROFILE, type ProfileSelection } from "../config/profile-names.js";
 import type { EnvironmentHooks } from "./environment-hooks.js";
+import { TestSetupError } from "./errors.js";
 import type { TracingAdapter } from "../tracing/index.js";
 
 /** What `testWith` replaces of the application's own settings (#1328). */
@@ -26,12 +27,31 @@ function profileOfRun(): string | undefined {
   return named === "" ? undefined : named;
 }
 
+/** What a test says of its profile and its stores. */
+interface ProfiledTest {
+  readonly profile?: ProfileSelection | undefined;
+  readonly storage?: "listed" | undefined;
+}
+
+/**
+ * The profile of a test: its own, else the run's. A test on the listed stores takes none from the run: a profile names a
+ * database, or sets the variable its path is read from, and only the test itself says which one it opens.
+ */
+function profileOf({ profile, storage }: ProfiledTest): ProfileSelection | undefined {
+  const named = profile ?? profileOfRun();
+  if (profile === undefined && named !== undefined && storage === "listed")
+    throw new TestSetupError({
+      message: `${TEST_PROFILE_VARIABLE} (agboss test --profile) names a profile for the tests that name none, and this one runs on the stores the application lists (storage: "listed"): a run does not choose the database a test opens — name the test's profile beside it, profile: "test" for the one it has without the option`,
+    });
+  return named;
+}
+
 /** How a test's application is assembled: its profile (default the run's, else `test`), no idempotency keys, its replacements. */
 export const assemblyOf = (
-  options: TestWithSeams & { readonly profile?: ProfileSelection | undefined },
+  options: TestWithSeams & ProfiledTest,
   { isModule = false }: Pick<EnvironmentHooks, "isModule"> = {},
 ): ApplicationAssembly => ({
-  profile: options.profile ?? (isModule ? undefined : profileOfRun()),
+  profile: isModule ? options.profile : profileOf(options),
   defaultProfile: TEST_DEFAULT_PROFILE,
   withoutIdempotencyKeys: true,
   replacements: { modelProvider: options.modelProvider, channels: options.channels },

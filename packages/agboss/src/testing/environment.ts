@@ -122,7 +122,7 @@ export interface TestWithOptions extends TestWithSeams {
    * The stores the test runs on (#1625). Left out: every store the application lists (`storage`: database, cluster and
    * objects, and each store in `providers`) is replaced by a fresh one in memory, before anything is constructed; the
    * instances of the test and `recoverApp()` share it, no other test does. `"listed"`: the ones the application lists, for
-   * a test of the database itself — or the one the selected profile names in its place. A profile alone opens no store. What
+   * a test of the database itself — or the one the selected profile names in its place. A profile alone opens no store, and the one of `agboss test --profile` is refused here: the test names its own. What
    * nothing in memory can stand in for is refused by name.
    */
   readonly storage?: "listed" | undefined;

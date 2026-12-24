@@ -281,7 +281,8 @@ it (`app.execute`, `app.resume`, a slice) throws it.
 workflows too, on the profiles of `src/config/` next to the application file
 (`scout-low-thinking.config.ts|yaml`, over `base.config.*`; several: `"a,b"`, `"a+b"` or `["a", "b"]`,
 layered left to right), as `createApp(App, { profile })` does, with the models still scripted and no
-keys (#895, #1318). Without a `profile` a test runs on the one `agboss test --profile <list>` names (`AGBOSS_TEST_PROFILE`),
+keys (#895, #1318). Without a `profile` a test runs on the one `agboss test --profile <list>` names (`AGBOSS_TEST_PROFILE`; a test with
+`storage: "listed"` is refused there until it names its own: a run does not choose the database a test opens),
 else on `test` — never on dev's values — and no
 `test.config.*` is no layer. The read-only `app.settings` (by workflow name) is what the profiles
 applied: `expect(app.settings["scout-workflow"]?.agents["scout-agent"]?.thinking).toEqual({ budgetTokens: 2000 })`; its
@@ -1584,7 +1585,7 @@ proved it, the application is loaded in a process of its own and the workflow is
 
 - On the `test` profile, or the one `--profile <list>` names (`test,strict` layers both), with the models scripted; `result.profile` says which. A
   suite may choose its own (`testWith(App, { profile })`, `fuzzWorkflowPaths(App, { profile })`), so with `--profile` every workflow asked for is proved
-  directly, whatever the suites proved; without `--fuzz` or `--chaos` the option is a usage error. **Every store the application lists is replaced by the in-memory one before anything
+  directly, whatever the suites proved; without `--fuzz` or `--chaos` the option is the profile of the tests that name none ([A profile in a test](#a-profile-in-a-test)). **Every store the application lists is replaced by the in-memory one before anything
   is constructed**: its `storage`, and each provider that implements an infrastructure contract. ([`testWith`](#stores-in-a-test) replaces the stores too,
   but a test can ask for the listed ones; a proof cannot.)
 - A repository of your own on the framework's `SqliteConnection` works: a workflow that reaches one runs on a SQLite database in memory,

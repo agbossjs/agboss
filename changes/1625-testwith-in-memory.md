@@ -22,4 +22,5 @@ Migration: add `storage: "listed"` to the tests of the database itself, to those
 storage's connection, to those that spy on a store they list, and to those whose profile names a test database.
 
 **`agboss test --profile <list>` reaches the tests** (#1625): the option was declared and changed nothing. It sets `AGBOSS_TEST_PROFILE`, the profile of every `testWith` that
-names none; the profile's settings apply, a storage it names is not opened. The proofs of `--fuzz` and `--chaos` run on it as well.
+names none; the profile's settings apply, a storage it names is not opened. A test with `storage: "listed"` has to name its own profile when the
+option is used, `profile: "test"` for the one it had: the option never says which database a test opens. The proofs of `--fuzz` and `--chaos` run on it as well.

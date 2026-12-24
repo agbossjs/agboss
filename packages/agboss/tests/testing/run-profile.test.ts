@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProfileError } from "../../src/config/profile-error.js";
 import { TestEnvironment, type TestWithOptions } from "../../src/testing/environment.js";
+import { TestSetupError } from "../../src/testing/errors.js";
 import { testModule } from "../../src/testing/index.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
 import { hours } from "../../src/units/index.js";
@@ -35,6 +36,20 @@ describe("AGBOSS_TEST_PROFILE", () => {
 
     vi.stubEnv("AGBOSS_TEST_PROFILE", " ");
     expect(await ttlOf()).toBe(hours(7));
+  });
+
+  it("never says which database a test on the listed stores opens: the test names its profile itself", async () => {
+    vi.stubEnv("AGBOSS_TEST_PROFILE", "with-storage");
+
+    // nor through the variables a profile sets, which a driver's path may read: no part of it applies
+    await expect(ttlOf({ storage: "listed" })).rejects.toThrow(
+      /AGBOSS_TEST_PROFILE.*storage: "listed".*profile: "test"/u,
+    );
+    await expect(ttlOf({ storage: "listed" })).rejects.toBeInstanceOf(TestSetupError);
+    expect(await ttlOf({ storage: "listed", profile: "models-only" })).toBe(hours(9));
+
+    vi.stubEnv("AGBOSS_TEST_PROFILE", "");
+    expect(await ttlOf({ storage: "listed" })).toBe(hours(7));
   });
 
   it("is refused like any other when the application has none of the name", async () => {
