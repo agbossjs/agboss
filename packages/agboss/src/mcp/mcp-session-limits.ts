@@ -15,7 +15,7 @@ import type { McpCaller } from "./mcp-service-helpers.js";
 /** The limits of a listener's sessions; every field has a default (`mcpHttpListener`'s options). */
 export interface McpSessionLimits {
   /**
-   * How long a session may sit with no request in flight before the listener closes it; each request
+   * How long a session may sit with no request in flight and no call at work before the listener closes it; each request
    * (and each open stream) renews it. By default `minutes(30)`.
    */
   readonly sessionIdleTimeout?: Milliseconds;
@@ -59,8 +59,10 @@ export interface TrackedSession {
   readonly transport: StreamableHTTPServerTransport;
   readonly identity: McpCaller;
   readonly callerKey: string;
-  /** The requests being served (an open event stream is one): the idle clock runs at none. */
+  /** The requests being served (an open event stream is one): the idle clock runs at none, with no call at work either. */
   inFlight: number;
+  /** The tool calls at work; one goes on when its client hangs up, and closing the session would cancel it (#1856). */
+  calls?: number;
   /** Set when the session is removed: a request of it that closes later does not re-arm its clock. */
   closed?: boolean;
   /** Stops the idle clock. */
@@ -161,13 +163,38 @@ export class McpSessions {
     });
   }
 
+  /** Runs a tool call of the session: until it is done the session is not idle, whether its client still waits or not. */
+  async atWork<T>(session: TrackedSession, call: () => T | Promise<T>): Promise<T> {
+    session.calls = (session.calls ?? 0) + 1;
+    session.release?.();
+    try {
+      return await call();
+    } finally {
+      session.calls -= 1;
+      this.#arm(session);
+    }
+  }
+
+  /** Drains the sessions when `drain` aborts, or now when it has. */
+  drainAt(drain: AbortSignal): void {
+    if (drain.aborted) this.#drain();
+    else
+      drain.addEventListener(
+        "abort",
+        () => {
+          this.#drain();
+        },
+        { once: true },
+      );
+  }
+
   /**
    * The instance stops: the notification stream of every session is ended, whatever else the session does — the answers of its
    * calls, and what the server says of a call, go over the call's own request. No session is closed, not even an idle one: a close
    * aborts the signal of every call that still runs, also one whose client is gone, and so would cancel a run that `app.close`
    * finishes or hands over. An open session holds nothing: only its requests do.
    */
-  drain(): void {
+  #drain(): void {
     this.#isDraining = true;
     for (const session of this.#open.values()) {
       session.release?.();
@@ -177,7 +204,8 @@ export class McpSessions {
 
   #arm(session: TrackedSession): void {
     session.release?.();
-    if (this.#isDraining || session.closed === true || session.inFlight > 0) return;
+    const isBusy = session.inFlight > 0 || (session.calls ?? 0) > 0;
+    if (this.#isDraining || session.closed === true || isBusy) return;
     const released = new AbortController();
     void this.clock.sleep(this.#idleTimeout as Milliseconds, released.signal).then(() => {
       if (!released.signal.aborted) void session.transport.close();

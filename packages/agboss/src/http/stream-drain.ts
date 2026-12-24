@@ -54,3 +54,17 @@ export const cutAfterDrain = (
   afterDrainGrace(drain, clock, () => {
     if (!res.writableFinished) res.destroy();
   });
+
+/**
+ * A stream asked for on `res`: during the drain it is opened and ended with the hint, `true`. Else it is the caller's, and cut
+ * after the grace when it is only being opened as the drain begins, or its client does not take it.
+ */
+export function isEndedByDrain(drain: AbortSignal, clock: Clock, res: ServerResponse): boolean {
+  if (drain.aborted) {
+    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+    res.end(RETRY_FRAME);
+    return true;
+  }
+  res.once("close", cutAfterDrain(drain, clock, res));
+  return false;
+}
