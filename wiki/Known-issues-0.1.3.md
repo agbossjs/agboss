@@ -14,6 +14,7 @@ A link in the last column goes to the public pull request with the fix, or to it
 | [An unpause ends a run that has a child or a parallel launch](#an-unpause-ends-a-run-that-has-a-child-or-a-parallel-launch) | core 0.1.1 to 0.1.3 | [#1341](https://github.com/agbossjs/agboss/issues/1341) |
 | [A refused A2A call may be sent again](#a-refused-a2a-call-may-be-sent-again) | core 0.1.1 to 0.1.3 | [#1843](https://github.com/agbossjs/agboss/pull/1843) |
 | [A cancel of a paused run is lost when the process dies](#a-cancel-of-a-paused-run-is-lost-when-the-process-dies) | core 0.1.1 to 0.1.3 | [#1845](https://github.com/agbossjs/agboss/pull/1845) |
+| [Commands that only read start a full instance](#commands-that-only-read-start-a-full-instance) | cli 0.1.2, 0.1.3 | [#1625](https://github.com/agbossjs/agboss/issues/1625) |
 | [agboss holds ignores the thread option](#agboss-holds-ignores-the-thread-option) | cli 0.1.2, 0.1.3 | [#1626](https://github.com/agbossjs/agboss/issues/1626) |
 | [A GitHub comment without an id can answer an older request](#a-github-comment-without-an-id-can-answer-an-older-request) | github 0.1.3 | [agbossjs/github#14](https://github.com/agbossjs/github/pull/14) |
 | [A tree of isolated children hangs when a process dies](#a-tree-of-isolated-children-hangs-when-a-process-dies) | core 0.1.1 to 0.1.3 | [#1828](https://github.com/agbossjs/agboss/pull/1828) |
@@ -81,13 +82,23 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
 - **Until 0.1.4.** Call `app.cancel` again for the thread. The second call ends the run and runs its undo.
 - **After the upgrade.** The recovery sweep ends such runs by itself, also those left by 0.1.3.
 
+### Commands that only read start a full instance
+
+- **What you see.** `agboss holds list`, `agboss erase status` and the `--dry-run` of the `holds` and `erase` commands start the
+  application as a normal instance. While the command runs, this instance also does an instance's usual work: it can continue runs whose
+  instance died, take queued child workflows, go on with open erasures and delete expired records. Agents and actions can run and spend money.
+- **Who is affected.** Everybody who runs these commands against a store with real data, for example from a laptop with other
+  code or other credentials than the deployed application.
+- **Until 0.1.4.** Run these commands only where the application itself may run: the same version, the same environment, the same credentials.
+- **After the upgrade.** Nothing to do.
+
 ### agboss holds ignores the thread option
 
 - **What you see.** `agboss holds list`, `lift` and `cancel` accept `--thread <id>` and ignore it. The command works on every
   held execution of the tenant that matches the other options, up to `--limit` (100 by default). `cancel` ends them and runs their undo.
 - **Who is affected.** Everybody who uses `--thread` with these commands. `app.listHeld`, `app.liftHold` and `app.cancelHeld`
   with `threadId` work correctly.
-- **Until 0.1.4.** Use `--execution <id>`, and look at the result of `--dry-run` first.
+- **Until 0.1.4.** Use `--execution <id>`, and look at the result of `--dry-run` first. See the section above on where to run it.
 - **After the upgrade.** If you used `--thread` with `lift` or `cancel`, check which executions it changed.
 
 ### A GitHub comment without an id can answer an older request
