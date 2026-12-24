@@ -9,6 +9,7 @@ import type { ScheduleOptions } from "../../../src/index.js";
 import type { TestApp } from "../../../src/testing/index.js";
 import type { VirtualClock } from "../../../src/testing/clock.js";
 import { ClockSkew } from "../../../src/testing/clock-skew.js";
+import type { TestInstanceOptions } from "../../../src/testing/instances.js";
 import { ExecutionRole } from "../../../src/app/execution-role.js";
 import { minutes, ms, seconds } from "../../../src/units/index.js";
 import type { Draws } from "../../app/support/root-queue-search-stores.js";
@@ -38,7 +39,7 @@ export const policiesOf = (draws: Draws) => ({
 export const SKEW = seconds(40);
 
 /** Three workers, each with a clock of its own: a slot fires at one's nine o'clock, and comes round again at another's. */
-export const workersOf = (draws: Draws): readonly InstanceSettings[] =>
+export const workersOf = (draws: Draws): readonly TestInstanceOptions[] =>
   Array.from({ length: 3 }, () => {
     const by = ms(draws.pick(SKEW));
     const clockSkew = draws.chance(0.5) ? ClockSkew.ahead(by) : ClockSkew.behind(by);
