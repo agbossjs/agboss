@@ -223,15 +223,16 @@ describe("AC5: the report gates the migration", () => {
 
 describe("AC5: SQLite reports its file without creating it", () => {
   const folder = mkdtempSync(join(tmpdir(), "agboss-schema-"));
-  const reportAt = async (path: string) => {
+  const storageAt = (path: string) => {
     @DatabaseStorage({
       driver: SqliteDriver({ path }),
       auditLogTtl: days(1),
       ledgerEntriesTtl: days(1),
     })
     class Storage {}
-    return inspectedDatabaseOf(assembledStorageOf(Storage), {});
+    return assembledStorageOf(Storage);
   };
+  const reportAt = (path: string) => inspectedDatabaseOf(storageAt(path), {});
   const stamped = (path: string, version: number) => {
     const database = new DatabaseSync(path);
     database.exec(
@@ -253,9 +254,8 @@ describe("AC5: SQLite reports its file without creating it", () => {
     expect(existsSync(path)).toBe(false);
   });
 
-  it("AC5: a file at this build's stamp is current, a newer one too-new, the 0.1.2 baseline stop-required, an older one incompatible", async () => {
+  it("AC5: a newer stamp is too-new, the 0.1.2 baseline stop-required, an older one incompatible", async () => {
     const cases: [number, SchemaRolloutState][] = [
-      [SQLITE_SCHEMA_VERSION, "current"],
       [SQLITE_SCHEMA_VERSION + 1, "too-new"],
       [MIGRATED_FROM, "stop-required"],
       [50, "incompatible"],
@@ -272,6 +272,25 @@ describe("AC5: SQLite reports its file without creating it", () => {
     }
     const path = join(folder, `v${String(MIGRATED_FROM)}.sqlite`);
     expect((await reportAt(path))?.pending[0]?.safety).toBe(MigrationSafety.StopRequired);
+  });
+
+  it("AC5: this build's stamp with its tables missing, as an interrupted migration leaves it, is not current: the rest is online-safe, and current once it is done", async () => {
+    const path = join(folder, "interrupted.sqlite");
+    stamped(path, SQLITE_SCHEMA_VERSION);
+
+    expect(await reportAt(path)).toMatchObject({
+      rollout: "online-safe",
+      appliedVersion: SQLITE_SCHEMA_VERSION,
+      pending: [{ name: "finish-interrupted-migration", safety: MigrationSafety.OnlineSafe }],
+    });
+
+    await migratedDatabaseOf(storageAt(path), {}, { allowLiveLeases: false });
+
+    expect(await reportAt(path)).toMatchObject({
+      rollout: "current",
+      appliedVersion: SQLITE_SCHEMA_VERSION,
+      pending: [],
+    });
   });
 
   it("AC5: the cleanup", () => {

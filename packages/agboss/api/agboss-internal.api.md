@@ -488,13 +488,6 @@ export enum BuildCode {
 }
 
 // @public
-export class BuildError extends Error {
-    constructor(code: BuildCode, message: string);
-    // (undocumented)
-    readonly code: BuildCode;
-}
-
-// @public
 export interface BuildManifest extends BuildManifestBody {
     // (undocumented)
     readonly attestation?: BuildAttestation;
@@ -530,6 +523,9 @@ export interface BuildProblem {
     // (undocumented)
     readonly message: string;
 }
+
+// @public
+export const buildRefusalOf: (error: unknown) => string | undefined;
 
 // @public
 export enum BuildStatus {
@@ -6911,7 +6907,6 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "EntryNotInBuild".
 // src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "OverrideInvalid".
 // src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "PackageProvenance".
-// src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "code".
 // src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "code".
 // src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "message".
 // src/manifest/build-status.ts - (ae-undocumented) Missing documentation for "name".
