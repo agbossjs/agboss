@@ -376,6 +376,10 @@ spec:
 - **A queued root pinned to a build with no worker wakes no other build's pool.** `agboss.cluster.roots.unclaimable` counts such
   roots by `state`: `offline` (a registered build at zero, its own pool is woken) or `unregistered` (no such build: nobody takes
   it, and the log warns `roots.pinned-build-unregistered`). Alert on `unregistered`.
+- **Work a worker refused does not keep its pool awake.** After a rollback, a run that a newer build took last cannot go on:
+  the older build's pool rests, the newer build's is asked for it. What failed is tried again after 1 minute, then after a wait
+  that doubles up to 1 hour. `agboss.cluster.work.refused` counts such work by `kind` and `reason`. Alert on it when it stays:
+  `incompatible` or `unknown` means that a build is missing, `blocked` that a key or an undo is.
 
 ## Known limitations
 
