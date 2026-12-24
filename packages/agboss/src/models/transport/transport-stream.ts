@@ -5,7 +5,8 @@ import { isProjectBug } from "./usage-shape.js";
 import { ModelProviderFailureError } from "./failure-error.js";
 import { withPartialSpend } from "./stream-partial.js";
 import { sourceOf } from "./transport-stream-source.js";
-import { failedAttempt, tokensOf, untilAborted } from "./transport-carrier.js";
+import { untilAborted } from "../calls/per-attempt.js";
+import { failedAttempt, tokensOf } from "./transport-carrier.js";
 import { within, type StreamLimits } from "./transport-stream-limits.js";
 import type {
   ModelProviderRequest,
