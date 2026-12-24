@@ -230,11 +230,16 @@ export const historyKeeperOf = (
         },
       };
 
-/** What an MCP server's handshake says: the application's name and version. */
-export const mcpIdentityOf = (contexts: RuntimeContexts): McpIdentity => ({
+/** What an MCP server's handshake says: the application's name and version; and the log of its connection. */
+export const mcpIdentityOf = (
+  contexts: RuntimeContexts,
+  infrastructure: Infrastructure,
+): McpIdentity => ({
   name: contexts.application.name,
   version: contexts.application.version,
   application: contexts.application,
+  // names of ours only: nothing to mask
+  log: frameworkLogOf(infrastructure.logger, businessClockOf(infrastructure)),
 });
 
 /** How the MCP servers of a workflow get connected by default: their configured transports. */

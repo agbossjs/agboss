@@ -104,6 +104,8 @@ tests, an in-memory pair).
 
 - it never left: a `getHeaders()` that throws, a server not connected, or no connection to it (DNS, a
   refused connection, a failed TLS handshake) as long as no request of the call was ever written;
+- its arguments break the `inputSchema` that the server listed for the tool (#1843): they are checked before
+  the call is sent. The model that wrote them reads which field breaks which rule, never the value;
 - the server could not read it: a JSON-RPC error `-32700` or `-32600` under a **null** `id`, as plain
   JSON with a 200, 400, 404, 405, 413, 415 or 422;
 - the listener of an AGBoss application refused it before any work (`mcp.body-not-json`,
@@ -116,6 +118,11 @@ after the tool ran, for a result that fails its output schema. The framework nev
 again: the step fails with the error, the steps before it are undone, and
 `.onError(McpError.Unavailable, …)` takes it. A model whose tool made the call reads that it may have
 run and must not be made again before its effect is checked.
+
+The check of the arguments refuses only what the schema surely forbids. It reads the dialects 2020-12 (a
+schema that names none), draft-07 and draft-06; a `format` is no rule. A schema of another dialect, or one
+that does not compile, stops no call: the calls go out unchecked, and the log says so once per tool
+(`mcp.arguments-unchecked`).
 
 A call that moves money goes through [`Idempotency.sendOnce`](Several-instances), which keeps an
 unknown one on the operator's list (`app.pendingOutboundCallsOf`) and asks its `recovery` before

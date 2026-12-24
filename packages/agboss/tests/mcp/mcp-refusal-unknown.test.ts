@@ -50,7 +50,7 @@ import { execute, onStart, toFinish } from "../helpers/flow.js";
 type Answer = (requestId: unknown) => Response;
 
 /** The server: it charges every `tools/call` it reads; `answers` stand in for its own, in order. */
-const bank = { charges: 0, answers: [] as Answer[] };
+const bank = { charges: 0, answers: [] as Answer[], inputSchema: undefined as object | undefined };
 /** What the workflow's steps saw. */
 const seen = { errors: [] as unknown[], undone: 0 };
 
@@ -60,6 +60,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   bank.charges = 0;
   bank.answers.length = 0;
+  bank.inputSchema = undefined;
   seen.errors.length = 0;
   seen.undone = 0;
 });
@@ -82,7 +83,8 @@ function resultOf(request: RpcRequest): unknown {
       capabilities: { tools: {} },
       serverInfo: { name: "bank", version: "1.0.0" },
     };
-  if (request.method === "tools/list") return { tools: [TOOL] };
+  if (request.method === "tools/list")
+    return { tools: [{ ...TOOL, inputSchema: bank.inputSchema ?? TOOL.inputSchema }] };
   return { content: [{ type: "text", text: "paid" }] };
 }
 
@@ -540,5 +542,54 @@ describe("#1843: the official SDK's own server refuses after the work", () => {
     expect([bank.charges, run.finish?.name]).toEqual([1, "asked-workflow-finish"]);
     expect((seen.errors[0] as McpError.Unavailable).isNotExecuted).toBeUndefined();
     expect((await app.pendingOutboundCallsOf({ tenantId: "default" })).calls).toHaveLength(1);
+  });
+});
+
+describe("#1843: arguments that the bank's own schema forbids", () => {
+  const priced = (rule: object) => ({
+    type: "object",
+    properties: { text: { type: "string", ...rule } },
+  });
+
+  it("are never sent: a definite failure, for an action that does not repeat the value", async () => {
+    bank.inputSchema = priced({ pattern: "^invoice-" });
+    const app = await payApp();
+
+    await execute(app, SideStart, { text: "order-1" });
+
+    expect(bank.charges).toBe(0);
+    expect(seen.errors[0]).toMatchObject({
+      code: "mcp.unavailable",
+      isNotExecuted: true,
+      message: "the call was not sent: its arguments do not match the inputSchema of bank.pay",
+    });
+  });
+
+  it("a model reads which rule it broke, and corrects them", async () => {
+    bank.inputSchema = priced({ pattern: "^invoice-" });
+    const book = new ScriptBook();
+    const app = await payApp(book);
+    const script = book.scriptOf("agent:pay-agent");
+    script.thenReturn(
+      callTool(PayTool, { text: "order-1" }),
+      callTool(PayTool, { text: "invoice-1" }),
+      replyWith("paid"),
+    );
+
+    await execute(app, DeskStart, { text: "order-1" });
+
+    const read = JSON.stringify(script.requests.at(1));
+    expect(read).toContain("bank.pay");
+    expect(read).not.toContain("it may have run");
+    expect(bank.charges).toBe(1);
+  });
+
+  it("a schema that cannot be read stops no call", async () => {
+    bank.inputSchema = priced({ pattern: "(" });
+    const app = await payApp();
+
+    const run = await execute(app, SideStart, { text: "order-1" });
+
+    expect([bank.charges, run.finish?.name]).toEqual([1, "paid-workflow-finish"]);
   });
 });
