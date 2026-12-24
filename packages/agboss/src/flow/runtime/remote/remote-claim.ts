@@ -40,9 +40,9 @@ export async function lostToClaim(
 
 /** Queues `site` with `run`, and keeps the snapshot its row names; `true` when this call queued it. */
 export async function savedChild(site: RemoteChildSite, run: RemoteChildRun): Promise<boolean> {
-  const isQueued = await site.children.queue.saveIfAbsent(await rowOf(site, run));
-  // a failure is no matter of the child's: an instance that launches children beats, and a beat after a gap does the same
-  await site.children.keepSnapshot?.().catch(() => undefined);
+  const row = await rowOf(site, run);
+  const isQueued = await site.children.queue.saveIfAbsent(row);
+  await site.children.keepSnapshot?.(row);
   return isQueued;
 }
 

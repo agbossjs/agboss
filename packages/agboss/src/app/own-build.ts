@@ -78,6 +78,7 @@ export class OwnBuild {
   #beatAt = Number.NEGATIVE_INFINITY;
   #refreshedAt = Number.NEGATIVE_INFINITY;
   #isRetired = false;
+  #payload: string | undefined;
   readonly #olds = new Map<string, OldSnapshot>();
 
   /** The deployment this instance runs with: what it beats and judges liveness by. */
@@ -149,12 +150,10 @@ export class OwnBuild {
   /** The snapshot as the store keeps it. */
   #stored(): SnapshotRegistration {
     const { application, snapshot, snapshotHash } = this.sources;
-    return {
-      application,
-      snapshotHash,
-      snapshotFormatVersion: SNAPSHOT_FORMAT_VERSION,
-      payload: JSON.stringify(snapshot),
-    };
+    // written as text once: an ingress front asks for it at every root it accepts
+    this.#payload ??= JSON.stringify(snapshot);
+    const payload = this.#payload;
+    return { application, snapshotHash, snapshotFormatVersion: SNAPSHOT_FORMAT_VERSION, payload };
   }
 
   /** Whether the liveness row was renewed so lately that no sweep can have found this instance gone (half the time to live, for clocks that differ). */

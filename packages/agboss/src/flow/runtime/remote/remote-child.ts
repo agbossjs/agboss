@@ -57,8 +57,8 @@ export interface RemoteChildren {
    * takes it only when that build may continue it. Absent (or `undefined` before the build registers): the row names none.
    */
   readonly build?: (() => BuildRef | undefined) | undefined;
-  /** Called once a row is queued: the snapshot of that build is stored, or saved again (#1614). */
-  readonly keepSnapshot?: (() => Promise<void>) | undefined;
+  /** Called once a row is queued: the snapshot of that build is stored, or saved again (#1614). It never rejects: a failure is logged. */
+  readonly keepSnapshot?: ((child: QueuedChildExecution) => Promise<void>) | undefined;
   /** Yields the holder's lease in `ExecutionLeaseRepository` while waiting for remote children (#333 PR 4). */
   readonly yieldWhile?: (<T>(wait: () => Promise<T>) => Promise<T>) | undefined;
 }
