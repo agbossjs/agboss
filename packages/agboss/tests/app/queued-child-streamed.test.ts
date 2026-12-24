@@ -110,7 +110,9 @@ const reply = paid("reply-tool", 4);
 const own = paid("child-tool-2", 8);
 
 const WAITING = [{ id: "task-1", name: "agent", interrupts: [] }];
-const waitingAt = (id: string) => [{ id: "task-1", name: "agent", interrupts: [{ id, value: 1 }] }];
+const waitingAt = (id: string) => [
+  { id: "task-1", name: "agent", interrupts: [{ id, value: { pauseId: "yes" } }] },
+];
 
 interface Scripted {
   /** What the thread's checkpoint holds before the pass. */

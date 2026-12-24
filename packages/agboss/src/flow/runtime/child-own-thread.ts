@@ -1,5 +1,6 @@
 import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
 import { Command, interrupt, isGraphInterrupt } from "../../langchain-adapter/graph.js";
+import { answersOpen, isWaitingAt, resumeMapOf } from "./answered-interrupts.js";
 import type { ExecutionGraph } from "./build.js";
 import type { ChildGraph } from "./child.js";
 import type { ChildEntered } from "./child-identity.js";
@@ -17,7 +18,6 @@ import type { ExecutionStateType, ExecutionStateUpdate } from "./state.js";
 import { hasGraphEnded } from "../../run/graph-end.js";
 import { finishedTaskIdsOf } from "../../run/paused.js";
 import { runTenantIdOf } from "../../infrastructure/checkpoint-threads.js";
-import { parsedStoredJson } from "../../infrastructure/stored-step.js";
 
 /**
  * A child execution on its own thread (ADR-0022, #333 PR 1), awaited inside its parent's step
@@ -73,18 +73,6 @@ export type OwnThreadEnd =
       readonly isRepeated: boolean;
     };
 
-/** A forwarded resume map, read from the marker's answer (the drain wrote it as JSON). */
-export function resumeMapOf(answer: unknown): Readonly<Record<string, string>> {
-  if (typeof answer !== "string") return {};
-  const parsed = parsedStoredJson({ what: "forwarded resume map", text: answer });
-  if (typeof parsed !== "object" || parsed === null) return {};
-  return Object.fromEntries(
-    Object.entries(parsed).filter(
-      (entry): entry is [string, string] => typeof entry[1] === "string",
-    ),
-  );
-}
-
 /** The child's last state streamed so far: kept when the child throws, for its record. */
 interface Streamed {
   last?: ExecutionStateType;
@@ -128,7 +116,7 @@ async function snapshotOf(run: OwnThreadRun, config: RunnableConfig, seen: Strea
   });
   const interrupts = snapshot.tasks
     .filter((task) => !finished.has(task.id))
-    .flatMap((task) => task.interrupts.flatMap((each) => (each.id === undefined ? [] : [each.id])));
+    .flatMap((task) => task.interrupts.filter((each) => each.id !== undefined));
   return { snapshot, rests: !hasGraphEnded(snapshot), interrupts };
 }
 
@@ -160,15 +148,15 @@ async function movedOn(
     if (state === undefined) throw new TypeError(`${run.thread} ended without a state`);
     return state;
   }
-  // stopped mid-step (a crash, a lost lease): the child goes on from its last checkpoint
-  if (interrupts.length === 0) {
+  // stopped mid-step (a crash, a lost lease), itself or a child of its own: it goes on from its last checkpoint
+  if (!(await isWaitingAt(run.graph, config, interrupts))) {
     await stream(run, config, null, seen);
     return undefined;
   }
   const answer: unknown = interrupt(run.waiting);
   const resume = resumeMapOf(answer);
   // an answer of an earlier wait of this node (replayed by LangGraph): the child is past it
-  if (interrupts.some((id) => id in resume))
+  if (await answersOpen(run.graph, config, interrupts, resume))
     await stream(run, config, new Command({ resume }), seen);
   return undefined;
 }

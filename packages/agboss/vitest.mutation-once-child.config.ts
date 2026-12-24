@@ -16,6 +16,8 @@ export default defineConfig({
       "tests/app/{queued-child-streamed,child-end-event.units}.test.ts",
       "tests/app/{child-end-once,child-failure-once,finished-child-claim,remote-child-wake,remote-child-yield,child-claim-room,child-lease-refused,child-queue-wake}.test.ts",
       "tests/flow/runtime/child*.test.ts",
+      // a child that pauses twice: one pass an answer, matched by the pause it names
+      "tests/app/nested-pauses.test.ts",
       "tests/flow/runtime/remote-children*.test.ts",
       "tests/flow/runtime/remote-child-end.units.test.ts",
       "tests/budgets/remote-child-marks.test.ts",
