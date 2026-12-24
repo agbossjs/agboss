@@ -54,7 +54,11 @@ const files = () => {
   return new Files(store, new VirtualClock(), ComponentOptions.none);
 };
 
-class Handbook extends RagSource {}
+class Handbook extends RagSource {
+  override retrieve(): Promise<never> {
+    return Promise.reject(new Error("the bound runtime retrieves"));
+  }
+}
 
 class Search extends McpServerClient<never> {
   readonly label = "search";
