@@ -606,7 +606,10 @@ an agent needs no skill and no guess:
   quoted shell word, so a build, a thread or a suite named with a space, a quote or `$(…)` names the same thing when the
   line is run. What a user, a store or a server named is printed with its control and format characters shown as
   `\u{1b}`, and in the operators' commands its line feeds too; `--json` writes them as `\uXXXX`, the same JSON value.
-  `chat` and `run` print a conversation as the model wrote it.
+  `chat` and `run` print the model's text without its control characters, escape sequences and bidi overrides — also
+  a sequence that arrives in two pieces of the stream — and leave joiners and variation selectors, so an emoji stays
+  whole; the call you are asked to approve shows such characters as `\uXXXX`. The result of `--json` is the text as
+  the model wrote it.
 - **Nothing hangs on a person.** A command that signs with a hardware key (`eval approve`, `eval
   deprecate`, `signers init|reset|add|retire|revoke`) in a project that requires one stops at once where nobody
   can touch it: exit 2, `usage.human-touch-required`, `humanActionRequired: true` and the command to hand

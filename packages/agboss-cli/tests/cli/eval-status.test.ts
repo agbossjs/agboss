@@ -51,7 +51,7 @@ function project(): { root: string; app: string } {
 }
 
 const run = (one: { root: string; app: string }, ...args: string[]) =>
-  agboss(["eval", ...args, "--application", one.app, "--trigger", "local"], one.root, {}, true);
+  agboss(["eval", ...args, "--application", one.app], one.root, {}, true);
 
 const statusOf = async (one: { root: string; app: string }, ...args: string[]): Promise<Status> => {
   const call = await run(one, "status", "--json", ...args);
@@ -80,7 +80,7 @@ describe("agboss eval status", () => {
 
   it("saved baselines are fresh; a change the baselines were not measured against makes them stale, with the reason", async () => {
     const one = project();
-    const saved = await run(one, "run", "--all", "--save-baseline");
+    const saved = await run(one, "run", "--all", "--save-baseline", "--trigger", "local");
     expect(saved.code, saved.stderr).toBe(0);
 
     const fresh = await statusOf(one);

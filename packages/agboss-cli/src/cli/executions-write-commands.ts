@@ -15,27 +15,33 @@ export const READ_EXITS: readonly [ExitCodeDoc, ...ExitCodeDoc[]] = [
   },
 ];
 
-/** The options of `export` and `stats`, exactly as they were before the command had subcommands (0.1.3). */
-const EXPORT_STATS_OPTIONS: readonly OptionSpec[] = [
+/** Whose records `export` and `stats` read: a tenant's, or every tenant's. */
+const RECORDS_SCOPE: readonly OptionSpec[] = [
   APPLICATION,
-  text("tenant", "<id>", "the tenant whose records to export"),
+  text("tenant", "<id>", "the tenant whose records to read"),
   flag("all-tenants", "every tenant's records (instead of --tenant)"),
-  text(
-    "out",
-    "<file.jsonl>",
-    "export: where to write the records, one per line (required for export)",
-  ),
-  text("window", "<duration>", "stats: how far back the executions ended (default 7d)"),
-  text("max-samples", "<n>", "stats: the latest n finished executions per start (default 1000)"),
-  text(
-    "build",
-    "<current|id|all>",
-    "stats: this source's build (default), a build id, or every build (the figures say mixedBuilds)",
-  ),
-  text("output", "<file>", "stats: write the stats file here (JSON) and print only where"),
+];
+
+const EXPORT_OPTIONS: readonly OptionSpec[] = [
+  ...RECORDS_SCOPE,
+  text("out", "<file.jsonl>", "where to write the records, one per line (required)"),
   text("since", "<date>", "records started at or after this ISO 8601 date or time"),
   text("until", "<date>", "records started before this ISO 8601 date or time"),
   flag("include-running", "also the header rows of executions still running (left out by default)"),
+  ...PROFILE_OPTIONS,
+  ...REMOTE_OPTIONS,
+];
+
+const STATS_OPTIONS: readonly OptionSpec[] = [
+  ...RECORDS_SCOPE,
+  text("window", "<duration>", "how far back the executions ended (default 7d)"),
+  text("max-samples", "<n>", "the latest n finished executions per start (default 1000)"),
+  text(
+    "build",
+    "<current|id|all>",
+    "this source's build (default), a build id, or every build (the figures say mixedBuilds)",
+  ),
+  text("output", "<file>", "write the stats file here (JSON) and print only where"),
   ...PROFILE_OPTIONS,
   ...REMOTE_OPTIONS,
 ];
@@ -89,7 +95,7 @@ export const EXECUTIONS_WRITE_COMMANDS: Readonly<Record<string, LeafCommandSpec>
       "write the kept execution records of a tenant (or of every tenant) as masked JSON Lines, one record per line",
     usage:
       "agboss executions export (--tenant <id> | --all-tenants) --out <file.jsonl> [--since <date>] [--until <date>] [--include-running] [--profile <list>] [--application <path>]",
-    options: EXPORT_STATS_OPTIONS,
+    options: EXPORT_OPTIONS,
     description:
       "The file is the output: the command prints how many records and where, never the records. A tenant is always named, or all of them explicitly; an application that keeps none (no retention.executionRecords) is records.not-kept.",
     examples: [
@@ -113,7 +119,7 @@ export const EXECUTIONS_WRITE_COMMANDS: Readonly<Record<string, LeafCommandSpec>
       "the expected p50, p95 and p99 of each start's active time, output tokens and spend, from the Finished root executions",
     usage:
       "agboss executions stats (--tenant <id> | --all-tenants) [--window <7d>] [--max-samples <1000>] [--build current|<id>|all] [--output <file>] [--profile <list>] [--application <path>]",
-    options: EXPORT_STATS_OPTIONS,
+    options: STATS_OPTIONS,
     description:
       "Reads the Finished root executions' tree summaries (#1550) and writes the expected p50, p95 and p99 (a percentile below 10, 20 and 100 samples is null, never extrapolated), partitioned by build and profile, with no tenant id, no execution id and no value of an execution.",
     examples: [

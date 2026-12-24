@@ -84,7 +84,7 @@ export const DAY2_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     description:
       "Runs the project's vitest tests and reports them as an agboss envelope: per-file counts and, for each failure, the file, the test, the message and a cassette diff when a VCR cassette no longer matches. A target is a file or a glob, or a component or workflow name resolved to the tests that cover it. A component with no test is exit 7 (test.missing) and a target that is neither is exit 2. --vcr sets AGBOSS_VCR_MODE for the run: replay answers from the cassettes; record, auto, record-stale and update-missing can call live models and write cassettes into the repository. --vcr-node records only that component anew (AGBOSS_VCR_TARGETS). Exit 0 when everything passes, 7 (tests.failed) when anything fails.",
     usage:
-      "agboss test [<target…>] [--vcr <mode>] [--vcr-node <name>] [--timeout <ms>] [--profile <list>] [--application <path>] [--json]",
+      "agboss test [<target…>] [--vcr <mode>] [--vcr-node <name>] [--timeout <ms>] [--application <path>] [--json]",
     positionals: "[<target…>] (a test file, a glob, or a component or workflow name)",
     options: [
       text(
@@ -99,7 +99,6 @@ export const DAY2_COMMANDS: Readonly<Record<string, CommandSpec>> = {
         "re-record only this component's interactions (AGBOSS_VCR_TARGETS)",
       ),
       text("timeout", "<ms>", "end the run after this many milliseconds (exit 7, tests.failed)"),
-      PROFILE,
       APPLICATION,
     ],
     examples: [

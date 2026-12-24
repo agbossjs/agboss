@@ -1,5 +1,5 @@
 import { COMMANDS, commandName, type CommandSpec } from "./commands.js";
-import type { CliIo, CommandContext, CommandOutcome } from "./context.js";
+import type { CliIo, CommandContext, CommandOutcome, WarnPlace } from "./context.js";
 import {
   AUDIT_DEGRADED,
   envelopeOf,
@@ -9,7 +9,7 @@ import {
 } from "./envelope.js";
 import { CliError, cliErrorOf, EXIT_CODES, usageError } from "./errors.js";
 import { HANDLERS } from "./handlers.js";
-import { debugTextOf, errorTextOf, lineTextOf } from "./text-output.js";
+import { debugTextOf, errorTextOf, lineTextOf, warnTextOf } from "./text-output.js";
 import { closestName } from "./did-you-mean.js";
 import { asksForHelp, parseCommand } from "./parse.js";
 import { describeCommand, describeCommands, helpFor, usage } from "./usage.js";
@@ -134,8 +134,8 @@ function contextOf(
     say: (line: string) => {
       if (!(call.quiet && call.json)) human.write(`${lineTextOf(call.command, line)}\n`);
     },
-    warn: (line: string) => {
-      if (!call.quiet) call.io.stderr.write(`${lineTextOf(call.command, line)}\n`);
+    warn: (line: string, place?: WarnPlace) => {
+      if (!call.quiet) call.io.stderr.write(warnTextOf(call.command, line, place));
     },
     // said once, and under --quiet too: it is no progress line but what became of the change
     auditDegraded: () => {
