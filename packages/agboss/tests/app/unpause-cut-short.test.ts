@@ -55,7 +55,7 @@ describe.each(
     STARTS.map(([what, start]) => ({ what, where, application, start }) as const),
   ),
 )("$what $where, paused at once beside a branch that waits", ({ application, start }) => {
-  const test = testWith(application);
+  const test = testWith(application, { storage: "listed" });
 
   test("goes on after the unpause, without the other branch's answer", async ({
     app,
