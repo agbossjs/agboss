@@ -230,8 +230,11 @@ describe("#1619: what a request's transport gives back", () => {
 
   it("a DOMException, whose message is its class's, and a thrown text", async () => {
     for (const thrown of [new DOMException(`aborted ${KEY}`, "AbortError"), `lost ${KEY}`]) {
-      // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- what a transport of one's own may do
-      const failure = await through(() => Promise.reject(thrown)).catch((error: unknown) => error);
+      // an aborted `fetch` sends nothing and rejects with the signal's reason, whatever it is
+      const aborted = { signal: AbortSignal.abort(thrown) };
+      const failure = await through(() => fetch("http://127.0.0.1", aborted)).catch(
+        (error: unknown) => error,
+      );
       expect(inspect(failure)).not.toContain("CANARY");
       expect(failure instanceof DOMException ? failure.name : "AbortError").toBe("AbortError");
     }
