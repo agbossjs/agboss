@@ -33,6 +33,9 @@ const isEnding = (fence: TreeFenceRow | undefined): boolean =>
 const isErased = (fence: TreeFenceRow | undefined): boolean => fence?.erasedAt !== undefined;
 const isMovable = (fence: TreeFenceRow | undefined): boolean =>
   !isErased(fence) && (!isFrozen(fence) || isEnding(fence));
+/** A root whose record says `running` under an operator's pause: a worker writes that it rests. A held one is the hold policy's. */
+const isRootMovable = (fence: TreeFenceRow | undefined): boolean =>
+  !isErased(fence) && (fence?.hold === undefined || isEnding(fence));
 
 const isMirrored = (row: ExecutionLeaseRow | undefined): boolean =>
   row?.released === false && row.lease.expiresAt.getTime() === CLUSTER_LEASE_EXPIRY.getTime();
@@ -82,7 +85,7 @@ export function unleasedRootsIn(
   const asked = (status: ExecutionRecordStatus): readonly DemandRecord[] =>
     records.withStatus(status).filter((record) => isAsked(records, record, record, query));
   const running = asked(ExecutionRecordStatus.Running).filter((record) =>
-    isMovable(fenceOf(database, record)),
+    isRootMovable(fenceOf(database, record)),
   );
   const leaseRow = (record: DemandRecord) =>
     leaseOf(database, record.tenantId, record.rootExecutionId);
@@ -104,7 +107,8 @@ const UNPARKING: readonly string[] = [StatusTrigger.Unpause, StatusTrigger.LiftH
 function hasUnfinishedMove(database: InMemoryDatabase, record: DemandRecord): boolean {
   const fence = fenceOf(database, record);
   if (isErased(fence)) return false;
-  if (database.hasOpenPause?.(record) === true) return fence?.cancelRequestedAt !== undefined;
+  if (isEnding(fence)) return true;
+  if (database.hasOpenPause?.(record) === true) return false;
   const last = database.statusTransitions.get(treeKeyOf(record.tenantId, record.threadId))?.at(-1);
   if (last === undefined || isFrozen(fence)) return false;
   return PARKED.includes(last.toStatus) || UNPARKING.includes(last.trigger);

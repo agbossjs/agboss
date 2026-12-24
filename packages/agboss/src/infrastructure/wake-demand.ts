@@ -23,13 +23,14 @@ export interface DemandQuery {
 /** What the records say of the roots that no instance moves (`ExecutionRecordRepository.countUnleasedRunningRoots`). */
 export interface UnleasedRootCounts {
   /**
-   * The roots `running` with no live lease: handed over, crashed, or answered by `app.enqueueResume` and not taken yet. A
-   * held or externally paused one counts only when its cancel or stop was requested; an erased one never does.
+   * The roots `running` with no live lease: handed over, crashed, or answered by `app.enqueueResume` and not taken yet. One an
+   * operator paused at work counts too, until a worker has written that it rests. A held one counts only when its cancel or
+   * stop was requested; an erased one never does.
    */
   readonly unleasedRunningRoots: number;
   /**
-   * The resting roots an operator's call died on: a cancel requested and not finished (#1152), a pause or a hold lifted
-   * and the root not yet marked `running` (#1341c). No pause expires for them, so nothing else says they have work.
+   * The resting roots an operator's call died on: a cancel or a stop requested and not finished (#1152), a pause or a hold
+   * lifted and the root not yet marked `running` (#1341c). No pause expires for them, so nothing else says they have work.
    */
   readonly unfinishedMoves: number;
   /**
@@ -53,7 +54,7 @@ export interface ChildDemandCounts {
 export interface ClusterWakeDemand {
   /** Running roots with no live lease (`agboss.cluster.roots.unleased`). */
   readonly unleasedRunningRoots: number;
-  /** Resting roots an operator's cancel, unpause or lift died on. */
+  /** Resting roots an operator's cancel, stop, unpause or lift died on. */
   readonly unfinishedMoves: number;
   /** Roots `app.enqueue` accepted and no worker began, one whose claimer died before it began included (#1614); no shadow of an experiment (#1665). */
   readonly queuedRoots: number;

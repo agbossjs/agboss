@@ -15,6 +15,8 @@ const FROZEN = "(COALESCE(f.is_externally_paused, 0) = 1 OR f.hold_reason IS NOT
 /** A cancel or a stop ends a tree whatever freezes it. */
 const ENDING = "(f.cancel_requested_at IS NOT NULL OR f.stop_mode IS NOT NULL)";
 const MOVABLE = `(f.erased_at IS NULL AND (NOT ${FROZEN} OR ${ENDING}))`;
+/** A root whose record says `running` under an operator's pause: a worker writes that it rests. A held one is the hold policy's. */
+const ROOT_MOVABLE = `(f.erased_at IS NULL AND (f.hold_reason IS NULL OR ${ENDING}))`;
 /** Released 3 is retired: nobody gets that lease again. */
 const FREE =
   "(l.root_execution_id IS NULL OR l.released IN (1, 2) OR (l.released = 0 AND l.expires_at <= ?))";
@@ -69,7 +71,7 @@ const treesOf = (
 /** The running roots, found by their status without the ended ones, with their fence and lease. */
 const RUNNING_ROOTS = `FROM terns r ${FENCE_OF_RECORD}
   LEFT JOIN execution_leases l ON l.tenant_id = r.tenant_id AND l.root_execution_id = r.run_id
-  WHERE r.status = 'running' AND r.run_id IS NOT NULL AND ${MOVABLE}`;
+  WHERE r.status = 'running' AND r.run_id IS NOT NULL AND ${ROOT_MOVABLE}`;
 
 const HAS_OPEN_PAUSE = `EXISTS (SELECT 1 FROM pauses p WHERE p.tenant_id = r.tenant_id
   AND p.root_execution_id = r.run_id AND p.status IN ('pending', 'resolved'))`;
@@ -78,13 +80,12 @@ const IS_UNPARKING = `EXISTS (SELECT 1 FROM thread_status_transitions h WHERE h.
   AND h.thread_id = r.thread_id AND h.seq = (SELECT MAX(m.seq) FROM thread_status_transitions m
     WHERE m.tenant_id = r.tenant_id AND m.thread_id = r.thread_id)
   AND (h.to_status IN ('externally-paused', 'held') OR h.trigger IN ('unpause', 'lift-hold')))`;
-/** What the orphan look ends and the parked look wakes, on the records' status index. */
+/** What the sweep's looks end (a cancel or a stop that died, whatever freezes the tree) and what they wake, on the records' status index. */
 const UNFINISHED_MOVES = `SELECT COUNT(*) AS n FROM terns r ${FENCE_OF_RECORD}
   WHERE r.status = 'paused' AND r.run_id IS NOT NULL AND f.erased_at IS NULL
     AND NOT EXISTS (SELECT 1 FROM execution_leases l WHERE l.tenant_id = r.tenant_id
       AND l.root_execution_id = r.run_id AND l.released = 3)
-    AND CASE WHEN ${HAS_OPEN_PAUSE} THEN f.cancel_requested_at IS NOT NULL
-      ELSE NOT ${FROZEN} AND ${IS_UNPARKING} END`;
+    AND (${ENDING} OR (NOT ${HAS_OPEN_PAUSE} AND NOT ${FROZEN} AND ${IS_UNPARKING}))`;
 
 /** `ExecutionRecordRepository.countUnleasedRunningRoots` at `now` (ms). */
 export function unleasedRootsOf(
