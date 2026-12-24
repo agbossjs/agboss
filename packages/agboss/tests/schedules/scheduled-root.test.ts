@@ -86,7 +86,7 @@ describe("#1615: a schedule's root in the queue", () => {
 describe("#1616: a schedule's root among its tenant's", () => {
   const tenant = { tenantId: "acme", weight: 3 };
   testWith(
-    scheduledApplication("memory", [scheduleWith({ tenant } as never)], [RecordingLogger]),
+    scheduledApplication("memory", [scheduleWith({ tenant })], [RecordingLogger]),
     WORKER,
   )("counts for its tenant's share as app.enqueue's does", async ({ app, clock }) => {
     await app.ready();
