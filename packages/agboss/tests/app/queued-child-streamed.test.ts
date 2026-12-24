@@ -485,6 +485,7 @@ async function claimed(options: {
     {
       registry: registry as never,
       serde: "serde" as never,
+      leases: undefined as never,
     },
     row,
     lease as never,

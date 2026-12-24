@@ -6,54 +6,21 @@ import {
   type CheckpointMetadata,
   type CheckpointTuple,
 } from "../langchain-adapter/checkpoints.js";
-import { AGBossError, type AGBossErrorOptions } from "../core/errors.js";
+import { CheckpointUnsealError, UnsealReason } from "../core/unseal-error.js";
 import { withUsageRead } from "./restored-usage.js";
 import { PiiKeyPurpose, purposeKeyOf } from "../pii/key-hierarchy.js";
 import { PayloadCodec } from "../storage/payload-codec.js";
+
+export {
+  CheckpointUnsealError,
+  UnsealReason,
+  type CheckpointUnsealErrorOptions,
+} from "../core/unseal-error.js";
 
 /** What LangGraph's checkpointer contract takes (its types are not all re-exported). */
 type ListArguments = Parameters<BaseCheckpointSaver["list"]>;
 type PutArguments = Parameters<BaseCheckpointSaver["put"]>;
 type PutWritesArguments = Parameters<BaseCheckpointSaver["putWrites"]>;
-
-/** Why a stored value could not be unsealed: never the value, never the key. */
-export enum UnsealReason {
-  /** The value is not sealed at all: it was not written by this version's sealing saver. */
-  Plain = "plain",
-  /** Neither the application's PII secret nor `previousPiiSecret` opens it: the key is lost or rotated out. */
-  KeyLost = "key-lost",
-  /** The envelope is not one this version wrote. */
-  Malformed = "malformed",
-}
-
-/** What a `CheckpointUnsealError` is made from: why, and the cause when there is one. */
-export interface CheckpointUnsealErrorOptions extends AGBossErrorOptions {
-  readonly reason: UnsealReason;
-}
-
-/**
- * A checkpoint value could not be unsealed (#1401): the `piiSecret` it was sealed under is missing or
- * rotated out, or the value was never sealed. The resume fails closed — the checkpoint is not touched, its
- * tree is not forgotten (#1458 holds the execution so an operator can restore `previousPiiSecret`); never
- * the corrupt-record refusal of a store (`store.unreadable-record`), which is a damaged row.
- */
-export class CheckpointUnsealError extends AGBossError {
-  /** The class's code (the literal is on the instance, so `switch (error.code)` narrows). */
-  static override readonly code: string = "checkpoint.unseal-failed";
-  /** `"checkpoint.unseal-failed"`. */
-  declare readonly code: "checkpoint.unseal-failed";
-  /** Why: no key opens it, it was never sealed, or its envelope is not this version's. */
-  readonly reason: UnsealReason;
-
-  constructor(options: CheckpointUnsealErrorOptions) {
-    const { reason, ...rest } = options;
-    super(
-      `a checkpoint value could not be unsealed (${reason}): the application's PII secret does not open it`,
-      rest,
-    );
-    this.reason = reason;
-  }
-}
 
 /** The keys a checkpoint is sealed with: the current one, and the one it rotates from. */
 export interface SealKeys {

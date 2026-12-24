@@ -7,6 +7,7 @@ import type { CancelParts, SweptRoot } from "./cancel-requests.js";
 import { recordEndedOf } from "./recovery-pass.js";
 import type { HeldExecutionLease } from "./execution-leases.js";
 import { endedWithoutPass } from "./ended-tree.js";
+import { endedOrHeld } from "./held-undo.js";
 import type { ExecutionOutput } from "./types.js";
 import { treeOf } from "./tree-ends.js";
 import { LeaseTakeoverReason } from "../infrastructure/execution-audit-log.repository.js";
@@ -74,7 +75,8 @@ export async function endUnwindingIfFree(
   if (lease === undefined) return true;
   try {
     // the sweep's look knows the tree by its record only: its origin is read now that the tree is its own to end (#1614)
-    await endedUnwinding(parts, await withTreeOrigin(parts.deps, state), lease);
+    const known = await withTreeOrigin(parts.deps, state);
+    await endedOrHeld(endedUnwinding(parts, known, lease));
   } finally {
     await lease.release();
   }

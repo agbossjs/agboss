@@ -1,4 +1,5 @@
 import { isExternallyPaused } from "./external-pause.js";
+import { isFrozenAtRest } from "./held-undo.js";
 import { LeaseTakeoverReason } from "../infrastructure/execution-audit-log.repository.js";
 import {
   ExecutionRecordStatus,
@@ -111,7 +112,7 @@ async function isUnpausing(
 
 export const wakeParkedOf =
   (
-    parts: Pick<TreeMoveParts, "deps" | "leases">,
+    parts: Pick<TreeMoveParts, "deps" | "leases" | "trees">,
     records: Pick<ExecutionRecordRepository, "statusHistory">,
   ): WakeParked =>
   async (record) => {
@@ -123,7 +124,7 @@ export const wakeParkedOf =
     const tree = { tenantId, rootExecutionId: runId };
     // read only, before any lease is taken: a frozen tree and a business rest — most of the `paused`
     // roots the look pages through — cost no write
-    if (await isExternallyPaused(leases, tree)) return false;
+    if (await isFrozenAtRest(parts, tree)) return false;
     if (await isAtBusinessPause(deps, state)) return false;
     // only a tree the history says an operator parked and began to unpause: a `paused` record with no
     // pause rows is no proof (a restarted application with in-memory pauses has none of anyone's)
@@ -137,7 +138,7 @@ export const wakeParkedOf =
     if (lease === undefined) return false;
     try {
       // the lease is the one place the mark is written under: asked again now that it is held
-      if (await isExternallyPaused(leases, tree)) return false;
+      if (await isFrozenAtRest(parts, tree)) return false;
       const outcome = runningOutcome(record.route, record.costUsd);
       return await deps.turns.completeIfStatus(record.id, ExecutionRecordStatus.Paused, outcome, {
         toStatus: ThreadStatus.Running,

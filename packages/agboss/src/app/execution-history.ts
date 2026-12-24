@@ -1,10 +1,8 @@
 import { historyInputOf } from "../pii/final-output-mask.js";
 import { errorRecordOf } from "../core/error-record.js";
-import { CostReport } from "../finops/usage.js";
-import { compensationRecordsOf } from "../flow/compensation.js";
-import { withChildPauses } from "../flow/runtime/child-records.js";
 import type { ExecutionStateType } from "../flow/runtime/state.js";
-import { maskedOwnRecords } from "../flow/runtime/child-own.js";
+import { heldValuesHidden, recordPartOf } from "./history-flow-part.js";
+import { rememberQuoted, shownEntriesOf, shownErrorOf } from "../pii/known-records.js";
 import { nodeRecordIn } from "../flow/runtime/workflow-keys.js";
 import { bareRecordOf, ComponentKind } from "../flow/runtime/records.js";
 import { finishPartOf } from "./history-finish.js";
@@ -13,7 +11,6 @@ import {
   ExecutionHistoryStatus,
   type ExecutionHistoryRecord,
 } from "../infrastructure/execution-history.repository.js";
-import type { TrustedMesh } from "../mesh/inbound-mesh.js";
 import { runConfig } from "../run/paused.js";
 import { readingGraphOf } from "../run/run-budgets.js";
 import type { AppDeps } from "./app-deps.js";
@@ -49,41 +46,6 @@ export async function checkpointStateOf(deps: AppDeps, state: TreeState): Promis
   return { ...EMPTY_STATE, ...(snapshot.values as Partial<ExecutionStateType>) };
 }
 
-/** Where a trusted mesh request came from (#398 PR 2): the claims its root kept. */
-const originOf = (trusted: TrustedMesh | undefined) =>
-  trusted === undefined ? {} : { origin: trusted.origin };
-
-/** What the flow kept, as `{ includeRecord: true }` gives it, and where a trusted mesh request came from. */
-const recordPartOf = (deps: AppDeps, state: RecordedState, end: HistoryEnd, tenantId: string) => {
-  const values = withFailedVisit(state, end.failedVisit);
-  return {
-    path: values.path,
-    // the same mask a child's ended record keeps its own data by (#1586): its DTOs' `sensitive` fields never reach the store
-    ...maskedOwnRecords(
-      deps,
-      {
-        scope: Object.values(values.scope),
-        outdatedValues: values.outdatedValues,
-        actionCalls: values.actionCalls,
-        a2aCalls: values.a2aCalls,
-      },
-      tenantId,
-    ),
-    ...(values.lastError === null ? {} : { lastError: values.lastError }),
-    spend: CostReport.fromUsage([...values.usage, ...(end.lostUsage ?? [])]),
-    children: withChildPauses(values.children, []),
-    pauses: [],
-    compensations: compensationRecordsOf(values.compensations),
-    toolCalls: values.toolCalls,
-    retrievals: values.retrievals,
-    ...(Object.keys(values.fileTranscripts).length === 0
-      ? {}
-      : { fileTranscripts: values.fileTranscripts }),
-    steps: values.stepRecords,
-    ...originOf(values.contexts.mesh?.trusted),
-  };
-};
-
 /** Who and what the execution is: its ids, application and workflow. */
 const identityOf = (deps: AppDeps, keeper: ExecutionHistoryKeeper, state: TreeState) => ({
   executionId: state.runId,
@@ -109,25 +71,36 @@ function historyRecordOf(
   deps: AppDeps,
   keeper: ExecutionHistoryKeeper,
   state: TreeState,
-  values: RecordedState,
+  kept: RecordedState,
   end: HistoryEnd,
 ): ExecutionHistoryRecord {
-  return {
-    ...recordPartOf(deps, values, end, state.tenantId),
-    ...(end.compensations === undefined ? {} : { compensations: end.compensations }),
+  // the failed visit's calls too (#899): the values they hold are hidden as the state's are (#1763)
+  const values = withFailedVisit(kept, end.failedVisit);
+  const hide = heldValuesHidden(deps, values, end.error);
+  const finish = finishPartOf(deps, values, state.tenantId);
+  const record: ExecutionHistoryRecord = {
+    ...recordPartOf(deps, values, end, state.tenantId, hide),
+    ...(end.compensations === undefined
+      ? {}
+      : { compensations: shownEntriesOf(end.compensations, hide) }),
     ...identityOf(deps, keeper, state),
     status: end.status,
     ...timesOf(values, end.status, keeper.clock.now().toISOString()),
     start: nodeRecordIn(deps, values.start),
     // a JSON store drops an `undefined` (a root that ended before its first checkpoint): `null`, as the header's (#1666)
-    input: historyInputOf(deps, values.start, values.startInput, state.tenantId) ?? null,
-    ...finishPartOf(deps, values, state.tenantId),
+    input: hide(historyInputOf(deps, values.start, values.startInput, state.tenantId)) ?? null,
+    ...finish,
+    ...("output" in finish ? { output: hide(finish.output) } : {}),
     contexts: { tenant: values.contexts.tenant, execution: values.contexts.execution },
-    ...(end.error === undefined ? {} : { error: errorRecordOf(end.error) }),
+    ...(end.error === undefined ? {} : { error: shownErrorOf(errorRecordOf(end.error), hide) }),
     // the store keeps what people said and what was marked (#1030): a save never carries it
     feedback: [],
     anomalies: [],
   };
+  rememberQuoted(end.error, hide);
+  // its calls that left the system are added to it later (`maskedRecordOf`)
+  rememberQuoted(record, hide);
+  return record;
 }
 
 /**
@@ -141,7 +114,13 @@ function headerOf(
   state: TreeState,
 ): ExecutionHistoryRecord {
   return {
-    ...recordPartOf(deps, EMPTY_STATE, historyRestOf(ExecutionStatus.Paused), state.tenantId),
+    ...recordPartOf(
+      deps,
+      EMPTY_STATE,
+      historyRestOf(ExecutionStatus.Paused),
+      state.tenantId,
+      (value) => value,
+    ),
     ...identityOf(deps, keeper, state),
     status: ExecutionHistoryStatus.Running,
     startedAt: keeper.clock.now().toISOString(),

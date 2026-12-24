@@ -15,6 +15,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { acceptedOf } from "../../../src/a2a/client/a2a-message.js";
 import { reconciliationOf } from "../../../src/a2a/client/a2a-reconcile.js";
 import { replayed } from "../../../src/app/outbound-call-endings.js";
+import { CheckpointUnsealError } from "../../../src/core/unseal-error.js";
 import { resumeMapOf } from "../../../src/flow/runtime/answered-interrupts.js";
 import { decodedRun } from "../../../src/flow/runtime/remote/remote-child-run.js";
 import { remoteFailureOf } from "../../../src/flow/runtime/remote/remote-failure.js";
@@ -84,12 +85,19 @@ afterAll(() => {
 
 describe.each(TEXTS)("#1166: %s is the coded unreadable refusal", (_name, NOT_JSON) => {
   it("an outbound call's stored result (endings)", async () => {
+    // #1763: a hold, never a failure a side path pays for again; the refusal is its cause
+    const held = await thrownBy(() =>
+      replayed(
+        { key: { name: "charge" }, options: {}, parts: {} } as never,
+        { result: NOT_JSON } as never,
+      ),
+    );
+    expect(held).toBeInstanceOf(CheckpointUnsealError);
+    expect(inspect(held, { depth: 12 })).not.toContain(SECRET);
     await refused(
-      () =>
-        replayed(
-          { key: { name: "charge" }, options: {}, parts: {} } as never,
-          { result: NOT_JSON } as never,
-        ),
+      () => {
+        throw (held as CheckpointUnsealError).cause;
+      },
       "outbound call result",
       "name charge",
     );

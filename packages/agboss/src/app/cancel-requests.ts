@@ -26,6 +26,7 @@ import { isFencedHolder } from "./fenced-holder.js";
 import type { TreeMoveParts, TreeState } from "./tree-move-types.js";
 import { withTreeOrigin } from "./tree-origin.js";
 import type { EndedTreeUndo } from "./tree-unwind.js";
+import { endedOrHeld } from "./held-undo.js";
 import type { CancelWatch } from "./cancel-watch.js";
 import { ExecutionStatus, type ExecutionOutput } from "./types.js";
 
@@ -255,6 +256,6 @@ export async function endIfCancelled(
       return false;
     }
   }
-  await endHeld(parts, state, state);
+  await endedOrHeld(endHeld(parts, state, state));
   return true;
 }

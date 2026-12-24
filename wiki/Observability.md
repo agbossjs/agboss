@@ -772,6 +772,11 @@ or a `Logger` that throws never fails the step — the text becomes `<masked: th
 a `Logger` that throws is told to the process once (`AGBOSS_LOGGER_FAILED`). The `Logger` a component
 injects directly (`deps: [Logger]`) goes through the same pipeline.
 
+Before the policies, an entry written in a step hides the `sensitive` fields of the workflow chain and of the children they
+launch (#1763): an attribute named like one shows its placeholder at any depth (`{ cardNumber }` → `<card-number>`), and a
+value the step was given in such a field — its input, a tool call's arguments, its contexts — is hidden wherever the message or
+an attribute quotes it. A value the step's own code made, or the same value in another spelling, is found by the policies only.
+
 A project's own detector (`@PiiPolicy({ action, timeout })`, `seconds(5)` by default, `[pii.timeout-invalid]`
 for anything but a positive duration up to a day) bounds one entry's masking: past it the entry is written
 as `<masked: the PII mask failed>`, never raw, and the queue goes on. `app.close({ timeout })` is never

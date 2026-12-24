@@ -9,7 +9,7 @@ import type { CancelThreadParts } from "./cancel-thread.js";
 import { maskedOperatorReason } from "./interrupt-requests.js";
 import type { UnpauseExecutionOptions } from "./interrupt-types.js";
 import type { TreeMoves } from "./tree-moves.js";
-import { maskedRecordOf } from "./result.js";
+import { reportedResultOf } from "./result.js";
 import type { ExecutionOutput } from "./types.js";
 
 /**
@@ -62,12 +62,25 @@ export async function unpauseThread(
     tenantId: thread.tenantId,
     startedVersion: record.configVersion ?? deps.config.version,
   };
-  const call = { ...options, ownerId: caller.ownerId };
+  const call = { ...options, ownerId: await movingOwnerOf(deps, thread, caller) };
   // kept in the status history: masked by the workflow's PII policy
   const reason = await maskedOperatorReason(deps, options.reason);
   return withinChange(async () =>
-    maskedRecordOf(await moves.unpaused(state, call, { ownerId: caller.audit, reason }), deps),
+    reportedResultOf(await moves.unpaused(state, call, { ownerId: caller.audit, reason }), deps),
   );
+}
+
+/**
+ * Whom the tree moves as (review-014 A1): the caller's owner — or, for an operator's `anyOwner` call, the thread's
+ * owner, as resume, recovery and expiry do; the operator stays the status history's actor.
+ */
+async function movingOwnerOf(
+  deps: CancelThreadParts["deps"],
+  thread: { readonly tenantId: string; readonly threadId: string },
+  caller: { readonly ownerId?: string | undefined; readonly anyOwner: boolean },
+): Promise<string | undefined> {
+  if (!caller.anyOwner) return caller.ownerId;
+  return (await deps.turns.threadOwner(deps.config.name, thread.tenantId, thread.threadId))?.owner;
 }
 
 const notPaused = (threadId: string): PauseError.NotPaused =>

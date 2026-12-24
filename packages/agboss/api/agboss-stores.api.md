@@ -340,6 +340,7 @@ export interface AgentExecutionOutput {
     // (undocumented)
     readonly budgetUsd: number;
     readonly compacted?: readonly Compacted[];
+    readonly contexts?: unknown;
     // (undocumented)
     readonly cost: CostReport;
     // (undocumented)
@@ -1327,6 +1328,7 @@ export interface ExecutionHistoryRecord extends ExecutionRecord {
     // (undocumented)
     readonly input: unknown;
     readonly outboundCalls?: readonly OutboundCallRecord[];
+    readonly outboundCallsUnreadable?: true;
     // (undocumented)
     readonly output?: unknown;
     readonly parentExecutionId?: string;
@@ -2482,6 +2484,7 @@ export interface OutboundCallRecord extends OutboundCallIntent {
     // (undocumented)
     readonly tenantId: string;
     readonly token: number;
+    readonly unreadable?: true;
 }
 
 // @public
@@ -3095,6 +3098,7 @@ export enum PiiKeyPurpose {
     FileCache = "agboss/files/cache-key/v2",
     KeyId = "agboss/pii/key-id/v2",
     MaskCache = "agboss/pii/mask-cache/v2",
+    OutboundCallSeal = "agboss/pii/outbound-call-seal/v1",
     PolicyHash = "agboss/pii/policy-hash/v2",
     Pseudonym = "agboss/pii/pseudonym/v2",
     RagSearch = "agboss/rag/search-identity/v1",

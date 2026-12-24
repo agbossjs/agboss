@@ -6,6 +6,7 @@ import type { OwnBuild } from "./own-build.js";
 import { restingPointOfRoot } from "./resting-point.js";
 import type { Turn } from "../turns/index.js";
 import type { AppDeps } from "./app-deps.js";
+import { quotedErrorRecordOf } from "../pii/known-records.js";
 import { withTreeOrigin } from "./tree-origin.js";
 import type { TreeMoves } from "./tree-moves.js";
 import type { InterruptedRun } from "../run/continue-agent.js";
@@ -95,16 +96,17 @@ export interface RecoveryProblem {
 /** The problem of one record's recovery. */
 export const problemOf = (record: Turn, error: unknown): RecoveryProblem => {
   const ids = { executionId: record.runId ?? record.id, tenantId: record.tenantId };
+  const told = quotedErrorRecordOf(error).message;
   return error instanceof ExecutionError.IncompatibleResume
     ? {
         code: "recovery.incompatible",
-        text: `execution ${ids.executionId} is left to an instance of a compatible version: ${error.message}`,
+        text: `execution ${ids.executionId} is left to an instance of a compatible version: ${told}`,
         isBroken: false,
         ...ids,
       }
     : {
         code: "recovery.failed",
-        text: `recovery of execution ${ids.executionId} failed: ${error instanceof Error ? error.message : String(error)}`,
+        text: `recovery of execution ${ids.executionId} failed: ${told}`,
         isBroken: true,
         ...ids,
       };

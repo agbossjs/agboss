@@ -9,8 +9,11 @@ import { usd } from "../../src/units/index.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ExecutionCancelledError } from "../../src/core/errors.js";
 import { ExecutionLeaseLostError } from "../../src/app/lease-lost.js";
+import { damagedCall } from "../../src/app/hold-reason.js";
 import { orphanEndsOf } from "../../src/app/orphan-tree.js";
 import { RecordedError, errorRecordOf } from "../../src/core/error-record.js";
+import { stepScopeOf } from "../../src/flow/runtime/carried-scope.js";
+import { unrecordedSpendOf } from "../../src/flow/runtime/carried-spend.js";
 import { assertAnnouncing, eventOf, failedChild } from "../../src/flow/runtime/child-failure.js";
 import { HandOverSite } from "../../src/infrastructure/execution-audit-log.repository.js";
 import { ChildExecutionStatus } from "../../src/flow/runtime/child-records.js";
@@ -190,7 +193,29 @@ describe("#1366: the orphan look's end of a tree", () => {
     const { parts } = partsOf(undefined);
 
     expect(orphanEndsOf(parts, {} as never).wakeAnswered).toBe(mocks.wakeAnswered);
-    expect(orphanEndsOf(parts, {} as never).wakeParked).toBe(mocks.wakeParked);
+  });
+
+  it("the look at a parked root: the parked-wake of the same parts, unless a stop was asked while it was held", async () => {
+    const resting = record({ status: ExecutionRecordStatus.Paused });
+    const lookWith = (stop: unknown) => {
+      const { parts } = partsOf(undefined);
+      const findByIdInTree = vi.fn(() => Promise.resolve(stop));
+      Object.assign(parts, { trees: { findByIdInTree } });
+      return { findByIdInTree, look: orphanEndsOf(parts, {} as never).wakeParked };
+    };
+    mocks.wakeParked.mockResolvedValue(true);
+
+    const none = lookWith(undefined);
+    expect(await none.look(resting)).toBe(true);
+    const root = { tenantId: "acme", rootExecutionId: "root-1" };
+    expect(none.findByIdInTree).toHaveBeenCalledWith(root, "@agboss/held-stop");
+    expect(mocks.wakeParked).toHaveBeenCalledWith(resting);
+    expect(mocks.endRestingCancelled).not.toHaveBeenCalled();
+
+    mocks.wakeParked.mockClear();
+    expect(await lookWith({ kind: "stop" }).look(resting)).toBe(true);
+    expect(mocks.endRestingCancelled).toHaveBeenCalledOnce();
+    expect(mocks.wakeParked).not.toHaveBeenCalled();
   });
 });
 
@@ -206,7 +231,7 @@ const ENDED = {
   launchedBy: { nodeId: "child-workflow", visitNumber: 1 },
   start: "start",
   input: {},
-  records: { components: new Map(), graph: { nodes: new Map() } },
+  records: { components: new Map(), graph: { nodes: new Map(), dtos: new Map() } },
 };
 
 function frameOf(
@@ -248,7 +273,7 @@ function parentOf(frame: never, overrides: Record<string, unknown> = {}) {
   const record = vi.fn(() => Promise.resolve());
   const undo = {
     child: {
-      deps: { graph: { nodes: new Map() }, observer: { onExecutionError } },
+      deps: { graph: { nodes: new Map(), dtos: new Map() }, observer: { onExecutionError } },
       workflow: ENDED.workflow,
     },
     run: {},
@@ -565,6 +590,24 @@ describe("#1366: failedChild", () => {
     expect(event?.error.message).toBe("Error: the child's own");
   });
 
+  it("an undo cut by a hold: the hold rises as it is with what the child spent, whatever the ledger does", async () => {
+    const held = damagedCall(new Error("the row is damaged"));
+    mocks.hasUndoableActions.mockReturnValue(true);
+    mocks.unwoundChild.mockRejectedValue(held);
+    const { frame, services } = frameOf({ assertHeld: vi.fn() });
+    const budgets = { record: vi.fn(() => Promise.reject(new Error("the ledger is down"))) };
+    const { parent } = parentOf(frame, { budgets });
+    const spend = [{ costUsd: usd(1) }];
+
+    const thrown = await failed(parent, new Error("x"), true, stateOf(spend)).catch(
+      (error: unknown) => error,
+    );
+
+    expect(thrown).toBe(held);
+    expect(unrecordedSpendOf(held, stepScopeOf(frame))).toEqual(spend);
+    expect(services.recordChild).not.toHaveBeenCalled();
+  });
+
   it("the entries the child's own state holds are the ones its error event lists", async () => {
     const entry = { executionId: "child-1", undo: [{ id: "u1" }] };
     const other = { executionId: "elsewhere", undo: [{ id: "u2" }] };
@@ -587,7 +630,10 @@ describe("#1366: failedChild of a child that has nothing to hand its parent", ()
     const parent = {
       deps: {},
       frame: bare,
-      undo: { child: { deps: { graph: { nodes: new Map() } }, workflow: ENDED.workflow }, run: {} },
+      undo: {
+        child: { deps: { graph: { nodes: new Map(), dtos: new Map() } }, workflow: ENDED.workflow },
+        run: {},
+      },
     } as never;
     const own = new ExecutionCancelledError({ message: "stopped" });
     const spend = [{ costUsd: usd(1) }] as never;
@@ -696,7 +742,7 @@ describe("#1366: failedChild of a child that has nothing to hand its parent", ()
   it("a child with no observer announces to nobody and still throws", async () => {
     const { frame } = frameOf({ assertHeld: vi.fn() });
     const { parent } = parentOf(frame, {
-      child: { deps: { graph: { nodes: new Map() } }, workflow: ENDED.workflow },
+      child: { deps: { graph: { nodes: new Map(), dtos: new Map() } }, workflow: ENDED.workflow },
     });
 
     await expect(
