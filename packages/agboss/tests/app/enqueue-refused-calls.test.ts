@@ -52,6 +52,18 @@ const lost = () =>
   });
 
 /** The ingress and the API instance ready, the worker not started yet; the ingress's stores. */
+/** Runs `then` once this instance's next call that withdraws a row has withdrawn it. */
+function afterWithdrawal(app: WorkflowFixtures["apps"][number], then: () => void): void {
+  const queue = app.resolve(RootExecutionQueueRepository);
+  const withdraw = queue.withdrawQueuedByExecutionId.bind(queue);
+  vi.spyOn(queue, "withdrawQueuedByExecutionId").mockImplementationOnce(async (...args) => {
+    const isWithdrawn = await withdraw(...args);
+    expect(isWithdrawn).toBe(true);
+    then();
+    return isWithdrawn;
+  });
+}
+
 async function opened(apps: WorkflowFixtures["apps"]) {
   const [ingress, api, worker] = apps;
   if (ingress === undefined || api === undefined || worker === undefined)
@@ -147,18 +159,23 @@ for (const storage of ["memory", "sqlite"] as const)
         const cancelling: ReturnType<typeof api.cancel>[] = [];
         vi.spyOn(queue, "enqueue").mockImplementationOnce(async (row) => {
           await enqueue(row);
-          vi.spyOn(apiRecords, "findByTenantIdAndRunId").mockImplementationOnce(async (...args) => {
-            const record = await find(...args);
-            hold.isReached = true;
-            await gate;
-            return record;
+          afterWithdrawal(api, () => {
+            vi.spyOn(apiRecords, "findByTenantIdAndRunId").mockImplementationOnce(
+              async (...args) => {
+                const record = await find(...args);
+                hold.isReached = true;
+                await gate;
+                return record;
+              },
+            );
           });
           // withdraws the row, and is held before it ends the record
           cancelling.push(api.cancel("t-named"));
           await poll(() => hold.isReached).toBe(true);
           throw lost();
         });
-        // the worker is past its look at the marks and before the root's first step
+        // the worker is past its last look at the marks (the second: the first is before the record's move) and before the
+        // root's first step
         const leases = ingress.resolve(ExecutionLeaseRepository);
         const marks = { isRead: false, go: (): void => undefined };
         const read = new Promise<void>((resolve) => {
@@ -166,10 +183,11 @@ for (const storage of ["memory", "sqlite"] as const)
         });
         const prototype = Object.getPrototypeOf(leases) as ExecutionLeaseRepository;
         const marksOf = Reflect.get(prototype, "markedOf");
-        vi.spyOn(prototype, "markedOf").mockImplementationOnce(async function (
-          this: ExecutionLeaseRepository,
-          ...args
-        ) {
+        const looks = vi.spyOn(prototype, "markedOf");
+        looks.mockImplementationOnce(function (this: ExecutionLeaseRepository, ...args) {
+          return marksOf.apply(this, args);
+        });
+        looks.mockImplementationOnce(async function (this: ExecutionLeaseRepository, ...args) {
           const found = await marksOf.apply(this, args);
           marks.isRead = true;
           await read;
@@ -206,10 +224,14 @@ for (const storage of ["memory", "sqlite"] as const)
         const cancelling: ReturnType<typeof api.cancel>[] = [];
         vi.spyOn(queue, "enqueue").mockImplementationOnce(async (row) => {
           await enqueue(row);
-          vi.spyOn(apiRecords, "findByTenantIdAndRunId").mockImplementationOnce(async (...args) => {
-            hold.isReached = true;
-            await gate;
-            return find(...args);
+          afterWithdrawal(api, () => {
+            vi.spyOn(apiRecords, "findByTenantIdAndRunId").mockImplementationOnce(
+              async (...args) => {
+                hold.isReached = true;
+                await gate;
+                return find(...args);
+              },
+            );
           });
           cancelling.push(api.cancel("t-named"));
           await poll(() => hold.isReached).toBe(true);
