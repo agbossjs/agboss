@@ -1891,6 +1891,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/infrastructure/child-queue-results.ts"],
   ),
   ...reviewed(
+    "the declarations of the watch on recorded answers (#1614): the two ids of a signal, who hears it and who hears that the watch is lost; types only, no code: the signal is sent in the sharded in-memory-answer-watch.ts and in-memory-pause-store.ts",
+    ["src/infrastructure/answer-watch.ts"],
+  ),
+  ...reviewed(
     "holds spend, rate-limit or deadline sites (oldest queued max) - not mutated: covered by tests/infrastructure/store-conformance.in-memory.test.ts, tests/testing/contracts/conformance-sabotage.test.ts, each sabotage of it (1 in the #1366 pattern sweep) fails one of them; listed for the reviewer (#1366)",
     [
       "src/infrastructure/child-execution-queue.repository.ts",

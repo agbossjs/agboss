@@ -2,6 +2,7 @@ import type { IsSweepOver } from "../expiry.js";
 import type { ExecutionTree } from "../execution-tree.repository.js";
 import type { HoldsDataOfEach } from "../tree-data-probe.js";
 import type { SqliteConnection } from "./sqlite-connection.js";
+import { liftedStaleMarks } from "./sqlite-fence-marks.js";
 import {
   markedPage,
   positionOf,
@@ -61,6 +62,8 @@ export async function deleteCollectableFences(
   connection: SqliteConnection,
   look: {
     readonly cutoff: Date;
+    /** The store's time. */
+    readonly now: () => Date;
     readonly limit: number;
     readonly holdsData: HoldsDataOfEach;
     readonly isOver?: IsSweepOver | undefined;
@@ -69,11 +72,18 @@ export async function deleteCollectableFences(
 ): Promise<readonly ExecutionTree[]> {
   const { cursor, holdsData } = look;
   const cutoff = look.cutoff.getTime();
+  const now = () => look.now().getTime();
   const gone: ExecutionTree[] = [];
+  // every page is a full one: a store that lists a folder is asked as seldom as it can be
+  const size = Math.min(look.limit, CANDIDATES_PER_READ);
+  await connection.serve(() => {
+    liftedStaleMarks(connection, now());
+  });
   do {
-    const size = Math.min(look.limit - gone.length, CANDIDATES_PER_READ);
     const after = cursor.position;
-    const page = await connection.serve(() => markedPage(connection, cutoff, after, size));
+    const page = await connection.serve(() =>
+      markedPage(connection, { cutoff, now: now() }, after, size),
+    );
     const last = page.at(-1);
     cursor.position = last === undefined ? undefined : positionOf(last.row);
     if (last === undefined) return gone;
@@ -94,6 +104,6 @@ export async function deleteCollectableFences(
     }
     // a page the stores hold whole: the rows are asked about a page a look, never all of them at every one
     if (went.length === 0) return gone;
-  } while (gone.length < look.limit && look.isOver?.() === false);
+  } while (gone.length + size <= look.limit && look.isOver?.() === false);
   return gone;
 }

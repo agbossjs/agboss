@@ -27,6 +27,7 @@ import {
   beatOnlyTimersOf,
   type IsolatedParts,
 } from "./instance-workers.js";
+import { answeredWatchOf, watchTriedOf } from "./answered-watch.js";
 import { stoppedTimersOf } from "./stopped-timers.js";
 import { stoppingOf, wakesOf } from "./stopping-sweep.js";
 import { runsBackground, ExecutionRole } from "../app/execution-role.js";
@@ -218,6 +219,7 @@ export function stopOf(
   const erasures: { resume: ErasureResume } = { resume: () => Promise.resolve(0) };
   const role = parts.role ?? ExecutionRole.All;
   // #1614: only `All` and `Worker` sweep, claim and tick
+  const watch = watchTriedOf();
   const idle = continuesNothing(parts) || !runsBackground(role) ? idleLooks(clock) : undefined;
   const sweep =
     idle?.sweep ??
@@ -232,7 +234,10 @@ export function stopOf(
       ...wakesOf(workflows),
       ...retentionSourcesOf(parts.infrastructure, assembled),
       ...{ capacity: parts.stepSlots, observer: parts.observer, erasures },
+      ...{ maxAnswerTakes: assembled.maxAnswerTakes, watchTried: watch.tried },
     });
+  // an instance that sweeps nothing is told of nothing (#1614)
+  const answers = idle === undefined ? [answeredWatchOf(parts, sweep, watch.onTried)] : [];
   const { workers, supervisor } = workersOf(assembled, workflows, parts, interruption.signal);
   parts.notices.interruptedBy(interruption.signal);
   const timers =
@@ -240,7 +245,7 @@ export function stopOf(
       ? instanceTimersOf(parts, workflows, interruption.signal)
       : beatOnlyTimersOf(parts, role, interruption.signal, idle.timers);
   const stopTimers = stoppedTimersOf(timers, parts);
-  const stopping = stoppingOf(sweep, [workers, supervisor], stopTimers, parts);
+  const stopping = stoppingOf(sweep, [workers, supervisor, ...answers], stopTimers, parts);
   const stop = gracefulStopOf({
     workflows,
     created: parts.created,

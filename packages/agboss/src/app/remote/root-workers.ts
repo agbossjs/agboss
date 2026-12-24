@@ -11,7 +11,7 @@ import { ChildQueueWatch } from "./child-queue-watch.js";
 import { LookPacing } from "./look-pacing.js";
 import { RootHoldBack, type HoldBackParts } from "./root-hold-back.js";
 import { QueuedLeftovers, type LeftoverParts } from "./root-leftovers.js";
-import { skipsLogged } from "./root-skips.js";
+import { BlockedRoots, NONE_SKIPPED, skipsLogged } from "./root-skips.js";
 import { requeuedStuckRoots, type StuckRootParts } from "./root-stuck.js";
 
 /**
@@ -61,12 +61,14 @@ class Workers implements RootWorkers {
   readonly #pacing: LookPacing;
   readonly #heldBack: RootHoldBack;
   readonly #warned = new Set<string>();
+  readonly #blocked: BlockedRoots;
   readonly #loop: Promise<void>;
   #looking: Promise<void> | undefined;
   #asked = 0;
   #isRechecking = false;
 
   constructor(private readonly parts: RootWorkerParts) {
+    this.#blocked = new BlockedRoots(parts);
     this.#pacing = new LookPacing(parts.clock, this.#stopped.signal);
     this.#heldBack = new RootHoldBack(parts, this.#stopped.signal, () => void this.#look());
     this.#watch = new ChildQueueWatch(parts.queue, () => void this.#look(), parts.log, "root");
@@ -157,14 +159,15 @@ class Workers implements RootWorkers {
       const eligibility = await this.parts.eligibility?.();
       const codecs = claimCodecsOf(this.parts.codec, this.parts.clock);
       const claimed = await this.parts.queue.claimNextQueued(eligibility, codecs);
-      if (claimed === undefined && codecs !== undefined) await skipsLogged(this.parts, codecs);
+      if (claimed === undefined) {
+        const skipped = codecs === undefined ? NONE_SKIPPED : await skipsLogged(this.parts, codecs);
+        // with no filter of its build's the claim leaves no root to another build
+        if (eligibility !== undefined) await this.#blocked.look(skipped);
+      }
       return claimed;
     } catch (error) {
-      this.parts.log.warn(
-        "root-queue.failed",
-        `the root queue could not be read: ${String(error)}`,
-        {},
-      );
+      const text = `the root queue could not be read: ${String(error)}`;
+      this.parts.log.warn("root-queue.failed", text, {});
       return undefined;
     }
   }
@@ -181,11 +184,8 @@ class Workers implements RootWorkers {
       },
       (error: unknown) => {
         // the row stays `Running`: a look at the sweep puts it back when its record never left `queued`
-        this.parts.log.warn(
-          "root-queue.run-failed",
-          `root ${row.executionId} could not be run: ${String(error)}`,
-          { executionId: row.executionId, tenantId: row.tenantId },
-        );
+        const text = `root ${row.executionId} could not be run: ${String(error)}`;
+        this.#warn("root-queue.run-failed", row, text);
         finish(false);
       },
     );
@@ -214,6 +214,12 @@ class Workers implements RootWorkers {
       case "ended":
         this.#heldBack.forget(key);
         await this.parts.queue.completeByTenantIdAndExecutionId(tenantId, executionId, end.status);
+        if (end.unrecorded !== undefined)
+          this.#warn(
+            "root-queue.ended-unrun",
+            row,
+            `root ${executionId} was not run by this worker; it may have run before. Its row ended ${end.status}: ${end.unrecorded}`,
+          );
         return;
       case "locked":
         this.#pacing.refused(key);
@@ -238,10 +244,11 @@ class Workers implements RootWorkers {
     this.#pacing.refused(key);
     if (this.#warned.has(key)) return;
     this.#warned.add(key);
-    this.parts.log.warn("root-queue.refused", text, {
-      executionId: row.executionId,
-      tenantId: row.tenantId,
-    });
+    this.#warn("root-queue.refused", row, text);
+  }
+
+  #warn(code: string, { executionId, tenantId }: QueuedRootExecution, text: string): void {
+    this.parts.log.warn(code, text, { executionId, tenantId });
   }
 
   /** Puts a claimed root back in the queue, only while it is still this claim. */

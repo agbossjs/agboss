@@ -233,3 +233,38 @@ describe("#1609 the stamp of an erased tree", () => {
     expect(await store.executionBuild("default", "r-erased")).toBeUndefined();
   });
 });
+
+describe("#1689 the build identities whose root has no record", () => {
+  it("come in pages by tenant and root, of the application asked alone, each once; a page looks at no more than its limit, found or not", async () => {
+    const clock = new VirtualClock();
+    const records = new TurnStoreRecordRepository(
+      createSqliteTurnStore(":memory:", () => clock.now()),
+    );
+    const store = records.builds;
+    const build = { buildId: "build-1", snapshotHash: "s", buildSequence: 1 };
+    const stamp = (tenantId: string, rootExecutionId: string, application = APP) =>
+      store.stampExecution({ tenantId, rootExecutionId, application, build });
+    await stamp("t-b", "r-1");
+    await stamp("t-a", "r-2");
+    await stamp("t-a", "r-1");
+    await stamp("t-a", "r-3", "another application");
+    await stamp("t-c", "r-9");
+    const kept = record("thread-1", "has-a-record", ExecutionRecordStatus.Answered);
+    await records.createThread({
+      ...{ workflow: WORKFLOW, tenantId: "default", threadId: "thread-1" },
+    });
+    await records.append(kept);
+    await stamp("default", "has-a-record");
+
+    const pages: string[][] = [];
+    let after: string | undefined;
+    do {
+      const page = await store.unrecordedBuilds?.({ application: APP, limit: 2, after });
+      pages.push((page?.items ?? []).map((one) => `${one.tenantId}/${one.rootExecutionId}`));
+      after = page?.next;
+    } while (after !== undefined);
+
+    // in order: default/has-a-record, t-a/r-1 | t-a/r-2, t-a/r-3 of another application | t-b/r-1, t-c/r-9 | the end
+    expect(pages).toEqual([["t-a/r-1"], ["t-a/r-2"], ["t-b/r-1", "t-c/r-9"], []]);
+  });
+});

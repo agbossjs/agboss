@@ -8,7 +8,10 @@
 export const ANSWER_RETRY_FOR: Milliseconds;
 
 // @public
-export function assertTakesChannelAnswers(app: object): void;
+export function assertTakesChannelAnswers(app: object, scope: {
+    readonly isTenantNamed: boolean;
+    readonly retryFor?: Milliseconds;
+}): void;
 
 // @public
 export interface ChannelAnswerAge {
@@ -39,6 +42,7 @@ export interface ChannelPause {
 // @public
 export interface ChannelPauseQuery extends PageQuery {
     readonly allTenants?: true;
+    readonly anyStatus?: true;
     readonly channel: string | Class;
     readonly externalRef?: string;
     readonly pauseId?: string;

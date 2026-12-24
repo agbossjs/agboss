@@ -22,7 +22,7 @@ import type {
 } from "./execution-hold.js";
 import type { PendingSteer, SteerClaim, SteerRecorded, SteerRecording } from "./execution-steer.js";
 import type { CancelRequestOptions } from "./cancel-request.js";
-import type { TreeGone } from "./tree-gone.js";
+import type { TreeGone, ClaimedExecution } from "./tree-gone.js";
 import type { HoldsDataOfEach, IsSweepOver } from "./tree-data-probe.js";
 
 export type { PendingSteer, SteerClaim, SteerRecorded, SteerRecording };
@@ -210,6 +210,14 @@ export abstract class ExecutionLeaseRepository {
    * never asks it.
    */
   abstract claimExecutionId(identity: ExecutionIdentity): Promise<boolean>;
+
+  /**
+   * Closes an id that was claimed for a root which then never came to be (#1689: a replayed `app.enqueue` answers the first
+   * root, and the id claimed for the new one names nothing). An id without a lease row is never taken from here on, and its
+   * fence row counts as one of a tree that ended now, so the GC of fence rows removes it; a tree that ever had a lease is
+   * left as it is. The execution id itself stays. A store without it keeps the row, harmless.
+   */
+  closeUnusedExecutionId?(execution: ClaimedExecution): Promise<void>;
 
   /**
    * Removes the lease row of trees that ended (#1661): for each tree whose lease was released (not retired) before
@@ -536,9 +544,7 @@ export abstract class ExecutionLeaseRepository {
    * writers of the same backend check inside their own transaction: what a store without that transaction (files) asks
    * after its write.
    */
-  abstract treeGoneOf(
-    execution: Pick<ExecutionIdentity, "tenantId" | "executionId">,
-  ): Promise<TreeGone | undefined>;
+  abstract treeGoneOf(execution: ClaimedExecution): Promise<TreeGone | undefined>;
 
   /**
    * Both marks of the tree's lease row in one read (#1341b): what a take of the lease asks, so a

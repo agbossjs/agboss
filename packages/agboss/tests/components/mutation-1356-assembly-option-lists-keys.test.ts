@@ -96,7 +96,13 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
         keys: ["balancing", "maxConcurrentPerTenant", "maxConcurrentPerTenantOnInstance"],
       },
       executionLimits: {
-        keys: ["childClaimTimeout", "shutdownTimeout", "maxConcurrentSteps", "compensationTimeout"],
+        keys: [
+          "childClaimTimeout",
+          "shutdownTimeout",
+          "maxConcurrentSteps",
+          "maxAnswerTakes",
+          "compensationTimeout",
+        ],
       },
       defaults: {
         keys: [

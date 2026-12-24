@@ -1,10 +1,11 @@
 import { scrubbingOn } from "./sqlite-scrub.js";
-import { erasingOn, probingOn } from "./sqlite-erase-by-map.js";
+import { erasingOn } from "./sqlite-erase-by-map.js";
 import type { ActorKeyring } from "../actor-keys.js";
 import type { ActorAnonymisation, ErasureReach } from "../execution-erasure.js";
 import { ANSWERS_ACTORS, TRANSITIONS_ACTORS, actorsOf } from "../../core/actors/sqlite-actors.js";
 import { anonymisedOnSqlite } from "./sqlite-actor-anonymise.js";
-import { reachedRuns } from "../turn-store-erase.js";
+import { reachedRuns, recordsHoldDataOf } from "../turn-store-erase.js";
+import type { ProbedTree } from "../tree-data-probe.js";
 import type { DataMap } from "../data-map.js";
 import { EXECUTION_RECORD_DATA_MAP } from "../store-data-maps.js";
 import type { Page } from "../../app/page.js";
@@ -32,6 +33,7 @@ import {
 import type { EndedTree } from "../execution-audit-log.repository.js";
 import type { StatusContext, ThreadStatusTransition } from "../../turns/index.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
+import { queuedSnapshotsOn } from "./sqlite-queued-snapshots.js";
 import { refusedIfGone } from "./sqlite-erasure-late.js";
 import { servedBuildStore } from "./sqlite-served-builds.js";
 import { sqliteInterruptedOf } from "./sqlite-stop.js";
@@ -72,6 +74,7 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
       connection.startupWork(() =>
         sharedTurnStore(connection.database, () => clock.now(), mintedThreadIdsOf(idGenerator), {
           served: (work) => connection.serve(work),
+          queuedSnapshots: () => queuedSnapshotsOn(connection.database),
           // the marks of this file, read first in the write's own transaction (#1614): erased, or being or was collected (#1689)
           refuseErased: (tree, writer) => {
             refusedIfGone(connection.database, tree, writer);
@@ -236,7 +239,8 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
   readonly eraseData = erasingOn(() => this.connection, EXECUTION_RECORD_DATA_MAP);
 
   /** Whether the file still holds data of an ended tree (#1689): its data map's keys, one read. */
-  readonly holdsDataOf = probingOn(() => this.connection, EXECUTION_RECORD_DATA_MAP);
+  readonly holdsDataOf = (tree: ProbedTree): Promise<boolean> =>
+    this.connection.serve(() => recordsHoldDataOf(this.connection.database, tree));
 
   /** Clears the file's write-ahead log of what an erasure overwrote (#1471 AC7). */
   readonly scrubStorage = scrubbingOn(() => this.connection);

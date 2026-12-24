@@ -133,8 +133,8 @@ describe("#850: a resume that died between recording its answer and moving the t
   /** The store's own methods, read as plain functions before a test replaces them. */
   type Own<K extends keyof SqlitePausedExecutionRepository> = (
     this: SqlitePausedExecutionRepository,
-    ...args: Parameters<SqlitePausedExecutionRepository[K]>
-  ) => ReturnType<SqlitePausedExecutionRepository[K]>;
+    ...args: Parameters<NonNullable<SqlitePausedExecutionRepository[K]>>
+  ) => ReturnType<NonNullable<SqlitePausedExecutionRepository[K]>>;
   const own: {
     readonly prototype: {
       readonly resolveByTenantIdAndPauseId: Own<"resolveByTenantIdAndPauseId">;

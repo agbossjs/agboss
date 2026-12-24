@@ -102,6 +102,9 @@ export function ledgerRetentionShard() {
       "src/infrastructure/retention-idle-threads.ts",
       "src/infrastructure/ended-tree.ts",
       "src/infrastructure/ended-tree-gc.ts",
+      "src/infrastructure/ended-tree-own.ts",
+      "src/infrastructure/fence-mark.ts",
+      "src/infrastructure/sqlite/sqlite-fence-marks.ts",
       "src/infrastructure/in-memory-ended-tree-gc.ts",
       "src/infrastructure/sqlite/sqlite-ended-tree-gc.ts",
       // the GC of ended trees' fence rows and the stores' tree-data probes it asks (#1689)
@@ -111,6 +114,7 @@ export function ledgerRetentionShard() {
       "src/infrastructure/sqlite/sqlite-fence-gc.ts",
       "src/infrastructure/sqlite/sqlite-fence-gc-rows.ts",
       "src/infrastructure/tree-gone.ts",
+      "src/infrastructure/sqlite/sqlite-unused-id.ts",
       "src/infrastructure/in-memory-answer-guard.ts",
       "src/app/file-save-guard.ts",
       "src/infrastructure/local-disk-erase.ts",
