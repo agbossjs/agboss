@@ -37,6 +37,7 @@ means that there is no public page for it yet.
 | [Personal data inside JSON text is not always masked](#personal-data-inside-json-text-is-not-always-masked) | core 0.1.1 to 0.1.3 | Run | [#1813](https://github.com/agbossjs/agboss/pull/1813) |
 | [An erasure of files in S3 can report success too early](#an-erasure-of-files-in-s3-can-report-success-too-early) | core 0.1.1 to 0.1.3 | Run | [#1858](https://github.com/agbossjs/agboss/pull/1858) |
 | [An erasure fails when a start never got a thread](#an-erasure-fails-when-a-start-never-got-a-thread) | core 0.1.2, 0.1.3 | Run | [#1471](https://github.com/agbossjs/agboss/issues/1471) |
+| [An erasure gives up the undo of a paused run](#an-erasure-gives-up-the-undo-of-a-paused-run) | core 0.1.2, 0.1.3 | Read | [#1863](https://github.com/agbossjs/agboss/issues/1863) |
 | [An erasure by owner misses some rows](#an-erasure-by-owner-misses-some-rows) | postgres 0.1.2, 0.1.3, mysql 0.1.3 | Read | [agbossjs/postgres#163](https://github.com/agbossjs/postgres/pull/163), [agbossjs/mysql#15](https://github.com/agbossjs/mysql/pull/15) |
 | [A slow instance can write after an erasure](#a-slow-instance-can-write-after-an-erasure) | core 0.1.2, 0.1.3 | Read | [#1471](https://github.com/agbossjs/agboss/issues/1471) |
 | [A duration in historyTtl is not applied](#a-duration-in-historyttl-is-not-applied) | core 0.1.1 to 0.1.3 | Read | [#1318](https://github.com/agbossjs/agboss/issues/1318) |
@@ -166,7 +167,9 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
 - **Who is affected.** Everybody who runs these commands against a store with real data, for example from a laptop with other
   code or other credentials than the deployed application.
 - **Until 0.1.4.** Run these commands only where the application itself may run: the same version, the same environment, the same credentials.
-- **After the upgrade.** Nothing to do.
+- **After the upgrade.** Such a command no longer does an instance's work. It still opens the database as the application does, so it can create a missing
+  SQLite file, or migrate an older one, which 0.1.3 then refuses to open. Only the commands of `agboss mcp-cli --read-only` will not do this
+  ([#1849](https://github.com/agbossjs/agboss/issues/1849)).
 
 ### agboss holds ignores the thread option
 
@@ -263,6 +266,17 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
 - **Until 0.1.4.** Erase the owner's threads one by one, with `threadId` (`agboss erase thread`). This also works after the erasure by owner has failed, but
   it does not lift the refusal of new runs.
 - **After the upgrade.** The recovery sweep will finish erasures that are still open. Check them with `app.erasureStatus`.
+
+### An erasure gives up the undo of a paused run
+
+- **What you see.** `app.eraseData` with `abandonUndo: true` erases a run that an operator had paused, and its undo steps never start. For example, a
+  payment stays without its refund. The report lists the run under `unfinishedUndo`. Without `abandonUndo` nothing is
+  erased: the call ends `blocked-by-undo`, also when you try again.
+- **Who is affected.** Erasures that reach a run paused with `app.pause`. Runs that wait for a person's answer are not affected.
+- **Until 0.1.4.** Before the erasure, end such runs with `app.cancel` for their threads. This runs their undo. Then erase. Use `abandonUndo` only
+  for a run whose undo was started and does not finish.
+- **After the upgrade.** Look at `unfinishedUndo` in the reports of earlier erasures with `abandonUndo`, and check these runs in the outside system. The
+  upgrade cannot undo them: their data is gone.
 
 ### An erasure by owner misses some rows
 
