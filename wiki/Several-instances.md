@@ -935,8 +935,8 @@ export class ChargeOrderAction {
   row shows it. **Replacing the idempotency secret** (#825, #1628) takes two rollouts,
   never one. A business key is stored as its digest under the secret, so an instance that knows the old secret alone does
   not find what an instance with the new one has written, and would pay again:
-  0. **Before you start,** every instance runs 0.1.4 or later. A 0.1.3 instance can still send a call twice beside one that
-     writes under the other secret.
+  0. **Before you start,** every instance runs AGBoss 0.1.4 or later, its store package too. An older one can still send a
+     call twice beside one that writes under the other secret.
   1. Roll out the old secret as `idempotencySecret` and the **new** one as `previousIdempotencySecret`. Every instance still
      writes under the old secret, and now also finds what is written under the new one. Wait until no instance of the
      rollout before is left.
@@ -944,9 +944,13 @@ export class ChargeOrderAction {
 
   Two instances of neighbouring steps can work side by side, at the same moment too: one business key is one call, one
   effect and one queued root (`tests/app/idempotency-secret-rollout.test.ts` and the store contracts). A fingerprint is
-  compared under both secrets (`EffectKey.previousFingerprint`, never stored). **Keep the old secret as the previous one for
-  as long as the longest `ttl`**, for good with `Ttl.Forever`: once it is gone, a row written under it is not found, and the
-  same business key is sent again. With all instances stopped, step 1 can be left out.
+  compared under both secrets (`EffectKey.previousFingerprint`, never stored). **Remove the old secret only when no row written
+  under it is left.** A `ttl` counts from the end of a call or effect, and a pending call has no end yet: so wait until every
+  call and run begun before step 2 was complete has ended, and from the last end the longest `ttl` more (with `Ttl.Forever`:
+  never remove it). A row whose secret is gone is not found, and the same business key is sent again.
+
+  Going back takes the same steps in the other order: from step 2 to step 1, then to the old secret alone. From step 2
+  straight to the old secret alone is as unsafe as one rollout. With all instances stopped, step 1 can be left out.
 - **Another fingerprint is refused:** `IdempotencyError.KeyConflict` (`idempotency.key-conflict`:
   `effect`, `businessKeyHash?`), nothing run or sent. The handle is 12 hex characters of
   `HMAC(subkey, "business-key\0" + key)`, under a subkey derived from the application's PII key (the storage's `piiSecret`) — as `HMAC(piiKey, "agboss/business-key-handle/v1")`.
@@ -1011,7 +1015,7 @@ export class ChargeOrderAction {
   `OutboundCallOutcome.idempotencyKey`, `app.outboundCallsOf`, a kept record and its export show it
   as it is. A store keeps the business key as its HMAC too (never the text); while a secret is replaced
   (`previousIdempotencySecret`, in two rollouts, see above) a row is found by the digest under either secret — keep the
-  previous secret for as long as the longest `ttl`: once it is gone, a row written under it is not found.
+  previous secret until no row written under it is left, pending calls included: once it is gone, such a row is not found.
 - **Stores:** the in-memory default; SQLite keeps business results in
   `fenced_effect_business_results` and business intents in `outbound_calls` under a unique index on
   `(tenant_id, name, business_key)`. `fencedEffectContract` and `outboundCallContract` carry the

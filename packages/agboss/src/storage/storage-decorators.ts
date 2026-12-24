@@ -49,7 +49,8 @@ export interface DatabaseStorageOptions {
    * The other key while `idempotencySecret` is replaced: what is recorded under it is found too. Two rollouts, never one
    * (#1628): first the new key here and the old one still as `idempotencySecret`; when every instance has that, the two
    * swapped. Swapped at once, an instance that knows the old key alone does not find what the others wrote, and a payment
-   * can go out twice. Keep the old key here for as long as keys written under it live.
+   * can go out twice. Keep the old key here for as long as anything written under it lives: a pending call lives until
+   * it is settled, and its ttl counts from then.
    */
   readonly previousIdempotencySecret?: SecretRef | OptionalSecretRef;
   /**

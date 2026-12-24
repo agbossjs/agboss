@@ -3,11 +3,13 @@ import { EffectErasedError } from "../../core/erasure-errors.js";
 import type { ExecutionLease } from "../../infrastructure/execution-lease.repository.js";
 import type { EffectKey } from "../../infrastructure/fenced-effect.repository.js";
 import { OutboundCallStatus } from "../../infrastructure/outbound-call.repository.js";
+import { minutes } from "../../units/index.js";
 import type { ContractGroup } from "./define.js";
 import { effectKeyForTesting } from "./effect-key.js";
 import { keyOf, leaseOf, rejectionOf } from "./fenced-effect-data.js";
 import {
   intentOf,
+  listedOf,
   recorded,
   type OutboundCallCase,
   type OutboundCallTarget,
@@ -82,7 +84,7 @@ const completedAfter: OutboundCallCase = {
   name: "#1628: an intent under the previous secret's digest is completed, replays and goes at its expiry",
   run: async ({ clock, first, second }) => {
     const key = await recordedBefore(first, second);
-    const expiresAt = clock.now();
+    const expiresAt = new Date(clock.now().getTime() + minutes(5));
 
     expect(await second.calls.markCompleted(key, "owner-1", '"paid"', expiresAt)).toBe(true);
 
@@ -121,18 +123,50 @@ const erasedBefore: OutboundCallCase = {
 
     expect(await rejectionOf(second.calls.findByKey(key))).toBeInstanceOf(EffectErasedError);
     // a store refuses the save or answers that there is one: it never records a second
-    const saved = await second.calls.saveIfAbsent(key, intentOf(key)).catch(() => false);
+    const saved = await second.calls.saveIfAbsent(key, intentOf(key)).catch((error: unknown) => {
+      if (error instanceof EffectErasedError) return false;
+      throw error;
+    });
     expect(saved).toBe(false);
   },
 };
 
-/** The cases of an outbound call in a secret's rollout. */
+/** A text of a person in a call: an erasure leaves it nowhere. */
+const PERSONAL = "ada@example.com";
+
+const erasedStaysListed: OutboundCallCase = {
+  name: "#1471: an erased intent still pending is listed by its status and by its root, with its step and attempt and none of its texts — a call of unknown outcome stays visible; an erased failure keeps its code",
+  run: async ({ first, second }) => {
+    const lease = await leaseOf(first, "execution-1");
+    const [open, failed] = [keyOf(lease, "open"), keyOf(lease, "failed")];
+    for (const key of [open, failed])
+      await recorded(first, key, { request: JSON.stringify({ to: PERSONAL }) });
+    const failure = { name: "Declined", code: "declined", message: `no card of ${PERSONAL}` };
+    await first.calls.markFailed(failed, "owner-1", failure, null);
+
+    await eraseDefaultTenant(first.calls);
+
+    const pending = await listedOf(second, OutboundCallStatus.Pending);
+    expect(pending).toMatchObject([
+      { name: "open", status: OutboundCallStatus.Pending, attempt: 1, workflow: "charge-workflow" },
+    ]);
+    expect(await listedOf(second, OutboundCallStatus.Failed)).toMatchObject([
+      { name: "failed", failure: { code: "declined", message: "" } },
+    ]);
+    const ofRoot = await second.calls.findAllByTenantIdAndRootExecutionId("default", "execution-1");
+    expect(ofRoot.map((call) => call.name)).toEqual(["open", "failed"]);
+    expect(JSON.stringify([pending, ofRoot])).not.toContain(PERSONAL);
+  },
+};
+
+/** The cases of an outbound call in a secret's rollout, and of an erased one. */
 export const outboundRolloutCases = (): ContractGroup<OutboundCallTarget> => ({
-  title: "business keys while the idempotency secret is replaced",
+  title: "business keys while the idempotency secret is replaced, and erased intents",
   cases: [
     ...ROLLOUT_NEIGHBOURS.flatMap(([one, other]) => [bothLooked(one, other), atOnce(one, other)]),
     completedAfter,
     failedAfter,
     erasedBefore,
+    erasedStaysListed,
   ],
 });
