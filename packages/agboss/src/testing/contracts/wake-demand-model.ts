@@ -14,6 +14,7 @@ export interface ModelDemand {
   readonly queuedChildren: number;
   readonly unleasedRunningChildren: number;
   readonly duePauseActions: number;
+  readonly dueHoldActions: number;
 }
 
 const ENDED: readonly TreePlan["record"][] = ["answered", "failed"];
@@ -80,6 +81,10 @@ function isRootWaiting({ isErased, isShadow, rootRow, record }: TreePlan): boole
   );
 }
 
+/** Whether the look of the hold policy acts on the tree now. */
+const isPolicyDue = (tree: TreePlan): boolean =>
+  tree.isHeld && !tree.isErased && tree.holdAction === "due";
+
 const oneIf = (is: boolean): number => (is ? 1 : 0);
 
 /** What `tree` needs of a worker now, under `query`. */
@@ -99,6 +104,8 @@ export function modelOf(tree: TreePlan, query: DemandQuery = {}): ModelDemand {
     // a child's holder died: taken back only by the wait of a parent that runs
     unleasedRunningChildren: count(tree.childRow === "lost" && isRunning),
     duePauseActions: count(isPauseDue(tree)) + oneIf(isNoticeDue(tree, query)),
+    // what the hold policy's look has to do; a hold that waits for an operator says so
+    dueHoldActions: count(isPolicyDue(tree)),
   };
 }
 
@@ -111,6 +118,7 @@ export function modelOfAll(trees: readonly TreePlan[], query: DemandQuery = {}):
     queuedChildren: 0,
     unleasedRunningChildren: 0,
     duePauseActions: 0,
+    dueHoldActions: 0,
   };
   for (const tree of trees) {
     const one = modelOf(tree, query);

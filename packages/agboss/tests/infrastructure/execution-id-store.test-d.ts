@@ -28,6 +28,8 @@ describe("#1198: ExecutionIdStore asks for the cancel mark as well as the ids", 
         | "latchHoldLift"
         | "clearFrameworkHold"
         | "listFrameworkHolds"
+        | "planHoldAction"
+        | "countDueHoldActions"
         | "recordSteer"
         | "pendingSteerOf"
         | "claimSteer"

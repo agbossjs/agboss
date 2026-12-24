@@ -146,6 +146,15 @@ const PAUSE_CASES: readonly WakeCase[] = [
   rests("a pause of a root nobody recorded", at({ expiry: "due" }, { record: "none" })),
 ];
 
+const HELD = { record: "paused", lease: "released", isHeld: true } as const;
+const HOLD_CASES: readonly WakeCase[] = [
+  wakes("a held tree nobody was told of", { dueHoldActions: 1 }, { ...HELD, holdAction: "due" }),
+  rests("a held tree whose policy acts later", { ...HELD, holdAction: "later" }),
+  rests("a held tree that waits for an operator", HELD),
+  rests("an erased held tree", { ...HELD, holdAction: "due", isErased: true }),
+  rests("a held tree nobody recorded", { ...HELD, record: "none", holdAction: "due" }),
+];
+
 const NOTICE_CASES: readonly WakeCase[] = [
   wakes("a notice to deliver", ACTION, at({ notice: "due" })),
   wakes("a notice to deliver of a held tree", ACTION, at({ notice: "due" }, { isHeld: true })),
@@ -195,6 +204,7 @@ export const WAKE_CASES: readonly WakeCase[] = [
   ...ROOT_CASES,
   ...MOVE_CASES,
   ...PAUSE_CASES,
+  ...HOLD_CASES,
   ...NOTICE_CASES,
   ...QUEUE_CASES,
 ];

@@ -97,12 +97,14 @@ describe("#786: the wake demand gauges", () => {
       dueSchedules: 32,
       duePauseActions: 64,
       unfinishedErasures: 128,
-      totalWakeDemand: 255,
+      dueHoldActions: 256,
+      totalWakeDemand: 511,
     };
     expect(demandByQueue(demand)).toEqual({
       roots: 7,
       children: 24,
       pauses: 64,
+      holds: 256,
       schedules: 32,
       erasures: 128,
     });

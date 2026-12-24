@@ -30,6 +30,7 @@ export const NOTICES = ["none", "due", "later", "claimed", "dead", "delivered"] 
 export const ROOT_ROWS = ["none", "queued", "claimed", "stuck", "ended"] as const;
 export const CHILD_ROWS = ["none", "queued", "held", "lost", "ended"] as const;
 export const BUILDS = [undefined, "build-a", "build-b"] as const;
+export const HOLD_ACTIONS = ["none", "due", "later"] as const;
 export const WORKFLOWS = ["order-workflow", "refund-workflow"] as const;
 
 /** A pause of a planted tree. */
@@ -57,6 +58,8 @@ export interface TreePlan {
   readonly isStopRequested: boolean;
   readonly isPaused: boolean;
   readonly isHeld: boolean;
+  /** What the hold policy still has to do with a held tree: something now, something later, nothing. */
+  readonly holdAction: (typeof HOLD_ACTIONS)[number];
   readonly isErased: boolean;
   readonly pause?: PausePlan | undefined;
   readonly rootRow: (typeof ROOT_ROWS)[number];
@@ -89,6 +92,7 @@ export const treeOf = (id: string, fields: Partial<Omit<TreePlan, "id">> = {}): 
   isStopRequested: false,
   isPaused: false,
   isHeld: false,
+  holdAction: "none",
   isErased: false,
   rootRow: "none",
   isShadow: false,
@@ -143,5 +147,6 @@ export function randomTree(id: string, random: () => number): TreePlan {
     isShadow: seldom(0.25),
     childRow: one(CHILD_ROWS),
     build: one(BUILDS),
+    holdAction: one(HOLD_ACTIONS),
   };
 }

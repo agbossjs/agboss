@@ -188,8 +188,9 @@ describe("#786: a pool at zero, against a real worker", () => {
   test.for([
     // the record says `running` until a worker writes that the tree rests
     { names: ["answered", "paused"], demand: 1 },
-    { names: ["answered", "held"], demand: 0 },
-    { names: ["answered", "held", "holder died"], demand: 0 },
+    // somebody is to be told of the hold; then it waits for an operator
+    { names: ["answered", "held"], demand: 1 },
+    { names: ["answered", "held", "holder died"], demand: 1 },
     // the caller's own process went on with it
     { names: ["answered", "paused", "unpaused"], demand: 0 },
     { names: ["answered", "paused", "unpause died after its mark"], demand: 1 },

@@ -143,9 +143,23 @@ async function plantLease({ leases }: FullStores, tree: TreePlan): Promise<void>
   if (tree.lease === "retired") await leases.retire(lease);
 }
 
+/** How far away a hold's next action is when it is not due. */
+const LATER = minutes(10);
+
+/** A hold as its policy's look left it: due as it is raised, or planned for later, or for never. */
+async function plantHold(leases: FullStores["leases"], tree: TreePlan): Promise<void> {
+  const key = keyOf(tree);
+  const { heldAt, holdEpoch } = await leases.raiseFrameworkHold(key, {
+    reason: HoldReason.NoCompatibleBuild,
+  });
+  if (tree.holdAction === "due") return;
+  const at = tree.holdAction === "later" ? heldAt + LATER : null;
+  await leases.planHoldAction?.(key, { holdEpoch, at });
+}
+
 async function plantMarks({ leases }: FullStores, tree: TreePlan): Promise<void> {
   const key = keyOf(tree);
-  if (tree.isHeld) await leases.raiseFrameworkHold(key, { reason: HoldReason.NoCompatibleBuild });
+  if (tree.isHeld) await plantHold(leases, tree);
   if (tree.isPaused) await leases.requestPause(key, { mode: InterruptMode.AfterStep });
   if (tree.isStopRequested) await leases.requestStop(key, InterruptMode.AfterStep);
   if (tree.isCancelRequested) await leases.requestCancel(key);

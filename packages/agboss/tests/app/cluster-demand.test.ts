@@ -34,6 +34,7 @@ const NOTHING = {
   unleasedRunningChildren: 0,
   dueSchedules: 0,
   duePauseActions: 0,
+  dueHoldActions: 0,
   unfinishedErasures: 0,
   totalWakeDemand: 0,
 };
@@ -156,6 +157,7 @@ describe("#786: app.readClusterDemand", () => {
       ["rootQueue", "countDemand"],
       ["childQueue", "countDemand"],
       ["executionLeases", "countUnfinishedErasures"],
+      ["executionLeases", "countDueHoldActions"],
     ] as const;
     for (const [store, method] of lacking) {
       const without = new Proxy(stores[store], {

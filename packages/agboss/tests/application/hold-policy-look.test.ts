@@ -977,4 +977,95 @@ describe.each(kinds)("#1552 AC2: the hold policy's look ($name)", (target) => {
       expect(one.log.codes).not.toContain("hold.auto-lifted");
     }),
   );
+
+  /** What an autoscaler reads of the tree: when the policy acts on it next. */
+  const nextActionOf = async (leases: ExecutionLeaseRepository) =>
+    (await leases.listFrameworkHolds({ limit: 1 })).items[0]?.nextActionAt;
+  const QUIET_LIFT = { [HoldReason.NoCompatibleBuild]: { autoLift: false } } as const;
+
+  it(
+    "#786: due as it is raised; told, it is due again at the second notice, and never after it; written only when it changes",
+    withTarget(target, async ({ clock, first }) => {
+      await first.leases.raiseFrameworkHold(ROOT, { reason: HoldReason.NoCompatibleBuild });
+      const heldAt = clock.now().getTime();
+      expect(await nextActionOf(first.leases)).toBe(heldAt);
+      const planned = vi.spyOn(first.leases, "planHoldAction");
+      const application: HoldPolicy = { ...QUIET_LIFT, escalation: { escalateAfter: hours(1) } };
+      const one = await instanceOf(first, clock, { application });
+
+      await one.look.run();
+      expect(await nextActionOf(first.leases)).toBe(heldAt + hours(1));
+      await one.look.run();
+      expect(planned).toHaveBeenCalledTimes(1);
+
+      await clock.advance(hours(1));
+      await one.look.run();
+      expect(await nextActionOf(first.leases)).toBeNull();
+      await one.look.run();
+      expect(planned).toHaveBeenCalledTimes(2);
+    }),
+  );
+
+  it(
+    "#786: a notice whose channel failed stays due until it is told or given up",
+    withTarget(target, async ({ clock, first }) => {
+      await first.leases.raiseFrameworkHold(ROOT, { reason: HoldReason.NoCompatibleBuild });
+      const heldAt = clock.now().getTime();
+      const channel: ChannelSender = { send: () => Promise.reject(new Error("the pager is down")) };
+      const application: HoldPolicy = {
+        ...QUIET_LIFT,
+        escalation: { channel: PagerChannel, escalateAfter: hours(1) },
+      };
+      const one = await instanceOf(first, clock, {
+        application,
+        workflow: workflowOf({ channel }),
+      });
+
+      await one.look.run();
+      expect(await nextActionOf(first.leases)).toBe(heldAt);
+      // the fifth try is the last: from then on the notice is the log's and the operator's
+      for (let look = 0; look < 5; look += 1) await one.look.run();
+      expect(await nextActionOf(first.leases)).toBe(heldAt + hours(1));
+    }),
+  );
+
+  it(
+    "#786: a build without the tree's workflow does not know its policy: it keeps nothing",
+    withTarget(target, async ({ clock, first }) => {
+      await first.leases.raiseFrameworkHold(ROOT, { reason: HoldReason.NoCompatibleBuild });
+      const heldAt = clock.now().getTime();
+      const one = await instanceOf(first, clock, {
+        records: { "root-1": { threadId: "t", workflow: "other-workflow" } },
+      });
+
+      await one.look.run();
+
+      expect(await nextActionOf(first.leases)).toBe(heldAt);
+    }),
+  );
+
+  it(
+    "#786: a plan is kept for its own hold only: not over a newer epoch, not once a lift began, not on a tree that is not held",
+    withTarget(target, async ({ clock, first }) => {
+      const { leases } = first;
+      await leases.raiseFrameworkHold(ROOT, { reason: HoldReason.NoCompatibleBuild });
+      await leases.clearFrameworkHold(ROOT);
+      await leases.planHoldAction?.(ROOT, { holdEpoch: 1, at: 7 });
+      await clock.advance(minutes(1));
+      const again = await leases.raiseFrameworkHold(ROOT, { reason: HoldReason.NoCompatibleBuild });
+      expect(await nextActionOf(leases)).toBe(again.heldAt);
+
+      await leases.planHoldAction?.(ROOT, { holdEpoch: 1, at: 7 });
+      expect(await nextActionOf(leases)).toBe(again.heldAt);
+      await leases.planHoldAction?.(ROOT, { holdEpoch: 2, at: null });
+      expect(await nextActionOf(leases)).toBeNull();
+      // a repeat on a held tree changes nothing
+      await leases.raiseFrameworkHold(ROOT, { reason: HoldReason.CheckpointUnreadable });
+      expect(await nextActionOf(leases)).toBeNull();
+
+      await leases.latchHoldLift(ROOT);
+      await leases.planHoldAction?.(ROOT, { holdEpoch: 2, at: 9 });
+      expect(await nextActionOf(leases)).toBeNull();
+    }),
+  );
 });
