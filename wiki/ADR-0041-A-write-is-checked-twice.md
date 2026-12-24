@@ -40,6 +40,8 @@ call makes — had one statement for both.
    work (#1759): a project's own store or logger over a client that says `writes-db` serves an `idempotent` step. The
    `execute` of `runOnce` runs inside the store and returns to the scope of the component that wrote it. A
    `FileTranscriber` or `FileRedactor` is the project's code and stays under the rule.
+   The scope is left at the store's handle, whoever calls: a store that a step or its service injects itself is not
+   judged either, nor is a callback it passes to that store. A step uses `Idempotency` and `Files`, not their stores.
 4. **The matrix** (what an `idempotent` component may call, by scope):
 
    | scope                         | permits                                                                     |

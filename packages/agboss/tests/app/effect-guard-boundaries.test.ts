@@ -94,7 +94,10 @@ describe("#1759 AC1: a project's own store over a writes-db client, called for a
   testWith(boundaryApplication(OwnFencedEffects))(
     "runOnce runs its callback once",
     async ({ app }) => {
-      seen.act = (action) => once(action, () => { action.db.query("own write"); });
+      seen.act = (action) =>
+        once(action, () => {
+          action.db.query("own write");
+        });
 
       expect(await outcomeOf(app)).toBe("finished");
       expect(seen.writes).toEqual(["db runOnce", "db own write"]);
@@ -204,7 +207,9 @@ describe("#1759 AC3, AC4: the action's own code stays judged", () => {
 
   test("AC4: a write after a runOnce that worked is refused", async ({ app }) => {
     seen.act = async (action) => {
-      await once(action, () => { action.db.query("own write"); });
+      await once(action, () => {
+        action.db.query("own write");
+      });
       action.db.query("in its own body");
     };
 
@@ -350,7 +355,10 @@ describe("#1759: testUnit of an idempotent action over an own store", () => {
 
   it("listed as a class: runOnce works, the action's own write is refused", async () => {
     const runAction = testUnit(BoundaryAction, { services: [OwnFencedEffects, NO_LOG, NO_FILES] });
-    seen.act = (action) => once(action, () => { action.db.query("own write"); });
+    seen.act = (action) =>
+      once(action, () => {
+        action.db.query("own write");
+      });
 
     await runAction(input);
     expect(seen.writes).toEqual(["db runOnce", "db own write"]);
