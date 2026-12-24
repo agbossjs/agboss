@@ -5,6 +5,7 @@ import { unrecordedSpendOf } from "../flow/runtime/node-runner.js";
 import type { ExecutionStepRecord } from "../flow/runtime/step-records.js";
 import type { EndedRunFacts, LateRunFacts, ReflectedStep } from "../reflection/run-facts.js";
 import type { AppDeps } from "./app-deps.js";
+import { currentDryRunScope } from "./dry-run-scope.js";
 import { pausesOf } from "./ended-expectations.js";
 import type { HistoryEnd } from "./execution-history.js";
 import type { RecordedState } from "./recorded-state.js";
@@ -84,7 +85,7 @@ async function activeMsOf(
 
 /**
  * Hands the reflection recorder (#1664) the facts of a root that ended or rests at a pause: its checkpoint's steps and spend,
- * those of the visit that ended it, the instance's build and profile. A no-op when the instance does not record. Nothing here
+ * those of the visit that ended it, the instance's build and profile. A no-op when the instance does not record, and for a dry run (#1620). Nothing here
  * waits for a store: the thread's owner and the time of the pauses are read by the recorder, in the background.
  */
 export function reflectEnded(
@@ -95,7 +96,8 @@ export function reflectEnded(
   now: Date,
 ): void {
   const { reflection } = deps;
-  if (reflection === undefined) return;
+  // the recorder writes outside the run's scopes: a dry run's rollup would be in the instance's own store, not in its overlay
+  if (reflection === undefined || currentDryRunScope() !== undefined) return;
   const startedAt = values.startedAt === "" ? now : new Date(values.startedAt);
   const run: EndedRunFacts = {
     tenantId: state.tenantId,
