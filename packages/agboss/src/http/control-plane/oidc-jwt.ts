@@ -1,7 +1,7 @@
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import type { EnvRef } from "../../environments/env-ref.js";
 import { Clock, systemClock } from "../../infrastructure/clock.js";
-import { minutes, seconds, type Milliseconds } from "../../units/index.js";
+import { hours, minutes, seconds, type Milliseconds } from "../../units/index.js";
 import type { HttpAuthRequest } from "../http-auth.js";
 import {
   type ControlPlaneAuthenticatorHandler,
@@ -49,9 +49,9 @@ export interface OidcJwtControlPlaneOptions {
   readonly tenantsClaim?: string;
   /** The tenants of a token whose claim names none; with neither, such a token is forbidden. */
   readonly defaultAllowedTenants?: "all" | readonly string[];
-  /** How far a clock may differ from the issuer's; default `seconds(30)`. */
+  /** How far a clock may differ from the issuer's; default `seconds(30)`, at most `minutes(5)`. */
   readonly clockTolerance?: Milliseconds;
-  /** How long the keys are kept: `minutes(15)` by default, at least `seconds(10)` (the gap between two renewals). */
+  /** How long the keys are kept: `minutes(15)` by default, at least `seconds(10)` (the gap between two renewals), at most `hours(24)`. */
   readonly jwksCacheTtl?: Milliseconds;
   /** The framework's time (a test's `VirtualClock`); the system's by default. */
   readonly clock?: Clock;
@@ -61,8 +61,27 @@ export interface OidcJwtControlPlaneOptions {
   readonly fetch?: typeof fetch;
 }
 
+/** The most a clock may differ from the issuer's: beyond it an expired token is a credential again. */
+const MAX_CLOCK_TOLERANCE = minutes(5);
+/** The longest the issuer's keys are kept: a revoked one is taken no longer. */
+const MAX_JWKS_TTL = hours(24);
+
 const refused = (why: string): ConfigError.Option =>
   new ConfigError.Option({ message: `[control.oidc-invalid] ${why}` });
+
+/** The times that would take an expired token, or a revoked key, for ever: refused at the start (`NaN` too). */
+function checkedTimes({
+  jwksCacheTtl = minutes(15),
+  clockTolerance = seconds(0),
+}: OidcJwtControlPlaneOptions): void {
+  if (!(jwksCacheTtl >= JWKS_DEFAULTS.refreshGap))
+    throw refused("jwksCacheTtl is at least 10 seconds");
+  if (jwksCacheTtl > MAX_JWKS_TTL)
+    throw refused("jwksCacheTtl is at most 24 hours: a key the issuer revokes is taken that long");
+  if (!(clockTolerance >= 0)) throw refused("clockTolerance is not negative");
+  if (clockTolerance > MAX_CLOCK_TOLERANCE)
+    throw refused("clockTolerance is at most 5 minutes: an expired token is taken that long");
+}
 
 /** The settings that make the authenticator unsafe or unusable: refused at the start. */
 function checkedSettings(options: OidcJwtControlPlaneOptions): void {
@@ -72,10 +91,7 @@ function checkedSettings(options: OidcJwtControlPlaneOptions): void {
     );
   if (options.roleMap !== undefined && options.trustRawRoleNames === true)
     throw refused("roleMap and trustRawRoleNames exclude each other");
-  if (options.jwksCacheTtl !== undefined && !(options.jwksCacheTtl >= JWKS_DEFAULTS.refreshGap))
-    throw refused("jwksCacheTtl is at least 10 seconds");
-  if (options.clockTolerance !== undefined && !(options.clockTolerance >= 0))
-    throw refused("clockTolerance is not negative");
+  checkedTimes(options);
 }
 
 /** Whether a token's `typ` header is the one required, compared without case; anything passes when none is required. */

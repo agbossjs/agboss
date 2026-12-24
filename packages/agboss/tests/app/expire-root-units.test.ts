@@ -149,7 +149,7 @@ describe("#1465 decision 140: expireRoot never holds and never expires what this
     expect(moves.expired).toHaveBeenCalledWith(
       { ...facts, origin: "mesh" },
       { signal, ownerId: "alice" },
-      onTaken,
+      { onTaken, admit: expect.any(Function) },
     );
   });
 
@@ -163,7 +163,7 @@ describe("#1465 decision 140: expireRoot never holds and never expires what this
     expect(moves.expired).toHaveBeenCalledWith(
       expect.anything(),
       { signal, ownerId: undefined },
-      undefined,
+      { onTaken: undefined, admit: expect.any(Function) },
     );
   });
 });

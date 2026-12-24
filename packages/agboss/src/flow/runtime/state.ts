@@ -54,6 +54,11 @@ export const ExecutionState = Annotation.Root({
   /** The start's validated input (the start's scope value; internal `run.input`); checkpointed, so a resume reads it back. */
   startInput: Annotation<unknown>({ reducer: replace, default: () => ({}) }),
   /**
+   * The node a fork enters at (#1621): set only in the initial state of a fork, read once by the graph's first edge;
+   * `""` for every other execution, which begins at its `start`.
+   */
+  forkEntry: Annotation<string>({ reducer: replace, default: () => "" }),
+  /**
    * The values of the execution's contexts (#261): its tenant and its execution fields, validated
    * at `execute` and frozen; checkpointed, so a resume runs on the values it started with.
    */

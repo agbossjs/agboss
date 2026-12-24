@@ -12,6 +12,7 @@ import { specFromFlags } from "../../src/scaffold/flags.js";
 import type { WorkflowSpec } from "../../src/scaffold/plan.js";
 import { planProject } from "../../src/scaffold/project.js";
 import { DEFAULT_TEST_PATTERNS, testPatterns } from "../../src/scaffold/test-location.js";
+import { agbossFiles } from "../skills/agboss-skill.js";
 
 const files = planProject(
   specFromFlags("desk", {
@@ -71,9 +72,10 @@ describe("#268 AC8: agboss create", () => {
         ".agents/skills/agboss/references/12-end-to-end-recipes.md",
       ]),
     );
+    // every file of the skill but SKILL.md is a reference
     expect(
       paths.filter((path) => path.startsWith(".agents/skills/agboss/references/")),
-    ).toHaveLength(13);
+    ).toHaveLength(agbossFiles().length - 1);
     expect(content("CLAUDE.md")).toBe("@AGENTS.md\n");
     expect(content("AGENTS.md")).toContain("# Desk — instructions for coding agents");
     expect(content("AGENTS.md")).toContain("application (`src/desk.application.ts`)");
@@ -85,7 +87,7 @@ describe("#268 AC8: agboss create", () => {
       version: string;
       files: Record<string, string>;
     };
-    expect(Object.keys(manifest.files)).toHaveLength(14);
+    expect(Object.keys(manifest.files)).toHaveLength(agbossFiles().length);
     expect(content(".agents/skills/agboss/SKILL.md")).toContain(
       `<!-- agboss-skills-version: ${manifest.version} — managed by \`agboss check\``,
     );

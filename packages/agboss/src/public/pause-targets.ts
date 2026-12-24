@@ -15,6 +15,8 @@ export type {
   ChannelSelectContext,
   ExpiredContext,
   PauseActor,
+  PauseAssignee,
+  PauseAssignment,
   PauseEscalationLimits,
   PauseToolCallSummary,
   PauseTrailEntry,
@@ -50,3 +52,4 @@ export {
   HoldMissingInputSuppliedDto,
   HoldMissingInputTask,
 } from "../channels/hold-targets.js";
+export type { ChannelVerifies } from "../channels/channel-handler.js";

@@ -64,6 +64,23 @@ const pagesCoverOnce: OutboundCallCase = {
   },
 };
 
+/**
+ * A store that numbers its calls and orders them by that number's text lists 10, 11 and 12 before 2 (#825). Twelve calls
+ * of a fresh table cross from 9 to 10. The contract cannot choose a store's ids: over a table that kept its counter the
+ * twelve may all be of one width, so a store's own regression test, which can set them, stays.
+ */
+const pastNineInOrder: OutboundCallCase = {
+  name: "#825: pages of limit 5 list twelve pending calls once each, in the order recorded — never in the order of their ids' text",
+  run: async ({ first, second }) => {
+    const lease = await leaseOf(first, "execution-1", hours(1));
+    // the names run backwards: an order by name is not the order recorded either
+    const names = Array.from({ length: 12 }, (_, index) => `call-${String(30 - index)}`);
+    for (const name of names) await recorded(first, keyOf(lease, name));
+
+    expect(namesOf(await listedOf(second, PENDING, "default", 5))).toEqual(names);
+  },
+};
+
 const exactPageEnds: OutboundCallCase = {
   name: "#825: a page that takes the last calls exactly ends the listing — no next, never an empty page after it",
   run: async ({ first }) => {
@@ -154,6 +171,7 @@ export const outboundPagingCases = (): ContractGroup<OutboundCallTarget> => ({
   title: "paged listing by status",
   cases: [
     pagesCoverOnce,
+    pastNineInOrder,
     exactPageEnds,
     changesBetweenPages,
     cursorRowRemoved,

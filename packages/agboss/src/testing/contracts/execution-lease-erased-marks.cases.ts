@@ -1,5 +1,6 @@
 import { expect } from "vitest";
 import type { ExecutionLeaseRepository } from "../../infrastructure/execution-lease.repository.js";
+import { TreeGone } from "../../infrastructure/tree-gone.js";
 import { HoldReason } from "../../infrastructure/execution-hold.js";
 import { InterruptMode } from "../../app/interrupt-types.js";
 import { ExecutionError } from "../../core/error-families/run-errors.js";
@@ -135,6 +136,22 @@ export const LEASE_ERASED_MARK_CASES: readonly ContractCase<ExecutionLeaseReposi
       expect((await second.listFrameworkHolds({ ...all, heldByBuildId: "b-1" })).items).toEqual([]);
       expect(await second.markErased(TREE)).toBe(false);
       expect(await first.pauseOf(TREE)).toEqual({ fencedThroughToken: held.token });
+    },
+  },
+  {
+    name: "#1689 treeGoneOf: an erased tree is said to be erased, by its root and by a child's id; a live tree and an id never claimed are not",
+    run: async ({ first, second }: Instances): Promise<void> => {
+      const { tenantId, rootExecutionId } = TREE;
+      const child = `${rootExecutionId}/child`;
+      await first.claimExecutionId({ tenantId, executionId: rootExecutionId });
+      await first.claimExecutionId({ tenantId, executionId: child, rootExecutionId });
+      expect(await second.treeGoneOf({ tenantId, executionId: child })).toBeUndefined();
+
+      await first.markErased(TREE);
+
+      for (const executionId of [rootExecutionId, child])
+        expect(await second.treeGoneOf({ tenantId, executionId })).toBe(TreeGone.Erased);
+      expect(await second.treeGoneOf({ tenantId, executionId: "never" })).toBeUndefined();
     },
   },
 ];

@@ -3,6 +3,7 @@ import type { UsageRecord } from "../../finops/usage.js";
 import type { RagSearchReport } from "../../flow/runtime/rag-calls.js";
 import { CITE_INSTRUCTION, knowledgeBlock } from "../../prompts/rag.js";
 import { RERANK_FAILED_CODE, type KnowledgeSource } from "../../rag/types.js";
+import { searchFieldOf } from "../../rag/search-identity.js";
 import { retrievalRecordsOf } from "../../rag/retrieval-spend.js";
 import type { ExecutionObserverManager } from "../../core/observer-manager.js";
 import { reportNodeEvent } from "../../flow/observers/execution-event.js";
@@ -54,7 +55,13 @@ export async function gatherKnowledge(
     ).invoke(query, { ...config, runName: `rag:${source.name}` });
     await reportNodeEvent((base) => observer?.onRagEnd({ ...base, name, output: retrieval }));
     records.push(...retrievalRecordsOf(source.name, retrieval));
-    searches.push({ rag: source.name, query, results: retrieval.results, ...source.retrieval });
+    searches.push({
+      rag: source.name,
+      query,
+      results: retrieval.results,
+      ...source.retrieval,
+      ...searchFieldOf(retrieval),
+    });
     if (retrieval.results.length > 0)
       blocks.push(
         await boundedBlock(knowledgeBlock(source.name, retrieval.results), maxResultSize),

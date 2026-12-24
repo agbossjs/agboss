@@ -1,10 +1,11 @@
+import { assignmentShown } from "./cli/assignment.js";
 import { PauseStatus, type ListedPause, type PausesQuery } from "@agboss/core";
 import { flagOption, textOption, type CommandContext, type CommandHandler } from "./cli/context.js";
 import { usageError } from "./cli/errors.js";
 import { scopeOf } from "./cli/operator-options.js";
 import { answered } from "./pauses-answer.js";
 import { reassigned, timedOut } from "./pauses-change.js";
-import { openLocalOperatorSurface } from "./operator/local-surface.js";
+import { openOperatorSurface } from "./operator/open-surface.js";
 import { limitOf, type Plan } from "./operator/plan.js";
 import { operatorErrorOf } from "./operator/refusals.js";
 
@@ -30,7 +31,7 @@ function pauseLineOf(pause: ListedPause, includeIds: boolean): Record<string, un
     step: pause.step,
     target: pause.target,
     ...(pause.channel === undefined ? {} : { channel: pause.channel }),
-    ...(pause.assignees === undefined ? {} : { assignees: pause.assignees }),
+    ...assignmentShown(pause),
     ...(pause.externalRef === undefined ? {} : { externalRef: pause.externalRef }),
     tenantId: pause.tenantId,
     threadId: pause.threadId,
@@ -107,7 +108,7 @@ export const handle: CommandHandler = async (context) => {
     );
   // the flags are checked before the application is loaded: a usage error costs no start
   const plan = verb(context);
-  const surface = await openLocalOperatorSurface(context, { registersBuild: plan.registersBuild });
+  const surface = await openOperatorSurface(context, { registersBuild: plan.registersBuild });
   try {
     return await plan.run(surface);
   } catch (error) {

@@ -6,6 +6,7 @@ import { ToolCallStatus, type ToolCallRecord } from "../../flow/runtime/tool-cal
 import type { RagCallRecord } from "../../flow/runtime/rag-calls.js";
 import { ActionCallStatus, type ActionCallRecord } from "../../flow/runtime/action-calls.js";
 import { A2ACallStatus, type A2ACallRecord } from "../../flow/runtime/a2a-calls.js";
+import { isComparable } from "../../rag/search-identity.js";
 import { ShadowBoundary } from "./shadow-kinds.js";
 import type { ShadowAnswer, ShadowCall } from "./shadow-cassette.js";
 
@@ -44,13 +45,20 @@ function toolCallOf(call: ToolCallRecord): ShadowCall | undefined {
   return { boundary, name, input: call.input, hasInput: true, answer };
 }
 
-const retrievalOf = (call: RagCallRecord): ShadowCall => ({
-  boundary: ShadowBoundary.Rag,
-  name: call.rag,
-  input: call.query,
-  hasInput: true,
-  answer: { kind: "returns", value: { results: call.results } },
-});
+/** A search, by its query and what else it asked; one that does not say what it asked, or says it cannot be compared, answers none (its replay misses). */
+const retrievalOf = ({ rag, query, results, search }: RagCallRecord): readonly ShadowCall[] =>
+  search === undefined || !isComparable(search)
+    ? []
+    : [
+        {
+          boundary: ShadowBoundary.Rag,
+          name: rag,
+          input: query,
+          options: search,
+          hasInput: true,
+          answer: { kind: "returns", value: { results } },
+        },
+      ];
 
 /** What one action's visit gave: the value of the one slot it wrote, nothing for one without output. */
 function actionAnswerOf(
@@ -101,6 +109,7 @@ function a2aCallOf(call: A2ACallRecord): ShadowCall {
     boundary: ShadowBoundary.A2A,
     name: `${call.agent}.${call.operation}`,
     input: call.input,
+    ...(call.contextId === undefined ? {} : { options: { contextId: call.contextId } }),
     hasInput: true,
     answer,
   };
@@ -117,7 +126,7 @@ interface CallTree {
 function treeCallsOf(tree: CallTree): ShadowCall[] {
   return [
     ...tree.toolCalls.flatMap((call) => toolCallOf(call) ?? []),
-    ...tree.retrievals.map(retrievalOf),
+    ...tree.retrievals.flatMap(retrievalOf),
     ...(tree.actionCalls ?? []).map(recordedActionOf),
     ...(tree.a2aCalls ?? []).map(a2aCallOf),
     ...tree.children.flatMap(treeCallsOf),

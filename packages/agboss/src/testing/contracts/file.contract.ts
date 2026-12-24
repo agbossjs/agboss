@@ -100,6 +100,25 @@ const FILE_CASES: readonly ContractCase<FileRepository>[] = [
       expect(await first.findMetadata({ tenantId: "acme", fileId: "task-1.0" })).toBeDefined();
     },
   },
+  {
+    name: "#1689 deleteFile removes that one file of its owner: the owner's others stay, and one that is another owner's or not there is left alone",
+    run: async ({ first, second }) => {
+      const file = fileOf();
+      await first.save(file);
+      await first.save(fileOf({ fileId: "task-1.1", text: "cccc" }));
+
+      await second.deleteFile({ ...file, ownerId: "task-2" });
+      expect(await first.findMetadata(file)).toEqual(metaOf(file));
+      await second.deleteFile(file);
+      await second.deleteFile(file);
+
+      expect(await first.findBytes(file)).toBeUndefined();
+      expect(await first.findBytes({ tenantId: "default", fileId: "task-1.1" })).toBeDefined();
+      // its key is free again
+      await first.save(file);
+      expect(await first.findMetadata(file)).toEqual(metaOf(file));
+    },
+  },
 ];
 
 /**

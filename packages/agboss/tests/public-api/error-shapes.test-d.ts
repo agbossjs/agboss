@@ -30,7 +30,11 @@ describe("#890 AC3: literal codes and closed reasons", () => {
 
   it("AC3: an unreconciled call's and an unstored result's reason are closed sets of codes", () => {
     expectTypeOf<OutboundCallError.Unreconciled["reason"]>().toEqualTypeOf<
-      "reconcile.unknown" | "reconcile.threw" | "reconcile.no-verdict" | "key-retention.passed"
+      | "reconcile.unknown"
+      | "reconcile.threw"
+      | "reconcile.no-verdict"
+      | "key-retention.passed"
+      | "earlier-attempt.unknown"
     >();
     expectTypeOf<OutboundCallUnreconciledReason>().toEqualTypeOf<
       OutboundCallError.Unreconciled["reason"]

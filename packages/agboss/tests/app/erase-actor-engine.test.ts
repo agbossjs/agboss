@@ -14,6 +14,7 @@ import {
   ErasureError,
   ErasureNoKeyError,
 } from "../../src/app/erase-scope.js";
+import { leftByChange } from "../../src/core/made-change.js";
 import type { EraseSurface } from "../../src/app/erase-surface.js";
 import { EraseStatus, type EraseOptions, type EraseSelection } from "../../src/app/erase-types.js";
 import { ActorKeyring } from "../../src/infrastructure/actor-keys.js";
@@ -789,6 +790,8 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
         "1 open pause could not be moved (p-held): the request was refused before anything was anonymised; the pauses already moved stay moved",
       );
       expect(moved).toStrictEqual(["p-ok"]);
+      // #1626 G2: refused, but not with nothing changed
+      expect(leftByChange(refusal)).toBe(true);
       expect(await backend.leases.unfinishedErasures(5)).toStrictEqual([]);
     });
 
@@ -808,6 +811,8 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
           /^2 open pauses could not be moved \((p-1, p-2|p-2, p-1)\): the request was refused before anything was anonymised; the pauses already moved stay moved$/,
         ),
       );
+      // #1626 G2: none moved, so nothing was changed
+      expect(leftByChange(refusal)).toBe(false);
     });
 
     it("says in its report, as stored, how many pauses it moved", async () => {

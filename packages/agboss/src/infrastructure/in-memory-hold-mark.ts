@@ -1,4 +1,6 @@
 import { memoryStatusLog, type NewStatusTransition } from "../turns/index.js";
+import { isInMemoryFenceCollected } from "./in-memory-erasure-reach.js";
+import { erasedWriteOf } from "./erasure-write.js";
 import {
   heldCursorOf,
   heldCursorParsed,
@@ -37,6 +39,15 @@ const newHoldOf = (
 });
 
 /**
+ * An erased tree takes no hold and no history row (#1604); nor does a collected one (#1689 re-review): no hold writes its
+ * fence row again, at epoch 1, its fence lost.
+ */
+function refusedIfOver(database: InMemoryDatabase, tree: ExecutionTree): void {
+  refusedIfErasedInMemory(database, tree, "raiseFrameworkHold");
+  if (isInMemoryFenceCollected(database, tree)) throw erasedWriteOf(tree, "raiseFrameworkHold");
+}
+
+/**
  * Raises the hold: only when the tree has none — the epoch rises by one, `heldAt` is `now` and
  * `fencedThroughToken` becomes `GREATEST(itself, the root lease's token)`. A repeat on a held tree
  * changes nothing and returns the hold as it stands (the first reason stays), the fence refreshed.
@@ -50,8 +61,7 @@ export function raisedInMemoryHold(
     readonly transition?: NewStatusTransition;
   },
 ): FrameworkHold {
-  // an erased tree takes no hold and no history row (#1604)
-  refusedIfErasedInMemory(database, tree, "raiseFrameworkHold");
+  refusedIfOver(database, tree);
   const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
   const stored = database.treeFences.get(key);
   const rootToken = database.executionLeases.get(key)?.lease.token ?? 0;

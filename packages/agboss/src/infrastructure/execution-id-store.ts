@@ -50,6 +50,7 @@ export type ExecutionIdStore = Pick<
   | "cancelErasure"
   | "treesOfScope"
   | "markErased"
+  | "treeGoneOf"
 > &
   ClusterLeaseMirror;
 

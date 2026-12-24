@@ -157,7 +157,7 @@ function factoryOf(component: Class): UnitFactory | undefined {
 }
 
 const SUPPORTED =
-  "@Action, @Router, @Arbiter, @Tool, @Judge, @Rag, @InputGuardrail / @OutputGuardrail, @PiiPolicy, @Memory, @ToolInterceptor, a pause target's channel interpreter, @Channel, @ChannelSelector, @WorkingCalendar, @HttpAuthenticator, a code @RagReranker, @Budget, @HealthCheck, a custom @ModelProvider, a FileRedactor or FileTranscriber (a service, an observer, a channel listener or an @A2AAgent: testService; an @Agent: testAgent; a DTO: testDto)";
+  "@Action, @Router, @Arbiter, @Tool, @Judge, @Rag, @InputGuardrail / @OutputGuardrail, @PiiPolicy, @Memory, @ToolInterceptor, a pause target's channel interpreter, @Channel, @ChannelSelector, @WorkingCalendar, @HttpAuthenticator, @ControlPlaneAuthenticator, a code @RagReranker, @Budget, @HealthCheck, a custom @ModelProvider, a FileRedactor or FileTranscriber (a service, an observer, a channel listener or an @A2AAgent: testService; an @Agent: testAgent; a DTO: testDto)";
 
 /**
  * One component on its own (#1328): `testUnit(SearchTool)`, `testUnit(RiskRouter, { model: routeTo(…) })`.

@@ -8,6 +8,7 @@ import { fileMaskOf } from "../../src/files/file-mask.js";
 import { resolvedFilesOf } from "../../src/files/file-settings.js";
 import { FileView, ModelFiles } from "../../src/files/model-files.js";
 import { NO_FILES, filePiecesOf, type FileRuntime } from "../../src/files/visit-files.js";
+import type { UsageRecord } from "../../src/finops/usage.js";
 import { InMemoryFileRepository } from "../../src/infrastructure/in-memory-file.repository.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { PiiPolicySet } from "../../src/pii/policy-set.js";
@@ -75,6 +76,7 @@ const batch = (cache: Record<string, string>, set: PiiPolicySet | undefined) => 
   first: 1,
   mask: fileMaskOf(set, {}),
   beforeModelCall: () => undefined,
+  tallySpend: (records: readonly UsageRecord[]) => records,
 });
 
 describe("the cache key names the policies that masked the text", () => {

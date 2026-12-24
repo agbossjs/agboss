@@ -10,6 +10,7 @@ import { SCHEMA as A2A_TASKS_SCHEMA } from "./sqlite-a2a-task-rows.js";
 import { STATUS_TRANSITIONS_SCHEMA } from "../../turns/index.js";
 import {
   ERASURE_SCHEMA,
+  EXECUTION_LEASES_ENDED_INDEX,
   EXECUTION_LEASES_SCHEMA,
   TREE_FENCES_HELD_INDEX,
   TREE_FENCES_SCHEMA,
@@ -84,6 +85,11 @@ function addedColumns(database: DatabaseSync): void {
     ["agboss_tree_fences", "pending_steer", "TEXT"],
     // #786: when a hold's policy acts next; NULL on a hold raised before, until a worker's look plans it
     ["agboss_tree_fences", "hold_action_at", "INTEGER"],
+    // #1689: the trees' ends, under the stamp 111 — an older build refuses the file rather than ignore them
+    ["agboss_tree_fences", "lease_ended_at", "INTEGER"],
+    // #1689 review: a collected tree's last token and its collected fence row, on its id's row (never removed)
+    ["execution_ids", "ended_token", "INTEGER"],
+    ["execution_ids", "fence_collected", "INTEGER"],
     // #1689: the codec id of a queued payload, in the clear beside the sealed bytes
     ["root_execution_queue", "payload_codec", "TEXT"],
   ];
@@ -92,6 +98,10 @@ function addedColumns(database: DatabaseSync): void {
     if (!columns.some((row) => row.name === column))
       database.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
   }
+  database.exec(EXECUTION_LEASES_ENDED_INDEX);
+  // the GC of fence rows reads its candidates in the order of their lease's end (#1689): after the column exists
+  database.exec(`CREATE INDEX IF NOT EXISTS agboss_tree_fences_lease_ended
+    ON agboss_tree_fences (lease_ended_at, tenant_id, root_execution_id) WHERE lease_ended_at IS NOT NULL`);
 }
 
 /**

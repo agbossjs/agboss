@@ -23,4 +23,12 @@ export type {
   DemandQuery,
   UnleasedRootCounts,
 } from "../infrastructure/wake-demand.js";
+export type { WakeDemandLeases } from "../infrastructure/wake-demand-leases.js";
+export type {
+  RefusedWork,
+  WaitingKind,
+  WaitingPage,
+  WakeRefusal,
+  WakeRow,
+} from "../infrastructure/wake-refusals.js";
 export type { StorageKedaWakeQuery } from "../deploy/keda-queries.js";

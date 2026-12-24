@@ -23,6 +23,14 @@ holdout rotation, policy retirement, model upgrades, and prompt diets.
 | Day-0 scaffolding, `$0` static/unit checks, cold-start seeding, Judge Gate setup, PR gating, 4-tier CI setup                                                                                       | `agboss-pipeline` (`.agents/skills/agboss-pipeline/SKILL.md`) |
 | **Post-deploy operations: retention & GDPR erasure, trace mining, Judge-First live recalibration, graph refactoring & holds, schema migrations, policy retirement, model upgrades & prompt diets** | **`agboss-evolve` (this skill)**                              |
 
+## Quiz first (interactive sessions)
+
+When a change needs a policy the person has not stated — a retention or compression change on a
+growing store, an online or stop-the-world database migration, a rename or removal — follow
+`.agents/skills/agboss/references/00-quiz-protocol.md`: ask context-first multiple-choice questions in
+the person's language, never re-ask what they or the code already said. Headless gates and CI never
+ask. Checkpoints: Playbooks 1, 3 and 5.
+
 ## Mechanisms vs recommendations
 
 Every rule below is either **enforced by a framework mechanism** or a **procedural recommendation**:

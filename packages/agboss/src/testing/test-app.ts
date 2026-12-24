@@ -1,3 +1,4 @@
+import { attachChannelSeam, channelSeamOf } from "../app/channel-seam.js";
 import { expectationsProbeOf } from "./test-app-expectations.js";
 import { intakeOf } from "./test-app-intake.js";
 import { ExecutionRole } from "../app/execution-role.js";
@@ -63,6 +64,7 @@ export interface TestApp extends Pick<
   | "pendingOutboundCallsOf"
   | "listPauses"
   | "recordFeedback"
+  | "fork"
   | "listHeld"
   | "liftHold"
   | "cancelHeld"
@@ -142,6 +144,8 @@ function remembering(testApp: TestApp, readyApp: () => AnyTenantApp, gate: Lease
   // a listener built from this app checks its providers like the built application's (#387)
   rememberListedProviders(testApp, (cls) => isListedProvider(readyApp(), cls) ?? false);
   rememberMeshSettings(testApp, () => meshSettingsOf(readyApp()));
+  // a channel transport given this app finds the built application's pauses
+  attachChannelSeam(testApp, () => channelSeamOf(readyApp()));
   // a transport built from this app reaches its trees by id (#807: an A2A server in a test)
   rememberExecutionControl(testApp, forwardedControlOf(readyApp));
   // `leases.freeze(app)` closes this instance's gate (#471)

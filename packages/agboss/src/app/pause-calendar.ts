@@ -1,3 +1,4 @@
+import type { PauseAssignment } from "../channels/pause-contexts.js";
 import { PauseError } from "../core/error-families/pause-errors.js";
 import {
   workingReminderAt,
@@ -32,7 +33,7 @@ export function calendarOfTarget(
   parts: CalendarParts,
   pause: PauseRecord,
   target: PauseTarget,
-  assignees: readonly string[] | undefined,
+  assignment: PauseAssignment,
 ): { readonly add: AddWorkingTime; readonly remind: RemindAt } {
   const { deps, clock } = parts;
   let framed: Promise<FrameSpec> | undefined;
@@ -48,7 +49,7 @@ export function calendarOfTarget(
       calendar: target.calendar,
       tenantId: pause.tenantId,
       role: target.name,
-      assignees,
+      assignment,
       frame: await framed,
       clock,
       interruption: parts.interruption,

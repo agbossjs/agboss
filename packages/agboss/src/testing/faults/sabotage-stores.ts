@@ -67,7 +67,9 @@ export function staleThenKilled<TStore extends Class>(store: TStore): TStore {
     }
     async runInTransaction(key: EffectKey, work: unknown): Promise<unknown> {
       const current = await currentEpochOf(this.#audit, key);
-      const outcome = await base.call(this, effectKeyForTesting(key, { token: current }), work);
+      // the sabotage: the current epoch's token, and no holder (#1689) — the store then fences nothing of it
+      const blind = { token: current, holderInstanceId: undefined };
+      const outcome = await base.call(this, effectKeyForTesting(key, blind), work);
       if (key.token < current) process.kill(process.pid, "SIGKILL");
       return outcome;
     }

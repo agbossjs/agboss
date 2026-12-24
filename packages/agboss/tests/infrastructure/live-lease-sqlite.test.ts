@@ -23,10 +23,14 @@ function sqliteLeases() {
     ...{ startedAt: clock.now(), profiles: ["test"] },
   });
   const leases = new SqliteExecutionLeaseRepository(connection, storeClockOf(clock), application);
-  const stateOf = (leaseExecutionId: string, token: number): OutboundCallLeaseState =>
+  const stateOf = (
+    leaseExecutionId: string,
+    token: number,
+    holderInstanceId?: string,
+  ): OutboundCallLeaseState =>
     sqliteLeaseStateOf(
       connection.database,
-      { tenantId: "default", leaseExecutionId, token },
+      { tenantId: "default", leaseExecutionId, token, holderInstanceId },
       clock.now(),
     );
   return { clock, leases, stateOf };
@@ -64,6 +68,26 @@ describe("#533: sqliteLeaseStateOf", () => {
     const { stateOf } = sqliteLeases();
 
     expect(stateOf("execution-9", 1)).toBe(OutboundCallLeaseState.Ended);
+  });
+
+  it("#1689: a named holder is compared — another's lease at that token is Ended, the holder's own Live; no row is Ended", async () => {
+    const { leases, stateOf } = sqliteLeases();
+    const lease = await heldIn(leases);
+
+    expect(stateOf("execution-1", 1, "an-intruder")).toBe(OutboundCallLeaseState.Ended);
+    expect(stateOf("execution-1", 1, lease.holderInstanceId)).toBe(OutboundCallLeaseState.Live);
+    expect(stateOf("execution-9", 1, lease.holderInstanceId)).toBe(OutboundCallLeaseState.Ended);
+  });
+
+  it("#1689: an expired lease of another holder is not closed by a check that names a holder", async () => {
+    const { clock, leases, stateOf } = sqliteLeases();
+    const lease = await heldIn(leases);
+    await clock.advance(seconds(30));
+
+    expect(stateOf("execution-1", 1, "an-intruder")).toBe(OutboundCallLeaseState.Ended);
+    expect(stateOf("execution-1", 1, lease.holderInstanceId)).toBe(
+      OutboundCallLeaseState.LeaseClosed,
+    );
   });
 
   it("LeaseClosed once, at its expiry: the check closes it, and the next check finds it ended", async () => {

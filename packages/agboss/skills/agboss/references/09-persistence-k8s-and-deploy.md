@@ -47,6 +47,17 @@ between **processes on one machine** (one volume). Several machines need a netwo
 of a networked store is `npx agboss migrate db` (stop the old version first; live leases refuse it unless
 `--allow-live-leases`); SQLite creates its schema when it opens the file.
 
+### Ask before you set a storage policy
+
+`compression`, `runTtl`, `historyTtl`, `fullPayloadGraceWindow` and a memory's `ttl` / `maxKeptTurns`
+have no safe default: ask the person (`00-quiz-protocol.md`, gates G1 and G2) unless they or the code
+already said. Ask `compression` when a run keeps ticks, feeds or arrays over 4 KB: `Compression.zstd()`,
+`Compression.gzip()`, `Compression.brotli()`, `Compression.deflate()` or your own `PayloadCompressor` on
+`@DatabaseStorage({ compression })` (it changes only data stored afterwards; already stored data stays
+readable), with `{ observability: "summary" }` on a large array field of a DTO (traces and records show
+a summary; the data on the path stays whole). Ask the retention as concrete periods for the domain, never
+`Ttl.Forever` or `Ttl.None` silently.
+
 ## The worked example: a durable application
 
 The storage: SQLite in the file `AGBOSS_SQLITE_PATH` names (a persistent volume), the keys from the

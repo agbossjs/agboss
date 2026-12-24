@@ -14,6 +14,7 @@ export type WorkflowApp = Omit<
   | "readClusterDemand"
   | "listExecutions"
   | "recordFeedback"
+  | "fork"
   | "checkLiveness"
   | "checkReadiness"
   | "executionExpectations"

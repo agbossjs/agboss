@@ -5,7 +5,8 @@
  */
 import { pauseKeyOf } from "../../src/infrastructure/pause-record.js";
 import { describe, expect, it } from "vitest";
-import { assertAnswerPermitted, permitsOf } from "../../src/app/answer-permit.js";
+import { assertAnswerPermitted } from "../../src/app/answer-permit.js";
+import { permitsOf } from "../../src/app/answer-target.js";
 import type { AppDeps } from "../../src/app/app-deps.js";
 import type { PauseRecord } from "../../src/infrastructure/pause-record.js";
 import { PauseError } from "../../src/index.js";
@@ -19,7 +20,7 @@ const pause = {
 } as PauseRecord;
 
 const depsOf = (targetOf: unknown): AppDeps =>
-  ({ config: { name: "gone-workflow" }, targetOf }) as never;
+  ({ config: { name: "gone-workflow" }, graph: { nodes: new Map() }, targetOf }) as never;
 
 describe("#1307c: an unresolvable target refuses the answer", () => {
   it("a channel the workflow no longer has", async () => {
@@ -38,7 +39,8 @@ describe("#1307c: an unresolvable target refuses the answer", () => {
       `pause ${pauseKeyOf("default", "p-1")}: its target cannot be resolved, the answer is refused`,
     );
     expect((refused as Error).cause).toMatchObject({
-      message: "Unknown pause target: gone-target",
+      message: "no pause target gone-target",
+      cause: { message: "Unknown pause target: gone-target" },
     });
   });
 

@@ -3,12 +3,15 @@ import { lazyLoad } from "../infrastructure/clock.js";
 import { WakeRefusalKind } from "../infrastructure/wake-refusals.js";
 import type { WorkerParts } from "./instance-workers.js";
 
-/** A worker that stops. */
-interface Stoppable {
+/** The root workers: their stop, and why they did not start when they did not (#1609: the instance's probes report it). */
+export interface RootWorkersHandle {
   readonly stop: () => Promise<void>;
+  /** The failure of the workers' start, `undefined` while they started or are starting. */
+  readonly startFailure: () => string | undefined;
 }
 
-const NONE: Stoppable = { stop: () => Promise.resolve() };
+const STOPPED = { stop: (): Promise<void> => Promise.resolve() };
+const NONE: RootWorkersHandle = { ...STOPPED, startFailure: () => undefined };
 
 /**
  * The instance's claims of queued roots (#1614, ADR-0045): every workflow of the instance runs the roots queued for it, and
@@ -19,29 +22,38 @@ export function rootWorkersOf(
   workflows: readonly BuiltApp[],
   parts: WorkerParts,
   interruption: AbortSignal,
-): Stoppable {
+): RootWorkersHandle {
   if (parts.isolated?.child !== undefined || workflows.length === 0) return NONE;
   const { infrastructure, log } = parts;
+  let failure: string | undefined;
   const started = Promise.all([
     lazyLoad(import("../app/remote/root-workers.js")),
     lazyLoad(import("../app/remote/root-eligibility.js")),
-  ]).then(([workers, eligible]) =>
-    workers.startRootWorkers({
-      queue: infrastructure.rootQueue,
-      childQueue: infrastructure.childQueue,
-      records: infrastructure.records,
-      clock: infrastructure.clock,
-      log,
-      capacity: parts.stepSlots,
-      interruption,
-      runners: new Map(workflows.map((one) => [one.deps.config.name, one.runQueued])),
-      eligibility: eligible.rootEligibilityOf(parts.ownBuild),
-      codec: infrastructure.payloadCodec,
-      onLeft: async ({ tenantId, executionId }, reason) => {
-        const row = { kind: WakeRefusalKind.QueuedRoot, tenantId, rowId: executionId };
-        await parts.refuser?.failed({ ...row, rootExecutionId: executionId }, reason);
-      },
-    }),
-  );
-  return { stop: async () => (await started).stop() };
+  ])
+    .then(([workers, eligible]) =>
+      workers.startRootWorkers({
+        queue: infrastructure.rootQueue,
+        childQueue: infrastructure.childQueue,
+        records: infrastructure.records,
+        clock: infrastructure.clock,
+        log,
+        capacity: parts.stepSlots,
+        interruption,
+        runners: new Map(workflows.map((one) => [one.deps.config.name, one.runQueued])),
+        eligibility: eligible.rootEligibilityOf(parts.ownBuild),
+        codec: infrastructure.payloadCodec,
+        onLeft: async ({ tenantId, executionId }, reason) => {
+          const row = { kind: WakeRefusalKind.QueuedRoot, tenantId, rowId: executionId };
+          await parts.refuser?.failed({ ...row, rootExecutionId: executionId }, reason);
+        },
+      }),
+    )
+    .catch((error: unknown) => {
+      // a start that failed (its module, its parts) claims nothing: logged and reported unhealthy by the instance's probes,
+      // never an unhandled rejection that ends the process
+      failure = `the root workers did not start: ${String(error)}`;
+      log.error("root-queue.start-failed", failure);
+      return STOPPED;
+    });
+  return { stop: async () => (await started).stop(), startFailure: () => failure };
 }

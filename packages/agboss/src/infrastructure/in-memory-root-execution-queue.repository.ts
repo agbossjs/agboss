@@ -1,6 +1,6 @@
-import { byBytes } from "./text-order.js";
 import { waitingRootsIn } from "./in-memory-wake-queues.js";
 import type { DemandQuery } from "./wake-demand.js";
+import { inMemoryProbing, rootQueueRows } from "./in-memory-tree-probe.js";
 import { Injectable } from "../components/decorators.js";
 import { ApplicationContext, applicationContextAs } from "../flow/context/application-context.js";
 import { Clock, RUNTIME_CLOCK } from "./clock.js";
@@ -10,16 +10,19 @@ import { erasedRootQueue } from "./in-memory-erase-root-queue.js";
 import { IN_MEMORY_DATABASE, treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
 import { stepOf } from "./in-memory-step.js";
 import {
+  byBytes,
   claimableIn,
   codecBlockedIn,
   enqueuedIn,
+  expiredDroppedIn,
   withdrawnOfThreadIn,
+  openOfThreadIn,
+  releasedKeyIn,
   withdrawnRootIn,
 } from "./in-memory-root-queue-ops.js";
 import type { CodecBlocked, RootClaimCodecs, RootClaimEligibility } from "./root-claim.js";
 import {
   claimedRoot,
-  isKeyExpired,
   rootClaimOrder,
   rootCountsOf,
   type EnqueueRootOutcome,
@@ -29,6 +32,7 @@ import {
 import {
   RootExecutionQueueRepository,
   type QueuedRootExecution,
+  type QueuedRootsOfThread,
 } from "./root-execution-queue.repository.js";
 import { ROOT_EXECUTION_QUEUE_DATA_MAP } from "./service-data-maps.js";
 import type { ChildExecutionQueueWatch } from "./child-queue-results.js";
@@ -145,19 +149,24 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
     });
   }
 
-  withdrawQueuedByThread(
-    tenantId: string,
-    threadId: string,
-  ): Promise<readonly QueuedRootExecution[]> {
-    return stepOf(() =>
-      withdrawnOfThreadIn(this.database, this.clock.now(), { tenantId, threadId }),
-    );
+  withdrawQueuedByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]> {
+    return stepOf(() => withdrawnOfThreadIn(this.database, this.clock.now(), roots));
   }
 
   withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean> {
     return stepOf(() =>
       withdrawnRootIn(this.database, this.clock.now(), { tenantId, executionId }),
     );
+  }
+
+  findOpenByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]> {
+    return stepOf(() => openOfThreadIn(this.database, roots));
+  }
+
+  releaseKey(tenantId: string, executionId: string): Promise<void> {
+    return stepOf(() => {
+      releasedKeyIn(this.database, { tenantId, executionId });
+    });
   }
 
   releasePinnedBuildForExperiment(experimentId: string): Promise<number> {
@@ -191,17 +200,7 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
   }
 
   deleteExpiredBefore(cutoff: Date): Promise<number> {
-    return stepOf(() => {
-      let count = 0;
-      for (const [key, root] of [...this.database.rootQueue]) {
-        const isEnded = root.endedAt !== undefined && root.endedAt.getTime() < cutoff.getTime();
-        const isKept = root.idempotencyKeyDigest !== undefined && !isKeyExpired(root, cutoff);
-        if (!isEnded || isKept) continue;
-        this.database.rootQueue.delete(key);
-        count += 1;
-      }
-      return count;
-    });
+    return stepOf(() => expiredDroppedIn(this.database, cutoff));
   }
 
   countByStatus(): Promise<RootExecutionQueueCounts> {
@@ -224,4 +223,7 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
   readonly eraseData = erasing(() => this.database, erasedRootQueue);
+
+  /** Whether the store holds data of an ended tree (#1689): the rows its erasure selects, by the same keys. */
+  readonly holdsDataOf = inMemoryProbing(() => this.database, rootQueueRows);
 }
