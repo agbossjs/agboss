@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
-import type { TurnStore } from "./types.js";
+import { ExecutionError } from "../core/error-families/run-errors.js";
+import type { ExpectedThread, Turn, TurnStore } from "./types.js";
 
 /** Where new thread ids come from: the application's `IdGenerator` (#313); random by default. */
 export interface ThreadIds {
@@ -44,6 +45,33 @@ function claimExisting(
   db.prepare(
     "UPDATE threads SET is_swept = 0, last_active_at = ? WHERE tenant_id = ? AND id = ?",
   ).run(at, tenantId, threadId);
+}
+
+const ExpectedRow = z.object({
+  bundle: z.string(),
+  owner: z.string().nullable(),
+  is_swept: z.number(),
+});
+
+/** The thread a write expected (review 0.1.4, C3): in the write's own transaction, its workflow and owner are the Turn's and the caller's. */
+export function checkedThread(db: DatabaseSync, t: Turn, expected: ExpectedThread): void {
+  const row = db
+    .prepare(
+      `SELECT t.bundle, o.owner, t.is_swept FROM threads t
+       LEFT JOIN thread_owners o ON o.tenant_id = t.tenant_id AND o.thread_id = t.id
+       WHERE t.tenant_id = ? AND t.id = ?`,
+    )
+    .get(t.tenantId, t.threadId);
+  const found = row === undefined ? undefined : ExpectedRow.parse(row);
+  if (found === undefined || found.is_swept === 1 || found.bundle !== t.workflow)
+    throw new ExecutionError.UnknownThread({
+      message: `Unknown thread "${t.threadId}" for "${t.workflow}"`,
+    });
+  if ((found.owner ?? undefined) !== expected.ownerId)
+    throw new ExecutionError.ThreadOwnerMismatch({
+      message: `Thread "${t.threadId}" belongs to another owner`,
+      details: { thread: t.threadId },
+    });
 }
 
 /** A minted id the tenant has no thread of, inserted by `insert` (`false`: taken, mint again). */
