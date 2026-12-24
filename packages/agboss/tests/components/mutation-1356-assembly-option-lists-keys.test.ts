@@ -75,6 +75,7 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
       "executionLimits",
       "isolatedWorker",
       "deployment",
+      "queueFairness",
       "retention",
       "tenantContext",
       "executionContext",
@@ -88,6 +89,9 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
       holdPolicy: HOLD_POLICY,
       deployment: {
         keys: ["heartbeatInterval", "livenessTtl", "scaleToZero", "allowScaledToZeroOlderBuilds"],
+      },
+      queueFairness: {
+        keys: ["balancing", "maxConcurrentPerTenant", "maxConcurrentPerTenantOnInstance"],
       },
       executionLimits: {
         keys: ["childClaimTimeout", "shutdownTimeout", "maxConcurrentSteps", "compensationTimeout"],
@@ -114,6 +118,7 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
               "allowedMediaTypes",
               "answerFiles",
               "guardToolResultFiles",
+              "verifyRedaction",
               "transcriptionModel",
               "redactionModel",
               "redactionValues",
@@ -202,6 +207,7 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
               "allowedMediaTypes",
               "answerFiles",
               "guardToolResultFiles",
+              "verifyRedaction",
               "transcriptionModel",
               "redactionModel",
               "redactionValues",
@@ -620,7 +626,7 @@ const GEMINI: Readonly<Record<string, Shape>> = {
     keys: ["apiKey", "baseUrl", "headers"],
   },
   VERTEX_GEMINI_DRIVER_KEYS: {
-    keys: ["project", "location", "credentials", "tokenUrl", "headers"],
+    keys: ["project", "location", "auth", "credentials", "tokenUrl", "headers"],
   },
 };
 const EMBEDDINGS: Readonly<Record<string, Shape>> = {
@@ -634,6 +640,7 @@ const EMBEDDINGS: Readonly<Record<string, Shape>> = {
     keys: [
       "project",
       "location",
+      "auth",
       "credentials",
       "tokenUrl",
       "headers",

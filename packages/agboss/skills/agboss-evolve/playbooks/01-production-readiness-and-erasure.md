@@ -26,6 +26,25 @@ Verify these invariants in source and via `npx agboss check --json`:
   through the workflow's PII policies, appended atomically without overwriting execution saves, and
   protect the record from payload compaction.
 
+## Quiz checkpoint — tuning retention or compression on a growing store
+
+Before you change `retention`, a `runTtl` / `historyTtl`, or `@DatabaseStorage({ compression })` of a
+live application, read the settled values with `npx agboss describe --json` and follow
+`.agents/skills/agboss/references/00-quiz-protocol.md` (gates G1 and G2): data already stored keeps
+the old setting, and a shorter TTL deletes data at the next sweep, so ask first.
+
+```question
+Situation: your store grew to 40 GB in a month and the run history older than a week is almost never opened.
+Why it matters: a shorter retention frees the space but deletes old runs for good at the next cleanup, and nobody can bring them back.
+Words: `historyTtl` is how long a finished run's history stays readable; compacting old payloads strips the heavy data but keeps who, when and how much.
+Sets off: I will change `historyTtl` or `fullPayloadGraceWindow` in the workflow and the application; only data older than the new limit is affected, at the next sweep.
+Question: what should happen to history older than a week?
+Options:
+1. Compact its payloads, keep the headers (Recommended) — 👍 the store shrinks, costs and paths stay searchable · 👎 the full inputs of old runs are gone
+2. Delete it after thirty days — 👍 the smallest store · 👎 old runs cannot be investigated at all
+3. Leave it as it is — 👍 no risk · 👎 the store keeps growing and slowing down
+```
+
 ## 2. Retention & Rolling Payload Compaction
 
 Configure `@Application({ retention })` explicitly (`retention.checkpoints` is obsolete since 0.1.1;

@@ -1,3 +1,5 @@
+import { RagCallMode, type RagCallRecord } from "../../flow/runtime/rag-calls.js";
+import { RagScope } from "../../rag/types.js";
 import { CostReport } from "../../finops/usage.js";
 import { bareRecordOf, ComponentKind } from "../../flow/runtime/records.js";
 import {
@@ -8,6 +10,22 @@ import {
 } from "../../infrastructure/execution-history.repository.js";
 
 /** The records and helpers the execution history contract's cases share. */
+
+/** A search with all it asked (#1477): a replay compares every field a store gives back. */
+export const SEARCHED: RagCallRecord = {
+  rag: "policy-rag",
+  query: "refunds",
+  results: [{ text: "within 30 days", source: "policy.md", score: 0.5 }],
+  mode: RagCallMode.Context,
+  agent: "refund-agent",
+  turnIndex: 0,
+  search: {
+    topK: 1,
+    scope: RagScope.Custom,
+    scopeId: "ksdjfhal",
+    filter: "not-comparable",
+  },
+};
 
 /** A record of the desk's execution — ended at 09:00:05 unless it rests paused. */
 export const recordOf = (

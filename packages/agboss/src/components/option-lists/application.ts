@@ -4,6 +4,7 @@ import type {
   ApplicationOptions,
 } from "../../application/application.js";
 import type { ApplicationDeploymentOptions } from "../../application/deployment.js";
+import type { ApplicationQueueFairnessOptions } from "../../application/queue-fairness.js";
 import type { FileDefaults } from "../../files/model-files.js";
 import type {
   ActionDefaults,
@@ -50,6 +51,7 @@ const FILE_DEFAULTS = optionKeys<FileDefaults>()([
   "allowedMediaTypes",
   "answerFiles",
   "guardToolResultFiles",
+  "verifyRedaction",
   "transcriptionModel",
   "redactionModel",
   "redactionValues",
@@ -125,6 +127,7 @@ export const APPLICATION_KEYS = optionKeys<ApplicationOptions>()(
     "executionLimits",
     "isolatedWorker",
     "deployment",
+    "queueFairness",
     "retention",
     "tenantContext",
     "executionContext",
@@ -147,6 +150,11 @@ export const APPLICATION_KEYS = optionKeys<ApplicationOptions>()(
       "livenessTtl",
       "scaleToZero",
       "allowScaledToZeroOlderBuilds",
+    ]),
+    queueFairness: optionKeys<ApplicationQueueFairnessOptions>()([
+      "balancing",
+      "maxConcurrentPerTenant",
+      "maxConcurrentPerTenantOnInstance",
     ]),
     defaults: APPLICATION_DEFAULTS,
   },

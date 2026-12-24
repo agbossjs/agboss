@@ -367,6 +367,7 @@ export namespace A2AError {
         readonly operation: A2AClientOperation;
         readonly rpcCode?: number | undefined;
         readonly httpStatus?: number | undefined;
+        readonly isNotExecuted?: boolean | undefined;
         readonly protocolVersions?: readonly string[] | undefined;
     };
     export type Remote = ErrorVariant<A2AErrorKind.Remote, "a2a.remote"> & {

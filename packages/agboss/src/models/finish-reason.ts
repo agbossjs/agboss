@@ -17,18 +17,37 @@ const KNOWN: ReadonlyMap<string, FinishReason> = new Map(
 );
 
 /** A provider's own words for a reason the contract names. */
-const ALIASES: Readonly<Record<string, FinishReason>> = {
-  function_call: FinishReason.ToolCalls,
-  end_turn: FinishReason.Stop,
-  max_tokens: FinishReason.Length,
-};
+const ALIASES: ReadonlyMap<string, FinishReason> = new Map([
+  ["function_call", FinishReason.ToolCalls],
+  ["end_turn", FinishReason.Stop],
+  ["max_tokens", FinishReason.Length],
+]);
+
+const reasonNamed = (reported: string): FinishReason | undefined =>
+  KNOWN.get(reported) ?? ALIASES.get(reported);
 
 /** The reason a message says it stopped for, when it says one the contract knows. */
 export function finishReasonOf(message: AIMessage): FinishReason | undefined {
   const reported = (message.response_metadata as { readonly finish_reason?: unknown })
     .finish_reason;
   if (typeof reported !== "string") return undefined;
-  return KNOWN.get(reported) ?? ALIASES[reported];
+  return reasonNamed(reported);
+}
+
+/**
+ * How a call ended when it is not known to have finished its answer: the contract's reason, or "unknown" for
+ * one the contract does not name — a `finish_reason`, or the `stop_reason` a driver that has no word for it
+ * writes alone; `undefined` for a finished answer and for a message that gives no reason at all.
+ */
+export function unfinishedReasonOf(message: AIMessage): FinishReason | "unknown" | undefined {
+  const { finish_reason, stop_reason } = message.response_metadata as {
+    readonly finish_reason?: unknown;
+    readonly stop_reason?: unknown;
+  };
+  const reported = finish_reason ?? stop_reason ?? undefined;
+  if (reported === undefined) return undefined;
+  const reason = typeof reported === "string" ? reasonNamed(reported) : undefined;
+  return reason === FinishReason.Stop ? undefined : (reason ?? "unknown");
 }
 
 /** Whether the answer was cut at the call's `max_tokens` (`finish_reason: "length"`). */

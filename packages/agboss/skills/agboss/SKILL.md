@@ -18,7 +18,7 @@ reference before writing code: the names here are the installed version's, and o
 remember (`thinking`, `timeoutMs`, `createApp(Workflow)`, `ctx`, zod schemas, `ToolFailedError`,
 `@Guardrail`, `@ChannelRole`, `@PauseListener`, `@A2AExpose`, built-in model providers) do not exist.
 
-## The 10 invariants
+## The 11 invariants
 
 1. **The application is the unit.** `createApp(App)`, `testWith(App)` and every `npx agboss …`
    command take an `@Application`; a `@Workflow` runs only as one of its `workflows` (or as a child
@@ -95,6 +95,11 @@ remember (`thinking`, `timeoutMs`, `createApp(Workflow)`, `ctx`, zod schemas, `T
 10. **The generated types are the contract — regenerate, never edit.** `npx agboss check` writes
     `.agboss/types.d.ts` (input of every node, `app.execute`, scripts in tests); after changing a
     decorator, a DTO or a path, run it before trusting a type error. Tests never call a real model.
+11. **Ask, never guess policy defaults.** Whenever a person's request leaves a policy open — how long
+    data is kept, payload compression, which fields are personal data, a budget or loop bound, cloud
+    roles — ask a context-first multiple-choice question before `npx agboss create` / `generate` or
+    before writing the decorator, in the person's language: `references/00-quiz-protocol.md`. What the
+    person or the code already says is a fact, never asked again. It never blocks `check` or `gate`.
 
 ## The loop after every change
 
@@ -270,6 +275,7 @@ answer the rest — then read only the files it names; after changing code, `gra
 
 | Task                                                                                                                                                    | Read                                              |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| A policy the request leaves open (retention, compression, personal data, budgets, cloud roles) and how to ask the person                                | `references/00-quiz-protocol.md`                  |
 | Designing a workflow: which primitive, how to split it, its DTOs, files and images                                                                      | `references/01-composition-and-architecture.md`   |
 | Writing `*.workflow.ts` paths: branches, loops, parallel launches, quorums, `.onError`                                                                  | `references/02-flow-dsl-all-combinations.md`      |
 | A component class: decorators, DI, lifecycle hooks, contexts, the `defineEnv` settings, `app.*`, a `@ToolInterceptor` around tool calls                 | `references/03-components-di-and-lifecycle.md`    |

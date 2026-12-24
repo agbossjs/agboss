@@ -53,7 +53,7 @@ const call = (input: unknown, value: unknown = "kept"): ShadowCall => ({
 const cassetteOf = (kept: SendDto, text?: (value: string) => string): ShadowCassette =>
   new ShadowCassette([call(kept)], new ShadowTripwire(), projection(text));
 const take = (cassette: ShadowCassette, live: SendDto) =>
-  cassette.take(ShadowBoundary.Tool, "send-tool", live, shape);
+  cassette.take(ShadowBoundary.Tool, "send-tool", live, { shape });
 
 describe("#1683 AC2: a lookup in the masked domain", () => {
   it("AC2: a hashless mask() field no longer diverges: syn-author-1 against syn-author-2", () => {
