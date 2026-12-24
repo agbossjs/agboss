@@ -24,6 +24,7 @@ import {
   PauseError,
   PauseStatus,
 } from "../../src/index.js";
+import { WAKE_SPREAD } from "../../src/infrastructure/root-wakes.js";
 import { PausedExecutionRepository } from "../../src/infrastructure/paused-execution.repository.js";
 import { testWith } from "../../src/testing/index.js";
 import type { TestApp } from "../../src/testing/test-app.js";
@@ -203,7 +204,9 @@ describe.each(STORES)(
           expect(channelRefusalOf(delivery.reason, JUST_NOW)?.reason).toBe(
             ChannelRefusalReason.Closed,
           );
-      // the in-memory store tells the workers of the answer; on SQLite it waits for their sweep
+      // the in-memory store tells the workers, and each draws a wait of its own before it looks; on SQLite the answer waits
+      // for their sweep, which is far later
+      await clock.advance(WAKE_SPREAD);
       if (store === "in-memory") await until(() => world.shipped.length > 0);
       else expect(world.shipped).toEqual([]);
       await clock.advance(seconds(31));
