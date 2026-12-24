@@ -1,3 +1,4 @@
+import { COLLECTED, markAfter } from "./fence-mark.js";
 import { CLOSED_UNUSED, TreeGone, type ClaimedExecution } from "./tree-gone.js";
 import { ActorKeyMismatchError } from "../core/erasure-errors.js";
 import { treeKeyOf, type ExecutionLeaseRow, type InMemoryDatabase } from "./in-memory-database.js";
@@ -158,10 +159,19 @@ export function isInMemoryLeaseEnded(database: InMemoryDatabase, lease: LeaseKey
 export function markInMemoryFenceCollected(
   database: InMemoryDatabase,
   tree: LeaseKey,
-  mark: number,
-): void {
+  now: number,
+): number {
   const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
-  database.treeEnds.set(key, { ...database.treeEnds.get(key), collectedBy: mark });
+  const ended = database.treeEnds.get(key);
+  const mark = markAfter(ended?.collectedBy, now);
+  database.treeEnds.set(key, { ...ended, collectedBy: mark });
+  return mark;
+}
+
+/** The fence row went: the tree is collected for good, by no sweep's mark (`COLLECTED`). */
+export function settleInMemoryFenceCollected(database: InMemoryDatabase, tree: LeaseKey): void {
+  const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
+  database.treeEnds.set(key, { ...database.treeEnds.get(key), collectedBy: COLLECTED });
 }
 
 /** Whether the tree is still marked by this sweep's `mark`. */
@@ -181,12 +191,13 @@ export function unmarkInMemoryFenceCollected(
   const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
   const ended = database.treeEnds.get(key);
   if (ended?.collectedBy === mark && database.treeFences.has(key))
-    database.treeEnds.set(key, { endedToken: ended.endedToken });
+    database.treeEnds.set(key, { ...ended, collectedBy: -mark });
 }
 
 /** Whether the tree is being or was collected: a payload write of it is refused. */
 export const isInMemoryCollecting = (database: InMemoryDatabase, tree: LeaseKey): boolean =>
-  database.treeEnds.get(treeKeyOf(tree.tenantId, tree.rootExecutionId))?.collectedBy !== undefined;
+  (database.treeEnds.get(treeKeyOf(tree.tenantId, tree.rootExecutionId))?.collectedBy ?? -1) >=
+  COLLECTED;
 
 /** Whether the tree's fence row was collected — marked and gone: no mark, claim, hold or erasure writes one again. */
 export const isInMemoryFenceCollected = (database: InMemoryDatabase, tree: LeaseKey): boolean =>

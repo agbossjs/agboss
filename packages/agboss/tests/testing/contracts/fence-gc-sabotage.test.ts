@@ -516,6 +516,35 @@ describe("#1689 re-review: four lease stores the published contract let through 
     ]);
   });
 
+  it("one that never lifts the mark of a sweep that died, and one whose lifted mark comes back at the same moment", async () => {
+    // as a store with random or timeless marks: nobody can tell a dead sweep's
+    const neverStale = (store: InMemoryExecutionLeaseRepository, database: InMemoryDatabase) => {
+      const real = store.deleteCollectableFencesBefore.bind(store);
+      return overriding(store, "deleteCollectableFencesBefore", async (...ask: Collection) => {
+        const marks = [...database.treeEnds].filter(([, end]) => (end.collectedBy ?? 0) > 0);
+        const gone = await real(...ask);
+        for (const [key, end] of marks)
+          if (database.treeEnds.get(key)?.collectedBy === -(end.collectedBy ?? 0))
+            database.treeEnds.set(key, end);
+        return gone;
+      });
+    };
+    // a lift that forgets the mark: the next one may be the same
+    const forgetful = (store: InMemoryExecutionLeaseRepository, database: InMemoryDatabase) => {
+      const set = database.treeEnds.set.bind(database.treeEnds);
+      database.treeEnds.set = (key, end) =>
+        set(key, (end.collectedBy ?? 0) < 0 ? { endedToken: end.endedToken } : end);
+      return store;
+    };
+
+    expect(await failedCases(CASES, () => instancesOf(make, neverStale))).toContainEqual(
+      expect.stringContaining("the mark of a sweep that died before it settled is lifted"),
+    );
+    expect(await failedCases(CASES, () => instancesOf(make, forgetful))).toEqual([
+      expect.stringContaining("on a clock that stands still a new mark is never one the tree had"),
+    ]);
+  });
+
   it("one whose claim writes the fence row again behind the removal", async () => {
     const rewriting = (store: InMemoryExecutionLeaseRepository, database: InMemoryDatabase) => {
       const real = store.claimExecutionId.bind(store);

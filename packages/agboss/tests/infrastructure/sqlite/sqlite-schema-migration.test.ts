@@ -123,6 +123,7 @@ describe("#1689: the GC of fence rows' columns and index are added to a file tha
     const old = openSqliteDatabase(path);
     old.exec("DROP INDEX agboss_tree_fences_lease_ended");
     old.exec("DROP INDEX execution_leases_ended");
+    old.exec("DROP INDEX execution_ids_fence_marks");
     old.prepare("UPDATE agboss_schema SET version = 109 WHERE id = 1").run();
     old.exec("ALTER TABLE agboss_tree_fences DROP COLUMN lease_ended_at");
     old.exec("ALTER TABLE execution_ids DROP COLUMN ended_token");

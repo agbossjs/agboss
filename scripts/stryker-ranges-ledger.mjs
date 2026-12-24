@@ -103,6 +103,7 @@ export function ledgerRetentionShard() {
       "src/infrastructure/ended-tree.ts",
       "src/infrastructure/ended-tree-gc.ts",
       "src/infrastructure/ended-tree-own.ts",
+      "src/infrastructure/fence-mark.ts",
       "src/infrastructure/in-memory-ended-tree-gc.ts",
       "src/infrastructure/sqlite/sqlite-ended-tree-gc.ts",
       // the GC of ended trees' fence rows and the stores' tree-data probes it asks (#1689)

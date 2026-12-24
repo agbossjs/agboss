@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { COLLECTED } from "../fence-mark.js";
 import { z } from "zod";
 import { readStoredRow } from "../../core/stored-json.js";
 import { TreeGone } from "../tree-gone.js";
@@ -181,15 +182,27 @@ export const isLeaseEnded = (database: DatabaseSync, lease: LeaseKey): boolean =
 /**
  * The tree's fence row is being collected (#1689 re-review), said on its root's id row before the stores are asked: from
  * then on a payload write of the tree is refused (`refusedIfGone`), so nothing lands between the stores' "holds nothing"
- * and the removal. `mark` is the sweep's own (#1689 security review): a sweep that overlaps another overwrites it, so the
+ * and the removal. The mark answered is the sweep's own (#1689 security review; `markAfter` of `fence-mark.ts`, in SQL): a sweep that overlaps another overwrites it, so the
  * first neither removes the row nor lifts the mark the second set. A crashed sweep's mark is taken over by the next.
  */
-export function markFenceCollected(database: DatabaseSync, tree: LeaseKey, mark: number): void {
+export function markFenceCollected(database: DatabaseSync, tree: LeaseKey, now: number): number {
+  const row = database
+    .prepare(
+      `UPDATE execution_ids SET fence_collected = MAX(?, ABS(COALESCE(fence_collected, 0)) + 1)
+       WHERE execution_id = ? AND tenant_id = ? RETURNING fence_collected`,
+    )
+    .get(now, tree.rootExecutionId, tree.tenantId);
+  // a root that was never claimed has no row to mark: no mark is its own, so its fence row stays
+  return Number(row?.fence_collected ?? -1);
+}
+
+/** The fence row went: the tree is collected for good, by no sweep's mark (`COLLECTED`). */
+export function settleFenceCollected(database: DatabaseSync, tree: LeaseKey): void {
   database
     .prepare(
       "UPDATE execution_ids SET fence_collected = ? WHERE execution_id = ? AND tenant_id = ?",
     )
-    .run(mark, tree.rootExecutionId, tree.tenantId);
+    .run(COLLECTED, tree.rootExecutionId, tree.tenantId);
 }
 
 /** Whether the tree is still marked by this sweep's `mark`: no other sweep took the collection over or called it off. */
@@ -207,7 +220,7 @@ export const isMarkedBy = (database: DatabaseSync, tree: LeaseKey, mark: number)
 export function unmarkFenceCollected(database: DatabaseSync, tree: LeaseKey, mark: number): void {
   database
     .prepare(
-      `UPDATE execution_ids SET fence_collected = NULL WHERE execution_id = ? AND tenant_id = ? AND fence_collected = ?
+      `UPDATE execution_ids SET fence_collected = -fence_collected WHERE execution_id = ? AND tenant_id = ? AND fence_collected = ?
        AND EXISTS (SELECT 1 FROM agboss_tree_fences f WHERE f.tenant_id = ? AND f.root_execution_id = ?)`,
     )
     .run(tree.rootExecutionId, tree.tenantId, mark, tree.tenantId, tree.rootExecutionId);
@@ -218,7 +231,7 @@ export const isCollecting = (database: DatabaseSync, tree: LeaseKey): boolean =>
   database
     .prepare(
       `SELECT 1 AS found FROM execution_ids WHERE execution_id = ? AND tenant_id = ?
-       AND fence_collected IS NOT NULL`,
+       AND fence_collected >= ${String(COLLECTED)}`,
     )
     .get(tree.rootExecutionId, tree.tenantId) !== undefined;
 
@@ -241,7 +254,7 @@ export function treeGoneIn(
   const row = database
     .prepare(
       `SELECT f.erased_at IS NOT NULL AS is_erased, f.root_execution_id IS NOT NULL AS is_fenced,
-         r.fence_collected IS NOT NULL AS is_marked
+         COALESCE(r.fence_collected >= ${String(COLLECTED)}, 0) AS is_marked
        FROM (SELECT ? AS tenant_id, COALESCE((SELECT root_execution_id FROM execution_ids
          WHERE execution_id = ? AND tenant_id = ?), ?) AS root) t
        LEFT JOIN execution_ids r ON r.execution_id = t.root AND r.tenant_id = t.tenant_id
@@ -256,4 +269,4 @@ export function treeGoneIn(
 
 /** `e` an `execution_ids` row (a root's or a child's): its tree's fence row was not collected (what a listing of unkeyed trees keeps). */
 export const NOT_COLLECTED = `NOT EXISTS (SELECT 1 FROM execution_ids c WHERE c.execution_id = e.root_execution_id
-  AND c.tenant_id = e.tenant_id AND c.fence_collected IS NOT NULL)`;
+  AND c.tenant_id = e.tenant_id AND c.fence_collected >= ${String(COLLECTED)})`;

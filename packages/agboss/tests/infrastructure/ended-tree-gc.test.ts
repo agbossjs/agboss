@@ -94,7 +94,7 @@ function inMemoryWorld(): World {
       database.treeFences.delete(key(root));
       return Promise.resolve();
     },
-    isMarked: (root) => database.treeEnds.get(key(root))?.collectedBy !== undefined,
+    isMarked: (root) => (database.treeEnds.get(key(root))?.collectedBy ?? -1) >= 0,
   };
 }
 
@@ -137,7 +137,7 @@ function sqliteWorld(): World {
       }),
     isMarked: (root) =>
       count(
-        "SELECT COUNT(*) AS n FROM execution_ids WHERE execution_id = ? AND fence_collected IS NOT NULL",
+        "SELECT COUNT(*) AS n FROM execution_ids WHERE execution_id = ? AND fence_collected >= 0",
         root,
       ) > 0,
   };

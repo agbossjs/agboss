@@ -1,14 +1,17 @@
 import { expect } from "vitest";
 import type { ExecutionLeaseRepository } from "../../infrastructure/execution-lease.repository.js";
 import { TreeGone } from "../../infrastructure/tree-gone.js";
-import { days } from "../../units/index.js";
+import { ErasureKind } from "../../infrastructure/execution-erasure.js";
+import { days, minutes } from "../../units/index.js";
 import type { ContractCase } from "./define.js";
 import {
   TENANT,
   collect,
   endedTree,
   leasesSwept,
+  nothingHeld,
   ownersTrees,
+  rootsOf,
   type Instances,
 } from "./execution-lease-fence-gc.cases.js";
 
@@ -53,6 +56,37 @@ async function collectedAmong(
   await Promise.all(third(2).map(claim));
   return { gone: new Set(trees.map(({ rootExecutionId }) => rootExecutionId)), asked };
 }
+
+interface StoppedSweep {
+  /** It marked its trees and asks its stores now (or it is a store that asks nothing). */
+  readonly asked: Promise<void>;
+  /** Its stores answer after all, as in a sweep that was only slow: the roots it removed. */
+  readonly answered: (isHeld: boolean) => Promise<readonly string[]>;
+}
+
+/** A sweep stopped between its mark and its stores' answer: never answered, it is one that died there. */
+function stoppedSweep(store: ExecutionLeaseRepository, cutoff: Date): StoppedSweep {
+  let answer: (isHeld: boolean) => void = () => undefined;
+  let asking: () => void = () => undefined;
+  const marked = new Promise<void>((resolve) => {
+    asking = resolve;
+  });
+  const sweep = collect(store, cutoff, 10, () => {
+    asking();
+    return new Promise<boolean>((settle) => {
+      answer = settle;
+    });
+  }).then(rootsOf);
+  return {
+    asked: Promise.race([marked, sweep.then(() => undefined)]),
+    answered: (isHeld) => {
+      answer(isHeld);
+      return sweep;
+    },
+  };
+}
+
+const BLOCKING = { kind: ErasureKind.Owner, tenantId: TENANT, ownerId: "owner-of-stuck" } as const;
 
 export const LEASE_FENCE_GC_CLAIM_CASES: readonly ContractCase<ExecutionLeaseRepository>[] = [
   {
@@ -101,6 +135,64 @@ export const LEASE_FENCE_GC_CLAIM_CASES: readonly ContractCase<ExecutionLeaseRep
         expect(await ownersTrees(instances.first, `owner-of-${root}`), root).toEqual(
           gone.has(root) ? [] : [root],
         );
+    },
+  },
+  {
+    name: "#1689 crash: the mark of a sweep that died before it settled is lifted by a later sweep, also while an erasure blocks the row — and the first one, if only slow, then removes nothing",
+    run: async (instances: Instances): Promise<void> => {
+      const { clock, first, second } = instances;
+      const whileMarked = first.keepsFenceRows === undefined ? TreeGone.Collecting : undefined;
+      await endedTree(first, "stuck");
+      await leasesSwept(instances);
+      const child = { tenantId: TENANT, executionId: "stuck/child" };
+      const sweep = stoppedSweep(first, clock.now());
+      await sweep.asked;
+      expect(await second.treeGoneOf(child)).toBe(whileMarked);
+      await second.openErasure({ jobId: "blocks-stuck", selector: BLOCKING, options: "{}" });
+
+      // a mark as young as this may be a living sweep's: it stays
+      await collect(second, clock.now(), 10, nothingHeld);
+      expect(await second.treeGoneOf(child)).toBe(whileMarked);
+
+      await clock.advance(minutes(5));
+      expect(await collect(second, clock.now(), 10, nothingHeld)).toEqual([]);
+
+      expect(await second.treeGoneOf(child), "its writes are taken again").toBeUndefined();
+      expect(await sweep.answered(false)).toEqual([]);
+      expect(await ownersTrees(second, "owner-of-stuck")).toEqual(["stuck"]);
+    },
+  },
+  {
+    name: "#1689 marks: on a clock that stands still a new mark is never one the tree had before — a slow sweep whose mark was lifted removes nothing under the mark of the next",
+    run: async (instances: Instances): Promise<void> => {
+      const { clock, first, second } = instances;
+      await endedTree(first, "same-moment");
+      await leasesSwept(instances);
+      const slow = stoppedSweep(first, clock.now());
+      await slow.asked;
+      // another sweep takes the mark over and lifts it: a store holds the tree — from here on its writes land again
+      expect(await collect(second, clock.now(), 10, () => Promise.resolve(true))).toEqual([]);
+      const next = stoppedSweep(second, clock.now());
+      await next.asked;
+
+      expect(await slow.answered(false), "its answer is older than the lift").toEqual([]);
+      expect(await next.answered(true)).toEqual([]);
+      expect(await ownersTrees(second, "owner-of-same-moment")).toEqual(["same-moment"]);
+    },
+  },
+  {
+    name: "#1689 crash: a tree that was collected stays collected however old it is — no later sweep lifts that",
+    run: async (instances: Instances): Promise<void> => {
+      const { clock, first, second } = instances;
+      await endedTree(first, "long-gone");
+      await leasesSwept(instances);
+      const gone = await collect(first, clock.now(), 10, nothingHeld);
+      await clock.advance(days(400));
+      await collect(second, clock.now(), 10, nothingHeld);
+
+      expect(await second.treeGoneOf({ tenantId: TENANT, executionId: "long-gone" })).toBe(
+        gone.length === 0 ? undefined : TreeGone.Collected,
+      );
     },
   },
 ];

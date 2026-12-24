@@ -277,7 +277,9 @@ describe("#1689 security review: a sweep's mark on the in-memory store", () => {
     unmarkInMemoryFenceCollected(withRow, TREE, 2);
     expect(isInMemoryMarkedBy(withRow, TREE, 1)).toBe(true);
     unmarkInMemoryFenceCollected(withRow, TREE, 1);
-    expect(withRow.treeEnds.get(KEY)).toEqual({ endedToken: 5 });
+    // the lifted mark stays behind as a negative: the next one is greater
+    expect(withRow.treeEnds.get(KEY)).toEqual({ endedToken: 5, collectedBy: -1 });
+    expect(markInMemoryFenceCollected(withRow, TREE, 1)).toBe(2);
 
     const rowGone = markedWith(false);
     unmarkInMemoryFenceCollected(rowGone, TREE, 1);
