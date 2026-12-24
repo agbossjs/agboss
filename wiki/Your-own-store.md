@@ -805,15 +805,20 @@ one is queued: the place it leaves is its child's.
 than the token of the execution's lease row; and a `true` whose lease was released. Else write both columns. Keep `waiting_token` through claims,
 requeues and ends. The token is enough on one premise the core keeps: a holder never writes `true` and then `false` under one token. It goes on only
 after a `reclaim`, and that gives it the next token; the one exception is its last `false` before it releases the lease, and the released lease refuses
-a late `true`. Where no lease row is in the store's database, the mark of a former holder can still land on the next holder's run until that one
-marks for the first time: the tenant may then run one over its cap until that run next waits or ends. No row is lost or run twice.
+a late `true`.
+
+Two late marks pass this check: a `false` after the next `true` of the same token, which holds the run's own child back at a cap of 1, and, where no
+lease row is in the store's database, a former holder's `true`, which lets the tenant run one over its cap. The core heals both: a run that waits
+writes its mark again at each renewal of its lease (every 7.5 s), and where the leases are in another database a run at work does so too. So a wrong
+mark lasts one renewal at most. Expect the same call with the same values, answer `true`, and with `watchQueued` wake nobody when the row did not change.
 
 **Find the tenant first, then its row.** A claim that sorts every queued row costs by the backlog. Index the queued rows by
 `(depth DESC, tenant_id, queued_at, execution_id)` (roots: without `depth`), step from tenant to tenant by that index, and read one row of
 each. The core's SQLite queues claim from 100 000 rows of 100 tenants in about half a millisecond that way. It still reads every waiting tenant, which a
 store with a tenant per end user cannot afford at each claim: look first at the front of the queue, by an index on `(depth DESC, queued_at,
 execution_id)`. No start is before `V`, so the longest waiting row of the deepest claimable level whose tenant has `virtual_time <= V` is the answer.
-With 10 000 waiting tenants that is 0.2 to 0.9 ms in SQLite instead of about 10. It does not help `TenantLeastInFlight`, whose order begins with a count.
+With 10 000 waiting tenants that is 0.2 to 0.9 ms in SQLite instead of about 10. It does not help `TenantLeastInFlight`,
+whose order begins with a count: about 13 ms there.
 
 ### A cluster lease store: two backends (#1596)
 

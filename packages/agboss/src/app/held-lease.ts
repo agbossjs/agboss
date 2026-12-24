@@ -49,7 +49,7 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
   readonly tenantId: string;
   readonly scopeKey: string;
   readonly signal: AbortSignal;
-  readonly #checks: RenewalCheck[] = [];
+  readonly #checks: RenewalCheck[] = [() => this.#waiting.renewed()];
   readonly #lost = new AbortController();
   readonly #stopped = new AbortController();
   readonly #fence: LeaseFence;

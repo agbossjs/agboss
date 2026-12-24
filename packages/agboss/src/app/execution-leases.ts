@@ -31,7 +31,7 @@ import { seconds, type Milliseconds } from "../units/index.js";
 import type { FrameLease } from "../flow/context/frame.js";
 import { HeldLease } from "./held-lease.js";
 import { EXECUTION_LEASE, sentAtOf } from "./lease-fence.js";
-import type { WaitingRows } from "./waiting-mark.js";
+import type { MarkedRows } from "./waiting-mark.js";
 import { leaseReleases } from "./lease-releases.js";
 
 /** The audit events a held lease records (#501), in `lease-yields.ts` beside its other parts. */
@@ -270,7 +270,7 @@ export interface LeaseTaking {
   /** Where the holder counts itself while it holds the lease (#485); absent = not counted. */
   readonly heldLeases?: HeldLeases | undefined;
   /** The queue whose row the holder marks while its run only waits for remote children (#1616); absent = none. */
-  readonly waitingRows?: WaitingRows | undefined;
+  readonly waitingRows?: MarkedRows | undefined;
 }
 
 /** Whether a take of `lease` is a takeover the audit log records. */

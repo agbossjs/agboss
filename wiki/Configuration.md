@@ -201,7 +201,8 @@ durable queues — roots queued by `app.enqueue` and `@Schedule`, and `AnyWorker
 `QueueBalancingStrategy` (default `TenantRoundRobin` when `tenantContext` is declared, else `Fifo`);
 `maxConcurrentPerTenant` and `maxConcurrentPerTenantOnInstance` are the most queued executions one tenant may have running in the whole cluster
 and on one instance — each a whole number from 1, the instance's at most `executionLimits.maxConcurrentSteps`
-(`[limits.max-concurrent-per-tenant-invalid]`). A cap, or a balancing other than `Fifo`, needs queues that claim fairly — in memory and
+(`[limits.max-concurrent-per-tenant-invalid]`). `lookAgainAfter` (default `seconds(5)`) is how soon an instance looks again while rows wait
+under `maxConcurrentPerTenant`, for a place that another process freed. A cap, or a balancing other than `Fifo`, needs queues that claim fairly — in memory and
 SQLite — else `[application.fair-queue-required]`. A profile sets the same fields (`queueFairness` in a `.config.ts` or
 `.config.yaml`, field by field, a later profile winning per field); the declared `@Application` is never changed.
 `@Application({ executionLimits: { compensationTimeout } })` (#340, default `seconds(15)`) bounds each automatic undo

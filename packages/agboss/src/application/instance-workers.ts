@@ -19,8 +19,12 @@ import type { StepsAtStop } from "./instance-steps.js";
 import { startPauseTimers, type PauseTimers } from "./pause-timers.js";
 import { ExecutionRole, runsBackground } from "../app/execution-role.js";
 import { rootWorkersOf } from "./root-worker-start.js";
-import { leasesElsewhere } from "../infrastructure/lease-place.js";
-import { QueueFairnessWiring, type QuotaSkip } from "../app/remote/queue-fairness-wiring.js";
+import { markedRowsOf } from "../app/waiting-mark.js";
+import {
+  fairnessWiringOf,
+  type QueueFairnessWiring,
+  type QuotaSkip,
+} from "../app/remote/queue-fairness-wiring.js";
 
 /**
  * The workers of one application instance besides its executions: the claims of queued children
@@ -88,14 +92,11 @@ const launchesAnywhere = (workflows: readonly BuiltApp[]): boolean =>
   workflows.some((workflow) => launchesQueued(workflow.deps.graph.nodes.values()));
 
 /** The leases of the instance's lease holders (its child workers), on its leasing (#471). */
-function leasesOf(
-  infrastructure: Infrastructure,
-  events: AuditLogWriter | undefined,
-  isWaitMarked: boolean,
-): ExecutionLeases {
+function leasesOf(parts: WorkerParts, isWaitMarked: boolean): ExecutionLeases {
+  const { infrastructure, auditLog: events } = parts;
   const { repository, clock } = leasingOf(infrastructure);
   // #1616: a child that waits for its own remote children leaves its tenant's place to them
-  const waitingRows = isWaitMarked ? infrastructure.childQueue : undefined;
+  const waitingRows = markedRowsOf(isWaitMarked, infrastructure, "childQueue");
   return executionLeasesOf(repository, clock, { events, waitingRows });
 }
 
@@ -122,7 +123,7 @@ export function childWorkersOf(
   ]).then(([workers, targeted, registry, virtual, eligible]) => {
     const own = {
       queue: infrastructure.childQueue,
-      leases: leasesOf(infrastructure, parts.auditLog, fairness?.isWaitMarked === true),
+      leases: leasesOf(parts, fairness?.isWaitMarked === true),
       trees: infrastructure.executionTrees,
       clock: infrastructure.clock,
       log,
@@ -242,11 +243,8 @@ export function workersOf(
   if (parts.role !== undefined && !runsBackground(parts.role))
     return { workers: NO_WORKER, supervisor: NO_WORKER };
   // #1616: one tenant load for the roots' and the children's claims of this instance
-  const fairness = new QueueFairnessWiring(
-    assembled.queueFairness,
-    parts.onQuotaSkip,
-    leasesElsewhere(parts.infrastructure),
-  );
+  const { infrastructure, onQuotaSkip } = parts;
+  const fairness = fairnessWiringOf(assembled.queueFairness, infrastructure, onQuotaSkip);
   const children = childWorkersOf(workflows, parts, signal, fairness);
   const roots = rootWorkersOf(workflows, parts, signal, fairness);
   return {

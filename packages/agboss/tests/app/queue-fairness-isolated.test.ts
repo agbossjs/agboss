@@ -24,6 +24,7 @@ import { SILENT_LOG } from "../../src/infrastructure/logger.js";
 import { QueueBalancingStrategy } from "../../src/models/policies/rate-limit-policy.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { queuedChild } from "../../src/testing/contracts/queued-child.js";
+import { seconds } from "../../src/units/index.js";
 import { applicationOn } from "../infrastructure/contracts/store-kinds.js";
 import { settle } from "./fixtures/fence-takeover.js";
 
@@ -44,7 +45,7 @@ function rigOf(settings: QueueFairness, steps?: number) {
       database,
     );
   const forks = new Map<string, () => void>();
-  const wiring = new QueueFairnessWiring(settings);
+  const wiring = new QueueFairnessWiring(settings, { clock });
   const deadline = new AbortController();
   const fork = queueOf("fork");
   return {
@@ -134,6 +135,23 @@ describe("#1616 L5: the supervisor starts processes within the tenants' share", 
     await settle();
 
     expect(rig.forked()).toBe("a-1");
+  });
+
+  it("a place freed in another process, which nobody tells of: the next look after five seconds starts the child's process", async () => {
+    const rig = rigOf(CAP_OF_ONE);
+    await rig.fork.saveIfAbsent(queuedChild("a-elsewhere", { tenantId: "a" }));
+    await rig.fork.claimFirstByStatusQueuedOrderByDepthDesc();
+    stopping = rig.start();
+    await rig.queue("a-1", "b-1");
+    expect(rig.forked()).toBe("b-1");
+    await rig.fork.completeByTenantIdAndExecutionId("a", "a-elsewhere", {
+      status: ExecutionRecordStatus.Answered,
+    });
+
+    await rig.clock.advance(seconds(5));
+    await settle();
+
+    expect(rig.forked()).toBe("b-1 a-1");
   });
 
   it("with few slots the tenants' processes start in turn", async () => {
@@ -229,41 +247,6 @@ describe("#1616 L5: the started process claims within the cap", () => {
       rig.wiring.claim(),
     );
     expect(listed.map((row) => row.executionId)).toEqual(["a-1", "b-1"]);
-  });
-});
-
-describe("#1616: a started process waits for a child whose worker died", () => {
-  /** The process of `a-1`, at work, which is told that the child `a-2` runs; `tryHold` answers for the lease of `a-2`. */
-  async function told(leaseOfChild: { release: () => Promise<void> } | undefined) {
-    const rig = rigOf({ balancing: TenantRoundRobin });
-    await rig.queue("a-1", "a-2");
-    const child = await rig.claims("a-2");
-    if (child === undefined) throw new Error("the child is claimed");
-    const parts = partsOf(rig, ({ rootExecutionId }) =>
-      rootExecutionId === "a-2"
-        ? Promise.resolve(leaseOfChild as never)
-        : new Promise(() => undefined),
-    );
-    startTargetWorker(parts, { tenantId: "a", executionId: "a-1", onEnded: () => undefined });
-    await settle();
-    remoteChildSignals.running(child);
-    await settle();
-    return (await rig.fork.findByTenantIdAndExecutionId("a", "a-2"))?.status;
-  }
-
-  it("the lease ran out: the child is queued again, its lease given back first", async () => {
-    let released = 0;
-    const release = () => {
-      released += 1;
-      return Promise.resolve();
-    };
-
-    expect(await told({ release })).toBe(ExecutionRecordStatus.Queued);
-    expect(released).toBe(1);
-  });
-
-  it("the lease is still its worker's: the child stays that one's", async () => {
-    expect(await told(undefined)).toBe(ExecutionRecordStatus.Running);
   });
 });
 

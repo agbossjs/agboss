@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { executionLeasesOf, type HeldExecutionLease } from "../../src/app/execution-leases.js";
 import { callScopeOf, leaseScope } from "../../src/app/lease-scope.js";
-import type { WaitingRows } from "../../src/app/waiting-mark.js";
+import type { MarkedRows } from "../../src/app/waiting-mark.js";
 import { remoteChildSignals } from "../../src/flow/runtime/remote/remote-child-signals.js";
 import { InMemoryExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
 import { InMemoryDatabase, treeKeyOf } from "../../src/infrastructure/in-memory-database.js";
@@ -38,7 +38,7 @@ function gate(): { readonly passed: Promise<void>; readonly open: () => void } {
 }
 
 /** Two instances' leases on one store, and the rows' marks: each call kept, refused while `isDown`, held at `until`. */
-function world() {
+function world({ areLeasesElsewhere = false } = {}) {
   const clock = new VirtualClock();
   const database = new InMemoryDatabase();
   const rows = {
@@ -47,7 +47,7 @@ function world() {
     isDown: false,
     until: Promise.resolve(),
   };
-  const waitingRows: WaitingRows = {
+  const queue: MarkedRows["queue"] = {
     markWaitingForChildren: async (tenantId, executionId, isWaiting, leaseToken) => {
       rows.marks.push(`${tenantId}/${executionId} ${String(isWaiting)} @${String(leaseToken)}`);
       rows.scopes.push(callScopeOf().lease ?? null);
@@ -56,6 +56,7 @@ function world() {
       return true;
     },
   };
+  const waitingRows: MarkedRows = { queue, areLeasesElsewhere };
   /** The leases of one instance; `frozen` stops its store calls and its timers while closed, as a process that is gone. */
   const leasesOf = (instanceId: string, frozen = new LeaseGate()) => {
     const store = new InMemoryExecutionLeaseRepository(
@@ -201,6 +202,82 @@ describe("#1616 B3: a run that only waits for its remote children says so on its
     const lease = await holdBy(leasesOf("w-1"));
     (await lease.enterStep())();
     await lease.release();
+
+    expect(rows.marks).toEqual([]);
+  });
+});
+
+describe("#1616: each renewal of the lease tells the row again, so a mark that landed late lasts one renewal at most", () => {
+  /** Past one renewal of the lease, which comes every quarter of it. */
+  const RENEWAL = seconds(8);
+
+  it("a run that waits: `true` again at the renewal, and the claimers look at the place it leaves", async () => {
+    const { clock, rows, leasesOf } = world();
+    const lease = await holdBy(leasesOf("w-1"));
+    const wait = gate();
+    const waiting = lease.yieldWhile(() => wait.passed);
+    await settled();
+    let woken = 0;
+    const stop = remoteChildSignals.onPlaceFreed(() => (woken += 1));
+
+    await clock.advance(RENEWAL);
+    await settled();
+    stop();
+
+    expect(rows.marks).toEqual(["acme/root-1 true @1", "acme/root-1 true @1"]);
+    expect(woken).toBe(1);
+    wait.open();
+    await waiting;
+  });
+
+  it("a write that was not answered before the renewal does not count as told: it is written once more after it", async () => {
+    const { clock, rows, leasesOf } = world();
+    const lease = await holdBy(leasesOf("w-1"));
+    const [write, wait] = [gate(), gate()];
+    rows.until = write.passed;
+    const waiting = lease.yieldWhile(() => wait.passed);
+    await settled();
+    await clock.advance(RENEWAL);
+    await settled();
+    expect(rows.marks).toHaveLength(1);
+
+    write.open();
+    await settled();
+
+    expect(rows.marks).toEqual(["acme/root-1 true @1", "acme/root-1 true @1"]);
+    wait.open();
+    await waiting;
+  });
+
+  it("a run at work writes nothing at a renewal: a queue that sees the leases refuses a former holder's mark itself", async () => {
+    const { clock, rows, leasesOf } = world();
+    await holdBy(leasesOf("w-1"));
+
+    await clock.advance(RENEWAL);
+    await settled();
+
+    expect(rows.marks).toEqual([]);
+  });
+
+  it("a run at work whose queue cannot see the leases writes `false` at each renewal", async () => {
+    const { clock, rows, leasesOf } = world({ areLeasesElsewhere: true });
+    await holdBy(leasesOf("w-1"));
+    expect(rows.marks).toEqual([]);
+
+    await clock.advance(RENEWAL);
+    await settled();
+
+    expect(rows.marks).toEqual(["acme/root-1 false @1"]);
+  });
+
+  it("no renewal writes after the release", async () => {
+    const { clock, rows, leasesOf } = world({ areLeasesElsewhere: true });
+    const lease = await holdBy(leasesOf("w-1"));
+    await lease.release();
+    rows.marks.length = 0;
+
+    await clock.advance(seconds(30));
+    await settled();
 
     expect(rows.marks).toEqual([]);
   });

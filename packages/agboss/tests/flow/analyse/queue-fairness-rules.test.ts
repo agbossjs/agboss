@@ -22,6 +22,7 @@ import { InMemoryRootExecutionQueueRepository } from "../../../src/infrastructur
 import { RootExecutionQueueRepository } from "../../../src/infrastructure/root-execution-queue.repository.js";
 import { SqliteChildExecutionQueueRepository } from "../../../src/infrastructure/sqlite/sqlite-child-execution-queue.repository.js";
 import { SqliteRootExecutionQueueRepository } from "../../../src/infrastructure/sqlite/sqlite-root-execution-queue.repository.js";
+import { hours, seconds, type Milliseconds } from "../../../src/units/index.js";
 import { VirtualClock } from "../../../src/testing/clock.js";
 import { applicationOn } from "../../infrastructure/contracts/store-kinds.js";
 import { QueueBalancingStrategy } from "../../../src/models/index.js";
@@ -129,6 +130,25 @@ describe("#1616 AC1: [limits.max-concurrent-per-tenant-invalid]", () => {
     ).toEqual([]);
   });
 
+  it("names a lookAgainAfter no timer can wait, and accepts a duration up to 24 hours", () => {
+    const messageOf = (lookAgainAfter: unknown): string | undefined =>
+      queueFairnessViolations(
+        options({ queueFairness: { lookAgainAfter: lookAgainAfter as Milliseconds } }),
+      )[0]?.message;
+    expect(messageOf(0)).toContain("lookAgainAfter is 0 ms, not a duration above 0");
+    expect(messageOf(-1)).toContain("lookAgainAfter is -1 ms, not a duration above 0");
+    expect(messageOf("5s")).toContain("lookAgainAfter is ");
+    expect(messageOf(hours(24) + 1)).toContain("above its largest of 1 day");
+    for (const fine of [1, seconds(5), hours(24)]) expect(messageOf(fine)).toBeUndefined();
+  });
+
+  it("keeps a declared lookAgainAfter", () => {
+    expect(queueFairnessOf(options({ queueFairness: { lookAgainAfter: seconds(2) } }))).toEqual({
+      balancing: QueueBalancingStrategy.Fifo,
+      lookAgainAfter: seconds(2),
+    });
+  });
+
   it("names every problem, and a balancing that is none of the strategies", () => {
     const found = queueFairnessViolations(
       options({
@@ -176,6 +196,7 @@ describe("#1616 AC1: profiles", () => {
       balancing: QueueBalancingStrategy.TenantWeighted,
       maxConcurrentPerTenant: 5,
       maxConcurrentPerTenantOnInstance: 2,
+      lookAgainAfter: 2_000,
     });
   });
 

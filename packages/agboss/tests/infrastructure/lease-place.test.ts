@@ -119,7 +119,7 @@ describe("#1616: who marks its waits, and what the claims are told of the leases
     const told = (
       settings: ConstructorParameters<typeof QueueFairnessWiring>[0],
       isElsewhere: boolean,
-    ) => new QueueFairnessWiring(settings, undefined, isElsewhere).claim();
+    ) => new QueueFairnessWiring(settings, { areLeasesElsewhere: isElsewhere }).claim();
     const capped = { balancing: TenantRoundRobin, maxConcurrentPerTenant: 1 };
     const asked: QueueClaimFairness = { strategy: TenantRoundRobin, maxConcurrentPerTenant: 1 };
 

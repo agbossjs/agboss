@@ -73,8 +73,10 @@ describe("#1616 AC4: the skips a cap counts", () => {
         maxConcurrentPerTenant: 2,
         maxConcurrentPerTenantOnInstance: 1,
       },
-      (skip) => {
-        counter.add(1, { ...skip });
+      {
+        onSkip: (skip) => {
+          counter.add(1, { ...skip });
+        },
       },
     );
     const row = { tenantId: "acme", executionId: "r-1" };

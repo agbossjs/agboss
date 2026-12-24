@@ -1,4 +1,6 @@
 import type { Class, Provider } from "../components/injection.js";
+import type { Milliseconds } from "../units/index.js";
+import { MAX_TIMEOUT, timerProblemOf } from "../units/timer-limits.js";
 import { violation, type RuleViolation } from "../graph/rule-error.js";
 import { ChildExecutionQueueRepository } from "../infrastructure/child-execution-queue.repository.js";
 import { RootExecutionQueueRepository } from "../infrastructure/root-execution-queue.repository.js";
@@ -29,6 +31,12 @@ export interface ApplicationQueueFairnessOptions {
    * (`[limits.max-concurrent-per-tenant-invalid]`). Unset → no cap.
    */
   readonly maxConcurrentPerTenantOnInstance?: number;
+  /**
+   * How soon an instance looks at the queues again while rows wait and `maxConcurrentPerTenant` is set: the end of a run in another
+   * process frees a place that nobody tells this one of. A duration above 0, at most 24 hours (`[limits.max-concurrent-per-tenant-invalid]`);
+   * above 30 seconds the sweep looks first. Default `seconds(5)`.
+   */
+  readonly lookAgainAfter?: Milliseconds;
 }
 
 /** What `@Application({ queueFairness })` and the profiles leave of the fairness, as the assembled application keeps it. */
@@ -36,6 +44,7 @@ export interface QueueFairness {
   readonly balancing: QueueBalancingStrategy;
   readonly maxConcurrentPerTenant?: number;
   readonly maxConcurrentPerTenantOnInstance?: number;
+  readonly lookAgainAfter?: Milliseconds;
 }
 
 /** The balancing the application's declaration implies: round-robin between tenants when it has a tenant level, else arrival order. */
@@ -57,6 +66,7 @@ export function queueFairnessOf(options: ApplicationOptions): QueueFairness {
     ...(declared?.maxConcurrentPerTenantOnInstance === undefined
       ? {}
       : { maxConcurrentPerTenantOnInstance: declared.maxConcurrentPerTenantOnInstance }),
+    ...(declared?.lookAgainAfter === undefined ? {} : { lookAgainAfter: declared.lookAgainAfter }),
   };
 }
 
@@ -75,7 +85,15 @@ const notWhole = (field: string, cap: number | undefined): string[] =>
 const HINT =
   "@Application({ queueFairness: { maxConcurrentPerTenant: 2 } }) lets one tenant run 2 queued executions at once in the whole cluster";
 
-/** The problems of the three fields: each a whole number from 1 (the strategy one of the four), the instance's within its step cap. */
+/** The problem of a declared `lookAgainAfter` no timer can wait: not a duration, not above 0, or above 24 hours. */
+function lookAgainProblems(after: Milliseconds | undefined): string[] {
+  if (after === undefined) return [];
+  const problem = timerProblemOf("lookAgainAfter", after, MAX_TIMEOUT);
+  if (problem !== undefined) return [problem];
+  return after > 0 ? [] : [`lookAgainAfter is ${String(after)} ms, not a duration above 0`];
+}
+
+/** The problems of the fields: each cap a whole number from 1, the instance's within its step cap, the strategy one of the four, the wait one a timer can keep. */
 function problemsOf(options: ApplicationOptions): string[] {
   const fairness = options.queueFairness;
   if (fairness === undefined) return [];
@@ -90,6 +108,7 @@ function problemsOf(options: ApplicationOptions): string[] {
   problems.push(
     ...notWhole("maxConcurrentPerTenant", cluster),
     ...notWhole("maxConcurrentPerTenantOnInstance", own),
+    ...lookAgainProblems(fairness.lookAgainAfter),
   );
   const steps = options.executionLimits?.maxConcurrentSteps;
   if (isWhole(own) && isWhole(steps) && Number(own) > Number(steps))

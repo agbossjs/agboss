@@ -147,6 +147,8 @@ class Supervisor implements IsolatedSupervisor {
     while (this.#asked && !this.#stopped.signal.aborted) {
       this.#asked = false;
       await this.#forkQueued();
+      // a place that another process frees is told to nobody here (#1616)
+      await this.parts.fairness?.lookAgainWhileWaiting(this.parts.queue);
     }
   }
 

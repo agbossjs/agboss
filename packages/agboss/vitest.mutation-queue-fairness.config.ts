@@ -21,6 +21,8 @@ export default defineConfig({
       "tests/app/queue-fairness-isolated.test.ts",
       "tests/app/queue-fairness-trees.test.ts",
       "tests/app/waiting-mark.test.ts",
+      "tests/app/waiting-mark-healing.test.ts",
+      "tests/app/queue-fairness-look-again.test.ts",
       "tests/metrics/queue-fairness-metrics.test.ts",
       "tests/infrastructure/wrong-queues.test.ts",
       "tests/infrastructure/queue-fairness-regressions.test.ts",

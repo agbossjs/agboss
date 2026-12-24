@@ -2,7 +2,8 @@
  * #1616 AC2, AC3: the root workers of a cluster on one in-memory queue, a fake clock and runners the test ends by hand —
  * a tenant with a backlog never starves a tenant that came later, `maxConcurrentPerTenant` holds across two workers claiming at
  * once, `maxConcurrentPerTenantOnInstance` holds on one, and a claimer that died frees its tenant's places once its row is
- * queued again. No worker polls while a cap holds the rows: it is woken by an ended claim, a queued root or the sweep.
+ * queued again. No worker spins while a cap holds the rows: it is woken by an ended claim, a queued root, the sweep, or once per
+ * `lookAgainAfter`.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { QueueFairnessWiring } from "../../src/app/remote/queue-fairness-wiring.js";
@@ -75,7 +76,7 @@ describe("#1616 AC3: the cap of a tenant across the cluster and on an instance",
     expect(fair.started.filter((id) => id.startsWith("A-"))).toHaveLength(5);
   });
 
-  it("a cap holds the rows without a poll: the claims counted stay put while nothing changes, and the skip is counted by its cap", async () => {
+  it("a cap holds the rows without a spin: no claim while the clock stands, one per lookAgainAfter as it moves, and the skip is counted by its cap", async () => {
     const fair = await made({ balancing: TenantRoundRobin, maxConcurrentPerTenant: 1 }, 1, 3);
     await fair.queue("a", "A-1", 1);
     await fair.queue("a", "A-2", 2);
@@ -90,10 +91,12 @@ describe("#1616 AC3: the cap of a tenant across the cluster and on an instance",
     expect(fair.skips.every((skip) => skip.queue === "root" && skip.scope === "cluster")).toBe(
       true,
     );
-    // the sweep looks again, finds the cap still holding, and does not spin
-    await fair.clock.advance(seconds(31));
-    expect(calls()).toBeGreaterThan(before);
-    expect(calls()).toBeLessThanOrEqual(before + 2);
+    // each look finds the cap still holding, and asks for one more
+    for (let look = 1; look <= 5; look += 1) {
+      await fair.clock.advance(seconds(5));
+      await flush();
+      expect(calls()).toBe(before + look);
+    }
     await fair.end("A-1");
     expect(fair.started).toEqual(["A-1", "A-2"]);
   });

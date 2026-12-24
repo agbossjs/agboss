@@ -89,7 +89,10 @@ export function cluster(
     const queue = queueOf(`w-${String(index)}`);
     claimCalls.push(vi.spyOn(queue, "claimNextQueued"));
     const holders = new Set<string>();
-    const wiring = new QueueFairnessWiring(settings, (skip) => skips.push(skip));
+    const wiring = new QueueFairnessWiring(settings, {
+      onSkip: (skip) => skips.push(skip),
+      clock,
+    });
     wirings.push(wiring);
     workers.push(
       startRootWorkers({

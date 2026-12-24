@@ -186,7 +186,8 @@ export abstract class RootExecutionQueueRepository {
    * `leaseToken` is the token of the lease that moves the run. A call that comes late changes nothing and answers `false`: one under a
    * lower token than the row's last mark, or than the execution's lease where the store's database keeps it, and a `true` whose lease was
    * released. That is enough because a holder never writes `true` and then `false` under one token but at its stop: it goes on only after
-   * a `reclaim`, which gives it the next token. Keep the last token on the row through claims, requeues and ends.
+   * a `reclaim`, which gives it the next token. Keep the last token on the row through claims, requeues and ends. The holder makes the
+   * same call again at each renewal of its lease, so a late one that no token refuses stands for one renewal at most.
    */
   markWaitingForChildren?(
     tenantId: string,

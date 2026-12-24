@@ -2019,6 +2019,7 @@ queued roots (`app.enqueue`, `@Schedule`) and `AnyWorker` children — and caps 
     balancing: QueueBalancingStrategy.TenantRoundRobin, // the default when `tenantContext` is declared, else `Fifo`
     maxConcurrentPerTenant: 2,           // a tenant's roots + children at work, over the whole cluster
     maxConcurrentPerTenantOnInstance: 1, // the same on one instance, at most `maxConcurrentSteps`
+    lookAgainAfter: seconds(5),          // the default: how soon a place freed by another process is found
   },
 })
 class Orders {}
@@ -2051,9 +2052,14 @@ class Orders {}
   processes that run: a process is an instance of its own, and the one that started it cannot see that it only waits for its children.
 - **The cap of one instance.** `maxConcurrentPerTenantOnInstance` counts the same way what this instance claimed from the queues, and
   leaves the tenants at the cap out of its claims. A tree the instance continues after a pause or a crash is not in it.
-- **No polling.** A look that finds rows held by a cap claims none and waits: for a claim of this process to end or its run to wait for
-  children, a row queued, or the sweep (every 30 s). A place freed by *another* process is found at the next of these.
-  `agboss.instance.queue.quota_skips` counts the looks at which a cap held every waiting row.
+- **When a worker looks again.** A look that finds rows held by a cap claims none. The next one comes at once when a claim of this process
+  ends, its run begins to wait for children, or a row is queued. Nobody tells it of a place that *another* process freed, so while rows
+  wait and `maxConcurrentPerTenant` is set the instance also looks again after `lookAgainAfter`, 5 seconds by default. A shorter time
+  starts the row sooner and costs each instance a few more reads; above 30 seconds the sweep is first.
+  `agboss.instance.queue.quota_skips` counts the looks at which a cap held every waiting row, these included.
+- **What a claim costs.** With 10 000 waiting tenants a claim of the SQLite queues takes 0.2 to 1.5 ms, but about 13 ms under
+  `TenantLeastInFlight`: its order begins with how many runs each waiting tenant has at work, so it reads all of them at every claim. Take
+  another balancing when that many tenants wait at once.
 - **Stores.** The in-memory and SQLite queues claim fairly. On a queue that does not say so (`static readonly claimsFairly = true`) the
   application is refused at its start, `[application.fair-queue-required]`, when a cap is set or the balancing is not `Fifo` — with a
   `tenantContext` too, whose default is `TenantRoundRobin`: set `balancing: QueueBalancingStrategy.Fifo` there. Whether the queues of a store
