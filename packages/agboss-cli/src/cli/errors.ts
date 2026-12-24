@@ -1,5 +1,5 @@
 import { ConfigError, keyTextRuleOf } from "@agboss/core";
-import { ProfileError } from "@agboss/core/internal";
+import { leftByChange, ProfileError } from "@agboss/core/internal";
 import { StoreError, StoreErrorKind } from "@agboss/core/stores";
 import { ScaffoldConflictError, ScaffoldError, ScaffoldUsageError } from "../scaffold/errors.js";
 import { NoTextStartError } from "./text-start.js";
@@ -134,9 +134,21 @@ const SCHEMA_ERRORS: Readonly<Partial<Record<StoreErrorKind, string>>> = {
 };
 const NEXT = { nextCommand: "agboss db status --json" };
 
+/** What is said of an error that came once the change the command asked for had begun (#1843): it refuses nothing. */
+const lateErrorOf = ({ kind, code, message, advice }: CliError): CliError =>
+  new CliError(kind, code, `${message} — the change you asked for may have been made`, {
+    ...advice,
+    hint: "read the state before you ask again: agboss threads history <threadId>, agboss pauses list",
+  });
+
 /** Any thrown value → a CliError with its kind; anything unrecognised is internal (exit 1). */
 export function cliErrorOf(error: unknown): CliError {
   if (error instanceof CliError) return error;
+  const told = toldOf(error);
+  return leftByChange(error) ? lateErrorOf(told) : told;
+}
+
+function toldOf(error: unknown): CliError {
   if (error instanceof ScaffoldError) return scaffoldError(error);
   if (error instanceof ConfigError.Environment)
     return new CliError("language", error.code, error.message);

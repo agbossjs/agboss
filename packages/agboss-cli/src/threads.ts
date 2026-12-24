@@ -189,7 +189,7 @@ export const handle: CommandHandler = async (context) => {
   try {
     return await plan.run(surface, threadId);
   } catch (error) {
-    throw operatorErrorOf(error, name === "stop" ? "stop" : undefined);
+    throw operatorErrorOf(error, name === "stop" || name === "cancel" ? name : undefined);
   } finally {
     await surface.close();
   }

@@ -3205,10 +3205,10 @@ export const ledgerFinding: (code: LedgerCode, message: string, where?: {
 }, severity?: "error" | "warning") => LedgerFinding;
 
 // @public
-export const LIFECYCLE_HOOKS: readonly ["onInit", "onStart", "onReady", "onStop", "onBeforeDestroy", "onDestroy"];
+export const leftByChange: (error: unknown) => boolean;
 
 // @public
-export const leftByChange: (error: unknown) => boolean;
+export const LIFECYCLE_HOOKS: readonly ["onInit", "onStart", "onReady", "onStop", "onBeforeDestroy", "onDestroy"];
 
 // @public
 export const lineOfBatch: (payload: LedgerPayload, signature: string) => string;

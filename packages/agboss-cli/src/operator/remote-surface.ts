@@ -98,7 +98,7 @@ const pauseCalls = (
 const threadCalls = (
   client: RemoteClient,
 ): Calls<"cancelThread" | "stopThread" | "pauseThread" | "unpauseThread" | "getThreadHistory"> => ({
-  cancelThread: (threadId, options) => thread0(client, threadId, "cancel", options),
+  cancelThread: (threadId, options) => thread0(client, threadId, "cancel", options, "cancel"),
   stopThread: (threadId, options) => thread0(client, threadId, "stop", options, "stop"),
   pauseThread: (threadId, options) => thread0(client, threadId, "pause", options),
   unpauseThread: (threadId, options) => thread0(client, threadId, "unpause", options),
@@ -188,7 +188,7 @@ function thread0(
   threadId: string,
   verb: string,
   options: object & { readonly actor?: Expected },
-  command?: "stop",
+  command?: "stop" | "cancel",
 ): Promise<never> {
   const { actor, ...fields } = options;
   return client.call({

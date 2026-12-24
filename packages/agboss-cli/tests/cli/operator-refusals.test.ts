@@ -11,7 +11,7 @@ import {
   PauseError,
   ValidationError,
 } from "@agboss/core";
-import { CliError } from "../../src/cli/errors.js";
+import { CliError, cliErrorOf } from "../../src/cli/errors.js";
 import { AGBossError } from "@agboss/core";
 import { duringChange } from "../../../agboss/src/core/made-change.js";
 import { mapRunError } from "../../src/cli/run-context.js";
@@ -49,7 +49,6 @@ describe("operatorErrorOf", () => {
     [made(PauseError.UpdateContended), "conflict", "pause.update-contended"],
     [made(PauseError.NotPaused), "conflict", "pause.not-paused"],
     [made(ExecutionError.AlreadyTerminal), "conflict", "thread.already-terminal"],
-    [made(ExecutionError.CompensationFailed), "conflict", "thread.cancel-failed"],
   ] as const)("%# is %s %s", (error, kind, code) => {
     const mapped = operatorErrorOf(error);
 
@@ -101,6 +100,14 @@ describe("the refusals of an outbound call's settlement (#1843)", () => {
     expect(operatorErrorOf(error, "settle")).toMatchObject({ kind, code });
   });
 
+  it("a call that has ended may have been ended by the same operator: the hint says where that is seen", () => {
+    expect(operatorErrorOf(made(OutboundCallError.NotPending), "settle")).toMatchObject({
+      advice: {
+        hint: "if you sent this before, the settlement may be your own: agboss executions audit <executionId> shows who settled the call, when and as what, agboss executions outbound <executionId> how it ended",
+      },
+    });
+  });
+
   it.each(REFUSED)("%# passes as it is from any other command: a step threw it", (error) => {
     expect(operatorErrorOf(error)).toBe(error);
   });
@@ -133,11 +140,35 @@ describe("an error that came after the change it is part of had begun", () => {
     expect(operatorErrorOf(error, "settle")).toBe(error);
   });
 
-  it("an undo that failed is told as that: it always comes late", () => {
-    expect(operatorErrorOf(late(ExecutionError.CompensationFailed))).toMatchObject({
-      kind: "conflict",
-      code: "thread.cancel-failed",
+  it("an undo that failed is thread.cancel-failed for a cancel alone, however late it comes", () => {
+    for (const error of [
+      made(ExecutionError.CompensationFailed),
+      late(ExecutionError.CompensationFailed),
+    ]) {
+      expect(operatorErrorOf(error, "cancel")).toMatchObject({
+        kind: "conflict",
+        code: "thread.cancel-failed",
+      });
+      expect(operatorErrorOf(error)).toBe(error);
+      expect(operatorErrorOf(error, "stop")).toBe(error);
+    }
+    const other = late(ExecutionError.AlreadyTerminal);
+    expect(operatorErrorOf(other, "cancel")).toBe(other);
+  });
+
+  it("the CLI tells that the change may have been made and how to look; a refusal says no such thing", () => {
+    const told = cliErrorOf(late(ExecutionError.CompensationFailed));
+    expect(told).toMatchObject({
+      kind: "internal",
+      message: `${message} — the change you asked for may have been made`,
     });
+    expect(told.advice.hint).toBe(
+      "read the state before you ask again: agboss threads history <threadId>, agboss pauses list",
+    );
+    expect(cliErrorOf(duringChange(new Error("plain"))).message).toBe(
+      "plain — the change you asked for may have been made",
+    );
+    expect(cliErrorOf(made(PauseError.Closed))).toMatchObject({ message, advice: {} });
   });
 });
 
