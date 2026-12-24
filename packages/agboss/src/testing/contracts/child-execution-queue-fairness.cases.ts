@@ -38,8 +38,15 @@ const ended = (
   leave: (store, tenant, id) => store.completeByTenantIdAndExecutionId(tenant, id, { status }),
 });
 
-/** Saves the claimed row again with its claim, as a worker that got no lease does. */
+/** Puts the claimed row back in the turn it had, as a worker that got no lease does (#1892). */
 async function putBack(store: Store, tenant: string, id: string): Promise<boolean> {
+  const claimed = await store.findByTenantIdAndExecutionId(tenant, id);
+  if (claimed?.claimedAt === undefined) return false;
+  return store.requeueIfClaimed(tenant, id, claimed.claimedAt, claimed.queuedAt);
+}
+
+/** Saves the claimed row again with its claim: a queue takes that as putting it back too. */
+async function savedAgain(store: Store, tenant: string, id: string): Promise<boolean> {
   const claimed = await store.findByTenantIdAndExecutionId(tenant, id);
   return claimed !== undefined && store.saveIfAbsent(claimed);
 }
@@ -71,7 +78,8 @@ const CHILDREN: FairnessSubject<Store> = {
     ended(ExecutionRecordStatus.Answered),
     ended(ExecutionRecordStatus.Paused),
     ended(ExecutionRecordStatus.Failed),
-    { how: "saveIfAbsent of its own claim", leave: putBack },
+    { how: "requeueIfClaimed", leave: putBack },
+    { how: "saveIfAbsent of its own claim", leave: savedAgain },
   ],
 };
 
@@ -93,6 +101,37 @@ const stamped = (id: string, tenantId: string, at: number, snapshotHash: string)
 
 const CHILD_FAIRNESS_CASES: readonly ContractCase<ChildExecutionQueueRepository>[] = [
   ...childDepthFairnessCases(),
+  {
+    name: "fair claim (#1616): a claim saved again costs its tenant no turn",
+    run: async ({ first }) => {
+      await CHILDREN.save(first, { tenant: "A", id: "A-1", at: 0 });
+      await CHILDREN.save(first, { tenant: "B", id: "B-1", at: 10 });
+      expect(await CHILDREN.claim(first, ROUND_ROBIN)).toBe("A-1");
+      expect(await savedAgain(first, "A", "A-1")).toBe(true);
+
+      // level again, and the longer waiting: had the charge stayed, B would be first
+      expect(await CHILDREN.claim(first, ROUND_ROBIN)).toBe("A-1");
+    },
+  },
+  {
+    name: "fair claim (#1616): a claim put back twice, or by one who lost it, is given back once (#1892)",
+    run: async ({ first, second }) => {
+      await CHILDREN.save(first, { tenant: "A", id: "A-1", at: 0 });
+      await CHILDREN.save(first, { tenant: "A", id: "A-2", at: 1 });
+      await CHILDREN.save(first, { tenant: "B", id: "B-1", at: 2 });
+      expect(await CHILDREN.claim(first, ROUND_ROBIN)).toBe("A-1");
+      const claimed = await first.findByTenantIdAndExecutionId("A", "A-1");
+      const claimedAt = claimed?.claimedAt ?? new Date(0);
+      const again = () => second.requeueIfClaimed("A", "A-1", claimedAt, new Date(START));
+
+      expect(await second.requeueIfClaimed("A", "A-1", new Date(0), new Date(START))).toBe(false);
+      expect([await again(), await again()]).toEqual([true, false]);
+
+      // given back twice, A would be a turn ahead and have both its rows served before B's
+      expect(await CHILDREN.claim(first, ROUND_ROBIN)).toBe("A-1");
+      expect(await CHILDREN.claim(first, ROUND_ROBIN)).toBe("B-1");
+    },
+  },
   {
     name: "fair claim (#1616): the deepest child goes first, whatever its tenant's turn",
     run: async ({ first }) => {

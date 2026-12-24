@@ -1,5 +1,6 @@
 import { expect } from "vitest";
 import { ExecutionRecordStatus } from "../../infrastructure/execution-record.repository.js";
+import type { QueuedChildExecution } from "../../infrastructure/child-execution-queue.repository.js";
 import { QueueBalancingStrategy } from "../../models/policies/rate-limit-policy.js";
 import { ISOLATED_LIST_CASES } from "./child-queue-isolated-list.cases.js";
 import {
@@ -74,6 +75,20 @@ const CLAIM_CASES: readonly ContractCase<Store>[] = [
   },
 ];
 
+/** The two ways a queue takes a claim back: the worker's own, and the claimed row saved again. */
+const PUT_BACK: readonly {
+  readonly how: string;
+  readonly putBack: (store: Store, claimed: QueuedChildExecution) => Promise<boolean>;
+}[] = [
+  {
+    how: "requeueIfClaimed",
+    putBack: async (store, { tenantId, executionId, claimedAt, queuedAt }) =>
+      claimedAt !== undefined &&
+      (await store.requeueIfClaimed(tenantId, executionId, claimedAt, queuedAt)),
+  },
+  { how: "saveIfAbsent", putBack: (store, claimed) => store.saveIfAbsent(claimed) },
+];
+
 const CHARGE_CASES: readonly ContractCase<Store>[] = [
   {
     name: "fair claim (#1616): the claim of an isolated child charges its tenant: the other tenant is served next",
@@ -122,8 +137,8 @@ const CHARGE_CASES: readonly ContractCase<Store>[] = [
       expect(await claimGeneral(first, weighted)).toBe("A-2");
     },
   },
-  {
-    name: "fair claim (#1616): an isolated child put back, or refused at the cap, costs its tenant no turn",
+  ...PUT_BACK.map(({ how, putBack }): ContractCase<Store> => ({
+    name: `fair claim (#1616): an isolated child put back by ${how}, or refused at the cap, costs its tenant no turn`,
     run: async ({ first }) => {
       await save(first, "A-1", 0);
       await save(first, "A-2", 1, AnyWorker);
@@ -134,13 +149,13 @@ const CHARGE_CASES: readonly ContractCase<Store>[] = [
         undefined,
         ROUND_ROBIN,
       );
-      expect(claimed !== undefined && (await first.saveIfAbsent(claimed))).toBe(true);
+      expect(claimed !== undefined && (await putBack(first, claimed))).toBe(true);
       const excluded = { ...ROUND_ROBIN, excludeTenantIds: ["A"] };
       expect(await claimIsolated(first, "A-1", excluded)).toBeUndefined();
 
       expect(await claimGeneral(first, ROUND_ROBIN)).toBe("A-2");
     },
-  },
+  })),
 ];
 
 /** Every case of the isolated children, part of `childQueueFairnessContract`. */
