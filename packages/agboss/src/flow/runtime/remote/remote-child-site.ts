@@ -48,6 +48,7 @@ export function remoteSiteOf(
   return {
     children,
     checkpointer,
+    pauses: deps.pause?.pauses,
     tenantId: frame.execution.tenant.tenantId,
     executionId: identity.executionId,
     rootExecutionId: identity.rootExecutionId,

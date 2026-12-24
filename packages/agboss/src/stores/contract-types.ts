@@ -199,6 +199,8 @@ export {
 } from "../infrastructure/a2a-task.repository.js";
 export * from "../infrastructure/a2a-direct-message.repository.js";
 export * from "../infrastructure/root-execution-queue.repository.js";
+export * from "../infrastructure/schedule.repository.js";
+export { ScheduleOverlapPolicy } from "../schedules/schedule-policies.js";
 // store contracts whose values the root names as types only (#1324)
 export { CompensationEntryStatus } from "../flow/compensation.js";
 export { InMemoryA2ATaskRepository } from "../infrastructure/in-memory-a2a-task.repository.js";

@@ -33,7 +33,8 @@ beforeEach(() => {
   readable.isUnreadable.mockReset();
   readable.isUnreadable.mockResolvedValue(false);
   ended.end.mockReset();
-  ended.end.mockResolvedValue({ error: new Error("ended"), isEnded: true });
+  // an end as cancelled or stopped has the tree's output
+  ended.end.mockResolvedValue({ error: new Error("ended"), isEnded: true, output: {} });
 });
 
 /** The take a lease is asked for, as the cancel functions build it. */
@@ -123,7 +124,7 @@ function partsOf(
   const clock = { now: () => new Date("2026-11-20T10:00:00.000Z") };
   // the durable root queue (#1614) holds nothing here: no root waits to be withdrawn
   const rootQueue = {
-    withdrawQueuedByThread: vi.fn(() => Promise.resolve([])),
+    findOpenByThread: vi.fn(() => Promise.resolve([])),
     findByTenantIdAndExecutionId: vi.fn(() => Promise.resolve(undefined)),
   };
   const parts = { deps, trees, leases, clock, paused, rootQueue } as never;

@@ -10,6 +10,7 @@ import {
 import type { BaseMessage } from "../../langchain-adapter/messages.js";
 import type { ResolvedModelSettings } from "../../config/types.js";
 import { EventStreamError } from "../calls/event-stream-guard.js";
+import { wireTemperatureOf } from "../sampling.js";
 import type { ProviderConnection } from "../handler.js";
 import type { PromptCaching } from "../prompt-caching.js";
 import type { Reasoning } from "../reasoning.js";
@@ -17,9 +18,9 @@ import { eventsOf } from "../anthropic/anthropic-sse.js";
 import { ModelProviderInputError, unsupportedInputOf } from "../transport/input-error.js";
 import { withPartialSpend } from "../transport/stream-partial.js";
 import { textWithin } from "../../cloud/bounded-body.js";
-import { parsedJson } from "../calls/event-stream.js";
+import { answeredChat } from "../transport/answered-chat.js";
 import { MOST_ANSWER_BYTES } from "./azure-errors.js";
-import { messageOfResponse } from "./azure-response.js";
+import { messageOfResponse, spentOfResponse } from "./azure-response.js";
 import { CompletionAssembly } from "./azure-stream.js";
 import type { AzureTransport } from "./azure-transport.js";
 import { azureRequestOf, type AzureRoute } from "./azure-url.js";
@@ -74,12 +75,12 @@ export class AzureChatModel extends BaseChatModel<AzureCallOptions> {
   }
 
   override getLsParams(options: this["ParsedCallOptions"]): LangSmithParams {
-    const { settings, connection } = this.parts;
+    const { settings, connection, reasoning } = this.parts;
     return {
       ...super.getLsParams(options),
       ls_provider: connection.provider,
       ls_model_name: settings.model,
-      ls_temperature: settings.temperature,
+      ls_temperature: wireTemperatureOf("azure-openai", settings, reasoning),
       ls_max_tokens: settings.maxTokens,
     };
   }
@@ -97,6 +98,7 @@ export class AzureChatModel extends BaseChatModel<AzureCallOptions> {
         provider: connection.provider,
         model: settings.model,
         bodyModel: model,
+        mode: route.mode,
         maxTokens: settings.maxTokens,
         temperature: settings.temperature,
         reasoning,
@@ -124,12 +126,18 @@ export class AzureChatModel extends BaseChatModel<AzureCallOptions> {
   ): Promise<ChatResult> {
     const { url, body } = this.#requestOf(messages, options, false);
     const response = await this.parts.transport.post(url, body, options.signal);
-    const answer: unknown = parsedJson(
-      await textWithin(response, MOST_ANSWER_BYTES, "Azure OpenAI's completion"),
-    );
-    const { message } = messageOfResponse(answer, this.parts.connection.provider);
-    if (message.text !== "") await runManager?.handleLLMNewToken(message.text);
-    return { generations: [{ text: message.text, message }] };
+    const { provider } = this.parts.connection;
+    return answeredChat({
+      response,
+      input: estimatedInputOf(body),
+      text: () => textWithin(response, MOST_ANSWER_BYTES, "Azure OpenAI's completion"),
+      spentOf: (answer) => spentOfResponse(answer, provider),
+      read: async (answer) => {
+        const { message } = messageOfResponse(answer, provider);
+        if (message.text !== "") await runManager?.handleLLMNewToken(message.text);
+        return { generations: [{ text: message.text, message }] };
+      },
+    });
   }
 
   /** The streamed call: each chunk as its event comes; a stream that fails mid-way carries what it had used (#1399). */

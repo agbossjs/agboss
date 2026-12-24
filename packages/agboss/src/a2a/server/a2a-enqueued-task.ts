@@ -3,9 +3,9 @@ import type { A2AIngressApp } from "../a2a-caller.js";
 import type { ServedSkill } from "./a2a-skills.js";
 
 /**
- * The task's root queued under its reserved id (#1614, ADR-0045): the same checks as a start, no lease, no step here. The id
- * was kept already when this is a resend of a message whose first accept got as far as queueing the root: it is queued,
- * and a second root is never made (`DuplicateExecutionId`, the lease store keeping every id once).
+ * The task's root queued under its reserved id (#1614, ADR-0045): the same checks as a start, no lease, no step here. A
+ * resend of a message whose root is queued already is no error (`DuplicateExecutionId`: the root has its record); one whose first
+ * accept stopped before that is queued by the resend, under the same id, once (#1609, `enqueue-id.ts`).
  */
 export async function enqueuedTask(
   app: A2AIngressApp,

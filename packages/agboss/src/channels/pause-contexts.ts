@@ -10,6 +10,27 @@ export interface PauseActor {
   readonly orgId?: string;
 }
 
+/**
+ * Whom a pause is for, as `assign`, a reassignment and an ask's policy name them. A plain text is always one **person**, as the
+ * channel names people (a Slack member id, a Telegram user id, a GitHub login). `{ group }` is a declared group — a chat, a
+ * channel, a team: any person may answer whose membership the pause's channel itself verified. `orgId`: the workspace or
+ * organisation they are of; one entry's holds for the whole pause, and an actor of another one, or of none, is refused.
+ */
+export type PauseAssignee =
+  | string
+  | { readonly id: string; readonly orgId?: string; readonly group?: undefined }
+  | { readonly group: string; readonly orgId?: string; readonly id?: undefined };
+
+/** Whom a pause is for, as its record keeps it and a channel or a hook reads it. All absent: nobody in particular. */
+export interface PauseAssignment {
+  /** The persons; absent: none is named. Never empty. */
+  readonly assignees?: readonly string[];
+  /** The declared groups (`{ group }`), by the ids they were named with; absent: none. Never empty. */
+  readonly assigneeGroups?: readonly string[];
+  /** The organisation every one of them is of (`orgId`); absent: none was named. */
+  readonly assigneeOrgId?: string;
+}
+
 /** The tool call an approval pause waits on, as a channel and a hook read it. */
 export interface PauseToolCallSummary {
   readonly callId: string;
@@ -18,13 +39,12 @@ export interface PauseToolCallSummary {
 }
 
 /** One step of a pause's chain of custody. */
-export interface PauseTrailEntry {
+export interface PauseTrailEntry extends PauseAssignment {
   readonly action: "opened" | "reassigned" | "timeout-changed" | "escalated";
   readonly at: Date;
   readonly actor?: PauseActor;
   readonly target: string;
   readonly channel?: string;
-  readonly assignees?: readonly string[];
   readonly expiresAt?: Date;
   readonly externalRef?: string;
   readonly reason?: string;
@@ -52,17 +72,15 @@ export interface AssignContext<TTarget> {
 }
 
 /** What `resolveTimeout` reads. */
-export interface TimeoutResolveContext<TTarget> {
+export interface TimeoutResolveContext<TTarget> extends PauseAssignment {
   readonly input: PauseInputOf<TTarget>;
-  readonly assignees?: readonly string[];
   readonly toolCall?: PauseToolCallSummary;
   readonly trail: readonly PauseTrailEntry[];
 }
 
 /** What `permitAnswer` reads: who answers, and with what. */
-export interface AnswerPermissionContext<TTarget> {
+export interface AnswerPermissionContext<TTarget> extends PauseAssignment {
   readonly actor?: PauseActor;
-  readonly assignees?: readonly string[];
   readonly input: PauseInputOf<TTarget>;
   readonly output: PauseOutputOf<TTarget>;
   readonly toolCall?: PauseToolCallSummary;
@@ -71,9 +89,8 @@ export interface AnswerPermissionContext<TTarget> {
 }
 
 /** What `permitTimeoutChange` reads. */
-export interface TimeoutPermissionContext<TTarget> {
+export interface TimeoutPermissionContext<TTarget> extends PauseAssignment {
   readonly actor?: PauseActor;
-  readonly assignees?: readonly string[];
   readonly input: PauseInputOf<TTarget>;
   /** The timeout asked: counted from now; `Timeout.None` takes the deadline away. */
   readonly timeout: WorkingDuration | Milliseconds | Timeout;
@@ -86,13 +103,14 @@ export interface TimeoutPermissionContext<TTarget> {
 }
 
 /** What `permitReassign` reads. */
-export interface ReassignPermissionContext<TTarget> {
+export interface ReassignPermissionContext<TTarget> extends PauseAssignment {
   readonly actor?: PauseActor;
   readonly input: PauseInputOf<TTarget>;
-  readonly assignees?: readonly string[];
   readonly target: string;
   readonly channel?: string;
-  readonly toAssignees?: readonly string[];
+  readonly toAssignees?: readonly PauseAssignee[];
+  /** The call drops the organisation the pause is for (`anyOrg`). */
+  readonly toAnyOrg?: boolean;
   readonly toTarget?: Class;
   readonly toChannel?: Class;
   readonly timeout?: WorkingDuration | Milliseconds;
@@ -103,11 +121,10 @@ export interface ReassignPermissionContext<TTarget> {
 }
 
 /** What `onExpired` reads: the pause that ran out its deadline, with its chain of custody. */
-export interface ExpiredContext<TTarget> {
+export interface ExpiredContext<TTarget> extends PauseAssignment {
   /** Correlation, answers nothing: `pauseKeyOf(tenantId, pauseId)`. */
   readonly pauseKey: string;
   readonly input: PauseInputOf<TTarget>;
-  readonly assignees?: readonly string[];
   /** When the pause was last asked. */
   readonly askedAt: Date;
   /** When it was first asked: where the chain's total wait counts from. */
@@ -127,9 +144,8 @@ export interface ExpiredContext<TTarget> {
 }
 
 /** What `selectChannel` reads, when two or more channels serve one target. */
-export interface ChannelSelectContext<TTarget> {
+export interface ChannelSelectContext<TTarget> extends PauseAssignment {
   readonly input: PauseInputOf<TTarget>;
-  readonly assignees?: readonly string[];
   readonly expiresAt?: Date;
   readonly toolCall?: PauseToolCallSummary;
   readonly trail: readonly PauseTrailEntry[];

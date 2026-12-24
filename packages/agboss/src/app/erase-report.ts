@@ -8,6 +8,8 @@ import { isRecord, parsedJson } from "./erase-json.js";
 import { SAMPLE, selectorText, type Census } from "./erase-scope.js";
 import type { EraseReport, EraseStatus, KeptReport, StoreReport } from "./erase-types.js";
 import { targetOf } from "./store-call-bound.js";
+import type { AddedAbandon } from "./erase-options.js";
+import type { Waiting } from "./erase-waiting.js";
 
 /** The progress of a job and the report it ends in (#1471, ADR-0037): counts and opaque ids only. */
 
@@ -16,6 +18,12 @@ export interface Progress {
   readonly cancelled: number;
   readonly stores: Readonly<Record<string, StoreReport>>;
   readonly unfinishedUndo: readonly string[];
+  /** Roots the last attempt could not mark erased: shown until every tree is marked, never in a final report. */
+  readonly unmarked?: readonly string[] | undefined;
+  /** A job still blocked: how long the recovery sweep's looks have waited for its undos. */
+  readonly waiting?: Waiting | undefined;
+  /** `abandonUndo` that a later call added to the open request. */
+  readonly abandon?: AddedAbandon | undefined;
 }
 
 export const EMPTY: Progress = { cancelled: 0, stores: {}, unfinishedUndo: [] };
@@ -31,9 +39,22 @@ function isProgress(value: unknown): value is Progress {
     isRecord(value) &&
     typeof value.cancelled === "number" &&
     isRecord(value.stores) &&
-    Array.isArray(value.unfinishedUndo)
+    Array.isArray(value.unfinishedUndo) &&
+    (value.unmarked === undefined || Array.isArray(value.unmarked)) &&
+    (value.waiting === undefined || isWaiting(value.waiting)) &&
+    (value.abandon === undefined || isAdded(value.abandon))
   );
 }
+
+const isAdded = (value: unknown): value is AddedAbandon =>
+  isRecord(value) &&
+  (value.undoDrainTimeout === undefined || typeof value.undoDrainTimeout === "number");
+
+const isWaiting = (value: unknown): value is Waiting =>
+  isRecord(value) &&
+  typeof value.since === "number" &&
+  typeof value.lookedAt === "number" &&
+  Array.isArray(value.untold);
 
 export const reportOf = (store: StoreErasure): StoreReport => ({
   erased: store.erased,
@@ -94,7 +115,7 @@ export function reported(
     trees: { total: census.total, cancelled: progress.cancelled, notSelected: census.notSelected },
     stores: progress.stores,
     kept: parts.kept,
-    unfinishedUndo: progress.unfinishedUndo,
+    unfinishedUndo: [...new Set([...progress.unfinishedUndo, ...(progress.unmarked ?? [])])],
     notices: [
       ...(scope.kind === ErasureKind.Owner ? [NOTICE_OWNER] : []),
       ...(census.notSelected > 0 ? [noticeNotSelected(scope, census.notSelected)] : []),

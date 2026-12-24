@@ -9,6 +9,7 @@ import { PauseStatus } from "../../infrastructure/paused-execution.repository.js
 import { pauseOf } from "./paused-execution-data.js";
 import type { ErasureCase } from "./erasure-cases.js";
 import { ACTORS, SUBJECTS, type ErasureContractTarget } from "./erasure-data.js";
+import { erasureRefusedCases } from "./erasure-refused-cases.js";
 import { plantAll } from "./erasure-plant.js";
 import { hitsOf } from "./erasure-sweep.js";
 import { expectNone, inWorld, treeCanaries, where, type Case } from "./erasure-world.js";
@@ -169,4 +170,5 @@ export const erasureFaultCases = (target: ErasureContractTarget): readonly Erasu
   startCase(target),
   againCase(target),
   soleCase(target),
+  ...erasureRefusedCases(target),
 ];

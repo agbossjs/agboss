@@ -10,7 +10,7 @@ import type { SourceFile, FileRuntime } from "./visit-files.js";
  * A stored one is read through the repository: it must be a file of a root execution of the same tenant and
  * thread, and it is copied under the execution that reads it, so that the copy is an ordinary file of this
  * execution — pinned, guarded and handed back in an answer like any other. A file that retention removed is
- * shown as its descriptor, `(removed)`.
+ * shown as its descriptor, `(removed)`; one with no whole transcription too (`incomplete-transcripts.ts`).
  */
 
 /** A turn's line: `start <name>: <json>` (the JSON to the end of the text: `[\s\S]*` is greedy). */
@@ -100,6 +100,11 @@ export async function historySourcesOf(
   runtime: FileRuntime,
 ): Promise<readonly SourceFile[]> {
   const sources: SourceFile[] = [];
-  for (const found of historyDescriptorsOf(history)) sources.push(await sourceOf(found, runtime));
+  for (const found of historyDescriptorsOf(history)) {
+    const { fileId, url } = found.descriptor;
+    const fromTurn = fileId ?? url;
+    const source = await sourceOf(found, runtime);
+    sources.push(fromTurn === undefined ? source : { ...source, fromTurn });
+  }
   return sources;
 }

@@ -51,6 +51,7 @@ const FILE_DEFAULTS = optionKeys<FileDefaults>()([
   "allowedMediaTypes",
   "answerFiles",
   "guardToolResultFiles",
+  "verifyRedaction",
   "transcriptionModel",
   "redactionModel",
   "redactionValues",
@@ -65,6 +66,7 @@ const HOLD_POLICY_KEYS = optionKeys<HoldPolicy>()([
   HoldReason.CheckpointUnreadable,
   HoldReason.RequiredInputMissing,
   HoldReason.ModelSnapshotMismatch,
+  HoldReason.AnswerNotTaken,
 ]);
 
 const CHILD_DEFAULTS = optionKeys<ChildWorkflowDefaults>()(["placement"]);
@@ -119,6 +121,7 @@ export const APPLICATION_KEYS = optionKeys<ApplicationOptions>()(
     "budgets",
     "observers",
     "healthChecks",
+    "schedules",
     "modelProvider",
     "mesh",
     "endpoints",

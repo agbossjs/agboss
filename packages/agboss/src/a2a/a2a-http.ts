@@ -25,6 +25,7 @@ import type { ServedSkill } from "./server/a2a-skills.js";
 import type { A2ADirectParts } from "./server/a2a-server-parts.js";
 import { startsOfEndpoint, type A2AEndpointMeta } from "./a2a-endpoint.decorator.js";
 import { A2ADirectMessageRepository } from "../infrastructure/a2a-direct-message.repository.js";
+import { streamDrainOf } from "../http/stream-drain.js";
 import { interfaceUrlOf } from "./a2a-public-url.js";
 import { cardSourceOf, knownOf } from "./a2a-card-source.js";
 import { serverFilesOf } from "./files/a2a-server-files.js";
@@ -211,6 +212,7 @@ async function bindingOf(
     ...(options.onError === undefined ? {} : { onError: options.onError }),
     mesh,
     log: parts.log,
+    drain: streamDrainOf(app),
     base: options.base ?? "",
     trustIncomingTraceContext: options.trustIncomingTraceContext === true,
     maxBodySize: maxBodySizeOf(options.maxBodySize, skills),

@@ -1,8 +1,8 @@
 /**
  * #1366: what an extension of a pause's deadline guarantees: a request that is no object or has no pause id
  * is a ValidationError.DtoInvalid on `.pauseId`, a bad duration one on `.expiresIn`, a pause without a deadline one on
- * `.pauseId`; a pause whose channel its workflow no longer has still extends by a plain duration and refuses
- * working time on `.expiresIn`; a stopped application refuses at once; a pause without a reminder writes none.
+ * `.pauseId`; a pause whose channel its workflow no longer has is refused to everybody but an operator (`anyAssignee`, #1520),
+ * for whom it still extends by a plain duration and refuses working time on `.expiresIn`; a stopped application refuses at once; a pause without a reminder writes none.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApplicationStoppingError } from "../../../src/errors.js";
@@ -23,6 +23,7 @@ import { workingApp } from "../../flow/fixtures/working-time-app.js";
 
 const ORDER = { orderId: "o-1" };
 const manager = { actor: { id: "manager-17" } };
+const operator = { ...manager, anyAssignee: true };
 
 const plain = workingApp("ext-1366h-plain", {
   role: { expiresIn: hours(24), remindBefore: hours(2) },
@@ -85,7 +86,7 @@ describe("#1366: a request is checked before any pause is read", () => {
 });
 
 describe("#1366: a pause whose channel its workflow no longer has", () => {
-  test("a plain change goes through; working time is PauseError.WorkingCalendar", async ({
+  test("an operator's plain change goes through; working time is PauseError.WorkingCalendar; anybody else is refused", async ({
     app,
   }) => {
     await app.ready();
@@ -99,10 +100,13 @@ describe("#1366: a pause whose channel its workflow no longer has", () => {
     });
 
     const working = await failureOf(
-      app.setPauseTimeout({ pauseId, timeout: workingHours(80) }, manager),
+      app.setPauseTimeout({ pauseId, timeout: workingHours(80) }, operator),
     );
-    const extended = await app.setPauseTimeout({ pauseId, timeout: hours(48) }, manager);
+    // whom the channel would have let act is unknown: refused, and nothing is written
+    const refused = await failureOf(app.setPauseTimeout({ pauseId, timeout: hours(48) }, manager));
+    const extended = await app.setPauseTimeout({ pauseId, timeout: hours(48) }, operator);
 
+    expect(refused).toBeInstanceOf(PauseError.PermissionDenied);
     expect(working).toBeInstanceOf(PauseError.WorkingCalendar);
     expect(extended.expiresAt?.getTime() ?? 0).toBeGreaterThan(
       extended.previousExpiresAt?.getTime() ?? 0,

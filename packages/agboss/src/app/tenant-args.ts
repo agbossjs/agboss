@@ -58,7 +58,7 @@ export type TenantOptionalListScope =
   | { readonly allTenants: true; readonly tenantId?: never };
 
 /**
- * The query of a listing (`listExecutions`, `listPauses`, `listOutboundCalls`, `listAuditEvents`):
+ * The query of a listing (`listExecutions`, `listPauses`, `listAuditEvents`):
  * optional while the application has no `tenantContext`, else required and naming either one
  * `tenantId` or `allTenants: true`.
  */

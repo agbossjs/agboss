@@ -22,11 +22,14 @@ import {
  * listings by tree and by status; the retention cutoff, which never removes a pending intent.
  */
 
-/** Each fenced method, called with `key`. */
-const FENCED_CALLS: readonly (readonly [
+/** A fenced method by its name, called with `key`. */
+export type FencedCall = readonly [
   string,
   (stores: OutboundCallTarget, key: EffectKey) => Promise<unknown>,
-])[] = [
+];
+
+/** Each fenced method, called with `key`. */
+const FENCED_CALLS: readonly FencedCall[] = [
   ["findByKey", (stores, key) => stores.calls.findByKey(key)],
   [
     "saveIfAbsent",
@@ -54,6 +57,9 @@ const FENCED_CALLS: readonly (readonly [
       ),
   ],
 ];
+
+/** Each fenced method (#1689: the late writes after the GC call them too). */
+export const fencedCalls = (): readonly FencedCall[] => FENCED_CALLS;
 
 const staleTokenRefused = ([method, call]: (typeof FENCED_CALLS)[number]): OutboundCallCase => ({
   name: `AC5: ${method} with a token below the lease's after a takeover is refused and changes nothing`,

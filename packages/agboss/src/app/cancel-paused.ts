@@ -84,7 +84,8 @@ export async function cancelledPaused(
     const cause = pausedCauseOf(command, thread);
     const ended = await endedWithoutPass(parts, state, { cause, signal: lease.signal, lease });
     if (ended.error instanceof ExecutionError.CompensationFailed) throw ended.error;
-    return true;
+    // no output: the tree was over before this call had its lease, and by no cancel
+    return ended.output !== undefined;
   } finally {
     await lease.release();
   }

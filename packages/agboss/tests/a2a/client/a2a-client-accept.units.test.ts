@@ -1,3 +1,4 @@
+import { unreconciledError } from "../../../src/app/outbound-call-errors.js";
 import { A2AError } from "../../../src/core/error-families/remote-errors.js";
 /**
  * #809 — the accept round trip piece by piece (the `a2a-client` mutation shard): the message and
@@ -144,6 +145,15 @@ function callOf(changes: Partial<AcceptCall> = {}): AcceptCall {
 
 const network = () =>
   new A2AError.Protocol({ agent: "a", operation: A2AClientOperation.SendMessage, httpStatus: 503 });
+
+/** A send for which no connection could be made: nothing went out (#1843). */
+const unconnected = () =>
+  new A2AError.Unavailable({
+    agent: "desk-a2a-agent",
+    operation: A2AClientOperation.SendMessage,
+    sent: false,
+    cause: new A2ANetworkError(new TypeError("fetch failed")),
+  });
 
 describe("the message and the request one SendMessage sends", () => {
   it("returnImmediately, the call's ids or empty, a copy of its parts, no metadata without a skill", async () => {
@@ -413,6 +423,7 @@ describe("outside an execution: sent directly", () => {
       agent: "a",
       operation: A2AClientOperation.SendMessage,
       rpcCode: -32602,
+      isNotExecuted: true,
     });
     const agboss = clientAnswering(definite, taskOf());
     const foreign = clientAnswering(network(), taskOf());
@@ -424,6 +435,28 @@ describe("outside an execution: sent directly", () => {
       A2AError.Protocol,
     );
     expect([agboss.sent.length, foreign.sent.length]).toEqual([1, 1]);
+  });
+
+  it("#1843: a peer that cannot be connected to is tried again; nothing went out, so the last failure says so", async () => {
+    const back = clientAnswering(unconnected(), taskOf());
+    const down = [unconnected(), unconnected(), unconnected()];
+    const gone = clientAnswering(...down);
+
+    const accepted = await acceptedDirectly(callOf({ client: back.client, peer: AGBOSS }));
+
+    expect(accepted).toMatchObject({ taskId: "t-1", isNew: true });
+    await expect(acceptedDirectly(callOf({ client: gone.client, peer: AGBOSS }))).rejects.toBe(
+      down[2],
+    );
+    expect([back.sent.length, gone.sent.length]).toEqual([2, 3]);
+  });
+
+  it("#1843: a send of unknown outcome, then no connection: the call's error is the unknown one", async () => {
+    const unknown = network();
+    const { client, sent } = clientAnswering(unconnected(), unknown, unconnected());
+
+    await expect(acceptedDirectly(callOf({ client, peer: AGBOSS }))).rejects.toBe(unknown);
+    expect(sent).toHaveLength(3);
   });
 
   it("a signal that aborts during the wait ends the call with its reason, nothing sent again", async () => {
@@ -608,6 +641,50 @@ describe("inside an execution: through Idempotency.sendOnce", () => {
     expect(agboss.seen.map(({ options }) => options.name)).toEqual(
       Array(3).fill("a2a.desk-a2a-agent"),
     );
+  });
+
+  it("#1843: no connection is tried again, after an earlier unknown send too; a send never made for another reason is not", async () => {
+    const afterUnknown = unreconciledError({
+      call: "a2a.desk-a2a-agent",
+      target: "desk-a2a-agent",
+      operation: "SendMessage",
+      idempotencyKey: "key-1",
+      reason: "earlier-attempt.unknown",
+      detail: "an earlier send is unknown",
+      cause: unconnected(),
+    });
+    const refusedAfterUnknown = unreconciledError({
+      call: "a2a.desk-a2a-agent",
+      target: "desk-a2a-agent",
+      operation: "SendMessage",
+      idempotencyKey: "key-1",
+      reason: "earlier-attempt.unknown",
+      detail: "an earlier send is unknown",
+      cause: new Error("refused"),
+    });
+    const noHeaders = new A2AError.Unavailable({
+      agent: "desk-a2a-agent",
+      operation: A2AClientOperation.SendMessage,
+      sent: false,
+      cause: new Error("no token"),
+    });
+    const scripts = [
+      outboundCallsScripted(unconnected(), "send"),
+      outboundCallsScripted(network(), afterUnknown, "send"),
+      outboundCallsScripted(refusedAfterUnknown, "send"),
+      outboundCallsScripted(noHeaders, "send"),
+    ];
+
+    const ends = await Promise.allSettled(
+      scripts.map(({ outboundCalls }) =>
+        acceptedThrough(callOf({ peer: AGBOSS }), runtimeOf(outboundCalls)),
+      ),
+    );
+
+    expect(
+      ends.map((end) => (end.status === "rejected" ? (end.reason as unknown) : end.status)),
+    ).toEqual(["fulfilled", "fulfilled", refusedAfterUnknown, noHeaders]);
+    expect(scripts.map(({ seen }) => seen.length)).toEqual([2, 3, 1, 1]);
   });
 
   it("a step's second call with another message needs its own key; the same one again is a retry", async () => {

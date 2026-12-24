@@ -1,5 +1,6 @@
 import type { PausedExecutionRepository } from "../../infrastructure/paused-execution.repository.js";
 import type { PauseRecord } from "../../infrastructure/pause-record.js";
+import { seenOf } from "../../infrastructure/pause-seen.js";
 import { NINE, pauseOf, RECIPIENTS, TEN } from "./paused-execution-data.js";
 import {
   CANARY_MARK,
@@ -45,21 +46,27 @@ export async function claimedPoll(
 }
 
 /** Answers the claimed poll of `pauseId` as the store is asked to by the core: with the actor the channel verified. */
-export const answeredPoll = (
+export const answeredPoll = async (
   pauses: PausedExecutionRepository,
   subject: Subject,
   pauseId: string,
   actorId: string,
-): Promise<PauseRecord | undefined> =>
-  pauses.resolveOnPollByTenantIdAndPauseId(
-    subject.tenantId,
-    pauseId,
-    { decision: { approved: true }, actor: undefined },
-    NINE,
-    RECIPIENTS,
-    TOKEN,
-    { id: actorId },
+): Promise<PauseRecord | undefined> => {
+  const found = await pauses.findByTenantIdAndPauseId(subject.tenantId, pauseId);
+  return (
+    found &&
+    pauses.resolveOnPollByTenantIdAndPauseId(
+      subject.tenantId,
+      pauseId,
+      { decision: { approved: true }, actor: undefined },
+      NINE,
+      RECIPIENTS,
+      TOKEN,
+      { id: actorId },
+      seenOf(found),
+    )
   );
+};
 
 /** The pause of `subject` its channel's poll answered, by the tenant's polled actor. */
 export async function plantPolledPause(

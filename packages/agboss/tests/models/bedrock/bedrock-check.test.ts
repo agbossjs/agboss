@@ -1,6 +1,6 @@
 /**
  * #1618 AC4: `agboss check` for `BedrockDriver` — the offline capability matrix (no `ListFoundationModels`),
- * cross-region inference profiles, ARNs listed in `knownModels`, unsupported caching and reasoning refused,
+ * cross-region inference profiles, ARNs listed in `knownModels`, no family table refusing a setting (review 0.1.4 I-6),
  * unknown driver options found, and no static `AWS_ACCESS_KEY_ID` asked of `AwsAuth.iam()`.
  */
 import { describe, expect, it } from "vitest";
@@ -40,6 +40,7 @@ const prices = {
   "anthropic.claude-3-haiku-20240307-v1:0": PRICE,
   [ARN]: PRICE,
   "anthropic.nonexistent": PRICE,
+  "us.anthropic.claude-opus-5-20261101-v1:0": PRICE,
 };
 
 const common = {
@@ -116,77 +117,37 @@ describe("#1618 AC4: the offline capability matrix", () => {
     ).toEqual([]);
   });
 
-  it("refuses an hour of caching: Bedrock keeps five minutes", async () => {
-    const problems = await problemsOf({
-      claude: agent(CRIS, { cache: PromptCaching.on({ retention: CacheRetention.OneHour }) }),
-    });
-
-    expect(problems).toEqual([
-      {
-        code: "model.unsupported-setting",
-        key: "agents.claude.cache.retention",
-        value: "1h",
-        model: CRIS,
-        supported: "retention 5m",
-      },
-    ]);
-  });
-
-  it("refuses caching on a model that has none, and a budget on one that cannot think", async () => {
-    const problems = await problemsOf({
-      llama: agent("meta.llama3-1-8b-instruct-v1:0", {
-        cache: PromptCaching.on(),
-        thinking: Reasoning.on({ budget: { tokens: 2048 } }),
-      }),
-    });
-
-    expect(problems.map((problem) => [problem.key, problem.supported])).toEqual([
-      ["agents.llama.thinking", "no reasoning"],
-      ["agents.llama.cache", "no settable prompt caching"],
-    ]);
-  });
-
-  it("refuses an effort on Claude (it takes a budget), and a budget on Nova (it takes an effort)", async () => {
-    const problems = await problemsOf({
-      claude: agent(CRIS, { thinking: Reasoning.on({ effort: ReasoningEffort.High }) }),
-      nova: agent("amazon.nova-premier-v1:0", {
-        thinking: Reasoning.on({ budget: { tokens: 4000 } }),
-      }),
-    });
-
-    expect(problems.map((problem) => problem.key)).toEqual([
-      "agents.claude.thinking",
-      "agents.nova.thinking",
-    ]);
-    expect(problems[0]?.supported).toBe("efforts none; budget yes; effort with budget no");
-    expect(problems[1]?.supported).toBe(
-      "efforts low, medium, high; budget no; effort with budget no",
-    );
-  });
-
-  it("a Nova model that reasons takes an effort", async () => {
+  it("refuses nothing a family list would (review 0.1.4 I-6): a new Claude's budget and caching, a model's own settings, a model of no known family — the provider says", async () => {
     expect(
       await problemsOf({
+        opus5: agent("us.anthropic.claude-opus-5-20261101-v1:0", {
+          thinking: Reasoning.on({ budget: { tokens: 2048 } }),
+          cache: PromptCaching.on(),
+        }),
+        llama: agent("meta.llama3-1-8b-instruct-v1:0", {
+          cache: PromptCaching.on(),
+          thinking: Reasoning.on({ budget: { tokens: 2048 } }),
+        }),
         nova: agent("amazon.nova-premier-v1:0", {
           thinking: Reasoning.on({ effort: ReasoningEffort.Low }),
         }),
+        ghost: agent("anthropic.nonexistent"),
       }),
     ).toEqual([]);
   });
 
-  it("serves no model of a family it does not know, and no ARN it was not told", async () => {
+  it("serves no ARN it was not told", async () => {
     const problems = await problemsOf({
-      ghost: agent("anthropic.nonexistent"),
       profile: agent(ARN),
       other: agent("arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/other"),
     });
 
-    // the listed ARN is served; the ghost is of no family, the other ARN is not listed
+    // the listed ARN is served, the other is not listed
     expect(
       problems
         .filter((problem) => problem.code === "model.unknown-model")
         .map((problem) => problem.key),
-    ).toEqual(["agents.ghost", "agents.other"]);
+    ).toEqual(["agents.other"]);
   });
 });
 

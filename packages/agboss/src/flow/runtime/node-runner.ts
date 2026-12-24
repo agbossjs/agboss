@@ -1,4 +1,3 @@
-import { isPaidError } from "../../core/error-families/paid.js";
 import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
 import { lazyLoad } from "../../infrastructure/clock.js";
 import type { GraphDeps } from "../../graph/deps.js";
@@ -91,10 +90,6 @@ export const recordsOf = (outcome: NodeOutcome): VisitRecords => ({
   actionCalls: [...(outcome.actionCalls ?? [])],
   a2aCalls: [...(outcome.a2aCalls ?? [])],
 });
-
-/** Spend a failure carries that the execution's state does not hold yet. */
-export const unrecordedSpendOf = (error: unknown): readonly UsageRecord[] =>
-  isPaidError(error) ? error.usage : [];
 
 /** What a visit's code reported besides its outcome: services' spend, ended child executions. */
 export interface Reported {

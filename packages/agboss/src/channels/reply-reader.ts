@@ -3,7 +3,7 @@ import type { BaseCallbackHandler } from "../langchain-adapter/runnables.js";
 import { AIMessage, HumanMessage, SystemMessage } from "../langchain-adapter/messages.js";
 import type { ChatDefaults, ModelSettings, ResolvedModelSettings } from "../config/types.js";
 import type { Class } from "../components/injection.js";
-import { recordUsage, type UsageRecord } from "../finops/usage.js";
+import type { UsageRecord } from "../finops/usage.js";
 import type { ExecutionObserverManager } from "../core/observer-manager.js";
 import type { FrameSpec } from "../flow/context/frame.js";
 import type { PauseRecord } from "../infrastructure/pause-record.js";
@@ -19,8 +19,10 @@ import {
 } from "../prompts/reply-interpreter.js";
 import type { AssembledReplyInterpreter } from "./discovery.js";
 import { isApprovalAnswer, replyToolsOf, withCorrectedCall } from "./reply-tools.js";
+import type { MissingInputField } from "./missing-input-format.js";
 import type { ToolBinding } from "../flow/runtime/answer-tools.js";
-import { chargedCall, reportToFrame } from "../finops/charged-call.js";
+import { keepingSpend } from "../finops/report-to-frame.js";
+import { answeredUsageOf, chargedCall, reportToFrame } from "../finops/charged-call.js";
 
 /**
  * Reading a free-text reply to a pause (#267 PR 3): the pause's role's interpreter gets the pause's
@@ -115,14 +117,22 @@ export async function readByModel(
   const request = await maskedRequestOf(interpreter, input, site.pii);
   const spec = { caller, settings: site.settings, sent: request.messages, sink: reportToFrame };
   const bound = chat.bindTools([...tools.definitions], ONE_CALL);
-  const reply = await chargedCall(
-    spec,
-    (callbacks) => bound.invoke([...request.messages], { callbacks }),
-    [...site.callbacks],
+  const usage = [...request.usage];
+  // what the masking and the call spent is the reading's: a reading that fails reports it itself
+  const revealed = await keepingSpend(
+    () => usage,
+    async () => {
+      const reply = await chargedCall(
+        spec,
+        (callbacks) => bound.invoke([...request.messages], { callbacks }),
+        [...site.callbacks],
+      );
+      const isMessage = reply instanceof AIMessage;
+      const message = isMessage ? reply : new AIMessage({ content: reply.content });
+      usage.push(answeredUsageOf(spec, message));
+      return revealFromModel(message, { ...site.pii.known, ...request.tokens });
+    },
   );
-  const message = reply instanceof AIMessage ? reply : new AIMessage({ content: reply.content });
-  const usage = [...request.usage, recordUsage(caller, site.settings, message)];
-  const revealed = revealFromModel(message, { ...site.pii.known, ...request.tokens });
   if (revealed.unknownTokens.length > 0) {
     const reason = `the model gave unknown tokens ${revealed.unknownTokens.join(", ")}`;
     return { kind: "declined", reason, usage };
@@ -177,9 +187,13 @@ export interface ReplyCall {
   readonly beforeModelCall: () => Promise<void>;
   /** The trace's callbacks of the pause's execution (none without tracing). */
   readonly callbacks: readonly BaseCallbackHandler[];
+  /** Takes what a model's reading spent and its result does not carry; code that reads a reply has no paid calls. */
+  readonly report?: ((record: UsageRecord) => void) | undefined;
   /** The pause's execution and step: what the interpreter's `ExecutionContext` reads. */
   readonly frame: FrameSpec;
   readonly pii: ReplyPii;
+  /** The fields an ask for missing inputs waits for (#1571): what the reply must give; absent for any other pause. */
+  readonly missing?: readonly MissingInputField[] | undefined;
   /** The paused execution's observers (`onChannelInterpreterStart` / `End`); none for a reading on its own. */
   readonly observer?: ExecutionObserverManager | undefined;
 }

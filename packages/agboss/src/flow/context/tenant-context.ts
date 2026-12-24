@@ -11,6 +11,12 @@ import type { ApplicationContext } from "./application-context.js";
 /** The tenant of an application that passes none: a single-tenant application has one. */
 export const DEFAULT_TENANT_ID = "default";
 
+/**
+ * The tenant a call names, the default one when it names none. Only `undefined` is none: a JS caller's `null` stays what it is
+ * and is refused with every other value that is no key's text, as `app.execute` refuses it.
+ */
+export const namedTenantId = (tenantId: string = DEFAULT_TENANT_ID): string => tenantId;
+
 /** A tenant's weight when none is given: one share of a provider's slots per round (#266 S60). */
 export const DEFAULT_TENANT_WEIGHT = 1;
 

@@ -2,6 +2,7 @@ import { AIMessage } from "../../langchain-adapter/messages.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import { isRecord } from "../calls/event-stream.js";
 import { FinishReason } from "../finish-reason.js";
+import type { PartialSpend } from "../transport/stream-partial.js";
 import { callUsageOf, usageMetadataOf, type CallUsage } from "./azure-usage.js";
 
 /** The API's own words for a finish reason of the framework; every other the contract names is its own text (`stop`, `length`, `tool_calls`, `content_filter`). */
@@ -47,6 +48,13 @@ function callOf(raw: unknown, provider: string) {
   if (typeof id !== "string" || typeof fn.name !== "string" || !isRecord(args))
     throw malformed(provider, "a tool call has no id, name or arguments object");
   return { id, name: fn.name, args: { ...args }, type: "tool_call" as const };
+}
+
+/** What an answer that is no message was billed, as it reported it. @throws ConfigError.ModelProvider when it reported none. */
+export function spentOfResponse(body: unknown, provider: string): PartialSpend {
+  const usage = callUsageOf(isRecord(body) ? body.usage : undefined, provider);
+  const { inputTokens, outputTokens, cacheReadTokens } = usage;
+  return { usage: { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens: 0 } };
 }
 
 /** The message of a completion and its usage: the call's answer as the agent loop reads it. */

@@ -34,7 +34,7 @@ describe("#626: the outbound call's errors", () => {
       name: "OutboundCallError.Unreconciled",
       code: "outbound-call.unreconciled",
       message:
-        'outbound call "charge" (charge on payments, key kozeA6UXkFQOmJlRz1_iDumLcer6Ops_OXo1PjSvjAw) is left pending and could not be reconciled (reconcile.unknown): the lookup timed out — nothing was sent; an operator decides (app.listOutboundCalls)',
+        'outbound call "charge" (charge on payments, key kozeA6UXkFQOmJlRz1_iDumLcer6Ops_OXo1PjSvjAw) is left pending and could not be reconciled (reconcile.unknown): the lookup timed out — it may have been carried out, so it must not be made again before its effect is checked; an operator decides (app.pendingOutboundCallsOf)',
       call: "charge",
       target: "payments",
       operation: "charge",

@@ -42,7 +42,8 @@ import {
   unknownCostRecordsOf,
   unknownLedgerIdOf,
 } from "../../../src/flow/runtime/lost-pass-records.js";
-import { unrecordedSpendOf } from "../../../src/flow/runtime/node-runner.js";
+import { executionScopeOf } from "../../../src/flow/runtime/carried-scope.js";
+import { carrySpend, unrecordedSpendOf } from "../../../src/flow/runtime/carried-spend.js";
 import { counterOf } from "../../../src/flow/runtime/runners/router.js";
 import { BudgetScope } from "../../../src/index.js";
 import { drainRun } from "../../../src/run/execute.js";
@@ -794,6 +795,31 @@ describe("#1356: how a child's failure reaches its parent", () => {
       usage: spent,
       reported: spent,
     });
+  });
+
+  it("reports the spend a cancel's or a rebuilt budget's error carries, and leaves none on it", () => {
+    const rebuilt = new RecordedError(errorRecordOf(budgetError()));
+    const cancelled = new ExecutionCancelledError({ message: "stop" });
+    for (const error of [rebuilt, cancelled]) {
+      carrySpend(error, [record(4)], executionScopeOf("child-1"));
+
+      const failure = through(error);
+
+      expect(failure.thrown).toBe(error);
+      expect(failure.reported).toEqual([record(1), record(4)]);
+      expect(unrecordedSpendOf(error)).toEqual([]);
+      expect(unrecordedSpendOf(error, executionScopeOf("child-1"))).toEqual([]);
+    }
+  });
+
+  it("gives a hand-over what the child's error carried, for the ledger", () => {
+    const stopping = new ApplicationStoppingError({ message: "stopping" });
+    const error = new Error("any");
+    carrySpend(error, [record(4)], executionScopeOf("child-1"));
+
+    expect(() => through(error, AbortSignal.abort(stopping))).toThrow(stopping);
+    expect(unrecordedSpendOf(stopping)).toEqual([record(4)]);
+    expect(unrecordedSpendOf(error, executionScopeOf("child-1"))).toEqual([]);
   });
 
   it("gives a failed undo's error, built or rebuilt, as it is and reports nothing", () => {

@@ -1,3 +1,4 @@
+import { releasedWith } from "./lease-guard.js";
 import type {
   ExecutionTree,
   ExecutionTreeRepository,
@@ -109,7 +110,8 @@ export async function writeCancelRequest(
  * Ends a tree whose cancel was requested, under its lease and without a pass (`ended-tree.ts`): its
  * open undoable actions undone (#340 PR 3, under `signal`), its record ended as cancelled after
  * the undo (S7 3); the tree's cancelled output — or `ExecutionError.CompensationFailed` when an undo failed
- * (S7 1), which the moving call rejects with.
+ * (S7 1), which the moving call rejects with. A request that cannot be read ends nothing: the tree is
+ * handed over as it is (`ExecutionLeaseLostError`), and a later look, or the next take, ends it (#1152).
  */
 export async function endCancelled(
   parts: CancelParts,
@@ -117,7 +119,11 @@ export async function endCancelled(
   lease: HeldExecutionLease,
   undo?: EndedTreeUndo,
 ): Promise<ExecutionOutput | Error> {
-  const cause = await interruptCauseOf(parts, treeOf(state), state.threadId);
+  const cause = await interruptCauseOf(parts, treeOf(state), state.threadId).catch(
+    (error: unknown) => {
+      throw new ExecutionLeaseLostError({ rootExecutionId: state.runId, cause: error });
+    },
+  );
   const end = { cause, signal: lease.signal, lease, ...(undo === undefined ? {} : { undo }) };
   const ended = await endedWithoutPass(parts, state, end);
   // a cancelled tree resolves its caller cancelled; an undo that failed rejects with its error
@@ -139,8 +145,7 @@ export async function endedAtTake(
     if (!(await isEndedAtTakeover(parts.trees, tree)) && !(await isMarkedAlive(parts, state)))
       return undefined;
   } catch (error) {
-    await lease.release();
-    throw error;
+    return releasedWith(lease, error);
   }
   try {
     return await endCancelled(parts, state, lease);

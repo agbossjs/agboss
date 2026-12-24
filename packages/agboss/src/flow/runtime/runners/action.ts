@@ -136,6 +136,7 @@ function inStepFrame(
     step: parent.step,
     ...(parent.handledError === undefined ? {} : { handledError: parent.handledError }),
     services: parent.services,
+    trace: parent.trace,
   };
   return runInFrame(spec, work);
 }

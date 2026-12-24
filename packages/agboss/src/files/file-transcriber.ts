@@ -1,6 +1,7 @@
 import { withSpan } from "../tracing/internal-spans.js";
 import { Injectable } from "../components/decorators.js";
 import { lazyLoad } from "../infrastructure/clock.js";
+import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { ModelBinding } from "../llm/registry.js";
 import type { Usd } from "../units/index.js";
 import type { UsageRecord } from "../finops/usage.js";
@@ -16,6 +17,12 @@ import type { FileContent } from "./file-bytes.js";
 /** What one transcription gives: the text, and what it cost. */
 export interface TranscriptionResult {
   readonly text: string;
+  /**
+   * Why `text` is not the whole file, when it is not: cut at a limit, filtered, pages skipped. The step fails with
+   * `StepError.TranscriptionIncomplete`: a model never decides on part of a file it takes for the whole. It is the
+   * error's `reason`, read in logs and records: say why in a few words, never with the file's text in it.
+   */
+  readonly incomplete?: string;
   /** The model call's tokens, for a transcriber that calls one. */
   readonly usage?: UsageRecord;
   /** What a project's own service cost; billed as `CostSource.Tool` under `files:transcriber`. */
@@ -48,6 +55,7 @@ export class ModelFileTranscriber extends FileTranscriber {
     binding: ModelBinding,
     file: FileContent,
     options: TranscribeOptions,
+    log?: FrameworkLog,
   ): Promise<TranscriptionResult> {
     // a span of its own (#1611): the file's media type and size, never its bytes or its text
     return withSpan(
@@ -61,7 +69,7 @@ export class ModelFileTranscriber extends FileTranscriber {
         },
       },
       async (span) => {
-        const result = await (await work()).transcribed(binding, file, options);
+        const result = await (await work()).transcribed(binding, file, options, log);
         if (result.usage !== undefined) span.setUsage(result.usage);
         return result;
       },

@@ -89,7 +89,7 @@ async function collected(options: Options = {}): Promise<Record<string, unknown>
   return await node(state as never, {} as never);
 }
 
-const noPieces = () => Promise.resolve({ pieces: [], tokens: {}, maskedTexts: [] });
+const noPieces = () => Promise.resolve({ pieces: [], tokens: {}, maskedTexts: [], usage: [] });
 
 describe("#1366: a call without a result or a decision", () => {
   it("the model reads that the loop rejected it; no approval and no trajectory record is made", async () => {
@@ -140,6 +140,7 @@ describe("#1366: the files of a move's results", () => {
         pieces: [{ kind: "text", text: "page one" }],
         tokens: {},
         maskedTexts: [],
+        usage: [],
       }),
     );
 
@@ -159,10 +160,15 @@ describe("#1366: the files of a move's results", () => {
     filePiecesOf
       .mockReset()
       .mockImplementationOnce(() =>
-        Promise.resolve({ pieces: [], tokens: { "<a:111111>": "A" }, maskedTexts: ["t1"] }),
+        Promise.resolve({
+          pieces: [],
+          tokens: { "<a:111111>": "A" },
+          maskedTexts: ["t1"],
+          usage: [],
+        }),
       )
       .mockImplementationOnce(() =>
-        Promise.resolve({ pieces: [], tokens: { "<b:222222>": "B" }, maskedTexts: [] }),
+        Promise.resolve({ pieces: [], tokens: { "<b:222222>": "B" }, maskedTexts: [], usage: [] }),
       );
 
     const update = await collected({ calls: [{ count: 1 }, { count: 1 }] });
@@ -176,10 +182,15 @@ describe("#1366: the files of a move's results", () => {
     filePiecesOf
       .mockReset()
       .mockImplementationOnce(() =>
-        Promise.resolve({ pieces: [], tokens: { "<a:111111>": "A" }, maskedTexts: ["t1", "t2"] }),
+        Promise.resolve({
+          pieces: [],
+          tokens: { "<a:111111>": "A" },
+          maskedTexts: ["t1", "t2"],
+          usage: [],
+        }),
       )
       .mockImplementationOnce(() =>
-        Promise.resolve({ pieces: [], tokens: {}, maskedTexts: ["t3"] }),
+        Promise.resolve({ pieces: [], tokens: {}, maskedTexts: ["t3"], usage: [] }),
       );
 
     const update = await collected({

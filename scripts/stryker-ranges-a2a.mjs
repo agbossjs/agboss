@@ -40,6 +40,7 @@ export function a2aServerShard() {
     configFile: "vitest.mutation-a2a-server.config.ts",
     mutate: [
       "src/a2a/server/a2a-accept.ts",
+      "src/a2a/server/a2a-refused-start.ts",
       "src/a2a/server/a2a-follow-up.ts",
       "src/a2a/server/a2a-follow-up-outcome.ts",
       "src/a2a/server/a2a-cancel-task.ts",
@@ -96,6 +97,11 @@ export function a2aClientShard() {
       // #1320: what a client signs and to whom — never across an origin
       "src/mesh/outbound-http.ts",
       "src/tools/mcp/signed-fetch.ts",
+      // #1619: which answers prove that nothing ran, A2A and MCP alike
+      "src/mesh/remote-answer.ts",
+      "src/mesh/remote-answer-watch.ts",
+      "src/mesh/request-trace.ts",
+      "src/tools/mcp/call-failure.ts",
     ],
   };
 }
@@ -142,6 +148,12 @@ export function streamShard() {
       // #1399: what a stream that failed mid-way had spent — the record, the error's carrier, the counter
       "src/finops/partial-usage.ts",
       "src/models/transport/stream-partial.ts",
+      // review 0.1.4 B1, B2: the error of one failed call that carries its spend, and the rule of a billed answer
+      "src/models/transport/{failed-call,billed-answer,answered-chat}.ts",
+      // review 0.1.4 H1, H4, M2: an answer that is no completion, a chain's shares, a decision that broke off
+      "src/models/{answered-fetch,fallback-shares}.ts",
+      "src/llm/charged-decision.ts",
+      "src/finops/report-to-frame.ts",
       // #1311b: a transport stream's chunks as they come
       "src/models/transport/transport-chunks.ts",
       "src/graph/agent-loop/chunk-counter.ts",

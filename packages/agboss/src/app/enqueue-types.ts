@@ -24,6 +24,7 @@ export interface EnqueueOptions extends Pick<
   /**
    * A business key (`KeyTextRule`, 1-200 characters): a retry of the same `(workflow, start, input)` under it answers the
    * first one's `executionId` with `deduplicated: true`; the same key with another input is `IdempotencyError.KeyConflict`.
+   * A rejection does not mean that nothing was queued: retry under the same key until the call is answered.
    * Per `(tenantId, idempotencyKey)`, under `@DatabaseStorage({ idempotencySecret })` (#825).
    */
   readonly idempotencyKey?: string | undefined;
@@ -75,6 +76,15 @@ export interface EnqueueCommands<TApp> {
    * same input answers the first one's ids with `deduplicated: true`, another is `IdempotencyError.KeyConflict` — its
    * thread and its `queued` record written, and a worker (`ExecutionRole.Worker` or `All`) claims and runs it. Takes no
    * lease and runs no step in this process: any role may call it.
+   *
+   * **When it rejects.** With an `idempotencyKey` a rejection does not mean that nothing was queued: a failure after the root was
+   * saved (its thread's write, a lost answer) leaves a root that runs. Retry under the same key until the call is answered — it
+   * answers that root, never a second one — or cancel it by the `threadId` the call named. `ExecutionError.ThreadOwnerMismatch`
+   * and `ExecutionError.UnknownThread` (the id is a thread the caller may not use: another owner's, or not this workflow's) are
+   * final: that root never runs, and its key is free for a retry on another thread. Without a key a rejection means that
+   * nothing runs, with one exception: `StoreError.OutcomeUnknown` and `StoreError.CallTimeout`. The root is then marked
+   * cancelled, but one whose save lands late and that a worker starts before the mark is written runs beside your retry: use a
+   * key where a second run costs.
    */
   enqueue<TStart extends Class>(
     start: TStart,
