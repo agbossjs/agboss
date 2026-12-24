@@ -11,6 +11,9 @@ import {
   type OpenInterrupt,
 } from "../../../src/flow/runtime/answered-interrupts.js";
 import type { ExecutionGraph } from "../../../src/flow/runtime/build.js";
+import { InMemoryPausedExecutionRepository } from "../../../src/infrastructure/in-memory-paused-execution.repository.js";
+import { NO_RECIPIENTS } from "../../../src/infrastructure/pause-record.js";
+import { MID, pauseOf, withSeenNow } from "../../../src/testing/contracts/paused-execution-data.js";
 import { MemorySaver } from "../../../src/langchain-adapter/checkpoints.js";
 import { asFixture } from "../../helpers/as-fixture.js";
 
@@ -54,6 +57,39 @@ describe("an answer is for the pause it names", () => {
     expect(await answersThread(graph, CONFIG, "t", { [ID]: "p-1" })).toBe(false);
     expect(await answersThread(graph, CONFIG, "t", { other: "p-2" })).toBe(false);
     expect(await answersThread(graph, CONFIG, "t", {})).toBe(false);
+  });
+
+  it("a reassigned pause by any id of its chain, at any depth; never another pause of the tree", async () => {
+    const pauses = new InMemoryPausedExecutionRepository();
+    await pauses.findOrCreateByStepKey(pauseOf("p-0", "run-1:s:1:a"));
+    await pauses.findOrCreateByStepKey(pauseOf("p-1", "run-1:s:1:b"));
+    for (const [from, to] of [
+      ["p-1", "p-2"],
+      ["p-2", "p-3"],
+    ] as const)
+      await pauses.reassignByTenantIdAndPauseId(
+        "default",
+        from,
+        await withSeenNow(pauses, from, { pauseId: to, assignees: [to] }),
+        MID,
+        NO_RECIPIENTS,
+      );
+    const ids = ["p-1", "p-2", "p-3"];
+
+    for (const carried of ids) {
+      const graph = graphOf({ top: [childAt("low")], low: [pause(carried)] });
+      const answered = (pauseId: string, records?: InMemoryPausedExecutionRepository) =>
+        answersThread(graph, CONFIG, "top", { [ID]: JSON.stringify({ [ID]: pauseId }) }, records);
+      for (const given of ids) {
+        expect(await answered(given, pauses)).toBe(true);
+        expect(await answered(given)).toBe(given === carried);
+      }
+      for (const other of ["p-0", "no-such-pause"])
+        expect(await answered(other, pauses)).toBe(false);
+    }
+    // two ids no record has are not one pause
+    const unknown = graphOf({ t: [pause("gone-1")] });
+    expect(await answersThread(unknown, CONFIG, "t", { [ID]: "gone-2" }, pauses)).toBe(false);
   });
 
   it("any one of several pauses; an interrupt with no id is answered by nothing", async () => {

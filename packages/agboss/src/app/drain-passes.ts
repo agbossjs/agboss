@@ -142,7 +142,9 @@ async function passesLoop(
     if (result.status === ExecutionStatus.Cancelled || result.status === ExecutionStatus.Stopped)
       return result;
     if (planned.resume !== undefined) {
-      await markTaken(parts.deps, planned.resume);
+      // a tree frozen from outside stopped before its steps: `app.unpause` continues it with the answers it had
+      const rests = result.status === ExecutionStatus.Paused && !result.isExternallyPaused;
+      await markTaken(parts.deps, planned.resume, rests);
       for (const pauseId of planned.resume.pauseIds) track.passed.add(pauseId);
     }
     const ended = await endedAtRest(parts, state, { ...run, result });

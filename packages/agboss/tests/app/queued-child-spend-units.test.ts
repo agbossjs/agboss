@@ -24,7 +24,7 @@ import {
   InMemoryExecutionRecordRepository,
 } from "../../src/infrastructure/execution-record.repository.js";
 import { NO_RECIPIENTS, PauseResolution } from "../../src/infrastructure/pause-record.js";
-import { pauseOf } from "../../src/testing/contracts/paused-execution-data.js";
+import { MID, pauseOf, withSeenNow } from "../../src/testing/contracts/paused-execution-data.js";
 
 const spend = (tool: string, cost: number): UsageRecord => recordToolCost(tool, cost);
 
@@ -198,5 +198,33 @@ describe("#1356: the spend a continued child already has", () => {
     });
 
     expect(result).toEqual([...flow, loopA, loopB, loopC, replyA, replyLate]);
+  });
+
+  it("the reply of a reassigned pause is counted, whichever id of its chain the resume names", async () => {
+    const pauses = new InMemoryPausedExecutionRepository();
+    const saver = new MemorySaver();
+    const [flow, reply] = [[spend("flow", 1)], spend("reply", 5)];
+    await pauses.findOrCreateByStepKey(pauseOf("p-first", "run-1:agent:1:call-1"));
+    await pauses.reassignByTenantIdAndPauseId(
+      TENANT,
+      "p-first",
+      await withSeenNow(pauses, "p-first", { pauseId: "p-live", assignees: ["deputy"] }),
+      MID,
+      NO_RECIPIENTS,
+    );
+    await pauses.resolveByTenantIdAndPauseId(
+      TENANT,
+      "p-live",
+      { decision: { approved: true }, actor: { id: "deputy" }, usage: [reply] },
+      MID,
+      NO_RECIPIENTS,
+    );
+
+    for (const named of ["p-first", "p-live"])
+      expect(
+        await resumedSpendOf(graphOf([], saver), depsOf(pauses, saver), row, THREAD, flow, {
+          i1: named,
+        }),
+      ).toEqual([...flow, reply]);
   });
 });
