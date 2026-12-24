@@ -1,7 +1,14 @@
 import type { ModelCapabilities, ReasoningSupport } from "./capabilities.js";
+import { priceOf } from "./cost.js";
 import type { ModelProblem } from "./problems.js";
-import { isAutoCaching, promptCachingLabel, type PromptCaching } from "./prompt-caching.js";
+import {
+  CacheRetention,
+  isAutoCaching,
+  promptCachingLabel,
+  type PromptCaching,
+} from "./prompt-caching.js";
 import { reasoningLabel, type Reasoning, type ReasoningOnOptions } from "./reasoning.js";
+import type { RegisteredModelProvider } from "./resolve.js";
 import type { ModelUse } from "./uses.js";
 
 /** A use's settings with the provider's reasoning and caching filled in. */
@@ -80,7 +87,8 @@ function parameterProblems(
   if (parameters === undefined || settings === undefined) return [];
   const takes = (...names: string[]): boolean => names.some((name) => parameters.includes(name));
   return [
-    ...(takes("temperature")
+    // a temperature set nowhere is sent by no provider that takes none: only one set is refused
+    ...(takes("temperature") || settings.temperature === undefined
       ? []
       : [
           unsupported(
@@ -121,4 +129,25 @@ export function settingProblems(
     ...cachingProblems(effective.promptCaching, capabilities, unsupported, `${use.key}.cache`),
     ...parameterProblems(use, capabilities, unsupported),
   ];
+}
+
+/**
+ * A use that caches for an hour on a model that can needs the price of those writes in the provider's table — the
+ * primary's and each fallback's alike: they cost more than the others, so a call that made one could not be priced.
+ */
+export function hourPriceProblems(
+  use: ModelUse,
+  provider: RegisteredModelProvider,
+  caching: PromptCaching | undefined,
+  capabilities: ModelCapabilities,
+): readonly ModelProblem[] {
+  const { cost, name } = provider.options;
+  const canWrite = capabilities.promptCaching?.retentions.includes(CacheRetention.OneHour) === true;
+  const isHour = caching?.kind === "on" && caching.retention === CacheRetention.OneHour;
+  if (!canWrite || !isHour || cost?.kind !== "from-prices") return [];
+  const price = priceOf(cost, use.model);
+  // a model with no price at all is told by its own problem
+  if (price === undefined || price.cacheWrite1hPerMillion !== undefined) return [];
+  const supported = `${name} has no cacheWrite1hPerMillion for ${use.model}, which caches for an hour`;
+  return [{ code: "model.no-price", key: use.key, value: use.model, model: use.model, supported }];
 }

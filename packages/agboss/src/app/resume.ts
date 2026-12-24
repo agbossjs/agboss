@@ -107,6 +107,8 @@ export interface AnswerParts extends AnsweredRootParts {
   readonly verifies: (pause: PauseRecord) => ChannelVerifies;
   /** The inline cap (#1316): the answer's inline files over it are offloaded, or refused with no store. */
   readonly inline?: InlineFiles | undefined;
+  /** Set by `app.enqueueResume`: the workers continue the tree, the caller does not (#1614). */
+  readonly isForWorkers?: boolean | undefined;
 }
 
 /** A recorded answer: the pause now `Resolved`, and its tree's run as it rests (if it rests). */
@@ -232,7 +234,9 @@ export async function recordedAnswer(
   // the tree has work again before its answer is recorded (#850, paused-runs.ts)
   const isMarked = await markAnswered(parts, pause, run);
   const at = parts.clock.now();
-  const write = { pause, answer, at, recipients: recipientsIn(parts, pause), source, claimToken };
+  const { isForWorkers } = parts;
+  const recipients = recipientsIn(parts, pause);
+  const write = { pause, answer, at, recipients, source, claimToken, isForWorkers };
   const resolved = await recordedOnStore(parts.pauses, write);
   if (resolved === undefined) {
     throw await refusedAnswer(parts, pause, isMarked);

@@ -34,6 +34,7 @@ import { RETENTION_CASES } from "./paused-execution-retention.cases.js";
 import { SCANS_AND_POLLS_CASES } from "./paused-execution-scans.cases.js";
 import { TRANSITION_CASES } from "./paused-execution-transitions.cases.js";
 import { CURSOR_CASES } from "./paused-execution-cursor.cases.js";
+import { ANSWER_WATCH_CASES } from "./paused-execution-answer-watch.cases.js";
 import { LATE_CLOSE_CASES } from "./paused-execution-late-close.cases.js";
 import { NOTICE_WRITE_CASES } from "./paused-execution-notice.cases.js";
 import { BY_THREAD_CASES } from "./paused-execution-thread.cases.js";
@@ -199,6 +200,7 @@ export function pausedExecutionContract(target: ContractTarget<PausedExecutionRe
       { title: "scans, pages and the due polls (#1492)", cases: SCANS_AND_POLLS_CASES },
       { title: "a late closed names the first close (notice)", cases: LATE_CLOSE_CASES },
       { title: "a cursor never reuses a number", cases: CURSOR_CASES },
+      { title: "an answer for the workers wakes them (#1614)", cases: ANSWER_WATCH_CASES },
       { title: "retention and stale mailboxes (notice)", cases: RETENTION_CASES },
     ],
     pingOf,

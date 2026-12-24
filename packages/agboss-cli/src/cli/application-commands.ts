@@ -16,6 +16,7 @@ import { FEATURES_COMMAND } from "./features-commands.js";
 import { SNAPSHOTS_COMMAND } from "./snapshots-commands.js";
 import { ERASE_COMMAND } from "./erase-commands.js";
 import { HUB_COMMAND } from "./hub-commands.js";
+import { DEPLOY_COMMAND } from "./deploy-commands.js";
 import { OBSERVABILITY_COMMAND } from "./observability-commands.js";
 import { SIGNERS_COMMAND } from "./signers-commands.js";
 import { APPLICATION, HEADLESS, PROFILE_OPTIONS, RAG_INDEX_OPTIONS, text } from "./options.js";
@@ -114,6 +115,7 @@ export const APPLICATION_COMMANDS: Readonly<Record<string, CommandSpec>> = {
   db: DB_COMMAND,
   threads: THREADS_COMMAND,
   observability: OBSERVABILITY_COMMAND,
+  deploy: DEPLOY_COMMAND,
   steer: STEER_COMMAND,
   snapshots: SNAPSHOTS_COMMAND,
   erase: ERASE_COMMAND,

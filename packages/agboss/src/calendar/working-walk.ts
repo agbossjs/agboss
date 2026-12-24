@@ -21,7 +21,13 @@ export const MAX_OFFSET = 15 * HOUR;
 /** Rounding noise in a share of a day, far below the 1 / (a day's milliseconds) that tells two shares apart. */
 const SHARE_EPSILON = 1e-9;
 
-const NO_WORK = "the working week has no working time ahead of the start";
+/** A walk that met no working time: every day it may look at is closed. */
+export class NoWorkingTimeError extends RangeError {
+  constructor() {
+    super("the working week has no working time ahead of the start");
+  }
+}
+
 const PAST_LIMIT = "the amount of working time reaches past the calendar's day limit";
 
 const lengthOf = (segments: readonly Segment[]): number =>
@@ -79,7 +85,7 @@ export function walkMilliseconds(
   amount: number,
   direction: Direction,
 ): number {
-  if (grids.length === 0) throw new RangeError(NO_WORK);
+  if (grids.length === 0) throw new NoWorkingTimeError();
   const dayLimit = Math.max(...grids.map((grid) => grid.dayLimit));
   const idleLimit = Math.max(...grids.map((grid) => grid.idleLimit));
   const feeds = grids.map((grid) => new Feed(grid, direction, from));
@@ -104,7 +110,7 @@ export function walkMilliseconds(
     cursor = until;
     pool = union.filter(([, finish]) => finish > until);
     idle = isWorked ? 0 : idle + 1;
-    if (idle > idleLimit) throw new RangeError(NO_WORK);
+    if (idle > idleLimit) throw new NoWorkingTimeError();
   }
 }
 
@@ -134,7 +140,7 @@ export function walkDays(grid: Grid, from: number, amount: number, direction: Di
     date = addDays(date, direction);
     const total = lengthOf(segments);
     idle = total === 0 ? idle + 1 : 0;
-    if (idle > grid.idleLimit) throw new RangeError(NO_WORK);
+    if (idle > grid.idleLimit) throw new NoWorkingTimeError();
     if (total === 0) continue;
     const live = liveFrom(segments, startAt);
     const rest = lengthOf(live);

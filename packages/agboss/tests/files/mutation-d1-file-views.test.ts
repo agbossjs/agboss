@@ -154,7 +154,7 @@ describe("a transcription view: what the transcriber's call costs and leaves", (
       bytes,
       sha256: sha256Of(bytes),
     });
-    expect(Object.keys(anonymous.viewed).sort()).toEqual(["bytes", "mediaType", "sha256"]);
+    expect(Object.keys(anonymous.viewed ?? {}).sort()).toEqual(["bytes", "mediaType", "sha256"]);
     expect(named.pieces).toEqual([{ kind: "text", text: "H\nwhat the image says" }]);
   });
 
@@ -163,8 +163,8 @@ describe("a transcription view: what the transcriber's call costs and leaves", (
 
     const result = await viewOf(batch, image(), FileView.Transcription, "H", {});
 
-    expect([...result.viewed.bytes]).toEqual([...Buffer.from("héllo ✓", "utf8")]);
-    expect(result.viewed.sha256).toBe(sha256Of(Buffer.from("héllo ✓", "utf8")));
+    expect([...(result.viewed?.bytes ?? [])]).toEqual([...Buffer.from("héllo ✓", "utf8")]);
+    expect(result.viewed?.sha256).toBe(sha256Of(Buffer.from("héllo ✓", "utf8")));
   });
 });
 
@@ -199,7 +199,7 @@ describe("a transcription view: what is already known is not made again", () => 
     expect(calls.checked).toBe(0);
     expect(result.pieces).toEqual([{ kind: "text", text: "H\nplain words" }]);
     expect(Object.keys(result).sort()).toEqual(["pieces", "tokens", "viewed"]);
-    expect(result.viewed.filename).toBe("a.txt");
+    expect(result.viewed?.filename).toBe("a.txt");
   });
 });
 
@@ -238,6 +238,6 @@ describe("a transcription view under masking", () => {
     expect(calls.checked).toBe(0);
     expect(result.made?.entry).toBe("a [X]");
     expect(calls.spent).toEqual([usageOf("pii")]);
-    expect(result.viewed.mediaType).toBe("text/plain");
+    expect(result.viewed?.mediaType).toBe("text/plain");
   });
 });

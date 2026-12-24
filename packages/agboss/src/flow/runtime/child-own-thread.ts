@@ -1,6 +1,6 @@
 import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
 import { Command, interrupt, isGraphInterrupt } from "../../langchain-adapter/graph.js";
-import { answersOpen, isWaitingAt, resumeMapOf } from "./answered-interrupts.js";
+import { answersOpen, hasCutShort, isWaitingAt, resumeMapOf } from "./answered-interrupts.js";
 import type { ExecutionGraph } from "./build.js";
 import type { ChildGraph } from "./child.js";
 import type { ChildEntered } from "./child-identity.js";
@@ -151,8 +151,12 @@ async function movedOn(
     if (state === undefined) throw new TypeError(`${run.thread} ended without a state`);
     return state;
   }
-  // stopped mid-step (a crash, a lost lease), itself or a child of its own: it goes on from its last checkpoint
-  if (!(await isWaitingAt(run.graph, config, interrupts))) {
+  // stopped mid-step (a crash, a lost lease), itself or a child of its own: it goes on from its last checkpoint. Beside a branch
+  // that waits too, once: what is left after this call's own run waits
+  const isCutShort =
+    !(await isWaitingAt(run.graph, config, interrupts)) ||
+    (seen.isStreamed !== true && (await hasCutShort(run.graph, config, interrupts)));
+  if (isCutShort) {
     await stream(run, config, null, seen);
     return undefined;
   }

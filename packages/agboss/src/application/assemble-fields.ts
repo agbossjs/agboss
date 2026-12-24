@@ -10,11 +10,15 @@ import type { AssembledApplication } from "./assemble.js";
 export const listedOf = (
   options: ApplicationOptions,
   budgetOverlays: OverlaidBudgets["budgetOverlays"],
-): Pick<AssembledApplication, "providers" | "budgets" | "observers" | "healthChecks"> => ({
+): Pick<
+  AssembledApplication,
+  "providers" | "budgets" | "observers" | "healthChecks" | "schedules"
+> => ({
   providers: options.providers ?? [],
   budgets: budgetsOfApplication({ ...options, budgetOverlays }),
   observers: options.observers ?? [],
   healthChecks: options.healthChecks ?? [],
+  schedules: options.schedules ?? [],
 });
 
 /** The context classes an application declares, else the built-in ones (#261). */

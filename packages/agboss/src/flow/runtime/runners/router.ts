@@ -16,6 +16,7 @@ import { maskedModelText, type MaskedModelText } from "../../../pii/model-bounda
 import { boundaryInputOf } from "./boundary-input.js";
 import { GuardrailSide } from "../../../components/policy-decorators.js";
 import { type GuardrailsPassed, runGuardrails } from "../../../guardrails/runtime.js";
+import { keepingSpend } from "../../../finops/report-to-frame.js";
 import type { UsageRecord } from "../../../finops/usage.js";
 import { totalCost } from "../../../finops/cost-report.js";
 import type { PiiPolicySet } from "../../../pii/policy-set.js";
@@ -39,7 +40,10 @@ async function maskedTexts(
   const usage: UsageRecord[] = [];
   const masked: string[] = [];
   for (const text of texts) {
-    const one = await maskedModelText(set, text, { ...known, ...tokens });
+    const one = await keepingSpend(
+      () => usage,
+      () => maskedModelText(set, text, { ...known, ...tokens }),
+    );
     Object.assign(tokens, one.tokens);
     usage.push(...one.usage);
     masked.push(one.text);
@@ -81,7 +85,10 @@ async function maskedInputOf(
   return { ...masked, input, tokens };
 }
 
-/** The router's input guardrails (#120) on its masked input message: their spend and decisions. */
+/**
+ * The router's input guardrails (#120) on its masked input message: their spend and decisions. When one fails, what
+ * the masking cost goes to the step.
+ */
 function guardedInput(
   node: RuntimeNode,
   masked: MaskedRouterInput,
@@ -91,7 +98,10 @@ function guardedInput(
   if (guardrails.length === 0) return Promise.resolve({ usage: [], decisions: [] });
   const component = bareRecordOf(node.id, ComponentKind.Router);
   const checked = { text: masked.input, component, side: GuardrailSide.Input };
-  return runGuardrails(guardrails, checked, deps.observer);
+  return keepingSpend(
+    () => masked.usage,
+    () => runGuardrails(guardrails, checked, deps.observer),
+  );
 }
 
 /** The router's request: its options and instructions over its masked input. */
@@ -114,15 +124,22 @@ function shownRequest(
 
 /**
  * Spend counted at the call, like an agent's (#1090): in the ledger and marked before it reaches
- * the state, so no checkpoint write holds spend the ledger lacks, and an exhausted budget stops here.
+ * the state, so no checkpoint write holds spend the ledger lacks, and an exhausted budget stops here:
+ * its error carries all the step counted so far, not the last call's alone.
  */
-export const counterOf =
-  (budgets: BudgetMeter, spent: readonly UsageRecord[], path: readonly string[]) =>
-  (records: readonly UsageRecord[]): readonly UsageRecord[] => {
+export const counterOf = (
+  budgets: BudgetMeter,
+  spent: readonly UsageRecord[],
+  path: readonly string[],
+) => {
+  const own: UsageRecord[] = [];
+  return (records: readonly UsageRecord[]): readonly UsageRecord[] => {
     const kept = budgets.tally(records, path);
-    budgets.check(spent, path, kept);
+    own.push(...kept);
+    budgets.check(spent, path, [...own]);
     return kept;
   };
+};
 
 /** A call's spend as a list: none when it reported none. */
 const spendOf = (usage: UsageRecord | undefined): readonly UsageRecord[] =>
@@ -135,6 +152,16 @@ const routerEnded =
     reportNodeEvent((base) =>
       deps.observer?.onRouterEnd({ ...base, name, output, costUsd: totalCost(usage) }),
     );
+
+/** The router's launch, decided after `before` was paid: when it fails, that goes to the step. */
+const launchAfter = (
+  before: readonly UsageRecord[],
+  site: Parameters<typeof modelRouterLaunch>[0],
+): ReturnType<typeof modelRouterLaunch> =>
+  keepingSpend(
+    () => before,
+    () => modelRouterLaunch(site),
+  );
 
 /**
  * A model router (`DecidedBy.Model`, #272): its model decides on its `input` only — never the whole
@@ -161,7 +188,7 @@ export function routerRunner(
       masked,
       deps,
     );
-    const guarded = counted(guardedAt);
+    const before = [...masked.usage, ...counted(guardedAt)];
     const request = requestOf(router, masked.text);
     const input = masked.text;
     const piiTokens = masked.tokens;
@@ -171,23 +198,21 @@ export function routerRunner(
     const read = readInput(deps.graph, node, state).read;
     if (node.exits.launches.size > 0) {
       const decider = deps.launchDecisionFor?.(router);
-      const launch = await modelRouterLaunch({ node, router, step, input, decider, ...{ config } });
+      const site = { node, router, step, input, decider, ...{ config } };
+      const launch = await launchAfter(before, site);
       const output = { route: launch.launch.join(", "), reason: launch.reason };
-      const usage = [...masked.usage, ...guarded, ...counted(launch.usage)];
+      const usage = [...before, ...counted(launch.usage)];
       await ended(output, usage);
       return { launch: launch.launch, read, usage, piiTokens, guardrailDecisions };
     }
     const outcome = await engine.route(shownRequest(node, request, deps));
     if (outcome.kind === "failed") {
-      const failed = {
-        ...outcome,
-        usage: counted(spendOf(outcome.usage))[0],
-      };
-      throw routerFailureOf(step, failed, [...masked.usage, ...guarded]);
+      const failed = { ...outcome, usage: counted(spendOf(outcome.usage))[0] };
+      throw routerFailureOf(step, failed, before);
     }
     const { next, reason } = outcome.decision;
     const output = { route: next, reason };
-    const usage = [...masked.usage, ...guarded, ...counted(spendOf(outcome.usage))];
+    const usage = [...before, ...counted(spendOf(outcome.usage))];
     await ended(output, usage);
     return { route: next, read, usage, piiTokens, guardrailDecisions };
   };

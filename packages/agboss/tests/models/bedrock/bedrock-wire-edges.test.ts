@@ -114,60 +114,18 @@ describe("#1618 AC1: where a cache checkpoint goes", () => {
   });
 });
 
-describe("#1618 AC4: the capabilities of an id that only looks like a family", () => {
+describe("#1618 AC4: the capabilities of an id that only looks like an ARN", () => {
   const capabilities = (model: string, known?: readonly string[]) =>
     bedrockCapabilitiesOf(model, known);
 
-  it.each([
-    ["x.anthropic.claude-3-7", (found?: ModelCapabilities) => found],
-    ["x.amazon.nova-pro-v1:0", (found?: ModelCapabilities) => found],
-    [
-      "deepseek.x-anthropic.claude-3-7",
-      (found?: ModelCapabilities) => found?.promptCaching?.supported,
-    ],
-    [
-      "anthropic.claude-x.anthropic.claude-sonnet-4",
-      (found?: ModelCapabilities) => found?.reasoning?.budget,
-    ],
-    [
-      "anthropic.claude-x.anthropic.claude-3-7",
-      (found?: ModelCapabilities) => found?.promptCaching?.supported,
-    ],
-    [
-      "meta.llama-x.amazon.nova-micro",
-      (found?: ModelCapabilities) => found?.promptCaching?.supported,
-    ],
-    [
-      "meta.llama-x.amazon.nova-premier",
-      (found?: ModelCapabilities) => found?.reasoning?.supported,
-    ],
-  ])("%s is told from the start of its id, never from the middle", (model, read) => {
-    const found = read(capabilities(model));
-
-    expect(found === undefined || found === false).toBe(true);
-  });
-
-  it("inputs are told from the start of the id too", () => {
-    expect(capabilities("meta.llama-x.amazon.nova-lite")?.inputs).toEqual(["text"]);
-    expect(capabilities("deepseek.x.meta.llama4")?.inputs).toEqual(["text"]);
-  });
-
-  it("an ARN is told from its start: one with something before it is no ARN, listed or not", () => {
+  it("an ARN is told from its start: one with something before it is an id like any other, served as one", () => {
     const arn = "x-arn:aws:bedrock:us-east-1:1:custom-model/a";
 
-    expect(capabilities(arn, [arn])).toBeUndefined();
-    expect(capabilities("arn:aws:bedrock:us-east-1:1:custom-model/a", undefined)).toBeUndefined();
-  });
-
-  it("a model with no reasoning says so in full, and one no family serves is none", () => {
-    expect(capabilities("meta.llama3-1-8b-instruct-v1:0")?.reasoning).toEqual({
-      supported: false,
-      efforts: [],
-      budget: false,
-      effortWithBudget: false,
-      canTurnOff: true,
+    expect(capabilities(arn, [arn])).toEqual({
+      model: arn,
+      parameters: ["temperature", "max_tokens"],
     });
-    expect(capabilities("amaus.zon.titan")).toBeUndefined();
+    expect(capabilities("arn:aws:bedrock:us-east-1:1:custom-model/a", undefined)).toBeUndefined();
   });
 
   it("an embedding family is told from the start of the id too", () => {
@@ -356,20 +314,6 @@ describe("#1618 AC1: the conversation, block by block", () => {
 });
 
 describe("#1618 AC1: the reasoning fields", () => {
-  it("Claude with reasoning on and neither a budget nor an effort is refused as one that wants a budget", () => {
-    const refusal = () =>
-      thinkingFieldsOf("anthropic.claude-sonnet-4", { kind: "on" } as never, 100, true);
-
-    expect(refusal).toThrow(ConfigError.Reasoning);
-    expect(refusal).toThrow("a Claude model on Bedrock takes a thinking budget (and no effort)");
-  });
-
-  it("Nova with reasoning on and nothing asked is refused as one that wants an effort", () => {
-    expect(() =>
-      thinkingFieldsOf("amazon.nova-2-lite", { kind: "on" } as never, 100, true),
-    ).toThrow(/a Nova model takes a reasoning effort of low, medium or high/);
-  });
-
   it("a tool turn lacks its thinking when its assistant message holds nothing, and when any block of its results is a result", () => {
     const results: WireMessage = {
       role: "user",

@@ -1,3 +1,5 @@
+import { leaveErasureOf } from "./left-work.js";
+import type { WakeRefuser } from "./wake-refuser.js";
 import { DEFAULT_EXECUTION_ROLE, runsForeground } from "../app/execution-role.js";
 import type { Class } from "../components/injection.js";
 import { erasureStoresOf } from "./erasure-stores.js";
@@ -29,6 +31,7 @@ export type EraseStores = Pick<
   | "fencedEffects"
   | "outboundCalls"
   | "executionStreams"
+  | "schedules"
   | "actorKeyring"
 >;
 
@@ -100,11 +103,17 @@ export const eraseCallsOf = (
 export const erasureResumeOf = (
   surface: InstanceSurface,
   app: () => AnyTenantApp,
+  refuser?: WakeRefuser,
 ): ErasureResume => {
   // the jobs this instance could not finish, and when: asked again after a while, never in front of the others
   const failed = new Map<string, number>();
   return async (onFailure) => {
     const { resumedErasures } = await lazyLoad(import("../app/erase-data.js"));
-    return resumedErasures(eraseSurfaceOf(surface, app), { failed, onFailure });
+    return resumedErasures(eraseSurfaceOf(surface, app), {
+      failed,
+      onFailure,
+      // #786: one that is not finished wakes no pool until its next attempt
+      onLeft: leaveErasureOf(refuser),
+    });
   };
 };

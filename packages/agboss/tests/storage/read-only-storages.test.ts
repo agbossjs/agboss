@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdtempSync, readdirSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -127,6 +127,24 @@ describe("a process that opens its storages for reading", () => {
       }),
     ).toMatchObject({ kind: StoreErrorKind.SchemaMissing });
     connection.onDestroy();
+  });
+
+  it("a write-ahead log whose pages are all in the file already is not emptied by the open", () => {
+    const path = join(folder(), "a.db");
+    release();
+    const writer = new SqliteConnection(databaseAt(path));
+    // every page is copied, so an emptied log is the one write SQLite would still let a read-only connection do
+    writer.ensureSchema("notes", NOTES);
+    writer.database.exec("PRAGMA wal_checkpoint(PASSIVE)");
+    release = openStoragesForReading();
+    const log = (): number => statSync(`${path}-wal`).size;
+    const before = log();
+    expect(before).toBeGreaterThan(0);
+
+    new SqliteConnection(databaseAt(path)).onDestroy();
+
+    expect(log()).toBe(before);
+    writer.onDestroy();
   });
 
   it("leaves SQLite's own two files beside a file nobody has open, and the next writer removes them", () => {

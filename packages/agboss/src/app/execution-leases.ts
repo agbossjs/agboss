@@ -130,6 +130,8 @@ export type LeaseTakeoverLog = Pick<
 /** Where a held lease counts itself (#485, `agboss.instance.leases.held`): until `until` aborts. */
 export interface HeldLeases {
   hold(until: AbortSignal): void;
+  /** The same count for the queued roots a root worker holds back (#1609). */
+  readonly roots?: Pick<HeldLeases, "hold">;
 }
 
 export function executionLeasesOf(

@@ -73,12 +73,24 @@ export interface Flaws {
   readonly tellsUnconfirmedAsRefused?: boolean;
   /** A failure that may pass is told at once as an answer nobody could confirm. */
   readonly tellsPassingFailure?: boolean;
+  /** No flaw for a vendor that never delivers again: the person of a failure that may pass is told once, at once. */
+  readonly tellsAtOnce?: boolean;
+  /** NAT-free: an answer the round could not record is told as this person's refusal, and read again. */
+  readonly tellsRoundFailureAsRefused?: boolean;
+  /** No flaw: the round has words of its own for its refusals. */
+  readonly roundHasOwnWords?: boolean;
+  /** `tellsAtOnce` in the words of a refusal. */
+  readonly tellsAtOnceAsRefused?: boolean;
+  /** No flaw either: the person who was told at once hears nothing more when the answer is let go. */
+  readonly tellsUnconfirmedAsNotKnown?: boolean;
   /** A delivery whose answer could not be recorded is remembered as done: its redelivery is dropped. */
   readonly remembersFailedDelivery?: boolean;
   /** A pause no lookup finds is a 404 the vendor delivers again. */
   readonly refusesUnknownPause?: boolean;
   /** The listener starts wherever it is built. */
   readonly skipsStartCheck?: boolean;
+  /** The start check is told that a tenant is named, whatever the listener was given. */
+  readonly claimsTenant?: boolean;
   readonly keepsReplaced?: boolean;
   /** A notice finds its card by a map this pod filled when it sent, not by the event's `externalRef` (a second pod finds nothing). */
   readonly ignoresExternalRef?: boolean;
@@ -114,15 +126,20 @@ const sign = (timestamp: string, body: string): string =>
 
 const actorOf = (user: TransportUser) => ({ id: `vendor:${user}` });
 
-/** The two texts of an answer nobody could confirm: it may be recorded, so neither says that it was not taken. */
+/** The texts of an answer nobody could confirm: it may be recorded, so none says that it was not taken. */
 const MAY_STILL_COUNT =
   "We could not check your answer yet. We keep trying for a few minutes and it may still count; you need not answer again.";
+const NOT_CHECKED = "We could not check your answer. Look at the card before you answer again.";
+const NOT_KNOWN =
+  "We do not know whether your answer was saved. Look at the card before you answer again.";
 const UNCONFIRMED = "We could not confirm your answer. Look at the card before you answer again.";
 
 /** A refusal in the vendor's words. */
 function textOf({ reason, expected, mayPass, closedAs }: ChannelRefusal, flaws: Flaws): string {
   if (flaws.tellsOneText) return "Not taken.";
   if (reason === ChannelRefusalReason.NotPossibleNow) {
+    // nobody tries again where the vendor does not
+    if (mayPass && flaws.tellsAtOnce) return NOT_CHECKED;
     if (mayPass || flaws.tellsUnconfirmedAlike) return MAY_STILL_COUNT;
     return flaws.tellsUnconfirmedAsRefused
       ? `Not taken: ${ChannelRefusalReason.WrongPerson}.`
@@ -133,6 +150,10 @@ function textOf({ reason, expected, mayPass, closedAs }: ChannelRefusal, flaws: 
     ? `Not taken: ${reason}.`
     : `Not taken: ${reason}. Write ${expected}`;
 }
+
+/** An answer nobody could confirm in time. */
+const isLetGo = (refusal: ChannelRefusal | undefined): boolean =>
+  refusal?.reason === ChannelRefusalReason.NotPossibleNow && !refusal.mayPass;
 
 /** The decision a refund approval takes, in the vendor's words. */
 const decisionOf = (approve: boolean) => ({ approved: approve });
@@ -155,8 +176,10 @@ export function referenceHarness(
   clock: VirtualClock,
   flaws: Flaws = {},
   channelName: string = TRANSPORT_CHANNEL,
+  isTenantNamed = true,
 ): ChannelTransportHarness {
-  if (!flaws.skipsStartCheck) assertTakesChannelAnswers(app);
+  if (!flaws.skipsStartCheck)
+    assertTakesChannelAnswers(app, { isTenantNamed: isTenantNamed || flaws.claimsTenant === true });
   // the vendor: the messages it holds and how often each was edited, shared by every pod of the channel
   const edits = new Map<string, number>();
   const deliveries = new Set<string>();
@@ -209,13 +232,26 @@ export function referenceHarness(
     if (refusal.mayPass && !flaws.acknowledgesNotNow) return 503;
     return flaws.failsOnRefusal ? 500 : 200;
   };
+  const toldAtOnce = (answer: Delivered): void => {
+    const key = `${answer.pauseId}:${answer.user}:${String(answer.at)}:at-once`;
+    if (!toldOf.has(key))
+      told.push(
+        flaws.tellsAtOnceAsRefused ? `Not taken: ${ChannelRefusalReason.WrongPerson}.` : NOT_KNOWN,
+      );
+    toldOf.add(key);
+  };
   /** The status an answer ends in: recorded or refused for good is acknowledged, anything else (told or not) is delivered again. */
   const failed = (error: unknown, answer: Delivered): number => {
     const now = clock.now();
     const answeredAt = flaws.retriesForEver ? now : new Date(answer.at);
     const refusal = channelRefusalOf(error, { answeredAt, now });
+    if (flaws.tellsUnconfirmedAsNotKnown && isLetGo(refusal)) {
+      toldAtOnce(answer);
+      return 200;
+    }
     if (refusal !== undefined) return refused(refusal, answer);
     if (flaws.tellsPassingFailure) told.push(UNCONFIRMED);
+    if (flaws.tellsAtOnce) toldAtOnce(answer);
     if (flaws.acknowledgesTyped && error instanceof AGBossError) return 200;
     return flaws.swallowsFailure ? 200 : 503;
   };
@@ -262,10 +298,15 @@ export function referenceHarness(
   };
   /** One round over what the vendor holds: an answer leaves it once it is recorded or refused for good. */
   const round = async (): Promise<void> => {
+    const before = told.length;
     for (const answer of unread.splice(0)) {
       const status = await answered(answer);
       if (status >= 500 && !flaws.dropsFailedRound) unread.push(answer);
+      if (status >= 500 && flaws.tellsRoundFailureAsRefused)
+        told.push(`Not taken: ${ChannelRefusalReason.WrongPerson}.`);
     }
+    if (flaws.roundHasOwnWords)
+      told.push(...told.splice(before).map((text) => text.replace("Not taken", "Refused")));
   };
   const deliveredOf = (answer: TransportAnswer): Delivered => ({
     ...answer,

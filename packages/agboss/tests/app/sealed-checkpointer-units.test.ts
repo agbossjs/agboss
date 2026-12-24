@@ -73,10 +73,10 @@ describe("#1401: the refusals", () => {
     );
 
     expect(plain.message).toBe(
-      "a checkpoint value could not be unsealed (plain): the application's PII secret does not open it",
+      "a checkpoint value could not be unsealed (plain): it was stored unsealed, and the application has a PII secret",
     );
     expect(malformed.message).toBe(
-      "a checkpoint value could not be unsealed (malformed): the application's PII secret does not open it",
+      "a checkpoint value could not be unsealed (malformed): what is stored is damaged",
     );
     expect(plain.code).toBe("checkpoint.unseal-failed");
   });

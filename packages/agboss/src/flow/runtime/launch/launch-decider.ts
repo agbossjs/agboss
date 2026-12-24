@@ -1,7 +1,7 @@
 import type { ToolDefinition } from "../../../langchain-adapter/models.js";
 import { AIMessage, HumanMessage, SystemMessage } from "../../../langchain-adapter/messages.js";
 import type { ChatDefaults, ResolvedModelSettings, RouterModel } from "../../../config/types.js";
-import { recordUsage, type UsageRecord } from "../../../finops/usage.js";
+import type { UsageRecord } from "../../../finops/usage.js";
 import { DecisionError } from "../../../core/error-families/decision-errors.js";
 import { Decision, type DecisionQuestions } from "../../../llm/decisions.js";
 import type { ChatModelUser, ModelGateway } from "../../../llm/gateway.js";
@@ -16,7 +16,8 @@ import { contentWithPieces, type FilePiece } from "../../../files/file-pieces.js
 import { decisionStateWith } from "../../../files/decision-parts.js";
 import { withSortedKeys } from "../json.js";
 import { decisionSpendOf } from "../../../finops/failed-decision.js";
-import { chargedCall, reportToFrame } from "../../../finops/charged-call.js";
+import { originalErrorOf } from "../../../models/transport/failed-call.js";
+import { answeredUsageOf, chargedCall, reportToFrame } from "../../../finops/charged-call.js";
 
 /**
  * How a model router decides the routes of a `chooseMany([…])` launch (#273 S23): one model
@@ -136,7 +137,7 @@ async function decideOnDecisionModel(
     return decidedOf(request, probabilities, outcome.usage);
   } catch (error) {
     // an answer the provider billed and the questions do not fit is spent all the same (#1399)
-    return failedOf(error, decisionSpendOf(error));
+    return failedOf(originalErrorOf(error), decisionSpendOf(error));
   }
 }
 
@@ -200,7 +201,7 @@ async function decideOnChatModel(
     const bound = chat.bindTools([answerToolOf(request, voice)]);
     const reply = await chargedCall(spec, (callbacks) => bound.invoke(messages, { callbacks }));
     const message = reply instanceof AIMessage ? reply : new AIMessage({ content: reply.content });
-    usage = recordUsage(caller, settings, message);
+    usage = answeredUsageOf(spec, message);
     return decidedOf(request, answersOf(message, request, voice.tool.name), usage);
   } catch (error) {
     return failedOf(error, usage);

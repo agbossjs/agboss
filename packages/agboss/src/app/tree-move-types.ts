@@ -67,6 +67,15 @@ export type TreeState = ObservedExecution;
  */
 export type AdmitUnderLease = () => Promise<void>;
 
+/** What a recovery needs of a root and reads only once its lease is held (#1614): its trusted origin, and its thread's owner. */
+export interface AdmittedRoot {
+  readonly origin?: ObservedExecution["origin"] | undefined;
+  readonly ownerId?: string | undefined;
+}
+
+/** `AdmitUnderLease` of a recovery, with what it read under the lease. */
+export type AdmitRecovery = () => Promise<AdmittedRoot>;
+
 /** What an expiry's move calls once the tree is its own to move: the build's admission, then the look's callback. */
 export interface ExpiryTaking {
   readonly admit?: AdmitUnderLease | undefined;
@@ -96,7 +105,7 @@ export interface TreeMoves {
   recovered(
     interrupted: InterruptedRun,
     call: TreeCall,
-    admit?: AdmitUnderLease,
+    admit?: AdmitRecovery,
   ): Promise<ExecutionOutput | undefined>;
   /**
    * A root with a cancel request (#360) or an automatic undo under way (#340 PR 4) is ended without

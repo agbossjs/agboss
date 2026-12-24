@@ -26,6 +26,7 @@ S5:
   limits.reasoning-unbounded limits.max-model-calls-required limits.max-model-calls-invalid
   launch.max-items-handler-required limits.branch-exceeds-max-steps limits.count-invalid
   limits.max-concurrent-executions-invalid limits.max-concurrent-steps-invalid
+  limits.max-answer-takes-invalid
   limits.max-mesh-hops-invalid limits.max-steps-below-worst-case limits.max-steps-too-low
   limits.timeout-invalid limits.loop-policy-invalid soft-limits.invalid-threshold
 S6:
@@ -62,6 +63,7 @@ S8:
   pii.secret-required rag.not-a-reranker storage.cluster-needs-durable-lease-store
   storage.database-required storage.driver-invalid storage.not-a-storage storage.providers-conflict
   storage.retention-conflict storage.secret-shared store.data-map-missing
+  schedule.not-a-schedule schedule.start-unlisted
   tool-interceptor.not-an-interceptor
   tool-interceptor.target-not-a-tool tool-interceptor.unresolved-tool workflow.file-policy-required
 S9:
@@ -73,6 +75,9 @@ assumption:
   state.instance-field state.module-binding state.static-field
 shape:
   rag.invalid-dimensions rag.invalid-retrieval rag.invalid-fusion rag.unsupported-capability
+  schedule.calendar-search-window-invalid schedule.cron-invalid schedule.cron-unreachable schedule.input-conflict
+  schedule.input-invalid schedule.input-missing schedule.interval-invalid schedule.misfire-grace-invalid
+  schedule.option-invalid schedule.timezone-invalid schedule.timezone-required
   hold-policy.invalid-channel hold-policy.invalid-duration hold-policy.invalid-assignees
   a2a.cost-per-call-invalid a2a.endpoint-description-required a2a.file-options-invalid
   a2a.message-skill-child a2a.nested-file-field a2a.skill-file-policy-exceeds-workflow
@@ -116,6 +121,7 @@ naming:
   budget.duplicate-execution-budget channel-listener.duplicate-name dto.duplicate-name dto.name
   eval.duplicate-case graph.duplicate-node-name health.duplicate-name mesh.duplicate-peer
   model.duplicate-provider-name name.kind-suffix name.not-kebab-case observer.duplicate-name
+  schedule.duplicate-name
   tool.duplicate-name tool.name-invalid tool.name-too-long working-calendar.duplicate-name
 advice:
   ask.channel-ignored a2a.inline-files-without-store a2a.skill-tags application.in-memory-child-queue
@@ -124,6 +130,7 @@ advice:
   graph.child-without-failure-finish judge.same-model-family judge.zero-retries
   limits.child-concurrency-above-parent limits.max-steps-above-0.1.0-default
   pause.remind-before-below-tick retention.unbounded-storage
+  schedule.misfire-grace-too-short-for-scale-to-zero
 other-layer:
   a2a.no-contract a2a.no-url application.endpoint-unlisted environment.invalid-value
   environment.missing-variable eval.cache-tracked-in-git federation.duplicate-application federation.incompatible-schema
