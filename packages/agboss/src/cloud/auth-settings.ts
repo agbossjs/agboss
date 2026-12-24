@@ -1,6 +1,6 @@
 import type { OptionalSecretRef, SecretRef } from "../environments/env-ref.js";
 import type { TextSetting } from "../models/model-driver.js";
-import type { AwsAuth, AzureAuth } from "./auth-descriptors.js";
+import type { AwsAuth, AzureAuth, GcpAuth } from "./auth-descriptors.js";
 
 /**
  * What a driver keeps of an auth descriptor (#1618): its settings (read from the process when the
@@ -59,5 +59,20 @@ export function azureSettingsOf(auth: AzureAuth): AuthSettings {
     }),
     secrets: defined({ clientSecret: auth.clientSecret }),
     label: "azure-entra-id",
+  };
+}
+
+export function gcpSettingsOf(auth: GcpAuth): AuthSettings {
+  if (auth.kind === "service-account")
+    return {
+      parameters: defined({ tokenUrl: auth.tokenUrl }),
+      secrets: {},
+      apiKey: auth.credentials,
+      label: "gcp-service-account",
+    };
+  return {
+    parameters: defined({ serviceAccountEmail: auth.serviceAccountEmail }),
+    secrets: {},
+    label: "gcp-workload-identity",
   };
 }
