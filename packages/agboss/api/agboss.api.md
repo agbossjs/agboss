@@ -761,6 +761,7 @@ export interface ApplicationOptions {
 // @public
 export interface ApplicationQueueFairnessOptions {
     readonly balancing?: QueueBalancingStrategy;
+    readonly lookAgainAfter?: Milliseconds;
     readonly maxConcurrentPerTenant?: number;
     readonly maxConcurrentPerTenantOnInstance?: number;
 }
@@ -1869,14 +1870,17 @@ export interface ChildExecutionQueueCounts {
 
 // @public
 export abstract class ChildExecutionQueueRepository {
-    abstract claimFirstByStatusQueuedOrderByDepthDesc(eligibility?: ChildClaimEligibility): Promise<QueuedChildExecution | undefined>;
-    abstract claimIsolatedWorkerByTenantIdAndExecutionId(tenantId: string, executionId: string, eligibility?: ChildClaimEligibility): Promise<QueuedChildExecution | undefined>;
+    abstract claimFirstByStatusQueuedOrderByDepthDesc(eligibility?: ChildClaimEligibility, fairness?: QueueClaimFairness): Promise<QueuedChildExecution | undefined>;
+    abstract claimIsolatedWorkerByTenantIdAndExecutionId(tenantId: string, executionId: string, eligibility?: ChildClaimEligibility, fairness?: QueueClaimFairness): Promise<QueuedChildExecution | undefined>;
     abstract completeByTenantIdAndExecutionId(tenantId: string, executionId: string, end: ChildExecutionEnd): Promise<boolean>;
+    countActiveTenants?(): Promise<number>;
     abstract countByStatus(): Promise<ChildExecutionQueueCounts>;
     countDemand?(query?: DemandQuery): Promise<ChildDemandCounts>;
     abstract deleteAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<void>;
     abstract findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedChildExecution | undefined>;
-    abstract findQueuedIsolatedWorkerChildren(limit: number, eligibility?: ChildClaimEligibility): Promise<readonly QueuedChildExecution[]>;
+    abstract findQueuedIsolatedWorkerChildren(limit: number, eligibility?: ChildClaimEligibility, fairness?: QueueClaimFairness): Promise<readonly QueuedChildExecution[]>;
+    hasQueuedUnderCap?(fairness: QueueClaimFairness): Promise<boolean>;
+    markWaitingForChildren?(tenantId: string, executionId: string, isWaiting: boolean, leaseToken: number): Promise<boolean>;
     abstract ping(): Promise<void>;
     abstract saveIfAbsent(child: QueuedChildExecution): Promise<boolean>;
     watchQueued?(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
@@ -4901,7 +4905,7 @@ export interface ExternalTaskOptions<TDeps extends readonly Token[] = readonly T
 }
 
 // @public
-type ExtraRuleCode = A2AEndpointRuleCode | "effect.simulate-on-read-only" | "effect.simulate-writes" | "limits.loop-policy-invalid" | "limits.max-concurrent-per-tenant-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | "rag.invalid-retrieval" | "rag.invalid-fusion" | "rag.unsupported-capability" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | "hold-policy.invalid-assignees" | "ask.channel-ignored" | "limits.max-answer-takes-invalid" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | RunTtlRuleCode | ScheduleRuleCode | StorageRuleCode;
+type ExtraRuleCode = A2AEndpointRuleCode | "effect.simulate-on-read-only" | "effect.simulate-writes" | "limits.loop-policy-invalid" | "limits.max-concurrent-per-tenant-invalid" | "application.fair-queue-required" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | "rag.invalid-retrieval" | "rag.invalid-fusion" | "rag.unsupported-capability" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | "hold-policy.invalid-assignees" | "ask.channel-ignored" | "limits.max-answer-takes-invalid" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | RunTtlRuleCode | ScheduleRuleCode | StorageRuleCode;
 
 // @public
 export interface FailedHealthCheckResult {
@@ -6895,6 +6899,7 @@ export const isAnonymisable: (store: unknown) => store is AnonymisableStore;
 // @public
 export interface IsolatedWorkerOptions {
     readonly entry: string;
+    readonly startTimeout?: Milliseconds;
 }
 
 // @public
@@ -9918,6 +9923,14 @@ export function provide<T>(token: InjectionToken<T> | Class<T>, value: T extends
 export type Provider = Class | ValueProvider | ClassProvider;
 
 // @public
+export interface QueueClaimFairness {
+    readonly areLeasesElsewhere?: boolean | undefined;
+    readonly excludeTenantIds?: readonly string[] | undefined;
+    readonly maxConcurrentPerTenant?: number | undefined;
+    readonly strategy: QueueBalancingStrategy;
+}
+
+// @public
 export interface QueuedChildExecution {
     readonly buildId?: string | undefined;
     // (undocumented)
@@ -9930,7 +9943,9 @@ export interface QueuedChildExecution {
     readonly excludeInstanceId?: string | undefined;
     readonly executionId: string;
     readonly failure?: string | undefined;
+    readonly fairCharge?: number | undefined;
     readonly instanceId?: string | undefined;
+    readonly isWaiting?: boolean | undefined;
     readonly parentExecutionId: string;
     readonly placement?: ChildPlacement | undefined;
     readonly queuedAt: Date;
@@ -9941,6 +9956,8 @@ export interface QueuedChildExecution {
     readonly snapshotHash?: string | undefined;
     readonly status: ExecutionRecordStatus;
     readonly tenantId: string;
+    readonly tenantWeight?: number | undefined;
+    readonly waitingToken?: number | undefined;
     readonly workflow: string;
 }
 
@@ -9957,12 +9974,14 @@ export interface QueuedRootExecution {
     readonly executionId: string;
     // (undocumented)
     readonly experimentId?: string | undefined;
+    readonly fairCharge?: number | undefined;
     readonly fingerprint?: string | undefined;
     readonly idempotencyExpiresAt?: Date | null | undefined;
     readonly idempotencyKeyDigest?: string | undefined;
     readonly instanceId?: string | undefined;
     // (undocumented)
     readonly isShadowDryRun?: boolean | undefined;
+    readonly isWaiting?: boolean | undefined;
     // (undocumented)
     readonly ownerId?: string | undefined;
     readonly payload: string | null;
@@ -9985,6 +10004,7 @@ export interface QueuedRootExecution {
     readonly threadId: string;
     // (undocumented)
     readonly variantId?: string | undefined;
+    readonly waitingToken?: number | undefined;
     readonly workflow: string;
 }
 
@@ -10655,10 +10675,11 @@ export interface RootExecutionQueueCounts {
 
 // @public
 export abstract class RootExecutionQueueRepository {
-    abstract claimNextQueued(eligibility?: RootClaimEligibility, codecs?: RootClaimCodecs): Promise<QueuedRootExecution | undefined>;
+    abstract claimNextQueued(eligibility?: RootClaimEligibility, codecs?: RootClaimCodecs, fairness?: QueueClaimFairness): Promise<QueuedRootExecution | undefined>;
     codecBlocked?(codecs: RootClaimCodecs, limit: number): Promise<CodecBlocked>;
     abstract completeByTenantIdAndExecutionId(tenantId: string, executionId: string, status: ExecutionRecordStatus): Promise<boolean>;
     abstract completeIfClaimed(tenantId: string, executionId: string, claimedAt: Date, status: ExecutionRecordStatus): Promise<boolean>;
+    countActiveTenants?(): Promise<number>;
     abstract countByStatus(): Promise<RootExecutionQueueCounts>;
     countDemand?(query?: DemandQuery): Promise<number>;
     abstract deleteExpiredBefore(cutoff: Date): Promise<number>;
@@ -10666,6 +10687,8 @@ export abstract class RootExecutionQueueRepository {
     abstract findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedRootExecution | undefined>;
     abstract findOpenByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]>;
     abstract findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage>;
+    hasQueuedUnderCap?(fairness: QueueClaimFairness): Promise<boolean>;
+    markWaitingForChildren?(tenantId: string, executionId: string, isWaiting: boolean, leaseToken: number): Promise<boolean>;
     notifyWorkAvailable?(): Promise<void>;
     abstract ping(): Promise<void>;
     abstract releaseKey(tenantId: string, executionId: string): Promise<void>;
@@ -11430,11 +11453,15 @@ export interface SpinThresholdSettings {
 export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepository {
     constructor(connection: SqliteConnection, clock: Clock, applicationContext: ApplicationContext);
     // (undocumented)
-    claimFirstByStatusQueuedOrderByDepthDesc(eligibility?: ChildClaimEligibility): Promise<QueuedChildExecution | undefined>;
+    claimFirstByStatusQueuedOrderByDepthDesc(eligibility?: ChildClaimEligibility, fairness?: QueueClaimFairness): Promise<QueuedChildExecution | undefined>;
     // (undocumented)
-    claimIsolatedWorkerByTenantIdAndExecutionId(tenantId: string, executionId: string, eligibility?: ChildClaimEligibility): Promise<QueuedChildExecution | undefined>;
+    claimIsolatedWorkerByTenantIdAndExecutionId(tenantId: string, executionId: string, eligibility?: ChildClaimEligibility, fairness?: QueueClaimFairness): Promise<QueuedChildExecution | undefined>;
+    // (undocumented)
+    static readonly claimsFairly = true;
     // (undocumented)
     completeByTenantIdAndExecutionId(tenantId: string, executionId: string, end: ChildExecutionEnd): Promise<boolean>;
+    // (undocumented)
+    countActiveTenants(): Promise<number>;
     countByStatus(): Promise<ChildExecutionQueueCounts>;
     // (undocumented)
     countDemand(query?: DemandQuery): Promise<ChildDemandCounts>;
@@ -11445,13 +11472,19 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
     // (undocumented)
     findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedChildExecution | undefined>;
     // (undocumented)
-    findQueuedIsolatedWorkerChildren(limit: number, eligibility?: ChildClaimEligibility): Promise<readonly QueuedChildExecution[]>;
+    findQueuedIsolatedWorkerChildren(limit: number, eligibility?: ChildClaimEligibility, fairness?: QueueClaimFairness): Promise<readonly QueuedChildExecution[]>;
+    // (undocumented)
+    hasQueuedUnderCap(fairness: QueueClaimFairness): Promise<boolean>;
     readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
+    // (undocumented)
+    markWaitingForChildren(tenantId: string, executionId: string, isWaiting: boolean, leaseToken: number): Promise<boolean>;
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
     saveIfAbsent(child: QueuedChildExecution): Promise<boolean>;
     readonly scrubStorage: () => Promise<StorageScrub>;
+    // (undocumented)
+    static readonly store: StoreDescriptor;
     watchQueued(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
     // (undocumented)
     withdrawByTenantIdAndExecutionIdIfQueued(tenantId: string, executionId: string): Promise<boolean>;
@@ -11886,13 +11919,17 @@ export class SqliteRateLimitRepository extends RateLimitRepository {
 export class SqliteRootExecutionQueueRepository extends RootExecutionQueueRepository {
     constructor(connection: SqliteConnection, clock: Clock, applicationContext: ApplicationContext);
     // (undocumented)
-    claimNextQueued(eligibility?: RootClaimEligibility, codecs?: RootClaimCodecs): Promise<QueuedRootExecution | undefined>;
+    claimNextQueued(eligibility?: RootClaimEligibility, codecs?: RootClaimCodecs, fairness?: QueueClaimFairness): Promise<QueuedRootExecution | undefined>;
+    // (undocumented)
+    static readonly claimsFairly = true;
     // (undocumented)
     codecBlocked(codecs: RootClaimCodecs, limit: number): Promise<CodecBlocked>;
     // (undocumented)
     completeByTenantIdAndExecutionId(tenantId: string, executionId: string, status: ExecutionRecordStatus): Promise<boolean>;
     // (undocumented)
     completeIfClaimed(tenantId: string, executionId: string, claimedAt: Date, status: ExecutionRecordStatus): Promise<boolean>;
+    // (undocumented)
+    countActiveTenants(): Promise<number>;
     countByStatus(): Promise<RootExecutionQueueCounts>;
     // (undocumented)
     countDemand(query?: DemandQuery): Promise<number>;
@@ -11907,7 +11944,11 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     findOpenByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]>;
     // (undocumented)
     findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage>;
+    // (undocumented)
+    hasQueuedUnderCap(fairness: QueueClaimFairness): Promise<boolean>;
     readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
+    // (undocumented)
+    markWaitingForChildren(tenantId: string, executionId: string, isWaiting: boolean, leaseToken: number): Promise<boolean>;
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
@@ -11917,6 +11958,8 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     // (undocumented)
     requeueIfClaimed(tenantId: string, executionId: string, claimedAt: Date): Promise<boolean>;
     readonly scrubStorage: () => Promise<StorageScrub>;
+    // (undocumented)
+    static readonly store: StoreDescriptor;
     watchQueued(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
     // (undocumented)
     withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean>;
@@ -15020,9 +15063,6 @@ export interface ZlibCodecOptions {
 // src/infrastructure/actor-keys.ts - (ae-undocumented) Missing documentation for "previousKey".
 // src/infrastructure/child-claim.ts - (ae-undocumented) Missing documentation for "snapshotHash".
 // src/infrastructure/child-claim.ts - (ae-undocumented) Missing documentation for "entries".
-// src/infrastructure/child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "snapshotHash".
-// src/infrastructure/child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "buildSequence".
-// src/infrastructure/child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "entryKey".
 // src/infrastructure/clock.ts - (ae-undocumented) Missing documentation for "source".
 // src/infrastructure/cost-ledger.repository.ts - (ae-undocumented) Missing documentation for "spent".
 // src/infrastructure/cost-ledger.repository.ts - (ae-undocumented) Missing documentation for "maxSpend".
@@ -15224,6 +15264,9 @@ export interface ZlibCodecOptions {
 // src/infrastructure/pause-record.ts - (ae-undocumented) Missing documentation for "TreeEnded".
 // src/infrastructure/pause-record.ts - (ae-undocumented) Missing documentation for "Reassigned".
 // src/infrastructure/pause-record.ts - (ae-undocumented) Missing documentation for "status".
+// src/infrastructure/queued-child-execution.ts - (ae-undocumented) Missing documentation for "snapshotHash".
+// src/infrastructure/queued-child-execution.ts - (ae-undocumented) Missing documentation for "buildSequence".
+// src/infrastructure/queued-child-execution.ts - (ae-undocumented) Missing documentation for "entryKey".
 // src/infrastructure/root-claim.ts - (ae-undocumented) Missing documentation for "snapshotHash".
 // src/infrastructure/root-claim.ts - (ae-undocumented) Missing documentation for "entries".
 // src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "ownerId".
@@ -15273,6 +15316,8 @@ export interface ZlibCodecOptions {
 // src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "bufferedSlotAt".
 // src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "CommitEvaluationOutcome".
 // src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "PauseScheduleOutcome".
+// src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "claimsFairly".
+// src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "store".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "saveIfAbsent".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "findByTenantIdAndExecutionId".
@@ -15282,6 +15327,9 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "completeByTenantIdAndExecutionId".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "withdrawByTenantIdAndExecutionIdIfQueued".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "deleteAllByTenantIdAndRootExecutionId".
+// src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "countActiveTenants".
+// src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "markWaitingForChildren".
+// src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "hasQueuedUnderCap".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "countDemand".
 // src/infrastructure/sqlite/sqlite-cost-ledger.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/infrastructure/sqlite/sqlite-cost-ledger.repository.ts - (ae-undocumented) Missing documentation for "findUsageByCounter".
@@ -15430,10 +15478,15 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-rate-limit.repository.ts - (ae-undocumented) Missing documentation for "clearWindow".
 // src/infrastructure/sqlite/sqlite-rate-limit.repository.ts - (ae-undocumented) Missing documentation for "pauseUntil".
 // src/infrastructure/sqlite/sqlite-rate-limit.repository.ts - (ae-undocumented) Missing documentation for "pausedUntil".
+// src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "claimsFairly".
+// src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "store".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "enqueue".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "findByTenantIdAndExecutionId".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "claimNextQueued".
+// src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "countActiveTenants".
+// src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "markWaitingForChildren".
+// src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "hasQueuedUnderCap".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "codecBlocked".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "requeueIfClaimed".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "completeIfClaimed".

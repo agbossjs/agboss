@@ -818,12 +818,18 @@ row of `V`:
    waited for; under `REPEATABLE READ`, MySQL's default, it does not: use `READ COMMITTED`, or locking reads;
 3. take the tenant's first eligible row (`FOR UPDATE SKIP LOCKED` is right here), charge the tenant, move `V` and commit.
 
-**The order of the locks.** A claim holds the lock, then its queue row, then the tenant's state, then the level's `V`. Whatever else writes two of
-these takes them in this order, or two transactions can wait for each other:
+**The order of the locks.** The tree's fence row, the claim lock, the queue row, the tenant's state, the level's `V`. Whatever writes two of these
+takes them in this order, or two transactions can wait for each other:
 
-- a **give-back** takes the lock first. The claim writes `virtual_time` as an absolute value and would overwrite one made at the same time;
-- an **erasure** takes the lock first too, or else deletes the queue rows before the tenant's state, never after;
-- the **retention** takes the lock before it deletes states and levels: a claim must not charge a level that is being removed;
+- **never wait for a fence row with the claim lock held**: another transaction may keep that row as long as it runs, and every claim would stand
+  still. Only what queues a claimed child again (`saveIfAbsent` with `claimedAt`) may need both, where your store checks the fence in it: the fence first;
+- a **claim** locks no fence and no lease, it only reads them: with a join, lock the queue row alone (`FOR UPDATE OF q SKIP LOCKED`), since a plain
+  `FOR UPDATE` locks the rows of every joined table;
+- a **give-back** takes the claim lock before the queue row. The claim writes `virtual_time` as an absolute value and would overwrite one made at
+  the same time;
+- an **erasure** takes the claim lock before the queue rows too, or else deletes the queue rows before the tenant's state, never after;
+- the **retention** takes the lock before it deletes states and levels: a claim must not charge a level that is being removed. The rows of erased
+  trees it removes in transactions of their own, without the lock: in MySQL a `DELETE` that joins the fences may lock them;
 - an end, a pause and `markWaitingForChildren` write one queue row and need no lock: they only free a place, or take one back that is never refused.
 
 A counter of running rows per tenant is no substitute for the count: every way a row leaves `running` would have to keep it, a worker's death
@@ -844,7 +850,7 @@ there for success: two first claims that both `upsert` it inside their transacti
 
 - A claim, a give-back, a tenant's erasure and the retention are each one transaction whose **first write** is `updateOne({ _id: "queue" }, { $inc: {
   revision: 1 } })`: of two at once the second gets a write conflict and starts over, with a snapshot that has the first one's claim. A read of the
-  document alone conflicts with nothing.
+  document alone conflicts with nothing. A save of a claimed child that checks its tree's fence writes the fence before it.
 - The transaction has `readConcern: "snapshot"`, `writeConcern: { w: "majority" }` and `readPreference: "primary"`: with less a claim can count on a
   claim that is rolled back.
 - `withTransaction` starts over for up to 120 s, and with many idle claimers most of them do. Run the claim yourself instead: at most 5 tries on

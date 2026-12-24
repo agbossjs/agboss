@@ -3425,6 +3425,8 @@ export const METRICS: {
     readonly rootsCodecSkipped: MetricSpec;
     readonly rootsHeldBack: MetricSpec;
     readonly rootsOldestQueued: MetricSpec;
+    readonly queueTenantsActive: MetricSpec;
+    readonly queueQuotaSkips: MetricSpec;
     readonly rootsUnleased: MetricSpec;
     readonly rootsUnclaimable: MetricSpec;
     readonly workRefused: MetricSpec;
