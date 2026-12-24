@@ -10,5 +10,6 @@ and a `worker` (`split`), with the `agboss db migrate --online-only` Job that ru
 Kubernetes and is refused on Cloud Run and ECS, which keep no file. `check` proves any manifests, hand-written ones too (`Deployment`, `StatefulSet`, `List`, `ScaledObject`,
 `HorizontalPodAutoscaler`, Cloud Run, ECS), exit 3 with the `[deploy.*]` code of what is wrong. Exit 0 is only for manifests it understood: a role that only a label says, a replica count, a grace period
 or a place of the SQLite file that the manifests leave open, a kustomization that changes something is `unverified`, the new **exit code 10**, with what settles it. The rules are held to the application's
-workloads (an `agboss.dev/` label, `--role`, `--workload <list>`, their image); others in the folder are left out in one line. `generate` also writes `ROLLOUT.md`, one
+workloads (an `agboss.dev/` label, a role of ours in `--role`, `--workload <list>`, their image); another `Deployment` or `StatefulSet` in the folder is `unverified` until
+`agboss.dev/role: none` or the `--workload` list says that it is another's. `generate` also writes `ROLLOUT.md`, one
 script that waits for the migration, however long, stops when it has failed and only then applies the workloads. The KEDA `ScaledObject` and its wake query are not written yet (a follow-up of #786).

@@ -12,6 +12,8 @@ export interface Beside {
   readonly reading: Reading;
   /** It says that it is the application's: a label, a role or a migration in a command. */
   readonly isMarked: boolean;
+  /** Its command takes a role from a variable, which may be one of ours. */
+  readonly mayHaveRole: boolean;
 }
 
 /** Tools' objects that change other manifests before they reach the platform: what is applied is not what is written. */
@@ -110,7 +112,7 @@ const UNKNOWN: BesideFound = { foreign: [], unknown: [] };
  * be the application's, a tool's file that changes the others, or a kind that is not known and names one of the application's workloads.
  */
 export function besideOf(
-  { document, kind, name, reading, isMarked }: Beside,
+  { document, kind, name, reading, isMarked, mayHaveRole }: Beside,
   ours: readonly DeployUnit[],
   others: ReadonlySet<string>,
 ): BesideFound {
@@ -122,7 +124,7 @@ export function besideOf(
   const images = new Set(ours.flatMap(({ image }) => image ?? []));
   const containers = containersIn(document);
   if (containers.length > 0)
-    return isMarked || containers.some((one) => mayBeAnInstance(one, images))
+    return isMarked || mayHaveRole || containers.some((one) => mayBeAnInstance(one, images))
       ? unchecked(
           `${kind} ${name} runs containers that may be the application's and is not checked: run an instance in a Deployment, or label it ${ROLE_LABEL}: ${LEFT_OUT} if it is none`,
         )

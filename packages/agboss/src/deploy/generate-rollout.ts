@@ -164,6 +164,10 @@ ${then}
 The migration runs \`agboss db migrate --online-only\`, while the instances of the last release go on working. The image needs \`agboss\` (of
 \`@agboss/cli\`) on its \`PATH\`, and the migration the settings of the database that the workloads have.
 
+A release is told from the last one by its version and its image, as they are written here. A tag that was moved to another image, with the same
+version, is the same release: a migration of it that still runs, or a Job that has succeeded, is taken for this one. Give every release a tag or
+a digest of its own, and generate these files again.
+
 An instance that starts too early does no work: a store of \`@agboss/postgres\`, \`@agboss/mysql\` or \`@agboss/mongodb\` checks its schema as the
 application is built and refuses to start on one its build needs migrated, unless it is set to migrate on start.
 

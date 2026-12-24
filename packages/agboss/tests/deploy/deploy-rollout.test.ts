@@ -245,6 +245,7 @@ it.each([
   "%s: how the old instances are stopped, and that their leases end a minute later",
   (target, stop, more) => {
     const text = rolloutOf(target);
+    expect(text).toContain("Give every release a tag or");
     const after = text.slice(text.indexOf("db.stop-required"));
     for (const part of [stop, more, "60 s", "--online-only"]) expect(after).toContain(part);
     for (const store of ["@agboss/postgres", "@agboss/mysql", "@agboss/mongodb"])
