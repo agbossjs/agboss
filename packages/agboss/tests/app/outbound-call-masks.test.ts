@@ -361,6 +361,22 @@ describe("#1763: the text of a failed call's error", () => {
     });
   });
 
+  it("is hidden where it names a sensitive field itself, or the call's result holds one", async () => {
+    const roots = [workflowOf("desk-workflow", { dtos: [CardAskDto, CardReplyDto] })];
+    const naming = { ...failure, message: `bad cardNumber: ${CARD}` };
+    const quoting = { ...failure, message: `answered ${PIN}` };
+
+    for (const call of [
+      failed({ failure: naming }),
+      failed({ failure: { ...failure, message: JSON.stringify({ card_number: CARD }) } }),
+      failed({ failure: quoting, result: JSON.stringify({ order: [{ pin: PIN }] }) }),
+    ]) {
+      expect(keptCallOf(roots)(call).failure).toEqual(hidden);
+      expect((await operatorCallOf(roots)(call)).failure).toEqual(hidden);
+    }
+    expect(keptCallOf(roots)(failed({ result: '{"id":7}' })).failure).toEqual(failure);
+  });
+
   it("is masked by the policies where the request holds no sensitive field; a file is none", async () => {
     const roots = [workflowOf("desk-workflow", { dtos: [PhotoDto], word: "such" })];
 

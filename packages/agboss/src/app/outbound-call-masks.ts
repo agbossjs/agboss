@@ -23,8 +23,8 @@ import { treeDepsOf, type TreeDeps } from "./record-masks.js";
  * every field named like a `sensitive` one of the calling workflow's DTOs — an A2A peer's contract, its tools' and its
  * contexts' among them — hidden, then masked by that workflow's observability policies. By name, not by class: the
  * project's code builds what a call sends and the policies rewrite it before it is stored, so it may be no DTO's value.
- * The text of a failed call's error is hidden whole where the request holds such a field, or the A2A agent's contract
- * declares one: it may quote it.
+ * The text of a failed call's error is hidden whole where the request or the result holds such a field, where it names one
+ * itself, or where the A2A agent's contract declares one: it may quote its value.
  */
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -71,10 +71,10 @@ function hiddenText(
   return JSON.stringify(hide(value));
 }
 
-/** Whether the text of `call`'s error may quote a field `deps`' workflow declares sensitive. */
+/** Whether the text of `call`'s error may quote a field `deps`' workflow declares sensitive: one its request or result holds, or it names itself. */
 const mayQuoteSensitive = (deps: TreeDeps, call: OutboundCallRecord): boolean =>
   (isA2ACall(call) && mayQuoteContract(deps.graph, call.target)) ||
-  holdsNamed(recordNamesOf(deps), call.request);
+  holdsNamed(recordNamesOf(deps), [call.request, call.result, call.failure?.message]);
 
 /** The error of a failed call: its text hidden whole when it may quote what `callers` declare sensitive. */
 function hiddenFailure(
