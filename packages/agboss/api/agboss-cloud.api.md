@@ -13,6 +13,7 @@ export const amzDateOf: (date: Date) => string;
 export class AwsCredentialSource {
     constructor(options: AwsCredentialSourceOptions);
     credentials(): Promise<AwsTemporaryCredentials>;
+    nextRenewalInMs(): number | undefined;
     rejected(accessKeyId: string): void;
 }
 
@@ -25,7 +26,6 @@ export function awsCredentialSourceOf(options: {
 
 // @public
 export interface AwsCredentialSourceOptions {
-    // (undocumented)
     readonly auth: ResolvedAwsAuth;
     // (undocumented)
     readonly clock?: Clock | undefined;
@@ -252,45 +252,44 @@ export function VaultSecretProvider(options: VaultSecretOptions): SecretDriver;
 
 // Warnings were encountered during analysis:
 //
-// src/cloud/aws-credentials.ts - (ae-undocumented) Missing documentation for "AwsCredentialSource".
-// src/cloud/aws-credentials.ts - (ae-undocumented) Missing documentation for "auth".
-// src/cloud/aws-credentials.ts - (ae-undocumented) Missing documentation for "clock".
 // src/cloud/aws-credentials.ts - (ae-undocumented) Missing documentation for "region".
-// src/cloud/aws-secrets-manager.ts - (ae-undocumented) Missing documentation for "AwsSecretsManagerProvider".
+// src/cloud/aws-credentials.ts - (ae-undocumented) Missing documentation for "clock".
+// src/cloud/aws-credentials.ts - (ae-undocumented) Missing documentation for "AwsCredentialSource".
 // src/cloud/aws-secrets-manager.ts - (ae-undocumented) Missing documentation for "region".
+// src/cloud/aws-secrets-manager.ts - (ae-undocumented) Missing documentation for "AwsSecretsManagerProvider".
 // src/cloud/aws-sigv4.ts - (ae-undocumented) Missing documentation for "accessKeyId".
-// src/cloud/aws-sigv4.ts - (ae-undocumented) Missing documentation for "body".
-// src/cloud/aws-sigv4.ts - (ae-undocumented) Missing documentation for "expiresInSeconds".
+// src/cloud/aws-sigv4.ts - (ae-undocumented) Missing documentation for "secretAccessKey".
+// src/cloud/aws-sigv4.ts - (ae-undocumented) Missing documentation for "sessionToken".
 // src/cloud/aws-sigv4.ts - (ae-undocumented) Missing documentation for "method".
+// src/cloud/aws-sigv4.ts - (ae-undocumented) Missing documentation for "query".
+// src/cloud/aws-sigv4.ts - (ae-undocumented) Missing documentation for "body".
+// src/cloud/aws-sigv4.ts - (ae-undocumented) Missing documentation for "service".
+// src/cloud/aws-sigv4.ts - (ae-undocumented) Missing documentation for "region".
 // src/cloud/aws-sigv4.ts - (ae-undocumented) Missing documentation for "now".
 // src/cloud/aws-sigv4.ts - (ae-undocumented) Missing documentation for "protocol".
-// src/cloud/aws-sigv4.ts - (ae-undocumented) Missing documentation for "query".
-// src/cloud/aws-sigv4.ts - (ae-undocumented) Missing documentation for "region".
-// src/cloud/aws-sigv4.ts - (ae-undocumented) Missing documentation for "secretAccessKey".
-// src/cloud/aws-sigv4.ts - (ae-undocumented) Missing documentation for "service".
-// src/cloud/aws-sigv4.ts - (ae-undocumented) Missing documentation for "sessionToken".
-// src/cloud/gcp-secret-manager.ts - (ae-undocumented) Missing documentation for "GcpSecretManagerProvider".
+// src/cloud/aws-sigv4.ts - (ae-undocumented) Missing documentation for "expiresInSeconds".
 // src/cloud/gcp-secret-manager.ts - (ae-undocumented) Missing documentation for "project".
-// src/cloud/secret-driver.ts - (ae-undocumented) Missing documentation for "SecretDriver".
+// src/cloud/gcp-secret-manager.ts - (ae-undocumented) Missing documentation for "GcpSecretManagerProvider".
 // src/cloud/secret-driver.ts - (ae-undocumented) Missing documentation for "clock".
-// src/cloud/secret-driver.ts - (ae-undocumented) Missing documentation for "create".
+// src/cloud/secret-driver.ts - (ae-undocumented) Missing documentation for "SecretDriver".
 // src/cloud/secret-driver.ts - (ae-undocumented) Missing documentation for "kind".
 // src/cloud/secret-driver.ts - (ae-undocumented) Missing documentation for "secrets".
+// src/cloud/secret-driver.ts - (ae-undocumented) Missing documentation for "create".
 // src/cloud/secret-request.ts - (ae-undocumented) Missing documentation for "cause".
 // src/cloud/secret-request.ts - (ae-undocumented) Missing documentation for "code".
 // src/cloud/secret-request.ts - (ae-undocumented) Missing documentation for "code".
 // src/cloud/secret-request.ts - (ae-undocumented) Missing documentation for "status".
 // src/cloud/vault-login.ts - (ae-undocumented) Missing documentation for "VaultAuth".
-// src/cloud/vault-secrets.ts - (ae-undocumented) Missing documentation for "VaultSecretProvider".
 // src/cloud/vault-secrets.ts - (ae-undocumented) Missing documentation for "address".
-// src/cloud/vault-secrets.ts - (ae-undocumented) Missing documentation for "auth".
 // src/cloud/vault-secrets.ts - (ae-undocumented) Missing documentation for "namespace".
+// src/cloud/vault-secrets.ts - (ae-undocumented) Missing documentation for "auth".
+// src/cloud/vault-secrets.ts - (ae-undocumented) Missing documentation for "VaultSecretProvider".
+// src/environments/secret-runtime.ts - (ae-undocumented) Missing documentation for "value".
+// src/environments/secret-runtime.ts - (ae-undocumented) Missing documentation for "ttl".
+// src/environments/secret-runtime.ts - (ae-undocumented) Missing documentation for "version".
+// src/environments/secret-runtime.ts - (ae-undocumented) Missing documentation for "secretId".
 // src/environments/secret-runtime.ts - (ae-undocumented) Missing documentation for "kind".
 // src/environments/secret-runtime.ts - (ae-undocumented) Missing documentation for "resolve".
-// src/environments/secret-runtime.ts - (ae-undocumented) Missing documentation for "secretId".
-// src/environments/secret-runtime.ts - (ae-undocumented) Missing documentation for "ttl".
-// src/environments/secret-runtime.ts - (ae-undocumented) Missing documentation for "value".
-// src/environments/secret-runtime.ts - (ae-undocumented) Missing documentation for "version".
 
 // (No @packageDocumentation comment for this package)
 
