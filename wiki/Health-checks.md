@@ -207,7 +207,8 @@ an `EventSource` by itself with `Last-Event-ID`, an A2A client with `SubscribeTo
   `afterSequence: req.headers["last-event-id"] === undefined ? after : undefined`. Else the page gets events a second time.
 - **An A2A task that ended meanwhile** has no stream any more: `SubscribeToTask` answers `-32004`, and `GetTask` gives its result.
 - **An MCP client** (`@McpEndpoint`) loses its notification stream (`GET`) at the same moment, so a client that is only connected does
-  not hold the stop. A tool call that runs is waited for like any other request, and its session closes after the answer. A session lives in the
+  not hold the stop. A tool call that runs is waited for like any other request; one that outlasts `drainTimeout` loses its connection but is not cancelled:
+  its run goes on within the limit of `app.close()` (`shutdownTimeout`), and one that is not done by then is handed over to another instance. A session lives in the
   memory of one instance: the client opens a new one elsewhere, as the `404` of the old id tells it to. While the instance stops,
   a new session is refused with `503` (`mcp.instance-stopping`).
 - **On a server of your own** `handler.drain()` ends them after `preStopDrainDelay`. A stream asked for after that is opened and ended

@@ -130,6 +130,16 @@ export interface SseDrain {
   readonly leave: () => void;
 }
 
+/** Returns the iterator, which it does only once the read it is in has ended: a drain does not wait for a store that answers late. */
+async function letGo(
+  events: AsyncIterator<SequencedExecutionEvent>,
+  isDrained: boolean,
+): Promise<void> {
+  const returned = events.return?.();
+  if (isDrained) returned?.catch(() => undefined);
+  else await returned;
+}
+
 /**
  * The frames of an opened stream: the retry hint, each event, a keep-alive comment when it idles; an error ends it as a frame,
  * the drain of its instance with the hint again (#1617).
@@ -162,9 +172,6 @@ export async function* framesOf(
   } catch (error) {
     yield errorFrameOf(error);
   } finally {
-    // the iterator returns only once the read it is in has ended: a drain does not wait for a store that answers late
-    const returned = opened.events.return?.();
-    if (isDrained) returned?.catch(() => undefined);
-    else await returned;
+    await letGo(opened.events, isDrained);
   }
 }
