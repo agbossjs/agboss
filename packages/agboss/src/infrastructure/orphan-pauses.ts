@@ -204,18 +204,20 @@ export class OrphanLook {
     // a root with no record (another application's tree on a shared store) is skipped
     const record = await records.findByTenantIdAndRunId(root.tenantId, root.rootExecutionId);
     if (record === undefined) return;
-    if (isEndedStatus(record.status)) {
-      const close = orphans.get(record.workflow);
-      // told once per tree: the sweep's log knows the text again
-      if (close === undefined) this.sources.report(unclosableOf(root, record.workflow), true);
-      await close?.(record);
-      return;
-    }
+    if (isEndedStatus(record.status)) return this.#close(root, record);
     if (record.status !== RESTING) return;
     // a resting tree with a cancel nobody finished is ended (#1152), never woken; else an answer
     // recorded and not taken wakes it (#1187)
     const isCancelled = (await orphans.get(record.workflow)?.(record)) === true;
     if (!isCancelled && isAnswered) await wakes?.get(record.workflow)?.(record);
+  }
+
+  /** Finishes the end of an ended root, or tells of one only another build can close. */
+  async #close(root: PauseRoot, record: Parameters<CloseOrphanTree>[0]): Promise<void> {
+    const close = this.sources.orphans.get(record.workflow);
+    // told once per tree: the sweep's log knows the text again
+    if (close === undefined) this.sources.report(unclosableOf(root, record.workflow), true);
+    await close?.(record);
   }
 }
 
