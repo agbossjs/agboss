@@ -80,6 +80,29 @@ describe.each(STORES)("findChannelPauses on the $store store", ({ application })
     expect((await findChannelPauses(app, { channel, pauseId: "no-such-pause" })).items).toEqual([]);
   });
 
+  test("a closed pause is found by its message when that is asked for, beside an open one of the same message", async ({
+    app,
+  }) => {
+    const pauseId = await reviewed(app, "o-1", SLACK_REF);
+    await app.resume({ pauseId, decision: { approved: true } }, { actor: { id: "U1" } });
+    const query = { channel, externalRef: SLACK_REF, anyStatus: true } as const;
+
+    const closed = (await findChannelPauses(app, query)).items;
+    expect(closed.map((one) => [one.pauseId, one.status])).toEqual([[pauseId, PauseStatus.Taken]]);
+    const open = await reviewed(app, "o-2", SLACK_REF);
+    const both = (await findChannelPauses(app, query)).items;
+    expect(both.map((one) => one.pauseId)).toEqual([pauseId, open]);
+    for (const elsewhere of [
+      { ...query, channel: "another-channel" },
+      { ...query, tenantId: "another-tenant" },
+      { ...query, externalRef: TELEGRAM_REF },
+    ])
+      expect((await findChannelPauses(app, elsewhere)).items).toEqual([]);
+    await expect(findChannelPauses(app, { channel, anyStatus: true })).rejects.toThrow(
+      /name the message \(externalRef\)/,
+    );
+  });
+
   test("two open pauses of one message both come back: the channel answers neither", async ({
     app,
   }) => {

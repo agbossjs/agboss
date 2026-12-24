@@ -1717,12 +1717,12 @@ stores.
   the card by a marker or guess it.
 - **Find the pause with `findChannelPauses`**, from `@agboss/core/channel-transport`, an entry for transport packages only
   (`agboss/no-internal-import` refuses it in a project):
-  `findChannelPauses(app, { channel, pauseId?, externalRef?, tenantId? | allTenants?, cursor?, limit? })` gives `Page<ChannelPause>` —
+  `findChannelPauses(app, { channel, pauseId?, externalRef?, anyStatus?, tenantId? | allTenants?, cursor?, limit? })` gives `Page<ChannelPause>` —
   `pauseId`, `tenantId`, `status`, `kind`, `target`, `channel`, `externalRef`, `askedAt`, `expiresAt`,
   `assigneeGroups`, `assigneeOrgId`, and nothing the person wrote or was asked. The persons it is for are left out on purpose: the
   core checks them when the answer comes. Its `externalRef` is as your `send` returned it, where `app.listPauses` masks it by the PII policies: a Slack `ts` or
   a chat id looks like a phone number, and a masked one never matches. By `pauseId` it gives the pause in any status, else the
-  pending ones; a query that names no `channel` is `ValidationError.DtoInvalid`, so a listener never
+  pending ones (with `externalRef` and `anyStatus: true` the closed ones of that message too); a query that names no `channel` is `ValidationError.DtoInvalid`, so a listener never
   answers another channel's pause, and one that names no tenant in an application with a `tenantContext` is
   `ValidationError.TenantRequired`: a listener of every tenant says `allTenants: true`. `app` is the
   instance `createApp` or `testWith` gave, not a wrapper of it. Never log a reference, show it to an operator or hand it to the application.
@@ -1758,6 +1758,10 @@ stores.
 - **A second delivery is told "already answered", never "you answered this".** The redelivery of an answer that was recorded and a
   second person's click both find the pause `closed` with `closedAs: answered`: the application does not say whose answer it was.
   Word the message to the person so that it is true for both, and acknowledge it with a `2xx`.
+- **Tell a late answer once, and only a clear one.** A click, a command with the pause's id and a direct reply to the card itself mean
+  the closed question: say that it is closed, once for a pause and a person. Look a direct reply up again with `anyStatus: true` when no
+  open pause has that card. Plain talk in a thread under a closed card gets no word from the bot; a vendor whose thread messages do not
+  say which message they answer (Slack) tells only clicks.
 - **Require the channel's name.** Two channels of one application may give the same reference, and a pause id says nothing of
   the channel it was asked through: take the `@Channel`'s name as a required option of the listener and pass it to
   `findChannelPauses`. The contract gives it to your harness as `context.channel`.

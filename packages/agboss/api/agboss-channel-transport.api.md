@@ -41,6 +41,7 @@ export interface ChannelPause {
 // @public
 export interface ChannelPauseQuery extends PageQuery {
     readonly allTenants?: true;
+    readonly anyStatus?: true;
     readonly channel: string | Class;
     readonly externalRef?: string;
     readonly pauseId?: string;
