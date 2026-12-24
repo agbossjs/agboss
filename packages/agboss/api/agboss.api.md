@@ -10367,7 +10367,7 @@ export interface SecretOverrides<TContract extends EnvContract = EnvContract> {
     readonly bindings: Readonly<Record<string, SecretBindingTarget>>;
     // (undocumented)
     readonly contract: TContract;
-    readonly refreshInterval?: Milliseconds | Ttl.Forever | undefined;
+    readonly refreshInterval?: RefreshInterval | undefined;
     // (undocumented)
     readonly source: SecretDriver | SecretSourceProvider;
     readonly timeout?: Milliseconds | undefined;
@@ -10394,7 +10394,7 @@ export type SecretsOption = SecretOverrides | readonly SecretOverrides[];
 
 // @public
 export interface SecretsOptions {
-    readonly refreshInterval?: Milliseconds | Ttl.Forever;
+    readonly refreshInterval?: RefreshInterval;
     readonly timeout?: Milliseconds;
 }
 

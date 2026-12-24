@@ -369,7 +369,9 @@ describe("#1619: agboss check and gate check know the bindings", () => {
     const every = { refreshInterval: env.duration("SPELL_EVERY") };
     const listed = async (target: Parameters<typeof configureSecrets>[2]) =>
       referencedVariablesOf(
-        await assembled([configureSecrets(keys, vault("https://vault.test"), target as never, every)]),
+        await assembled([
+          configureSecrets(keys, vault("https://vault.test"), target as never, every),
+        ]),
       ).map((one) => one.variable);
     expect(await listed({ llm: "llm" })).toContain("SPELL_EVERY");
     expect(await listed({ llm: { secretId: "llm", version: "3" } })).not.toContain("SPELL_EVERY");

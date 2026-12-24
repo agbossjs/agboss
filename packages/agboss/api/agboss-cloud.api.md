@@ -10,7 +10,7 @@ import { inspect } from 'node:util';
 export interface AwsSecretsManagerOptions {
     readonly auth?: AwsAuth;
     readonly endpoint?: TextSetting;
-    readonly refreshInterval?: Milliseconds | Ttl.Forever;
+    readonly refreshInterval?: RefreshInterval;
     // (undocumented)
     readonly region: TextSetting;
     readonly timeout?: Milliseconds;
@@ -25,12 +25,15 @@ export interface GcpSecretManagerOptions {
     readonly endpoint?: TextSetting;
     // (undocumented)
     readonly project: TextSetting;
-    readonly refreshInterval?: Milliseconds | Ttl.Forever;
+    readonly refreshInterval?: RefreshInterval;
     readonly timeout?: Milliseconds;
 }
 
 // @public (undocumented)
 export function GcpSecretManagerProvider(options: GcpSecretManagerOptions): SecretDriver;
+
+// @public
+export type RefreshInterval = Milliseconds | Ttl.Forever | EnvRef<Milliseconds> | EnvRef<Milliseconds | Ttl.Forever>;
 
 // @public (undocumented)
 export interface SecretDriver {
@@ -43,7 +46,7 @@ export interface SecretDriver {
     readonly kind: "aws-secrets-manager" | "gcp-secret-manager" | "vault";
     readonly parameters: Readonly<Record<string, TextSetting>>;
     readonly place?: Readonly<Record<string, TextSetting>>;
-    readonly refreshInterval: Milliseconds | Ttl.Forever;
+    readonly refreshInterval: RefreshInterval;
     // (undocumented)
     readonly secrets: Readonly<Record<string, SecretRef | OptionalSecretRef>>;
     readonly supportsVersionId?: boolean;
@@ -143,7 +146,7 @@ export interface VaultSecretOptions {
     };
     // (undocumented)
     readonly namespace?: TextSetting;
-    readonly refreshInterval?: Milliseconds | Ttl.Forever;
+    readonly refreshInterval?: RefreshInterval;
     readonly timeout?: Milliseconds;
 }
 

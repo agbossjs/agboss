@@ -1,4 +1,5 @@
 import type { RefreshInterval, SecretDriver } from "../cloud/secret-driver.js";
+import type { Milliseconds } from "../units/index.js";
 import type { TextSetting } from "../models/model-driver.js";
 import type { EnvContract, OptionalSecretRef, SecretRef } from "./env-ref.js";
 import type { SecretSourceProvider } from "./secret-runtime.js";
