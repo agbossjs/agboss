@@ -2,7 +2,7 @@ import type { QueueFairness } from "../../application/queue-fairness.js";
 import { remoteChildSignals } from "../../flow/runtime/remote/remote-child-signals.js";
 import { treeKeyOf } from "../../infrastructure/in-memory-database.js";
 import type { RootExecutionQueueRepository } from "../../infrastructure/root-execution-queue.repository.js";
-import type { QueueClaimFairness } from "../../infrastructure/tenant-fairness.js";
+import { countsRowsAtWork, type QueueClaimFairness } from "../../infrastructure/tenant-fairness.js";
 import { QueueBalancingStrategy } from "../../models/policies/rate-limit-policy.js";
 
 /** Which queue a claim is of, and whose cap skipped it: the labels of `agboss.instance.queue.quota_skips` (never a tenant). */
@@ -37,7 +37,14 @@ export class QueueFairnessWiring {
   constructor(
     private readonly settings: QueueFairness,
     private readonly onSkip?: ((skip: QuotaSkip) => void) | undefined,
+    /** Whether the leases are in another database than the queues (`leasesElsewhere`). */
+    private readonly areLeasesElsewhere = false,
   ) {}
+
+  /** Whether the claims count the rows at work, so that a run which only waits for its children marks its row. */
+  get isWaitMarked(): boolean {
+    return countsRowsAtWork(this.settings.balancing, this.settings.maxConcurrentPerTenant);
+  }
 
   /** A claim began on this instance. */
   entered({ tenantId, executionId }: ClaimedRow): void {
@@ -88,6 +95,7 @@ export class QueueFairnessWiring {
       strategy: balancing,
       ...(maxConcurrentPerTenant === undefined ? {} : { maxConcurrentPerTenant }),
       ...(excluded.length === 0 ? {} : { excludeTenantIds: excluded }),
+      ...(this.areLeasesElsewhere && this.isWaitMarked ? { areLeasesElsewhere: true } : {}),
     };
   }
 

@@ -36,6 +36,7 @@ const QueueRow = z.object({
   entry_key: z.string().nullable(),
   tenant_weight: z.number().nullable(),
   is_waiting: z.number().nullable(),
+  waiting_token: z.number().nullable(),
   fair_charge: z.number().nullable(),
 });
 
@@ -54,6 +55,7 @@ const buildOf = (parsed: z.infer<typeof QueueRow>) => ({
 const shareOf = (parsed: z.infer<typeof QueueRow>) => ({
   tenantWeight: parsed.tenant_weight ?? undefined,
   isWaiting: parsed.is_waiting === 1 ? true : undefined,
+  waitingToken: parsed.waiting_token ?? undefined,
   fairCharge: parsed.fair_charge ?? undefined,
 });
 

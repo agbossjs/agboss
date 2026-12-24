@@ -87,6 +87,8 @@ export class InMemoryDatabase {
   readonly rootQueue = new Map<string, QueuedRootExecution>();
   /** The virtual time of each tenant that claimed from a queue under a fair strategy (#1616), by `tenantId`. */
   readonly tenantQueueState = new Map<string, TenantQueueState>();
+  /** The virtual time of the two queues together (#1616, `V`): no tenant's, so no erasure and no retention touches it. */
+  readonly queueSystemTime = { now: 0 };
   /** The wake-ups of the root queue's watchers (#1614): every instance of the test's one database hears an `enqueue`. */
   readonly rootQueueWatchers = new Set<() => void>();
   /** The high-water mark of each lease scope (#500), by `scopeKey`. */

@@ -1,3 +1,4 @@
+import type { StoreDescriptor } from "./execution-lease.repository.js";
 import { Injectable } from "../components/decorators.js";
 import { ApplicationContext, applicationContextAs } from "../flow/context/application-context.js";
 import { Clock, RUNTIME_CLOCK } from "./clock.js";
@@ -50,6 +51,7 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
   /** What the store keeps of a person (#1470, ADR-0037). */
   static readonly dataMap = ROOT_EXECUTION_QUEUE_DATA_MAP;
   static readonly claimsFairly = true;
+  static readonly store: StoreDescriptor = { backend: "in-memory" };
 
   constructor(
     private readonly clock: Clock,
@@ -185,10 +187,12 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
     tenantId: string,
     executionId: string,
     isWaiting: boolean,
+    leaseToken: number,
   ): Promise<boolean> {
     const { rootQueue, rootQueueWatchers } = this.database;
+    const mark = { key: treeKeyOf(tenantId, executionId), isWaiting, leaseToken };
     return stepOf(() => {
-      const isMarked = isMarkedWaitingIn(rootQueue, treeKeyOf(tenantId, executionId), isWaiting);
+      const isMarked = isMarkedWaitingIn(this.database, rootQueue, mark);
       if (isMarked && isWaiting) for (const wake of rootQueueWatchers) wake();
       return isMarked;
     });

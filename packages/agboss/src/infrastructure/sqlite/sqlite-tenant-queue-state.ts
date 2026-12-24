@@ -2,9 +2,11 @@ import type { DatabaseSync } from "node:sqlite";
 import { EXECUTION_LEASE } from "../../app/lease-fence.js";
 import { ExecutionRecordStatus } from "../execution-record.repository.js";
 import {
+  advancedTime,
   chargeOf,
   chargedState,
   keepsVirtualTime,
+  virtualStartOf,
   type QueueClaimFairness,
 } from "../tenant-fairness.js";
 
@@ -34,11 +36,11 @@ const movedSql = (rootColumn: string): string =>
      WHERE h.tenant_id = q.tenant_id AND h.root_execution_id = q.${rootColumn} AND h.hold_reason IS NOT NULL)`;
 
 /** The claimed rows at work: `?` now, `?` a lease's length ago. */
-const claimedSql = (table: string, rootColumn: string): string =>
+const claimedSql = (table: string, rootColumn: string, unleased: string): string =>
   `SELECT q.tenant_id FROM ${table} q INDEXED BY ${table}_running
      LEFT JOIN execution_leases l ON l.tenant_id = q.tenant_id AND l.root_execution_id = q.execution_id
    WHERE q.status = 'running' AND ${movedSql(rootColumn)}
-     AND (l.tenant_id IS NULL OR (l.released = 0 AND l.expires_at > ?) OR q.claimed_at > ?)`;
+     AND (${unleased}(l.released = 0 AND l.expires_at > ?) OR q.claimed_at > ?)`;
 
 /** The paused rows an answer resumed, found by the live leases (`?` now): the many that rest are never read. */
 const resumedSql = (table: string, rootColumn: string): string =>
@@ -49,17 +51,23 @@ const resumedSql = (table: string, rootColumn: string): string =>
 /**
  * The common table `active (tenant_id, n)`: each tenant's rows at work in both queues. A row is at work while its lease lives — a
  * claimed one, or a paused one an answer resumed —; a claimed one also for a lease's length after its claim (its worker has yet to
- * take the lease) and while no lease row speaks of it.
+ * take the lease) and, with `areLeasesElsewhere`, while no lease row speaks of it.
  */
-export const activeSql = (now: number): SqlPart => ({
+export const activeSql = (
+  now: number,
+  { areLeasesElsewhere = false }: Pick<QueueClaimFairness, "areLeasesElsewhere">,
+): SqlPart => ({
   sql: `active (tenant_id, n) AS MATERIALIZED (SELECT tenant_id, COUNT(*) FROM (${QUEUES.flatMap(
-    ([table, rootColumn]) => [claimedSql(table, rootColumn), resumedSql(table, rootColumn)],
+    ([table, rootColumn]) => [
+      claimedSql(table, rootColumn, areLeasesElsewhere ? "l.tenant_id IS NULL OR " : ""),
+      resumedSql(table, rootColumn),
+    ],
   ).join(" UNION ALL ")}) GROUP BY tenant_id)`,
   params: QUEUES.flatMap(() => [now, now - EXECUTION_LEASE, now]),
 });
 
-/** The system's virtual time `V`: the start of the last charged claim. */
-export const SYSTEM_TIME_SQL = "(SELECT COALESCE(MAX(last_start_time), 0) FROM tenant_queue_state)";
+/** The system's virtual time `V`, 0 before the first charged claim. */
+export const SYSTEM_TIME_SQL = "COALESCE((SELECT virtual_time FROM queue_system_time), 0)";
 
 /** The condition that a claim may take a row of the tenant of `alias`: not excluded here, and room under the cap (`active a` joined). */
 export function tenantFilterSql(fairness: QueueClaimFairness, alias: string): SqlPart {
@@ -87,15 +95,18 @@ const numberOf = (database: DatabaseSync, sql: string, ...params: string[]): num
   Number(Object.values(database.prepare(sql).get(...params) ?? {})[0] ?? 0);
 
 /**
- * The claim charged to its tenant (`chargedState`): its start is remembered as the system's virtual time and its next one is the charge
- * later — only for a strategy that keeps a virtual time. What it was charged, to keep on the claimed row; `undefined` for nothing.
+ * The claim charged to its tenant (`chargedState`): its next one starts the charge later, and the system's virtual
+ * time moves on (`advancedTime`; `waiting` reads the shares of the tenants that wait, the claimed row still queued) — only for a strategy that keeps a virtual time. What it was charged, to keep on the claimed row; `undefined` for nothing.
  * Call it in the claim's transaction, for the row it takes and for none it skips.
  */
 export function chargedTenant(
   database: DatabaseSync,
   claimed: { readonly tenantId: string; readonly tenantWeight?: number | undefined },
   fairness: QueueClaimFairness | undefined,
-  now: number,
+  {
+    now,
+    waiting,
+  }: { readonly now: number; readonly waiting: (fairness: QueueClaimFairness) => number },
 ): number | undefined {
   if (fairness === undefined || !keepsVirtualTime(fairness)) return undefined;
   const { tenantId } = claimed;
@@ -107,17 +118,19 @@ export function chargedTenant(
   );
   const systemTime = numberOf(database, `SELECT ${SYSTEM_TIME_SQL}`);
   const at = new Date(now);
-  const stored = { virtualTime, lastStartTime: 0, claimedTotal: 0, updatedAt: at };
+  const stored = { virtualTime, claimedTotal: 0, updatedAt: at };
   const next = chargedState(stored, systemTime, charge, at);
   database
+    .prepare("INSERT OR REPLACE INTO queue_system_time (id, virtual_time) VALUES (1, ?)")
+    .run(advancedTime(systemTime, virtualStartOf(stored, systemTime), waiting(fairness)));
+  database
     .prepare(
-      `INSERT INTO tenant_queue_state (tenant_id, virtual_time, last_start_time, claimed_total, updated_at)
-       VALUES (?, ?, ?, 1, ?)
+      `INSERT INTO tenant_queue_state (tenant_id, virtual_time, claimed_total, updated_at)
+       VALUES (?, ?, 1, ?)
        ON CONFLICT (tenant_id) DO UPDATE SET virtual_time = excluded.virtual_time,
-         last_start_time = excluded.last_start_time, claimed_total = claimed_total + 1,
-         updated_at = excluded.updated_at`,
+         claimed_total = claimed_total + 1, updated_at = excluded.updated_at`,
     )
-    .run(tenantId, next.virtualTime, next.lastStartTime, now);
+    .run(tenantId, next.virtualTime, now);
   return charge;
 }
 
@@ -137,33 +150,47 @@ export function givenBack(
     .run(tenantId, executionId, Running, claimedAt, tenantId);
 }
 
-/** The states that say nothing any more, removed (`prunedTenantStates`): untouched since `cutoff`, and behind the system's virtual time. */
+/** The states that say nothing any more, removed (`prunedTenantStates`): untouched since `cutoff`, and not ahead of the system's virtual time. */
 export function prunedStates(database: DatabaseSync, cutoff: number): void {
   database
     .prepare(
-      `DELETE FROM tenant_queue_state WHERE updated_at < ?
-         AND virtual_time <= ${SYSTEM_TIME_SQL} AND last_start_time < ${SYSTEM_TIME_SQL}`,
+      `DELETE FROM tenant_queue_state WHERE updated_at < ? AND virtual_time <= ${SYSTEM_TIME_SQL}`,
     )
     .run(cutoff);
 }
 
-/** Marks the claimed (or resumed) row of `table` as waiting for its remote children, or at work again; whether there is one. */
+/**
+ * Marks the claimed (or resumed) row of `table` as waiting for its remote children, or at work again; whether it did. Not for a holder
+ * the row or its lease has moved on from: a mark under a later token stands, and a released lease's holder waits for nothing.
+ */
 export function markedWaiting(
   database: DatabaseSync,
   table: "child_execution_queue" | "root_execution_queue",
-  row: { readonly tenantId: string; readonly executionId: string; readonly isWaiting: boolean },
+  row: {
+    readonly tenantId: string;
+    readonly executionId: string;
+    readonly isWaiting: boolean;
+    readonly leaseToken: number;
+  },
 ): boolean {
   const { changes } = database
     .prepare(
-      `UPDATE ${table} SET is_waiting = ?
-       WHERE tenant_id = ? AND execution_id = ? AND status IN (?, ?)`,
+      `UPDATE ${table} AS q SET is_waiting = ?, waiting_token = ?
+       WHERE tenant_id = ? AND execution_id = ? AND status IN (?, ?) AND COALESCE(waiting_token, 0) <= ?
+         AND NOT EXISTS (SELECT 1 FROM execution_leases l
+           WHERE l.tenant_id = q.tenant_id AND l.root_execution_id = q.execution_id
+             AND (l.lease_epoch > ? OR (? AND l.released <> 0)))`,
     )
     .run(
       row.isWaiting ? 1 : null,
+      row.leaseToken,
       row.tenantId,
       row.executionId,
       Running,
       ExecutionRecordStatus.Paused,
+      row.leaseToken,
+      row.leaseToken,
+      row.isWaiting ? 1 : 0,
     );
   return Number(changes) === 1;
 }

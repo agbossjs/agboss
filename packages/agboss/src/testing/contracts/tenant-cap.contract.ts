@@ -69,6 +69,8 @@ const SHARED_CASES: readonly ContractCase<TenantCapStores>[] = [
       await saveRoot(first, "A-root", 0);
       await saveChild(first, "A-child", 1, { root: "gone" });
       await saveChild(first, "B-child", 2, { root: "gone", tenant: "B" });
+      // B waits for a root as well: A's turn there is one B did not have
+      await saveRoot(first, "B-root", 3, "B");
 
       expect(await claimRoot(first, ROUND_ROBIN)).toBe("A-root");
       expect(await claimChild(first, ROUND_ROBIN)).toBe("B-child");
@@ -107,7 +109,7 @@ const SHARED_CASES: readonly ContractCase<TenantCapStores>[] = [
       expect(await claimChild(second)).toBeUndefined();
       expect(await claimRoot(second)).toBeUndefined();
       expect(await endChild(first, "A-deep")).toBe(true);
-      expect(await markChild(second, "A-c1", false)).toBe(true);
+      expect(await markChild(second, "A-c1", false, 2)).toBe(true);
       expect(await claimChild(first)).toBeUndefined();
       expect(await endChild(second, "A-c1")).toBe(true);
       for (const id of ["A-c2", "A-c3"]) {
@@ -115,7 +117,7 @@ const SHARED_CASES: readonly ContractCase<TenantCapStores>[] = [
         expect(await endChild(first, id)).toBe(true);
       }
 
-      expect(await markRoot(first, "A-root", false)).toBe(true);
+      expect(await markRoot(first, "A-root", false, 2)).toBe(true);
       expect(await claimRoot(second)).toBeUndefined();
       expect(await endRoot(first, "A-root")).toBe(true);
       expect(await claimRoot(second)).toBe("A-next");

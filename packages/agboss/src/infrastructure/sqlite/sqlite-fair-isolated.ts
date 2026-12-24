@@ -22,7 +22,7 @@ export function hasPlace(
   fairness: QueueClaimFairness,
   now: number,
 ): boolean {
-  const active = activeSql(now);
+  const active = activeSql(now, fairness);
   const filter = tenantFilterSql(fairness, "w");
   return (
     database
@@ -58,7 +58,7 @@ export function fairIsolatedRows(
   read: { readonly now: number; readonly limit: number },
 ): readonly unknown[] {
   const { strategy, maxConcurrentPerTenant } = fairness;
-  const active = activeSql(read.now);
+  const active = activeSql(read.now, fairness);
   const filter = tenantFilterSql({ ...fairness, maxConcurrentPerTenant: undefined }, "r");
   const room: SqlPart =
     maxConcurrentPerTenant === undefined

@@ -1,3 +1,4 @@
+import type { StoreDescriptor } from "../execution-lease.repository.js";
 import { erasingOn } from "./sqlite-erase-by-map.js";
 import { scrubbingOn } from "./sqlite-scrub.js";
 import type { DataMap } from "../data-map.js";
@@ -45,6 +46,7 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
   /** What the store keeps of a person (#1470, ADR-0037). */
   static readonly dataMap: DataMap = ROOT_EXECUTION_QUEUE_DATA_MAP;
   static readonly claimsFairly = true;
+  static readonly store: StoreDescriptor = { backend: "sqlite" };
 
   constructor(
     private readonly connection: SqliteConnection,
@@ -95,8 +97,9 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     tenantId: string,
     executionId: string,
     isWaiting: boolean,
+    leaseToken: number,
   ): Promise<boolean> {
-    const row = { tenantId, executionId, isWaiting };
+    const row = { tenantId, executionId, isWaiting, leaseToken };
     return Promise.resolve(markedWaiting(this.connection.database, "root_execution_queue", row));
   }
 

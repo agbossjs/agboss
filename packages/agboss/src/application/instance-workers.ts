@@ -19,6 +19,7 @@ import type { StepsAtStop } from "./instance-steps.js";
 import { startPauseTimers, type PauseTimers } from "./pause-timers.js";
 import { ExecutionRole, runsBackground } from "../app/execution-role.js";
 import { rootWorkersOf } from "./root-worker-start.js";
+import { leasesElsewhere } from "../infrastructure/lease-place.js";
 import { QueueFairnessWiring, type QuotaSkip } from "../app/remote/queue-fairness-wiring.js";
 
 /**
@@ -87,10 +88,15 @@ const launchesAnywhere = (workflows: readonly BuiltApp[]): boolean =>
   workflows.some((workflow) => launchesQueued(workflow.deps.graph.nodes.values()));
 
 /** The leases of the instance's lease holders (its child workers), on its leasing (#471). */
-function leasesOf(infrastructure: Infrastructure, events?: AuditLogWriter): ExecutionLeases {
+function leasesOf(
+  infrastructure: Infrastructure,
+  events: AuditLogWriter | undefined,
+  isWaitMarked: boolean,
+): ExecutionLeases {
   const { repository, clock } = leasingOf(infrastructure);
   // #1616: a child that waits for its own remote children leaves its tenant's place to them
-  return executionLeasesOf(repository, clock, { events, waitingRows: infrastructure.childQueue });
+  const waitingRows = isWaitMarked ? infrastructure.childQueue : undefined;
+  return executionLeasesOf(repository, clock, { events, waitingRows });
 }
 
 /**
@@ -116,7 +122,7 @@ export function childWorkersOf(
   ]).then(([workers, targeted, registry, virtual, eligible]) => {
     const own = {
       queue: infrastructure.childQueue,
-      leases: leasesOf(infrastructure, parts.auditLog),
+      leases: leasesOf(infrastructure, parts.auditLog, fairness?.isWaitMarked === true),
       trees: infrastructure.executionTrees,
       clock: infrastructure.clock,
       log,
@@ -236,7 +242,11 @@ export function workersOf(
   if (parts.role !== undefined && !runsBackground(parts.role))
     return { workers: NO_WORKER, supervisor: NO_WORKER };
   // #1616: one tenant load for the roots' and the children's claims of this instance
-  const fairness = new QueueFairnessWiring(assembled.queueFairness, parts.onQuotaSkip);
+  const fairness = new QueueFairnessWiring(
+    assembled.queueFairness,
+    parts.onQuotaSkip,
+    leasesElsewhere(parts.infrastructure),
+  );
   const children = childWorkersOf(workflows, parts, signal, fairness);
   const roots = rootWorkersOf(workflows, parts, signal, fairness);
   return {

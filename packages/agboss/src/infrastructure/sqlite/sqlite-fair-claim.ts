@@ -2,6 +2,14 @@ import type { DatabaseSync } from "node:sqlite";
 import { QueueBalancingStrategy } from "../../models/policies/rate-limit-policy.js";
 import type { QueueClaimFairness } from "../tenant-fairness.js";
 import {
+  CHILDREN,
+  ROOTS,
+  WAITING_CHILDREN,
+  WAITING_ROOTS,
+  lastCountOf,
+  seek,
+} from "./sqlite-waiting-tenants.js";
+import {
   SYSTEM_TIME_SQL,
   activeSql,
   tenantFilterSql,
@@ -14,44 +22,25 @@ import {
  * costs by how many tenants wait, never by how many rows do. The order is the one of `tenant-fairness.ts`.
  */
 
-// named, not left to the planner: without statistics it takes the index of the claims and sorts every queued row
-const CHILDREN =
-  "child_execution_queue f INDEXED BY child_execution_queue_tenants WHERE f.status = 'queued'";
-const ROOTS =
-  "root_execution_queue f INDEXED BY root_execution_queue_tenants WHERE f.status = 'queued' AND f.erased = 0";
-
-/** The first row of `rows` in the order of `order`, its rowid: one seek of the queue's partial index. */
-const seek = (rows: string, order: string): string =>
-  `(SELECT f.rowid FROM ${rows} ORDER BY ${order} LIMIT 1)`;
-
-/** `waiting (depth, tenant_id)` of the child queue: each tenant once per depth, from one index entry to the next. */
-const WAITING_CHILDREN = `waiting (depth, tenant_id) AS (
-  SELECT n.depth, n.tenant_id FROM child_execution_queue n
-    WHERE n.rowid = ${seek(CHILDREN, "f.depth DESC, f.tenant_id")}
-  UNION ALL
-  SELECT n.depth, n.tenant_id FROM waiting w JOIN child_execution_queue n ON n.rowid = COALESCE(
-    ${seek(`${CHILDREN} AND f.depth = w.depth AND f.tenant_id > w.tenant_id`, "f.tenant_id")},
-    ${seek(`${CHILDREN} AND f.depth < w.depth`, "f.depth DESC, f.tenant_id")}))`;
-
-/** `waiting (depth, tenant_id)` of the root queue: each tenant once, all of one depth. */
-const WAITING_ROOTS = `waiting (depth, tenant_id) AS (
-  SELECT 0, n.tenant_id FROM root_execution_queue n WHERE n.rowid = ${seek(ROOTS, "f.tenant_id")}
-  UNION ALL
-  SELECT 0, n.tenant_id FROM waiting w JOIN root_execution_queue n ON n.rowid =
-    ${seek(`${ROOTS} AND f.tenant_id > w.tenant_id`, "f.tenant_id")})`;
-
 /** One of the two queues, and what of its rows (`f`) the claiming build may take: a condition that begins with ` AND`. */
 export interface FairQueue {
   readonly table: "child_execution_queue" | "root_execution_queue";
   readonly eligible: { readonly sql: string; readonly params: readonly (string | number | null)[] };
 }
 
+const NONE_ACTIVE: SqlPart = {
+  sql: "active (tenant_id, n) AS (SELECT NULL, 0 WHERE 0)",
+  params: [],
+};
+
 /** The common tables of a fair read, up to the first `SELECT`: the waiting tenants, and the active counts when `isCounted`. */
-function tablesOf(table: FairQueue["table"], isCounted: boolean, now: number): SqlPart {
+function tablesOf(
+  table: FairQueue["table"],
+  fairness: QueueClaimFairness,
+  { isCounted, now }: { readonly isCounted: boolean; readonly now: number },
+): SqlPart {
   const waiting = table === "child_execution_queue" ? WAITING_CHILDREN : WAITING_ROOTS;
-  const active = isCounted
-    ? activeSql(now)
-    : { sql: "active (tenant_id, n) AS (SELECT NULL, 0 WHERE 0)", params: [] };
+  const active = isCounted ? activeSql(now, fairness) : NONE_ACTIVE;
   return { sql: `WITH RECURSIVE ${waiting}, ${active.sql}`, params: active.params };
 }
 
@@ -63,6 +52,56 @@ const STRATEGY_ORDER: Record<QueueBalancingStrategy, string> = {
   [QueueBalancingStrategy.TenantLeastInFlight]: "COALESCE(a.n, 0), start,",
 };
 
+/** Whether the claim reads the tenants' rows at work: for the cap, or for the order itself. */
+const countsOf = ({ strategy, maxConcurrentPerTenant }: QueueClaimFairness): boolean =>
+  maxConcurrentPerTenant !== undefined || strategy === QueueBalancingStrategy.TenantLeastInFlight;
+
+/** How many of the queue's first rows are looked at before the waiting tenants are; then an eighth as many as those tenants, when that is more. */
+const FRONT = 32;
+
+/** The fair claim's row among the queue's first ones (`frontRowOf`), in two looks: their cost stays a small part of reading every tenant. */
+function levelRowOf(
+  database: DatabaseSync,
+  queue: FairQueue,
+  fairness: QueueClaimFairness,
+  now: number,
+): number | undefined {
+  const near = frontRowOf(database, queue, fairness, { now, count: FRONT });
+  if (near !== undefined) return near;
+  const count = Math.floor(lastCountOf(database, queue.table) / 8);
+  return count > FRONT ? frontRowOf(database, queue, fairness, { now, count }) : undefined;
+}
+
+/**
+ * The fair claim's row when it is among the first of the whole queue: no start is before `V`, so of one depth the longest waiting row
+ * whose tenant may start at `V` is the one the order gives. With very many waiting tenants it nearly always is, and none of them is
+ * read; `undefined`: not found this way, the whole order decides. Not for `TenantLeastInFlight`, whose order begins with a count.
+ */
+function frontRowOf(
+  database: DatabaseSync,
+  queue: FairQueue,
+  fairness: QueueClaimFairness,
+  { now, count }: { readonly now: number; readonly count: number },
+): number | undefined {
+  const isChild = queue.table === "child_execution_queue";
+  const active = countsOf(fairness) ? activeSql(now, fairness) : NONE_ACTIVE;
+  const filter = tenantFilterSql(fairness, "f");
+  const order = `${isChild ? "f.depth DESC, " : ""}f.queued_at, f.execution_id`;
+  const rows = database
+    .prepare(
+      `WITH ${active.sql}, front (id) AS MATERIALIZED (SELECT f.rowid FROM ${queue.table} f INDEXED BY ${queue.table}_oldest
+         WHERE f.status = 'queued'${isChild ? "" : " AND f.erased = 0"} ORDER BY ${order} LIMIT ${String(count)})
+       SELECT f.rowid AS id, ${isChild ? "f.depth" : "0"} AS depth, COALESCE(s.virtual_time, 0) <= ${SYSTEM_TIME_SQL} AS is_level
+       FROM front CROSS JOIN ${queue.table} f ON f.rowid = front.id
+         LEFT JOIN active a ON a.tenant_id = f.tenant_id
+         LEFT JOIN tenant_queue_state s ON s.tenant_id = f.tenant_id
+       WHERE 1${queue.eligible.sql}${filter.sql} ORDER BY ${order}`,
+    )
+    .all(...active.params, ...queue.eligible.params, ...filter.params);
+  const level = rows.find((row) => row.is_level === 1);
+  return level !== undefined && level.depth === rows[0]?.depth ? Number(level.id) : undefined;
+}
+
 /** The row a fair claim takes, as the table keeps it; `undefined` when no tenant may be served. Call it in the claim's transaction. */
 export function fairRowOf(
   database: DatabaseSync,
@@ -70,10 +109,26 @@ export function fairRowOf(
   fairness: QueueClaimFairness,
   now: number,
 ): unknown {
-  const { strategy, maxConcurrentPerTenant } = fairness;
-  const isCounted =
-    maxConcurrentPerTenant !== undefined || strategy === QueueBalancingStrategy.TenantLeastInFlight;
-  const tables = tablesOf(queue.table, isCounted, now);
+  const id =
+    (hasLevelFront(fairness.strategy) ? levelRowOf(database, queue, fairness, now) : undefined) ??
+    orderedRowOf(database, queue, fairness, now);
+  if (id === undefined) return undefined;
+  return database.prepare(`SELECT * FROM ${queue.table} WHERE rowid = ?`).get(id);
+}
+
+/** Whether the order begins with the start (`frontRowOf`); `Fifo` has none. */
+const hasLevelFront = (strategy: QueueBalancingStrategy): boolean =>
+  strategy === QueueBalancingStrategy.TenantRoundRobin ||
+  strategy === QueueBalancingStrategy.TenantWeighted;
+
+/** The row the whole order gives, by its id: every waiting tenant is read. */
+export function orderedRowOf(
+  database: DatabaseSync,
+  queue: FairQueue,
+  fairness: QueueClaimFairness,
+  now: number,
+): number | undefined {
+  const tables = tablesOf(queue.table, fairness, { isCounted: countsOf(fairness), now });
   const isChild = queue.table === "child_execution_queue";
   const own = `${isChild ? `${CHILDREN} AND f.depth = w.depth` : ROOTS} AND f.tenant_id = w.tenant_id`;
   const filter = tenantFilterSql(fairness, "w");
@@ -86,11 +141,10 @@ export function fairRowOf(
          LEFT JOIN tenant_queue_state s ON s.tenant_id = w.tenant_id
          CROSS JOIN ${queue.table} q
        WHERE q.rowid = ${seek(`${own}${queue.eligible.sql}`, "f.queued_at, f.execution_id")}${filter.sql}
-       ORDER BY w.depth DESC, ${STRATEGY_ORDER[strategy]} q.queued_at, q.execution_id LIMIT 1`,
+       ORDER BY w.depth DESC, ${STRATEGY_ORDER[fairness.strategy]} q.queued_at, q.execution_id LIMIT 1`,
     )
     .get(...tables.params, ...queue.eligible.params, ...filter.params);
-  if (chosen === undefined) return undefined;
-  return database.prepare(`SELECT * FROM ${queue.table} WHERE rowid = ?`).get(chosen.id ?? null);
+  return chosen === undefined ? undefined : Number(chosen.id);
 }
 
 /** Whether a queued row's tenant has room under `fairness`. */
@@ -100,7 +154,8 @@ export function hasRowUnderCap(
   fairness: QueueClaimFairness,
   now: number,
 ): boolean {
-  const tables = tablesOf(table, fairness.maxConcurrentPerTenant !== undefined, now);
+  const isCounted = fairness.maxConcurrentPerTenant !== undefined;
+  const tables = tablesOf(table, fairness, { isCounted, now });
   const filter = tenantFilterSql(fairness, "w");
   return (
     database

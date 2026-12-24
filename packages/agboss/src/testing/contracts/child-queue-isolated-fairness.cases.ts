@@ -106,7 +106,7 @@ const CLAIM_CASES: readonly ContractCase<Store>[] = [
       expect(await claimIsolated(first, "A-1", cappedAt(1))).toBe("A-1");
       expect(await claimIsolated(second, "A-2", cappedAt(1))).toBeUndefined();
 
-      await neededOf("markWaitingForChildren", first.markWaitingForChildren?.("A", "A-1", true));
+      await neededOf("markWaitingForChildren", first.markWaitingForChildren?.("A", "A-1", true, 1));
 
       expect(await claimIsolated(second, "A-2", cappedAt(1))).toBe("A-2");
     },
@@ -203,7 +203,7 @@ const READ_CASES: readonly ContractCase<Store>[] = [
     },
   },
   {
-    name: "fair claim (#1616): hasQueuedUnderCap counts an isolated child as any other: not while its tenant is at the cap",
+    name: "fair claim (#1616): hasQueuedUnderCap counts an isolated child like the rest: not while its tenant is at the cap",
     run: async ({ first }) => {
       await save(first, "A-1", 0, AnyWorker);
       expect(await claimGeneral(first, cappedAt(1))).toBe("A-1");

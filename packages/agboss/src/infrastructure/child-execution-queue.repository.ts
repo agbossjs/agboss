@@ -1,3 +1,4 @@
+import type { StoreDescriptor } from "./execution-lease.repository.js";
 import { stepOf } from "./in-memory-step.js";
 import { erasing } from "./in-memory-erase.js";
 import { erasedChildQueue } from "./in-memory-erase-child-queue.js";
@@ -147,11 +148,15 @@ export abstract class ChildExecutionQueueRepository {
    * or `Paused` child. A waiting row takes no place under `maxConcurrentPerTenant`, so a tenant whose parents fill its cap can still
    * run their children. Never refused: a parent that goes on may take its tenant over the cap. A store with `watchQueued` wakes the
    * claimers when a row starts to wait: the place it leaves is its child's. Needed by a store that `claimsFairly`.
+   *
+   * `leaseToken`: as for a root (`RootExecutionQueueRepository.markWaitingForChildren`) — a call under a lease the run has moved on from
+   * changes nothing and answers `false`.
    */
   markWaitingForChildren?(
     tenantId: string,
     executionId: string,
     isWaiting: boolean,
+    leaseToken: number,
   ): Promise<boolean>;
   /**
    * Whether a `Queued` child of any placement waits that may run now under `fairness` (#1616), its tenant having room: a read,
@@ -169,6 +174,7 @@ export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRe
   /** What the store keeps of a person (#1470, ADR-0037). */
   static readonly dataMap = CHILD_EXECUTION_QUEUE_DATA_MAP;
   static readonly claimsFairly = true;
+  static readonly store: StoreDescriptor = { backend: "in-memory" };
 
   constructor(
     private readonly clock: Clock,
@@ -268,9 +274,10 @@ export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRe
     tenantId: string,
     executionId: string,
     isWaiting: boolean,
+    leaseToken: number,
   ): Promise<boolean> {
-    const { childQueue } = this.database;
-    return stepOf(() => isMarkedWaitingIn(childQueue, treeKeyOf(tenantId, executionId), isWaiting));
+    const mark = { key: treeKeyOf(tenantId, executionId), isWaiting, leaseToken };
+    return stepOf(() => isMarkedWaitingIn(this.database, this.database.childQueue, mark));
   }
 
   override hasQueuedUnderCap(fairness: QueueClaimFairness): Promise<boolean> {

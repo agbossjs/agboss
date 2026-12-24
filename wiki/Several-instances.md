@@ -2040,7 +2040,7 @@ class Orders {}
   or while its tree is under a hold of the framework. So a run nobody can continue, such as one of a build that is gone, blocks nothing.
 - **Children are capped like roots.** A root that fans out to 100 `AnyWorker` children under a cap of 2 runs two of them at a time; the
   other slots of the cluster take other tenants' roots and children. A root waits only for children that may run now, never for those a
-  cap holds.
+  cap holds. Without a cap every queued child goes before any root, so one tenant's fan-out delays the roots of all: set one to prevent it.
 - **A cap never deadlocks a tree**, at any cap and depth: a parent that waits leaves its place to its child. When its children ended it goes
   on at once, without a new claim, so for a moment a tenant may have more at work than its cap: as many more as it has parents that go on.
 - **A resumed run is never held back.** A paused root that is answered continues at once, whatever the cap. It counts as at work, so the
@@ -2056,11 +2056,11 @@ class Orders {}
   `agboss.instance.queue.quota_skips` counts the looks at which a cap held every waiting row.
 - **Stores.** The in-memory and SQLite queues claim fairly. On a queue that does not say so (`static readonly claimsFairly = true`) the
   application is refused at its start, `[application.fair-queue-required]`, when a cap is set or the balancing is not `Fifo` — with a
-  `tenantContext` too, whose default is `TenantRoundRobin`: set `balancing: QueueBalancingStrategy.Fifo` there. `@agboss/postgres`, `@agboss/mongodb`
-  and `@agboss/redis` do not claim fairly yet. The tenants' virtual time is one table (`tenant_queue_state`, deleted by the tenant's
+  `tenantContext` too, whose default is `TenantRoundRobin`: set `balancing: QueueBalancingStrategy.Fifo` there. Whether the queues of a store
+  package do is on its own page. The tenants' virtual time is one table (`tenant_queue_state`, deleted by the tenant's
   erasure). With both queues and the leases in one database `maxConcurrentPerTenant` is exact. With the two queues in two stores each
   counts its own rows only, so a tenant may have the cap in each; `maxConcurrentPerTenantOnInstance` still adds the two. What a store must
-  do: [Your own store](Your-own-store#a-queue-that-claims-fairly-1616).
+  do, `static store = { backend }` on its queues included: [Your own store](Your-own-store#a-queue-that-claims-fairly-1616).
 - **Metrics.** `agboss.cluster.queue.tenants_active` and `agboss.instance.queue.quota_skips` ([Metrics](Metrics)); neither carries a tenant.
 
 ## Limits

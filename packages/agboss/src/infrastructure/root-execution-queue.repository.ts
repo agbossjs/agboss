@@ -40,6 +40,8 @@ export interface QueuedRootExecution {
    * place under `maxConcurrentPerTenant`. Set by the worker that moves it, cleared by every claim, requeue and end.
    */
   readonly isWaiting?: boolean | undefined;
+  /** The lease token of the row's last mark (#1616), kept while the row lives: a call under a lower one changes nothing. */
+  readonly waitingToken?: number | undefined;
   /** What the fair claim charged the row's tenant (#1616), kept while the row is claimed: given back when the claim is put back. */
   readonly fairCharge?: number | undefined;
   readonly queuedAt: Date;
@@ -180,11 +182,17 @@ export abstract class RootExecutionQueueRepository {
    * Marks a claimed root as waiting for its remote children, or at work again (#1616); `false` when it is not this store's `Running` or
    * `Paused` root. A waiting row takes no place under `maxConcurrentPerTenant`, so a tenant whose parents fill its cap can still run
    * their children. Never refused: a parent that goes on may take its tenant over the cap. Needed by a store that `claimsFairly`.
+   *
+   * `leaseToken` is the token of the lease that moves the run. A call that comes late changes nothing and answers `false`: one under a
+   * lower token than the row's last mark, or than the execution's lease where the store's database keeps it, and a `true` whose lease was
+   * released. That is enough because a holder never writes `true` and then `false` under one token but at its stop: it goes on only after
+   * a `reclaim`, which gives it the next token. Keep the last token on the row through claims, requeues and ends.
    */
   markWaitingForChildren?(
     tenantId: string,
     executionId: string,
     isWaiting: boolean,
+    leaseToken: number,
   ): Promise<boolean>;
   /**
    * Whether a `Queued` root waits whose tenant `fairness` lets run one more (#1616): a read, nothing is claimed. A worker whose claim found

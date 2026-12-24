@@ -69,6 +69,9 @@ function capCases<TStore>(
   ];
 }
 
+/** The worker that moves `A-1`, under the first token of its lease; its reclaim after a wait gives it the next one. */
+const HOLDER = { tenant: "A", id: "A-1", token: 1 };
+
 /** What frees a place: every way out of `Running`, and the wait for remote children. */
 function placeCases<TStore>(
   subject: FairnessSubject<TStore>,
@@ -94,14 +97,14 @@ function placeCases<TStore>(
       run: async ({ first, second }) => {
         await queue.fill(first, rowsOf("A", 4, 0));
         // a queued row is no one's work yet: nothing to mark
-        expect(await subject.markWaiting(first, "A", "A-1", true)).toBe(false);
+        expect(await subject.markWaiting(first, HOLDER, true)).toBe(false);
         expect(await subject.claim(first, cappedAt(1))).toBe("A-1");
         expect(await subject.claim(second, cappedAt(1))).toBeUndefined();
 
-        expect(await subject.markWaiting(first, "A", "A-1", true)).toBe(true);
+        expect(await subject.markWaiting(first, HOLDER, true)).toBe(true);
         expect(await subject.claim(second, cappedAt(1))).toBe("A-2");
         // it goes on over the cap: never refused, and no other row is claimed until both places are free
-        expect(await subject.markWaiting(first, "A", "A-1", false)).toBe(true);
+        expect(await subject.markWaiting(first, { ...HOLDER, token: 2 }, false)).toBe(true);
         expect(await subject.end(second, "A", "A-2")).toBe(true);
         expect(await subject.claim(second, cappedAt(1))).toBeUndefined();
         expect(await subject.end(first, "A", "A-1")).toBe(true);
@@ -113,11 +116,49 @@ function placeCases<TStore>(
       run: async ({ first }) => {
         await queue.fill(first, rowsOf("A", 2, 0));
         expect(await subject.claim(first, cappedAt(1))).toBe("A-1");
-        expect(await subject.markWaiting(first, "A", "A-1", true)).toBe(true);
+        expect(await subject.markWaiting(first, HOLDER, true)).toBe(true);
         expect(await subject.putBack(first, "A", "A-1")).toBe(true);
 
         expect(await subject.claim(first, cappedAt(1))).toBeDefined();
         expect(await subject.claim(first, cappedAt(1))).toBeUndefined();
+      },
+    },
+  ];
+}
+
+/** `markWaitingForChildren` is fenced by the lease token: what a holder said before it went on, or before it was replaced, changes nothing. */
+function lateMarkCases<TStore>(
+  subject: FairnessSubject<TStore>,
+  queue: Queue<TStore>,
+): ContractCase<TStore>[] {
+  return [
+    {
+      name: "fair claim (#1616): a mark that lands after one under a later lease token changes nothing",
+      run: async ({ first, second }) => {
+        await queue.fill(first, rowsOf("A", 3, 0));
+        expect(await subject.claim(first, cappedAt(1))).toBe("A-1");
+        // the run waited and went on: its reclaim gave it the next token, and only then does the first write land
+        expect(await subject.markWaiting(first, { ...HOLDER, token: 2 }, false)).toBe(true);
+        expect(await subject.markWaiting(first, HOLDER, true)).toBe(false);
+        expect(await subject.claim(second, cappedAt(1))).toBeUndefined();
+
+        // the same the other way: a run that waits is not put back to work by what an earlier holder said
+        expect(await subject.markWaiting(first, { ...HOLDER, token: 3 }, true)).toBe(true);
+        expect(await subject.markWaiting(first, { ...HOLDER, token: 2 }, false)).toBe(false);
+        expect(await subject.claim(second, cappedAt(1))).toBe("A-2");
+      },
+    },
+    {
+      name: "fair claim (#1616): the last mark's token outlives a claim put back: a former holder's mark changes nothing on the next claim",
+      run: async ({ first, second }) => {
+        await queue.fill(first, rowsOf("A", 2, 0));
+        expect(await subject.claim(first, cappedAt(1))).toBe("A-1");
+        expect(await subject.markWaiting(first, { ...HOLDER, token: 5 }, true)).toBe(true);
+        expect(await subject.putBack(first, "A", "A-1")).toBe(true);
+        expect(await subject.claim(second, cappedAt(1))).toBe("A-1");
+
+        expect(await subject.markWaiting(first, { ...HOLDER, token: 4 }, true)).toBe(false);
+        expect(await subject.claim(second, cappedAt(1))).toBeUndefined();
       },
     },
   ];
@@ -153,14 +194,14 @@ function concurrentCases<TStore>(
     {
       name: "fair claim (#1616): claims made at once charge their tenant each: none of the charges is lost",
       run: async ({ first, second }) => {
-        await queue.fill(first, rowsOf("C", 6, 100));
-        expect(await queue.claims(first, 3, ROUND_ROBIN)).toBe("C-1 C-2 C-3");
-        await queue.fill(first, rowsOf("A", 6, 0));
-        // A starts where C's last claim did (2 charges) and is charged three more: C, at 3, is then two behind it
-        const onlyA = { ...ROUND_ROBIN, excludeTenantIds: ["C"] };
-        expect(await queue.atOnce([first, second], 3, onlyA)).toEqual(["A-1", "A-2", "A-3"]);
+        await queue.fill(first, rowsOf("A", 6, 0), rowsOf("C", 6, 100));
+        // C first, three times while A waits: it is then at 3 charges, one ahead of the system's virtual time
+        const without = (tenant: string) => ({ ...ROUND_ROBIN, excludeTenantIds: [tenant] });
+        expect(await queue.claims(first, 3, without("A"))).toBe("C-1 C-2 C-3");
+        // A starts at 2 and is charged three more at once: it is at 5
+        expect(await queue.atOnce([first, second], 3, without("C"))).toEqual(["A-1", "A-2", "A-3"]);
 
-        // no start is before the last one (A's third, at 4): both go in turn from there, C first
+        // had one charge been lost, A would be level with C or behind it, and the longer waiting
         expect(await queue.claims(first, 3, ROUND_ROBIN)).toBe("C-4 A-4 C-5");
       },
     },
@@ -174,5 +215,6 @@ export const queueFairnessCapCases = <TStore>(
 ): readonly ContractCase<TStore>[] => [
   ...capCases(subject, queue),
   ...placeCases(subject, queue),
+  ...lateMarkCases(subject, queue),
   ...concurrentCases(subject, queue),
 ];

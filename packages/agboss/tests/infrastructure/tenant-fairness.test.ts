@@ -6,11 +6,13 @@ import { describe, expect, it } from "vitest";
 import { QueueBalancingStrategy } from "../../src/models/policies/rate-limit-policy.js";
 import {
   CLAIM_CHARGE,
+  advancedTime,
   chargeOf,
   chargedState,
   fairlyFirst,
   keepsVirtualTime,
   mayClaimFairly,
+  shareOf,
   virtualStartOf,
   type FairView,
   type QueueClaimFairness,
@@ -21,7 +23,6 @@ const { TenantRoundRobin, TenantWeighted, TenantLeastInFlight, Fifo } = QueueBal
 const NOW = new Date(5000);
 const state = (virtualTime: number, claimedTotal = 1): TenantQueueState => ({
   virtualTime,
-  lastStartTime: 0,
   claimedTotal,
   updatedAt: new Date(0),
 });
@@ -55,23 +56,39 @@ describe("what a claim charges", () => {
     expect(chargeOf(TenantWeighted, 5000)).toBe(1000);
   });
 
-  it("a claim starts at the tenant's virtual time or the system's, the later, and that start is remembered", () => {
+  it("a claim starts at the tenant's virtual time or the system's, the later", () => {
     expect(chargedState(undefined, 0, 1_000_000, NOW)).toEqual({
       virtualTime: 1_000_000,
-      lastStartTime: 0,
       claimedTotal: 1,
       updatedAt: NOW,
     });
     expect(chargedState(state(9_000_000, 4), 5_000_000, 250_000, NOW)).toEqual({
       virtualTime: 9_250_000,
-      lastStartTime: 9_000_000,
       claimedTotal: 5,
       updatedAt: NOW,
     });
     expect(chargedState(state(100), 5_000_000, 500_000, NOW)).toMatchObject({
       virtualTime: 5_500_000,
-      lastStartTime: 5_000_000,
     });
+  });
+
+  it("the system's virtual time moves by one charge shared among those that wait, to the claim's start at least", () => {
+    expect(advancedTime(0, 0, 1)).toBe(1_000_000);
+    expect(advancedTime(500, 0, 4)).toBe(250_500);
+    expect(advancedTime(500, 900_000, 4)).toBe(900_000);
+    // to the nearest: a tenant of weight 1000 just charged 1000 stays ahead of one of weight 1 beside it
+    expect(advancedTime(0, 0, 1001)).toBe(999);
+    // never still, however many wait
+    expect(advancedTime(7, 0, 10_000_000)).toBe(8);
+  });
+
+  it("a waiting tenant adds its weight to the sum for weighted claims, within the weights' range, and one for the others", () => {
+    for (const strategy of [TenantRoundRobin, TenantLeastInFlight])
+      expect(shareOf(strategy, 7)).toBe(1);
+    expect(shareOf(TenantWeighted, 7)).toBe(7);
+    expect(shareOf(TenantWeighted, undefined)).toBe(1);
+    expect(shareOf(TenantWeighted, 0)).toBe(1);
+    expect(shareOf(TenantWeighted, 5000)).toBe(1000);
   });
 
   it("an idle or an unknown tenant starts from the system's virtual time, never from the past", () => {

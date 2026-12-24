@@ -48,8 +48,8 @@ function world() {
     until: Promise.resolve(),
   };
   const waitingRows: WaitingRows = {
-    markWaitingForChildren: async (tenantId, executionId, isWaiting) => {
-      rows.marks.push(`${tenantId}/${executionId} ${String(isWaiting)}`);
+    markWaitingForChildren: async (tenantId, executionId, isWaiting, leaseToken) => {
+      rows.marks.push(`${tenantId}/${executionId} ${String(isWaiting)} @${String(leaseToken)}`);
       rows.scopes.push(callScopeOf().lease ?? null);
       await rows.until;
       if (rows.isDown) throw new Error("the queue is down");
@@ -90,14 +90,14 @@ describe("#1616 B3: a run that only waits for its remote children says so on its
 
     const waiting = lease.yieldWhile(() => wait.passed);
     await settled();
-    expect(rows.marks).toEqual(["acme/root-1 true"]);
+    expect(rows.marks).toEqual(["acme/root-1 true @1"]);
     expect(remoteChildSignals.isParentWaiting(KEY)).toBe(true);
     wait.open();
     await waiting;
     await settled();
     stop();
 
-    expect(rows.marks).toEqual(["acme/root-1 true", "acme/root-1 false"]);
+    expect(rows.marks).toEqual(["acme/root-1 true @1", "acme/root-1 false @2"]);
     expect(remoteChildSignals.isParentWaiting(KEY)).toBe(false);
     expect(woken).toBe(1);
   });
@@ -114,7 +114,7 @@ describe("#1616 B3: a run that only waits for its remote children says so on its
     await settled();
     await clock.advance(seconds(1));
     await settled();
-    expect(rows.marks).toEqual(["acme/root-1 true", "acme/root-1 true"]);
+    expect(rows.marks).toEqual(["acme/root-1 true @1", "acme/root-1 true @1"]);
     expect(woken).toBe(0);
     rows.isDown = false;
     await clock.advance(seconds(1));
@@ -137,14 +137,14 @@ describe("#1616 B3: a run that only waits for its remote children says so on its
     rows.isDown = true;
 
     await lease.yieldWhile(() => Promise.resolve());
-    expect(rows.marks).toEqual(["acme/root-1 true"]);
+    expect(rows.marks).toEqual(["acme/root-1 true @1"]);
     write.open();
     await settled();
     rows.isDown = false;
     await clock.advance(seconds(1));
     await settled();
 
-    expect(rows.marks).toEqual(["acme/root-1 true", "acme/root-1 false"]);
+    expect(rows.marks).toEqual(["acme/root-1 true @1", "acme/root-1 false @2"]);
   });
 
   it("a holder that stops while it waits sets the row back, once; nothing is written after its release", async () => {
@@ -156,7 +156,7 @@ describe("#1616 B3: a run that only waits for its remote children says so on its
     await lease.release();
     await clock.advance(seconds(5));
 
-    expect(rows.marks).toEqual(["acme/root-1 true", "acme/root-1 false"]);
+    expect(rows.marks).toEqual(["acme/root-1 true @1", "acme/root-1 false @1"]);
     expect(remoteChildSignals.isParentWaiting(KEY)).toBe(false);
   });
 
@@ -172,7 +172,7 @@ describe("#1616 B3: a run that only waits for its remote children says so on its
 
     const second = await holdBy(leasesOf("w-2"));
     await settled();
-    expect(rows.marks).toEqual(["acme/root-1 false"]);
+    expect(rows.marks).toEqual(["acme/root-1 false @2"]);
     // the new holder's run waits in its turn; the old one wakes up, finds its lease gone and stops
     void second.yieldWhile(() => new Promise(() => undefined));
     await settled();
@@ -182,7 +182,7 @@ describe("#1616 B3: a run that only waits for its remote children says so on its
     await first.release().catch(() => undefined);
 
     expect(first.signal.aborted).toBe(true);
-    expect(rows.marks).toEqual(["acme/root-1 false", "acme/root-1 true"]);
+    expect(rows.marks).toEqual(["acme/root-1 false @2", "acme/root-1 true @2"]);
     expect(remoteChildSignals.isParentWaiting(KEY)).toBe(true);
   });
 
@@ -203,5 +203,97 @@ describe("#1616 B3: a run that only waits for its remote children says so on its
     await lease.release();
 
     expect(rows.marks).toEqual([]);
+  });
+});
+
+/** The marks a run wrote, by the token each was made under, in order: `{ 1: "true", 2: "false true" }`. */
+const byToken = (marks: readonly string[]): Record<string, string> => {
+  const written: Record<string, string> = {};
+  for (const mark of marks) {
+    const [, isWaiting = "", token = ""] = /(true|false) @(\d+)$/.exec(mark) ?? [];
+    written[token] = [written[token], isWaiting].filter(Boolean).join(" ");
+  }
+  return written;
+};
+
+describe("#1616 M1: a holder never writes `true` and then `false` under one token, the premise the queues refuse a late mark by", () => {
+  it("several children awaited one after another: the run goes on under the next token each time", async () => {
+    const { rows, leasesOf } = world();
+    const lease = await holdBy(leasesOf("w-1"));
+
+    for (let child = 1; child <= 3; child += 1) {
+      const wait = gate();
+      const waiting = lease.yieldWhile(() => wait.passed);
+      await settled();
+      wait.open();
+      await waiting;
+      await settled();
+      // the parent works between two children, without another take of the lease
+      (await lease.enterStep())();
+    }
+
+    expect(byToken(rows.marks)).toEqual({
+      1: "true",
+      2: "false true",
+      3: "false true",
+      4: "false",
+    });
+  });
+
+  it("a child that is finished when the parent begins to wait", async () => {
+    const { rows, leasesOf } = world();
+    const lease = await holdBy(leasesOf("w-1"));
+
+    for (let child = 1; child <= 3; child += 1) await lease.yieldWhile(() => Promise.resolve());
+    await settled();
+
+    for (const written of Object.values(byToken(rows.marks)))
+      expect(written).not.toMatch(/true false/);
+    expect(rows.marks.at(-1)).toMatch(/ false @4$/);
+  });
+
+  it("a wait that fails: the run goes on to handle it under the next token", async () => {
+    const { rows, leasesOf } = world();
+    const lease = await holdBy(leasesOf("w-1"));
+
+    const failed = lease.yieldWhile(async () => {
+      await settled();
+      throw new Error("the wait was aborted");
+    });
+    await expect(failed).rejects.toThrow("the wait was aborted");
+    await settled();
+
+    expect(byToken(rows.marks)).toEqual({ 1: "true", 2: "false" });
+  });
+
+  it("an undo that runs while the parent waits takes the lease back first", async () => {
+    const { rows, leasesOf } = world();
+    const lease = await holdBy(leasesOf("w-1"));
+    const wait = gate();
+    const waiting = lease.yieldWhile(() => wait.passed);
+    await settled();
+
+    const left = await lease.enterStep({ isUndo: true });
+    await settled();
+    expect(byToken(rows.marks)).toEqual({ 1: "true", 2: "false" });
+    left();
+    await settled();
+    wait.open();
+    await waiting;
+    await settled();
+
+    for (const written of Object.values(byToken(rows.marks)))
+      expect(written).not.toMatch(/true false/);
+  });
+
+  it("a wait that only the holder's end stops is the one exception: its last false, before the release", async () => {
+    const { rows, leasesOf } = world();
+    const lease = await holdBy(leasesOf("w-1"));
+    void lease.yieldWhile(() => new Promise(() => undefined));
+    await settled();
+
+    await lease.release();
+
+    expect(byToken(rows.marks)).toEqual({ 1: "true false" });
   });
 });

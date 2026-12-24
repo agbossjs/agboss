@@ -240,7 +240,7 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
     this.#holder.forget();
     // the time left is unused (a yield extends nothing); null: the store did not answer
     if ((await this.repository.yield(held).catch(() => null)) === undefined) this.#fence.lose();
-    this.#waiting.set(true);
+    this.#waiting.set(true, held.token);
   }
 
   /** Takes the yielded lease back before a step runs (#516): the next token, or the holder stops. */
@@ -258,7 +258,7 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
     });
     if (next === undefined) this.#fence.lose(leaseTakenWhileYieldedError(this.leaseExecutionId));
     this.#isYieldedNow = false;
-    this.#waiting.set(false);
+    this.#waiting.set(false, next.token);
     this.reports.held(next);
     this.#holder.hold(next.token);
     this.#fence.reclaimed(sentAt, next.remaining);

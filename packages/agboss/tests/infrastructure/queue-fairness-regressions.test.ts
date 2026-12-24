@@ -81,7 +81,7 @@ describe.each(STORES)("#1616: the fair order on %s", (_name, open) => {
     await fill(pair, "A", 210, 0);
     await served(pair, 200, ROUND_ROBIN, 10);
     await fill(pair, "B", 20, 5000);
-    expect(await served(pair, 10, ROUND_ROBIN, 10)).toBe("BABABABABA");
+    expect(await served(pair, 10, ROUND_ROBIN, 10)).toBe("ABABABABAB");
   });
 
   it("one claim by a worker whose clock is five minutes ahead costs its tenant one turn", async () => {
@@ -141,21 +141,23 @@ describe.each(STORES)("#1616: the fair order on %s", (_name, open) => {
     expect(await served(pair, 5, ROUND_ROBIN)).toBe("ABABB");
   });
 
-  it("the retention removes the virtual times nobody touched since the cutoff, but not the system's nor one still ahead of it", async () => {
+  it("the retention removes the virtual times nobody touched since the cutoff, but not one still ahead of the system's", async () => {
     const pair = open()();
     await fill(pair, "old", 1, 0);
-    await fill(pair, "last", 3, 10);
-    await served(pair, 4, ROUND_ROBIN);
-    expect(pair.statesKept()).toBe(2);
+    await fill(pair, "ahead", 1, 10);
+    await fill(pair, "waiting", 1, 20);
+    expect(await served(pair, 2, ROUND_ROBIN)).toBe("oldahead");
     await pair.clock.advance(minutes(1));
 
-    // both untouched since the cutoff: `old` is behind the system's virtual time, `last` gives it
-    expect(await pair.roots.deleteExpiredBefore(pair.clock.now())).toBe(4);
-    expect(pair.statesKept()).toBe(1);
+    // V is at 1/3 + 1/2 of a charge: both had a whole one, and `waiting` its turn yet to come
+    expect(await pair.roots.deleteExpiredBefore(pair.clock.now())).toBe(2);
+    expect(pair.statesKept()).toBe(2);
 
-    await fill(pair, "last", 1, 20);
-    await fill(pair, "old", 1, 30);
-    expect(await served(pair, 2, ROUND_ROBIN)).toBe("oldlast");
+    expect(await served(pair, 1, ROUND_ROBIN)).toBe("waiting");
+    await pair.clock.advance(minutes(1));
+    // V is past them now, and at the last one's: a tenant without a state starts there too
+    await pair.roots.deleteExpiredBefore(pair.clock.now());
+    expect(pair.statesKept()).toBe(0);
   });
 
   it("the retention keeps a virtual time claimed since the cutoff", async () => {

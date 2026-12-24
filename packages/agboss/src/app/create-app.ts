@@ -69,7 +69,8 @@ export interface BuiltApp extends TreeControl, OrphanEnds, TimerLooks, RootMoves
 export async function buildApp(
   bundle: AssembledWorkflow,
   options: BuildOptions,
-  parts: WorkflowDepsParts,
+  /** `isWaitMarked` (#1616): the claims count a tenant's runs, so a queued root marks its row while it only waits for its children. */
+  parts: WorkflowDepsParts & { readonly isWaitMarked?: boolean },
 ): Promise<BuiltApp> {
   const deps = await createWorkflowDeps(bundle, options, parts);
   const current = {
@@ -90,7 +91,7 @@ export async function buildApp(
     events: parts.auditLog,
     stopping: live.interruption,
     // #1616: a queued root that waits for its remote children leaves its tenant's place to them
-    waitingRows: parts.infrastructure.rootQueue,
+    waitingRows: parts.isWaitMarked === true ? parts.infrastructure.rootQueue : undefined,
   });
   const owned = (access: ThreadAccess) => checkThreadOwner(deps.turns, deps.config.name, access);
   const known = (access: ThreadAccess) => checkThreadAccess(deps.turns, deps.config.name, access);

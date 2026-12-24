@@ -26,6 +26,9 @@ export default defineConfig({
       "tests/infrastructure/queue-fairness-regressions.test.ts",
       "tests/infrastructure/queue-fairness-parity.test.ts",
       "tests/infrastructure/sqlite-fair-claim-plan.test.ts",
+      "tests/infrastructure/sqlite-fair-front.test.ts",
+      "tests/infrastructure/queue-fairness-bound.test.ts",
+      "tests/infrastructure/lease-place.test.ts",
     ],
   },
 });

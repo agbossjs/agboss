@@ -4,6 +4,7 @@ import type { RootClaimCodecs, RootClaimEligibility } from "../root-claim.js";
 import type { QueuedRootExecution } from "../root-execution-queue.repository.js";
 import type { QueueClaimFairness } from "../tenant-fairness.js";
 import { fairRowOf } from "./sqlite-fair-claim.js";
+import { waitingSharesOf } from "./sqlite-waiting-tenants.js";
 import { eligibleRootSql, rootOf, unreadRootSql } from "./sqlite-root-queue-rows.js";
 import { chargedTenant, givenBack } from "./sqlite-tenant-queue-state.js";
 
@@ -50,7 +51,10 @@ export function claimedRootOf(
       : fairRowOf(database, { table: "root_execution_queue", eligible }, fairness, at);
   if (row === undefined) return undefined;
   const root = rootOf(row);
-  const fairCharge = chargedTenant(database, root, fairness, at);
+  const fairCharge = chargedTenant(database, root, fairness, {
+    now: at,
+    waiting: (asked) => waitingSharesOf(database, "root_execution_queue", asked),
+  });
   database
     .prepare(
       `UPDATE root_execution_queue SET status = ?, instance_id = ?, claimed_at = ?,

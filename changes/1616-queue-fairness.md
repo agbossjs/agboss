@@ -13,12 +13,12 @@ of their own (`IsolatedWorker`) too: their process starts when their tenant has 
 children leaves its place to them, so a cap of 1 deadlocks no tree, and a run whose worker died, or whose tree is held, holds no place once its
 lease ran out. A paused run that is answered is never held back. `[limits.max-concurrent-per-tenant-invalid]` refuses a cap that is no whole
 number from 1 and an instance cap above `maxConcurrentSteps`; `[application.fair-queue-required]` refuses a cap, or a balancing other than
-`Fifo`, on a queue store that does not claim fairly — `@agboss/postgres`, `@agboss/mongodb` and `@agboss/redis` do not yet: with a `tenantContext`
-set `balancing: QueueBalancingStrategy.Fifo` there. New metrics `agboss.cluster.queue.tenants_active` and `agboss.instance.queue.quota_skips`
+`Fifo`, on a queue store that does not claim fairly: with a `tenantContext` set
+`balancing: QueueBalancingStrategy.Fifo` there. New tenants that keep arriving starve none that waits. New metrics `agboss.cluster.queue.tenants_active` and `agboss.instance.queue.quota_skips`
 (labels `queue`, `scope`; never a tenant). Store contract, all optional and declared by `static readonly claimsFairly = true`:
 `claimNextQueued(eligibility, codecs, fairness)`, `claimFirstByStatusQueuedOrderByDepthDesc(eligibility, fairness)`,
 `findQueuedIsolatedWorkerChildren(limit, eligibility, fairness)` and `claimIsolatedWorkerByTenantIdAndExecutionId(tenantId, executionId,
 eligibility, fairness)` take a `QueueClaimFairness`,
-`markWaitingForChildren()`, `hasQueuedUnderCap()`, `countActiveTenants()`, the row fields `tenantWeight`, `isWaiting` and `fairCharge`, the
-data-map collection `tenant_queue_state`; and four standalone contracts, `rootQueueFairnessContract`, `childQueueFairnessContract`,
+`markWaitingForChildren()` (fenced by the lease token), `hasQueuedUnderCap()`, `countActiveTenants()`, the row fields `tenantWeight`, `isWaiting` and `fairCharge`, the
+data-map collections `tenant_queue_state` and `queue_system_time`, `static store = { backend }` on the queues; and four standalone contracts, `rootQueueFairnessContract`, `childQueueFairnessContract`,
 `tenantCapContract` and `tenantQueueStateErasureContract` (no part of `storeConformance`).

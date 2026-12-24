@@ -10,6 +10,7 @@ export function queueFairnessShard() {
     mutate: [
       "src/application/queue-fairness.ts",
       "src/infrastructure/tenant-fairness.ts",
+      "src/infrastructure/lease-place.ts",
       "src/infrastructure/in-memory-tenant-queue.ts",
       "src/infrastructure/in-memory-waiting-rows.ts",
       "src/infrastructure/in-memory-root-queue-claims.ts",
@@ -20,6 +21,7 @@ export function queueFairnessShard() {
       "src/infrastructure/sqlite/sqlite-fair-claim.ts",
       "src/infrastructure/sqlite/sqlite-fair-isolated.ts",
       "src/infrastructure/sqlite/sqlite-isolated-claim.ts",
+      "src/infrastructure/sqlite/sqlite-waiting-tenants.ts",
       "src/infrastructure/sqlite/sqlite-child-queue-claim.ts",
       "src/infrastructure/sqlite/sqlite-root-queue-claim.ts",
     ],
