@@ -8,7 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect } from "vitest";
 import type { Class } from "../../src/components/injection.js";
 import { SWEEP_EVERY } from "../../src/infrastructure/recovery.js";
-import { ExecutionStatus, InterruptMode } from "../../src/index.js";
+import { CompensationStatus, ExecutionStatus, InterruptMode } from "../../src/index.js";
 import { callTool, replyWith, testWith } from "../../src/testing/index.js";
 import type { TestApp } from "../../src/testing/test-app.js";
 import { execute } from "../helpers/flow.js";
@@ -72,7 +72,7 @@ async function leftUndoneOf(app: TestApp, executionId: string): Promise<readonly
     .resolve(ExecutionHistoryRepository)
     .findByTenantIdAndExecutionId("default", executionId);
   return (kept?.compensations ?? [])
-    .filter((undo) => undo.status === "failed")
+    .filter((undo) => undo.status === CompensationStatus.Failed)
     .map((undo) => undo.compensated.nodeId);
 }
 

@@ -23,7 +23,7 @@ import {
   resetPeer,
   SharedTestClock,
 } from "../../mesh/fixtures/peer/peer.application.js";
-import { callerOf, type CallerSpec } from "../fixtures/caller.js";
+import { callerOf, type CallerParts, type CallerSpec } from "../fixtures/caller.js";
 import { AGENT_URL, urlOf, type SdkAgent } from "./sdk-agent.js";
 
 const PEER = { application: "peer-application", skill: "ask-workflow-start" };
@@ -76,8 +76,20 @@ type Caller = Pick<CallerSpec, "credential" | "calling"> & {
   readonly onStarted?: (app: App) => void;
 };
 
+/** What went out and what ran: the messages sent, the credential of each, the peer's runs, what the tool got. */
+interface Asked extends Pick<CallerParts, "errors" | "replies"> {
+  readonly sends: number;
+  readonly credentials: readonly (string | null)[];
+  readonly runs: number;
+}
+
 /** One question to the served peer; the answer to its first message is `status`, given once the work was done. */
-export async function asked(status: number, gate: Gate, isSigned: boolean, own: Caller = {}) {
+export async function asked(
+  status: number,
+  gate: Gate,
+  isSigned: boolean,
+  own: Caller = {},
+): Promise<Asked> {
   let origin = "";
   let sends = 0;
   const credentials: (string | null)[] = [];

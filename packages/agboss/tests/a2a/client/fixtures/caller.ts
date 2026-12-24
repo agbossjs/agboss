@@ -78,6 +78,12 @@ export interface CallerParts {
   readonly modelRead: () => string;
 }
 
+/** A foreign peer says what it costs (#1455); an AGBoss peer's spend reaches the budgets in its run report. */
+function costOf({ price, target }: CallerSpec): { readonly costPerCall?: Usd } {
+  if (price !== undefined) return { costPerCall: price };
+  return target?.application === undefined ? { costPerCall: usd(0) } : {};
+}
+
 export async function callerOf(spec: CallerSpec): Promise<CallerParts> {
   const name = spec.name ?? "caller";
   const { agent } = spec;
@@ -90,12 +96,7 @@ export async function callerOf(spec: CallerSpec): Promise<CallerParts> {
     ...(spec.target === undefined ? {} : { target: spec.target }),
     input: WorkflowStartTextDto,
     output: spec.isTextReply === true ? WorkflowFinishTextDto : ReplyDto,
-    // a foreign peer says what it costs (#1455); an AGBoss peer's spend reaches the budgets in its run report
-    ...(spec.price === undefined
-      ? spec.target?.application === undefined
-        ? { costPerCall: usd(0) }
-        : {}
-      : { costPerCall: spec.price }),
+    ...costOf(spec),
     ...(spec.mesh === undefined ? {} : { mesh: spec.mesh }),
     ...(spec.credential === undefined ? {} : { headers: { authorization: bearer(callerEnv.key) } }),
   })
