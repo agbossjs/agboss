@@ -7,7 +7,10 @@
  * process-wide memory of an answer is why the case of an answer runs last.
  */
 import { describe, expect, it } from "vitest";
-import { AwsCredentialSource } from "../../src/cloud/aws-credentials.js";
+import {
+  AwsCredentialSource,
+  type DriverCredentialSourceOptions,
+} from "../../src/cloud/aws-credentials.js";
 import { ConfigError } from "../../src/core/error-families/config-errors.js";
 import type { FrameworkLog } from "../../src/infrastructure/logger.js";
 import { ModelProviderFailureError } from "../../src/models/transport/failure-error.js";
@@ -38,14 +41,16 @@ function sourceOf(options: {
   readonly fetch?: typeof fetch;
   readonly log?: FrameworkLog;
 }) {
-  return new AwsCredentialSource({
-    auth: { kind: "iam", ...(options.defaulted ? { defaulted: true } : {}) },
+  const given: DriverCredentialSourceOptions = {
+    auth: { kind: "iam" },
+    isAuthDefaulted: options.defaulted,
     region: "us-east-1",
     environment: options.environment ?? {},
     fetch: options.fetch ?? unreachable,
     clock: newClock(),
-    ...(options.log === undefined ? {} : { log: options.log }),
-  });
+    log: options.log,
+  };
+  return new AwsCredentialSource(given);
 }
 
 describe("review 0.1.4 M-5: no credentials anywhere is a configuration error", () => {
