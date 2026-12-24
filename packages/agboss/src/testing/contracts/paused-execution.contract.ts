@@ -37,34 +37,8 @@ import { CURSOR_CASES } from "./paused-execution-cursor.cases.js";
 import { ANSWER_WATCH_CASES } from "./paused-execution-answer-watch.cases.js";
 import { LATE_CLOSE_CASES } from "./paused-execution-late-close.cases.js";
 import { NOTICE_WRITE_CASES } from "./paused-execution-notice.cases.js";
+import { BY_THREAD_CASES } from "./paused-execution-thread.cases.js";
 import type { ContractTarget } from "./instance-context.js";
-
-const BY_THREAD_CASES: readonly ContractCase<PausedExecutionRepository>[] = [
-  {
-    name: "a saved pause is found on the other instance as written, its versions with it",
-    run: async ({ first, second }) => {
-      const paused = pausedRunOf("thread-1");
-
-      await first.save(paused);
-
-      expect(await second.findByTenantIdAndThreadId("default", "thread-1")).toEqual(paused);
-      expect(await second.findByTenantIdAndThreadId("default", "thread-2")).toBeUndefined();
-    },
-  },
-  {
-    name: "a later pause of the thread replaces the earlier one; a delete forgets it",
-    run: async ({ first, second }) => {
-      await first.save(pausedRunOf("thread-1", "run-1"));
-      await first.save(pausedRunOf("thread-1", "run-2"));
-
-      const latest = await second.findByTenantIdAndThreadId("default", "thread-1");
-      await second.deleteByTenantIdAndThreadId("default", "thread-1");
-
-      expect(latest?.run.runId).toBe("run-2");
-      expect(await first.findByTenantIdAndThreadId("default", "thread-1")).toBeUndefined();
-    },
-  },
-];
 
 /** #521 AC4: a paused run and a pause whose texts hold a NUL character. */
 const NUL_CASES: readonly ContractCase<PausedExecutionRepository>[] = [
@@ -168,6 +142,17 @@ const STEP_KEY_CASES: readonly ContractCase<PausedExecutionRepository>[] = [
   },
 ];
 
+/** A reassignment and everything it carries or races with. */
+const MOVE_CASES: readonly ContractCase<PausedExecutionRepository>[] = [
+  ...REASSIGN_CASES,
+  ...REASSIGN_TRAIL_CASES,
+  ...REASSIGN_RACE_CASES,
+  ...REASSIGN_SEND_CASES,
+  ...REASSIGN_NOTICE_CASES,
+  ...REASSIGN_CHANGE_CASES,
+  ...REASSIGN_KEY_CASES,
+];
+
 /**
  * `PausedExecutionRepository` (#265 AC7 / AC11, #267 S35 / AC3 / AC12 / S107): one paused
  * execution per thread; one pause record per step key, whatever the number of tries; exactly one
@@ -197,15 +182,7 @@ export function pausedExecutionContract(target: ContractTarget<PausedExecutionRe
       { title: "a hold's lift shifts deadlines once (#1458)", cases: HOLD_SHIFT_CASES },
       {
         title: "a reassignment moves a pause to a replacement (#946)",
-        cases: [
-          ...REASSIGN_CASES,
-          ...REASSIGN_TRAIL_CASES,
-          ...REASSIGN_RACE_CASES,
-          ...REASSIGN_SEND_CASES,
-          ...REASSIGN_NOTICE_CASES,
-          ...REASSIGN_CHANGE_CASES,
-          ...REASSIGN_KEY_CASES,
-        ],
+        cases: MOVE_CASES,
       },
       {
         title: "whom a pause is for survives every write and read (#1520)",
