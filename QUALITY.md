@@ -241,6 +241,11 @@ $40`). Limit errors are one class per limit, all `LimitError`s: `LimitError.Step
   test's own timeout. `npm run check:real-time` fails on one; a rewritten timing test is proven with
   `node scripts/flaky-probe.mjs <file> 50` (50/50).
 - Real-model checks go to `tests/smoke/` and run only via `make smoke`.
+- **A pull request's CI is the light set; the heavy rest runs on main, nightly and on demand** (2026-12-23): a PR runs `static`,
+  the unit shards (`tests` unit 1..6), `packages`, `packed-project`, `a2a-tck`, `changelog-fragments` and the `check` roll-up.
+  `engines-floor` (Node 22.16: unit 1..4 and cli), the `faults` shards (1..3) and the merged `coverage` job run on every push to
+  main, every night (`ci.yml`'s schedule) and on `gh workflow run ci.yml --ref <branch>`. `check` counts `coverage` and
+  `engines-floor` skipped as passed on a PR only. Touching faults or engine-floor code: dispatch `ci.yml` on your branch before the merge.
 - **Mutation testing runs on your machine before the merge and in the nightly run, never in a pull request's CI** (#1356):
   before you merge, run `npm run mutation:touched`: the shards your change touches since `origin/main` (a mutated src file,
   a test of the shard, its vitest config or its definition; `-- --base <ref>` takes another base; `scripts/mutation-changed.mjs`
