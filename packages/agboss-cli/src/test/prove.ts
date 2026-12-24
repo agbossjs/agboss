@@ -7,7 +7,9 @@ import {
   type WorkflowRecoveryRun,
 } from "@agboss/core/internal";
 import { CliError } from "../cli/errors.js";
-import type { SealedError } from "./seal.js";
+import { failuresOf } from "./proof-failures.js";
+import type { SealedError } from "./sealed-error.js";
+import type { ProvedNames } from "./summaries.js";
 import type { TestFailure } from "./vitest-json.js";
 
 /**
@@ -33,6 +35,8 @@ export interface ProofRequest {
   readonly fuzz: boolean;
   readonly chaos: boolean;
   readonly seed?: number | undefined;
+  /** The workflows a suite of the project made the proof of, by name: not made again. */
+  readonly proved?: ProvedNames | undefined;
 }
 
 /** What the proofs found: a summary per run, and one failure per run that could not be made. */
@@ -42,32 +46,6 @@ export interface Proved {
   readonly failures: readonly TestFailure[];
 }
 
-/** The attempts recorded so far, each once, taken out of the record. */
-function takenFrom(attempts: SealedError[]): readonly SealedError[] {
-  const taken = attempts.splice(0);
-  return taken.filter(
-    (one, at) => taken.findIndex((other) => other.attempt === one.attempt) === at,
-  );
-}
-
-/** Why there are no proofs, as the command reports it: the attempts to reach out come before the error they led to. */
-export function refusalOf(
-  { kind, code, message, advice }: CliError,
-  attempts: SealedError[],
-): Pick<CliError, "kind" | "code" | "message" | "advice"> {
-  const reached = takenFrom(attempts).map((refusal) => refusal.message);
-  if (reached.length === 0) return { kind, code, message, advice };
-  const led = reached.some((one) => message.includes(one)) ? [] : [message];
-  return {
-    kind: "gate",
-    code: "proof.sealed",
-    message: [...reached, ...led].join("; "),
-    advice: {
-      hint: "connect in onStart or on the first call, not while the module loads; or write a test of the workflow",
-    },
-  };
-}
-
 /** What `prove` is given besides the request: the attempts the seal records, and whether TypeScript is compiled here. */
 export interface ProveOptions {
   readonly attempts?: SealedError[];
@@ -75,22 +53,6 @@ export interface ProveOptions {
 }
 
 export const NOTHING_PROVED: Proved = { fuzz: [], chaos: [], failures: [] };
-
-/** What the code of a proof lacks when a variable of its environment is not set: the shell's never reach it. */
-const NO_SHELL =
-  "a proof with no test does not see the shell's variables: set this one with configureEnv in the project's test profile";
-
-/** A run that ended in an error of its own (no violation): a failure, named as a test would be. */
-function failureOf(target: ProofTarget, flag: string, error: unknown): TestFailure {
-  const code = error instanceof Error && "code" in error ? error.code : undefined;
-  const message = error instanceof Error ? error.message : String(error);
-  return {
-    file: target.file,
-    test: `${target.name} --${flag}`,
-    message: code === "config.environment" ? `${message} — ${NO_SHELL}` : message,
-    ...(typeof code === "string" ? { code } : {}),
-  };
-}
 
 /** The class of a workflow the source has; one the application does not run is a usage error. */
 async function classOf(
@@ -108,28 +70,41 @@ async function classOf(
   );
 }
 
-/** The workflows to prove, each with its class. */
+/** A workflow to prove: how it is told, its class, and the name it runs under (the source may compute one). */
+interface Chosen {
+  readonly target: ProofTarget;
+  readonly type: Class;
+  readonly name: string;
+}
+
+/** The workflows to prove. */
 async function chosenOf(
   proofs: WorkflowProofs,
   application: Class,
   { application: file, targets }: ProofRequest,
-): Promise<readonly (readonly [ProofTarget, Class])[]> {
+): Promise<readonly Chosen[]> {
+  const running = await proofs.workflowsOf(application);
   if (targets === "every")
-    return (await proofs.workflowsOf(application)).map(({ name, type }) => [
-      { name, className: type.name, file },
+    return running.map(({ name, type }) => ({
+      target: { name, className: type.name, file },
       type,
-    ]);
-  const chosen: (readonly [ProofTarget, Class])[] = [];
-  for (const target of targets) chosen.push([target, await classOf(proofs, application, target)]);
+      name,
+    }));
+  const chosen: Chosen[] = [];
+  for (const target of targets) {
+    const type = await classOf(proofs, application, target);
+    const name = running.find((one) => one.type === type)?.name ?? target.name;
+    chosen.push({ target, type, name });
+  }
   return chosen;
 }
 
-/** Loads the application and makes every proof asked for, in order. */
+/** Loads the application and makes every proof asked for that no suite made, in order. */
 export async function prove(
   request: ProofRequest,
   { attempts = [], typescript }: ProveOptions = {},
 ): Promise<Proved> {
-  const { fuzz, chaos, seed } = request;
+  const { fuzz, chaos, seed, proved = { fuzz: [], chaos: [] } } = request;
   const application = await loadApplicationClass(
     request.application,
     typescript === undefined ? {} : { typescript },
@@ -138,25 +113,24 @@ export async function prove(
   const fuzzed: WorkflowFuzzRun[] = [];
   const recovered: WorkflowRecoveryRun[] = [];
   const failures: TestFailure[] = [];
-  for (const [target, workflow] of await chosenOf(proofs, application, request)) {
+  for (const { target, type, name } of await chosenOf(proofs, application, request)) {
     const attempt = async (flag: string, run: () => Promise<void>): Promise<void> => {
-      try {
-        await run();
-      } catch (error) {
-        failures.push(failureOf(target, flag, error));
-      }
+      const ended = await run().then(
+        () => undefined,
+        (error: unknown) => ({ error }),
+      );
       // what this run, or the loading before the first one, tried to reach; code that swallows the refusal too
       // (the work it left behind gets a turn to make its own)
       await new Promise((resolve) => setImmediate(resolve));
-      failures.push(...takenFrom(attempts).map((refusal) => failureOf(target, flag, refusal)));
+      failures.push(...failuresOf(target, flag, attempts, ended));
     };
-    if (fuzz)
+    if (fuzz && !proved.fuzz.includes(name))
       await attempt("fuzz", async () => {
-        fuzzed.push(await proofs.fuzzWorkflow(application, workflow, seed));
+        fuzzed.push(await proofs.fuzzWorkflow(application, type, seed));
       });
-    if (chaos)
+    if (chaos && !proved.chaos.includes(name))
       await attempt("chaos", async () => {
-        recovered.push(...(await proofs.verifyWorkflowRecovery(application, workflow, seed)));
+        recovered.push(...(await proofs.verifyWorkflowRecovery(application, type, seed)));
       });
   }
   return { fuzz: fuzzed, chaos: recovered, failures };
@@ -165,8 +139,9 @@ export async function prove(
 const verdictOf = (violations: readonly { readonly code: string }[]): string =>
   violations.length === 0 ? "held" : violations.map((one) => one.code).join(", ");
 
-/** What a person reads of the proofs: a line per run. */
+/** What a person reads of the proofs: what could not be made first, as it is what a violation may come from, then a line per run. */
 export const linesOf = ({ fuzz, chaos, failures }: Proved): readonly string[] => [
+  ...failures.map((one) => `${one.test}: ${one.message}`),
   ...fuzz.map(
     (run) =>
       `fuzz ${run.workflow}: ${verdictOf(run.violations)} (seed ${String(run.seed)}, ${String(run.pathsRun)} paths, ${String(run.coveredEdges)} of ${String(run.edges)} edges)`,
@@ -175,5 +150,4 @@ export const linesOf = ({ fuzz, chaos, failures }: Proved): readonly string[] =>
     (run) =>
       `chaos ${run.workflow} from ${run.start}: ${verdictOf(run.violations)} (seed ${String(run.seed)})`,
   ),
-  ...failures.map((one) => `${one.test}: ${one.message}`),
 ];

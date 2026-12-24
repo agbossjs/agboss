@@ -1538,16 +1538,17 @@ is exit 7 (`test.missing`), an unknown name exit 2. `--vcr replay|record|auto|re
 `AGBOSS_VCR_MODE` for the run and `--vcr-node <name>` sets `AGBOSS_VCR_TARGETS` (#1622); each failure carries the file, the test, the
 message and, for a cassette that no longer matches, the lines of its `cassetteDiff`. Exit 0 when everything passes, 7
 (`tests.failed`) when anything fails or the run outlasts `--timeout`. `--fuzz` sets `AGBOSS_FUZZ=1`, `--chaos` sets `AGBOSS_CHAOS=1` and `--seed <n>` sets `AGBOSS_FUZZ_SEED` (a whole number from 0), for the suites
-that call `fuzzWorkflowPaths` and `verifyCrashRecovery`. Each of those calls appends a summary (the seed, paths and edges, the violations with
+that call `fuzzWorkflowPaths` and `verifyCrashRecovery`. Each of those calls appends a summary (the workflows by name, the seed, paths and edges, the violations with
 their codes) to the file `AGBOSS_TEST_SUMMARY_FILE` names, and the envelope carries them as `result.fuzz.runs` and `result.chaos.runs`; a violation
 is exit 7 even when the suite's own test passed. The same seed gives the same paths. Exit 0 under a flag means that proof was made
-and held: when the tests that ran made none, the named workflow is proved directly beside them (every workflow of the application when
-no target was given), and when there is no workflow to prove, because the target is a file, the run is exit 7 (`test.unproven`).
+and held **for every workflow asked for**: the named ones, or every workflow of the application when no target was given (its
+application must be set, else exit 3 before a test runs). A suite answers for the workflows it ran and for no other; the rest are
+proved directly, beside the tests. When the target is a file and its tests make no such proof, the run is exit 7 (`test.unproven`).
 
 ### A workflow with no test: `--fuzz` and `--chaos`
 
-`agboss test billing-workflow --fuzz --chaos --json` needs no test file. When no test covers the workflow, or the tests that do make no
-such proof, the application is loaded in a process of its own and the workflow is proved directly, on the same envelope and exit codes;
+`agboss test billing-workflow --fuzz --chaos --json` needs no test file. When no test covers the workflow, or no suite that ran
+proved it, the application is loaded in a process of its own and the workflow is proved directly, on the same envelope and exit codes;
 `test.missing` stays for every other component, and for a workflow without the flags.
 
 - On the `test` profile, with the models scripted. **Every store the application lists is replaced by the in-memory one before anything
@@ -1560,7 +1561,7 @@ such proof, the application is loaded in a process of its own and the workflow i
   provider's client) fails the run, and that is a failure in `result.failures` named `billing-workflow --chaos`: write the test.
 - One path per start, out of every loop and never down an error path; `--seed` picks another. A workflow none of whose starts reaches a
   seam is `chaos.no-idempotency-seams`, exit 7: nothing was verified. A seam inside a tool is not reached, since the agent's turn is
-  generated.
+  generated. A workflow with no effect to protect says so in a suite of its own: `verifyCrashRecovery` with `allowZeroSeams: true`.
 
 **The process is sealed**, since `--chaos` runs your actions' own code, unmocked; the command says so before it starts and in `warnings`.
 
@@ -1568,11 +1569,15 @@ such proof, the application is loaded in a process of its own and the workflow i
 | --- | --- |
 | Calls `fetch` or `node:http` | refused as in a test, and a failure `test.live-call-blocked` that names the host, even when the code swallows the error |
 | Opens a connection (TCP, TLS, HTTP/2, UDP, a local socket), looks up a name, listens on a port | the same, as `proof.sealed` |
-| Starts a process or a worker thread, signals another process, opens a `node:sqlite` file | the same, as `proof.sealed` |
-| Writes a file | allowed in the temporary folder of the run, which is removed; elsewhere the call fails with `ERR_ACCESS_DENIED`. A refused write the code swallows is not reported |
+| Starts a process or a worker thread, signals another process, gives the module loader's thread code (`module.register`), writes a trace file (`node:trace_events`) | the same, as `proof.sealed`; of a command only the program is named |
+| Opens a `node:sqlite` file, in the temporary folder too | the same, as `proof.sealed`; only `:memory:` opens |
+| Writes a file | allowed in the temporary folder of the run, which is removed; elsewhere the call fails with Node's `ERR_ACCESS_DENIED`, and is a failure `proof.sealed` that names the file, even when the code swallows the error |
 | Reads a file | allowed, everywhere |
-| Reads an environment variable | it sees `PATH`, the language, the time zone and a few more harmless ones; never a credential of your shell, nor the project's `.env`. `HOME` is an empty folder. A variable the application requires is set with `configureEnv` in the `test` profile |
-| Loads a native addon | refused by Node (`ERR_DLOPEN_DISABLED`) |
+| Reads an environment variable | it sees `PATH`, the language, the time zone and a few more harmless ones; never a credential of your shell, nor the project's `.env`, unless the project's code loads it (`dotenv/config`, `process.loadEnvFile`): an error of yours that quotes such a value is then in the output. `HOME` is an empty folder. A variable the application requires is set with `configureEnv` in the `test` profile |
+| Loads a native addon | refused by Node (`ERR_DLOPEN_DISABLED`), and a failure `proof.sealed`; while the application's module loads there is no proof at all, exit 7. Write a test of such a workflow |
+
+What was refused is named first. A violation of the same run may be its consequence (an action that gives up when it cannot write
+never reaches its seam): deal with the refusal, not with the workflow.
 
 The seal keeps ordinary code in. It is no sandbox for code that means to get out: such code can read your files and reach Node's
 internals, so run the proofs only on a project whose code you would run anyway.

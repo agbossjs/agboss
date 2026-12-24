@@ -370,7 +370,7 @@ a name that is nothing is exit 2 (`test.target-not-found`). `--vcr` is the `AGBO
 record-stale, update-missing) and `--vcr-node` the `AGBOSS_VCR_TARGETS`. Everything but replay can call live models and writes
 cassettes, so the command is labelled `writes-repo` and `llm`. `--fuzz` (`AGBOSS_FUZZ=1`), `--chaos` (`AGBOSS_CHAOS=1`) and
 `--seed <n>` (`AGBOSS_FUZZ_SEED`) run the fuzz and crash-recovery suites: their summaries are `result.fuzz` and `result.chaos`, a
-violation is exit 7. With either flag a **workflow no test covers**, or whose tests make no such proof, is proved itself, with no test
+violation is exit 7. With either flag a **workflow no test covers**, or that no suite that ran proved, is proved itself, with no test
 file, in a sealed process with in-memory stores and no network; a flag nothing answered is exit 7 (`test.unproven`) ([Testing](Testing#a-workflow-with-no-test---fuzz-and---chaos)). Exit 0 when all pass, 7 (`tests.failed`) otherwise.
 
 **`agboss mcp-cli [--cwd <dir>] [--read-only] [--call-timeout <ms>]`** serves the commands as MCP tools on stdio (JSON-RPC 2.0, one message per line,

@@ -37,9 +37,11 @@ describe("fuzz summary for agboss test --fuzz", () => {
     const [line] = linesOf();
     expect(linesOf()).toHaveLength(1);
     expect(line?.kind).toBe("fuzz");
+    // by name: what `agboss test --fuzz` tells the workflows nobody fuzzed from
+    expect(line?.summary.workflows).toContain("shop-workflow");
     expect(line?.summary).toEqual({
       seed: 42,
-      workflows: report.workflows.length,
+      workflows: report.workflows.map((one) => one.workflow),
       pathsRun: report.totalPathsRun,
       edges: report.workflows.reduce((sum, one) => sum + one.totalEdges, 0),
       coveredEdges: report.workflows.reduce((sum, one) => sum + one.coveredEdges.length, 0),

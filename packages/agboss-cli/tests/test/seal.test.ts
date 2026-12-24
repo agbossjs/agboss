@@ -3,24 +3,34 @@
  * real ones, in a process of its own, is `sealed-proofs.test.ts`.
  */
 import { describe, expect, it, vi } from "vitest";
-import { addressOf, sealProcess, SealedError, type Surface } from "../../src/test/seal.js";
+import { addressOf, sealProcess } from "../../src/test/seal.js";
+import { SealedError, type Surface } from "../../src/test/sealed-error.js";
 
 /** A class whose methods all answer "real". */
 function classOf(
   ...methods: string[]
 ): { prototype: Surface } & (new (...args: unknown[]) => Surface) {
   class Real {
+    [name: string]: unknown;
     readonly args: readonly unknown[];
     constructor(...args: unknown[]) {
       this.args = args;
     }
   }
   for (const name of methods) Object.defineProperty(Real.prototype, name, standIn);
-  return Real as unknown as { prototype: Surface } & (new (...args: unknown[]) => Surface);
+  return Real;
 }
 const standIn = { value: () => "real", writable: true, configurable: true };
 const functions = (...names: string[]): Surface =>
   Object.fromEntries(names.map((name) => [name, () => "real"]));
+
+/** What Node's permission model refuses a write with. */
+const denied = (): Error =>
+  Object.assign(new Error("Use --allow-fs-write to manage permissions."), {
+    code: "ERR_ACCESS_DENIED",
+    permission: "FileSystemWrite",
+    resource: "/data/receipt",
+  });
 
 function sealed() {
   const lookups = (): Surface => {
@@ -31,6 +41,22 @@ function sealed() {
       ...functions("lookup", "lookupService", "resolve", "reverse", "getServers"),
       Resolver,
     };
+  };
+  const files: Surface = {
+    readFileSync: () => "real",
+    watchFile: (_path: string, listener: unknown) => listener,
+    Stats: classOf(),
+    writeFileSync: () => {
+      throw denied();
+    },
+    writeFile: (_path: string, done: (error: unknown) => void) => {
+      done(denied());
+    },
+    promises: {
+      readFile: () => Promise.resolve("real"),
+      writeFile: () => Promise.reject(denied()),
+      rm: () => Promise.reject(new Error("no such file")),
+    },
   };
   const modules: Record<string, Surface> = {
     "node:net": { Socket: classOf("connect"), Server: classOf("listen", "close") },
@@ -46,9 +72,15 @@ function sealed() {
       backup: () => "real",
     },
     "node:inspector": functions("open", "url"),
+    "node:module": functions("register", "registerHooks"),
+    "node:trace_events": functions("createTracing", "getEnabledCategories"),
+    "node:fs": files,
   };
   const kill = vi.fn((): true => true);
-  const self = { pid: 7, kill, execve: () => "real" };
+  const dlopen = (_module: object, _file: string): never => {
+    throw Object.assign(new Error("loading addons is disabled"), { code: "ERR_DLOPEN_DISABLED" });
+  };
+  const self = { pid: 7, kill, dlopen, execve: () => "real" };
   const attempts: SealedError[] = [];
   sealProcess((refusal) => attempts.push(refusal), {
     load: (name) => modules[name] ?? {},
@@ -114,6 +146,8 @@ describe("what the seal refuses", () => {
       ["start a process", prototypeOf(children, "ChildProcess"), "spawn"],
       ["start a worker thread", modules["node:worker_threads"], "Worker"],
       ["open the inspector", modules["node:inspector"], "open"],
+      ["register code in the module loader's thread", modules["node:module"], "register"],
+      ["write a trace file", modules["node:trace_events"], "createTracing"],
       ["replace the process", self, "execve"],
     ];
 
@@ -129,9 +163,68 @@ describe("what the seal refuses", () => {
       [prototypeOf(dns, "Resolver"), "cancel"],
       [prototypeOf(children, "ChildProcess"), "kill"],
       [modules["node:inspector"], "url"],
+      [modules["node:module"], "registerHooks"],
+      [modules["node:trace_events"], "getEnabledCategories"],
     ] as const)
       expect(at(surface, name)()).toBe("real");
     expect(attempts).toHaveLength(ways.length);
+  });
+
+  it("a command is told by its program: its arguments, and a variable set before it, may hold a secret", () => {
+    const { modules, attempts } = sealed();
+    const children = modules["node:child_process"];
+    const told = (name: string, command: unknown): string | undefined => {
+      expect(() => at(children, name)(command, ["hunter2"])).toThrow(SealedError);
+      return attempts.at(-1)?.attempt;
+    };
+
+    expect(told("spawn", "/usr/bin/psql")).toBe("spawn psql");
+    expect(told("exec", "psql postgres://app:hunter2@db/x")).toBe("exec psql");
+    expect(told("exec", "PGPASSWORD=hunter2 psql")).toBe("exec a command");
+    expect(told("exec", "$(echo hunter2)")).toBe("exec a command");
+    expect(told("exec", "")).toBe("exec a command");
+    expect(told("fork", new URL("file:///app/worker.js"))).toBe("fork worker.js");
+    expect(told("execFile", "C:\\\\bin\\\\psql.exe")).toBe("execFile psql.exe");
+  });
+
+  it("a write Node refuses is told, however the refusal comes, and the code gets Node's own error", async () => {
+    const { modules, attempts } = sealed();
+    const files = modules["node:fs"];
+    const promises = files?.promises as Surface;
+    const handed = vi.fn();
+    const error = { code: "ERR_ACCESS_DENIED" };
+
+    expect(() => at(files, "writeFileSync")("/data/receipt")).toThrow(
+      expect.objectContaining(error) as Error,
+    );
+    at(files, "writeFile")("/data/receipt", handed);
+    await expect(at(promises, "writeFile")("/data/receipt")).rejects.toMatchObject(error);
+
+    expect(handed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(error));
+    expect(attempts.map((one) => one.attempt)).toEqual(
+      Array.from({ length: 3 }, () => "write /data/receipt"),
+    );
+  });
+
+  it("what is allowed is as it was, and an error of the project's own is not told", async () => {
+    const { modules, attempts } = sealed();
+    const files = modules["node:fs"];
+    const promises = files?.promises as Surface;
+    const listener = (): void => undefined;
+
+    expect(at(files, "readFileSync")("/x")).toBe("real");
+    // known again by `unwatchFile`: the listener itself is passed on
+    expect(at(files, "watchFile")("/x", listener)).toBe(listener);
+    await expect(at(promises, "readFile")("/x")).resolves.toBe("real");
+    await expect(at(promises, "rm")("/x")).rejects.toThrow("no such file");
+    expect(attempts).toEqual([]);
+  });
+
+  it("a native addon is told by its file's name", () => {
+    const { self, attempts } = sealed();
+
+    expect(() => at(self, "dlopen")({}, "/app/node_modules/x/pay.node")).toThrow("disabled");
+    expect(attempts.map((one) => one.attempt)).toEqual(["load the native addon pay.node"]);
   });
 
   it("a signal goes to this process only", () => {
@@ -162,7 +255,7 @@ describe("node:sqlite", () => {
     expect(db.args).toEqual([":memory:", { readOnly: false }]);
     for (const path of ["/data/production.db", "", "file:x?mode=memory", undefined])
       expect(() => new Database(path)).toThrow(`node:sqlite DatabaseSync ${String(path)}: refused`);
-    const Again = db.constructor as unknown as typeof Database;
+    const Again = Reflect.get(db, "constructor") as typeof Database;
     expect(() => new Again("/data/x.db")).toThrow(SealedError);
     expect(() => at(sqlite, "backup")(db, "/data/copy.db")).toThrow(
       "node:sqlite backup /data/copy.db: refused",

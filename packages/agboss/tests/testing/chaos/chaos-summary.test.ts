@@ -47,6 +47,7 @@ describe("chaos summary for agboss test --chaos", () => {
       {
         kind: "chaos",
         summary: {
+          workflows: ["chaos-order-workflow"],
           seams: report.discoveredSeams.length,
           scenarios: report.scenariosRun,
           violations: [],
@@ -71,6 +72,7 @@ describe("chaos summary for agboss test --chaos", () => {
     expect(thrown).toBeInstanceOf(CrashRecoveryViolationError);
     const [line] = linesOf();
     expect(line?.summary).toEqual({
+      workflows: ["chaos-look-workflow"],
       violations: [
         {
           code: "chaos.no-idempotency-seams",

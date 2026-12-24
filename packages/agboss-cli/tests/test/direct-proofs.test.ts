@@ -2,7 +2,7 @@
 import { existsSync, mkdirSync, realpathSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { proofJobsOf } from "../../src/test/direct-proofs.js";
+import { proofJobOf } from "../../src/test/direct-proofs.js";
 import { permissionsOf, sealedEnvOf } from "../../src/test/proof-process.js";
 import { freshRoot, removeRoots } from "../day2-project.js";
 
@@ -21,48 +21,75 @@ const target = (name: string) => ({
   className: `${name}Workflow`,
   file: `${name}.ts`,
 });
-const run = [{ violations: [] }];
+/** What a suite of the toolkit tells of the workflows it proved. */
+const run = (...names: readonly string[]) => [
+  { workflows: names.map((name) => `${name}-workflow`), violations: [] },
+];
 const none = { fuzz: [], chaos: [] };
 const both = { fuzz: true, chaos: true };
 
 describe("the workflows proved with no test", () => {
-  it("one no test covers gets every proof asked for, whatever the suites proved", () => {
+  it("one no test covers gets every proof asked for", () => {
     const targets = { filters: [], untested: [workflow("pay")], tested: [] };
 
-    expect(proofJobsOf(both, targets, none)).toEqual([{ targets: [target("pay")], ...both }]);
-    expect(proofJobsOf({ fuzz: true, chaos: false }, targets, { fuzz: run, chaos: [] })).toEqual([
-      { targets: [target("pay")], fuzz: true, chaos: false },
-    ]);
+    expect(proofJobOf(both, targets, none)).toEqual({
+      targets: [target("pay")],
+      ...both,
+      proved: none,
+    });
+    expect(proofJobOf({ fuzz: true, chaos: false }, targets, none)).toMatchObject({
+      fuzz: true,
+      chaos: false,
+    });
   });
 
   it("a tested one gets the proofs its tests did not make, and no other", () => {
     const targets = { filters: ["pay.test.ts"], untested: [], tested: [workflow("pay")] };
 
-    expect(proofJobsOf(both, targets, { fuzz: run, chaos: [] })).toEqual([
-      { targets: [target("pay")], fuzz: false, chaos: true },
-    ]);
-    expect(proofJobsOf(both, targets, { fuzz: run, chaos: run })).toEqual([]);
+    expect(proofJobOf(both, targets, { fuzz: run("pay"), chaos: [] })).toEqual({
+      targets: [target("pay")],
+      fuzz: false,
+      chaos: true,
+      proved: { fuzz: ["pay-workflow"], chaos: [] },
+    });
+    expect(proofJobOf(both, targets, { fuzz: run("pay"), chaos: run("pay") })).toBeUndefined();
   });
 
-  it("a tested and an untested one are two jobs", () => {
+  it("a suite answers for the workflows it names alone", () => {
     const targets = {
       filters: ["pay.test.ts"],
       untested: [workflow("look")],
       tested: [workflow("pay")],
     };
+    const proofsLeft = (suites: Parameters<typeof proofJobOf>[2]) => {
+      const { fuzz, chaos } = proofJobOf(both, targets, suites) ?? { fuzz: false, chaos: false };
+      return { fuzz, chaos };
+    };
 
-    expect(proofJobsOf(both, targets, { fuzz: [], chaos: run })).toEqual([
-      { targets: [target("look")], ...both },
-      { targets: [target("pay")], fuzz: true, chaos: false },
-    ]);
+    expect(proofsLeft({ fuzz: run("spare"), chaos: run("pay") })).toEqual(both);
+    expect(proofsLeft({ fuzz: run("pay", "look"), chaos: run("pay") })).toEqual({
+      fuzz: false,
+      chaos: true,
+    });
+    expect(
+      proofsLeft({ fuzz: [...run("pay"), ...run("look")], chaos: run("look", "pay") }),
+    ).toEqual({ fuzz: false, chaos: false });
+    // a run that names none answers for none
+    expect(
+      proofsLeft({ fuzz: [{ violations: [] }], chaos: [{ workflows: "pay-workflow" }] }),
+    ).toEqual(both);
   });
 
-  it("no target is every workflow; a file alone is none; no flag is nothing", () => {
+  it("no target is every workflow, but those the suites proved; a file alone is none; no flag is nothing", () => {
     const all = { filters: [], untested: [], tested: [] };
 
-    expect(proofJobsOf(both, all, none)).toEqual([{ targets: "every", ...both }]);
-    expect(proofJobsOf(both, { ...all, filters: ["a.test.ts"] }, none)).toEqual([]);
-    expect(proofJobsOf({ fuzz: false, chaos: false }, all, none)).toEqual([]);
+    expect(proofJobOf(both, all, { fuzz: run("pay"), chaos: [] })).toEqual({
+      targets: "every",
+      ...both,
+      proved: { fuzz: ["pay-workflow"], chaos: [] },
+    });
+    expect(proofJobOf(both, { ...all, filters: ["a.test.ts"] }, none)).toBeUndefined();
+    expect(proofJobOf({ fuzz: false, chaos: false }, all, none)).toBeUndefined();
   });
 });
 

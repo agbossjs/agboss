@@ -8,6 +8,7 @@ import {
   SUMMARY_FILE_VARIABLE,
   summariesOf,
   missingOf,
+  provedNamesOf,
   violationCountOf,
 } from "../../src/test/summaries.js";
 
@@ -64,6 +65,15 @@ describe("summaries of the fuzz and chaos suites", () => {
     ).toBe(3);
     expect(violationCountOf([])).toBe(0);
     expect(violationCountOf([{ violations: "x" }])).toBe(0);
+  });
+
+  it("the workflows the runs name, by proof; a run that names none adds none", () => {
+    expect(
+      provedNamesOf({
+        fuzz: [{ workflows: ["a-workflow", "b-workflow"] }, { workflows: ["c-workflow", 1] }],
+        chaos: [{ seams: 1 }, { workflows: 2 }],
+      }),
+    ).toEqual({ fuzz: ["a-workflow", "b-workflow", "c-workflow"], chaos: [] });
   });
 
   it("a proof asked for is missing when the summaries hold no run of it", () => {

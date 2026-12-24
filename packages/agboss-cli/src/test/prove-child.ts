@@ -3,10 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { registerTypeScript } from "@agboss/core/internal";
-import { cliErrorOf } from "../cli/errors.js";
-import { prove, refusalOf, type ProofRequest } from "./prove.js";
+import { refusalOf } from "./proof-failures.js";
+import { prove, type ProofRequest } from "./prove.js";
 import type { ProofAnswer } from "./run-proofs.js";
-import { sealProcess, type SealedError } from "./seal.js";
+import { sealProcess } from "./seal.js";
+import type { SealedError } from "./sealed-error.js";
 
 /**
  * The entry of the process the proofs run in (#1625): the request is its first argument, the file it answers in its
@@ -34,8 +35,7 @@ const answered = (answer: ProofAnswer): never => {
   // a socket or a timer the project's code left open does not keep the command waiting
   process.exit(0);
 };
-const refused = (thrown: unknown): never =>
-  answered({ refused: refusalOf(cliErrorOf(thrown), attempts) });
+const refused = (thrown: unknown): never => answered({ refused: refusalOf(thrown, attempts) });
 
 await startLoader();
 sealProcess((refusal) => attempts.push(refusal));
