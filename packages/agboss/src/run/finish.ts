@@ -9,6 +9,7 @@ import type { ObservabilityMask } from "../pii/observability-mask.js";
 import type { FieldMask } from "../dto/redact.js";
 import type { RuntimeGraph } from "../flow/runtime/graph-model.js";
 import { maskedFinishOutput, storedFieldMask } from "../pii/final-output-mask.js";
+import { ExecutionRecordStatus } from "../infrastructure/execution-record-status.js";
 import type { TurnOutcome } from "../turns/index.js";
 import type { FinishContext } from "./execute.js";
 import type { WaitingPause } from "../pause/index.js";
@@ -149,9 +150,36 @@ async function writtenTurnOf<TName extends string>(
 ): Promise<string> {
   const { existingTurnId: turnId, paused } = turn;
   if (turnId === undefined) return (await ctx.deps.turns.append({ ...ctx.base, ...outcome })).id;
-  if (paused) await ctx.deps.turns.complete(turnId, outcome);
-  if (paused || (await ctx.deps.turns.completeUnlessInterrupted(turnId, outcome))) return turnId;
+  if (paused) return restedTurnOf(ctx, turnId, outcome);
+  if (await ctx.deps.turns.completeUnlessInterrupted(turnId, outcome)) return turnId;
   throw await refusedFinishOf(ctx);
+}
+
+const AT_REST_OVER = [
+  ExecutionRecordStatus.Running,
+  ExecutionRecordStatus.Paused,
+  ExecutionRecordStatus.Running,
+];
+
+/**
+ * The rest of a run, written only over a record that is still at work (#1152): a holder that came late — its lease ran out, the
+ * tree was ended by another — hands over, and never sets an ended tree back to `paused`. `running` is asked for twice: an answer
+ * recorded elsewhere may move a `paused` record to `running` between the two questions.
+ */
+async function restedTurnOf<TName extends string>(
+  ctx: FinishContext<TName>,
+  turnId: string,
+  outcome: TurnOutcome,
+): Promise<string> {
+  ctx.deps.lease?.assertHeld();
+  for (const status of AT_REST_OVER)
+    if (await ctx.deps.turns.completeIfStatus(turnId, status, outcome)) return turnId;
+  throw new ExecutionLeaseLostError({
+    rootExecutionId: ctx.runId,
+    cause: new AGBossError(
+      `execution ${ctx.runId} ended meanwhile: its pause is not recorded over its end`,
+    ),
+  });
 }
 
 /** The look before the write; one that fails is no answer, and the write itself refuses over a mark. */
