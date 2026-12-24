@@ -18,6 +18,7 @@ const APPLICATION = new URL(
   "../../../agboss/tests/infrastructure/sqlite/fixtures/history.application.ts",
   import.meta.url,
 ).pathname;
+const KEPT_CALLS = new URL("../fixtures/cli/kept-calls.application.ts", import.meta.url).pathname;
 const NOT_KEPT = new URL("../fixtures/cli/health/health.application.ts", import.meta.url).pathname;
 
 const CWD = mkdtempSync(join(tmpdir(), "agboss-1624-executions-"));
@@ -108,8 +109,8 @@ afterAll(() => {
   rmSync(CWD, { recursive: true, force: true });
 });
 
-const run = async (argv: readonly string[]) => {
-  const call = await agboss([...argv, ...BASE, "--json"], CWD, ENV);
+const run = async (argv: readonly string[], base: readonly string[] = BASE) => {
+  const call = await agboss([...argv, ...base, "--json"], CWD, ENV);
   return { code: call.code, call, body: envelope(call) as Json };
 };
 
@@ -287,6 +288,9 @@ describe("#1843: executions settle-outbound", () => {
   const SETTLE = ["executions", "settle-outbound"] as const;
   const WORD = ["--tenant", "acme", "--reason", "seen in the books", "--actor", "ada"] as const;
 
+  const settle = (argv: readonly string[]) =>
+    run([...SETTLE, ...argv], ["--application", KEPT_CALLS]);
+
   /** A call left pending long ago, as the store keeps it. */
   const seed = (id: string): void => {
     const database = new DatabaseSync(ENV.AGBOSS_SQLITE_TEST_PATH);
@@ -306,13 +310,16 @@ describe("#1843: executions settle-outbound", () => {
   };
 
   it("settles a pending call; a second word is outbound-call.not-pending, exit 4", async () => {
-    await run(["executions", "pending-outbound", "--tenant", "acme"]);
+    await run(
+      ["executions", "pending-outbound", "--tenant", "acme"],
+      ["--application", KEPT_CALLS],
+    );
     seed("wire-1");
-    const settled = await run([
-      ...[...SETTLE, "wire-1", "--outcome", "executed", "--result", '{"paid":"p-1"}'],
+    const settled = await settle([
+      ...["wire-1", "--outcome", "executed", "--result", '{"paid":"p-1"}'],
       ...[...WORD, "--org", "bank", "--yes"],
     ]);
-    const again = await run([...SETTLE, "wire-1", "--outcome", "not-executed", ...WORD, "--yes"]);
+    const again = await settle(["wire-1", "--outcome", "not-executed", ...WORD, "--yes"]);
 
     expect(settled.code, settled.call.stderr).toBe(0);
     expect(settled.body.result).toMatchObject({
@@ -325,7 +332,7 @@ describe("#1843: executions settle-outbound", () => {
   });
 
   it("a call of another tenant, or none, is outbound-call.unknown, exit 2", async () => {
-    const none = await run([...SETTLE, "no-such", "--outcome", "executed", ...WORD, "--yes"]);
+    const none = await settle(["no-such", "--outcome", "executed", ...WORD, "--yes"]);
 
     expect(none.code).toBe(2);
     expect(none.body.error).toMatchObject({ code: "outbound-call.unknown" });
@@ -339,7 +346,7 @@ describe("#1843: executions settle-outbound", () => {
     ["usage.option-value", ["--outcome", "maybe", ...WORD, "--yes"]],
     ["usage.option-value", ["--outcome", "executed", "--result", "{card 4242", ...WORD, "--yes"]],
   ])("is %s before the application starts", async (code, options) => {
-    const refused = await run([...SETTLE, "wire-2", ...options]);
+    const refused = await settle(["wire-2", ...options]);
 
     expect(refused.code).toBe(2);
     expect(refused.body.error).toMatchObject({ code });

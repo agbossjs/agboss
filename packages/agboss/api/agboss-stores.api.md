@@ -2261,6 +2261,15 @@ export interface OutboundCallClosedLease {
 }
 
 // @public
+export type OutboundCallEnding = {
+    readonly status: OutboundCallStatus.Completed;
+    readonly result: string;
+} | {
+    readonly status: OutboundCallStatus.Failed;
+    readonly failure: OutboundCallFailure;
+};
+
+// @public
 export enum OutboundCallEventOutcome {
     Ambiguous = "ambiguous",
     AnsweredAfterSettlement = "answered-after-settlement",
