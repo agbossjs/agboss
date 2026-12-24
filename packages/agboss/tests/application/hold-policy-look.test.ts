@@ -1045,6 +1045,41 @@ describe.each(kinds)("#1552 AC2: the hold policy's look ($name)", (target) => {
   );
 
   it(
+    "#1851: a hold this build cannot name: its due instant stays as a newer build left it, told, late or failed",
+    withTarget(target, async ({ clock, first }) => {
+      const { leases } = first;
+      await leases.raiseFrameworkHold(ROOT, { reason: HoldReason.Unrecognised });
+      const heldAt = clock.now().getTime();
+      const planned = vi.spyOn(leases, "planHoldAction");
+      const one = await instanceOf(first, clock);
+      const failing = await instanceOf(first, clock, {
+        workflow: workflowOf({
+          channelOf: () => {
+            throw new StoreDownError("the channels are down");
+          },
+        }),
+        application: { escalation: { channel: PagerChannel } },
+      });
+
+      await failing.look.run();
+      expect(failing.log.codes).toContain("hold.policy-failed");
+      expect(await nextActionOf(leases)).toBe(heldAt);
+      // the first notice, then the second: neither is a newer build's action
+      await one.look.run();
+      expect(await nextActionOf(leases)).toBe(heldAt);
+      await clock.advance(hours(4));
+      await one.look.run();
+
+      expect(one.actions.map((record) => record.action)).toEqual([
+        HoldPolicyAction.Escalation,
+        HoldPolicyAction.Escalation,
+      ]);
+      expect(await nextActionOf(leases)).toBe(heldAt);
+      expect(planned).not.toHaveBeenCalled();
+    }),
+  );
+
+  it(
     "#786: a plan is kept for its own hold only: not over a newer epoch, not once a lift began, not on a tree that is not held",
     withTarget(target, async ({ clock, first }) => {
       const { leases } = first;
