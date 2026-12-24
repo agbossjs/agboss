@@ -8,9 +8,9 @@ import type { QueuedRootEnd } from "../run-queued-root.js";
 import { claimRoomOf } from "../step-slots.js";
 import { ChildQueueWatch } from "./child-queue-watch.js";
 import { LookPacing } from "./look-pacing.js";
-import { RootHoldBack, type HoldBackParts } from "./root-hold-back.js";
-import { QueuedLeftovers, type LeftoverParts } from "./root-leftovers.js";
-import { skipsLogged } from "./root-skips.js";
+import { RootHoldBack } from "./root-hold-back.js";
+import { QueuedLeftovers } from "./root-leftovers.js";
+import { BlockedRoots, NONE_SKIPPED, skipsLogged } from "./root-skips.js";
 import { requeuedStuckRoots } from "./root-stuck.js";
 import type { RootWorkerParts } from "./root-worker-parts.js";
 
@@ -41,12 +41,14 @@ class Workers implements RootWorkers {
   readonly #pacing: LookPacing;
   readonly #heldBack: RootHoldBack;
   readonly #warned = new Set<string>();
+  readonly #blocked: BlockedRoots;
   readonly #loop: Promise<void>;
   #looking: Promise<void> | undefined;
   #asked = 0;
   #isRechecking = false;
 
   constructor(private readonly parts: RootWorkerParts) {
+    this.#blocked = new BlockedRoots(parts);
     this.#pacing = new LookPacing(parts.clock, this.#stopped.signal);
     this.#heldBack = new RootHoldBack(parts, this.#stopped.signal, () => void this.#look());
     this.#watch = new ChildQueueWatch(parts.queue, () => void this.#look(), parts.log, "root");
@@ -137,7 +139,11 @@ class Workers implements RootWorkers {
       const eligibility = await this.parts.eligibility?.();
       const codecs = claimCodecsOf(this.parts.codec, this.parts.clock);
       const claimed = await this.parts.queue.claimNextQueued(eligibility, codecs);
-      if (claimed === undefined && codecs !== undefined) await skipsLogged(this.parts, codecs);
+      if (claimed === undefined) {
+        const skipped = codecs === undefined ? NONE_SKIPPED : await skipsLogged(this.parts, codecs);
+        // with no filter of its build's the claim leaves no root to another build
+        if (eligibility !== undefined) await this.#blocked.look(skipped);
+      }
       return claimed;
     } catch (error) {
       this.parts.log.warn(

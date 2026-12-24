@@ -226,10 +226,7 @@ export class InstanceMetrics {
     this.pauses = pauseTallyOn(this.#meter, sources.log);
     this.#registrations = [
       clusterGaugesOf(this.#meter, sources),
-      rootGaugesOf(this.#meter, {
-        ...sources,
-        heldRoots: this.heldLeases.roots,
-      }),
+      rootGaugesOf(this.#meter, { ...sources, heldRoots: this.heldLeases.roots }),
       demandGaugesOf(this.#meter, sources),
       noticeGaugesOf(this.#meter, sources),
       heldGaugesOf(this.#meter, sources),

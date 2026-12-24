@@ -173,7 +173,8 @@ export interface BuildStore {
   /** The executions resting (`paused`, `running`) under each snapshot. */
   readonly restingCounts: (application: string) => Promise<readonly RestingCount[]>;
   /**
-   * Removes the snapshots no instance alive since `since`, no resting execution and no queued child names;
+   * Removes the snapshots no instance alive since `since`, no resting execution and no `Queued` or `Running` row of the root and
+   * child queues names (a root waits under the build that queued it, and a later build reads that snapshot to claim it);
    * serialised against a start. The number removed.
    */
   readonly sweepSnapshots: (application: string, since: number) => Promise<number>;

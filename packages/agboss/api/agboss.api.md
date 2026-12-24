@@ -672,7 +672,7 @@ export interface App<TApp = unknown> extends AppCommands<TApp> {
 }
 
 // @public
-export interface AppCommands<TApp> extends HoldCommands<TApp>, EraseCommands, BuildCommands, OperatorCommands<TApp>, EnqueueCommands<TApp> {
+export interface AppCommands<TApp> extends HoldCommands<TApp>, EraseCommands, BuildCommands, ClusterDemandRead, OperatorCommands<TApp>, EnqueueCommands<TApp> {
 }
 
 // @public (undocumented)
@@ -1861,6 +1861,7 @@ export abstract class ChildExecutionQueueRepository {
     abstract claimIsolatedWorkerByTenantIdAndExecutionId(tenantId: string, executionId: string, eligibility?: ChildClaimEligibility): Promise<QueuedChildExecution | undefined>;
     abstract completeByTenantIdAndExecutionId(tenantId: string, executionId: string, end: ChildExecutionEnd): Promise<boolean>;
     abstract countByStatus(): Promise<ChildExecutionQueueCounts>;
+    countDemand?(query?: DemandQuery): Promise<ChildDemandCounts>;
     abstract deleteAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<void>;
     abstract findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedChildExecution | undefined>;
     abstract findQueuedIsolatedWorkerChildren(limit: number, eligibility?: ChildClaimEligibility): Promise<readonly QueuedChildExecution[]>;
@@ -2026,6 +2027,16 @@ export interface CloseOptions {
 }
 
 // @public
+export interface ClusterDemandOptions {
+    readonly buildId?: string | undefined;
+}
+
+// @public
+export interface ClusterDemandRead {
+    readClusterDemand(options?: ClusterDemandOptions): Promise<ClusterWakeDemand>;
+}
+
+// @public
 export type ClusterDriver = StorageDriver<StorageRole.Cluster>;
 
 // @public
@@ -2038,6 +2049,20 @@ export interface ClusterStorageOptions {
     readonly driver: ClusterDriver;
     // (undocumented)
     readonly name?: string;
+}
+
+// @public
+export interface ClusterWakeDemand {
+    readonly dueHoldActions: number;
+    readonly duePauseActions: number;
+    readonly dueSchedules: number;
+    readonly queuedChildren: number;
+    readonly queuedRoots: number;
+    readonly totalWakeDemand: number;
+    readonly unfinishedErasures: number;
+    readonly unfinishedMoves: number;
+    readonly unleasedRunningChildren: number;
+    readonly unleasedRunningRoots: number;
 }
 
 // @public
@@ -4097,7 +4122,7 @@ export interface ExecutionIds {
 }
 
 // @public
-export type ExecutionIdStore = Pick<ExecutionLeaseRepository, "claimExecutionId" | "requestCancel" | "isCancelRequested" | "requestStop" | "stopOf" | "requestPause" | "unpause" | "pauseOf" | "raiseFrameworkHold" | "latchHoldLift" | "clearFrameworkHold" | "listFrameworkHolds" | "recordSteer" | "pendingSteerOf" | "claimSteer" | "clearSteer" | "markedOf" | "openErasure" | "actorRewriteOf" | "erasureJobOf" | "unfinishedErasures" | "claimErasure" | "saveErasureState" | "finishErasure" | "cancelErasure" | "treesOfScope" | "markErased" | "treeGoneOf"> & ClusterLeaseMirror;
+export type ExecutionIdStore = Pick<ExecutionLeaseRepository, "claimExecutionId" | "requestCancel" | "isCancelRequested" | "requestStop" | "stopOf" | "requestPause" | "unpause" | "pauseOf" | "raiseFrameworkHold" | "latchHoldLift" | "clearFrameworkHold" | "listFrameworkHolds" | "planHoldAction" | "countDueHoldActions" | "wakeVersionOf" | "refuseWake" | "findWaitingRows" | "countRefusedWork" | "sweepWakeRefusals" | "recordSteer" | "pendingSteerOf" | "claimSteer" | "clearSteer" | "markedOf" | "openErasure" | "actorRewriteOf" | "erasureJobOf" | "unfinishedErasures" | "countUnfinishedErasures" | "claimErasure" | "saveErasureState" | "finishErasure" | "cancelErasure" | "treesOfScope" | "markErased" | "treeGoneOf"> & ClusterLeaseMirror;
 
 // @public
 export type ExecutionInputOf<TInstance> = WorkflowStartEntry<TInstance> extends {
@@ -4134,7 +4159,7 @@ export interface ExecutionLeaseLostErrorOptions {
 }
 
 // @public
-export abstract class ExecutionLeaseRepository {
+export abstract class ExecutionLeaseRepository extends WakeDemandLeases {
     abstract acquire(tenantId: string, rootExecutionId: string, duration: Milliseconds): Promise<ExecutionLease | undefined>;
     abstract actorRewriteOf(tenantId: string, lookupHashes: readonly string[]): Promise<ActorRewriteRecord | undefined>;
     abstract cancelErasure(jobId: string): Promise<ErasureCancelOutcome>;
@@ -4396,6 +4421,7 @@ export abstract class ExecutionRecordRepository {
     abstract complete(turnId: string, outcome: TurnOutcome, context?: StatusContext): Promise<void>;
     abstract completeIfStatus(turnId: string, expected: ExecutionRecordStatus, outcome: TurnOutcome, context?: StatusContext): Promise<boolean>;
     abstract completeUnlessInterrupted(turnId: string, outcome: TurnOutcome, context?: StatusContext): Promise<boolean>;
+    countUnleasedRunningRoots?(query?: DemandQuery): Promise<UnleasedRootCounts>;
     abstract createThread(thread: NewThread): Promise<string>;
     abstract deleteIdleThreads(cutoffs: ReadonlyMap<string, Date>, isEnded: EndedTree): Promise<number>;
     abstract findByStatus(query: ExecutionRecordStatusQuery): Promise<Page<Turn>>;
@@ -6025,6 +6051,7 @@ export interface HeldSelection {
 export interface HeldTree {
     // (undocumented)
     readonly hold: FrameworkHold;
+    readonly nextActionAt?: number | null | undefined;
     // (undocumented)
     readonly rootExecutionId: string;
     // (undocumented)
@@ -6106,6 +6133,13 @@ export interface HistoryWrapper<TDto extends DtoClass = DtoClass> {
     readonly kind: Wrapper.History;
     // (undocumented)
     readonly maxPrevious?: number;
+}
+
+// @public
+export interface HoldActionPlan {
+    readonly at: number | null;
+    // (undocumented)
+    readonly holdEpoch: number;
 }
 
 // @public
@@ -7065,6 +7099,23 @@ export interface JudgeVerdictRecord {
     // (undocumented)
     readonly passed: boolean;
     readonly reason?: string;
+}
+
+// @public
+export interface KedaWakeQuery {
+    readonly collection?: string | undefined;
+    readonly database?: string | undefined;
+    readonly query: string;
+    readonly scaler: "postgresql" | "mysql" | "mongodb";
+}
+
+// @public
+export function kedaWakeQueryOf(driver: Pick<DatabaseDriver, "backend" | "settings" | "kedaWakeQuery">, options?: KedaWakeQueryOptions): KedaWakeQuery;
+
+// @public
+export interface KedaWakeQueryOptions {
+    readonly buildId?: string | undefined;
+    readonly primaryBuildId?: string | undefined;
 }
 
 // @public
@@ -8983,6 +9034,7 @@ export abstract class PausedExecutionRepository extends PausePollRepository {
     abstract changeTimeoutByTenantIdAndPauseId(tenantId: string, pauseId: string, change: PauseTimeoutChange, at: Date, recipients: PauseRecipients): Promise<PauseRecord | undefined>;
     abstract claimNoticesDue(at: Date, limit: number, claimFor: Milliseconds, recipients: readonly string[]): Promise<readonly PauseNoticeClaim[]>;
     abstract closeUntakenByTenantIdAndPauseId(tenantId: string, pauseId: string, resolution: PauseUntakenResolution, at: Date, recipients: PauseRecipients): Promise<PauseRecord | undefined>;
+    countDueActions?(now: Date, query?: DemandQuery): Promise<number>;
     abstract countNotices(): Promise<PauseNoticeCounts>;
     abstract decideByTenantIdAndPauseId(tenantId: string, pauseId: string, answer: PauseAnswer, at: Date, seen: PauseSeen): Promise<boolean>;
     abstract deleteByResolvedAtBefore(cutoff: Date): Promise<void>;
@@ -10573,6 +10625,7 @@ export abstract class RootExecutionQueueRepository {
     abstract completeByTenantIdAndExecutionId(tenantId: string, executionId: string, status: ExecutionRecordStatus): Promise<boolean>;
     abstract completeIfClaimed(tenantId: string, executionId: string, claimedAt: Date, status: ExecutionRecordStatus): Promise<boolean>;
     abstract countByStatus(): Promise<RootExecutionQueueCounts>;
+    countDemand?(query?: DemandQuery): Promise<number>;
     abstract deleteExpiredBefore(cutoff: Date): Promise<number>;
     abstract enqueue(root: QueuedRootExecution): Promise<EnqueueRootOutcome>;
     abstract findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedRootExecution | undefined>;
@@ -11348,6 +11401,8 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
     // (undocumented)
     completeByTenantIdAndExecutionId(tenantId: string, executionId: string, end: ChildExecutionEnd): Promise<boolean>;
     countByStatus(): Promise<ChildExecutionQueueCounts>;
+    // (undocumented)
+    countDemand(query?: DemandQuery): Promise<ChildDemandCounts>;
     static readonly dataMap: DataMap;
     // (undocumented)
     deleteAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<void>;
@@ -11517,6 +11572,7 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     completeIfStatus(...args: Parameters<ExecutionRecordRepository["completeIfStatus"]>): Promise<boolean>;
     // (undocumented)
     completeUnlessInterrupted(...args: Parameters<ExecutionRecordRepository["completeUnlessInterrupted"]>): Promise<boolean>;
+    countUnleasedRunningRoots(query?: DemandQuery): Promise<UnleasedRootCounts>;
     // (undocumented)
     createThread(thread: NewThread): Promise<string>;
     static readonly dataMap: DataMap;
@@ -11733,7 +11789,7 @@ export class SqlitePausedExecutionRepository extends SqlitePollDelegates {
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
-    protected get polls(): PausePollRepository;
+    protected get polls(): PausePollRepository & Required<Pick<PausedExecutionRepository, "countDueActions">>;
     // (undocumented)
     reassignByTenantIdAndPauseId(...args: Parameters<PausedExecutionRepository["reassignByTenantIdAndPauseId"]>): Promise<PauseRecord | undefined>;
     // (undocumented)
@@ -11758,9 +11814,10 @@ export class SqlitePausedExecutionRepository extends SqlitePollDelegates {
 export abstract class SqlitePollDelegates extends PausedExecutionRepository {
     // (undocumented)
     claimPoll(...args: Parameters<PausePollRepository["claimPoll"]>): Promise<PauseRecord | undefined>;
+    countDueActions(now: Date, query?: DemandQuery): Promise<number>;
     // (undocumented)
     findDuePolls(...args: Parameters<PausePollRepository["findDuePolls"]>): Promise<readonly PauseRecord[]>;
-    protected abstract get polls(): PausePollRepository;
+    protected abstract get polls(): PausePollRepository & Required<Pick<PausedExecutionRepository, "countDueActions">>;
     // (undocumented)
     releasePoll(...args: Parameters<PausePollRepository["releasePoll"]>): Promise<boolean>;
     // (undocumented)
@@ -11803,8 +11860,9 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     // (undocumented)
     completeIfClaimed(tenantId: string, executionId: string, claimedAt: Date, status: ExecutionRecordStatus): Promise<boolean>;
     countByStatus(): Promise<RootExecutionQueueCounts>;
-    static readonly dataMap: DataMap;
     // (undocumented)
+    countDemand(query?: DemandQuery): Promise<number>;
+    static readonly dataMap: DataMap;
     deleteExpiredBefore(cutoff: Date): Promise<number>;
     // (undocumented)
     enqueue(root: QueuedRootExecution): Promise<EnqueueRootOutcome>;
@@ -14350,6 +14408,27 @@ export interface ZlibCodecOptions {
 // src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "AgentAnswerInvalid".
 // src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "QualityGate".
 // src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "Action".
+// src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "ActionOutcomeUnknown".
+// src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "CodeTimeout".
+// src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "Router".
+// src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "RouterDecision".
+// src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "ExternalTask".
+// src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "PauseExpired".
+// src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "Arbiter".
+// src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "QuorumNotReached".
+// src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "Child".
+// src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "ChildWorkerUnavailable".
+// src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "Guardrail".
+// src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "ToolBlocked".
+// src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "RerankFailed".
+// src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "Memory".
+// src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "ModelFileLimit".
+// src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "FileMaskingFailed".
+// src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "TranscriptionIncomplete".
+// src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "Agent".
+// src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "AgentAnswerInvalid".
+// src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "QualityGate".
+// src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "Action".
 // src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "Router".
 // src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "RouterDecision".
 // src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "ExternalTask".
@@ -14366,27 +14445,6 @@ export interface ZlibCodecOptions {
 // src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "stepKind".
 // src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "target".
 // src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "channel".
-// src/core/error-families/step-errors.ts - (ae-undocumented) Missing documentation for "Agent".
-// src/core/error-families/step-errors.ts - (ae-undocumented) Missing documentation for "AgentAnswerInvalid".
-// src/core/error-families/step-errors.ts - (ae-undocumented) Missing documentation for "QualityGate".
-// src/core/error-families/step-errors.ts - (ae-undocumented) Missing documentation for "Action".
-// src/core/error-families/step-errors.ts - (ae-undocumented) Missing documentation for "ActionOutcomeUnknown".
-// src/core/error-families/step-errors.ts - (ae-undocumented) Missing documentation for "CodeTimeout".
-// src/core/error-families/step-errors.ts - (ae-undocumented) Missing documentation for "Router".
-// src/core/error-families/step-errors.ts - (ae-undocumented) Missing documentation for "RouterDecision".
-// src/core/error-families/step-errors.ts - (ae-undocumented) Missing documentation for "ExternalTask".
-// src/core/error-families/step-errors.ts - (ae-undocumented) Missing documentation for "PauseExpired".
-// src/core/error-families/step-errors.ts - (ae-undocumented) Missing documentation for "Arbiter".
-// src/core/error-families/step-errors.ts - (ae-undocumented) Missing documentation for "QuorumNotReached".
-// src/core/error-families/step-errors.ts - (ae-undocumented) Missing documentation for "Child".
-// src/core/error-families/step-errors.ts - (ae-undocumented) Missing documentation for "ChildWorkerUnavailable".
-// src/core/error-families/step-errors.ts - (ae-undocumented) Missing documentation for "Guardrail".
-// src/core/error-families/step-errors.ts - (ae-undocumented) Missing documentation for "ToolBlocked".
-// src/core/error-families/step-errors.ts - (ae-undocumented) Missing documentation for "RerankFailed".
-// src/core/error-families/step-errors.ts - (ae-undocumented) Missing documentation for "Memory".
-// src/core/error-families/step-errors.ts - (ae-undocumented) Missing documentation for "ModelFileLimit".
-// src/core/error-families/step-errors.ts - (ae-undocumented) Missing documentation for "FileMaskingFailed".
-// src/core/error-families/step-errors.ts - (ae-undocumented) Missing documentation for "TranscriptionIncomplete".
 // src/core/error-options.ts - (ae-undocumented) Missing documentation for "cause".
 // src/core/error-options.ts - (ae-undocumented) Missing documentation for "details".
 // src/core/error-options.ts - (ae-undocumented) Missing documentation for "message".
@@ -15018,6 +15076,7 @@ export interface ZlibCodecOptions {
 // src/infrastructure/execution-hold.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/infrastructure/execution-hold.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
 // src/infrastructure/execution-hold.ts - (ae-undocumented) Missing documentation for "hold".
+// src/infrastructure/execution-hold.ts - (ae-undocumented) Missing documentation for "holdEpoch".
 // src/infrastructure/execution-hold.ts - (ae-undocumented) Missing documentation for "limit".
 // src/infrastructure/execution-hold.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/infrastructure/execution-hold.ts - (ae-undocumented) Missing documentation for "reason".
@@ -15167,6 +15226,7 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "completeByTenantIdAndExecutionId".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "withdrawByTenantIdAndExecutionIdIfQueued".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "deleteAllByTenantIdAndRootExecutionId".
+// src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "countDemand".
 // src/infrastructure/sqlite/sqlite-cost-ledger.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/infrastructure/sqlite/sqlite-cost-ledger.repository.ts - (ae-undocumented) Missing documentation for "findUsageByCounter".
 // src/infrastructure/sqlite/sqlite-cost-ledger.repository.ts - (ae-undocumented) Missing documentation for "saveAll".
@@ -15328,7 +15388,7 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "releaseKey".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "releasePinnedBuildForExperiment".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "findRunningByStatus".
-// src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "deleteExpiredBefore".
+// src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "countDemand".
 // src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "declare".
 // src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "list".

@@ -12,7 +12,7 @@ export default defineConfig({
     expect: { requireAssertions: true },
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
     include: [
-      "tests/infrastructure/sqlite/{sqlite-schema-version,sqlite-schema-migration,sqlite-schema-min-reader,sqlite-schema-report,sqlite-schema-stamp,sqlite-schema-standing}.test.ts",
+      "tests/infrastructure/sqlite/{sqlite-schema-version,sqlite-schema-migration,sqlite-schema-min-reader,sqlite-schema-report,sqlite-schema-stamp,sqlite-schema-standing,sqlite-013-stop-required,sqlite-released-013-file}.test.ts",
       "tests/storage/storage-schema.test.ts",
     ],
   },

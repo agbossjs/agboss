@@ -66,7 +66,7 @@ export const OPERATOR_CODES: readonly CliCode[] = [
     [
       "store.live-leases",
       "a step that stops the readers is pending and execution leases are live",
-      "stop the instances, or pass --allow-live-leases",
+      "wait about 30 s and try again; if they stay live, stop the instances; pass --allow-live-leases only when none runs",
     ],
     [
       "store.live-instances",

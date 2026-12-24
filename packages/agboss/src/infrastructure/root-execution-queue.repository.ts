@@ -177,7 +177,12 @@ export abstract class RootExecutionQueueRepository {
   abstract releasePinnedBuildForExperiment(experimentId: string): Promise<number>;
   /** The `Running` roots, a page at a time in key order: what the recovery sweep looks at for a claim whose worker died. */
   abstract findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage>;
-  /** Removes the ended rows that ended before `cutoff` and whose business key ran out by then; how many. */
+  /**
+   * Removes the ended rows that ended before `cutoff` and whose business key ran out by then; how many. First, in batches, it
+   * erases the rows of the trees whose fence row has `erased_at`, whatever the cutoff (`eraseData`'s rule: a row with a business key
+   * is tombstoned, any other deleted): an erasure run by an instance of an older release leaves them. They count, and a
+   * warning says how many, with no data of whose they were.
+   */
   abstract deleteExpiredBefore(cutoff: Date): Promise<number>;
   /** How many roots are `Queued` and `Running` over every tenant, and when the longest-waiting queued one was queued: one round trip. */
   abstract countByStatus(): Promise<RootExecutionQueueCounts>;
