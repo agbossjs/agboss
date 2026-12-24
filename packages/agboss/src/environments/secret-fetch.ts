@@ -42,7 +42,9 @@ export function take(group: Group, lease: SecretValueLease): void {
     if (value === "") throw secretFetchFailedError(unusableText(cell.binding));
     return { cell, value };
   });
-  for (const { cell, value } of values) cell.value = value;
+  // stored data is sealed under the value of the start: another one is another key, whoever's refusal fetched it
+  for (const { cell, value } of values)
+    if (cell.binding.isSealing !== true || cell.value === "") cell.value = value;
   // a ttl that is no positive number is no lease at all
   group.ttl =
     lease.ttl !== undefined && Number.isFinite(lease.ttl) && lease.ttl > 0 ? lease.ttl : undefined;

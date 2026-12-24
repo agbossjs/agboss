@@ -5,7 +5,7 @@ import {
   secretInvalidate,
 } from "../environments/secret-verdicts.js";
 import type { ProviderFetch } from "./calls/model-call.js";
-import { withoutEchoed } from "./echoed-secrets.js";
+import { errorWithoutEchoed, withoutEchoed, withoutEchoedErrors } from "./echoed-secrets.js";
 import type { LiveSecret } from "./provider-environment.js";
 
 /**
@@ -44,38 +44,69 @@ function credentialsOf(sent: readonly SentSecret[]): readonly SentSecret[] {
   return own.length === 0 && sent.length === 1 ? sent : own;
 }
 
+/** What a form is posted as; a JSON body is never read as one. */
+const FORM = /^application\/x-www-form-urlencoded\s*(?:;|$)/i;
+/** The longest form that is read: a token exchange's is a few kilobytes, and reading takes the event loop. */
+const LONGEST_FORM = 64 * 1024;
+
+/** The fields of the form a request posts; none for any other body. */
+function formOf(headers: Headers, body: RequestInit["body"]): string[] {
+  if (body instanceof URLSearchParams) return [...body.values()];
+  if (typeof body !== "string" || body.length > LONGEST_FORM) return [];
+  return FORM.test(headers.get("content-type") ?? "")
+    ? [...new URLSearchParams(body).values()]
+    : [];
+}
+
 /** Whether the request carried `value` as it is: in a header, or as a field of the form it posted. */
 function isCarried(value: string, init: RequestInit | undefined): boolean {
   // a header's outer white space is not sent
   const text = value.trim();
-  const { headers, body } = init ?? {};
+  const headers = new Headers(init?.headers);
   return (
-    [...new Headers(headers).values()].some((header) => header.includes(text)) ||
-    (typeof body === "string" && [...new URLSearchParams(body).values()].includes(value))
+    [...headers.values()].some((header) => header.includes(text)) ||
+    formOf(headers, init?.body).includes(value)
   );
 }
 
-/** What the request authorized itself with after the scheme — a bearer made from a secret, the base64 of a `Basic` one —: an echo must not show it either. */
-function tokenSentOf(init: RequestInit | undefined): string[] {
-  const token = /^\S+\s+(.+)$/.exec(new Headers(init?.headers).get("authorization") ?? "")?.[1];
-  return token === undefined ? [] : [token];
+/** The request's headers; one no header can carry is refused here without the value a runtime's own refusal quotes. */
+function sentHeadersOf(init: RequestInit | undefined): Headers {
+  try {
+    return new Headers(init?.headers);
+  } catch {
+    throw new TypeError("a header of the request has a name or a value no header can carry");
+  }
 }
 
-/** `send`, telling the rotating secrets of `sent` what each answer says of them; an error answer comes back without them. */
+/**
+ * What the request authorized itself with: what follows the scheme — a bearer made from a secret, the base64 of a `Basic` one — and
+ * the session token of AWS keys, whoever found them. An echo must not show it either.
+ */
+function tokensSentOf(init: RequestInit | undefined): string[] {
+  const headers = sentHeadersOf(init);
+  const token = /^\S+\s+(.+)$/.exec(headers.get("authorization") ?? "")?.[1];
+  return [token, headers.get("x-amz-security-token")].filter((one) => typeof one === "string");
+}
+
+/** `send`, telling the rotating secrets of `sent` what each answer says of them; an answer, or an error thrown in its place, comes back without them. */
 export function refusalsOf(send: ProviderFetch, sent: readonly SentSecret[]): ProviderFetch {
   const credentials = new Set(credentialsOf(sent));
-  return async (input, init) => {
-    const response = await send(input, init);
+  const told = (response: Response, init: RequestInit | undefined): void => {
     const isRefused = isRefusedCredential(response);
-    if (isRefused || response.ok)
-      for (const one of sent) {
-        const isCredential = credentials.has(one) && isCarried(one.value, init);
-        if (response.ok && isCredential) secretAccepted(one.secret, one.value);
-        if (isRefused) (isCredential ? secretInvalidate : secretDoubted)(one.secret, one.value);
-      }
-    return response.ok
-      ? response
-      : withoutEchoed(response, [...sent.map((one) => one.value), ...tokenSentOf(init)]);
+    if (!isRefused && !response.ok) return;
+    for (const one of sent) {
+      const isCredential = credentials.has(one) && isCarried(one.value, init);
+      if (response.ok && isCredential) secretAccepted(one.secret, one.value);
+      if (isRefused) (isCredential ? secretInvalidate : secretDoubted)(one.secret, one.value);
+    }
+  };
+  return async (input, init) => {
+    const secrets = [...sent.map((one) => one.value), ...tokensSentOf(init)];
+    const response = await send(input, init).catch((error: unknown) => {
+      throw errorWithoutEchoed(error, secrets);
+    });
+    told(response, init);
+    return response.ok ? withoutEchoedErrors(response, secrets) : withoutEchoed(response, secrets);
   };
 }
 

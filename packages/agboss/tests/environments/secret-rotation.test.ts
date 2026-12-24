@@ -13,6 +13,7 @@ import {
   type SecretSourceProvider,
   type SecretValueLease,
 } from "../../src/environments/secret-runtime.js";
+import { secretDoubted } from "../../src/environments/secret-verdicts.js";
 import { Ttl, minutes, seconds } from "../../src/units/index.js";
 import { ownStoreError, SecretStoreError } from "../../src/cloud/secret-request.js";
 import { VirtualClock } from "../../src/testing/clock.js";
@@ -692,5 +693,77 @@ describe("#1619: what a failed start says", () => {
     expect((failure as Error).message).toBe(
       "[environment.secret-fetch-failed] apiKey: fake store answered an error for prod/llm (status 503)",
     );
+  });
+});
+
+describe("#1619: a refusal while the store is failing", () => {
+  it.each([["doubted", secretDoubted] as const, ["refused", secretInvalidate] as const])(
+    "a value %s again and again is asked for at the pace of the backoff, not of the refusals",
+    async (_what, say) => {
+      const { provider, asked } = storeOf("v", new Error("down"));
+      const { clock, manager } = managerOf();
+      const secret = first(await manager.start([bindingOf(provider)]));
+      for (let second = 0; second < 120; second += 1) {
+        say(secret, "v");
+        await settled();
+        await clock.advance(seconds(1));
+        await settled();
+      }
+      // the start, the refusal's own, then after 1, 2, 4, 8, 16, 30 and 30 seconds
+      expect(asked.length).toBeLessThanOrEqual(10);
+      expect(asked.length).toBeGreaterThanOrEqual(8);
+      await manager.close();
+    },
+  );
+
+  it("one that came during the fetch that failed waits for the backoff too, and is not lost", async () => {
+    let fail: (() => void) | undefined;
+    let asked = 0;
+    const provider: SecretSourceProvider = {
+      kind: "fake",
+      describes: "fake store",
+      resolve: () => {
+        asked += 1;
+        if (asked === 2)
+          return new Promise((_resolve, reject) => {
+            fail = () => {
+              reject(new Error("down"));
+            };
+          });
+        return Promise.resolve({ value: asked === 1 ? "v1" : "v2" });
+      },
+    };
+    const { clock, manager } = managerOf();
+    const secret = first(await manager.start([bindingOf(provider)]));
+    secretInvalidate(secret, "v1");
+    await clock.advance(seconds(2));
+    secretInvalidate(secret, "v1");
+    fail?.();
+    await settled();
+    expect(asked).toBe(2);
+    await clock.advance(seconds(1));
+    await settled();
+    expect(asked).toBe(3);
+    expect(secret.reveal()).toBe("v2");
+    await manager.close();
+  });
+});
+
+describe("#1619: a key stored data is sealed under", () => {
+  it("keeps the value of the start when a neighbour of its fetch is renewed", async () => {
+    const { provider } = storeOf(
+      JSON.stringify({ pii: "SEAL-1", llm: "K-1" }),
+      JSON.stringify({ pii: "SEAL-2", llm: "K-2" }),
+    );
+    const { manager } = managerOf();
+    const pii = bindingOf(provider, { key: "pii", jsonKey: "pii", isSealing: true });
+    const llm = bindingOf(provider, { key: "llm", jsonKey: "llm" });
+    const held = await manager.start([pii, llm]);
+    const [sealing, key] = [held.get(pii), held.get(llm)];
+    if (sealing === undefined || key === undefined) throw new Error("no secret");
+    secretInvalidate(key, "K-1");
+    await settled();
+    expect([sealing.reveal(), key.reveal()]).toEqual(["SEAL-1", "K-2"]);
+    await manager.close();
   });
 });

@@ -14,6 +14,7 @@ import {
   referencedVariablesOf,
   unsetVariablesOf,
 } from "../../src/application/referenced-variables.js";
+import { AwsAuth } from "../../src/cloud/auth-descriptors.js";
 import { AwsSecretsManagerProvider } from "../../src/cloud/aws-secrets-manager.js";
 import { GcpSecretManagerProvider } from "../../src/cloud/gcp-secret-manager.js";
 import { VaultSecretProvider } from "../../src/cloud/vault-secrets.js";
@@ -172,6 +173,54 @@ describe("#1619 AC5: one secret spelled two ways", () => {
         }),
       ],
     ],
+    ...(
+      [
+        ["dual-stack", "https://secretsmanager.eu-west-1.api.aws"],
+        ["VPC", "https://vpce-1.secretsmanager.eu-west-1.vpce.amazonaws.com"],
+        ["FIPS", "https://secretsmanager-fips.eu-west-1.amazonaws.com."],
+      ] as const
+    ).map(([what, endpoint]): [string, () => Bound[]] => [
+      `AWS's public endpoint and its ${what} one`,
+      () => [
+        configureSecrets(keys, aws(), { pii: { secretId: "p", versionId: "v1" } }),
+        configureSecrets(keys, aws({ endpoint }), { llm: "p" }),
+      ],
+    ]),
+    [
+      "a Vault namespace in the header and in the mount",
+      () => [
+        configureSecrets(keys, vault("https://vault.test", { namespace: "team" }), {
+          pii: { secretId: "p", version: "3" },
+        }),
+        configureSecrets(
+          keys,
+          vault("https://vault.test", { engine: { mount: "team/secret", kvVersion: 1 } }),
+          { llm: "p" },
+        ),
+      ],
+    ],
+    [
+      "a Vault KV v1 mount that takes the start of the id",
+      () => [
+        configureSecrets(keys, vault("https://vault.test", { engine: { mount: "kv" } }), {
+          pii: { secretId: "app/p", version: "3" },
+        }),
+        configureSecrets(
+          keys,
+          vault("https://vault.test", { engine: { mount: "kv/app", kvVersion: 1 } }),
+          { llm: "p" },
+        ),
+      ],
+    ],
+    [
+      "a Vault host with a last dot",
+      () => [
+        configureSecrets(keys, vault("https://vault.test:8200"), {
+          pii: { secretId: "p", version: "3" },
+        }),
+        configureSecrets(keys, vault("https://vault.test.:8200/"), { llm: "p" }),
+      ],
+    ],
   ])("%s is refused by agboss check, with no value read", async (_what, bind) => {
     await expect(assembled(bind())).rejects.toThrow(/\[storage\.secret-shared\]/u);
   });
@@ -184,6 +233,35 @@ describe("#1619 AC5: one secret spelled two ways", () => {
           pii: { secretId: `${ARN}app-AbCdEf`, versionId: "v1" },
           llm: "arn:aws:secretsmanager:eu-west-1:999999999999:secret:app-AbCdEf",
         }),
+      ],
+    ],
+    [
+      "an ARN of another account than the role the names are asked under",
+      () => [
+        configureSecrets(
+          keys,
+          aws({ auth: AwsAuth.iam({ roleArn: "arn:aws:iam::123456789012:role/app" }) }),
+          { pii: { secretId: "app", versionId: "v1" } },
+        ),
+        configureSecrets(keys, aws(), {
+          llm: "arn:aws:secretsmanager:eu-west-1:999999999999:secret:app-AbCdEf",
+        }),
+      ],
+    ],
+    [
+      "one path of Vault at two ports",
+      () => [
+        configureSecrets(keys, vault("https://vault.test:8200"), {
+          pii: { secretId: "p", version: "3" },
+        }),
+        configureSecrets(keys, vault("https://vault.test:8201"), { llm: "p" }),
+      ],
+    ],
+    [
+      "one name at AWS and at a stand-in of it",
+      () => [
+        configureSecrets(keys, aws(), { pii: { secretId: "p", versionId: "v1" } }),
+        configureSecrets(keys, aws({ endpoint: "https://amazonaws.com.test" }), { llm: "p" }),
       ],
     ],
     [
@@ -206,6 +284,29 @@ describe("#1619 AC5: one secret spelled two ways", () => {
     ],
   ])("%s are accepted", async (_what, bind) => {
     await expect(assembled(bind())).resolves.toBeDefined();
+  });
+
+  it.each<[string, () => Bound[], RegExp]>([
+    [
+      "an AWS name and an ARN, whose account the name does not say",
+      () => [
+        configureSecrets(keys, aws(), {
+          pii: { secretId: "app", versionId: "v1" },
+          llm: `${ARN}app-AbCdEf`,
+        }),
+      ],
+      /name each by its full ARN/u,
+    ],
+    [
+      "two stores of one's own that describe themselves alike",
+      () => [
+        configureSecrets(keys, heldBy({}), { pii: PII }),
+        configureSecrets(keys, heldBy({}), { llm: "pii" }),
+      ],
+      /give each a `describes` of its own/u,
+    ],
+  ])("%s: refused, and the message tells the way out", async (_what, bind, wayOut) => {
+    await expect(assembled(bind())).rejects.toThrow(wayOut);
   });
 
   it("an address and an endpoint read from the process are compared as the application starts", async () => {
@@ -275,6 +376,29 @@ describe("#1619 AC5: one value under two bindings refuses the start", () => {
     expect(failure?.message).toMatch(/\[storage\.secret-shared\] the storage's piiSecret/u);
   });
 
+  it("a storage key a store holds is compared with what the process holds for the others", async () => {
+    const bind = () =>
+      applicationWith([configureSecrets(keys, heldBy({ pii: SEALING }), { pii: PII })]);
+    const shared = await failureOf(bind(), { ...processEnv, SPELL_LLM: `Bearer ${SEALING}` });
+    expect(shared?.message).toMatch(
+      /\[storage\.secret-shared\] the storage's piiSecret is the value of SpellingProvider\S*apiKey/u,
+    );
+    expect(shared?.message).not.toContain(SEALING);
+    expect(await failureOf(bind(), { ...processEnv, SPELL_LLM: "another" })).toBeUndefined();
+  });
+
+  it("two secrets of the process are not: they were no start's refusal before", async () => {
+    const failure = await failureOf(
+      applicationWith([
+        configureSecrets(keys, heldBy({ previous: "previous-key" }), {
+          previous: { secretId: "previous", version: "1" },
+        }),
+      ]),
+      { ...processEnv, SPELL_PII: "one-value", SPELL_LLM: "one-value" },
+    );
+    expect(failure).toBeUndefined();
+  });
+
   it("a line break around a storage key of the process hides nothing", async () => {
     const failure = await failureOf(
       applicationWith([configureSecrets(keys, heldBy({ llm: "one-key\n" }), { llm: "llm" })]),
@@ -338,7 +462,7 @@ describe("#1619 AC5: one value under two bindings refuses the start", () => {
         ]),
       );
       expect(failure?.message).toBe(
-        "[environment.invalid-value] pii: the storage's piiSecret starts or ends with white space in own store: a key of the same letters without it is another key, so store it without",
+        "[environment.invalid-value] pii: the storage's piiSecret starts or ends with white space in own store, and without it it would be another key, which opens nothing sealed under this one. A key already in use stays in its process variable, to the letter, or is rotated from there: the old key as previousPiiSecret from its variable, a new one as piiSecret in the store. Only a key nothing is sealed under yet is stored anew with no white space around it",
       );
     },
   );
