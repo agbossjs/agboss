@@ -18,6 +18,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -73,6 +74,10 @@ beforeEach(async () => {
     writeFileSync(join(work, "scripts", name), readFileSync(join(repo, "scripts", name)));
   }
   writeFileSync(join(work, "changes", "config.json"), '{ "issuePrefix": "#" }\n');
+  // the checklist formats the changelog with the repository's own prettier (#1655): the scratch clone borrows it
+  writeFileSync(join(work, ".prettierrc"), readFileSync(join(repo, ".prettierrc")));
+  writeFileSync(join(work, ".gitignore"), "node_modules\n");
+  symlinkSync(join(repo, "node_modules"), join(work, "node_modules"));
   writeFileSync(
     join(work, "CHANGELOG.md"),
     "# Changelog\n\n## [0.3.0] — unreleased\n\n### Fixed\n\n- **Old** (#1)\n",
@@ -112,6 +117,59 @@ describe(
       const again = await sh(work, `${functions}\nrelease_branch && assemble_changelog ""`);
       expect(again.status, again.stderr).toBe(0);
       expect((await git(work, "log --oneline origin/main..HEAD")).split("\n")).toHaveLength(1);
+    });
+
+    it("#1655: the section it commits is prettier-clean, whatever line breaks the fragments carry", async () => {
+      const work = join(dir, "work");
+      // a code span that wraps and a list item of two paragraphs: what the script's indent of continuation lines gets wrong
+      writeFileSync(
+        join(work, "changes", "8-wrap.md"),
+        "---\nsection: Added\nissue: 8\n---\n\n**Wrapped** (#8): run `agboss\ndescribe` and read `{ a:\nb }`.\n\nA second paragraph of the same entry.\n",
+      );
+      writeFileSync(
+        join(work, "changes", "9-next.md"),
+        "---\nsection: Added\nissue: 9\n---\n\n**Next** (#9)\n",
+      );
+      await git(work, "add -A");
+      await git(work, "commit -q -m fragments");
+      await git(work, "push -q origin HEAD:main");
+      const raw = await sh(
+        work,
+        "mkdir -p ../raw && cp -R changes CHANGELOG.md ../raw && node scripts/changelog-assemble.mjs 0.3.0 --date 2026-12-01 --dir ../raw/changes --changelog ../raw/CHANGELOG.md",
+      );
+      expect(raw.status, raw.stderr).toBe(0);
+      const rawText = readFileSync(join(dir, "raw", "CHANGELOG.md"), "utf8");
+      // the script alone leaves what prettier re-wraps: the step is needed
+      expect(
+        (await sh(work, "npx --no-install prettier --check ../raw/CHANGELOG.md")).status,
+      ).not.toBe(0);
+      expect(rawText).toContain("  describe` and read");
+
+      const r = await sh(work, `${functions}\nrelease_branch && assemble_changelog ""`);
+
+      expect(r.status, r.stderr).toBe(0);
+      const checked = await sh(work, "npx --no-install prettier --check CHANGELOG.md");
+      expect(checked.status, checked.stdout + checked.stderr).toBe(0);
+      const changelog = readFileSync(join(work, "CHANGELOG.md"), "utf8");
+      expect(changelog).toContain("describe` and read");
+      expect(changelog).not.toContain("  describe` and read");
+      expect(await git(work, "status --porcelain")).toBe("");
+    });
+
+    it("a failed prettier stops the chain and commits nothing; a rerun, once it works, finishes (#1655)", async () => {
+      const work = join(dir, "work");
+      const config = readFileSync(join(work, ".prettierrc"), "utf8");
+      // prettier refuses a config it cannot read
+      writeFileSync(join(work, ".prettierrc"), "{ nope");
+      const r = await sh(work, `${functions}\nassemble_changelog "" && touch ran`);
+      expect(r.status).not.toBe(0);
+      expect(existsSync(join(work, "ran"))).toBe(false);
+      expect(await git(work, "log --oneline origin/main..HEAD")).toBe("");
+
+      writeFileSync(join(work, ".prettierrc"), config);
+      const again = await sh(work, `${functions}\nassemble_changelog ""`);
+      expect(again.status, again.stderr).toBe(0);
+      expect(await git(work, "log -1 --format=%s")).toBe("chore(#691): changelog 0.3.0");
     });
 
     it("cut it from main even when origin has a prepared chore/691-version branch", async () => {
@@ -225,6 +283,7 @@ const TOOLS = [
   "git",
   "node",
   "npm",
+  "npx",
   "gh",
   "make",
   "sed",
@@ -261,6 +320,7 @@ case "$tool $1 $2" in
     fi
     exit 0 ;;
   "npm ci"*|"npm view"*|"npm pack"*) exit 0 ;;
+  "npx --no-install prettier"*) exit 0 ;;
   "gh pr list"*) echo 0; exit 0 ;;
   "gh pr create"*) echo https://example.test/pull/1; exit 0 ;;
   "gh run list"*)
