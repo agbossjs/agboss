@@ -39,6 +39,7 @@ export enum A2ACallOperation {
 // @public
 export interface A2ACallRecord {
     readonly agent: string;
+    readonly contextId?: string;
     // (undocumented)
     readonly endedAt: string;
     // (undocumented)
@@ -9700,6 +9701,7 @@ export interface RagCallRecord {
     readonly rag: string;
     readonly results: readonly RagSearchResultDto[];
     readonly retrievalMode?: "lexical" | "dense" | "hybrid";
+    readonly search?: RagSearchIdentity;
     readonly turnIndex: number;
 }
 
@@ -9751,6 +9753,14 @@ export interface RagRetrievalSetting {
     } | undefined;
     // (undocumented)
     mode: "lexical" | "dense" | "hybrid";
+}
+
+// @public
+export interface RagSearchIdentity {
+    readonly filter?: string;
+    readonly scope: RagScope;
+    readonly scopeId?: string;
+    readonly topK: number;
 }
 
 // @public
