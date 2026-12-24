@@ -14,6 +14,7 @@ import { scheduleFireCases } from "../../src/testing/contracts/schedule-fire.cas
 import { schedulePauseCases } from "../../src/testing/contracts/schedule-pause.cases.js";
 import { scheduleRetimeCases } from "../../src/testing/contracts/schedule-retime.cases.js";
 import { scheduleSettleCases } from "../../src/testing/contracts/schedule-settle.cases.js";
+import { scheduleSkippedCases } from "../../src/testing/contracts/schedule-skipped.cases.js";
 import { scheduleTakeoverCases } from "../../src/testing/contracts/schedule-takeover.cases.js";
 import {
   BROKEN,
@@ -24,7 +25,7 @@ import {
 const CASES = [
   ...[...scheduleDeclareCases(), ...scheduleRetimeCases(), ...scheduleClaimCases()],
   ...[...scheduleFireCases(), ...scheduleSettleCases(), ...scheduleTakeoverCases()],
-  ...[...schedulePauseCases(), ...scheduleErasureCases()],
+  ...[...schedulePauseCases(), ...scheduleErasureCases(), ...scheduleSkippedCases()],
 ];
 
 /** The contract's target whose two instances share a memory, each made by `storeOf`. */
