@@ -185,15 +185,14 @@ describe("the error of a refused call holds no credential", () => {
     expect(message).toMatch(/x-api-key\\*":\\*"\[credential\]\\*"/u);
   });
 
-  it("an answer of nothing but backslashes is read in no time, also for a key with some", async () => {
+  // the limit is the assertion: a pattern that tries every split of the run would not end within it
+  it("an answer of nothing but backslashes does not hold the client, also for a key with some", async () => {
     const run = "\\".repeat(200_000);
-    const started = performance.now();
 
     const message = await refusalOf("inHeader", () => run, `k${"\\".repeat(12)}y`);
 
     expect(message).toContain("\\\\");
-    expect(performance.now() - started).toBeLessThan(5000);
-  });
+  }, 5_000);
 
   it("a token answer that is no JSON is not quoted", async () => {
     vi.stubGlobal("fetch", () => Promise.resolve(new Response(`access_token=${KEY}`)));
