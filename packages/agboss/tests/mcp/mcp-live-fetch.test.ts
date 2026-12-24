@@ -16,10 +16,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** A server whose key the store holds as `k1` at the start and as `k2` from then on; it admits `k2`. */
+/** A server whose key the store holds as `k1` at the start and as `k2` from then on; it admits `k2`. `meshHeader` null: no mesh. */
 async function server(
   dynamic: () => Promise<Record<string, string>> = () => Promise.resolve({}),
-  meshHeader: (() => string | undefined) | undefined = () => "signed",
+  meshHeader: (() => string | undefined) | null = () => "signed",
 ) {
   const store = new TestStore("k1");
   const { manager, secrets } = await rotating([["ref", store]]);
@@ -35,7 +35,7 @@ async function server(
       return declaredHeadersOf({ "x-key": secrets[0], "X-Both": "declared" });
     },
   };
-  return { store, manager, seen, send: mcpFetchOf(live, dynamic, meshHeader) };
+  return { store, manager, seen, send: mcpFetchOf(live, dynamic, meshHeader ?? undefined) };
 }
 
 describe("#1619: an MCP request", () => {
@@ -49,9 +49,10 @@ describe("#1619: an MCP request", () => {
     const answer = await send(URL0, { ...POST, headers: { Accept: "text/event-stream" } });
 
     expect(answer.status).toBe(200);
+    const last = { accept: "text/event-stream", "x-agboss-mesh": "signed" };
     expect(seen).toEqual([
-      { "x-key": "k1", "x-both": "dynamic-1", accept: "text/event-stream" },
-      { "x-key": "k2", "x-both": "dynamic-2", accept: "text/event-stream" },
+      { "x-key": "k1", "x-both": "dynamic-1", ...last },
+      { "x-key": "k2", "x-both": "dynamic-2", ...last },
     ]);
     await manager.close();
   });
@@ -177,7 +178,7 @@ describe("#1619: an MCP request", () => {
       (error) => error,
     );
 
-  it.each<[string, boolean, RequestInit, (() => string | undefined) | undefined, object]>([
+  it.each<[string, boolean, RequestInit, (() => string | undefined) | null, object]>([
     ["with no callId", true, KEYLESS, () => "signed", {}],
     [
       "with no callId but a key in a header",
@@ -188,7 +189,7 @@ describe("#1619: an MCP request", () => {
     ],
     ["to a server that is no AGBoss application", false, KEYED, () => "signed", {}],
     ["that the mesh does not sign", true, KEYED, () => undefined, {}],
-    ["with no mesh", true, KEYED, undefined, {}],
+    ["with no mesh", true, KEYED, null, {}],
   ])(
     "a call %s is sent once after a 401; the next one has the new credential",
     async (...given) => {
@@ -231,7 +232,7 @@ describe("#1619: an MCP request", () => {
     ["tools/list", { method: "POST", body: `{"jsonrpc":"2.0","id":1,"method":"tools/list"}` }],
     ["the open of a stream", { method: "GET" }],
   ])("%s is sent again after a 401, to any server", async (_name, init) => {
-    const { manager, seen, send } = await server(undefined, undefined);
+    const { manager, seen, send } = await server(undefined, null);
     expect((await send(URL0, init)).status).toBe(200);
     expect(seen).toHaveLength(2);
     await manager.close();
