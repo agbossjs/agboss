@@ -154,10 +154,10 @@ const CLI_ONLY = /node_modules\/(typescript|tsx|esbuild|@inquirer|@apidevtools)\
  * 1,960 with #1626's control-plane authenticators (the root loads 1,945 here): the OIDC verifier, its claims, JWS and key
  * cache, the static bearer, the answer's builder, the roles and the setting reader — ten modules and the bounded body
  * reader they share; the rest of the headroom is CI's few more.
- * 1,980 with #1626's listener (the root loads 1,960 here): the listener, its target, admission and tries, the limits, the
- * read routes, their query, scope and answers, the decorator and its keys — a module each, no dependency of the core's.
+ * 2,300: the ceiling for the whole of 0.1.4; no PR of 0.1.4 edits this line. Before the release candidate it goes down to
+ * the measured number plus a few.
  */
-const MODULE_BUDGET = 1_980;
+const MODULE_BUDGET = 2_300;
 
 async function importInFreshProcess(module: string): Promise<Probe> {
   const probe = join(dir, "probe.mjs");

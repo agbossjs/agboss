@@ -4,6 +4,7 @@ import type { InlineFiles } from "../files/inline-offload.js";
 import type { Clock, IdGenerator } from "../infrastructure/clock.js";
 import type { RootExecutionQueueRepository } from "../infrastructure/root-execution-queue.repository.js";
 import type { AppDeps } from "./app-deps.js";
+import type { CancelParts } from "./cancel-requests.js";
 import type { OwnBuild } from "./own-build.js";
 import type { ExecutionRequest } from "./run-events.js";
 
@@ -17,6 +18,8 @@ export interface EnqueueParts {
   readonly clock: Clock;
   readonly inline: InlineFiles;
   readonly ownBuild?: OwnBuild | undefined;
+  /** Where the durable cancel mark of a refused root is written (#1609). */
+  readonly cancel: Pick<CancelParts, "leases" | "trees">;
   /** Observes a refused request (`onExecutionRejected`) and rethrows. */
   readonly admit: <T>(request: ExecutionRequest, checks: () => Promise<T>) => Promise<T>;
   /** Throws once `app.close()` began or the instance registers no build. */

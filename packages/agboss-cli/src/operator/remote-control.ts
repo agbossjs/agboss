@@ -80,6 +80,7 @@ function dryRunOf({ tenantId, ownerId, threadId, actorId }: Selection): CommandW
 }
 
 const ERASE_REFUSALS: ReadonlySet<string> = new Set([
+  "erasure.abandon-not-kept",
   "erasure.blocked-by-open-pauses",
   "erasure.no-anonymisation-key",
 ]);

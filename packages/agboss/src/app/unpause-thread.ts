@@ -1,10 +1,10 @@
-import { operatorCallerOf } from "./operator-caller.js";
+import { accessOf, operatorCallerOf } from "./operator-caller.js";
 import { withinChange } from "../core/made-change.js";
 import { ExecutionOperation } from "../core/observability.js";
 import { keyTextRuleOf } from "../core/errors.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import { PauseError } from "../core/error-families/pause-errors.js";
-import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
+import { namedTenantId } from "../flow/context/tenant-context.js";
 import type { CancelThreadParts } from "./cancel-thread.js";
 import { maskedOperatorReason } from "./interrupt-requests.js";
 import type { UnpauseExecutionOptions } from "./interrupt-types.js";
@@ -28,18 +28,14 @@ export async function unpauseThread(
   options: UnpauseExecutionOptions & { readonly tenantId?: string | undefined },
 ): Promise<ExecutionOutput> {
   const { deps, leases, moves } = parts;
-  const thread = { tenantId: options.tenantId ?? DEFAULT_TENANT_ID, threadId };
+  const thread = { tenantId: namedTenantId(options.tenantId), threadId };
   const caller = await parts.admit(
     { operation: ExecutionOperation.Unpause, ...thread },
     async () => {
       const rule = keyTextRuleOf(threadId);
       if (rule !== undefined) throw new ExecutionError.InvalidThreadId({ rule });
       const operator = operatorCallerOf("UnpauseExecutionOptions", thread.tenantId, options); // #589, #1624
-      await parts.known({
-        ...thread,
-        ownerId: operator.ownerId,
-        ...(operator.anyOwner ? { anyOwner: true as const } : {}),
-      });
+      await parts.known(accessOf(thread, operator));
       return operator;
     },
   );

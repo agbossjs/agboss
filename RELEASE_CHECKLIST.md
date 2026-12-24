@@ -106,11 +106,14 @@ commit_staged() {
 }
 
 # Fold the changes/ fragments into the version's CHANGELOG.md section (the unreleased one is dated; see
-# changes/README.md) and commit it. A rerun is safe. Run it inside the repository, on release/$RELEASE_VERSION.
+# changes/README.md), format it with the repository's own prettier (the script keeps each entry's text, not prettier's
+# line breaks: a code span that wraps, a list item of two paragraphs) and commit it. A rerun is safe. Run it inside the
+# repository, on release/$RELEASE_VERSION.
 assemble_changelog() {
   local today
   today="$(date -u +%Y-%m-%d)" || return 1
   node scripts/changelog-assemble.mjs "$RELEASE_VERSION" --date "$today" || return 1
+  npx --no-install prettier --write CHANGELOG.md > /dev/null || return 1
   git add -A changes CHANGELOG.md || return 1
   commit_staged "chore($1#691): changelog $RELEASE_VERSION" || return 1
 }

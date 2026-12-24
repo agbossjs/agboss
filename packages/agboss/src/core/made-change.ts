@@ -35,6 +35,7 @@ export const leftByChange = (error: unknown): boolean =>
 const RAISED_BEFORE_A_WRITE: ReadonlySet<string> = new Set([
   "app.stopping",
   "build.store-unavailable",
+  "erasure.abandon-not-kept",
   "erasure.blocked-by-open-pauses",
   "erasure.cannot-cancel",
   "erasure.no-anonymisation-key",

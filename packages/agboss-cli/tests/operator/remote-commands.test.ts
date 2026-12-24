@@ -273,6 +273,17 @@ describe("#1626 AC5: agboss erase --remote", () => {
     expect([exit, body.error?.code]).toEqual([3, "erase.no-anonymisation-key"]);
   });
 
+  it("an --abandon-undo another instance's run could not take is exit 4 under the code of a local call, and names no request it was not told", async () => {
+    plane.outcomes.set("eraseData", refusal("erasure.abandon-not-kept"));
+    const { exit, body, stdout, stderr } = await plane.run(
+      ["erase", "owner", "--owner", "o1", "--tenant", "acme", "--abandon-undo", "--yes"],
+      TOKENS.ERASER,
+    );
+    expect([exit, body.error?.code]).toEqual([4, "erase.running"]);
+    expect(body.error?.message).toContain("the option was not kept");
+    expect(stdout + stderr).not.toContain("undefined");
+  });
+
   it("--provenance-manifest-out: each tree and thread is a line of the local file, as a local call writes it", async () => {
     plane.outcomes.set(
       "eraseData",

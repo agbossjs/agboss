@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { isFenceCollected } from "./sqlite-erasure-trees.js";
 import { z } from "zod";
 import { checkedInterruptMode } from "../../app/interrupt-mode.js";
 import { InterruptMode } from "../../app/interrupt-types.js";
@@ -127,6 +128,8 @@ export function markedPaused(
 ): void {
   // an erased tree never takes an operator's reason back, nor a history row (#1604)
   refusedIfErased(database, tree, "requestPause");
+  // #1689 review: a collected tree is over and holds nothing: no fence row is written for it again
+  if (isFenceCollected(database, tree)) return;
   const wasPaused = rowOf(database, tree)?.is_externally_paused === 1;
   const reason = pause.request.reason === undefined ? null : JSON.stringify(pause.request.reason);
   const isImmediate = pause.request.mode === InterruptMode.Immediate;

@@ -1,6 +1,6 @@
 # ADR-0034 — Schema upgrades stop the old version first
 
-- **Status:** Accepted (#1104)
+- **Status:** Superseded by [ADR-0044](ADR-0044-Expand-contract-online-store-migrations) (#1617): the rule below now applies to `stop-required` steps only; an additive (`online-safe`) step rolls without stopping the old version
 - **Issue:** #1104 (after #1103, #801, #847, #909, #936, #938)
 
 ## Context

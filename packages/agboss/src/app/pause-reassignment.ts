@@ -13,7 +13,7 @@ import type { PauseActor } from "../channels/pause-contexts.js";
 import type { PauseReassignment, ReassignPauseRequest } from "./reassign-types.js";
 import { withinChange } from "../core/made-change.js";
 import { checkedCallers } from "../flow/context/context-values.js";
-import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
+import { namedTenantId } from "../flow/context/tenant-context.js";
 import type { Clock } from "../infrastructure/clock.js";
 import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
 import { pauseKeyOf, type PauseRecord } from "../infrastructure/pause-record.js";
@@ -79,7 +79,7 @@ export const reassignPauseOf =
   (parts: ReassignParts): AnyTenantApp["reassignPause"] =>
   async (given, call: PauseCallerOptions = {}) => {
     parts.accepting();
-    const tenantId = call.tenantId ?? DEFAULT_TENANT_ID;
+    const tenantId = namedTenantId(call.tenantId);
     checkedCallers("PauseCallerOptions", { ...call, tenantId });
     const request = checked(given);
     const pause = await pauseOf(parts.pauses, request, tenantId);
