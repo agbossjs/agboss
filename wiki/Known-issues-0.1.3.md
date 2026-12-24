@@ -18,6 +18,7 @@ means that there is no public page for it yet.
 | **Money and lost work** | | | |
 | [A child workflow that waits twice fails its run](#a-child-workflow-that-waits-twice-fails-its-run) | core 0.1.1 to 0.1.3 | Run | [#1571](https://github.com/agbossjs/agboss/issues/1571) |
 | [A cancel can miss the undo of a running action](#a-cancel-can-miss-the-undo-of-a-running-action) | core 0.1.1 to 0.1.3 | Run in part | [#1850](https://github.com/agbossjs/agboss/issues/1850), [#1852](https://github.com/agbossjs/agboss/issues/1852) |
+| [A failed branch leaves the work of a queued child without its undo](#a-failed-branch-leaves-the-work-of-a-queued-child-without-its-undo) | core 0.1.1 to 0.1.3 | Run | [#1850](https://github.com/agbossjs/agboss/issues/1850) |
 | [An undo can be sent twice after a cancel](#an-undo-can-be-sent-twice-after-a-cancel) | core 0.1.1 to 0.1.3 | Run | [#1868](https://github.com/agbossjs/agboss/issues/1868) |
 | [An automatic undo cannot send its call under a PII policy](#an-automatic-undo-cannot-send-its-call-under-a-pii-policy) | core 0.1.1 to 0.1.3 | Run | [#1870](https://github.com/agbossjs/agboss/pull/1870) |
 | [The undo call of a child workflow is not listed with its run](#the-undo-call-of-a-child-workflow-is-not-listed-with-its-run) | core 0.1.1 to 0.1.3 | Run | [#1870](https://github.com/agbossjs/agboss/pull/1870) |
@@ -82,6 +83,18 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
   `ExecutionContext.signal` aborts. Pause with `AfterStep`, the default, and not with `Immediate`: the action then finishes and its undo is
   kept. After you cancel a run at such a moment, check the outside system and undo by hand what is left.
 - **After the upgrade.** Check the runs that were cancelled at such a moment. The upgrade does not undo their actions.
+
+### A failed branch leaves the work of a queued child without its undo
+
+- **What you see.** One branch of a parallel launch fails, and the run goes on with its `.onError`. A child workflow in another branch was making a payment at that
+  moment. The payment succeeds and is never undone, and nothing is logged.
+- **Who is affected.** Parallel launches with a child on `AnyWorker` that has steps with `compensateWith`, also with only one instance. From the code,
+  the same holds for `OtherWorker` and `IsolatedWorker`, for a child that still works when a quorum is reached, and for steps that
+  such a child had already finished. A step directly in the parallel launch, or a child in its parent's process, is undone as long as
+  the process lives.
+- **Until 0.1.4.** Let such children run in the parent's process: leave out `placement`, and check that `defaults.workflows.placement` of the application does not
+  set another one. The child then no longer runs on other instances.
+- **After the upgrade.** Check the runs in which a branch failed beside such a child, and undo by hand what is left. The upgrade does not undo it.
 
 ### An undo can be sent twice after a cancel
 
