@@ -205,7 +205,7 @@ describe("a start over a 0.1.3 file waits for the old leases to lapse", () => {
   /** The wait on a virtual clock that starts at 0; `isOver` tells whether it ended. */
   function startOn(
     path: string,
-    settings: Pick<ResolvedSettings, "isTemporary" | "isReadOnly"> = {},
+    settings: Partial<ResolvedSettings> = {},
   ) {
     const clock = new VirtualClock(new Date(0));
     const state = { isOver: false };
