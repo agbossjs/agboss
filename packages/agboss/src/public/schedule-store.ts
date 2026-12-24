@@ -4,6 +4,7 @@ export {
   ScheduleRepository,
   type ClaimedSchedule,
   type CommitEvaluationOutcome,
+  type FireToReserve,
   type PauseScheduleOutcome,
   type ReservedFire,
   type ReserveFireOutcome,

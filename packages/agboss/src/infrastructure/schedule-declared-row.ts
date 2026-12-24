@@ -53,7 +53,7 @@ const isRetimed = (record: ScheduleRecord, next: ScheduleDefinition): boolean =>
   record.timeZone !== next.timeZone ||
   record.calendar !== next.calendar;
 
-/** The slot, unless a reserved fire covers it: that one is of the latest slot there was, and says so for those before it. */
+/** The slot, unless a reserved fire covers it: that one is of the latest slot there was, and counts those before it (`skipped`). */
 const uncovered = (at: Date | undefined, { reserved }: ScheduleRecord): Date | undefined =>
   at !== undefined && reserved !== undefined && at <= reserved.slotAt ? undefined : at;
 
@@ -63,9 +63,9 @@ function openSlotOf(record: ScheduleRecord, now: Date): Date | undefined {
   return at !== undefined && at <= now ? uncovered(at, record) : undefined;
 }
 
-/** The buffered slot, unless it is the one about to fire. */
-const bufferedOf = ({ bufferedSlotAt, reserved }: ScheduleRecord): Date | undefined =>
-  bufferedSlotAt?.getTime() === reserved?.slotAt.getTime() ? undefined : bufferedSlotAt;
+/** The buffered slot, unless it is the one about to fire, or gave way to it: the reservation counts it then. */
+const bufferedOf = (record: ScheduleRecord): Date | undefined =>
+  uncovered(record.bufferedSlotAt, record);
 
 const droppedOf = (
   { schedule, tenantId }: ScheduleRecord,

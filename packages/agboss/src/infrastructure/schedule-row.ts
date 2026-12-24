@@ -1,5 +1,6 @@
 import type {
   OpenReservation,
+  FireToReserve,
   ReservedFire,
   ScheduleBuild,
   ScheduleClaimOptions,
@@ -101,12 +102,12 @@ export const openReservation = (
 /** The row with the slot about to fire; `undefined` when it may fire nothing. */
 export const reservedRow = (
   row: ScheduleRow,
-  { slotAt, executionId }: ReservedFire,
+  { slotAt, executionId, skipped = {} }: FireToReserve,
 ): ScheduleRow | undefined => {
   const { record } = row;
   if (!isActive(record)) return undefined;
   const reserved = record.reserved ?? {
-    ...{ slotAt, executionId, tenantId: record.tenantId, isHeld: false },
+    ...{ slotAt, executionId, tenantId: record.tenantId, isHeld: false, skipped },
   };
   return { ...row, record: { ...record, reserved } };
 };

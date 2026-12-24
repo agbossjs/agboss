@@ -22,6 +22,7 @@ import {
   OLD_BUILD,
   recordIn,
   RESERVED,
+  SKIPPED,
 } from "./schedule-data.js";
 
 const BUFFERING = { overlapPolicy: ScheduleOverlapPolicy.BufferOne };
@@ -136,7 +137,10 @@ const TAKEOVER_CASES: readonly ContractCase<ScheduleRepository>[] = [
         return claim;
       };
       await first.declare(APPLICATION, [definitionOf()], OLD_BUILD);
-      await first.reserveFire((await claimedNow(first, OLD_BUILD)).claim, FIRE);
+      await first.reserveFire((await claimedNow(first, OLD_BUILD)).claim, {
+        ...FIRE,
+        skipped: SKIPPED,
+      });
       await first.declare(APPLICATION, [], OLD_BUILD);
 
       await second.declare(APPLICATION, [], NEW_BUILD);

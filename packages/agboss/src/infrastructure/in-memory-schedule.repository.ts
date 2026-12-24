@@ -23,7 +23,7 @@ import {
   type CommitEvaluationOutcome,
   type HoldReservationOutcome,
   type PauseScheduleOutcome,
-  type ReservedFire,
+  type FireToReserve,
   type ReserveFireOutcome,
   type ResumeScheduleOutcome,
   type ScheduleBuild,
@@ -113,7 +113,7 @@ export class InMemoryScheduleRepository extends ScheduleRepository {
     return stepOf(() => claimStep(this.#tables, application, options, this.clock.now()));
   }
 
-  reserveFire(claim: ScheduleClaim, fire: ReservedFire): Promise<ReserveFireOutcome> {
+  reserveFire(claim: ScheduleClaim, fire: FireToReserve): Promise<ReserveFireOutcome> {
     return stepOf(() => reserveStep(this.#tables, claim, fire));
   }
 

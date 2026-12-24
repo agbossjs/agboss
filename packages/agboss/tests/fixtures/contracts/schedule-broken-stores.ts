@@ -23,7 +23,7 @@ import type {
 export type Breakage = (store: InMemoryScheduleRepository, database: InMemoryDatabase) => void;
 
 type Rows = ReadonlyMap<string, ScheduleRow>;
-type Method = "declare" | "claimDue" | "commitEvaluation" | "pause" | "eraseData";
+type Method = "declare" | "claimDue" | "reserveFire" | "commitEvaluation" | "pause" | "eraseData";
 
 /** What a wrong store writes over a row it has just written; `undefined` = the row is right. */
 type Miswriting = (
@@ -137,6 +137,24 @@ const reservationNotCounted: Breakage = (store, database) => {
     ).length;
 };
 
+/** The reservation without the slots it skipped. */
+const unskipped: Miswriting = ({ record: { reserved } }) =>
+  reserved === undefined ? undefined : { record: { reserved: { ...reserved, skipped: {} } } };
+
+/** Whoever finishes a reservation writes its own count over the first one. */
+const countsAnew: Breakage = (store, database) => {
+  const real = store.reserveFire.bind(store);
+  store.reserveFire = async (claim, fire) => {
+    const outcome = await real(claim, fire);
+    const row = database.schedules.get(keyOf(claim));
+    if (outcome.kind === "reserved" && row?.record.reserved !== undefined) {
+      const reserved = { ...row.record.reserved, skipped: fire.skipped ?? {} };
+      database.schedules.set(keyOf(claim), { ...row, record: { ...row.record, reserved } });
+    }
+    return outcome;
+  };
+};
+
 const keyOf = ({ application, schedule }: ScheduleKey): string =>
   JSON.stringify([application, schedule]);
 
@@ -243,5 +261,8 @@ export const BROKEN: Readonly<Record<string, Breakage>> = {
   ),
   "a pause does not end the claim": after("pause", (_now, was) => claimOf(was)),
   "a commit does not end the claim": after("commitEvaluation", (_now, was) => claimOf(was)),
+  "a reservation forgets the slots it skipped": after("reserveFire", unskipped),
+  "a redeclaration forgets the slots a reservation skipped": after("declare", unskipped),
+  "a reservation made again takes the new count": countsAnew,
   "a commit keeps the reservation": keeps("commitEvaluation", "reserved"),
 };

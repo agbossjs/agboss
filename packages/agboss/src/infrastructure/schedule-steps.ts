@@ -4,7 +4,7 @@ import type {
   DroppedSlot,
   HoldReservationOutcome,
   PauseScheduleOutcome,
-  ReservedFire,
+  FireToReserve,
   ReserveFireOutcome,
   ResumeScheduleOutcome,
   ScheduleBuild,
@@ -156,7 +156,7 @@ function heldBy(tables: ScheduleTables, claim: ScheduleClaim): ScheduleRow | und
 export function reserveStep(
   tables: ScheduleTables,
   claim: ScheduleClaim,
-  fire: ReservedFire,
+  fire: FireToReserve,
 ): ReserveFireOutcome {
   assertInstants(claim.schedule, { "fire.slotAt": fire.slotAt });
   const row = heldBy(tables, claim);

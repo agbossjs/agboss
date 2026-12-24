@@ -61,8 +61,22 @@ export interface ReservedFire {
   readonly executionId: string;
 }
 
+/** How many slots started nothing, by the reason the scheduler gives: the store keeps it as it is and reads nothing in it. */
+export type SkippedSlotCounts = Readonly<Partial<Record<string, number>>>;
+
+/** The fire a claimer reserves, and what its look skipped on the way to it: written down with the reservation, told when it is settled. */
+export interface FireToReserve extends ReservedFire {
+  /** None by default. */
+  readonly skipped?: SkippedSlotCounts | undefined;
+}
+
 /** A reserved fire as the row keeps it. */
 export interface OpenReservation extends ReservedFire {
+  /**
+   * What the look that reserved it skipped. Nobody can count that again once the cadence is another one, so whoever settles the
+   * reservation tells it; a declaration that drops slots says nothing of those up to the reserved one.
+   */
+  readonly skipped: SkippedSlotCounts;
   /** Whose execution it is: a schedule that moved to another tenant still settles what it reserved for the first. */
   readonly tenantId: string;
   /** It was looked at during a pause and its execution was not queued: whoever lifts the pause decides on the slot. */
