@@ -1,4 +1,7 @@
 import { ErasureKind } from "../../../src/infrastructure/execution-erasure.js";
+import type { DroppedSlot } from "../../../src/infrastructure/schedule.repository.js";
+import { definedOf } from "../../../src/infrastructure/clock.js";
+import { countOfRest } from "../../../src/schedules/slot-rest.js";
 import {
   ScheduleMisfirePolicy,
   ScheduleOverlapPolicy,
@@ -51,6 +54,8 @@ export class WorldTrial {
   #build = 1;
   #isPaused = false;
   #hasMoved = false;
+  /** The slots the declarations themselves said were dropped: a second change of the cadence before anyone looked. */
+  #droppedByBuilds = 0;
   #erased: string | undefined;
   readonly #slots = new SlotCountModel(Date.parse("2026-01-05T09:05:00.000Z"), EVERY);
 
@@ -58,8 +63,9 @@ export class WorldTrial {
     private readonly draws: Draws,
     private readonly kind: TrialKind,
     store: StoreKind,
+    hasFiles = false,
   ) {
-    this.world = new FiringWorld(store);
+    this.world = new FiringWorld(store, hasFiles);
     this.#meta = {
       every: EVERY,
       overlapPolicy: this.#one(Object.values(ScheduleOverlapPolicy)),
@@ -174,6 +180,8 @@ export class WorldTrial {
     const beside = this.#running.find(({ tenantId }) => tenantId === run.tenantId);
     if (beside !== undefined && !this.#hasMoved && !this.#mayOverlap())
       this.problems.push(`${run.executionId} runs beside ${beside.executionId}`);
+    if (this.world.erasedTrees.has(run.executionId))
+      this.problems.push(`${run.executionId} runs although its tree was erased`);
     if (run.tenantId === this.#erased) this.problems.push(`${run.executionId} runs after erasure`);
     this.#running.push(run);
   }
@@ -241,12 +249,25 @@ export class WorldTrial {
   }
 
   async #threadErased(): Promise<void> {
+    if (await this.#reservedErased()) return;
     const over = this.world.started.filter((run) => !this.#running.includes(run));
     const run = over[this.draws.pick(over.length)];
     if (run === undefined) return;
     this.#tell(`the thread of ${run.executionId} is erased`);
     const threadId = `th-${run.executionId}`;
     await this.world.erases({ kind: ErasureKind.Thread, tenantId: run.tenantId, threadId });
+  }
+
+  /** The tree of a slot that is reserved and not settled yet: its root waits, was never queued, or is over. */
+  async #reservedErased(): Promise<boolean> {
+    const { reserved } = await this.world.row();
+    if (reserved === undefined) return false;
+    const { tenantId, executionId } = reserved;
+    if (this.#running.some((run) => run.executionId === executionId)) return false;
+    this.#tell(`the thread of ${executionId}, which is reserved, is erased`);
+    const threadId = `th-${executionId}`;
+    await this.world.erases({ kind: ErasureKind.Thread, tenantId, threadId });
+    return true;
   }
 
   async #tenantErased(): Promise<void> {
@@ -276,8 +297,16 @@ export class WorldTrial {
     this.#tell(`build ${String(this.#build)}: ${JSON.stringify(change)}`);
     const old = this.draws.chance(0.5) ? this.#instances.slice(0, 1) : [];
     const next = [this.#instance(0), this.#instance(1)];
-    await next[0]?.declares();
+    this.#hearsDropped((await next[0]?.declares())?.dropped ?? []);
     this.#instances = [...next, ...old];
+  }
+
+  #hearsDropped(dropped: readonly DroppedSlot[]): void {
+    for (const { slotAt, rest } of dropped) {
+      const count = 1 + definedOf(countOfRest(slotAt, rest), "every build here reads the cadence");
+      this.#droppedByBuilds += count;
+      this.#tell(`the build says that ${String(count)} slots were dropped`);
+    }
   }
 
   /** The faults end, every run too, and two quiet slots pass. */
@@ -323,12 +352,12 @@ export class WorldTrial {
         this.problems.push(`${executionId} was started although it had been given up`);
   }
 
-  /** Every slot up to the last looked at started an execution or was told, once. */
+  /** Every slot up to the last looked at started an execution or was told, by a look or by a declaration, once. */
   #counted(started: number, due: number): void {
     const skipped = Object.values(this.world.skipped()).reduce((sum, count) => sum + count, 0);
-    if (started + skipped !== due)
+    if (started + skipped + this.#droppedByBuilds !== due)
       this.problems.push(
-        `${String(due)} slots, ${String(started)} started, ${JSON.stringify(this.world.skipped())} told`,
+        `${String(due)} slots, ${String(started)} started, ${JSON.stringify(this.world.skipped())} told, ${String(this.#droppedByBuilds)} dropped by builds`,
       );
   }
 

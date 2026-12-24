@@ -1,6 +1,6 @@
 import type { OpenedRoot } from "../../../src/app/enqueue-row.js";
 import { keysOf } from "../../../src/app/erase-scope.js";
-import type { NamedRoot, ScheduledRoots } from "../../../src/app/scheduled-root.js";
+import type { GivenUpRoot, NamedRoot, ScheduledRoots } from "../../../src/app/scheduled-root.js";
 import { definedOf } from "../../../src/infrastructure/clock.js";
 import { ErasureKind, type ErasureScope } from "../../../src/infrastructure/execution-erasure.js";
 import { ExecutionRecordStatus } from "../../../src/infrastructure/execution-record.repository.js";
@@ -49,7 +49,11 @@ export class FiringWorld {
   readonly #log = recordingLog();
   #ids = 0;
 
-  constructor(kind: StoreKind) {
+  /** `hasFiles`: a root's input has files, whose store refuses an erased tree when the root is opened again. */
+  constructor(
+    kind: StoreKind,
+    private readonly hasFiles = false,
+  ) {
     this.stores = storesOf(kind, this.clock);
   }
 
@@ -165,6 +169,8 @@ export class FiringWorld {
         enqueueUntil,
         executionId = `e-${String((this.#ids += 1))}`,
       }) => {
+        if (this.hasFiles && this.erasedTrees.has(executionId))
+          return { kind: "erased", executionId };
         const tenantId = (tenant as { tenantId?: string } | undefined)?.tenantId ?? "default";
         const threadId = `th-${executionId}`;
         await leases.claimExecutionId({ executionId, tenantId, threadId, ownerId: undefined });
@@ -174,7 +180,7 @@ export class FiringWorld {
           scheduleSlotKey: slotKey,
           enqueueUntil,
         });
-        return { tenantId, executionId, threadId, row } as OpenedRoot;
+        return { kind: "opened", root: { tenantId, executionId, threadId, row } as OpenedRoot };
       },
       enqueue: (root) =>
         gate("enqueue", async () => {
@@ -195,12 +201,16 @@ export class FiringWorld {
     };
   }
 
-  async #givesUp(gate: Gate, { tenantId, executionId }: NamedRoot): Promise<"given-up" | "queued"> {
-    await gate("mark", () => {
+  async #givesUp(gate: Gate, { tenantId, executionId }: NamedRoot): Promise<GivenUpRoot> {
+    const isMarked = await gate("mark", () => {
+      // as both stores do: an erased tree takes no mark
+      if (this.erasedTrees.has(executionId)) return Promise.resolve(false);
       const isStarted = this.reports.some(({ fired }) => fired?.executionId === executionId);
       if (isStarted && !this.cancelled.has(executionId)) this.wronglyCancelled.add(executionId);
-      return Promise.resolve(this.cancelled.add(executionId));
+      this.cancelled.add(executionId);
+      return Promise.resolve(true);
     });
+    if (!isMarked) return "erased";
     const row = await this.#rowOf({ tenantId, executionId });
     if (row === undefined || row.status === Cancelled) return "given-up";
     const isWithdrawn = await gate("withdraw", () =>

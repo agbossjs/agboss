@@ -1,5 +1,5 @@
 import type { OpenedRoot } from "../app/enqueue-row.js";
-import type { ScheduledRoots } from "../app/scheduled-root.js";
+import type { ScheduledOpening, ScheduledRoots } from "../app/scheduled-root.js";
 import {
   activeAfter,
   committed,
@@ -30,7 +30,7 @@ async function openedFor(
   { declared, claimedAt, claimedUntil: enqueueUntil, time }: Evaluation,
   roots: ScheduledRoots,
   { slotAt, isBufferedCatchUp, executionId }: SlotToFire,
-): Promise<OpenedRoot> {
+): Promise<ScheduledOpening> {
   const { meta } = declared;
   const tick = {
     scheduleName: meta.name,
@@ -61,7 +61,12 @@ export async function firedSlot(
   const { claim, record, declared } = evaluation;
   const { slotAt } = slot;
   const roots = await parts.roots.of(declared.workflow);
-  const root = await openedFor(parts, evaluation, roots, slot);
+  const opening = await openedFor(parts, evaluation, roots, slot);
+  if (opening.kind === "erased") {
+    await erasedSlot(parts, evaluation, plan, { slotAt, executionId: opening.executionId });
+    return;
+  }
+  const { root } = opening;
   const { executionId } = root;
   const opened = { roots, root, slotAt };
   // a buffered slot fires beside what else is due: the row still names that, and the next look counts it
@@ -94,14 +99,21 @@ async function queued(
     await firedElsewhere(parts, evaluation, plan, opened, outcome.executionId);
   // the claim was over: the reservation names the slot, and the next claimer decides on it
   else if (outcome.kind === "late") return;
-  // the tree was erased under the evaluation: nothing of it will run, and the slot is not tried again
-  else
-    await committed(parts, evaluation, withSkipped(plan, ScheduleSkipReason.Erased), {
-      givenUp: { slotAt, executionId },
-      resumed: resumedAfter(evaluation),
-      activeExecutionId: activeAfter(evaluation),
-    });
+  else await erasedSlot(parts, evaluation, plan, { slotAt, executionId });
 }
+
+/** The tree of the slot's execution was erased: nothing of it will run, and the slot is not tried again. */
+const erasedSlot = (
+  parts: ScheduleFiringParts,
+  evaluation: Evaluation,
+  plan: SchedulePlan,
+  slot: { readonly slotAt: Date; readonly executionId: string },
+): Promise<boolean> =>
+  committed(parts, evaluation, withSkipped(plan, ScheduleSkipReason.Erased), {
+    givenUp: slot,
+    resumed: resumedAfter(evaluation),
+    activeExecutionId: activeAfter(evaluation),
+  });
 
 /** The lifted pause is read to its end unless only a reserved slot was looked at. */
 const resumedAfter = ({ record }: Evaluation) =>

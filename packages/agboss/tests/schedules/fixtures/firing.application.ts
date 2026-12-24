@@ -150,6 +150,7 @@ export function scheduledApplication(
   schedules: readonly Class[],
   providers: readonly Class[] = [],
   budgets: readonly Class[] = TEST_BUDGETS,
+  workflows: readonly Class[] = [SlotWorkflow],
 ): Class {
   @DatabaseStorage({
     driver: SqliteDriver.inMemory(),
@@ -161,7 +162,7 @@ export function scheduledApplication(
   @Application({
     name: "scheduled-application",
     version: "1.0.0",
-    workflows: [SlotWorkflow],
+    workflows,
     schedules,
     providers,
     budgets,

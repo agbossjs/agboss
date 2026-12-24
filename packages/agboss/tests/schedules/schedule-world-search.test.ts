@@ -2,7 +2,7 @@
  * #1615 AC1, AC2: a seeded random search over the table of crash cases and their combinations, on both core stores: instances that
  * die or stall at every call of a fire, deployments, moves to another tenant, pauses, retention, erasures and a clock set back.
  *
- * A failure names its seed. `WORLD_SEARCH_SEED=<seed>` runs that one alone; `WORLD_SEARCH_FROM` and `WORLD_SEARCH_TRIALS` search
+ * The roots of the odd seeds have files, whose store refuses an erased tree. A failure names its seed. `WORLD_SEARCH_SEED=<seed>` runs that one alone; `WORLD_SEARCH_FROM` and `WORLD_SEARCH_TRIALS` search
  * another range (per store and kind).
  */
 import { describe, expect, it } from "vitest";
@@ -24,7 +24,7 @@ const KINDS: readonly TrialKind[] = ["steady", "retimed", "changing"];
 for (const store of STORE_KINDS)
   describe.each(KINDS)(`#1615: a schedule that is %s, crashes at random (${store})`, (kind) => {
     it.each(seeds())("seed %i", async (seed) => {
-      const trial = new WorldTrial(drawsOf(seed), kind, store);
+      const trial = new WorldTrial(drawsOf(seed), kind, store, seed % 2 === 1);
       await trial.runs();
 
       const { problems } = trial;

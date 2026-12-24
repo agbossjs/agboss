@@ -1,4 +1,5 @@
 import type { Class } from "../components/injection.js";
+import { ExecutionError } from "../core/error-families/run-errors.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record-status.js";
 import { remoteChildSignals } from "../flow/runtime/remote/remote-child-signals.js";
 import type { RootExecutionQueueRepository } from "../infrastructure/root-execution-queue.repository.js";
@@ -42,6 +43,12 @@ export interface NamedRoot {
   readonly executionId: string;
 }
 
+/** What came of opening a slot's root. */
+export type ScheduledOpening =
+  | { readonly kind: "opened"; readonly root: OpenedRoot }
+  /** The tree of the id a reservation names was erased meanwhile: nothing can be opened, or run, under it. */
+  | { readonly kind: "erased"; readonly executionId: string };
+
 /** What came of queueing a slot's root. */
 export type ScheduledOutcome =
   /** This very root starts the slot. */
@@ -53,19 +60,22 @@ export type ScheduledOutcome =
   /** The root's tree was erased: it never runs. */
   | { readonly kind: "erased" };
 
+export type GivenUpRoot = "given-up" | "queued" | "erased";
+
 /** The calls of one workflow for the schedules that start it. */
 export interface ScheduledRoots {
   /** Checked, its id claimed, its budgets opened, its files stored: nothing is queued yet. */
-  open(request: ScheduledRequest): Promise<OpenedRoot>;
+  open(request: ScheduledRequest): Promise<ScheduledOpening>;
   /** Queued under its slot; asked again with the same root it answers the same. */
   enqueue(root: OpenedRoot): Promise<ScheduledOutcome>;
   /** The files of a root that will not be queued, deleted, and its id closed (best effort). */
   drop(root: OpenedRoot): Promise<void>;
   /**
    * A reserved root nobody queued, given up: its tree is cancelled first, durably, so that an enqueue that comes late starts
-   * nothing, and a row that came meanwhile is withdrawn. `queued`: the root was there after all, and a worker has it.
+   * nothing, and a row that came meanwhile is withdrawn. `queued`: the root was there after all, and a worker has it. `erased`:
+   * its tree was erased, which refuses a late enqueue as the cancel would.
    */
-  giveUp(root: NamedRoot): Promise<"given-up" | "queued">;
+  giveUp(root: NamedRoot): Promise<GivenUpRoot>;
 }
 
 /** What the roots of a schedule need of their workflow. */
@@ -107,7 +117,7 @@ export async function isRootLive(
   return row !== undefined && row.erased !== true && LIVE.includes(row.status);
 }
 
-async function openedScheduled(
+async function openedRequest(
   parts: ScheduledRootParts,
   { start, input, tenant, slotKey, executionId, enqueueUntil }: ScheduledRequest,
 ): Promise<OpenedRoot> {
@@ -125,6 +135,21 @@ async function openedScheduled(
 /** The files of a root that no claimer can start any more, whoever stored them. */
 const neverRuns = (parts: ScheduledRootParts, root: NamedRoot): Promise<void> =>
   droppedBlobs(parts, { ...root, isReserved: false });
+
+/** Every store refuses a write for an erased tree: under a reserved id that is an answer, for no look after this one is answered better. */
+async function openedScheduled(
+  parts: ScheduledRootParts,
+  request: ScheduledRequest,
+): Promise<ScheduledOpening> {
+  try {
+    return { kind: "opened", root: await openedRequest(parts, request) };
+  } catch (error) {
+    const { executionId } = request;
+    // an id of this call's own is known to nobody: the next look opens another
+    if (executionId === undefined || !(error instanceof ExecutionError.Erased)) throw error;
+    return { kind: "erased", executionId };
+  }
+}
 
 /**
  * Opened, and its slot not reserved: nobody else ever knew its own id, so it is closed and its fence row goes with a later sweep
@@ -169,7 +194,21 @@ async function enqueuedScheduled(
   }
 }
 
-async function givenUp(parts: ScheduledRootParts, root: NamedRoot): Promise<"given-up" | "queued"> {
+async function givenUp(parts: ScheduledRootParts, root: NamedRoot): Promise<GivenUpRoot> {
+  try {
+    return await cancelledRoot(parts, root);
+  } catch (error) {
+    // an erased tree takes no mark and needs none: its fence refuses the late enqueue
+    if (!(error instanceof ExecutionError.Erased)) throw error;
+    await neverRuns(parts, root);
+    return "erased";
+  }
+}
+
+async function cancelledRoot(
+  parts: ScheduledRootParts,
+  root: NamedRoot,
+): Promise<"given-up" | "queued"> {
   const { tenantId, executionId } = root;
   const tree = { tenantId, rootExecutionId: executionId };
   await writeCancelRequest(parts.cancel, tree, {

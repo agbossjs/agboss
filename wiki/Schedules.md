@@ -156,13 +156,15 @@ When the running build cannot read the former cadence, because a newer one wrote
 that the number is not known; it is kept with the reserved slot, so a crash in between does not lose it.
 
 A slot of the former cadence that waits for its working calendar to open keeps its place. The slots of the new cadence count
-from the change on, so none that lies before it ever fires.
+from the change on, by the clock of the store. When the clock of the instance that declares it is behind the store's, the
+first slot may lie before the change, by no more than that difference; it fires once, like any other.
 
 The slots are told in the log right after the decision is in the store. An instance that dies between the two loses that one
 message: every slot still fires at most once, but the count of the missed ones is not told again.
 
 A slot whose run was being started at that moment is settled first: a run that is in the queue is written down as fired, for
-the tenant it was started for, and one that is not is cancelled.
+the tenant it was started for, and one that is not is cancelled. When the data of that run was erased meanwhile, the slot is
+counted as erased, and the schedule goes on with its next one.
 
 ## A pause that is lifted
 

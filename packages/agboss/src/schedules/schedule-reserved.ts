@@ -109,16 +109,21 @@ async function givenUp(
   claimed: ClaimedSchedule,
   evaluation: Evaluation | undefined,
   plan: SchedulePlan,
-  { reserved, late }: { readonly reserved: OpenReservation; readonly late: ScheduleSkipReason },
+  {
+    reserved,
+    late: why,
+  }: { readonly reserved: OpenReservation; readonly late: ScheduleSkipReason },
 ): Promise<void> {
   const { record } = claimed;
   const { tenantId, executionId, slotAt } = reserved;
   if ((await parts.store.giveUpReservation(claimed.claim)) !== "given-up") return;
   const roots = await parts.roots.of(record.workflow);
-  if ((await roots.giveUp({ tenantId, executionId })) === "queued") {
+  const outcome = await roots.giveUp({ tenantId, executionId });
+  if (outcome === "queued") {
     await committedFire(parts, claimed, plan, reserved);
     return;
   }
+  const late = outcome === "erased" ? ScheduleSkipReason.Erased : why;
   const isWritten = await committed(parts, claimed, withSkipped(plan, late), {
     givenUp: { slotAt, executionId },
     resumed: record.resumed,
@@ -128,7 +133,7 @@ async function givenUp(
   if (isWritten)
     parts.log.warn(
       "schedule.reservation-given-up",
-      `${record.schedule}: its slot ${slotAt.toISOString()} was reserved by an instance that never queued it, and does not fire any more (${late}): its execution was cancelled before it began`,
+      `${record.schedule}: its slot ${slotAt.toISOString()} was reserved and never written down as fired, and does not fire any more (${late}): nothing starts its execution`,
       { tenantId, executionId },
     );
 }
