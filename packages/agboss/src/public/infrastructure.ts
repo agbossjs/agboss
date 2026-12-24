@@ -167,7 +167,6 @@ export {
   type RecordedElsewhereLedgerMark,
   type WrittenLedgerMark,
 } from "../finops/ledger-mark.js";
-export type { LedgerEntry } from "../infrastructure/cost-ledger.repository.js";
 // the sum a ledger adds to its counters (#521): stores outside the core use the core's own
 export { totalCost } from "../finops/usage.js";
 export type { CompensationEntry } from "../flow/compensation.js";
@@ -224,4 +223,4 @@ export type { ExecutionStreamRetention } from "../application/retention-stream.j
 
 // budgets limit dollars and tokens (#1318)
 export { BudgetUnit, type DeclaredLimits } from "../budgets/budget.js";
-export type { BudgetLimit, BudgetUsage } from "../infrastructure/cost-ledger.repository.js";
+export type { BudgetLimit, BudgetUsage, LedgerEntry } from "../infrastructure/cost-ledger.repository.js";
