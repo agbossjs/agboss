@@ -6,7 +6,7 @@ import { liveExecutionContextOf } from "../../flow/context/live-context.js";
 import { OutboundCallRepository } from "../../infrastructure/outbound-call.repository.js";
 import { holdMethods } from "../holds/held-call.js";
 import { OUTBOUND_CALL_METHODS } from "../holds/store-points.js";
-import type { DiscoveredSeam } from "./chaos-types.js";
+import type { DiscoveredSeam } from "./chaos-report.js";
 import { SeamGate, type ArmedSeam } from "./seam-gate.js";
 
 /**

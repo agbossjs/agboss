@@ -64,5 +64,15 @@ export const DAY2_CODES: readonly CliCode[] = [
       "agboss test: the component has no test",
       "agboss generate test <source file> writes a draft; a workflow needs none with --fuzz or --chaos",
     ],
+    [
+      "proof.sealed",
+      "agboss test: the project's code tried to reach outside the sealed process of a proof with no test, while the application loaded",
+      "connect in onStart or on the first call, not while the module loads; or write a test of the workflow",
+    ],
+    [
+      "test.unproven",
+      "agboss test: --fuzz or --chaos was asked for and nothing was verified by it",
+      "name a workflow, or no target for every workflow of the application",
+    ],
   ]),
 ];

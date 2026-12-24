@@ -4,14 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { CliError, type CliAdvice, type CliErrorKind } from "../cli/errors.js";
+import { permissionsOf, sealedEnvOf } from "./proof-process.js";
 import type { Proved, ProofRequest } from "./prove.js";
-import { runChild, type ChildCall } from "./run-child.js";
+import { endOf, rethrowStop, runChild, type ChildCall, type ChildEnd } from "./run-child.js";
 
 /**
- * The proofs of `prove.ts` in a process of their own (#1625), as the tests run in vitest's: `agboss mcp-cli` answers
- * many calls in one process, where a module once loaded stays what it was — a proof made there after an edit would be
- * of the code before it. It also ends at `--timeout` whatever the project's code does, and keeps what that code prints
- * off the envelope's stdout.
+ * The proofs of `prove.ts` in a process of their own (#1625), one that nothing leads out of (`proof-process.ts`,
+ * `seal.ts`): the actions' own code runs in it. `agboss mcp-cli` answers many calls in one process, where a module once
+ * loaded stays what it was — a proof made there after an edit would be of the code before it. The process also ends at
+ * `--timeout` whatever the project's code does, and keeps what that code prints off the envelope's stdout.
  */
 
 /** What the child writes in its answer's file. */
@@ -41,15 +42,20 @@ export async function runProofs(
   entry: readonly string[] = childEntryOf(),
 ): Promise<Proved | undefined> {
   const dir = mkdtempSync(join(tmpdir(), "agboss-prove-"));
+  let end: ChildEnd | undefined;
   try {
     const file = join(dir, "answer.json");
-    const end = await runChild({ ...call, argv: [...entry, JSON.stringify(request), file] });
+    end = await runChild({
+      ...call,
+      env: sealedEnvOf(call.env, dir),
+      argv: [...permissionsOf(dir), ...entry, JSON.stringify(request), file],
+    });
     if (end.timedOut) return undefined;
     if (!existsSync(file))
       throw new CliError(
         "gate",
         "tests.failed",
-        `the proofs' process exited ${String(end.status)} and gave no answer`,
+        `the proofs' process ${endOf(end)} and gave no answer`,
         { hint: "its output is on stderr" },
       );
     const answer = JSON.parse(readFileSync(file, "utf8")) as ProofAnswer;
@@ -58,5 +64,6 @@ export async function runProofs(
     throw new CliError(kind, code, message, advice);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+    if (end !== undefined) rethrowStop(end);
   }
 }

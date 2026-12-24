@@ -1,5 +1,5 @@
 import { causeOptionOf } from "../../core/errors.js";
-import type { DiscoveredSeam, SeamFaultPhase } from "./chaos-types.js";
+import type { DiscoveredSeam, SeamFaultPhase } from "./chaos-report.js";
 
 /** What `verifyCrashRecovery` fails with (#1623): each message opens with its `[code]`. */
 

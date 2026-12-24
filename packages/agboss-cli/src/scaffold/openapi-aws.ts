@@ -124,7 +124,10 @@ export const signMethodOf = (scheme: string): string =>
 export const awsSignLine = (scheme: string): string =>
   `    await this.${signMethodOf(scheme)}(headers, { method, url, body });`;
 
-/** The credential source of a scheme. A key id without its secret, or the other way round, is refused by name. */
+/**
+ * The credential source of a scheme. A key id without its secret, or the other way round, is refused by name. The static
+ * keys are read on every call, so rotated ones sign the next; the role's source is kept, for it renews what expires.
+ */
 const credentialsMember = (
   scheme: string,
   secretKey: { readonly key: string; readonly variable: string },
@@ -132,16 +135,18 @@ const credentialsMember = (
 ): string => {
   const method = signMethodOf(scheme);
   return `
-  private ${method}Source: ReturnType<typeof awsCredentialSourceOf> | undefined;
+  private ${method}Role: ReturnType<typeof awsCredentialSourceOf> | undefined;
 
   /** What \`${scheme}\` signs with: the static keys of the environment, else the role the process runs as. */
   private ${method}Credentials(): ReturnType<typeof awsCredentialSourceOf> {
     const accessKeyId = this.config.${aws.idKey}?.reveal();
     const secretAccessKey = this.config.${secretKey.key}?.reveal();
     const region = this.config.${aws.regionKey};
+    const clock = this.clock;
     if (accessKeyId === undefined && secretAccessKey === undefined) {
       const roleArn = this.config.${aws.roleKey};
-      return awsCredentialSourceOf({ auth: { kind: "iam", roleArn }, region });
+      this.${method}Role ??= awsCredentialSourceOf({ auth: { kind: "iam", roleArn }, region, clock });
+      return this.${method}Role;
     }
     if (accessKeyId === undefined || secretAccessKey === undefined) {
       throw new Error(
@@ -150,14 +155,14 @@ const credentialsMember = (
     }
     const sessionToken = this.config.${aws.tokenKey}?.reveal();
     const keys = { accessKeyId, secretAccessKey, sessionToken };
-    return awsCredentialSourceOf({ auth: { kind: "credentials", keys }, region });
+    return awsCredentialSourceOf({ auth: { kind: "credentials", keys }, region, clock });
   }
 `;
 };
 
 /**
- * The members that sign: the credential source, made on the first call and kept (it renews what expires), then each
- * call signed with what it gives.
+ * The members that sign: the credential source, then each call signed with what it gives. The query goes out as it is
+ * signed: a space is `%20`, never the `+` a service may read as a plus.
  */
 export function awsMember(
   scheme: string,
@@ -171,8 +176,9 @@ export function awsMember(
     headers: Record<string, string>,
     call: { readonly method: string; readonly url: URL; readonly body: unknown },
   ): Promise<void> {
-    this.${method}Source ??= this.${method}Credentials();
-    const query: Record<string, string[]> = {};
+    call.url.search = call.url.search.replaceAll("+", "%20");
+    // no prototype: a parameter may be called \`__proto__\`
+    const query = Object.create(null) as Record<string, string[]>;
     for (const [name, value] of call.url.searchParams) query[name] = [...(query[name] ?? []), value];
     const signed = signAwsRequest(
       {
@@ -184,9 +190,9 @@ export function awsMember(
         body: call.body === undefined ? undefined : JSON.stringify(call.body),
         service: this.config.${aws.serviceKey},
         region: this.config.${aws.regionKey},
-        now: new Date(),
+        now: this.clock.now(),
       },
-      await this.${method}Source.credentials(),
+      await this.${method}Credentials().credentials(),
     );
     Object.assign(headers, signed);
   }

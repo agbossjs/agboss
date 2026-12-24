@@ -39,7 +39,7 @@ import { withIsolatedStorage } from "./isolated-storage.js";
  * under two profiles never see each other.
  */
 async function effectiveOptionsOf(
-  declaration: Pick<ApplicationDeclaration, "options" | "written">,
+  declaration: Pick<ApplicationDeclaration, "options" | "written" | "amend">,
   folded: FoldedConfig,
   assembly: ApplicationAssembly,
 ): Promise<ApplicationOptions> {
@@ -58,7 +58,9 @@ async function effectiveOptionsOf(
   const replaced = { ...written, ...folded.replacements, ...own };
   // the database storage and the mesh the profiles' shelves change: a derived class, the declared one untouched
   const changed = componentOptionsOf(replaced, folded);
+  const { amend } = declaration;
   if (
+    amend === undefined &&
     written === declaration.written &&
     Object.keys(folded.replacements).length === 0 &&
     Object.keys(own).length === 0 &&
@@ -67,7 +69,8 @@ async function effectiveOptionsOf(
     return declaration.options;
   // the replaced lists go through the same step as the declared ones: a replaced `storage` replaces
   // its stores in `providers`, a replaced `channels` its channels
-  return declaredOptionsOf({ ...replaced, ...changed });
+  const effective = { ...replaced, ...changed };
+  return declaredOptionsOf(amend === undefined ? effective : amend(effective));
 }
 
 /** The providers the application's workflows can reach, by their `name`. */

@@ -1,3 +1,4 @@
+import type { Clock } from "../infrastructure/clock.js";
 import { AwsCredentialSource, type ResolvedAwsAuth } from "./aws-credentials.js";
 
 /**
@@ -9,10 +10,13 @@ import { AwsCredentialSource, type ResolvedAwsAuth } from "./aws-credentials.js"
 export function awsCredentialSourceOf(options: {
   readonly auth: ResolvedAwsAuth;
   readonly region: string;
+  /** The application's `Clock`: when keys expire is told by it. The system's when none is given. */
+  readonly clock?: Clock | undefined;
 }): AwsCredentialSource {
   return new AwsCredentialSource({
     auth: options.auth,
     region: options.region,
+    clock: options.clock,
     environment: process.env,
     fetch: (input, init) => fetch(input, init),
   });

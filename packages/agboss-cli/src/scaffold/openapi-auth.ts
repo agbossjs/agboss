@@ -1,7 +1,13 @@
 import type { OpenAPIV3 } from "openapi-types";
 import { ScaffoldUsageError } from "./errors.js";
 import { namesOf } from "./names.js";
-import { awsVariables, isAwsScheme, regionOf, type AwsVariables } from "./openapi-aws.js";
+import {
+  awsVariables,
+  isAwsScheme,
+  regionOf,
+  signMethodOf,
+  type AwsVariables,
+} from "./openapi-aws.js";
 
 /**
  * How one credential goes out: the `Authorization` header (bearer, basic), another header, a query parameter, a
@@ -45,6 +51,21 @@ function assertPlain(names: readonly string[]): void {
     throw new ScaffoldUsageError(
       `the security scheme ${JSON.stringify(bad)} of the document is not a plain name (letters, digits, - and _, starting with a letter): it would be written into generated code, so it is refused`,
     );
+}
+
+/** Two schemes whose names differ in punctuation or case only would share a variable or a method of the client: refused. */
+function assertDistinct(auth: readonly AuthModel[]): readonly AuthModel[] {
+  const taken = new Map<string, string>();
+  for (const { scheme, kind, variable } of auth)
+    for (const name of [variable, kind === "sigv4" ? signMethodOf(scheme) : ""]) {
+      const other = taken.get(name);
+      if (name !== "" && other !== undefined)
+        throw new ScaffoldUsageError(
+          `the security schemes ${JSON.stringify(other)} and ${JSON.stringify(scheme)} of the document are one name in the generated client (${name}): rename one of them`,
+        );
+      taken.set(name, scheme);
+    }
+  return auth;
 }
 
 /** The kinds `--auth` names, besides `auto`. */
@@ -205,8 +226,10 @@ export function authOf(
   const chosen = supported.filter(([scheme]) => [...required, ...named].includes(scheme));
   const used = chosen.length > 0 ? chosen : supported.slice(0, 1);
   assertPlain([...used.map(([scheme]) => scheme), ...required, ...named]);
-  return used.map(([scheme, found]) =>
-    schemeModel(scheme, found, base, used.length > 1, regionOf(document)),
+  return assertDistinct(
+    used.map(([scheme, found]) =>
+      schemeModel(scheme, found, base, used.length > 1, regionOf(document)),
+    ),
   );
 }
 

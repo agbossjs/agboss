@@ -5,6 +5,11 @@
 import { copyFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Clock } from "@agboss/core";
+import { VirtualClock } from "@agboss/core/testing";
+import type { OpenAPIV3 } from "openapi-types";
+import { signAwsRequest } from "@agboss/core/cloud";
+import { authOf } from "../../src/scaffold/openapi-auth.js";
 import { planGenerate } from "../../src/scaffold/generate.js";
 import { applyChanges } from "../../src/scaffold/write.js";
 import { makeDesk } from "../day2-desk.js";
@@ -13,9 +18,13 @@ import { removeRoots } from "../day2-project.js";
 const fixtures = new URL("../fixtures/openapi/", import.meta.url).pathname;
 
 interface Client {
-  request(request: { readonly method: string; readonly path: string }): Promise<unknown>;
+  request(request: {
+    readonly method: string;
+    readonly path: string;
+    readonly query?: Readonly<Record<string, string>>;
+  }): Promise<unknown>;
 }
-type ClientClass = new (config: Readonly<Record<string, unknown>>) => Client;
+type ClientClass = new (config: Readonly<Record<string, unknown>>, clock: Clock) => Client;
 
 let GatewayApiService: ClientClass;
 
@@ -49,12 +58,16 @@ const place = {
 };
 
 /** Each request the client sent: its URL and headers. */
-let sent: { readonly url: string; readonly headers: Readonly<Record<string, string>> }[] = [];
+let sent: {
+  readonly url: string;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly redirect?: string;
+}[] = [];
 
 beforeEach(() => {
   sent = [];
-  vi.stubGlobal("fetch", (url: string, init: { readonly headers: Record<string, string> }) => {
-    sent.push({ url, headers: init.headers });
+  vi.stubGlobal("fetch", (url: string, init: Omit<(typeof sent)[number], "url">) => {
+    sent.push({ url, headers: init.headers, redirect: init.redirect });
     return Promise.resolve(new Response("[]"));
   });
 });
@@ -64,8 +77,14 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+const clock = new VirtualClock();
+const STATIC = {
+  gatewayAwsAccessKeyId: secret("STATICKEY"),
+  gatewayAwsSecretAccessKey: secret("static-secret"),
+};
+
 const call = (config: Readonly<Record<string, unknown>>): Promise<unknown> =>
-  new GatewayApiService({ ...place, ...config }).request({ method: "GET", path: "/items" });
+  new GatewayApiService({ ...place, ...config }, clock).request({ method: "GET", path: "/items" });
 
 /** The key id each request was signed with, its region and service. */
 const signedWith = (): (string | undefined)[] =>
@@ -115,4 +134,101 @@ describe("AC4: what the generated SigV4 client signs with", () => {
       expect(sent).toEqual([]);
     },
   );
+
+  it("M4: keys rotated while the client lives sign its next call", async () => {
+    let id = "OLDKEY";
+    const client = new GatewayApiService(
+      {
+        ...place,
+        gatewayAwsAccessKeyId: { reveal: () => id },
+        gatewayAwsSecretAccessKey: { reveal: () => `${id}-secret` },
+      },
+      clock,
+    );
+
+    await client.request({ method: "GET", path: "/items" });
+    id = "NEWKEY";
+    await client.request({ method: "GET", path: "/items" });
+
+    expect(signedWith()).toEqual([
+      "OLDKEY eu-west-1/execute-api/aws4_request",
+      "NEWKEY eu-west-1/execute-api/aws4_request",
+    ]);
+  });
+
+  it("L1, L5: the signature is dated by the application's Clock, and the signed call follows no redirect", async () => {
+    await call(STATIC);
+
+    const day = clock.now().toISOString().slice(0, 10).replaceAll("-", "");
+    expect(sent[0]?.headers["x-amz-date"]?.slice(0, 8)).toBe(day);
+    expect(sent[0]?.redirect).toBe("error");
+  });
+
+  it("L2, L4: a space goes out as it is signed, and a parameter may be called __proto__", async () => {
+    const query = Object.fromEntries([
+      ["q", "two words+one"],
+      ["__proto__", "x"],
+    ]);
+    await new GatewayApiService({ ...place, ...STATIC }, clock).request({
+      method: "GET",
+      path: "/items",
+      query,
+    });
+
+    const { url = "", headers = {} } = sent[0] ?? {};
+    expect(url).toMatch(/\?q=two%20words%2Bone&__proto__=x$/u);
+    const { authorization } = signAwsRequest(
+      {
+        method: "GET",
+        host: "abc123.execute-api.eu-west-1.amazonaws.com",
+        path: "/prod/items",
+        query: { ["__proto__"]: ["x"], q: ["two words+one"] },
+        headers: {},
+        service: "execute-api",
+        region: "eu-west-1",
+        now: clock.now(),
+      },
+      { accessKeyId: "STATICKEY", secretAccessKey: "static-secret" },
+    );
+    expect(headers.authorization).toBe(authorization);
+  });
+});
+
+describe("L3: two schemes that are one name in the client", () => {
+  const document = (schemes: readonly string[]): OpenAPIV3.Document => ({
+    openapi: "3.0.3",
+    info: { title: "Gateway", version: "1" },
+    paths: {},
+    security: [Object.fromEntries(schemes.map((scheme) => [scheme, []]))],
+    components: {
+      securitySchemes: Object.fromEntries(
+        schemes.map((scheme) => [
+          scheme,
+          {
+            type: "apiKey" as const,
+            name: "Authorization",
+            in: "header",
+            "x-amazon-apigateway-authtype": "awsSigv4",
+          },
+        ]),
+      ),
+    },
+  });
+
+  it.each([
+    ["one variable", ["a-b", "aB"]],
+    ["one method", ["a-b", "AB"]],
+  ])("are refused, both named: %s", (_, schemes) => {
+    const [first = "", second = ""] = schemes;
+    expect(() => authOf(document(schemes), "gateway")).toThrow(
+      `the security schemes "${first}" and "${second}" of the document are one name in the generated client`,
+    );
+  });
+
+  it("distinct ones are kept", () => {
+    expect(authOf(document(["a-b", "a-c"]), "gateway").map((one) => one.scheme)).toEqual([
+      "a-b",
+      "a-c",
+    ]);
+  });
 });

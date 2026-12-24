@@ -160,6 +160,13 @@ describe("AC4: AWS Signature Version 4 (#1625)", () => {
     expect(service).toContain("signAwsRequest(");
     expect(service).toContain("this.config.meshAwsRegion");
     expect(service).not.toContain("Bearer");
+    // the forced scheme is in the place of every one the document names; a public operation stays public
+    const toolOf = (name: string): string =>
+      plan.create.find((one) => one.path.endsWith(`${name}.tool.ts`))?.content ?? "";
+    expect(service).toContain('schemes.includes("default")');
+    expect(toolOf("list-grants")).toContain('auth: ["default"],');
+    expect(toolOf("list-secrets")).toContain('auth: ["default"],');
+    expect(toolOf("get-status")).toContain("auth: [],");
   });
 });
 

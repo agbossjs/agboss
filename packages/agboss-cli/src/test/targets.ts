@@ -35,6 +35,8 @@ export interface ResolvedTargets {
   readonly filters: readonly string[];
   /** The workflows named that no test covers, for the proofs that need none. */
   readonly untested: readonly ComponentTarget[];
+  /** The workflows named that tests cover: proved directly when those tests make no proof of their own. */
+  readonly tested: readonly ComponentTarget[];
 }
 
 /** The project's components and what covers them, read from the application's source once. */
@@ -50,9 +52,10 @@ function knownIn(root: string, applicationFile: string): Known {
   return { coverage: coverageOf(project, start, tests), names: targetsOf(project) };
 }
 
-/** What one name resolves to: the tests that cover its matches, and the workflows among them that have none. */
+/** What one name resolves to: the tests that cover its matches, and the workflows among them, with a test and without. */
 interface Named {
   readonly tests: readonly string[];
+  readonly tested: readonly ComponentTarget[];
   readonly untested: readonly ComponentTarget[];
 }
 
@@ -84,7 +87,10 @@ function named(known: Known, typed: string, isProving: boolean): Named {
     throw new CliError("gate", "test.missing", `${missing.className} has no test that covers it`, {
       nextCommand: `agboss generate test ${missing.file}`,
     });
-  return { tests: found.flatMap(testsOf), untested };
+  const tested = found.filter(
+    (target) => target.decorator === "Workflow" && !untested.includes(target),
+  );
+  return { tests: found.flatMap(testsOf), tested, untested };
 }
 
 /**
@@ -102,12 +108,13 @@ export function resolveTargets(
   let known: Known | undefined;
   const resolved = typed.map((one): Named => {
     if (GLOB.test(one) || existsSync(resolve(cwd, one)))
-      return { tests: [posix(relative(root, resolve(cwd, one)))], untested: [] };
+      return { tests: [posix(relative(root, resolve(cwd, one)))], tested: [], untested: [] };
     known ??= knownIn(root, applicationFile());
     return named(known, one, isProving);
   });
   return {
     filters: [...new Set(resolved.flatMap((one) => one.tests))],
     untested: [...new Set(resolved.flatMap((one) => one.untested))],
+    tested: [...new Set(resolved.flatMap((one) => one.tested))],
   };
 }

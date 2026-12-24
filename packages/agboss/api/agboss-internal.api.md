@@ -3768,6 +3768,9 @@ export interface RegisteredSigner {
     readonly status: "active" | "retired" | "revoked";
 }
 
+// @public (undocumented)
+export function registerTypeScript(): Promise<void>;
+
 // @public
 export enum RegistryCode {
     // (undocumented)
@@ -5629,6 +5632,8 @@ export interface WorkflowProofs {
     readonly verifyWorkflowRecovery: typeof verifyWorkflowRecovery;
     // (undocumented)
     readonly workflowClassOf: typeof workflowClassOf;
+    // (undocumented)
+    readonly workflowsOf: typeof workflowsOf;
 }
 
 // @public (undocumented)
@@ -6453,6 +6458,7 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/loader/load-eval-suites.ts - (ae-undocumented) Missing documentation for "file".
 // src/loader/load-eval-suites.ts - (ae-undocumented) Missing documentation for "suite".
 // src/loader/load-eval-suites.ts - (ae-undocumented) Missing documentation for "name".
+// src/loader/typescript.ts - (ae-undocumented) Missing documentation for "registerTypeScript".
 // src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "ManifestMissing".
 // src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "ManifestInvalid".
 // src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "FormatUnsupported".
@@ -6539,6 +6545,7 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/testing/workflow-proofs.ts - (ae-undocumented) Missing documentation for "className".
 // src/testing/workflow-proofs.ts - (ae-undocumented) Missing documentation for "name".
 // src/testing/workflow-proofs.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/testing/workflow-proofs.ts - (ae-undocumented) Missing documentation for "workflowsOf".
 // src/testing/workflow-proofs.ts - (ae-undocumented) Missing documentation for "workflowClassOf".
 // src/testing/workflow-proofs.ts - (ae-undocumented) Missing documentation for "fuzzWorkflow".
 // src/testing/workflow-proofs.ts - (ae-undocumented) Missing documentation for "verifyWorkflowRecovery".

@@ -17,6 +17,12 @@ export interface Summaries {
   readonly chaos: readonly object[];
 }
 
+/** The proofs the flags ask for. */
+export interface Asked {
+  readonly fuzz: boolean;
+  readonly chaos: boolean;
+}
+
 const unreadable = (): CliError =>
   new CliError("gate", "tests.failed", "a fuzz or chaos summary of the tests is not JSON", {
     hint: "the suites write them with recordTestSummary of @agboss/core/testing",
@@ -56,18 +62,8 @@ export function violationCountOf(summaries: readonly object[]): number {
   }, 0);
 }
 
-/**
- * What a flag asked for and no run did: green tests are no proof of it. A project whose suites do not call the fuzzer
- * (or a named workflow whose tests do not) would otherwise pass `--fuzz` with nothing fuzzed.
- */
-export function unprovenOf(
-  asked: { readonly fuzz: boolean; readonly chaos: boolean },
-  found: Summaries,
-): readonly string[] {
-  const nothing = (flag: string, call: string): string =>
-    `--${flag}: no test that ran called ${call} of @agboss/core/testing, so nothing was verified by it`;
-  return [
-    ...(asked.fuzz && found.fuzz.length === 0 ? [nothing("fuzz", "fuzzWorkflowPaths")] : []),
-    ...(asked.chaos && found.chaos.length === 0 ? [nothing("chaos", "verifyCrashRecovery")] : []),
-  ];
-}
+/** Which of the proofs asked for the summaries hold no run of. */
+export const missingOf = (asked: Asked, found: Summaries): Asked => ({
+  fuzz: asked.fuzz && found.fuzz.length === 0,
+  chaos: asked.chaos && found.chaos.length === 0,
+});

@@ -144,7 +144,7 @@ in a header or the query, OAuth 2 client credentials, OpenID Connect) becomes a 
 tool and one for the client (`tests/services/<name>-api.service.test.ts`) come with it ([Tools → Effect](Tools#effect)).
 Since #1625 the client's base URL is `<NAME>_BASE_URL` of `app.env.ts` (the document's server URL is its default), a call ends after
 `--timeout <ms>` (default 30000), an operation's own `security` is honoured (`security: []` sends no credential), `--auth
-<auto|none|bearer|basic|api-key|oauth2-client-credentials|oidc-port|aws-sigv4>` overrides what the document says (an `apiKey` scheme with `x-amazon-apigateway-authtype: awsSigv4` is AWS Signature Version 4 by itself: the client signs each call with `signAwsRequest` of `@agboss/core/cloud` as the role the process runs as — the chain of `AwsAuth.iam()`: EKS, ECS, EC2, Lambda; `<NAME>_AWS_ROLE_ARN` assumes a role over it — or, when they are set, with the static keys `<NAME>_AWS_ACCESS_KEY_ID` and `<NAME>_AWS_SECRET_ACCESS_KEY` (one without the other is an error) and the optional `<NAME>_AWS_SESSION_TOKEN`; `<NAME>_AWS_REGION` and `<NAME>_AWS_SERVICE` (default `execute-api`) say where; a key is never printed), and
+<auto|none|bearer|basic|api-key|oauth2-client-credentials|oidc-port|aws-sigv4>` overrides what the document says, an operation's own scheme too (a public one stays public) (an `apiKey` scheme with `x-amazon-apigateway-authtype: awsSigv4` is AWS Signature Version 4 by itself: the client signs each call with `signAwsRequest` of `@agboss/core/cloud` as the role the process runs as — the chain of `AwsAuth.iam()`: EKS, ECS, EC2, Lambda; `<NAME>_AWS_ROLE_ARN` assumes a role over it — or, when they are set, with the static keys `<NAME>_AWS_ACCESS_KEY_ID` and `<NAME>_AWS_SECRET_ACCESS_KEY` (one without the other is an error) and the optional `<NAME>_AWS_SESSION_TOKEN`, read on every call; the date is the application's `Clock`, and a signed call follows no redirect; `<NAME>_AWS_REGION` and `<NAME>_AWS_SERVICE` (default `execute-api`) say where; a key is never printed), and
 `agboss generate openapi <name> --sync [--url <spec>] [--dry-run]` brings the client up to date with its document: the line
 `// @agboss-openapi {…}` at the top of the service says what it was made from, the operations the document added get their files and
 are wired into the agent that has the others, the changed ones are written again with the options a person put on a `@Tool`
@@ -370,8 +370,8 @@ a name that is nothing is exit 2 (`test.target-not-found`). `--vcr` is the `AGBO
 record-stale, update-missing) and `--vcr-node` the `AGBOSS_VCR_TARGETS`. Everything but replay can call live models and writes
 cassettes, so the command is labelled `writes-repo` and `llm`. `--fuzz` (`AGBOSS_FUZZ=1`), `--chaos` (`AGBOSS_CHAOS=1`) and
 `--seed <n>` (`AGBOSS_FUZZ_SEED`) run the fuzz and crash-recovery suites: their summaries are `result.fuzz` and `result.chaos`, a
-violation is exit 7, and a flag no suite answered is a warning. With either flag a **workflow no test covers** is proved itself, with
-no test file ([Testing](Testing#a-workflow-with-no-test---fuzz-and---chaos)). Exit 0 when all pass, 7 (`tests.failed`) otherwise.
+violation is exit 7. With either flag a **workflow no test covers**, or whose tests make no such proof, is proved itself, with no test
+file, in a sealed process with in-memory stores and no network; a flag nothing answered is exit 7 (`test.unproven`) ([Testing](Testing#a-workflow-with-no-test---fuzz-and---chaos)). Exit 0 when all pass, 7 (`tests.failed`) otherwise.
 
 **`agboss mcp-cli [--cwd <dir>] [--read-only]`** serves the commands as MCP tools on stdio (JSON-RPC 2.0, one message per line,
 protocol 2025-06-18 and older). `tools/list` is built from `COMMANDS`: one `agboss_<command>` tool per command and
@@ -382,7 +382,8 @@ envelope as `structuredContent`; stdout carries only protocol (a dependency's `c
 shell and no file tool of its own: a call's `cwd`, every path option and every positional are confined to the folder the
 server started in (`..`, absolute paths, `~` and symlinks out are `-32602`); a call gets a fresh copy of the environment taken at
 startup, so one call's `.env` is in no other call. With `--read-only` only the commands that change nothing are tools and
-`agboss_test` runs replay only, without `fuzz` and `chaos` (they run the application's own code, unmocked). A project's `.mcp.json`:
+`agboss_test` runs replay only, without `fuzz` and `chaos` (they run the application's own code, unmocked), whatever `AGBOSS_VCR_*`,
+`AGBOSS_FUZZ` or `AGBOSS_CHAOS` the server was started with. A project's `.mcp.json`:
 
 ```json
 { "mcpServers": { "agboss": { "command": "npx", "args": ["agboss", "mcp-cli", "--read-only"] } } }

@@ -2,6 +2,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as entry from "../../src/cloud/index.js";
 import * as credentials from "../../src/cloud/aws-credentials.js";
+import { VirtualClock } from "../../src/testing/clock.js";
+import { hours } from "../../src/units/index.js";
 import * as processSource from "../../src/cloud/aws-process-source.js";
 import * as sigv4 from "../../src/cloud/aws-sigv4.js";
 
@@ -89,6 +91,47 @@ describe("#1625: the cloud entry", () => {
         .credentials();
 
       expect(keys.accessKeyId).toBe("AKIDGIVEN");
+    });
+
+    it("tells when keys expire by the clock it is given", async () => {
+      for (const name of [
+        "AWS_ACCESS_KEY_ID",
+        "AWS_SECRET_ACCESS_KEY",
+        "AWS_WEB_IDENTITY_TOKEN_FILE",
+        "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+      ])
+        vi.stubEnv(name, "");
+      vi.stubEnv("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "/role");
+      const clock = new VirtualClock();
+      let made = 0;
+      vi.stubGlobal("fetch", () => {
+        made += 1;
+        return Promise.resolve(
+          Response.json({
+            AccessKeyId: `AKIDTASK${String(made)}`,
+            SecretAccessKey: "task",
+            Token: "token",
+            Expiration: new Date(clock.now().getTime() + 3_600_000).toISOString(),
+          }),
+        );
+      });
+      const source = entry.awsCredentialSourceOf({
+        auth: { kind: "iam" },
+        region: "eu-west-1",
+        clock,
+      });
+
+      const first = await source.credentials();
+      const again = await source.credentials();
+      await clock.advance(hours(1));
+      const renewed = await source.credentials();
+
+      expect([first, again, renewed].map((keys) => keys.accessKeyId)).toEqual([
+        "AKIDTASK1",
+        "AKIDTASK1",
+        "AKIDTASK2",
+      ]);
+      vi.unstubAllGlobals();
     });
 
     it("asks the metadata service through the global fetch when the process has no keys", async () => {
