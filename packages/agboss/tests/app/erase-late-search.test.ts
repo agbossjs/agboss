@@ -1,5 +1,5 @@
 /**
- * #1471 — a search over random schedules of starts, queued roots, answers, stalled instances and erasures by owner and by tenant,
+ * #1471 — a search over random schedules of starts, queued roots, answers, idle sweeps, stalled instances and erasures by owner and by tenant,
  * on both built-in stores, with one question at the end of each: does any store hold a value of an erased tree after the report
  * said completed? The value itself is looked for: in every row of every store, and in the bytes of the SQLite file and its log.
  */

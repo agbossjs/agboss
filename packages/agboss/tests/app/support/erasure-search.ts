@@ -43,12 +43,15 @@ interface Caller {
   readonly value: string;
   readonly trees: string[];
   readonly stallAt: number;
+  /** An idle sweep takes its thread before its first record: it makes the thread again. */
+  isSweptBeforeRecord: boolean;
   calls: number;
 }
 
 const NO_COUNTS = {
   stalled: 0,
   stalledWorkers: 0,
+  sweptThreads: 0,
   erasedTrees: 0,
   refused: 0,
   finished: 0,
@@ -73,6 +76,8 @@ function drawsOf(seed: number): () => number {
     return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
   };
 }
+
+const WORKFLOW = "checkout-workflow";
 
 /** The name a caller gives its thread, when it names one. */
 const threadOf = (value: string): string => `th-${value}`.replaceAll("~", "-");
@@ -114,7 +119,7 @@ export class ErasureSearch {
         continue;
       vi.spyOn(store as Record<string, never>, name as never).mockImplementation(
         (...args: unknown[]) => {
-          const wait = this.#stallOf(name, args);
+          const wait = this.#stallOf(name, args) ?? this.#sweepBefore(name);
           return wait === undefined ? real(...args) : wait.then(() => real(...args));
         },
       );
@@ -138,6 +143,21 @@ export class ErasureSearch {
     return this.#gate.opened;
   }
 
+  /** The idle sweep a caller's first record meets, when the seed says so. */
+  #sweepBefore(name: string): Promise<void> | undefined {
+    const caller = this.#callers.getStore();
+    if (caller === undefined || caller === "eraser") return undefined;
+    if (name !== "append" || !caller.isSweptBeforeRecord) return undefined;
+    caller.isSweptBeforeRecord = false;
+    const cutoffs = new Map([[WORKFLOW, new Date("2999-01-01")]]);
+    return this.app
+      .resolve(ExecutionRecordRepository)
+      .deleteIdleThreads(cutoffs, () => true)
+      .then((swept) => {
+        this.counts.sweptThreads += swept;
+      });
+  }
+
   /** The seed's callers, its erasure and the end; the values of erased trees — with a thread that is there yet —, and those of others. */
   async trial(seed: number): Promise<{
     readonly erased: string[];
@@ -157,7 +177,8 @@ export class ErasureSearch {
       for (let at = 0; at < count; at += 1) {
         const stallAt = canStall && draw() < 0.8 ? 1 + Math.floor(draw() * 45) : Infinity;
         const value = `secret~${String(seed)}~${String(callers.length)}~`;
-        const caller: Caller = { value, trees: [], calls: 0, stallAt };
+        const isSweptBeforeRecord = canStall && draw() < 0.4;
+        const caller: Caller = { value, trees: [], calls: 0, stallAt, isSweptBeforeRecord };
         callers.push(caller);
         const options = {
           tenant: { tenantId },
@@ -246,7 +267,7 @@ export class ErasureSearch {
       if (gone === 0 || gone < trees.length) continue;
       erased.push(value);
       const threadId = threadOf(value);
-      if (await records.hasThread("checkout-workflow", tenantId, threadId)) threads.push(threadId);
+      if (await records.hasThread(WORKFLOW, tenantId, threadId)) threads.push(threadId);
     }
     this.counts.keptValues += kept.length;
     return { erased, threads, kept };
