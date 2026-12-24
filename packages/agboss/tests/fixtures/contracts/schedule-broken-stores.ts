@@ -58,8 +58,11 @@ const claimOf = ({ token, claimedBy, claimedUntil }: ScheduleRow) => ({
   row: { token, claimedBy, claimedUntil },
 });
 
+/** What a declaration may change under a running claim. */
+type Declared = "tenantId" | "isEnabled" | "cadence" | "calendar" | "start" | "workflow";
+
 /** A declaration that changes `fields` and leaves the claim running. */
-const claimOutlives = (...fields: readonly (keyof ScheduleRecord)[]): Breakage =>
+const claimOutlives = (...fields: readonly Declared[]): Breakage =>
   after("declare", ({ record }, was) =>
     fields.some((field) => record[field] !== was.record[field]) ? claimOf(was) : undefined,
   );

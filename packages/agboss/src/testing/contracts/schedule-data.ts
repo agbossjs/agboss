@@ -11,7 +11,7 @@ import type {
   ScheduleRepository,
 } from "../../infrastructure/schedule.repository.js";
 import { definedOf } from "../../infrastructure/clock.js";
-import { milliseconds, minutes } from "../../units/index.js";
+import { minutes, ms } from "../../units/index.js";
 
 /** The schedules of the schedule contract (#1615): one application, slots a minute apart, the first at the case's start. */
 
@@ -25,7 +25,7 @@ export const at = (minute: number): Date => new Date(START + minute * 60_000);
 
 /** Moves the case's clock, the stores' time, on to `at(minute)`. */
 export const clockTo = (clock: VirtualClock, minute: number): Promise<void> =>
-  clock.advance(milliseconds(at(minute).getTime() - clock.now().getTime()));
+  clock.advance(ms(at(minute).getTime() - clock.now().getTime()));
 
 export const OLD_BUILD: ScheduleBuild = { buildId: "build-1", buildSequence: 1 };
 export const NEW_BUILD: ScheduleBuild = { buildId: "build-2", buildSequence: 2 };

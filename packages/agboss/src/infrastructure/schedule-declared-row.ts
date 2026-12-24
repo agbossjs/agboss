@@ -1,8 +1,8 @@
 import type {
   DroppedSlot,
   ScheduleDefinition,
-  ScheduleNext,
   ScheduleRecord,
+  WholeScheduleNext,
 } from "./schedule-store-types.js";
 import { ScheduleOverlapPolicy } from "../schedules/schedule-policies.js";
 import { mayWrite, ownership, type Declarer } from "./schedule-ownership.js";
@@ -21,7 +21,7 @@ export interface DeclaredRow {
 }
 
 /** Nothing to look at: a disabled schedule has no next slot, so that none of it seems missed when it is enabled again. */
-const NOWHERE: Required<ScheduleNext> & { readonly passedSlotAt: undefined } = {
+const NOWHERE: WholeScheduleNext & { readonly passedSlotAt: undefined } = {
   nextFireAt: undefined,
   nextSlotAt: undefined,
   search: undefined,
@@ -29,7 +29,7 @@ const NOWHERE: Required<ScheduleNext> & { readonly passedSlotAt: undefined } = {
 };
 
 /** Where a definition begins. */
-const nextIn = (definition: ScheduleDefinition): Required<ScheduleNext> =>
+const nextIn = (definition: ScheduleDefinition): WholeScheduleNext =>
   definition.isEnabled
     ? {
         nextFireAt: definition.nextFireAt,

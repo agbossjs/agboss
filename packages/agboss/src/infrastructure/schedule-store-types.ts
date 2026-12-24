@@ -35,6 +35,11 @@ export interface ScheduleNext {
   readonly search?: ScheduleSearch | undefined;
 }
 
+/** The same with every field said, `undefined` too: what a write leaves nothing out of. */
+export type WholeScheduleNext = {
+  readonly [Field in keyof Required<ScheduleNext>]: ScheduleNext[Field];
+};
+
 /** A `@Schedule` as a build declares it, its profile's changes included; its next slot is counted from now. */
 export interface ScheduleDefinition extends ScheduleNext {
   readonly schedule: string;

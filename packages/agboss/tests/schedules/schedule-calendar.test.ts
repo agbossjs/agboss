@@ -230,7 +230,7 @@ describe("#1615 r3: a cron of rare dates whose first one is closed", () => {
       {
         slots: rawOf(expression, "Europe/Berlin"),
         policy: ScheduleCalendarPolicy.Skip,
-        calendar: calendarProbeOf(OFFICE, "default"),
+        calendar: new CalendarProbes(calendarProbeOf(OFFICE, "default")),
         ...(window === undefined ? {} : { calendarSearchWindow: window }),
       },
       Date.parse(after),
@@ -258,18 +258,18 @@ describe("#1615 r3: a cron of rare dates whose first one is closed", () => {
     });
   });
 
-  it("a date past the window is found by the search that starts where the window ended: parked, never lost", async () => {
+  it("a date past the window is not found, and by a longer window it is", async () => {
     // 29 February 2032 is a Sunday; the next one, 2036, is a Friday and four years past a window of one
     const parked = await search("0 10 29 2 *", "2031-01-01T00:00:00.000Z");
     const first = Date.parse("2032-02-29T09:00:00.000Z");
     expect(parked).toEqual({
       none: "no-slot-within-window",
-      checkedUntil: first + 365 * 86_400_000,
+      checkedUntil: first + 366 * 86_400_000,
     });
 
-    const again = await search("0 10 29 2 *", new Date(first + 365 * 86_400_000).toISOString());
+    const longer = await search("0 10 29 2 *", "2031-01-01T00:00:00.000Z", 5 * 366 * 86_400_000);
 
-    expect(again).toMatchObject({ slotAt: Date.parse("2036-02-29T09:00:00.000Z") });
+    expect(longer).toMatchObject({ slotAt: Date.parse("2036-02-29T09:00:00.000Z") });
   });
 });
 

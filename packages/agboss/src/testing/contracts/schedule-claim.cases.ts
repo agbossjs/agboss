@@ -1,7 +1,7 @@
 import { expect } from "vitest";
 import type { ScheduleRepository } from "../../infrastructure/schedule.repository.js";
 import { ScheduleOverlapPolicy } from "../../schedules/schedule-policies.js";
-import { milliseconds, minutes } from "../../units/index.js";
+import { minutes, ms } from "../../units/index.js";
 import type { ContractCase } from "./define.js";
 import {
   APPLICATION,
@@ -38,7 +38,7 @@ const CLAIM_CASES: readonly ContractCase<ScheduleRepository>[] = [
         }),
         definitionOf(dueAt(1)),
       ]);
-      await clock.advance(milliseconds(59_999));
+      await clock.advance(ms(59_999));
       expect(await claimedNames(first)).toEqual([]);
       expect(await first.countDue(APPLICATION)).toBe(0);
 
@@ -107,7 +107,7 @@ const CLAIM_CASES: readonly ContractCase<ScheduleRepository>[] = [
     run: async ({ clock, first, second }) => {
       await declared(first);
       const stale = await claimedNow(first);
-      await clock.advance(milliseconds(59_999));
+      await clock.advance(ms(59_999));
       expect(await claimedNames(second)).toEqual([]);
       await clockTo(clock, 1);
       const taken = await claimedNow(second);
