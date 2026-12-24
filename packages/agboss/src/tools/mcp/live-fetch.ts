@@ -3,6 +3,7 @@ import { secretsIn } from "../../cloud/live-headers.js";
 import { renewedOnce } from "../../cloud/renewed-request.js";
 import { McpError } from "../../core/error-families/remote-errors.js";
 import { SecretUnavailableError } from "../../environments/secret-runtime.js";
+import { answered } from "../../models/secret-refusals.js";
 import type { OutboundHttpRequest } from "../../mesh/outbound-http.js";
 import { mergedHeaders } from "./resolve.js";
 import { signedFetch } from "./signed-fetch.js";
@@ -55,7 +56,7 @@ export const mcpFetchOf =
         fresh,
         Object.fromEntries(new Headers(init?.headers)),
       );
-      const response = await signedFetch(fetch, input, init, headers, meshHeader);
-      return { response, init: { ...init, headers }, sent: secretsIn(declared) };
+      const send = () => signedFetch(fetch, input, init, headers, meshHeader);
+      return answered(send, { ...init, headers }, secretsIn(declared));
     }, AbortSignal.any(signals));
   };

@@ -108,8 +108,10 @@ async function schema(context: CommandContext): Promise<readonly Finding[]> {
     );
   };
   // the environment an instance reads (#1619): a cloud store that gives no secret is that finding, not a database's
-  const report = await withApplicationEnv(assembled, { processEnv: context.io.env }, (env) =>
-    inspectedDatabaseOf(assembled.storage, env).catch(unreachable),
+  const report = await withApplicationEnv(
+    assembled,
+    { processEnv: context.io.env, reads: "database" },
+    (env) => inspectedDatabaseOf(assembled.storage, env).catch(unreachable),
   );
   if (report === undefined)
     return [found("database", "ok", "the database driver reports no schema")];

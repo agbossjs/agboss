@@ -5,7 +5,7 @@ import {
   secretInvalidate,
 } from "../environments/secret-verdicts.js";
 import type { ProviderFetch } from "./calls/model-call.js";
-import { withoutEchoed } from "./echoed-secrets.js";
+import { errorWithoutEchoed, withoutEchoed, withoutEchoedErrors } from "./echoed-secrets.js";
 import type { LiveSecret } from "./provider-environment.js";
 
 /**
@@ -44,21 +44,48 @@ function credentialsOf(sent: readonly SentSecret[]): readonly SentSecret[] {
   return own.length === 0 && sent.length === 1 ? sent : own;
 }
 
+/** What a form is posted as; a JSON body is never read as one. */
+const FORM = /^application\/x-www-form-urlencoded\s*(?:;|$)/i;
+/** The longest form that is read: a token exchange's is a few kilobytes, and reading takes the event loop. */
+const LONGEST_FORM = 64 * 1024;
+
+/** The fields of the form a request posts; none for any other body. */
+function formOf(headers: Headers, body: RequestInit["body"]): string[] {
+  if (body instanceof URLSearchParams) return [...body.values()];
+  if (typeof body !== "string" || body.length > LONGEST_FORM) return [];
+  return FORM.test(headers.get("content-type") ?? "")
+    ? [...new URLSearchParams(body).values()]
+    : [];
+}
+
 /** Whether the request carried `value` as it is: in a header, or as a field of the form it posted. */
 export function isCarried(value: string, init: RequestInit | undefined): boolean {
   // a header's outer white space is not sent
   const text = value.trim();
-  const { headers, body } = init ?? {};
+  const headers = new Headers(init?.headers);
   return (
-    [...new Headers(headers).values()].some((header) => header.includes(text)) ||
-    (typeof body === "string" && [...new URLSearchParams(body).values()].includes(value))
+    [...headers.values()].some((header) => header.includes(text)) ||
+    formOf(headers, init?.body).includes(value)
   );
 }
 
-/** What the request authorized itself with after the scheme — a bearer made from a secret, the base64 of a `Basic` one —: an echo must not show it either. */
-function tokenSentOf(init: RequestInit | undefined): string[] {
-  const token = /^\S+\s+(.+)$/.exec(new Headers(init?.headers).get("authorization") ?? "")?.[1];
-  return token === undefined ? [] : [token];
+/** The request's headers; one no header can carry is refused here without the value a runtime's own refusal quotes. */
+export function sentHeadersOf(init: RequestInit | undefined): Headers {
+  try {
+    return new Headers(init?.headers);
+  } catch {
+    throw new TypeError("a header of the request has a name or a value no header can carry");
+  }
+}
+
+/**
+ * What the request authorized itself with: what follows the scheme — a bearer made from a secret, the base64 of a `Basic` one — and
+ * the session token of AWS keys, whoever found them. An echo must not show it either.
+ */
+function tokensSentOf(init: RequestInit | undefined): string[] {
+  const headers = sentHeadersOf(init);
+  const token = /^\S+\s+(.+)$/.exec(headers.get("authorization") ?? "")?.[1];
+  return [token, headers.get("x-amz-security-token")].filter((one) => typeof one === "string");
 }
 
 /** One request's answer, and what the request was made of. */
@@ -88,20 +115,39 @@ export interface Judgement {
   readonly others?: readonly string[];
 }
 
-/** Tells the secrets of a request what its answer says of them, and gives the answer: an error one comes back without them. */
+/** What a request carried that nobody may be shown. */
+const carriedIn = (sent: readonly SentSecret[], init: RequestInit | undefined): string[] => [
+  ...sent.map((one) => one.value),
+  ...tokensSentOf(init),
+];
+
+/** What `send` answers to the request of `init`, made with `sent`; an error thrown in its place comes without them. */
+export async function answered(
+  send: () => Promise<Response>,
+  init: RequestInit | undefined,
+  sent: readonly SentSecret[],
+): Promise<AnsweredRequest> {
+  const secrets = carriedIn(sent, init);
+  try {
+    return { response: await send(), init, sent };
+  } catch (error) {
+    throw errorWithoutEchoed(error, secrets);
+  }
+}
+
+/** Tells the secrets of a request what its answer says of them, and gives the answer: what it tells of an error comes back without them. */
 export function judged(request: AnsweredRequest, known: Judgement = {}): Response {
   const { response, init, sent } = request;
   tell(request, known.isSure ?? true);
-  if (response.ok) return response;
-  const values = sent.map((one) => one.value);
-  return withoutEchoed(response, [...values, ...(known.others ?? []), ...tokenSentOf(init)]);
+  const secrets = [...carriedIn(sent, init), ...(known.others ?? [])];
+  return response.ok ? withoutEchoedErrors(response, secrets) : withoutEchoed(response, secrets);
 }
 
-/** `send`, telling the rotating secrets of `sent` what each answer says of them; an error answer comes back without them. */
+/** `send`, telling the rotating secrets of `sent` what each answer says of them; an answer, or an error thrown in its place, comes back without them. */
 export const refusalsOf =
   (send: ProviderFetch, sent: readonly SentSecret[]): ProviderFetch =>
   async (input, init) =>
-    judged({ response: await send(input, init), init, sent });
+    judged(await answered(() => send(input, init), init, sent));
 
 /** The driver read in the answer that `credential` was refused (a 400 no status tells): the secret that holds it is. */
 export function credentialRefused(secrets: readonly LiveSecret[], credential: string): void {

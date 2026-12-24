@@ -62,8 +62,8 @@ export function dbErrorOf(error: unknown): unknown {
 
 /**
  * `work` on the assembled storage of the application the options name, and on the environment an instance would read: the
- * secrets a cloud store holds and the profile's `configureEnv` (#1619), so the database is the application's, never one a
- * variable of the shell names.
+ * secrets a cloud store holds for the database (no other: a role that may read nothing else is enough) and the profile's
+ * `configureEnv` (#1619), so the database is the application's, never one a variable of the shell names.
  */
 async function onStorage<T>(
   context: CommandContext,
@@ -77,7 +77,7 @@ async function onStorage<T>(
     loaded,
     textOption(context.values, "profile"),
   );
-  return withApplicationEnv(assembled, { processEnv: context.io.env }, (env) =>
+  return withApplicationEnv(assembled, { processEnv: context.io.env, reads: "database" }, (env) =>
     work(assembled.storage, env),
   );
 }

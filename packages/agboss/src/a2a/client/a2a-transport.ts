@@ -6,7 +6,12 @@ import { MESH_HTTP_HEADER } from "../../mesh/mesh-http.js";
 import { meshHttpHeaderOf, type OutboundHttpRequest } from "../../mesh/outbound-http.js";
 import { secretsIn } from "../../cloud/live-headers.js";
 import { renewedOnce } from "../../cloud/renewed-request.js";
-import type { AnsweredRequest, SentSecret } from "../../models/secret-refusals.js";
+import {
+  answered,
+  sentHeadersOf,
+  type AnsweredRequest,
+  type SentSecret,
+} from "../../models/secret-refusals.js";
 
 /**
  * The client's wire (#809): the official SDK's `Client` over the agent's card, every request
@@ -110,17 +115,16 @@ async function headersFor(
   headersOf: () => Promise<Record<string, string>>,
   init: RequestInit | undefined,
 ): Promise<{ readonly headers: Headers; readonly sent: readonly SentSecret[] }> {
-  let extra: Record<string, string>;
   try {
-    extra = await headersOf();
+    const extra = await headersOf();
+    const headers = sentHeadersOf({ headers: extra });
+    new Headers(init?.headers).forEach((value, name) => {
+      headers.set(name, value);
+    });
+    return { headers, sent: secretsIn(extra) };
   } catch (error) {
-    throw new A2ANotSentError(error); // a token refresh that failed: nothing went out
+    throw new A2ANotSentError(error); // a token refresh that failed, a value no header can carry: nothing went out
   }
-  const headers = new Headers(extra);
-  new Headers(init?.headers).forEach((value, name) => {
-    headers.set(name, value);
-  });
-  return { headers, sent: secretsIn(extra) };
 }
 
 /**
@@ -226,9 +230,10 @@ export function wireFetchOf(
     const isGet = (init?.method ?? "GET").toUpperCase() === "GET";
     for (let url = home, redirects = 0; ; redirects += 1) {
       const hop = hopInitOf(init, headers, audience, { url, home });
-      const response = await fetchedOnce(fetcher, url, hop);
-      const next = nextOf(policy, response, { url, isGet, redirects });
-      if (next === undefined) return { response, init: hop, sent };
+      const target = url;
+      const answer = await answered(() => fetchedOnce(fetcher, target, hop), hop, sent);
+      const next = nextOf(policy, answer.response, { url, isGet, redirects });
+      if (next === undefined) return answer;
       url = next;
     }
   };
@@ -238,9 +243,9 @@ export function wireFetchOf(
     if (refused !== undefined) throw refused;
     let headers: RequestInit["headers"];
     const attempt = async (): Promise<AnsweredRequest> => {
-      const answered = await sentNow(url, init);
-      headers = answered.init?.headers;
-      return answered;
+      const answer = await sentNow(url, init);
+      headers = answer.init?.headers;
+      return answer;
     };
     const response = await renewedOnce(attempt, init?.signal ?? undefined);
     const answer = await answerOf(response, isJsonRpcRequest(init));

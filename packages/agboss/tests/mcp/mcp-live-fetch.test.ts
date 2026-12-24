@@ -94,6 +94,28 @@ describe("#1619: an MCP request", () => {
     await manager.close();
   });
 
+  it("a failure that quotes the secret comes without it; a value no header can carry is not sent", async () => {
+    const thrown = async (value: string) => {
+      const { manager, secrets } = await rotating([["ref", new TestStore(value)]]);
+      const live = { headers: declaredHeadersOf({ "x-key": secrets[0] }) };
+      const failure = await mcpFetchOf(
+        live,
+        () => Promise.resolve({}),
+        undefined,
+      )(URL0, POST).catch((error: unknown) => error);
+      await manager.close();
+      return String(failure);
+    };
+    const send = vi.fn((_input: unknown, init: RequestInit) =>
+      Promise.reject(new Error(`proxy refused ${String(new Headers(init.headers).get("x-key"))}`)),
+    );
+    vi.stubGlobal("fetch", send);
+
+    expect(await thrown("k1-long-enough")).toBe("Error: proxy refused [key]");
+    expect(await thrown("k1\nBROKEN")).not.toContain("BROKEN");
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it("a secret that cannot be renewed is McpError.Unavailable with its cause; another failure is itself", async () => {
     const gone = new SecretUnavailableError({ message: "gone" });
     const other = new Error("other");

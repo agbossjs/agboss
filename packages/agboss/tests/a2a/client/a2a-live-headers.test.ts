@@ -31,8 +31,9 @@ const POST = { method: "POST", body: BODY };
 async function wired(
   answer: (sent: Sent, before: number) => Response | Promise<Response>,
   dynamic: () => Promise<Record<string, string>> = () => Promise.resolve({}),
+  value = "k1",
 ) {
-  const store = new TestStore("k1");
+  const store = new TestStore(value);
   const live = await rotating([[key, store]]);
   const seen: Sent[] = [];
   const declared = {
@@ -66,6 +67,33 @@ const failureOf = (call: Promise<unknown>): Promise<unknown> =>
     () => undefined,
     (error: unknown) => error,
   );
+
+describe("#1619: no secret in the error of an A2A request", () => {
+  it("a network failure that quotes the header comes without it", async () => {
+    const { wire, manager } = await wired(
+      (sent) => Promise.reject(new Error(`proxy refused ${String(sent.authorization)}`)),
+      undefined,
+      "k1-long-enough",
+    );
+
+    const failure = await failureOf(wire(AGENT_URL, POST));
+
+    expect(failure).toBeInstanceOf(A2ANetworkError);
+    expect((failure as Error).cause).toMatchObject({ message: "proxy refused Bearer [key]" });
+    await manager.close();
+  });
+
+  it("a value no header can carry is not sent, and not quoted", async () => {
+    const { seen, wire, manager } = await wired(ok, undefined, "k1\nBROKEN");
+
+    const failure = await failureOf(wire(AGENT_URL, POST));
+
+    expect(failure).toBeInstanceOf(A2ANotSentError);
+    expect(String((failure as Error).cause)).not.toContain("BROKEN");
+    expect(seen).toEqual([]);
+    await manager.close();
+  });
+});
 
 describe("#1619: an A2A agent's headers are live", () => {
   it("a secret rotated by its interval reaches the next request, with no 401", async () => {

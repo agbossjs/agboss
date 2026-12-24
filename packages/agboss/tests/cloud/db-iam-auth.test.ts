@@ -11,7 +11,8 @@ import type { DatabaseAuthContext, DatabaseAuthProvider } from "../../src/cloud/
 import { ConfigError } from "../../src/core/error-families/config-errors.js";
 import { StoreError } from "../../src/core/error-families/store-errors.js";
 import { secret } from "../../src/environments/secret.js";
-import { minutes, seconds } from "../../src/units/index.js";
+import { RefreshingCache } from "../../src/cloud/refreshing-cache.js";
+import { minutes, seconds, type Milliseconds } from "../../src/units/index.js";
 import { credentialsJson, isoIn, newClock, on, routed } from "./cloud.fixture.js";
 
 const KEYS = {
@@ -438,5 +439,82 @@ describe("#1619: the remaining life of a token", () => {
     );
     await source.warm();
     expect(source.remainingMs()).toBe(minutes(30));
+  });
+});
+
+describe("#1619: a token at its very end", () => {
+  const held = async (fetch?: typeof globalThis.fetch) => {
+    const { context, clock } = contextOf(PG, fetch);
+    const source = RdsIamAuth({ region: "eu-west-1", auth: staticKeys() }).createSource(
+      { region: "eu-west-1", ...KEYS },
+      context,
+    );
+    return { clock, source, first: await source.token() };
+  };
+
+  it("is renewed before a connect gets one: the server would be sent it ended", async () => {
+    const { clock, source, first } = await held();
+    await clock.advance((minutes(15) - 1) as Milliseconds);
+    expect(source.remainingMs()).toBe(1);
+    const next = await source.warm();
+    expect(next).not.toBe(first);
+    expect(source.peekToken()).toBe(next);
+    expect(source.remainingMs()).toBe(minutes(15));
+  });
+
+  it("with more than ten seconds left it is handed out, renewed behind the caller", async () => {
+    const { clock, source, first } = await held();
+    await clock.advance((minutes(15) - seconds(10) - 1) as Milliseconds);
+    expect(await source.warm()).toBe(first);
+  });
+
+  it("with exactly ten it is renewed", async () => {
+    const { clock, source, first } = await held();
+    await clock.advance((minutes(15) - seconds(10)) as Milliseconds);
+    expect(await source.warm()).not.toBe(first);
+  });
+});
+
+describe("#1619: RefreshingCache at the end of a value", () => {
+  const cacheOf = (lifetimeMs: number) => {
+    const clock = newClock();
+    const state = { asked: 0, failure: undefined as Error | undefined };
+    const cache = new RefreshingCache(() => {
+      state.asked += 1;
+      return state.failure === undefined
+        ? Promise.resolve({ value: `v${String(state.asked)}`, lifetimeMs })
+        : Promise.reject(state.failure);
+    }, clock);
+    return { clock, state, cache };
+  };
+
+  it("the exchange failed: the value in hand is used while it lasts, and its end is the failure", async () => {
+    const { clock, state, cache } = cacheOf(minutes(15));
+    expect(await cache.get()).toBe("v1");
+    await clock.advance((minutes(15) - seconds(1)) as Milliseconds);
+    state.failure = new Error("STS is down");
+    expect(await cache.get()).toBe("v1");
+    expect(await cache.get()).toBe("v1");
+    expect(state.asked).toBe(2);
+    await clock.advance(seconds(1));
+    await expect(cache.get()).rejects.toThrow("STS is down");
+  });
+
+  it("a value refused while the exchange ran is not given back", async () => {
+    const { clock, state, cache } = cacheOf(minutes(15));
+    await cache.get();
+    await clock.advance((minutes(15) - seconds(1)) as Milliseconds);
+    state.failure = new Error("STS is down");
+    const waiting = cache.get();
+    cache.rejected(() => true);
+    await expect(waiting).rejects.toThrow("STS is down");
+  });
+
+  it("one that never lives longer than that is renewed at half its life, not at every call", async () => {
+    const { clock, state, cache } = cacheOf(seconds(8));
+    for (let call = 0; call < 5; call += 1) expect(await cache.get()).toBe("v1");
+    expect(state.asked).toBe(1);
+    await clock.advance(seconds(4));
+    expect(await cache.get()).toBe("v2");
   });
 });
