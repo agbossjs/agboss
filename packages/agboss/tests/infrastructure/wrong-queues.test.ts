@@ -1,18 +1,8 @@
 // #1616 (review B2): the fair claim's published cases refuse the queues that are wrong the way a store's first try is. Each wrong
 // queue runs every case of the root queue's fairness contract and of the two queues' shared cap; the cases it fails are listed here.
 import { describe, expect, it } from "vitest";
-import type { ApplicationContext } from "../../src/flow/context/application-context.js";
-import { InMemoryChildExecutionQueueRepository } from "../../src/infrastructure/child-execution-queue.repository.js";
-import type { Clock } from "../../src/infrastructure/clock.js";
-import { InMemoryExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
-import type { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { InMemoryRootExecutionQueueRepository } from "../../src/infrastructure/in-memory-root-execution-queue.repository.js";
-import type { ContractCase } from "../../src/testing/contracts/define.js";
-import { withTarget, type ContractTarget } from "../../src/testing/contracts/instance-context.js";
-import { ROOT_FAIRNESS_GROUPS } from "../../src/testing/contracts/root-execution-queue-fairness.cases.js";
-import { CHILD_FAIRNESS_GROUPS } from "../../src/testing/contracts/child-execution-queue-fairness.cases.js";
-import { TENANT_CAP_CASES } from "../../src/testing/contracts/tenant-cap.contract.js";
-import { inMemoryTarget } from "./contracts/store-kinds.js";
+import { refusedBy } from "./fixtures/refused-by.js";
 import {
   DeepestLevelChildren,
   PruneAllRoots,
@@ -28,58 +18,6 @@ import {
   StandingTimeRoots,
   WallClockRoots,
 } from "./fixtures/wrong-queues.js";
-
-type RootsClass = new (
-  clock: Clock,
-  application: ApplicationContext,
-  database: InMemoryDatabase,
-) => InMemoryRootExecutionQueueRepository;
-
-type ChildrenClass = new (
-  clock: Clock,
-  application: ApplicationContext,
-  database: InMemoryDatabase,
-) => InMemoryChildExecutionQueueRepository;
-
-/** The names of `cases` that `target` fails, without the prefix they share. */
-async function failedOf<TStore>(
-  target: ContractTarget<TStore>,
-  cases: readonly ContractCase<TStore>[],
-): Promise<string[]> {
-  const failed: string[] = [];
-  for (const { name, run } of cases) {
-    const isPassed = await withTarget(target, run)().then(
-      () => true,
-      () => false,
-    );
-    if (!isPassed) failed.push(name.replace(/^(fair claim|tenant cap) \(#1616\): /, ""));
-  }
-  return failed;
-}
-
-const refusedBy = async (
-  Roots: RootsClass,
-  Children: ChildrenClass = InMemoryChildExecutionQueueRepository,
-) => ({
-  queue: await failedOf(
-    inMemoryTarget(({ clock, application, database }) => new Roots(clock, application, database)),
-    ROOT_FAIRNESS_GROUPS.flatMap((group) => group.cases),
-  ),
-  children: await failedOf(
-    inMemoryTarget(
-      ({ clock, application, database }) => new Children(clock, application, database),
-    ),
-    CHILD_FAIRNESS_GROUPS.flatMap((group) => group.cases),
-  ),
-  shared: await failedOf(
-    inMemoryTarget(({ clock, storeClock, application, database }) => ({
-      rootQueue: new Roots(clock, application, database),
-      childQueue: new Children(clock, application, database),
-      leases: new InMemoryExecutionLeaseRepository(storeClock, application, database),
-    })),
-    TENANT_CAP_CASES,
-  ),
-});
 
 describe("#1616: the contracts refuse a queue that claims wrongly", () => {
   it("the right queue fails none", async () => {
@@ -131,9 +69,9 @@ describe("#1616: the contracts refuse a queue that claims wrongly", () => {
         "a row whose worker died frees its place when its lease runs out, not before; a renewed one keeps it",
         "a claimed row counts before its worker took the lease",
         "a tree the framework holds takes no place, its children neither, and takes it again once the hold is cleared",
-        "a paused root an answer resumed counts while its lease lives: it goes on at the cap, and no queued root starts",
-        "a run that paused while it was marked as waiting is at work when an answer resumes it",
-        "a mark that lands after its holder released the lease changes nothing for the next one",
+        "a paused root an answer resumed counts while its lease lives: it goes on at the cap, and no queued one starts",
+        "a root that paused while it was marked as waiting is at work when an answer resumes it",
+        "a mark that lands after a root's holder released the lease changes nothing for the next one",
         "a claimed row whose worker died before it took the lease frees its place 30 seconds after the claim, unless the leases are elsewhere",
       ],
     });
@@ -167,6 +105,7 @@ describe("#1616: the contracts refuse a queue that claims wrongly", () => {
       queue: [],
       shared: [
         "a resumed root that waits for its remote child leaves it the place, though its row says paused",
+        "a mark of before a root's pause changes nothing after it, though no lease row says so",
       ],
     },
     {
@@ -177,8 +116,9 @@ describe("#1616: the contracts refuse a queue that claims wrongly", () => {
         "the last mark's token outlives a claim put back: a former holder's mark changes nothing on the next claim",
       ],
       shared: [
-        "a mark of a holder whose lease another one took changes nothing, before the next holder made any",
-        "a mark that lands after its holder released the lease changes nothing for the next one",
+        "a mark of a root's holder whose lease another one took changes nothing, before the next holder made any",
+        "a mark that lands after a root's holder released the lease changes nothing for the next one",
+        "a mark of before a root's pause changes nothing after it, though no lease row says so",
       ],
     },
     {
@@ -186,7 +126,7 @@ describe("#1616: the contracts refuse a queue that claims wrongly", () => {
       Roots: StickyMarkRoots,
       queue: [],
       shared: [
-        "a run that paused while it was marked as waiting is at work when an answer resumes it",
+        "a root that paused while it was marked as waiting is at work when an answer resumes it",
       ],
     },
     {

@@ -81,7 +81,9 @@ describe("#1616 M5: a fair claim on SQLite beside many waiting tenants", () => {
 
   it("the kept sum follows the tenants that leave within one in 64", async () => {
     const { database } = await crowded();
-    const counted = () => waitingSharesOf(database, table, { strategy: TenantRoundRobin });
+    database.exec(`UPDATE ${table} SET depth = 2`);
+    const counted = () =>
+      waitingSharesOf(database, { queue: "child", depth: 2 }, { strategy: TenantRoundRobin });
     expect(counted()).toBe(TENANTS);
     for (let left = 1; left <= 60; left += 1) {
       database.prepare(`DELETE FROM ${table} WHERE tenant_id = ?`).run(`t-${String(left)}`);

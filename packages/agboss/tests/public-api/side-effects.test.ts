@@ -157,8 +157,10 @@ const CLI_ONLY = /node_modules\/(typescript|tsx|esbuild|@inquirer|@apidevtools)\
  * 1,958 at #1616, 13 more: the options of the tenants' share and their rule, and what the in-memory queues, the defaults of the
  * root, share: the order, the tenants' state and its data map, the waiting rows, and the claims, the rows and the erasure split
  * out of the two queues for their line limits. The SQLite side loads on first use.
+ * 1,960 with #1616's levels, 2 more, each split out for the line limit: what a level of the in-memory queues keeps, and the
+ * expiry of the in-memory effects and calls.
  */
-const MODULE_BUDGET = 1_958;
+const MODULE_BUDGET = 1_960;
 
 async function importInFreshProcess(module: string): Promise<Probe> {
   const probe = join(dir, "probe.mjs");

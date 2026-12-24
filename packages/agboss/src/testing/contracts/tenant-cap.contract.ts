@@ -5,6 +5,7 @@ import { registerContract, type ContractCase } from "./define.js";
 import type { ContractTarget } from "./instance-context.js";
 import { ROUND_ROBIN, cappedAt, neededOf } from "./queue-fairness-subject.js";
 import { tenantCapLeaseCases } from "./tenant-cap-lease.cases.js";
+import { tenantCapLevelCases } from "./tenant-cap-levels.cases.js";
 import {
   claimChild,
   claimRoot,
@@ -20,12 +21,12 @@ import {
 export type { TenantCapStores };
 
 /**
- * #1616: what the two queues of one backing store share — a tenant's rows at work counted together, its one virtual time — and what
+ * #1616: what the two queues of one backing store share — a tenant's rows at work counted together, while each shares its claims by itself — and what
  * the leases and the framework's hold say of a claimed row. A row at work is a claimed one, or a paused one an answer resumed, whose
  * lease lives, that neither waits for its remote children nor belongs to a held tree.
  */
 
-/** Roots and children under one cap, with one virtual time. */
+/** Roots and children under one cap. */
 const SHARED_CASES: readonly ContractCase<TenantCapStores>[] = [
   {
     name: "tenant cap (#1616): a running child fills the cap for the roots, and a running root for the children",
@@ -61,19 +62,6 @@ const SHARED_CASES: readonly ContractCase<TenantCapStores>[] = [
       const taken = claimed.filter((id) => id !== undefined);
       expect(taken).toHaveLength(3);
       expect(new Set(taken).size).toBe(3);
-    },
-  },
-  {
-    name: "tenant cap (#1616): both queues charge one virtual time — a tenant whose root was claimed is not first among the children",
-    run: async ({ first }) => {
-      await saveRoot(first, "A-root", 0);
-      await saveChild(first, "A-child", 1, { root: "gone" });
-      await saveChild(first, "B-child", 2, { root: "gone", tenant: "B" });
-      // B waits for a root as well: A's turn there is one B did not have
-      await saveRoot(first, "B-root", 3, "B");
-
-      expect(await claimRoot(first, ROUND_ROBIN)).toBe("A-root");
-      expect(await claimChild(first, ROUND_ROBIN)).toBe("B-child");
     },
   },
   {
@@ -158,10 +146,15 @@ const COUNT_CASES: readonly ContractCase<TenantCapStores>[] = [
 ];
 
 /** Every case of the suite below. */
-export const TENANT_CAP_CASES = [...SHARED_CASES, ...COUNT_CASES, ...tenantCapLeaseCases()];
+export const TENANT_CAP_CASES = [
+  ...SHARED_CASES,
+  ...tenantCapLevelCases(),
+  ...COUNT_CASES,
+  ...tenantCapLeaseCases(),
+];
 
 /**
- * The cap and the virtual time the two queues of one backing store share (#1616), standalone as the queues' own fairness contracts: a
+ * The cap the two queues of one backing store share (#1616), standalone as the queues' own fairness contracts: a
  * target gives each instance's stores as `{ rootQueue, childQueue, leases }`, over one backing store.
  */
 export function tenantCapContract(target: ContractTarget<TenantCapStores>): void {

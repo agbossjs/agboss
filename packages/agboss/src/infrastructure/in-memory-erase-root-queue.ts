@@ -2,7 +2,7 @@ import type { ErasureScope, StoreErasure } from "./execution-erasure.js";
 import { ExecutionRecordStatus } from "./execution-record-status.js";
 import type { InMemoryDatabase } from "./in-memory-database.js";
 import { inScopeOf } from "./in-memory-erase.js";
-import { erasedTenantQueueState } from "./in-memory-tenant-queue.js";
+import { erasedTenantQueueState } from "./in-memory-queue-levels.js";
 
 /**
  * The queued roots (#1614): a row with a business key is tombstoned — its payload goes, `erased` is raised, the key stays so a

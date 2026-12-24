@@ -7,11 +7,13 @@ import {
   treeKeyOf,
   type InMemoryDatabase,
 } from "../../../src/infrastructure/in-memory-database.js";
+import { levelKeyOf } from "../../../src/infrastructure/in-memory-queue-levels.js";
 import { InMemoryRootExecutionQueueRepository } from "../../../src/infrastructure/in-memory-root-execution-queue.repository.js";
 import type { QueuedChildExecution } from "../../../src/infrastructure/queued-child-execution.js";
 import type { QueuedRootExecution } from "../../../src/infrastructure/root-execution-queue.repository.js";
 import {
   CLAIM_CHARGE,
+  ROOT_LEVEL,
   type QueueClaimFairness,
 } from "../../../src/infrastructure/tenant-fairness.js";
 
@@ -86,9 +88,10 @@ export class WholeChargeRoots extends OwnRows {
   ): Promise<boolean> {
     const charge = this.row(tenantId, executionId)?.fairCharge;
     const isBack = await super.requeueIfClaimed(tenantId, executionId, claimedAt);
-    const state = this.rows.tenantQueueState.get(tenantId);
+    const tenants = this.rows.queueLevels.get(levelKeyOf(ROOT_LEVEL))?.tenants;
+    const state = tenants?.get(tenantId);
     if (isBack && state !== undefined && charge !== undefined)
-      this.rows.tenantQueueState.set(tenantId, {
+      tenants?.set(tenantId, {
         ...state,
         virtualTime: state.virtualTime + charge - CLAIM_CHARGE,
       });
@@ -100,7 +103,7 @@ export class WholeChargeRoots extends OwnRows {
 export class PruneAllRoots extends OwnRows {
   override async deleteExpiredBefore(cutoff: Date): Promise<number> {
     const count = await super.deleteExpiredBefore(cutoff);
-    this.rows.tenantQueueState.clear();
+    for (const { tenants } of this.rows.queueLevels.values()) tenants.clear();
     return count;
   }
 }

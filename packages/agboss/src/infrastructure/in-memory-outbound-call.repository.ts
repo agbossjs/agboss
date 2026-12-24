@@ -29,9 +29,9 @@ import type { Page } from "../app/page.js";
 import {
   checkInMemoryCancel,
   IN_MEMORY_DATABASE,
-  prunedCallsAt,
   type InMemoryDatabase,
 } from "./in-memory-database.js";
+import { prunedCallsAt } from "./in-memory-expiry.js";
 import type { OutboundCallLeaseState } from "./execution-audit-log.repository.js";
 import type {
   OutboundCallClaim,

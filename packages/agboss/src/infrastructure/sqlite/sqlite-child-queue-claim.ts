@@ -6,7 +6,6 @@ import { ExecutionRecordStatus } from "../execution-record.repository.js";
 import type { QueueClaimFairness } from "../tenant-fairness.js";
 import { childOf, eligibleSql } from "./sqlite-child-queue-rows.js";
 import { fairRowOf } from "./sqlite-fair-claim.js";
-import { waitingSharesOf } from "./sqlite-waiting-tenants.js";
 import { chargedTenant } from "./sqlite-tenant-queue-state.js";
 
 /** The general claim of the child queue (#333, #1616) on its table: what it may take, how, who claims and when. */
@@ -45,10 +44,8 @@ export function claimedChildOf(
       : fairRowOf(database, { table: "child_execution_queue", eligible }, fairness, at);
   if (row === undefined) return undefined;
   const child = childOf(row);
-  const fairCharge = chargedTenant(database, child, fairness, {
-    now: at,
-    waiting: (asked) => waitingSharesOf(database, "child_execution_queue", asked),
-  });
+  const level = { queue: "child", depth: child.depth } as const;
+  const fairCharge = chargedTenant(database, child, level, { fairness, at });
   database
     .prepare(
       `UPDATE child_execution_queue SET status = ?, instance_id = ?, claimed_at = ?,

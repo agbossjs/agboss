@@ -28,7 +28,7 @@ import type { ErasureJob } from "./execution-erasure.js";
 import type { OutboundCallRecord } from "./outbound-call.repository.js";
 import type { PendingSteer } from "./execution-steer.js";
 import { InMemoryActors } from "./in-memory-actors.js";
-import type { TenantQueueState } from "./tenant-fairness.js";
+import type { QueueLevelState } from "./tenant-fairness.js";
 
 /**
  * The rows of the in-memory defaults of the shared contracts (#265): leases, tree keys and
@@ -93,10 +93,8 @@ export class InMemoryDatabase {
   readonly childQueue = new Map<string, QueuedChildExecution>();
   /** The queued roots by `tenantId` + `executionId` (#1614), in the order queued. */
   readonly rootQueue = new Map<string, QueuedRootExecution>();
-  /** The virtual time of each tenant that claimed from a queue under a fair strategy (#1616), by `tenantId`. */
-  readonly tenantQueueState = new Map<string, TenantQueueState>();
-  /** The virtual time of the two queues together (#1616, `V`): no tenant's, so no erasure and no retention touches it. */
-  readonly queueSystemTime = { now: 0 };
+  /** What each level of the two queues keeps for the fair claim (#1616), by its name (`levelKeyOf`). */
+  readonly queueLevels = new Map<string, QueueLevelState>();
   /** The wake-ups of the root queue's watchers (#1614): every instance of the test's one database hears an `enqueue`. */
   readonly rootQueueWatchers = new Set<() => void>();
   /** The high-water mark of each lease scope (#500), by `scopeKey`. */
@@ -180,57 +178,6 @@ function checkFence(
   const isStale =
     key.leaseExecutionId === tree.rootExecutionId ? key.token <= fenced : fenced >= rootToken;
   if (isStale) throw pauseFencedOf(key);
-}
-
-/** Whether an expiry (ms; `null` = never) has come at `now`: `null` never has. */
-const isDue = (expiresAt: number | null | undefined, now: number): boolean =>
-  typeof expiresAt === "number" && expiresAt <= now;
-
-/**
- * The later of two expiries (ms; `null` = never, which is later than any date): what a scope's
- * mark keeps when another key is written under it.
- */
-export const laterExpiry = (
-  known: number | null | undefined,
-  given: number | null,
-): number | null =>
-  known === undefined ? given : known === null || given === null ? null : Math.max(known, given);
-
-/**
- * The fenced effects' expiry: their results and marks whose `expiresAt` has come at `now` (ms); the
- * rows removed. A tree's cancel mark is never pruned (#1117): it is on the lease row, kept as the
- * lease rows are.
- */
-export function prunedFencedAt(database: InMemoryDatabase, now: number): number {
-  const { fencedEffectMarks: marks, fencedEffectResults: results } = database;
-  let removed = 0;
-  for (const [row, stored] of results)
-    if (isDue(stored.expiresAt, now)) {
-      results.delete(row);
-      removed += 1;
-    }
-  for (const [scope, mark] of marks)
-    if (isDue(mark.expiresAt, now)) {
-      marks.delete(scope);
-      removed += 1;
-    }
-  return removed;
-}
-
-/**
- * The outbound calls' expiry: the intents that ended and whose `expiresAt` has come at `now` (ms);
- * never a pending one (it has none), no cancel mark (#1117). The intents removed.
- */
-export function prunedCallsAt(database: InMemoryDatabase, now: number): number {
-  let removed = 0;
-  for (const [row, expiresAt] of database.outboundCallExpiries)
-    if (isDue(expiresAt, now)) {
-      database.outboundCalls.delete(row);
-      database.outboundCallOrder.delete(row);
-      database.outboundCallExpiries.delete(row);
-      removed += 1;
-    }
-  return removed;
 }
 
 /** A scope's high-water mark: the highest token written under it, when (the `Clock`'s ms), and until when. */

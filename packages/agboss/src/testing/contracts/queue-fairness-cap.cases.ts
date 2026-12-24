@@ -149,6 +149,22 @@ function lateMarkCases<TStore>(
       },
     },
     {
+      name: "fair claim (#1616): a holder may mark again under its own token, either way",
+      run: async ({ first, second }) => {
+        await queue.fill(first, rowsOf("A", 3, 0));
+        expect(await subject.claim(first, cappedAt(1))).toBe("A-1");
+        // it took over a run that waited: it is at work, and then waits itself, under the one token of its lease
+        expect(await subject.markWaiting(first, { ...HOLDER, token: 2 }, false)).toBe(true);
+        expect(await subject.markWaiting(first, { ...HOLDER, token: 2 }, true)).toBe(true);
+        expect(await subject.markWaiting(first, { ...HOLDER, token: 2 }, true)).toBe(true);
+        expect(await subject.claim(second, cappedAt(1))).toBe("A-2");
+
+        expect(await subject.markWaiting(first, { ...HOLDER, token: 2 }, false)).toBe(true);
+        expect(await subject.end(second, "A", "A-2")).toBe(true);
+        expect(await subject.claim(second, cappedAt(1))).toBeUndefined();
+      },
+    },
+    {
       name: "fair claim (#1616): the last mark's token outlives a claim put back: a former holder's mark changes nothing on the next claim",
       run: async ({ first, second }) => {
         await queue.fill(first, rowsOf("A", 2, 0));

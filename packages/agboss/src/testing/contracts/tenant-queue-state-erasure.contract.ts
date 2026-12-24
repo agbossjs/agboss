@@ -66,7 +66,7 @@ function queuesOf({
 
 const tenants = [...new Set(SUBJECTS.map((subject) => subject.tenantId))];
 
-/** Each tenant's claims as the rows say them: `t-a 3`. */
+/** Each tenant's claims as the rows say them, a row for each level it claimed at: `t-a 3`. */
 const claimsIn = (rows: readonly RawRow[], collection: string, claimedTotal: string): string[] =>
   rows
     .filter((row) => row.collection === collection)
@@ -100,7 +100,7 @@ async function expectNoneKept(world: ErasureWorld, collection: string): Promise<
 }
 
 /**
- * `tenantQueueStateErasureContract` (#1616): what a fair claim keeps of a tenant — its virtual time, keyed by the tenant alone —
+ * `tenantQueueStateErasureContract` (#1616): what a fair claim keeps of a tenant — its virtual time at each level, keyed by the tenant and the level —
  * under an erasure, through each queue the set has. Every claim is counted once (`claimed_total`, claims made at once too); an
  * owner's erasure leaves the rows, a tenant's leaves none of its own and the other's where it was, and the places its running
  * rows took are free. Standalone, beside `erasureContract`: only a store set whose queues claim fairly runs it. `names` are the
@@ -132,16 +132,14 @@ export function tenantQueueStateErasureContract(
           );
           expect(claimed.sort()).toStrictEqual(tenants.flatMap((id) => [id, id, id]).sort());
         }
-        const total = String(queues.length * 3);
-        expect(await stateRows(), "each claim is counted once").toStrictEqual([
-          `t-a ${total}`,
-          `t-b ${total}`,
-        ]);
+        // a row for each queue: the levels share nothing
+        const [ofA, ofB] = ["t-a 3", "t-b 3"].map((row) => queues.map(() => row));
+        expect(await stateRows(), "each claim is counted once").toStrictEqual([ofA, ofB].flat());
 
         await erased(world, { tenantId: "t-a", ownerId: "o-1" });
-        expect(await stateRows()).toStrictEqual([`t-a ${total}`, `t-b ${total}`]);
+        expect(await stateRows()).toStrictEqual([ofA, ofB].flat());
         await erased(world, { tenantId: "t-a" });
-        expect(await stateRows()).toStrictEqual([`t-b ${total}`]);
+        expect(await stateRows()).toStrictEqual(ofB);
 
         for (const [name, queue] of queues) await queue.save("t-a", `t-a-${name}-new`);
         const [first] = queues;

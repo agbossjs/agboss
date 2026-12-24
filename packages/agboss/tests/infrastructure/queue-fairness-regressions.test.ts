@@ -155,9 +155,42 @@ describe.each(STORES)("#1616: the fair order on %s", (_name, open) => {
 
     expect(await served(pair, 1, ROUND_ROBIN)).toBe("waiting");
     await pair.clock.advance(minutes(1));
-    // V is past them now, and at the last one's: a tenant without a state starts there too
+    // nothing waits any more: the level goes, and its tenants with it, ahead or not
     await pair.roots.deleteExpiredBefore(pair.clock.now());
-    expect(pair.statesKept()).toBe(0);
+    expect([pair.statesKept(), pair.levelsKept()]).toEqual([0, 0]);
+  });
+
+  it("the retention removes a level nothing waits at, whole and by itself: the others keep their turns", async () => {
+    const pair = open()();
+    const { roots, children, clock } = pair;
+    const save = (tenantId: string, depth: number, at: number) =>
+      children.saveIfAbsent(
+        queuedChild(`${tenantId}-d${String(depth)}-${String(at)}`, {
+          tenantId,
+          depth,
+          queuedAt: new Date(T0 + at),
+        }),
+      );
+    const claimChild = async () =>
+      (await children.claimFirstByStatusQueuedOrderByDepthDesc(undefined, ROUND_ROBIN))
+        ?.executionId;
+    await save("A", 3, 0);
+    for (const at of [0, 1]) await save("A", 2, at);
+    await save("B", 2, 5);
+    await fill(pair, "A", 1, 0);
+    expect([await claimChild(), await claimChild()]).toEqual(["A-d3-0", "A-d2-0"]);
+    expect(await served(pair, 1, ROUND_ROBIN)).toBe("A");
+    expect([pair.statesKept(), pair.levelsKept()]).toEqual([3, 3]);
+
+    // claimed from since the cutoff: every level stays
+    await roots.deleteExpiredBefore(clock.now());
+    expect(pair.levelsKept()).toBe(3);
+    await clock.advance(minutes(1));
+    await roots.deleteExpiredBefore(clock.now());
+
+    // depth 2 has rows waiting: A had its turn there, and B is next
+    expect([pair.statesKept(), pair.levelsKept()]).toEqual([1, 1]);
+    expect([await claimChild(), await claimChild()]).toEqual(["B-d2-5", "A-d2-1"]);
   });
 
   it("the retention keeps a virtual time claimed since the cutoff", async () => {
