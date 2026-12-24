@@ -3,11 +3,14 @@ import { describe, expect, it, vi } from "vitest";
 import { recordFeedbackIn } from "../../src/application/execution-feedback.js";
 import { ExecutionHistoryStatus } from "../../src/infrastructure/execution-history-types.js";
 import type { FeedbackFacts } from "../../src/reflection/feedback-delta.js";
+import type { LateFactsRead } from "../../src/reflection/recorder.js";
 import type { EndedRunFacts } from "../../src/reflection/run-facts.js";
 import { factsOfRecord } from "../../src/reflection/record-facts.js";
 import { recordOf } from "../../src/testing/contracts/execution-history-data.js";
 import { asFixture } from "../helpers/as-fixture.js";
 import { errorOf, visit } from "./run-facts.js";
+
+const HERE = { buildId: "build-now", profile: "live" };
 
 describe("the facts of a kept run (#1664)", () => {
   it("reads the run's identity, steps, path and times from its record, and the build and profile from its summary", () => {
@@ -26,11 +29,10 @@ describe("the facts of a kept run (#1664)", () => {
       },
     });
 
-    expect(factsOfRecord(record, "ann")).toMatchObject({
+    expect(factsOfRecord(record, HERE)).toMatchObject({
       tenantId: "acme",
       executionId: "run-1",
       threadId: "thread-1",
-      ownerId: "ann",
       workflow: "desk-workflow",
       buildId: "build-9",
       profile: "prod",
@@ -43,34 +45,35 @@ describe("the facts of a kept run (#1664)", () => {
     });
   });
 
-  it("falls back to its wall time and to an unknown build when the record has no summary", () => {
-    const facts = factsOfRecord(recordOf("run-1"), undefined);
+  it("falls back to its wall time and to an unknown build when an ended record has no summary", () => {
+    const facts = factsOfRecord(recordOf("run-1"), HERE);
 
     expect(facts).toMatchObject({
       durationMs: 5000,
       buildId: "unknown",
       profile: "base",
-      ownerId: undefined,
     });
   });
 
   it("carries a failure and a run that rests (no end: it began now)", () => {
     const failed = factsOfRecord(
       recordOf("run-1", { status: ExecutionHistoryStatus.Failed, error: errorOf("model.timeout") }),
-      undefined,
+      HERE,
     );
     const resting = factsOfRecord(
       recordOf("run-2", { status: ExecutionHistoryStatus.Paused }),
-      undefined,
+      HERE,
     );
 
     expect(failed.error?.code).toBe("model.timeout");
-    expect(resting.durationMs).toBe(0);
+    // what it runs on is this instance, how long it ran nobody knows yet
+    expect(resting).toMatchObject({ ...HERE, durationMs: undefined });
     expect(resting.endedAt).toEqual(resting.startedAt);
   });
 });
 
 describe("app.recordFeedback and the reflection recorder (#1664)", () => {
+  const warn = vi.fn();
   const AT = new Date("2026-12-24T08:30:00.000Z");
 
   function sources(more: { found?: boolean; appended?: boolean; recorder?: object | undefined }) {
@@ -86,14 +89,15 @@ describe("app.recordFeedback and the reflection recorder (#1664)", () => {
         executionHistory: { clock: { now: () => AT } },
         turns: { threadOwner: () => Promise.resolve({ owner: "ann" }) },
         reflection: recorder,
+        log: { warn },
       },
     });
     return { history: asFixture<never>(history), workflows: [workflow] };
   }
 
   it("tells the recorder the run and the feedback once it is appended", async () => {
-    const recordFeedback = vi.fn((_run: EndedRunFacts, _feedback: FeedbackFacts) =>
-      Promise.resolve(),
+    const recordFeedback = vi.fn(
+      (_run: EndedRunFacts, _feedback: FeedbackFacts, _late?: LateFactsRead) => undefined,
     );
 
     const done = await recordFeedbackIn(sources({ recorder: { recordFeedback } }), {
@@ -104,8 +108,9 @@ describe("app.recordFeedback and the reflection recorder (#1664)", () => {
 
     expect(done).toBe(true);
     expect(recordFeedback).toHaveBeenCalledTimes(1);
-    const [run, feedback] = recordFeedback.mock.calls[0] ?? [];
-    expect(run).toMatchObject({ executionId: "run-1", ownerId: "ann" });
+    const [run, feedback, late] = recordFeedback.mock.calls[0] ?? [];
+    expect(run).toMatchObject({ executionId: "run-1" });
+    expect(await late?.()).toEqual({ ownerId: "ann" });
     expect(feedback).toEqual({ recordedAt: AT, score: -1 });
   });
 
@@ -122,6 +127,20 @@ describe("app.recordFeedback and the reflection recorder (#1664)", () => {
       await recordFeedbackIn(sources({ appended: false, recorder: { recordFeedback } }), request),
     ).toBe(false);
     expect(recordFeedback).not.toHaveBeenCalled();
+  });
+
+  it("answers a kept feedback though the rollup cannot be made: a caller told of a failure would send it twice", async () => {
+    const recordFeedback = vi.fn(() => {
+      throw new Error("secret");
+    });
+
+    const request = { executionId: "run-1", score: 1, kind: "thumbs" };
+    expect(await recordFeedbackIn(sources({ recorder: { recordFeedback } }), request)).toBe(true);
+    expect(warn).toHaveBeenCalledWith(
+      "reflection.failed",
+      expect.not.stringContaining("secret"),
+      expect.objectContaining({ executionId: "run-1" }),
+    );
   });
 
   it("is unchanged for an instance that records nothing", async () => {

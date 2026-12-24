@@ -27,6 +27,8 @@ import {
   beatOnlyTimersOf,
   type IsolatedParts,
 } from "./instance-workers.js";
+import { keepsHistory, reflectionLifeOf, type ReflectionLife } from "./instance-reflection.js";
+import type { ReflectionRecorder } from "../reflection/recorder.js";
 import { stoppedTimersOf } from "./stopped-timers.js";
 import { stoppingOf, wakesOf } from "./stopping-sweep.js";
 import { runsBackground, ExecutionRole } from "../app/execution-role.js";
@@ -67,6 +69,8 @@ export interface GracefulStopParts {
   readonly steps: StepsAtStop;
   /** The instance's log pipeline (#1610): its entries written and its provider flushed before `onDestroy`. */
   readonly logs?: { close(deadline: AbortSignal): Promise<void> } | undefined;
+  /** The instance's reflection recorder (#1664): the rollups that wait are written once no execution adds one. */
+  readonly reflection?: ReflectionLife | undefined;
 }
 
 export interface GracefulStop {
@@ -94,7 +98,11 @@ async function executionsEnded(
   await Promise.all([swept, ...parts.workflows.map((workflow) => workflow.settled())]);
   ended.abort();
   await parts.steps.settled();
-  if (parts.logs) await parts.steps.within(parts.logs.close(parts.steps.signal), "the log writes");
+  const { signal } = parts.steps;
+  // before the logs: what it drops it says there
+  if (parts.reflection)
+    await parts.steps.within(parts.reflection.close(signal), "the reflection rollups");
+  if (parts.logs) await parts.steps.within(parts.logs.close(signal), "the log writes");
 }
 
 /**
@@ -186,6 +194,8 @@ export interface InstanceParts extends Pick<
   readonly stepsAtStop: StepsAtStop;
   /** The instance's log pipeline (#1610). */
   readonly logs?: { close(deadline: AbortSignal): Promise<void> } | undefined;
+  /** What records the instance's ended runs for reflection (#1664); absent when its application records nothing. */
+  readonly reflection?: ReflectionRecorder | undefined;
   /** Which duties the instance runs (#1614); default `All`. */
   readonly role?: ExecutionRole | undefined;
   /** The instance's audit log (#501): its remote children's takeovers and hand-overs. */
@@ -248,6 +258,7 @@ export function stopOf(
     shutdownTimeout: assembled.shutdownTimeout,
     steps: parts.stepsAtStop,
     logs: parts.logs,
+    reflection: reflectionLifeOf(parts, idle === undefined && keepsHistory(assembled)),
   });
   return { stop, sweep, timers, erasures };
 }

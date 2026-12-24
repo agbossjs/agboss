@@ -62,6 +62,8 @@ export const anomalyWhere = (filter: ReflectionAnomalyFilter): ReflectionWhere =
       ["tenant_id = ?", filter.tenantId],
       when(filter.workflow, "workflow = ?"),
       when(filter.bucketKind, "bucket_kind = ?"),
+      when(filter.experimentId, "COALESCE(experiment_id, '') = ?"),
+      when(filter.variantId, "COALESCE(variant_id, '') = ?"),
       when(filter.sinceMs, "recorded_at >= ?"),
     ]),
     filter.scope ?? "primary",

@@ -79,7 +79,8 @@ const outlives = (App: Class, ring: number) => {
       });
       expect(spins).toHaveLength(ring);
       expect(spins[0]).toMatchObject({ primaryNode: "support-agent", errorCode: "limit.tool-spin" });
-      const [hotspot] = await app.reflection.detectHotspots(TENANT);
+      const { hotspots } = await app.reflection.detectHotspots(TENANT, { minRuns: 4 });
+      const [hotspot] = hotspots;
       expect(hotspot).toMatchObject({ kind: "tool-spin-hotspot", node: "support-agent" });
       const [newest] = spins;
       if (newest === undefined) throw new Error("no sample was kept");

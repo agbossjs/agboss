@@ -1,7 +1,6 @@
 import { it } from "vitest";
 import type { BaseCheckpointSaver } from "../../langchain-adapter/checkpoints.js";
 import type { ChildExecutionQueueRepository } from "../../infrastructure/child-execution-queue.repository.js";
-import type { ReflectionRollupRepository } from "../../infrastructure/reflection-rollup.repository.js";
 import type { RootExecutionQueueRepository } from "../../infrastructure/root-execution-queue.repository.js";
 import type { CostLedgerRepository } from "../../infrastructure/cost-ledger.repository.js";
 import type { ExecutionHistoryRepository } from "../../infrastructure/execution-history.repository.js";
@@ -17,6 +16,7 @@ import type { RateLimitRepository } from "../../infrastructure/rate-limit.reposi
 import { checkpointSaverContract } from "./checkpoint-saver.contract.js";
 import { childExecutionQueueContract } from "./child-execution-queue.contract.js";
 import { reflectionRollupContract } from "./reflection-rollup.contract.js";
+import type { ReflectionRollupTarget } from "./reflection-rollup-target.js";
 import { rootExecutionQueueContract } from "./root-execution-queue.contract.js";
 import { costLedgerContract } from "./cost-ledger.contract.js";
 import { executionHistoryContract } from "./execution-history.contract.js";
@@ -69,8 +69,8 @@ export interface StoreSet {
   readonly childExecutionQueue?: StoreEntry<ChildExecutionQueueRepository>;
   /** The durable root queue (#1614). */
   readonly rootExecutionQueue?: StoreEntry<RootExecutionQueueRepository>;
-  /** The reflection rollups and the anomaly reservoir (#1664). */
-  readonly reflectionRollup?: StoreEntry<ReflectionRollupRepository>;
+  /** The reflection rollups and the anomaly reservoir (#1664), with how the test marks a tree erased beside them. */
+  readonly reflectionRollup?: Omit<ReflectionRollupTarget, "name">;
   readonly costLedger?: StoreEntry<CostLedgerRepository>;
   readonly executionHistory?: StoreEntry<ExecutionHistoryRepository>;
   readonly executionLease?: StoreEntry<ExecutionLeaseRepository>;
@@ -176,6 +176,20 @@ const each = <TStore>(
   return target;
 };
 
+/** The reflection rollups' contract (#1664), with the entry's own way to mark a tree erased. */
+function registerReflection(
+  options: StoreConformanceOptions,
+  entry: StoreSet["reflectionRollup"],
+): void {
+  if (entry === undefined) return;
+  each(options, entry, (target) => {
+    reflectionRollupContract({
+      ...target,
+      markTreeErased: (tree) => entry.markTreeErased(tree),
+    });
+  });
+}
+
 /** The names of the contracts a set gives a store of. */
 const claimedOf = (stores: StoreSet): string[] =>
   Object.entries(stores).flatMap(([key, store]) => (store === undefined ? [] : [key]));
@@ -192,7 +206,7 @@ export function storeConformance(options: StoreConformanceOptions): void {
   each(set, stores.checkpointSaver, checkpointSaverContract);
   each(set, stores.childExecutionQueue, childExecutionQueueContract);
   each(set, stores.rootExecutionQueue, rootExecutionQueueContract);
-  each(set, stores.reflectionRollup, reflectionRollupContract);
+  registerReflection(set, stores.reflectionRollup);
   each(set, stores.costLedger, costLedgerContract);
   each(set, stores.executionHistory, executionHistoryContract);
   const executionLease = each(set, stores.executionLease, executionLeaseContract);

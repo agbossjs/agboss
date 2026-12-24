@@ -9,11 +9,16 @@ import type {
   ReflectionBucketMetrics,
   ReflectionScope,
 } from "../infrastructure/reflection-rollup-types.js";
-import type { HotspotThresholds, ReflectionHotspot } from "./hotspot-detector.js";
+import type { HotspotReport, HotspotThresholds } from "./hotspot-detector.js";
 import type * as Reads from "./service-reads.js";
 import type { Percentiles, WorkflowSummary } from "./summary.js";
 
-export type { HotspotThresholds, ReflectionHotspot } from "./hotspot-detector.js";
+export type {
+  HotspotEvidence,
+  HotspotReport,
+  HotspotThresholds,
+  ReflectionHotspot,
+} from "./hotspot-detector.js";
 export type { NodeSummary, Percentiles, WorkflowSummary } from "./summary.js";
 
 /** The read side of the reflection rollups (#1664): `$0`, no model call, no text of a person. */
@@ -53,10 +58,10 @@ export interface ReflectionAnomalyRequest {
   readonly limit: number;
 }
 
-/** A sample as the service tells it: its identity and its numbers, never its structure's text nor its preview. */
+/** A sample as the service tells it: its identity and its numbers, never its structure's text, its preview or its thread's owner (often an e-mail address). */
 export type ReflectionAnomalyEntry = Omit<
   ReflectionAnomalySample,
-  "structuralSummaryJson" | "maskedPreviewPayload" | "expiresAt"
+  "structuralSummaryJson" | "maskedPreviewPayload" | "expiresAt" | "ownerId"
 >;
 
 /** One sample with the structure of its run (names, a status, codes). */
@@ -96,12 +101,13 @@ export class ReflectionService {
 
   /**
    * The hotspots of the window, the most severe first: deterministic rules over the counters, no model call. A threshold
-   * given replaces its default ({@link HotspotThresholds}).
+   * given replaces its default ({@link HotspotThresholds}). `workflows` tells which had too few runs to be judged: no hotspot
+   * there is `insufficient-data`, not health. With a `sinceMs`, the window of the same length before it is read as well.
    */
   async detectHotspots(
     request: ReflectionSummaryRequest,
     thresholds: Partial<HotspotThresholds> = {},
-  ): Promise<readonly ReflectionHotspot[]> {
+  ): Promise<HotspotReport> {
     return (await readsFor(request)).hotspotsIn(this.store, request, thresholds);
   }
 

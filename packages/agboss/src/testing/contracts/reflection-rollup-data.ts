@@ -27,6 +27,15 @@ export async function everyBucket(
   return [...live, ...(await store.queryBuckets({ tenantId, scope: "shadow-only" }))];
 }
 
+/** The ids of tenant "acme"'s samples, the live canaries' included, newest first; `more` changes the filter. */
+export const idsOf = async (
+  store: ReflectionRollupRepository,
+  more: Partial<Parameters<ReflectionRollupRepository["listAnomalies"]>[0]> = {},
+): Promise<readonly string[]> =>
+  (
+    await store.listAnomalies({ tenantId: "acme", scope: "include-canaries", limit: 100, ...more })
+  ).map((sample) => sample.anomalyId);
+
 /** A node that visited `visits` times and nothing else. */
 export const nodeOf = (
   visits: number,
@@ -58,10 +67,17 @@ export const metricsOf = (
   ...more,
 });
 
-/** A delta of `hour` for the application's tenant "acme" and its workflow "support"; `over` changes any field. */
+let runs = 0;
+/** A run no other delta is of: the store counts one run once. */
+const newRun = (): string => {
+  runs += 1;
+  return `run-${String(runs)}`;
+};
+
+/** A delta of `hour`, of a run of its own, for the application's tenant "acme" and its workflow "support"; `over` changes any field. */
 export const deltaOf = (over: Partial<ReflectionRollupDelta> = {}): ReflectionRollupDelta => ({
   tenantId: "acme",
-  rootExecutionId: "run-1",
+  rootExecutionId: newRun(),
   bucketStartMs: HOUR,
   bucketWidthMs: HOUR_MS,
   workflow: "support",
@@ -70,6 +86,8 @@ export const deltaOf = (over: Partial<ReflectionRollupDelta> = {}): ReflectionRo
   experimentId: "",
   variantId: "",
   isShadowDryRun: false,
+  runPhase: "ended",
+  countedUntil: new Date(Date.UTC(2027, 0, 1)),
   metrics: metricsOf({ totalRuns: 1, succeededRuns: 1 }),
   expiresAt: new Date(Date.UTC(2027, 0, 1)),
   anomalyReservoirPerBucket: 25,
@@ -81,7 +99,7 @@ export const feedbackOf = (
   over: Partial<ReflectionFeedbackDelta> = {},
 ): ReflectionFeedbackDelta => ({
   tenantId: "acme",
-  rootExecutionId: "run-1",
+  rootExecutionId: newRun(),
   bucketStartMs: HOUR,
   bucketWidthMs: HOUR_MS,
   workflow: "support",
@@ -120,3 +138,29 @@ export const sampleOf = (
   expiresAt: new Date(Date.UTC(2027, 0, 1)),
   ...over,
 });
+
+/** What a delta must share with the sample it brings: its run, its workflow, its build and its slice. */
+const keysOf = (sample: ReflectionAnomalySample) => ({
+  tenantId: sample.tenantId,
+  rootExecutionId: sample.executionId,
+  workflow: sample.workflow,
+  buildId: sample.buildId,
+  profile: sample.profile,
+  experimentId: sample.experimentId ?? "",
+  variantId: sample.variantId ?? "",
+  isShadowDryRun: sample.isShadowDryRun === true,
+});
+
+/** Writes the run of `sample` with it; `over` changes any field of the delta. */
+export const recordSample = (
+  store: ReflectionRollupRepository,
+  sample: ReflectionAnomalySample,
+  over: Partial<ReflectionRollupDelta> = {},
+): Promise<void> => store.recordRunDelta(deltaOf({ ...keysOf(sample), ...over }), sample);
+
+/** Writes a feedback on the run of `sample` with it; `over` changes any field of the delta. */
+export const recordFeedbackSample = (
+  store: ReflectionRollupRepository,
+  sample: ReflectionAnomalySample,
+  over: Partial<ReflectionFeedbackDelta> = {},
+): Promise<void> => store.recordFeedbackDelta(feedbackOf({ ...keysOf(sample), ...over }), sample);

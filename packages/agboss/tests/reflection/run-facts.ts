@@ -4,6 +4,7 @@ import type { StepRecord } from "../../src/flow/context/execution-context.js";
 import { bareRecordOf, ComponentKind } from "../../src/flow/runtime/records.js";
 import type { ExecutionStepRecord } from "../../src/flow/runtime/step-records.js";
 import { ExecutionHistoryStatus } from "../../src/infrastructure/execution-history-types.js";
+import type { ReflectionRecorder } from "../../src/reflection/recorder.js";
 import type { EndedRunFacts, ReflectionSettings } from "../../src/reflection/run-facts.js";
 import { usd } from "../../src/units/index.js";
 
@@ -98,4 +99,10 @@ export function runOf(
     spend: CostReport.sum(steps.map((one) => one.spend)),
     ...more,
   };
+}
+
+/** Records an ended run and waits until its rollup is written. */
+export async function recordNow(recorder: ReflectionRecorder, run: EndedRunFacts): Promise<void> {
+  recorder.recordEnded(run);
+  await recorder.flush();
 }

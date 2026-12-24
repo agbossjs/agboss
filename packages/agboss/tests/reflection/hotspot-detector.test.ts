@@ -12,6 +12,7 @@ import {
   HOTSPOT_THRESHOLDS,
   type HotspotThresholds,
 } from "../../src/reflection/hotspot-detector.js";
+import { percentileMs } from "../../src/reflection/histogram.js";
 import { workflowSummaryOf } from "../../src/reflection/summary.js";
 import { asFixture } from "../helpers/as-fixture.js";
 
@@ -38,11 +39,27 @@ function found(
     variantId: "",
     isShadowDryRun: false,
     expiresAt: new Date(1),
-    totalRuns: 10,
+    totalRuns: 20,
     ...more,
     nodes,
   };
-  return hotspotsOf([workflowSummaryOf("support", [bucket])], thresholds);
+  return hotspotsOf([workflowSummaryOf("support", [bucket])], thresholds).hotspots;
+}
+
+/** What a node alone in its workflow gives now, held to what it gave `before`. */
+function besides(
+  now: NodeRollupMetrics,
+  before: NodeRollupMetrics,
+  beforeRuns = 20,
+): readonly (readonly [string, string, number | undefined])[] {
+  const summaryOf = (one: NodeRollupMetrics, totalRuns: number) => ({
+    ...workflowSummaryOf("support", []),
+    totals: { ...NO_METRICS, totalRuns, totalSpendMicros: one.spendMicros },
+    nodes: { a: { ...one, latencyMs: { p50: 0, p95: percentileMs(one.latencyBuckets, 0.95) } } },
+  });
+  return hotspotsOf([summaryOf(now, 20)], {}, [summaryOf(before, beforeRuns)]).hotspots.map(
+    (one) => [one.kind, one.severity, one.metrics.growth],
+  );
 }
 
 const shown = (...args: Parameters<typeof found>) =>
@@ -53,8 +70,8 @@ describe("cost-pareto-hotspot", () => {
     a: node({ visits: 100, spendMicros: a, ...more }),
     b: node({ visits: 100, spendMicros: b }),
   });
-  const of = (a: number, more: Partial<NodeRollupMetrics> = {}, totalRuns = 10) =>
-    shown(spent(a, 0, more), { totalSpendMicros: 100, totalRuns });
+  const of = (a: number, more: Partial<NodeRollupMetrics> = {}, totalRuns = 20) =>
+    shown(spent(a, 1, more), { totalSpendMicros: 100, totalRuns });
 
   it("is medium from 40 % of the spend and high from 70 %", () => {
     expect(of(39)).toEqual([]);
@@ -69,9 +86,26 @@ describe("cost-pareto-hotspot", () => {
     expect(of(49, { judgeRetries: 15 })).toEqual([["cost-pareto-hotspot", "medium", "a"]]);
   });
 
-  it("needs 10 runs and some spend", () => {
-    expect(of(100, {}, 9)).toEqual([]);
+  it("needs 20 runs and some spend", () => {
+    expect(of(100, {}, 19)).toEqual([]);
     expect(shown({ a: node({ visits: 100 }) }, { totalSpendMicros: 0 })).toEqual([]);
+  });
+
+  it("says nothing of the share of a node that spends alone: it is always all of it", () => {
+    const alone = { a: node({ visits: 100, spendMicros: 100 }), b: node({ visits: 100 }) };
+
+    expect(shown(alone, { totalSpendMicros: 100 })).toEqual([]);
+  });
+
+  it("holds a node that spends alone to its own spend a visit in the window before", () => {
+    const spending = (spendMicros: number) => node({ visits: 100, spendMicros });
+
+    expect(besides(spending(149), spending(100))).toEqual([]);
+    expect(besides(spending(150), spending(100))).toEqual([["cost-pareto-hotspot", "medium", 1.5]]);
+    expect(besides(spending(200), spending(100))).toEqual([["cost-pareto-hotspot", "high", 2]]);
+    // the window before had too few runs, or spent nothing: nothing to compare with
+    expect(besides(spending(200), spending(100), 19)).toEqual([]);
+    expect(besides(spending(200), spending(0))).toEqual([]);
   });
 
   it("tells the share, and ranks the larger one first", () => {
@@ -83,10 +117,11 @@ describe("cost-pareto-hotspot", () => {
 });
 
 describe("latency-bottleneck", () => {
-  const of = (nodeAt: number, workflowAt: number, visits = 10) =>
+  const quick = node({ visits: 20, latencyBuckets: histogram(0, 20) });
+  const of = (nodeAt: number, workflowAt: number, visits = 20) =>
     shown(
-      { a: node({ visits, latencyBuckets: histogram(nodeAt, visits) }) },
-      { durationBuckets: histogram(workflowAt, 10) },
+      { a: node({ visits, latencyBuckets: histogram(nodeAt, visits) }), b: quick },
+      { durationBuckets: histogram(workflowAt, 20) },
     );
 
   it("is high at a p95 of 15 s, whatever the workflow's", () => {
@@ -102,37 +137,71 @@ describe("latency-bottleneck", () => {
     expect(of(3, 3)).toEqual([]); // 975 ms
   });
 
-  it("needs 10 visits, and a workflow with a duration for the share", () => {
-    expect(of(7, 7, 9)).toEqual([]);
-    expect(
-      shown({ a: node({ visits: 10, latencyBuckets: histogram(5, 10) }) }, { totalRuns: 10 }),
-    ).toEqual([]);
+  it("needs 20 visits, and a workflow with a duration for the share", () => {
+    expect(of(7, 7, 19)).toEqual([]);
+    const slow = node({ visits: 20, latencyBuckets: histogram(5, 20) });
+    expect(shown({ a: slow, b: quick })).toEqual([]);
+  });
+
+  it("says nothing of the share of the only node, unless it takes 15 s", () => {
+    const only = (at: number) =>
+      shown(
+        { a: node({ visits: 20, latencyBuckets: histogram(at, 20) }) },
+        { durationBuckets: histogram(at, 20) },
+      );
+
+    expect(only(5)).toEqual([]);
+    expect(only(7)).toEqual([["latency-bottleneck", "high", "a"]]);
+  });
+
+  it("holds the only node to its own p95 in the window before, from a second on", () => {
+    const at = (index: number) => node({ visits: 20, latencyBuckets: histogram(index, 20) });
+    const kinds = (...args: Parameters<typeof besides>) =>
+      besides(...args).map(([kind, severity]) => [kind, severity]);
+
+    expect(kinds(at(5), at(5))).toEqual([]);
+    expect(kinds(at(5), at(4))).toEqual([["latency-bottleneck", "high"]]); // 4 875 of 2 425 ms
+    expect(kinds(at(3), at(1))).toEqual([]); // 975 ms: quick, however much it grew
+    expect(kinds(at(5), at(4), 19)).toEqual([]);
   });
 });
 
 describe("tool-spin-hotspot", () => {
-  const of = (toolSpins: number, visits: number) => shown({ a: node({ visits, toolSpins }) });
+  const of = (toolSpins: number, totalRuns: number) =>
+    shown({ a: node({ visits: totalRuns, toolSpins }) }, { totalRuns });
 
-  it("is critical from 5 % of the visits, high from 1 % or from 3 spins", () => {
-    expect(of(5, 100)).toEqual([["tool-spin-hotspot", "critical", "a"]]);
-    expect(of(4, 100)).toEqual([["tool-spin-hotspot", "high", "a"]]);
-    expect(of(1, 100)).toEqual([["tool-spin-hotspot", "high", "a"]]);
-    expect(of(1, 101)).toEqual([]);
-    expect(of(3, 1000)).toEqual([["tool-spin-hotspot", "high", "a"]]);
-    expect(of(2, 1000)).toEqual([]);
+  it("is medium from 5 % of the runs and high from 20 %", () => {
+    expect(of(4, 100)).toEqual([]);
+    expect(of(5, 100)).toEqual([["tool-spin-hotspot", "medium", "a"]]);
+    expect(of(19, 100)).toEqual([["tool-spin-hotspot", "medium", "a"]]);
+    expect(of(20, 100)).toEqual([["tool-spin-hotspot", "high", "a"]]);
+  });
+
+  it("says nothing below 20 runs, whatever the share", () => {
+    expect(of(19, 19)).toEqual([]);
+    expect(of(1, 20)).toEqual([["tool-spin-hotspot", "medium", "a"]]);
     expect(of(0, 0)).toEqual([]);
   });
 });
 
 describe("cycle-max-visits-saturation", () => {
-  const of = (more: Partial<NodeRollupMetrics>) => shown({ a: node({ visits: 100, ...more }) });
+  const of = (more: Partial<NodeRollupMetrics>, totalRuns = 100) =>
+    shown({ a: node({ visits: 200, ...more }) }, { totalRuns });
 
-  it("is high from 10 % of the visits at the limit, or a judge's retry a visit", () => {
-    expect(of({ maxVisitsHits: 10 })).toEqual([["cycle-max-visits-saturation", "high", "a"]]);
-    expect(of({ maxVisitsHits: 9 })).toEqual([]);
-    expect(of({ judgeRetries: 100 })).toEqual([["cycle-max-visits-saturation", "high", "a"]]);
-    expect(of({ judgeRetries: 99 })).toEqual([]);
+  it("is medium from 5 % of the runs at the limit and high from 20 %", () => {
+    expect(of({ maxVisitsHits: 4 })).toEqual([]);
+    expect(of({ maxVisitsHits: 5 })).toEqual([["cycle-max-visits-saturation", "medium", "a"]]);
+    expect(of({ maxVisitsHits: 20 })).toEqual([["cycle-max-visits-saturation", "high", "a"]]);
+  });
+
+  it("is medium at a judge's retry a visit", () => {
+    expect(of({ judgeRetries: 200 })).toEqual([["cycle-max-visits-saturation", "medium", "a"]]);
+    expect(of({ judgeRetries: 199 })).toEqual([]);
     expect(of({ visits: 0 })).toEqual([]);
+  });
+
+  it("says nothing below 20 runs", () => {
+    expect(of({ maxVisitsHits: 19, judgeRetries: 900 }, 19)).toEqual([]);
   });
 });
 
@@ -144,6 +213,10 @@ describe("prompt-cache-miss", () => {
     expect(of(50_000, 12_499)).toEqual([["prompt-cache-miss", "medium", "a"]]);
     expect(of(50_000, 12_500)).toEqual([]);
     expect(of(49_999, 0)).toEqual([]);
+  });
+
+  it("says nothing of a node that read no tokens, whatever the threshold", () => {
+    expect(shown({ a: node({ visits: 1 }) }, {}, { cacheInputTokens: 0 })).toEqual([]);
   });
 });
 
@@ -183,13 +256,30 @@ describe("judge-human-drift and the ranking", () => {
     });
   });
 
+  it("counts from the first disagreement, below the runs any other rule needs", () => {
+    const report = hotspotsOf([
+      {
+        ...workflowSummaryOf("support", []),
+        totals: { ...NO_METRICS, totalRuns: 1, judgeHumanDisagreements: 1 },
+      },
+    ]);
+
+    expect(report.hotspots).toMatchObject([
+      { kind: "judge-human-drift", severity: "critical", judgeFirstBlocked: true },
+    ]);
+    expect(report.workflows).toEqual([
+      { workflow: "support", status: "insufficient-data", observedRuns: 1, requiredRuns: 20 },
+    ]);
+  });
+
   it("flags nothing without one, nor another workflow", () => {
     expect(found(nodes).some((one) => one.judgeFirstBlocked)).toBe(false);
     const drifted = workflowSummaryOf("b", []);
     const other = workflowSummaryOf("a", []);
-    const hotspots = hotspotsOf([
+    const { hotspots } = hotspotsOf([
       {
         ...other,
+        totals: { ...NO_METRICS, totalRuns: 20 },
         nodes: { n: { ...node({ visits: 10, toolSpins: 9 }), latencyMs: { p50: 0, p95: 0 } } },
       },
       { ...drifted, totals: { ...drifted.totals, judgeHumanDisagreements: 2 } },
@@ -219,7 +309,7 @@ describe("judge-human-drift and the ranking", () => {
         ...workflowSummaryOf("a; rm 'x'", []),
         totals: { ...NO_METRICS, judgeHumanDisagreements: 1 },
       },
-    ]);
+    ]).hotspots;
 
     expect(one?.verificationCommands.join("\n")).toContain(`--workflow 'a; rm '\\''x'\\'''`);
   });
@@ -227,17 +317,28 @@ describe("judge-human-drift and the ranking", () => {
 
 describe("the thresholds", () => {
   it("are a parameter: one given replaces its default, the rest stay", () => {
-    const nodes = { a: node({ visits: 10, spendMicros: 30, toolSpins: 1 }) };
+    const nodes = {
+      a: node({ visits: 20, spendMicros: 30, toolSpins: 4 }),
+      b: node({ visits: 20, spendMicros: 1 }),
+    };
+    const spend = { totalSpendMicros: 100 };
+    const spin = ["tool-spin-hotspot", "high", "a"];
 
-    expect(shown(nodes, { totalSpendMicros: 100 }, { costShare: 0.3 })).toEqual([
-      ["tool-spin-hotspot", "critical", "a"],
+    expect(shown(nodes, spend, { costShare: 0.3 })).toEqual([
+      spin,
       ["cost-pareto-hotspot", "medium", "a"],
     ]);
-    expect(shown(nodes, { totalSpendMicros: 100 }, { costShare: 0.3, minRuns: 11 })).toEqual([
-      ["tool-spin-hotspot", "critical", "a"],
-    ]);
-    expect(shown(nodes, {}, { costShare: undefined })).toHaveLength(1);
+    expect(shown(nodes, spend, { costShare: 0.3, minRuns: 21 })).toEqual([]);
+    expect(shown(nodes, spend, { costShare: undefined })).toEqual([spin]);
   });
+
+  it.each(["minRun", "constructor"])(
+    "refuse the unknown name %s: a misspelt one would do nothing",
+    (name) => {
+      expect(() => found({}, {}, { [name]: 1 })).toThrow(name);
+      expect(() => found({}, {}, { [name]: undefined })).toThrow(name);
+    },
+  );
 
   it.each([Number.NaN, -1, Number.POSITIVE_INFINITY])("refuse %s, naming the one", (value) => {
     expect(() => found({}, {}, { latencyShare: value })).toThrow(/latencyShare/);
@@ -245,7 +346,7 @@ describe("the thresholds", () => {
 
   it("have the documented defaults", () => {
     expect(HOTSPOT_THRESHOLDS).toEqual({
-      minRuns: 10,
+      minRuns: 20,
       costShare: 0.4,
       costShareHigh: 0.7,
       costShareHighWithRetries: 0.5,
@@ -255,10 +356,10 @@ describe("the thresholds", () => {
       latencyFloorMs: 1000,
       latencyShareHigh: 0.75,
       latencyFloorHighMs: 2500,
-      spinRateCritical: 0.05,
-      spinRate: 0.01,
-      spinCount: 3,
-      visitsLimitRate: 0.1,
+      growth: 1.5,
+      growthHigh: 2,
+      affectedRate: 0.05,
+      affectedRateHigh: 0.2,
       judgeRetriesPerVisit: 1,
       cacheInputTokens: 50_000,
       cachedShare: 0.25,

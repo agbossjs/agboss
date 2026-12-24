@@ -12,7 +12,7 @@ import {
 
 /**
  * The reflection rollups (`ReflectionRollupRepository`, #1664): hourly counters keyed by tenant (counters and names only, no
- * person's data), and the bounded reservoir of anomaly samples, whose structural trajectory and sealed preview are payloads.
+ * person's data), the ids of the runs already counted, and the bounded reservoir of anomaly samples, whose structural trajectory and sealed preview are payloads.
  */
 export const REFLECTION_ROLLUP_DATA_MAP: DataMap = {
   collections: {
@@ -23,6 +23,12 @@ export const REFLECTION_ROLLUP_DATA_MAP: DataMap = {
         [None]:
           "tenant_id, bucket_start_ms, bucket_width_ms, workflow, build_id, profile, experiment_id, variant_id, is_shadow, metrics, expires_at",
       },
+    ),
+    // the ids of the runs already counted, so a repeated delivery counts once: gone with the tree, or after its expiry
+    agboss_reflection_counted_runs: collection(
+      Delete,
+      { [Tenant]: "tenant_id", [Root]: "execution_id" },
+      { [None]: "tenant_id, execution_id, run_phase, expires_at" },
     ),
   },
 };
@@ -42,7 +48,7 @@ export const REFLECTION_ANOMALY_DATA_MAP: DataMap = {
   },
 };
 
-/** Both of the reflection store's collections: what its classes declare. */
+/** All of the reflection store's collections: what its classes declare. */
 export const REFLECTION_DATA_MAP: DataMap = {
   collections: {
     ...REFLECTION_ROLLUP_DATA_MAP.collections,

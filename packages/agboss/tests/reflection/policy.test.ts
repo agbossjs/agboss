@@ -51,13 +51,25 @@ describe("the reflection policy (#1664)", () => {
     expect(codesOf(Reflection.disabled())).toEqual([]);
   });
 
-  it.each([Ttl.Forever, ms(0), Number.NaN, Number.POSITIVE_INFINITY, "soon", -1])(
-    "refuses rollupTtl and anomalyTtl %s",
-    (ttl) => {
-      expect(codesOf({ enabled: true, rollupTtl: ttl })).toEqual(["reflection.unbounded-ttl"]);
-      expect(codesOf({ enabled: true, anomalyTtl: ttl })).toEqual(["reflection.unbounded-ttl"]);
-    },
-  );
+  it.each([
+    Ttl.Forever,
+    ms(0),
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    days(3651),
+    Number.MAX_SAFE_INTEGER,
+    "soon",
+    -1,
+  ])("refuses rollupTtl and anomalyTtl %s", (ttl) => {
+    expect(codesOf({ enabled: true, rollupTtl: ttl })).toEqual(["reflection.unbounded-ttl"]);
+    expect(codesOf({ enabled: true, anomalyTtl: ttl })).toEqual(["reflection.unbounded-ttl"]);
+  });
+
+  it("accepts a TTL of ten years", () => {
+    const longest = days(3650);
+
+    expect(codesOf(Reflection.periodic({ rollupTtl: longest, anomalyTtl: longest }))).toEqual([]);
+  });
 
   it("refuses anomalyTtl: Ttl.None, naming the setting that keeps no sample", () => {
     const [found, ...rest] = reflectionPolicyViolations("desk", {

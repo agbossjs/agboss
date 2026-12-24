@@ -2,10 +2,11 @@ import { parsedStoredJson } from "../core/stored-json.js";
 import type { ReflectionRollupRepository } from "../infrastructure/reflection-rollup.repository.js";
 import type {
   ReflectionAnomalySample,
+  ReflectionRollupBucket,
   ReflectionScope,
 } from "../infrastructure/reflection-rollup-types.js";
 import { ADVICE } from "./hotspot-advice.js";
-import { hotspotsOf, type HotspotThresholds, type ReflectionHotspot } from "./hotspot-detector.js";
+import { hotspotsOf, type HotspotReport, type HotspotThresholds, type ReflectionHotspot } from "./hotspot-detector.js";
 import type {
   ReflectionAnomalyEntry,
   ReflectionAnomalyRequest,
@@ -14,7 +15,7 @@ import type {
   ReflectionSummary,
   ReflectionSummaryRequest,
 } from "./service.js";
-import { percentilesOf, totalOf, workflowsOf } from "./summary.js";
+import { percentilesOf, totalOf, workflowsOf, workflowSummaryOf, type WorkflowSummary } from "./summary.js";
 
 /** What the `ReflectionService` answers from the rollup store (#1664), apart from it so that the root loads none of it. */
 
@@ -30,7 +31,6 @@ const entryOf = (sample: ReflectionAnomalySample): ReflectionAnomalyEntry => ({
   anomalyId: sample.anomalyId,
   executionId: sample.executionId,
   threadId: sample.threadId,
-  ownerId: sample.ownerId,
   workflow: sample.workflow,
   buildId: sample.buildId,
   profile: sample.profile,
@@ -90,6 +90,8 @@ async function runsOf(
     bucketKind,
     sinceMs: request.sinceMs,
     scope: scopeOf(request),
+    experimentId: request.experimentId,
+    variantId: request.variantId,
     limit: RING_AT_MOST,
   });
   return samples
@@ -99,21 +101,44 @@ async function runsOf(
     .map((sample) => sample.executionId);
 }
 
-/** The hotspots of the window `request` selects, the most severe first, each with the runs that show it. */
+/** The window of the same length before the one asked for; nothing when that one has no start or holds nothing. */
+async function earlierOf(
+  store: ReflectionRollupRepository,
+  request: ReflectionSummaryRequest & { readonly scope: ReflectionScope },
+  buckets: readonly ReflectionRollupBucket[],
+): Promise<readonly WorkflowSummary[]> {
+  const { sinceMs } = request;
+  if (sinceMs === undefined || buckets.length === 0) return [];
+  const lastMs = buckets.reduce(
+    (last, one) => Math.max(last, one.bucketStartMs + one.bucketWidthMs),
+    sinceMs,
+  );
+  const lengthMs = (request.untilMs ?? lastMs) - sinceMs;
+  const earlier = { ...request, sinceMs: sinceMs - lengthMs, untilMs: sinceMs };
+  return workflowsOf(await store.queryBuckets(earlier));
+}
+
+/** The hotspots of the window `request` selects, the most severe first, each with the runs that show it, and what the window could tell. */
 export async function hotspotsIn(
   store: ReflectionRollupRepository,
   request: ReflectionSummaryRequest,
   thresholds: Partial<HotspotThresholds>,
-): Promise<readonly ReflectionHotspot[]> {
-  const { workflows } = await summaryIn(store, request);
+): Promise<HotspotReport> {
+  const scoped = { ...request, scope: scopeOf(request) };
+  const buckets = await store.queryBuckets(scoped);
+  const found = workflowsOf(buckets);
+  const { workflow } = request;
+  const isSeen = workflow === undefined || found.length > 0;
+  const workflows = isSeen ? found : [workflowSummaryOf(workflow, [])];
+  const report = hotspotsOf(workflows, thresholds, await earlierOf(store, scoped, buckets));
   const hotspots: ReflectionHotspot[] = [];
-  for (const hotspot of hotspotsOf(workflows, thresholds))
+  for (const hotspot of report.hotspots)
     hotspots.push({
       ...hotspot,
       buildId: request.buildId,
       sampleExecutionIds: await runsOf(store, hotspot, request),
     });
-  return hotspots;
+  return { hotspots, workflows: report.workflows };
 }
 
 /** The samples `request` selects, newest first, their structure and preview left out. */

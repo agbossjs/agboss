@@ -14,6 +14,7 @@ import {
 import { refuseUnknownFields } from "../app/query-fields.js";
 import type { ExecutionTreeQuery, AnyTenantApp, PendingOutboundCallsQuery } from "../app/types.js";
 import type { InstanceSurface } from "./compose-app.js";
+import { ReflectionService } from "../reflection/service.js";
 import { watchExecutionOf } from "./instance-watch.js";
 import { executionReadsOf } from "./execution-listing.js";
 import {
@@ -87,7 +88,7 @@ function cursorOf(after: string | undefined): { readonly cursor?: string } {
   throw invalidDto({ dto: PENDING_QUERY, issues: [{ path: "after", reason }] });
 }
 
-/** What an operator reads of the instance: its probes, its audit log, its outbound calls. */
+/** What an operator reads of the instance: its probes, its audit log, its outbound calls, its reflection. */
 export type InstanceReads = Pick<
   AnyTenantApp,
   | "checkLiveness"
@@ -100,12 +101,15 @@ export type InstanceReads = Pick<
   | "getExecution"
   | "listExecutions"
   | "getStatusHistory"
+  | "reflection"
 >;
 
 export const instanceReadsOf = (surface: InstanceSurface): InstanceReads => {
   const { health, auditLog, outboundCalls, executionHistory, records, expectations } = surface;
   return {
     ...executionReadsOf(executionHistory),
+    // #1664: what the ended runs add up to; its reads load with the first one
+    reflection: new ReflectionService(surface.reflectionRollups),
     // #1613: a tree's stream from a cursor, read from the stream store
     watchExecution: watchExecutionOf(surface),
     // #1341d: a thread's status history, oldest first — another tenant's thread has none

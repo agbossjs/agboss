@@ -38,6 +38,7 @@ export type { ErasureStores, ErasureContractTarget, ErasureWorld, RawRow } from 
 export { checkpointSaverContract } from "./checkpoint-saver.contract.js";
 export { childExecutionQueueContract } from "./child-execution-queue.contract.js";
 export { reflectionRollupContract } from "./reflection-rollup.contract.js";
+export type { ReflectionRollupTarget } from "./reflection-rollup-target.js";
 export { rootExecutionQueueContract } from "./root-execution-queue.contract.js";
 export { costLedgerContract } from "./cost-ledger.contract.js";
 export { executionHistoryContract } from "./execution-history.contract.js";

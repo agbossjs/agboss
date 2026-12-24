@@ -18,7 +18,9 @@ export {
   type WorkflowSummary,
 } from "../reflection/service.js";
 export type {
+  HotspotEvidence,
   HotspotKind,
+  HotspotReport,
   HotspotSeverity,
   HotspotThresholds,
   ReflectionHotspot,

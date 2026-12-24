@@ -159,7 +159,7 @@ not offered; the SQLite file is the proof for the core.
 
 ## The reflection rollups (#1664)
 
-`ReflectionRollupRepository` keeps two collections. `agboss_reflection_rollups` holds counters and component names per tenant and hour, no person, and is deleted by tenant. `agboss_reflection_anomalies` holds the structure of single runs and, sealed, a masked preview, and is deleted by tenant, owner, thread and root; no sample is rewritten for an actor's anonymisation.
+`ReflectionRollupRepository` keeps three collections. `agboss_reflection_rollups` holds counters and component names per tenant and hour, no person, and is deleted by tenant. `agboss_reflection_counted_runs` holds the ids of the runs already counted, for 48 hours, and is deleted by tenant and with its tree. `agboss_reflection_anomalies` holds the structure of single runs and, sealed, a masked preview, and is deleted by tenant, owner, thread and root; no sample is rewritten for an actor's anonymisation. A write for an erased tree, or for keys an unfinished erasure blocks, is refused inside its own transaction.
 
 ## The execution stream (#1613)
 

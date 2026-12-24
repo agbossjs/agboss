@@ -31,6 +31,21 @@ export const newestFirst = (
 ): number =>
   right.recordedAt.getTime() - left.recordedAt.getTime() || byText(right.anomalyId, left.anomalyId);
 
+/**
+ * Whether two samples share a ring: one tenant, workflow, kind and slice — a canary's and a shadow run's samples never push out a
+ * primary one. No experiment and the empty one are the same slice.
+ */
+export const sharesRing = (
+  left: ReflectionAnomalySample,
+  right: ReflectionAnomalySample,
+): boolean =>
+  left.tenantId === right.tenantId &&
+  left.workflow === right.workflow &&
+  left.bucketKind === right.bucketKind &&
+  (left.experimentId ?? "") === (right.experimentId ?? "") &&
+  (left.variantId ?? "") === (right.variantId ?? "") &&
+  (left.isShadowDryRun === true) === (right.isShadowDryRun === true);
+
 /** The ids of a ring's samples to delete so only the newest `size` stay. */
 export function surplusOf(
   ring: readonly ReflectionAnomalySample[],

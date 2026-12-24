@@ -12,8 +12,8 @@ export function latencyIndexOf(ms: number): number {
   return found === -1 ? LATENCY_BOUNDS_MS.length : found;
 }
 
-/** A duration as a rollup keeps it: a negative or non-finite one (a clock that went back) is `0`. */
-export const durationOf = (ms: number): number => (Number.isFinite(ms) && ms > 0 ? ms : 0);
+/** A duration as a rollup keeps it: a negative or non-finite one (a clock that went back) and one nobody knows is `0`. */
+export const durationOf = (ms = 0): number => (Number.isFinite(ms) && ms > 0 ? ms : 0);
 
 /** A histogram with one observation of `ms`. */
 export function latencyBucketsOf(ms: number): LatencyBuckets {

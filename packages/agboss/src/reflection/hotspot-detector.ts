@@ -1,4 +1,5 @@
 import { ConfigError } from "../core/error-families/config-errors.js";
+import { shownValueOf } from "../core/shown-value.js";
 import { shownLimit } from "../graph/count-limit.js";
 import { ADVICE } from "./hotspot-advice.js";
 import {
@@ -49,10 +50,14 @@ interface Ranked {
 const SEVERITIES: readonly HotspotSeverity[] = ["critical", "high", "medium"];
 const KINDS: readonly HotspotKind[] = ["judge-human-drift", ...NODE_RULES.map(([kind]) => kind)];
 
-/** The defaults with the given ones over them, each a finite number that is not negative. */
+/** The defaults with the given ones over them, each a finite number that is not negative; an unknown name is refused, as a misspelt one would do nothing. */
 function limitsOf(given: Partial<HotspotThresholds>): HotspotThresholds {
   const limits: Record<string, number> = { ...HOTSPOT_THRESHOLDS };
   for (const [name, value] of Object.entries<number | undefined>(given)) {
+    if (!Object.hasOwn(HOTSPOT_THRESHOLDS, name))
+      throw new ConfigError.Option({
+        message: `${shownValueOf(name)} is no hotspot threshold; they are ${Object.keys(HOTSPOT_THRESHOLDS).join(", ")}`,
+      });
     if (value === undefined) continue;
     if (!Number.isFinite(value) || value < 0)
       throw new ConfigError.Option({
@@ -124,22 +129,61 @@ const byRank = (a: Ranked, b: Ranked): number =>
   a.rank[2] - b.rank[2] ||
   (a.hotspot.id < b.hotspot.id ? -1 : 1);
 
-/** The hotspots of `workflows`, the most severe first, then by kind, by impact and by name. */
+/** The hotspots of a workflow's nodes; none while it has too few finished runs to say anything of them. */
+function nodeHotspotsOf(
+  workflow: WorkflowSummary,
+  before: WorkflowSummary | undefined,
+  limits: HotspotThresholds,
+): readonly Ranked[] {
+  if (workflow.totals.totalRuns < limits.minRuns) return [];
+  const isHeld = before !== undefined && before.totals.totalRuns >= limits.minRuns;
+  return Object.entries(workflow.nodes).flatMap(([name, node]) => {
+    const earlier = isHeld && Object.hasOwn(before.nodes, name) ? before.nodes[name] : undefined;
+    return NODE_RULES.flatMap(([kind, rule]) => {
+      const finding = rule({ node, workflow, earlier }, limits);
+      return finding === undefined ? [] : [rankedOf(workflow, kind, finding, name)];
+    });
+  });
+}
+
+/** Whether a workflow had the finished runs its nodes are judged by: `insufficient-data` is no sign of health. */
+export interface HotspotEvidence {
+  readonly workflow: string;
+  readonly status: "assessed" | "insufficient-data";
+  readonly observedRuns: number;
+  readonly requiredRuns: number;
+}
+
+/** The hotspots of a window, and how much the window could tell of each workflow. */
+export interface HotspotReport {
+  readonly hotspots: readonly ReflectionHotspot[];
+  readonly workflows: readonly HotspotEvidence[];
+}
+
+/**
+ * The hotspots of `workflows`, the most severe first, then by kind, by impact and by name. `before` is the window before, which a
+ * node with no other to compare with is held to. People's disagreement with a judge counts from the first, whatever the runs.
+ */
 export function hotspotsOf(
   workflows: readonly WorkflowSummary[],
   thresholds: Partial<HotspotThresholds> = {},
-): readonly ReflectionHotspot[] {
+  before: readonly WorkflowSummary[] = [],
+): HotspotReport {
   const limits = limitsOf(thresholds);
-  return workflows
-    .flatMap((workflow) => [
-      ...driftOf(workflow),
-      ...Object.entries(workflow.nodes).flatMap(([name, node]) =>
-        NODE_RULES.flatMap(([kind, rule]) => {
-          const finding = rule(node, workflow, limits);
-          return finding === undefined ? [] : [rankedOf(workflow, kind, finding, name)];
-        }),
-      ),
-    ])
-    .sort(byRank)
-    .map(({ hotspot }) => hotspot);
+  const earlier = new Map(before.map((one) => [one.workflow, one]));
+  return {
+    hotspots: workflows
+      .flatMap((one) => [
+        ...driftOf(one),
+        ...nodeHotspotsOf(one, earlier.get(one.workflow), limits),
+      ])
+      .sort(byRank)
+      .map(({ hotspot }) => hotspot),
+    workflows: workflows.map(({ workflow, totals: { totalRuns } }) => ({
+      workflow,
+      status: totalRuns < limits.minRuns ? "insufficient-data" : "assessed",
+      observedRuns: totalRuns,
+      requiredRuns: limits.minRuns,
+    })),
+  };
 }

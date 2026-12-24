@@ -1,7 +1,7 @@
 import type { LateWriter } from "./erasure-late.js";
 import { queuedChild } from "./queued-child.js";
 import { queuedRoot } from "./queued-root.js";
-import { deltaOf, feedbackOf, sampleOf } from "./reflection-rollup-data.js";
+import { recordFeedbackSample, recordSample, sampleOf } from "./reflection-rollup-data.js";
 
 /**
  * The queues' writers of the erasure contract's fault cases (#1472, #1614): a child queued, and a root queued, after their tree
@@ -35,36 +35,40 @@ export const QUEUE_LATE_WRITERS: readonly LateWriter[] = [
   {
     name: "a reflection rollup's run delta and its sample (the rollup store's recordRunDelta)",
     run: (w) =>
-      w.stores.reflectionRollups?.recordRunDelta(
-        deltaOf({ tenantId: w.subject.tenantId, rootExecutionId: w.subject.rootExecutionId }),
-        sampleOf("late-run", 0, {
-          tenantId: w.subject.tenantId,
-          ownerId: w.subject.ownerId,
-          threadId: w.subject.threadId,
-          executionId: w.subject.rootExecutionId,
-          structuralSummaryJson: JSON.stringify({
-            trace: w.ledger.of(w.subject, "reflection.summary"),
-          }),
-          maskedPreviewPayload: w.ledger.of(w.subject, "reflection.preview"),
-        }),
-      ) ?? Promise.resolve(),
+      w.stores.reflectionRollups === undefined
+        ? Promise.resolve()
+        : recordSample(
+            w.stores.reflectionRollups,
+            sampleOf("late-run", 0, {
+              tenantId: w.subject.tenantId,
+              ownerId: w.subject.ownerId,
+              threadId: w.subject.threadId,
+              executionId: w.subject.rootExecutionId,
+              structuralSummaryJson: JSON.stringify({
+                trace: w.ledger.of(w.subject, "reflection.summary"),
+              }),
+              maskedPreviewPayload: w.ledger.of(w.subject, "reflection.preview"),
+            }),
+          ),
   },
   {
     name: "a reflection rollup's feedback delta and its sample (the rollup store's recordFeedbackDelta)",
     run: (w) =>
-      w.stores.reflectionRollups?.recordFeedbackDelta(
-        feedbackOf({ tenantId: w.subject.tenantId, rootExecutionId: w.subject.rootExecutionId }),
-        sampleOf("late-feedback", 0, {
-          tenantId: w.subject.tenantId,
-          ownerId: w.subject.ownerId,
-          threadId: w.subject.threadId,
-          executionId: w.subject.rootExecutionId,
-          bucketKind: "negative-feedback",
-          structuralSummaryJson: JSON.stringify({
-            trace: w.ledger.of(w.subject, "reflection.lateSummary"),
-          }),
-          maskedPreviewPayload: w.ledger.of(w.subject, "reflection.latePreview"),
-        }),
-      ) ?? Promise.resolve(),
+      w.stores.reflectionRollups === undefined
+        ? Promise.resolve()
+        : recordFeedbackSample(
+            w.stores.reflectionRollups,
+            sampleOf("late-feedback", 0, {
+              tenantId: w.subject.tenantId,
+              ownerId: w.subject.ownerId,
+              threadId: w.subject.threadId,
+              executionId: w.subject.rootExecutionId,
+              bucketKind: "negative-feedback",
+              structuralSummaryJson: JSON.stringify({
+                trace: w.ledger.of(w.subject, "reflection.lateSummary"),
+              }),
+              maskedPreviewPayload: w.ledger.of(w.subject, "reflection.latePreview"),
+            }),
+          ),
   },
 ];

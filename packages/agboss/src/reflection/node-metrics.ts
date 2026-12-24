@@ -1,9 +1,10 @@
 import type { ErrorRecord } from "../core/error-record.js";
-import type { ExecutionStepRecord } from "../flow/runtime/step-records.js";
 import { addedNode, NO_NODE } from "../infrastructure/reflection-rollup-merge.js";
 import type { NodeRollupMetrics } from "../infrastructure/reflection-rollup-types.js";
 import { latencyBucketsOf } from "./histogram.js";
 import { nameOf } from "./names.js";
+import type { ReflectedStep } from "./run-facts.js";
+import { blocksOf, visitJudgingOf } from "./verdicts.js";
 
 /** What each node of a run counted: its visits, retries, errors, tokens, spend and latency (#1664). */
 
@@ -16,33 +17,23 @@ export const isCode = (error: ErrorRecord | undefined, code: string): boolean =>
   error !== undefined && (error.code === code || error.lineage.includes(code));
 
 /** A step's duration in ms (a text that is no time reads as 0). */
-export const stepMsOf = (step: ExecutionStepRecord): number =>
+export const stepMsOf = (step: ReflectedStep): number =>
   Date.parse(step.endedAt) - Date.parse(step.startedAt) || 0;
-
-/** The judges' retries of a visit (the attempts after the first) and whether its last attempt failed. */
-function judgingOf(step: ExecutionStepRecord): { retries: number; failed: number } {
-  if (step.judgeVerdicts.length === 0) return { retries: 0, failed: 0 };
-  const last = Math.max(...step.judgeVerdicts.map((verdict) => verdict.attempt));
-  const lastFailed = step.judgeVerdicts.some(
-    (verdict) => verdict.attempt === last && !verdict.passed,
-  );
-  return { retries: last, failed: lastFailed ? 1 : 0 };
-}
 
 const micros = (usd: number): number => Math.round(usd * 1_000_000);
 
 /** One visit as a node's metrics. */
-function visitOf(step: ExecutionStepRecord): NodeRollupMetrics {
-  const judging = judgingOf(step);
+function visitOf(step: ReflectedStep): NodeRollupMetrics {
+  const judging = visitJudgingOf(step);
   return {
     ...NO_NODE,
     visits: 1,
     errors: step.error === undefined ? 0 : 1,
-    judgeRetries: judging.retries,
-    judgeFailures: judging.failed,
+    judgeRetries: judging?.retries ?? 0,
+    judgeFailures: judging?.hasFailed === true ? 1 : 0,
     maxVisitsHits: isCode(step.error, MAX_VISITS_CODE) ? 1 : 0,
     toolSpins: isCode(step.error, TOOL_SPIN_CODE) ? 1 : 0,
-    guardrailBlocks: step.guardrailDecisions.filter((decision) => decision.isBlocked).length,
+    guardrailBlocks: blocksOf(step).length,
     inputTokens: step.spend.inputTokens,
     cachedInputTokens: step.spend.cacheReadTokens,
     outputTokens: step.spend.outputTokens,
@@ -53,7 +44,7 @@ function visitOf(step: ExecutionStepRecord): NodeRollupMetrics {
 
 /** The nodes of a run by name, or the first name no store may key by. */
 export function nodesOf(
-  steps: readonly ExecutionStepRecord[],
+  steps: readonly ReflectedStep[],
 ): { readonly nodes: Record<string, NodeRollupMetrics> } | { readonly refused: string } {
   const nodes = new Map<string, NodeRollupMetrics>();
   for (const step of steps) {

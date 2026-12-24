@@ -11,7 +11,7 @@ import type { ErasureCase } from "./erasure-cases.js";
 import { ACTORS, SUBJECTS, type ErasureContractTarget } from "./erasure-data.js";
 import { plantAll } from "./erasure-plant.js";
 import { hitsOf } from "./erasure-sweep.js";
-import { deltaOf, sampleOf } from "./reflection-rollup-data.js";
+import { recordSample, sampleOf } from "./reflection-rollup-data.js";
 import { expectNone, inWorld, treeCanaries, where, type Case } from "./erasure-world.js";
 
 /**
@@ -124,8 +124,8 @@ const reflectionCase = (target: ErasureContractTarget): ErasureCase => ({
       ).rejects.toThrow("the instance died");
       const write = (ownerId: string) => {
         const run = `run-${ownerId}`;
-        return rollups.recordRunDelta(
-          deltaOf({ tenantId: "t-a", rootExecutionId: run }),
+        return recordSample(
+          rollups,
           sampleOf(run, 0, {
             tenantId: "t-a",
             ownerId,

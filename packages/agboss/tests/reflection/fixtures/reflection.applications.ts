@@ -94,9 +94,14 @@ export class SupportWorkflow {}
 export class DigestAction {
   constructor(private readonly reflection: ReflectionService) {}
 
-  async execute({ message }: { readonly message: WorkflowStartTextDto }) {
+  async execute({
+    message,
+  }: {
+    readonly message: WorkflowStartTextDto;
+  }): Promise<WorkflowFinishTextDto> {
     const request = { tenantId: message.text, workflow: "support-workflow" };
-    const hotspots = await this.reflection.detectHotspots(request);
+    // the runs of a test are few: a digest of a real application keeps the default of 20
+    const { hotspots } = await this.reflection.detectHotspots(request, { minRuns: 1 });
     return { text: hotspots.map((one) => `${one.kind} at ${one.node ?? "-"}`).join(", ") };
   }
 }

@@ -51,6 +51,7 @@ import {
   connectConfigured,
   mcpIdentityOf,
   observedBy,
+  optionalPartsOf,
   treeDepsOf,
 } from "./app-deps-parts.js";
 import { tracingFor } from "./tracing-for.js";
@@ -104,15 +105,6 @@ export interface AppDeps extends AgentExecutionDeps<string>, EndedRunObservers {
    */
   readonly close: (executionsDone?: () => Promise<void>) => Promise<void>;
 }
-
-/** The instance's parts a workflow takes only when it has them: its expectations (#1550) and its stream recording (#1613). */
-const optionalPartsOf = (
-  parts: Pick<WorkflowDepsParts, "expectations" | "reflection" | "streamRecording">,
-): Pick<AppDeps, "expectations" | "reflection" | "streamRecording"> => ({
-  ...(parts.expectations === undefined ? {} : { expectations: parts.expectations }),
-  ...(parts.reflection === undefined ? {} : { reflection: parts.reflection }),
-  ...(parts.streamRecording === undefined ? {} : { streamRecording: parts.streamRecording }),
-});
 
 /** How the MCP servers of a workflow get connected (default: their configured transports). */
 export type McpConnect = (

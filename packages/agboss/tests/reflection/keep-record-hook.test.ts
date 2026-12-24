@@ -14,7 +14,6 @@ vi.mock("../../src/app/checkpoint-readable.js", () => ({
 vi.mock("../../src/app/reflection-hook.js", () => ({
   reflectEnded: (...args: unknown[]) => {
     reflected(...args);
-    return Promise.resolve();
   },
 }));
 
@@ -44,6 +43,23 @@ describe("keepExecutionRecord and the reflection recorder (#1664)", () => {
     await keepExecutionRecord(depsOf({}), state, end);
 
     expect(reflected).not.toHaveBeenCalled();
+  });
+
+  it("ends the run though its rollup cannot be made: a warning, without the error's text", async () => {
+    reflected.mockImplementationOnce(() => {
+      throw new Error("secret");
+    });
+    const warn = vi.fn();
+
+    await expect(
+      keepExecutionRecord(depsOf({ reflection: {}, log: { warn } }), state, end),
+    ).resolves.toBeUndefined();
+
+    expect(warn).toHaveBeenCalledWith(
+      "reflection.failed",
+      expect.not.stringContaining("secret"),
+      expect.objectContaining({ executionId: "run-1" }),
+    );
   });
 
   it("leaves out a run whose checkpoint no key opens: it has no steps to count", async () => {

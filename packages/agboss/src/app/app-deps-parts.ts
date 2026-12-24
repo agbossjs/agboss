@@ -13,7 +13,7 @@ import {
   type McpIdentity,
   type TransportFactory,
 } from "../tools/index.js";
-import type { McpConnect } from "./app-deps.js";
+import type { AppDeps, McpConnect } from "./app-deps.js";
 import type { ExecutionTracing } from "../tracing/index.js";
 import type { ObservabilityMask } from "../pii/observability-mask.js";
 import type { GraphDeps } from "../graph/deps.js";
@@ -31,6 +31,15 @@ import type { ExecutionAuditLogRepository } from "../infrastructure/execution-au
 import type { OutboundCallRepository } from "../infrastructure/outbound-call.repository.js";
 import type { ExecutionRecordRepository } from "../infrastructure/execution-record.repository.js";
 import type { PiiRuntime } from "../pii/runtime.js";
+
+/** The parts of an instance a workflow takes only when it has them: its expectations (#1550), its reflection recorder (#1664), its stream recording (#1613). */
+type OptionalParts = Pick<AppDeps, "expectations" | "reflection" | "streamRecording">;
+
+export const optionalPartsOf = (parts: OptionalParts): OptionalParts => ({
+  ...(parts.expectations === undefined ? {} : { expectations: parts.expectations }),
+  ...(parts.reflection === undefined ? {} : { reflection: parts.reflection }),
+  ...(parts.streamRecording === undefined ? {} : { streamRecording: parts.streamRecording }),
+});
 
 /** The container's instances: lookup by class. */
 export interface ContainerDeps {

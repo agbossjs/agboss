@@ -180,7 +180,7 @@ export interface Ended {
 }
 
 /** The pauses its tree asked, from the answers log of the keeper, else of the instance. */
-async function pausesOf(
+export async function pausesOf(
   deps: AppDeps,
   state: TreeState,
   keeper: ExecutionHistoryKeeper | undefined,

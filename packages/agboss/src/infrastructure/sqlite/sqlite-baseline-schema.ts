@@ -123,6 +123,7 @@ export const BASELINE_TABLES: readonly string[] = [
   "agboss_erasure_blocks",
   "agboss_erasure_jobs",
   "agboss_reflection_anomalies",
+  "agboss_reflection_counted_runs",
   "agboss_reflection_rollups",
   "agboss_tree_fences",
   "checkpoint_writes",
