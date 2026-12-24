@@ -1,61 +1,22 @@
 import { expect } from "vitest";
-import type { ChildExecutionQueueRepository } from "../../infrastructure/child-execution-queue.repository.js";
-import { ChildPlacement } from "../../flow/child-placement.js";
 import { ExecutionRecordStatus } from "../../infrastructure/execution-record.repository.js";
-import type { QueueClaimFairness } from "../../infrastructure/tenant-fairness.js";
 import { QueueBalancingStrategy } from "../../models/policies/rate-limit-policy.js";
+import { ISOLATED_LIST_CASES } from "./child-queue-isolated-list.cases.js";
+import {
+  AnyWorker,
+  claimGeneral,
+  claimIsolated,
+  end,
+  save,
+  type Store,
+} from "./child-queue-isolated-subject.js";
 import type { ContractCase } from "./define.js";
 import { ROUND_ROBIN, cappedAt, neededOf } from "./queue-fairness-subject.js";
-import { queuedChild } from "./queued-child.js";
 
 /**
  * #1616 on the `IsolatedWorker` children: their process is started first and claims its one child by id, so the cap and the charge are
  * of that claim, and the read a supervisor starts processes by names only the children that may run now, in the order of their turns.
  */
-
-type Store = ChildExecutionQueueRepository;
-
-const START = Date.parse("2026-01-05T09:00:00Z");
-
-/** Queues `A-1` as a child of tenant `A`, `at` seconds after the suite's start; isolated unless `placement` says otherwise. */
-async function save(
-  store: Store,
-  id: string,
-  at: number,
-  fields: Parameters<typeof queuedChild>[1] = {},
-): Promise<void> {
-  await store.saveIfAbsent(
-    queuedChild(id, {
-      tenantId: tenantOf(id),
-      queuedAt: new Date(START + at * 1000),
-      placement: ChildPlacement.IsolatedWorker,
-      ...fields,
-    }),
-  );
-}
-
-const tenantOf = (id: string): string => id.slice(0, 1);
-
-/** The targeted claim of a fork; the id of the row it got. */
-const claimIsolated = async (store: Store, id: string, fairness: QueueClaimFairness) =>
-  (await store.claimIsolatedWorkerByTenantIdAndExecutionId(tenantOf(id), id, undefined, fairness))
-    ?.executionId;
-
-const claimGeneral = async (store: Store, fairness: QueueClaimFairness) =>
-  (await store.claimFirstByStatusQueuedOrderByDepthDesc(undefined, fairness))?.executionId;
-
-const end = (store: Store, id: string): Promise<boolean> =>
-  store.completeByTenantIdAndExecutionId(tenantOf(id), id, {
-    status: ExecutionRecordStatus.Answered,
-  });
-
-/** The ids a supervisor may start a process for, in order. */
-const listed = async (store: Store, fairness?: QueueClaimFairness, limit = 10): Promise<string> =>
-  (await store.findQueuedIsolatedWorkerChildren(limit, undefined, fairness))
-    .map((row) => row.executionId)
-    .join(" ");
-
-const AnyWorker = { placement: ChildPlacement.AnyWorker } as const;
 
 const CLAIM_CASES: readonly ContractCase<Store>[] = [
   {
@@ -127,6 +88,26 @@ const CHARGE_CASES: readonly ContractCase<Store>[] = [
     },
   },
   {
+    name: "fair claim (#1616): the claim of an isolated child moves its depth's virtual time: a tenant that comes after it has no credit",
+    run: async ({ first }) => {
+      for (const number of [1, 2, 3]) {
+        await save(first, `A-${String(number)}`, number);
+        expect(await claimIsolated(first, `A-${String(number)}`, ROUND_ROBIN)).toBe(
+          `A-${String(number)}`,
+        );
+      }
+      for (const [at, id] of ["A-4", "A-5", "A-6", "B-1", "B-2", "B-3"].entries())
+        await save(first, id, 10 + at, AnyWorker);
+
+      const claimed: (string | undefined)[] = [];
+      for (let claim = 1; claim <= 6; claim += 1)
+        claimed.push(await claimGeneral(first, ROUND_ROBIN));
+
+      // had the depth's time stayed, B's three would all go before A-4
+      expect(claimed.join(" ")).toBe("A-4 B-1 A-5 B-2 A-6 B-3");
+    },
+  },
+  {
     name: "fair claim (#1616): an isolated child's claim is charged by the tenant's weight",
     run: async ({ first }) => {
       const weighted = { strategy: QueueBalancingStrategy.TenantWeighted };
@@ -162,64 +143,9 @@ const CHARGE_CASES: readonly ContractCase<Store>[] = [
   },
 ];
 
-const READ_CASES: readonly ContractCase<Store>[] = [
-  {
-    name: "fair claim (#1616): the isolated children listed are those with a place under the cap, as many as there are places",
-    run: async ({ first }) => {
-      await save(first, "A-0", 0, AnyWorker);
-      for (const number of [1, 2, 3]) await save(first, `A-${String(number)}`, number);
-      await save(first, "B-1", 9);
-      expect(await claimGeneral(first, cappedAt(1))).toBe("A-0");
-
-      expect(await listed(first, cappedAt(1))).toBe("B-1");
-      expect(await listed(first, cappedAt(3))).toBe("B-1 A-1 A-2");
-      expect(await listed(first, { ...cappedAt(3), excludeTenantIds: ["A"] })).toBe("B-1");
-      expect(await listed(first)).toBe("A-1 A-2 A-3 B-1");
-      // a read charges no one
-      expect(await claimIsolated(first, "B-1", ROUND_ROBIN)).toBe("B-1");
-      expect(await listed(first, ROUND_ROBIN)).toBe("A-1 A-2 A-3");
-    },
-  },
-  {
-    name: "fair claim (#1616): the isolated children are listed in their tenants' turns at their depth, the deepest first",
-    run: async ({ first }) => {
-      for (const number of [1, 2, 3])
-        await save(first, `A-${String(number)}`, number, { tenantWeight: 2 });
-      await save(first, "B-1", 8);
-      await save(first, "B-2", 9);
-      await save(first, "B-deep", 10, { depth: 5 });
-
-      expect(await listed(first, ROUND_ROBIN)).toBe("B-deep A-1 B-1 A-2 B-2 A-3");
-      expect(await listed(first, ROUND_ROBIN, 2)).toBe("B-deep A-1");
-      expect(await listed(first, { strategy: QueueBalancingStrategy.TenantWeighted })).toBe(
-        "B-deep A-1 B-1 A-2 A-3 B-2",
-      );
-      expect(await listed(first, { strategy: QueueBalancingStrategy.TenantLeastInFlight })).toBe(
-        "B-deep A-1 B-1 A-2 B-2 A-3",
-      );
-      expect(await listed(first, { strategy: QueueBalancingStrategy.Fifo })).toBe(
-        "B-deep A-1 A-2 A-3 B-1 B-2",
-      );
-    },
-  },
-  {
-    name: "fair claim (#1616): hasQueuedUnderCap counts an isolated child like the rest: not while its tenant is at the cap",
-    run: async ({ first }) => {
-      await save(first, "A-1", 0, AnyWorker);
-      expect(await claimGeneral(first, cappedAt(1))).toBe("A-1");
-      await save(first, "A-2", 1);
-      const hasRoom = () => neededOf("hasQueuedUnderCap", first.hasQueuedUnderCap?.(cappedAt(1)));
-
-      expect(await hasRoom()).toBe(false);
-      await save(first, "B-1", 2);
-      expect(await hasRoom()).toBe(true);
-    },
-  },
-];
-
 /** Every case of the isolated children, part of `childQueueFairnessContract`. */
 export const ISOLATED_FAIRNESS_CASES: readonly ContractCase<Store>[] = [
   ...CLAIM_CASES,
   ...CHARGE_CASES,
-  ...READ_CASES,
+  ...ISOLATED_LIST_CASES,
 ];

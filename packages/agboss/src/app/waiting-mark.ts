@@ -47,6 +47,8 @@ export class WaitingMark {
   readonly #key: string;
   readonly #closed = new AbortController();
   #wanted = false;
+  /** The wait began and its place was not told of yet: once per wait, never at a renewal, or a thousand waiting runs wake every claimer all the time. */
+  #isPlaceNews = false;
   /** The token of the lease the wanted state is of. */
   #token: number;
   /** What the row says; `undefined` when that is not known: a write failed, or a dead holder left it. */
@@ -80,6 +82,7 @@ export class WaitingMark {
     if (this.#closed.signal.aborted) return;
     this.#token = token;
     this.#wanted = isWaiting;
+    this.#isPlaceNews = isWaiting;
     remoteChildSignals.parentWaits(this.#key, this, isWaiting);
     this.#write();
   }
@@ -118,7 +121,10 @@ export class WaitingMark {
       const isWaiting = this.#wanted;
       if (!(await this.#put(isWaiting)))
         await this.clock.sleep(RETRY_EVERY, this.#closed.signal).catch((): undefined => undefined);
-      else if (isWaiting) remoteChildSignals.placeFreed();
+      else if (isWaiting && this.#isPlaceNews) {
+        this.#isPlaceNews = false;
+        remoteChildSignals.placeFreed();
+      }
     }
     this.#isWriting = false;
   }

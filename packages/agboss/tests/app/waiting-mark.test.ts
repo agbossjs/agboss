@@ -211,23 +211,32 @@ describe("#1616: each renewal of the lease tells the row again, so a mark that l
   /** Past one renewal of the lease, which comes every quarter of it. */
   const RENEWAL = seconds(8);
 
-  it("a run that waits: `true` again at the renewal, and the claimers look at the place it leaves", async () => {
+  it("a run that waits: `true` again at each renewal, and the claimers are woken once, when the wait begins", async () => {
     const { clock, rows, leasesOf } = world();
     const lease = await holdBy(leasesOf("w-1"));
-    const wait = gate();
-    const waiting = lease.yieldWhile(() => wait.passed);
-    await settled();
     let woken = 0;
     const stop = remoteChildSignals.onPlaceFreed(() => (woken += 1));
+    const [first, second] = [gate(), gate()];
+    const waiting = lease.yieldWhile(() => first.passed);
+    await settled();
+    expect(woken).toBe(1);
 
-    await clock.advance(RENEWAL);
+    for (let renewal = 1; renewal <= 10; renewal += 1) {
+      await clock.advance(RENEWAL);
+      await settled();
+    }
+    expect(rows.marks.length).toBeGreaterThan(10);
+    expect(rows.marks.filter((mark) => mark !== "acme/root-1 true @1")).toEqual([]);
+    expect(woken).toBe(1);
+
+    first.open();
+    await waiting;
+    const again = lease.yieldWhile(() => second.passed);
     await settled();
     stop();
-
-    expect(rows.marks).toEqual(["acme/root-1 true @1", "acme/root-1 true @1"]);
-    expect(woken).toBe(1);
-    wait.open();
-    await waiting;
+    expect(woken).toBe(2);
+    second.open();
+    await again;
   });
 
   it("a write that was not answered before the renewal does not count as told: it is written once more after it", async () => {

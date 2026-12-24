@@ -99,6 +99,8 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
       `1 000 000 / w` to go. From then on only older rows go before it, each by a claim that starts at `V`; let `c` of an older tenant of weight `u` be
       `min(0, u (V - virtualTime) / 1 000 000)`, 0 at first and never below -1. A claim lowers the sum of the `c` by 1 and raises it by at most the older
       tenants' share of `W`, at most `1 - w / W`; so after `N` in the sum of `w / W` none of them is level with `V`, and the tenant is served.
+    - *Not for `IsolatedWorker` children.* Their processes are started in the tenants' turns and then claim by id, in the order they come up. With four
+      started at once a tenant was due up to 3.6 claims' shares more than the bound before its process started, and 7.9 before it claimed.
     - *What it does not promise.* `ceil(W / w)` and a constant is false: a new tenant of weight 1000 behind 200 older tenants of one row each is
       served 201st, though `W / w` is 1.2. In 3 000 random histories the wait passed `ceil(W / w)` by up to 14 claims under round-robin and 168 by weight.
     - *Rounding.* The step of `V` is rounded to the nearest whole number, at least 1. Rounded up, it would overtake a tenant of weight 1000 at its own charge
