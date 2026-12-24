@@ -4,7 +4,7 @@ import { usageError } from "./cli/errors.js";
 import { scopeOf } from "./cli/operator-options.js";
 import { answered } from "./pauses-answer.js";
 import { reassigned, timedOut } from "./pauses-change.js";
-import { openLocalOperatorSurface } from "./operator/local-surface.js";
+import { openOperatorSurface } from "./operator/open-surface.js";
 import { limitOf, type Plan } from "./operator/plan.js";
 import { operatorErrorOf } from "./operator/refusals.js";
 
@@ -107,7 +107,7 @@ export const handle: CommandHandler = async (context) => {
     );
   // the flags are checked before the application is loaded: a usage error costs no start
   const plan = verb(context);
-  const surface = await openLocalOperatorSurface(context, { registersBuild: plan.registersBuild });
+  const surface = await openOperatorSurface(context, { registersBuild: plan.registersBuild });
   try {
     return await plan.run(surface);
   } catch (error) {

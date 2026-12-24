@@ -520,7 +520,8 @@ the policy promoted, an invalid `gates.yaml`; `eval run --save-baseline` when th
 the protected surfaces, #864) · 8 eval blocked (a judge, a budget, a holdout or a simulator stopped the
 eval: `eval run` with `--max-spend` / `--max-tokens` reached, `eval.budget-exceeded`, #864; a model judge
 that is not reliable: `eval.judge-unreliable`, `eval.judge-inconclusive`, #871; a judge that changed since the baseline was measured: `eval.judge-changed`, #871, at $0 before the Judge Gate and any agent call; fixtures nobody approved are
-`judge.unapproved-fixtures`, exit 7 — the state of the approvals, the project gate's layer). `agboss explain <code>` names the layer of any code and the exit
+`judge.unapproved-fixtures`, exit 7 — the state of the approvals, the project gate's layer) · 9 outcome unknown (`remote.outcome-unknown`: a change sent with `--remote`
+whose answer was lost, or that failed at a point where it may have run, #1626). `agboss explain <code>` names the layer of any code and the exit
 code of a command that fails on it.
 
 `agboss chat` and `agboss run` build the application with `createApp` (the profile applied), send the
@@ -532,6 +533,46 @@ nor by any command run with a CI variable set in the process's own environment (
 under review), and never for the variables that say which CI runs, where the trust model reads from, where traffic
 goes or what time it is (`GITHUB_*`, `AGBOSS_*`, `HOME`, `PATH`, `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`,
 `NO_PROXY`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `TZ`, …): the process's own environment alone speaks for those (#863).
+
+### `--remote`: the operator commands against a running instance (#1626)
+
+`agboss health`, `pauses`, `threads` and `executions` (`list`, `get`, `audit`, `outbound`, `pending-outbound`, `feedback`) take
+`--remote <url>` (or `AGBOSS_REMOTE_URL`): they call the instance's [control plane](Context-And-Authorization) instead of booting
+the project's application, so they need no project files and no database credentials — a URL and a token — and run from any
+directory. The answers are the same envelope and the same exit codes as a local call.
+
+- **The token** is never an argument: it is read from `AGBOSS_REMOTE_TOKEN`, the variable `--token-env <VAR>` names, a file only
+  its owner can read (`--token-file <path>`, mode `0600`: else `remote.token-file-unsafe`, exit 2) or stdin (`--token-stdin`).
+- **The URL** must be `https`; plain `http` is accepted for this machine (`localhost`, `127.0.0.1`, `[::1]`: a `kubectl
+  port-forward`) and for another host only with `--allow-insecure-http` (else `remote.insecure-url`, exit 2, before anything is
+  sent). It carries no credentials, query or fragment, and redirects are not followed.
+- **No local application**: `--profile`, `--application` and `--ephemeral` are refused (`remote.local-option-unsupported`).
+- **Who acts** is the token's: `--actor` is optional (`--any-owner` needs none), and when given it is only what the user expects to
+  be — a token of someone else is refused with `control.actor-mismatch` (exit 2) before anything runs. A role or a tenant the token
+  lacks is `control.capability-forbidden` or `remote.forbidden` (exit 2); a token the instance does not accept, `remote.unauthenticated`.
+
+- **Where a remote comes from**: `--remote`, or `AGBOSS_REMOTE_URL` / the token's variable *of the environment the CLI was started with* — never
+  of a project's `.env`, which a change under review can write. `agboss mcp-cli` offers none of these options as a tool argument and refuses
+  them in a call, and its calls never see `AGBOSS_REMOTE_URL` or `AGBOSS_REMOTE_TOKEN`: where a command goes is not an agent's to choose.
+- **A pause is changed as the operator**: `--owner` is refused remotely (`remote.owner-unsupported`). An answer is read up to 8 MB and for at
+  most two minutes; a code the server sends is shown only if it is of the vocabulary's alphabet.
+
+- **A change whose answer was lost may have run.** When the connection breaks, the call times out or a gateway answers in the instance's
+  place, a changing command ends with `remote.outcome-unknown` (exit 9). So does one the instance answers with `mayHaveRun` or any server
+  error (`500`): an answer to a pause was recorded and a later step failed, an undo of a cancel failed. A code of its own (`execution.held`,
+  `pause.closed`, `remote.refused`) means the change was refused and nothing was changed. The CLI sent it once and never sends it again by itself; its
+  `nextCommand` is the read-only command that shows the state (`agboss threads history --remote … <id>`, `agboss executions get --remote …
+  <id>`, `agboss pauses list --remote …`). `remote.unreachable` (exit 1) means nothing was changed: no connection was made, or it was a
+  read or a `--dry-run`; a connection that broke while in use is of unknown outcome. What asking again would do ([ADR-0047](ADR-0047-Remote-control-plane-derives-actor-from-authenticated-identity)):
+  - the same state: `threads stop | pause | cancel | unpause`, lifting a hold, an erasure. The second call may be refused, and one sent late
+    acts on whatever the thread runs by then;
+  - recorded a second time: `steer`, `executions feedback`. Read the state first.
+- **A change that cannot be audited does not run**: `remote.audit-unavailable` (exit 1), nothing was changed. `threads stop`, `pause` and
+  `cancel` run all the same.
+
+The other operator commands (`holds`, `steer`, `erase`, `snapshots`, `doctor`, `db`, `executions export | stats | watch`) and `agboss mcp-cli` do not
+take `--remote` yet; the control plane has the routes of the first five. With `AGBOSS_REMOTE_URL` set they refuse (`remote.command-unsupported`,
+exit 2) instead of acting on the project's own application.
 
 ### The CLI an agent operates (#1494)
 

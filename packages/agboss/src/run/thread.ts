@@ -24,7 +24,8 @@ export function isThreadId(threadId: string): boolean {
   return keyTextRuleOf(threadId) === undefined;
 }
 
-const notTheOwner = (threadId: string): ExecutionError.ThreadOwnerMismatch =>
+/** The refusal of a thread that is another owner's: it names neither owner. */
+export const notTheOwner = (threadId: string): ExecutionError.ThreadOwnerMismatch =>
   new ExecutionError.ThreadOwnerMismatch({
     message: `Thread "${threadId}" belongs to another owner`,
     details: { thread: threadId },

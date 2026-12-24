@@ -24,6 +24,7 @@ export const COMPONENT_DECORATORS = [
   "ChannelInterpreter",
   "ChannelListener",
   "HttpAuthenticator",
+  "ControlPlaneAuthenticator",
   "Mesh",
   "FilePolicy",
   "InputGuardrail",

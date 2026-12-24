@@ -1,4 +1,5 @@
 import type { DataMap } from "../data-map.js";
+import { isLeaseEnded } from "./sqlite-erasure-trees.js";
 import { EXECUTION_LEASE_DATA_MAP } from "../store-data-maps.js";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
@@ -54,6 +55,9 @@ export function syncedOnSqlite(
 ): ClusterLeaseSync {
   const stored = readRow(database, lease);
   if (stored?.released === RETIRED) return { outcome: ClusterLeaseSyncOutcome.Retired };
+  // #1689 re-review: a tree whose lease the sweep removed is never taken again, through the cluster too
+  if (stored === undefined && isLeaseEnded(database, lease))
+    return { outcome: ClusterLeaseSyncOutcome.Retired };
   if (stored !== undefined && isBehind(stored, lease))
     return { outcome: ClusterLeaseSyncOutcome.Behind, rowToken: stored.lease_epoch };
   database

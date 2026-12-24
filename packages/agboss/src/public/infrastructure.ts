@@ -64,6 +64,7 @@ export {
   type TreeKeys,
 } from "../infrastructure/execution-erasure.js";
 export { ActorKeyring, type ActorKeyRoots } from "../infrastructure/actor-keys.js";
+export * from "./ended-trees.js";
 // the framework's hold on a tree (#1458)
 export {
   heldCursorOf,

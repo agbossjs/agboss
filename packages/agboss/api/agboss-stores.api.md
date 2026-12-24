@@ -587,6 +587,7 @@ export class ClusterExecutionLeaseRepository extends ClusterFenceRows {
     static readonly dataMap: DataMap;
     // (undocumented)
     isCancelRequested(tree: ExecutionTree): Promise<boolean>;
+    readonly keepsFenceRows = "its leases are kept in the cluster: no ended lease is swept, so no fence row is ever collected";
     // (undocumented)
     latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined>;
     // (undocumented)
@@ -655,6 +656,7 @@ export abstract class ClusterFenceRows extends ExecutionLeaseRepository {
         readonly status: ErasureStatus;
         readonly state: string;
     }, duration: Milliseconds): Promise<boolean>;
+    readonly treeGoneOf: ExecutionIdStore["treeGoneOf"];
     // (undocumented)
     treesOfScope(scope: ErasureScope, page: {
         readonly after?: string | undefined;
@@ -822,6 +824,7 @@ export enum ComponentKind {
     ChannelListener = "channel-listener",
     ChannelSelector = "channel-selector",
     ClusterStorage = "cluster-storage",
+    ControlPlaneAuthenticator = "control-plane-authenticator",
     DatabaseStorage = "database-storage",
     EvalSuite = "eval-suite",
     ExternalTask = "external-task",
@@ -1020,6 +1023,7 @@ export interface EffectKeyFields {
     readonly businessKeyHash?: string;
     readonly expiresAt: Date | null;
     readonly fingerprint?: string;
+    readonly holderInstanceId?: string;
     readonly idempotencyKey: string;
     readonly isCompensation?: true;
     readonly leaseExecutionId: string;
@@ -1244,6 +1248,7 @@ export interface ExecutionFeedbackEntry {
 export interface ExecutionFence {
     assertHeld(): void;
     fencedError(observedToken?: number): ExecutionError.Fenced;
+    readonly holderInstanceId?: string | undefined;
     readonly leaseExecutionId: string;
     renewNow(): Promise<void>;
     readonly scopeKey: string;
@@ -1368,10 +1373,12 @@ export abstract class ExecutionLeaseRepository {
     abstract claimSteer(tree: ExecutionTree, steerId: string, claimKey: string): Promise<SteerClaim | undefined>;
     abstract clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
     abstract clearSteer(tree: ExecutionTree, steerId: string): Promise<PendingSteer | undefined>;
-    deleteEndedTreeMetadataBefore(cutoff: Date, limit: number, isEnded: EndedTree): Promise<readonly ExecutionTree[]>;
+    deleteCollectableFencesBefore?(cutoff: Date, limit: number, holdsData: HoldsDataOfEach, isOver?: IsSweepOver): Promise<readonly ExecutionTree[]>;
+    deleteEndedTreeMetadataBefore(cutoff: Date, limit: number, isEnded: EndedTree, isOver?: IsSweepOver): Promise<readonly ExecutionTree[]>;
     abstract erasureJobOf(jobId: string): Promise<ErasureJob | undefined>;
     abstract finishErasure(job: ErasureJob, report: string): Promise<boolean>;
     abstract isCancelRequested(tree: ExecutionTree): Promise<boolean>;
+    readonly keepsFenceRows: string | undefined;
     abstract latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined>;
     abstract listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage>;
     markedOf(tree: ExecutionTree): Promise<TreeMarks>;
@@ -1395,6 +1402,7 @@ export abstract class ExecutionLeaseRepository {
     }, duration: Milliseconds): Promise<boolean>;
     abstract stopOf(tree: ExecutionTree): Promise<StopMark | undefined>;
     static readonly store: StoreDescriptor;
+    abstract treeGoneOf(execution: Pick<ExecutionIdentity, "tenantId" | "executionId">): Promise<TreeGone | undefined>;
     abstract treesOfScope(scope: ErasureScope, page: {
         readonly after?: string | undefined;
         readonly limit: number;
@@ -1799,6 +1807,9 @@ export interface HistoryPosition {
 export function historyPositionOf(cursor: string): HistoryPosition;
 
 // @public
+export type HoldsDataOfEach = (trees: readonly ProbedTree[]) => Promise<readonly boolean[]>;
+
+// @public
 export interface HoldShift {
     readonly delta: number;
     readonly heldAt: Date;
@@ -1868,6 +1879,7 @@ export class InMemoryA2ADirectMessageRepository extends A2ADirectMessageReposito
     findAllInFlightByExpiresAtBefore(now: Date, limit: number): Promise<readonly A2ADirectMessageRecord[]>;
     // (undocumented)
     findByKey(key: A2ADirectMessageKey): Promise<A2ADirectMessageRecord | undefined>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
@@ -1890,6 +1902,7 @@ export class InMemoryA2ATaskRepository extends A2ATaskRepository {
     findById(key: A2ATaskKey): Promise<A2ATaskRecord | undefined>;
     // (undocumented)
     findByMessage(key: A2AMessageKey): Promise<A2AMessageRecord | undefined>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     list(query: A2ATaskQuery): Promise<A2ATaskPage>;
     // (undocumented)
@@ -1963,6 +1976,9 @@ export const isSeenAs: typeof isAsSeen;
 
 // @public
 export const isStoreOutcomeUnknown: (error: unknown) => error is StoreOutcomeUnknown;
+
+// @public
+export type IsSweepOver = () => boolean;
 
 // @public
 export const isTerminalA2ATaskState: (state: A2ATaskState) => state is A2ATerminalTaskState;
@@ -2217,6 +2233,7 @@ export type NewSummary = Omit<Summary, "id" | "createdAt">;
 // @public
 export interface NewThread {
     readonly ownerId?: string | undefined;
+    readonly rootExecutionId?: string | undefined;
     readonly tenantId: string;
     readonly threadId?: string | undefined;
     readonly workflow: string;
@@ -2348,6 +2365,7 @@ export interface OutboundCallKeyOptions extends BusinessKeyOptions {
 
 // @public
 export interface OutboundCallLease {
+    readonly holderInstanceId?: string | undefined;
     // (undocumented)
     readonly leaseExecutionId: string;
     // (undocumented)
@@ -3045,6 +3063,20 @@ export interface PreviousLeaseHolder {
 }
 
 // @public
+export interface ProbedTree {
+    readonly executionIds: readonly string[];
+    readonly rootExecutionId: string;
+    readonly tenantId: string;
+    readonly threadId?: string | undefined;
+}
+
+// @public
+export const probingOn: (connection: () => {
+    readonly database: DatabaseSync;
+    serve<T>(work: () => T): Promise<Awaited<T>>;
+}, map: DataMap) => (tree: ProbedTree) => Promise<boolean>;
+
+// @public
 export interface QueuedChildExecution {
     readonly buildId?: string | undefined;
     // (undocumented)
@@ -3112,6 +3144,17 @@ export interface QueuedRootExecution {
     readonly threadId: string;
     // (undocumented)
     readonly variantId?: string | undefined;
+    readonly workflow: string;
+}
+
+// @public
+export interface QueuedRootsOfThread {
+    readonly anyOwner?: true | undefined;
+    readonly ownerId: string | undefined;
+    // (undocumented)
+    readonly tenantId: string;
+    // (undocumented)
+    readonly threadId: string;
     readonly workflow: string;
 }
 
@@ -3287,14 +3330,16 @@ export abstract class RootExecutionQueueRepository {
     abstract deleteExpiredBefore(cutoff: Date): Promise<number>;
     abstract enqueue(root: QueuedRootExecution): Promise<EnqueueRootOutcome>;
     abstract findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedRootExecution | undefined>;
+    abstract findOpenByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]>;
     abstract findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage>;
     notifyWorkAvailable?(): Promise<void>;
     abstract ping(): Promise<void>;
+    abstract releaseKey(tenantId: string, executionId: string): Promise<void>;
     abstract releasePinnedBuildForExperiment(experimentId: string): Promise<number>;
     abstract requeueIfClaimed(tenantId: string, executionId: string, claimedAt: Date): Promise<boolean>;
     watchQueued?(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
     abstract withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean>;
-    abstract withdrawQueuedByThread(tenantId: string, threadId: string): Promise<readonly QueuedRootExecution[]>;
+    abstract withdrawQueuedByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]>;
 }
 
 // @public
@@ -3401,6 +3446,7 @@ export class SqliteA2ADirectMessageRepository extends A2ADirectMessageRepository
     findAllInFlightByExpiresAtBefore(now: Date, limit: number): Promise<readonly A2ADirectMessageRecord[]>;
     // (undocumented)
     findByKey(key: A2ADirectMessageKey): Promise<A2ADirectMessageRecord | undefined>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
@@ -3424,6 +3470,7 @@ export class SqliteA2ATaskRepository extends A2ATaskRepository {
     findById(key: A2ATaskKey): Promise<A2ATaskRecord | undefined>;
     // (undocumented)
     findByMessage(key: A2AMessageKey): Promise<A2AMessageRecord | undefined>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     list(query: A2ATaskQuery): Promise<A2ATaskPage>;
     // (undocumented)
@@ -3486,8 +3533,9 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
     cancelErasure(jobId: string): Promise<ErasureCancelOutcome>;
     // (undocumented)
     claimErasure(jobId: string, duration: Milliseconds): Promise<ErasureJob | undefined>;
+    deleteCollectableFencesBefore(cutoff: Date, limit: number, holdsData: HoldsDataOfEach, isOver?: IsSweepOver): Promise<readonly ExecutionTree[]>;
     // (undocumented)
-    deleteEndedTreeMetadataBefore(cutoff: Date, limit: number, isEnded: EndedTree): Promise<readonly ExecutionTree[]>;
+    deleteEndedTreeMetadataBefore(cutoff: Date, limit: number, isEnded: EndedTree, isOver?: IsSweepOver): Promise<readonly ExecutionTree[]>;
     readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
     erasureJobOf(jobId: string): Promise<ErasureJob | undefined>;
@@ -3503,6 +3551,11 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
         readonly state: string;
     }, duration: Milliseconds): Promise<boolean>;
     readonly scrubStorage: () => Promise<StorageScrub>;
+    // (undocumented)
+    treeGoneOf(execution: {
+        readonly tenantId: string;
+        readonly executionId: string;
+    }): Promise<TreeGone | undefined>;
     // (undocumented)
     treesOfScope(scope: ErasureScope, page: {
         readonly after?: string | undefined;
@@ -4015,6 +4068,12 @@ export enum ToolCallStatus {
 // @public
 export function transitionOf(next: NewStatusTransition, last: ThreadStatusTransition | undefined, at: Date): ThreadStatusTransition | undefined;
 
+// @public
+export interface TreeDataProbe {
+    holdsDataOf(tree: ProbedTree): Promise<boolean>;
+    holdsDataOfEach?(trees: readonly ProbedTree[]): Promise<readonly boolean[]>;
+}
+
 // @public (undocumented)
 export interface Turn {
     // (undocumented)
@@ -4524,6 +4583,8 @@ export interface WrittenTree {
 // src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "experimentId".
 // src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "variantId".
 // src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "isShadowDryRun".
+// src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "threadId".
 // src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "items".
 // src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "nextCursor".
 // src/infrastructure/sqlite/sqlite-a2a-direct-message.repository.ts - (ae-undocumented) Missing documentation for "store".
@@ -4562,6 +4623,7 @@ export interface WrittenTree {
 // src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "cancelErasure".
 // src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "treesOfScope".
 // src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "markErased".
+// src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "treeGoneOf".
 // src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "clock".
 // src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "raiseFrameworkHold".
 // src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "latchHoldLift".

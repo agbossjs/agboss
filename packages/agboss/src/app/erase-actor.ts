@@ -1,6 +1,7 @@
 import type { ActorKeyring } from "../infrastructure/actor-keys.js";
 import { ErasureKind, type ActorRewriteRecord } from "../infrastructure/execution-erasure.js";
 import { actorDryReport } from "./erase-actor-report.js";
+import { duringChange, withinChange } from "../core/made-change.js";
 import { openPausesOf, type OpenPause } from "./erase-actor-pauses.js";
 import { actorJobRun, isOrgRequested, noKey } from "./erase-actor-run.js";
 import { census, ErasureBlockedByPausesError, ErasureError } from "./erase-scope.js";
@@ -106,10 +107,12 @@ async function movedOrRefused(
     } catch {
       refused.push(pause.pauseId);
     }
-  if (refused.length > 0)
-    throw new ErasureError(
+  if (refused.length > 0) {
+    const error = new ErasureError(
       `${String(refused.length)} open ${refused.length === 1 ? "pause" : "pauses"} could not be moved (${refused.join(", ")}): the request was refused before anything was anonymised; the pauses already moved stay moved`,
     );
+    throw refused.length === at.sole.length ? error : duringChange(error);
+  }
   return at.sole.length;
 }
 
@@ -137,12 +140,32 @@ export async function eraseActorIn(
       await ownerNoticeOf(surface, { tenantId, actorId }),
     ]);
   const moved = await movedOrRefused(surface, { tenantId, sole }, options.reassignOpenPausesTo);
+  return withinChange(() =>
+    openedAndRun(surface, { selection, tenantId, rewrites, moved }, options),
+  );
+}
+
+/** The job opened with the rewrite — the open pauses may have moved already — and run. */
+async function openedAndRun(
+  surface: EraseSurface,
+  at: {
+    readonly selection: ActorSelection;
+    readonly tenantId: string;
+    readonly rewrites: readonly [ActorRewriteRecord, ...ActorRewriteRecord[]];
+    readonly moved: number;
+  },
+  options: EraseOptions,
+): Promise<EraseReport> {
+  const { selection, tenantId, rewrites, moved } = at;
+  const ring = surface.keyring;
+  if (ring === undefined) throw noKey();
+  const [rewrite] = rewrites;
   const jobId = surface.newJobId();
   const opened = await surface.leases.openErasure({
     jobId,
     selector: { kind: ErasureKind.Actor, tenantId, lookupHash: rewrite.lookupHash },
     options: optionsText(options, moved),
-    actor: { sealedActorId: ring.seal(actorId, jobId), rewrites },
+    actor: { sealedActorId: ring.seal(selection.actorId, jobId), rewrites },
   });
   // a request for the organisation made while the actor's job already runs without it is refused: its stores may be done
   if (options.anonymiseOrgId === true && !isOrgRequested(opened.options))
