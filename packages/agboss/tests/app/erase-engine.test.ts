@@ -633,6 +633,33 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       expect(kb.deleted).toHaveLength(1);
     });
 
+    it.each([undefined, null])(
+      "#1400: a store that answers %s is no store erased: the request fails, names it and stays unfinished",
+      async (nothing) => {
+        const backend = make();
+        const before = new Counting(1);
+        // an adapter in plain JavaScript that forgot its `return`: its type does not say so
+        const silent = { eraseData: vi.fn(() => Promise.resolve(nothing)) };
+        const surface = backend.surface({ stores: { before, silent } });
+
+        const failure: unknown = await eraseDataIn(surface, {}).catch((error: unknown) => error);
+
+        expect(failure).toBeInstanceOf(ErasureError);
+        expect(String(failure)).toContain("the silent store");
+        const [job] = await backend.leases.unfinishedErasures(10);
+        expect(job?.status).toBe(ErasureStatus.Erasing);
+        expect(Object.keys(progressOf(job?.state ?? "").stores)).toStrictEqual(["before"]);
+        // the next look asks it again, and is told the same: never recorded as completed
+        await backend.clock.advance(minutes(2));
+        const told: string[] = [];
+        const state = { failed: new Map(), onFailure: (text: string) => told.push(text) };
+        expect(await resumedErasures(surface, state)).toBe(0);
+        expect(told.join("")).toContain("the silent store");
+        expect(silent.eraseData).toHaveBeenCalledTimes(2);
+        expect(before.calls).toBe(1);
+      },
+    );
+
     it("#1400: any other failure still stops the request at its store", async () => {
       const backend = make();
       const down = new Counting(1, new Error("the store is down"));

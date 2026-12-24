@@ -50,7 +50,7 @@ export class S3OwnerPurge {
   /** `purgeOwner` for a caller with more to remove, which looks at `unreadable` itself. */
   async purgeReadable(owner: FileOwner, known?: FileOwnerCompletion): Promise<Purge> {
     const unreadable = new UnreadableRecords();
-    const markOf = () => unreadable.past(() => this.records.markOf(owner));
+    const markOf = async () => (await unreadable.past(() => this.records.markOf(owner)))?.value;
     const completion = (await markOf()) ?? known;
     const purge: Purge = { owner, completion, files: new Map(), unreadable };
     await this.#removeIndexed(purge);

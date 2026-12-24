@@ -16,10 +16,13 @@ export class UnreadableRecords {
     return this.#found.size === 0;
   }
 
-  /** What `work` gives; `undefined` when it met a record that cannot be read, kept here. Any other failure is thrown. */
-  async past<T>(work: () => Promise<T>): Promise<T | undefined> {
+  /**
+   * What `work` gives, as `value`, so that an empty answer is never taken for a record passed over; `undefined` when it
+   * met a record that cannot be read, kept here. Any other failure is thrown.
+   */
+  async past<T>(work: () => Promise<T>): Promise<{ readonly value: T } | undefined> {
     try {
-      return await work();
+      return { value: await work() };
     } catch (error) {
       if (!(error instanceof StoreError.UnreadableRecord)) throw error;
       this.#found.set(error.message, error);
