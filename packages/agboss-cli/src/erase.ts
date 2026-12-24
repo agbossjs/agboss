@@ -11,6 +11,7 @@ import {
 import { CliError, tenantOptionOf, usageError } from "./cli/errors.js";
 import { erasureFailure, manifestOf } from "./erase-edges.js";
 import { handleJob } from "./erase-job.js";
+import { lines } from "./erase-lines.js";
 import { openControlApp, type ControlApp } from "./operator/control-app.js";
 import { placePartsOf } from "./operator/remote-options.js";
 
@@ -100,27 +101,6 @@ function drainOf(context: CommandContext): number {
     `option --undo-drain-timeout needs a whole number of seconds, got "${given}"`,
   );
 }
-
-const lines = (context: CommandContext, report: EraseReport): void => {
-  const { actorPseudonym } = report.selector;
-  context.say(
-    actorPseudonym === undefined
-      ? `${report.status === EraseStatus.DryRun ? "would erase" : "erased"}: ${String(report.trees.total)} execution tree(s), ${String(report.trees.cancelled)} cancelled or already over`
-      : `${report.status === EraseStatus.DryRun ? "would pseudonymise" : "pseudonymised"} the actor as ${actorPseudonym} (keyed HMAC; irreversible once the key is rotated out and destroyed)`,
-  );
-  for (const [store, done] of Object.entries(report.stores))
-    for (const [kind, counts] of [
-      ["erased", done.erased],
-      ["tombstoned", done.tombstoned],
-      ["cleared", done.cleared],
-      ["anonymised", done.anonymised ?? {}],
-    ] as const)
-      for (const [collection, count] of Object.entries(counts))
-        context.say(`  ${store}.${collection}: ${kind} ${String(count)}`);
-  for (const notice of report.notices) context.say(`note: ${notice}`);
-  if (report.unfinishedUndo.length > 0)
-    context.say(`undo unfinished: ${report.unfinishedUndo.join(", ")}`);
-};
 
 export const handle: CommandHandler = async (context) => {
   const [subcommand] = context.positionals;

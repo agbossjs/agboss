@@ -36,3 +36,12 @@ export {
   type WakeRow,
 } from "../infrastructure/wake-refusals.js";
 export type { StorageKedaWakeQuery } from "../deploy/keda-queries.js";
+/** The settings a connection reads once its application started. */
+export {
+  CLUSTER_SETTINGS,
+  DATABASE_SETTINGS,
+  DEFAULT_WATCH_LIVENESS,
+  OBJECT_SETTINGS,
+  type DriverTimeouts,
+  type ResolvedSettings,
+} from "../storage/settings.js";
