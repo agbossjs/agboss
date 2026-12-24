@@ -12,4 +12,5 @@ bound to the tenant, never the values themselves. Without that key, or under a r
 **executions kept by 0.1.3 that searched a knowledge base for their agent's context are `diverged-boundary` now; replay ones
 kept by this version.** Two more boundaries read what they dropped: a call to an `@A2AAgent` is compared by the conversation it
 named (`contextId`, new on `A2ACallRecord`) too, and a hybrid `@Rag`'s `retrieveArms` answers from the kept search, where it ran
-the candidate's own source. No table changes and no migration.
+the candidate's own source. `RagScope` is exported from
+`@agboss/core/stores` too. No table changes and no migration.

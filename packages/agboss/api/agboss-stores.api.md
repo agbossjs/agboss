@@ -3110,6 +3110,14 @@ export interface QuorumGroupRecord {
 }
 
 // @public
+export enum RagScope {
+    Custom = "custom",
+    Owner = "owner",
+    Shared = "shared",
+    Tenant = "tenant"
+}
+
+// @public
 export interface RateLimitLease {
     readonly expiresAt: Date;
     readonly holderInstanceId: string;
