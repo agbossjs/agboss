@@ -28,7 +28,7 @@ import type { Infrastructure } from "../infrastructure/contracts.js";
 import type { ExecutionAuditLogRepository } from "../infrastructure/execution-audit-log.repository.js";
 import type { OutboundCallRepository } from "../infrastructure/outbound-call.repository.js";
 import { instanceReadsOf, listPausesOf } from "./instance-reads.js";
-import { feedbackCallOf } from "./execution-feedback.js";
+import { keptExecutionCallsOf } from "./kept-execution-calls.js";
 import { rememberMeshSettings } from "../mesh/mesh-settings.js";
 import { meshSettingsFor } from "../mesh/mesh-start.js";
 import type { DryRunHost } from "./dry-run-host.js";
@@ -157,7 +157,7 @@ export function composeApp(
     flushLogs: async () => surface.logs?.flush(),
     ...instanceReadsOf(surface),
     listPauses: async (query) => listPausesOf(workflows, ofThread, surface.pausedExecutions)(query),
-    ...feedbackCallOf({ history: surface.executionHistory, workflows }),
+    ...keptExecutionCallsOf({ history: surface.executionHistory, workflows, settled }, () => app),
     ...operatorCallsOf(surface, ofThread, ofPause, () => app),
     resolve: (token) => first.app.resolve(token),
     hasTool: (name) => workflows.some((workflow) => workflow.app.hasTool(name)),
@@ -208,7 +208,7 @@ export function instanceAppOf(
   const surface = {
     ...{ stop, warnings, health, rags, ownBuild: parts.ownBuild, expectations: parts.expectations },
     wake: (root: AnsweredRoot) => {
-      sweep.wake(root);
+      probes.sweep.wake(root);
     },
     dryRun: parts.dryRun,
     logs: parts.logs,

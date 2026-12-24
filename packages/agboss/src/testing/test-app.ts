@@ -63,6 +63,7 @@ export interface TestApp extends Pick<
   | "pendingOutboundCallsOf"
   | "listPauses"
   | "recordFeedback"
+  | "fork"
   | "listHeld"
   | "liftHold"
   | "cancelHeld"
