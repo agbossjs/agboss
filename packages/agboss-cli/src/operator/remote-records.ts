@@ -48,11 +48,20 @@ export async function exportedTo(
   return count;
 }
 
-/** The expected figures of each start, from the ended executions the answering instance has in its window. */
+/** The figures of the executions that ended on one instance, and which instance and period that is. */
+export interface InstanceStats {
+  readonly instanceId: string;
+  /** Since when it runs: it remembers nothing from before. */
+  readonly startedAt: string;
+  readonly window: { readonly from: string; readonly to: string };
+  readonly stats: readonly StartExpectationStats[];
+}
+
+/** The expected figures of each start, as the instance that answers remembers them: a load balancer's next answer may be another's. */
 export const statsOf = (
   client: RemoteClient,
   query: Readonly<Record<string, string | number | boolean | undefined>>,
-): Promise<readonly StartExpectationStats[]> =>
+): Promise<InstanceStats> =>
   client.call({ method: "GET", path: "/executions/stats", query: paramsOf(query) });
 
 /** The codes the watch words itself, before the stream opens and while it runs. */

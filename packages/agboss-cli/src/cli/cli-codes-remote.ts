@@ -72,7 +72,7 @@ export const REMOTE_CODES: readonly CliCode[] = [
     [
       "remote.option-unsupported",
       "the option is one the control plane does not take (executions watch --no-follow, an override of a pause's assignees)",
-      "drop it, or run the command where the application is",
+      "drop it — the message names what to use instead, where there is something — or run the command where the application is",
     ],
     ["remote.request-invalid", "the control plane found the request not valid"],
   ]),

@@ -9,9 +9,10 @@ import {
   type CommandOutcome,
 } from "../cli/context.js";
 import { CliError, tenantOptionOf, usageError } from "../cli/errors.js";
+import { commandLineOf } from "../cli/command-line.js";
 import { jsonText, printableDeep } from "../cli/printable.js";
 import { remoteClientOf } from "../operator/open-surface.js";
-import { isRemote } from "../operator/remote-options.js";
+import { isRemote, remotePartsOf } from "../operator/remote-options.js";
 import { watchedOf } from "../operator/remote-records.js";
 
 /**
@@ -112,11 +113,20 @@ type Watched = Pick<
 
 /** The stream of `--remote`: it is followed until the execution ends, so `--no-follow` has nothing to ask it with. */
 async function remoteStream(context: CommandContext): Promise<Watched> {
+  const [, executionId] = context.positionals;
   if (flagOption(context.values, "no-follow"))
     throw usageError(
       commandOf(),
       "remote.option-unsupported",
       "--no-follow is not taken remotely: the control plane streams until the execution ends",
+      {
+        hint: "agboss executions get <executionId> shows the execution as it is now; without --no-follow the watch prints what is buffered first, and Ctrl+C ends it",
+        nextCommand: commandLineOf("executions get", [
+          ...(executionId === undefined ? [] : [executionId]),
+          ["tenant", textOption(context.values, "tenant")],
+          ...remotePartsOf(context),
+        ]),
+      },
     );
   const client = await remoteClientOf(context);
   return {

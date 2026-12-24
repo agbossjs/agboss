@@ -52,6 +52,9 @@ interface Infrastructure {
   records: readonly object[];
 }
 
+/** The instance that answers. */
+export const INSTANCE = { instanceId: "i-7", startedAt: new Date("2026-12-24T08:00:00.000Z") };
+
 function fakeApp(
   calls: RecordedCall[],
   outcomes: Map<string, Outcome>,
@@ -66,6 +69,7 @@ function fakeApp(
   };
   const app: Record<string, unknown> = {
     resolve: () => ({
+      ...INSTANCE,
       now: () => new Date(),
       monotonicNow: () => 0,
       sleep: () => new Promise<void>(() => undefined),
@@ -175,6 +179,7 @@ export interface Body {
     readonly code: string;
     readonly exitCode: number;
     readonly message: string;
+    readonly hint?: string;
     readonly nextCommand?: string;
   };
 }

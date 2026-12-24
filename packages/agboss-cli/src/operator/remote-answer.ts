@@ -1,4 +1,5 @@
 import { CliError } from "../cli/errors.js";
+import { notKept } from "../executions-shared.js";
 import { operatorErrorByCode } from "./refusals.js";
 import type { RemoteCall } from "./remote-client.js";
 
@@ -85,6 +86,7 @@ export function failureOf(
   const known = REMOTE_CODES.get(code);
   if (known !== undefined) return new CliError(known[0], known[1], text);
   if (status === 401) return unauthenticated();
+  if (code === "records.not-kept" || code === "history.not-configured") return notKept();
   if (ownCodes?.has(code) === true) return new ApplicationRefusal(code, text);
   return operatorErrorByCode(code, text, command) ?? failureByStatus(status, code, text);
 }

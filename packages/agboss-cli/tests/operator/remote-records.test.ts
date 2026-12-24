@@ -84,6 +84,31 @@ describe("#1626 AC5: agboss executions export --remote", () => {
   });
 });
 
+describe("#1626: an application that keeps no execution records", () => {
+  it.each([
+    ["export", EXPORT, "records.not-kept"],
+    ["stats", ["executions", "stats", "--tenant", "acme"], "records.not-kept"],
+    [
+      "feedback",
+      ["executions", "feedback", "e1", "--score", "1", "--kind", "k"],
+      "history.not-configured",
+    ],
+  ])(
+    "%s is records.not-kept, exit 3, as locally, and writes no file",
+    async (_what, argv, code) => {
+      plane.answerWith = (_req, res) => {
+        res.writeHead(409, { "content-type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: { code, message: "none" } }));
+      };
+      const { exit, body } = await plane.run(argv);
+
+      expect([exit, body.error?.code]).toEqual([3, "records.not-kept"]);
+      expect(body.error?.message).toContain("retention: { executionRecords }");
+      expect(existsSync(join(plane.cwd, "out/acme.jsonl"))).toBe(false);
+    },
+  );
+});
+
 describe("#1626 AC5: agboss executions stats --remote", () => {
   it("the instance's stats, in the file a local call writes", async () => {
     const stats = [{ workflow: "w", start: "s", source: "execution-history", sampleCount: 3 }];
@@ -106,6 +131,34 @@ describe("#1626 AC5: agboss executions stats --remote", () => {
     });
     expect(JSON.parse(readFileSync(join(plane.cwd, "stats.json"), "utf8"))).toMatchObject({
       stats,
+    });
+  });
+
+  it("says that the figures are one instance's, which one and for what period: in the text, the result and the file", async () => {
+    plane.outcomes.set("executionExpectations", [{ workflow: "w", start: "s", sampleCount: 3 }]);
+    const stats = ["executions", "stats", "--tenant", "acme", "--window", "2h"];
+    const { stderr, body } = await plane.run(stats);
+    const { scope, instance } = body.result as {
+      readonly scope: string;
+      readonly instance: { readonly window: { readonly from: string; readonly to: string } };
+    };
+
+    expect(scope).toBe("instance");
+    expect(instance).toMatchObject({ instanceId: "i-7", startedAt: "2026-12-24T08:00:00.000Z" });
+    const { from, to } = instance.window;
+    expect(Date.parse(to) - Date.parse(from)).toBe(7_200_000);
+    expect(stderr).toContain(
+      `one instance only, not the whole cluster: i-7 (running since 2026-12-24T08:00:00.000Z), executions that ended on it from ${from} to ${to}`,
+    );
+
+    const written = await plane.run([...stats, "--output", "stats.json"]);
+    expect(written.body.result).toMatchObject({
+      scope: "instance",
+      instance: { instanceId: "i-7" },
+    });
+    expect(JSON.parse(readFileSync(join(plane.cwd, "stats.json"), "utf8"))).toMatchObject({
+      scope: "instance",
+      instance: { instanceId: "i-7" },
     });
   });
 
@@ -198,8 +251,15 @@ describe("#1626 AC5: agboss executions watch --remote", () => {
   });
 
   it("--no-follow is refused: the control plane streams until the execution ends", async () => {
-    const { exit, body } = await plane.run(["executions", "watch", "e1", "--no-follow"]);
+    const { exit, body } = await plane.run([
+      ...["executions", "watch", "e1", "--no-follow", "--tenant", "acme"],
+    ]);
     expect([exit, body.error?.code]).toEqual([2, "remote.option-unsupported"]);
+    // what to use instead, ready to run
+    expect(body.error?.hint).toContain("agboss executions get <executionId>");
+    expect(body.error?.nextCommand).toBe(
+      `agboss executions get e1 --tenant acme --remote ${plane.origin}`,
+    );
     expect(plane.asked).toEqual([]);
   });
 });

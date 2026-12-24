@@ -567,9 +567,11 @@ directory. The answers are the same envelope and the same exit codes as a local 
   `cancel` run all the same: then the command warns on stderr and its envelope has `auditDegraded: true`, whatever became of the change.
   See to the instance's `Logger`, and record yourself who did it and why.
 - **What differs from a local call**: `steer` needs no `--actor`; `holds lift | cancel` with no selector says `all` to the control plane;
-  `executions stats` has the figures of the instance that answered (its window of ended executions) and names the host instead of the
-  application; `executions export` leaves no file when its stream breaks, and `executions watch` ends with `remote.stream-broken` and the
-  command that goes on after the last event; `executions watch --no-follow` is refused (`remote.option-unsupported`), and so is an override of a pause's assignees or organisation.
+  `executions stats` has the figures of the one instance that answered, from the executions that ended on it (its latest 1,000 per start,
+  since it started), not the cluster's: the text says so, and the result and the `--output` file have `scope: "instance"` and
+  `instance` (`instanceId`, `startedAt`, `window`); it names the host instead of the application. An application that keeps no execution
+  records is `records.not-kept` (exit 3) for `executions export`, and for `executions stats` when the instance has no figures either; `executions export` leaves no file when its stream breaks, and `executions watch` ends with `remote.stream-broken` and the
+  command that goes on after the last event; `executions watch --no-follow` is refused (`remote.option-unsupported`; `executions get` shows the execution as it is), and so is an override of a pause's assignees or organisation.
 
 `doctor` and `db` never go to a control plane: they look at this machine and at the project's own database. With `AGBOSS_REMOTE_URL` set they
 refuse (`remote.command-unsupported`, exit 2).
