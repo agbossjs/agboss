@@ -82,6 +82,34 @@ describe("terminal approval (agboss run and agboss chat)", () => {
     );
   });
 
+  test.for([
+    ["a Hangul filler", "\u3164", "\\u3164"],
+    ["a Hangul choseong filler", "\u115f", "\\u115f"],
+    ["a grapheme joiner", "\u034f", "\\u034f"],
+    ["a variation selector", "\ufe0f", "\\ufe0f"],
+    ["a supplementary variation selector", "\u{e0150}", "\\udb40\\udd50"],
+    ["a tag letter", "\u{e0041}", "\\udb40\\udc41"],
+    ["a joiner", "\u200d", "\\u200d"],
+    ["a blank braille cell", "\u2800", "\\u2800"],
+  ] as const)(
+    "#1626 S3: %s in the call to approve is written out",
+    async ([, hidden, shown], { app, mockModel, mockMcp }) => {
+      mockModel(MainRouter).thenReturn(routeTo(Support));
+      mockModel(Support).thenReturn(
+        callTool(SaveNote, { title: "n1", text: `pay${hidden}` }),
+        replyWith("Saved."),
+      );
+      mockMcp(NotesServer).thenReturn({ write_file: () => Promise.resolve({ content: "ok" }) });
+      const ask = vi.fn(() => Promise.resolve("y"));
+
+      await untilDone(await executeWithoutInputCheck(app, ChatStart, { text: "note" }), app, ask);
+
+      expect(ask).toHaveBeenCalledWith(
+        `support-agent wants to call save-note-tool {"title":"n1","text":"pay${shown}"} — approve? [y/N] `,
+      );
+    },
+  );
+
   test("#1123 AC1: the resumed run streams to the listener untilDone is given", async ({
     app,
     mockModel,

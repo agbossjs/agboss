@@ -11,7 +11,7 @@ import {
 import type { ToolCallApprovalDecisionDto } from "@agboss/core/dto";
 import type { ExecutionStreamEvent } from "@agboss/core/internal";
 import { conversationText } from "./conversation-text.js";
-import { jsonText, printable } from "./printable.js";
+import { printable, revealingJson } from "./printable.js";
 
 /** Asks the human a question; undefined when input ended (Ctrl+D). */
 export type Ask = (question: string) => Promise<string | undefined>;
@@ -78,7 +78,7 @@ async function terminalAnswer(
   }
   const reply = await ask(
     // approved is what the call does with it, so here a character nobody sees is shown too
-    `${pause.step} wants to call ${printable(pause.toolCall.tool)} ${jsonText(pause.input)} — approve? [y/N] `,
+    `${pause.step} wants to call ${printable(pause.toolCall.tool)} ${revealingJson(pause.input)} — approve? [y/N] `,
   );
   return { kind: "decision", decision: terminalDecision(/^y(es)?$/i.test((reply ?? "").trim())) };
 }

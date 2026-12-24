@@ -6,8 +6,9 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeAll, describe, expect, it } from "vitest";
-import { ExecutionLeaseRepository, HoldReason } from "@agboss/core";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { ExecutionLeaseRepository, ExecutionRecordRepository, HoldReason } from "@agboss/core";
+import { usd } from "@agboss/core/units";
 import { createAppWith } from "@agboss/core/internal";
 import { SqliteCheckoutApplication } from "../../../agboss/tests/infrastructure/sqlite/fixtures/checkout.application.js";
 import { agboss, envelope } from "./agboss.js";
@@ -303,5 +304,89 @@ describe("#1626: agboss holds --thread", () => {
     }
 
     expect([...(await heldIn("--all-tenants"))].sort()).toEqual(["run-acme", "run-default"]);
+  });
+});
+
+/** Held executions of two threads, on two builds and for two reasons: every selector names some of them, two together fewer. */
+async function seededThreads(env: NodeJS.ProcessEnv): Promise<void> {
+  const app = await createAppWith(SqliteCheckoutApplication, { processEnv: env });
+  const [workflow, tenantId] = ["checkout-workflow", "default"];
+  try {
+    const records = app.resolve(ExecutionRecordRepository);
+    for (const threadId of ["t-1", "t-2"])
+      await records.createThread({ workflow, tenantId, threadId });
+    for (const [runId, threadId, reason, heldByBuildId] of [
+      ["t1-unread-b1", "t-1", HoldReason.CheckpointUnreadable, "b1"],
+      ["t1-input-b1", "t-1", HoldReason.RequiredInputMissing, "b1"],
+      ["t1-input-b2", "t-1", HoldReason.RequiredInputMissing, "b2"],
+      ["t2-input-b1", "t-2", HoldReason.RequiredInputMissing, "b1"],
+    ] as const) {
+      await records.append({
+        ...{ runId, threadId, tenantId, workflow, task: "check out", replyWith: "" },
+        ...{ status: "paused", stopReason: "", route: [], steps: [], costUsd: usd(0) },
+        ...{
+          promptVersion: "v1",
+          modelVersion: "m",
+          replayOf: null,
+          configVersion: null,
+          configHash: null,
+        },
+      });
+      await app
+        .resolve(ExecutionLeaseRepository)
+        .raiseFrameworkHold({ tenantId, rootExecutionId: runId }, { reason, heldByBuildId });
+    }
+  } finally {
+    await app.close();
+  }
+}
+
+describe("#1626 S1: agboss holds with several selectors, over a real store", () => {
+  const INPUT = ["--reason", "required-input-missing"];
+  const ALL = ["t1-input-b1", "t1-input-b2", "t1-unread-b1", "t2-input-b1"];
+  let env: NodeJS.ProcessEnv;
+  let cwd: string;
+  beforeEach(async () => {
+    cwd = mkdtempSync(join(tmpdir(), "agboss-holds-selectors-"));
+    env = { ...ENV, AGBOSS_SQLITE_TEST_PATH: join(cwd, "app.db") };
+    await seededThreads(env);
+  });
+  const result = async (...argv: readonly string[]): Promise<unknown> =>
+    envelope(await agboss(["holds", ...argv, ...BASE, "--json"], cwd, env)).result;
+  const idsOf = (listed: unknown): readonly string[] =>
+    (listed as Listed).items.map((one) => one.executionId).sort();
+
+  it.each([
+    ["thread and reason", ["--thread", "t-1", ...INPUT], ["t1-input-b1", "t1-input-b2"]],
+    ["thread and build", ["--thread", "t-1", "--build", "b1"], ["t1-input-b1", "t1-unread-b1"]],
+    ["thread, reason and build", ["--thread", "t-1", ...INPUT, "--build", "b2"], ["t1-input-b2"]],
+    ["reason and build", [...INPUT, "--build", "b1"], ["t1-input-b1", "t2-input-b1"]],
+    ["execution and thread", ["--execution", "t1-input-b1", "--thread", "t-1"], ["t1-input-b1"]],
+    ["execution of another thread", ["--execution", "t2-input-b1", "--thread", "t-1"], []],
+    ["execution with another reason", ["--execution", "t1-unread-b1", ...INPUT], []],
+    ["execution of another build", ["--execution", "t1-input-b1", "--build", "b2"], []],
+  ])(
+    "%s: list, lift and cancel take what all of them name, and nothing else",
+    async (_what, selectors, expected) => {
+      expect(idsOf(await result("list", ...selectors))).toEqual(expected);
+      for (const verb of ["lift", "cancel"]) {
+        const planned = await result(verb, ...selectors, "--dry-run");
+        expect(idsOf(planned), verb).toEqual(expected);
+      }
+
+      expect(idsOf(await result("lift", ...selectors, "--yes"))).toEqual(expected);
+      expect(idsOf(await result("list"))).toEqual(ALL.filter((id) => !expected.includes(id)));
+    },
+  );
+
+  it("cancel of a thread's executions held for one reason leaves the thread's others held", async () => {
+    expect(idsOf(await result("cancel", "--thread", "t-1", ...INPUT, "--yes"))).toEqual([
+      "t1-input-b1",
+      "t1-input-b2",
+    ]);
+
+    expect(idsOf(await result("list"))).toEqual(
+      expect.arrayContaining(["t1-unread-b1", "t2-input-b1"]),
+    );
   });
 });
