@@ -3106,6 +3106,7 @@ export const METRICS: {
     readonly modelFallbacks: MetricSpec;
     readonly rootsQueued: MetricSpec;
     readonly rootsCodecSkipped: MetricSpec;
+    readonly rootsHeldBack: MetricSpec;
     readonly rootsOldestQueued: MetricSpec;
     readonly heldExecutionsByReason: MetricSpec;
     readonly oldestHeldExecutionAge: MetricSpec;

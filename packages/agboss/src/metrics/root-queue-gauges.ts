@@ -30,6 +30,13 @@ interface RootQueueRegistration {
 const gaugeOf = (meter: Meter, spec: MetricSpec): ObservableGauge =>
   meter.createObservableGauge(spec.name, { unit: spec.unit, description: spec.description });
 
+/** How many queued roots no codec of this instance reads. */
+async function skippedOf(sources: RootQueueGaugeSources): Promise<number> {
+  const codecs = claimCodecsOf(sources.payloadCodec, sources.clock);
+  if (codecs === undefined) return 0;
+  return (await sources.rootQueue.codecBlocked?.(codecs, 0))?.count ?? 0;
+}
+
 /** The cluster's queued roots (#1614): one store read per collection; a failed read reports none of them. What this instance holds back needs no read. */
 export function rootGaugesOf(meter: Meter, sources: RootQueueGaugeSources): RootQueueRegistration {
   const queued = gaugeOf(meter, METRICS.rootsQueued);
@@ -46,10 +53,7 @@ export function rootGaugesOf(meter: Meter, sources: RootQueueGaugeSources): Root
       const waited = waitedFrom === undefined ? 0 : sources.clock.now().getTime() - waitedFrom;
       result.observe(queued, depth.queued);
       result.observe(oldest, Math.max(0, waited) / 1000);
-      const codecs = claimCodecsOf(sources.payloadCodec, sources.clock);
-      const blocked =
-        codecs === undefined ? undefined : await sources.rootQueue.codecBlocked?.(codecs, 0);
-      result.observe(skipped, blocked?.count ?? 0);
+      result.observe(skipped, await skippedOf(sources));
     } catch (error) {
       if (!isFailing) {
         const message = `the root queue could not be read for the metrics: ${String(error)}`;
