@@ -1,6 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import type { ExecutionTree } from "./execution-tree.repository.js";
+import type { StoredMailbox } from "./pause-mailboxes.js";
+import type { PauseRecord } from "./pause-record.js";
 
 /** A root's record as the wake demand reads it (#786). */
 export interface DemandRecord extends ExecutionTree {
@@ -20,6 +22,14 @@ export interface DemandRecords {
   buildOf(tree: ExecutionTree): string | undefined;
   /** The rank of a registered build. */
   sequenceOf(application: string, buildId: string): number | undefined;
+}
+
+/** What the in-memory pause store shows the other in-memory stores (#786). */
+export interface PauseRows {
+  pauses(): readonly PauseRecord[];
+  mailboxes(): readonly StoredMailbox[];
+  /** Whether a pause of the tree is pending or resolved. */
+  hasOpen(tree: ExecutionTree): boolean;
 }
 
 const Row = z.object({

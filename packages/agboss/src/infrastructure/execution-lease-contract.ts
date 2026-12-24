@@ -19,16 +19,8 @@ import type {
   FrameworkHoldRequest,
   HeldTreePage,
   HeldTreeQuery,
-  HoldActionPlan,
 } from "./execution-hold.js";
-import type { DemandQuery } from "./wake-demand.js";
-import type {
-  RefusedWork,
-  WaitingKind,
-  WaitingPage,
-  WakeRefusal,
-  WakeRow,
-} from "./wake-refusals.js";
+import { WakeDemandLeases } from "./wake-demand-leases.js";
 import type { PendingSteer, SteerClaim, SteerRecorded, SteerRecording } from "./execution-steer.js";
 
 export type { PendingSteer, SteerClaim, SteerRecorded, SteerRecording };
@@ -199,7 +191,7 @@ export type StoreDescriptor =
  * a networked store's database clock, inside each statement; in-memory and SQLite the host's) and
  * answers the time left (`remaining`), never an instant a holder would compare with its own clock.
  */
-export abstract class ExecutionLeaseRepository {
+export abstract class ExecutionLeaseRepository extends WakeDemandLeases {
   /**
    * Where the store's rows live (#526, #825): `{ backend }` — `"postgres"`, `"postgres:billing"`;
    * a fenced-effect or outbound-call store on the same backend checks its leases in its own
@@ -422,47 +414,6 @@ export abstract class ExecutionLeaseRepository {
   abstract listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage>;
 
   /**
-   * Keeps when the hold policy acts on the tree next (#786), so that a pool at zero is woken then: on the fence row
-   * (`hold_action_at`), only while the tree is held at `plan.holdEpoch` with no lift latched, else a no-op. A hold just raised
-   * is due at its `heldAt` (somebody is to be told), and a lift or an erasure clears the instant. Optional until every store
-   * has it.
-   */
-  planHoldAction?(tree: ExecutionTree, plan: HoldActionPlan): Promise<void>;
-  /**
-   * The held trees whose policy has something to do now (#786): `hold_action_at` came on the store's clock, no lift latched,
-   * the tree not erased and its root recorded. Optional until every store has it.
-   */
-  countDueHoldActions?(query?: DemandQuery): Promise<number>;
-
-  /**
-   * What `row` is now, for a refusal to name (#786): the epoch of a root's lease, the instant a pause or a notice is due by, the
-   * epoch of an erasure. Read before the row is looked at. `undefined` when it is gone. Optional until every store has it.
-   */
-  wakeVersionOf?(row: WakeRow): Promise<string | undefined>;
-  /**
-   * Keeps that a worker looked at a row and did not do it (#786), so that the wake demand leaves it out until the next attempt; no
-   * claim, sweep or listing reads it. Atomic: nothing is written, and the answer is `false`, when the row is no more what
-   * `refusal.version` says. A refusal of the same version that still hides the row is left as it is.
-   */
-  refuseWake?(refusal: WakeRefusal): Promise<boolean>;
-  /**
-   * The rows of `kind` that the demand of `query` counts, a page at a time (#786): what a worker that has claimed all it may is left
-   * with, and refuses. Never a refused one, so a second look finds nothing.
-   */
-  findWaitingRows?(
-    kind: WaitingKind,
-    page: {
-      readonly query: DemandQuery;
-      readonly limit: number;
-      readonly after?: string | undefined;
-    },
-  ): Promise<WaitingPage>;
-  /** The work that is hidden now, by kind and reason, over all builds (#786). */
-  countRefusedWork?(): Promise<readonly RefusedWork[]>;
-  /** Removes the refusals of builds the application no longer lists and of rows that are gone or moved on (#786); how many. */
-  sweepWakeRefusals?(): Promise<number>;
-
-  /**
    * Records an operator's directive on the tree's fence row (#1529, `app.steer`), in one transaction with
    * its checks and the thread's status-history row (the thread's status unchanged, the actor guarded,
    * #1471): refused with `ExecutionError.Erased` once the row says erased, with `ErasureInProgressError`
@@ -511,13 +462,6 @@ export abstract class ExecutionLeaseRepository {
 
   /** Up to `limit` requests not completed, oldest first: what the recovery sweep finishes and `agboss erase status` shows. */
   abstract unfinishedErasures(limit: number): Promise<readonly ErasureJob[]>;
-  /** The unfinished erasures a runner may claim now (#786): none is under a live runner's lease. Optional until every store has it. */
-  countUnfinishedErasures?(): Promise<number>;
-  /**
-   * Of `trees`, those whose lease is live in the cluster, as `treeKeyOf` names them (#786). Only a lease store over a cluster
-   * has it, when its coordinator does: a database's lease rows say it themselves.
-   */
-  filterLiveLeases?(trees: readonly ExecutionTree[]): Promise<ReadonlySet<string>>;
 
   /**
    * Takes the runner's lease on a request for `duration` (the store's clock): `undefined` while

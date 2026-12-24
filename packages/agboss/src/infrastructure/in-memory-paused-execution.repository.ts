@@ -31,17 +31,16 @@ export class InMemoryPausedExecutionRepository
   constructor(database?: InMemoryDatabase) {
     super(database);
     if (database !== undefined)
-      database.hasOpenPause = ({ tenantId, rootExecutionId }) =>
-        this.pauses().some(
-          (pause) =>
-            pause.tenantId === tenantId &&
-            pause.rootExecutionId === rootExecutionId &&
-            (pause.status === PauseStatus.Pending || pause.status === PauseStatus.Resolved),
-        );
-    if (database !== undefined)
       database.pauseRows = {
         pauses: () => this.pauses(),
         mailboxes: () => this.book.mailboxes(),
+        hasOpen: ({ tenantId, rootExecutionId }) =>
+          this.pauses().some(
+            (pause) =>
+              pause.tenantId === tenantId &&
+              pause.rootExecutionId === rootExecutionId &&
+              (pause.status === PauseStatus.Pending || pause.status === PauseStatus.Resolved),
+          ),
       };
   }
 

@@ -13,7 +13,7 @@ import type { StoredKeyFacts } from "./fenced-effect-key.js";
 import type { ThreadStatusTransition } from "../turns/index.js";
 import type { ExecutionLease } from "./execution-lease.repository.js";
 import type { HoldReason } from "./execution-hold.js";
-import type { ExecutionTree, ExecutionTreeValue } from "./execution-tree.repository.js";
+import type { ExecutionTreeValue } from "./execution-tree.repository.js";
 import type { RateLimitLease } from "./rate-limit.repository.js";
 import type { MeshRequestRecord } from "./mesh-request.repository.js";
 import type { A2AMessageRecord, A2ATaskRecord } from "./a2a-task.repository.js";
@@ -24,14 +24,12 @@ import type { QueuedChildExecution } from "./child-execution-queue.repository.js
 import type { QueuedRootExecution } from "./root-execution-queue.repository.js";
 import type { ExecutionAuditEventRecord } from "./execution-audit-log.repository.js";
 import type { InMemoryStream } from "./execution-stream.repository.js";
-import type { ErasureJob } from "./execution-erasure.js";
+import type { ErasureJobRow } from "./in-memory-erasure-leases.js";
 import type { OutboundCallRecord } from "./outbound-call.repository.js";
 import type { PendingSteer } from "./execution-steer.js";
 import { InMemoryActors } from "./in-memory-actors.js";
-import type { StoredMailbox } from "./pause-mailboxes.js";
-import type { PauseRecord } from "./pause-record.js";
 import type { StoredRefusal } from "./in-memory-wake-refusals.js";
-import type { DemandRecords } from "./in-memory-demand-records.js";
+import type { DemandRecords, PauseRows } from "./in-memory-demand-records.js";
 
 /**
  * The rows of the in-memory defaults of the shared contracts (#265): leases, tree keys and
@@ -64,13 +62,8 @@ export class InMemoryDatabase {
   readonly statusTransitions = new Map<string, ThreadStatusTransition[]>();
   /** The root records (#786), set by the in-memory record store: what the wake demand reads beside the rows here. */
   demandRecords?: DemandRecords;
-  /** Whether a pause of the tree is pending or resolved (#786), set by the in-memory pause store. */
-  hasOpenPause?: (tree: ExecutionTree) => boolean;
-  /** The pauses and mailboxes a refusal names (#786), set by the in-memory pause store. */
-  pauseRows?: {
-    readonly pauses: () => readonly PauseRecord[];
-    readonly mailboxes: () => readonly StoredMailbox[];
-  };
+  /** The pauses and mailboxes (#786), set by the in-memory pause store. */
+  pauseRows?: PauseRows;
   /** The work a worker refused (#786, `agboss_wake_refusals`). */
   readonly wakeRefusals = new Map<string, StoredRefusal>();
   /** The keys of each tree, by `tenantId` + `rootExecutionId`. */
@@ -264,12 +257,6 @@ export interface FencedEffectResultRow extends StoredKeyFacts {
 export interface WindowEntry {
   readonly at: number;
   readonly amount: number;
-}
-
-/** An erasure job as stored in memory, with its runner's lease (#1471). */
-export interface ErasureJobRow {
-  readonly job: ErasureJob;
-  readonly leaseUntil: number;
 }
 
 /** A tree's lease as stored: the lease and whether its holder released it. */

@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { ExecutionTree } from "../execution-tree.repository.js";
 import type { DemandQuery } from "../wake-demand.js";
 import {
-  refusalWaitOf,
+  refusalOver,
   WakeRefusalKind,
   WakeRefusalReason,
   type RefusedWork,
@@ -97,31 +97,33 @@ export function notRefused(
   };
 }
 
-const Known = z.object({
-  attempts: z.number(),
-  next_attempt_at: z.number(),
-  row_version: z.string(),
-  build_sequence: z.number(),
-});
+const Known = z
+  .object({
+    attempts: z.number(),
+    next_attempt_at: z.number(),
+    row_version: z.string(),
+    build_sequence: z.number(),
+  })
+  .transform((row) => ({
+    attempts: row.attempts,
+    nextAttemptAt: row.next_attempt_at,
+    version: row.row_version,
+    buildSequence: row.build_sequence,
+  }));
 
 /** `ExecutionLeaseRepository.refuseWake`, inside the caller's transaction. */
 export function refusedOn(database: DatabaseSync, refusal: WakeRefusal, now: number): boolean {
   if (wakeVersionOn(database, refusal) !== refusal.version) return false;
   const { kind, tenantId, rowId, application, build, version } = refusal;
   const key = [tenantId, kind, rowId, application, build?.buildId ?? ""];
-  const sequence = build?.buildSequence ?? 0;
   const found = database
     .prepare(
       `SELECT attempts, next_attempt_at, row_version, build_sequence FROM agboss_wake_refusals
        WHERE tenant_id = ? AND kind = ? AND row_id = ? AND application_name = ? AND build_id = ?`,
     )
     .get(...key);
-  const known = found === undefined ? undefined : Known.parse(found);
-  const isSame =
-    known !== undefined &&
-    (known.row_version === version || known.row_version === refusal.versionBefore) &&
-    known.build_sequence === sequence;
-  if (isSame && known.next_attempt_at > now) {
+  const next = refusalOver(found && Known.parse(found), refusal, now);
+  if (next.isKept) {
     database
       .prepare(
         `UPDATE agboss_wake_refusals SET row_version = ?
@@ -130,7 +132,6 @@ export function refusedOn(database: DatabaseSync, refusal: WakeRefusal, now: num
       .run(version, ...key);
     return true;
   }
-  const attempts = isSame ? known.attempts + 1 : 1;
   database
     .prepare(
       `INSERT OR REPLACE INTO agboss_wake_refusals (tenant_id, kind, row_id, application_name, build_id,
@@ -139,8 +140,8 @@ export function refusedOn(database: DatabaseSync, refusal: WakeRefusal, now: num
     )
     .run(
       ...key,
-      ...[refusal.rootExecutionId, sequence, version, refusal.reason, attempts, now],
-      now + refusalWaitOf(attempts, refusal.wait),
+      ...[refusal.rootExecutionId, build?.buildSequence ?? 0, version, refusal.reason],
+      ...[next.attempts, now, next.nextAttemptAt],
     );
   return true;
 }

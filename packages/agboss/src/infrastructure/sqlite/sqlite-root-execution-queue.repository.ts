@@ -6,8 +6,7 @@ import { stepOf } from "../in-memory-step.js";
 import { Injectable } from "../../components/decorators.js";
 import { ApplicationContext } from "../../flow/context/application-context.js";
 import { Clock, lazyLoad, RUNTIME_CLOCK } from "../clock.js";
-import { WakeRefusalKind } from "../wake-refusals.js";
-import { waitingOf } from "./sqlite-wake-queues.js";
+import { waitingRootsOf } from "./sqlite-wake-queues.js";
 import type { DemandQuery } from "../wake-demand.js";
 import {
   RootExecutionQueueRepository,
@@ -209,14 +208,7 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
   }
 
   override countDemand(query?: DemandQuery): Promise<number> {
-    return stepOf(() =>
-      waitingOf(
-        this.connection.database,
-        WakeRefusalKind.QueuedRoot,
-        this.clock.now().getTime(),
-        query,
-      ),
-    );
+    return stepOf(() => waitingRootsOf(this.connection.database, this.clock.now(), query));
   }
 
   /** The wake-up of the file's other connections: `onQueued` is called within one poll when another process queued a root. */

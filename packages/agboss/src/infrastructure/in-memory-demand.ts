@@ -1,5 +1,4 @@
 import { ExecutionRecordStatus } from "./execution-record-status.js";
-import type { ExecutionTree } from "./execution-tree.repository.js";
 import { treeKeyOf, type InMemoryDatabase, type TreeFenceRow } from "./in-memory-database.js";
 import type { DemandRecord } from "./in-memory-demand-records.js";
 import {
@@ -72,7 +71,7 @@ function hasUnfinishedMove(database: InMemoryDatabase, record: DemandRecord): bo
   const fence = fenceOf(database, record);
   if (isErased(fence)) return false;
   if (isEnding(fence)) return true;
-  if (database.hasOpenPause?.(record) === true) return false;
+  if (database.pauseRows?.hasOpen(record) === true) return false;
   const last = database.statusTransitions.get(treeKeyOf(record.tenantId, record.threadId))?.at(-1);
   if (last === undefined || isFrozen(fence)) return false;
   return PARKED.includes(last.toStatus) || UNPARKING.includes(last.trigger);
@@ -120,26 +119,37 @@ const AT_WORK: readonly string[] = [
 const isUnsentReplacement = (pause: PauseRecord, askedBefore: Date): boolean =>
   !pause.isSent && pause.reassignedFrom !== undefined && isBefore(pause.askedAt, askedBefore);
 
-/** Whether a timer has something to do with a pending pause at `now`. */
-function isPendingDue(
-  pause: PauseRecord,
-  fence: TreeFenceRow | undefined,
-  isResting: boolean,
-  now: Date,
-  isLeft: (kind: WakeRefusalKind) => boolean,
-): boolean {
-  const isPast = (at: Date | undefined): boolean => at !== undefined && isAtOrBefore(at, now);
-  return (
-    (isPast(pause.expiresAt) && isResting && !isFrozen(fence) && !isLeft(WakeRefusalKind.Expiry)) ||
-    (isPast(pause.remindAt) && fence?.hold === undefined && !isLeft(WakeRefusalKind.Reminder)) ||
-    (isPollDueAt(pause, now) &&
-      !isFrozen(fence) &&
-      !isEnding(fence) &&
-      !isLeft(WakeRefusalKind.Poll)) ||
-    (isUnsentReplacement(pause, new Date(now.getTime() - RESEND_WAIT)) &&
-      !isLeft(WakeRefusalKind.Resend))
-  );
+/** A pending pause as the timers meet it at `now`. */
+interface PendingAt {
+  readonly pause: PauseRecord;
+  readonly fence: TreeFenceRow | undefined;
+  readonly isResting: boolean;
+  readonly now: Date;
 }
+
+const isPast = (at: Date | undefined, now: Date): boolean =>
+  at !== undefined && isAtOrBefore(at, now);
+
+/** What each timer acts on. */
+const PENDING_DUE: readonly (readonly [WakeRefusalKind, (at: PendingAt) => boolean])[] = [
+  [
+    WakeRefusalKind.Expiry,
+    ({ pause, fence, isResting, now }) =>
+      isPast(pause.expiresAt, now) && isResting && !isFrozen(fence),
+  ],
+  [
+    WakeRefusalKind.Reminder,
+    ({ pause, fence, now }) => isPast(pause.remindAt, now) && fence?.hold === undefined,
+  ],
+  [
+    WakeRefusalKind.Poll,
+    ({ pause, fence, now }) => isPollDueAt(pause, now) && !isFrozen(fence) && !isEnding(fence),
+  ],
+  [
+    WakeRefusalKind.Resend,
+    ({ pause, now }) => isUnsentReplacement(pause, new Date(now.getTime() - RESEND_WAIT)),
+  ],
+];
 
 /** `PausedExecutionRepository.countDueActions` over the pauses of the in-memory pause store. */
 export function dueActionsIn(
@@ -162,7 +172,8 @@ export function dueActionsIn(
       isRefused(database, { kind, tenantId: pause.tenantId, rowId: pause.pauseId }, query, now);
     if (isResolved)
       return isResting && !isFrozen(fence) && !isRootRefused(database, record, query, now);
-    return isPendingDue(pause, fence, isResting, now, isLeft);
+    const at = { pause, fence, isResting, now };
+    return PENDING_DUE.some(([kind, isDue]) => isDue(at) && !isLeft(kind));
   };
   const notices = waitingIn(database, WakeRefusalKind.Notice, now, query);
   return pauses.filter(isActive).length + notices.length;

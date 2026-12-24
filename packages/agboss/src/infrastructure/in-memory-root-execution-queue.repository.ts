@@ -1,6 +1,5 @@
 import { byBytes } from "./text-order.js";
-import { waitingIn } from "./in-memory-wake-queues.js";
-import { WakeRefusalKind } from "./wake-refusals.js";
+import { waitingRootsIn } from "./in-memory-wake-queues.js";
 import type { DemandQuery } from "./wake-demand.js";
 import { Injectable } from "../components/decorators.js";
 import { ApplicationContext, applicationContextAs } from "../flow/context/application-context.js";
@@ -210,9 +209,7 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
   }
 
   override countDemand(query: DemandQuery = {}): Promise<number> {
-    return stepOf(
-      () => waitingIn(this.database, WakeRefusalKind.QueuedRoot, this.clock.now(), query).length,
-    );
+    return stepOf(() => waitingRootsIn(this.database, this.clock.now(), query));
   }
 
   override watchQueued(onQueued: () => void): Promise<ChildExecutionQueueWatch> {

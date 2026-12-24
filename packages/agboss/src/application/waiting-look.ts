@@ -91,7 +91,7 @@ class WaitingLook {
 
   /** Refuses each waiting row of `kind` that `verdictOf` names a reason for. */
   async #left(kind: WaitingKind, verdictOf: Verdict): Promise<void> {
-    const { leases, own, refuser, signal } = this.sources;
+    const { leases, own, signal } = this.sources;
     const query = { primaryBuildId: own.ref?.buildId };
     let after: string | undefined;
     do {
@@ -99,13 +99,18 @@ class WaitingLook {
       for (const row of page?.items ?? []) {
         if (signal.aborted) return;
         const reason = await verdictOf(row);
-        // another build may take it at once: only a row no build says anything of is refused for all
-        if (reason === WakeRefusalReason.Blocked || kind === WakeRefusalKind.Notice)
-          await (reason === undefined ? undefined : refuser.failed(row, reason));
-        else if (reason !== undefined) await refuser.leftByBuild(row, row.version, reason);
+        if (reason !== undefined) await this.#refuse(row, reason);
       }
       after = page?.next;
     } while (after !== undefined);
+  }
+
+  /** Another build may take it at once: only a row no build says anything of is refused for all. */
+  async #refuse(row: WaitingRow, reason: WakeRefusalReason): Promise<void> {
+    const { refuser } = this.sources;
+    if (reason === WakeRefusalReason.Blocked || row.kind === WakeRefusalKind.Notice)
+      await refuser.failed(row, reason);
+    else await refuser.leftByBuild(row, row.version, reason);
   }
 
   #ofRoot(eligibility: RootClaimEligibility | undefined): Verdict {
