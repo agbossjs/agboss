@@ -5,6 +5,7 @@ import { hours, seconds } from "../../units/index.js";
 import type { ContractCase } from "./define.js";
 import { keyedRoot as keyed, queuedRoot as root, TOMORROW } from "./queued-root.js";
 import { rootQueueKeyFreedCases } from "./root-execution-queue-key-freed.cases.js";
+import { rootQueueRolloutCases } from "./root-execution-queue-rollout.cases.js";
 import { rootQueueResendCases } from "./root-execution-queue-resend.cases.js";
 import { rootQueueSlotCases } from "./root-execution-queue-slot.cases.js";
 
@@ -155,5 +156,6 @@ export const rootQueueKeyCases = (): readonly ContractCase<RootExecutionQueueRep
   ...ROOT_QUEUE_KEY_CASES,
   ...rootQueueKeyFreedCases(),
   ...rootQueueResendCases(),
+  ...rootQueueRolloutCases(),
   ...rootQueueSlotCases(),
 ];
