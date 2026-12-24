@@ -1170,6 +1170,8 @@ export interface DeployUnit {
     // (undocumented)
     readonly file: string;
     readonly graceSeconds: number | undefined;
+    readonly image?: string | undefined;
+    readonly isMarked?: boolean;
     readonly kind: string;
     // (undocumented)
     readonly liveness: DeployProbe | undefined;
@@ -1178,6 +1180,7 @@ export interface DeployUnit {
     readonly minReplicas: number | undefined;
     // (undocumented)
     readonly name: string;
+    readonly namespace?: string | undefined;
     readonly preStopSeconds: number;
     // (undocumented)
     readonly readiness: DeployProbe | undefined;
@@ -3953,7 +3956,12 @@ export interface ReadDeployment {
 }
 
 // @public
-export function readDeployment(files: readonly ManifestFile[]): ReadDeployment;
+export function readDeployment(files: readonly ManifestFile[], input?: ReadDeploymentOptions): ReadDeployment;
+
+// @public
+export interface ReadDeploymentOptions {
+    readonly workloads?: readonly string[];
+}
 
 // @public
 export function readHoldoutState(access: ChainAccess): Promise<HoldoutState>;

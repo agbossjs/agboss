@@ -90,6 +90,21 @@ export const DEPLOY_CODES: readonly CliCode[] = [
       "nothing, when it is a proxy or an agent; name the application's container app when it is the one",
     ],
     [
+      "deploy.workload-left-out",
+      "a warning: workloads that nothing says are the application's: no rule was held to them and their connections are not counted",
+      "nothing, when they are another's; one that is the application's needs the label agboss.dev/role: <role>, or --workload <name>",
+    ],
+    [
+      "deploy.kind-not-known",
+      "a warning: objects of a kind agboss does not know, which hold no container and name no workload",
+      "nothing; one that changes replicas or pods is for you to check",
+    ],
+    [
+      "deploy.resource-not-given",
+      "a warning: a kustomization lists files that are not among the manifests given, so they were not checked",
+      "give the folder that holds them, or what kubectl kustomize prints",
+    ],
+    [
       "deploy.name-unusable",
       "the application's name makes no name of a platform's object: it needs a Latin letter first and 52 characters at most (41 for Cloud Run)",
       "another @Application name",

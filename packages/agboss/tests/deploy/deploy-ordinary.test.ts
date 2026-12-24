@@ -3,6 +3,7 @@
  * could change the verdict: every such answer names the file, the reason, and what settles it.
  */
 import { describe, expect, it } from "vitest";
+import { DeploySeverity } from "../../src/deploy/deploy-model.js";
 import {
   checkDeployment,
   readDeployment,
@@ -183,7 +184,7 @@ describe("#1617: ordinary, correct manifests", () => {
     const { said, problems } = check(texts);
     expect(said).toEqual(expected);
     for (const { severity, file, message } of problems)
-      if (severity === "unverified") {
+      if (severity === DeploySeverity.Unverified) {
         expect(file).toMatch(/^f\d\.yaml$/);
         expect(message).toMatch(/Use |Ask |Label |Give |[Cc]heck what /);
       }

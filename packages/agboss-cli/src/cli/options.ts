@@ -44,18 +44,18 @@ export const THREAD: OptionSpec = {
   help: "continue a conversation",
 };
 /** What `agboss deploy` cannot read from the source (#1617): the HTTP runtime's options are the host's own code. */
-/** Which workloads of a folder `agboss deploy check` holds to the rules. */
-export const WORKLOAD = text(
-  "workload",
-  "<list>",
-  "the application's workloads by name (orders or prod/orders), comma separated, when the manifests hold others too and no agboss.dev/ label or --role tells them apart",
-);
-
 export const DRAIN_TIMEOUT: OptionSpec = {
   name: "drain-timeout",
   type: "string",
   value: "<seconds>",
   help: "the drainTimeout the host gives serveAppHttp, in whole seconds rounded up, when it is not the default (10)",
+};
+/** Which workloads of a folder `agboss deploy check` holds to the rules. */
+export const WORKLOAD: OptionSpec = {
+  name: "workload",
+  type: "string",
+  value: "<list>",
+  help: "the application's workloads by name (orders or prod/orders), comma separated, when the manifests hold others too and no agboss.dev/ label or --role tells them apart",
 };
 /** The one that chooses what an application runs on: its profiles. */
 export const PROFILE_OPTIONS: readonly OptionSpec[] = [PROFILE];
