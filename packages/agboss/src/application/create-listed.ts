@@ -15,9 +15,10 @@ function refusePropertyInput(cls: Class, schedule: unknown): void {
   });
 }
 
-/** The providers of the application's modules. */
+/** The providers of the application's modules, but for those of the workflows a test leaves out. */
 function createProviders(assembled: AssembledApplication, first: BuiltApp): void {
   for (const module of assembled.modules) {
+    if (module.isLeftOut === true) continue;
     for (const provider of module.providers) {
       if (typeof provider === "function") first.app.resolve(provider);
       // a class for a token (#891): created now too, under its token, its hooks with the rest

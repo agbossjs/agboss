@@ -31,6 +31,8 @@ export interface ProviderModule {
    * application's implementation of the same port, and no other workflow sees them.
    */
   readonly services?: readonly Provider[];
+  /** Of a workflow that a test leaves out (`only`): created when something injects it, never at start for being listed. */
+  readonly isLeftOut?: boolean;
 }
 
 /** `@Workflow "desk-workflow"` / `@Application "desk-application"`. */

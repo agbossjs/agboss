@@ -59,8 +59,9 @@ function assertReplaceable(
   replaced: ReadonlyMap<Class, Class>,
   ways: string,
 ): void {
+  const modules = assembled.modules.filter(({ isLeftOut }) => isLeftOut !== true);
   const used = new Set([
-    ...usedComponentsOf(assembled),
+    ...usedComponentsOf({ ...assembled, modules }),
     // its guardrails, judges, interceptors and channels too; no model provider: a test calls no model of its own
     ...assembled.workflows
       .flatMap((one) => one.components ?? [])
