@@ -20,7 +20,8 @@ export default defineConfig({
       "tests/tracing/trace-context-units.test.ts",
       "tests/tracing/peer-sensitive-spans.test.ts",
       "tests/tracing/child-error-spans.test.ts",
-      "tests/pii/span-fields.test.ts",
+      "tests/pii/tree-rules.test.ts",
+      "tests/app/sensitive-values-told.test.ts",
     ],
   },
 });

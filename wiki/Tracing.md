@@ -118,17 +118,22 @@ sees no unmasked value, at a span's start or at its end; nothing relies on a pro
 finished spans. A span whose workflow is unknown is masked by all the application's policies. A mask
 that throws leaves `<masked: the PII mask failed>` in place of the value.
 
-Before the policies, every field named like a `sensitive` one of the workflow — its DTOs', its tools', its contexts', its A2A
-peers' contracts' — is hidden in a span's texts by name, as in a history record (#1763): at any depth, also in a text that is
-JSON. A text that is not JSON as a whole and has such a name in it, or is longer than 1 MiB, shows nothing
-(`<hidden: it may hold a sensitive field>`). When any workflow of the
-application declares a `sensitive` field, an error in every span of the application is told by its class and code only,
-`TypeError (card-refused)`, never by its text: an error crosses workflows (a child's reaches its parents, a join, an undo, a
-resume in another process) and nothing on it says whether it quotes such a value. `WorkflowStartTextDto` has a `sensitive`
-field of its own (`author`), so an application that takes it is one of these; the error's masked text is in the history
-(`steps[].error`). The records of errors a run's state keeps are shown without their text and
-details too. What a tool answered its model about a failure is a message like any other. A quote without its field's name in a
-span's other texts or in a log line is found by the PII policies only.
+Before the policies, the `sensitive` fields of the workflow and of the children it launches, at any depth, are hidden
+(#1763): their DTOs', their tools', their contexts' and their A2A peers' contracts'. A workflow of the same application
+that is not in the tree has no say.
+
+- **By name.** Every field named like such a one shows its placeholder at any depth, also in a text that is JSON. Another
+  text that has such a name in it, or is longer than 1 MiB, shows nothing (`<hidden: it may hold a sensitive field>`).
+- **By value.** A value the run, or a run around it, was given in such a field shows its placeholder in every other text
+  that quotes it: `refused <card-number>`.
+
+**An error keeps its text**, masked as the history keeps it: the known values of its run, of the runs around it and of the
+child it came from are hidden, then the policies applied. Its `name`, which a program may set, is masked the same way. Where
+that cannot be done — a mask throws or runs out of time — or the text names a sensitive field, the span tells the error's
+class and the code that class declares: `CardRefused (card.refused)`. A code set on the error itself is never told.
+
+A value is found as it was given. The same value in another spelling — `4111 1111 1111 1111` for `4111-1111-1111-1111` —,
+encoded or cut is not: that is what a [PII policy](Core-PII-Policies) is for.
 
 Span names are the code's (`router.main`, `agent.scout`); the operation is `agboss.operation`
 (`chain`, `llm`, `tool`, `retriever`), the workflow `agboss.workflow.name` and its chain
