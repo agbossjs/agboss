@@ -30,9 +30,15 @@ pipe (`usage.confirmation-required`, exit 2). `app.eraseData(selection, options)
    every new start, resume, A2A and MCP request for its keys. Every live tree of the scope gets the cancel mark and
    its undo drains within `undoDrainTimeout` (default 30 s). An undo that does not drain fails the request closed
    (`erase.blocked-by-undo`, exit 4: the block stays, nothing was erased); `--abandon-undo` goes on and reports
-   the trees whose undo was left.
+   the trees whose undo was left. A tree that cannot be cancelled or read keeps no other from its turn: the rest are
+   cancelled and drained, then the request fails by name (`erasure.trees-failed` with the `executionIds`;
+   `erase.trees-failed`, exit 4). Nothing of the selector is erased then, for a store erases by the selector and not by
+   tree; the block stays, the recovery sweep tries again, and `--abandon-undo` erases those trees with their undo unknown.
+   A start that was refused (an exhausted budget) or lost before it had a thread left a claimed id and nothing else: it
+   is erased like any other tree, and `trees.cancelled` does not count it.
 2. **`erased_at`, then the data maps.** Each tree's fence row gets the irreversible `erased_at`: from then on no
-   instance writes anything for the tree (`ExecutionError.Erased`). On a cluster lease store (#1601) the cluster is erased
+   instance writes anything for the tree (`ExecutionError.Erased`). A tree that cannot be marked fails the request
+   (`erasure.trees-failed`) once the others are marked, before any store erases. On a cluster lease store (#1601) the cluster is erased
    next, whatever the database answered: it drops the pause reason it cached and keeps it out for good, and a cluster
    that fails fails the phase, which runs again. Then every store executes its data map: rows
    deleted by their indexed key; fenced effects and outbound calls keep their key and mark and lose their payload, so

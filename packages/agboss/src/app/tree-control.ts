@@ -12,6 +12,7 @@ import {
   rememberExecutionControl,
   type ExecutionControl,
   type WorkflowExecutionControl,
+  type ExecutionTreeOfThread,
 } from "./execution-control.js";
 import type { AnyTenantApp } from "./types.js";
 import type { ExecutionTreeParts } from "./execution-trees.js";
@@ -118,7 +119,7 @@ export function runIdOf(
 /** A built workflow of an instance: its records (whose threads it has) and its trees by id. */
 export interface ControlledWorkflow extends TreeControl {
   readonly deps: {
-    readonly turns: Pick<AppDeps["turns"], "hasThread">;
+    readonly turns: Pick<AppDeps["turns"], "hasThread" | "findByTenantIdAndRunId">;
     readonly config: Pick<AppDeps["config"], "name">;
   };
 }
@@ -127,14 +128,22 @@ export interface ControlledWorkflow extends TreeControl {
  * One tree of an instance by its root execution id (#807): handled by the workflow its thread
  * belongs to — a thread not created yet (an execution not started) by the first, whose stores are
  * the instance's, so a request it saves is the one the execution reads when it starts. `workflows`
- * is read at each call: the instance's, as they are built.
+ * is read at each call: the instance's, as they are built. A tree asked for with no thread is looked up by its record first
+ * (#1471: an id claimed with no key at all may have run since); with no record either, it is one that never started.
  */
 export function instanceExecutionControlOf(
   workflows: readonly ControlledWorkflow[],
 ): ExecutionControl {
   const first = (): ControlledWorkflow =>
     definedOf(workflows[0], "an instance has a workflow once it is built");
-  const ofThread = async (tenantId: string, threadId: string): Promise<TreeControl> => {
+  const located = async <T extends ExecutionTreeOfThread>(tree: T): Promise<T> => {
+    if (tree.threadId !== undefined) return tree;
+    const { turns } = first().deps;
+    const record = await turns.findByTenantIdAndRunId(tree.tenantId, tree.rootExecutionId);
+    return { ...tree, threadId: record?.threadId };
+  };
+  const ofTree = async ({ tenantId, threadId }: ExecutionTreeOfThread): Promise<TreeControl> => {
+    if (threadId === undefined) return first();
     for (const workflow of workflows) {
       const { turns, config } = workflow.deps;
       if (await turns.hasThread(config.name, tenantId, threadId)) return workflow;
@@ -142,10 +151,14 @@ export function instanceExecutionControlOf(
     return first();
   };
   return {
-    cancelExecution: async (request) =>
-      (await ofThread(request.tenantId, request.threadId)).control.cancelExecution(request),
-    executionStateOf: async (tree) =>
-      (await ofThread(tree.tenantId, tree.threadId)).control.executionStateOf(tree),
+    cancelExecution: async (request) => {
+      const tree = await located(request);
+      return (await ofTree(tree)).control.cancelExecution(tree);
+    },
+    executionStateOf: async (asked) => {
+      const tree = await located(asked);
+      return (await ofTree(tree)).control.executionStateOf(tree);
+    },
     claimExecutionId: (identity) => first().reservedIds.claim(identity),
   };
 }

@@ -44,6 +44,30 @@ export class ErasureBlockedByPausesError extends ErasureError {
   }
 }
 
+/**
+ * Trees of the selector that could not be cancelled, read or marked: the request is not finished and its block stays, while
+ * every other tree had its turn. `executionIds` names all of them, the message the first ones; `cause` is what the first
+ * failed on. Asked again it tries them again; `abandonUndo` erases them with their undo unknown.
+ */
+export class ErasureTreesFailedError extends ErasureError {
+  static override readonly code: string = "erasure.trees-failed";
+  readonly executionIds: readonly string[];
+
+  constructor(failed: ReadonlyMap<string, unknown>) {
+    const executionIds = [...failed.keys()];
+    const [cause] = failed.values();
+    const shown = executionIds.slice(0, SHOWN).join(", ");
+    super(
+      `${String(failed.size)} execution(s) of this request failed (${shown}${failed.size > SHOWN ? ", …" : ""}): it is not finished and its block stays — ${cause instanceof Error ? cause.message : String(cause)}`,
+      { cause },
+    );
+    this.executionIds = executionIds;
+  }
+}
+
+/** How many ids a message names. */
+const SHOWN = 10;
+
 export const SAMPLE = 100;
 const PAGE = 500;
 

@@ -55,8 +55,9 @@ export interface EraseOptions {
   /** Reports what the scope reaches and changes nothing (no job, no block). */
   readonly dryRun?: boolean | undefined;
   /**
-   * Go on when an undo has not drained within `undoDrainTimeout`: those trees are erased with their undo
-   * unfinished, and the report lists them. Default: fail closed, the stuck trees returned and nothing erased.
+   * Go on when an undo has not drained within `undoDrainTimeout`, or a tree could not be cancelled or read: those trees are
+   * erased with their undo unfinished, and the report lists them. Default: fail closed, the stuck trees returned (a failed
+   * one named by `erasure.trees-failed`) and nothing erased.
    */
   readonly abandonUndo?: boolean | undefined;
   /** How long live trees may take to cancel and undo (default 30 s). */
