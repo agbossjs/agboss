@@ -9102,7 +9102,7 @@ export abstract class PausedExecutionRepository extends PausePollRepository {
 }
 
 // @public
-export type PauseError = PauseError.NotPaused | PauseError.UnknownPause | PauseError.Closed | PauseError.WrongRespondent | PauseError.PermissionDenied | PauseError.EscalationLimitExceeded | PauseError.IncompatibleTarget | PauseError.UninterpretableReply | PauseError.ChannelInterpreterMissing | PauseError.ExpiryHandlerFailed | PauseError.WorkingCalendar | PauseError.UpdateContended | PauseError.StepKeyMismatch | PauseError.InvalidTimeout;
+export type PauseError = PauseError.NotPaused | PauseError.UnknownPause | PauseError.Closed | PauseError.WrongRespondent | PauseError.PermissionDenied | PauseError.EscalationLimitExceeded | PauseError.IncompatibleTarget | PauseError.UninterpretableReply | PauseError.ChannelInterpreterMissing | PauseError.ExpiryHandlerFailed | PauseError.WorkingCalendar | PauseError.UpdateContended | PauseError.StepKeyMismatch | PauseError.InvalidTimeout | PauseError.OwnExecution;
 
 // @public
 export namespace PauseError {
@@ -9123,6 +9123,7 @@ export namespace PauseError {
     export type IncompatibleTarget = ErrorVariant<PauseErrorKind.IncompatibleTarget, "pause.incompatible-target">;
     export type InvalidTimeout = ErrorVariant<PauseErrorKind.InvalidTimeout, "pause.invalid-timeout">;
     export type NotPaused = ErrorVariant<PauseErrorKind.NotPaused, "pause.not-paused">;
+    export type OwnExecution = ErrorVariant<PauseErrorKind.OwnExecution, "pause.own-execution">;
     export type PermissionDenied = ErrorVariant<PauseErrorKind.PermissionDenied, "pause.permission-denied">;
     export type StepKeyMismatch = ErrorVariant<PauseErrorKind.StepKeyMismatch, "pause.step-key-mismatch">;
     export type UninterpretableReply = ErrorVariant<PauseErrorKind.UninterpretableReply, "pause.uninterpretable-reply"> & {
@@ -9157,6 +9158,7 @@ export const PauseError: FamilyConstructor<PauseError, {
     UpdateContended: PauseError.UpdateContended;
     StepKeyMismatch: PauseError.StepKeyMismatch;
     InvalidTimeout: PauseError.InvalidTimeout;
+    OwnExecution: PauseError.OwnExecution;
 }>;
 
 // @public
@@ -9175,6 +9177,8 @@ export enum PauseErrorKind {
     InvalidTimeout = "invalid-timeout",
     // (undocumented)
     NotPaused = "not-paused",
+    // (undocumented)
+    OwnExecution = "own-execution",
     // (undocumented)
     PermissionDenied = "permission-denied",
     // (undocumented)
@@ -14424,6 +14428,7 @@ export interface ZlibCodecOptions {
 // src/core/error-families/pause-errors.ts - (ae-undocumented) Missing documentation for "UpdateContended".
 // src/core/error-families/pause-errors.ts - (ae-undocumented) Missing documentation for "StepKeyMismatch".
 // src/core/error-families/pause-errors.ts - (ae-undocumented) Missing documentation for "InvalidTimeout".
+// src/core/error-families/pause-errors.ts - (ae-undocumented) Missing documentation for "OwnExecution".
 // src/core/error-families/remote-errors.ts - (ae-undocumented) Missing documentation for "Conflict".
 // src/core/error-families/remote-errors.ts - (ae-undocumented) Missing documentation for "Refused".
 // src/core/error-families/remote-errors.ts - (ae-undocumented) Missing documentation for "Unavailable".
