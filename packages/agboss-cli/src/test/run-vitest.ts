@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runChild, type ChildEnd } from "./run-child.js";
+import { rethrowStop, runChild, type ChildEnd } from "./run-child.js";
 import { SUMMARY_FILE_VARIABLE } from "./summaries.js";
 
 /** The project's own vitest as a child process (#1625): its report and the suites' summaries, read from files it writes. */
@@ -24,12 +24,13 @@ export async function runVitest(
   forward: (text: string) => void,
 ): Promise<VitestEnd> {
   const dir = mkdtempSync(join(tmpdir(), "agboss-test-"));
+  let end: ChildEnd | undefined;
   try {
     const outputFile = join(dir, "report.json");
     const summaryFile = join(dir, "summaries.jsonl");
     const vitest = createRequire(join(root, "package.json")).resolve("vitest/package.json");
     const bin = join(vitest, "..", "vitest.mjs");
-    const end = await runChild({
+    end = await runChild({
       argv: [bin, "run", "--reporter=json", `--outputFile=${outputFile}`, ...filters],
       cwd: root,
       env: { ...env, [SUMMARY_FILE_VARIABLE]: summaryFile },
@@ -39,5 +40,6 @@ export async function runVitest(
     return { ...end, report: textOf(outputFile), summaries: textOf(summaryFile) };
   } finally {
     rmSync(dir, { recursive: true, force: true });
+    if (end !== undefined) rethrowStop(end);
   }
 }

@@ -1,12 +1,17 @@
 import { applicationPathOf } from "../cli/application-path.js";
-import type { CommandContext, CommandHandler } from "../cli/context.js";
+import type { CommandHandler } from "../cli/context.js";
 import { CliError } from "../cli/errors.js";
-import type { ComponentTarget } from "../targets/component-targets.js";
+import { proofJobsOf, runJobs, UNMOCKED, type ProofPlace } from "./direct-proofs.js";
 import { testEnvOf, testOptionsOf, type TestOptions } from "./options.js";
-import { linesOf, NOTHING_PROVED, type Proved } from "./prove.js";
-import { runProofs } from "./run-proofs.js";
+import { linesOf, type Proved } from "./prove.js";
 import { runVitest } from "./run-vitest.js";
-import { summariesOf, unprovenOf, violationCountOf, type Summaries } from "./summaries.js";
+import {
+  missingOf,
+  summariesOf,
+  violationCountOf,
+  type Asked,
+  type Summaries,
+} from "./summaries.js";
 import { projectRootOf, resolveTargets } from "./targets.js";
 import { reportOf, type TestReport } from "./vitest-json.js";
 
@@ -15,16 +20,10 @@ import { reportOf, type TestReport } from "./vitest-json.js";
  * (#1625): the project's vitest run, reported as one envelope. The runner's own output goes to stderr; stdout carries
  * only the envelope. The cassette mode and the component to record anew reach the tests as `AGBOSS_VCR_MODE` and
  * `AGBOSS_VCR_TARGETS` (#1622), the fuzz and chaos suites' switches as `AGBOSS_FUZZ`, `AGBOSS_FUZZ_SEED` and
- * `AGBOSS_CHAOS` (#1623): the contract of `@agboss/core/testing`. A workflow with no test is fuzzed, or its recovery
- * verified, without the runner (`run-proofs.ts`).
+ * `AGBOSS_CHAOS` (#1623): the contract of `@agboss/core/testing`. A workflow with no test, or whose tests make no such
+ * proof, is fuzzed, or its recovery verified, without the runner (`direct-proofs.ts`). Exit 0 under a flag means that proof
+ * was made and held: a flag nothing answered is exit 7.
  */
-
-/** What both parts of the command share: where it runs, on which environment, and where what they print goes. */
-interface Place {
-  readonly root: string;
-  readonly env: NodeJS.ProcessEnv;
-  readonly forward: (text: string) => void;
-}
 
 /** What the project's tests gave. */
 interface Ran {
@@ -44,7 +43,7 @@ const late = (timeout: number | undefined): CliError =>
 
 /** The runner's report and the summaries its suites wrote; a run with no report, or past its time, is `tests.failed`. */
 async function runTests(
-  { root, env, forward }: Place,
+  { root, env, forward }: ProofPlace,
   filters: readonly string[],
   timeout: number | undefined,
 ): Promise<Ran> {
@@ -80,29 +79,23 @@ const proofResultOf = ({ fuzz, chaos, seed }: TestOptions, found: Summaries): ob
   ...(chaos ? { chaos: { runs: found.chaos } } : {}),
 });
 
-/** The proofs of the workflows no test covers, in what is left of the time. */
-async function runUntested(
-  context: CommandContext,
-  { root, env, forward }: Place,
-  untested: readonly ComponentTarget[],
-  { fuzz, chaos, seed, timeout }: TestOptions,
-  started: number,
-): Promise<Proved> {
-  if (untested.length === 0) return NOTHING_PROVED;
-  const targets = untested.map(({ name, className, file }) => ({ name, className, file }));
-  const proved = await runProofs(
-    { application: applicationPathOf(context).file, targets, fuzz, chaos, seed },
-    {
-      cwd: root,
-      env,
-      forward,
-      timeoutMs:
-        timeout === undefined ? undefined : Math.max(1, timeout - (performance.now() - started)),
-    },
+/** The flags nothing answered: no run, and no failure that says why. A target that is a file is the usual reason. */
+function unansweredOf(asked: Asked, found: Summaries, { failures }: Proved): readonly string[] {
+  const missing = missingOf(asked, found);
+  const isTold = (flag: string): boolean => failures.some((one) => one.test.endsWith(` ${flag}`));
+  return [...(missing.fuzz ? ["--fuzz"] : []), ...(missing.chaos ? ["--chaos"] : [])].filter(
+    (flag) => !isTold(flag),
   );
-  if (proved === undefined) throw late(timeout);
-  return proved;
 }
+
+/** Exit 7: a flag asked for a proof and none was made. */
+const unproven = (flags: readonly string[]): CliError =>
+  new CliError(
+    "gate",
+    "test.unproven",
+    `${flags.join(" and ")}: nothing was verified: no test that ran makes this proof and no workflow was named`,
+    { hint: "name a workflow (agboss test <workflow> --fuzz), or no target for every workflow" },
+  );
 
 /** Exit 7: a test or a proof failed, or one of them found a violation. */
 function failedOf(report: TestReport, found: Summaries, violations: number): CliError {
@@ -116,11 +109,26 @@ function failedOf(report: TestReport, found: Summaries, violations: number): Cli
   });
 }
 
+/** What makes the command fail: a red test or proof, a violation, else a flag nothing answered. */
+function failureOf(
+  options: TestOptions,
+  ran: Ran,
+  proved: Proved,
+  report: TestReport,
+): CliError | undefined {
+  const found = foundOf(options, ran.summaries, proved);
+  const violations = violationCountOf(found.fuzz) + violationCountOf(found.chaos);
+  if (report.totals.failed > 0 || !ran.isGreen || violations > 0)
+    return failedOf(report, found, violations);
+  const unanswered = unansweredOf(options, found, proved);
+  return unanswered.length === 0 ? undefined : unproven(unanswered);
+}
+
 export const handle: CommandHandler = async (context) => {
   const root = projectRootOf(context.io.cwd);
   const options = testOptionsOf(context.values);
   const { vcr, fuzz, chaos } = options;
-  const { filters, untested } = resolveTargets(
+  const targets = resolveTargets(
     root,
     context.io.cwd,
     context.positionals,
@@ -128,17 +136,19 @@ export const handle: CommandHandler = async (context) => {
     fuzz || chaos,
   );
   const started = performance.now();
-  const place: Place = {
+  const place: ProofPlace = {
     root,
     env: testEnvOf(context.io.env, options),
     forward: (text) => context.io.stderr.write(text),
   };
   // no filter means every test: when only workflows without one were named, the runner has nothing to run
   const ran =
-    filters.length === 0 && untested.length > 0
+    targets.filters.length === 0 && targets.untested.length > 0
       ? NOTHING_RAN
-      : await runTests(place, filters, options.timeout);
-  const proved = await runUntested(context, place, untested, options, started);
+      : await runTests(place, targets.filters, options.timeout);
+  const jobs = proofJobsOf(options, targets, ran.summaries);
+  const proved = await runJobs(context, place, jobs, options, started);
+  if (proved === undefined) throw late(options.timeout);
   const report = withProofs(ran.report, proved);
   const { totals } = report;
   context.say(
@@ -154,9 +164,8 @@ export const handle: CommandHandler = async (context) => {
       ...proofResultOf(options, found),
       targets: context.positionals,
     },
-    warnings: unprovenOf(options, found),
+    warnings: jobs.some((job) => job.chaos) ? [UNMOCKED] : [],
   };
-  const violations = violationCountOf(found.fuzz) + violationCountOf(found.chaos);
-  const isGreen = totals.failed === 0 && ran.isGreen && violations === 0;
-  return isGreen ? outcome : { ...outcome, failure: failedOf(report, found, violations) };
+  const failure = failureOf(options, ran, proved, report);
+  return failure === undefined ? outcome : { ...outcome, failure };
 };

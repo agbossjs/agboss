@@ -3,6 +3,8 @@
  * workflow names resolved to the tests that cover them, the cassette mode and target reaching the tests as the
  * #1622 variables, exit 0 on pass and 7 (`tests.failed` / `test.missing`) on failure, 2 for an unknown target.
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { agboss, agbossProcess, fixture, type AgbossCall } from "../cli/agboss.js";
 import { freshRoot, removeRoots, writeFiles } from "../day2-project.js";
@@ -201,19 +203,80 @@ describe("AC5: --fuzz, --chaos and --seed", () => {
     expect(codes).toEqual([2, 2, 2, 2]);
   }, 120_000);
 
-  it("AC5: a green run in which no suite fuzzed says so in the envelope's warnings", async () => {
+  it("AC5: a file target whose tests make no proof is exit 7: exit 0 under a flag means verified", async () => {
     const root = freshRoot("test-unproven");
     writeFiles(root, {
       "package.json": '{"name":"p","type":"module"}',
       "tests/a.test.ts": PASSING,
     });
 
-    const run = await agboss(["test", "--fuzz", "--json"], root);
+    const run = await agboss(["test", "tests/a.test.ts", "--fuzz", "--chaos", "--json"], root);
 
-    expect(run.code).toBe(0);
-    expect((JSON.parse(run.stdout) as { warnings: string[] }).warnings).toEqual([
-      expect.stringContaining("--fuzz: no test that ran called fuzzWorkflowPaths"),
+    expect(run.code).toBe(7);
+    expect(JSON.parse(run.stdout)).toMatchObject({
+      result: { totals: { passed: 1, failed: 0 } },
+      error: {
+        code: "test.unproven",
+        message: expect.stringContaining("--fuzz and --chaos:") as string,
+      },
+    });
+  }, 120_000);
+});
+
+describe("AC5: --fuzz and --chaos when the tests that ran make no proof", () => {
+  /** The proof fixture's project with an ordinary test of one of its workflows. */
+  function tested(test: string): string {
+    const root = freshRoot("test-covered");
+    const files = ["package.json", "tsconfig.json", "pay.application.ts"];
+    writeFiles(root, {
+      ...Object.fromEntries(
+        files.map((file) => [file, readFileSync(join(fixture("cli/prove"), file), "utf8")]),
+      ),
+      "tests/pay.test.ts": `import { expect, it } from "vitest";\nimport { PayWorkflow } from "../pay.application.js";\nit("covers", () => {\n  ${test}\n});\n`,
+    });
+    return root;
+  }
+  const COVERS = "expect(PayWorkflow).toBeDefined();";
+  interface Told {
+    readonly result: {
+      readonly totals: { readonly passed: number; readonly failed: number };
+      readonly fuzz: { readonly runs: readonly { readonly workflow: string }[] };
+    };
+    readonly error?: { readonly code: string };
+  }
+  const toldBy = ({ stdout }: AgbossCall): Told => JSON.parse(stdout) as Told;
+
+  it("AC5: the named workflow is proved itself, beside its test", async () => {
+    const run = await agboss(["test", "pay-workflow", "--fuzz", "--json"], tested(COVERS));
+
+    expect(run.code, run.stderr).toBe(0);
+    const { result } = toldBy(run);
+    expect(result.totals).toMatchObject({ passed: 1, failed: 0 });
+    expect(result.fuzz.runs).toMatchObject([{ workflow: "pay-workflow", violations: [] }]);
+  }, 120_000);
+
+  it("AC5: with no target every workflow the application runs is proved", async () => {
+    const run = await agboss(["test", "--fuzz", "--json"], tested(COVERS));
+
+    expect(run.code, run.stderr).toBe(0);
+    expect(toldBy(run).result.fuzz.runs.map((one) => one.workflow)).toEqual([
+      "pay-workflow",
+      "look-workflow",
+      "break-workflow",
     ]);
+  }, 120_000);
+
+  it("AC5: a proof that holds does not hide a failing test", async () => {
+    const run = await agboss(
+      ["test", "pay-workflow", "--fuzz", "--json"],
+      tested("expect(PayWorkflow).toBeUndefined();"),
+    );
+
+    expect(run.code).toBe(7);
+    const { result, error } = toldBy(run);
+    expect(result.totals.failed).toBe(1);
+    expect(result.fuzz.runs).toHaveLength(1);
+    expect(error?.code).toBe("tests.failed");
   }, 120_000);
 });
 
@@ -243,15 +306,13 @@ describe("AC5: --fuzz and --chaos on a workflow no test covers", () => {
       fuzz: { seed: 42, runs: [{ workflow: "pay-workflow", seed: 42, violations: [] }] },
       chaos: { runs: [{ workflow: "pay-workflow", seams: 1, violations: [] }] },
     });
-    expect(warnings).toEqual([]);
+    expect(warnings).toEqual([expect.stringContaining("unmocked")]);
     expect(run.stderr).toContain("printed by the action");
   }, 120_000);
 
   it("AC5: a violation is exit 7 with the runs in the details; the project's own error is a failed test", async () => {
     const unproven = await test("look-workflow", "--chaos");
-    const broken = await agboss(["test", "pay-workflow", "--chaos", "--json"], root, {
-      PROVE_BROKEN_CLIENT: "1",
-    });
+    const broken = await test("break-workflow", "--chaos");
 
     expect([unproven.code, broken.code], unproven.stderr + broken.stderr).toEqual([7, 7]);
     expect(envelopeOf(unproven).error).toMatchObject({
@@ -264,7 +325,7 @@ describe("AC5: --fuzz and --chaos on a workflow no test covers", () => {
       },
     });
     expect(envelopeOf(broken)).toMatchObject({
-      result: { totals: { failed: 1 }, failures: [{ test: "pay-workflow --chaos" }] },
+      result: { totals: { failed: 1 }, failures: [{ test: "break-workflow --chaos" }] },
       error: { code: "tests.failed", message: "1 tests failed" },
     });
   }, 120_000);

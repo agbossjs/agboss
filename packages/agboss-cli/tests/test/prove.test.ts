@@ -2,14 +2,23 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
-import { linesOf, NOTHING_PROVED, prove, type ProofRequest } from "../../src/test/prove.js";
+import { afterAll, describe, expect, it } from "vitest";
+import { CliError } from "../../src/cli/errors.js";
+import {
+  linesOf,
+  NOTHING_PROVED,
+  prove,
+  refusalOf,
+  type ProofRequest,
+} from "../../src/test/prove.js";
+import { SealedError } from "../../src/test/seal.js";
 import { childEntryOf, runProofs } from "../../src/test/run-proofs.js";
 import { fixture } from "../cli/agboss.js";
 import { freshRoot, removeRoots, writeFiles } from "../day2-project.js";
 
 const file = "pay.application.ts";
 const pay = { name: "pay-workflow", className: "PayWorkflow", file };
+const broken = { name: "break-workflow", className: "BreakWorkflow", file };
 const look = { name: "look-workflow", className: "LookWorkflow", file };
 const request: ProofRequest = {
   application: fixture(`cli/prove/${file}`),
@@ -21,9 +30,6 @@ const request: ProofRequest = {
 const proveHere = (asked: Partial<ProofRequest>) =>
   prove({ ...request, ...asked }, { typescript: false });
 
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
 afterAll(() => {
   removeRoots();
 });
@@ -70,11 +76,10 @@ describe("AC5: the proofs of a workflow with no test", () => {
   });
 
   it("AC5: a run that ends in the project's own error is a failure named after the workflow and the flag; the next one still runs", async () => {
-    vi.stubEnv("PROVE_BROKEN_CLIENT", "1");
-    const { chaos, failures } = await proveHere({ targets: [pay, look], chaos: true });
+    const { chaos, failures } = await proveHere({ targets: [broken, look], chaos: true });
 
     expect(failures).toHaveLength(1);
-    expect(failures[0]).toMatchObject({ file, test: "pay-workflow --chaos" });
+    expect(failures[0]).toMatchObject({ file, test: "break-workflow --chaos" });
     expect(failures[0]?.message).toContain("no payment client");
     expect(chaos.map((run) => run.workflow)).toEqual(["look-workflow"]);
   });
@@ -87,6 +92,60 @@ describe("AC5: the proofs of a workflow with no test", () => {
       code: "test.target-not-found",
       message: "spare-workflow is in the source but the application does not run it",
       advice: { hint: "agboss describe --json lists what the application has" },
+    });
+  });
+
+  it("AC5: every workflow of the application, when none is named", async () => {
+    const { fuzz } = await proveHere({ targets: "every", fuzz: true });
+
+    expect(fuzz.map((run) => run.workflow)).toEqual([
+      "pay-workflow",
+      "look-workflow",
+      "break-workflow",
+    ]);
+  });
+
+  it("AC5: what the code tried to reach is a failure of the run that did, each once, though the run held", async () => {
+    const attempts = ["connect to db:5432", "connect to db:5432", "look up db"].map(
+      (attempt) => new SealedError(attempt),
+    );
+    const { chaos, failures } = await prove(
+      { ...request, targets: [pay, look], chaos: true },
+      { typescript: false, attempts },
+    );
+
+    expect(chaos[0]?.violations).toEqual([]);
+    expect(failures).toEqual(
+      ["connect to db:5432", "look up db"].map((attempt) => ({
+        file,
+        test: "pay-workflow --chaos",
+        code: "proof.sealed",
+        message: `${attempt}: refused, a proof with no test reaches nothing outside its own process`,
+      })),
+    );
+  });
+
+  it("AC5: an application that reaches out while it loads is refused by the attempt's name, before the error it led to", () => {
+    const failed = new CliError("language", "application.load", "no pool", { hint: "x" });
+    const attempts = [new SealedError("connect to db:5432"), new SealedError("connect to db:5432")];
+    const sealed =
+      "connect to db:5432: refused, a proof with no test reaches nothing outside its own process";
+
+    expect(refusalOf(failed, attempts)).toMatchObject({
+      kind: "gate",
+      code: "proof.sealed",
+      message: `${sealed}; no pool`,
+    });
+    expect(
+      refusalOf(new CliError("internal", "internal", sealed), [
+        new SealedError("connect to db:5432"),
+      ]).message,
+    ).toBe(sealed);
+    expect(refusalOf(failed, [])).toEqual({
+      kind: "language",
+      code: "application.load",
+      message: "no pool",
+      advice: { hint: "x" },
     });
   });
 
@@ -118,7 +177,7 @@ describe("AC5: the process the proofs run in", () => {
     const root = freshRoot("prove-entry");
     writeFiles(root, { "entry.mjs": source });
     let printed = "";
-    const env = { PATH: process.env.PATH, PROVE_SEES: "yes" };
+    const env = { PATH: process.env.PATH, TZ: "Etc/UTC", PROVE_SECRET: "no" };
     const forward = (text: string): void => {
       printed += text;
     };
@@ -135,12 +194,12 @@ describe("AC5: the process the proofs run in", () => {
   it("AC5: it gets the request, the folder and the environment; its answer comes back and what it prints is forwarded", async () => {
     const { proved, printed, root } = await runEntry(
       `console.log("out"); console.error("err");\n${answers(
-        "{ proved: { fuzz: [], chaos: [], failures: [{ file: process.cwd(), test: request, message: process.env.PROVE_SEES }] } }",
+        "{ proved: { fuzz: [], chaos: [], failures: [{ file: process.cwd(), test: request, message: `${process.env.TZ} ${process.env.PROVE_SECRET}` }] } }",
       )}`,
     );
 
     expect(proved?.failures).toEqual([
-      { file: root, test: JSON.stringify({ ...request, seed: 7 }), message: "yes" },
+      { file: root, test: JSON.stringify({ ...request, seed: 7 }), message: "Etc/UTC undefined" },
     ]);
     expect(printed).toContain("out");
     expect(printed).toContain("err");
@@ -168,6 +227,12 @@ describe("AC5: the process the proofs run in", () => {
       code: "tests.failed",
       message: "the proofs' process exited 3 and gave no answer",
       advice: { hint: "its output is on stderr" },
+    });
+  });
+
+  it("AC5: one ended by a signal is told with the signal's name", async () => {
+    await expect(runEntry('process.kill(process.pid, "SIGKILL");')).rejects.toMatchObject({
+      message: "the proofs' process was ended by SIGKILL and gave no answer",
     });
   });
 

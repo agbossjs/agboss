@@ -296,7 +296,13 @@ describe("AC6: a read-only server makes no proof of an application: fuzz and cha
 describe("AC6: a read-only server never lets a call decide the cassette mode", () => {
   it("AC6: a call with no vcr runs replay: --vcr=replay, AGBOSS_VCR_MODE=replay and no AGBOSS_VCR_TARGETS", async () => {
     const seen: { argv: string[]; io: CliIo }[] = [];
-    const trusted = { AGBOSS_VCR_MODE: "record", AGBOSS_VCR_TARGETS: "refund-agent", HOME: "/h" };
+    const trusted = {
+      AGBOSS_VCR_MODE: "record",
+      AGBOSS_VCR_TARGETS: "refund-agent",
+      AGBOSS_FUZZ: "1",
+      AGBOSS_CHAOS: "1",
+      HOME: "/h",
+    };
 
     await talk(
       [call(1, "agboss_test", {}), call(2, "agboss_test", { vcr: "replay" })],
@@ -311,6 +317,11 @@ describe("AC6: a read-only server never lets a call decide the cassette mode", (
       expect(one.io.env).toMatchObject({ AGBOSS_VCR_MODE: "replay", HOME: "/h" });
       expect(one.io.env).not.toHaveProperty("AGBOSS_VCR_TARGETS");
       expect(one.io.trustedEnv).not.toHaveProperty("AGBOSS_VCR_TARGETS");
+      // the project's own gated suites: a read-only call switches none on through the server's environment
+      for (const flag of ["AGBOSS_FUZZ", "AGBOSS_CHAOS"]) {
+        expect(one.io.env).not.toHaveProperty(flag);
+        expect(one.io.trustedEnv).not.toHaveProperty(flag);
+      }
     }
     expect(trusted.AGBOSS_VCR_TARGETS).toBe("refund-agent");
   });

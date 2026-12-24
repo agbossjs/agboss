@@ -18,6 +18,7 @@ export class AwsCredentialSource {
 export function awsCredentialSourceOf(options: {
     readonly auth: ResolvedAwsAuth;
     readonly region: string;
+    readonly clock?: Clock | undefined;
 }): AwsCredentialSource;
 
 // @public

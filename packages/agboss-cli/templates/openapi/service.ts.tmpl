@@ -64,7 +64,7 @@ const parsed = (text: string): unknown => {
 {{authorize}}    const response = await fetch(url.toString(), {
       method,
       headers,
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+{{redirect}}      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       signal:
         signal === undefined
           ? AbortSignal.timeout({{timeout}})

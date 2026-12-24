@@ -1,5 +1,5 @@
-// `agboss test <workflow> --fuzz | --chaos` fixture (#1625): two workflows no test covers — one whose action protects
-// its effect with `Idempotency.runOnce`, one that reaches no seam — and one the application does not run
+// `agboss test <workflow> --fuzz | --chaos` fixture (#1625): workflows no test covers — one whose action protects its
+// effect with `Idempotency.runOnce`, one that reaches no seam, one whose action fails — and one the application does not run
 import {
   Action,
   Application,
@@ -36,7 +36,6 @@ export class PayOrderAction {
   async execute(input: { readonly order: PayDto }): Promise<PayDto> {
     // the stream itself: vitest takes `console` before it gets there
     process.stdout.write("printed by the action\n");
-    if (process.env.PROVE_BROKEN_CLIENT === "1") throw new TypeError("no payment client");
     const { result } = await this.idempotency.runOnce({
       name: "pay",
       ttl: hours(1),
@@ -45,6 +44,41 @@ export class PayOrderAction {
     return result;
   }
 }
+
+@Action({
+  name: "break-order-action",
+  description: "Has no client",
+  input: { order: PayDto },
+  output: PayDto,
+  timeout: seconds(10),
+  effect: "idempotent",
+  deps: [Idempotency],
+})
+export class BreakOrderAction {
+  execute(): PayDto {
+    throw new TypeError("no payment client");
+  }
+}
+
+@WorkflowStart({ name: "break-workflow-start", description: "An order", input: PayDto })
+export class BreakWorkflowStart {}
+
+@WorkflowFinish({ name: "broken-workflow-finish", description: "Never", output: PayDto })
+export class BrokenWorkflowFinish {}
+
+@Workflow({
+  version: "1.0.0",
+  defaults: { models: { maxTokens: 1000 } },
+  runTtl: days(7),
+  historyTtl: Ttl.Forever,
+  name: "break-workflow",
+  flow: [
+    fromSource({ kind: ComponentKind.WorkflowStart, node: BreakWorkflowStart })
+      .toAction(BreakOrderAction)
+      .toFinish(BrokenWorkflowFinish),
+  ],
+})
+export class BreakWorkflow {}
 
 @WorkflowStart({ name: "pay-workflow-start", description: "An order", input: PayDto })
 export class PayWorkflowStart {}
@@ -117,7 +151,7 @@ export class PayExecutionBudget {
 @Application({
   name: "pay-application",
   version: "1.0.0",
-  workflows: [PayWorkflow, LookWorkflow],
+  workflows: [PayWorkflow, LookWorkflow, BreakWorkflow],
   budgets: [PayDayBudget, PayExecutionBudget],
 })
 export class PayApplication {}

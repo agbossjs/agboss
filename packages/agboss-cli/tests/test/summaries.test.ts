@@ -7,7 +7,7 @@ import {
   SEED_VARIABLE,
   SUMMARY_FILE_VARIABLE,
   summariesOf,
-  unprovenOf,
+  missingOf,
   violationCountOf,
 } from "../../src/test/summaries.js";
 
@@ -66,17 +66,16 @@ describe("summaries of the fuzz and chaos suites", () => {
     expect(violationCountOf([{ violations: "x" }])).toBe(0);
   });
 
-  it("a flag no run answered is told, naming the call that answers it", () => {
+  it("a proof asked for is missing when the summaries hold no run of it", () => {
     const run = [{ violations: [] }];
     const both = { fuzz: true, chaos: true };
 
-    expect(unprovenOf(both, { fuzz: run, chaos: run })).toEqual([]);
-    expect(unprovenOf({ fuzz: false, chaos: false }, { fuzz: [], chaos: [] })).toEqual([]);
-    expect(unprovenOf(both, { fuzz: [], chaos: run })).toEqual([
-      "--fuzz: no test that ran called fuzzWorkflowPaths of @agboss/core/testing, so nothing was verified by it",
-    ]);
-    expect(unprovenOf(both, { fuzz: run, chaos: [] })).toEqual([
-      "--chaos: no test that ran called verifyCrashRecovery of @agboss/core/testing, so nothing was verified by it",
-    ]);
+    expect(missingOf(both, { fuzz: run, chaos: run })).toEqual({ fuzz: false, chaos: false });
+    expect(missingOf({ fuzz: false, chaos: false }, { fuzz: [], chaos: [] })).toEqual({
+      fuzz: false,
+      chaos: false,
+    });
+    expect(missingOf(both, { fuzz: [], chaos: run })).toEqual({ fuzz: true, chaos: false });
+    expect(missingOf(both, { fuzz: run, chaos: [] })).toEqual({ fuzz: false, chaos: true });
   });
 });

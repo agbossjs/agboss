@@ -1540,17 +1540,20 @@ message and, for a cassette that no longer matches, the lines of its `cassetteDi
 (`tests.failed`) when anything fails or the run outlasts `--timeout`. `--fuzz` sets `AGBOSS_FUZZ=1`, `--chaos` sets `AGBOSS_CHAOS=1` and `--seed <n>` sets `AGBOSS_FUZZ_SEED` (a whole number from 0), for the suites
 that call `fuzzWorkflowPaths` and `verifyCrashRecovery`. Each of those calls appends a summary (the seed, paths and edges, the violations with
 their codes) to the file `AGBOSS_TEST_SUMMARY_FILE` names, and the envelope carries them as `result.fuzz.runs` and `result.chaos.runs`; a violation
-is exit 7 even when the suite's own test passed. The same seed gives the same paths. A flag that no suite of the run answered is in the
-envelope's `warnings`: green tests are no proof that anything was fuzzed.
+is exit 7 even when the suite's own test passed. The same seed gives the same paths. Exit 0 under a flag means that proof was made
+and held: when the tests that ran made none, the named workflow is proved directly beside them (every workflow of the application when
+no target was given), and when there is no workflow to prove, because the target is a file, the run is exit 7 (`test.unproven`).
 
 ### A workflow with no test: `--fuzz` and `--chaos`
 
-`agboss test billing-workflow --fuzz --chaos --json` needs no test file. When no test covers the workflow, the application is loaded in
-a process of its own and the workflow is proved directly, on the same envelope and exit codes; `test.missing` stays for every other
-component, and for a workflow without the flags. A workflow that has a test runs that test, and is fuzzed where it calls
-`fuzzWorkflowPaths`.
+`agboss test billing-workflow --fuzz --chaos --json` needs no test file. When no test covers the workflow, or the tests that do make no
+such proof, the application is loaded in a process of its own and the workflow is proved directly, on the same envelope and exit codes;
+`test.missing` stays for every other component, and for a workflow without the flags.
 
-- As in a test: the `test` profile, in-memory defaults, HTTP blocked. The project's `.env` is not read.
+- On the `test` profile, with the models scripted. **Every store the application lists is replaced by the in-memory one before anything
+  is constructed**: its `storage`, and each provider that implements an infrastructure contract. (`testWith` keeps the listed ones, since
+  a test chooses them.) A component that injects a store by its own class, or a child with `ChildPlacement.IsolatedWorker`, is refused
+  before the start, by name.
 - `--fuzz` is `fuzzWorkflowPaths` on that one workflow.
 - `--chaos` is `verifyCrashRecovery` on each of its starts: a generated input, generated answers of its agents and model routers, and
   **the actions' and code routers' own code**, which holds the `Idempotency` seams. An action that needs what a test would mock (a
@@ -1558,6 +1561,21 @@ component, and for a workflow without the flags. A workflow that has a test runs
 - One path per start, out of every loop and never down an error path; `--seed` picks another. A workflow none of whose starts reaches a
   seam is `chaos.no-idempotency-seams`, exit 7: nothing was verified. A seam inside a tool is not reached, since the agent's turn is
   generated.
+
+**The process is sealed**, since `--chaos` runs your actions' own code, unmocked; the command says so before it starts and in `warnings`.
+
+| What the code does | What happens |
+| --- | --- |
+| Calls `fetch` or `node:http` | refused as in a test, and a failure `test.live-call-blocked` that names the host, even when the code swallows the error |
+| Opens a connection (TCP, TLS, HTTP/2, UDP, a local socket), looks up a name, listens on a port | the same, as `proof.sealed` |
+| Starts a process or a worker thread, signals another process, opens a `node:sqlite` file | the same, as `proof.sealed` |
+| Writes a file | allowed in the temporary folder of the run, which is removed; elsewhere the call fails with `ERR_ACCESS_DENIED`. A refused write the code swallows is not reported |
+| Reads a file | allowed, everywhere |
+| Reads an environment variable | it sees `PATH`, the language, the time zone and a few more harmless ones; never a credential of your shell, nor the project's `.env`. `HOME` is an empty folder. A variable the application requires is set with `configureEnv` in the `test` profile |
+| Loads a native addon | refused by Node (`ERR_DLOPEN_DISABLED`) |
+
+The seal keeps ordinary code in. It is no sandbox for code that means to get out: such code can read your files and reach Node's
+internals, so run the proofs only on a project whose code you would run anyway.
 
 ## VCR — recorded runs
 

@@ -230,6 +230,7 @@ export const SHARDS = {
       "src/testing/fuzz/*.ts",
       "src/testing/test-summary.ts",
       "src/testing/workflow-proofs.ts",
+      "src/testing/detached-application.ts",
     ],
   },
   // #1623: the crash-recovery helper — the seams it intercepts and counts, the gate that holds the primary, the

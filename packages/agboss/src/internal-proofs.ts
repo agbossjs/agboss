@@ -19,5 +19,8 @@ export type {
   WorkflowRecoveryRun,
 } from "./testing/workflow-proofs.js";
 
+/** Loads TypeScript modules in this process from now on; its compiler starts with the first one. */
+export { registerTypeScript } from "./loader/typescript.js";
+
 export const workflowProofs = async (): Promise<WorkflowProofs> =>
   (await lazyLoad(import("./testing/workflow-proofs.js"))).proofs;

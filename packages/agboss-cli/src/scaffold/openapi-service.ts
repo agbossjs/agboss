@@ -1,5 +1,5 @@
 import { camelOfVariable, secretsOf, type AuthModel } from "./openapi-auth.js";
-import { access, call, comment, entry, importLine } from "./openapi-format.js";
+import { access, call, comment } from "./openapi-format.js";
 import {
   PORT_OF,
   PORTS,
@@ -8,17 +8,10 @@ import {
   type PortSpec,
 } from "./openapi-effect.js";
 import { render } from "./plan.js";
-import { AWS_IMPORT, awsMember, awsSignLine } from "./openapi-aws.js";
+import { constructorOf, decoratorOf, headerOf, importsOf } from "./openapi-class.js";
+import { awsMember, awsSignLine } from "./openapi-aws.js";
 
 const WIDTH = 100;
-
-/** `key: [A, B],` — the list moves one name per line when the entry is too long. */
-export function listEntry(key: string, items: readonly string[]): string {
-  const one = `  ${key}: [${items.join(", ")}],`;
-  return one.length <= WIDTH
-    ? one
-    : [`  ${key}: [`, ...items.map((item) => `    ${item},`), "  ],"].join("\n");
-}
 
 function portSource(api: ApiNames, port: PortSpec): string {
   const options: (readonly [string, string])[] = [["effect", port.effect]];
@@ -54,39 +47,6 @@ function authLine(auth: AuthModel): string {
     case "query":
       return `    url.searchParams.set(${JSON.stringify(auth.parameter)}, ${secret});`;
   }
-}
-
-/** The `@Injectable({ effect, deps?, injectAs })` line, one name per line when it does not fit. */
-function decoratorOf(writes: boolean, names: readonly string[], deps: readonly string[]): string {
-  const options: (readonly [string, string])[] = [
-    ["effect", writes ? '"writes-external"' : '"reads"'],
-    ...(deps.length === 0 ? [] : [["deps", `[${deps.join(", ")}]`] as const]),
-    ["injectAs", `[${names.join(", ")}]`],
-  ];
-  const oneLine = call(0, "@Injectable", [], options);
-  if (!oneLine.includes("\n")) return oneLine;
-  const lines = options.map(([key, value]) =>
-    key === "injectAs" ? listEntry(key, names) : entry(2, key, value),
-  );
-  return ["@Injectable({", ...lines, "})"].join("\n");
-}
-
-const importsOf = (needsConfig: boolean, hasAws: boolean): string =>
-  [
-    importLine(
-      ["AllowAmbientEffects", ...(needsConfig ? ["type InferEnv"] : []), "Injectable", "Port"],
-      "@agboss/core",
-    ),
-    ...(needsConfig ? ['import { appEnv } from "../config/app.env.js";'] : []),
-    ...(hasAws ? [AWS_IMPORT] : []),
-  ].join("\n");
-
-/** `export class X implements A, B {` — on three lines when it does not fit, as prettier writes it. */
-function headerOf(className: string, names: readonly string[]): string {
-  const one = `export class ${className} implements ${names.join(", ")} {`;
-  return one.length <= WIDTH
-    ? one
-    : `export class ${className}\n  implements ${names.join(", ")}\n{`;
 }
 
 /** The port an OpenID Connect scheme's bearer token comes through: the project implements it. */
@@ -148,15 +108,6 @@ function baseUrlMember(settings: ApiSettings): string {
     : `  readonly baseUrl =\n    ${JSON.stringify(settings.baseUrl)};`;
 }
 
-/** The constructor: one parameter on a line, more one per line (as prettier writes it). */
-function constructorOf(params: readonly (readonly [string, string])[]): string {
-  const props = params.map(([name, type]) => `private readonly ${name}: ${type}`);
-  if (props.length === 0) return "";
-  return props.length === 1
-    ? `\n  constructor(${props.join("")}) {}\n`
-    : `\n  constructor(\n${props.map((one) => `    ${one},`).join("\n")}\n  ) {}\n`;
-}
-
 /** What the client reads from the project's environment and from the document, besides its credentials. */
 export interface ApiSettings {
   /** The document's server URL: the default of `<NAME>_BASE_URL`. */
@@ -180,6 +131,42 @@ function guarded(auth: AuthModel, perOperation: boolean): string {
     : `${line}\n`;
 }
 
+/** One constructor parameter of the client: its name, its type and the token of `deps`. */
+interface Injected {
+  readonly name: "config" | "tokens" | "clock";
+  readonly type: string;
+  readonly token: string;
+}
+
+/** What the client is constructed with: the environment, the token port of OpenID Connect, the clock a signature is dated by. */
+function injectedOf(
+  settings: ApiSettings,
+  auth: readonly AuthModel[],
+  tokenPort: string,
+): readonly Injected[] {
+  const all: readonly (Injected & { readonly needed: boolean })[] = [
+    {
+      name: "config",
+      type: "InferEnv<typeof appEnv>",
+      token: "appEnv",
+      needed: settings.baseUrlKey !== undefined || secretsOf(auth).length > 0,
+    },
+    {
+      name: "tokens",
+      type: tokenPort,
+      token: tokenPort,
+      needed: auth.some((one) => one.kind === "oidc"),
+    },
+    {
+      name: "clock",
+      type: "Clock",
+      token: "Clock",
+      needed: auth.some((one) => one.kind === "sigv4"),
+    },
+  ];
+  return all.filter((one) => one.needed);
+}
+
 export function serviceSource(
   api: ApiNames,
   settings: ApiSettings,
@@ -190,37 +177,33 @@ export function serviceSource(
   const ports = PORTS.filter((port) => [...kinds].some((kind) => PORT_OF[kind] === port.suffix));
   const names = ports.map((port) => `${api.port}${port.suffix}`);
   const writes = ports.some((port) => port.suffix !== "ReadPort");
-  const hasTokens = auth.some((one) => one.kind === "oidc");
   const tokenPort = `${api.port}TokenPort`;
-  const needsConfig = settings.baseUrlKey !== undefined || secretsOf(auth).length > 0;
-  const params: (readonly [string, string])[] = [
-    ...(needsConfig ? [["config", "InferEnv<typeof appEnv>"] as const] : []),
-    ...(hasTokens ? [["tokens", tokenPort] as const] : []),
-  ];
+  const injected = injectedOf(settings, auth, tokenPort);
+  const has = (name: string): boolean => injected.some((one) => one.name === name);
   return render("openapi/service.ts.tmpl", {
     provenance: settings.provenance,
     title: api.title,
     source: comment(source),
-    imports: importsOf(
-      needsConfig,
-      auth.some((one) => one.kind === "sigv4"),
-    ),
+    imports: importsOf(has("config"), has("clock")),
     ports: [
       ...ports.map((port) => `\n${portSource(api, port)}\n`),
-      ...(hasTokens ? [`\n${tokenPortSource(api)}\n`] : []),
+      ...(has("tokens") ? [`\n${tokenPortSource(api)}\n`] : []),
     ].join(""),
     allowance: JSON.stringify(`Generated OpenAPI HTTP client for ${api.title}`),
-    decorator: decoratorOf(writes, names, [
-      ...(needsConfig ? ["appEnv"] : []),
-      ...(hasTokens ? [tokenPort] : []),
-    ]),
+    decorator: decoratorOf(
+      writes,
+      names,
+      injected.map((one) => one.token),
+    ),
     header: headerOf(api.className, names),
     baseUrl: baseUrlMember(settings),
-    constructor: `${constructorOf(params)}${auth.map(oauthMember).join("")}${auth.map(awsOf).join("")}`,
+    constructor: `${constructorOf(injected.map(({ name, type }) => [name, type]))}${auth.map(oauthMember).join("")}${auth.map(awsOf).join("")}`,
     schemesField: settings.perOperation
       ? "  /** The security schemes that apply to this call; none listed: the document's own. */\n  readonly auth?: readonly string[];\n"
       : "",
     schemes: settings.perOperation ? "    auth: schemes,\n" : "",
+    // a signature is of one host and path: sent on to another, it would only give the session token away
+    redirect: has("clock") ? '      redirect: "error",\n' : "",
     timeout: String(settings.timeoutMs),
     // the signature covers the request as it goes out: it is added after every other credential
     authorize: [...auth]

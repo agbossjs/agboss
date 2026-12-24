@@ -12,8 +12,8 @@ import type {
   DiscoveredSeam,
   SeamFaultPhase,
   SeamFaultReport,
-  VerifyCrashRecoveryOptions,
-} from "./chaos-types.js";
+} from "./chaos-report.js";
+import type { VerifyCrashRecoveryOptions } from "./chaos-types.js";
 import type { ArmedSeam } from "./seam-gate.js";
 
 /**

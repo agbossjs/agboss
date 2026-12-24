@@ -1,6 +1,6 @@
 import { recordTestSummary } from "../test-summary.js";
 import type { CrashRecoverySite, CrashRecoveryViolationError } from "./chaos-errors.js";
-import type { CrashRecoveryReport } from "./chaos-types.js";
+import type { CrashRecoveryReport } from "./chaos-report.js";
 
 /** What `agboss test --chaos --json` reports of one verification (#1625). */
 export interface ChaosSummary {

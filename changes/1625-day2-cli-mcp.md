@@ -13,7 +13,7 @@ issue: 1625
   fails) and the files are then written all or nothing. `eval/approvals.jsonl` and signed intent files are never edited; the
   stale approvals are listed with their `nextCommand`.
 - `agboss test [<target…>] [--vcr <mode>] [--vcr-node <name>]`: the project's tests as one envelope; exit 7 on failure
-  (`tests.failed`, `test.missing`). `--fuzz`, `--chaos` and `--seed <n>` set `AGBOSS_FUZZ`, `AGBOSS_CHAOS` and `AGBOSS_FUZZ_SEED`; the summaries of `fuzzWorkflowPaths` and `verifyCrashRecovery` (appended to `AGBOSS_TEST_SUMMARY_FILE`) are `result.fuzz` and `result.chaos`, a violation is exit 7. With `--fuzz` or `--chaos` a workflow no test covers is proved directly, with no test file.
+  (`tests.failed`, `test.missing`). `--fuzz`, `--chaos` and `--seed <n>` set `AGBOSS_FUZZ`, `AGBOSS_CHAOS` and `AGBOSS_FUZZ_SEED`; the summaries of `fuzzWorkflowPaths` and `verifyCrashRecovery` (appended to `AGBOSS_TEST_SUMMARY_FILE`) are `result.fuzz` and `result.chaos`, a violation is exit 7. With `--fuzz` or `--chaos` a workflow no test covers, or whose tests make no such proof, is proved directly, with no test file: in a sealed process (in-memory stores in the place of every listed one, no network, no other process, writes in a temporary folder only), where an attempt to reach out is a failure (`proof.sealed`). A flag nothing answered is exit 7 (`test.unproven`).
 - `agboss mcp-cli [--cwd <dir>] [--read-only]`: every headless command as an MCP tool on stdio, built from `COMMANDS`, no
   dependency. Its `cwd`, path options and positionals are confined to the server's folder, every call gets a fresh copy of the
   environment, and with `--read-only` `agboss_test` runs replay only and refuses `fuzz` and `chaos`.
