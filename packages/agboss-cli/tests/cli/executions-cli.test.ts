@@ -3,6 +3,7 @@
  * unless `--full`, `get --output` writing a large trace to a file, the audit log, the outbound calls and the feedback
  * as `App` gives them, `records.not-kept` and `records.not-found` as exit 3, and `export` and `stats` as they were.
  */
+import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -279,6 +280,70 @@ describe("AC3: executions audit, outbound and pending-outbound", () => {
     const bad = await run(["executions", "pending-outbound", "--limit", "5000"]);
 
     expect(bad.code).toBe(2);
+  });
+});
+
+describe("#1843: executions settle-outbound", () => {
+  const SETTLE = ["executions", "settle-outbound"] as const;
+  const WORD = ["--tenant", "acme", "--reason", "seen in the books", "--actor", "ada"] as const;
+
+  /** A call left pending long ago, as the store keeps it. */
+  const seed = (id: string): void => {
+    const database = new DatabaseSync(ENV.AGBOSS_SQLITE_TEST_PATH);
+    const record = {
+      ...{ tenantId: "acme", rootExecutionId: "e1", executionId: "e1", leaseExecutionId: "e1" },
+      ...{ workflow: "eval-desk-workflow", name: "charge", target: "bank", operation: "transfer" },
+      ...{ idempotencyKey: id, request: "{}", attempt: 1, attemptOwner: "o-1", status: "pending" },
+      ...{ step: { nodeId: "desk-agent", visitNumber: 1 }, token: 1, ttl: null, timeout: 1000 },
+      ...{ recordedAt: "2026-10-16T09:00:00.000Z", attemptStartedAt: "2026-10-16T09:00:00.000Z" },
+    };
+    database
+      .prepare(
+        "INSERT INTO outbound_calls (scope_key, idempotency_key, name, tenant_id, root_execution_id, status, record) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      )
+      .run("acme:e1", id, "charge", "acme", "e1", "pending", JSON.stringify(record));
+    database.close();
+  };
+
+  it("settles a pending call; a second word is outbound-call.not-pending, exit 4", async () => {
+    await run(["executions", "pending-outbound", "--tenant", "acme"]);
+    seed("wire-1");
+    const settled = await run([
+      ...[...SETTLE, "wire-1", "--outcome", "executed", "--result", '{"paid":"p-1"}'],
+      ...[...WORD, "--org", "bank", "--yes"],
+    ]);
+    const again = await run([...SETTLE, "wire-1", "--outcome", "not-executed", ...WORD, "--yes"]);
+
+    expect(settled.code, settled.call.stderr).toBe(0);
+    expect(settled.body.result).toMatchObject({
+      status: "completed",
+      result: '{"paid":"p-1"}',
+      settlement: { outcome: "executed", actor: { id: "ada", orgId: "bank" } },
+    });
+    expect(again.code).toBe(4);
+    expect(again.body.error).toMatchObject({ code: "outbound-call.not-pending" });
+  });
+
+  it("a call of another tenant, or none, is outbound-call.unknown, exit 2", async () => {
+    const none = await run([...SETTLE, "no-such", "--outcome", "executed", ...WORD, "--yes"]);
+
+    expect(none.code).toBe(2);
+    expect(none.body.error).toMatchObject({ code: "outbound-call.unknown" });
+  });
+
+  it.each([
+    ["usage.confirmation-required", ["--outcome", "executed", ...WORD]],
+    ["usage.missing-option", [...WORD, "--yes"]],
+    ["usage.missing-option", ["--outcome", "executed", "--actor", "ada", "--yes"]],
+    ["usage.missing-option", ["--outcome", "executed", "--reason", "seen", "--yes"]],
+    ["usage.option-value", ["--outcome", "maybe", ...WORD, "--yes"]],
+    ["usage.option-value", ["--outcome", "executed", "--result", "{card 4242", ...WORD, "--yes"]],
+  ])("is %s before the application starts", async (code, options) => {
+    const refused = await run([...SETTLE, "wire-2", ...options]);
+
+    expect(refused.code).toBe(2);
+    expect(refused.body.error).toMatchObject({ code });
+    expect(JSON.stringify(refused.body.error)).not.toContain("4242");
   });
 });
 

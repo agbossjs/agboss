@@ -2,7 +2,7 @@
 import type { ExitCodeDoc, LeafCommandSpec } from "./command-spec.js";
 import { EXIT } from "./command-spec.js";
 import { APPLICATION, flag, PROFILE_OPTIONS, text, type OptionSpec } from "./options.js";
-import { OPERATOR_BASE, TENANT } from "./operator-options.js";
+import { ACTOR, OPERATOR_BASE, ORG, TENANT } from "./operator-options.js";
 
 /** What a read of the kept executions exits with: records the application does not keep are a language problem (#401). */
 export const READ_EXITS: readonly [ExitCodeDoc, ...ExitCodeDoc[]] = [
@@ -81,6 +81,56 @@ export const EXECUTIONS_WRITE_COMMANDS: Readonly<Record<string, LeafCommandSpec>
     interactive: "headless",
     exitCodes: READ_EXITS,
     seeAlso: ["agboss executions get", "agboss eval mine-traces"],
+  },
+  "settle-outbound": {
+    category: "Runtime & Operations",
+    summary:
+      "say what became of a call of unknown outcome, once it was looked up in the other system: executed or not-executed",
+    usage:
+      "agboss executions settle-outbound <id> --outcome <executed|not-executed> --reason <text> --actor <id> [--org <orgId>] [--result <json>] --yes [--tenant <id>] [--profile <list>] [--application <path>]",
+    positionals: "<id>",
+    options: [
+      text(
+        "outcome",
+        "<executed|not-executed>",
+        "what the other system says: it carried the call out, or it did not",
+        { choices: ["executed", "not-executed"] },
+      ),
+      text("reason", "<text>", "why, at most 2000 characters: kept with the call, masked"),
+      text(
+        "result",
+        "<json>",
+        "what the other system answered (only with executed, at most 64 KB): kept masked, and given to the step",
+      ),
+      ACTOR,
+      ORG,
+      flag("yes", "settle it: required, because nobody can answer a prompt"),
+      TENANT,
+      ...OPERATOR_BASE,
+    ],
+    description:
+      "The id is the idempotencyKey that pending-outbound shows. Settles only a pending call whose attempt can no longer be answered (its timeout has passed); one that ended first is outbound-call.not-pending (exit 4) and nothing changes. Asks and sends nothing. executed: the call is never sent again; without --result its step learns that there is none. not-executed: the step that made it fails. Neither starts an ended execution again.",
+    examples: [
+      {
+        command:
+          'agboss executions settle-outbound q1w2e3 --outcome executed --reason "found in the bank\'s books" --actor ada --yes --json',
+      },
+    ],
+    layer: "operations",
+    cost: "free",
+    network: "optional",
+    mutates: "writes-store",
+    interactive: "headless",
+    exitCodes: [
+      EXIT.ok,
+      EXIT.usage,
+      {
+        code: 4,
+        meaning:
+          "outbound-call.not-pending (it ended first) or outbound-call.in-flight (its attempt may still be answered)",
+      },
+    ],
+    seeAlso: ["agboss executions pending-outbound", "agboss executions outbound"],
   },
   export: {
     category: "Runtime & Operations",

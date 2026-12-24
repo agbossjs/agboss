@@ -17,6 +17,11 @@ export const OPERATOR_CODES: readonly CliCode[] = [
       "pass --owner <ownerId>, or --any-owner with --actor <id> as an audited operator",
     ],
     [
+      "outbound-call.unknown",
+      "the tenant has no outbound call of this id, or its data was erased",
+      "agboss executions pending-outbound shows the pending ones; check --tenant",
+    ],
+    [
       "pause.target-incompatible",
       "the target or channel named is not one the pause can move to",
       "agboss describe lists the targets and channels; only a target the pause's own escalates to takes it",
@@ -36,6 +41,16 @@ export const OPERATOR_CODES: readonly CliCode[] = [
       "pause.update-contended",
       "other writers changed the pause 8 times in a row: nothing changed",
       "retry: it is safe",
+    ],
+    [
+      "outbound-call.not-pending",
+      "the call has ended: a reconciliation or another operator was first; nothing changed",
+      "agboss executions outbound <executionId> shows how it ended",
+    ],
+    [
+      "outbound-call.in-flight",
+      "the call's attempt may still be answered: its timeout has not passed",
+      "wait for the timeout, then look the call up again",
     ],
     ["pause.not-paused", "the thread is not frozen from outside (agboss threads pause)"],
     [

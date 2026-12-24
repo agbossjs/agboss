@@ -158,6 +158,7 @@ function surfaceOn(app: AnyTenantApp, release: () => Promise<void>): OperatorSur
     getAuditLog: (tree) => app.auditLogOf(tree),
     getOutboundCalls: (tree) => app.outboundCallsOf(tree),
     getPendingOutboundCalls: (query) => app.pendingOutboundCallsOf(query),
+    settleOutboundCall: (request) => app.settleOutboundCall(request),
     recordFeedback: (request) => app.recordFeedback(request),
     checkHealth: (probe) => (probe === "liveness" ? app.checkLiveness() : app.checkReadiness()),
     close: release,

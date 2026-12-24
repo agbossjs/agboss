@@ -23,6 +23,7 @@ import type {
   ResumeOptions,
   ResumeRequest,
   SetPauseTimeoutRequest,
+  SettleOutboundCallRequest,
   StopOptions,
   StopOutput,
   ThreadStatusTransition,
@@ -97,6 +98,9 @@ export interface OperatorSurface {
   getAuditLog(tree: ExecutionTreeQuery): Promise<readonly ExecutionAuditEventRecord[]>;
   getOutboundCalls(tree: ExecutionTreeQuery): Promise<readonly OutboundCallRecord[]>;
   getPendingOutboundCalls(query: PendingOutboundCallsQuery): Promise<OutboundCallPage>;
+  settleOutboundCall(
+    request: SettleOutboundCallRequest & { readonly tenantId?: string },
+  ): Promise<OutboundCallRecord>;
   recordFeedback(request: ExecutionFeedbackRequest): Promise<boolean>;
   checkHealth(probe: "readiness" | "liveness"): Promise<HealthReport>;
   close(): Promise<void>;

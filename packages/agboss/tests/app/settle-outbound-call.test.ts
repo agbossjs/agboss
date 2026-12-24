@@ -21,6 +21,8 @@ import {
   ExecutionAuditEventKind,
   InMemoryExecutionAuditLogRepository,
 } from "../../src/infrastructure/execution-audit-log.repository.js";
+import { InMemoryOutboundCallRepository } from "../../src/infrastructure/in-memory-outbound-call.repository.js";
+import type { OutboundCallSettling } from "../../src/infrastructure/outbound-call-record.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { SILENT_LOG } from "../../src/infrastructure/logger.js";
 import type { ObservabilityMask } from "../../src/pii/observability-mask.js";
@@ -336,27 +338,28 @@ describe("#1843: one winner", () => {
   });
 
   it("a new attempt that was first wins: InFlight", async () => {
-    const { frame, id } = await pendingCall();
-    const { store } = frame;
-    const operator = operatorOf(frame, {
-      outboundCalls: Object.create(store, {
-        settle: {
-          value: async (settling: Parameters<typeof store.settle>[0]) => {
-            const { status, attempt, attemptOwner } = settling.expected;
-            const taken = await frame.keyIn("execution-3");
-            const claim = { attempt: attempt + 1, attemptOwner: "another" };
-            await store.markPending(
-              lookupKeyOf(taken.key),
-              { status, attempt, attemptOwner },
-              claim,
-            );
-            return store.settle(settling);
-          },
-        },
-      }) as typeof store,
-    });
+    /** Runs before the settlement's one write. */
+    const between = { step: () => Promise.resolve() };
+    class RacedRepository extends InMemoryOutboundCallRepository {
+      override async settle(settling: OutboundCallSettling): Promise<boolean> {
+        await between.step();
+        return super.settle(settling);
+      }
+    }
+    const frame = outboundFrame({ store: RacedRepository });
+    const { key } = await frame.keyIn("execution-1");
+    await rejectionOf(frame.send(key, charge(lost).options));
+    await frame.clock.advance(seconds(16));
+    const pending = await onlyCall(frame);
+    between.step = async () => {
+      const claim = { attempt: 2, attemptOwner: "another" };
+      const { key: next } = await frame.keyIn("execution-2");
+      expect(await frame.store.markPending(lookupKeyOf(next), pending, claim)).toBe(true);
+    };
 
-    expect(await rejectionOf(operator.settle({ id }))).toBeInstanceOf(OutboundCallError.InFlight);
+    const error = await rejectionOf(operatorOf(frame).settle({ id: pending.idempotencyKey }));
+
+    expect(error).toBeInstanceOf(OutboundCallError.InFlight);
     expect(await onlyCall(frame)).toMatchObject({ status: "pending", attempt: 2 });
   });
 });
