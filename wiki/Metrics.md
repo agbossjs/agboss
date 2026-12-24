@@ -52,7 +52,8 @@ suffixes scrapes `agboss_cluster_children_oldest_queued_age_seconds`, never a do
 | `agboss.cluster.roots.oldest_queued.age` (`agboss_cluster_roots_oldest_queued_age`)       | gauge | `s`           | how long the longest-waiting queued root has waited, on the app's `Clock`; `0` when none                                                                                                       |
 | `agboss.instance.roots.codec_skipped` (`agboss_instance_roots_codec_skipped`)             | gauge | `{execution}` | queued roots this instance passes over for want of a decoder of their payload's compression codec, and the later roots of their threads (#1689); `0` when none                                 |
 | `agboss.cluster.roots.unleased` (`agboss_cluster_roots_unleased`)                         | gauge | `{execution}` | running roots no live instance holds (#786): handed over, crashed, or answered by `app.enqueueResume` and not taken yet                                                                        |
-| `agboss.cluster.wake_demand` (`agboss_cluster_wake_demand`)                               | gauge | `{item}`      | the work that needs a live worker (#786), by `queue` (`roots`, `children`, `pauses`, `schedules`, `erasures`) and `tier` (`default`); the sum is `app.readClusterDemand()`'s `totalWakeDemand` |
+| `agboss.cluster.roots.unclaimable` (`agboss_cluster_roots_unclaimable`) | gauge | `{execution}` | queued roots pinned to a build with no live worker, by `state` (#786): `unregistered` (no such build, nobody takes them), `offline` (a registered build at zero workers) |
+| `agboss.cluster.wake_demand` (`agboss_cluster_wake_demand`)                               | gauge | `{item}`      | the work that needs a live worker (#786), by `queue` (`roots`, `children`, `pauses`, `holds`, `schedules`, `erasures`) and `tier` (`default`); the sum is `app.readClusterDemand()`'s `totalWakeDemand` |
 
 All three come from **one** call of `ChildExecutionQueueRepository.countByStatus()` per
 collection — an aggregate, never a read per tree (the SQLite store: one statement over its claims
@@ -66,7 +67,9 @@ rises means no worker claims: an `Ingress` front with no `Worker` (or `All`) ins
 
 The unleased roots and the wake demand come from **one** `app.readClusterDemand()` per collection. A read that fails, or a store without
 the counts, reports neither and the log warns once per streak: a gap, never a `0` that looks idle. Take the total with
-`sum(max by (queue, tier) (agboss_cluster_wake_demand))`.
+`sum(max by (queue, tier) (agboss_cluster_wake_demand))`. Both speak for the pool of the instance's own build. A queued root
+pinned to another build with no worker is in `agboss.cluster.roots.unclaimable` instead; the log warns
+`roots.pinned-build-unregistered` once per streak when that build was never registered.
 
 ### Per instance — this pod's own numbers
 

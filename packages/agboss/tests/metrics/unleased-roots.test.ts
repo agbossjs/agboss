@@ -6,7 +6,6 @@ import { describe, expect, vi } from "vitest";
 import { ExecutionRole } from "../../src/app/execution-role.js";
 import {
   ExecutionRecordRepository,
-  ExecutionRecordStatus,
   type InMemoryExecutionRecordRepository,
 } from "../../src/infrastructure/execution-record.repository.js";
 import { RootExecutionQueueRepository } from "../../src/infrastructure/root-execution-queue.repository.js";
@@ -119,11 +118,7 @@ describe("#786: the wake demand gauges", () => {
       expect(warned()).toHaveLength(1);
       expect(warned()[0]?.message).toContain("1 queued execution(s)");
 
-      await queue.completeByTenantIdAndExecutionId(
-        "default",
-        "root-lost",
-        ExecutionRecordStatus.Cancelled,
-      );
+      await queue.withdrawQueuedByThread("default", "thread-1");
       expect(stateOf(await collect(meter))?.[0]?.[1]).toBe(0);
       await queue.enqueue(queuedRoot("root-lost-2", { targetBuildId: "build-gone" }));
       await collect(meter);

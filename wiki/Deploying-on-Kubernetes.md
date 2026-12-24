@@ -331,9 +331,11 @@ if (demand.totalWakeDemand > 0) await startAWorker();
 ```
 
 It counts what a worker started now would move, by source: running roots and children no live instance holds, queued ones,
-pauses due now (an expiry, a reminder, a poll, an answer nobody took), notices to deliver, unfinished erasures and an
-operator's cancel or unpause that died half-way. It leaves out what rests: a pause whose deadline is ahead, a held
-execution, one an operator paused, a queued shadow of an experiment. `{ buildId }` counts only what needs that build. What a live worker holds is not
+pauses due now (an expiry, a reminder, a poll, an answer nobody took), notices to deliver, a due action of a
+[hold policy](Held-executions) (a notice, a timed cancel, the end of a `minHoldAge`), unfinished erasures and an operator's
+cancel, stop or unpause that died half-way. An execution an operator paused at work counts until a worker has written that it
+rests. It leaves out what rests: a pause whose deadline is ahead, a held execution that waits for an operator, one that rests
+paused, a queued shadow of an experiment. What a live worker holds is not
 in it either: `0` says that an empty pool may stay empty, not that a busy one may stop.
 
 With no instance left, KEDA asks the database. `kedaWakeQueryOf(driver)` returns the query of your store package's driver;
@@ -363,9 +365,17 @@ spec:
   reads 0, and KEDA does not stop a worker under the work it holds.
 - **It reads the database only.** With a cluster lease store (`@ClusterStorage`) it cannot see which leases are live. That
   costs a pod that stays a little longer, never work that is missed.
-- **What the demand does not count**: automatic actions of a hold policy, and the clean-up of expired records and files.
-  They wait for the next worker. If yours must run on time, keep one replica.
-- **A canary** needs one ScaledObject per build, each with its `buildId`, beside one without for work of no build.
+- **What the demand does not count**: the clean-up of expired records and files. It waits for the next worker. If yours must
+  run on time, keep one replica.
+- **A held execution is lifted by the build that can continue it** only while that build runs. A new build deployed at zero
+  replicas starts for nobody's hold: start one worker after such a deployment.
+- **One ScaledObject per pool.** Give the primary pool's query its build,
+  `kedaWakeQueryOf(driver, { primaryBuildId })`: it counts the queued roots pinned to that build or to none. The pool of a
+  canary asks with `{ buildId }` and sees only its own. With neither, every queued root counts, and a pool may start for one it
+  cannot take.
+- **A queued root pinned to a build with no worker wakes no other build's pool.** `agboss.cluster.roots.unclaimable` counts such
+  roots by `state`: `offline` (a registered build at zero, its own pool is woken) or `unregistered` (no such build: nobody takes
+  it, and the log warns `roots.pinned-build-unregistered`). Alert on `unregistered`.
 
 ## Known limitations
 
