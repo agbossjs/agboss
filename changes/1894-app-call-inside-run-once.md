@@ -1,0 +1,12 @@
+---
+section: Breaking
+issue: 1894
+---
+
+**A call of the application that starts or moves an execution is refused inside `Idempotency.runOnce`** (#1894), with
+`IdempotencyError.ExternalCallInTransaction` (`idempotency.external-call-in-transaction`) on every store, before anything
+is read: the transaction covers none of what another execution does. Make the call after `runOnce`, or in a step of its own.
+Refused are `execute`, `simulate`, `enqueue`, `enqueueResume`, `resume`, `fork`, `cancel`, `stop`, `pause`, `unpause`,
+`steer`, `setPauseTimeout`, `reassignPause`, `liftHold`, `cancelHeld`, `recordFeedback`, `eraseData`, `cancelErasure` and
+`activateBuild`. That includes `app.enqueue`: the root queue is not an outbox of the caller's transaction; it has an
+`idempotencyKey` of its own for a call that may be repeated. Calls that only read are not refused.

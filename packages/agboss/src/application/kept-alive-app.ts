@@ -2,23 +2,7 @@ import type { BuiltApp } from "../app/create-app.js";
 import type { AnyTenantApp } from "../app/types.js";
 import { tenantGated } from "./tenant-gated-app.js";
 import { keepingAlive } from "../infrastructure/clock.js";
-import { outsideStep } from "../flow/runtime/outside-step.js";
-
-/** The members that answer at once or stream: they start no pass. */
-const NOT_AWAITED: ReadonlySet<string> = new Set(["resolve", "hasTool", "watchExecution"]);
-
-/** `app`, every call of it made as from outside a step (#1894): each member there is, so a new one is covered. */
-const askedOutsideSteps = (app: AnyTenantApp): AnyTenantApp => ({
-  ...app,
-  ...Object.fromEntries(
-    Object.entries(app)
-      .filter(([name, member]) => typeof member === "function" && !NOT_AWAITED.has(name))
-      .map(([name, member]: [string, (...given: unknown[]) => Promise<unknown>]) => [
-        name,
-        (...given: unknown[]) => outsideStep(() => member(...given)),
-      ]),
-  ),
-});
+import { throughTheDoor } from "./app-door.js";
 
 /**
  * A call the caller awaits keeps the process alive until it settles (#1093): its waits on the
@@ -26,7 +10,7 @@ const askedOutsideSteps = (app: AnyTenantApp): AnyTenantApp => ({
  * that need a tenant are refused first when the application declares a `tenantContext` (#1324e).
  */
 export const keptAlive = (tenanted: boolean, app: AnyTenantApp): AnyTenantApp =>
-  askedOutsideSteps(
+  throughTheDoor(
     tenantGated(tenanted, {
       ...app,
       execute: (start, input, ...options) =>

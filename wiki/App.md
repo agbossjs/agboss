@@ -134,7 +134,7 @@ two → `[di.ambiguous-implementation]`. A service that needs one injects the co
 | `RateLimitRepository`           | concurrency slots as leases (`acquire(key, maxSlots, lease)`, `renew`, `release`) — the model providers' limits (#266)                                                                                                                                                                                                                                                                                                                        | in memory        |
 | `ExecutionHistoryRepository`    | each root execution's history, masked, only with `@Application({ retention: { executionRecords } })` (#401, [Execution history](Execution-history))                                                                                                                                                                                                                                                                                           | in memory        |
 | `ExecutionStreamRepository`     | the stream of events of each execution tree, one gapless sequence per tree, read by `app.watchExecution` from any cursor on any instance (`appendBatch`, `readAfter`, `deleteExpired`, optional `watchTree`, #1613)                                                                                                                                                                                                                           | in memory        |
-| `ScheduleRepository` | the `@Schedule`s of the application and the slots that fired: one instance at a time evaluates a schedule (`declare`, `claimDue`, `reserveFire`, `commitEvaluation`, `holdReservation`, #1615) | in memory |
+| `ScheduleRepository`            | the `@Schedule`s of the application and the slots that fired: one instance at a time evaluates a schedule (`declare`, `claimDue`, `reserveFire`, `commitEvaluation`, `holdReservation`, #1615)                                                                                                                                                                                                                                                | in memory        |
 | `ChildExecutionQueueRepository` | the children launched with `ChildPlacement.AnyWorker`, claimed by any instance (#333, [Several instances](Several-instances#children-on-any-instance-333))                                                                                                                                                                                                                                                                                    | in memory        |
 
 **Ids** (#313) are infrastructure too, like the `Clock`: the `IdGenerator` contract —
@@ -461,6 +461,12 @@ or a queue counts as an outside caller too, and must not wait there for its own 
 cost, and the calling step goes on with the answer. What holds for the whole call still holds: inside a dry run the
 other execution is a dry run too. A call the step awaits still counts in the step's own timeout, and with
 `maxConcurrentSteps` the other execution's steps need slots of their own while the calling step holds its slot.
+
+**Inside `Idempotency.runOnce` (#1894).** A call that starts or moves an execution (`app.execute`, `app.resume`,
+`app.unpause`, `app.cancel`, `app.eraseData` and the like) is refused there with `IdempotencyError.ExternalCallInTransaction`,
+on every store: the transaction covers none of what another execution does. Make the call after `runOnce`, or in a step of
+its own. This includes `app.enqueue`, which is **not an outbox**: the root is not queued in the caller's transaction. Enqueue
+after `runOnce`, with an `idempotencyKey`, so that a repeated call queues one root. Calls that only read are not refused.
 
 ## `app.watchExecution(rootExecutionId, { tenantId, ownerId, afterSequence, view, follow, signal })` (#1613)
 

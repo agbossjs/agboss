@@ -199,6 +199,7 @@ export function cancelShard() {
       // #1894: a call of the application from inside a step leaves that step's contexts
       "src/core/step-local.ts",
       "src/flow/runtime/outside-step.ts",
+      "src/application/app-door.ts",
       // #1694: whether a holder's own token is under its tree's pause or hold fence, and the end it defers to its rest
       "src/app/{fenced-holder,deferred-end,deferred-rest}.ts",
       // #1624: who an interrupt is for and who asked — the owner, or an audited operator that may reach any owner's thread
