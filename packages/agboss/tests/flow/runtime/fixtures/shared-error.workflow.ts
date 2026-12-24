@@ -82,7 +82,9 @@ const COMMON = {
 @Workflow({
   name: "shared-workflow",
   ...COMMON,
-  flow: [onStart(SharedStart).toAction(SharedPayAction).toFinish(SharedFinish)],
+  flow: [onStart(SharedStart)
+    .toAction(SharedPayAction)
+    .toFinish(SharedFinish)],
 })
 class SharedWorkflow {}
 

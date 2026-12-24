@@ -65,7 +65,7 @@ describe("#899: how an execution ended for its history", () => {
     ];
     expect(historyEndOf(failed)).toEqual({ status: ExecutionHistoryStatus.Failed, error: failed });
     expect(historyEndOf(cancelled).status).toBe(ExecutionHistoryStatus.Cancelled);
-    const stopped = new ExecutionStoppedError({ message: "stopped" } as never);
+    const stopped = new ExecutionStoppedError({ message: "stopped" });
     expect(historyEndOf(stopped).status).toBe(ExecutionHistoryStatus.Stopped);
   });
 
