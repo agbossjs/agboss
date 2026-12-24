@@ -11,20 +11,24 @@ export interface RefusalFacts {
   readonly mayHaveRun?: boolean;
   /** The error it stands for, for the host's `onError`; never on the wire. */
   readonly cause?: unknown;
+  /** The open pauses in the way, for a caller who may hold a pause's id: it is the right to answer it. */
+  readonly pauseIds?: readonly string[] | undefined;
 }
 
 /** A request the plane refuses, with the status, code and text it answers. */
 export class ControlPlaneRefusal extends Error {
   readonly mayHaveRun: boolean;
+  readonly pauseIds: readonly string[] | undefined;
 
   constructor(
     readonly status: number,
     readonly code: string,
     message: string,
-    { mayHaveRun = false, cause }: RefusalFacts = {},
+    { mayHaveRun = false, cause, pauseIds }: RefusalFacts = {},
   ) {
     super(message, cause === undefined ? {} : { cause });
     this.mayHaveRun = mayHaveRun;
+    this.pauseIds = pauseIds;
     this.name = "ControlPlaneRefusal";
   }
 }
@@ -62,11 +66,15 @@ export const sendError = (
   sendJson(res, status, { ok: false, error: { code, message } }, headers);
 };
 
-/** The answer of a refusal: a change that may have run says so. */
+/** The answer of a refusal: a change that may have run says so, and the pauses in the way are named to who may answer them. */
 export const sendRefusal = (res: ServerResponse, refusal: ControlPlaneRefusal): void => {
-  const { status, code, message, mayHaveRun } = refusal;
+  const { status, code, message, mayHaveRun, pauseIds } = refusal;
   sendJson(res, status, {
     ok: false,
-    error: { code, message, ...(mayHaveRun ? { mayHaveRun } : {}) },
+    error: {
+      ...{ code, message },
+      ...(mayHaveRun ? { mayHaveRun } : {}),
+      ...(pauseIds === undefined ? {} : { pauseIds }),
+    },
   });
 };

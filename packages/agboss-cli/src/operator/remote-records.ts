@@ -32,7 +32,9 @@ export async function exportedTo(
   };
   mkdirSync(dirname(file), { recursive: true });
   const partial = `${file}.${String(process.pid)}.partial`;
-  const handle = openSync(partial, "w");
+  // customers' records: a file of the user alone, made new — never one, or a link, that was already there
+  rmSync(partial, { force: true });
+  const handle = openSync(partial, "wx", 0o600);
   let count = 0;
   try {
     for await (const line of unbrokenLines(client, call, () => streamBroken())) {

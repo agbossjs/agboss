@@ -27,21 +27,26 @@ export function manifestOf(
 /** A refusal of the engine as the CLI's own failure (exit code and code), never a stored text. */
 export function erasureFailure(error: unknown, selection: readonly CommandPart[]): unknown {
   const code = (error as { code?: unknown }).code;
-  if (code === "erasure.blocked-by-open-pauses")
+  if (code === "erasure.blocked-by-open-pauses") {
+    const { pauseIds } = error as { readonly pauseIds?: readonly string[] };
     return new CliError(
       "conflict",
       "erase.blocked-by-open-pauses",
       "the actor is the one assignee of open pauses: nothing was changed",
       {
-        hint: "reassign those pauses (app.reassignPause), or pass --reassign-open-pauses-to <assignee>",
+        hint:
+          pauseIds === undefined
+            ? "someone who may answer pauses finds them with agboss pauses list --assignee <actor> --include-pause-ids and reassigns them; or pass --reassign-open-pauses-to <assignee>"
+            : "reassign those pauses (app.reassignPause), or pass --reassign-open-pauses-to <assignee>",
         nextCommand: commandLineOf("erase actor", [
           ...selection,
           ["reassign-open-pauses-to", blank("<assignee>")],
           ["dry-run", true],
         ]),
-        details: { pauseIds: (error as { pauseIds?: unknown }).pauseIds },
+        ...(pauseIds === undefined ? {} : { details: { pauseIds } }),
       },
     );
+  }
   if (code === "erasure.no-anonymisation-key")
     return new CliError(
       "language",

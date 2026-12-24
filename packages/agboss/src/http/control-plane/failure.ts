@@ -1,6 +1,6 @@
 import { ValidationError } from "../../core/error-families/effect-errors.js";
 import { AGBossError } from "../../core/errors.js";
-import { leftByChange } from "../../core/made-change.js";
+import { changedNothing } from "../../core/made-change.js";
 import { ControlPlaneRefusal } from "./refusal.js";
 
 /** An error of the framework with a code of its own. */
@@ -27,53 +27,10 @@ export function answerFor(error: unknown): ControlPlaneRefusal {
   return new ControlPlaneRefusal(500, "control.failed", "the request failed", { cause: error });
 }
 
-/**
- * The codes the application's changing calls raise before they write anything, so a client may be told that nothing was
- * changed. A list, not a rule: an error nobody put here may have come after a write. The calls that go on after their write
- * mark what they throw then (`made-change.ts`), so a listed code that comes late is not taken for a refusal.
- */
-const RAISED_BEFORE_A_WRITE: ReadonlySet<string> = new Set([
-  "app.stopping",
-  "build.store-unavailable",
-  "erasure.blocked-by-open-pauses",
-  "erasure.cannot-cancel",
-  "erasure.no-anonymisation-key",
-  "erasure.refused",
-  "erasure.unknown-job",
-  "execution.already-terminal",
-  "execution.erased",
-  "execution.erasure-in-progress",
-  "execution.externally-paused",
-  "execution.held",
-  "execution.incompatible-resume",
-  "execution.invalid-thread-id",
-  "execution.role-forbidden",
-  "execution.thread-owner-mismatch",
-  "execution.unknown-execution",
-  "execution.unknown-thread",
-  "history.not-configured",
-  "hold.invalid-argument",
-  "pause.channel-interpreter-missing",
-  "pause.closed",
-  "pause.escalation-limit-exceeded",
-  "pause.incompatible-target",
-  "pause.invalid-timeout",
-  "pause.not-paused",
-  "pause.permission-denied",
-  "pause.uninterpretable-reply",
-  "pause.unknown-pause",
-  "pause.update-contended",
-  "pause.working-calendar",
-  "pause.wrong-respondent",
-  "validation.dto-invalid",
-  "validation.tenant-required",
-]);
-
 /** What an error out of a running change is answered as: a refusal when it is known to have changed nothing, else a change that may have been made. */
 export function answerForChange(error: unknown): ControlPlaneRefusal {
   if (error instanceof ControlPlaneRefusal) return error;
-  if (isCoded(error) && RAISED_BEFORE_A_WRITE.has(error.code) && !leftByChange(error))
-    return answerFor(error);
+  if (changedNothing(error)) return answerFor(error);
   return new ControlPlaneRefusal(
     500,
     isCoded(error) ? error.code : "control.failed",

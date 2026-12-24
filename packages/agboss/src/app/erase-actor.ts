@@ -1,7 +1,7 @@
 import type { ActorKeyring } from "../infrastructure/actor-keys.js";
 import { ErasureKind, type ActorRewriteRecord } from "../infrastructure/execution-erasure.js";
 import { actorDryReport } from "./erase-actor-report.js";
-import { duringChange, withinChange } from "../core/made-change.js";
+import { changedNothing, duringChange, withinChange } from "../core/made-change.js";
 import { openPausesOf, type OpenPause } from "./erase-actor-pauses.js";
 import { actorJobRun, isOrgRequested, noKey } from "./erase-actor-run.js";
 import { census, ErasureBlockedByPausesError, ErasureError } from "./erase-scope.js";
@@ -85,10 +85,40 @@ const soleNoticeOf = (count: number, options: EraseOptions): string | undefined 
       ? `${String(count)} open ${count === 1 ? "pause names" : "pauses name"} this actor as the one assignee: the request is refused until they are reassigned or reassignOpenPausesTo is given`
       : `${String(count)} open ${count === 1 ? "pause" : "pauses"} would be reassigned to reassignOpenPausesTo`;
 
+/** The pauses that could not be moved, and those of them whose move failed with no refusal: it may have been made. */
+interface Unmoved {
+  readonly refused: readonly string[];
+  readonly unclear: readonly string[];
+}
+
+/** Moves each pause to `to`, as the system actor (Decision 136); the ones that failed. */
+async function moveAll(
+  reassign: NonNullable<EraseSurface["reassign"]>,
+  at: { readonly tenantId: string; readonly sole: readonly OpenPause[] },
+  to: string,
+): Promise<Unmoved> {
+  const refused: string[] = [];
+  const unclear: string[] = [];
+  for (const { pauseId } of at.sole)
+    try {
+      await reassign(at.tenantId, pauseId, to);
+    } catch (error) {
+      refused.push(pauseId);
+      if (!changedNothing(error)) unclear.push(pauseId);
+    }
+  return { refused, unclear };
+}
+
+/** The refusal that names the pauses that were not moved, and those it cannot tell of (#1626). */
+const notMoved = ({ refused, unclear }: Unmoved): ErasureError =>
+  new ErasureError(
+    `${String(refused.length)} open ${refused.length === 1 ? "pause" : "pauses"} could not be moved (${refused.join(", ")}): the request was refused before anything was anonymised; the pauses already moved stay moved${unclear.length === 0 ? "" : `; whether ${unclear.join(", ")} moved is not known`}`,
+  );
+
 /**
- * Moves the pauses the actor is the one assignee of (as the system actor, Decision 136), or refuses the request naming
- * them: before anything is anonymised. How many moved; a pause that cannot be moved (its tree is held, it closed) refuses
- * the request with its id — the ones already moved stay moved.
+ * Moves the pauses the actor is the one assignee of, or refuses the request naming them: before anything is anonymised.
+ * How many moved; a pause that cannot be moved (its tree is held, it closed) refuses the request with its id — the ones
+ * already moved stay moved, and then, or when a move may have been made, the error is not one of a request that changed nothing.
  */
 async function movedOrRefused(
   surface: EraseSurface,
@@ -100,20 +130,11 @@ async function movedOrRefused(
     throw new ErasureBlockedByPausesError(at.sole.map((pause) => pause.pauseId));
   if (surface.reassign === undefined)
     throw new ErasureError("this instance cannot reassign pauses");
-  const refused: string[] = [];
-  for (const pause of at.sole)
-    try {
-      await surface.reassign(at.tenantId, pause.pauseId, to);
-    } catch {
-      refused.push(pause.pauseId);
-    }
-  if (refused.length > 0) {
-    const error = new ErasureError(
-      `${String(refused.length)} open ${refused.length === 1 ? "pause" : "pauses"} could not be moved (${refused.join(", ")}): the request was refused before anything was anonymised; the pauses already moved stay moved`,
-    );
-    throw refused.length === at.sole.length ? error : duringChange(error);
-  }
-  return at.sole.length;
+  const unmoved = await moveAll(surface.reassign, at, to);
+  if (unmoved.refused.length === 0) return at.sole.length;
+  const error = notMoved(unmoved);
+  const nothingMoved = unmoved.refused.length === at.sole.length && unmoved.unclear.length === 0;
+  throw nothingMoved ? error : duringChange(error);
 }
 
 /**

@@ -1,3 +1,5 @@
+import { AGBossError } from "./errors.js";
+
 /**
  * What an error says of a change it came out of (#1626): whether it was thrown once the change had begun. Its class cannot say
  * so — `ValidationError.DtoInvalid` refuses a decision before anything is written, and may as well come from a step the
@@ -24,3 +26,49 @@ export async function withinChange<TResult>(work: () => Promise<TResult>): Promi
 /** Whether `error` was thrown once a change had begun. */
 export const leftByChange = (error: unknown): boolean =>
   typeof error === "object" && error !== null && left.has(error);
+
+/**
+ * The codes the application's changing calls raise before they write anything, so a client may be told that nothing was
+ * changed. A list, not a rule: an error nobody put here may have come after a write. The calls that go on after their write
+ * mark what they throw then (`duringChange`), so a listed code that comes late is not taken for a refusal.
+ */
+const RAISED_BEFORE_A_WRITE: ReadonlySet<string> = new Set([
+  "app.stopping",
+  "build.store-unavailable",
+  "erasure.blocked-by-open-pauses",
+  "erasure.cannot-cancel",
+  "erasure.no-anonymisation-key",
+  "erasure.refused",
+  "erasure.unknown-job",
+  "execution.already-terminal",
+  "execution.erased",
+  "execution.erasure-in-progress",
+  "execution.externally-paused",
+  "execution.held",
+  "execution.incompatible-resume",
+  "execution.invalid-thread-id",
+  "execution.role-forbidden",
+  "execution.thread-owner-mismatch",
+  "execution.unknown-execution",
+  "execution.unknown-thread",
+  "history.not-configured",
+  "hold.invalid-argument",
+  "pause.channel-interpreter-missing",
+  "pause.closed",
+  "pause.escalation-limit-exceeded",
+  "pause.incompatible-target",
+  "pause.invalid-timeout",
+  "pause.not-paused",
+  "pause.permission-denied",
+  "pause.uninterpretable-reply",
+  "pause.unknown-pause",
+  "pause.update-contended",
+  "pause.working-calendar",
+  "pause.wrong-respondent",
+  "validation.dto-invalid",
+  "validation.tenant-required",
+]);
+
+/** Whether `error` is a refusal known to have changed nothing: its code is raised before a write, and it was not thrown after one. */
+export const changedNothing = (error: unknown): boolean =>
+  error instanceof AGBossError && RAISED_BEFORE_A_WRITE.has(error.code) && !leftByChange(error);

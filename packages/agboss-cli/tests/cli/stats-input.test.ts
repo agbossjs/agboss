@@ -6,14 +6,14 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { EvalTier } from "@agboss/core/eval";
 import { ExecutionHistoryStatus } from "@agboss/core";
 import { computeStartExpectations, expectationSnapshotOf } from "@agboss/core/internal";
 import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 import type { CommandContext } from "../../src/cli/context.js";
 import { CliError } from "../../src/cli/errors.js";
-import { readStatsFile } from "../../src/cli/stats-input.js";
+import { readStatsFile, statsPathOf } from "../../src/cli/stats-input.js";
 import { baselineTextOf } from "../../src/eval/baseline-compact.js";
 import { baselineOf, caseOf, metricsOf, sectionOf } from "../eval/baseline-fixtures.js";
 
@@ -97,6 +97,34 @@ describe("#1550: a stats file", () => {
     );
 
     expect(readStatsFile(context, file)).toEqual(stats);
+  });
+
+  it("#1626 T2: of one instance is refused, and read with --accept-instance-stats, which says whose figures they are", () => {
+    const window = { from: "2026-01-01T00:00:00.000Z", to: "2026-01-02T00:00:00.000Z" };
+    const file = write(
+      "instance.json",
+      JSON.stringify({
+        ...{ kind: "agboss.expectation-stats", stats: [], scope: "instance" },
+        instance: { instanceId: "i-7", window },
+      }),
+    );
+    const whose =
+      "instance.json has the figures of one instance (i-7, 2026-01-01T00:00:00.000Z to 2026-01-02T00:00:00.000Z), not of the whole application";
+
+    expect(refusal(file)).toMatchObject({
+      ...{ kind: "usage", code: "stats.one-instance", message: whose },
+    });
+    const warn = vi.fn();
+    const values = { "accept-instance-stats": true };
+    expect(readStatsFile({ ...context, values, warn }, file)).toEqual([]);
+    expect(warn.mock.calls).toEqual([[whose]]);
+  });
+
+  it("#1626: --accept-instance-stats without --stats is refused, not ignored", () => {
+    const values = { "accept-instance-stats": true };
+    expect(() => statsPathOf({ ...context, values })).toThrow("needs --stats <path>");
+    expect(statsPathOf({ ...context, values: { ...values, stats: "f" } })).toBe("f");
+    expect(statsPathOf(context)).toBeUndefined();
   });
 
   it("without a list of stats is unreadable, naming the file and why", () => {

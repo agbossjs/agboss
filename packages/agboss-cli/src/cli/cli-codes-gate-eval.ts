@@ -140,6 +140,13 @@ export const GATE_EVAL_CODES: readonly CliCode[] = [
       "a --stats file is none of an agboss executions stats file, an executions export JSONL or an eval baseline or run artifact",
     fix: "write one with agboss executions stats --output <file>",
   },
+  {
+    code: "stats.one-instance",
+    kind: "usage",
+    means:
+      "a --stats file was written by agboss executions stats --remote: the figures of the one instance that answered, not of the application (#1626)",
+    fix: "write it from the application's kept records (agboss executions stats without --remote), or pass --accept-instance-stats",
+  },
   // #726: the period limit, the model-switch gate and its shadow evidence
   {
     code: "eval.period-budget-exceeded",

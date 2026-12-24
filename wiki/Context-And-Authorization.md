@@ -430,8 +430,9 @@ The routes read (every role): `GET /health?probe=readiness|liveness`, `/pauses` 
 `/executions/:id/stream` (server-sent events) and `/snapshots` (a caller of every tenant). A request names its tenant with
 `?tenantId=` (`default` when it names none) or `?allTenants=true`, and a tenant the caller's token does not reach is `403
 control.tenant-forbidden`. `/executions/stats` answers for the instance that was
-asked, not for the cluster: `{ instanceId, startedAt, window: { from, to }, stats }`. It and `POST /executions/export` are `409
-records.not-kept` in an application that keeps no execution records — the stats only when the instance has no figures of its own.
+asked, not for the cluster: `{ instanceId, startedAt, window: { from, to }, stats }`. It, `/executions`, `/executions/:id` and
+`POST /executions/export` are `409 records.not-kept` in an application that keeps no execution records — the stats only when the instance has
+no figures of its own. An erasure that open pauses refuse names their `pauseIds` to a caller who may answer pauses, and to an `eraser` none.
 A parameter a route does not take is `400`,
 and so is a request target that is not a plain path (`//`, a dot segment, an absolute URL: `control.target-invalid`). Every JSON answer is
 `Cache-Control: no-store` and `{ "ok": true, "data": … }` or

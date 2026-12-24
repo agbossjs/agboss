@@ -181,6 +181,7 @@ export interface Body {
     readonly message: string;
     readonly hint?: string;
     readonly nextCommand?: string;
+    readonly details?: Readonly<Record<string, unknown>>;
   };
 }
 

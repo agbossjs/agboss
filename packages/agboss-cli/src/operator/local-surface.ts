@@ -1,4 +1,5 @@
 import {
+  ApplicationContext,
   PauseStatus,
   ThreadStatus,
   type AnyTenantApp,
@@ -8,12 +9,13 @@ import {
   type PausesQuery,
   type StopOptions,
 } from "@agboss/core";
-import { builtApplicationOf } from "@agboss/core/internal";
+import { builtApplicationOf, keepsNoRecords } from "@agboss/core/internal";
 import { loadCliApplication } from "../cli/cli-application.js";
 import { cliStateOf } from "../cli/cli-sqlite.js";
 import { textOption, type CommandContext } from "../cli/context.js";
 import { CliError } from "../cli/errors.js";
 import { mapRunError } from "../cli/run-context.js";
+import { notKept } from "../executions-shared.js";
 import type {
   OperatorSurface,
   PauseDryRunResult,
@@ -122,6 +124,12 @@ const changeOf = (request: object): Readonly<Record<string, unknown>> =>
     Object.entries(request).filter(([key, value]) => key !== "pauseId" && value !== undefined),
   );
 
+/** The application, when it keeps execution records: of one that does not, "none" would read as "nothing ran" (`records.not-kept`). */
+function kept(app: AnyTenantApp): AnyTenantApp {
+  if (keepsNoRecords(app.resolve(ApplicationContext))) throw notKept();
+  return app;
+}
+
 function surfaceOn(app: AnyTenantApp, release: () => Promise<void>): OperatorSurface {
   return {
     mode: "local",
@@ -153,8 +161,8 @@ function surfaceOn(app: AnyTenantApp, release: () => Promise<void>): OperatorSur
     pauseThread: (threadId, options) => app.pause(threadId, options),
     unpauseThread: (threadId, options) => app.unpause(threadId, options),
     getThreadHistory: (threadId, options) => app.getStatusHistory(threadId, options),
-    listExecutions: (query) => app.listExecutions(scoped(query)),
-    getExecution: (executionId, options) => app.getExecution(executionId, options),
+    listExecutions: async (query) => kept(app).listExecutions(scoped(query)),
+    getExecution: async (executionId, options) => kept(app).getExecution(executionId, options),
     getAuditLog: (tree) => app.auditLogOf(tree),
     getOutboundCalls: (tree) => app.outboundCallsOf(tree),
     getPendingOutboundCalls: (query) => app.pendingOutboundCallsOf(query),

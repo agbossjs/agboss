@@ -48,10 +48,9 @@ const EXECUTIONS = {
 
 async function executions(context: RouteContext): Promise<unknown> {
   const { compact, ...asked } = queryOf(context.query, EXECUTIONS);
-  const page = await context.app.listExecutions({
-    ...(asked as ExecutionsQuery),
-    ...scopeOf(context),
-  });
+  const scope = scopeOf(context);
+  requireKeptRecords(context);
+  const page = await context.app.listExecutions({ ...(asked as ExecutionsQuery), ...scope });
   return compact === true ? { ...page, items: page.items.map(compactExecutionOf) } : page;
 }
 
@@ -106,9 +105,9 @@ async function pendingOutbound(context: RouteContext): Promise<unknown> {
 /** The kept execution of the tenant, or `404`: another tenant's is none. */
 async function recordOf(context: RouteContext): Promise<ExecutionHistoryRecord> {
   queryOf(context.query, { own: ["tenantId"] });
-  const record = await context.app.getExecution(pathValue(context, "id"), {
-    tenantId: tenantOf(context),
-  });
+  const tenantId = tenantOf(context);
+  requireKeptRecords(context);
+  const record = await context.app.getExecution(pathValue(context, "id"), { tenantId });
   if (record === undefined) throw notFound("records.not-found", "no kept execution has this id");
   return record;
 }

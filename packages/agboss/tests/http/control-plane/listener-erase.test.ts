@@ -3,6 +3,7 @@
  * a job of another tenant is unknown, and neither the log nor an answer names the actor an erasure forgets.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ErasureBlockedByPausesError } from "../../../src/app/erase-scope.js";
 import { secret } from "../../../src/environments/secret.js";
 import {
   fakeApp,
@@ -27,6 +28,29 @@ afterEach(async () => {
 const only = (method: string) => fake.calls.filter((call) => call.method === method);
 const audits = () => fake.lines.filter((line) => line.code === "control.audit");
 const outcomes = () => audits().filter((line) => line.attributes?.phase === "outcome");
+
+describe("#1626 T4: an erasure that open pauses are in the way of", () => {
+  it.each([
+    ["admin", TOKENS.admin, { pauseIds: ["p-1", "p-2"] }],
+    ["eraser, who may not answer a pause", TOKENS.eraser, {}],
+  ])("names their ids only to who may hold them: %s", async (_who, token, named) => {
+    fake.outcomes.set("eraseData", new ErasureBlockedByPausesError(["p-1", "p-2"]));
+    const answer = await post(served, "/control/v1/erase", token, {
+      selection: { tenantId: "acme", actorId: "u-42" },
+    });
+
+    expect(answer.status).toBe(409);
+    expect(answer.body.error).toEqual({
+      code: "erasure.blocked-by-open-pauses",
+      message: "the application refused the request",
+      ...named,
+    });
+    await vi.waitFor(() => {
+      expect(outcomes()).toHaveLength(1);
+    });
+    expect(JSON.stringify(audits())).not.toContain("p-1");
+  });
+});
 
 describe("#1626: POST /erase", () => {
   it("erases a selection of the caller's tenant with the options it names", async () => {

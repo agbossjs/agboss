@@ -10,3 +10,9 @@ audit entry warns on stderr and has `auditDegraded: true` in the envelope. `exec
 execution line by line and not in one envelope, so a call of it failed or did not return.
 Remote `executions stats` are the figures of the one instance that answered: the text, the result and the `--output` file name the
 instance and the period. An application that keeps no execution records answers `records.not-kept` (exit 3) and not an empty export.
+`agboss check --stats` and `agboss describe --stats` refuse such a file (`stats.one-instance`) unless `--accept-instance-stats` is given.
+`agboss executions list` and `get` say `records.not-kept` too when the application keeps no execution records, locally as well: an
+empty answer read as "nothing ran".
+A change whose effect is not known is no longer answered as refused: an actor's erasure whose reassignment of a pause failed without a
+refusal, and a `steer` whose execution ended while it was recorded and whose directive an agent may have read, answer that the change
+may have been made (`mayHaveRun`), and the messages of `app.eraseData` and `app.steer` say so.

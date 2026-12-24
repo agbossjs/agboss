@@ -1,6 +1,8 @@
 import type { EraseOptions, EraseReport, EraseSelection } from "../../app/erase-types.js";
+import type { ErasureBlockedByPausesError } from "../../app/erase-scope.js";
 import { ms } from "../../units/index.js";
 import { bodyOf } from "./body.js";
+import { answerForChange } from "./failure.js";
 import { ControlPlaneRefusal } from "./refusal.js";
 import {
   flagField,
@@ -10,7 +12,7 @@ import {
   selectorField,
   textField,
 } from "./mutation-input.js";
-import { reachesTenant } from "./rbac.js";
+import { holdsCapability, reachesTenant } from "./rbac.js";
 import {
   pathValue,
   type Change,
@@ -109,6 +111,22 @@ function assertNoActorOption({ anonymiseOrgId, reassignOpenPausesTo }: EraseOpti
 const resultOf = (report: EraseReport | undefined): ChangeResult =>
   report === undefined ? {} : { result: report.status };
 
+/**
+ * An actor's open pauses refuse its erasure. Their ids are named to a caller who may hold them (`pause:capability`); an `eraser` may
+ * not, and is told the refusal alone.
+ */
+function namingPauses({ principal }: RouteContext, error: unknown): Error {
+  const refusal = answerForChange(error);
+  if (
+    refusal.code !== "erasure.blocked-by-open-pauses" ||
+    refusal.mayHaveRun ||
+    !holdsCapability(principal, "pause:capability")
+  )
+    return error as Error;
+  const { pauseIds } = error as ErasureBlockedByPausesError;
+  return new ControlPlaneRefusal(refusal.status, refusal.code, refusal.message, { pauseIds });
+}
+
 async function erase(context: RouteContext): Promise<Change> {
   const body = await bodyOf(context.req, context.maxBody, KEYS);
   const { selection, forgets } = selectionOf(context, body);
@@ -117,8 +135,12 @@ async function erase(context: RouteContext): Promise<Change> {
   const { app, res, clock } = context;
   let report: EraseReport | undefined;
   const erased = async (more: EraseOptions = {}): Promise<EraseReport> => {
-    report = await app.eraseData(selection, { ...options, ...more });
-    return report;
+    try {
+      report = await app.eraseData(selection, { ...options, ...more });
+      return report;
+    } catch (error) {
+      throw namingPauses(context, error);
+    }
   };
   const streamed = (): Promise<undefined> =>
     streamOf(

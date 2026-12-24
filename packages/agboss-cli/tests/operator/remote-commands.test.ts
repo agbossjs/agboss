@@ -242,6 +242,31 @@ describe("#1626 AC5: agboss erase --remote", () => {
     expect(stdout + stderr).not.toContain("emp-7");
   });
 
+  it.each([
+    [
+      "names the pauses to who may answer them",
+      TOKENS.ADMIN,
+      { pauseIds: ["p-1"] },
+      "app.reassignPause",
+    ],
+    [
+      "says to an eraser how they are found",
+      TOKENS.ERASER,
+      undefined,
+      "agboss pauses list --assignee",
+    ],
+  ])("an actor whose open pauses are in the way: %s", async (_what, token, details, hint) => {
+    plane.outcomes.set(
+      "eraseData",
+      Object.assign(refusal("erasure.blocked-by-open-pauses"), { pauseIds: ["p-1"] }),
+    );
+    const { body } = await plane.run(["erase", "actor", "--actor", "emp-7", "--yes"], token);
+
+    expect(body.error?.code).toBe("erase.blocked-by-open-pauses");
+    expect(body.error?.details).toEqual(details);
+    expect(body.error?.hint).toContain(hint);
+  });
+
   it("an application with no key to anonymise with is exit 3, as locally", async () => {
     plane.outcomes.set("eraseData", refusal("erasure.no-anonymisation-key"));
     const { exit, body } = await plane.run(["erase", "actor", "--actor", "emp-7", "--yes"]);

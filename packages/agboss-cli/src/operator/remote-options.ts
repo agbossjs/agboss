@@ -91,10 +91,13 @@ const flagsOf = ({ values }: CommandContext): readonly CommandPart[] => [
 ];
 
 /**
- * The `--remote` of the command as given, to repeat in the command that follows (`--remote https://… --token-env X`); none when
- * it was not an option: the environment that named the remote names it again.
+ * The `--remote` of the command as given, to repeat in the command that follows (`--remote https://… --token-env X`); under
+ * `mcp-cli --remote` the server's own, which no call names. None when it was not an option: the environment that named the
+ * remote names it again. Never a token: its variable or file.
  */
 export function remotePartsOf(context: CommandContext): readonly CommandPart[] {
+  const { remote } = context.io;
+  if (remote !== undefined) return [["remote", remote.base], ...remote.flags];
   const url = textOption(context.values, "remote");
   return url === undefined ? [] : [["remote", url], ...flagsOf(context)];
 }

@@ -102,6 +102,38 @@ describe("#1626 AC5: agboss mcp-cli --remote", () => {
     expect(plane.calls).toHaveLength(1);
   });
 
+  it("T1: every command a tool recommends names the server's remote and token source, never the token", async () => {
+    const heldAt = new Date("2026-01-01T00:00:00.000Z");
+    const held = { executionId: "e1", tenantId: "acme", reason: "no-compatible-build", heldAt };
+    plane.outcomes.set("listHeld", { items: [{ ...held, holdEpoch: 1 }] });
+    plane.outcomes.set("eraseData", {
+      ...{ jobId: "job-1", status: "running", selector: { tenantId: "acme" }, unfinishedUndo: [] },
+    });
+    const calls = [
+      ["agboss_holds_list", { tenant: "acme" }],
+      ["agboss_holds_cancel", { tenant: "acme", thread: "t1" }],
+      ["agboss_threads_stop", { args: ["t1"], tenant: "acme" }],
+      ["agboss_pauses_reassign", { args: ["p1"], tenant: "acme", assignee: ["bo"] }],
+      ["agboss_snapshots_activate", { build: "b1" }],
+      ["agboss_erase_owner", { tenant: "acme", owner: "u1" }],
+      ["agboss_erase_cancel", { args: ["job-1"] }],
+    ] as const;
+    const { replies, stdout, stderr } = await serve(
+      ["--remote", plane.origin, "--token-env", "OPS_TOKEN"],
+      { OPS_TOKEN: TOKENS.ADMIN },
+      calls.map(([name, args], at) => call(at, name, args)),
+    );
+
+    const remote = `--remote ${plane.origin}/control/v1 --token-env OPS_TOKEN`;
+    for (const [at, [name]] of calls.entries()) {
+      const said = JSON.stringify(replies[at]?.result?.structuredContent);
+      const commands = [...said.matchAll(/"(?:nextCommand|recommendedCommand)":"([^"]*)"/gu)];
+      expect(commands.length, name).toBeGreaterThan(0);
+      for (const [, command] of commands) expect(command, name).toContain(remote);
+    }
+    expect(stdout + stderr).not.toContain(TOKENS.ADMIN);
+  });
+
   it.each(["remote", "token-env", "token-file"])("refuses %s in a call", async (name) => {
     const { replies } = await serve(["--remote", plane.origin], ENV, [
       call(1, "agboss_holds_list", { [name]: "elsewhere" }),

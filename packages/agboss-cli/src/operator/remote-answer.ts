@@ -25,6 +25,8 @@ export interface Envelope {
     readonly message?: string;
     /** The change was asked for and failed later: it may have been made. */
     readonly mayHaveRun?: boolean;
+    /** The open pauses in the way of an erasure, when the token may hold their ids. */
+    readonly pauseIds?: unknown;
   };
 }
 
@@ -43,10 +45,17 @@ export class ApplicationRefusal extends Error {
   constructor(
     readonly code: string,
     message: string,
+    readonly pauseIds?: readonly string[],
   ) {
     super(message);
   }
 }
+
+/** The pause ids an answer names; none for a caller who may not hold them, or an answer that is no list of texts. */
+const pauseIdsOf = (envelope: Envelope | undefined): readonly string[] | undefined => {
+  const ids = envelope?.error?.pauseIds;
+  return Array.isArray(ids) && ids.every((id) => typeof id === "string") ? ids : undefined;
+};
 
 /** A code of the control plane or the application as a terminal may be shown it: the ones this vocabulary writes, nothing else. */
 const SAFE_CODE = /^[a-z0-9][a-z0-9.-]{0,63}$/u;
@@ -87,7 +96,7 @@ export function failureOf(
   if (known !== undefined) return new CliError(known[0], known[1], text);
   if (status === 401) return unauthenticated();
   if (code === "records.not-kept" || code === "history.not-configured") return notKept();
-  if (ownCodes?.has(code) === true) return new ApplicationRefusal(code, text);
+  if (ownCodes?.has(code) === true) return new ApplicationRefusal(code, text, pauseIdsOf(envelope));
   return operatorErrorByCode(code, text, command) ?? failureByStatus(status, code, text);
 }
 

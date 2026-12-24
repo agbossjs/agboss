@@ -11,6 +11,7 @@ import {
 } from "./pause-reassign-support.js";
 import type { PauseActor } from "../channels/pause-contexts.js";
 import type { PauseReassignment, ReassignPauseRequest } from "./reassign-types.js";
+import { withinChange } from "../core/made-change.js";
 import { checkedCallers } from "../flow/context/context-values.js";
 import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
 import type { Clock } from "../infrastructure/clock.js";
@@ -113,8 +114,11 @@ export async function appliedReassignment(
   if (!plan.isInPlace)
     pauseTallyOf(parts.deps.pause)?.closed(reassignedPause(pause, changed.pauseId, at));
   pauseTallyOf(parts.deps.pause)?.reassigned(changed);
-  await toldReassigned(parts.deps, pause, changed);
-  if (!plan.isInPlace) await sentAfter(parts, changed);
+  // the pause has moved: whatever fails from here on, it stays moved (#1626)
+  await withinChange(async () => {
+    await toldReassigned(parts.deps, pause, changed);
+    if (!plan.isInPlace) await sentAfter(parts, changed);
+  });
   return reassignedAnswer(pause.tenantId, changed);
 }
 

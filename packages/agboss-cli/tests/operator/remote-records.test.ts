@@ -1,5 +1,13 @@
 /** #1626 (AC5): `agboss executions export | stats | watch` against `--remote`: a file that is whole or absent, and a stream read from a cursor. */
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import type { ServerResponse } from "node:http";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -73,6 +81,20 @@ describe("#1626 AC5: agboss executions export --remote", () => {
     expect(readdirSync(join(plane.cwd, "out"))).toEqual([]);
   });
 
+  it("the records are the user's alone, and a link left at the partial file's name is not followed", async () => {
+    plane.infrastructure.records = [{ executionId: "e1" }];
+    const [file, other] = [join(plane.cwd, "out/acme.jsonl"), join(plane.cwd, "other.txt")];
+    mkdirSync(join(plane.cwd, "out"));
+    writeFileSync(other, "mine");
+    symlinkSync(other, `${file}.${String(process.pid)}.partial`);
+    const { exit, stderr } = await plane.run(EXPORT);
+
+    expect(exit, stderr).toBe(0);
+    expect(readFileSync(other, "utf8")).toBe("mine");
+    expect(readFileSync(file, "utf8")).toBe(`${line("e1")}\n`);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+  });
+
   it("a refusal keeps its code; a request that got no answer changed nothing", async () => {
     const viewer = await plane.run(EXPORT, TOKENS.VIEWER);
     expect([viewer.exit, viewer.body.error?.code]).toEqual([2, "control.capability-forbidden"]);
@@ -88,6 +110,8 @@ describe("#1626: an application that keeps no execution records", () => {
   it.each([
     ["export", EXPORT, "records.not-kept"],
     ["stats", ["executions", "stats", "--tenant", "acme"], "records.not-kept"],
+    ["list", ["executions", "list"], "records.not-kept"],
+    ["get", ["executions", "get", "e1"], "records.not-kept"],
     [
       "feedback",
       ["executions", "feedback", "e1", "--score", "1", "--kind", "k"],
