@@ -59,8 +59,8 @@ beforeEach(() => {
 });
 
 /** Time passes, the workers looking all the while. */
-async function pass(clock: VirtualClock, time: Milliseconds): Promise<void> {
-  for (let passed = 0; passed < time; passed += SWEEP_EVERY) await clock.advance(SWEEP_EVERY);
+async function pass(clock: VirtualClock, time: Milliseconds, step = SWEEP_EVERY): Promise<void> {
+  for (let passed = 0; passed < time; passed += step) await clock.advance(step);
 }
 
 const heldOf = async (app: TestApp) => (await app.listHeld(TENANT)).items;
@@ -112,10 +112,13 @@ describe("#1843: a held execution asks the other system again by itself", () => 
     expect((await heldOf(app))[0]?.unknownEffects?.[0]).not.toHaveProperty("timesAsked");
 
     const asked: number[] = [];
-    for (const time of [minutes(2), minutes(7), minutes(4), minutes(58), minutes(4), hours(24)]) {
+    for (const time of [minutes(2), minutes(7), minutes(4), minutes(58), minutes(4)]) {
       await pass(clock, time);
       asked.push(bank.asked);
     }
+    // a day in which only the second notice is due: in long steps, each a sweep, so the test stays within its limit
+    await pass(clock, hours(24), minutes(15));
+    asked.push(bank.asked);
 
     expect(asked).toEqual([1, 1, 2, 2, 3, 3]);
     expect(paid).toEqual(["primary"]);
