@@ -1020,6 +1020,9 @@ time — the `clock` fixture, `app.clock`, and what a component that injects `Cl
   track every store call of their targets. Work that does not settle within
   `new VirtualClock(start, { settleTimeout })` of real time (default 2 s) fails `advance` with
   `UnsettledWorkError` (`test.unsettled-work`, its `inFlight` count): the test never hangs.
+- **An erasure waits on the clock (#1689)**: `app.eraseData` of a tree answers one lease after it marked it, so a test moves
+  the clock: `const erasing = app.eraseData({ ownerId }); await clock.advance(seconds(31)); await erasing`. An undo that has
+  to drain first takes its time on the same clock.
 - **Right after `app.execute` (#646)**: `const run = app.execute(…); await clock.advance(…)` is
   deterministic — no fixture, no wait for the model's requests. The first execution of a test file
   loads the core's lazy modules (under `agbossVitest()` through vite's module runner: ~300 turns of the

@@ -282,13 +282,15 @@ records (the checkpoint, the task's output) — silently up to 64 KB, with the w
 `LocalDiskFileRepository`, `S3FileRepository` — a bucket
 every instance reaches, on plain `fetch` with Signature Version 4 — both take their settings only from the
 application's `@ObjectStorage` (`LocalDiskDriver({ directory })`, `S3Driver({ bucket, region?, endpoint?, prefix?,
-accessKeyId?, secretAccessKey? })`, each a text or an `env(…)` / `secret(…)` reference); every key within S3's 255-byte segments and 1024-byte keys for every valid id — a long id in pieces, one past 300 characters as its digest —, a file's metadata in its object's body, the S3 `prefix` at most 87 bytes (#904, #1316) —, or your own, proved by
+auth?, accessKeyId?, secretAccessKey?, sessionToken?, commandTimeout? })`, each a text or an `env(…)` / `secret(…)` reference); every key within S3's 255-byte segments and 1024-byte keys for every valid id — a long id in pieces, one past 300 characters as its digest —, a file's metadata in its object's body, the S3 `prefix` at most 87 bytes (#904, #1316) and one a URL carries as it is: a `#`, `?`, `%`, `\`, line break, or `.` / `..` segment in it is refused at start (#1400) —, or your own, proved by
 `fileContract`); on leases the instances share, one host's store with files above 256 KB is
 `[a2a.file-store-not-shared]`. A task's files are its own: a step reads no other task's, a task's
 artifact serves only its own. They are removed `@FilePolicy({ ttl })` after
 the task's execution (its whole tree) has ended (`hours(24)` by default, `Ttl.Forever`: never) — never while it runs or
 waits, however long an `INPUT_REQUIRED` task is paused. `Files.save({ ttl })` may keep one file
-for less, never for more.
+for less, never for more. A file saved with a `ttl` after its task's tree has ended ages from the tree's first end (`completedAt + ttl`), on every store, a bucket's too (#1400).
+
+**An S3 bucket's keys (#1400).** `S3Driver({ auth: AwsAuth.iam() })` signs as the role the workload runs as — EKS Pod Identity, IRSA, the ECS task role, the EC2 instance profile, or the keys of the process's variables — with `x-amz-security-token` and no `AWS_ACCESS_KEY_ID` secret to set ([Model providers](Model-providers#cloud-auth-awsauth-azureauth-gcpauth-1618)); keys the bucket refuses as `ExpiredToken` or `InvalidToken` are renewed and the request goes once more, keys held in secrets that a cloud store rotates too ([Environments](Environments)). `auth` is not given with `accessKeyId`, `secretAccessKey` or `sessionToken`: `AwsAuth.credentials({ … })` carries those. An erasure of an owner, a thread or a tenant removes the bucket's `completed/`, `completion/` and `expires/` index objects with the files. The bucket must not keep versions: see [Erasure](Erasure#files-in-an-s3-bucket-1400). A redirect is a failure, never followed: the request carries a session token and the file. `commandTimeout` (a minute by default, `S3Driver({ commandTimeout: minutes(3) })` or an `env.duration(…)` changes it) is how long one request may go with nothing sent and nothing received; then it is aborted with `StoreError.CallTimeout`. The wait for renewed keys after a refusal has the same limit. It bounds a stall, not the transfer: a large file on a slow link goes on for as long as it moves, up to the framework's own bound of a file call. What moves is what the connection takes: a proxy in front of the bucket that takes the whole file before it passes it on, or a very slow link, moves unseen at the end of an upload and can be cut; raise `commandTimeout` there. A save stopped so may have landed: its step's retry compares it with what is kept.
 
 **The client.** `execute(input)` sends `FileDto.fromBytes(bytes, { mediaType, filename })`
 (a `raw` part) or `FileDto.fromUrl(url, …)` (a `url` part) in an input's file fields, a
@@ -375,7 +377,8 @@ export class QuotesA2AEndpoint {}
   output it can read is `A2AError.Remote` `no-task`. For a skill whose card says `reply:
 "message"`, an ambiguous send is resent with its `messageId` only within the card's
   `messageIdempotencyRetention` (15 min when it declares none) — never the tasks' 24 h; past it the
-  call fails closed, `OutboundCallError.Unreconciled`.
+  call fails closed, `OutboundCallError.Unreconciled`. A call that names no skill of an agent with several
+  relies on the shorter of the two retentions when one of them replies so: the agent chooses the skill.
 
 ## 4. The client side — A2A v1.0 (#809)
 
@@ -404,6 +407,9 @@ the 0.1.0 wire is gone, on both sides ([Upgrading to 0.1.1](Upgrading-to-0.1.1))
   `allowedOrigins` (`["https://rpc.billing.example"]`), else `A2AError.OriginRefused`
   (`a2a.origin-refused`): no request goes elsewhere — so the client's headers (`headers`,
   `getHeaders()`) never leave its origins — and a redirect off them is refused, never followed.
+- **A rotated credential.** A secret in `headers` that a cloud store holds is read at every request; a `401` of the agent's
+  authentication fetches it again and, to a declared AGBoss application and signed, sends the same message once more, under the same `messageId`; to any other its outcome is unknown
+  ([Environments](Environments#secrets-a-cloud-store-holds-rotating-while-the-application-runs-1619)).
 - **The message.** `execute(input)` sends one `data` part (`application/json`; one `text` part for
   `WorkflowStartTextDto`) and names the skill in `message.metadata["https://agboss.dev/a2a/skills/v1"]
 = { skill }`; `send(message)` takes a text, `{ data }` or the parts; `reply(taskId, answer)`
@@ -418,11 +424,30 @@ the 0.1.0 wire is gone, on both sides ([Upgrading to 0.1.1](Upgrading-to-0.1.1))
   (no answer, a 5xx, a 401 or any other status that proves nothing, `-32603`) is recovered, never
   resent blindly:
 
-  | Peer                                                                      | What a send of unknown outcome becomes                                                                                                                                     |
-  | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-  | AGBoss (its card's mesh extension declares `params.idempotencyRetention`) | sent again with the same `messageId` — the agent returns the same task — within that retention (`OutboundRecovery.replayWithin`); past it `OutboundCallError.Unreconciled` |
-  | foreign, a reply to a known task                                          | `GetTask`: the task no longer waits for input → the reply arrived; else unknown                                                                                            |
-  | foreign, a new message                                                    | `OutboundCallError.Unreconciled` (`foreign A2A peer`): nothing is sent again                                                                                               |
+  | Peer                                                                                                                                         | What a send of unknown outcome becomes                                                                                                                                     |
+  | -------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | AGBoss: declared by the caller (`target.application`), the call signed, and its card's mesh extension declares `params.idempotencyRetention` | sent again with the same `messageId` — the agent returns the same task — within that retention (`OutboundRecovery.replayWithin`); past it `OutboundCallError.Unreconciled` |
+  | foreign, a reply to a known task                                                                                                             | `GetTask`: the task no longer waits for input → the reply arrived; else unknown                                                                                            |
+  | foreign, a new message                                                                                                                       | `OutboundCallError.Unreconciled` (`foreign A2A peer`): nothing is sent again                                                                                               |
+
+  Three things together make a second send safe (#1619), after a timeout, a 5xx and a `401` alike: you declare the agent an AGBoss
+  application (`target.application`, or `contract.application` of a client built by hand), its card declares the retention, and the
+  call is signed (`@Mesh({ signingKey })`, a key the agent knows), as for an MCP server. A card alone is the agent's own claim. A
+  signed caller's messages are kept under `mesh:<name>`, whatever its credential and across a rotation of its key; a caller that
+  names no owner (anonymous, or a tenant's key) owns no task, so a repeat of its message would run again. Without all three the
+  message goes out once and the call may have run. When the card declares a retention, the `Unreconciled` error says what is
+  missing; it helps new calls only, for a call recorded without them stays unknown.
+
+  The agent finds the second send by the name that signed it, the tenant and the `messageId`, so what changes one of them between
+  the two sends breaks the match, and **the work may run a second time**:
+
+  - _This application's own signature changed_: its `name`, or `propagateTenant` of the agent in its `@Mesh({ peers })`. How a call
+    was signed is recorded with it, so the client sees the change itself: it does not send again, and the call ends as `Unreconciled`. For the same reason such a
+    message leaves signed or not at all: one that cannot be signed fails as `A2AError.Unavailable` with `sent: false`.
+  - _The agent's side changed_: `propagateTenant` of this caller in the agent's `@Mesh({ peers })`, or the tenant its authenticator
+    gives. The client cannot see that. Change it while no call to the agent is pending.
+  - _A proxy removes the `X-AGBoss-Mesh` header_ from one of the two: the agent then takes that send for an unsigned caller's. Let
+    the header through; an agent with `inboundMode: MeshInboundMode.Strict` refuses such a send instead of running it.
 
   The peer's trust is recorded with the intent: a card that changed since (a foreign peer now
   declaring a retention) is unknown, never a resend. A foreign peer's reply counts as arrived only
@@ -435,7 +460,7 @@ the 0.1.0 wire is gone, on both sides ([Upgrading to 0.1.1](Upgrading-to-0.1.1))
   | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
   | never left: a failing `getHeaders()`, or no connection to the agent (DNS, a refused connection, a failed TLS handshake) while no request of it was ever written | `A2AError.Unavailable` with `sent: false`      |
   | could not be read: a JSON-RPC `-32700` or `-32600` under a **null** `id`, with a 200, 400, 404, 405, 413, 415 or 422, and no stream had begun                   | `A2AError.Protocol` with `isNotExecuted: true` |
-  | was refused by the listener of an AGBoss agent, as its card says (`413 a2a.body-too-large`)                                                                     | `A2AError.Protocol` with `isNotExecuted: true` |
+  | was refused by the listener of an AGBoss agent, trusted as above (`413 a2a.body-too-large`)                                                                     | `A2AError.Protocol` with `isNotExecuted: true` |
 
   Then the intent is `Failed`. Everything else is of unknown outcome, the intent `Pending`: every error
   under the request's own `id` (`-32601`, `-32602`, `-32001`, `-32004`, `-32005`, `-32008`, `-32009`) and
@@ -635,7 +660,9 @@ Ed25519); its `peers` are the applications whose signatures it checks. Keys are 
 variables read through `defineEnv`: the signing key a `secret(…)` (PKCS #8,
 `-----BEGIN PRIVATE KEY-----`), a peer's public keys — `verifyKeys`, any of them verifies, so a
 rotation lists the old and the new one — `secret(…)` / `secret.optional(…)` references (SPKI,
-`-----BEGIN PUBLIC KEY-----`).
+`-----BEGIN PUBLIC KEY-----`). Mesh keys are read once, at the start, also when a cloud store holds them: a key that
+changed at one side alone would be refused at the other. Rotate in three rollouts: every peer lists both public
+keys, the application signs with the new one, the peers drop the old one.
 
 <!-- snippet-context
 import { Application, Mesh, MeshInboundMode, defineEnv, secret } from "@agboss/core";

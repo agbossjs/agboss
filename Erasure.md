@@ -76,6 +76,40 @@ takes [`--remote <url>`](CLI): the erasure runs in the running instance, with a 
    An erasure whose phase 1 finds a tree another erasure marked erased since its page was read, at either write of its cancel,
    skips it and goes on.
 
+An erasure that marked at least one tree answers no earlier than one lease (30 s) after its last mark, once for the whole request
+and whatever its options: the request completes only once every lease on the erased trees is over. A holder whose tree is erased gets no renewal and no new lease, nor
+does one that cannot read whether it is. The time the stores take to erase counts towards the wait. A request that reaches no tree, an
+actor's and a dry run do not wait. The same erasure asked again is a new request over the same trees and waits again; `agboss erase
+status <jobId>` shows the finished one at once. A call waits for it: an HTTP client's timeout has to be longer than `undoDrainTimeout` and
+these 30 s together. The recovery sweep does not wait: it comes back and completes the request a minute after the trees were marked, the
+lease and as much again because two instances' clocks may differ.
+
+### Code that still runs
+
+Once an erasure has completed, the framework refuses every write it guards: a `fenced`, `sendOnce` or `runOnce` that has not
+begun, a checkpoint, any next step.
+
+It cannot stop code that already runs. The body of an action or a tool hears of the end through `executionContext.signal`; one
+that ignores the signal goes on, and an effect it makes by itself (a direct HTTP call, a write to your own store) can still
+happen after the report. The same holds for a guarded call that had begun its effect before it could be refused: a request that is
+on the wire is not called back.
+
+The erasure does not wait for a body that ignores its signal. If the execution has not settled when `undoDrainTimeout` passes, the
+request answers `blocked-by-undo` as for any other; ask again, or use `--abandon-undo`.
+
+For whatever must not happen after an erasure:
+
+- pass `executionContext.signal` to `fetch` and to your clients, and look at it before each effect of a long body;
+- make the effect through `fenced`, `sendOnce` or `runOnce`, which ask before they begin.
+
+A call that waits for the tree while it is erased (`app.resume`, `app.unpause`, `app.cancel`) rejects with
+`ExecutionError.Erased`.
+
+The wait relies on every instance: in a rolling deploy, finish the rollout before you ask for an erasure.
+
+What it costs: a lease that is held reads the tree's mark eight times a minute, beside its renewals, and each `fenced`,
+`sendOnce` and take of a lease reads it once more. The read is one row by its key.
+
 A **file** is kept by its tenant and execution, in a store of its own, so its save looks after itself (#1689): once it
 landed, the framework reads whether its tree was erased or collected meanwhile, removes the file again and throws
 `ExecutionError.Erased`. Two saves are out of its reach, and may be there beside a `completed` report of an owner or a thread
@@ -83,7 +117,12 @@ for a while: one whose process died between the write and that read, and one a b
 orphan sweep removes such a file at its first look 30 minutes after it was saved, while an application runs; a tenant's
 erasure takes it at once.
 
-A crash is finished by the recovery sweep on any instance, and a retry returns the same single report. After a
+A crash is finished by the recovery sweep on any instance, and a retry returns the same single report. An erasure that
+failed is tried again by each instance 5 minutes later; one that met a record it cannot read (`StoreError.UnreadableRecord`,
+which waits for an operator) after 5 minutes, then twice as long each time, up to `@Application({ executionLimits: {
+maxErasureRetryPause } })`, 6 hours by default, counted by each instance since its start. `app.eraseData` asked again by hand
+runs at once. A look of the sweep waits for the erasures it finishes for `executionLimits.erasureLookTimeout`, 10 seconds by
+default, then goes on to the runs of instances that died, the erasure beside it. After a
 request completes, a repeated `eraseData` for the same selector opens a new job (a re-registered person can be
 erased again); an owner nobody knows is a report of zeros.
 
@@ -101,6 +140,49 @@ ids and marks); the trees no key reaches (`trees.notSelected`: only a tenant era
 undos; and what is out of reach — the tracing backend, logs, backups, in-flight object-storage uploads and the eval
 cases in git (counted, at most 100 ids sampled). An owner's erasure says that identities recorded as actors in other
 owners' executions are not selected by an owner: an actor has a selector of its own.
+
+## Files of SQLite
+
+SQLite can leave a copy of a deleted row in the unused part of a page, also with `secure_delete`. No query returns it, but the bytes
+of the file hold it. So an erasure ends with a rewrite of the file (`VACUUM`) and empties the write-ahead log. This holds for a tenant,
+an owner, a thread and an actor.
+
+- **What it costs.** About 0.6 s per 100 MB on a fast SSD (1 GB took 6.5 s), up to ten times that on a slow disk. Meanwhile a
+  write of another process waits, for 20 s at most (then it fails with `StoreError.LockTimeout`), and the process that rewrites does nothing
+  else; reads of other processes go on. It needs free space of up to
+  twice the file: once in the folder of the file, once in SQLite's folder for temporary files.
+- **How often.** Once for every request that completes, however many stores live in the file, also when the request found no row. So on a
+  large file many erasures one after another cost a rewrite each. A rewrite that could not be made is remembered in the file: the next
+  retention sweep of any instance makes up for all of them with one. A sweep of a file that owes nothing rewrites nothing.
+- **The limit.** `SqliteDriver({ path, maxErasureRewrite: mb(128) })`: the largest file that is rewritten, `mb(256)` by default. Allow no
+  more than your disk rewrites well within those 20 s. `0` means never: then every erasure on SQLite ends as
+  `completed-with-residue`.
+- **When it cannot.** The file is larger than the limit, the disk is full, or another process holds the file. The erasure has done
+  everything else. It ends as `completed-with-residue`, and a notice names the file and the reason. The next retention sweep tries again.
+  A file above the limit you rewrite yourself, at a quiet time: `VACUUM`, then `PRAGMA wal_checkpoint(TRUNCATE)`; or raise the limit.
+  The file does not learn of a `VACUUM` by hand: once it is within the limit, a sweep rewrites it one more time.
+- **A `ttl` alone does not promise this.** What a retention sweep deletes because its time is up is gone for every query, but no rewrite follows,
+  so bytes of it may stay in the file. An erasure removes them too, also when the rows were already deleted.
+- **What it does not reach.** Backups and copies of the file. The index file of a `SqliteFtsRagSource`: an erasure deletes its passages and
+  no search returns them, but their bytes may stay in the file until you delete it and build the index again.
+
+## Files in an S3 bucket (#1400)
+
+An erasure of `S3FileRepository` reads what the bucket answers, and fails where an answer shows that bytes of the erased may stay; asked again, it goes on. What no answer shows is listed last.
+
+- **Whose a file is.** A tenant's files are found by their folder. An owner's are found by the owner's index and then by one listing of the tenant's files, which finds the ones no index entry names: a save that died in the middle, or one that ended while the erasure ran. The framework names a file `<owner>.<number>` or `<owner>.<sha256>`; every other id (its `history-…` and `redacted-…` copies, a very long id, an id of your own) does not tell the owner, so the file's metadata is read. Do not give a file of your own an id that ends like another execution's (`<other>.<number>`): with no index entry it passes for that execution's.
+- **An object that cannot be read.** Something the framework did not write may lie in the tenant's folder: an empty upload, a copy made by hand, a note. Whose it is cannot be told, so an erasure of an owner or a thread goes on past it, erases every other file and every other store, and then fails with `StoreError.UnreadableRecord`, whose `ids` name each such key (`key files/…`, below the driver's prefix). It is never recorded as completed: the request stays in phase 2 with its block, and the recovery sweep tries it again after 5 minutes, then after twice as long each time, up to 6 hours (below). What to do: look at each named object; when it is not a file of your application, delete it or move it out of the prefix; when it is one that was damaged, delete it once you have what you need of it. Then ask for the erasure again, which runs at once, or let the sweep do it at its next try. A failure names at most 100 records and says how many more there are. Until then every erasure of an owner or a thread of that tenant ends the same way; a tenant's erasure reads no file and removes such objects too. The empty object a console makes for the tenant's folder itself (`files/<tenant>/`) is passed over.
+- **An object the bucket refuses to read** (403: archived to a Glacier class, encrypted under a KMS key of its own, under a policy on its prefix or tag) is told from keys that ended, which get the same answer: at the first refusal the erasure writes one more empty object of its own below `agboss-delete-probe/`, and reads it at each refusal. It can be read: the refused object is read once more, since keys rotated in the middle refuse one request; refused again, the refusal is that one object's, so the erasure goes on past it and fails at its end with it named, as above; restore the object, or let the role read it, and ask again. It cannot: the erasure stops there with the `S3RequestError`. A refused listing, a refused delete and every other status stop it too.
+- **What it costs.** Per file of the owner four requests (its metadata read, the file and its entry deleted, the file looked for again), and three more for the `expires/` entry of a file with a `ttl` whose owner completed. Per erasure one listing request for every 1,000 files of the tenant, however many trees are erased, and one read for each of the tenant's files whose id does not tell its owner. A tenant's erasure reads no file: two deletes per file, and it lists the bucket's `completed/` and `expires/` entries once. Every erasure also writes, deletes and lists its probe (below).
+- **An upload still in flight** may land after the erasure (`outOfReach.inFlightObjectStoragePuts`): ask for the erasure again once the uploads have ended. A save whose file is erased under it fails with `StoreError.ObjectStorage` and does not write the file again.
+- **A request that hangs** is stopped after `S3Driver({ commandTimeout })`, a minute by default, with nothing sent and nothing received (`StoreError.CallTimeout`): the erasure fails and is tried again, it does not wait for ever. An upload counts as moving while the connection takes the file, not while the bucket works on it: what lies in the system's buffers, or in a proxy that takes the whole body before it passes it on, moves unseen, so on a very slow link or behind such a proxy a save can be stopped though it goes on. Raise `commandTimeout` there.
+- **A listing** that is cut, is no listing at all (a proxy's page) or names a key that was not asked for fails the erasure (`S3RequestError`).
+- **S3 Versioning.** In a bucket that keeps versions a delete only hides the object. An erasure first writes and deletes an empty object of its own, `agboss-delete-probe/<time>/<random id>` below the prefix (it needs the permission to put, as a save does). One that an erasure or a sweep left there, since it died or the bucket refused the delete, holds no data and stays until the first erasure a day or more later. When the bucket answers that delete with `x-amz-delete-marker: true`, as Amazon S3 does, no file is touched and the erasure fails with `StoreError.ObjectStorage` (`store.object-storage`), its message naming the versioning; the `ttl` and orphan sweeps fail with the same error and count no such file. Keep the files in a bucket that never had versioning on (a suspended one still answers so).
+- **What no answer of the bucket shows** is the operator's. An S3-compatible server that keeps versions, or deleted objects for a time (soft delete), and does not send that header cannot be told from one that deletes: make sure both are off. S3 Object Lock keeps an object against a delete, S3 Replication keeps the copies in the other bucket, and so do the bucket's backups.
+- **An `expires/` entry may outlive an owner's erasure** that runs while a completion or a sweep of the same owner does: ids and a time, no bytes. The `ttl` sweep removes it once its time is up.
+- **The sweeps** (a `ttl`, the orphans) go on past a record they cannot read, or that the bucket refuses to read alone (told from keys that ended as above, with an object below `agboss-delete-probe/`), too: every owner behind it is swept, and the sweep fails at its end with each one named (`the files of ended executions could not be removed` in the log, the `error` of `onTtlSweep`), until somebody removes the object or lets the role read it. An owner or a file left over that way is not asked for at every look: an instance leaves it alone for 5 minutes, then twice as long each time, up to `executionLimits.maxErasureRetryPause` (6 hours by default). Every look fails meanwhile (`onTtlSweep`), and the log names each record once per instance, when it was first tried, with the time of the next try. So an object that can be read again is swept at the next try, up to 6 hours later, or at the first look after a restart. An instance remembers 10,000 of them; further ones are tried at every look.
+- **A file with a `ttl` saved again just as its sweep removes it** can stay without its `expires/` entry when the sweep dies, or a request of it fails, between the delete of that entry and its look at the file after it: that `ttl` then no longer removes the file. An erasure still finds it.
+- **Entries of an earlier version.** An erasure by 0.1.3 could leave `completed/` and `expires/` entries of an owner: ids and times, no bytes. A tenant's erasure removes them; an owner's does not find them, since the mark that led to them is gone. A sweep removes each once its time is up; under `Ttl.Forever` a `completed/` one stays.
 
 ## Who answered: `ApprovalRecord.by`
 
@@ -151,12 +233,12 @@ pseudonym; the replacement becomes irreversible only once the key is rotated out
   it runs, the actor's id sealed (AES-256-GCM under the job, `PiiKeyPurpose.ErasureJobSeal`) so any instance can finish
   it after a crash; the sealed id is wiped in the transaction that completes the job, or ends it (a tenant's erasure ends
   the tenant's unfinished actor jobs in its own transaction). Before any erasure completes, every SQLite file of its
-  stores is checkpointed and its write-ahead log truncated; a log a reader holds ends the request as
-  `completed-with-residue` (`agboss erase` exit 4, `erase.completed-with-residue`), never as plain `completed`.
+  stores is rewritten and its write-ahead log truncated ([below](#files-of-sqlite)); a file that another process holds ends the
+  request as `completed-with-residue` (`agboss erase` exit 4, `erase.completed-with-residue`), never as plain `completed`.
   The text can stay in that log until a later try empties it: every instance tries at each retention sweep and when it
   opens the file; only a reader that never ends its read keeps it there. A repeated request under a
-  rotated key finds the unfinished job by either key's hash. After the file is checkpointed no byte of it holds the
-  id (SQLite runs with `secure_delete`).
+  rotated key finds the unfinished job by either key's hash. After the request is `completed` no byte of the
+  file holds the id in clear. Its sealed form goes from the file's unused space with the next retention sweep.
 - **Open pauses.** An actor that is the one assignee of an open pause could never be asked again: the request is refused
   before anything changes (`erasure.blocked-by-open-pauses`; `erase.blocked-by-open-pauses`, exit 4), the error's
   `pauseIds` naming them for `app.reassignPause`, unless `reassignOpenPausesTo` (`--reassign-open-pauses-to`) moves them
@@ -191,7 +273,7 @@ The cases that need the application's layer run over the same stores: the `Order
 host's clock steps back (its out-of-order sentinel must carry the run's tenant and be erased with it), an undo that has not drained
 (the request fails closed with nothing erased and its block kept; `abandonUndo` goes on and names the tree; a request asked again
 after the undo drained completes by itself), and the cancel mark a lease take reads (#1238: a read that fails is an error at a take,
-none for a sweep's look). A set's local-disk file store is read from its folder, a file's bytes and its metadata as rows. The in-memory
+none for a sweep's look). A set's local-disk file store is read from its folder, a file's bytes and its metadata as rows. The S3 file store's proof is its bucket's raw keys: an erasure of an owner, a thread or a tenant leaves no `files/`, `owners/`, `completion/`, `completed/` or `expires/` object of the erased, an owner that completed with no file left too; a save and an erasure are cut at every one of their requests, and the erasure after it leaves nothing (#1400). The in-memory
 stores have no raw-row reader: their state is private (the record store is an in-memory SQLite database), so `erasure (in-memory)` is
 not offered; the SQLite file is the proof for the core.
 

@@ -49,3 +49,4 @@ One page per significant, hard-to-reverse decision: `ADR-NNNN-Title`, from
 | [0043 — Resume across a deployment is a proof between two snapshots](ADR-0043-Resume-across-a-deployment-is-a-proof-between-two-snapshots) | Accepted |
 | [0044 — Store migrations are expand or contract; an N-1 build reads what an expand adds](ADR-0044-Expand-contract-online-store-migrations) | Accepted |
 | [0046 — A dry run intercepts writes at the effect and Idempotency seams](ADR-0046-Dry-run-intercepts-writes-at-the-effect-and-idempotency-seams) | Accepted |
+| [0049 — Profile-bound rotating secrets and IAM database credentials](ADR-0049-Profile-bound-rotating-secrets-and-IAM-database-pools) | Accepted |
