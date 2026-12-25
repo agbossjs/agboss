@@ -103,8 +103,10 @@ export class AskApplication {}
 
 `agboss describe` shows where each value came from — a router's model `(own)` or
 `(defaults.router.model of ask-application)`, an agent's `defaults: temperature 0 (ask-application)
-· maxTokens 512 (own) · uncompactedTurns 8 (ask-workflow)`, `(built-in)` when no level sets it. Closed sets
-of values are enums (`Reasoning`, …), never strings.
+· maxTokens 512 (own) · uncompactedTurns 8 (ask-workflow)`, `(built-in)` when no level sets it. A temperature
+set nowhere is shown as what the agent's provider sends: `0`, or `unset` on
+Azure OpenAI and Bedrock, which are sent none; one that is set is `unset` too beside reasoning on a provider that takes
+none there (Azure OpenAI, Bedrock, Anthropic). Closed sets of values are enums (`Reasoning`, …), never strings.
 
 ## `defaults.models` — applied to every chat model (agents and LLM routers)
 
@@ -276,6 +278,12 @@ the recovery loop and pause timers, the held executions) — the only place they
 ([Health checks](Health-checks)). `[health.not-a-health-check]`, `[health.duplicate-name]` and
 `[name.not-kebab-case]` at assembly.
 
+## `schedules` — recurring starts (#1615)
+
+`@Application({ schedules: [MorningDigestSchedule] })` lists the `@Schedule` classes, the only place they are listed. A
+profile changes one by its name (`schedules: { "morning-digest-schedule": { enabled: false } }`): `enabled`, its cadence,
+its policies and its bounds. See [Schedules](Schedules).
+
 ## `workingCalendar` — the calendar of working-time deadlines (#944)
 
 A pause target's `calendar` names the calendar its `workingHours(n)` / `workingMinutes(n)` /
@@ -362,8 +370,10 @@ The sweep drains the rows past their retention in batches (250 ended trees, 100 
 again while a batch comes back full and yielding the event loop between asks, until it is caught up or `sweepBudgetPerTick` is
 spent; five looks in a row that spend all of it log `retention.sweep-budget-saturated`. Once a tree has ended and is older than the longest of its run TTLs and the execution record, audit log and ledger-entry
 retentions (never less than two leases), its lease row and its build identity are removed — never while the tree is held or
-live, never an erased tree. Its fence row (the owner and thread keys, the `erased_at` tombstone) and its execution ids stay: they
-are how `eraseData` by owner, thread or tenant finds a tree's data, which other stores may still hold.
+live, never an erased tree. Its fence row (the owner and thread keys, the `erased_at` tombstone) is how `eraseData` by owner or
+thread finds a tree's data, so it stays while any store holds data of the tree or, for the last row of a thread, of the thread;
+after that it goes too, erased and held trees' rows aside (#1689, [Your own store](Your-own-store#ended-trees-fence-rows-holdsdataof-1689)).
+Its execution ids stay for good. With leases in a cluster (Redis) neither row is ever removed.
 
 Each is a positive, finite duration (`idleThreadTtl` and `fullPayloadGraceWindow` may also be `Ttl.Forever`, their default: a workflow's own
 `@Memory({ ttl })` wins over it); `fencedEffects`, `outboundCalls` and `costLedgerEntries` are
@@ -390,6 +400,7 @@ maximum, naming the field, and accepted at it:
 | `app.close({ timeout })`                                                        | 24 hours | the `close` promise rejects with `ConfigError.Unit` (`config.unit`), nothing stopped |
 | `@Tool` / `defineTool` `timeout`                                                | 24 hours | `[limits.timeout-invalid]` at assembly; `ConfigError.Unit` from `defineTool`         |
 | `@HealthCheck({ timeout })`                                                     | 24 hours | `[limits.timeout-invalid]` at assembly                                               |
+| `@Schedule({ timeout })`                                                        | 24 hours | `[limits.timeout-invalid]` at assembly                                               |
 | `@ModelProvider({ timeout })`                                                   | 24 hours | `[limits.timeout-invalid]` at assembly                                               |
 | `RetryPolicy` `initialDelay`, `maxDelay`, `delay`                               | 24 hours | `RetryPolicyError` (`config.retry-policy`)                                           |
 | `@FilePolicy({ fetchTimeout })`                                                 | 24 hours | `[file-policy.invalid]` at assembly                                                  |

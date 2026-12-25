@@ -65,7 +65,8 @@ when the repository, CI and the old process are gone; and what happens to an exe
    the heartbeat returns the live sequence to a running pod. A build writes its snapshot once, at start; each root execution names the identity
    of the build that **started** it and of the build that **took it last** (a start, an answer, a recovery) —
    `started…`, `latest…`, `unattestedReason?` — in `agboss_execution_builds`, beside the record and keyed by it (the
-   record's own row is not changed; the stamp moves up only: `UPDATE … WHERE latest_build_sequence <= $rank`); a
+   record's own row is not changed; the stamp moves up only: `UPDATE … WHERE latest_build_sequence <= $rank`; a recovery
+   and an expiry write it only once they hold the execution's lease, deciding again there, so a build that lost the lease to them is not the last one, #1614; an answer writes it before the lease, when it is given); a
    queued child keeps `(buildId, snapshotHash, buildSequence, entryKey)`. Without a recorded build, or with that of
    another application name, the 0.1.1 rule applies (the same `configHash`, else the project's policy), which only
    ever refuses more. A snapshot is removed only when no live build, no running, paused or
