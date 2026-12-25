@@ -2,6 +2,7 @@ import type { QueueFairnessWiring } from "../app/remote/queue-fairness-wiring.js
 import { lazyLoad } from "../infrastructure/clock.js";
 import { driverOf } from "../storage/storage-assembly.js";
 import { StorageRole } from "../storage/storage-driver.js";
+import { claimsOf } from "./instance-claims.js";
 import type { AssembledApplication } from "./assemble.js";
 import type { Stoppable, WorkerParts } from "./instance-workers.js";
 
@@ -49,7 +50,7 @@ export function isolatedSupervisorOf(
       },
       launch: parts.isolated?.launch ?? fork.launchFork,
       slots: parts.stepSlots,
-      eligibility: eligible.eligibilityOf(parts.ownBuild),
+      eligibility: eligible.eligibilityOf(parts.ownBuild, claimsOf(parts)),
       deadline: parts.stepsAtStop.signal,
       startTimeout: assembled.isolatedWorker?.startTimeout,
       shutdownTimeout: assembled.shutdownTimeout,

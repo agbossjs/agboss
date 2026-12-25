@@ -155,6 +155,45 @@ describe("a pause's events (#1664)", () => {
   });
 });
 
+describe("the pauses of an experiment's runs (#1665)", () => {
+  it("counts a pause for the arm of its run while it waits, when it closes, and once the run has ended", async () => {
+    const store = new InMemoryReflectionRollupRepository(new InMemoryDatabase());
+    const arms: Readonly<Record<string, string>> = { "run-1": "v1", "run-2": "control" };
+    const recorder = new ReflectionRecorder(
+      store,
+      SETTINGS,
+      { warn: () => undefined },
+      undefined,
+      ({ executionId }) =>
+        Promise.resolve({ experimentId: "exp-1", variantId: arms[executionId] ?? "" }),
+    );
+    const armsOf = async () =>
+      (await store.queryBuckets({ experimentId: "exp-1", scope: "include-canaries" }))
+        .map(({ variantId, pausesOpened, pausesClosed }) => [variantId, pausesOpened, pausesClosed])
+        .sort();
+    const ofControl = pauseOf({ rootExecutionId: "run-2", pauseId: "of-control" });
+
+    recorder.recordPause(pauseOf(), ASKED, () => Promise.resolve(SLICE));
+    recorder.recordPause(ofControl, ASKED, () => Promise.resolve(SLICE));
+    await recorder.flush();
+    expect(await armsOf()).toEqual([
+      ["control", 1, 0],
+      ["v1", 1, 0],
+    ]);
+
+    const closed = pauseOf({ closedAt: ASKED });
+    recorder.recordPause(closed, ASKED, () => Promise.resolve(SLICE));
+    recorder.recordEnded(runOf([visit("clerk", 5)], { executionId: "run-1" }), () =>
+      Promise.resolve({ pauseMoments: [closed] }),
+    );
+    await recorder.flush();
+    expect(await armsOf()).toEqual([
+      ["control", 1, 0],
+      ["v1", 1, 1],
+    ]);
+  });
+});
+
 describe("the pauses of a tree as events (#1664)", () => {
   const stored = (more: object = {}) =>
     asFixture<Parameters<typeof pauseMomentsOf>[0][number]>({

@@ -1,5 +1,6 @@
 import type { Milliseconds } from "../units/index.js";
 import { AGBossError } from "../core/errors.js";
+import { currentShadowRun } from "../experiments/shadow-run.js";
 import type { ModelInputKind } from "./content.js";
 import type { Clock } from "../infrastructure/clock.js";
 import type { RateLimitRepository } from "../infrastructure/rate-limit.repository.js";
@@ -13,11 +14,11 @@ import {
 
 /** Codes of a failed model call the framework raises itself. */
 export type ModelCallErrorCode =
-  "model.circuit-open" | "model.unsupported-input" | "model.cli-failed";
+  "model.circuit-open" | "model.unsupported-input" | "model.cli-failed" | "model.shadow-shed";
 
 /** What a model call the framework failed itself takes (#906): why, the provider and the message. */
 export interface ModelCallErrorOptions {
-  /** Why: `model.circuit-open`; `model.unsupported-input` (#899: a part the model cannot take); `model.cli-failed` (#1313: a CLI that cannot start, or whose first frame refuses the call). */
+  /** Why: `model.circuit-open`; `model.unsupported-input` (#899: a part the model cannot take); `model.cli-failed` (#1313: a CLI that cannot start, or whose first frame refuses the call); `model.shadow-shed` (#1665: a shadow experiment's call that gave way to live traffic). */
   readonly code: ModelCallErrorCode;
   /** The provider's name. */
   readonly provider: string;
@@ -131,6 +132,9 @@ export class CircuitBreaker {
    */
   async admit(): Promise<CircuitAdmission> {
     const { rateLimits } = this.store;
+    // a shadow run (#1665) is let in while it is closed only: a half-open breaker's probes are live calls'
+    if (currentShadowRun() !== undefined)
+      return (await this.state()) === "closed" ? "closed" : "refused";
     if ((await rateLimits.pausedUntil(this.#open)) !== undefined) return "refused";
     if ((await this.#opensInARow()) === 0) return "closed";
     const slot = await rateLimits.addToWindow(
@@ -168,6 +172,8 @@ export class CircuitBreaker {
    * the window opens it. A failure told while it is already open (a call that began before) changes nothing.
    */
   async recordFailure(): Promise<CircuitTransition | undefined> {
+    // what a shadow run (#1665) meets says nothing for the live calls
+    if (currentShadowRun() !== undefined) return undefined;
     const { rateLimits } = this.store;
     const failures = await rateLimits.addToWindow(this.#failures, 1, this.policy.failureWindow);
     const isHalfOpen = (await this.#opensInARow()) > 0;
@@ -179,6 +185,7 @@ export class CircuitBreaker {
 
   /** A call that succeeded: the failures counted so far are forgotten; half-open, the breaker closes. */
   async recordSuccess(): Promise<CircuitTransition | undefined> {
+    if (currentShadowRun() !== undefined) return undefined;
     const { rateLimits } = this.store;
     await rateLimits.clearWindow(this.#failures);
     if ((await this.#opensInARow()) === 0) return undefined;

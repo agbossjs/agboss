@@ -60,6 +60,15 @@ const columnsOf = (database: DatabaseSync, table: string): string[] =>
     .map((row) => String(row.name))
     .sort();
 
+/** Every index of a file with its statement. */
+const indexesOf = (database: DatabaseSync): Record<string, string> =>
+  Object.fromEntries(
+    database
+      .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL")
+      .all()
+      .map((row) => [String(row.name), String(row.sql).replaceAll(/\s+/g, " ")]),
+  );
+
 /** Every table of a file with its columns. */
 const shapeOf = (path: string): Record<string, string[]> =>
   withDatabase(path, (database) =>
@@ -124,7 +133,7 @@ describe("a file written by the released 0.1.3", () => {
     expect(rowsOf(path, shape)).toEqual(before);
   });
 
-  it("gets the tables and columns of a new file", async () => {
+  it("gets the tables, columns and indexes of a new file", async () => {
     const path = releasedFile();
     const fresh = temporarySqlitePath();
     withDatabase(fresh, (database) => {
@@ -135,6 +144,7 @@ describe("a file written by the released 0.1.3", () => {
     await migrate(path);
 
     expect(shapeOf(path)).toMatchObject(shapeOf(fresh));
+    expect(withDatabase(path, indexesOf)).toMatchObject(withDatabase(fresh, indexesOf));
   });
 
   it("after a kill between the stamp and the tables is not current, and both ways finish it", async () => {

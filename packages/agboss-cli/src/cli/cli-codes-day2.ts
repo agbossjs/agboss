@@ -36,6 +36,16 @@ export const DAY2_CODES: readonly CliCode[] = [
       "nothing was written; check what named the path",
     ],
     [
+      "refactor.ledger-invalid",
+      "eval/approvals.jsonl contains a line that is not valid JSON; rename and remove refuse to edit anything",
+      "repair or restore the corrupt line in eval/approvals.jsonl and retry",
+    ],
+    [
+      "refactor.cassette-invalid",
+      "a VCR cassette file is not valid JSON; rename refuses to edit anything",
+      "repair or delete the corrupt cassette file and retry",
+    ],
+    [
       "target.ambiguous",
       "more than one component of the project answers to this name",
       "name the source file instead: the error lists them",
@@ -89,7 +99,7 @@ export const DAY2_CODES: readonly CliCode[] = [
     ["mcp-cli.cwd-not-found", "the cwd of a tool call is no folder", "leave cwd out, or name one"],
     [
       "mcp-cli.timeout",
-      "a tool call outlasted mcp-cli's --call-timeout and was stopped, with everything it started",
+      "a tool call outlasted mcp-cli's --call-timeout and was stopped, with its process group",
       "start the server with a longer --call-timeout, or ask for less",
     ],
     [

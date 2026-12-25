@@ -4,6 +4,7 @@ import { refusalOfAccepted } from "../../src/app/enqueue-ended.js";
 import { threadAfterRow } from "../../src/app/enqueue-recorded.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { StoreError } from "../../src/core/error-families/store-errors.js";
+import { changedNothing, leftByChange } from "../../src/core/made-change.js";
 import { erasedWriteOf } from "../../src/infrastructure/erasure-write.js";
 import { StoreOutcomeSource } from "../../src/infrastructure/store-call-timeout.js";
 import { TreeGone } from "../../src/infrastructure/tree-gone.js";
@@ -43,6 +44,18 @@ describe("#1689 the refusal of an accepted root", () => {
     expect(refusal).toMatchObject({ details: { wasAccepted: true }, cause });
     expect((refusal as Error).message).toContain("what became of it is unknown");
   });
+
+  it.each([TreeGone.Collected, TreeGone.Collecting, TreeGone.Erased, undefined])(
+    "a tree that is %s: nobody is told that nothing was changed (#1615)",
+    async (gone) => {
+      const refusal = await told(
+        () => Promise.resolve(gone),
+        erasedWriteOf({ tenantId: "acme", rootExecutionId: "root-1" }, "appendIfRunAbsent"),
+      );
+
+      expect([leftByChange(refusal), changedNothing(refusal)]).toEqual([true, false]);
+    },
+  );
 
   it("any other error is given back, and no tree is asked about", async () => {
     const other = new Error("the store blinked");

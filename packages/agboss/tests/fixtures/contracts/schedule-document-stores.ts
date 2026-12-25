@@ -91,9 +91,9 @@ const documentStoreOf = (versionOf: VersionOf): typeof InMemoryScheduleRepositor
     }
 
     override pause(
-      ...[key, reason]: Parameters<ScheduleRepository["pause"]>
+      ...[key, reason, expectedTenantId]: Parameters<ScheduleRepository["pause"]>
     ): ReturnType<ScheduleRepository["pause"]> {
-      return this.#compared((tables) => pauseScheduleStep(tables, key, reason));
+      return this.#compared((tables) => pauseScheduleStep(tables, key, reason, expectedTenantId));
     }
   };
 

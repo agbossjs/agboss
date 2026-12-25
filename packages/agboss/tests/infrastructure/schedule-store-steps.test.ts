@@ -118,6 +118,15 @@ describe("#1615: the steps of a schedule store outside the core", () => {
     expect(tables.saved).toEqual([]);
   });
 
+  it("answer unknown and save nothing when pause or resume names another tenant", () => {
+    const paused = savedBy((tables) => pauseScheduleStep(tables, KEY, "a reason"), declaredRow());
+    const tables = over(paused);
+
+    expect(pauseScheduleStep(tables, KEY, "other", "t-2")).toBe("unknown");
+    expect(resumeScheduleStep(tables, KEY, true, at(2), "t-2")).toBe("unknown");
+    expect(tables.saved).toEqual([]);
+  });
+
   it("say what waits and what may be claimed, a lifted pause and an erasure included", () => {
     const row = declaredRow();
     const paused = savedBy((tables) => pauseScheduleStep(tables, KEY, undefined), row);

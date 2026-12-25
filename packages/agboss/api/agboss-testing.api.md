@@ -1578,7 +1578,7 @@ export interface TestAgentOptions extends Omit<TestModuleOptions, "components"> 
 }
 
 // @public
-export interface TestApp extends Pick<AnyTenantApp, "execute" | "enqueue" | "enqueueResume" | "role" | "simulate" | "resume" | "setPauseTimeout" | "reassignPause" | "close" | "cancel" | "stop" | "pause" | "unpause" | "steer" | "getStatusHistory" | "readClusterDemand" | "checkLiveness" | "checkReadiness" | "executionExpectations" | "auditLogOf" | "watchExecution" | "outboundCallsOf" | "pendingOutboundCallsOf" | "listPauses" | "recordFeedback" | "reflection" | "fork" | "listHeld" | "liftHold" | "cancelHeld" | "settleOutboundCall" | "eraseData" | "cancelErasure" | "erasureStatus" | keyof ScheduleCommands | "resolve"> {
+export interface TestApp extends Pick<AnyTenantApp, "execute" | "enqueue" | "enqueueResume" | "role" | "simulate" | "resume" | "setPauseTimeout" | "reassignPause" | "close" | "cancel" | "stop" | "pause" | "unpause" | "steer" | "getStatusHistory" | "readClusterDemand" | "checkLiveness" | "checkReadiness" | "executionExpectations" | "auditLogOf" | "watchExecution" | "outboundCallsOf" | "pendingOutboundCallsOf" | "listPauses" | "recordFeedback" | "reflection" | "fork" | "listHeld" | "liftHold" | "cancelHeld" | "settleOutboundCall" | "eraseData" | "cancelErasure" | "erasureStatus" | keyof ScheduleCommands | "experiments" | "resolve"> {
     // (undocumented)
     readonly clock: VirtualClock;
     get<TToken extends Token>(token: TToken): Resolved<TToken>;
@@ -1708,6 +1708,7 @@ declare namespace TestingTypes {
 
 // @public
 export interface TestInstanceOptions {
+    readonly canary?: boolean;
     readonly clockSkew?: ClockSkew;
     readonly meterProvider?: MeterProvider;
     readonly role?: ExecutionRole;

@@ -1,10 +1,11 @@
 import type { Clock } from "../clock.js";
-import type {
-  FileMetadata,
-  FileOrphanSweep,
-  FileOwner,
-  FileOwnerCompletion,
-  FileSweep,
+import {
+  isOrphan,
+  type FileMetadata,
+  type FileOrphanSweep,
+  type FileOwner,
+  type FileOwnerCompletion,
+  type FileSweep,
 } from "../file.repository.js";
 import { RecordPauses, type PausedLook } from "../record-pauses.js";
 import type { S3Client } from "./s3-client.js";
@@ -62,6 +63,7 @@ export class S3FileSweeps {
 
   async markCompleted(completion: FileOwnerCompletion): Promise<void> {
     const mark = `${this.#prefix}${completionMarkKeyOf(completion)}`;
+    const empty = await this.purge.indexedEmpty(completion);
     // a call again after a crash in the middle goes on from the first moment, never a later one
     await this.#client.putIfAbsent(mark, completionBodyOf(completion), {});
     await this.#whileMarked(completion, async (at) => {
@@ -78,6 +80,9 @@ export class S3FileSweeps {
       }
       return written;
     });
+    // a purge took the mark meanwhile, and looked for this entry before it was there
+    if (empty !== undefined && (await this.records.markOf(completion)) === undefined)
+      await this.#client.delete(empty);
   }
 
   /**
@@ -186,10 +191,12 @@ export class S3FileSweeps {
     const expiry = await this.records.expiryAt(key.slice(this.#prefix.length));
     if (expiry === undefined) return false;
     const { completion, fileId } = expiry;
-    const wasThere = await this.purge.removedFile(completion, fileId);
+    // none: the entry of an owner with no files left
+    const wasThere = fileId !== undefined && (await this.purge.removedFile(completion, fileId));
     await this.#endedIfEmpty(completion);
     // last: it is what a sweep cut short finds the rest by
     await this.#client.delete(key);
+    if (fileId === undefined) return false;
     // the file may have been saved again meanwhile, and its save have counted on the entry it found there
     // (a sweep that dies here, or whose look fails, leaves such a file without its entry: `Erasure.md` names it)
     const object = fileKeyOf(segmentOf(completion.tenantId), segmentOf(fileId));
@@ -216,7 +223,7 @@ export class S3FileSweeps {
 
   /**
    * The index is read whole (its keys sort by owner, not by time), an owner at a time: the newest
-   * file of an owner decides, an owner with a completion mark is the sweep's by ttl, never this one's.
+   * file of an owner decides, an owner with a completion mark is the sweep's by ttl, this one's only once its tree is gone.
    */
   deleteOrphans(sweep: FileOrphanSweep): Promise<number> {
     return this.#pastRefused((sweeps) => sweeps.#orphans(sweep));
@@ -235,8 +242,9 @@ export class S3FileSweeps {
     const settled = async ({ key, entry, newest }: OwnerEntry): Promise<void> => {
       if (newest >= sweep.createdBefore.getTime()) return;
       const owner = await this.records.ownerOf(key.slice(this.#prefix.length), entry);
-      if (owner === undefined || (await this.records.markOf(owner)) !== undefined) return;
-      if (await sweep.isLive(owner)) return;
+      if (owner === undefined) return;
+      const isCompleted = (await this.records.markOf(owner)) !== undefined;
+      if (!(await isOrphan(owner, isCompleted, sweep))) return;
       removed += (await this.purge.purgeOwner(owner)).files.size;
     };
     for await (const key of this.#client.keys(`${this.#prefix}owners/`)) {

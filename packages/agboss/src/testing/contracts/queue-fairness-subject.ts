@@ -11,6 +11,8 @@ export interface FairRow {
   readonly at: number;
   readonly id: string;
   readonly weight?: number;
+  /** A shadow execution (#1665): the root queue alone has them. */
+  readonly isShadow?: true;
 }
 
 /** One way a claimed row stops running. */

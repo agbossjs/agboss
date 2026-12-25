@@ -120,6 +120,11 @@ export abstract class ExecutionContext {
    * signature was verified (a child has its root's); `undefined` otherwise.
    */
   declare readonly origin: ExecutionOrigin | undefined;
+  /**
+   * Whether the execution is a shadow of an online experiment (#1665): a dry run mirrored from live traffic, metered apart
+   * from every production budget. `false` for any other execution.
+   */
+  declare readonly isShadowExperiment: boolean;
   /** The nearest execution of `workflow` in the chain, this one included; `undefined` when none. */
   declare readonly executionOf: (workflow: WorkflowClass) => this | undefined;
   /**

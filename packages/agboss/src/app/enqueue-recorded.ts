@@ -145,7 +145,7 @@ export async function keptSnapshot(
   });
 }
 
-/** The root's `queued` record, its build stamp, the workers' wake-up: once the queue holds the root and its thread exists. */
+/** The root's `queued` record, its build stamp, the workers' wake-up: once the queue holds the root — `root.row` is the row it holds — and its thread exists. */
 export async function recordedRoot(
   parts: EnqueueParts,
   root: OpenedRoot,
@@ -156,9 +156,12 @@ export async function recordedRoot(
   await turns
     .appendIfRunAbsent(record)
     .catch((error: unknown) => deferred(parts, root, "record", error));
-  await buildStamp
-    ?.stamp(tenantId, executionId)
-    .catch((error: unknown) => deferred(parts, root, "build stamp", error));
+  // a root pinned to a build (#1665) names the build that runs it, once it runs: a stamp of this one, a newer rank, could never be
+  // lowered to it, and the only build that may move the tree would be refused as an older one
+  if (root.row.targetBuildId === undefined)
+    await buildStamp
+      ?.stamp(tenantId, executionId)
+      .catch((error: unknown) => deferred(parts, root, "build stamp", error));
   // this process's own workers first, whatever the store offers (#1865); the store tells the others
   remoteChildSignals.rootQueued();
   await Promise.resolve(parts.rootQueue.notifyWorkAvailable?.()).catch((error: unknown) =>

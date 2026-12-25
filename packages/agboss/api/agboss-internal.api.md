@@ -99,7 +99,7 @@ export interface AppDeps extends AgentExecutionDeps<string>, EndedRunObservers, 
 }
 
 // @public
-export interface AppDepsOptions extends SecretStoreOptions {
+export interface AppDepsOptions extends Pick<CreateAppOptions, "role" | "canary">, SecretStoreOptions {
     readonly branchScheduler?: BranchScheduler;
     readonly connectMcp?: McpConnect;
     // (undocumented)
@@ -109,7 +109,6 @@ export interface AppDepsOptions extends SecretStoreOptions {
     readonly meterProvider?: MeterProvider;
     readonly processEnv?: NodeJS.ProcessEnv;
     readonly providerFetch?: ProviderFetch;
-    readonly role?: ExecutionRole | undefined;
     readonly tracerProvider?: TracerProvider | TracingAdapter;
     readonly transport?: TransportFactory;
 }
@@ -241,6 +240,7 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
     readonly executionContext: ExecutionContextClass;
     readonly executionRecordRetention?: Milliseconds;
     readonly executionStreamRetention?: ExecutionStreamRetention | undefined;
+    readonly experimentRetention: Milliseconds;
     readonly fullPayloadGraceWindow?: Milliseconds | undefined;
     readonly hasTenantContext: boolean;
     readonly healthChecks: readonly Class[];
@@ -273,6 +273,7 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
     readonly tenantContext: TenantContextClass;
     // (undocumented)
     readonly version: string;
+    readonly withCandidateProfile?: (profile: string) => Promise<AssembledApplication>;
     readonly workflows: readonly AssembledWorkflow[];
 }
 
@@ -787,6 +788,9 @@ export interface ChainAccess {
 }
 
 // @public
+export function changedSchedule(app: ScheduleCommands, change: ScheduleChange, schedule: ScheduleStatusRecord): Promise<ScheduleChangeOutput>;
+
+// @public
 export interface ChangeGroup {
     // (undocumented)
     readonly count: number;
@@ -940,6 +944,7 @@ export enum CostCategory {
     Review = "review",
     // (undocumented)
     Routing = "routing",
+    ShadowExperiment = "shadow-experiment",
     // (undocumented)
     Tools = "tools"
 }
@@ -1631,7 +1636,32 @@ export const effectiveTtlOf: (trigger: JudgeGateTrigger, policyTtlMs: number, is
 export function envResolverOf(overrides: readonly EnvOverrides<EnvContract>[], processEnv?: NodeJS.ProcessEnv): (contract: EnvContract) => unknown;
 
 // @public
+export function errorCausesOf(start: unknown, options?: ErrorWalkOptions): Generator;
+
+// @public
+export function errorChainOf(start: unknown, options?: Omit<ErrorWalkOptions, "anyObject" | "includeNonErrors">): Generator<Error>;
+
+// @public
 export type ErrorDetails = Readonly<Record<string, unknown>>;
+
+// @public
+export interface ErrorWalkOptions {
+    readonly anyObject?: boolean;
+    readonly followCause?: boolean;
+    readonly includeErrors?: boolean;
+    readonly includeNonErrors?: boolean;
+    readonly limit?: number;
+    readonly stopAt?: (value: unknown) => boolean;
+}
+
+// @public
+export interface ErrorWalkResult {
+    readonly complete: boolean;
+    // (undocumented)
+    readonly entries: readonly unknown[];
+    readonly sawNonObject: boolean;
+    readonly threw: boolean;
+}
 
 // @public
 export const EVAL_CACHE_ATTESTATION_FILE = "cache-attestation.json";
@@ -3443,6 +3473,9 @@ export const manifestsOf: (files: readonly GeneratedFile[]) => readonly Manifest
 export const MAX_DATASET_RECORDS = 20000;
 
 // @public
+export const MAX_ERROR_WALK = 4096;
+
+// @public
 export const maxGapOf: (own: number | undefined, project: number | undefined) => number;
 
 // @public
@@ -3508,6 +3541,11 @@ export const METRICS: {
     readonly toolAnswersWithheld: MetricSpec;
     readonly pendingCalls: MetricSpec;
     readonly oldestPendingCallAge: MetricSpec;
+    readonly shadowDropped: MetricSpec;
+    readonly experimentLooks: MetricSpec;
+    readonly oldestQueued: MetricSpec;
+    readonly shadowsQueued: MetricSpec;
+    readonly shadowsOldestQueued: MetricSpec;
     readonly heldExecutionsByReason: MetricSpec;
     readonly oldestHeldExecutionAge: MetricSpec;
     readonly holdPolicyActions: MetricSpec;
@@ -4803,6 +4841,15 @@ export interface S3Location {
 }
 
 // @public
+export type SafeErrorKey = "cause" | "errors" | "name" | "message" | "details" | "code";
+
+// @public
+export function safeErrorProperty(value: object, key: SafeErrorKey): unknown;
+
+// @public
+export function safeErrorText(value: unknown): string;
+
+// @public
 export function sampleOfRecord(record: ExecutionHistoryRecord): ExpectationSample | undefined;
 
 // @public
@@ -4814,8 +4861,45 @@ export interface ScaleTrigger {
     readonly type: string;
 }
 
+// @public (undocumented)
+export type ScheduleAction = "pause" | "resume" | "trigger";
+
+// @public
+export interface ScheduleChange {
+    // (undocumented)
+    readonly action: ScheduleAction;
+    // (undocumented)
+    readonly actor?: PauseActor | undefined;
+    readonly catchUp?: boolean | undefined;
+    // (undocumented)
+    readonly dryRun?: boolean | undefined;
+    readonly idempotencyKey?: string | undefined;
+    // (undocumented)
+    readonly name: string;
+    readonly reason?: string | undefined;
+    // (undocumented)
+    readonly tenantId?: string | undefined;
+}
+
+// @public (undocumented)
+export type ScheduleChangeOutput = ScheduleDryRun | ScheduleChanged;
+
+// @public
+export interface ScheduleScope {
+    // (undocumented)
+    readonly allTenants?: true | undefined;
+    // (undocumented)
+    readonly tenantId?: string | undefined;
+}
+
+// @public
+export function schedulesWithin(app: Pick<ScheduleCommands, "listSchedules">, input: ScheduleScope): Promise<readonly ScheduleStatusRecord[]>;
+
 // @public
 export function scheduleTimesOf(assembled: AssembledApplication, now?: Date): Promise<ReadonlyMap<string, string>>;
+
+// @public
+export function scheduleToChange(app: Pick<ScheduleCommands, "listSchedules">, input: ScheduleChange): Promise<ScheduleStatusRecord>;
 
 // @public
 export function scopeProblemsOf(intent: IntentChange): readonly string[];
@@ -5170,6 +5254,11 @@ export interface SshPublicKey {
     // (undocumented)
     readonly type: SshKeyType;
 }
+
+// Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@agboss/core" does not have an export "NonJsonValueError"
+//
+// @public
+export const stableJson: (value: unknown) => string;
 
 // @public
 export interface StaleCassette {
@@ -6082,6 +6171,9 @@ export interface Waiting {
 export const waitingOf: (statuses: readonly ItemStatus[], surfaces: ReadonlyMap<string, SurfaceParts>) => readonly Waiting[];
 
 // @public
+export function walkErrors(start: unknown, options?: ErrorWalkOptions): ErrorWalkResult;
+
+// @public
 export const whyIntentDoesNotCover: (intent: IntentChange, target: IntentTarget) => string | undefined;
 
 // @public
@@ -6106,7 +6198,7 @@ export function withReservedExecutionId<TOptions extends object>(options: TOptio
 export function workflowDataOf(bundle: AssembledWorkflow, profile: string, children: ChildSnapshotSources | undefined, assembled: Pick<AssembledApplication, "tenantContext" | "executionContext">): DescribedWorkflow;
 
 // @public
-export interface WorkflowDepsParts extends InstanceListeners {
+export interface WorkflowDepsParts extends InstanceListeners, Pick<EnqueueParts, "experiments"> {
     readonly auditLog?: AuditLogWriter;
     readonly budgets?: BudgetListing;
     readonly build?: StartedBuild;
@@ -6331,6 +6423,15 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/app/lease-stopped.ts - (ae-undocumented) Missing documentation for "leaseExecutionId".
 // src/app/lease-stopped.ts - (ae-undocumented) Missing documentation for "token".
 // src/app/lease-stopped.ts - (ae-undocumented) Missing documentation for "effect".
+// src/app/schedule-operator.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/app/schedule-operator.ts - (ae-undocumented) Missing documentation for "allTenants".
+// src/app/schedule-operator.ts - (ae-undocumented) Missing documentation for "ScheduleAction".
+// src/app/schedule-operator.ts - (ae-undocumented) Missing documentation for "action".
+// src/app/schedule-operator.ts - (ae-undocumented) Missing documentation for "name".
+// src/app/schedule-operator.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/app/schedule-operator.ts - (ae-undocumented) Missing documentation for "dryRun".
+// src/app/schedule-operator.ts - (ae-undocumented) Missing documentation for "actor".
+// src/app/schedule-operator.ts - (ae-undocumented) Missing documentation for "ScheduleChangeOutput".
 // src/application/application-starts.ts - (ae-undocumented) Missing documentation for "name".
 // src/application/application-starts.ts - (ae-undocumented) Missing documentation for "description".
 // src/application/application-starts.ts - (ae-undocumented) Missing documentation for "component".
@@ -6376,6 +6477,7 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/core/diagnostics/render-diagnostic.ts - (ae-undocumented) Missing documentation for "help".
 // src/core/diagnostics/render-diagnostic.ts - (ae-undocumented) Missing documentation for "RenderOptions".
 // src/core/diagnostics/rule-statements.ts - (ae-undocumented) Missing documentation for "serves".
+// src/core/error-causes.ts - (ae-undocumented) Missing documentation for "entries".
 // src/core/error-options.ts - (ae-undocumented) Missing documentation for "cause".
 // src/core/error-options.ts - (ae-undocumented) Missing documentation for "details".
 // src/core/error-options.ts - (ae-undocumented) Missing documentation for "message".

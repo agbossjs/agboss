@@ -17,7 +17,8 @@ import { continuesNothing, workersOf, beatOnlyTimersOf } from "./instance-worker
 import * as R from "./instance-reflection.js";
 import { answeredWatchOf, watchTriedOf } from "./answered-watch.js";
 import { stoppedTimersOf } from "./stopped-timers.js";
-import { stoppingOf } from "./stopping-sweep.js";
+import { stoppingOf, stoppingSetsOf } from "./stopping-sweep.js";
+import { ownTreesOnly } from "./canary.js";
 import { refusingSweepOf } from "./refusing-sweep.js";
 import { wakeRefuserOf } from "./wake-refuser.js";
 import { idleLooks } from "./idle-looks.js";
@@ -151,6 +152,10 @@ export function gracefulStopOf(parts: GracefulStopParts): GracefulStop {
   };
 }
 
+/** The workflows as the instance's sweep and timers move them: a canary moves its own trees alone (#1665). */
+const movedBy = (workflows: readonly BuiltApp[], parts: InstanceParts): readonly BuiltApp[] =>
+  parts.isCanary === true ? ownTreesOnly(workflows, parts) : workflows;
+
 /** The instance's recovery sweep, started now (`onStart` is done, #265 S30), and its graceful stop. */
 export function stopOf(
   assembled: AssembledApplication,
@@ -168,6 +173,7 @@ export function stopOf(
   // #1614: only `All` and `Worker` sweep, claim and tick
   const watch = watchTriedOf();
   const idle = continuesNothing(parts) || !runsBackground(role) ? idleLooks(clock) : undefined;
+  const moved = movedBy(workflows, parts);
   const leases = leasingOf(parts.infrastructure).repository;
   const refuser = wakeRefuserOf(leases, parts.ownBuild, parts.log);
   const working = { ...parts, refuser };
@@ -175,10 +181,10 @@ export function stopOf(
     idle?.sweep ??
     startRecoverySweep({
       ...{ records: parts.infrastructure.records, children: parts.infrastructure.childQueue },
-      ...refusingSweepOf(workflows, refuser, interruption.signal),
+      ...refusingSweepOf(moved, refuser, interruption.signal),
       log: parts.log,
       signal: interruption.signal,
-      ...retentionSourcesOf(parts.infrastructure, assembled),
+      ...retentionSourcesOf(parts.infrastructure, assembled, parts.log),
       ...{ capacity: parts.stepSlots, observer: parts.observer, erasures },
       ...{ maxAnswerTakes: assembled.maxAnswerTakes, watchTried: watch.tried },
     });
@@ -188,10 +194,11 @@ export function stopOf(
   parts.notices.interruptedBy(interruption.signal);
   const timers =
     idle?.timers === undefined
-      ? instanceTimersOf(working, workflows, interruption.signal)
+      ? instanceTimersOf(working, moved, interruption.signal)
       : beatOnlyTimersOf(parts, role, interruption.signal, idle.timers);
   const stopTimers = stoppedTimersOf(timers, parts);
-  const stopping = stoppingOf(sweep, [workers, supervisor, ...answers], stopTimers, parts);
+  const sets = stoppingSetsOf(parts, interruption.signal);
+  const stopping = stoppingOf(sweep, [workers, supervisor, sets, ...answers], stopTimers, parts);
   const stop = gracefulStopOf({
     ...{ workflows, created: parts.created, sweep: stopping, clock, interruption },
     shutdownTimeout: assembled.shutdownTimeout,

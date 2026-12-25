@@ -102,12 +102,11 @@ export class InMemoryFileRepository extends FileRepository {
       sweep,
     );
     let removed = 0;
-    for (const owner of orphans)
-      for (const [key, file] of [...a2aFiles])
-        if (file.tenantId === owner.tenantId && file.ownerId === owner.ownerId) {
-          a2aFiles.delete(key);
-          removed += 1;
-        }
+    for (const owner of orphans) {
+      const before = a2aFiles.size;
+      await this.deleteByOwner(owner);
+      removed += before - a2aFiles.size;
+    }
     return removed;
   }
 

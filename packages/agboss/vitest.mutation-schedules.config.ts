@@ -35,6 +35,7 @@ export default defineConfig({
       "tests/schedules/schedule-{snapshot,trigger-builds,reserved-erasure,reserved-overlap}.test.ts",
       "tests/schedules/waiting-run.test.ts",
       "tests/metrics/schedule-metrics.test.ts",
+      "tests/http/control-plane/routes-schedules.test.ts",
       "tests/config/schedule-shelf.test.ts",
       "tests/infrastructure/store-conformance.{in-memory,sqlite}.test.ts",
       "tests/infrastructure/sqlite/sqlite-schedule.test.ts",

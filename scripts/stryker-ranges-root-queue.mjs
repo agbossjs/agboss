@@ -14,12 +14,15 @@ const ROW_STORES = [
   "src/infrastructure/in-memory-root-execution-queue.repository.ts",
   "src/infrastructure/in-memory-root-over.ts",
   "src/infrastructure/in-memory-root-queue-ops.ts",
+  // #1665: a variant's queued roots — released to control as plain roots, a pin its build cannot start, the count nothing waits behind
+  "src/infrastructure/in-memory-root-queue-variants.ts",
   "src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts",
   "src/infrastructure/sqlite/sqlite-root-over.ts",
   "src/infrastructure/sqlite/sqlite-root-queue-claim.ts",
   "src/infrastructure/sqlite/sqlite-root-queue-reads.ts",
   "src/infrastructure/sqlite/sqlite-root-queue-rows.ts",
   "src/infrastructure/sqlite/sqlite-root-queue-save.ts",
+  "src/infrastructure/sqlite/sqlite-root-queue-variants.ts",
   "src/infrastructure/sqlite/sqlite-root-queue-withdraw.ts",
 ];
 

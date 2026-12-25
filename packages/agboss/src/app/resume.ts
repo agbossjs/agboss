@@ -6,6 +6,7 @@ import { PauseStatus, type PauseRecord } from "../infrastructure/paused-executio
 import { type IncompatibleResumePolicy, type ResumeVersions } from "../run/resume-guard.js";
 import { restingRunOf } from "./resting-run.js";
 import type { OwnBuild } from "./own-build.js";
+import type { TreePins } from "./root-routing.js";
 import type { ThreadAccess } from "../run/thread.js";
 import type { AgentExecutionOutput } from "../run/types.js";
 import type { AnyTool } from "../tools/index.js";
@@ -93,6 +94,8 @@ export interface AnswerParts extends AnsweredRootParts {
   readonly policy: IncompatibleResumePolicy | undefined;
   readonly ownBuild?: OwnBuild | undefined;
   readonly rootWorkflow: string;
+  /** What the trees of the instance are pinned to (#1665): the answer of one pinned elsewhere is recorded for its own build to take. */
+  readonly pins?: Pick<TreePins, "movesHere"> | undefined;
   /** Reads a free-text reply through the pause's role's interpreter (#267 PR 3). */
   readonly replies: ReplyAnswering;
   /** The application's clock: when the pause was resolved. */

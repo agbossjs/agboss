@@ -8,6 +8,7 @@
 
 import { counter, gauge, histogram, MetricKind, type MetricSpec } from "./metric-spec.js";
 import { EXECUTION_METRICS } from "./execution-metric-specs.js";
+import { EXPERIMENT_METRICS } from "./metric-catalog-experiments.js";
 import { CALL_METRICS } from "./metric-catalog-calls.js";
 import { HOLD_METRICS, WITHHELD_METRICS } from "./metric-catalog-holds.js";
 import { ROOT_METRICS } from "./metric-catalog-roots.js";
@@ -96,8 +97,8 @@ export const METRICS = {
   executionsEnded: counter(
     "agboss.instance.executions.ended",
     "{execution}",
-    "Executions that ended on the instance, children included, by workflow and outcome",
-    ["workflow", "outcome"],
+    'Executions that ended on the instance, children included, by workflow and outcome; a shadow\'s of an experiment (#1665) have is_shadow="true"',
+    ["workflow", "outcome", "is_shadow"],
   ),
   ...EXECUTION_METRICS,
   unknownCosts: counter(
@@ -185,6 +186,7 @@ export const METRICS = {
     "Execution trees the framework holds now, over the whole application (aggregate with max)",
   ),
   ...HOLD_METRICS,
+  ...EXPERIMENT_METRICS,
   ...CALL_METRICS,
   ...WITHHELD_METRICS,
   ...ROOT_METRICS,

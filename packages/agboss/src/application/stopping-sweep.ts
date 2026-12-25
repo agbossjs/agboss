@@ -1,3 +1,4 @@
+import type { ApplicationStoppingError } from "../core/errors.js";
 import type { RecoverySweep } from "../infrastructure/recovery.js";
 import type { InstanceParts } from "./instance-parts.js";
 
@@ -21,3 +22,14 @@ export const stoppingOf = (
     sweep.hear(root);
   },
 });
+
+/** The stop of the sets of the candidate profiles (#1665): they refuse, are interrupted and end with the instance's own workflows. */
+export function stoppingSetsOf(
+  { experiments, stepsAtStop }: Pick<InstanceParts, "experiments" | "stepsAtStop">,
+  interruption: AbortSignal,
+): { readonly stop: () => Promise<void> } {
+  interruption.addEventListener("abort", () => {
+    experiments?.interrupt(interruption.reason as ApplicationStoppingError);
+  });
+  return { stop: async () => experiments?.close(stepsAtStop.signal) };
+}

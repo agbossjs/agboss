@@ -161,6 +161,11 @@ export interface StartKeys {
   readonly threadId?: string | undefined;
 }
 
+/** The tree a derived row — a sticky pin, a shadow — is written for (#1665): an erasure that covers it refuses the row. */
+export interface SourceTree extends StartKeys {
+  readonly rootExecutionId: string;
+}
+
 /**
  * The text of a selector's block: one active block per tenant, owner or thread. An owner and a
  * thread are in separate namespaces of one tenant.

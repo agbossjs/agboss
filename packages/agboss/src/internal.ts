@@ -19,6 +19,7 @@ export { ProfileError, ProfileErrorReason } from "./config/profile-error.js";
 export { profileProblemsOf, type ProfileProblem } from "./config/check-profiles.js";
 export { configJsonSchemaOf } from "./config/config-json-schema.js";
 export type { AGBossErrorOptions, ErrorDetails, MessageErrorOptions } from "./core/errors.js";
+export * from "./core/error-causes.js";
 export { leftByChange } from "./core/made-change.js";
 export { backtraceModeOf } from "./core/diagnostics/backtrace.js";
 export {
@@ -175,7 +176,7 @@ export * from "./internal-models.js";
 export { frameworkPackageJson } from "./package-json.js";
 export { type ExecutionStreamEvent, type StreamStep } from "./run/types.js";
 export { childSourcesIn, configSnapshot, type ChildSnapshotSources } from "./run/versions.js";
-export { shortVersion, versionOf } from "./turns/index.js";
+export { shortVersion, stableJson, versionOf } from "./turns/index.js";
 export { isMcpFacade } from "./tools/index.js";
 export { allowancesOf } from "./components/allowances.js";
 export * from "./application/internal-application.js";

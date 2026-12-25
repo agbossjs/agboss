@@ -132,8 +132,8 @@ const CASES: readonly ContractCase<ExecutionRecordRepository>[] = [
 
       expect(await first.builds.heartbeatBuild(beat("pod-1", "build-1", "snap-a"))).toBe(3);
       expect(await first.builds.liveBuilds(APP, clock.now().getTime())).toEqual([
-        { ...ref("build-2", "snap-b", 2), instances: 1 },
-        { ...ref("build-1", "snap-a", 3), instances: 2 },
+        { ...ref("build-2", "snap-b", 2), instances: 1, canaryInstances: 0 },
+        { ...ref("build-1", "snap-a", 3), instances: 2, canaryInstances: 0 },
       ]);
     },
   },
@@ -156,8 +156,40 @@ const CASES: readonly ContractCase<ExecutionRecordRepository>[] = [
       await second.builds.heartbeatBuild(beat("worker-pod", true));
 
       expect(await first.builds.liveBuilds(APP, clock.now().getTime())).toEqual([
-        { ...ref("build-1", "snap-a", 1), instances: 2 },
+        { ...ref("build-1", "snap-a", 1), instances: 2, canaryInstances: 0 },
       ]);
+    },
+  },
+  {
+    name: "a canary (#1665) is counted among its build's workers and as one of its canaries, until it beats without the mark",
+    run: async ({ clock, first, second }) => {
+      await first.builds.registerBuild(registration("build-1", "snap-a"));
+      await second.builds.registerBuild(registration("build-2", "snap-b"));
+      const at = clock.now().getTime();
+      const alive = async () =>
+        (await second.builds.liveBuilds(APP, at)).map((one) => [
+          one.instances,
+          one.canaryInstances,
+        ]);
+      const primary = (instanceId: string) => ({
+        ...{ application: APP, instanceId, buildId: "build-2", snapshotHash: "snap-b", at },
+      });
+      const canary = (instanceId: string) => ({ ...primary(instanceId), isCanary: true });
+      const older = { buildId: "build-1", snapshotHash: "snap-a", isCanary: false };
+      await first.builds.heartbeatBuild({ ...primary("old-pod"), ...older });
+      await first.builds.heartbeatBuild(canary("pod-1"));
+      // an Api canary is no worker, and one that beat before the window is dead: neither is counted
+      await first.builds.heartbeatBuild({ ...canary("api-pod"), isWorker: false });
+      await first.builds.heartbeatBuild({ ...canary("dead-pod"), at: at - 1 });
+      expect(await alive()).toEqual([
+        [1, 0],
+        [1, 1],
+      ]);
+
+      await first.builds.heartbeatBuild(primary("pod-2"));
+      expect((await alive())[1]).toEqual([2, 1]);
+      await second.builds.heartbeatBuild(primary("pod-1"));
+      expect((await alive())[1]).toEqual([2, 0]);
     },
   },
   {

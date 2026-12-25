@@ -3,7 +3,7 @@ import type {
   ReflectionQueryFilter,
   ReflectionScope,
 } from "../reflection-rollup-types.js";
-import { CONTROL_VARIANT } from "../reflection-rollup-filter.js";
+import { CONTROL } from "../../experiments/types.js";
 
 /** The `WHERE` of a read of the reflection tables, built from its filter (#1664). */
 export interface ReflectionWhere {
@@ -37,7 +37,7 @@ function scoped(
 ): ReflectionWhere {
   const shadow = `is_shadow = ${scope === "shadow-only" ? "1" : "0"}`;
   const canaries =
-    scope === "primary" ? ` AND (${outsideExperiments} OR variant_id = '${CONTROL_VARIANT}')` : "";
+    scope === "primary" ? ` AND (${outsideExperiments} OR variant_id = '${CONTROL}')` : "";
   return { ...where, sql: `${where.sql} AND ${shadow}${canaries}` };
 }
 

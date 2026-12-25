@@ -1,3 +1,4 @@
+import { errorChainOf } from "../../core/error-causes.js";
 import type { UsageRecord } from "../../finops/usage.js";
 import type { FailoverTrace, PartialSpend } from "./stream-partial.js";
 
@@ -69,7 +70,7 @@ export function factOf<K extends keyof FailedCallFacts>(
   error: unknown,
   name: K,
 ): FailedCallFacts[K] | undefined {
-  for (let cause: unknown = error; cause instanceof Error; cause = cause.cause) {
+  for (const cause of errorChainOf(error, { limit: Number.POSITIVE_INFINITY })) {
     const found = carriers.get(cause)?.facts[name];
     if (found !== undefined) return found;
   }

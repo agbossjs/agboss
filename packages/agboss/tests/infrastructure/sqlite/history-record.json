@@ -120,7 +120,8 @@
       "files": 0,
       "pii": 0,
       "arbiters": 0,
-      "pauses": 0
+      "pauses": 0,
+      "shadow-experiment": 0
     },
     "byModel": {
       "m/x": 0.0123
@@ -342,7 +343,8 @@
           "files": 0,
           "pii": 0,
           "arbiters": 0,
-          "pauses": 0
+          "pauses": 0,
+          "shadow-experiment": 0
         },
         "byModel": {
           "m/x": 0.0123
@@ -462,7 +464,8 @@
           "files": 0,
           "pii": 0,
           "arbiters": 0,
-          "pauses": 0
+          "pauses": 0,
+          "shadow-experiment": 0
         },
         "byModel": {
           "m/x": 0.0123
@@ -586,7 +589,8 @@
               "files": 0,
               "pii": 0,
               "arbiters": 0,
-              "pauses": 0
+              "pauses": 0,
+              "shadow-experiment": 0
             },
             "byModel": {
               "m/x": 0.0123
@@ -722,7 +726,8 @@
               "files": 0,
               "pii": 0,
               "arbiters": 0,
-              "pauses": 0
+              "pauses": 0,
+              "shadow-experiment": 0
             },
             "byModel": {
               "m/x": 0.0123

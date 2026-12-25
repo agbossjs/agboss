@@ -40,19 +40,36 @@ afterAll(() => {
   rmSync(project, { recursive: true, force: true });
 });
 
-const generate = async (name: string, extra: Record<string, string>, agent = "keeper-agent") =>
-  applyChanges(
-    project,
-    await planGenerate("openapi", name, { workflow, agent, ...extra }, project),
-  );
+const generate = async (
+  name: string,
+  extra: Record<string, string>,
+  agent = "keeper-agent",
+  target = project,
+) =>
+  applyChanges(target, await planGenerate("openapi", name, { workflow, agent, ...extra }, target));
 
 /** The project's tsc and its own tests (the generated ones included). */
-async function expectGreen(): Promise<void> {
-  await writeTypes(project);
-  const tsc = await run(bin("typescript/bin/tsc"), ["-p", join(project, "tsconfig.json")]);
+async function expectGreen(target = project): Promise<void> {
+  await writeTypes(target);
+  const tsc = await run(bin("typescript/bin/tsc"), ["-p", join(target, "tsconfig.json")], target);
   expect(tsc.out).toBe("");
-  const tests = await run(bin("vitest/vitest.mjs"), ["run", "--root", project]);
+  const tests = await run(bin("vitest/vitest.mjs"), ["run", "--root", target], target);
   expect(tests.ok, tests.out).toBe(true);
+}
+
+/** A fresh isolated project with `secure.yaml` for a standalone OpenAPI auth test. */
+async function freshSecureProject(label: string): Promise<string> {
+  const dir = join(tmp, `${label}-${String(process.pid)}`);
+  rmSync(dir, { recursive: true, force: true });
+  const spec = specFromFlags("zoo", {
+    yes: true,
+    agents: "keeper-agent:Looks after pets,vet-agent:Treats pets",
+    mcp: "none",
+    rag: "none",
+  }) as WorkflowSpec;
+  await applyChanges(dir, { create: planProject(spec), modify: [] });
+  copyFileSync(join(fixtures, "secure.yaml"), join(dir, "secure.yaml"));
+  return dir;
 }
 
 describe("AC4: the generated client", () => {
@@ -83,6 +100,8 @@ describe("AC4: the generated client", () => {
     expect(service).toContain('schemes.includes("bearerAuth")');
     expect(service).toContain('schemes.includes("clientCredentials")');
     expect(service).toContain('grant_type: "client_credentials"');
+    expect(service).toContain("this.clock.now().getTime()");
+    expect(service).not.toContain("Date.now()");
     expect(file("src/tools/get-status.tool.ts")).toContain("auth: [],");
     expect(file("src/tools/list-secrets.tool.ts")).toContain('auth: ["bearerAuth"],');
     expect(file("src/tools/list-grants.tool.ts")).toContain('auth: ["clientCredentials"],');
@@ -99,27 +118,58 @@ describe("AC4: the generated client", () => {
   }, 600_000);
 
   it("AC4: --auth oidc-port: the client asks a token port the project implements; --auth none sends nothing", async () => {
-    const oidc = await planGenerate(
-      "openapi",
-      "grid",
-      { workflow, agent: "vet-agent", url: "secure.yaml", auth: "oidc-port" },
-      project,
-    );
     const none = await planGenerate(
       "openapi",
       "open",
       { workflow, agent: "vet-agent", url: "secure.yaml", auth: "none" },
       project,
     );
-
-    const oidcService =
-      oidc.create.find((one) => one.path.endsWith("grid-api.service.ts"))?.content ?? "";
-    expect(oidcService).toContain("export abstract class GridApiTokenPort");
-    expect(oidcService).toContain("await this.tokens.getBearerToken(signal)");
     const noneService =
       none.create.find((one) => one.path.endsWith("open-api.service.ts"))?.content ?? "";
     expect(noneService).not.toContain("authorization");
-  });
+
+    const dir = await freshSecureProject("oidc");
+    try {
+      await generate("grid", { url: "secure.yaml", auth: "oidc-port" }, "vet-agent", dir);
+      // GridApiTokenPort is the abstract port the project implements and provides to its workflow
+      writeFileSync(
+        join(dir, "src/services/grid-tokens.service.ts"),
+        [
+          'import { Injectable } from "@agboss/core";',
+          'import { GridApiTokenPort } from "./grid-api.service.js";',
+          '@Injectable({ effect: "reads", injectAs: [GridApiTokenPort] })',
+          "export class GridTokens extends GridApiTokenPort {",
+          "  getBearerToken(): Promise<string> {",
+          '    return Promise.resolve("stub-token");',
+          "  }",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const wfPath = join(dir, "src/workflows/zoo/zoo.workflow.ts");
+      const wfText = readFileSync(wfPath, "utf8")
+        .replace(
+          'import { ApiService } from "../../services/api.service.js";',
+          'import { ApiService } from "../../services/api.service.js";\nimport { GridTokens } from "../../services/grid-tokens.service.js";',
+        )
+        .replace("providers: [ApiService", "providers: [ApiService, GridTokens");
+      writeFileSync(wfPath, wfText);
+      const vetTestPath = join(dir, "tests/agents/vet/vet.agent.test.ts");
+      const vetTest = readFileSync(vetTestPath, "utf8")
+        .replace(
+          "import { VetAgent } from ",
+          'import { GridTokens } from "../../../src/services/grid-tokens.service.js";\nimport { VetAgent } from ',
+        )
+        .replace("components: [GridApiService]", "components: [GridApiService, GridTokens]");
+      writeFileSync(vetTestPath, vetTest);
+      const oidcService = readFileSync(join(dir, "src/services/grid-api.service.ts"), "utf8");
+      expect(oidcService).toContain("export abstract class GridApiTokenPort");
+      expect(oidcService).toContain("await this.tokens.getBearerToken(signal)");
+      await expectGreen(dir);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 600_000);
 });
 
 describe("AC4: AWS Signature Version 4 (#1625)", () => {
@@ -148,26 +198,29 @@ describe("AC4: AWS Signature Version 4 (#1625)", () => {
   }, 600_000);
 
   it("AC4: --auth aws-sigv4 makes the same client for a document with no such scheme", async () => {
-    const plan = await planGenerate(
-      "openapi",
-      "mesh",
-      { workflow, agent: "vet-agent", url: "secure.yaml", auth: "aws-sigv4" },
-      project,
-    );
-
-    const service =
-      plan.create.find((one) => one.path.endsWith("mesh-api.service.ts"))?.content ?? "";
-    expect(service).toContain("signAwsRequest(");
-    expect(service).toContain("this.config.meshAwsRegion");
-    expect(service).not.toContain("Bearer");
-    // the forced scheme is in the place of every one the document names; a public operation stays public
-    const toolOf = (name: string): string =>
-      plan.create.find((one) => one.path.endsWith(`${name}.tool.ts`))?.content ?? "";
-    expect(service).toContain('schemes.includes("default")');
-    expect(toolOf("list-grants")).toContain('auth: ["default"],');
-    expect(toolOf("list-secrets")).toContain('auth: ["default"],');
-    expect(toolOf("get-status")).toContain("auth: [],");
-  });
+    const dir = await freshSecureProject("sigv4");
+    try {
+      await generate("mesh", { url: "secure.yaml", auth: "aws-sigv4" }, "vet-agent", dir);
+      const service = readFileSync(join(dir, "src/services/mesh-api.service.ts"), "utf8");
+      expect(service).toContain("signAwsRequest(");
+      expect(service).toContain("this.config.meshAwsRegion");
+      expect(service).not.toContain("Bearer");
+      // the forced scheme is in the place of every one the document names; a public operation stays public
+      expect(service).toContain('schemes.includes("default")');
+      expect(readFileSync(join(dir, "src/tools/list-grants.tool.ts"), "utf8")).toContain(
+        'auth: ["default"],',
+      );
+      expect(readFileSync(join(dir, "src/tools/list-secrets.tool.ts"), "utf8")).toContain(
+        'auth: ["default"],',
+      );
+      expect(readFileSync(join(dir, "src/tools/get-status.tool.ts"), "utf8")).toContain(
+        "auth: [],",
+      );
+      await expectGreen(dir);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 600_000);
 });
 
 describe("AC4: agboss generate openapi --sync", () => {

@@ -33,6 +33,11 @@ export interface ExecutionEvent {
    * execution's start, its node events and its first pass's end or error.
    */
   readonly origin?: ExecutionOrigin;
+  /**
+   * Set on every event of a shadow (#1665): a dry run that mirrors a live execution for an experiment. No customer waits for it and
+   * nothing it does is real; only an observer with `@Observer({ includeShadows: true })` is told of one.
+   */
+  readonly isShadow?: true;
 }
 
 /** An event about one step of an execution: an agent, a router, an action, a tool call, a model call. */

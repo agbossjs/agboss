@@ -18,22 +18,31 @@ export interface TestInstanceOptions {
   readonly meterProvider?: MeterProvider;
   /** The instance's execution role (#1614; default `ExecutionRole.All`). */
   readonly role?: ExecutionRole;
+  /** Whether the instance is a canary of its build (#1665; default `false`). */
+  readonly canary?: boolean;
 }
 
-/** The build options an instance's entry sets: its meter provider (#485) and its role (#1614), when it names them. */
+/** The build options an instance's entry sets: its meter provider (#485) its role (#1614) and whether it is a canary (#1665), when it names them. */
 export function runtimeOptionsOf(instance: TestInstanceOptions | undefined): {
   readonly meterProvider?: MeterProvider;
   readonly role?: ExecutionRole;
+  readonly canary?: boolean;
 } {
-  const { meterProvider, role } = instance ?? {};
+  const { meterProvider, role, canary } = instance ?? {};
   return {
     ...(meterProvider === undefined ? {} : { meterProvider }),
     ...(role === undefined ? {} : { role }),
+    ...(canary === undefined ? {} : { canary }),
   };
 }
 
 /** The keys a `TestInstanceOptions` may have: another is a typo the test would silently ignore. */
-const INSTANCE_OPTION_KEYS: ReadonlySet<string> = new Set(["clockSkew", "meterProvider", "role"]);
+const INSTANCE_OPTION_KEYS: ReadonlySet<string> = new Set([
+  "clockSkew",
+  "meterProvider",
+  "role",
+  "canary",
+]);
 
 /**
  * The test's instances, one entry each (#831): `instances` as a count of plain ones (a whole number

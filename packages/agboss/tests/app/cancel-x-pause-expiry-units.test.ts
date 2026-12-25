@@ -30,9 +30,7 @@ const mocks = vi.hoisted(() => ({
   treeStateOf: vi.fn(),
   answerValidatorOf: vi.fn(),
   validate: vi.fn(),
-  treeToolsOf: vi.fn(),
-  treeQuestionAnswersOf: vi.fn(),
-  treeMissingInputAnswersOf: vi.fn(),
+  treeAnswersOf: vi.fn(),
   moved: undefined as ((...args: unknown[]) => unknown) | undefined,
 }));
 vi.mock("../../src/app/pause-expiry-reassign.js", async (importOriginal) => {
@@ -55,9 +53,7 @@ vi.mock("../../src/app/pause-frame.js", () => ({
 }));
 vi.mock("../../src/channels/decision.js", () => ({ answerValidatorOf: mocks.answerValidatorOf }));
 vi.mock("../../src/app/child-deps.js", () => ({
-  treeToolsOf: mocks.treeToolsOf,
-  treeQuestionAnswersOf: mocks.treeQuestionAnswersOf,
-  treeMissingInputAnswersOf: mocks.treeMissingInputAnswersOf,
+  treeAnswersOf: mocks.treeAnswersOf,
 }));
 
 const NOW = new Date("2026-01-01T12:00:00.000Z");
@@ -153,9 +149,11 @@ beforeEach(() => {
   mocks.treeStateOf.mockResolvedValue({ state: true });
   mocks.pauseTreeOf.mockResolvedValue("the tree");
   mocks.pauseFrameOf.mockReturnValue("the frame");
-  mocks.treeToolsOf.mockReturnValue("the tools");
-  mocks.treeQuestionAnswersOf.mockReturnValue("the questions");
-  mocks.treeMissingInputAnswersOf.mockReturnValue("the missing inputs");
+  mocks.treeAnswersOf.mockReturnValue({
+    tools: "the tools",
+    questions: "the questions",
+    missingInputs: "the missing inputs",
+  });
   mocks.answerValidatorOf.mockReturnValue(mocks.validate);
   mocks.validate.mockImplementation((answer: unknown) => ({ validated: answer }));
   mocks.callInFrame.mockImplementation((_call: unknown, work: () => Promise<unknown>) => work());

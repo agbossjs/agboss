@@ -9,16 +9,9 @@ import { minutes } from "../../units/index.js";
 import { pingOf, registerContract, type ContractCase } from "./define.js";
 import type { ContractTarget } from "./instance-context.js";
 import { queueFairnessGroups } from "./queue-fairness.cases.js";
-import {
-  ROUND_ROBIN,
-  cappedAt,
-  neededOf,
-  withoutCapabilities,
-  type FairnessSubject,
-  type LeavingRunning,
-  type PutBack,
-} from "./queue-fairness-subject.js";
+import * as subject from "./queue-fairness-subject.js";
 import { parkedFairnessCases } from "./root-queue-parked-fairness.cases.js";
+import * as shadow from "./root-execution-queue-shadow.cases.js";
 import { queuedRoot as root } from "./queued-root.js";
 
 /**
@@ -39,7 +32,11 @@ const claimedAtOf = async (store: Store, tenant: string, id: string): Promise<Da
   (await store.findByTenantIdAndExecutionId(tenant, id))?.claimedAt ?? new Date(0);
 
 /** What puts the claim back that `store` reads now. */
-async function putBackOf(store: Store, tenant: string, id: string): Promise<PutBack<Store>> {
+async function putBackOf(
+  store: Store,
+  tenant: string,
+  id: string,
+): Promise<subject.PutBack<Store>> {
   const claimedAt = await claimedAtOf(store, tenant, id);
   return (by) => by.requeueIfClaimed(tenant, id, claimedAt);
 }
@@ -48,19 +45,20 @@ const putBack = async (store: Store, tenant: string, id: string): Promise<boolea
   (await putBackOf(store, tenant, id))(store);
 
 /** A root's run that ended with `status`, as its worker says it. */
-const ended = (status: ExecutionRecordStatus): LeavingRunning<Store> => ({
+const ended = (status: ExecutionRecordStatus): subject.LeavingRunning<Store> => ({
   how: `completeByTenantIdAndExecutionId as ${status}`,
   leave: (store, tenant, id) => store.completeByTenantIdAndExecutionId(tenant, id, status),
 });
 
 /** The root queue under the shared cases. */
-const ROOTS: FairnessSubject<Store> = {
+const ROOTS: shadow.ShadowSubject<Store> = {
   save: async (store, row) => {
     await store.enqueue(
       root(row.id, {
         tenantId: row.tenant,
         queuedAt: later(row.at),
         tenantWeight: row.weight ?? 1,
+        isShadowDryRun: row.isShadow,
       }),
     );
   },
@@ -70,13 +68,15 @@ const ROOTS: FairnessSubject<Store> = {
     store.completeByTenantIdAndExecutionId(tenant, id, ExecutionRecordStatus.Answered),
   putBack,
   putBackOf,
+  counts: (store) => store.countByStatus(),
+  startMs: START,
   markWaiting: (store, { tenant, id, token }, isWaiting) =>
-    neededOf(
+    subject.neededOf(
       "markWaitingForChildren",
       store.markWaitingForChildren?.(tenant, id, isWaiting, token),
     ),
   hasQueuedUnderCap: (store, fairness) =>
-    neededOf("hasQueuedUnderCap", store.hasQueuedUnderCap?.(fairness)),
+    subject.neededOf("hasQueuedUnderCap", store.hasQueuedUnderCap?.(fairness)),
   leaving: [
     ended(ExecutionRecordStatus.Answered),
     ended(ExecutionRecordStatus.Paused),
@@ -85,18 +85,12 @@ const ROOTS: FairnessSubject<Store> = {
     { how: "requeueIfClaimed", leave: putBack },
     {
       how: "parkByTenantIdAndExecutionId",
-      leave: async (store, tenant, id) =>
-        store.parkByTenantIdAndExecutionId(tenant, id, await claimedAtOf(store, tenant, id)),
+      leave: async (s, t, id) => s.parkByTenantIdAndExecutionId(t, id, await claimedAtOf(s, t, id)),
     },
     {
       how: "completeIfClaimed",
-      leave: async (store, tenant, id) =>
-        store.completeIfClaimed(
-          tenant,
-          id,
-          await claimedAtOf(store, tenant, id),
-          ExecutionRecordStatus.Failed,
-        ),
+      leave: async (s, t, id) =>
+        s.completeIfClaimed(t, id, await claimedAtOf(s, t, id), ExecutionRecordStatus.Failed),
     },
   ],
 };
@@ -120,9 +114,13 @@ const ROOT_FAIRNESS_CASES: readonly ContractCase<RootExecutionQueueRepository>[]
       await first.enqueue(stamped("B-1", "B", 2, "h1"));
 
       // A's first root is another build's: had it charged A, B would be first
-      expect((await first.claimNextQueued(BUILD, undefined, ROUND_ROBIN))?.executionId).toBe("A-2");
-      expect((await first.claimNextQueued(BUILD, undefined, ROUND_ROBIN))?.executionId).toBe("B-1");
-      expect(await first.claimNextQueued(BUILD, undefined, ROUND_ROBIN)).toBeUndefined();
+      expect(
+        (await first.claimNextQueued(BUILD, undefined, subject.ROUND_ROBIN))?.executionId,
+      ).toBe("A-2");
+      expect(
+        (await first.claimNextQueued(BUILD, undefined, subject.ROUND_ROBIN))?.executionId,
+      ).toBe("B-1");
+      expect(await first.claimNextQueued(BUILD, undefined, subject.ROUND_ROBIN)).toBeUndefined();
       expect(await first.findByTenantIdAndExecutionId("A", "A-1")).toMatchObject({
         status: ExecutionRecordStatus.Queued,
       });
@@ -147,10 +145,10 @@ const ROOT_FAIRNESS_CASES: readonly ContractCase<RootExecutionQueueRepository>[]
       await ROOTS.save(first, { tenant: "A", id: "A-2", at: 2 });
 
       // had A paid for the roots that were not queued, B would be first
-      expect(await ROOTS.claim(first, ROUND_ROBIN)).toBe("A-1");
-      expect(await ROOTS.claim(first, ROUND_ROBIN)).toBe("B-1");
-      expect(await ROOTS.claim(first, ROUND_ROBIN)).toBe("A-2");
-      expect(await ROOTS.claim(first, ROUND_ROBIN)).toBeUndefined();
+      expect(await ROOTS.claim(first, subject.ROUND_ROBIN)).toBe("A-1");
+      expect(await ROOTS.claim(first, subject.ROUND_ROBIN)).toBe("B-1");
+      expect(await ROOTS.claim(first, subject.ROUND_ROBIN)).toBe("A-2");
+      expect(await ROOTS.claim(first, subject.ROUND_ROBIN)).toBeUndefined();
     },
   },
   {
@@ -164,11 +162,11 @@ const ROOT_FAIRNESS_CASES: readonly ContractCase<RootExecutionQueueRepository>[]
       const claimed = async (fairness: QueueClaimFairness) =>
         (await first.claimNextQueued(BUILD, undefined, fairness))?.executionId;
 
-      expect(await claimed({ ...cappedAt(1), excludeTenantIds: ["B"] })).toBe("A-2");
-      expect(await claimed({ ...cappedAt(1), excludeTenantIds: ["B"] })).toBeUndefined();
-      expect(await claimed(cappedAt(1))).toBe("B-2");
-      expect(await claimed(cappedAt(1))).toBeUndefined();
-      expect(await claimed(cappedAt(2))).toBe("A-3");
+      expect(await claimed({ ...subject.cappedAt(1), excludeTenantIds: ["B"] })).toBe("A-2");
+      expect(await claimed({ ...subject.cappedAt(1), excludeTenantIds: ["B"] })).toBeUndefined();
+      expect(await claimed(subject.cappedAt(1))).toBe("B-2");
+      expect(await claimed(subject.cappedAt(1))).toBeUndefined();
+      expect(await claimed(subject.cappedAt(2))).toBe("A-3");
     },
   },
   {
@@ -185,7 +183,7 @@ const ROOT_FAIRNESS_CASES: readonly ContractCase<RootExecutionQueueRepository>[]
       await save("B-1", "B", 2, "readable@1");
       await save("B-2", "B", 3, "unknown@9");
       const claimed = async () =>
-        (await first.claimNextQueued(undefined, codecs, cappedAt(1)))?.executionId;
+        (await first.claimNextQueued(undefined, codecs, subject.cappedAt(1)))?.executionId;
 
       // had A's unread root charged A, B would be first; B's unread one is not claimed though B has room
       expect(await claimed()).toBe("A-2");
@@ -197,26 +195,29 @@ const ROOT_FAIRNESS_CASES: readonly ContractCase<RootExecutionQueueRepository>[]
   {
     name: "fair claim (#1616): the retention of ended roots leaves the turns where they were: a tenant ahead of the others stays ahead",
     run: async ({ clock, first }) => {
-      const save = (tenant: string, number: number, at: number) =>
-        ROOTS.save(first, { tenant, id: `${tenant}-${String(number)}`, at });
+      const save = (t: string, n: number, at: number) =>
+        ROOTS.save(first, { tenant: t, id: `${t}-${String(n)}`, at });
       await save("A", 1, 0);
       await save("B", 1, 20);
-      expect(await ROOTS.claim(first, ROUND_ROBIN)).toBe("A-1");
+      expect(await ROOTS.claim(first, subject.ROUND_ROBIN)).toBe("A-1");
       expect(await ROOTS.end(first, "A", "A-1")).toBe(true);
       await clock.advance(minutes(1));
-
-      // the ended row, not the virtual time of A, which had its turn while B waited
       expect(await first.deleteExpiredBefore(clock.now())).toBe(1);
-
       await save("A", 2, 10);
-      expect(await ROOTS.claim(first, ROUND_ROBIN)).toBe("B-1");
-      expect(await ROOTS.claim(first, ROUND_ROBIN)).toBe("A-2");
+      expect(await ROOTS.claim(first, subject.ROUND_ROBIN)).toBe("B-1");
+      expect(await ROOTS.claim(first, subject.ROUND_ROBIN)).toBe("A-2");
     },
   },
 ];
 
+/** The part of a shadow root that binds every store (#1665): in `rootExecutionQueueContract`. */
+export const ROOT_LIVE_FIRST_CASES = shadow.rootQueueLiveFirstCases(ROOTS);
+
 /** Every case of the suite below. */
-export const ROOT_FAIRNESS_GROUPS = queueFairnessGroups(ROOTS, ROOT_FAIRNESS_CASES);
+export const ROOT_FAIRNESS_GROUPS = queueFairnessGroups(ROOTS, [
+  ...shadow.rootQueueShadowCases(ROOTS),
+  ...ROOT_FAIRNESS_CASES,
+]);
 
 /**
  * The fair claim of a root queue (#1616), standalone: `rootExecutionQueueContract` does not include it, so a store that does not
@@ -228,7 +229,7 @@ export function rootQueueFairnessContract(
 ): void {
   registerContract(
     "root queue fairness contract",
-    withoutCapabilities(target),
+    subject.withoutCapabilities(target),
     ROOT_FAIRNESS_GROUPS,
     pingOf,
   );

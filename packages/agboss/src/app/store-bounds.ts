@@ -2,7 +2,11 @@ import type { Class } from "../components/injection.js";
 import { lazyLoad, type Clock } from "../infrastructure/clock.js";
 import { boundedContractOf } from "../infrastructure/contracts.js";
 import { ExecutionLeaseRepository } from "../infrastructure/execution-lease.repository.js";
-import { FileRepository, type NewFile } from "../infrastructure/file.repository.js";
+import {
+  FileRepository,
+  type FileOwnerCompletion,
+  type NewFile,
+} from "../infrastructure/file.repository.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import { StoreOutages } from "./store-outages.js";
 import { boundedStoreOf, type StoreCallGuard, type StoreCallParts } from "./store-call-bound.js";
@@ -27,15 +31,21 @@ export class StoreBounds implements StoreCallParts {
     this.outages = new StoreOutages(clock);
   }
 
-  /** A file's save looks at its tree's marks once it landed (#1689, `file-save-guard.ts`); every other call is as it is. */
+  /** A file's save and its owner's completion look at the tree's marks once they landed (#1689, `file-save-guard.ts`); every other call is as it is. */
   readonly guardOf = (contract: Class, operation: string): StoreCallGuard | undefined => {
     const leases = this.#leases;
-    if (contract !== FileRepository || operation !== "save" || leases === undefined)
-      return undefined;
-    return (files, [file], save) =>
-      lazyLoad(import("./file-save-guard.js")).then(({ guardedSave }) =>
-        guardedSave(leases, files as FileRepository, file as NewFile, save),
-      );
+    if (contract !== FileRepository || leases === undefined) return undefined;
+    if (operation === "save")
+      return (files, [file], save) =>
+        lazyLoad(import("./file-save-guard.js")).then(({ guardedSave }) =>
+          guardedSave(leases, files as FileRepository, file as NewFile, save),
+        );
+    if (operation === "markOwnerCompleted")
+      return (files, [owner], mark) =>
+        lazyLoad(import("./file-save-guard.js")).then(({ guardedCompletion }) =>
+          guardedCompletion(leases, files as FileRepository, owner as FileOwnerCompletion, mark),
+        );
+    return undefined;
   };
 
   /** The instance's log and counter of another bound, shared: an overlay's calls are reported alike. */
@@ -55,7 +65,8 @@ export class StoreBounds implements StoreCallParts {
     const contract = boundedContractOf(cls);
     if (contract === undefined || typeof instance !== "object" || instance === null)
       return instance;
-    if (instance instanceof ExecutionLeaseRepository) this.#leases = instance;
-    return boundedStoreOf(contract, instance, this);
+    const bounded = boundedStoreOf(contract, instance, this);
+    if (bounded instanceof ExecutionLeaseRepository) this.#leases = bounded;
+    return bounded;
   };
 }

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { FileMetadata, FileOwner, FileOwnerCompletion } from "../file.repository.js";
+import { days } from "../../units/index.js";
 import { parsedStoredJson } from "../stored-step.js";
 import {
   StoredFileCompletion,
@@ -205,9 +206,20 @@ export const completionFolderOf = (tenantId: string): string =>
 export const completionMarkKeyOf = (owner: FileOwner): string =>
   `${completionFolderOf(owner.tenantId)}${segmentOf(owner.ownerId)}`;
 
-/** A file with a `ttl` of its own, in the index of when it is up: below the prefix. */
-export const expiresKeyOf = (expiresAt: Date, owner: FileOwner, fileId: string): string =>
-  `${EXPIRES_FOLDER}${expiresAt.toISOString()}/${segmentOf(owner.tenantId)}/${segmentOf(owner.ownerId)}/${segmentOf(fileId)}`;
+/** In the place of a file's id, which is never one character of base64url: the owner's own entry. */
+const NO_FILE = "-";
+
+/** A file with a `ttl` of its own, in the index of when it is up: below the prefix. With no file, the entry of its owner. */
+export const expiresKeyOf = (
+  expiresAt: Date,
+  owner: FileOwner,
+  fileId: string | undefined,
+): string =>
+  `${EXPIRES_FOLDER}${expiresAt.toISOString()}/${segmentOf(owner.tenantId)}/${segmentOf(owner.ownerId)}/${fileId === undefined ? NO_FILE : segmentOf(fileId)}`;
+
+/** The entry by which a sweep finds the completion of an owner with no files left, a day after it: no ttl speaks of one. */
+export const emptyExpiryKeyOf = (completion: FileOwnerCompletion): string =>
+  expiresKeyOf(new Date(completion.completedAt.getTime() + days(1)), completion, undefined);
 
 const ISO = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/;
 
@@ -244,7 +256,10 @@ export function completionOfBody(body: Uint8Array, key?: string): FileOwnerCompl
 }
 
 /** An expiry entry's body: the file, and the completion it ages from. */
-export const expiryBodyOf = (completion: FileOwnerCompletion, fileId: string): Uint8Array =>
+export const expiryBodyOf = (
+  completion: FileOwnerCompletion,
+  fileId: string | undefined,
+): Uint8Array =>
   Buffer.from(
     JSON.stringify({ ...completion, completedAt: completion.completedAt.toISOString(), fileId }),
     "utf8",
@@ -256,7 +271,7 @@ export function expiryOfBody(
   key?: string,
 ): {
   readonly completion: FileOwnerCompletion;
-  readonly fileId: string;
+  readonly fileId: string | undefined;
 } {
   const completion = completionOfBody(body, key);
   const { fileId } = parsedStoredJson({

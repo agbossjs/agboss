@@ -32,12 +32,12 @@ export function decoratorOf(
   return ["@Injectable({", ...lines, "})"].join("\n");
 }
 
-export const importsOf = (needsConfig: boolean, hasAws: boolean): string =>
+export const importsOf = (needsConfig: boolean, hasClock: boolean, hasAws = hasClock): string =>
   [
     importLine(
       [
         "AllowAmbientEffects",
-        ...(hasAws ? ["Clock"] : []),
+        ...(hasClock ? ["Clock"] : []),
         ...(needsConfig ? ["type InferEnv"] : []),
         "Injectable",
         "Port",

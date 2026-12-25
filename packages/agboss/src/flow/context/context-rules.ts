@@ -38,6 +38,7 @@ const RESERVED_FIELDS: ReadonlySet<string> = new Set([
   "root",
   "depth",
   "origin",
+  "isShadowExperiment",
   "executionOf",
   "handledError",
   "compensation",

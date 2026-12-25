@@ -10,6 +10,7 @@ export {
   ExecutionAuditLogRepository,
   ExecutionHistoryRepository,
   ExecutionStreamRepository,
+  ExperimentRepository,
   ExecutionLeaseRepository,
   ExecutionRecordRepository,
   ExecutionTreeRepository,
@@ -21,24 +22,6 @@ export {
   PauseClosedReason,
   ExpiryProblem,
   RateLimitRepository,
-} from "../index.js";
-
-// the records ExecutionRecordRepository's members name (also in the root entry)
-export type {
-  Compacted,
-  ExpectedThread,
-  FinishingLease,
-  NewSummary,
-  NewThread,
-  NewTurn,
-  PauseAnswerRecord,
-  PinnedRun,
-  ScopeRecords,
-  Summary,
-  Turn,
-  TurnOutcome,
-  TurnStatus,
-  TurnStep,
 } from "../index.js";
 
 // what the contracts' members name in turn (also in the root entry): a store needs no other import
@@ -76,7 +59,22 @@ export {
   PauseStatus,
   ToolCallStatus,
 } from "../index.js";
+// first the records ExecutionRecordRepository's members name
 export type {
+  Compacted,
+  ExpectedThread,
+  FinishingLease,
+  NewSummary,
+  NewThread,
+  NewTurn,
+  PauseAnswerRecord,
+  PinnedRun,
+  ScopeRecords,
+  Summary,
+  Turn,
+  TurnOutcome,
+  TurnStatus,
+  TurnStep,
   AGBossErrorOptions,
   AgentExecutionOutput,
   ApplicationRecord,
@@ -192,3 +190,4 @@ export { InMemoryA2ADirectMessageRepository } from "../infrastructure/in-memory-
 export { SqliteA2ATaskRepository } from "../infrastructure/sqlite/sqlite-a2a-task.repository.js";
 export { SqliteA2ADirectMessageRepository } from "../infrastructure/sqlite/sqlite-a2a-direct-message.repository.js";
 export * from "./reflection-contract-types.js";
+export * from "./experiment-contract-types.js";

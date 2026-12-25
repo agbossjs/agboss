@@ -1,3 +1,4 @@
+import { errorChainOf } from "../core/error-causes.js";
 import { isExecutionCancelled } from "../core/execution-cancelled.js";
 import {
   PauseResolution,
@@ -44,8 +45,9 @@ export interface TreePauseEnds {
 function isCancel(error: unknown): boolean {
   // a stop (#1341b) ends the tree: its pauses close with `TreeEnded`, not as a cancel's withdrawal
   if (isStop(error)) return false;
-  for (let current: unknown = error; current instanceof Error; current = current.cause)
+  for (const current of errorChainOf(error, { limit: Number.POSITIVE_INFINITY })) {
     if (isExecutionCancelled(current)) return true;
+  }
   return false;
 }
 

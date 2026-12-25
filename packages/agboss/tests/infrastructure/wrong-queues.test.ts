@@ -15,6 +15,7 @@ import {
   LeakyRoots,
   OwnCountRoots,
   RacyRoots,
+  SharedShadowRoots,
   StandingTimeRoots,
   WallClockRoots,
 } from "./fixtures/wrong-queues.js";
@@ -74,6 +75,20 @@ describe("#1616: the contracts refuse a queue that claims wrongly", () => {
         "a mark that lands after a root's holder released the lease changes nothing for the next one",
         "a claimed row whose worker died before it took the lease frees its place 30 seconds after the claim, unless the leases are elsewhere",
       ],
+    });
+  });
+
+  it("a queue that claims shadows last and by the tenants' share: refused by what a shadow costs its tenant (#1665)", async () => {
+    expect(await refusedBy(SharedShadowRoots)).toEqual({
+      queue: [
+        "the live rows take their turns first, the shadows go by the longest wait, whoever's turn it is (#1665)",
+        "a shadow's claim, also one put back, charges its tenant nothing (#1665)",
+        "a shadow's claim leaves the system's virtual time where it was (#1665)",
+        "a tenant with only shadows waiting is no part of the waiting shares (#1665)",
+        "neither its tenant's cap nor an instance's exclusion holds a shadow back (#1665)",
+      ],
+      children: [],
+      shared: [],
     });
   });
 

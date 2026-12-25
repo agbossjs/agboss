@@ -2,7 +2,7 @@ import type { ChildExecutionQueueWatch } from "./child-queue-results.js";
 import { ExecutionRecordStatus } from "./execution-record-status.js";
 import { treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
 import { givenBackIn } from "./in-memory-queue-levels.js";
-import { byBytes } from "./in-memory-root-queue-ops.js";
+import { byBytes } from "./text-order.js";
 import type { QueuedRootExecution } from "./root-execution-queue.repository.js";
 import { isParkedRoot, type RunningRootPage } from "./root-queue-results.js";
 

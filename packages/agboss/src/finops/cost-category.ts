@@ -13,6 +13,8 @@ export enum CostCategory {
   Pii = "pii",
   Arbiters = "arbiters",
   Pauses = "pauses",
+  /** Everything a shadow run of an online experiment spends (#1665), whoever made the call: never production spend. */
+  ShadowExperiment = "shadow-experiment",
 }
 
 /**
@@ -35,12 +37,13 @@ const CATEGORY_BY_PREFIX: readonly (readonly [string, CostCategory])[] = [
   ["pii:", CostCategory.Pii],
   ["arbiter:", CostCategory.Arbiters],
   ["channel-interpreter:", CostCategory.Pauses],
+  ["shadow-experiment:", CostCategory.ShadowExperiment],
 ];
 
 /**
  * Category from the caller name: `tool:*` and `action:*` (tools), `memory:*` (memory), `rag:*` and
  * `reranker:*` (rag), `pii:*` (pii), `files:*`, `file-redactor:*` and `file-transcriber:*` (files),
- * `arbiter:*` (arbiters), `channel-interpreter:*` (pauses), `guardrail:*` (guardrails),
+ * `arbiter:*` (arbiters), `channel-interpreter:*` (pauses), `shadow-experiment:*` (shadow-experiment), `guardrail:*` (guardrails),
  * `router:quality:*` and `judge:*` (review), other `router:*` (routing); an agent's own name.
  */
 export function costCategoryOf(caller: string): CostCategory {
@@ -66,4 +69,5 @@ export const NO_COST_BY_CATEGORY: Readonly<Record<CostCategory, Usd>> = {
   [CostCategory.Pii]: NONE,
   [CostCategory.Arbiters]: NONE,
   [CostCategory.Pauses]: NONE,
+  [CostCategory.ShadowExperiment]: NONE,
 };

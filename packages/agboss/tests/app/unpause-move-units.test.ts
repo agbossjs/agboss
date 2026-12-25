@@ -91,6 +91,7 @@ function setup(options: Options = {}) {
   const parts = { deps, leases, paused: "paused" } as never;
   const hooks = {
     endedAtTake: vi.fn(() => Promise.resolve(options.ended)),
+    movesHere: vi.fn(() => Promise.resolve(true)),
     announce: vi.fn(() => Promise.resolve()),
     drained: vi.fn(
       (
@@ -298,6 +299,27 @@ describe("#1356: the move of an unpause", () => {
       expect(hooks.announce).toHaveBeenCalledWith("answered", "resume", STATE);
       expect(hooks.drained).toHaveBeenCalledWith(STATE, lease, planned);
       expect(lease.release).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("a tree pinned to another build or profile (#1665)", () => {
+    it.each([
+      ["parked at a step boundary", false, "running"],
+      ["frozen at a business pause", true, "paused"],
+    ])("%s is lifted only: its own instance goes on with it", async (_name, business, toStatus) => {
+      const { parts, hooks, lease, leases } = setup({ business });
+      hooks.movesHere.mockResolvedValue(false);
+      mocks.currentOutputOf.mockResolvedValue("where it is");
+
+      expect(
+        await unpausedMove(parts, hooks as never, STATE, call, { ownerId: "op", reason: "back" }),
+      ).toBe("where it is");
+
+      expect(leases.unpause).toHaveBeenCalledWith(TREE, expect.objectContaining({ toStatus }));
+      expect(lease.release).toHaveBeenCalledTimes(1);
+      expect(hooks.announce).not.toHaveBeenCalled();
+      expect(hooks.drained).not.toHaveBeenCalled();
+      expect(mocks.restedPassOf).not.toHaveBeenCalled();
     });
   });
 

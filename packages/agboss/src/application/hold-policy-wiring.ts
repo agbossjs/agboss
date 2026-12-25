@@ -54,11 +54,13 @@ export interface HoldPolicyParts {
   readonly log: FrameworkLog;
   readonly application?: HoldPolicy | undefined;
   readonly auditLog?: AuditLogWriter | undefined;
+  /** Whether this instance may move a held tree (#1665). */
+  readonly canMove?: ((tree: HeldTree) => Promise<boolean>) | undefined;
   readonly onAction?: ((record: HoldPolicyActionRecord) => void) | undefined;
 }
 
 /** `@Workflow({ holdPolicy })` of a workflow class, as declared. */
-const holdPolicyOf = (workflow: Class): HoldPolicy | undefined => {
+export const holdPolicyOf = (workflow: Class): HoldPolicy | undefined => {
   const declared = declarationOf(workflow);
   return declared?.kind === ComponentKind.Workflow ? declared.options.holdPolicy : undefined;
 };
@@ -145,6 +147,7 @@ export function holdPolicyLookFor(
       ]),
     ),
     configHashes: new Set(workflows.map((one) => executionVersions(one.deps).configHash)),
+    canMove: parts.canMove,
     takeLease: leaseTakerOf(parts, workflows),
     onAction: parts.onAction,
   });

@@ -38,6 +38,7 @@ describe("the erase surface reaches every store that keeps a person's data (#166
   it("finds the stores that hold data (the guard is not vacuous)", () => {
     expect(keeping).toContain("a2aDirectMessages");
     expect(keeping).toContain("reflectionRollups");
+    expect(keeping).toContain("experiments");
   });
 
   it.each(keeping)("%s is in the erase surface or says why it is not", (key) => {

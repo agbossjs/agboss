@@ -36,6 +36,12 @@ export const counterOf = (meter: Meter, spec: MetricSpec): Counter =>
 const outcomeOf = (error: Error): ExecutionOutcome =>
   isExecutionCancelled(error) ? ExecutionOutcome.Cancelled : ExecutionOutcome.Failed;
 
+/** Whose end it is: a shadow's is told apart from live work, whose series have no such label (#1665). */
+const endedAs = ({ workflow, isShadow }: Pick<ExecutionEndEvent, "workflow" | "isShadow">) => ({
+  workflow: workflow.name,
+  ...(isShadow === true ? { is_shadow: "true" } : {}),
+});
+
 /** The counting observer on `meter`. */
 export function metricsObserverOf(meter: Meter, models?: ModelMeters): ExecutionObserver {
   const takeovers = counterOf(meter, METRICS.takeovers);
@@ -60,16 +66,16 @@ export function metricsObserverOf(meter: Meter, models?: ModelMeters): Execution
       handedOver.add(1, { reason: event.reason });
     },
     onExecutionEnd: (event: ExecutionEndEvent) => {
-      ended.add(1, { workflow: event.workflow.name, outcome: ExecutionOutcome.Finished });
+      ended.add(1, { ...endedAs(event), outcome: ExecutionOutcome.Finished });
     },
     onExecutionStop: (event: ExecutionStopEvent) => {
-      ended.add(1, { workflow: event.workflow.name, outcome: ExecutionOutcome.Stopped });
+      ended.add(1, { ...endedAs(event), outcome: ExecutionOutcome.Stopped });
     },
     onExecutionCancel: (event: ExecutionCancelEvent) => {
-      ended.add(1, { workflow: event.workflow.name, outcome: ExecutionOutcome.Cancelled });
+      ended.add(1, { ...endedAs(event), outcome: ExecutionOutcome.Cancelled });
     },
     onExecutionError: (event: ExecutionErrorEvent) => {
-      ended.add(1, { workflow: event.workflow.name, outcome: outcomeOf(event.error) });
+      ended.add(1, { ...endedAs(event), outcome: outcomeOf(event.error) });
     },
     onCompensationEnd: (event: CompensationEndEvent) => {
       compensations.add(1, { workflow: event.workflow.name, outcome: event.status });

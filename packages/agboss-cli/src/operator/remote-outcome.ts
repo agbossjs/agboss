@@ -28,16 +28,45 @@ const NEVER_SENT: ReadonlySet<unknown> = new Set([
   "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
 ]);
 
+import { walkErrors } from "@agboss/core/internal";
+
+function hasNestedErrors(entry: object): boolean | "threw" {
+  try {
+    const inner: unknown = Reflect.get(entry, "errors");
+    return Array.isArray(inner) && inner.length > 0;
+  } catch {
+    return "threw";
+  }
+}
+
+const isValidLeaf = (entry: unknown): entry is object =>
+  typeof entry === "object" && entry !== null;
+
 /** Whether a socket's error came before its connection was made; of a host with several addresses, that of each. */
 function isBeforeConnection(cause: unknown): boolean {
-  if (typeof cause !== "object" || cause === null) return false;
-  const errors: unknown = Reflect.get(cause, "errors");
-  if (Array.isArray(errors) && errors.length > 0) return errors.every(isBeforeConnection);
-  const code: unknown = Reflect.get(cause, "code");
-  return (
-    NEVER_SENT.has(code) ||
-    (SOCKET_FAILURES.has(code) && Reflect.get(cause, "syscall") === "connect")
-  );
+  if (!isValidLeaf(cause)) return false;
+  const walk = walkErrors(cause, { includeErrors: true, anyObject: true, followCause: false });
+  if (!walk.complete || walk.threw || walk.sawNonObject) return false;
+  const leaves: object[] = [];
+  for (const entry of walk.entries) {
+    if (!isValidLeaf(entry)) return false;
+    const nested = hasNestedErrors(entry);
+    if (nested === "threw") return false;
+    if (!nested) leaves.push(entry);
+  }
+  return leaves.length > 0 && leaves.every(isSingleBeforeConnection);
+}
+
+function isSingleBeforeConnection(cause: object): boolean {
+  try {
+    const code: unknown = Reflect.get(cause, "code");
+    return (
+      NEVER_SENT.has(code) ||
+      (SOCKET_FAILURES.has(code) && Reflect.get(cause, "syscall") === "connect")
+    );
+  } catch {
+    return false;
+  }
 }
 
 /** Whether `fetch` failed before it sent anything: it tells the socket's error as its `cause`. */

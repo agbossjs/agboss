@@ -111,7 +111,8 @@ function importSpanOf(
   const index = elements.findIndex((one) => one.name.text === name);
   const element = elements[index];
   if (element === undefined) return undefined;
-  if (elements.length > 1 || defaultName !== undefined) return nameSpanOf(elements, element, index);
+  if (elements.length > 1) return nameSpanOf(elements, element, index);
+  if (defaultName !== undefined) return [defaultName.getEnd(), namedBindings.getEnd()];
   const end = statement.getEnd();
   return [statement.getStart(), text[end] === "\n" ? end + 1 : end];
 }

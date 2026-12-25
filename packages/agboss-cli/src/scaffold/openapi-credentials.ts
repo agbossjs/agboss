@@ -94,13 +94,86 @@ const withoutCredentials = (text: string, credentials: readonly string[]): strin
     : text.replace(new RegExp(forms.join("|"), "giu"), "[credential]");
 };
 
-/** An error of \`fetch\` without the credentials, its cause too: it quotes a header value it does not take. */
-const errorWithout = (error: unknown, credentials: readonly string[]): unknown => {
-  if (!(error instanceof Error)) return error;
-  const said = withoutCredentials(error.message, credentials);
-  const cause = errorWithout(error.cause, credentials);
-  return said === error.message && cause === error.cause ? error : new TypeError(said, { cause });
+/** Reads a field from an error without letting a throwing getter break redaction. */
+const safeRead = <T>(read: () => T): { readonly ok: true; readonly value: T } | { readonly ok: false } => {
+  try {
+    return { ok: true, value: read() };
+  } catch {
+    return { ok: false };
+  }
 };
+
+/** Cleans the \`errors\` array of an \`AggregateError\`, failing closed when unreadable or past the budget. */
+const cleanErrors = (
+  error: AggregateError,
+  credentials: readonly string[],
+  seen: Set<Error>,
+  budget: { left: number },
+): { readonly errors: unknown[]; readonly changed: boolean } => {
+  const rawList = safeRead((): unknown => error.errors);
+  if (!rawList.ok || !Array.isArray(rawList.value))
+    return { errors: [new TypeError("[unreadable errors]")], changed: true };
+  const list = rawList.value as readonly unknown[];
+  let changed = false;
+  const errors: unknown[] = [];
+  for (const index of list.keys()) {
+    if (budget.left <= 0) {
+      errors.push(new TypeError("[error truncated]"));
+      changed = true;
+      break;
+    }
+    const item = safeRead((): unknown => list[index]);
+    const nextItem = item.ok
+      ? cleanError(item.value, credentials, seen, budget)
+      : new TypeError("[unreadable error]");
+    if (!item.ok || nextItem !== item.value) changed = true;
+    errors.push(nextItem);
+  }
+  return { errors, changed };
+};
+
+/** Reads and cleans an error's own message and cause chain without credentials. */
+const cleanMessageAndCause = (
+  error: Error,
+  credentials: readonly string[],
+  seen: Set<Error>,
+  budget: { left: number },
+): { readonly said: string; readonly nextCause: unknown; readonly changed: boolean } => {
+  const msg = safeRead(() => error.message);
+  const said = msg.ok ? withoutCredentials(msg.value, credentials) : "[unreadable error message]";
+  const raw = safeRead((): unknown => error.cause);
+  const nextCause = raw.ok
+    ? cleanError(raw.value, credentials, seen, budget)
+    : new TypeError("[unreadable cause]");
+  return { said, nextCause, changed: !msg.ok || said !== msg.value || !raw.ok || nextCause !== raw.value };
+};
+
+/** Cleans an \`error\` (its \`cause\` and any \`AggregateError.errors\`) without credentials, failing closed at 64 errors. */
+const cleanError = (
+  error: unknown,
+  credentials: readonly string[],
+  seen: Set<Error>,
+  budget: { left: number },
+): unknown => {
+  if (!(error instanceof Error)) return error;
+  if (seen.has(error)) return undefined;
+  if (budget.left <= 0) return new TypeError("[error truncated]");
+  budget.left -= 1;
+  seen.add(error);
+  const base = cleanMessageAndCause(error, credentials, seen, budget);
+  const agg =
+    error instanceof AggregateError ? cleanErrors(error, credentials, seen, budget) : undefined;
+  seen.delete(error);
+  if (!base.changed && agg?.changed !== true) return error;
+  const causeOpt = base.nextCause === undefined ? undefined : { cause: base.nextCause };
+  return agg === undefined
+    ? new TypeError(base.said, causeOpt)
+    : new AggregateError(agg.errors, base.said, causeOpt);
+};
+
+/** An error of \`fetch\` without the credentials, its causes and gathered errors too. */
+const errorWithout = (error: unknown, credentials: readonly string[]): unknown =>
+  cleanError(error, credentials, new Set<Error>(), { left: 64 });
 `;
 
 /** What the template writes of a client that sends credentials; nothing for one that sends none. */

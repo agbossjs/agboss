@@ -11,6 +11,7 @@ import { InMemoryExecutionTreeRepository } from "../../../src/infrastructure/exe
 import { InMemoryA2ADirectMessageRepository } from "../../../src/infrastructure/in-memory-a2a-direct-message.repository.js";
 import { InMemoryA2ATaskRepository } from "../../../src/infrastructure/in-memory-a2a-task.repository.js";
 import { InMemoryDatabase } from "../../../src/infrastructure/in-memory-database.js";
+import { InMemoryExperimentRepository } from "../../../src/infrastructure/in-memory-experiment.repository.js";
 import { InMemoryFencedEffectRepository } from "../../../src/infrastructure/in-memory-fenced-effect.repository.js";
 import { InMemoryFileRepository } from "../../../src/infrastructure/in-memory-file.repository.js";
 import { InMemoryOutboundCallRepository } from "../../../src/infrastructure/in-memory-outbound-call.repository.js";
@@ -73,6 +74,7 @@ export const inMemoryProbeTarget = (): ErasureContractTarget => ({
         executionHistory: new InMemoryExecutionHistoryRepository(database),
         childQueue: new InMemoryChildExecutionQueueRepository(clock, application, database),
         rootQueue: new InMemoryRootExecutionQueueRepository(storeClock, application, database),
+        experiments: new InMemoryExperimentRepository(database),
         reflectionRollups: new InMemoryReflectionRollupRepository(database),
         executionStreams: new InMemoryExecutionStreamRepository(database),
         fencedEffects: new InMemoryFencedEffectRepository(storeClock, database, leases),

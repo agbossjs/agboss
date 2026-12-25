@@ -146,3 +146,16 @@ export function treeMissingInputAnswersOf(
     return found === undefined ? undefined : (decision) => missingInputsValueOf(found, decision);
   };
 }
+
+/** What an answer to a pause of the workflow's tree is validated against: its tools, its questions, its asks for missing inputs. */
+export const treeAnswersOf = (
+  deps: GraphDeps<string>,
+): {
+  readonly tools: ReturnType<typeof treeToolsOf>;
+  readonly questions: ReturnType<typeof treeQuestionAnswersOf>;
+  readonly missingInputs: ReturnType<typeof treeMissingInputAnswersOf>;
+} => ({
+  tools: treeToolsOf(deps),
+  questions: treeQuestionAnswersOf(deps),
+  missingInputs: treeMissingInputAnswersOf(deps),
+});

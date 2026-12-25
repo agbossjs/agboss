@@ -1,4 +1,5 @@
 import type { BuiltApp } from "../app/create-app.js";
+import { forwardedCommandsOf } from "./experiment-calls.js";
 import type { AnyTenantApp } from "../app/types.js";
 import { tenantGated } from "./tenant-gated-app.js";
 import { keepingAlive } from "../infrastructure/clock.js";
@@ -39,6 +40,7 @@ export const keptAlive = (tenanted: boolean, app: AnyTenantApp): AnyTenantApp =>
       erasureStatus: (jobId) => keepingAlive(() => app.erasureStatus(jobId)),
       exportLiveSnapshots: () => keepingAlive(() => app.exportLiveSnapshots()),
       activateBuild: (command) => keepingAlive(() => app.activateBuild(command)),
+      experiments: forwardedCommandsOf(() => app.experiments, keepingAlive),
       close: (options) => keepingAlive(() => app.close(options)),
       checkReadiness: () => keepingAlive(() => app.checkReadiness()),
     }),

@@ -8,7 +8,8 @@ import type { RemoteCall } from "./remote-client.js";
 /** An ISO 8601 instant, as the control plane writes a `Date`. */
 const INSTANT = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/u;
 /** The fields the local calls give as a `Date`; `startedAt` and `endedAt` of a record are text in both. */
-const DATE_FIELDS = /^(at|[a-z]+At|previousExpiresAt)$/u;
+const DATE_FIELDS =
+  /^(at|[a-z]+At|previousExpiresAt|oldestQueuedAt|nextFireAt|lastFiredAt|(last|dropped)SlotAt)$/u;
 const TEXT_FIELDS: ReadonlySet<string> = new Set(["startedAt", "endedAt"]);
 
 /** What `JSON.parse` revives: an instant in a field that is a `Date` locally. */

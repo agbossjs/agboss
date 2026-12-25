@@ -1,4 +1,5 @@
 import type { PauseActor } from "../../channels/pause-contexts.js";
+import { bodyOf } from "./body.js";
 import { interruptDryRun } from "./dry-run.js";
 import {
   changeOf,
@@ -16,6 +17,7 @@ import {
   type ChangeTarget,
   type RouteContext,
 } from "./route-types.js";
+import { namedTenantOf } from "./scope.js";
 
 /** The routes that act on a thread (#1626): what an `operator` may do. The actor is always the principal's. */
 
@@ -35,6 +37,26 @@ const ofThread = (
   isDryRun = false,
 ): Change => ({ ...tenant, target, isDryRun, run });
 
+/** Whether the caller asked to override thread ownership, recorded in the audit target. */
+const anyOwnerTarget = (body: Readonly<Record<string, unknown>>): { readonly anyOwner?: true } =>
+  flagField(body, "anyOwner") === true ? { anyOwner: true } : {};
+
+/** Reads a thread mutation body, noting `threadId` and validated `anyOwner: true` before tenant or field checks can refuse. */
+async function threadChangeOf(
+  context: RouteContext,
+  keys: readonly string[],
+): Promise<{
+  readonly threadId: string;
+  readonly body: Readonly<Record<string, unknown>>;
+  readonly tenant: NamedTenant;
+}> {
+  const threadId = pathValue(context, "threadId");
+  context.noteTarget?.({ threadId });
+  const body = await bodyOf(context.req, context.maxBody, ["tenantId", ...keys]);
+  if (body.anyOwner === true) context.noteTarget?.({ anyOwner: true });
+  return { threadId, body, tenant: namedTenantOf(context, textField(body, "tenantId")) };
+}
+
 /**
  * `cancel` and `stop`: `dryRun` says what would be affected and writes nothing. Its body is read and refused as the change's
  * is; whether the thread is the named owner's is the application's to say, and only the change asks it.
@@ -43,11 +65,10 @@ const interrupt =
   (kind: "cancel" | "stop") =>
   async (context: RouteContext): Promise<Change> => {
     const keys = [...OWNER, "dryRun", ...(kind === "stop" ? ["mode"] : [])];
-    const { body, tenant } = await changeOf(context, keys);
+    const { threadId, body, tenant } = await threadChangeOf(context, keys);
     const { app } = context;
-    const threadId = pathValue(context, "threadId");
     const options = { ...ownerFields(body), ...modeField(body), ...callerOf(context, tenant) };
-    const target = { threadId, ...modeField(body) };
+    const target = { threadId, ...modeField(body), ...anyOwnerTarget(body) };
     if (flagField(body, "dryRun") === true)
       return ofThread(target, tenant, () => interruptDryRun(app, threadId, tenant), true);
     return ofThread(target, tenant, () =>
@@ -56,22 +77,22 @@ const interrupt =
   };
 
 async function pause(context: RouteContext): Promise<Change> {
-  const { body, tenant } = await changeOf(context, [...OWNER, "mode"]);
-  const threadId = pathValue(context, "threadId");
+  const { threadId, body, tenant } = await threadChangeOf(context, [...OWNER, "mode"]);
   const options = { ...ownerFields(body), ...modeField(body), ...callerOf(context, tenant) };
-  const target = { threadId, ...modeField(body) };
+  const target = { threadId, ...modeField(body), ...anyOwnerTarget(body) };
   return ofThread(target, tenant, () => context.app.pause(threadId, options));
 }
 
 async function unpause(context: RouteContext): Promise<Change> {
-  const { body, tenant } = await changeOf(context, [...OWNER, "includeRecord"]);
-  const threadId = pathValue(context, "threadId");
+  const { threadId, body, tenant } = await threadChangeOf(context, [...OWNER, "includeRecord"]);
   const options = {
     ...ownerFields(body),
     ...given({ includeRecord: flagField(body, "includeRecord") }),
     ...callerOf(context, tenant),
   };
-  return ofThread({ threadId }, tenant, () => context.app.unpause(threadId, options));
+  return ofThread({ threadId, ...anyOwnerTarget(body) }, tenant, () =>
+    context.app.unpause(threadId, options),
+  );
 }
 
 async function steer(context: RouteContext): Promise<Change> {

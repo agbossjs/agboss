@@ -132,8 +132,12 @@ export class SqliteScheduleRepository extends ScheduleRepository {
     return this.#step((tables) => holdScheduleStep(tables, claim));
   }
 
-  pause(key: ScheduleKey, reason?: string): Promise<PauseScheduleOutcome> {
-    return this.#step((tables) => pauseScheduleStep(tables, key, reason));
+  pause(
+    key: ScheduleKey,
+    reason?: string,
+    expectedTenantId?: string,
+  ): Promise<PauseScheduleOutcome> {
+    return this.#step((tables) => pauseScheduleStep(tables, key, reason, expectedTenantId));
   }
 
   nameActive(key: ScheduleKey, run: RunToName): Promise<boolean> {
@@ -142,9 +146,16 @@ export class SqliteScheduleRepository extends ScheduleRepository {
 
   resume(
     key: ScheduleKey,
-    { catchesUp }: Pick<ScheduleResumption, "catchesUp">,
+    {
+      catchesUp,
+      expectedTenantId,
+    }: Pick<ScheduleResumption, "catchesUp"> & {
+      readonly expectedTenantId?: string | undefined;
+    },
   ): Promise<ResumeScheduleOutcome> {
-    return this.#step((tables) => resumeScheduleStep(tables, key, catchesUp, this.clock.now()));
+    return this.#step((tables) =>
+      resumeScheduleStep(tables, key, catchesUp, this.clock.now(), expectedTenantId),
+    );
   }
 
   readmitTenant(tenantId: string): Promise<boolean> {

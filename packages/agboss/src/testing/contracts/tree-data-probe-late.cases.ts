@@ -19,10 +19,10 @@ import { OWNER, TENANT, emptyTree, probedOf, type ProbeCase } from "./tree-data-
 
 const tree = (rootExecutionId: string) => ({ tenantId: TENANT, rootExecutionId });
 
-type World = Parameters<Parameters<typeof inWorld>[1]>[0];
+export type World = Parameters<Parameters<typeof inWorld>[1]>[0];
 
 /** The case's ended tree of no data, its lease row swept: a candidate of the GC of fence rows. */
-async function candidate(world: World, root: string) {
+export async function candidate(world: World, root: string): Promise<void> {
   await emptyTree(world.world.stores.leases, root, `thread-of-${root}`);
   await world.clock.advance(days(1));
   await world.world.stores.leases.deleteEndedTreeMetadataBefore(world.clock.now(), 100, () =>

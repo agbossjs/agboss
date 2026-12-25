@@ -106,7 +106,7 @@ export async function sharedOf(
   const own = {
     ...sources,
     ...{ database, instances, quiet, storeClock, businessClock: seams.businessClock },
-    ...{ outboundMasking: assembled.outboundMasking },
+    ...{ outboundMasking: assembled.outboundMasking, bounds: seams.host?.bounds },
   };
   await oldLeasesLapsed(own);
   const shared = applicationContainerOf(own, { ...options.container, onCreate });

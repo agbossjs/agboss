@@ -1,7 +1,9 @@
 import { ExecutionRecordStatus } from "./execution-record.repository.js";
 import type { CodecBlocked, RootClaimCodecs, RootClaimEligibility } from "./root-claim.js";
 import {
+  type EndedOfVariant,
   type EnqueueRootOutcome,
+  type QueuedOfVariant,
   type KeptRoot,
   type RootExecutionQueueCounts,
   type RunningRootPage,
@@ -14,8 +16,10 @@ import type { DemandQuery } from "./wake-demand.js";
 export type { QueueClaimFairness };
 
 export type {
+  EndedOfVariant,
   EnqueueRootOutcome,
   KeptRoot,
+  QueuedOfVariant,
   RootClaimEligibility,
   RootExecutionQueueCounts,
   RunningRootPage,
@@ -91,6 +95,8 @@ export interface QueuedRootExecution {
   readonly experimentId?: string | undefined;
   readonly variantId?: string | undefined;
   readonly isShadowDryRun?: boolean | undefined;
+  /** The live root a shadow mirrors (`isShadowDryRun`, #1665): an erasure of that tree, or of its owner or thread, is the shadow's too. */
+  readonly sourceExecutionId?: string | undefined;
   /** Set once an erasure tombstoned the row: its payload is gone, its key still refuses a replay. */
   readonly erased?: boolean | undefined;
 }
@@ -137,6 +143,9 @@ export abstract class RootExecutionQueueRepository {
    * fingerprint is the same, `conflict` when the fingerprint differs, `slot-taken` when another root has its `scheduleSlotKey`
    * (named only to its own tenant, `erased` when that one is), `late` when the store's time has reached its `enqueueUntil` (read in the transaction, after its
    * locks), else `enqueued`. A key that ran out is no key.
+   * A shadow (`sourceExecutionId`, #1665) is `erased` as well when its source's tree was erased or an unfinished erasure covers the
+   * source's tenant, owner or thread; saved, it has the source's owner, and its own tree gets a fence row with that owner and the
+   * thread — the claim of its execution id — so the next erasure finds it (`treesOfScope`). All of it in the one step.
    */
   abstract enqueue(root: QueuedRootExecution): Promise<EnqueueRootOutcome>;
   /** The root by its tenant and id; `undefined` when it is not (or no longer) kept. */
@@ -146,7 +155,9 @@ export abstract class RootExecutionQueueRepository {
   ): Promise<QueuedRootExecution | undefined>;
   /**
    * Claims the longest-waiting `Queued` root for this instance: `Running`, with its `instanceId` and `claimedAt`.
-   * Atomic: a root is claimed once. With `eligibility` (#1465 R11) it skips every row the claiming build may not start; with
+   * A shadow execution (`isShadowDryRun`, #1665) is claimed only when no live root is that this call may take, the longest waiting shadow
+   * first; `fairness` says nothing of it: it charges no tenant, moves no virtual time, adds no waiting share, takes no place under a cap
+   * and is held back by none. Atomic: a root is claimed once. With `eligibility` (#1465 R11) it skips every row the claiming build may not start; with
    * `codecs` (#1689) every row whose payload codec the claimer cannot read, and the later rows of that row's thread. With
    * `fairness` (#1616) the tenant is chosen by its strategy instead of the longest wait, and a row whose tenant is at
    * `maxConcurrentPerTenant` (its roots and children at work, counted together: `markWaitingForChildren`) or in `excludeTenantIds` is
@@ -209,8 +220,37 @@ export abstract class RootExecutionQueueRepository {
    * root that is not kept or holds no key is a no-op, and an erased one (its tombstone refuses the key) keeps it.
    */
   abstract releaseKey(tenantId: string, executionId: string): Promise<void>;
-  /** Releases unstarted `targetBuildId`-pinned roots back to `NULL` (and drops queued shadow forks, each root told over as by a withdrawal) when `#1665` aborts an experiment. */
-  abstract releasePinnedBuildForExperiment(experimentId: string): Promise<number>;
+  /**
+   * Releases the unstarted roots of an experiment to control (and drops its queued or parked shadow forks, each told over as by a withdrawal) when `#1665` aborts it; with
+   * `variantId`, only that variant's — the healthy siblings stay pinned. Takes both `Queued` and parked (#1890) rows. A released row is a plain root: its
+   * `targetBuildId`, `targetProfile`, `experimentId` and `variantId` are all cleared, so what it does is counted for no variant.
+   * How many rows were released or dropped.
+   */
+  abstract releasePinnedBuildForExperiment(
+    experimentId: string,
+    variantId?: string,
+  ): Promise<number>;
+  /**
+   * Releases, as `releasePinnedBuildForExperiment` does, the `Queued` roots pinned to the claiming build (`selfBuildId`) that were
+   * queued before `queuedBefore` and whose `(snapshotHash, entryKey)` is not among `eligibility.entries` (#1665): the one build that
+   * may claim them cannot start them, so they would wait for ever. How many were released or dropped.
+   */
+  abstract releaseUnstartablePins(
+    eligibility: RootClaimEligibility,
+    queuedBefore: Date,
+  ): Promise<number>;
+  /**
+   * The `Queued` roots that belong to a variant, counted by experiment, variant, build, profile and shadow flag, in that order
+   * (#1665): what a status, a metric and the experiments' monitor see of roots that wait for a worker of their own.
+   */
+  abstract queuedOfVariants(): Promise<readonly QueuedOfVariant[]>;
+  /**
+   * The live roots of an experiment that a worker claimed and that ended, counted by variant (`"control"` too) and by the clock hour of
+   * their `endedAt`, in that order (#1665): what the experiments' monitor holds the reflection rollups against, so a run whose rollup never
+   * came is unknown to it and not healthy. A shadow, an erased row, a root withdrawn before a claim, and one that rested at a pause
+   * (`Paused`: its row says nothing of its end) are none of them. The monitor asks twice a minute: give it an index.
+   */
+  abstract endedOfExperiment(experimentId: string): Promise<readonly EndedOfVariant[]>;
   /**
    * Parks a root that never began (#1890, `app.pause`): `Paused`, with no `endedAt` and of no instance, so no claim takes it and it is
    * no demand, while a cancel, an erasure and a schedule's slot find it as they find a `Queued` one. In one step, and only a
@@ -249,7 +289,10 @@ export abstract class RootExecutionQueueRepository {
    * Its owner and thread stay, so `eraseData` reaches it. It is not counted.
    */
   abstract deleteExpiredBefore(cutoff: Date, kept?: readonly KeptRoot[]): Promise<number>;
-  /** How many roots are `Queued`, `Running` and parked over every tenant, and when the longest-waiting queued one was queued: one round trip. */
+  /**
+   * How many live roots are `Queued`, `Running` and parked (#1890) over every tenant, when the longest-waiting queued one was queued, and, apart, how many
+   * shadows are queued (#1665: a scaler and a gauge of the backlog read live work alone): one round trip.
+   */
   abstract countByStatus(): Promise<RootExecutionQueueCounts>;
   /**
    * The roots a worker is needed for (#786): the `Queued` ones, and the `Running` ones claimed a lease's length ago whose

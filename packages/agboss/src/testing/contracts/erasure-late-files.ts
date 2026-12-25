@@ -1,6 +1,7 @@
 import { LATE_WRITERS, type LateWriter } from "./erasure-late.js";
 import { LEASE_LATE_WRITERS } from "./erasure-late-leases.js";
 import { STREAM_LATE_WRITERS } from "./erasure-late-stream.js";
+import { EXPERIMENT_LATE_WRITERS } from "./erasure-plant-experiments.js";
 import type { ErasureContractTarget } from "./erasure-data.js";
 import { fileOf } from "./file-contract-support.js";
 
@@ -32,5 +33,6 @@ export const lateWritersOf = (target: ErasureContractTarget): readonly LateWrite
   ...LATE_WRITERS,
   ...LEASE_LATE_WRITERS,
   ...STREAM_LATE_WRITERS,
+  ...EXPERIMENT_LATE_WRITERS,
   ...(target.fencesLateFiles === true ? FILE_LATE_WRITERS : []),
 ];

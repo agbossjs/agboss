@@ -1,5 +1,6 @@
 import { inTenant } from "../flow/context/tenant-scope.js";
 import { isExecutionCancelled } from "../core/execution-cancelled.js";
+import { errorChainOf } from "../core/error-causes.js";
 import { ExecutionCancelledError } from "../core/errors.js";
 import { ExecutionStoppedError, isPause } from "../app/lease-stopped.js";
 import type {
@@ -200,7 +201,7 @@ export async function withReasonAsked(
 
 /** Whether `error` is a stop (or caused by one): the end that undoes nothing. */
 export function isStop(error: unknown): boolean {
-  for (let current: unknown = error; current instanceof Error; current = current.cause)
+  for (const current of errorChainOf(error, { limit: Number.POSITIVE_INFINITY }))
     if (current instanceof ExecutionStoppedError) return true;
   return false;
 }

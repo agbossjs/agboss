@@ -1,14 +1,11 @@
 import { expect } from "vitest";
 import { ExecutionRecordStatus } from "../../infrastructure/execution-record-status.js";
-import type {
-  QueuedRootExecution,
-  RootExecutionQueueRepository,
-} from "../../infrastructure/root-execution-queue.repository.js";
-import { days, minutes } from "../../units/index.js";
-import { TEST_START } from "../clock.js";
+import type { RootExecutionQueueRepository } from "../../infrastructure/root-execution-queue.repository.js";
+import { days } from "../../units/index.js";
 import type { ErasureCase } from "./erasure-cases.js";
 import { endedRootCase, isQueuedIn, leasesRemoved, rootOf } from "./erasure-collected-root.js";
 import type { ErasureContractTarget, ErasureStores } from "./erasure-data.js";
+import { PERSONAL, personal } from "./erasure-personal-root.js";
 import { erased, type Case } from "./erasure-world.js";
 import { LEASE } from "./execution-lease-fence-gc.cases.js";
 import { OWNER, TENANT, emptyTree } from "./tree-data-probe-world.js";
@@ -24,17 +21,6 @@ const ENDS = [
   ExecutionRecordStatus.Stopped,
   ExecutionRecordStatus.Cancelled,
 ] as const;
-
-const PERSONAL = "input-of-a-person";
-
-/** A root whose payload names a person, under a business key that runs out within the hour. */
-export const personal = (id: string): QueuedRootExecution => ({
-  ...rootOf(id),
-  payload: JSON.stringify({ input: { text: PERSONAL } }),
-  idempotencyKeyDigest: "key-of-a-person",
-  fingerprint: "print",
-  idempotencyExpiresAt: new Date(Date.parse(TEST_START) + minutes(30)),
-});
 
 /** How many of the backend's rows hold `text`. */
 export const rowsWith = async ({ world }: Case, text: string): Promise<number> =>

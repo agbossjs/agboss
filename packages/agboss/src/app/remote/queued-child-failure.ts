@@ -21,6 +21,14 @@ import { cancelledOf, type AnnouncedPass, type ClaimedChild } from "./child-end-
 /** What a claimed child's run needs from its instance. */
 export interface QueuedChildParts extends LossParts {
   readonly registry: ChildRegistry;
+  /** Runs `work` on the registry of the tree's variant (#1665), else on `own`; `"left"` when it cannot be run here; absent = always `registry`. */
+  readonly onTreeRegistry?:
+    | (<T>(
+        tree: { readonly tenantId: string; readonly rootExecutionId: string },
+        own: ChildRegistry,
+        work: (registry: ChildRegistry) => Promise<T>,
+      ) => Promise<T | "left">)
+    | undefined;
   readonly log: FrameworkLog;
   /** Where a child's hold is raised on its tree (#1763). */
   readonly leases: ExecutionLeases;

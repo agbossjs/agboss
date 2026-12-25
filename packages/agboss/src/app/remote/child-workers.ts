@@ -167,7 +167,7 @@ class Workers implements ChildWorkers {
   /** The claimed row is queued again, and no look finds it before the backoff has passed. */
   async #putBack(row: QueuedChildExecution): Promise<void> {
     this.#pacing.refused(treeKeyOf(row.tenantId, row.executionId));
-    this.parts.fairness?.putBack("child", row.tenantId);
+    this.parts.fairness?.putBack("child", row);
     await requeueIfStillClaimed(this.parts.queue, row, this.#onQueued);
   }
 

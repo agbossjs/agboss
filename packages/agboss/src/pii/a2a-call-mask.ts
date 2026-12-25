@@ -1,4 +1,5 @@
-import type { ErrorRecord } from "../core/error-record.js";
+import { errorCausesOf } from "../core/error-causes.js";
+import { MAX_ERROR_CAUSES, type ErrorRecord } from "../core/error-record.js";
 import { fieldsOf } from "../dto/metadata.js";
 import { summaryOf, type SummaryScope } from "../dto/summary-value.js";
 import type { DtoClass, FieldSpec } from "../dto/types.js";
@@ -53,13 +54,25 @@ function summaryFieldsOf(dtos: ReadonlyMap<string, DtoClass>): ReadonlyMap<strin
 }
 
 /** An error's record with its text, its details and its causes' hidden: a peer's error often quotes the request. */
-const hiddenErrorOf = ({ name, code, lineage, message, cause }: ErrorRecord): ErrorRecord => ({
-  name,
-  code,
-  lineage,
-  message: message === "" ? "" : HIDDEN_ERROR_TEXT,
-  ...(cause === undefined ? {} : { cause: hiddenErrorOf(cause) }),
-});
+function hiddenErrorOf(error: ErrorRecord): ErrorRecord {
+  const chain = [
+    ...errorCausesOf(error, { anyObject: true, limit: MAX_ERROR_CAUSES + 1 }),
+  ] as ErrorRecord[];
+  let built: ErrorRecord | undefined;
+  for (let index = chain.length - 1; index >= 0; index -= 1) {
+    const current = chain[index];
+    if (current === undefined) continue;
+    const { name, code, lineage, message } = current;
+    built = {
+      name,
+      code,
+      lineage,
+      message: message === "" ? "" : HIDDEN_ERROR_TEXT,
+      ...(built === undefined ? {} : { cause: built }),
+    };
+  }
+  return built ?? error;
+}
 
 /** How the A2A calls of the runs of `deps`' workflow are kept, in the records of `tenantId`. */
 export function maskedA2ACallOf(

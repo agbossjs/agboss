@@ -1,3 +1,4 @@
+import { errorChainOf, safeErrorProperty } from "../core/error-causes.js";
 import { ConfigError } from "../core/error-families/config-errors.js";
 import { currentFrame } from "../flow/context/frame.js";
 import { ModelCallError } from "./circuit-breaker.js";
@@ -39,14 +40,7 @@ const NETWORK_MESSAGES =
 
 /** The error and its causes, nearest first; what carries a failed call's spend is no cause of its own. */
 export function* causesOf(error: unknown): Generator<Error> {
-  for (
-    let cause = originalErrorOf(error), depth = 0;
-    cause instanceof Error && depth < MAX_CAUSES;
-    depth++
-  ) {
-    yield cause;
-    cause = cause.cause;
-  }
+  yield* errorChainOf(originalErrorOf(error), { limit: MAX_CAUSES });
 }
 
 /** The HTTP status an error (or one of its causes) carries, when it carries one. */
@@ -79,8 +73,14 @@ function isNetworkFailure(error: unknown): boolean {
   for (const cause of causesOf(error)) {
     const code: unknown = Reflect.get(cause, "code");
     if (typeof code === "string" && NETWORK_CODES.has(code)) return true;
-    if (NETWORK_NAMES.has(cause.name) || NETWORK_NAMES.has(cause.constructor.name)) return true;
-    if (NETWORK_MESSAGES.test(cause.message)) return true;
+    const name = safeErrorProperty(cause, "name");
+    const message = safeErrorProperty(cause, "message");
+    if (
+      (typeof name === "string" && NETWORK_NAMES.has(name)) ||
+      NETWORK_NAMES.has(cause.constructor.name)
+    )
+      return true;
+    if (typeof message === "string" && NETWORK_MESSAGES.test(message)) return true;
   }
   return false;
 }

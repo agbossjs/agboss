@@ -10,6 +10,7 @@ export const HOLD_POLICY_KEYS = optionKeys<HoldPolicy>()([
   HoldReason.CheckpointUnreadable,
   HoldReason.RequiredInputMissing,
   HoldReason.ModelSnapshotMismatch,
+  HoldReason.VariantUnavailable,
   HoldReason.EffectOutcomeUnknown,
   HoldReason.AnswerNotTaken,
   HoldReason.TakeoverLimit,

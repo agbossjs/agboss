@@ -130,6 +130,7 @@ async function stream(context: RouteContext): Promise<undefined> {
   const cursor = queryOf(context.query, STREAM);
   await writeExecutionSse(context.app, pathValue(context, "id"), context.req, context.res, {
     tenantId: tenantOf(context),
+    view: "operator",
     ...cursor,
   });
   return undefined;

@@ -48,7 +48,7 @@ const statusOf = (record: ScheduleRecord): ScheduleStatusRecord => ({
   },
 });
 
-/** The schedule's row, or the refusal that there is none, or that its tenant was erased. */
+/** The schedule's row, or the refusal that there is none (or it belongs to another tenant), or that its tenant was erased. */
 export async function rowOf(
   {
     application,
@@ -57,9 +57,11 @@ export async function rowOf(
     readonly store: Pick<ScheduleRepository, "list">;
   },
   schedule: string,
+  expectedTenantId?: string,
 ): Promise<ScheduleRecord> {
   const row = (await store.list(application)).find((one) => one.schedule === schedule);
-  if (row === undefined) throw new ScheduleError.Unknown({ schedule });
+  if (row === undefined || (expectedTenantId !== undefined && row.tenantId !== expectedTenantId))
+    throw new ScheduleError.Unknown({ schedule });
   if (row.erasedAt !== undefined) throw new ScheduleError.TenantErased({ schedule });
   return row;
 }
@@ -111,14 +113,14 @@ export const schedulesIn = async ({
 export async function pausedSchedule(
   parts: ScheduleControlParts,
   schedule: string,
-  { reason, actor }: PauseScheduleOptions,
+  { reason, actor, tenantId: expectedTenantId }: PauseScheduleOptions,
 ): Promise<void> {
   const { application, store, log } = parts;
-  const row = await rowOf(parts, schedule);
+  const row = await rowOf(parts, schedule, expectedTenantId);
   const { tenantId } = row;
   operatorCallerOf("PauseScheduleOptions", tenantId, { actor });
   const masked = await maskedReason(parts, row, reason);
-  assertDone(await store.pause({ application, schedule }, masked), schedule);
+  assertDone(await store.pause({ application, schedule }, masked, tenantId), schedule);
   const message = `${schedule} was paused by an operator: no slot of it fires until app.resumeSchedule`;
   toldCall(log, { code: "schedule.paused", message, schedule }, { tenantId, actor });
 }
@@ -127,12 +129,15 @@ export async function pausedSchedule(
 export async function resumedSchedule(
   parts: ScheduleControlParts,
   schedule: string,
-  { catchUp = false, actor }: ResumeScheduleOptions,
+  { catchUp = false, actor, tenantId: expectedTenantId }: ResumeScheduleOptions,
 ): Promise<void> {
   const { application, store, log } = parts;
-  const { tenantId } = await rowOf(parts, schedule);
+  const { tenantId } = await rowOf(parts, schedule, expectedTenantId);
   operatorCallerOf("ResumeScheduleOptions", tenantId, { actor });
-  const outcome = await store.resume({ application, schedule }, { catchesUp: catchUp });
+  const outcome = await store.resume(
+    { application, schedule },
+    { catchesUp: catchUp, expectedTenantId: tenantId },
+  );
   assertDone(outcome, schedule);
   if (outcome === "not-paused") return;
   const passed = catchUp

@@ -43,6 +43,7 @@ describe("costCategoryOf: every caller prefix has a category", () => {
     ["file-redactor:scans", CostCategory.Files],
     ["file-transcriber:scans", CostCategory.Files],
     ["arbiter:quorum", CostCategory.Arbiters],
+    ["shadow-experiment:agent", CostCategory.ShadowExperiment],
     ["channel-interpreter:mail", CostCategory.Pauses],
     ["channel-interpreter:mail", CostCategory.Pauses],
     ["guardrail:injection", CostCategory.Guardrails],

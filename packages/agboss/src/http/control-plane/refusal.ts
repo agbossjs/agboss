@@ -1,4 +1,6 @@
 import type { ServerResponse } from "node:http";
+import { systemClock, timeoutOn, type Clock } from "../../infrastructure/clock.js";
+import { seconds } from "../../units/index.js";
 
 /**
  * What the control plane answers (#1626): `{ ok: true, data }`, or `{ ok: false, error: { code, message } }` — the
@@ -78,16 +80,54 @@ export const sendError = (
   sendJson(res, status, { ok: false, error: { code, message } }, headers);
 };
 
-/** The answer of a refusal: a change that may have run says so; the pauses in the way are named to who may answer them, an unfinished erasure to who may erase. */
-export const sendRefusal = (res: ServerResponse, refusal: ControlPlaneRefusal): void => {
-  const { status, code, message, mayHaveRun, pauseIds, erasure } = refusal;
-  sendJson(res, status, {
-    ok: false,
-    error: {
-      ...{ code, message },
-      ...(mayHaveRun ? { mayHaveRun } : {}),
-      ...(pauseIds === undefined ? {} : { pauseIds }),
-      ...erasure,
+/** Maximum time a `413` socket stays open waiting for the response to flush or peer to close. */
+const TOO_LARGE_CLOSE_GRACE = seconds(2);
+
+/** Half-closes after flushing `413` (avoids an immediate TCP RST) with a bounded clock timer (unref'd on `SystemClock`). */
+function closeAfterFlush(res: ServerResponse, clock: Clock): void {
+  const { socket } = res;
+  if (socket === null || socket.destroyed) return;
+  const grace = timeoutOn(
+    clock,
+    TOO_LARGE_CLOSE_GRACE,
+    () => new Error("the 413 close grace elapsed"),
+  );
+  grace.signal.addEventListener(
+    "abort",
+    () => {
+      if (!socket.destroyed) socket.destroy();
     },
+    { once: true },
+  );
+  socket.once("close", () => {
+    grace.release();
   });
+  res.once("finish", () => {
+    if (!socket.destroyed) socket.end();
+  });
+}
+
+/** The answer of a refusal: a change that may have run says so; the pauses in the way are named to who may answer them, an unfinished erasure to who may erase. */
+export const sendRefusal = (
+  res: ServerResponse,
+  refusal: ControlPlaneRefusal,
+  clock: Clock = systemClock,
+): void => {
+  const { status, code, message, mayHaveRun, pauseIds, erasure } = refusal;
+  const headers: Record<string, string> = status === 413 ? { connection: "close" } : {};
+  if (status === 413) closeAfterFlush(res, clock);
+  sendJson(
+    res,
+    status,
+    {
+      ok: false,
+      error: {
+        ...{ code, message },
+        ...(mayHaveRun ? { mayHaveRun } : {}),
+        ...(pauseIds === undefined ? {} : { pauseIds }),
+        ...erasure,
+      },
+    },
+    headers,
+  );
 };

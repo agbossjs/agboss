@@ -38,6 +38,41 @@ const STOPS: readonly (readonly [string, Partial<ScheduleMeta> | "none"])[] = [
   ["moves it to another tenant", { tenant: { tenantId: "latter" } }],
 ];
 
+describe.each(STORE_KINDS)("#1665: the new build comes back as a canary (%s)", (kind) => {
+  /** The new build reserved the slot of 09:05 and died before it queued the root; the old one runs the schedules again. */
+  async function takenBack(meta: Partial<ScheduleMeta> | undefined) {
+    const world = new FiringWorld(kind);
+    const stable = world.instance({ build: V1, meta }, "stable");
+    const next = world.instance({ build: V2, meta: {} }, "next");
+    await stable.declares();
+    await next.declares();
+    await world.clock.advance(minutes(4.5));
+    next.holds("before enqueue");
+    await next.looks();
+    const reserved = (await world.row()).reserved?.executionId;
+    await stable.declares([V2]);
+    await world.clock.advance(CLAIM_OVER);
+    await stable.looks();
+    await world.worksOff();
+    return { world, reserved };
+  }
+
+  it("the stable build finishes the slot it had reserved, once and under the same id", async () => {
+    const { world, reserved } = await takenBack({});
+
+    expect(reserved).toBe("e-1");
+    expect(world.started).toMatchObject([{ executionId: "e-1" }]);
+    expect(world.skipped()).toEqual({});
+  });
+
+  it("a stable build that does not know the schedule starts nothing and tells the slot", async () => {
+    const { world } = await takenBack(undefined);
+
+    expect(world.started).toEqual([]);
+    expect(world.skipped()).toEqual({ dropped: 1 });
+  });
+});
+
 describe.each(STORE_KINDS)("#1615: a deployment meets a fire (%s)", (kind) => {
   it.each(STOPS)(
     "R2: it %s after the enqueue — the run is written down, for the tenant it was started for",

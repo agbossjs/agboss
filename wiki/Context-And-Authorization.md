@@ -428,7 +428,7 @@ listener's `authenticator`; its `authenticate(request)` answers with `ControlPla
 one: an `authenticate` that throws is `500`, told to `onError`, and with `rateLimit` it counts against the caller's address all the same.
 
 The routes read (every role): `GET /health?probe=readiness|liveness`, `/pauses` (`includePauseIds=true` and `pauseId=` need an
-`operator` or `admin`: a pause's id is the right to answer it), `/threads/:id/history`, `/holds`, `/executions` (`compact=true`),
+`operator` or `admin`: a pause's id is the right to answer it), `/threads/:id/history`, `/holds`, `/schedules`, `/executions` (`compact=true`),
 `/executions/stats`, `/executions/pending-outbound`, `/executions/:id`, `/executions/:id/audit`, `/executions/:id/outbound`,
 `/executions/:id/stream` (server-sent events), `/snapshots` (a caller of every tenant) and the
 [reflections](Observability#reflection-what-the-runs-add-up-to-1664): `/reflections/summary` and `/reflections/hotspots` (`since`, `until`, `workflow`,
@@ -462,6 +462,7 @@ fills one in. A parameter in the query of a change is `400` too: `?dryRun=true` 
 | `POST /threads/:id/steer`                                  | `operate`  | `instruction`, `agent?`, `unpause?`, `ownerId?`                             |
 | `POST /holds/lift`, `/holds/cancel`                        | `operate`  | `executionId`, `threadId`, `reason` or `heldByBuildId` (all given apply), or `all: true`; `limit?`, `operatorReason?`, `dryRun?`, `allTenants?` |
 | `POST /reflections/score-sample`                           | `operate`  | `workflow`, `maxSpendUsd` (may be left out where the host sets a default), `maxTokens?`, `sampleRate?`, `since?`, `idempotencyKey?` |
+| `POST /schedules/:name/pause`, `/resume`, `/trigger`       | `operate`  | `reason?` (pause), `catchUp?` (resume), `idempotencyKey?` (trigger), `dryRun?`; the schedule's `tenantId`: with none it is looked for in the `default` tenant, and one of another tenant is `404 schedule.unknown` ([Schedules](Schedules#what-an-operator-can-do)) |
 | `POST /executions/:id/feedback`                            | `operate`  | `score`, `kind`, `tags?`, `comment?`, `outcome?`                            |
 | `POST /outbound-calls/:id/settle`                          | `operate`  | `outcome` (`executed` or `not-executed`), `reason`, `result?`: a call of unknown outcome (#1843); `:id` is its `idempotencyKey` |
 | `POST /executions/export`                                  | `operate` (one tenant) or `admin` (`allTenants`) | `tenantId` or `allTenants: true`, `since?`, `until?` (ISO 8601, a time with its offset), `includeRunning?`, `workflow?`; answers JSON lines |
@@ -481,7 +482,12 @@ with what is left of its limits.
 While the first still runs, and for a key given with another request, it is `409` with `reflection.score-key-in-use`.
 
 A refusal of the application (an owner that does not match, a pause that is closed) is `409` — or `404` for something it did not
-find — with the error's code and a fixed text: nothing was changed. An error that is not known to come before the change — a step that failed after
+find, or `500` when the instance lacks or cannot match an actor anonymisation key (`erasure.actor-key-missing`,
+`erasure.actor-key-mismatch`) — with the error's code and a fixed text: nothing was changed. A request whose `Content-Length`
+exceeds the body bound (declared `Content-Length` or chunked stream) is refused `413` with `Connection: close`, half-closes after
+the answer is flushed, and closes via a bounded `unref()`'d timer if a slow reader or continuing sender keeps it open (pipelined
+requests on that socket are dropped); `GET /executions/:id/stream` streams with `view: "operator"`.
+An error that is not known to come before the change — a step that failed after
 the answer that woke it, an undo that failed in a cancel — is `500` with the error's code and `"mayHaveRun": true` next to it.
 An erasure that stopped at some executions (`500 erasure.trees-failed`) stays open: the error also has its `jobId`, the first 100 `executionIds` it
 failed at and their `total`, so a caller who may erase in that tenant can ask for it at `/erase/:job` or call it off. `409 erasure.abandon-not-kept`
@@ -491,7 +497,7 @@ With `streamProvenance` the status went with the first line, so the last line (`
 
 Each change writes two `control.audit` entries under one `requestId` (the `x-request-id` of the answer): `attempted` before the application is
 asked, and `outcome` when the request is over, with the `status`, `succeeded`, `refused` or `failed`, the `errorCode`, `mayHaveRun` when a failure may have come after the change, `aborted` when the
-client left first, and what the change says of itself (an erasure's status as `result`, a bulk's `matched` and `changed`). Both name the action, the principal's id, the tenant the request named, the ids the change is about (of a reassignment to groups the first ten as `assigneeGroups`, a JSON text, and `assigneeGroupCount`; never a person) and `dryRun`; neither
+client left first, and what the change says of itself (an erasure's status as `result`, a bulk's `matched` and `changed`, the `executionId` a trigger of a schedule started). Both name the action, the principal's id, the tenant the request named, the ids the change is about (`anyOwner: true` for a thread mutation that asks for it; of a reassignment to groups the first ten as `assigneeGroups`, a JSON text, and `assigneeGroupCount`; never a person) and `dryRun`; neither
 holds a body, a reason, an instruction or a pause's id (its key instead). These names and ids are not masked by your `piiPolicies`, or two
 operators known by their e-mail would be one: use an actor id that is no personal data, because an erasure does not reach a log. An erasure's entries name the operator and what is forgotten by
 keyed pseudonyms, and an override of a pause's assignees says `anyAssignee` and names the persons it passed over the same way (the first ten as

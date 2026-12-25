@@ -3,6 +3,7 @@ import { keyTextRuleOf } from "../core/errors.js";
 import { definedOf } from "../infrastructure/clock.js";
 import { checkedCallerId, treeRead } from "../flow/context/context-values.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record.repository.js";
+import { isShadowHeld } from "./queued-shadow.js";
 import { isOpenRoot } from "../infrastructure/root-queue-results.js";
 import { NotPausedError } from "../run/resume-agent.js";
 import type { Turn } from "../turns/index.js";
@@ -17,14 +18,7 @@ import { storedOutputOf } from "../pii/final-output-mask.js";
 import { currentOutputOf } from "./current-output.js";
 import { rootRecordOf, undoBlockedError } from "./ended-tree.js";
 import { unsealErrorOf } from "./hold-reason.js";
-import {
-  DurableExecutionStatus,
-  ExecutionCancelOutcome,
-  answeredWithin,
-  type DurableExecutionState,
-  type ExecutionCancelRequest,
-  type ExecutionTreeOfThread,
-} from "./execution-control.js";
+import * as ec from "./execution-control.js";
 import type { LiveRuns } from "./live-runs.js";
 import type { TreeState } from "./tree-move-types.js";
 import { ExecutionStatus } from "./types.js";
@@ -42,7 +36,13 @@ export interface ExecutionTreeParts extends CancelParts, Pick<QueuedInterruptPar
   readonly role?: ExecutionRole | undefined;
 }
 
-const stateOf = (parts: CancelParts, tree: ExecutionTreeOfThread, threadId: string): TreeState => ({
+const Out = ec.ExecutionCancelOutcome;
+const State = ec.DurableExecutionStatus;
+const stateOf = (
+  parts: CancelParts,
+  tree: ec.ExecutionTreeOfThread,
+  threadId: string,
+): TreeState => ({
   runId: tree.rootExecutionId,
   threadId,
   tenantId: tree.tenantId,
@@ -50,7 +50,7 @@ const stateOf = (parts: CancelParts, tree: ExecutionTreeOfThread, threadId: stri
 });
 
 /** A tree's key, checked as a key's text (tenant, root execution and the thread it names), never echoed. */
-async function checkedTree<T>(tree: ExecutionTreeOfThread, read: () => Promise<T>): Promise<T> {
+async function checkedTree<T>(tree: ec.ExecutionTreeOfThread, read: () => Promise<T>): Promise<T> {
   return treeRead(tree, () => {
     const rule = tree.threadId === undefined ? undefined : keyTextRuleOf(tree.threadId);
     if (rule !== undefined) throw new ExecutionError.InvalidThreadId({ rule });
@@ -62,17 +62,17 @@ async function checkedTree<T>(tree: ExecutionTreeOfThread, read: () => Promise<T
 function recordStateOf(
   parts: CancelParts,
   record: Turn | undefined,
-): DurableExecutionState | undefined {
+): ec.DurableExecutionState | undefined {
   switch (record?.status) {
     case ExecutionRecordStatus.Running:
-      return { status: DurableExecutionStatus.Running };
+      return { status: ec.DurableExecutionStatus.Running };
     case ExecutionRecordStatus.Cancelled:
-      return { status: DurableExecutionStatus.Cancelled };
+      return { status: ec.DurableExecutionStatus.Cancelled };
     case ExecutionRecordStatus.Stopped:
-      return { status: DurableExecutionStatus.Stopped };
+      return { status: ec.DurableExecutionStatus.Stopped };
     case ExecutionRecordStatus.Failed:
     case ExecutionRecordStatus.Guarded:
-      return { status: DurableExecutionStatus.Failed, reason: record.stopReason };
+      return { status: ec.DurableExecutionStatus.Failed, reason: record.stopReason };
     case ExecutionRecordStatus.Answered:
       return answeredStateOf(parts, record);
   }
@@ -85,12 +85,15 @@ function recordStateOf(
  * (`forgetTree`), so the record is all that is left — its finish, its masked output (with its
  * finish DTO's prototype) and its spend, which is its cost; the tokens are not kept.
  */
-const answeredStateOf = (parts: CancelParts, record: Turn): DurableExecutionState | undefined => {
+const answeredStateOf = (
+  parts: CancelParts,
+  record: Turn,
+): ec.DurableExecutionState | undefined => {
   const ended = endedResultOf(parts.deps.graph, record);
   return ended === undefined
     ? undefined
     : {
-        status: DurableExecutionStatus.Finished,
+        status: ec.DurableExecutionStatus.Finished,
         finish: ended.finish,
         output: ended.output,
         spentUsd: ended.spend.totalUsd,
@@ -104,15 +107,15 @@ const answeredStateOf = (parts: CancelParts, record: Turn): DurableExecutionStat
 async function restStateOf(
   parts: CancelParts,
   state: TreeState,
-): Promise<DurableExecutionState | undefined> {
+): Promise<ec.DurableExecutionState | undefined> {
   try {
     const output = await currentOutputOf(parts.deps, parts.paused, state);
     if (output.status === ExecutionStatus.Paused)
-      return { status: DurableExecutionStatus.Paused, pending: output.pending };
+      return { status: ec.DurableExecutionStatus.Paused, pending: output.pending };
     // Stryker disable next-line StringLiteral: the invariant's text, never read while it holds
     const { name } = definedOf(output.finish, "a finished output names its finish");
     return {
-      status: DurableExecutionStatus.Finished,
+      status: ec.DurableExecutionStatus.Finished,
       finish: name,
       // a stored state's output has its finish DTO's sensitive fields masked (#1301)
       output: storedOutputOf(parts.deps, name, output.output),
@@ -125,13 +128,19 @@ async function restStateOf(
   }
 }
 
-/** Whether the tree's root waits in the durable queue, or was claimed, with no record written yet (#1609). */
+/**
+ * Whether the tree's root waits in the durable queue, or was claimed, with no record written yet (#1609). A claimed shadow (#1665)
+ * never gets a record: it is at work while its lease is held. A lease that is free is a worker's that died, or one that has not
+ * begun — it reads the tree's marks once it holds the lease.
+ */
 async function isQueued(
-  { rootQueue }: Pick<ExecutionTreeParts, "rootQueue">,
+  { rootQueue, leases }: Pick<ExecutionTreeParts, "rootQueue" | "leases">,
   tree: { readonly tenantId: string; readonly rootExecutionId: string },
 ): Promise<boolean> {
   const row = await rootQueue.findByTenantIdAndExecutionId(tree.tenantId, tree.rootExecutionId);
-  return row !== undefined && isOpenRoot(row);
+  if (row?.status !== ExecutionRecordStatus.Running) return row !== undefined && isOpenRoot(row);
+  if (row.isShadowDryRun !== true) return true;
+  return isShadowHeld(leases, tree);
 }
 
 /** Whether a checkpoint shows that the tree began, or its row in the durable queue that it will. */
@@ -148,21 +157,20 @@ const isBegunOrQueued = async (
  */
 export async function executionStateOf(
   parts: ExecutionTreeParts,
-  tree: ExecutionTreeOfThread,
-): Promise<DurableExecutionState> {
+  tree: ec.ExecutionTreeOfThread,
+): Promise<ec.DurableExecutionState> {
   return checkedTree(tree, async () => {
     const { threadId } = tree;
-    if (threadId === undefined) return begunStateOf(await isBegunOrQueued(parts, tree));
+    if (threadId === undefined)
+      return { status: (await isBegunOrQueued(parts, tree)) ? State.Running : State.NotStarted };
     const state = stateOf(parts, tree, threadId);
     const record = await rootRecordOf(parts.deps, state);
     const known = recordStateOf(parts, record) ?? (await restStateOf(parts, state));
-    return known ?? begunStateOf(record !== undefined || (await isBegunOrQueued(parts, tree)));
+    if (known !== undefined) return known;
+    const isBegun = record !== undefined || (await isBegunOrQueued(parts, tree));
+    return { status: isBegun ? State.Running : State.NotStarted };
   });
 }
-
-const begunStateOf = (isBegun: boolean): DurableExecutionState => ({
-  status: isBegun ? DurableExecutionStatus.Running : DurableExecutionStatus.NotStarted,
-});
 
 /**
  * Cancels one tree (#807): its cancel request (#360) saved in that tree first — so a tree that has
@@ -173,30 +181,24 @@ const begunStateOf = (isBegun: boolean): DurableExecutionState => ({
  */
 export async function cancelExecution(
   parts: ExecutionTreeParts,
-  request: ExecutionCancelRequest,
-): Promise<ExecutionCancelOutcome> {
+  request: ec.ExecutionCancelRequest,
+): Promise<ec.ExecutionCancelOutcome> {
   return checkedTree(request, async () => {
     checkedCallerId("ExecutionCancelRequest", "ownerId", request.ownerId); // #589
     const { clock, live } = parts;
     const { tenantId, rootExecutionId, threadId } = request;
     const tree = { tenantId, rootExecutionId };
-    const requestedAt = clock.now().toISOString();
     await writeCancelRequest(parts, tree, {
-      requestedAt,
+      requestedAt: clock.now().toISOString(),
       ownerId: request.ownerId ?? null,
       ...(threadId === undefined ? {} : { threadId }),
     });
-    // a tree with no thread has nothing running here: a run is tracked under its thread
-    if (threadId !== undefined && live.abortExecution(tree, threadId))
-      return ExecutionCancelOutcome.Aborted;
-    // a root still in the durable queue (#1614) has run nothing: its row is withdrawn and its record ends cancelled here
-    if (await withdrawnRoot(parts, tree, { ownerId: request.ownerId }))
-      return ExecutionCancelOutcome.Ended;
+    if (threadId !== undefined && live.abortExecution(tree, threadId)) return Out.Aborted;
+    if (await withdrawnRoot(parts, tree, { ownerId: request.ownerId })) return Out.Ended;
     if (threadId === undefined)
-      return (await isBegunOrQueued(parts, tree))
-        ? ExecutionCancelOutcome.Requested
-        : ExecutionCancelOutcome.AwaitingStart;
-    return answeredWithin(parts.clock, request, cancelledAtRest(parts, { ...request, threadId }));
+      return (await isBegunOrQueued(parts, tree)) ? Out.Requested : Out.AwaitingStart;
+    const rest = cancelledAtRest(parts, { ...request, threadId });
+    return ec.answeredWithin(clock, request, rest);
   });
 }
 
@@ -209,16 +211,15 @@ async function endedParked(
   parts: ExecutionTreeParts,
   state: TreeState,
   record: Turn | undefined,
-): Promise<ExecutionCancelOutcome> {
+): Promise<ec.ExecutionCancelOutcome> {
   const isIngress = !runsForeground(parts.role ?? DEFAULT_EXECUTION_ROLE);
-  if (isIngress || record?.status !== ExecutionRecordStatus.Paused)
-    return ExecutionCancelOutcome.Requested;
+  if (isIngress || record?.status !== ExecutionRecordStatus.Paused) return Out.Requested;
   const startedVersion = record.configVersion ?? state.startedVersion;
   const end = () => failedUndoThrown(endHeld(parts, { ...state, startedVersion }));
   const ended = await new CancelBound(parts).within(treeOf(state), end, undefined);
-  if (ended === undefined) return ExecutionCancelOutcome.Requested;
+  if (ended === undefined) return Out.Requested;
   // any other error is how the tree ended before this call had its lease
-  return ended instanceof Error ? ExecutionCancelOutcome.AlreadyOver : ExecutionCancelOutcome.Ended;
+  return ended instanceof Error ? Out.AlreadyOver : Out.Ended;
 }
 
 /**
@@ -227,41 +228,41 @@ async function endedParked(
  */
 async function endedAtRest(
   parts: ExecutionTreeParts,
-  tree: ExecutionTreeOfThread & { readonly threadId: string },
+  tree: ec.ExecutionTreeOfThread & { readonly threadId: string },
   isPausedRun: boolean,
-): Promise<ExecutionCancelOutcome> {
+): Promise<ec.ExecutionCancelOutcome> {
   const state = stateOf(parts, tree, tree.threadId);
   const record = await rootRecordOf(parts.deps, state);
   if (record !== undefined && record.workflow !== parts.deps.config.name)
-    return ExecutionCancelOutcome.Requested;
+    return ec.ExecutionCancelOutcome.Requested;
   if (!isPausedRun) return endedParked(parts, state, record);
   // `false`: moved on meanwhile (a resume took it), its holder reads the request
   // an end that takes longer than the bound goes on here (#1850): the tree is asked, not over
   const bound = new CancelBound(parts);
   return (await cancelledPaused(parts, state, state.runId, { bound })) && !bound.isPending
-    ? ExecutionCancelOutcome.Ended
-    : ExecutionCancelOutcome.Requested;
+    ? Out.Ended
+    : Out.Requested;
 }
 
 /** The cancel of a tree that does not run here: a tree at rest ended now, a run elsewhere left to its holder, an ended one left as it is. */
 async function cancelledAtRest(
   parts: ExecutionTreeParts,
-  tree: ExecutionTreeOfThread & { readonly threadId: string },
-): Promise<ExecutionCancelOutcome> {
+  tree: ec.ExecutionTreeOfThread & { readonly threadId: string },
+): Promise<ec.ExecutionCancelOutcome> {
   const durable = await executionStateOf(parts, tree).catch((error: unknown) => {
     // a checkpoint of the tree no key opens, a child's too (#1925): its undo cannot be read, as `app.cancel` says
     if (unsealErrorOf(error) === undefined) throw error;
     throw undoBlockedError(stateOf(parts, tree, tree.threadId));
   });
   switch (durable.status) {
-    case DurableExecutionStatus.Paused:
-    case DurableExecutionStatus.Running:
-      return endedAtRest(parts, tree, durable.status === DurableExecutionStatus.Paused);
-    case DurableExecutionStatus.NotStarted:
-      return ExecutionCancelOutcome.AwaitingStart;
+    case State.Paused:
+    case State.Running:
+      return endedAtRest(parts, tree, durable.status === State.Paused);
+    case State.NotStarted:
+      return Out.AwaitingStart;
     default:
       // it ended between the request and now: the request goes with the tree's keys
       await parts.trees.deleteAllInTree(treeOf(stateOf(parts, tree, tree.threadId)));
-      return ExecutionCancelOutcome.AlreadyOver;
+      return Out.AlreadyOver;
   }
 }

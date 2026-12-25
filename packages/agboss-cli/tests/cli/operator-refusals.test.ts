@@ -170,7 +170,7 @@ describe("an error that came after the change it is part of had begun", () => {
       message: `${message} — the change you asked for may have been made`,
     });
     expect(told.advice.hint).toBe(
-      "read the state before you ask again: agboss threads history <threadId>, agboss pauses list",
+      "read the state before you ask again: agboss threads history <threadId>, agboss pauses list, agboss schedules list",
     );
     expect(cliErrorOf(duringChange(new Error("plain"))).message).toBe(
       "plain — the change you asked for may have been made",

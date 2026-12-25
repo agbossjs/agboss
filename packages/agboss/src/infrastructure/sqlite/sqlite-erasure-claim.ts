@@ -34,7 +34,11 @@ const FenceRow = z.object({
 });
 
 /** The root's fence row as the claim reads it; `undefined` when the tree has none yet. */
-function fenceOf(database: DatabaseSync, tenantId: string, root: string) {
+export function fenceOf(
+  database: DatabaseSync,
+  tenantId: string,
+  root: string,
+): z.infer<typeof FenceRow> | undefined {
   const row = database
     .prepare(
       `SELECT owner_id, thread_id, erased_at IS NOT NULL AS is_erased FROM agboss_tree_fences

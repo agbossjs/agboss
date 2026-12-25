@@ -42,7 +42,6 @@ import {
   type ScheduleEvaluation,
   type ScheduleKey,
   type ScheduleRecord,
-  type ScheduleResumption,
 } from "./schedule.repository.js";
 
 /** One slot that fired, in memory. */
@@ -141,8 +140,10 @@ export class InMemoryScheduleRepository extends ScheduleRepository {
     return stepOf(() => holdScheduleStep(this.#tables, claim));
   }
 
-  pause(key: ScheduleKey, reason?: string): Promise<PauseScheduleOutcome> {
-    return stepOf(() => pauseScheduleStep(this.#tables, key, reason));
+  pause(
+    ...[key, reason, expectedTenantId]: Parameters<ScheduleRepository["pause"]>
+  ): Promise<PauseScheduleOutcome> {
+    return stepOf(() => pauseScheduleStep(this.#tables, key, reason, expectedTenantId));
   }
 
   nameActive(key: ScheduleKey, run: RunToName): Promise<boolean> {
@@ -150,10 +151,11 @@ export class InMemoryScheduleRepository extends ScheduleRepository {
   }
 
   resume(
-    key: ScheduleKey,
-    { catchesUp }: Pick<ScheduleResumption, "catchesUp">,
+    ...[key, { catchesUp, expectedTenantId }]: Parameters<ScheduleRepository["resume"]>
   ): Promise<ResumeScheduleOutcome> {
-    return stepOf(() => resumeScheduleStep(this.#tables, key, catchesUp, this.clock.now()));
+    return stepOf(() =>
+      resumeScheduleStep(this.#tables, key, catchesUp, this.clock.now(), expectedTenantId),
+    );
   }
 
   readmitTenant(tenantId: string): Promise<boolean> {

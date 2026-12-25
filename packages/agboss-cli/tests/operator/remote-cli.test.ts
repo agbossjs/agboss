@@ -370,9 +370,21 @@ describe("#1626 AC5: --remote from a directory with no project", () => {
 
 describe("#1626 AC5: what is refused before a token is sent", () => {
   it("plain http to a host that is not this machine, unless it is allowed", async () => {
-    const fetcher = vi.fn();
-    const { result, body } = await run(["health", "--remote", "http://remote-prod.example.com"]);
-    expect([result.code, body.error?.code]).toEqual([2, "remote.insecure-url"]);
+    const fetcher = vi.fn<typeof fetch>();
+    let stdout = "";
+    const code = await runCli(["health", "--remote", "http://remote-prod.example.com", "--json"], {
+      cwd: empty,
+      env: { AGBOSS_REMOTE_TOKEN: TOKEN.operator },
+      trustedEnv: { AGBOSS_REMOTE_TOKEN: TOKEN.operator },
+      stdout: { write: (text: string) => (stdout += text) },
+      stderr: { write: () => undefined },
+      registerTypeScript: false,
+      fetch: fetcher,
+    });
+    expect([code, (JSON.parse(stdout) as { error?: { code: string } }).error?.code]).toEqual([
+      2,
+      "remote.insecure-url",
+    ]);
     expect(fetcher).not.toHaveBeenCalled();
     const allowed = await run([
       "health",

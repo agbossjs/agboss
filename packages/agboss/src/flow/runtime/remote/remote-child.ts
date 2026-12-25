@@ -9,6 +9,7 @@ import type {
 import type { Clock } from "../../../infrastructure/clock.js";
 import type { BuildRef } from "../../../turns/index.js";
 import type { RateLimitRepository } from "../../../infrastructure/rate-limit.repository.js";
+import type { ExecutionTree } from "../../../infrastructure/execution-tree.repository.js";
 import { treeKeyOf } from "../../../infrastructure/in-memory-database.js";
 import { seconds, type Milliseconds } from "../../../units/index.js";
 import { ChildPlacement } from "../../child-placement.js";
@@ -59,6 +60,8 @@ export interface RemoteChildren {
    * takes it only when that build may continue it. Absent (or `undefined` before the build registers): the row names none.
    */
   readonly build?: (() => BuildRef | undefined) | undefined;
+  /** What a child of the tree adds to its `entryKey` (#1665): the build and the profile the tree is pinned to; "" for none. */
+  readonly pinOf?: ((tree: ExecutionTree) => Promise<string>) | undefined;
   /** What a waiting parent, or one whose child failed, asks of the tree (#1859, #1861); absent outside an application's instance. */
   readonly tree?: ChildTree | undefined;
   /** Waits for the children that may still complete an effect (#1850); absent outside an application's instance. */

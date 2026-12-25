@@ -2,6 +2,7 @@ import { Timeout, type ExecutionTreeQuery } from "@agboss/core";
 import { CliError } from "../cli/errors.js";
 import type { OperatorSurface } from "./operator-surface.js";
 import { encoded, foundOr404, type Calls } from "./remote-calls.js";
+import { experimentCalls } from "./remote-experiments.js";
 import { reflectionCalls } from "./remote-reflection.js";
 import type { RemoteCall, RemoteClient } from "./remote-client.js";
 import { bodyOf, paramsOf } from "./remote-values.js";
@@ -169,6 +170,7 @@ export const remoteSurfaceOf = (client: RemoteClient): OperatorSurface => ({
   ...executionCalls(client),
   ...recordedCalls(client),
   reflection: reflectionCalls(client),
+  experiments: experimentCalls(client),
   checkHealth: (probe) => client.call({ method: "GET", path: "/health", query: { probe } }),
   close: () => Promise.resolve(),
 });

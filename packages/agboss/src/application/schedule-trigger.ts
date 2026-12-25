@@ -28,15 +28,17 @@ export interface ScheduleTriggerParts {
   readonly log: FrameworkLog;
 }
 
-/** The row as an operator may start it: there, its tenant not erased, enabled, and of the tenant this build declares it for. */
+/** The row as an operator may start it: there, of the expected tenant, its tenant not erased, enabled, and of the tenant this build declares it for. */
 async function startableRow(
   { assembled, infrastructure }: ScheduleTriggerParts,
   schedule: string,
   declared: DeclaredSchedule | undefined,
+  expectedTenantId?: string,
 ): Promise<ScheduleRecord> {
   const row = await rowOf(
     { application: assembled.name, store: infrastructure.schedules },
     schedule,
+    expectedTenantId,
   );
   if (!row.isEnabled || declared?.meta.enabled === false)
     throw new ScheduleError.Disabled({ schedule });
@@ -100,11 +102,11 @@ async function namedActive(
 export async function triggeredSchedule(
   parts: ScheduleTriggerParts,
   schedule: string,
-  { idempotencyKey, actor }: TriggerScheduleOptions,
+  { idempotencyKey, actor, tenantId: expectedTenantId }: TriggerScheduleOptions,
 ): Promise<EnqueuedExecution> {
   const { assembled, workflows, log } = parts;
   const declared = declaredSchedulesOf(assembled, workflows).get(schedule);
-  const { tenantId } = await startableRow(parts, schedule, declared);
+  const { tenantId } = await startableRow(parts, schedule, declared, expectedTenantId);
   operatorCallerOf("TriggerScheduleOptions", tenantId, { actor });
   const { meta, workflow } = definedOf(declared, "a startable schedule is declared");
   const built = definedOf(
@@ -113,8 +115,8 @@ export async function triggeredSchedule(
   );
   assertedTriggerKey(built.deps, idempotencyKey);
   const input = await inputNow(parts, definedOf(declared, "a startable schedule is declared"));
-  // the input may have taken its time: what was disabled or erased meanwhile is not started
-  await startableRow(parts, schedule, declared);
+  // the input may have taken its time: what was disabled, erased or moved meanwhile is not started
+  await startableRow(parts, schedule, declared, tenantId);
   const roots = await built.scheduled();
   const run = await roots.trigger({
     ...{ application: assembled.name, schedule, idempotencyKey },

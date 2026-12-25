@@ -2,6 +2,7 @@
 export {
   RootExecutionQueueRepository,
   type EnqueueRootOutcome,
+  type QueuedOfVariant,
   type QueuedRootExecution,
   type QueuedRootsOfThread,
   type RootClaimEligibility,

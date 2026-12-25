@@ -231,6 +231,38 @@
     {
       "id": 9,
       "type": "timeseries",
+      "title": "agboss.cluster.experiments.oldest_queued.age",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "max (agboss_cluster_experiments_oldest_queued_age_seconds)",
+          "legendFormat": "agboss.cluster.experiments.oldest_queued.age",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          }
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 26
+      }
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
       "title": "agboss.cluster.models.circuit.state",
       "datasource": {
         "type": "prometheus",
@@ -256,12 +288,12 @@
       "gridPos": {
         "h": 8,
         "w": 12,
-        "x": 12,
-        "y": 26
+        "x": 0,
+        "y": 34
       }
     },
     {
-      "id": 10,
+      "id": 11,
       "type": "timeseries",
       "title": "agboss.cluster.outbound_calls.oldest_pending.age",
       "datasource": {
@@ -288,12 +320,12 @@
       "gridPos": {
         "h": 8,
         "w": 12,
-        "x": 0,
+        "x": 12,
         "y": 34
       }
     },
     {
-      "id": 11,
+      "id": 12,
       "type": "timeseries",
       "title": "agboss.cluster.outbound_calls.pending",
       "datasource": {
@@ -320,12 +352,12 @@
       "gridPos": {
         "h": 8,
         "w": 12,
-        "x": 12,
-        "y": 34
+        "x": 0,
+        "y": 42
       }
     },
     {
-      "id": 12,
+      "id": 13,
       "type": "timeseries",
       "title": "agboss.cluster.pauses.notices.dead",
       "datasource": {
@@ -352,12 +384,12 @@
       "gridPos": {
         "h": 8,
         "w": 12,
-        "x": 0,
+        "x": 12,
         "y": 42
       }
     },
     {
-      "id": 13,
+      "id": 14,
       "type": "timeseries",
       "title": "agboss.cluster.pauses.notices.waiting",
       "datasource": {
@@ -384,12 +416,12 @@
       "gridPos": {
         "h": 8,
         "w": 12,
-        "x": 12,
-        "y": 42
+        "x": 0,
+        "y": 50
       }
     },
     {
-      "id": 14,
+      "id": 15,
       "type": "timeseries",
       "title": "agboss.cluster.queue.tenants_active",
       "datasource": {
@@ -416,12 +448,12 @@
       "gridPos": {
         "h": 8,
         "w": 12,
-        "x": 0,
+        "x": 12,
         "y": 50
       }
     },
     {
-      "id": 15,
+      "id": 16,
       "type": "timeseries",
       "title": "agboss.cluster.roots.oldest_queued.age",
       "datasource": {
@@ -448,12 +480,12 @@
       "gridPos": {
         "h": 8,
         "w": 12,
-        "x": 12,
-        "y": 50
+        "x": 0,
+        "y": 58
       }
     },
     {
-      "id": 16,
+      "id": 17,
       "type": "timeseries",
       "title": "agboss.cluster.roots.paused",
       "datasource": {
@@ -480,12 +512,12 @@
       "gridPos": {
         "h": 8,
         "w": 12,
-        "x": 0,
+        "x": 12,
         "y": 58
       }
     },
     {
-      "id": 17,
+      "id": 18,
       "type": "timeseries",
       "title": "agboss.cluster.roots.queued",
       "datasource": {
@@ -512,12 +544,12 @@
       "gridPos": {
         "h": 8,
         "w": 12,
-        "x": 12,
-        "y": 58
+        "x": 0,
+        "y": 66
       }
     },
     {
-      "id": 18,
+      "id": 19,
       "type": "timeseries",
       "title": "agboss.cluster.roots.unclaimable",
       "datasource": {
@@ -544,12 +576,12 @@
       "gridPos": {
         "h": 8,
         "w": 12,
-        "x": 0,
+        "x": 12,
         "y": 66
       }
     },
     {
-      "id": 19,
+      "id": 20,
       "type": "timeseries",
       "title": "agboss.cluster.schedules.due",
       "datasource": {
@@ -576,12 +608,76 @@
       "gridPos": {
         "h": 8,
         "w": 12,
-        "x": 12,
-        "y": 66
+        "x": 0,
+        "y": 74
       }
     },
     {
-      "id": 20,
+      "id": 21,
+      "type": "timeseries",
+      "title": "agboss.cluster.shadows.oldest_queued.age",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "max (agboss_cluster_shadows_oldest_queued_age_seconds)",
+          "legendFormat": "agboss.cluster.shadows.oldest_queued.age",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          }
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 74
+      }
+    },
+    {
+      "id": 22,
+      "type": "timeseries",
+      "title": "agboss.cluster.shadows.queued",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "max (agboss_cluster_shadows_queued)",
+          "legendFormat": "agboss.cluster.shadows.queued",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          }
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 82
+      }
+    },
+    {
+      "id": 23,
       "type": "timeseries",
       "title": "agboss.cluster.work.refused",
       "datasource": {
@@ -608,8 +704,8 @@
       "gridPos": {
         "h": 8,
         "w": 12,
-        "x": 0,
-        "y": 74
+        "x": 12,
+        "y": 82
       }
     }
   ]

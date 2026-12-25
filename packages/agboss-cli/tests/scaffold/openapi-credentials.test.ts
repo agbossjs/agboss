@@ -53,8 +53,14 @@ interface Client {
     readonly auth?: readonly string[];
   }): Promise<unknown>;
 }
-type ClientClass = new (config: Readonly<Record<string, unknown>>, tokens: object) => Client;
+type ClientClass = new (
+  config: Readonly<Record<string, unknown>>,
+  tokens: object,
+  clock: { readonly now: () => Date },
+) => Client;
 let GateApiService: ClientClass;
+const clockAt = (ms: number) => ({ now: () => new Date(ms) });
+const CLOCK = clockAt(1_000_000);
 
 beforeAll(async () => {
   const root = await makeDesk("credentials");
@@ -112,7 +118,11 @@ async function refusalOf(
         : new Response(`refused ${quote(url, init)}`, { status: 401 }),
     ),
   );
-  const client = new GateApiService(configOf(key), { getBearerToken: () => Promise.resolve(key) });
+  const client = new GateApiService(
+    configOf(key),
+    { getBearerToken: () => Promise.resolve(key) },
+    CLOCK,
+  );
   const auth = scheme === "token" ? "oauth" : scheme;
   const thrown: unknown = await client
     .request({ method: "GET", path: "/x", auth: [auth] })
@@ -198,8 +208,53 @@ describe("the error of a refused call holds no credential", () => {
     vi.stubGlobal("fetch", () => Promise.resolve(new Response(`access_token=${KEY}`)));
 
     await expect(
-      new GateApiService(configOf("s"), {}).request({ method: "GET", path: "/x", auth: ["oauth"] }),
+      new GateApiService(configOf("s"), {}, CLOCK).request({
+        method: "GET",
+        path: "/x",
+        auth: ["oauth"],
+      }),
     ).rejects.toThrow(/^token request answered 200 with a body that is not JSON$/u);
+  });
+
+  it("sends redirect: error on the OAuth 2 token request", async () => {
+    const seen: RequestInit[] = [];
+    vi.stubGlobal("fetch", (url: string, init: RequestInit = {}) => {
+      if (url.startsWith("https://auth.")) {
+        seen.push(init);
+        return Promise.resolve(
+          new Response(JSON.stringify({ access_token: "tok", expires_in: 60 })),
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 200 }));
+    });
+    const client = new GateApiService(configOf("s"), {}, CLOCK);
+    await client.request({ method: "GET", path: "/x", auth: ["oauth"] });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.redirect).toBe("error");
+  });
+
+  it("caches and expires the OAuth 2 token using the injected Clock", async () => {
+    let nowMs = 1_000_000;
+    let tokenCalls = 0;
+    vi.stubGlobal("fetch", (url: string) => {
+      if (url.startsWith("https://auth.")) {
+        tokenCalls += 1;
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ access_token: `tok-${String(tokenCalls)}`, expires_in: 60 }),
+          ),
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 200 }));
+    });
+    const client = new GateApiService(configOf("s"), {}, { now: () => new Date(nowMs) });
+    await client.request({ method: "GET", path: "/x", auth: ["oauth"] });
+    nowMs += 20_000;
+    await client.request({ method: "GET", path: "/x", auth: ["oauth"] });
+    expect(tokenCalls).toBe(1);
+    nowMs += 20_000;
+    await client.request({ method: "GET", path: "/x", auth: ["oauth"] });
+    expect(tokenCalls).toBe(2);
   });
 
   it("the rest of the answer stays, also where a credential is a word of the placeholder", async () => {
@@ -221,7 +276,7 @@ describe("the error of a refused call holds no credential", () => {
     const quoting = new TypeError("fetch failed", { cause: new Error(`invalid value ${KEY}`) });
     const thrownFor = (error: Error): Promise<unknown> => {
       vi.stubGlobal("fetch", () => Promise.reject(error));
-      return new GateApiService(configOf(KEY), {})
+      return new GateApiService(configOf(KEY), {}, CLOCK)
         .request({ method: "GET", path: "/x", auth: ["bearer"] })
         .catch((thrown: unknown) => thrown);
     };
@@ -236,7 +291,7 @@ describe("the error of a refused call holds no credential", () => {
 
   it("a key no header can carry is refused by fetch, which quotes it: not here", async () => {
     vi.unstubAllGlobals();
-    const client = new GateApiService(configOf("k3y\nbroken"), {});
+    const client = new GateApiService(configOf("k3y\nbroken"), {}, CLOCK);
 
     const thrown: unknown = await client
       .request({ method: "GET", path: "/x", auth: ["inHeader"] })
@@ -244,5 +299,87 @@ describe("the error of a refused call holds no credential", () => {
 
     expect((thrown as Error).message).toContain("invalid header value");
     expect((thrown as Error).message).not.toContain("k3y");
+  });
+
+  it("redacts or drops a cause chain 65+ deep and fails closed on throwing getters", async () => {
+    const thrownFor = (error: Error): Promise<unknown> => {
+      vi.stubGlobal("fetch", () => Promise.reject(error));
+      return new GateApiService(configOf(KEY), {}, CLOCK)
+        .request({ method: "GET", path: "/x", auth: ["bearer"] })
+        .catch((thrown: unknown) => thrown);
+    };
+
+    let deep = new Error(`secret ${KEY}`);
+    for (let i = 0; i < 65; i += 1) deep = new TypeError("fetch failed", { cause: deep });
+    const redacted = await thrownFor(deep);
+    expect(JSON.stringify(String(redacted))).not.toContain(KEY);
+    let cursor: unknown = redacted;
+    let leaked = false;
+    const seen = new Set<unknown>();
+    while (cursor instanceof Error && !seen.has(cursor)) {
+      seen.add(cursor);
+      if (cursor.message.includes(KEY)) leaked = true;
+      cursor = cursor.cause;
+    }
+    expect(leaked).toBe(false);
+
+    const badCause = new TypeError("fetch failed");
+    Object.defineProperty(badCause, "cause", {
+      get() {
+        throw new Error(`boom ${KEY}`);
+      },
+    });
+    const outBadCause = await thrownFor(badCause);
+    expect(outBadCause instanceof Error ? outBadCause.message : "").not.toContain(KEY);
+    expect(
+      outBadCause instanceof Error && outBadCause.cause instanceof Error
+        ? outBadCause.cause.message
+        : "",
+    ).not.toContain(KEY);
+
+    const badMsg = new TypeError("fetch failed");
+    Object.defineProperty(badMsg, "message", {
+      get() {
+        throw new Error(`boom ${KEY}`);
+      },
+    });
+    const outBadMsg = await thrownFor(badMsg);
+    expect(outBadMsg instanceof Error ? outBadMsg.message : "").not.toContain(KEY);
+  });
+
+  it("redacts AggregateError.errors, handles cycles and >64 entries fail-closed, keeps clean ones", async () => {
+    const thrownFor = (error: Error): Promise<unknown> => {
+      vi.stubGlobal("fetch", () => Promise.reject(error));
+      return new GateApiService(configOf(KEY), {}, CLOCK)
+        .request({ method: "GET", path: "/x", auth: ["bearer"] })
+        .catch((thrown: unknown) => thrown);
+    };
+
+    const clean = new AggregateError([new Error("connect ECONNREFUSED")], "all failed");
+    expect(await thrownFor(clean)).toBe(clean);
+
+    const nested = new AggregateError(
+      [new Error("ok"), new AggregateError([new Error(`secret ${KEY}`)], "inner")],
+      "outer",
+    );
+    const outNested = await thrownFor(nested);
+    const collect = (err: unknown, seen = new Set<unknown>()): string[] => {
+      if (!(err instanceof Error) || seen.has(err)) return [];
+      seen.add(err);
+      const more =
+        err instanceof AggregateError ? err.errors.flatMap((e: unknown) => collect(e, seen)) : [];
+      return [err.message, ...collect(err.cause, seen), ...more];
+    };
+    for (const msg of collect(outNested)) expect(msg).not.toContain(KEY);
+
+    const cyclic = new AggregateError([new Error(`secret ${KEY}`)], "loop");
+    cyclic.errors.push(cyclic);
+    for (const msg of collect(await thrownFor(cyclic))) expect(msg).not.toContain(KEY);
+
+    const wide = new AggregateError(
+      [...Array.from({ length: 65 }, () => new Error("ok")), new Error(`secret ${KEY}`)],
+      "wide",
+    );
+    for (const msg of collect(await thrownFor(wide))) expect(msg).not.toContain(KEY);
   });
 });

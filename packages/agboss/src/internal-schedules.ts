@@ -1,4 +1,4 @@
-/** The slots of a `@Schedule` (#1615) for `@agboss/core/internal`: the cron grammar, its DST-safe slots, the working calendar's filter. */
+/** The slots of a `@Schedule` (#1615) for `@agboss/core/internal`: the cron grammar, its DST-safe slots, the working calendar's filter; and what `agboss schedules` calls. */
 export {
   cronCanMatch,
   isCronProblem,
@@ -32,3 +32,12 @@ export {
   DEFAULT_MISFIRE_GRACE,
 } from "./schedules/schedule-policies.js";
 export { scheduleTimesOf } from "./describe/schedules.js";
+export {
+  changedSchedule,
+  scheduleToChange,
+  schedulesWithin,
+  type ScheduleAction,
+  type ScheduleChange,
+  type ScheduleChangeOutput,
+  type ScheduleScope,
+} from "./app/schedule-operator.js";

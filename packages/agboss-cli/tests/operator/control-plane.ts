@@ -43,6 +43,10 @@ const METHODS = [
   "activateBuild",
   "executionExpectations",
   "getStatusHistory",
+  "listSchedules",
+  "pauseSchedule",
+  "resumeSchedule",
+  "triggerScheduleNow",
 ];
 
 /** What the application's container gives the listener: a clock that never fires, a log, a history. */

@@ -1,4 +1,5 @@
 import { expect } from "vitest";
+import { ErasureKind } from "../../infrastructure/execution-erasure.js";
 import type { ScheduleRepository } from "../../infrastructure/schedule.repository.js";
 import type { ContractCase } from "./define.js";
 import {
@@ -168,6 +169,36 @@ const PAUSE_CASES: readonly ContractCase<ScheduleRepository>[] = [
       expect((await recordIn(first)).resumed).toBeUndefined();
       expect(await first.pause(none)).toBe("unknown");
       expect(await first.resume(none, { catchesUp: true })).toBe("unknown");
+    },
+  },
+  {
+    name: "a pause or a resume that names another tenant than the schedule's is unknown, and changes nothing",
+    run: async ({ first, second }) => {
+      await declared(first);
+
+      expect(await second.pause(KEY, "a holiday", "t-2")).toBe("unknown");
+      expect(await recordIn(first)).toMatchObject({ isPaused: false });
+
+      await first.pause(KEY, "a holiday", "t-1");
+      expect(await recordIn(first)).toMatchObject(HOLIDAY);
+
+      expect(await second.resume(KEY, { catchesUp: true, expectedTenantId: "t-2" })).toBe(
+        "unknown",
+      );
+      expect(await recordIn(first)).toMatchObject(HOLIDAY);
+
+      // moved to an erased tenant: still unknown to the old tenant, never "erased"
+      await declared(first, { tenantId: "t-2" });
+      await first.eraseData({
+        scope: { kind: ErasureKind.Tenant, tenantId: "t-2" },
+        keys: () => Promise.resolve({ roots: [], threads: [] }),
+      });
+      expect(await second.pause(KEY, "again", "t-1")).toBe("unknown");
+      expect(await second.resume(KEY, { catchesUp: true, expectedTenantId: "t-1" })).toBe(
+        "unknown",
+      );
+      expect(await second.pause(KEY, "again", "t-2")).toBe("erased");
+      expect(await second.resume(KEY, { catchesUp: true, expectedTenantId: "t-2" })).toBe("erased");
     },
   },
 ];

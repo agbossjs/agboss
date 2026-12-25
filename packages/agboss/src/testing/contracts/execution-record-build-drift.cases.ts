@@ -1,6 +1,7 @@
 import { expect } from "vitest";
 import { type ExecutionRecordRepository } from "../../infrastructure/execution-record.repository.js";
 import { hours } from "../../units/index.js";
+import { executionRecordBuildProfileCases } from "./execution-record-build-profiles.cases.js";
 import type { ContractCase, ContractGroup } from "./define.js";
 
 /**
@@ -96,5 +97,5 @@ const CASES: readonly ContractCase<ExecutionRecordRepository>[] = [
 
 export const executionRecordBuildDriftCases = (): ContractGroup<ExecutionRecordRepository> => ({
   title: "the build store's registrations",
-  cases: CASES,
+  cases: [...CASES, ...executionRecordBuildProfileCases().cases],
 });

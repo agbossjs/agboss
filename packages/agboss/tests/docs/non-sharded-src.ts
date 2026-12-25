@@ -23,6 +23,16 @@ const expandBraces = (glob: string): string[] => {
 
 export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntries([
   ...reviewed(
+    "the seams of the online experiments' wiring (#1665): `root-routing.ts` is types only; `remembered-experiments.ts` is a WeakMap set once by the builder and read by tests and operators' calls; `instance-base.ts` is the instance builder's own assembly (stores, log, observers, build), and `instance-surface.ts` what its app is composed from, both moved out of `create-app.ts` as they were so a candidate profile's set can run on it. No lease, spend or fence decision is made in them; the decisions are in the shard `experiments`. Pinned by tests/experiments/profile-split.test.ts and shadow-mirror.test.ts",
+    [
+      "src/app/root-routing.ts",
+      "src/app/experiment-types.ts",
+      "src/application/remembered-experiments.ts",
+      "src/application/instance-base.ts",
+      "src/application/instance-surface.ts",
+    ],
+  ),
+  ...reviewed(
     "the rescore of a run artifact by the judges that changed (#871, decisions 96 and 107): `rescore-report.ts` replaces a changed judge's checks and recomputes the run, the case and the summary with the existing `caseReportOf` / `summaryOf` (all or nothing: a run without `judged` or a verdict nobody could give leaves no report), `rescorer.ts` takes each verdict from the replay session (`judgeThroughReplay`, mutated by the shard `replay`) or, only when allowed, from the judge's model through `runJudgeCheck`, metered by the run's own `SpendMeter`; `judged-snapshot.ts` is the masked, JSON-plain record of what a judge was shown and its reader. No agent runs, no lease, fence or cancel is touched; every path is pinned by tests/eval/rescore-report.test.ts and the `#871` block of tests/eval/eval-run.test.ts. A mutation shard `rescore` is a follow-up",
     [
       "src/eval/rescore/rescore-report.ts",
@@ -292,6 +302,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/infrastructure/reflection-data-map.ts",
       "src/infrastructure/queue-state-data-map.ts",
       "src/infrastructure/execution-stream-data-map.ts",
+      "src/infrastructure/experiment-data-map.ts",
       "src/infrastructure/schedule-data-map.ts",
       "src/describe/data-map.ts",
       "src/rag/rag-data-map.ts",
@@ -523,10 +534,6 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "src/application/observers.ts",
   ]),
   ...reviewed(
-    "the three one-line closures that count on the instance's meters what it did on its own (a resume left to a newer format, a claim a tenant's cap held back #1616, a hold-policy action), moved out of `observers.ts` as they were to keep it under the line limit; each is `counter.add(1, labels)` — covered by tests/metrics/queue-fairness-metrics.test.ts",
-    ["src/application/metric-callbacks.ts"],
-  ),
-  ...reviewed(
     "the type of what an application declares for its metrics (#1612), moved out of `instance-metrics.ts` as it was to keep it under the line limit and re-exported there; an interface, no logic",
     ["src/metrics/declared-for-metrics.ts"],
   ),
@@ -667,6 +674,8 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ),
   ...reviewed("`Result`: a utility of the caller's, no money decision", ["src/core/result.ts"]),
   ...reviewed("core types, hooks and the observers' manager: no money decision", [
+    "src/core/error-causes.ts",
+    "src/core/error-record-durable.ts",
     "src/core/error-record.ts",
     "src/core/hook-result.ts",
     "src/core/observability.ts",
@@ -1281,6 +1290,9 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "src/metrics/metric-catalog.ts",
     // #1552: the shape of a metric and its builders, and the hold policy's metrics, split out for the line limit
     "src/metrics/metric-spec.ts",
+    "src/metrics/metric-catalog-experiments.ts",
+    "src/metrics/own-counters.ts",
+    "src/application/metered-notices.ts",
     "src/metrics/metric-catalog-holds.ts",
     "src/metrics/metric-catalog-schedules.ts",
     "src/metrics/metric-catalog-calls.ts",
@@ -1397,6 +1409,15 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "wiring moved out of `createWorkflowDeps` for the line limit: a workflow's components at start and the budgets the container makes lazily; no decision of its own; covered by tests/llm/feature-record.test.ts",
     ["src/app/components-and-budgets.ts"],
   ),
+  ...reviewed(
+    "the experiment record's types and its stored schema (#1665): interfaces with no code (`monitored.ts` is one with its all-false default), and the zod schema the stores read a stored document back through — a value of the wrong type is StoreError.UnreadableRecord there; no spend, lease or routing decision; covered by tests/experiments/experiment-store-units.test.ts and the experiment contract",
+    [
+      "src/experiments/record.ts",
+      "src/experiments/record-schema.ts",
+      "src/experiments/errors.ts",
+      "src/experiments/monitored.ts",
+    ],
+  ),
   ...reviewed("a polyfill", ["src/polyfills/**"]),
   ...reviewed("the prompts: rendering of text", ["src/prompts/**"]),
   ...reviewed("the public entry points: exports", [
@@ -1415,6 +1436,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "src/public/error-types.ts",
     "src/public/features.ts",
     "src/public/execution-stream.ts",
+    "src/public/experiments.ts",
     "src/public/schedule-store.ts",
     "src/public/files.ts",
     "src/public/flow-parallel.ts",
@@ -1490,6 +1512,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "src/stores/a2a-contract-types.ts",
     "src/stores/contract-types.ts",
     "src/stores/actor-contract-types.ts",
+    "src/stores/experiment-contract-types.ts",
     "src/stores/pause-contract-types.ts",
     "src/stores/reflection-contract-types.ts",
     "src/stores/schema-setup.ts",
@@ -1590,6 +1613,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/testing/test-agent.ts",
       "src/testing/test-app-erase.ts",
       "src/testing/test-app-schedules.ts",
+      "src/testing/test-app-experiments.ts",
       "src/testing/test-app-expectations.ts",
       "src/testing/test-app-intake.ts",
       "src/testing/test-app-parts.ts",
@@ -2325,7 +2349,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/infrastructure/queued-child-execution.ts"],
   ),
   ...reviewed(
-    "the instance's stop composed (#1614), moved out of `graceful-stop.ts` as it was to keep it under the line limit: the sweep, the claimers and the timers stopped together within the steps' wait; no rule of money, lease or cancel of its own — covered by tests/application/shutdown.test.ts and tests/app/execution-roles.test.ts",
+    "the instance's stop composed (#1614), moved out of `graceful-stop.ts` as it was to keep it under the line limit: the sweep, the claimers and the timers stopped together within the steps' wait, and the stop of the candidate profiles' sets (#1665); no rule of money, lease or cancel of its own — covered by tests/application/shutdown.test.ts and tests/app/execution-roles.test.ts",
     ["src/application/stopping-sweep.ts"],
   ),
   ...reviewed(

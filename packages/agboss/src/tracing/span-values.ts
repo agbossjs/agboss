@@ -1,4 +1,5 @@
 import { summarisedForObservers } from "../dto/summary.js";
+import { currentShadowRun } from "../experiments/shadow-run.js";
 import type { AttributeValue } from "@opentelemetry/api";
 import { MASK_FAILED } from "./app-trace.js";
 import type { HideOwn } from "../pii/known-records.js";
@@ -115,6 +116,17 @@ export function chainOf(metadata: Readonly<Record<string, unknown>> | undefined)
   return { workflow: named, chain };
 }
 
+/** What the first span of a shadow's run says (#1665): it is one, and of which experiment and variant. */
+function shadowTexts(): Readonly<Record<string, string>> {
+  const shadow = currentShadowRun();
+  if (shadow === undefined) return {};
+  return {
+    "agboss.is_shadow": "true",
+    "agboss.experiment.id": shadow.experimentId,
+    "agboss.experiment.variant": shadow.variantId,
+  };
+}
+
 /** The texts a span starts with: the run's input, its model, tags and metadata, then its trace fields. */
 export function startTexts(
   start: {
@@ -136,6 +148,7 @@ export function startTexts(
     texts["session.id"] = trace.threadId;
     texts["agboss.tenant.id"] = trace.tenantId;
     texts["agboss.run.id"] = trace.runId;
+    Object.assign(texts, shadowTexts());
   }
   return texts;
 }

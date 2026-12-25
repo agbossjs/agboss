@@ -96,6 +96,11 @@ export const statusHistoryRows = (database: InMemoryDatabase): Iterable<ProbedRo
 export const rootQueueRows = (database: InMemoryDatabase): Iterable<ProbedRow> =>
   [...database.rootQueue.values()].map((row) => ({ ...row, rootExecutionId: row.executionId }));
 
+/** The sticky pins of the experiments (#1665): by their owner and their thread. */
+export const experimentPinRows = (database: InMemoryDatabase): Iterable<ProbedRow> => [
+  ...database.experimentPins.values(),
+];
+
 /** The reflection store's rows of a tree (#1664): the samples, the scores and the runs it counted; its buckets name no tree. */
 export const reflectionRows = (database: InMemoryDatabase): Iterable<ProbedRow> => [
   ...[...database.reflectionAnomalies.values()].map((row) => ({

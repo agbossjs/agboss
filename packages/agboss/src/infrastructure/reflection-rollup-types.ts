@@ -120,6 +120,7 @@ export interface ReflectionBucketMetrics extends JudgeSpendMetrics {
   /** By node name: a bucket's first 200 names, every later one added under `other`. */
   readonly nodes: Readonly<Record<string, NodeRollupMetrics>>;
   /** By error code: a bucket's first 200 codes, every later one added under `other`. */
+  /** Of an experiment's shadows, `not-compared:<reason>` too: the ones that say nothing of their variant and are in no other counter (#1665). */
   readonly errorCodeCounts: Readonly<Record<string, number>>;
 }
 

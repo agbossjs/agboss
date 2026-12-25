@@ -17,7 +17,7 @@ import {
   savedRow,
   threadAfterRow,
 } from "./enqueue-recorded.js";
-import { closedUnused, openedRoot, type OpenedRoot } from "./enqueue-row.js";
+import { closedUnused, openedRoot, payloadOf, type OpenedRoot } from "./enqueue-row.js";
 import type { EnqueuedExecution, EnqueueOptions } from "./enqueue-types.js";
 import { ensuredThread, queuedTurnOf } from "./queued-record.js";
 import type { WorkflowApp } from "./workflow-app.js";
@@ -198,6 +198,8 @@ export async function enqueuedAs(
   }
   await keptSnapshot(parts, row);
   if (isKeyed(root)) await threadAfterRow(parts, root);
-  await recordedRoot(parts, root, record);
+  await recordedRoot(parts, { ...root, row }, record);
+  const { seal, codec } = parts.deps.steering;
+  parts.experiments?.mirrored({ row: root.row, payload: payloadOf(checked), seal, codec });
   return answerOf(row, false);
 }

@@ -87,28 +87,3 @@ export function expiredRootsDeleted(
   prunedStates(database, times.at);
   return count;
 }
-
-/** An experiment's queued roots, let go: its shadow dry runs deleted, the others free for any build. How many rows it changed. */
-export const unpinnedOfExperiment = (
-  connection: SqliteConnection,
-  now: Date,
-  experimentId: string,
-): number =>
-  connection.transaction(() => {
-    const { database } = connection;
-    const queued = [experimentId, ExecutionRecordStatus.Queued] as const;
-    const dropped = {
-      sql: `experiment_id = ? AND (status = ? OR (${PARKED})) AND is_shadow_dry_run = 1`,
-      values: queued,
-    };
-    notedOver(database, dropped, now.getTime());
-    const shadows = database
-      .prepare(`DELETE FROM root_execution_queue WHERE ${dropped.sql}`)
-      .run(...queued).changes;
-    const pinned = database
-      .prepare(
-        `UPDATE root_execution_queue SET target_build_id = NULL WHERE experiment_id = ? AND (status = ? OR (${PARKED}))`,
-      )
-      .run(...queued).changes;
-    return Number(shadows) + Number(pinned);
-  });

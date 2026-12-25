@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { GuardrailSide } from "../../src/components/policy-decorators.js";
 import { ComponentKind, bareRecordOf } from "../../src/flow/runtime/records.js";
 import { ExecutionHistoryStatus } from "../../src/infrastructure/execution-history-types.js";
+import { NO_METRICS } from "../../src/infrastructure/reflection-rollup-merge.js";
 import { runRollupOf } from "../../src/reflection/run-delta.js";
 import { latencyOf } from "../../src/testing/contracts/reflection-rollup-data.js";
 import { errorOf, runOf, SETTINGS, visit } from "./run-facts.js";
@@ -57,6 +58,20 @@ describe("the delta of an ended run (#1664)", () => {
     const others = ["succeededRuns", "failedRuns", "cancelledRuns", "heldRuns"] as const;
     const sum = others.reduce((total, name) => total + delta.metrics[name], 0);
     expect(sum).toBe(1);
+  });
+
+  it("counts a shadow that is no comparison by its reason alone, and keeps no sample of it (#1665)", () => {
+    const { delta, anomaly } = rollupOf([visit("a", 1, { error: errorOf("limit.tool-spin") })], {
+      status: ExecutionHistoryStatus.Failed,
+      isShadowDryRun: true,
+      notCompared: "refused",
+    });
+
+    expect(delta.metrics).toEqual({
+      ...NO_METRICS,
+      errorCodeCounts: { "not-compared:refused": 1 },
+    });
+    expect(anomaly).toBeUndefined();
   });
 
   it("counts a run that rests at a pause as held, never as a finished run", () => {

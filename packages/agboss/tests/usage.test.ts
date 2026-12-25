@@ -103,6 +103,7 @@ describe("finops usage", () => {
         pii: 0,
         arbiters: 0,
         pauses: 0,
+        "shadow-experiment": 0,
       },
       byModel: {},
       byProvider: {},
@@ -153,6 +154,7 @@ describe("turn financials", () => {
       pii: 0,
       arbiters: 0,
       pauses: 0,
+      "shadow-experiment": 0,
     });
     expect(report.byModel.jev).toBeCloseTo(0.00003);
     expect(report.trace.map((line) => [line.caller, line.category])).toEqual([

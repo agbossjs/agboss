@@ -52,7 +52,7 @@ const versionOf = (path: string): number => {
 describe("#1529: the 0.1.2 baseline is migrated, not refused", () => {
   it("a 0.1.2 file opens: stamped with this build's version, pending_steer added, its rows kept", () => {
     expect(MIGRATED_FROM).toBe(107);
-    expect(SQLITE_SCHEMA_VERSION).toBe(115);
+    expect(SQLITE_SCHEMA_VERSION).toBe(116);
     const path = releasedFile(MIGRATED_FROM);
 
     const connection = connectionTo(path);
@@ -149,7 +149,7 @@ describe("#1689: the GC of fence rows' columns and index are added to a file tha
         .prepare(`SELECT type FROM pragma_table_info('${table}') WHERE name = ?`)
         .get(column);
     // a 0.1.3 file gets this build's stamp at open: a 0.1.3 build then refuses it (it would ignore a collected tree's last token)
-    expect(versionOf(path)).toBe(115);
+    expect(versionOf(path)).toBe(116);
     expect(typeOf("agboss_tree_fences", "lease_ended_at")).toEqual({ type: "INTEGER" });
     expect(typeOf("execution_ids", "ended_token")).toEqual({ type: "INTEGER" });
     expect(typeOf("execution_ids", "fence_collected")).toEqual({ type: "INTEGER" });
@@ -176,7 +176,7 @@ describe("#1689: the GC of fence rows' columns and index are added to a file tha
 });
 
 describe("#1689: what a migrated file has still to apply", () => {
-  it("a released 0.1.3 file (108) has the root queue, the trees' ends, the wake demand, the fair claims and the reflection rollups pending, stop-required; a 0.1.2 file (107) the steer's column too; a current one nothing", async () => {
+  it("a released 0.1.3 file (108) has the root queue, the trees' ends, the wake demand, the fair claims, the reflection rollups and the experiments pending, stop-required; a 0.1.2 file (107) the steer's column too; a current one nothing", async () => {
     const at = (stamp: number): string => {
       const path = temporarySqlitePath();
       connectionTo(path).onDestroy();
@@ -196,10 +196,11 @@ describe("#1689: what a migrated file has still to apply", () => {
       ["outbound-call-settlement", 113, "stop-required"],
       ["fair-queue-claims", 114, "stop-required"],
       ["reflection-rollups", 115, "stop-required"],
+      ["online-experiments", 116, "stop-required"],
     ]);
-    // the wake demand's step keeps the number of the trees' ends; no older build reads the file after any of the last three
+    // the wake demand's step keeps the number of the trees' ends; no older build reads the file after any of the last four
     expect(of013.pending.map((step) => step.minReaderVersion)).toEqual([
-      109, 109, 111, 111, 113, 114, 115,
+      109, 109, 111, 111, 113, 114, 115, 116,
     ]);
     const ofDevelopment = await inspectedSqliteSchema(at(109));
     expect(ofDevelopment.pending.map((step) => step.name)).toEqual([
@@ -209,6 +210,7 @@ describe("#1689: what a migrated file has still to apply", () => {
       "outbound-call-settlement",
       "fair-queue-claims",
       "reflection-rollups",
+      "online-experiments",
     ]);
     const of012 = await inspectedSqliteSchema(at(107));
     expect(of012.pending.map((step) => step.name)).toEqual([
@@ -220,30 +222,29 @@ describe("#1689: what a migrated file has still to apply", () => {
       "outbound-call-settlement",
       "fair-queue-claims",
       "reflection-rollups",
+      "online-experiments",
     ]);
     expect((await inspectedSqliteSchema(at(112))).rollout).toBe("stop-required");
     expect((await inspectedSqliteSchema(at(113))).rollout).toBe("stop-required");
     expect((await inspectedSqliteSchema(at(114))).rollout).toBe("stop-required");
-    expect((await inspectedSqliteSchema(at(115))).rollout).toBe("current");
+    expect((await inspectedSqliteSchema(at(116))).rollout).toBe("current");
   });
 });
 
-describe("#1689: root_execution_queue.payload_codec is added to a file that lacks it", () => {
-  it("an older file's table gains payload_codec, declared TEXT as a fresh file declares it, its rows kept", () => {
+describe("a column of root_execution_queue is added to a file that lacks it", () => {
+  // `payload_codec` #1689, `source_execution_id` #1665
+  it.each(["payload_codec", "source_execution_id"])("%s, declared as a fresh file does", (name) => {
     const path = temporarySqlitePath();
     connectionTo(path).onDestroy();
     const old = openSqliteDatabase(path);
-    old.exec("ALTER TABLE root_execution_queue DROP COLUMN payload_codec");
+    old.exec(`ALTER TABLE root_execution_queue DROP COLUMN ${name}`);
     old.close();
 
     const connection = connectionTo(path);
 
-    expect(connection.columnsOf("root_execution_queue")).toContain("payload_codec");
     const declared = connection.database
-      .prepare(
-        "SELECT type FROM pragma_table_info('root_execution_queue') WHERE name = 'payload_codec'",
-      )
-      .get();
+      .prepare("SELECT type FROM pragma_table_info('root_execution_queue') WHERE name = ?")
+      .get(name);
     expect(declared).toEqual({ type: "TEXT" });
     connection.onDestroy();
   });

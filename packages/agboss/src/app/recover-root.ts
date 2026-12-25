@@ -30,6 +30,16 @@ export interface RecoverRootParts extends RootGateParts {
   readonly cancel: Pick<UnbegunRootParts, "rootQueue" | "leases" | "trees">;
 }
 
+/** A root with a cancel requested or an undo under way, ended at once on any instance (#360, #340 PR 4); `true` when it had either. */
+export const endMarkedOf =
+  ({ deps, moves }: Pick<RecoverRootParts, "deps" | "moves">) =>
+  async ({ runId, threadId, tenantId, id, configVersion }: Turn): Promise<boolean> => {
+    if (runId === null) return false;
+    const startedVersion = configVersion ?? deps.config.version;
+    const facts = { runId, threadId, tenantId, turnId: id, startedVersion };
+    return moves.endIfEnding(await withTreeOrigin(deps, facts));
+  };
+
 /**
  * The compatibility check of `app.resume` applies (#261): a root started under another config is
  * continued only when the workflow's `onIncompatibleResume` says "resume" — otherwise it is left

@@ -5,6 +5,8 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { planGenerate } from "../../src/scaffold/generate.js";
+import { applyChanges } from "../../src/scaffold/write.js";
 import { agboss } from "../cli/agboss.js";
 import { makeDesk } from "../day2-desk.js";
 import { removeRoots, writeFiles } from "../day2-project.js";
@@ -31,7 +33,15 @@ beforeEach(async () => {
 
 const remove = async (...argv: string[]) => {
   const run = await agboss(["remove", ...argv, "--json"], desk);
-  return { run, envelope: JSON.parse(run.stdout) as { ok: boolean; result?: any; error?: any } };
+  return {
+    run,
+    envelope: JSON.parse(run.stdout) as {
+      ok: boolean;
+      result?: any;
+      error?: any;
+      warnings: string[];
+    },
+  };
 };
 
 describe("AC3: agboss remove", () => {
@@ -91,6 +101,101 @@ describe("AC3: agboss remove", () => {
     expect(envelope.error.code).toBe("refactor.breaks-graph");
     expect(envelope.error.details.problems.length).toBeGreaterThan(0);
     expect(treeOf(desk)).toEqual(before);
+  }, 240_000);
+
+  it("AC3: reports signed approvals left stale without editing the ledger", async () => {
+    const approvals = '{"item":"intent-change:desk-workflow/signed-refund"}\n';
+    writeFiles(desk, {
+      "eval-suites/intent-changes/desk-workflow/signed-refund.intent.yaml":
+        'statement: Refund rule\nscope:\n  cohorts: ["*"]\n  nodes:\n    - refund-tool\n',
+      "eval/approvals.jsonl": approvals,
+    });
+
+    const { run, envelope } = await remove("refund-tool", "--yes");
+
+    expect(run.code, run.stderr).toBe(0);
+    expect(envelope.result.staleApprovals).toEqual(["intent-change:desk-workflow/signed-refund"]);
+    expect(envelope.result.nextCommand).toBe("agboss eval review --list --json");
+    expect(envelope.warnings.join("\n")).toContain("agboss eval review --list --json");
+    expect(readFileSync(join(desk, "eval/approvals.jsonl"), "utf8")).toBe(approvals);
+  }, 240_000);
+
+  it("AC3: keeps a shared test file, ignores another component named only in a comment", async () => {
+    const testPath = join(desk, "tests/tools/refund.tool.test.ts");
+    const original = readFileSync(testPath, "utf8");
+    // Only in a comment: still dedicated, deleted
+    writeFiles(desk, { "tests/tools/refund.tool.test.ts": `// mentions TriageAgent\n${original}` });
+    const deleted = await remove("refund-tool", "--dry-run");
+    expect(deleted.envelope.result.deleted).toEqual(
+      expect.arrayContaining(["tests/tools/refund.tool.test.ts"]),
+    );
+
+    // Real identifier reference: shared, kept
+    writeFiles(desk, {
+      "tests/tools/refund.tool.test.ts": `import { TriageAgent } from "../../src/agents/triage/triage.agent.js";\nexport const ref = TriageAgent;\n${original}`,
+    });
+    const kept = await remove("refund-tool", "--dry-run");
+    expect(kept.envelope.result.deleted).not.toContain("tests/tools/refund.tool.test.ts");
+  }, 240_000);
+
+  it("AC3: removing an agent with a dangling router route is exit 3, refactor.breaks-graph, with zero writes", async () => {
+    const before = treeOf(desk);
+
+    const { run, envelope } = await remove("billing-agent", "--yes");
+
+    expect(run.code).toBe(3);
+    expect(envelope.error.code).toBe("refactor.breaks-graph");
+    expect(envelope.error.details.problems.length).toBeGreaterThan(0);
+    expect(treeOf(desk)).toEqual(before);
+  }, 240_000);
+
+  it("AC3: removing an agent whose router route is gone unwires .onRoute and deletes its prompt", async () => {
+    const wfPath = join(desk, "src/workflows/desk/desk.workflow.ts");
+    const routerPath = join(desk, "src/routers/main/main.router.ts");
+    const router = readFileSync(routerPath, "utf8")
+      .replace('import { BillingAgent } from "../../agents/billing/billing.agent.js";\n', "")
+      .replace(/\s*\{\s*prompt:[^}]*target:\s*BillingAgent[^}]*\},?/u, "");
+    writeFiles(desk, { "src/routers/main/main.router.ts": router });
+
+    const { run, envelope } = await remove("billing-agent", "--yes");
+
+    expect(run.code, run.stderr).toBe(0);
+    expect(envelope.result.deleted).toEqual(
+      expect.arrayContaining([
+        "src/agents/billing/billing.agent.ts",
+        "src/agents/billing/billing.prompt.md",
+      ]),
+    );
+    expect(readFileSync(wfPath, "utf8")).not.toContain("BillingAgent");
+    expect((await agboss(["check", "--json"], desk)).code).toBe(0);
+  }, 240_000);
+
+  it("AC3: removing an action referenced by compensateWith is exit 3, refactor.breaks-graph, with zero writes", async () => {
+    writeFiles(desk, {
+      "src/actions/undo.action.ts":
+        'import { Action, type ActionHandler } from "@agboss/core";\n@Action({ name: "undo-action", description: "Undoes charge", effect: "writes-external" })\nexport class UndoAction implements ActionHandler<void, void> {\n  async execute(): Promise<void> {}\n}\n',
+      "src/actions/charge.action.ts":
+        'import { Action, type ActionHandler } from "@agboss/core";\nimport { UndoAction } from "./undo.action.js";\n@Action({ name: "charge-action", description: "Charges", effect: "writes-external", compensateWith: UndoAction })\nexport class ChargeAction implements ActionHandler<void, void> {\n  async execute(): Promise<void> {}\n}\n',
+    });
+    const before = treeOf(desk);
+
+    const orphan = await remove("undo-action", "--yes");
+
+    expect(orphan.run.code).toBe(3);
+    expect(orphan.envelope.error.code).toBe("refactor.breaks-graph");
+    expect(orphan.envelope.error.details.problems.length).toBeGreaterThan(0);
+    expect(treeOf(desk)).toEqual(before);
+  }, 240_000);
+
+  it("AC3: --workflow restricts remove lookup to that workflow", async () => {
+    await applyChanges(desk, await planGenerate("workflow", "checkout-workflow", {}, desk));
+    const wrong = await remove("refund-tool", "--workflow", "checkout-workflow", "--dry-run");
+    expect(wrong.run.code).toBe(2);
+    expect(wrong.envelope.error.code).toBe("refactor.not-found");
+
+    const right = await remove("refund-tool", "--workflow", "desk-workflow", "--dry-run");
+    expect(right.run.code, right.run.stderr).toBe(0);
+    expect(right.envelope.result.dryRun).toBe(true);
   }, 240_000);
 
   it("AC3: no --dry-run or --yes is exit 2; an unknown target exit 2", async () => {

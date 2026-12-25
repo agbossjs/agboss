@@ -91,6 +91,7 @@ export const OBSERVER_KEYS = optionKeys<ObserverOptions>()([
   "description",
   "workflows",
   "agents",
+  "includeShadows",
   "deps",
 ]);
 

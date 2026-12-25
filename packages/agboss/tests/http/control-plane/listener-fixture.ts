@@ -11,6 +11,7 @@ import { ApplicationContext } from "../../../src/flow/context/application-contex
 import { LogPipeline } from "../../../src/logging/log-pipeline.js";
 import { NO_OBSERVABILITY_MASK } from "../../../src/pii/observability-mask.js";
 import { ExecutionHistoryRepository } from "../../../src/infrastructure/execution-history.repository.js";
+import { ExperimentRepository } from "../../../src/infrastructure/experiment.repository.js";
 import { Clock } from "../../../src/infrastructure/clock.js";
 import type { PauseRecord } from "../../../src/infrastructure/pause-record.js";
 import { Logger, type LogEntry } from "../../../src/infrastructure/logger.js";
@@ -180,6 +181,10 @@ export function fakeApp(): FakeApp {
     "erasureStatus",
     "cancelErasure",
     "activateBuild",
+    "listSchedules",
+    "pauseSchedule",
+    "resumeSchedule",
+    "triggerScheduleNow",
   ];
   const reflectionReads = [
     "summarize",
@@ -187,6 +192,18 @@ export function fakeApp(): FakeApp {
     "listAnomalies",
     "getSample",
     "scoreSample",
+  ];
+  const experimentCalls = [
+    "create",
+    "list",
+    "status",
+    "reweight",
+    "step",
+    "promote",
+    "abort",
+    "abortVariant",
+    "close",
+    "gate",
   ];
   const application = { instanceId: "i-1", startedAt: new Date(clock.now().getTime() - 60_000) };
   const history = {
@@ -196,13 +213,26 @@ export function fakeApp(): FakeApp {
       return Promise.resolve({ items: records });
     },
   };
+  const experimentStore = {
+    find: (experimentId: string) => {
+      calls.push({ method: "experiments.find", args: [experimentId] });
+      const outcome = outcomes.has("experiments.find")
+        ? outcomes.get("experiments.find")
+        : outcomes.has("status")
+          ? (outcomes.get("status") as { readonly experiment?: unknown } | undefined)?.experiment
+          : undefined;
+      if (typeof outcome === "function") return outcome(experimentId) as Promise<unknown>;
+      return outcome instanceof Error ? Promise.reject(outcome) : Promise.resolve(outcome);
+    },
+  };
   const app: Record<string, unknown> = {
     resolve: (token: unknown) => {
       if (token === Logger) return logger;
       if (token === Clock) return clock;
       if (token === LogPipeline) return pipeline;
       if (token === ApplicationContext) return application;
-      return token === ExecutionHistoryRepository ? history : undefined;
+      if (token === ExecutionHistoryRepository) return history;
+      return token === ExperimentRepository ? experimentStore : undefined;
     },
   };
   const recorded = (method: string) =>
@@ -230,6 +260,7 @@ export function fakeApp(): FakeApp {
   }));
   for (const method of methods) app[method] = recorded(method);
   app.reflection = Object.fromEntries(reflectionReads.map((name) => [name, recorded(name)]));
+  app.experiments = Object.fromEntries(experimentCalls.map((name) => [name, recorded(name)]));
   return {
     app: app as never,
     calls,
@@ -251,10 +282,14 @@ export interface Served {
   readonly stop: () => Promise<void>;
 }
 
+export interface ServedWithConnections extends Served {
+  readonly connections: () => Promise<number>;
+}
+
 export async function serve(
   fake: FakeApp,
   options: Partial<ControlPlaneHttpOptions> = {},
-): Promise<Served> {
+): Promise<ServedWithConnections> {
   const listener = controlPlaneHttpListener(fake.app, {
     authenticator: bearerAuthenticator(),
     ...options,
@@ -263,6 +298,13 @@ export async function serve(
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   return {
     origin: `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`,
+    connections: () =>
+      new Promise<number>((resolve, reject) => {
+        server.getConnections((error, count) => {
+          if (error !== null) reject(error);
+          else resolve(count);
+        });
+      }),
     stop: () =>
       new Promise<void>((resolve) =>
         server.close(() => {

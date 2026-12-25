@@ -34,6 +34,7 @@ export default defineConfig({
       "tests/models/tenant-fair-queue.test.ts",
       "tests/models/gate-waiter.test.ts",
       "tests/models/provider-gate-*.test.ts",
+      "tests/models/shadow-shedding.test.ts",
       "tests/models/fallback-chain.test.ts",
       "tests/models/streaming/*.test.ts",
       "tests/models/transport/transport-resilience.test.ts",

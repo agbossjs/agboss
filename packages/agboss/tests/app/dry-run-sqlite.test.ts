@@ -13,6 +13,12 @@ const file = sqliteFilePerTest();
 const test = testWith(DryRunSqliteApplication, { storage: "listed" });
 const input = { orderId: "7" };
 
+/** The tables of the rate limiter: the framework's own background slots are no rows of a run. */
+const OWN_SLOTS: Readonly<Record<string, string>> = {
+  rate_limit_slots: "WHERE slot_key NOT LIKE '@agboss/%'",
+  rate_limit_window_entries: "WHERE window_key NOT LIKE '@agboss/%'",
+};
+
 /** The row count of every table of the file. */
 function countsOf(): Record<string, number> {
   const database = new DatabaseSync(file.path, { readOnly: true });
@@ -23,7 +29,11 @@ function countsOf(): Record<string, number> {
     return Object.fromEntries(
       tables.map(({ name }) => [
         name,
-        (database.prepare(`SELECT COUNT(*) AS n FROM "${name}"`).get() as { n: number }).n,
+        (
+          database
+            .prepare(`SELECT COUNT(*) AS n FROM "${name}" ${OWN_SLOTS[name] ?? ""}`)
+            .get() as { n: number }
+        ).n,
       ]),
     );
   } finally {

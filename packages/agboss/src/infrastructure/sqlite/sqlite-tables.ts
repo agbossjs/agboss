@@ -59,7 +59,7 @@ export const ROOT_QUEUE_SCHEMA = `CREATE TABLE IF NOT EXISTS root_execution_queu
   build_id TEXT, snapshot_hash TEXT, build_sequence INTEGER,
   idempotency_key_digest TEXT, fingerprint TEXT, idempotency_expires_at INTEGER,
   schedule_slot_key TEXT, target_build_id TEXT, target_profile TEXT, experiment_id TEXT,
-  variant_id TEXT, is_shadow_dry_run INTEGER, erased INTEGER NOT NULL DEFAULT 0, payload_codec TEXT,
+  variant_id TEXT, is_shadow_dry_run INTEGER, source_execution_id TEXT, erased INTEGER NOT NULL DEFAULT 0, payload_codec TEXT,
   PRIMARY KEY (tenant_id, execution_id));
 CREATE UNIQUE INDEX IF NOT EXISTS root_execution_queue_key
   ON root_execution_queue (tenant_id, idempotency_key_digest) WHERE idempotency_key_digest IS NOT NULL;
@@ -72,9 +72,14 @@ CREATE INDEX IF NOT EXISTS root_execution_queue_thread
 CREATE INDEX IF NOT EXISTS root_execution_queue_running
   ON root_execution_queue (tenant_id) WHERE status = 'running';
 CREATE INDEX IF NOT EXISTS root_execution_queue_oldest
-  ON root_execution_queue (queued_at, execution_id) WHERE status = 'queued' AND erased = 0;
+  ON root_execution_queue (queued_at, execution_id) WHERE status = 'queued' AND erased = 0 AND is_shadow_dry_run IS NOT 1;
+CREATE INDEX IF NOT EXISTS root_execution_queue_shadows
+  ON root_execution_queue (queued_at, execution_id) WHERE status = 'queued' AND erased = 0 AND is_shadow_dry_run = 1;
 CREATE INDEX IF NOT EXISTS root_execution_queue_tenants
-  ON root_execution_queue (tenant_id, queued_at, execution_id) WHERE status = 'queued' AND erased = 0;`;
+  ON root_execution_queue (tenant_id, queued_at, execution_id)
+  WHERE status = 'queued' AND erased = 0 AND is_shadow_dry_run IS NOT 1;
+CREATE INDEX IF NOT EXISTS root_execution_queue_experiment
+  ON root_execution_queue (experiment_id, variant_id, ended_at) WHERE experiment_id IS NOT NULL AND ended_at IS NOT NULL;`;
 
 /**
  * What each level of the two queues keeps for the fair claim (#1616) — a level is a queue and a depth, `root` always 1 —: of each tenant

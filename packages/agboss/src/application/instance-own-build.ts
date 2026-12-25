@@ -4,6 +4,7 @@ import { describedDataOf } from "../describe/describe-data.js";
 import type { ExpectationRecorder } from "./expectation-reservoir.js";
 import type { ExpectationParts } from "./instance-expectations.js";
 import { OwnBuild } from "../app/own-build.js";
+import { assignmentOf, pinSuffixOf } from "../app/tree-assignment.js";
 import type { QueuedChildExecution } from "../infrastructure/child-execution-queue.repository.js";
 import type { RemoteChildren } from "../flow/runtime/remote/remote-child.js";
 import type { StartedBuild } from "../manifest/build-status.js";
@@ -42,6 +43,8 @@ export function ownBuildOf(
     readonly registers?: boolean | undefined;
     /** The instance's execution role (#1614). */
     readonly role?: ExecutionRole | undefined;
+    /** Whether the instance is a canary (#1665). */
+    readonly isCanary?: boolean | undefined;
   },
 ): OwnBuild | undefined {
   const { records, clock } = parts.infrastructure;
@@ -69,7 +72,7 @@ export function ownBuildOf(
     clock,
     log: parts.log,
     registers: parts.registers,
-    role: parts.role,
+    ...{ role: parts.role, isCanary: parts.isCanary },
     ...(parts.onNewerFormat === undefined ? {} : { onNewerFormat: parts.onNewerFormat }),
   });
 }
@@ -93,7 +96,10 @@ async function keptChildSnapshot(
 
 /** The parts every workflow of an instance shares: what its children's queue names the build by, once it registered (#1465). */
 export const withBuild = <
-  TOwn extends { readonly ownBuild?: OwnBuild | undefined },
+  TOwn extends {
+    readonly ownBuild?: OwnBuild | undefined;
+    readonly infrastructure: Pick<Infrastructure, "executionTrees" | "rootQueue">;
+  },
   TInstance extends { readonly remoteChildren: RemoteChildren },
 >(
   own: TOwn,
@@ -105,6 +111,10 @@ export const withBuild = <
     ...instance.remoteChildren,
     build: () => own.ownBuild?.ref,
     keepSnapshot: (child) => keptChildSnapshot(own.ownBuild, child),
+    pinOf: async (tree) => {
+      const { executionTrees, rootQueue } = own.infrastructure;
+      return pinSuffixOf(await assignmentOf(executionTrees, rootQueue, tree));
+    },
   },
 });
 
@@ -132,11 +142,16 @@ const reflectionOf = async (
   const { ReflectionRecorder: Recorder } = await lazyLoad(import("../reflection/recorder.js"));
   const { pauseReflectionOf } = await lazyLoad(import("./pause-reflection.js"));
   const { identityOf } = await lazyLoad(import("../app/reflection-hook.js"));
-  const recorder = new Recorder(infrastructure.reflectionRollups, settings, log);
+  const { executionTrees, rootQueue, reflectionRollups, records } = infrastructure;
+  const recorder = new Recorder(reflectionRollups, settings, log, undefined, async (run) => {
+    const tree = { tenantId: run.tenantId, rootExecutionId: run.executionId };
+    const pin = await assignmentOf(executionTrees, rootQueue, tree);
+    return { experimentId: pin?.experimentId, variantId: pin?.variantId };
+  });
   const pauseReflection = pauseReflectionOf({
     recorder,
     settings,
-    records: infrastructure.records,
+    records,
     identity: identityOf({ expectations }),
     clock: businessClockOf(infrastructure),
   });

@@ -117,6 +117,17 @@ for a while: one whose process died between the write and that read, and one a b
 orphan sweep removes such a file at its first look 30 minutes after it was saved, while an application runs; a tenant's
 erasure takes it at once.
 
+A **file store** also keeps that an execution ended: its tenant and execution id, its workflow and the time, no byte and no name of a
+file. Written after its tree was erased or collected, it is removed again together with the owner's files. If a completion entry
+remains on an erased or collected tree, the orphan sweep removes both once all of the owner's files are older than 30 minutes: each
+instance covers completed owners in adaptive hash-position intervals regardless of store list order (at most 100 owners and 10 seconds
+per sweep pass), stops a pass after three failures in a row with one warning, and starts the next round an hour after the previous
+round began (a restart begins a fresh round). A fileless completion entry goes up to a day after the end on S3 (and immediately on
+local-disk erasure); on S3, a purge interrupted between removing the last file and removing the completion mark leaves an expiry so
+both completion objects go a day later even for `Ttl.Forever`. A tenant's erasure, or the owner's or the thread's asked for again,
+takes a leftover entry at once (except an entry in a bucket whose instance died in the middle of that write, which only a tenant's
+erasure takes immediately). Files kept for good (`Ttl.Forever`) are safe: a tree is collected only when no store holds anything of it.
+
 A crash is finished by the recovery sweep on any instance, and a retry returns the same single report. An erasure that
 failed is tried again by each instance 5 minutes later; one that met a record it cannot read (`StoreError.UnreadableRecord`,
 which waits for an operator) after 5 minutes, then twice as long each time, up to `@Application({ executionLimits: {
@@ -184,6 +195,14 @@ An erasure of `S3FileRepository` reads what the bucket answers, and fails where 
 - **A file with a `ttl` saved again just as its sweep removes it** can stay without its `expires/` entry when the sweep dies, or a request of it fails, between the delete of that entry and its look at the file after it: that `ttl` then no longer removes the file. An erasure still finds it.
 - **Entries of an earlier version.** An erasure by 0.1.3 could leave `completed/` and `expires/` entries of an owner: ids and times, no bytes. A tenant's erasure removes them; an owner's does not find them, since the mark that led to them is gone. A sweep removes each once its time is up; under `Ttl.Forever` a `completed/` one stays.
 
+## Files in PostgreSQL, MongoDB or MySQL (#1400)
+
+`PostgresObjectDriver()`, `MongoObjectDriver()` and `MySqlObjectDriver()` keep the files in the application's own database, or with a `url` in another.
+
+- **Without a `url`,** the save is refused in its own transaction once its tree is erased. While an erasure still waits for the undos of a tree, those undos can save files; the erasure removes them with the rest.
+- **With a `url`,** the files are in a database that does not hold the application's erasure marks. The framework therefore looks after each save whether the tree was erased, and removes the file again. A file written at the moment of an erasure can exist until that look, and after a crash until the orphan sweep, as with S3.
+- **A large execution's files** are removed a bounded number to a transaction. An erasure that was cut goes on at its next try, and it completes only once a look finds no file of the erased.
+
 ## Who answered: `ApprovalRecord.by`
 
 A decision names no person: for a delegate pause `by` is `"an approver"` (the thread's owner for an owner's pause, the
@@ -228,11 +247,11 @@ tenantId, actorId])` (32 hex), the lookup hash `HMAC(key, ["actor-lookup", tenan
   holds (the current root's and the previous one's), so an instance still on the old key during a rotation reads it
   too; every write to an actor-bearing store reads it, so an execution that finishes while the request runs cannot
   write the id, or a closed pause's external reference, back. A tenant that has a rewrite and an instance with no key refuses the write
-  (`erasure.actor-key-missing`).
+  (`erasure.actor-key-missing`, `500` on the control plane).
 - **A lost key fails closed.** Each rewrite carries the key checks (an HMAC of a constant) of the keys it was written
   under. A tenant that has a rewrite none of the instance's keys can read (the old `piiSecret` was retired without
   `previousPiiSecret`, or `anonymisationSecret` was named instead of `piiSecret`) refuses its writes and any new actor
-  request (`erasure.actor-key-mismatch`): a second pseudonym or a raw id would follow. Keep the old key as
+  request (`erasure.actor-key-mismatch`, `500` on the control plane without `mayHaveRun` when raised before a write): a second pseudonym or a raw id would follow. Keep the old key as
   `previousPiiSecret` (or restore it) until no rewrite depends on it.
 - **The index.** `agboss_actor_index (tenant_id, actor_id, store, ref)` says which rows name which actor, so the request
   reads one actor's rows by an index and never scans a table. A store writes it in the transaction that writes the row;
@@ -285,6 +304,10 @@ after the undo drained completes by itself), and the cancel mark a lease take re
 none for a sweep's look). A set's local-disk file store is read from its folder, a file's bytes and its metadata as rows. The S3 file store's proof is its bucket's raw keys: an erasure of an owner, a thread or a tenant leaves no `files/`, `owners/`, `completion/`, `completed/` or `expires/` object of the erased, an owner that completed with no file left too; a save and an erasure are cut at every one of their requests, and the erasure after it leaves nothing (#1400). The in-memory
 stores have no raw-row reader: their state is private (the record store is an in-memory SQLite database), so `erasure (in-memory)` is
 not offered; the SQLite file is the proof for the core.
+
+## The sticky pins of experiments (#1665)
+
+`ExperimentRepository` keeps each online experiment and, per subject, the variant it was first assigned to. The experiments (`agboss_experiments`) name profiles, builds and weights, never a person, and stay. The pins (`agboss_experiment_sticky_pins`) carry the thread, owner or tenant a variant was assigned to and are deleted by tenant, owner and thread; no pin is rewritten for an actor's anonymisation.
 
 ## The reflection rollups (#1664)
 

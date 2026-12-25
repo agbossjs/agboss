@@ -362,6 +362,29 @@ describe("#1615 AC4: what is not triggered", () => {
     await refused(asked, NAME, ScheduleError.Disabled);
     expect(ticks).toHaveLength(1);
   });
+
+  test("one of another tenant, or moved while its input was made", async ({ apps, clock }) => {
+    const asked = await up(apps);
+    await pass(clock, seconds(10));
+    expect(await refusalOf(asked.triggerScheduleNow(NAME, { tenantId: "t-2" }))).toBeInstanceOf(
+      ScheduleError.Unknown,
+    );
+
+    const store = asked.resolve(ScheduleRepository);
+    const real = store.list.bind(store);
+    let looks = 0;
+    vi.spyOn(store, "list").mockImplementation(async (application) => {
+      looks += 1;
+      const rows = await real(application);
+      return looks === 1 ? rows : rows.map((row) => ({ ...row, tenantId: "t-2" }));
+    });
+    const before = await rowsIn(asked);
+    expect(await refusalOf(asked.triggerScheduleNow(NAME, { tenantId: "default" }))).toBeInstanceOf(
+      ScheduleError.Unknown,
+    );
+    expect(await rowsIn(asked)).toEqual(before);
+    expect(ticks).toHaveLength(1);
+  });
 });
 
 describe("#1615 AC4: the answer of the queue is lost", () => {

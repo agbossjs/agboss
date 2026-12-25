@@ -14,7 +14,7 @@ import type { CheckedEnqueue } from "./enqueue-checks.js";
 import { claimedRootId, type RootId } from "./enqueue-id.js";
 import type { EnqueueParts } from "./enqueue-parts.js";
 import type { EnqueueOptions } from "./enqueue-types.js";
-import { storedQueuePayload } from "./root-queue-payload.js";
+import { storedQueuePayload, type RootQueuePayload } from "./root-queue-payload.js";
 import type { ExecutionRequest } from "./run-events.js";
 
 /** The retention of a business key's entry when the call names none. */
@@ -91,6 +91,12 @@ export interface OpenedRoot {
 /** The plain JSON form of a value: what the fingerprint is of and what the queue keeps. */
 const plainOf = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
 
+/** What the queue keeps of the call. */
+export const payloadOf = ({ input, contexts }: CheckedEnqueue): RootQueuePayload => ({
+  input: plainOf(input),
+  contexts,
+});
+
 /** The queue row of a root: its identity, the build that queues it, its payload — sealed when the application seals — and its business key. */
 async function queuedRowOf(
   parts: EnqueueParts,
@@ -102,13 +108,15 @@ async function queuedRowOf(
   const { tenantId, ownerId } = checked.access;
   const { executionId } = ids;
   const ref = parts.ownBuild?.ref;
+  const { name: workflow } = deps.config;
+  const target = await parts.experiments?.targetOf({ tenantId, workflow, ownerId, ...ids });
   const stored = await storedQueuePayload(
     deps.steering.seal,
     {
       ...{ tenantId, executionId, ownerId, threadId: ids.threadId },
       ...{ workflow: deps.config.name, start: checked.name },
     },
-    { input: plainOf(checked.input), contexts: checked.contexts },
+    payloadOf(checked),
     deps.steering.codec,
   );
   return {
@@ -125,6 +133,7 @@ async function queuedRowOf(
     buildId: ref?.buildId,
     snapshotHash: ref?.snapshotHash,
     buildSequence: ref?.buildSequence,
+    ...target,
     ...keyed,
   };
 }

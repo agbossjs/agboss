@@ -8,6 +8,8 @@ export interface ApplicationAssembly {
   readonly profile?: ProfileSelection | undefined;
   /** The profile when none is named: `dev` (`createApp`, the CLI), `test` (`testWith`). */
   readonly defaultProfile?: string | undefined;
+  /** The profile of an experiment's variant (#1665), layered over the instance's own; it must exist. */
+  readonly candidateProfile?: ProfileSelection | undefined;
   /** Where prompt variables' `env(…)` references are read from (#1347c); default `process.env`. */
   readonly processEnv?: NodeJS.ProcessEnv | undefined;
   /**

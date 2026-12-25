@@ -96,6 +96,8 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
   readonly executionStreamRetention?: ExecutionStreamRetention | undefined;
   /** The ring buffer of a tree's execution stream (`retention.maxStreamEventsPerTree`, #1613). */
   readonly maxStreamEventsPerTree: number;
+  /** `retention.experiments` (#1665): how long an ended online experiment that names no `ttl` stays, with its pins. */
+  readonly experimentRetention: Milliseconds;
   /** What the instance records for reflection (`@Application({ reflection })`, #1664); unset = nothing. */
   readonly reflection?: ReflectionSettings | undefined;
   /** How long a trusted mesh request's answer is kept (`@Mesh({ deduplicationTtl })`, #398). */
@@ -110,6 +112,8 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
   readonly outboundMasking: OutboundMasking;
   /** The profiles `createApp({ profile })` named, as given: a fork is started with the same (#1286b). */
   readonly profileSelection?: ProfileSelection;
+  /** The same application assembled the same way with the profile of an experiment's variant (#1665) layered over its own. */
+  readonly withCandidateProfile?: (profile: string) => Promise<AssembledApplication>;
   /** `@Application({ executionLimits: { maxConcurrentSteps } })` (#332): the instance's cap on steps; absent = none. */
   readonly maxConcurrentSteps?: number;
   /** `@Application({ executionLimits: { maxAnswerTakes } })` (#1614); absent = the sweep's default. */
@@ -260,6 +264,8 @@ export async function applicationOf(
     ...meshOptionsOf(options),
     ...F.declaredContextsOf(options),
     hasTenantContext: options.tenantContext !== undefined,
+    withCandidateProfile: (candidateProfile) =>
+      applicationOf(application, { ...assembly, candidateProfile }, where),
     ...keyFieldsOf(options),
   };
   checkAssembled(result, assembly);

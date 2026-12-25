@@ -10,6 +10,7 @@ import type { CommandContext, CommandHandler } from "./cli/context.js";
 import { found, type Finding, type Level } from "./cli/doctor-finding.js";
 import { stateFindings } from "./cli/doctor-state.js";
 import { CliError } from "./cli/errors.js";
+import { waitingVariants } from "./doctor-experiments.js";
 import { reasonOf } from "./operator/redact.js";
 import { openLocalOperatorSurface } from "./operator/local-surface.js";
 import { refuseRemote } from "./operator/remote-options.js";
@@ -130,7 +131,10 @@ async function readiness(context: CommandContext): Promise<readonly Finding[]> {
           ? [found("readiness", "ok", "every store and model provider answers")]
           : [],
       )
-      .concat(retention);
+      .concat(
+        await attempted("experiments", () => waitingVariants(surface.experiments, Date.now())),
+        retention,
+      );
   } finally {
     await surface.close();
   }

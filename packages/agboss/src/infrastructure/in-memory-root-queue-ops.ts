@@ -1,5 +1,6 @@
 import { isRootOver, notedInMemoryOver } from "./in-memory-root-over.js";
 import { ExecutionRecordStatus } from "./execution-record-status.js";
+import { boundToSourceInMemory } from "./in-memory-erasure-source.js";
 import { treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
 import {
   mayClaimRoot,
@@ -24,10 +25,6 @@ import {
 } from "./root-queue-results.js";
 
 /** What the in-memory root queue does to its rows on enqueue and withdrawal (#1614): each a synchronous step, so each is atomic. */
-
-/** Two texts as a store compares them: by their UTF-8 bytes, the order of the cursor and of the page alike. */
-export const byBytes = (first: string, second: string): number =>
-  Buffer.compare(Buffer.from(first), Buffer.from(second));
 
 const isTreeErased = (database: InMemoryDatabase, root: QueuedRootExecution): boolean =>
   database.treeFences.get(treeKeyOf(root.tenantId, root.executionId))?.erasedAt !== undefined;
@@ -83,8 +80,10 @@ export function enqueuedIn(
   const taken = slotTakenIn(database, root);
   if (taken !== undefined) return taken;
   if (isLate(root, now)) return { kind: "late" };
+  const bound = boundToSourceInMemory(database, root);
+  if (bound === undefined) return { kind: "erased" };
   const row: QueuedRootExecution = {
-    ...root,
+    ...bound,
     status: ExecutionRecordStatus.Queued,
     instanceId: undefined,
     claimedAt: undefined,
@@ -123,24 +122,6 @@ export function releasedKeyIn(
   const stored = database.rootQueue.get(key);
   if (stored !== undefined && stored.erased !== true)
     database.rootQueue.set(key, withoutKey(stored));
-}
-
-/** The queued roots of an experiment let go of its pinned build, a shadow run's removed; how many there were. */
-export function releasedPinsIn(
-  database: InMemoryDatabase,
-  now: Date,
-  experimentId: string,
-): number {
-  let count = 0;
-  for (const [key, root] of [...database.rootQueue]) {
-    if (root.experimentId !== experimentId || !isUnclaimedRoot(root)) continue;
-    count += 1;
-    if (root.isShadowDryRun === true) {
-      notedInMemoryOver(database, root, now.getTime());
-      database.rootQueue.delete(key);
-    } else database.rootQueue.set(key, { ...root, targetBuildId: undefined });
-  }
-  return count;
 }
 
 /** One queued root removed — or, with a business key or a schedule's slot, kept `Cancelled` with no payload; `true` when this call did. */

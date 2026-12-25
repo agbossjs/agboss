@@ -3,11 +3,12 @@ import type {
   QueuedRootExecution,
   RootExecutionQueueRepository,
 } from "../../infrastructure/root-execution-queue.repository.js";
-import { days } from "../../units/index.js";
+import { days, minutes } from "../../units/index.js";
+import { TEST_START } from "../clock.js";
 import type { ErasureCase } from "./erasure-cases.js";
 import { endedRootCase, isQueuedIn, rootOf } from "./erasure-collected-root.js";
 import type { ErasureContractTarget } from "./erasure-data.js";
-import { personal } from "./erasure-swept-root.js";
+import { personal } from "./erasure-personal-root.js";
 import { LEASE, collect, nothingHeld } from "./execution-lease-fence-gc.cases.js";
 import { OWNER, TENANT, emptyTree } from "./tree-data-probe-world.js";
 
@@ -38,6 +39,18 @@ const WITHDRAWN: readonly Withdrawal[] = [
   ["its row removed", rootOf, withdrawn],
   ["its row kept for its business key", personal, withdrawn],
   ["dropped with its experiment", shadowOf, experimentOver],
+  [
+    "dropped by the build it is pinned to, which cannot start it",
+    (id) => ({
+      ...{ ...rootOf(id), experimentId: "experiment", variantId: "v1", isShadowDryRun: true },
+      ...{ targetBuildId: "build", snapshotHash: "of-another-build" },
+    }),
+    async (queue) => {
+      const build = { selfBuildId: "build", buildSequence: 1, entries: [] };
+      const later = new Date(Date.parse(TEST_START) + minutes(1));
+      return (await queue.releaseUnstartablePins(build, later)) === 1;
+    },
+  ],
   ["while it was parked", rootOf, parkedFirst(withdrawn)],
   ["while it was parked, by the end of its experiment", shadowOf, parkedFirst(experimentOver)],
 ];
@@ -84,7 +97,7 @@ const withdrawnLeaseCase = (target: ErasureContractTarget): ErasureCase =>
     },
   );
 
-/** A root taken out of the queue before a worker had it (#1689), parked or not (#1890): its id says that it is over, its lease row stays. */
+/** A root taken out of the queue before a worker had it (#1689, #1665), parked or not (#1890): its id is told over however it left, a dropped shadow's too. */
 export const erasureWithdrawnRootCases = (
   target: ErasureContractTarget,
 ): readonly ErasureCase[] => [

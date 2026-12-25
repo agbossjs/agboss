@@ -1,0 +1,66 @@
+/**
+ * #1665 B1, B2: two weeks of hourly looks at variants that are control's equal roll back at most 5 % of the experiments, every
+ * default guardrail on; a variant that is truly bad is stopped in hours. A small seeded run of what ADR-0048 reports from a large one.
+ */
+import { describe, expect, it } from "vitest";
+import {
+  rolledBackAt,
+  simulated,
+  simulatedExperiment,
+  firstRollbackOf,
+  type Traffic,
+} from "./simulated-experiments.js";
+import { seededRandom } from "./seeded-random.js";
+
+const SPARSE: Traffic = { control: 95, variant: 5, variants: 1 };
+const DENSE: Traffic = { control: 200, variant: 200, variants: 1 };
+const FIVE: Traffic = { control: 120, variant: 40, variants: 5 };
+
+describe("336 hourly looks at a variant identical to control (#1665 B1, B2)", () => {
+  it.each([
+    ["sparse, 95/5 an hour", SPARSE, 60],
+    ["dense, 200/200 an hour", DENSE, 60],
+    ["five variants, 120/40 an hour", FIVE, 20],
+  ])("%s: at most 5 %% of the experiments roll anything back", async (_name, traffic, count) => {
+    const rolled: number[] = [];
+    for (const [at, rate] of [0.02, 0.05, 0.1].entries()) {
+      const rates = { control: rate, variant: rate };
+      rolled.push((await simulated(1_665 + at, count, traffic, rates)).rolledBack);
+    }
+
+    expect(rolled.reduce((sum, share) => sum + share, 0) / rolled.length).toBeLessThanOrEqual(0.05);
+  });
+
+  it("the last look rolls back what any look did, and the first that did is found: every look made one by one", () => {
+    const random = seededRandom(11);
+    const experiment = simulatedExperiment(random, SPARSE, { control: 0.05, variant: 0.25 });
+
+    const looks = Array.from({ length: 96 }, (_, at) => rolledBackAt(experiment, at + 1));
+    const first = looks.findIndex((ids) => ids.length > 0) + 1;
+
+    expect(first).toBeGreaterThan(0);
+    expect(looks.slice(first - 1).every((ids) => ids.length > 0)).toBe(true);
+    expect(firstRollbackOf(experiment, "v0")).toBe(first);
+  });
+});
+
+describe("a variant that is truly bad (#1665 B1, B2)", () => {
+  it.each([
+    ["sparse, 5 % → 30 %", SPARSE, { control: 0.05, variant: 0.3 }, 24],
+    ["dense, 5 % → 10 %", DENSE, { control: 0.05, variant: 0.1 }, 12],
+    [
+      "dense, sound for ten days and then 5 % → 15 %",
+      DENSE,
+      { control: 0.05, variant: 0.15, breaksAt: 240 },
+      252,
+    ],
+    ["one of five, 5 % → 15 %", FIVE, { control: 0.05, variant: 0.15 }, 24],
+  ] as const)(
+    "%s: is stopped in at least nine of ten experiments in time",
+    async (_name, traffic, rates, by) => {
+      const { hours } = await simulated(77, 10, traffic, rates, true);
+
+      expect(hours.filter((hour) => hour <= by).length).toBeGreaterThanOrEqual(9);
+    },
+  );
+});

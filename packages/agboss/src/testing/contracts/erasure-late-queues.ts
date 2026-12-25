@@ -33,6 +33,20 @@ export const QUEUE_LATE_WRITERS: readonly LateWriter[] = [
       ) ?? Promise.resolve(),
   },
   {
+    name: "a shadow of its input (#1665), under an id of its own",
+    run: (w) =>
+      w.stores.rootQueue?.enqueue(
+        queuedRoot(`shadow-of-${w.subject.rootExecutionId}`, {
+          tenantId: w.subject.tenantId,
+          ownerId: w.subject.ownerId,
+          threadId: w.subject.threadId,
+          payload: JSON.stringify({ input: w.ledger.of(w.subject, "rootQueue.shadowPayload") }),
+          isShadowDryRun: true,
+          sourceExecutionId: w.subject.rootExecutionId,
+        }),
+      ) ?? Promise.resolve(),
+  },
+  {
     name: "a reflection rollup's run delta and its sample (the rollup store's recordRunDelta)",
     run: (w) =>
       w.stores.reflectionRollups === undefined

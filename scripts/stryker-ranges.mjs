@@ -132,7 +132,7 @@ export function resumeShard() {
       "src/app/remote/child-eligibility.ts",
       "src/infrastructure/child-claim.ts",
       "src/application/{build-look,build-calls,build-scale-to-zero,deployment}.ts",
-      "src/turns/builds{,-executions,-forget,-rows,-snapshots,-stamp}.ts",
+      "src/turns/builds{,-executions,-forget,-liveness,-rows,-snapshots,-stamp}.ts",
       "src/infrastructure/sqlite/sqlite-served-builds.ts",
       "src/infrastructure/{queued-snapshots,sqlite/sqlite-queued-snapshots}.ts",
     ],
@@ -178,7 +178,7 @@ export function spendShard() {
       "src/components/{spend-recorder,decision-model}.ts",
       "src/application/budget-profile.ts",
       "src/budgets/{budget,budget-overlay,budget-period,budget-rules,budget-spend,execution-deadline}.ts",
-      "src/run/run-budgets.ts",
+      "src/run/{run-budgets,open-budgets}.ts",
     ],
   };
 }

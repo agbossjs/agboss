@@ -37,6 +37,8 @@ function world() {
   const clock = new VirtualClock(at(0));
   const store = new InMemoryScheduleRepository(new InMemoryDatabase(), storeClockOf(clock));
   const alive = new Set<number>();
+  /** The builds whose live worker is a canary (#1665). */
+  const canaries = new Set<number>();
   const { log, entries } = recordingLog();
   const declarations: number[] = [];
   const workerOf = (sequence: number, definitions: readonly ScheduleDefinition[]) => {
@@ -47,7 +49,12 @@ function world() {
         application: APPLICATION,
         ref: () => own.ref,
         liveBuilds: () =>
-          Promise.resolve([...alive].map((one) => ({ ...refOf(one), instances: 1 }))),
+          Promise.resolve(
+            [...alive].map((one) => ({
+              ...refOf(one),
+              ...{ instances: 1, canaryInstances: canaries.has(one) ? 1 : 0 },
+            })),
+          ),
       },
       store,
       names: definitions.map(({ schedule }) => schedule),
@@ -61,7 +68,7 @@ function world() {
     return { own, run: () => sync.run() };
   };
   const codes = () => entries.map(({ code }) => code);
-  return { clock, store, alive, entries, codes, declarations, workerOf };
+  return { clock, store, alive, canaries, entries, codes, declarations, workerOf };
 }
 
 /** An instance of the build reserves the slot that is due, and dies. */
@@ -151,6 +158,22 @@ describe("#1615 r3: the schedules of the highest build alive", () => {
           "nightly-schedule: build build-2 (sequence 2) has no live worker left; build build-1 (sequence 1) runs the schedule again, as it declares it",
       },
     ]);
+  });
+
+  it("#1665: a newer build whose one worker came back as a canary owns nothing any more: the older one takes the schedule back", async () => {
+    const { store, canaries, codes, workerOf } = world();
+    const old = workerOf(1, [OLD]);
+    await old.run();
+    await workerOf(2, [NEW]).run();
+    canaries.add(2);
+
+    await old.run();
+
+    expect(await recordIn(store)).toMatchObject({
+      cadence: OLD.cadence,
+      build: { buildSequence: 1 },
+    });
+    expect(codes()).toEqual(["schedule.build-rollback-takeover"]);
   });
 
   it("a slot that had come when a build disabled its schedule is warned of, once", async () => {

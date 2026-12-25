@@ -1,4 +1,5 @@
 import type { CancelFencedKey, ExecutionCancelFencedErrorOptions } from "./cancel-fenced.js";
+import { errorChainOf } from "../core/error-causes.js";
 import { ExecutionCancelledError, type ExecutionCancelledErrorOptions } from "../core/errors.js";
 /**
  * The run was stopped (#1341b): `app.stop` halted it where it stood — what it had done is kept, nothing
@@ -33,7 +34,7 @@ export class ExecutionPausedError extends ExecutionStoppedError {
 
 /** Whether `error` is a pause (or caused by one): the end that parks the tree instead of ending it. */
 export function isPause(error: unknown): boolean {
-  for (let current: unknown = error; current instanceof Error; current = current.cause)
+  for (const current of errorChainOf(error, { limit: Number.POSITIVE_INFINITY }))
     if (current instanceof ExecutionPausedError) return true;
   return false;
 }

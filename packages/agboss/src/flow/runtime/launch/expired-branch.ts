@@ -1,3 +1,4 @@
+import { errorChainOf } from "../../../core/error-causes.js";
 import { copyOf } from "../../../infrastructure/instants.js";
 import { StepError } from "../../../core/error-families/step-errors.js";
 import { errorRecordOf, type ErrorRecord } from "../../../core/error-record.js";
@@ -23,7 +24,7 @@ import type { BranchTicket } from "./records.js";
 
 /** Whether `error` is, or was caused by, an expired pause of a branch's own step or a quorum's. */
 export function isExpiredPause(error: unknown): boolean {
-  for (let current: unknown = error; current instanceof Error; current = current.cause) {
+  for (const current of errorChainOf(error, { limit: Number.POSITIVE_INFINITY })) {
     if (current instanceof StepError.PauseExpired) return true;
     if (current instanceof PauseExpirySignal)
       return effectiveBoundOf(current.pause) === PauseExpiryBound.Quorum;

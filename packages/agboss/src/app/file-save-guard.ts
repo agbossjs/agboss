@@ -1,7 +1,7 @@
 import { erasedWriteOf } from "../infrastructure/erasure-write.js";
-import { TreeGone } from "../infrastructure/tree-gone.js";
+import { isTreeGone, TreeGone } from "../infrastructure/tree-gone.js";
 import type { ExecutionLeaseRepository } from "../infrastructure/execution-lease.repository.js";
-import type { FileRepository, NewFile } from "../infrastructure/file.repository.js";
+import type { FileOwner, FileRepository, NewFile } from "../infrastructure/file.repository.js";
 
 /**
  * A file saved for a tree that is over (#1689 re-review). A file store takes no lease and shares no transaction with the
@@ -23,6 +23,22 @@ export async function guardedSave(
   if (gone !== TreeGone.Collecting || (await isOfThisSave(files, file)))
     await files.deleteFile(file);
   throw erasedWriteOf({ tenantId, rootExecutionId: ownerId }, "saveFile");
+}
+
+/**
+ * The completion mark of a tree that is over, looked after the same way: an erasure that went by while it was written removed the
+ * owner's files and any mark there was, and a mark left behind would keep a late file from the orphan sweep. It goes again, with
+ * what it names. While the stores are still asked it stays: the tree may hold files that are kept.
+ */
+export async function guardedCompletion(
+  leases: Pick<ExecutionLeaseRepository, "treeGoneOf">,
+  files: Pick<FileRepository, "deleteByOwner">,
+  { tenantId, ownerId }: FileOwner,
+  mark: () => unknown,
+): Promise<void> {
+  await mark();
+  if (await isTreeGone(leases, { tenantId, ownerId }))
+    await files.deleteByOwner({ tenantId, ownerId });
 }
 
 const isOfThisSave = async (

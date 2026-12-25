@@ -18,7 +18,8 @@ const NONE: ScheduleWorkerHandle = {
 
 /**
  * The instance's scheduler (#1615), for the roles that run the background: never in the fork of an isolated worker, which
- * runs its one child, nor in an eval attempt, whose cases are started by the suite. It stops with the workers: a slot that is
+ * runs its one child, nor in an eval attempt, whose cases are started by the suite, nor in a canary (#1665), which runs only what an
+ * experiment pins to its build: a slot is control traffic. It stops with the workers: a slot that is
  * not reserved yet is left to another instance, one that is gets its root queued first.
  */
 export function schedulesOf(
@@ -27,9 +28,10 @@ export function schedulesOf(
   parts: WorkerParts,
   interruption: AbortSignal,
 ): ScheduleWorkerHandle {
-  const { ownBuild, isolated, infrastructure, log, scheduleMeters } = parts;
+  const { ownBuild, isolated, infrastructure, log, scheduleMeters, isCanary } = parts;
   const isOneRun = isolated?.child !== undefined || isolated?.isVirtual === true;
-  if (isOneRun || ownBuild === undefined || workflows.length === 0) return NONE;
+  if (isOneRun || isCanary === true || ownBuild === undefined || workflows.length === 0)
+    return NONE;
   const stopped = new AbortController();
   const stopping = AbortSignal.any([stopped.signal, interruption]);
   let failure: string | undefined;

@@ -11,6 +11,7 @@ import type { ExecutionLeases, HeldExecutionLease } from "./execution-leases.js"
 import type { LiveRuns, TreeCall } from "./live-runs.js";
 import type { PausedRunBook } from "./paused-runs.js";
 import type { RecordedAnswer } from "./resume.js";
+import type { TreePins } from "./root-routing.js";
 import type { ObservedExecution } from "./run-events.js";
 import type { ExecutionOutput } from "./types.js";
 
@@ -46,6 +47,8 @@ export interface TreeMoveParts {
   readonly onPassEnded?: ((output: ExecutionOutput) => void) | undefined;
   /** The build's check of a resume whose answer was recorded without it (#1925); absent: a test's minimal parts. */
   readonly admitAnswered?: ((state: TreeState) => Promise<void>) | undefined;
+  /** What the trees of the instance are pinned to (#1665); absent: to nothing. */
+  readonly pins?: TreePins | undefined;
 }
 
 /** A pass and the answers it takes (none for a tree's first pass or a recovery from its checkpoint). */

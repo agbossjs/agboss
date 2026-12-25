@@ -35,6 +35,7 @@ import type { DeclaredForMetrics } from "./declared-for-metrics.js";
 
 export type { DeclaredForMetrics };
 import { countUsageOfCurrentStep, modelMetersOn } from "./model-metrics.js";
+import { ownCountersOn, type OwnCounters } from "./own-counters.js";
 import { ragMetersOn } from "./rag-metrics.js";
 import { scheduleMetersOn, type ScheduleMeters } from "./schedule-meters.js";
 
@@ -189,20 +190,16 @@ export class InstanceMetrics {
   readonly pauses: PauseTally;
   /** Where a store call given up at its bound is counted (#928). */
   readonly storeCallsTimedOut: Counter;
-  /** Where an execution left to a newer build, for a snapshot format this one does not read, is counted (#1465). */
-  readonly resumeSkippedNewerFormat: Counter;
+  /** Where what the instance did on its own is counted. */
+  readonly counters: OwnCounters;
   /** Where an ended execution's figures and a soft-limit breach are recorded (#1550). */
   readonly executionMeters: Pick<ExpectationRecorderParts, "onEnded" | "onSoftLimit">;
   /** What the model, RAG and rerank code reports to (#1612). */
   readonly callMeters: CallMeters;
   /** Records an inbound event of a channel (#1612). */
   readonly channelInbound: (report: ChannelInboundReport) => void;
-  /** Where what the hold policy did on its own is counted (#1552). */
-  readonly holdPolicyActions: Counter;
   /** Where the slots of the schedules are counted (#1615). */
   readonly schedules: ScheduleMeters;
-  /** Where a claim a tenant's cap held back is counted (#1616). */
-  readonly quotaSkips: Counter;
   readonly #meter: Meter;
   readonly #registrations: readonly Registration[];
 
@@ -216,10 +213,8 @@ export class InstanceMetrics {
     this.observer = metricsObserverOf(this.#meter, models);
     this.executionMeters = executionMetersOn(this.#meter, sources.log);
     this.storeCallsTimedOut = counterOf(this.#meter, METRICS.storeCallsTimedOut);
-    this.resumeSkippedNewerFormat = counterOf(this.#meter, METRICS.resumeSkippedNewerFormat);
-    this.holdPolicyActions = counterOf(this.#meter, METRICS.holdPolicyActions);
     this.schedules = scheduleMetersOn(this.#meter);
-    this.quotaSkips = counterOf(this.#meter, METRICS.queueQuotaSkips);
+    this.counters = ownCountersOn(this.#meter);
     this.unknownCosts = unknownCostTallyOf(this.#meter, sources.log);
     this.pauses = pauseTallyOn(this.#meter, sources.log);
     this.#registrations = [

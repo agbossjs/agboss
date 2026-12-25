@@ -8,6 +8,7 @@ import type {
   LedgerEntry,
 } from "../infrastructure/cost-ledger.repository.js";
 import { usd } from "../units/index.js";
+import { asShadowSpend } from "../experiments/shadow-run.js";
 import type { Class } from "../components/injection.js";
 import type { Clock } from "../infrastructure/clock.js";
 import type { CostLedgerRepository } from "../infrastructure/cost-ledger.repository.js";
@@ -121,7 +122,8 @@ export const ledgerEntryOf = (
   ledgerId: string,
   madeAt: Date,
 ): LedgerEntry => ({
-  ...record,
+  // made inside a shadow run (#1665), it is the experiment's spend
+  ...asShadowSpend(record),
   costUsd: usd(record.costUsd),
   ledgerId: record.ledgerKey?.id ?? ledgerId,
   madeAt: record.ledgerKey?.madeAt ?? madeAt,

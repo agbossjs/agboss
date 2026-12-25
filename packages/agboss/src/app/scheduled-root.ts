@@ -178,7 +178,7 @@ async function enqueuedScheduled(
       // as `app.enqueue` does: a later build reads it to start the root
       await keptSnapshot(parts, outcome.row);
       await threadAfterRow(parts, root);
-      await recordedRoot(parts, root, record);
+      await recordedRoot(parts, { ...root, row: outcome.row }, record);
       return { kind: "queued" };
     case "replayed":
       // an instance queued this very root before: its row stands, with what it may not have written

@@ -15,6 +15,8 @@ const KEPT: Readonly<Record<string, string>> = {
   "eval/run/attempt-mcp.ts":
     "a pass an eval attempt starts would else call another attempt's servers",
   "eval/shadow/shadow-scope.ts": "a pass a shadow replay starts would else act for real",
+  "experiments/shadow-run.ts":
+    "a shadow execution marks every event and write it starts for its run",
   "flow/context/tenant-scope.ts":
     "whose data is written, named for each piece of work; a step's own frame inside it is nearer",
   "flow/runtime/outside-step.ts": "the steps that asked, known on purpose",

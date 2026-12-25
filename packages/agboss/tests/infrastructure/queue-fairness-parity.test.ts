@@ -85,11 +85,14 @@ class History {
       tenantWeight: 1 + this.#draw(7),
       queuedAt: new Date(T0 + this.#draw(6)),
     };
-    if (this.#draw(2) === 0)
+    if (this.#draw(2) === 0) {
+      // #1665: some roots are mirrored work, which moves no level and no tenant
+      const isShadowDryRun = this.#draw(4) === 0 ? true : undefined;
       return async ({ roots }) => {
-        await roots.enqueue(queuedRoot(id, { ...row, threadId: id }));
+        await roots.enqueue(queuedRoot(id, { ...row, threadId: id, isShadowDryRun }));
         return `queued ${id}`;
       };
+    }
     const child = queuedChild(id, {
       ...row,
       rootExecutionId: `${id}-root`,

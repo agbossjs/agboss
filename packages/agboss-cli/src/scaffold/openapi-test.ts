@@ -218,7 +218,7 @@ export function serviceTestSource(
     ].join("\n"),
     stubTokens: stubTokensOf(api, auth),
     tokenRoute: tokenRouteOf(auth, "    "),
-    extraServices: extraServicesOf(auth),
+    extraServices: hasPort(auth) ? ", services: [StubTokens]" : "",
     service: api.className,
     host: hostsOf(baseUrl, auth),
     url: JSON.stringify(url.toString()),

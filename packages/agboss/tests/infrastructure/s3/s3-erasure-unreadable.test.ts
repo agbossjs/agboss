@@ -111,8 +111,17 @@ describe("#1400: an erasure past an object that cannot be read", () => {
 
     expect(String(failure)).toContain(`key ${keyOf("run-1.0")}`);
     expect(bucket.holding("PASSPORT")).toBe(0);
-    const folders = bucket.keys().map((key) => key.slice(PREFIX.length).split("/")[0]);
-    expect(folders).toEqual(["completed", "completion", "files", "owners"]);
+    const keys = bucket.keys().map((key) => key.slice(PREFIX.length));
+    const folders = keys.map((key) => key.split("/")[0]);
+    expect(folders.filter((folder) => folder !== "expires")).toEqual([
+      "completed",
+      "completion",
+      "files",
+      "owners",
+    ]);
+    expect(
+      keys.filter((key) => key.startsWith("expires/")).every((key) => key.endsWith("/-")),
+    ).toBe(true);
     bucket.objects.delete(`${PREFIX}${keyOf("run-1.0")}`);
     await store.eraseData(both);
     expect(bucket.keys()).toEqual([]);

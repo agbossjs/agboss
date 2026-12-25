@@ -138,7 +138,7 @@ const NEXT = { nextCommand: "agboss db status --json" };
 const lateErrorOf = ({ kind, code, message, advice }: CliError): CliError =>
   new CliError(kind, code, `${message} — the change you asked for may have been made`, {
     ...advice,
-    hint: "read the state before you ask again: agboss threads history <threadId>, agboss pauses list",
+    hint: "read the state before you ask again: agboss threads history <threadId>, agboss pauses list, agboss schedules list",
   });
 
 /** Any thrown value → a CliError with its kind; anything unrecognised is internal (exit 1). */

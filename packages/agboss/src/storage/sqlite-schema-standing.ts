@@ -7,6 +7,7 @@ import {
 import { hasPendingTurnMigration } from "../turns/index.js";
 import { hasWholeBaseline } from "../infrastructure/sqlite/sqlite-baseline-schema.js";
 import {
+  EXPERIMENTS_STAMP,
   holdsAgbossTables,
   MIGRATED_FROM,
   minReaderOf,
@@ -92,6 +93,17 @@ const REFLECTION: MigrationStepInfo = {
 };
 
 /**
+ * The tables of the online experiments (#1665). Stop-required: a sticky pin names an owner and a thread, and an older build's erasure
+ * would leave it.
+ */
+const EXPERIMENTS: MigrationStepInfo = {
+  version: EXPERIMENTS_STAMP,
+  name: "online-experiments",
+  safety: MigrationSafety.StopRequired,
+  minReaderVersion: EXPERIMENTS_STAMP,
+};
+
+/**
  * What an interrupted migration left to do: the stamp is there, a table or column of it is not (a process was killed between them).
  * Online-safe: every older build refuses the stamp already. `agboss db migrate` does it, and so does the next start,
  * its Turn part only in an application that keeps turns.
@@ -112,6 +124,7 @@ const STEPS = [
   CALL_SETTLEMENT,
   FAIR_CLAIMS,
   REFLECTION,
+  EXPERIMENTS,
 ];
 
 const isFinished = (database: DatabaseSync): boolean =>

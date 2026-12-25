@@ -51,6 +51,8 @@ export interface OwnBuildSources {
   readonly registers?: boolean | undefined;
   /** The instance's execution role (#1614): an `Ingress` registers its build but beats no liveness row; an `Api` beats one that is no worker's. Default `All`. */
   readonly role?: ExecutionRole | undefined;
+  /** Whether the instance is a canary (#1665): its beat says so. Default `false`. */
+  readonly isCanary?: boolean | undefined;
   /** Called each time an execution is left to a newer build for its snapshot's format (`agboss.instance.resume.skipped_newer_format`). */
   readonly onNewerFormat?: (() => void) | undefined;
 }
@@ -78,11 +80,16 @@ export class OwnBuild {
   #beatAt = Number.NEGATIVE_INFINITY;
   #refreshedAt = Number.NEGATIVE_INFINITY;
   #isRetired = false;
+  /** The profiles the last beat said this instance cannot run. */
+  #said = "[]";
   #payload: string | undefined;
   readonly #olds = new Map<string, OldSnapshot>();
 
   /** The deployment this instance runs with: what it beats and judges liveness by. */
   readonly deployment: ApplicationDeployment;
+
+  /** The profiles this instance cannot run now (#1665), told by its beat; set by the instance's experiments. */
+  unavailableProfiles: () => readonly string[] = () => [];
 
   constructor(readonly sources: OwnBuildSources) {
     this.deployment = sources.deployment ?? deploymentOf(undefined);
@@ -182,7 +189,11 @@ export class OwnBuild {
     // an ingress front has no liveness row (#1614): it registers its build — the roots it queues carry its stamp — and is never alive
     if (!beatsLiveness(this.sources.role)) return;
     const now = this.sources.clock.now().getTime();
-    if (!force && now - this.#beatAt < this.deployment.heartbeatInterval) return;
+    const unavailableProfiles = [...new Set(this.unavailableProfiles())].sort();
+    const said = JSON.stringify(unavailableProfiles);
+    // a profile that went or came back is told at once: others decide by it whether a variant is run by anybody
+    const isDue = now - this.#beatAt >= this.deployment.heartbeatInterval || said !== this.#said;
+    if (!force && !isDue) return;
     const rank = await this.sources.records.heartbeatBuild({
       application: this.sources.application,
       instanceId: this.sources.instanceId,
@@ -191,10 +202,13 @@ export class OwnBuild {
       at: now,
       // an `Api` instance is alive but no background worker: `liveBuilds` never counts it as a sweeper (#1614)
       isWorker: this.sources.role === undefined || runsBackground(this.sources.role),
+      isCanary: this.sources.isCanary === true,
+      unavailableProfiles,
     });
     // after the row, and before the beat counts as made: a restore that fails is tried again at the next beat
     if (!this.#isSurelyAlive()) await this.records.ensureSnapshot(this.#stored());
     this.#beatAt = now;
+    this.#said = said;
     this.#rank(rank);
   }
 

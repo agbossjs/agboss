@@ -95,7 +95,11 @@ jobs:
       - run: npm run build
       # the example's generated types: a test lints the example's workflow modules with types
       - run: npm run types -w flow-patterns-example
+      # The tests' temporary files are in memory: a SQLite file waits for the disk at every commit, and on a runner with a slow
+      # disk the shards took 13 to 25 min for the same tests, with the event loop held for up to 30 s.
       - name: Run the shard
+        env:
+          TMPDIR: /dev/shm
         run: >-
           npm run coverage:shard -w @agboss/core --
           --project ${{ matrix.project }} --shard=${{ matrix.shard }}/${{ matrix.of }}

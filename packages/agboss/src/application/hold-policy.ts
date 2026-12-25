@@ -130,6 +130,8 @@ export interface HoldPolicy {
   readonly [HoldReason.RequiredInputMissing]?: RequiredInputMissingHoldPolicy;
   /** A provider served another model snapshot: lifted by default onto an attested or overridden build. */
   readonly [HoldReason.ModelSnapshotMismatch]?: HoldReasonPolicy;
+  /** No instance runs the build or the profile an experiment pinned it to: lifted by default by one that does. */
+  readonly [HoldReason.VariantUnavailable]?: HoldReasonPolicy;
   /** Whether an action took effect is not known: escalated by default, never lifted or cancelled by the policy. */
   readonly [HoldReason.EffectOutcomeUnknown]?: UnknownEffectHoldPolicy;
   /** A recorded answer reached no step: escalated by default; a lift tries the answer once more. */
@@ -172,6 +174,7 @@ const LIFTED_BY_DEFAULT: ReadonlySet<HoldReason> = new Set([
   HoldReason.RestoredValueInvalid,
   HoldReason.NoCompatibleBuild,
   HoldReason.ModelSnapshotMismatch,
+  HoldReason.VariantUnavailable,
 ]);
 
 /** The reasons a timer never cancels for: the undo cannot be read, cannot know what it would leave (#1850), or the cause is not known. */

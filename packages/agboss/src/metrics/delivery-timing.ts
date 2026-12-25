@@ -1,3 +1,4 @@
+import { errorChainOf } from "../core/error-causes.js";
 import type { Clock } from "../infrastructure/clock.js";
 import type { ChannelKind, ChannelOutcome } from "./channel-metric-specs.js";
 import type { PauseTally } from "../pause/pause-tally.js";
@@ -16,10 +17,8 @@ export interface DeliveryAbout {
 
 /** Whether `error` — or its cause — is a timeout of the channel's own bound (a `NoticeTimeoutError`). */
 function isTimeout(error: unknown): boolean {
-  for (let cause = error, depth = 0; cause instanceof Error && depth < 5; depth++) {
+  for (const cause of errorChainOf(error, { limit: 5 }))
     if (cause.name === "NoticeTimeoutError") return true;
-    cause = cause.cause;
-  }
   return false;
 }
 

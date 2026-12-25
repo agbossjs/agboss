@@ -237,6 +237,11 @@ describe("#1617 AC1: the probes", () => {
 
     expect(answer.status).toBe(404);
     expect(await answer.text()).toBe("");
+    for (const path of ["/control/v1/health", "/control/v1/executions"]) {
+      const control = await handler.fetch(get(path));
+      expect(control.status).toBe(404);
+      expect(await control.text()).toBe("");
+    }
   });
 });
 

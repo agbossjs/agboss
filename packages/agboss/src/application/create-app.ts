@@ -4,13 +4,12 @@ import type { CreateAppOptions } from "../app/create-app-options.js";
 import type { App, AnyTenantApp } from "../app/types.js";
 import type { ContainerOptions } from "../components/container/container.js";
 import type { Class } from "../components/injection.js";
-import { contextsOf, partsOf } from "./instance-contexts.js";
+import { contextsOf } from "./instance-contexts.js";
 import { overriddenProcessEnv, withEnvOverrides } from "./env-overrides.js";
 import { startedSecrets } from "./secret-rotation.js";
 import { assertBindingsUnambiguous, assertStorageKeysApart } from "./storage-secret-sharing.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
-import { gatedInfrastructure } from "./lease-gate.js";
-import { clockOf, resolveInfrastructure } from "./application-container.js";
+import { clockOf } from "./application-container.js";
 import { composedOf } from "./composed-app.js";
 import { closeOnStopSignals } from "./stop-signals.js";
 import { applicationOf, type AssembledApplication } from "./assemble.js";
@@ -19,19 +18,18 @@ import type { InstanceDuty, InstanceSeams } from "./instance-seams.js";
 
 export type { InstanceSeams } from "./instance-seams.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
-import { observersOf } from "./observers.js";
 import { budgetsOf } from "./instance-budgets.js";
 import type { ApplicationClass } from "./types.js";
-import { instancePiiOf } from "./instance-pii.js";
 import { applicationIdempotencyKeysOf } from "./idempotency-key.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import type * as StartWorkflows from "./start-workflows.js";
-import { surfaceOf } from "./instance-workers.js";
+import { channelsOf, experimentsOf, surfaceOf } from "./instance-surface.js";
+import { dutiesOf } from "./canary.js";
+import { lentOrOwnBase } from "./instance-base.js";
 import { sharedOf } from "./dry-run-host.js";
 import { buildOf } from "./instance-build.js";
 import { withSettling } from "./child-settling.js";
-import { buildPartsOf, withBuild } from "./instance-own-build.js";
-import { logSinkOf } from "./log-sink.js";
+import { withBuild } from "./instance-own-build.js";
 import { checkCertificates } from "./instance-certificates.js";
 
 /** An application instance with the parts it was built from (the testing toolkit reads them). */
@@ -140,50 +138,51 @@ async function builtOn(
   options: BuildOptions,
   seams: InstanceSeams,
 ): Promise<BuiltApplication> {
-  const { build, onPassEnded } = seams;
+  const { build, host, onPassEnded } = seams;
   const created = createdBefore(seams);
   const onCreate = createdIn(created, options);
   // the clock first: the contexts read their start from it
   const clock = seams.clock ?? clockOf(assembled.modules, { ...options.container, onCreate });
   const contexts = contextsOf(assembled, options, seams, clock);
   const processEnv = options.processEnv ?? process.env;
-  const instanceParts = { clock, contexts, processEnv, onCreate };
-  const { shared, dryRun } = await sharedOf(assembled, options, seams, instanceParts);
+  const sharedParts = { clock, contexts, processEnv, onCreate };
+  const { shared, dryRun } = await sharedOf(assembled, options, seams, sharedParts);
   const container: ContainerOptions = { ...options.container, application: shared };
-  const resolved = resolveInfrastructure(shared, { ...container, onCreate });
-  const gated = gatedInfrastructure(resolved, seams.leaseGate);
-  const { piiKey, mask, log, logs, infrastructure } = instancePiiOf(assembled, {
-    ...{ shared, processEnv, seams, contexts, clock, infrastructure: gated, build },
-    ...{ otel: await logSinkOf(options), container: { ...container, onCreate } },
-  });
-  seams.rotation?.attach(log);
-  const instance = await partsOf(shared, infrastructure, assembled, clock, log, contexts, seams);
+  const baseSources = { ...sharedParts, shared, container, created };
+  const base = await lentOrOwnBase(assembled, options, seams, baseSources);
+  const { instance, observed, own } = base;
+  const { piiKey, mask, log, logs, infrastructure } = base.pii;
+  const { observer, auditLog } = observed;
   const workflows: BuiltApp[] = [];
-  const seen = { assembled, shared, log, seams, mask, created, instance, infrastructure, build };
-  const observed = await observersOf(seen, { ...container, onCreate }, options);
-  const { observer, auditLog, onChannelInbound: onInbound } = observed;
-  const own = await buildPartsOf(assembled, observed, {
-    ...{ build, infrastructure, log, contexts, clock, role: options.role },
-    registers: seams.registersBuild,
-    notices: instance.notices,
-  });
   const common = withBuild(
-    { infrastructure, created, auditLog, processEnv, build, role: options.role, ...own },
+    {
+      ...{ infrastructure, created, auditLog, processEnv, build, ...dutiesOf(options) },
+      ...own,
+    },
     withSettling(instance, { assembled, workflows, infrastructure, auditLog, log }),
   );
   // #825: its business-key fingerprints' keys, a Secret of their own (a test's when unset)
   const keys = applicationIdempotencyKeysOf(assembled, processEnv, seams.idempotencyTestKeys);
+  const sets = { assembled, options, seams, base, build: buildApplication };
+  const experiments = await experimentsOf(host, sets);
   const told = { observer, onPassEnded };
   const parts = { ...common, contexts, ...told, piiKey, budgets: budgetsOf(assembled), ...keys };
   await startWorkflows(
     assembled,
-    { options: { ...options, container }, parts, mask, created },
+    { options: { ...options, container }, parts: { ...parts, experiments }, mask, created },
     workflows,
   );
-  const surface = surfaceOf(common, { observer, log, contexts, logs, dryRun }, seams);
-  const channels = { role: options.role, seams, onInbound };
-  const app = composedOf(assembled, workflows, surface, channels);
-  return { ...app, assembled, workflows, rebuild: rebuilderOf(assembled, options, seams) };
+  const surface = surfaceOf(
+    { ...common, experiments },
+    { observer, log, contexts, logs: host ? undefined : logs, dryRun },
+    seams,
+  );
+  const moved = experiments?.routed(workflows) ?? workflows;
+  const app = composedOf(assembled, moved, surface, channelsOf(options, seams, observed));
+  const rebuild = rebuilderOf(assembled, options, seams);
+  const built = { ...app, assembled, workflows: moved, rebuild };
+  experiments?.bind(built);
+  return built;
 }
 
 /**

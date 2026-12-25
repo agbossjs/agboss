@@ -3,7 +3,7 @@ import { ChangeAudit, type AuditParts, type ChangeEnd } from "./audit.js";
 import { answerFor, answerForChange } from "./failure.js";
 import { wasStreamFailure } from "./ndjson.js";
 import { ControlPlaneRefusal, sendData } from "./refusal.js";
-import type { Change, ChangeRoute, RouteContext } from "./route-types.js";
+import type { Change, ChangeRoute, ChangeTarget, RouteContext } from "./route-types.js";
 import { requireCapability } from "./scope.js";
 
 /** The header of an answer whose change ran without its `attempted` entry: an emergency's only (#1626, ADR-0047). */
@@ -93,10 +93,17 @@ export async function changed(
   const sent = sentOf(res);
   const audit = new ChangeAudit(parts, route, principal.actor.id, requestId);
   let change: Change | undefined;
+  let partialTarget: ChangeTarget = {};
   let refusal: ControlPlaneRefusal | undefined;
   let hasLeft = false;
+  const noted: RouteContext = {
+    ...context,
+    noteTarget: (extra) => {
+      partialTarget = { ...partialTarget, ...extra };
+    },
+  };
   try {
-    change = await planned(route, context);
+    change = await planned(route, noted);
     await attempted(audit, route, change, res);
     hasLeft = await ran(route, change, context);
   } catch (error) {
@@ -107,7 +114,12 @@ export async function changed(
     void sent.then(async (end) => {
       const mayHaveRun = change !== undefined && writes(route, change);
       const broken = wasStreamFailure(res) ? streamFailed(mayHaveRun) : undefined;
-      await audit.outcome(change, {
+      const about =
+        change ??
+        (Object.keys(partialTarget).length === 0
+          ? undefined
+          : { target: partialTarget, run: () => Promise.resolve(undefined) });
+      await audit.outcome(about, {
         ...(hasLeft ? NOTHING_SENT : end),
         refusal: refusal ?? broken,
       });

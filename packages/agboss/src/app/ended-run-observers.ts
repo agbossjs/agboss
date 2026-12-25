@@ -1,6 +1,8 @@
 import type { ExpectationRecorder } from "../application/expectation-reservoir.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import type { ReflectionRecorder } from "../reflection/recorder.js";
+import type { NotComparedReason } from "../experiments/shadow-run.js";
+import type { QueuedRootExecution } from "../infrastructure/root-execution-queue.repository.js";
 import { ExecutionHistoryStatus } from "../infrastructure/execution-history-types.js";
 import type { AppDeps } from "./app-deps.js";
 import type { Ended, EndedParts } from "./ended-expectations.js";
@@ -51,6 +53,18 @@ export async function reflected(
       tenantId: state.tenantId,
     });
   }
+}
+
+/** Hands the recorder a shadow that is no comparison with control (#1665), when the instance records; it never throws. */
+export async function reflectedNotCompared(
+  deps: AppDeps,
+  row: QueuedRootExecution,
+  reason: NotComparedReason,
+): Promise<void> {
+  const clock = deps.executionHistory?.clock ?? deps.businessClock ?? deps.clock;
+  if (deps.reflection === undefined || clock === undefined) return;
+  const { reflectNotCompared } = await lazyLoad(import("./reflection-hook.js"));
+  reflectNotCompared(deps, row, reason, clock.now());
 }
 
 /** The ended tree's summary and what tells the instance of it: the module loads on the first ended execution, never with the root. */

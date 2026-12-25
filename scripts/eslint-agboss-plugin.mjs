@@ -2,6 +2,7 @@
 // packages/agboss/src/eslint), the same one a project made by `agboss create` loads — so the
 // framework is built before it is linted (`make check` builds first).
 import { agbossPlugin } from "@agboss/core/eslint";
+import { noUnguardedCauseWalk } from "./eslint-cause-walk.mjs";
 
 /** `agboss/no-component-state` (#261): framework sources and examples. */
 export const componentStateRules = {
@@ -64,7 +65,19 @@ export const noDateIdentityCompare = {
   },
 };
 
-export const repoPlugin = { rules: { "no-date-identity-compare": noDateIdentityCompare } };
+export const repoPlugin = {
+  rules: {
+    "no-date-identity-compare": noDateIdentityCompare,
+    "no-unguarded-cause-walk": noUnguardedCauseWalk,
+  },
+};
+
+export const causeWalkRules = {
+  files: ["packages/*/src/**/*.ts"],
+  ignores: ["packages/agboss/src/core/error-causes.ts"],
+  plugins: { repo: repoPlugin },
+  rules: { "repo/no-unguarded-cause-walk": "error" },
+};
 
 export const dateIdentityRules = {
   files: ["packages/agboss/src/**/*.ts", "packages/agboss/tests/**/*.ts"],
@@ -95,4 +108,5 @@ export const agbossRules = [
   errorFamilyRules,
   generatedTypesRules,
   dateIdentityRules,
+  causeWalkRules,
 ];

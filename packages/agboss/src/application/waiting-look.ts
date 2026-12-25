@@ -20,6 +20,7 @@ import {
   type WaitingRow,
 } from "../infrastructure/wake-refusals.js";
 import { minutes, seconds, type Milliseconds } from "../units/index.js";
+import type { ChildClaims } from "../app/remote/child-eligibility.js";
 import type { TimerLook } from "./pause-timers.js";
 import type { WakeRefuser } from "./wake-refuser.js";
 
@@ -41,6 +42,8 @@ export interface WaitingSources {
   >;
   readonly leases: Pick<ExecutionLeaseRepository, "findWaitingRows" | "sweepWakeRefusals">;
   readonly own: OwnBuild;
+  /** What the instance's experiments make of its claims (#1665): the look says of a row what the claim would. */
+  readonly claims: ChildClaims;
   readonly refuser: WakeRefuser;
   /** The names of this instance's workflows. */
   readonly workflows: ReadonlySet<string>;
@@ -86,13 +89,14 @@ class WaitingLook {
 
   async #eligibility(own: OwnBuild): Promise<Claims> {
     if (this.#claims !== undefined) return this.#claims;
+    const { claims } = this.sources;
     const [roots, children] = await Promise.all([
       lazyLoad(import("../app/remote/root-eligibility.js")),
       lazyLoad(import("../app/remote/child-eligibility.js")),
     ]);
     return (this.#claims = {
-      root: roots.rootEligibilityOf(own),
-      child: children.eligibilityOf(own),
+      root: roots.rootEligibilityOf(own, claims),
+      child: children.eligibilityOf(own, claims),
     });
   }
 

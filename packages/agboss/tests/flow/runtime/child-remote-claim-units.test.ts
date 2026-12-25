@@ -167,7 +167,7 @@ describe("#1614: the snapshot a queued child names", () => {
     const warn = vi.fn();
     const remoteChildren = {} as RemoteChildren;
     const parts = withBuild(
-      { ownBuild: { keepSnapshot, log: { warn } } as never },
+      { ownBuild: { keepSnapshot, log: { warn } } as never, infrastructure: {} as never },
       { remoteChildren },
     );
     const child = { tenantId: "default", executionId: "child-1" } as QueuedChildExecution;
@@ -188,7 +188,10 @@ describe("#1614: the snapshot a queued child names", () => {
   });
 
   it("is nobody's to keep on an instance with no build", async () => {
-    const parts = withBuild({}, { remoteChildren: {} as RemoteChildren });
+    const parts = withBuild(
+      { infrastructure: {} as never },
+      { remoteChildren: {} as RemoteChildren },
+    );
 
     await expect(
       parts.remoteChildren.keepSnapshot?.({} as QueuedChildExecution),

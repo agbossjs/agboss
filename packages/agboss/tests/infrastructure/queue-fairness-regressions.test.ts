@@ -193,6 +193,25 @@ describe.each(STORES)("#1616: the fair order on %s", (_name, open) => {
     expect([await claimChild(), await claimChild()]).toEqual(["B-d2-5", "A-d2-1"]);
   });
 
+  it("#1665: a shadow moves no level's virtual time and no tenant's, and one that waits keeps no level", async () => {
+    const pair = open()();
+    const shadowOf = (executionId: string) =>
+      queuedRoot(executionId, {
+        ...{ tenantId: "S", threadId: executionId, queuedAt: new Date(T0), isShadowDryRun: true },
+      });
+    await pair.roots.enqueue(shadowOf("S-1"));
+    expect(await served(pair, 1, ROUND_ROBIN)).toBe("S");
+    expect([pair.statesKept(), pair.levelsKept()]).toEqual([0, 0]);
+
+    await fill(pair, "A", 1, 0);
+    expect(await served(pair, 1, ROUND_ROBIN)).toBe("A");
+    expect([pair.statesKept(), pair.levelsKept()]).toEqual([1, 1]);
+    await pair.roots.enqueue(shadowOf("S-2"));
+    await pair.clock.advance(minutes(1));
+    await pair.roots.deleteExpiredBefore(pair.clock.now());
+    expect([pair.statesKept(), pair.levelsKept()]).toEqual([0, 0]);
+  });
+
   it("the retention keeps a virtual time claimed since the cutoff", async () => {
     const pair = open()();
     await fill(pair, "A", 1, 0);

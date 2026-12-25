@@ -56,6 +56,9 @@ const MIGRATIONS: readonly string[] = [
   // #786: the running roots an autoscaler counts every few seconds, found without the ended ones beside them
   `CREATE INDEX IF NOT EXISTS terns_running_roots_idx ON terns(tenant_id, run_id)
      WHERE status = 'running' AND run_id IS NOT NULL;`,
+  // #1665: which of the workers are canaries, and the profiles each cannot run; a row written before it is a primary's that says of none
+  `ALTER TABLE agboss_build_instances ADD COLUMN is_canary INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE agboss_build_instances ADD COLUMN unavailable_profiles TEXT NOT NULL DEFAULT '[]';`,
 ];
 
 const TurnRow = z.object({

@@ -11,6 +11,7 @@ import type { CommandWords, RemoteCall, RemoteClient } from "./remote-client.js"
 import { isChange, outcomeUnknown, streamBroken } from "./remote-outcome.js";
 import { kindLineOf, unbrokenLines, type KindLine } from "./remote-stream.js";
 import { bodyOf, paramsOf } from "./remote-values.js";
+import { scheduleCalls } from "./remote-schedules.js";
 import { STEER_REFUSALS } from "./refusals.js";
 
 /** The held executions, the steering, the erasures and the snapshots of the application behind a control plane (#1626). */
@@ -177,6 +178,7 @@ const eraseCalls = (
 export const remoteControlOf = (client: RemoteClient): ControlApp => ({
   ...holdCalls(client),
   ...eraseCalls(client),
+  ...scheduleCalls(client),
   steer: (threadId, { actor, ...options }) =>
     client.call({
       method: "POST",

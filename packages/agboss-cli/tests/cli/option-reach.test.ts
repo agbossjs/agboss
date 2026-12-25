@@ -11,7 +11,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { COMMANDS } from "../../src/cli/commands.js";
 import { REMOTE_OPTIONS } from "../../src/cli/operator-option-specs.js";
 import { agboss, fixture } from "./agboss.js";
-import { ERASE, EXECUTIONS, HOLDS, PAUSES, REST, THREADS, type Reach } from "./option-reach.js";
+import {
+  ERASE,
+  EXECUTIONS,
+  HOLDS,
+  PAUSES,
+  REST,
+  SCHEDULES,
+  THREADS,
+  type Reach,
+} from "./option-reach.js";
 
 const calls = vi.hoisted((): [string, ...unknown[]][] => []);
 
@@ -27,6 +36,11 @@ vi.mock("@agboss/core/internal", async (original) => {
         if (name === "resolve") return () => ({});
         return (...args: unknown[]) => {
           calls.push([String(name), ...args]);
+          // a change of a schedule looks it up first
+          if (name === "listSchedules" && args.length === 0)
+            return Promise.resolve([
+              { name: "s-1", tenantId: "default", enabled: true, isErased: false },
+            ]);
           return name === "erasureStatus"
             ? Promise.resolve({ jobId: args[0], status: "Blocked" })
             : Promise.reject(new Error("noted"));
@@ -92,6 +106,7 @@ const REMOTE: ReadonlySet<string> = new Set(REMOTE_OPTIONS.map((option) => optio
 
 const TABLE: Readonly<Record<string, Reach>> = {
   ...HOLDS,
+  ...SCHEDULES,
   ...PAUSES,
   ...THREADS,
   ...EXECUTIONS,
@@ -100,7 +115,16 @@ const TABLE: Readonly<Record<string, Reach>> = {
 };
 
 /** The commands that act on a running application's executions, by their full name. */
-const OPERATOR = ["holds", "pauses", "threads", "executions", "erase", "snapshots", "steer"];
+const OPERATOR = [
+  "holds",
+  "schedules",
+  "pauses",
+  "threads",
+  "executions",
+  "erase",
+  "snapshots",
+  "steer",
+];
 const declared = OPERATOR.flatMap((name) => {
   const spec = COMMANDS[name];
   if (spec === undefined) throw new Error(`no command ${name}`);

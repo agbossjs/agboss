@@ -222,4 +222,45 @@ describe("#1615 AC4: app.pauseSchedule and app.resumeSchedule", () => {
     expect(nobody).toMatchObject({ code: "validation.dto-invalid" });
     expect(await statusIn(asked)).toMatchObject({ isPaused: false });
   });
+
+  test("pause and resume refuse a schedule of another tenant, including one moved between the look and the write", async ({
+    apps,
+    clock,
+  }) => {
+    const [asked] = await up(apps);
+    await pass(clock, seconds(10));
+    const store = asked.resolve(ScheduleRepository);
+    const moveTo = async (tenantId: string) => {
+      const [row] = await store.list(CONTROLLED);
+      const moved = definedOf(row, "the schedule is declared");
+      await store.declare(CONTROLLED, [{ ...moved, tenantId }], moved.build);
+    };
+
+    for (const call of [
+      asked.pauseSchedule(NAME, { tenantId: "t-2" }),
+      asked.resumeSchedule(NAME, { tenantId: "t-2" }),
+    ])
+      expect(await refusalOf(call)).toBeInstanceOf(ScheduleError.Unknown);
+
+    const realPause = store.pause.bind(store);
+    vi.spyOn(store, "pause").mockImplementationOnce(async (key, reason, expectedTenantId) => {
+      await moveTo("t-2");
+      return realPause(key, reason, expectedTenantId);
+    });
+    expect(await refusalOf(asked.pauseSchedule(NAME, { tenantId: "default" }))).toBeInstanceOf(
+      ScheduleError.Unknown,
+    );
+    expect(await statusIn(asked)).toMatchObject({ tenantId: "t-2", isPaused: false });
+
+    await asked.pauseSchedule(NAME, { tenantId: "t-2" });
+    const realResume = store.resume.bind(store);
+    vi.spyOn(store, "resume").mockImplementationOnce(async (key, options) => {
+      await moveTo("default");
+      return realResume(key, options);
+    });
+    expect(await refusalOf(asked.resumeSchedule(NAME, { tenantId: "t-2" }))).toBeInstanceOf(
+      ScheduleError.Unknown,
+    );
+    expect(await statusIn(asked)).toMatchObject({ tenantId: "default", isPaused: true });
+  });
 });

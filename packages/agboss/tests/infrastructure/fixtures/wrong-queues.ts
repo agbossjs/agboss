@@ -21,6 +21,7 @@ import {
   chargeOf,
   chargedState,
   fairlyFirst,
+  isLiveRow,
   keepsVirtualTime,
   virtualStartOf,
   type FairView,
@@ -78,6 +79,18 @@ abstract class SteppedRoots extends InMemoryRootExecutionQueueRepository {
     return advancedTime(systemTime, start, waitingShares(this.rows.rootQueue.values(), strategy));
   }
 
+  /** Whether the row is part of the tenants' share: live work (#1665). */
+  protected isShared(row: QueuedRootExecution): boolean {
+    return isLiveRow(row);
+  }
+
+  #mirrored(row: QueuedRootExecution | undefined): QueuedRootExecution | undefined {
+    if (row === undefined) return undefined;
+    const claimed = claimedRoot(row, this.me.instanceId, this.time.now());
+    this.rows.rootQueue.set(treeKeyOf(row.tenantId, row.executionId), claimed);
+    return claimed;
+  }
+
   override async claimNextQueued(
     eligibility?: RootClaimEligibility,
     codecs?: RootClaimCodecs,
@@ -95,8 +108,9 @@ abstract class SteppedRoots extends InMemoryRootExecutionQueueRepository {
     const queued = claimableIn(this.rows, eligibility, codecs)
       .sort(rootClaimOrder)
       .filter((root) => !locked.has(root.executionId));
-    const first = fairlyFirst(queued, () => 1, view);
-    if (first === undefined) return undefined;
+    const shared = queued.filter((root) => this.isShared(root));
+    const first = fairlyFirst(shared, (root) => Number(isLiveRow(root)), view);
+    if (first === undefined) return this.#mirrored(queued.find((root) => !this.isShared(root)));
     locked.add(first.executionId);
     const gap = this.between();
     if (gap !== undefined) await gap;
@@ -140,7 +154,11 @@ export class OwnCountRoots extends SteppedRoots {
   protected override snapshot(fairness: QueueClaimFairness): Snapshot {
     const active = new Map<string, number>();
     for (const root of this.rows.rootQueue.values())
-      if (root.status === ExecutionRecordStatus.Running && root.isWaiting !== true)
+      if (
+        root.status === ExecutionRecordStatus.Running &&
+        root.isWaiting !== true &&
+        isLiveRow(root)
+      )
         active.set(root.tenantId, (active.get(root.tenantId) ?? 0) + 1);
     return { ...super.snapshot(fairness), active };
   }
@@ -161,6 +179,23 @@ export class WallClockRoots extends SteppedRoots {
 export class StandingTimeRoots extends SteppedRoots {
   protected override advanced(_systemTime: number, start: number): number {
     return start;
+  }
+}
+
+/** Claims the live roots first and then the shadows (#1665) by the same share: mirrored work takes its tenants' turns and their places. */
+export class SharedShadowRoots extends SteppedRoots {
+  protected override isShared(): boolean {
+    return true;
+  }
+
+  protected override advanced(
+    systemTime: number,
+    start: number,
+    { strategy }: QueueClaimFairness,
+  ): number {
+    const rows = [...this.rows.rootQueue.values()];
+    const asLive = rows.map((root) => ({ ...root, isShadowDryRun: undefined }));
+    return advancedTime(systemTime, start, waitingShares(asLive, strategy));
   }
 }
 

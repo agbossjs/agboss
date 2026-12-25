@@ -19,6 +19,15 @@ export class HeldStepError extends AGBossError {
   }
 }
 
+/** The build or the profile a tree is pinned to (#1665) is run by no instance: it waits held, never moved on another. */
+export class VariantUnavailableError extends HeldStepError {
+  static override readonly code: string = "execution.hold.variant-unavailable";
+
+  constructor(what: string) {
+    super(HoldReason.VariantUnavailable, `the tree is pinned to ${what}, which no instance runs`);
+  }
+}
+
 /** A required field of a node about to run has no value in the path scope. */
 export class RequiredInputMissingError extends HeldStepError {
   static override readonly code: string = "execution.hold.required-input-missing";

@@ -969,6 +969,7 @@ export enum CostCategory {
     Review = "review",
     // (undocumented)
     Routing = "routing",
+    ShadowExperiment = "shadow-experiment",
     // (undocumented)
     Tools = "tools"
 }
@@ -1233,6 +1234,15 @@ export interface EndedChildRecord {
     readonly steps: readonly ExecutionStepRecord[];
     readonly toolCalls: readonly ToolCallRecord[];
     readonly workflow: WorkflowRecord;
+}
+
+// @public
+export interface EndedOfVariant {
+    // (undocumented)
+    readonly ended: number;
+    readonly hourStartMs: number;
+    // (undocumented)
+    readonly variantId: string;
 }
 
 // @public
@@ -1843,6 +1853,70 @@ export type ExecutionTreeValue = string | number | boolean | null | readonly Exe
 export interface ExpectedThread {
     // (undocumented)
     readonly ownerId: string | undefined;
+}
+
+// @public
+export interface ExperimentQuery {
+    readonly after?: Pick<ExperimentRecord, "createdAt" | "experimentId"> | undefined;
+    // (undocumented)
+    readonly limit: number;
+    readonly statuses?: readonly ExperimentStatus[] | undefined;
+    readonly tenantId?: string | undefined;
+    // (undocumented)
+    readonly workflow?: string | undefined;
+}
+
+// @public
+export interface ExperimentRecord extends Omit<CreateExperimentInput, "variants" | "stickyBy"> {
+    // (undocumented)
+    readonly createdAt: Date;
+    readonly endedAt?: Date | undefined;
+    // (undocumented)
+    readonly experimentId: string;
+    readonly expiresAt?: Date | undefined;
+    readonly salt: string;
+    // (undocumented)
+    readonly slotMap: readonly string[];
+    // (undocumented)
+    readonly status: ExperimentStatus;
+    // (undocumented)
+    readonly stickyBy: StickyBy;
+    // (undocumented)
+    readonly updatedAt: Date;
+    // (undocumented)
+    readonly variants: readonly ExperimentVariantRecord[];
+    readonly version: number;
+}
+
+// @public
+export const experimentRecordOfText: (text: string) => ExperimentRecord;
+
+// @public
+export type ExperimentReplaceOutcome = {
+    readonly replaced: true;
+    readonly record: ExperimentRecord;
+} | {
+    readonly replaced: false;
+    readonly current: ExperimentRecord | undefined;
+};
+
+// @public
+export abstract class ExperimentRepository {
+    abstract create(record: ExperimentRecord): Promise<boolean>;
+    abstract deleteExpiredBefore(cutoff: Date): Promise<number>;
+    abstract find(experimentId: string): Promise<ExperimentRecord | undefined>;
+    abstract findPin(key: StickyPinKey): Promise<StickyPin | undefined>;
+    abstract list(query: ExperimentQuery): Promise<readonly ExperimentRecord[]>;
+    abstract pin(pin: StickyPin, source: PinSource): Promise<StickyPinOutcome>;
+    abstract ping(): Promise<void>;
+    abstract replace(next: ExperimentRecord, expectedVersion: number): Promise<ExperimentReplaceOutcome>;
+}
+
+// @public
+export interface ExperimentVariantRecord extends ExperimentVariantSpec {
+    // (undocumented)
+    readonly status: VariantStatus;
+    readonly weightedAt?: Date | undefined;
 }
 
 // @public
@@ -3326,7 +3400,7 @@ export interface PauseScanAfter {
 export type PauseScheduleOutcome = "updated" | "unknown" | "erased";
 
 // @public
-export function pauseScheduleStep(tables: ScheduleTables, key: ScheduleKey, reason: string | undefined): PauseScheduleOutcome;
+export function pauseScheduleStep(tables: ScheduleTables, key: ScheduleKey, reason: string | undefined, expectedTenantId?: string): PauseScheduleOutcome;
 
 // @public
 export interface PauseSeen extends PauseAssignment {
@@ -3468,6 +3542,16 @@ export type PinnedRun = (tree: {
 }) => Promise<boolean>;
 
 // @public
+export interface PinSource {
+    // (undocumented)
+    readonly ownerId?: string | undefined;
+    // (undocumented)
+    readonly rootExecutionId: string;
+    // (undocumented)
+    readonly threadId?: string | undefined;
+}
+
+// @public
 export interface PlannedNotice {
     // (undocumented)
     readonly at: Date;
@@ -3565,6 +3649,23 @@ export interface QueuedChildExecution {
 }
 
 // @public
+export interface QueuedOfVariant {
+    // (undocumented)
+    readonly experimentId: string;
+    // (undocumented)
+    readonly isShadowDryRun: boolean;
+    readonly oldestQueuedAt: Date;
+    // (undocumented)
+    readonly queued: number;
+    // (undocumented)
+    readonly targetBuildId: string | undefined;
+    // (undocumented)
+    readonly targetProfile: string | undefined;
+    // (undocumented)
+    readonly variantId: string;
+}
+
+// @public
 export interface QueuedRootExecution {
     readonly buildId?: string | undefined;
     // (undocumented)
@@ -3598,6 +3699,7 @@ export interface QueuedRootExecution {
     readonly scheduleSlotKey?: string | undefined;
     // (undocumented)
     readonly snapshotHash?: string | undefined;
+    readonly sourceExecutionId?: string | undefined;
     readonly start: string;
     readonly status: ExecutionRecordStatus;
     readonly targetBuildId?: string | undefined;
@@ -4165,7 +4267,7 @@ export function resolveOnPollChange(pause: PauseRecord, token: string, answer: P
 export type ResumeScheduleOutcome = "updated" | "not-paused" | "unknown" | "erased";
 
 // @public
-export function resumeScheduleStep(tables: ScheduleTables, key: ScheduleKey, catchesUp: boolean, now: Date): ResumeScheduleOutcome;
+export function resumeScheduleStep(tables: ScheduleTables, key: ScheduleKey, catchesUp: boolean, now: Date, expectedTenantId?: string): ResumeScheduleOutcome;
 
 // @public
 export interface ResumeVersions {
@@ -4204,7 +4306,9 @@ export interface RootClaimEligibility {
     readonly buildSequence: number;
     // (undocumented)
     readonly entries: readonly RootClaimEntry[];
+    readonly pinnedOnly?: boolean | undefined;
     readonly selfBuildId?: string | undefined;
+    readonly withoutProfiles?: readonly string[] | undefined;
 }
 
 // @public
@@ -4222,6 +4326,7 @@ export interface RootExecutionQueueCounts {
     readonly oldestQueuedAt: Date | undefined;
     readonly parked: number;
     readonly queued: number;
+    readonly queuedShadows: number;
     readonly running: number;
 }
 
@@ -4235,6 +4340,7 @@ export abstract class RootExecutionQueueRepository {
     abstract countByStatus(): Promise<RootExecutionQueueCounts>;
     countDemand?(query?: DemandQuery): Promise<number>;
     abstract deleteExpiredBefore(cutoff: Date, kept?: readonly KeptRoot[]): Promise<number>;
+    abstract endedOfExperiment(experimentId: string): Promise<readonly EndedOfVariant[]>;
     abstract enqueue(root: QueuedRootExecution): Promise<EnqueueRootOutcome>;
     abstract findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedRootExecution | undefined>;
     abstract findOpenByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]>;
@@ -4245,8 +4351,10 @@ export abstract class RootExecutionQueueRepository {
     notifyWorkAvailable?(): Promise<void>;
     abstract parkByTenantIdAndExecutionId(tenantId: string, executionId: string, claimedAt?: Date): Promise<boolean>;
     abstract ping(): Promise<void>;
+    abstract queuedOfVariants(): Promise<readonly QueuedOfVariant[]>;
     abstract releaseKey(tenantId: string, executionId: string): Promise<void>;
-    abstract releasePinnedBuildForExperiment(experimentId: string): Promise<number>;
+    abstract releasePinnedBuildForExperiment(experimentId: string, variantId?: string): Promise<number>;
+    abstract releaseUnstartablePins(eligibility: RootClaimEligibility, queuedBefore: Date): Promise<number>;
     abstract requeueIfClaimed(tenantId: string, executionId: string, claimedAt: Date): Promise<boolean>;
     abstract unparkByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<boolean>;
     watchQueued?(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
@@ -4427,11 +4535,13 @@ export abstract class ScheduleRepository {
     abstract holdReservation(claim: ScheduleClaim): Promise<HoldReservationOutcome>;
     abstract list(application: string): Promise<readonly ScheduleRecord[]>;
     abstract nameActive(key: ScheduleKey, run: RunToName): Promise<boolean>;
-    abstract pause(key: ScheduleKey, reason?: string): Promise<PauseScheduleOutcome>;
+    abstract pause(key: ScheduleKey, reason?: string, expectedTenantId?: string): Promise<PauseScheduleOutcome>;
     abstract ping(): Promise<void>;
     abstract readmitTenant(tenantId: string): Promise<boolean>;
     abstract reserveFire(claim: ScheduleClaim, fire: FireToReserve): Promise<ReserveFireOutcome>;
-    abstract resume(key: ScheduleKey, options: Pick<ScheduleResumption, "catchesUp">): Promise<ResumeScheduleOutcome>;
+    abstract resume(key: ScheduleKey, options: Pick<ScheduleResumption, "catchesUp"> & {
+        readonly expectedTenantId?: string | undefined;
+    }): Promise<ResumeScheduleOutcome>;
 }
 
 // @public
@@ -4858,6 +4968,37 @@ export interface StepRecord {
     readonly validationAttempts: number;
     readonly visitNumber: number;
 }
+
+// @public
+export interface StickyPin extends StickyPinKey {
+    // (undocumented)
+    readonly createdAt: Date;
+    // (undocumented)
+    readonly ownerId?: string | undefined;
+    // (undocumented)
+    readonly threadId?: string | undefined;
+    // (undocumented)
+    readonly variantId: string;
+}
+
+// @public
+export interface StickyPinKey {
+    // (undocumented)
+    readonly experimentId: string;
+    // (undocumented)
+    readonly kind: StickyBy;
+    readonly subjectKey: string;
+    // (undocumented)
+    readonly tenantId: string;
+}
+
+// @public
+export type StickyPinOutcome = {
+    readonly kind: "pinned";
+    readonly pin: StickyPin;
+} | {
+    readonly kind: "erased";
+};
 
 // @public
 export const stopFencedOf: (key: CancelFencedKey) => AGBossError;
@@ -5642,6 +5783,26 @@ export interface WrittenTree {
 // src/core/stored-json.ts - (ae-undocumented) Missing documentation for "ParsedStoredJsonOptions".
 // src/core/stored-json.ts - (ae-undocumented) Missing documentation for "text".
 // src/core/stored-json.ts - (ae-undocumented) Missing documentation for "reviver".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "status".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "experimentId".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "stickyBy".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "variants".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "slotMap".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "status".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "createdAt".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "updatedAt".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "limit".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "experimentId".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "kind".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "variantId".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "threadId".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "ownerId".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "createdAt".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "ownerId".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "threadId".
 // src/finops/cost-category.ts - (ae-undocumented) Missing documentation for "Agents".
 // src/finops/cost-category.ts - (ae-undocumented) Missing documentation for "Routing".
 // src/finops/cost-category.ts - (ae-undocumented) Missing documentation for "Guardrails".
@@ -6081,6 +6242,14 @@ export interface WrittenTree {
 // src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "kind".
 // src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "executionId".
+// src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "experimentId".
+// src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "variantId".
+// src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "targetBuildId".
+// src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "targetProfile".
+// src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "isShadowDryRun".
+// src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "queued".
+// src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "variantId".
+// src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "ended".
 // src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "items".
 // src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "nextCursor".
 // src/infrastructure/root-wakes.ts - (ae-undocumented) Missing documentation for "tenantId".

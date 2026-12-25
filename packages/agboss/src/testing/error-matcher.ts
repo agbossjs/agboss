@@ -1,3 +1,4 @@
+import { errorChainOf, safeErrorProperty } from "../core/error-causes.js";
 import type { ErrorClass } from "../flow/ast.js";
 import { matchesPartial } from "./input-match.js";
 import type { DeepPartial } from "./script-types.js";
@@ -22,12 +23,7 @@ export type ExpectedErrorFields<TError extends Error> = Error extends TError
 
 /** An error and every error it was caused by, outermost first. */
 function chainOf(error: unknown): readonly Error[] {
-  const chain: Error[] = [];
-  for (let current = error; current instanceof Error; current = current.cause) {
-    chain.push(current);
-    if (chain.length > 32) break;
-  }
-  return chain;
+  return [...errorChainOf(error, { limit: 33 })];
 }
 
 /** Whether one error of the chain is the expected one: its class and fields, its causes. */
@@ -50,7 +46,11 @@ function isExpected(
 }
 
 /** One error as the message names it: its class and message. */
-const errorText = (error: Error): string => `${error.name}: ${error.message}`;
+const errorText = (error: Error): string => {
+  const name = safeErrorProperty(error, "name");
+  const message = safeErrorProperty(error, "message");
+  return `${typeof name === "string" ? name : "Error"}: ${typeof message === "string" ? message : ""}`;
+};
 
 /** What `toFailWith` decides: whether it passed, and the chain it looked at. */
 export interface ErrorMatch {

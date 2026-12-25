@@ -4,6 +4,7 @@ import type {
   RootExecutionQueueRepository,
 } from "../infrastructure/root-execution-queue.repository.js";
 import { isUnclaimedRoot } from "../infrastructure/root-queue-results.js";
+import { isLiveRow } from "../infrastructure/tenant-fairness.js";
 import type { Turn } from "../turns/index.js";
 import type { CancelCommand } from "./cancel-paused.js";
 import {
@@ -108,7 +109,7 @@ async function isWithdrawn(
   row: QueuedRootExecution,
 ): Promise<boolean> {
   if (!isUnclaimedRoot(row)) return false;
-  await recordBeforeWithdrawal(deps, row);
+  if (isLiveRow(row)) await recordBeforeWithdrawal(deps, row);
   return rootQueue.withdrawQueuedByExecutionId(row.tenantId, row.executionId);
 }
 
@@ -130,6 +131,8 @@ export async function withdrawnRoot(
   if (row?.status === ExecutionRecordStatus.Running) return false;
   if (row === undefined || !isUnclaimedRoot(row)) return endedLeftover(parts.deps, tree, command);
   if (!(await isWithdrawn(parts, row))) return false;
+  // a shadow (#1665) has no record of its own to end
+  if (!isLiveRow(row)) return true;
   // moved by a stalled claimer first: it is that worker's to end, by the mark the caller wrote
   return (await endedRecord(parts.deps, row, command)) === "ended";
 }
@@ -190,14 +193,20 @@ export async function interruptedQueued(
   const { tenantId, threadId, ownerId, anyOwner } = thread;
   // the caller's own roots, by the store's statement: another owner's or workflow's row on the same id is not this call's
   const roots = { tenantId, threadId, workflow: deps.config.name, ownerId, anyOwner };
+  // the shadows of its roots (#1665) go with them while they wait: they have no record, and are no execution of the caller's
+  const openRows = async (): Promise<readonly QueuedRootExecution[]> => {
+    const open = await rootQueue.findOpenByThread(roots);
+    for (const shadow of open.filter((row) => !isLiveRow(row))) await isWithdrawn(parts, shadow);
+    return open.filter(isLiveRow);
+  };
   const settled: Settled[] = [];
   const seen = new Set<string>();
-  for (const row of await rootQueue.findOpenByThread(roots))
+  for (const row of await openRows())
     if (await isWithdrawn(parts, row)) {
       seen.add(row.executionId);
       settled.push(await settledWithdrawn(parts, row, command));
     }
-  for (const row of await rootQueue.findOpenByThread(roots)) {
+  for (const row of await openRows()) {
     if (seen.has(row.executionId)) continue;
     seen.add(row.executionId);
     settled.push(await settledRow(parts, row, command));

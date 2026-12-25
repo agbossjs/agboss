@@ -1,3 +1,6 @@
+import type { ExecutionLeaseRepository } from "./execution-lease-contract.js";
+import type { FileOwner } from "./file.repository.js";
+
 /**
  * Why a tree takes no payload write any more (#1689), `treeGoneOf` of the lease store: it was erased; its fence row is being
  * collected (the stores are asked whether they hold its data: called off when one does); or it was collected.
@@ -26,4 +29,13 @@ export const ROW_SWEPT = -2;
 export interface ClaimedExecution {
   readonly tenantId: string;
   readonly executionId: string;
+}
+
+/** Whether the tree of a file's owner was erased, or collected once no store held anything of it: a file of it is a late one. */
+export async function isTreeGone(
+  leases: Pick<ExecutionLeaseRepository, "treeGoneOf">,
+  { tenantId, ownerId }: FileOwner,
+): Promise<boolean> {
+  const gone = await leases.treeGoneOf({ tenantId, executionId: ownerId });
+  return gone === TreeGone.Erased || gone === TreeGone.Collected;
 }

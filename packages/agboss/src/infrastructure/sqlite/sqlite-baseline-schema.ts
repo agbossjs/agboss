@@ -5,6 +5,7 @@ import {
   STEP_INDEX,
   UNREADABLE_STEP_INDEX,
 } from "./sqlite-checkpoint-rows.js";
+import { EXPERIMENT_SCHEMA } from "./sqlite-experiment-rows.js";
 import { DIRECT_SCHEMA } from "./sqlite-a2a-direct-message-rows.js";
 import { SCHEMA as A2A_TASKS_SCHEMA } from "./sqlite-a2a-task-rows.js";
 import { STATUS_TRANSITIONS_SCHEMA } from "../../turns/index.js";
@@ -71,6 +72,8 @@ const BASELINE_DDL: readonly string[] = [
   EXECUTION_TREE_SCHEMA,
   // #1613: under the stamp of #1614 and stop-required with it: 0.1.3 would leave these rows behind an erasure (ADR-0044)
   EXECUTION_STREAM_SCHEMA,
+  // #1665: under `EXPERIMENTS_STAMP`, stop-required: an older build's erasure would leave the sticky pins (ADR-0044)
+  EXPERIMENT_SCHEMA,
   // #1615: under the same stamp: no released build knows these tables
   SCHEDULES_SCHEMA,
   // #786: a table no older build reads or writes, stamp 112 (online-safe)
@@ -99,6 +102,8 @@ const ADDED_COLUMNS: readonly (readonly [table: string, column: string, type: st
   ["execution_ids", "fence_collected", "INTEGER"],
   // #1689: the codec id of a queued payload, in the clear beside the sealed bytes
   ["root_execution_queue", "payload_codec", "TEXT"],
+  // #1665: the execution a shadow run repeats; no released build has the table without it
+  ["root_execution_queue", "source_execution_id", "TEXT"],
   // #1616: the tenant's weight in a `TenantWeighted` claim; NULL = 1
   ["child_execution_queue", "tenant_weight", "INTEGER"],
   // #1616: a claimed row that waits for its remote children, under which lease token its worker said so, and what its claim was charged; NULL = at work, nothing
@@ -166,6 +171,8 @@ export const BASELINE_TABLES: readonly string[] = [
   "agboss_actor_rewrites",
   "agboss_erasure_blocks",
   "agboss_erasure_jobs",
+  "agboss_experiment_sticky_pins",
+  "agboss_experiments",
   "agboss_file_rewrites",
   "agboss_reflection_anomalies",
   "agboss_reflection_counted_runs",

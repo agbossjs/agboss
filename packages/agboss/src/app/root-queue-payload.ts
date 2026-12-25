@@ -4,6 +4,7 @@ import type { ExecutionContextValues } from "../flow/context/context-values.js";
 import { PiiKeyPurpose, purposeKeyOf } from "../pii/key-hierarchy.js";
 import { StoreError } from "../core/error-families/store-errors.js";
 import type { PayloadCodec } from "../storage/payload-codec.js";
+import { QueuedShadowSchema, type QueuedShadow } from "./queued-shadow.js";
 import type { SealKeys } from "./sealed-checkpointer.js";
 
 /**
@@ -37,6 +38,8 @@ export interface RootQueueSite {
 export interface RootQueuePayload {
   readonly input: unknown;
   readonly contexts: ExecutionContextValues;
+  /** What a queued shadow (#1665) keeps; none for a live root. */
+  readonly shadow?: QueuedShadow | undefined;
 }
 
 /** The envelope as a reader takes it: an object with `input` and `contexts`, and whatever else a newer build adds. */
@@ -45,6 +48,7 @@ const Envelope = z.looseObject({
   contexts: z.custom<ExecutionContextValues>(
     (value) => typeof value === "object" && value !== null && !Array.isArray(value),
   ),
+  shadow: QueuedShadowSchema.optional(),
 });
 
 /** The row's whole identity, so a seal copied onto a row of another owner, thread, workflow or start does not open. */

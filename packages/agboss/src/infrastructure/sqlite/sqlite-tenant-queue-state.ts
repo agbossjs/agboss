@@ -6,6 +6,7 @@ import {
   advancedTime,
   chargeOf,
   chargedState,
+  isLiveRow,
   keepsVirtualTime,
   virtualStartOf,
   type QueueClaimFairness,
@@ -19,7 +20,7 @@ import { waitingSharesOf } from "./sqlite-waiting-tenants.js";
  * claim's own `BEGIN IMMEDIATE` transaction and given back in the requeue's.
  */
 
-const { Queued, Running } = ExecutionRecordStatus;
+const { Running } = ExecutionRecordStatus;
 
 /** A condition, an order term or a common table (with its parameters, in the order of its placeholders). */
 export interface SqlPart {
@@ -27,32 +28,42 @@ export interface SqlPart {
   readonly params: readonly (string | number)[];
 }
 
-/** The two queues as the count reads them (`q`), and the column of the tree a row belongs to. */
-const QUEUES = [
-  ["child_execution_queue", "root_execution_id"],
-  ["root_execution_queue", "execution_id"],
-] as const;
+/** One queue as the count reads it (`q`): the column of the tree a row belongs to, and which rows are live work (no shadow, #1665). */
+interface CountedQueue {
+  readonly table: string;
+  readonly rootColumn: string;
+  readonly live: string;
+}
 
-/** That the row `q` neither waits for its children nor belongs to a tree a framework hold froze. */
-const movedSql = (rootColumn: string): string =>
-  `q.is_waiting IS NOT 1 AND NOT EXISTS (SELECT 1 FROM agboss_tree_fences h
+const QUEUES: readonly CountedQueue[] = [
+  { table: "child_execution_queue", rootColumn: "root_execution_id", live: "" },
+  {
+    table: "root_execution_queue",
+    rootColumn: "execution_id",
+    live: "q.is_shadow_dry_run IS NOT 1 AND ",
+  },
+];
+
+/** That the row `q` is live work that neither waits for its children nor belongs to a tree a framework hold froze. */
+const movedSql = ({ rootColumn, live }: CountedQueue): string =>
+  `${live}q.is_waiting IS NOT 1 AND NOT EXISTS (SELECT 1 FROM agboss_tree_fences h
      WHERE h.tenant_id = q.tenant_id AND h.root_execution_id = q.${rootColumn} AND h.hold_reason IS NOT NULL)`;
 
 /** The claimed rows at work: `?` now, `?` a lease's length ago. */
-const claimedSql = (table: string, rootColumn: string, unleased: string): string =>
-  `SELECT q.tenant_id FROM ${table} q INDEXED BY ${table}_running
+const claimedSql = (queue: CountedQueue, unleased: string): string =>
+  `SELECT q.tenant_id FROM ${queue.table} q INDEXED BY ${queue.table}_running
      LEFT JOIN execution_leases l ON l.tenant_id = q.tenant_id AND l.root_execution_id = q.execution_id
-   WHERE q.status = 'running' AND ${movedSql(rootColumn)}
+   WHERE q.status = 'running' AND ${movedSql(queue)}
      AND (${unleased}(l.released = 0 AND l.expires_at > ?) OR q.claimed_at > ?)`;
 
 /**
  * The paused rows an answer resumed, found by the live leases (`?` now): the many that rest are never read. A parked root (#1890, no
  * end) is none of them: it did not begin, whoever holds its tree's lease.
  */
-const resumedSql = (table: string, rootColumn: string): string =>
+const resumedSql = (queue: CountedQueue): string =>
   `SELECT q.tenant_id FROM execution_leases l INDEXED BY execution_leases_live
-     CROSS JOIN ${table} q ON q.tenant_id = l.tenant_id AND q.execution_id = l.root_execution_id
-   WHERE l.released = 0 AND l.expires_at > ? AND q.status = 'paused' AND q.ended_at IS NOT NULL AND ${movedSql(rootColumn)}`;
+     CROSS JOIN ${queue.table} q ON q.tenant_id = l.tenant_id AND q.execution_id = l.root_execution_id
+   WHERE l.released = 0 AND l.expires_at > ? AND q.status = 'paused' AND q.ended_at IS NOT NULL AND ${movedSql(queue)}`;
 
 /**
  * The common table `active (tenant_id, n)`: each tenant's rows at work in both queues. A row is at work while its lease lives — a
@@ -64,9 +75,9 @@ export const activeSql = (
   { areLeasesElsewhere = false }: Pick<QueueClaimFairness, "areLeasesElsewhere">,
 ): SqlPart => ({
   sql: `active (tenant_id, n) AS MATERIALIZED (SELECT tenant_id, COUNT(*) FROM (${QUEUES.flatMap(
-    ([table, rootColumn]) => [
-      claimedSql(table, rootColumn, areLeasesElsewhere ? "l.tenant_id IS NULL OR " : ""),
-      resumedSql(table, rootColumn),
+    (queue) => [
+      claimedSql(queue, areLeasesElsewhere ? "l.tenant_id IS NULL OR " : ""),
+      resumedSql(queue),
     ],
   ).join(" UNION ALL ")}) GROUP BY tenant_id)`,
   params: QUEUES.flatMap(() => [now, now - EXECUTION_LEASE, now]),
@@ -119,17 +130,22 @@ function systemTimeOf(database: DatabaseSync, { queue, depth }: QueueLevel): num
 /**
  * The claim of a row at `level` charged to its tenant (`chargedState`): its next one there starts the charge later, and the level's
  * virtual time moves on (`advancedTime`) by the shares of the tenants that wait at it, the claimed row still queued — only for a strategy
- * that keeps a virtual time. What it was charged, to keep on the claimed row; `undefined` for nothing. Call it in the claim's transaction,
+ * that keeps a virtual time, and never for a shadow (#1665). What it was charged, to keep on the claimed row; `undefined` for nothing. Call it in the claim's transaction,
  * for the row it takes and for none it skips.
  */
 export function chargedTenant(
   database: DatabaseSync,
-  claimed: { readonly tenantId: string; readonly tenantWeight?: number | undefined },
+  claimed: {
+    readonly tenantId: string;
+    readonly tenantWeight?: number | undefined;
+    readonly isShadowDryRun?: boolean | undefined;
+  },
   level: QueueLevel,
   claim: { readonly fairness: QueueClaimFairness | undefined; readonly at: number },
 ): number | undefined {
   const { fairness, at } = claim;
-  if (fairness === undefined || !keepsVirtualTime(fairness)) return undefined;
+  if (fairness === undefined || !keepsVirtualTime(fairness) || !isLiveRow(claimed))
+    return undefined;
   const { tenantId } = claimed;
   const { queue, depth } = level;
   const charge = chargeOf(fairness.strategy, claimed.tenantWeight);
@@ -175,9 +191,9 @@ export function givenBack(
     .run(tenantId, executionId, Running, claimedAt, tenantId, queue, depth);
 }
 
-/** That the level of `s` has nothing queued. */
+/** That the level of `s` has no live row queued: a shadow (#1665) waits at none. */
 const EMPTY_LEVEL = `CASE s.queue
-  WHEN 'root' THEN NOT EXISTS (SELECT 1 FROM root_execution_queue r INDEXED BY root_execution_queue_tenants WHERE r.status = 'queued' AND r.erased = 0)
+  WHEN 'root' THEN NOT EXISTS (SELECT 1 FROM root_execution_queue r INDEXED BY root_execution_queue_tenants WHERE r.status = 'queued' AND r.erased = 0 AND r.is_shadow_dry_run IS NOT 1)
   ELSE NOT EXISTS (SELECT 1 FROM child_execution_queue c INDEXED BY child_execution_queue_tenants WHERE c.status = 'queued' AND c.depth = s.depth) END`;
 
 /**
@@ -202,52 +218,3 @@ export function prunedStates(database: DatabaseSync, cutoff: number): void {
     )
     .run(cutoff);
 }
-
-/**
- * Marks the claimed (or resumed) row of `table` as waiting for its remote children, or at work again; whether it did. Not for a holder
- * the row or its lease has moved on from: a mark under a later token stands, and a released lease's holder waits for nothing.
- */
-export function markedWaiting(
-  database: DatabaseSync,
-  table: "child_execution_queue" | "root_execution_queue",
-  row: {
-    readonly tenantId: string;
-    readonly executionId: string;
-    readonly isWaiting: boolean;
-    readonly leaseToken: number;
-  },
-): boolean {
-  const { changes } = database
-    .prepare(
-      `UPDATE ${table} AS q SET is_waiting = ?, waiting_token = ?
-       WHERE tenant_id = ? AND execution_id = ? AND status IN (?, ?) AND COALESCE(waiting_token, 0) <= ?
-         AND NOT EXISTS (SELECT 1 FROM execution_leases l
-           WHERE l.tenant_id = q.tenant_id AND l.root_execution_id = q.execution_id
-             AND (l.lease_epoch > ? OR (? AND l.released <> 0)))`,
-    )
-    .run(
-      row.isWaiting ? 1 : null,
-      row.leaseToken,
-      row.tenantId,
-      row.executionId,
-      Running,
-      ExecutionRecordStatus.Paused,
-      row.leaseToken,
-      row.leaseToken,
-      row.isWaiting ? 1 : 0,
-    );
-  return Number(changes) === 1;
-}
-
-/** How many tenants have a `Queued` or `Running` row in either queue. */
-export const activeTenantCount = (database: DatabaseSync): number =>
-  numberOf(
-    database,
-    `SELECT COUNT(*) FROM (
-       SELECT tenant_id FROM child_execution_queue WHERE status IN (?, ?)
-       UNION SELECT tenant_id FROM root_execution_queue WHERE status IN (?, ?))`,
-    Queued,
-    Running,
-    Queued,
-    Running,
-  );

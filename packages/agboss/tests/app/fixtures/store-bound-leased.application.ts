@@ -36,12 +36,13 @@ export const HeldFencedEffectsOfLeased = withHoldPoints(InMemoryFencedEffectRepo
 /** Whether the slot store's `acquire` never answers (reset by the test). */
 export const slots = { hung: false, asked: 0 };
 
-/** A slot store whose `acquire` never answers once `slots.hung` is set. */
+/** A slot store whose `acquire` never answers a step once `slots.hung` is set; the framework's own slots are given. */
 @Injectable({ deps: [Clock, ApplicationContext, IN_MEMORY_DATABASE] })
 export class HungSlotRepository extends InMemoryRateLimitRepository {
   override acquire(
     ...args: Parameters<InMemoryRateLimitRepository["acquire"]>
   ): ReturnType<InMemoryRateLimitRepository["acquire"]> {
+    if (args[0].startsWith("@agboss/")) return super.acquire(...args);
     slots.asked += 1;
     return slots.hung ? new Promise<never>(() => undefined) : super.acquire(...args);
   }

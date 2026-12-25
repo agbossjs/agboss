@@ -10,19 +10,56 @@ import { ControlPlaneRefusal } from "./refusal.js";
 const invalid = (message: string): ControlPlaneRefusal =>
   new ControlPlaneRefusal(400, "control.body-invalid", message);
 
-/** The request's body as text; `413` once it is over `max` bytes (the rest is not read). */
-async function textOf(req: IncomingMessage, max: number): Promise<string> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of req as AsyncIterable<Buffer>) {
-    size += chunk.length;
-    if (size > max) {
-      req.resume();
-      throw new ControlPlaneRefusal(413, "control.body-too-large", "the request body is too large");
-    }
-    chunks.push(chunk);
+const tooLarge = (): ControlPlaneRefusal =>
+  new ControlPlaneRefusal(413, "control.body-too-large", "the request body is too large");
+
+/** The request's body as text; `413` if `Content-Length` or the stream exceeds `max` bytes (stops reading without destroying `req` early). */
+function textOf(req: IncomingMessage, max: number): Promise<string> {
+  const header = req.headers["content-length"];
+  const declared =
+    typeof header === "string" && /^\d+$/u.test(header.trim()) ? Number(header) : undefined;
+  if (declared !== undefined && declared > max) {
+    req.pause();
+    return Promise.reject(tooLarge());
   }
-  return Buffer.concat(chunks).toString("utf8");
+  if ((req.closed || req.destroyed) && !req.readableEnded)
+    return Promise.reject(invalid("the request closed before its body ended"));
+  return new Promise<string>((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    const cleanup = (): void => {
+      req.off("data", onData);
+      req.off("end", onEnd);
+      req.off("error", onError);
+      req.off("close", onClose);
+    };
+    const onData = (chunk: Buffer): void => {
+      size += chunk.length;
+      if (size > max) {
+        cleanup();
+        req.pause();
+        reject(tooLarge());
+        return;
+      }
+      chunks.push(chunk);
+    };
+    const onEnd = (): void => {
+      cleanup();
+      resolve(Buffer.concat(chunks).toString("utf8"));
+    };
+    const onError = (error: Error): void => {
+      cleanup();
+      reject(error);
+    };
+    const onClose = (): void => {
+      cleanup();
+      if (!req.readableEnded) reject(invalid("the request closed before its body ended"));
+    };
+    req.on("data", onData);
+    req.on("end", onEnd);
+    req.on("error", onError);
+    req.once("close", onClose);
+  });
 }
 
 /** Whether the request says its body is JSON: `application/json`, with any parameters. A cross-site form cannot say it without a preflight. */

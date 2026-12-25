@@ -1,4 +1,5 @@
 import type { ErrorRecord } from "../core/error-record.js";
+import type { NotComparedReason } from "../experiments/shadow-run.js";
 import type { CostReport } from "../finops/usage.js";
 import type { ExecutionStepRecord } from "../flow/runtime/step-records.js";
 import type { ExecutionHistoryStatus } from "../infrastructure/execution-history-types.js";
@@ -59,12 +60,22 @@ export interface EndedRunFacts {
   readonly spend: CostReport;
   /** What ended it; absent when it finished. */
   readonly error?: ErrorRecord | undefined;
+  /** Why a shadow (#1665) is no comparison with control: it is counted by that alone, and is none of the variant's runs. */
+  readonly notCompared?: NotComparedReason | undefined;
 }
 
 /** The facts read after the run's caller was answered. */
 export type LateRunFacts = Partial<
   Pick<EndedRunFacts, "ownerId" | "isOwnerUnknown" | "durationMs" | "pauses" | "pauseMoments">
 >;
+
+/** What of an experiment a run counts for (#1665): its arm; nothing for a run of none. */
+export type VariantSlice = Pick<EndedRunFacts, "experimentId" | "variantId">;
+
+/** Reads the slice of a run of this instance's store. */
+export type VariantSliceRead = (
+  run: Pick<EndedRunFacts, "tenantId" | "executionId">,
+) => Promise<VariantSlice>;
 
 /** The settings of the rollups, resolved: milliseconds and a ring size. */
 export interface ReflectionSettings {

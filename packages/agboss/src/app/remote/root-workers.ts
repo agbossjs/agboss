@@ -6,6 +6,7 @@ import { seconds } from "../../units/index.js";
 import type { QueuedRootEnd } from "../queued-root-end.js";
 import { claimRoomOf } from "../step-slots.js";
 import { LookPacing } from "./look-pacing.js";
+import { releasedPins } from "./root-pins.js";
 import { claimedByLook } from "./root-claim-look.js";
 import { childrenWait } from "./queue-fairness-wiring.js";
 import { RootHoldBack } from "./root-hold-back.js";
@@ -78,6 +79,7 @@ class Workers implements RootWorkers {
       await this.#look();
       await requeuedStuckRoots(this.parts, this.#heldBack.and(this.#running.keys()));
       await leftovers.look();
+      await releasedPins(this.parts);
       await this.parts.clock.sleep(SWEEP_EVERY, this.#stopped.signal);
     }
   }
@@ -197,6 +199,9 @@ class Workers implements RootWorkers {
             `root ${executionId} was not run by this worker; it may have run before. Its row ended ${end.status}: ${end.unrecorded}`,
           );
         return;
+      case "left":
+        await this.#requeue(row);
+        return;
       case "locked":
         this.#pacing.refused(key);
         await this.#requeue(row);
@@ -231,7 +236,7 @@ class Workers implements RootWorkers {
   /** Puts a claimed root back in the queue, only while it is still this claim. */
   async #requeue(row: QueuedRootExecution): Promise<void> {
     if (row.claimedAt === undefined) return;
-    this.parts.fairness?.putBack("root", row.tenantId);
+    this.parts.fairness?.putBack("root", row);
     await this.parts.queue.requeueIfClaimed(row.tenantId, row.executionId, row.claimedAt);
   }
 }

@@ -10,6 +10,8 @@
  * later take ends it with.
  */
 
+import { errorChainOf } from "../core/error-causes.js";
+
 /** The pauses a fenced holder's unwind returned instead of undoing, with what ended its run. */
 const deferredPauses = new WeakMap<Error, unknown>();
 /** The paused outputs of such passes, with what ended their run: never announced as a pause. */
@@ -23,7 +25,7 @@ export function deferredPause<T extends Error>(pause: T, cause: unknown): T {
 
 /** What ended the run whose fenced unwind returned `error` (or an error in its cause chain); none: a pause of its own. */
 export function deferredCauseOf(error: unknown): unknown {
-  for (let current: unknown = error; current instanceof Error; current = current.cause)
+  for (const current of errorChainOf(error, { limit: Number.POSITIVE_INFINITY }))
     if (deferredPauses.has(current)) return deferredPauses.get(current);
   return undefined;
 }

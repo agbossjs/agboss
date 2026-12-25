@@ -1,3 +1,5 @@
+import { errorChainOf } from "@agboss/core/internal";
+
 /** What a proof with no test is refused with (#1625): by `seal.ts`, and by Node's permission model (`proof-process.ts`). */
 
 /** The refusal the project's code gets. */
@@ -34,13 +36,11 @@ export function nameRefusal(error: Error, attempt: string): void {
 
 /** The refusal `thrown` is, or was caused by; `undefined` for an error of the project's own. */
 export function refusalIn(thrown: unknown): SealedError | undefined {
-  const seen = new Set<unknown>();
-  for (let at = thrown; at instanceof Error && !seen.has(at); at = at.cause) {
+  for (const at of errorChainOf(thrown, { limit: Number.POSITIVE_INFINITY })) {
     const known = at instanceof SealedError ? at : named.get(at);
     if (known !== undefined) return known;
     const attempt = attemptOf(at);
     if (attempt !== undefined) return new SealedError(attempt);
-    seen.add(at);
   }
   return undefined;
 }

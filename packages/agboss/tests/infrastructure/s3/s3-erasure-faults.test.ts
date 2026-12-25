@@ -142,6 +142,16 @@ describe("#1400: an erasure cut at any request", () => {
           expect(first, `cut ${String(cut)}`).toBe("failed");
           // a day later: what the dead erasure asked the bucket with goes too
           await storeOn(bucket.fetcher, {}, new VirtualClock(at(25 * 60))).eraseData(target);
+          // only the empty-owner expiry pointer (if the purge died on its last delete) may wait for the sweep
+          expect(
+            keysOf(bucket)
+              .filter((key) => key.startsWith("expires/"))
+              .every((key) => key.endsWith("/-")),
+            `cut ${String(cut)}`,
+          ).toBe(true);
+          await storeOn(bucket.fetcher, {}, new VirtualClock(at(25 * 60))).deleteExpired(
+            forever(at(25 * 60)),
+          );
           // the other tenant's file and its index entry
           expect(foldersOf(bucket), `cut ${String(cut)}`).toEqual(["files", "owners"]);
         }

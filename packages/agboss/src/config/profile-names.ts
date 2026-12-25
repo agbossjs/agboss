@@ -17,6 +17,8 @@ export interface SelectedProfiles {
   readonly names: readonly string[];
   /** Whether the caller named them (an unknown named profile fails; an unknown default is none). */
   readonly isExplicit: boolean;
+  /** Names layered over them for a variant of an experiment (#1665): each must exist, whatever `isExplicit` says. */
+  readonly candidates?: readonly string[] | undefined;
 }
 
 const partsOf = (selection: ProfileSelection): string[] =>
@@ -48,4 +50,15 @@ export function selectedProfilesOf(
       message: `profile "${repeated}" is listed twice`,
     });
   return { names, isExplicit: true };
+}
+
+/** `selected` with the profiles of an experiment's variant (#1665) layered over it; one already selected is not layered twice. */
+export function withCandidateOf(
+  selected: SelectedProfiles,
+  candidate: ProfileSelection | undefined,
+): SelectedProfiles {
+  if (candidate === undefined) return selected;
+  const candidates = selectedProfilesOf(candidate, BASE_PROFILE).names;
+  const added = candidates.filter((name) => !selected.names.includes(name));
+  return { ...selected, names: [...selected.names, ...added], candidates: added };
 }

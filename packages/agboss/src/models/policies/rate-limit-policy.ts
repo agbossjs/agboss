@@ -24,6 +24,17 @@ export interface PerMinuteLimits {
   readonly tokens?: number;
 }
 
+/**
+ * When the calls of a shadow experiment (#1665) are shed, so they never take the room of live ones: parts of the limits, from 0
+ * to 1. A 429 sheds them whatever these say.
+ */
+export interface ShadowShedding {
+  /** Shed once this part of `maxConcurrentCalls` is in flight; default `0.8`. */
+  readonly atConcurrency: number;
+  /** Shed once less than this part of a per-minute limit is left; default `0.2`. */
+  readonly belowHeadroom: number;
+}
+
 /** `RateLimitPolicy.of({ … })`: at least one limit. */
 export interface RateLimitOptions<TTenant extends TenantContext = TenantContext> {
   /** Calls in flight at once on this provider, across every instance. */
@@ -31,6 +42,8 @@ export interface RateLimitOptions<TTenant extends TenantContext = TenantContext>
   readonly perMinute?: PerMinuteLimits;
   /** How waiting tenants share a free slot; default `TenantRoundRobin`. */
   readonly balancing?: QueueBalancingStrategy;
+  /** When the calls of a shadow experiment give way; default at 80 % of the slots, below 20 % of a minute's limit. */
+  readonly shadowShedding?: Partial<ShadowShedding>;
   /**
    * A tenant's slots per round under `TenantWeighted`: an integer from 1 (`(tenant) => tenant.plan ===
    * "pro" ? 3 : 1`). Required with `TenantWeighted`, and allowed only with it.
@@ -43,6 +56,7 @@ export interface RateLimitPolicy {
   readonly maxConcurrentCalls: number | undefined;
   readonly perMinute: PerMinuteLimits;
   readonly balancing: QueueBalancingStrategy;
+  readonly shadowShedding: ShadowShedding;
   /** A tenant's weight under `TenantWeighted`; none otherwise. */
   readonly tenantWeight: ((tenant: TenantContext) => number) | undefined;
 }
@@ -54,6 +68,23 @@ function checkLimit(name: string, value: number | undefined): void {
       message: `${name} must be an integer ≥ 1, got ${String(value)}`,
     });
   }
+}
+
+const SHED_AT_CONCURRENCY = 0.8;
+const SHED_BELOW_HEADROOM = 0.2;
+
+/** The shedding thresholds with their defaults: some room is always a shadow's (`atConcurrency > 0`, `belowHeadroom < 1`). */
+function sheddingOf(given: Partial<ShadowShedding> = {}): ShadowShedding {
+  const { atConcurrency = SHED_AT_CONCURRENCY, belowHeadroom = SHED_BELOW_HEADROOM } = given;
+  if (!(atConcurrency > 0 && atConcurrency <= 1))
+    throw new ConfigError.RateLimitPolicy({
+      message: `shadowShedding.atConcurrency must be above 0 and at most 1, got ${String(atConcurrency)}`,
+    });
+  if (!(belowHeadroom >= 0 && belowHeadroom < 1))
+    throw new ConfigError.RateLimitPolicy({
+      message: `shadowShedding.belowHeadroom must be from 0 to below 1, got ${String(belowHeadroom)}`,
+    });
+  return Object.freeze({ atConcurrency, belowHeadroom });
 }
 
 /** `TenantWeighted` and `tenantWeight` go together: one without the other is a mistake. */
@@ -93,6 +124,7 @@ export const RateLimitPolicy = {
       maxConcurrentCalls: options.maxConcurrentCalls,
       perMinute: Object.freeze({ ...perMinute }),
       balancing,
+      shadowShedding: sheddingOf(options.shadowShedding),
       tenantWeight: options.tenantWeight as RateLimitPolicy["tenantWeight"],
     });
   },

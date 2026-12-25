@@ -5,6 +5,7 @@ import type { Class } from "../components/injection.js";
 import type { Clock, IdGenerator, StoreClock } from "../infrastructure/clock.js";
 import type { InMemoryDatabase } from "../infrastructure/in-memory-database.js";
 import type { FingerprintKeys } from "../infrastructure/fenced-effect-key.js";
+import type { InstanceBase } from "./instance-base.js";
 import type { ExecutionLeaseGate } from "./lease-gate.js";
 import type { ExecutionOutput } from "../app/types.js";
 import type { ForkLauncher } from "../app/remote/fork-handle.js";
@@ -40,6 +41,8 @@ export interface InstanceSeams {
   /** The build an instance was checked as (#1461): a rebuild of the same assembly keeps it and checks nothing again. */
   readonly build?: StartedBuild | undefined;
   readonly reused?: ReadonlyMap<Class, unknown>;
+  /** The instance the workflow set of a candidate profile runs in (#1665, `candidate-application.ts`): its stores, log, observers and build. */
+  readonly host?: InstanceBase | undefined;
   readonly instanceId?: string;
   readonly database?: InMemoryDatabase;
   readonly clock?: Clock;

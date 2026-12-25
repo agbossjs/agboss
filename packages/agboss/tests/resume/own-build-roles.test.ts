@@ -8,7 +8,7 @@ import { OwnBuild } from "../../src/app/own-build.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import type { BuildStore } from "../../src/turns/index.js";
 
-function build(role: ExecutionRole | undefined) {
+function build(role: ExecutionRole | undefined, isCanary?: boolean) {
   const clock = new VirtualClock();
   const heartbeatBuild = vi.fn((_beat: unknown) => Promise.resolve(1));
   const records = {
@@ -34,6 +34,7 @@ function build(role: ExecutionRole | undefined) {
     log: { info: () => undefined, warn: () => undefined, error: () => undefined },
     registers: true,
     ...(role === undefined ? {} : { role }),
+    isCanary,
   });
   return { own, heartbeatBuild };
 }
@@ -56,6 +57,38 @@ describe("#1614 AC1: the liveness row by role", () => {
       buildId: "mine",
       isWorker,
     });
+  });
+
+  it.each([
+    [undefined, false],
+    [false, false],
+    [true, true],
+  ])("#1665: a canary's beat says so: %s is %s", async (given, isCanary) => {
+    const { own, heartbeatBuild } = build(undefined, given);
+
+    await own.register({});
+
+    expect(heartbeatBuild.mock.calls[0]?.[0]).toMatchObject({ isWorker: true, isCanary });
+  });
+
+  it("#1665: a beat names the profiles the instance cannot run, and one that changes them is not waited for", async () => {
+    const { own, heartbeatBuild } = build(ExecutionRole.Worker);
+    const said = () =>
+      heartbeatBuild.mock.calls.map(
+        ([beat]): unknown => Reflect.get(beat as object, "unavailableProfiles") as unknown,
+      );
+    let gone: readonly string[] = [];
+    own.unavailableProfiles = () => gone;
+    await own.register({});
+
+    gone = ["terse", "economy", "terse"];
+    await own.beat();
+    await own.beat();
+    expect(said()).toEqual([[], ["economy", "terse"]]);
+
+    gone = [];
+    await own.beat();
+    expect(said()).toEqual([[], ["economy", "terse"], []]);
   });
 
   it("AC1: an Ingress instance registers its build and never beats, not even when forced", async () => {

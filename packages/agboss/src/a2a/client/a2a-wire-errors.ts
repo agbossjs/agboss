@@ -4,6 +4,7 @@ import {
   isJsonRpcError,
   isRestError,
 } from "@a2a-js/sdk/errors";
+import { errorCausesOf } from "../../core/error-causes.js";
 import { OutboundCallError } from "../../core/error-families/effect-errors.js";
 import { A2AError } from "../../core/error-families/remote-errors.js";
 import { withAnswerWatch } from "../../mesh/remote-answer-watch.js";
@@ -23,12 +24,7 @@ export const MAX_CAUSES = 8;
 
 /** The causes of `error`, itself first, at most `MAX_CAUSES`. */
 function causesOf(error: unknown): readonly unknown[] {
-  const causes = [error];
-  for (let current = error; causes.length < MAX_CAUSES && current instanceof Error;) {
-    current = current.cause;
-    causes.push(current);
-  }
-  return causes;
+  return [...errorCausesOf(error, { limit: MAX_CAUSES, includeNonErrors: true })];
 }
 
 /** The A2A code of each kind of error (spec §5.4), for an HTTP+JSON error that names its kind. */

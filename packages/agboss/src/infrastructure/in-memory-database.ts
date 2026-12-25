@@ -1,3 +1,4 @@
+import type { ExperimentRecord, StickyPin } from "../experiments/record.js";
 import {
   cancelFencedOf,
   erasedFencedOf,
@@ -14,7 +15,7 @@ import type { ThreadStatusTransition } from "../turns/index.js";
 import type { ExecutionLease } from "./execution-lease.repository.js";
 import type { HoldReason } from "./execution-hold.js";
 import type { ExecutionTreeValue } from "./execution-tree.repository.js";
-import type { RateLimitLease } from "./rate-limit.repository.js";
+import type { RateLimitLease, WindowEntry } from "./rate-limit.repository.js";
 import type { MeshRequestRecord } from "./mesh-request.repository.js";
 import type { A2AMessageRecord, A2ATaskRecord } from "./a2a-task.repository.js";
 import type { FileOwnerCompletion, NewFile } from "./file.repository.js";
@@ -130,6 +131,10 @@ export class InMemoryDatabase {
   readonly executionStreams = new Map<string, InMemoryStream>();
   /** Who is woken when a tree's stream moves (#1613, `watchTree`), by `tenantId` + `rootExecutionId`. */
   readonly executionStreamWatchers = new Map<string, Set<() => void>>();
+  /** The online experiments (#1665) by id. */
+  readonly experiments = new Map<string, ExperimentRecord>();
+  /** The sticky assignments of experiments (#1665) by their key (`pinKeyOf`). */
+  readonly experimentPins = new Map<string, StickyPin>();
   /** The schedules (#1615) by application and name: the row and its claim. */
   readonly schedules = new Map<string, ScheduleRow>();
   /** The slots that fired (#1615), by application, schedule and slot. */
@@ -207,12 +212,6 @@ function checkFence(
   const isStale =
     key.leaseExecutionId === tree.rootExecutionId ? key.token <= fenced : fenced >= rootToken;
   if (isStale) throw pauseFencedOf(key);
-}
-
-/** An amount counted under a window's key, at a moment (the framework clock's milliseconds). */
-export interface WindowEntry {
-  readonly at: number;
-  readonly amount: number;
 }
 
 /** A tree's lease as stored: the lease and whether its holder released it. */

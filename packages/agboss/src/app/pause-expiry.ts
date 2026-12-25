@@ -21,7 +21,7 @@ import { lazyLoad } from "../infrastructure/clock.js";
 import { DEFAULT_TOOL_TIMEOUT } from "../tools/index.js";
 import { noticesWritten, recipientsIn } from "../pause/index.js";
 import { pauseTallyOf } from "../pause/pause-tally.js";
-import { treeMissingInputAnswersOf, treeQuestionAnswersOf, treeToolsOf } from "./child-deps.js";
+import { treeAnswersOf } from "./child-deps.js";
 import { callInFrame, NoticeTimeoutError } from "./pause-notice-call.js";
 import { pauseFrameOf, pauseTreeOf, treeStateOf } from "./pause-frame.js";
 import { trailOf } from "../flow/runtime/pause-chain.js";
@@ -78,9 +78,7 @@ function decisionOf(parts: TreeMoveParts, pause: PauseRecord, value: unknown): E
     return reassignmentOf(value) ?? fellBackTo(parts, pause, ExpiryProblem.AnswerInvalid);
   try {
     const checks = {
-      tools: treeToolsOf(parts.deps),
-      questions: treeQuestionAnswersOf(parts.deps),
-      missingInputs: treeMissingInputAnswersOf(parts.deps),
+      ...treeAnswersOf(parts.deps),
     };
     const decision = answerValidatorOf(pause, checks)(value.answer);
     return { answer: { decision, actor: undefined } };

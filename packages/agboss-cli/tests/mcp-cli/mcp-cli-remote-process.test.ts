@@ -73,11 +73,17 @@ describe("#1626: a call of a remote server, in its own process", () => {
     let stderr = "";
     const stdin = new PassThrough();
     const args = { args: ["t1"], yes: true };
-    stdin.end(
+    // the input ends once the call is answered: a slow machine starts its process in more than the grace of a closed input
+    stdin.write(
       `${JSON.stringify(request(1, "tools/call", { name: "agboss_threads_stop", arguments: args }))}\n`,
     );
     const code = await runCli(["mcp-cli", "--remote", plane.origin, "--token-env", "OPS_TOKEN"], {
-      stdout: { write: (text: string) => (stdout += text) },
+      stdout: {
+        write: (text: string) => {
+          stdout += text;
+          if (stdout.includes("\n")) stdin.end();
+        },
+      },
       stderr: { write: (text: string) => (stderr += text) },
       env: { ...ENV, OPS_TOKEN: TOKENS.ADMIN },
       cwd: root,

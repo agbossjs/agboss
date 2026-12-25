@@ -36,6 +36,7 @@ const RootRow = z.object({
   experiment_id: z.string().nullable(),
   variant_id: z.string().nullable(),
   is_shadow_dry_run: z.number().nullable(),
+  source_execution_id: z.string().nullable(),
   erased: z.number(),
   payload_codec: z.string().nullable().optional(),
   is_waiting: z.number().nullable(),
@@ -96,6 +97,7 @@ export function rootOf(row: unknown): QueuedRootExecution {
     experimentId: unnull(parsed.experiment_id),
     variantId: unnull(parsed.variant_id),
     isShadowDryRun: shadowFlagOf(parsed.is_shadow_dry_run),
+    sourceExecutionId: unnull(parsed.source_execution_id),
     erased: parsed.erased === 1 ? true : undefined,
     isWaiting: parsed.is_waiting === 1 ? true : undefined,
     waitingToken: unnull(parsed.waiting_token),
@@ -127,6 +129,7 @@ export function valuesOf(root: QueuedRootExecution): readonly (string | number |
     orNull(root.experimentId),
     orNull(root.variantId),
     shadowColumnOf(root.isShadowDryRun),
+    orNull(root.sourceExecutionId),
     orNull(root.payloadCodec),
   ];
 }
@@ -135,35 +138,51 @@ export function valuesOf(root: QueuedRootExecution): readonly (string | number |
 export const INSERT_SQL = `INSERT INTO root_execution_queue (tenant_id, execution_id, thread_id, owner_id, workflow,
   start_name, status, payload, tenant_weight, queued_at, build_id, snapshot_hash, build_sequence,
   idempotency_key_digest, fingerprint, idempotency_expires_at, schedule_slot_key, target_build_id, target_profile,
-  experiment_id, variant_id, is_shadow_dry_run, payload_codec) VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+  experiment_id, variant_id, is_shadow_dry_run, source_execution_id, payload_codec) VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
 export const CountRow = z.object({
   queued: z.number(),
   running: z.number(),
   parked: z.number(),
+  shadows: z.number(),
   oldest: z.number().nullable(),
 });
 
+/** The pairs a build can start, as the one JSON array the claim's condition reads. */
+export const entriesJson = (eligibility: RootClaimEligibility): string =>
+  JSON.stringify(eligibility.entries.map((entry) => [entry.snapshotHash, entry.entryKey]));
+
+/** Whether a row's `(snapshot_hash, "${workflow}:${start_name}")` is among the pairs of `entriesJson`, bound once. */
+export const IS_ENTRY_SQL = `EXISTS (SELECT 1 FROM json_each(?) AS allowed
+        WHERE json_extract(allowed.value, '$[0]') = snapshot_hash
+          AND json_extract(allowed.value, '$[1]') = workflow || ':' || start_name)`;
+
 /**
  * The condition and its parameters that keep a claim to what the claiming build may start (#1465 R11, #1665): a row pinned
- * to a build (`target_build_id`) is its build's alone, and a row with no `snapshot_hash` is as before, else its rank is at
- * most the claimer's and its `(snapshot_hash, "${workflow}:${start_name}")` is among the pairs given as one JSON array.
+ * to a build (`target_build_id`) is its build's alone (a canary claim, `pinnedOnly`, takes nothing else), one of a profile the
+ * claimer cannot build is left, and a row with no `snapshot_hash` is as before, else its pair is among the claimer's and — unless
+ * it is pinned — its rank is at most the claimer's.
  */
 export function eligibleRootSql(eligibility: RootClaimEligibility | undefined): {
   readonly sql: string;
   readonly params: readonly (string | number | null)[];
 } {
-  const pin = ` AND (target_build_id IS NULL OR target_build_id = ?)`;
+  const pin =
+    eligibility?.pinnedOnly === true
+      ? ` AND target_build_id = ?`
+      : ` AND (target_build_id IS NULL OR target_build_id = ?)`;
   if (eligibility === undefined) return { sql: ` AND target_build_id IS NULL`, params: [] };
+  const { withoutProfiles = [] } = eligibility;
   return {
-    sql: `${pin} AND (snapshot_hash IS NULL OR (COALESCE(build_sequence, 9223372036854775807) <= ?
-      AND EXISTS (SELECT 1 FROM json_each(?) AS allowed
-        WHERE json_extract(allowed.value, '$[0]') = snapshot_hash
-          AND json_extract(allowed.value, '$[1]') = workflow || ':' || start_name)))`,
+    sql: `${pin} AND (target_profile IS NULL
+      OR NOT EXISTS (SELECT 1 FROM json_each(?) AS without WHERE without.value = target_profile))
+      AND (snapshot_hash IS NULL OR (
+        (target_build_id IS NOT NULL OR COALESCE(build_sequence, 9223372036854775807) <= ?) AND ${IS_ENTRY_SQL}))`,
     params: [
       eligibility.selfBuildId ?? null,
+      JSON.stringify(withoutProfiles),
       eligibility.buildSequence,
-      JSON.stringify(eligibility.entries.map((entry) => [entry.snapshotHash, entry.entryKey])),
+      entriesJson(eligibility),
     ],
   };
 }

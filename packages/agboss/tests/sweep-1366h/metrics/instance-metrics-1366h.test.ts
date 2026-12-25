@@ -37,7 +37,14 @@ function build(opts: { oldestAgoMs?: number; slots?: boolean } = {}) {
     queue: fakes.queue as never,
     rootQueue: {
       countByStatus: () =>
-        Promise.resolve({ queued: 0, running: 0, parked: 0, oldestQueuedAt: undefined }),
+        Promise.resolve({
+          queued: 0,
+          running: 0,
+          parked: 0,
+          oldestQueuedAt: undefined,
+          queuedShadows: 0,
+        }),
+      queuedOfVariants: () => Promise.resolve([]),
     },
     pauses: fakes.pauses,
     clock: { now: () => new Date(T0) } as never,

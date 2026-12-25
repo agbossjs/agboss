@@ -1,3 +1,4 @@
+import { assignmentOf } from "../app/tree-assignment.js";
 import { OwnBuild, type OldSnapshot } from "../app/own-build.js";
 import { HoldReason } from "../infrastructure/execution-hold.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
@@ -17,12 +18,14 @@ import {
 } from "../turns/index.js";
 import { minutes } from "../units/index.js";
 import type { TimerLook } from "./pause-timers.js";
+import { hasPrimary } from "./canary.js";
 import { isLeftAsleep, type ScaleToZeroFacts } from "./build-scale-to-zero.js";
 
 /**
  * The builds look of the pause timers (#1465, ADR-0043): each tick the instance renews its liveness row, and — while no
  * build alive can continue an execution that rests under another — holds it, before its pause deadline can expire it.
- * While one live build can continue it (a rolling deployment) nothing is held. Held, it is on the list of
+ * While one live build can continue it (a rolling deployment) nothing is held; a build of which only canaries are alive (#1665)
+ * continues what is pinned to it, and nothing else. Held, it is on the list of
  * `app.listHeld` with `HoldReason.NoCompatibleBuild`, and a rollback's `agboss snapshots activate` and one lift bring it back.
  */
 
@@ -114,14 +117,28 @@ interface Scan {
   readonly own: OwnBuild;
   readonly infrastructure: Infrastructure;
   readonly log: FrameworkLog;
-  readonly live: readonly LiveBuild[];
+  /** The builds with a primary worker alive: what is pinned to no build is continued by one of them alone. */
+  readonly primaries: readonly LiveBuild[];
+  /** Those with a canary alive: it continues what is pinned to its build. */
+  readonly canaries: readonly LiveBuild[];
   /** The facts of the scale-to-zero rule: read only where `deployment.scaleToZero` asks for them. */
   readonly asleep?: ScaleToZeroFacts | undefined;
 }
 
+/** Whether a tree is pinned to its build (#1665) and a canary of it is alive to continue it. */
+async function isWithItsCanary(
+  { canaries, infrastructure }: Scan,
+  { tenantId, rootExecutionId, latest: { buildId } }: RestingRoot,
+): Promise<boolean> {
+  if (!canaries.some((one) => one.buildId === buildId)) return false;
+  const { executionTrees, rootQueue } = infrastructure;
+  const pin = await assignmentOf(executionTrees, rootQueue, { tenantId, rootExecutionId });
+  return pin?.targetBuildId === buildId;
+}
+
 /** Holds one stranded root when no live build can continue it and the scale-to-zero rule leaves it no grace; whether it was held. */
 async function heldIfStranded(scan: Scan, root: RestingRoot): Promise<boolean> {
-  const { own, infrastructure, live } = scan;
+  const { own, infrastructure, primaries } = scan;
   const points = await pointsOf(infrastructure, root);
   if (points.length === 0) return false;
   const record = await infrastructure.records.findByTenantIdAndRunId(
@@ -130,11 +147,11 @@ async function heldIfStranded(scan: Scan, root: RestingRoot): Promise<boolean> {
   );
   if (record === undefined) return false;
   const can = await Promise.all(
-    live.map((one) =>
+    primaries.map((one) =>
       canContinue(own, one, { latest: root.latest, points, rootWorkflow: record.workflow }),
     ),
   );
-  if (can.some(Boolean)) return false;
+  if (can.some(Boolean) || (await isWithItsCanary(scan, root))) return false;
   if (scan.asleep !== undefined && isLeftAsleep(scan.asleep, root.latest)) return false;
   await hold(own, infrastructure, scan.log, root, record);
   return true;
@@ -148,11 +165,12 @@ export async function holdStranded(
   from?: string,
 ): Promise<{ readonly held: number; readonly next?: string | undefined }> {
   const live = await own.records.liveBuilds(own.application, own.aliveSince());
-  if (live.length === 0) return { held: 0 };
+  const primaries = live.filter(hasPrimary);
+  if (primaries.length === 0) return { held: 0 };
   const query = {
     application: own.application,
-    liveSnapshotHashes: [...new Set(live.map((one) => one.snapshotHash))],
-    highestLiveSequence: Math.max(...live.map((one) => one.buildSequence)),
+    liveSnapshotHashes: [...new Set(primaries.map((one) => one.snapshotHash))],
+    highestLiveSequence: Math.max(...primaries.map((one) => one.buildSequence)),
     limit: STRANDED_PAGE,
   };
   // the builds are read only where the scale-to-zero rule needs them: it asks when each registered
@@ -160,13 +178,14 @@ export async function holdStranded(
     ? {
         deployment: own.deployment,
         builds: await own.records.listBuilds(own.application),
-        live,
+        live: primaries,
         // a build that registered nothing is none of the listed ones: it is given no grace
         own: { buildId: own.ref?.buildId },
         now: own.clock.now().getTime(),
       }
     : undefined;
-  const scan = { own, infrastructure, log, live, asleep };
+  const canaries = live.filter((one) => one.canaryInstances > 0);
+  const scan = { own, infrastructure, log, primaries, canaries, asleep };
   let held = 0;
   let after = from;
   for (let page = 0; page < STRANDED_PAGES_PER_TICK; page += 1) {

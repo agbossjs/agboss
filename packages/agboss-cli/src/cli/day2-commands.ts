@@ -36,10 +36,11 @@ export const DAY2_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     category: "Scaffolding",
     summary: "rename a component or workflow in the source, its files, its flow and its cassettes",
     description:
-      "Renames one component (agent, tool, action, router, ...) or workflow across the project in memory first: the class and every reference to it, the decorator name, the sibling prompt and test files and the relative imports, the wiring in @Application, @Workflow, @Agent and @Router, the component keys of the VCR cassettes, and the draft intent files that are not yet signed. The edited project is checked (agboss check) before a byte is written; a rename that breaks it is exit 3 and writes nothing. eval/approvals.jsonl and a signed intent file are never edited: the approvals the rename leaves stale are listed with the command that re-reviews them. Needs --dry-run (what would change) or --yes.",
-    usage: "agboss rename <target> <newName> (--dry-run | --yes) [--application <path>] [--json]",
+      "Renames one component (agent, tool, action, router, ...) or workflow in memory first: the class and every resolved reference to it, the decorator name, the sibling prompt and importing test files with their relative imports, the wiring in @Application, @Workflow, @Agent and @Router, the component keys of the VCR cassettes (canonical JSON), and the unsigned draft intent files. With --workflow or when two components share a name, cassettes and intents that cannot be told apart by component name alone are left untouched and listed in checkByHand, along with files using aliased or default imports of the target. The edited project is checked (agboss check) before a byte is written; a rename that breaks it is exit 3 and writes nothing. Corrupt ledgers, corrupt cassettes and symlinks at any path segment (including symlinked cassettes) stop the command before any write. eval/approvals.jsonl and signed intents are never edited. Needs --dry-run or --yes.",
+    usage:
+      "agboss rename <target> <newName> (--dry-run | --yes) [--workflow <name>] [--application <path>] [--json]",
     positionals: "<target> <newName> (the current and the new kebab-case name)",
-    options: [DRY_RUN, flag("yes", "apply the rename"), APPLICATION],
+    options: [WORKFLOW, DRY_RUN, flag("yes", "apply the rename"), APPLICATION],
     examples: [
       { command: "agboss rename triage-agent intake-agent --dry-run --json" },
       { command: "agboss rename triage-agent intake-agent --yes --json" },
@@ -56,11 +57,12 @@ export const DAY2_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     category: "Scaffolding",
     summary: "unwire a component from the application and delete its files",
     description:
-      "Removes one component: unwires it from @Application, @Workflow, @Agent, @Router and the flow's side routes, and deletes its source, its prompt and a test of its own (a test that names other components stays) unless --keep-files. The edited project is checked (agboss check) before a byte is written: a removal that breaks a Path scope slot, leaves a route dangling or orphans a compensation is exit 3 (refactor.breaks-graph) with the exact problems, and nothing is written or deleted. eval/approvals.jsonl is never edited. Needs --dry-run or --yes.",
+      "Removes one component chosen by resolved symbol (with --workflow, refuses exit 3 if used outside that workflow): unwires only that symbol from @Application, @Workflow, @Agent, @Router and flow side routes, and deletes its source, prompt and dedicated importing tests (a test referencing another component stays) unless --keep-files. Files using aliased or default imports are listed in checkByHand. The edited project is checked (agboss check) before a byte is written: a removal that breaks a Path scope slot, leaves a route dangling or orphans a compensation is exit 3 (refactor.breaks-graph) with the exact problems, and nothing is written or deleted. Corrupt ledgers and symlinks at any path segment stop the command before any write. eval/approvals.jsonl is never edited; stale signed approvals are listed in staleApprovals. Needs --dry-run or --yes.",
     usage:
-      "agboss remove <target> [--keep-files] (--dry-run | --yes) [--application <path>] [--json]",
+      "agboss remove <target> [--workflow <name>] [--keep-files] (--dry-run | --yes) [--application <path>] [--json]",
     positionals: "<target> (a component name, a class name, or a source file)",
     options: [
+      WORKFLOW,
       flag("keep-files", "unwire only: keep the component's source, prompt and test files"),
       DRY_RUN,
       flag("yes", "apply the removal"),
@@ -165,7 +167,7 @@ export const DAY2_COMMANDS: Readonly<Record<string, CommandSpec>> = {
         ...text(
           "stop-grace",
           "<ms>",
-          "how long a call that is told to stop has to end by itself, with what it started, before it is killed",
+          "how long a call that is told to stop has to end by itself, with its process group, before it is killed",
         ),
         default: "2000",
       },

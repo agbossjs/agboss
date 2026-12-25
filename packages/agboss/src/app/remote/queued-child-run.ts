@@ -31,11 +31,13 @@ import { QueuedChildError, thrownPassOf, type QueuedChildParts } from "./queued-
 import { hasGraphEnded } from "../../run/graph-end.js";
 import { continuedExecutionBudgets, recorder } from "../../run/run-budgets.js";
 import { piiKeysOf } from "../../run/stream-config.js";
-import { RunStream } from "../../run/stream/run-stream.js";
-import { NO_OBSERVABILITY_MASK } from "../../pii/observability-mask.js";
 import type { AppDeps } from "../app-deps.js";
 import { claimedPassTraceOf, emitterOf } from "../../tracing/queued-child-link.js";
-import { childStreamConfig, type ChildRunSite } from "./queued-child-stream-config.js";
+import {
+  childStreamConfig,
+  childStreamOf,
+  type ChildRunSite,
+} from "./queued-child-stream-config.js";
 import type { ChildRegistry } from "./child-registry.js";
 import { resumedSpendOf } from "./queued-child-spend.js";
 import type { AnnouncedPass, ClaimedChild } from "./child-end-event.js";
@@ -84,25 +86,7 @@ function runContextOf(
     // the trace its steps carry: its launching step's, else derived from its tree (#1611)
     trace: claimedPassTraceOf(run, row, deps.clock),
     ...emitterOf(deps),
-    // the text of a child on another instance is recorded in its tree's stream like its parent's (#1613): the tree's root, not its own id
-    ...(deps.streamRecording === undefined
-      ? {}
-      : {
-          stream: new RunStream(
-            () => undefined,
-            deps.log,
-            {},
-            deps.streamRecording.tapOf(
-              {
-                tenantId: row.tenantId,
-                rootExecutionId: row.rootExecutionId,
-                threadId: run.threadId,
-                workflow: row.rootWorkflow,
-              },
-              pii?.observability ?? NO_OBSERVABILITY_MASK,
-            ),
-          ),
-        }),
+    ...childStreamOf(deps, run, row, pii?.observability),
   };
 }
 

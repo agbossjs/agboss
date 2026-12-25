@@ -48,6 +48,8 @@ import {
   ExecutionStreamRepository,
   InMemoryExecutionStreamRepository,
 } from "./execution-stream.repository.js";
+import { ExperimentRepository } from "./experiment.repository.js";
+import { InMemoryExperimentRepository } from "./in-memory-experiment.repository.js";
 import { OutboundCallRepository } from "./outbound-call.repository.js";
 import { InMemoryOutboundCallRepository } from "./in-memory-outbound-call.repository.js";
 import { FileRedactor, ModelImageRedactor } from "../files/file-redactor.js";
@@ -87,6 +89,7 @@ export const INFRASTRUCTURE_DEFAULTS: ReadonlyMap<Class, Class> = new Map<Class,
   [ExecutionAuditLogRepository, InMemoryExecutionAuditLogRepository],
   [OutboundCallRepository, InMemoryOutboundCallRepository],
   [ExecutionStreamRepository, InMemoryExecutionStreamRepository],
+  [ExperimentRepository, InMemoryExperimentRepository],
   [ScheduleRepository, InMemoryScheduleRepository],
   // #899: how a file is transcribed for a model — the built-in calls the agent's vision model
   [FileTranscriber, ModelFileTranscriber],
@@ -212,6 +215,8 @@ export interface Infrastructure {
   readonly outboundCalls: OutboundCallRepository;
   /** The executions' streams (#1613): the timeline of each tree, readable from any instance. */
   readonly executionStreams: ExecutionStreamRepository;
+  /** The online experiments and their sticky assignments (#1665, ADR-0048). */
+  readonly experiments: ExperimentRepository;
   /** The schedules and the slots that fired (#1615): claimed by one instance at a time, in `@DatabaseStorage`. */
   readonly schedules: ScheduleRepository;
   /**
@@ -266,6 +271,7 @@ export const infrastructureOf = (
   auditLog: resolve(ExecutionAuditLogRepository) as ExecutionAuditLogRepository,
   outboundCalls: resolve(OutboundCallRepository) as OutboundCallRepository,
   executionStreams: resolve(ExecutionStreamRepository) as ExecutionStreamRepository,
+  experiments: resolve(ExperimentRepository) as ExperimentRepository,
   schedules: resolve(ScheduleRepository) as ScheduleRepository,
 });
 

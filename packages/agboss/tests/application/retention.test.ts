@@ -19,7 +19,7 @@ import {
 } from "../../src/index.js";
 import { A2ATaskRepository } from "../../src/stores/index.js";
 import { testWith } from "../../src/testing/index.js";
-import { hours, minutes, seconds, Ttl, type Milliseconds } from "../../src/units/index.js";
+import { days, hours, minutes, seconds, Ttl, type Milliseconds } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { ChargeWorkflow, resetFencedEffect } from "../app/fixtures/fenced-effect.workflow.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
@@ -69,6 +69,19 @@ describe("#834 AC1: one retention group", () => {
   });
 });
 
+describe("#1665: retention.experiments", () => {
+  it("keeps a finished experiment and its pins 30 days by default, or as long as it says", async () => {
+    expect((await assembledWith(undefined)).experimentRetention).toBe(days(30));
+    expect((await assembledWith({ experiments: days(7) })).experimentRetention).toBe(days(7));
+  });
+
+  it.each([0, -1, Ttl.Forever, Ttl.None])("refuses %s: a positive duration", async (value) => {
+    await expect(assembledWith({ experiments: value })).rejects.toThrow(
+      /\[application\.retention-invalid\] its retention\.experiments is .*, not a positive duration/,
+    );
+  });
+});
+
 describe("#834 AC2: [application.retention-invalid]", () => {
   it.each([
     [0, "0"],
@@ -99,7 +112,7 @@ describe("#834 AC2: [application.retention-invalid]", () => {
 
   it("a field it does not know is a typo, never a silent default", async () => {
     await expect(assembledWith({ ledgerEntries: hours(1) })).rejects.toThrow(
-      "[application.retention-invalid] its retention.ledgerEntries is not a retention (pauseRecords, executionRecords, auditLog, costLedgerEntries, idleThreadTtl, fullPayloadGraceWindow, runTtl, sweepBudgetPerTick, executionStream, maxStreamEventsPerTree)",
+      "[application.retention-invalid] its retention.ledgerEntries is not a retention (pauseRecords, executionRecords, auditLog, costLedgerEntries, idleThreadTtl, fullPayloadGraceWindow, runTtl, sweepBudgetPerTick, executionStream, maxStreamEventsPerTree, experiments)",
     );
   });
 

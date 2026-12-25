@@ -1,3 +1,4 @@
+import { errorChainOf } from "../core/error-causes.js";
 import { ApplicationStoppingError } from "../core/errors.js";
 import { isHandOverError } from "../core/error-families/hand-over.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
@@ -40,16 +41,11 @@ export function errorOfClass<T extends Error>(
   error: unknown,
   type: abstract new (...args: never[]) => T,
 ): T | undefined {
-  const seen = new Set<unknown>();
-  const pending: unknown[] = [error];
-  while (pending.length > 0) {
-    const next = pending.shift();
-    // `undefined` and `null` are neither errors nor of `type`: they fall through every check below
-    if (seen.has(next)) continue;
-    seen.add(next);
+  for (const next of errorChainOf(error, {
+    includeErrors: true,
+    limit: Number.POSITIVE_INFINITY,
+  })) {
     if (next instanceof type) return next;
-    if (next instanceof AggregateError) pending.push(...(next.errors as unknown[]));
-    if (next instanceof Error) pending.push(next.cause);
   }
   return undefined;
 }

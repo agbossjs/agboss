@@ -1,7 +1,6 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { cassetteFilesUnder, checkCassettes } from "@agboss/core/internal";
-import type { AssembledWorkflow } from "@agboss/core/internal";
 import { readIntentFiles } from "../eval/intent-files.js";
 import type { InspectCassette, InspectEvals } from "./types.js";
 
@@ -19,7 +18,9 @@ function walk(dir: string, skip: ReadonlySet<string>): string[] {
   return readdirSync(dir).flatMap((name) => {
     if (skip.has(name)) return [];
     const path = join(dir, name);
-    return statSync(path).isDirectory() ? walk(path, skip) : [path];
+    const stat = lstatSync(path);
+    if (stat.isSymbolicLink()) return [];
+    return stat.isDirectory() ? walk(path, skip) : [path];
   });
 }
 
@@ -45,27 +46,48 @@ export function evalLinksOf(root: string, names: readonly string[]): InspectEval
 }
 
 /** The cassettes under the root that hold an interaction of `name`, with the count and whether the check calls them stale. */
+function readCassetteInteractions(
+  file: string,
+): readonly { readonly component?: string }[] | undefined {
+  try {
+    const parsed = JSON.parse(readFileSync(file, "utf8")) as {
+      readonly interactions?: readonly { readonly component?: string }[];
+    };
+    return parsed.interactions ?? [];
+  } catch {
+    return undefined;
+  }
+}
+
 export function cassetteLinksOf(
   root: string,
-  workflows: readonly AssembledWorkflow[],
+  workflows: Parameters<typeof checkCassettes>[1],
   name: string,
 ): readonly InspectCassette[] {
+  return workflowCassetteLinksOf(root, workflows, [name]);
+}
+
+/** The cassettes under the root that hold an interaction of any component in `names`, once per cassette file. */
+export function workflowCassetteLinksOf(
+  root: string,
+  workflows: Parameters<typeof checkCassettes>[1],
+  names: readonly string[],
+): readonly InspectCassette[] {
+  const wanted = new Set(names);
   const files = cassetteFilesUnder(root);
   const stale = checkCassettes(files, workflows).stale;
   return files.flatMap((file): InspectCassette[] => {
-    let parsed: { readonly interactions?: readonly { readonly component?: string }[] };
-    try {
-      parsed = JSON.parse(readFileSync(file, "utf8")) as typeof parsed;
-    } catch {
-      return [];
-    }
-    const count = (parsed.interactions ?? []).filter((one) => one.component === name).length;
+    const interactions = readCassetteInteractions(file);
+    if (interactions === undefined) return [];
+    const count = interactions.filter(
+      (one) => one.component !== undefined && wanted.has(one.component),
+    ).length;
     if (count === 0) return [];
     return [
       {
         file: relative(root, file).split("\\").join("/"),
         interactions: count,
-        stale: stale.some((one) => one.file === file && one.message.includes(name)),
+        stale: stale.some((one) => one.file === file && wanted.has(one.component)),
       },
     ];
   });
