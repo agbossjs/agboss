@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach } from "vitest";
@@ -89,6 +89,24 @@ export function inMemoryTarget<TStore>(make: StoreFactory<TStore>): ContractTarg
   };
 }
 
+let emptyFile: string | undefined;
+
+/**
+ * A new file of this test with every table in it: a copy of one that a connection made. An exhaustive search opens a file per
+ * schedule, and to make a hundred tables each time was most of its cost. How a file is made and upgraded is `sqlite-schema-*.test.ts`'s.
+ */
+function preparedSqlitePath(): string {
+  if (emptyFile === undefined) {
+    // of the worker's test file, not of one test: the private folder of the file goes with it (`private-tmpdir.ts`)
+    emptyFile = join(mkdtempSync(join(tmpdir(), "agboss-sqlite-empty-")), "application.sqlite");
+    connectionTo(emptyFile).onDestroy();
+    opened.pop();
+  }
+  const path = temporarySqlitePath();
+  copyFileSync(emptyFile, path);
+  return path;
+}
+
 /** SQLite: a temporary file per test, one connection per instance (closed after the test). */
 export function sqliteTarget<TStore>(make: StoreFactory<TStore>): ContractTarget<TStore> {
   let path = ":memory:";
@@ -104,7 +122,7 @@ export function sqliteTarget<TStore>(make: StoreFactory<TStore>): ContractTarget
       current = [];
       const folder = folders.pop();
       if (folder !== undefined) rmSync(folder, { recursive: true, force: true });
-      path = temporarySqlitePath();
+      path = preparedSqlitePath();
     },
     instance: (seam) => {
       const connection = connectionTo(path);

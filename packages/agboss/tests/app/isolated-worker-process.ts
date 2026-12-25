@@ -78,6 +78,33 @@ function ledger(): Record<string, number> {
   }
 }
 
+/** Whether a process holds the file's write lock. */
+function isWriteLocked(): boolean {
+  const database = new DatabaseSync(file, { timeout: 0 });
+  try {
+    database.exec("BEGIN IMMEDIATE");
+    database.exec("ROLLBACK");
+    return false;
+  } catch {
+    return true;
+  } finally {
+    database.close();
+  }
+}
+
+/**
+ * Stops `pid` (SIGSTOP) while it writes nothing: one stopped inside a transaction keeps the file's write lock, and then no process can
+ * take the child from it. On a slow disk a write lasts long enough for that.
+ */
+async function stoppedOutsideAWrite(pid: number): Promise<void> {
+  for (;;) {
+    process.kill(pid, "SIGSTOP");
+    if (!isWriteLocked()) return;
+    process.kill(pid, "SIGCONT");
+    await sleep(50);
+  }
+}
+
 /** The status of each child in the queue. */
 function childStatuses(): string[] {
   const database = new DatabaseSync(file);
@@ -177,7 +204,7 @@ if (mode === "run") {
   call.catch(() => undefined);
   await until(() => startedBy("helper") !== undefined);
   const { pid: stopped = 0, helper = 0 } = startedBy("helper") ?? {};
-  process.kill(stopped, "SIGSTOP");
+  await stoppedOutsideAWrite(stopped);
   writeFileSync(join(dir, "release"), "");
   await until(() => !isAlive(stopped) && !isAlive(helper));
   const out = await call;
