@@ -1,3 +1,4 @@
+import { inComponent } from "../app/effect-guard.js";
 import { walkerOf, type PauseCalendar } from "../calendar/calendar-call.js";
 import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
 import { calendarNameOf } from "../calendar/calendar-source.js";
@@ -60,20 +61,24 @@ const tickValuesOf = (tick: ScheduleTick): Record<string, string> => ({
 async function inputOf(source: DeclaredScheduleSource, tick: ScheduleTick): Promise<unknown> {
   const { meta, buildInput, startInput } = source;
   if (meta.input !== undefined) return meta.input;
-  if (buildInput !== undefined) return buildInput(tick);
+  if (buildInput !== undefined) return inComponent(meta.name, "read-only", () => buildInput(tick));
   return startInput === ScheduleTickDto ? tickValuesOf(tick) : {};
 }
 
 /** The probe of the calendar, its questions inside the evaluation's time; one that resolves a schedule is asked for it first. */
 const probeIn = (
-  { handler }: PauseCalendar,
+  { name, handler }: PauseCalendar,
   tenantId: string,
   time: Pick<EvaluationTime, "run">,
 ): CalendarProbe =>
   calendarProbeOf(
     {
       addWorkingTime: (request) =>
-        time.run(async () => (await walkerOf(handler, request)).addWorkingTime(request)),
+        time.run(() =>
+          inComponent(name, "read-only", async () =>
+            (await walkerOf(handler, request)).addWorkingTime(request),
+          ),
+        ),
     },
     tenantId,
   );
