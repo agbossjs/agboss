@@ -116,7 +116,7 @@ describe("#505: the booking left pending, one test per verdict", () => {
 
     await expect(run(REQUEST)).rejects.toMatchObject({
       code: "execution.hold.call-outcome-unknown",
-      cause: expect.any(OutboundCallError.Unreconciled),
+      cause: expect.any(OutboundCallError.Unreconciled) as unknown,
     });
     expect(airline.calls).toHaveLength(1);
   });
