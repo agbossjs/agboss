@@ -121,6 +121,20 @@ move it records. So it may live on any backend. So may rate limits and the child
 
 Its sweep, `deleteExpired(cutoff, isEnded)`, removes the rows older than `cutoff` only of the trees `isEnded` answers `true` for (ask it once per tree, before its rows go): a takeover reads the hand-over rows of a live or paused tree to charge the passes the previous holder lost, so those rows are never removed, whatever the TTL.
 
+`completeUnlessInterrupted(turnId, outcome, context, lease)` (`ExecutionRecordRepository`) records the finish of an execution. In the
+transaction of the write, refuse it (`false`, nothing written) when the execution carries a stop or cancel mark, when its record
+has ended already, or when its lease row carries another token than `lease`, or that token under another instance (#1850).
+Without the last two an instance that stalled right before the write records `answered` over an execution that another instance
+has undone. Read the lease row so that a take of the lease waits for the write or conflicts with it (`FOR SHARE`; in MongoDB a
+write to it in the same transaction). An execution without a lease row is not refused, and no clock is read. The record contract
+checks the ended record; for the lease, copy the cases marked #1850 of `tests/infrastructure/finish-over-mark.test.ts`.
+
+`completeUnderLease(turnId, outcome, context, lease)` records an execution that failed, was cancelled or was stopped. It compares the
+lease and the record in the same way, in its own transaction, and answers which refusal it was: `RecordEnd.LeaseLost` when the
+lease is another's (asked first), `RecordEnd.AlreadyEnded` when the record has ended, else `RecordEnd.Written`. It does not look at
+the stop and cancel marks: this write carries them out. The core removes what is left of an execution after `AlreadyEnded`, and
+nothing after `LeaseLost`, so do not answer one for the other.
+
 `deleteIdleThreads(cutoffs, isEnded)` (`ExecutionRecordRepository`) is the sweep of `@Memory({ ttl })` (#1303): `cutoffs` maps a workflow name to the time before which its idle threads go. A thread's activity is a record written or completed (keep `last_active_at` on the thread, written in the same transaction as the record). In one transaction per thread remove its records, summaries and the pause answers of its runs; keep the thread row and its owner as a tombstone (`is_swept`; cleared only when the owner creates the thread again: `createThread` of a swept id refuses any other caller, or one naming no owner, and `append` to a swept thread is refused; `threadOwner` reports `isSwept: true`, and the core treats such a thread as new for its owner), so no other owner can ever take the id and read what anything else still keyed by it holds — a thread with no owner goes whole. Do it but only if no record of it is `running`, `paused` or `queued`, none of its runs is one `isEnded` does not answer `true` for (ask once per run, before the removal), and it is still idle past the cutoff when the transaction starts. Return how many threads went; a bounded batch per workflow per call is fine, the next look takes the rest.
 
 ## One transactional backend (#526)
