@@ -314,6 +314,12 @@ A write is answered by, in order: the mock, the step's own `simulate(input)` (re
 the `simulate` callback of its `Idempotency` call, a value of its output DTO. A `@Channel` is never called: a pause is in
 `simulation.wouldPause`. What a dry run cannot answer yet is refused with `SimulationError.Refused`, never run live.
 
+## `app.fork(request)` — a new execution from a step of a kept one (#1621)
+
+Another prompt or model on the state a kept, paused or exported execution had right before a step; a dry run unless
+`dryRun: false`. What it takes, what it never does and what a live one can do again:
+[Execution history](Execution-history#time-travel-debugging-agboss-executions-fork-and-appfork-1621).
+
 ## The result — `ExecutionOutput`
 
 | Field                                  | What it holds                                                                                                                                                                                                                                              |

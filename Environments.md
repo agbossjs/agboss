@@ -308,6 +308,9 @@ secret.optional("…")`), read from the process when the application starts — 
   `Dto.field` — no storage supplies one, `InMemoryDatabaseStorage` included. `mask()` needs no key.
 - **Tests:** `testWith` has a fixed test key (refused under `NODE_ENV=production`), so a project's
   tests need no variable; `createApp` and the CLI never do.
+- **Short secrets (#1843):** a secret whose trimmed value is shorter than 8 characters cannot be
+  scrubbed from echoed provider responses. Both application start and `agboss doctor` warn with
+  `environment.short-secret-unscrubbed`, naming the field and variable, never the value.
 
 See [Guards → PII policies](Guards#pii-policies) and [Upgrading to 0.1.1](Upgrading-to-0.1.1).
 

@@ -60,6 +60,8 @@ also could not see an **idle** old pod, which holds no lease.
   sticky pins, which name an owner and a thread.
   `116 → 117` (`effect-undo-marks`, #1621) is `StopRequired` too and raises it to `117`: an older build would answer with an
   effect that was undone, and undo one that another execution relies on.
+  `117 → 118` (`live-fork-source`, #1621) is `StopRequired` too and raises it to `118`: an older build would collect a
+  source's fence row and erase without following its live forks.
 - **`liveInstances`** counts every live instance except the migrator itself, not only older builds: a `StopRequired` step
   must not run while any build is live. SQLite is one process's file and reports `0`.
 

@@ -25,7 +25,8 @@ answer a quorum may leave out is `optional(XDto)` — a step that requires it fa
 `[input.missing-on-path]`. At run time the quorum is decided as answers arrive: once `max` answers are
 counted (or a group has won, or the quorum can no longer be reached) the other branches are
 cancelled; the deadline runs on the application's `Clock`; not reached → `StepError.QuorumNotReached`
-into `.onError(…)`; a failing arbiter is `StepError.Arbiter`. `result.launches` and `onQuorumDecided`
+into `.onError(…)`; a failing arbiter is `StepError.Arbiter`, one past its
+`timeout` is `StepError.CodeTimeout`; both fail the launch. `result.launches` and `onQuorumDecided`
 show each answer as counted, rejected (and by which arbiter), surplus or cancelled, and the winning
 group; `agboss generate arbiter` writes a code arbiter for a launch
 ([Wiki → Parallel](https://github.com/agbossjs/agboss/wiki/Parallel)).

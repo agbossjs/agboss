@@ -67,7 +67,9 @@ the action took effect: everything known is undone, and the tree is held with th
 ([Held executions → `effect-outcome-unknown`](Held-executions#the-reasons-and-their-runbooks)).
 
 The wait holds for every queued child, whatever its own workflow does: the tree can take as long to end as a child's
-running step. A tree with no undoable action at all does not wait for its children.
+running step. A tree with no undoable action at all waits once up to one lease (30 s) from the stored cancel mark for a
+child running on another instance (#1872); past that bound it ends without holding the tree and records one unknown-cost
+entry named `child-still-running:<workflow>`.
 
 **What the answer says (#1850).** `app.cancel` never waits longer than `compensationTimeout` for an end: `isUndoPending`
 tells whether the tree had ended when it returned.
@@ -119,6 +121,15 @@ The caller's own `signal` (`execute(…, { signal })`) aborts the same way; tool
 both as `executionContext.signal` (`deps: [ExecutionContext]`,
 [Context and Authorization](Context-And-Authorization)). What a cancelled run already did stays
 done: undo it from the caller, or in the next run.
+
+**`app.stop` keeps finished work (#1341).** `app.stop(threadId, { mode? })` ends an execution without starting new undos.
+The start of an undo and an accepted stop are ordered on the tree's lease row: a stop accepted before an undo begins keeps
+what was finished and skips any `.onError` side path. If a partial undo (a failed step, join or child) had already begun
+before the stop, that part is finished — also after a takeover — and `compensations` names only the entries it covered;
+an undo that failed or was definitely declined is recorded as failed, and an effect whose outcome is unknown still holds
+the execution. Once the undo of the whole tree has begun, `app.stop` is refused with `ExecutionError.AlreadyTerminal`,
+except on a held tree (#1763), where it ends the tree and names what the stop cut off. While the tree is stopping,
+`app.cancel` still wins and undoes as above.
 
 ## Idempotency
 

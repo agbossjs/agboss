@@ -2361,9 +2361,13 @@ class Orders {}
   application is refused at its start, `[application.fair-queue-required]`, when a cap is set or the balancing is not `Fifo` — with a
   `tenantContext` too, whose default is `TenantRoundRobin`: set `balancing: QueueBalancingStrategy.Fifo` there. Whether the queues of a store
   package do is on its own page. The tenants' virtual times are one table (`tenant_queue_state`, deleted by the tenant's
-  erasure). With both queues and the leases in one database `maxConcurrentPerTenant` is exact. With the two queues in two stores each
-  counts its own rows only, so a tenant may have the cap in each; `maxConcurrentPerTenantOnInstance` still adds the two. What a store must
-  do, `static store = { backend }` on its queues included: [Your own store](Your-own-store#a-queue-that-claims-fairly-1616).
+  erasure). With both queues and the leases in one database `maxConcurrentPerTenant` is exact with no extra queries. When the root and child
+  queues may be on different backends (`static store = { backend }`, fail-closed when either omits it — such as PostgreSQL roots + Redis children), each claim reads the other
+  backend's `activeCountsByTenant(options?)` (passing `areLeasesElsewhere: true` when that queue cannot see the lease rows) and passes it as `externalActiveByTenant` (startup fails closed with `StoreError.DeploymentUnsupported` if
+  either queue lacks it when `maxConcurrentPerTenant` or `TenantLeastInFlight` is active). `maxConcurrentPerTenant` is a **throttle**, not a hard
+  cost ceiling: under split queues, claims under way at once on the two backends may pass the cap for a moment by the number of racing claimers
+  and self-correct on the next claim. Hard limits of cost belong to `@Budget`. `maxConcurrentPerTenantOnInstance` still adds both queues on the
+  instance. What a store must do, `static store = { backend }` on its queues included: [Your own store](Your-own-store#a-queue-that-claims-fairly-1616).
 - **Roots of another build.** The warning `root-queue.build-blocked` tells of queued roots that this build may not start. While a tenant with
   waiting roots is at its cap it may count those roots too, or be silent until a place is free (#1901); the claims are right all the same.
 - **Metrics.** `agboss.cluster.queue.tenants_active` and `agboss.instance.queue.quota_skips` ([Metrics](Metrics)); neither carries a tenant.

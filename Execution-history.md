@@ -64,7 +64,7 @@ export class DeskApplication {}
   instance keeps its own, another instance and `agboss executions export` do not see them, a restart
   loses them (an error under `language: { warnings: error }`). A `@DatabaseStorage` with a durable driver (`SqliteDriver`, PostgreSQL, MongoDB) keeps it in
   the database (table `execution_history` on SQLite); a store of your own `extends
-  ExecutionHistoryRepository` ([Several instances → Your own implementation](Several-instances#your-own-implementation)).
+ExecutionHistoryRepository` ([Several instances → Your own implementation](Several-instances#your-own-implementation)).
 
 ## Its size (#1689)
 
@@ -229,6 +229,7 @@ agboss executions export --all-tenants --out hub/records/all.jsonl
 
 ```text
 records: 1284 executions (acme) → hub/records/acme.jsonl
+sealed: 1284 of 1284, a live fork may start from them
 ```
 
 - Opens the application's stores **without running anything**: no
@@ -236,12 +237,195 @@ records: 1284 executions (acme) → hub/records/acme.jsonl
 - One record per line, oldest start first, each self-describing:
   `{ "kind": "agboss.execution-record", "schema": 1, …record }`. The records are written as they were
   kept — masked.
+- **Each line carries a `seal`** when the application names a `piiSecret` and its variable is set: an HMAC of the whole masked
+  record, of the profile it was exported under and of the owner of its thread, under a key of its own
+  ([the key hierarchy](Guards#the-pii-key-hierarchy)). It says the application wrote the record as it stands; it hides nothing, and
+  the line does not name the owner. Without the secret the export succeeds unsealed and says so.
 - A tenant is always named (`--tenant <id>`) or every tenant explicitly (`--all-tenants`): neither or
   both is `records.tenant-required` (exit 2). `--since` / `--until` take an ISO 8601 date or time —
   records started in `[since, until)` — another value is `usage.option-value` (exit 2). An application
   without `retention.executionRecords` is `records.not-kept` (exit 3).
 - `Running` header rows are left out; `--include-running` exports them too (#1030).
-- `--json`: `result = { records, tenantId, file }`, `created: [<file>]`.
+- `--json`: `result = { records, sealed, tenantId, file }`, `created: [<file>]`.
+
+### What a live fork may start from (#1621)
+
+A fork goes on from steps it does not run again. A dry run of `app.fork` takes any record. A live one (`dryRun: false`) writes for
+real, so the record has to prove that each of those steps still holds for it. What it does not prove is refused, before a model is
+asked or anything is written:
+
+| Refused with                  | When                                                                                                                                                                                                                                                   | The way round                                                                                                                                               |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fork.untrusted-source`       | a record in `records` has no seal, was changed since, or is another application's, profile's or owner's; or the source is a fork itself, and what it was forked from is no longer kept                                                                 | export it again from the application that kept it, with its `piiSecret` set and under the profile it runs with (`--profile prod`; `dev` when none is named) |
+| `fork.outdated-export`        | an execution of the thread in the file was erased since, or this application does not know it                                                                                                                                                          | export again                                                                                                                                                |
+| `fork.source-not-found`       | the source was erased, is another tenant's, the caller's `ownerId` is not its thread's owner, or nobody here knows whose the thread is                                                                                                                 | none: the caller is not told which                                                                                                                          |
+| `fork.live-after-approval`    | an approval or an external task lies before the step, whoever answered it: a person, a timeout, an expiry, a poll. `approvals` names the steps                                                                                                         | fork from the first of them or before it, where it is asked again                                                                                           |
+| `fork.live-after-guard`       | a check lies before the step: a guardrail, or a `read-only` action without an `output`, which has no other use. `guards` names the steps                                                                                                               | fork from the first of them or before it, where it is checked again                                                                                         |
+| `fork.compensated-source`     | work before the step was undone, by the source, by a child of it, or by an execution it was forked from. `steps` names it                                                                                                                              | fork from the first of them or before it, where it is done again                                                                                            |
+| `fork.unended-source`         | a step before the fork's has a `compensateWith`, also one in a child, and the source, a child of it or an execution it was forked from has not ended: it can still undo that work. `steps` names it                                                    | wait for the end or cancel it, or fork from the first of them or before it                                                                                  |
+| `fork.unsettled-call`         | a call of the source, or of an execution it was forked from, has no known outcome, wherever it was sent. `calls` names the steps. Nothing acknowledges it                                                                                              | fork once the call is settled                                                                                                                               |
+| `fork.graph-changed`          | a node before the step, or the step itself, is not provably what the source ran. `nodes` names them                                                                                                                                                    | fork from the start of the workflow                                                                                                                         |
+| `fork.caller-changed`         | `tenant` and `execution` of the call are not provably the source's, whose steps the fork goes on from: an account loaded for one caller is not another's. `fields` names the values that differ, and those the record holds masked alike for everybody | give the same values, for an operator too; none for a field the record holds as a placeholder                                                               |
+| `fork.masked-source`          | the state, a step's input or a result holds a masked value. `fields` names them                                                                                                                                                                        | none for a kept record: the real value is not in it. A paused or held source has it in its checkpoint: `surrogatePii: false`                                |
+| `fork.unacknowledged-effects` | `acknowledgeNonIdempotentEffects` is not exactly the list of writes the fork can reach. `effects` are missing in it, `unknown` cannot be reached                                                                                                       | name exactly the list                                                                                                                                       |
+| `fork.unkept-override`        | the call has `overrides.prompts` or `overrides.models`: they are not kept with the execution, so a pause, a takeover or a child on a worker would go on without them                                                                                   | deploy the change and fork then                                                                                                                             |
+| `fork.needs-dry-run`          | the call has `overrides.mocks` or a `boundaryMode`: they answer the calls of a dry run only                                                                                                                                                            | leave them out                                                                                                                                              |
+
+**A `sensitive` field in the contexts.** A kept record shows such a value masked, so it cannot prove that the caller is the same: when
+the source ran with a value in one, every live fork from its kept record is `fork.caller-changed`, for the source's own caller too. The
+way round, while the source still rests paused or held, is its checkpoint (`surrogatePii: false`); otherwise a dry run, or to start the workflow anew with `app.execute`.
+
+What an undo or an open call can still change is asked a second time when the fork claims its id, before its first step.
+
+A dry run is the other way round for each but `fork.source-not-found` and an erased export. No option lifts a refusal. Where the
+record cannot say in which step something happened — in a copy of a parallel launch, in a child that is not in it — it counts for
+every launch before the step.
+
+**What a fork can do a second time.** `result.fork.effects` of the dry run lists every action and tool the fork can reach from its
+step on that is not `read-only`, those of child workflows too:
+
+<!-- snippet-context
+import type { App } from "@agboss/core";
+declare const app: App;
+declare const executionId: string;
+-->
+
+```ts
+const dry = await app.fork({ tenantId: "acme", executionId, fromStep: "ship-action" });
+await app.fork({
+  tenantId: "acme",
+  executionId,
+  fromStep: "ship-action",
+  dryRun: false,
+  acknowledgeNonIdempotentEffects: dry.fork.effects.map((effect) => effect.id), // after a person has read them
+});
+```
+
+An `"idempotent"` one is on the list as well: a key made of business values (`order:7`) holds back a second charge, the key of a
+step does not, for the step of a fork is another one — and neither the declaration nor the record says which it is. A pause that
+is asked again and the undo of an action are not on it.
+
+**What it runs as.** A live fork takes its `tenant` and `execution` contexts from the call alone, as `app.execute` does, and they have to
+be the source's (all but the tenant's `weight`). A dry run
+may fall back on the record's when the record is the history's own or sealed, but never on its `weight`. The new thread has the
+source's owner.
+
+**Who asked for it.** Name the person in `actor` (`{ id, orgId? }`). Every live fork, and every fork with `anyOwner`, leaves one row in the audit log of the execution
+it was made from (`app.auditLogOf`, kind `forked`): the fork's `executionId`, the step it starts at, `mode` and a pseudonym of the `actor` —
+never a value, a name or the thread's owner, because no erasure reaches the log's rows. The pseudonym is the one an anonymisation
+of that person gives (keyed by `anonymisationSecret`, else `piiSecret`, and by the tenant); with neither secret **nobody is named in the row**, so set one before you fork live. The name itself is on the first row of the fork's own `app.getStatusHistory`, with `fork of <executionId>` as its
+reason, where `app.eraseData` reaches it; a dry run keeps no history of its own. The audit row is written before the fork's
+first step; a store that cannot keep it fails the fork.
+
+**Which record counts.** The application's own record of an execution always wins over one in `records`: a file may be older than
+what the source has done since. A rotated secret still vouches for older exports while `previousPiiSecret` names it; after that,
+export again. Two environments that share a secret are told apart by the profile they run under; an execution this
+application's stores do not know is refused in any case. An erasure is checked for a sealed record too, before the fork and once
+more when its own id is claimed: a file never brings an erased execution back.
+
+**What is compared of the workflow.** A record keeps a digest of each node: its declaration, prompt, model, tools and guardrails,
+and where it leads. The code of a component is in none of them: a change of code alone is not seen. Nodes that changed behind the
+step are allowed and named in `result.fork.workflow.changedNodes`. A record kept before 0.1.4, or by an execution that a deploy
+moved to another version, proves nothing of its nodes.
+
+
+**What it undoes.** A fork that fails undoes only what it did itself. An effect it was given from its source, under a business key, is
+the source's and stays: its step's `compensateWith` is skipped, with the reason in the fork's record. A step that has such an effect
+and one of its own is not undone at all: the other steps are, and the fork is held ([Held executions](Held-executions)), naming the
+effects on both sides and whose they are: undo the fork's own by hand and lift the hold; no undo action runs after that. Keep one
+payment to a step and this never happens ([Rollback](Rollback#an-effect-another-execution-made-is-not-undone-1621)).
+
+**What it cannot know.** An action that checks and also gives a value looks like any other: put it behind the step you fork from,
+or give the check an action of its own.
+
+## Time-travel debugging: `agboss executions fork` and `app.fork` (#1621)
+
+A **fork** is a new execution that starts right before a step of a kept, paused or exported one, on the state the earlier
+steps left. None of them runs again, so none is paid for or written twice. Change a prompt or a model and see what the
+execution would have done:
+
+```bash
+agboss executions fork 7f3a9c --from-step writer-agent:2 \
+  --prompt-file writer-agent=prompts/writer.md --replay-reads --max-spend 0.50 --json
+```
+
+<!-- snippet-context
+import type { App } from "@agboss/core";
+import { usd } from "@agboss/core/units";
+declare const app: App;
+declare const executionId: string;
+-->
+
+```ts
+const forked = await app.fork({
+  tenantId: "acme",
+  executionId,
+  fromStep: "writer-agent:2",
+  overrides: { prompts: { "writer-agent": "Answer in one sentence." } },
+  boundaryMode: "replay-then-live",
+  maxSpendUsd: usd(0.5),
+});
+```
+
+`testApp.fork` is the same call in a test ([Testing](Testing#a-kept-execution-from-one-of-its-steps--testappfork-1621)).
+
+### The step, the source and what the fork gets
+
+- **`fromStep`** is `<nodeId>` or `<nodeId>:<visit>`; the visit is needed when the node ran more than once
+  (`fork.ambiguous-visit` lists them). The step a paused, failed or stopped execution rested before counts too. A step inside a
+  parallel launch is none: fork from the step that launches it.
+- **The source** is, in this order, the checkpoint of an execution that rests paused or held, the kept record, or — for one this
+  application no longer keeps — a record you pass (`records`, `--records <export.jsonl>`). Only the kept record needs
+  `retention.executionRecords`.
+- **The source is never changed**: no lease is taken, no pause answered, no row of it written. A paused source waits for its own
+  answer as before.
+- The fork has an execution id and a thread of its own. Its agents remember the source's thread as it was before the source; the
+  source's own earlier steps are in the state.
+- A failed step's side path is rebuilt; compensations the source still owed for steps before the fork are **not**: the fork did
+  not do them, so it never undoes them.
+
+### What it does outside
+
+- **A dry run by default** ([`app.simulate`](App#appsimulatestart-input-options--a-dry-run-1620)): reads and model calls are live and
+  cost money; no write is made, and `simulation.effects` lists each. Nothing is kept but the spend.
+- `boundaryMode: "replay-then-live"` (`--replay-reads`) gives a call with the very input of a kept one the kept answer — tools,
+  searches, A2A and MCP calls, actions — and runs any other. `"frozen"` (`--freeze-boundaries`) ends the fork at a call nothing
+  answers and refuses every request but a model's. A search is the same only with the same query, `topK`, scope and filter.
+  `fork.replay` counts both. A call that failed in the source is run again unless frozen.
+- **A live fork** (`dryRun: false`, `--live-effects`) writes. Its steps have idempotency keys of their own, so **what the source
+  did at a step the fork reaches is done again** — a payment too — unless the call has a business key the source completed
+  (`Idempotency` with `key`): that one gets the source's answer, as long as the fork builds the very same key and the answer is still
+  kept, and a fork that fails does not undo it. A call whose undo the source has begun is refused (`idempotency.effect-undone`): pay again
+  under a new key ([Rollback](Rollback)). `fork.sourceEffects` lists each of them with `may-repeat` or `replayed-under-same-key`, a child workflow's writes as one line of
+  the child, and `onReady(fork)` is called with it before the first step: a handler that throws ends the fork with nothing run.
+  The CLI prints it with the list of what the fork can write and stops until `--ack-effects` names exactly that list
+  (`--ack-effects none` when it is empty). What else a live fork is refused for:
+  [What a live fork may start from](#what-a-live-fork-may-start-from-1621).
+- `maxSpendUsd` and `maxTokens` cap the fork beside the application's own budgets (`LimitError.Budget`, `fork-budget`). A budget is
+  checked before a model call, so one call can go over it, and an answer that ends the execution is kept.
+- Prompts, models, mocks and kept answers are a dry run's only.
+
+### Whose it is, and personal data
+
+- **The owner of the source's thread is checked before its checkpoint, files or turns are read**, as `execute` and `resume` do:
+  `ownerId` (`--owner`). Another owner's is `fork.source-not-found`: the caller is not told that it exists. What a record says of its owner is never
+  the authority.
+- An operator goes around it with `anyOwner: true` and `actor` (`--any-owner --actor <id>`): every such fork, a
+  dry run too, leaves a row in the audit log of the source, and the status history of a live fork's thread names them. The fork
+  itself stays the source's: its thread has the source's owner, and a live one needs the source's `tenant` and `execution` contexts.
+- **Surrogates stand for every masked value**, of a paused execution too, though its checkpoint has the real ones. A value
+  nothing could stand for stays a placeholder (`fork.hasRedactedFields`) and steps run on it. A live fork never
+  runs on them (`fork.masked-source`). `surrogatePii: false` gives a fork of a paused execution the real values; the CLI does not offer it.
+- **Erasing**: a live fork is kept with its source. An erasure of the source's thread or owner takes the whole thread of the
+  fork, with its later turns and the forks made of it, whoever forked it, and names those threads in its report (`forks`,
+  [Erasure](Erasure)). The CLI says so before a live fork's first step. A record whose thread this application does not know has
+  no owner here, so it is forked as a dry run only, which keeps nothing.
+
+### Limits
+
+- A file of an earlier turn is shown to the agents as removed.
+- A record of 0.1.3 answers no action and no search under `--replay-reads`: it does not say what they were asked.
+- The records come from this machine. Reading them from a control plane (`--remote`) comes with #1626.
 
 ## Into an eval case: `agboss generate eval-case`
 
@@ -271,4 +455,3 @@ TTLs of #1318 and #1321. What reads the storage then sees no such execution — 
 - An `app.resume`, an inspect or a `--thread` read of a tree that has rotated finds nothing; keep a
   record you must read later with `retention.executionRecords` and `agboss executions export`, which
   write it out before it rotates.
-
