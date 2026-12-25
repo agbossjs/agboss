@@ -31,6 +31,7 @@ const ROOT_QUEUE_EDGE_CASES: readonly ContractCase<RootExecutionQueueRepository>
         running: 0,
         parked: 0,
         oldestQueuedAt: undefined,
+        queuedShadows: 0,
       });
     },
   },

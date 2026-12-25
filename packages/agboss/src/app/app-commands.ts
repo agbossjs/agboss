@@ -4,6 +4,7 @@ import type { EnqueueCommands } from "./enqueue-types.js";
 import type { EraseCommands } from "./erase-types.js";
 import type { HoldCommands } from "./hold-types.js";
 import type { ScheduleCommands } from "./schedule-control-types.js";
+import type { ExperimentsOfApp } from "./experiment-types.js";
 import type { SettleCommands } from "./settle-types.js";
 import type { OperatorCommands } from "./watch-types.js";
 import type { ReflectionReads } from "../reflection/service.js";
@@ -15,6 +16,7 @@ export interface AppCommands<TApp>
     EraseCommands,
     SettleCommands<TApp>,
     BuildCommands,
+    ExperimentsOfApp,
     ClusterDemandRead,
     ScheduleCommands,
     OperatorCommands<TApp>,

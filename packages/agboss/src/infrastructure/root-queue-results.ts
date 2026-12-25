@@ -1,5 +1,6 @@
+import { isLiveRow } from "./tenant-fairness.js";
 import type { QueuedRootExecution } from "./root-execution-queue.repository.js";
-import { ExecutionRecordStatus } from "./execution-record.repository.js";
+import { ExecutionRecordStatus } from "./execution-record-status.js";
 
 /** What `RootExecutionQueueRepository` answers besides the root rows, and how an in-memory queue counts and matches them (#1614). */
 
@@ -59,12 +60,14 @@ export const slotTakenBy = (
 export interface RootExecutionQueueCounts {
   /** Live roots `Queued`: waiting for a worker to claim them. A queued shadow of an experiment (#1665) is not one. */
   readonly queued: number;
-  /** Roots `Running`: claimed by an instance, not yet ended or resting. */
+  /** Live roots `Running`: claimed by an instance, not yet ended or resting. */
   readonly running: number;
   /** Roots parked by `app.pause` before they began (#1890): no work until `app.unpause`. */
   readonly parked: number;
   /** `queuedAt` of the longest-waiting live `Queued` root; `undefined` when none is queued. */
   readonly oldestQueuedAt: Date | undefined;
+  /** Rows of shadow executions' trees that are `Queued` (#1665): in none of the other numbers, which are live work's. */
+  readonly queuedShadows: number;
 }
 
 /** Whether a root is parked (#1890): paused before it began. One that rests at a pause ended its claim, and has `endedAt`. */
@@ -79,6 +82,36 @@ export const isUnclaimedRoot = (root: Pick<QueuedRootExecution, "status" | "ende
 export const isOpenRoot = (root: Pick<QueuedRootExecution, "status" | "endedAt">): boolean =>
   isUnclaimedRoot(root) || root.status === ExecutionRecordStatus.Running;
 
+/** The `Queued` roots of one variant of an experiment that wait for one build or profile (#1665). */
+export interface QueuedOfVariant {
+  readonly experimentId: string;
+  readonly variantId: string;
+  readonly targetBuildId: string | undefined;
+  readonly targetProfile: string | undefined;
+  readonly isShadowDryRun: boolean;
+  readonly queued: number;
+  /** Since when the first of them waits. */
+  readonly oldestQueuedAt: Date;
+}
+
+/** How many live roots of one variant of an experiment — or of its control — began and ended in one hour (#1665). */
+export interface EndedOfVariant {
+  readonly variantId: string;
+  /** The start of the hour, on the clock (a whole number of hours since 1970). */
+  readonly hourStartMs: number;
+  readonly ended: number;
+}
+
+/** The hour `EndedOfVariant` counts by. */
+export const ENDED_HOUR_MS = 3_600_000;
+
+/** The statuses of a claimed root that has not ended: it runs, or rests at a pause its row says nothing more of. */
+export const NOT_ENDED: readonly ExecutionRecordStatus[] = [
+  ExecutionRecordStatus.Queued,
+  ExecutionRecordStatus.Running,
+  ExecutionRecordStatus.Paused,
+];
+
 /** One page of the claimed or of the parked roots (#1614): its rows and where the next page starts, none at the end. */
 export interface RunningRootPage {
   readonly items: readonly QueuedRootExecution[];
@@ -91,7 +124,12 @@ export function rootCountsOf(roots: Iterable<QueuedRootExecution>): RootExecutio
   let running = 0;
   let parked = 0;
   let oldest: number | undefined;
+  let queuedShadows = 0;
   for (const root of roots) {
+    if (!isLiveRow(root)) {
+      if (root.status === ExecutionRecordStatus.Queued) queuedShadows += 1;
+      continue;
+    }
     if (root.status === ExecutionRecordStatus.Running) running += 1;
     if (isParkedRoot(root)) parked += 1;
     if (root.status !== ExecutionRecordStatus.Queued) continue;
@@ -102,15 +140,14 @@ export function rootCountsOf(roots: Iterable<QueuedRootExecution>): RootExecutio
     oldest = oldest === undefined ? at : Math.min(oldest, at);
   }
   return {
-    queued,
-    running,
-    parked,
+    ...{ queued, running, parked, queuedShadows },
     oldestQueuedAt: oldest === undefined ? undefined : new Date(oldest),
   };
 }
 
-/** The order of the claims: the longest waiting first, then by id — the order a store's `ORDER BY queued_at, execution_id` gives. */
+/** The order of the claims: the live roots before the shadows (#1665), the longest waiting first, then by id. */
 export const rootClaimOrder = (left: QueuedRootExecution, right: QueuedRootExecution): number =>
+  Number(isLiveRow(right)) - Number(isLiveRow(left)) ||
   left.queuedAt.getTime() - right.queuedAt.getTime() ||
   (left.executionId < right.executionId ? -1 : left.executionId > right.executionId ? 1 : 0);
 
@@ -167,3 +204,13 @@ export const withoutKey = (root: QueuedRootExecution): QueuedRootExecution => ({
   previousFingerprint: undefined,
   idempotencyExpiresAt: undefined,
 });
+
+/** The place of a variant's group among `queuedOfVariants`: its columns in order, an absent one first. */
+export const variantRankOf = (of: Omit<QueuedOfVariant, "queued" | "oldestQueuedAt">): string =>
+  [
+    of.experimentId,
+    of.variantId,
+    of.targetBuildId ?? "",
+    of.targetProfile ?? "",
+    of.isShadowDryRun ? "1" : "0",
+  ].join("\u0000");

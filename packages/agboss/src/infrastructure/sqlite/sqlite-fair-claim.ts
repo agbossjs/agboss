@@ -98,7 +98,7 @@ function frontRowOf(
   const rows = database
     .prepare(
       `WITH ${active.sql}, front (id) AS MATERIALIZED (SELECT f.rowid FROM ${queue.table} f INDEXED BY ${queue.table}_oldest
-         WHERE f.status = 'queued'${isChild ? "" : " AND f.erased = 0"} ORDER BY ${order} LIMIT ${String(count)})
+         WHERE f.status = 'queued'${isChild ? "" : " AND f.erased = 0 AND f.is_shadow_dry_run IS NOT 1"} ORDER BY ${order} LIMIT ${String(count)})
        SELECT f.rowid AS id, ${depth} AS depth,
          COALESCE(s.virtual_time, 0) <= ${systemTimeSql(kindOf(queue.table), depth)} AS is_level
        FROM front CROSS JOIN ${queue.table} f ON f.rowid = front.id

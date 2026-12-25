@@ -52,11 +52,15 @@ export interface ScheduleCallOptions {
 export interface PauseScheduleOptions extends ScheduleCallOptions {
   /** Why: kept with the schedule, masked by the PII policies of the workflow it starts. */
   readonly reason?: string | undefined;
+  /** Only when the schedule still belongs to this tenant; moved elsewhere, it is `ScheduleError.Unknown`. */
+  readonly tenantId?: string | undefined;
 }
 
 export interface ResumeScheduleOptions extends ScheduleCallOptions {
   /** `true`: the latest slot that came due during the pause fires now, once, whatever its age. Default `false`: none of them does. */
   readonly catchUp?: boolean | undefined;
+  /** Only when the schedule still belongs to this tenant; moved elsewhere, it is `ScheduleError.Unknown`. */
+  readonly tenantId?: string | undefined;
 }
 
 export interface TriggerScheduleOptions extends ScheduleCallOptions {
@@ -66,6 +70,8 @@ export interface TriggerScheduleOptions extends ScheduleCallOptions {
    * another schedule, it is `IdempotencyError.KeyConflict`. Needs `@DatabaseStorage({ idempotencySecret })`.
    */
   readonly idempotencyKey?: string | undefined;
+  /** Only when the schedule still belongs to this tenant; moved elsewhere, it is `ScheduleError.Unknown`. */
+  readonly tenantId?: string | undefined;
 }
 
 /**

@@ -92,6 +92,7 @@ describe("#817 AC5: the closed sets are enums", () => {
       | "pii"
       | "arbiters"
       | "pauses"
+      | "shadow-experiment"
     >();
     expectTypeOf([source, api]).toEqualTypeOf<CostSource[]>();
   });

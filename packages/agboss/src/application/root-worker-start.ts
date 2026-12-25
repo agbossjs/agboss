@@ -1,6 +1,10 @@
 import type { BuiltApp } from "../app/create-app.js";
+import { executionLeasesOf } from "../app/execution-leases.js";
+import { leasingOf } from "../infrastructure/contracts.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import type { QueueFairnessWiring } from "../app/remote/queue-fairness-wiring.js";
+import { releasedOfAborted } from "./aborted-rows.js";
+import { claimsOf } from "./instance-claims.js";
 import { leaveRootOf } from "./left-work.js";
 import type { WorkerParts } from "./instance-workers.js";
 
@@ -27,6 +31,7 @@ export function rootWorkersOf(
 ): RootWorkersHandle {
   if (parts.isolated?.child !== undefined || workflows.length === 0) return NONE;
   const { infrastructure, log } = parts;
+  const leasing = leasingOf(infrastructure);
   let failure: string | undefined;
   const started = Promise.all([
     lazyLoad(import("../app/remote/root-workers.js")),
@@ -37,14 +42,21 @@ export function rootWorkersOf(
         queue: infrastructure.rootQueue,
         childQueue: infrastructure.childQueue,
         records: infrastructure.records,
-        leases: infrastructure.executionLeases,
+        leases: {
+          // only shadows are probed here (`root-stuck.ts`, #1665): a shadow has no record or undoable steps
+          ...executionLeasesOf(leasing.repository, leasing.clock, {
+            onLost: () => Promise.resolve(),
+          }),
+          markedOf: (tree) => infrastructure.executionLeases.markedOf(tree),
+        },
         clock: infrastructure.clock,
         log,
         capacity: parts.stepSlots,
         interruption,
         runners: new Map(workflows.map((one) => [one.deps.config.name, one.runQueued])),
-        eligibility: eligible.rootEligibilityOf(parts.ownBuild),
+        eligibility: eligible.rootEligibilityOf(parts.ownBuild, claimsOf(parts)),
         codec: infrastructure.payloadCodec,
+        releaseAborted: () => releasedOfAborted(infrastructure),
         fairness,
         onLeft: leaveRootOf(parts.refuser),
         heldRoots: parts.auditLog?.heldLeases?.roots,

@@ -14,6 +14,7 @@ import {
   type SoftLimitBreach,
   type SoftLimitOptions,
 } from "../application/soft-limits.js";
+import { currentShadowRun } from "../experiments/shadow-run.js";
 import { executionEventAt } from "./run-events.js";
 import { treeSummaryOf, type PauseInterval } from "./tree-summary.js";
 import { nodeRecordIn } from "../flow/runtime/workflow-keys.js";
@@ -123,7 +124,8 @@ export async function observeEnded(
   },
 ): Promise<void> {
   const recorder = deps.expectations;
-  if (recorder === undefined) return;
+  // a shadow (#1665) is another configuration on a dry run: its figures would move what live executions are held to
+  if (recorder === undefined || currentShadowRun() !== undefined) return;
   const { sample } = ended;
   try {
     // the window before this run: its own figures never raise the p99 it is held to

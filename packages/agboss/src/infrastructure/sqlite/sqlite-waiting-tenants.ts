@@ -3,13 +3,13 @@ import { MAX_TENANT_WEIGHT } from "../../flow/context/tenant-context.js";
 import { QueueBalancingStrategy } from "../../models/policies/rate-limit-policy.js";
 import { ROOT_LEVEL, type QueueClaimFairness, type QueueLevel } from "../tenant-fairness.js";
 
-/** The tenants with something queued in a SQLite queue (#1616), found by one index seek each, and the sum of their shares. */
+/** The tenants with live work (no shadow execution, #1665) queued in a SQLite queue (#1616), found by one index seek each, and the sum of their shares. */
 
 // named, not left to the planner: without statistics it takes the index of the claims and sorts every queued row
 export const CHILDREN =
   "child_execution_queue f INDEXED BY child_execution_queue_tenants WHERE f.status = 'queued'";
 export const ROOTS =
-  "root_execution_queue f INDEXED BY root_execution_queue_tenants WHERE f.status = 'queued' AND f.erased = 0";
+  "root_execution_queue f INDEXED BY root_execution_queue_tenants WHERE f.status = 'queued' AND f.erased = 0 AND f.is_shadow_dry_run IS NOT 1";
 
 /** The first row of `rows` in the order of `order`, its rowid: one seek of the queue's partial index. */
 export const seek = (rows: string, order: string): string =>

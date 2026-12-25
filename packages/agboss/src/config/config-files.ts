@@ -141,6 +141,10 @@ const unknownProfile = (dir: string, name: string, files: readonly ConfigFile[])
   });
 };
 
+/** Whether the profile was asked for by its name — by the selection or as an experiment's candidate (#1665): it must have a file. */
+const isNamed = (selected: SelectedProfiles, name: string): boolean =>
+  selected.isExplicit || selected.candidates?.includes(name) === true;
+
 /**
  * The profiles a selection layers, `base` first when it exists: the files of `src/config/` next to the
  * application file. A profile that was named and has no file is `Unknown`; the default (`dev`, `test`)
@@ -152,7 +156,7 @@ export async function loadProfiles(
 ): Promise<readonly LoadedProfile[]> {
   const names = selected.names.filter((name) => name !== BASE_PROFILE);
   if (source === undefined) {
-    if (!selected.isExplicit) return [];
+    if (!selected.isExplicit && !names.some((name) => isNamed(selected, name))) return [];
     throw new ProfileError({
       reason: ProfileErrorReason.Unknown,
       message: `no profile "${names[0] ?? BASE_PROFILE}": where the application is declared is unknown, so is its src/config/`,
@@ -166,7 +170,7 @@ export async function loadProfiles(
   for (const name of names) {
     const found = configFileOf(files, name);
     if (found !== undefined) layers.push(found);
-    else if (selected.isExplicit) throw unknownProfile(dir, name, files);
+    else if (isNamed(selected, name)) throw unknownProfile(dir, name, files);
   }
   return Promise.all(layers.map(loadedProfileOf));
 }

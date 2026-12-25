@@ -59,6 +59,17 @@ export const countsRowsAtWork = (
 ): boolean =>
   maxConcurrentPerTenant !== undefined || strategy === QueueBalancingStrategy.TenantLeastInFlight;
 
+/**
+ * Whether a queue's row is live work: a shadow execution (`isShadowDryRun`, #1665) is mirrored work, outside all of this. Only a root is
+ * one: the children of a dry run stay in its process and are never queued.
+ * It is claimed when no live row can be, the longest waiting first, charges no tenant, moves no level's virtual time and no tenant's, adds no waiting share,
+ * takes no place under a cap and waits for none; the experiment's `maxConcurrentShadows` bounds it instead.
+ */
+export const isLiveRow = (row: {
+  readonly tenantId: string;
+  readonly isShadowDryRun?: boolean | undefined;
+}): boolean => row.isShadowDryRun !== true;
+
 /** What a store keeps of one tenant at one level for the fair claim. */
 export interface TenantQueueState {
   /** Where the tenant's next claim starts, unless `V` is past it. */

@@ -13,6 +13,7 @@ const SUBSET: Readonly<Record<string, readonly (keyof StoreSet)[]>> = {
   "pauses-sqlite": ["pausedExecution"],
   "rate-limits": ["rateLimit"],
   "execution-stream": ["executionStream"],
+  experiments: ["experiment"],
   schedules: ["schedule"],
 };
 

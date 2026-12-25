@@ -12,6 +12,7 @@ import * as models from "../../scripts/stryker-ranges-models.mjs";
 import * as gemini from "../../scripts/stryker-ranges-gemini.mjs";
 import * as embeddings from "../../scripts/stryker-ranges-embeddings.mjs";
 import * as reflection from "../../scripts/stryker-ranges-reflection.mjs";
+import * as experiments from "../../scripts/stryker-ranges-experiments.mjs";
 import * as schedules from "../../scripts/stryker-ranges-schedules.mjs";
 import * as compression from "../../scripts/stryker-ranges-compression.mjs";
 import * as migrations from "../../scripts/stryker-ranges-migrations.mjs";
@@ -116,6 +117,8 @@ export const SHARDS = {
   schedules: schedules.schedulesShard(),
   // #1613: the execution stream — its stores, the reader and its views, the masker and the recorder, the server-sent events
   "execution-stream": observability.executionStreamShard(),
+  // #1665: online experiments — the ring, the statistics, the stores with their sticky pins
+  experiments: experiments.experimentsShard(),
   // #1552: the hold policy — its defaults, the proof before an automatic lift, the notices once across the cluster, the timed cancel
   "hold-policy": ranges.holdPolicyShard(),
   "cancel-x-runs": ranges.cancelRunsShard(),

@@ -1,3 +1,4 @@
+import { errorChainOf } from "../../core/error-causes.js";
 import { A2AError, McpError } from "../../core/error-families/remote-errors.js";
 import {
   decisionTextOf,
@@ -42,11 +43,9 @@ const MAX_CAUSES = 8;
 
 /** The remote side behind a failure: an `McpError` (`mcp`) or an `A2AError` (`a2a`) in its cause chain. */
 export function remoteKindOf(cause: unknown): "mcp" | "a2a" | undefined {
-  let current = cause;
-  for (let depth = 0; depth < MAX_CAUSES && current instanceof Error; depth += 1) {
+  for (const current of errorChainOf(cause, { limit: MAX_CAUSES })) {
     if (current instanceof McpError) return "mcp";
     if (current instanceof A2AError) return "a2a";
-    current = current.cause;
   }
   return undefined;
 }

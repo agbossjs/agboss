@@ -1,4 +1,5 @@
 import { SimulationError } from "../core/error-families/simulation-errors.js";
+import { currentShadowRun, notComparedAs } from "../experiments/shadow-run.js";
 import { currentDryRunScope } from "./dry-run-scope.js";
 
 /**
@@ -64,6 +65,9 @@ const ADVICE: Readonly<Partial<Record<DryRunSeam, string>>> = {
 
 /** Stops the run at `seam`: nothing was called or written; `advice` says what to add to fix it (the seam's own, else the usual). */
 export function refuseSeam(seam: DryRunSeam, advice: string | undefined = ADVICE[seam]): never {
+  const shadow = currentShadowRun();
+  // control made this call: a shadow refused it is no failure of its variant (#1665)
+  if (shadow !== undefined) notComparedAs(shadow, "refused");
   throw new SimulationError.Refused({
     message: `dry run: ${seam} is not answered by a dry run yet — the run is refused, nothing was called or written${advice === undefined ? "" : `; ${advice}`}`,
     seam,

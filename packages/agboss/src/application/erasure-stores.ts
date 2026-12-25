@@ -28,6 +28,7 @@ export const ERASE_STORE_KEYS = [
   "outboundCalls",
   "executionStreams",
   "schedules",
+  "experiments",
   "auditLog",
 ] as const;
 

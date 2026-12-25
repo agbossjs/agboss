@@ -2,7 +2,23 @@ import type { ChildClaimEligibility, ChildClaimEntry } from "../../infrastructur
 import { ResumeProblemCode } from "../../resume/resume-problems.js";
 import { childEntriesOf, compatibleEntryKeys, entryKeyOf } from "../../resume/child-entries.js";
 import { RANK_REFRESH_EVERY, type OwnBuild } from "../own-build.js";
+import { pinSuffixOf } from "../tree-assignment.js";
+import type { InstanceClaims } from "./root-eligibility.js";
 import { isFirstLeftToNewer } from "./newer-format-once.js";
+
+/** What an instance's experiments make of its child claims (#1665). */
+export interface ChildClaims extends InstanceClaims {
+  /** The profiles a tree may be pinned to: those of the open experiments, read as often as the builds. */
+  readonly profiles?: (() => Promise<readonly string[]>) | undefined;
+  /** The profiles this instance has a set of now: a tree that runs here has its children claimed at once. */
+  readonly builtProfiles?: (() => readonly string[]) | undefined;
+}
+
+interface ReadEntries {
+  readonly at: number;
+  readonly entries: readonly ChildClaimEntry[];
+  readonly profiles: readonly string[];
+}
 
 /**
  * What this build may claim of the child queue (#1465, ADR-0043): the `(snapshotHash, entryKey)` pairs of every snapshot
@@ -17,14 +33,17 @@ import { isFirstLeftToNewer } from "./newer-format-once.js";
  */
 export class ChildEligibility {
   /** When the entries were read and what they were: none before the first look. */
-  #read: { readonly at: number; readonly entries: readonly ChildClaimEntry[] } | undefined;
+  #read: ReadEntries | undefined;
   /** The entry keys of each older snapshot this build may continue, by its hash: immutable once read. */
   readonly #compatible = new Map<string, readonly string[]>();
   readonly #newer = new Set<string>();
   /** The launches of the snapshot this build runs: every one is compatible with itself. */
   readonly #mine: readonly string[];
 
-  constructor(private readonly own: OwnBuild) {
+  constructor(
+    private readonly own: OwnBuild,
+    private readonly claims: ChildClaims,
+  ) {
     this.#mine = childEntriesOf(own.snapshot).map(entryKeyOf);
   }
 
@@ -33,8 +52,29 @@ export class ChildEligibility {
     const buildSequence = await this.own.refreshedRank();
     const now = this.own.clock.now().getTime();
     if (this.#read === undefined || now - this.#read.at >= RANK_REFRESH_EVERY)
-      this.#read = { at: now, entries: await this.#entries() };
-    return { buildSequence, entries: this.#read.entries };
+      this.#read = {
+        at: now,
+        entries: await this.#entries(),
+        profiles: (await this.claims.profiles?.()) ?? [],
+      };
+    return { buildSequence, entries: this.#pinned(this.#read) };
+  }
+
+  /** The entries with the pins (#1665) this instance may run: its own build's, and the profiles it can build now. */
+  #pinned({ entries, profiles }: ReadEntries): readonly ChildClaimEntry[] {
+    const without = this.claims.withoutProfiles?.() ?? [];
+    const known = new Set([...profiles, ...(this.claims.builtProfiles?.() ?? [])]);
+    const targets = [undefined, ...[...known].filter((profile) => !without.includes(profile))];
+    const pinnedTo = (from: readonly ChildClaimEntry[], targetBuildId?: string) =>
+      targets.flatMap((targetProfile) => {
+        const pin = pinSuffixOf({ targetBuildId, targetProfile });
+        return from.map((entry) => ({ ...entry, entryKey: entry.entryKey + pin }));
+      });
+    const mine = this.own.ref;
+    // a child pinned to this build was queued by it, under its own snapshot
+    const queuedHere = entries.filter((entry) => entry.snapshotHash === mine?.snapshotHash);
+    const ownPins = pinnedTo(queuedHere, mine?.buildId);
+    return this.claims.isCanary === true ? ownPins : [...pinnedTo(entries), ...ownPins];
   }
 
   async #entries(): Promise<readonly ChildClaimEntry[]> {
@@ -85,8 +125,9 @@ export class ChildEligibility {
 /** The filter of an instance's claims: none without a build of its own (a store written before the build store). */
 export const eligibilityOf = (
   own: OwnBuild | undefined,
+  claims: ChildClaims = {},
 ): (() => Promise<ChildClaimEligibility>) | undefined => {
   if (own === undefined) return undefined;
-  const eligibility = new ChildEligibility(own);
+  const eligibility = new ChildEligibility(own, claims);
   return () => eligibility.current();
 };

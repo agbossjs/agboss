@@ -56,6 +56,7 @@ export const HELD_AT_STEP: ReadonlySet<unknown> = new Set([
   "RequiredInputMissingError",
   "RestoredValueInvalidError",
   "TakeoverLimitError",
+  "VariantUnavailableError",
 ]);
 
 /** Whether a write says how its task ended. */

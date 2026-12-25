@@ -23,6 +23,7 @@ export function queueFairnessShard() {
       "src/infrastructure/sqlite/sqlite-fair-isolated.ts",
       "src/infrastructure/sqlite/sqlite-isolated-claim.ts",
       "src/infrastructure/sqlite/sqlite-waiting-tenants.ts",
+      "src/infrastructure/sqlite/sqlite-waiting-mark.ts",
       "src/infrastructure/sqlite/sqlite-child-queue-claim.ts",
       "src/infrastructure/sqlite/sqlite-root-queue-claim.ts",
     ],

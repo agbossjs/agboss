@@ -5,6 +5,7 @@ import { QueueBalancingStrategy } from "../../src/models/policies/rate-limit-pol
 import { fairRowOf, hasRowUnderCap } from "../../src/infrastructure/sqlite/sqlite-fair-claim.js";
 import {
   claimedRootOf,
+  shadowRowOf,
   type RootClaim,
 } from "../../src/infrastructure/sqlite/sqlite-root-queue-claim.js";
 import { SqliteRootExecutionQueueRepository } from "../../src/infrastructure/sqlite/sqlite-root-execution-queue.repository.js";
@@ -64,6 +65,7 @@ describe.each(TABLES)("#1616 M1: the plan of a fair claim on %s", (table) => {
           table === "root_execution_queue" ? ROOT_LEVEL : { queue: "child", depth: 2 },
           fairness,
         );
+        if (table === "root_execution_queue") shadowRowOf(database, { sql: "", params: [] });
       });
       // of each queue: the tenants and their first rows by the tenants' index, the claimed ones by the running index, one row by its key
       const own = steps.filter((step) =>
@@ -73,9 +75,12 @@ describe.each(TABLES)("#1616 M1: the plan of a fair claim on %s", (table) => {
       expect(
         own.filter(
           (step) =>
-            !/INTEGER PRIMARY KEY|_(tenants|running|isolated|oldest)\b|sqlite_autoindex/.test(step),
+            !/INTEGER PRIMARY KEY|_(tenants|running|isolated|oldest|shadows)\b|sqlite_autoindex/.test(
+              step,
+            ),
         ),
       ).toEqual([]);
+      expect(own.some((step) => step.includes("_shadows"))).toBe(table === "root_execution_queue");
       // the first row of an index, never a sort of what is queued
       expect(steps.filter((step) => /TEMP B-TREE FOR (LAST|RIGHT)/.test(step))).toEqual([]);
     },

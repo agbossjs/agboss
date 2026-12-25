@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import type { ChildClaimEligibility } from "../../src/infrastructure/child-claim.js";
 import { eligibilityOf } from "../../src/app/remote/child-eligibility.js";
 import { OwnBuild, RANK_REFRESH_EVERY } from "../../src/app/own-build.js";
 import { ms } from "../../src/units/index.js";
@@ -154,6 +155,10 @@ const current = async (build: OwnBuild) => {
   return eligibility();
 };
 
+/** The entries of the children of trees nothing pins (#1665). */
+const unpinned = ({ entries }: ChildClaimEligibility) =>
+  entries.filter(({ entryKey }) => !entryKey.includes("@"));
+
 describe("what a build may claim of the child queue", () => {
   it("is none for an instance with no build of its own: it claims as before", () => {
     expect(eligibilityOf(undefined)).toBeUndefined();
@@ -164,7 +169,10 @@ describe("what a build may claim of the child queue", () => {
 
     expect(await current(await own())).toEqual({
       buildSequence: 4,
-      entries: [{ snapshotHash: "h-mine", entryKey: KEY }],
+      entries: [
+        { snapshotHash: "h-mine", entryKey: KEY },
+        { snapshotHash: "h-mine", entryKey: `${KEY}@build:mine` },
+      ],
     });
     expect(reads).toEqual([]);
   });
@@ -180,7 +188,7 @@ describe("what a build may claim of the child queue", () => {
 
     const found = await current(await own());
 
-    expect(found.entries).toEqual([
+    expect(unpinned(found)).toEqual([
       { snapshotHash: "h-old", entryKey: KEY },
       { snapshotHash: "h-mine", entryKey: KEY },
     ]);
@@ -211,7 +219,7 @@ describe("what a build may claim of the child queue", () => {
     const found = await eligibility();
 
     expect(listed).toBe(2);
-    expect(found.entries.map((entry) => entry.snapshotHash)).toEqual(["h-mine", "h-old"]);
+    expect(unpinned(found).map((entry) => entry.snapshotHash)).toEqual(["h-mine", "h-old"]);
   });
 
   it("keeps what it read until five seconds passed, not a millisecond less", async () => {
@@ -252,7 +260,7 @@ describe("what a build may claim of the child queue", () => {
 
     const found = await current(await own());
 
-    expect(found.entries.filter((entry) => entry.snapshotHash === "h-old")).toHaveLength(1);
+    expect(unpinned(found).filter((entry) => entry.snapshotHash === "h-old")).toHaveLength(1);
   });
 
   it("leaves a snapshot nobody can read out, and reads it again at the next look", async () => {
@@ -260,11 +268,11 @@ describe("what a build may claim of the child queue", () => {
     const eligibility = eligibilityOf(await own());
     if (eligibility === undefined) throw new Error("a build has an eligibility");
 
-    expect((await eligibility()).entries.map((entry) => entry.snapshotHash)).toEqual(["h-mine"]);
+    expect(unpinned(await eligibility()).map((entry) => entry.snapshotHash)).toEqual(["h-mine"]);
 
     rows["h-gone"] = stored(snapshot(launching()));
     await clock.advance(RANK_REFRESH_EVERY);
-    expect((await eligibility()).entries.map((entry) => entry.snapshotHash)).toEqual([
+    expect(unpinned(await eligibility()).map((entry) => entry.snapshotHash)).toEqual([
       "h-gone",
       "h-mine",
     ]);
@@ -277,7 +285,7 @@ describe("what a build may claim of the child queue", () => {
     const eligibility = eligibilityOf(await own());
     if (eligibility === undefined) throw new Error("a build has an eligibility");
 
-    expect((await eligibility()).entries.map((entry) => entry.snapshotHash)).toEqual(["h-mine"]);
+    expect(unpinned(await eligibility()).map((entry) => entry.snapshotHash)).toEqual(["h-mine"]);
     await clock.advance(RANK_REFRESH_EVERY);
     await eligibility();
 
@@ -302,7 +310,7 @@ describe("what a build may claim of the child queue", () => {
     });
     await uncounted.register({});
 
-    expect((await current(uncounted)).entries.map((entry) => entry.snapshotHash)).toEqual([
+    expect(unpinned(await current(uncounted)).map((entry) => entry.snapshotHash)).toEqual([
       "h-mine",
     ]);
   });
@@ -312,5 +320,44 @@ describe("what a build may claim of the child queue", () => {
 
     expect(await current(await own(false))).toEqual({ buildSequence: 0, entries: [] });
     expect(listed).toBe(0);
+  });
+});
+
+describe("#1665: the children of a pinned tree", () => {
+  const pinsOf = async (claims: Parameters<typeof eligibilityOf>[1]) => {
+    builds = [listing("mine", "h-mine", 4)];
+    const eligibility = eligibilityOf(await own(), claims);
+    return async () =>
+      (await eligibility?.())?.entries.map(({ entryKey }) => entryKey.replace(KEY, ""));
+  };
+
+  it("are its build's own, and of each profile it knows and can build now", async () => {
+    let without: readonly string[] = [];
+    const pins = await pinsOf({
+      profiles: () => Promise.resolve(["economy"]),
+      builtProfiles: () => ["economy", "terse"],
+      withoutProfiles: () => without,
+    });
+
+    expect(await pins()).toEqual([
+      "",
+      "@profile:economy",
+      "@profile:terse",
+      "@build:mine",
+      "@build:mine@profile:economy",
+      "@build:mine@profile:terse",
+    ]);
+    // at once, not at the next read of the builds
+    without = ["economy"];
+    expect(await pins()).toEqual([
+      "",
+      "@profile:terse",
+      "@build:mine",
+      "@build:mine@profile:terse",
+    ]);
+  });
+
+  it("are all a canary takes: never a child of the primary's tree", async () => {
+    expect(await (await pinsOf({ isCanary: true }))()).toEqual(["@build:mine"]);
   });
 });

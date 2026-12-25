@@ -29,6 +29,7 @@ const CASES: readonly ContractCase<RootExecutionQueueRepository>[] = [
         running: 0,
         parked: 1,
         oldestQueuedAt: at(2),
+        queuedShadows: 0,
       });
 
       await clock.advance(seconds(60));
@@ -143,11 +144,18 @@ const CASES: readonly ContractCase<RootExecutionQueueRepository>[] = [
   {
     name: "the parked roots are read a page at a time, and an experiment that ends lets go of its parked roots",
     run: async ({ first }) => {
-      const pinned = { experimentId: "e-1", targetBuildId: "b-1" };
-      await first.enqueue(queuedRoot("r-1", pinned));
-      await first.enqueue(queuedRoot("r-2", { ...pinned, isShadowDryRun: true }));
-      await first.enqueue(queuedRoot("r-3"));
+      const pinnedA = {
+        experimentId: "e-1",
+        variantId: "v-a",
+        targetBuildId: "b-1",
+        targetProfile: "p-1",
+      };
+      const pinnedB = { ...pinnedA, variantId: "v-b", targetBuildId: "b-2" };
+      await first.enqueue(queuedRoot("r-1", pinnedA));
+      await first.enqueue(queuedRoot("r-2", { ...pinnedA, isShadowDryRun: true }));
+      await first.enqueue(queuedRoot("r-3", pinnedB));
       await first.enqueue(queuedRoot("r-4"));
+      await first.enqueue(queuedRoot("r-5", pinnedA));
       for (const id of ["r-1", "r-2", "r-3"])
         await first.parkByTenantIdAndExecutionId("default", id);
 
@@ -159,11 +167,24 @@ const CASES: readonly ContractCase<RootExecutionQueueRepository>[] = [
       ]);
       expect(rest.nextCursor).toBeUndefined();
 
-      expect(await first.releasePinnedBuildForExperiment("e-1")).toBe(2);
+      expect(await first.releasePinnedBuildForExperiment("e-1", "v-a")).toBe(3);
       expect(await first.findByTenantIdAndExecutionId("default", "r-2")).toBeUndefined();
       const freed = await first.findByTenantIdAndExecutionId("default", "r-1");
-      expect([freed?.status, freed?.targetBuildId]).toEqual([Paused, undefined]);
-      expect(await first.countByStatus()).toMatchObject({ queued: 1, parked: 2 });
+      expect([
+        freed?.status,
+        freed?.targetBuildId,
+        freed?.targetProfile,
+        freed?.experimentId,
+        freed?.variantId,
+      ]).toEqual([Paused, undefined, undefined, undefined, undefined]);
+      // a parked root of another variant stays pinned
+      expect(await first.findByTenantIdAndExecutionId("default", "r-3")).toMatchObject({
+        status: Paused,
+        experimentId: "e-1",
+        variantId: "v-b",
+        targetBuildId: "b-2",
+      });
+      expect(await first.countByStatus()).toMatchObject({ queued: 2, parked: 2 });
       expect((await first.claimNextQueued())?.status).toBe(Running);
     },
   },

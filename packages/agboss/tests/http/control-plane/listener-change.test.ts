@@ -2,20 +2,25 @@
  * #1626 (AC3, AC4): the changing routes — each asks its capability and its tenant, the actor is the principal's whatever
  * the body says, a body with a field the route does not take is refused, and each change leaves one audit entry.
  */
+import { EventEmitter } from "node:events";
+import { IncomingMessage, request, ServerResponse } from "node:http";
+import { connect, Socket } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { Timeout } from "../../../src/units/index.js";
+import { controlPlaneHttpListener } from "../../../src/http/control-plane/listener.js";
+import { seconds, Timeout } from "../../../src/units/index.js";
 import {
+  bearerAuthenticator,
   fakeApp,
   get,
   post,
   serve,
   TOKENS,
   type FakeApp,
-  type Served,
+  type ServedWithConnections,
 } from "./listener-fixture.js";
 
 let fake: FakeApp;
-let served: Served;
+let served: ServedWithConnections;
 beforeEach(async () => {
   fake = fakeApp();
   served = await serve(fake);
@@ -40,6 +45,9 @@ describe("#1626: the roles and the changing routes", () => {
       ["/control/v1/threads/t1/steer", { instruction: "be brief" }, ["operator", "admin"]],
       ["/control/v1/holds/lift", { all: true }, ["operator", "admin"]],
       ["/control/v1/holds/cancel", { all: true }, ["operator", "admin"]],
+      ["/control/v1/schedules/nightly/pause", {}, ["operator", "admin"]],
+      ["/control/v1/schedules/nightly/resume", {}, ["operator", "admin"]],
+      ["/control/v1/schedules/nightly/trigger", {}, ["operator", "admin"]],
       ["/control/v1/executions/e1/feedback", { score: 1, kind: "k" }, ["operator", "admin"]],
       [
         "/control/v1/outbound-calls/c1/settle",
@@ -56,6 +64,9 @@ describe("#1626: the roles and the changing routes", () => {
     "%s runs for exactly the roles that hold its capability",
     async (path, body, allowed) => {
       fake.outcomes.set("erasureStatus", { jobId: "j1", selector: { tenantId: "default" } });
+      fake.outcomes.set("listSchedules", [
+        { name: "nightly", tenantId: "default", enabled: true, isErased: false },
+      ]);
       for (const role of ["viewer", "operator", "eraser", "admin"] as const) {
         const before = fake.calls.length;
         const answer = await post(served, path, TOKENS[role], body);
@@ -81,6 +92,274 @@ describe("#1626: the roles and the changing routes", () => {
       400,
     );
     expect(fake.calls).toEqual([]);
+  });
+
+  it("enforces the default 256 KB body bound and rejects oversized Content-Length upfront", async () => {
+    const max = 256 * 1024;
+    const overhead = JSON.stringify({ reason: "" }).length;
+    const fits = JSON.stringify({ reason: "x".repeat(max - overhead) });
+    expect(Buffer.byteLength(fits)).toBe(max);
+    expect((await post(served, "/control/v1/threads/t1/cancel", TOKENS.admin, fits)).status).toBe(
+      200,
+    );
+    const over = JSON.stringify({ reason: "x".repeat(max - overhead + 1) });
+    expect(Buffer.byteLength(over)).toBe(max + 1);
+    expect((await post(served, "/control/v1/threads/t1/cancel", TOKENS.admin, over)).status).toBe(
+      413,
+    );
+    // Oversized declared Content-Length: client gets 413 + Connection: close, server stops reading, socket closes
+    const declared = await new Promise<{
+      status: number;
+      connection: string | undefined;
+      closed: boolean;
+    }>((resolve, reject) => {
+      const req = request(
+        `${served.origin}/control/v1/threads/t1/cancel`,
+        {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${TOKENS.admin}`,
+            "content-type": "application/json",
+            "content-length": String(max * 40),
+          },
+        },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on("data", (chunk: Buffer) => chunks.push(chunk));
+          res.on("end", () => {
+            const closeTimer = setTimeout(() => {
+              resolve({
+                status: res.statusCode ?? 0,
+                connection: res.headers.connection,
+                closed: res.socket.destroyed,
+              });
+            }, 200);
+            res.socket.once("close", () => {
+              clearTimeout(closeTimer);
+              resolve({
+                status: res.statusCode ?? 0,
+                connection: res.headers.connection,
+                closed: true,
+              });
+            });
+          });
+        },
+      );
+      req.on("error", reject);
+      req.write("{}");
+    });
+    expect(declared).toEqual({ status: 413, connection: "close", closed: true });
+
+    // Chunked body without Content-Length: server rejects with 413 + Connection: close and stops reading
+    const chunked = await new Promise<{
+      status: number;
+      connection: string | undefined;
+      closed: boolean;
+    }>((resolve, reject) => {
+      const req = request(
+        `${served.origin}/control/v1/threads/t1/cancel`,
+        {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${TOKENS.admin}`,
+            "content-type": "application/json",
+            "transfer-encoding": "chunked",
+          },
+        },
+        (res) => {
+          res.resume();
+          res.on("end", () => {
+            const closeTimer = setTimeout(() => {
+              resolve({
+                status: res.statusCode ?? 0,
+                connection: res.headers.connection,
+                closed: res.socket.destroyed,
+              });
+            }, 200);
+            res.socket.once("close", () => {
+              clearTimeout(closeTimer);
+              resolve({
+                status: res.statusCode ?? 0,
+                connection: res.headers.connection,
+                closed: true,
+              });
+            });
+          });
+        },
+      );
+      req.on("error", () => {
+        // expected when server destroys socket after sending 413
+      });
+      req.write(`{"reason":"${"a".repeat(max + 1024)}"}`);
+    });
+    expect(chunked).toEqual({ status: 413, connection: "close", closed: true });
+
+    // Next request on a fresh connection works normally
+    expect((await post(served, "/control/v1/threads/t1/cancel", TOKENS.admin, {})).status).toBe(
+      200,
+    );
+    expect(only("cancel")).toHaveLength(2);
+  });
+
+  it("413 half-closes cleanly for a slow reader and destroys a stalled socket within a bounded time", async () => {
+    const max = 256 * 1024;
+    // Slow reader with body still arriving: pauses reading briefly, still gets full 413 + Connection: close, then EOF
+    const raw = await new Promise<{ text: string; closed: boolean }>((resolve, reject) => {
+      const url = new URL(served.origin);
+      const socket = connect(Number(url.port), url.hostname, () => {
+        socket.write(
+          `POST /control/v1/threads/t1/cancel HTTP/1.1\r\n` +
+            `Host: ${url.host}\r\n` +
+            `Authorization: Bearer ${TOKENS.admin}\r\n` +
+            `Content-Type: application/json\r\n` +
+            `Content-Length: ${String(max * 10)}\r\n\r\n` +
+            `{"reason":"`,
+        );
+        socket.pause();
+        setTimeout(() => {
+          socket.resume();
+        }, 100);
+      });
+      let text = "";
+      socket.on("data", (chunk: Buffer) => {
+        text += chunk.toString("utf8");
+      });
+      socket.on("error", () => {
+        // tolerate reset if server forcibly closes after streaming continues
+        resolve({ text, closed: true });
+      });
+      socket.on("close", () => {
+        resolve({ text, closed: true });
+      });
+      setTimeout(() => {
+        socket.destroy();
+        reject(new Error("socket did not close in time"));
+      }, 5_000).unref();
+    });
+    expect(raw.text).toContain("HTTP/1.1 413");
+    expect(raw.text.toLowerCase()).toContain("connection: close");
+    expect(raw.text).toContain("control.body-too-large");
+    expect(raw.closed).toBe(true);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(await served.connections()).toBe(0);
+
+    // Peer keeps its write side open after receiving 413: clock advance destroys the server socket cleanly
+    const stalled = await new Promise<{ text: string; connections: number }>((resolve, reject) => {
+      const url = new URL(served.origin);
+      let text = "";
+      let done = false;
+      const socket = connect({ port: Number(url.port), host: url.hostname, allowHalfOpen: true });
+      const finish = (connections: number): void => {
+        if (done) return;
+        done = true;
+        socket.destroy();
+        resolve({ text, connections });
+      };
+      socket.on("connect", () => {
+        socket.write(
+          `POST /control/v1/threads/t1/cancel HTTP/1.1\r\n` +
+            `Host: ${url.host}\r\n` +
+            `Authorization: Bearer ${TOKENS.admin}\r\n` +
+            `Content-Type: application/json\r\n` +
+            `Content-Length: ${String(max * 10)}\r\n\r\n`,
+        );
+      });
+      socket.on("data", (chunk: Buffer) => {
+        text += chunk.toString("utf8");
+        if (!done && text.includes("control.body-too-large")) {
+          // Keep pushing bytes on the half-open socket, then advance clock so the server destroys it.
+          socket.write('{"reason":"more-data"}');
+          void fake.clock
+            .advance(seconds(2))
+            .then(() => served.connections())
+            .then(finish, reject);
+        }
+      });
+      socket.on("error", () => {
+        void served.connections().then(finish, reject);
+      });
+      socket.on("close", () => {
+        void served.connections().then(finish, reject);
+      });
+    });
+    expect(stalled.text).toContain("HTTP/1.1 413");
+    expect(stalled.connections).toBe(0);
+    expect(await served.connections()).toBe(0);
+  });
+
+  it("settles and writes an audit outcome when the request closes without end or error", async () => {
+    const reqSocket = new Socket();
+    const req = new IncomingMessage(reqSocket);
+    req.method = "POST";
+    req.url = "/control/v1/threads/t1/cancel";
+    req.headers = {
+      authorization: `Bearer ${TOKENS.admin}`,
+      "content-type": "application/json",
+    };
+    req.rawHeaders = [
+      "Authorization",
+      `Bearer ${TOKENS.admin}`,
+      "Content-Type",
+      "application/json",
+    ];
+    const res = new ServerResponse(req);
+    res.assignSocket(reqSocket);
+    const resEmitter: EventEmitter = res;
+    let closeListenerAttached = false;
+    req.on("newListener", (event) => {
+      if (event === "close" && !closeListenerAttached) {
+        closeListenerAttached = true;
+        setImmediate(() => {
+          req.emit("close");
+          res.destroy();
+        });
+      }
+    });
+    const settled = new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        reject(
+          new Error(
+            `listener hung (closeListener=${String(closeListenerAttached)}, headersSent=${String(res.headersSent)}, lines=${JSON.stringify(fake.lines.map((l) => [l.code, l.attributes]))})`,
+          ),
+        );
+      }, 1_000);
+      timer.unref();
+      const check = (): void => {
+        const outcome = fake.lines.find(
+          (line) => line.code === "control.audit" && line.attributes?.phase === "outcome",
+        );
+        if (outcome !== undefined) {
+          clearTimeout(timer);
+          resolve();
+        }
+      };
+      resEmitter.once("finish", () => {
+        res.destroy();
+        setImmediate(check);
+      });
+      resEmitter.once("close", () => {
+        setImmediate(check);
+      });
+      const interval = setInterval(check, 20);
+      interval.unref();
+      resEmitter.once("close", () => {
+        clearInterval(interval);
+      });
+    });
+
+    const listener = controlPlaneHttpListener(fake.app, {
+      authenticator: bearerAuthenticator(),
+    });
+    listener(req, res);
+    await settled;
+    const outcome = fake.lines.find(
+      (line) => line.code === "control.audit" && line.attributes?.phase === "outcome",
+    );
+    expect(outcome?.attributes).toMatchObject({
+      phase: "outcome",
+      outcome: "refused",
+      errorCode: "control.body-invalid",
+    });
   });
 
   it("refuses a body over its bound with 413, and takes a body at it", async () => {
@@ -135,14 +414,31 @@ describe("#1626: the roles and the changing routes", () => {
 
   it("is 405 for a GET of a change and 403 for a tenant the caller does not reach", async () => {
     expect((await get(served, "/control/v1/threads/t1/cancel", TOKENS.admin)).status).toBe(405);
-    for (const path of [
-      "/control/v1/threads/t1/cancel",
-      "/control/v1/pauses/p1/answer",
-      "/control/v1/holds/lift",
-    ])
-      expect((await post(served, path, TOKENS.acme, { tenantId: "other" })).body.error?.code).toBe(
+    for (const [path, body] of [
+      ["/control/v1/pauses/p1/answer", { decision: { ok: true }, tenantId: "other" }],
+      ["/control/v1/pauses/p1/reassign", { assignees: ["a"], tenantId: "other" }],
+      ["/control/v1/pauses/p1/timeout", { clear: true, tenantId: "other" }],
+      ["/control/v1/threads/t1/cancel", { tenantId: "other" }],
+      ["/control/v1/threads/t1/stop", { tenantId: "other" }],
+      ["/control/v1/threads/t1/pause", { tenantId: "other" }],
+      ["/control/v1/threads/t1/unpause", { tenantId: "other" }],
+      ["/control/v1/threads/t1/steer", { instruction: "go", tenantId: "other" }],
+      ["/control/v1/holds/lift", { all: true, tenantId: "other" }],
+      ["/control/v1/holds/cancel", { all: true, tenantId: "other" }],
+      ["/control/v1/executions/e1/feedback", { score: 1, kind: "k", tenantId: "other" }],
+      [
+        "/control/v1/outbound-calls/c1/settle",
+        { outcome: "executed", reason: "r", tenantId: "other" },
+      ],
+      ["/control/v1/executions/export", { tenantId: "other" }],
+    ] as const) {
+      const answer = await post(served, path, TOKENS.acme, body);
+      expect([answer.status, answer.body.error?.code, path]).toEqual([
+        403,
         "control.tenant-forbidden",
-      );
+        path,
+      ]);
+    }
     expect(
       (await post(served, "/control/v1/holds/lift", TOKENS.acme, { allTenants: true })).status,
     ).toBe(403);

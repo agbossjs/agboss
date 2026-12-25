@@ -7,16 +7,7 @@ import {
   resumeTakeOf,
   warnedOfRecovery,
 } from "./recovery-take.js";
-import type {
-  AdmitRecovery,
-  ExpiryTaking,
-  PlannedPass,
-  TreeCall,
-  TreeMoveParts,
-  TreeMoves,
-  TreePass,
-  TreeState,
-} from "./tree-move-types.js";
+import type * as Tmt from "./tree-move-types.js";
 import type { InterruptedRun } from "../run/continue-agent.js";
 import type { TreeResume } from "../run/resume-map.js";
 import { currentOutputOf, refusedIfFailed } from "./current-output.js";
@@ -40,6 +31,7 @@ import { inPassOf } from "../flow/runtime/outside-step.js";
 import { plannedOrHeld } from "./planned-or-held.js";
 import { heldAtTakeoverLimit, heldUnread } from "./takeover-hold.js";
 import { owedDeathSettled } from "./takeover-owed.js";
+import { leftOutputOf } from "./left-tree.js";
 import { keepRunningHeader } from "./execution-history.js";
 
 /** Cancel requests (#360), loaded with the first pass. */
@@ -59,27 +51,28 @@ const takeover = () => lazyLoad(import("./unwinding-takeover.js"));
 
 export type * from "./tree-move-types.js";
 
-class TreeMover implements TreeMoves {
+class TreeMover implements Tmt.TreeMoves {
   /** The roots a resume of this instance is moving or about to move: its own sweep leaves them. */
   readonly #resuming = new RootCalls();
 
-  constructor(private readonly parts: TreeMoveParts) {}
+  constructor(private readonly parts: Tmt.TreeMoveParts) {}
 
   async first(
-    state: TreeState,
-    call: TreeCall,
-    pass: TreePass,
+    state: Tmt.TreeState,
+    call: Tmt.TreeCall,
+    pass: Tmt.TreePass,
     held?: HeldExecutionLease,
   ): Promise<ExecutionOutput> {
     // #860: a run no recovery continues says so before its first pass, in its tree's keys
     await markedIfWithoutRecovery(call, this.parts.trees, treeOf(state));
     const lease = held ?? (await heldRoot(this.parts, state));
+    await this.parts.pins?.begun(treeOf(state));
     // #1030: the history's header row, before the first step — feedback finds the execution from now on
     await keepRunningHeader(this.parts.deps, state);
     return startedOrSaid(lease, this.drained(state, call, lease, { pass }));
   }
 
-  async resumed(answer: RecordedAnswer, given: TreeCall): Promise<ExecutionOutput> {
+  async resumed(answer: RecordedAnswer, given: Tmt.TreeCall): Promise<ExecutionOutput> {
     const { deps, paused, leases } = this.parts;
     const { pause, run } = answer;
     // before anything is read: the sweep leaves the tree alone from here on (#633)
@@ -89,6 +82,8 @@ class TreeMover implements TreeMoves {
         ...{ runId: pause.rootExecutionId, threadId: pause.threadId, tenantId: pause.tenantId },
         startedVersion: run?.startedVersion ?? deps.config.version,
       });
+      // the answer is recorded: a tree pinned elsewhere (#1665) is moved by an instance of its own, whose sweep finds it
+      if (!(await this.#movesHere(state))) return await leftOutputOf(this.parts, state);
       // answered: the tree has work again — the answer's own mark made its record `running` (#850);
       // a mark again, for a recovery that rested it meanwhile, is made under the lease, once the
       // answer is known to be there to take (`takenPassOf`): a write before the lease could land on
@@ -124,8 +119,8 @@ class TreeMover implements TreeMoves {
 
   async recovered(
     interrupted: InterruptedRun,
-    call: TreeCall,
-    admit?: AdmitRecovery,
+    call: Tmt.TreeCall,
+    admit?: Tmt.AdmitRecovery,
     held?: HeldExecutionLease,
   ): Promise<ExecutionOutput | undefined> {
     if (this.#isBusy(interrupted)) return await held?.release().then(() => undefined);
@@ -156,8 +151,8 @@ class TreeMover implements TreeMoves {
   }
 
   async unpaused(
-    found: TreeState,
-    call: TreeCall,
+    found: Tmt.TreeState,
+    call: Tmt.TreeCall,
     command: { readonly ownerId?: string | undefined; readonly reason?: string | undefined },
   ): Promise<ExecutionOutput> {
     // before anything is read: the sweep leaves the tree alone from here on (#633)
@@ -165,6 +160,7 @@ class TreeMover implements TreeMoves {
     try {
       const state = await withKnownContexts(this.parts.deps, found);
       const hooks: Parameters<typeof unpausedMove>[1] = {
+        movesHere: () => this.#movesHere(state),
         endedAtTake: (at, lease) => endedAtTakeOf(this.parts, at, lease, true),
         announce: (reason, resume, at, unpauseReason) =>
           reason === ResumeReason.Unpaused
@@ -178,6 +174,11 @@ class TreeMover implements TreeMoves {
     }
   }
 
+  /** Whether this instance may move the tree: any tree nothing pins elsewhere (#1665). */
+  async #movesHere(state: Tmt.TreeState): Promise<boolean> {
+    return (await this.parts.pins?.movesHere(treeOf(state))) ?? true;
+  }
+
   async endIfEnding(interrupted: InterruptedRun): Promise<boolean> {
     if (this.#isBusy(interrupted)) return false;
     if (await (await cancelRequests()).endIfCancelled(this.parts, interrupted)) return true;
@@ -185,15 +186,19 @@ class TreeMover implements TreeMoves {
     return (await takeover()).endUnwindingIfFree(this.parts, interrupted);
   }
 
-  async expired(interrupted: InterruptedRun, call: TreeCall, taking?: ExpiryTaking): Promise<void> {
+  async expired(
+    interrupted: InterruptedRun,
+    call: Tmt.TreeCall,
+    taking?: Tmt.ExpiryTaking,
+  ): Promise<void> {
     if (this.#isBusy(interrupted)) return;
     const hooks = {
       // the look waits for this end before its next tree (#1850)
-      endedAtTake: (state: TreeState, lease: HeldExecutionLease) =>
+      endedAtTake: (state: Tmt.TreeState, lease: HeldExecutionLease) =>
         endedAtTakeOf({ ...this.parts, isLook: true }, state, lease),
-      announce: (resume: TreeResume | undefined, state: TreeState) =>
+      announce: (resume: TreeResume | undefined, state: Tmt.TreeState) =>
         this.announce(ResumeReason.Expired, resume, state),
-      drained: (state: TreeState, held: HeldExecutionLease, planned: PlannedPass) =>
+      drained: (state: Tmt.TreeState, held: HeldExecutionLease, planned: Tmt.PlannedPass) =>
         this.#movedOn(state, call, held, planned),
     };
     await expiredMove(this.parts, hooks, interrupted, call, taking);
@@ -208,19 +213,18 @@ class TreeMover implements TreeMoves {
   }
 
   /** Tells the observers under the lease: a hook is of the pass it announces (#1894), so it cannot wait for that lease. */
-  announce(reason: ResumeReason, resume: TreeResume | undefined, state: TreeState): Promise<void> {
+  announce(reason: ResumeReason, resume: TreeResume | undefined, state: Tmt.TreeState) {
     const event = executionEventAt(state, this.parts.deps);
-    return inPassOf(treeOf(state), () =>
-      announceResume(this.parts.deps.observer, event, reason, resume),
-    );
+    const run = () => announceResume(this.parts.deps.observer, event, reason, resume);
+    return inPassOf(treeOf(state), run);
   }
 
   /** The drain of a move that counts no death: one still owed is settled before the tree goes on (#1878). */
   async #movedOn(
-    state: TreeState,
-    call: TreeCall,
+    state: Tmt.TreeState,
+    call: Tmt.TreeCall,
     lease: HeldExecutionLease,
-    first: PlannedPass,
+    first: Tmt.PlannedPass,
   ): Promise<ExecutionOutput> {
     await orReleased(lease, () => owedDeathSettled(this.parts, treeOf(state), lease));
     return this.drained(state, call, lease, first);
@@ -228,10 +232,10 @@ class TreeMover implements TreeMoves {
 
   /** The drain, in flight until its lease is released (what the graceful stop awaits, #367). */
   private drained(
-    state: TreeState,
-    call: TreeCall,
+    state: Tmt.TreeState,
+    call: Tmt.TreeCall,
     lease: HeldExecutionLease,
-    first: PlannedPass,
+    first: Tmt.PlannedPass,
   ): Promise<ExecutionOutput> {
     const leaving = this.#resuming.enter(state.runId);
     return this.parts.live.moving(
@@ -242,4 +246,4 @@ class TreeMover implements TreeMoves {
   }
 }
 
-export const treeMovesOf = (parts: TreeMoveParts): TreeMoves => new TreeMover(parts);
+export const treeMovesOf = (parts: Tmt.TreeMoveParts): Tmt.TreeMoves => new TreeMover(parts);

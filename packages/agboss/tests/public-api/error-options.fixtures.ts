@@ -51,6 +51,7 @@ export const fixtures: Readonly<Record<string, object>> = Object.fromEntries([
     refusal: root.JudgeRefusal.NoCertificate,
   }),
   fx(root.ReflectionScoreKeyError, { isRunning: true }),
+  fx(root.ExperimentError, { message }),
   fx(root.NotPausedError, { message }),
   fx(cloud.SecretStoreError, { message, status: 503 }),
   fx(models.ModelProviderFailureError, { failure: ModelFailure.Timeout, retryAfter: seconds(1) }),

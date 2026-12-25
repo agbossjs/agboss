@@ -19,7 +19,7 @@ import { lazyLoad } from "../infrastructure/clock.js";
 import type { StartedBuild } from "../manifest/build-status.js";
 import type { DeclaredForMetrics, InstanceMetrics } from "../metrics/instance-metrics.js";
 import { auditLogWriterOf, type AuditLogWriter } from "../app/execution-leases.js";
-import type { HoldPolicyActionRecord } from "./hold-policy-look.js";
+import { meteredNoticesOf, type MeteredNotices } from "./metered-notices.js";
 import type { ObservabilityMask } from "../pii/observability-mask.js";
 import { executionControlOf } from "../app/execution-control.js";
 import { componentOf } from "../components/metadata.js";
@@ -30,8 +30,6 @@ import { modelProviderOf } from "../models/model-provider.decorator.js";
 import { observabilityFactsOf, providerClassesOf } from "./observability-facts.js";
 import { streamRecordingOf } from "./stream-recording-setup.js";
 import type { StreamRecording } from "../app/stream-recording.js";
-import type { QuotaSkip } from "../app/remote/queue-fairness-wiring.js";
-import { countedBy } from "./metric-callbacks.js";
 
 /**
  * The observers of an application instance (#261): `@Application({ observers })` only, one instance
@@ -85,24 +83,20 @@ export async function observersOf(
   parts: ObservedParts,
   options: ContainerOptions,
   { meterProvider }: { readonly meterProvider?: MeterProvider | undefined },
-): Promise<{
-  readonly observer: ExecutionObserverManager;
-  readonly auditLog: AuditLogWriter;
-  /** What records the execution streams (#1613); none unless the application opted in. */
-  readonly streamRecording: StreamRecording | undefined;
-  /** Counts an execution left to a newer build for its snapshot's format (#1465); none without a meter provider. */
-  readonly onNewerFormat: (() => void) | undefined;
-  /** Where an ended execution's figures and a soft-limit breach are counted (#1550); none without a meter provider. */
-  readonly expectationMeters: Pick<ExpectationRecorderParts, "onEnded" | "onSoftLimit">;
-  /** Counts what the hold policy did on its own (#1552); none without a meter provider. */
-  readonly onHoldPolicyAction: ((record: HoldPolicyActionRecord) => void) | undefined;
-  /** Counts a claim a tenant's cap skipped (#1616, `agboss.instance.queue.quota_skips`); none without a meter provider. */
-  readonly onQuotaSkip: ((skip: QuotaSkip) => void) | undefined;
-  /** Records an inbound event of a channel (#1612); none without a meter provider. */
-  readonly onChannelInbound: ((report: ChannelInboundReport) => void) | undefined;
-  /** Where the slots of the schedules are counted (#1615); none without a meter provider. */
-  readonly scheduleMeters: ScheduleMeters | undefined;
-}> {
+): Promise<
+  MeteredNotices & {
+    readonly observer: ExecutionObserverManager;
+    readonly auditLog: AuditLogWriter;
+    /** What records the execution streams (#1613); none unless the application opted in. */
+    readonly streamRecording: StreamRecording | undefined;
+    /** Where an ended execution's figures and a soft-limit breach are counted (#1550); none without a meter provider. */
+    readonly expectationMeters: Pick<ExpectationRecorderParts, "onEnded" | "onSoftLimit">;
+    /** Records an inbound event of a channel (#1612); none without a meter provider. */
+    readonly onChannelInbound: ((report: ChannelInboundReport) => void) | undefined;
+    /** Where the slots of the schedules are counted (#1615); none without a meter provider. */
+    readonly scheduleMeters: ScheduleMeters | undefined;
+  }
+> {
   const { assembled, shared, log, seams, mask, infrastructure } = parts;
   const { calls, metrics, meters, onChannelInbound } = await meteredCallsOf(meterProvider, parts);
   // from now on a store call that times out is logged and counted (#928)
@@ -126,7 +120,7 @@ export async function observersOf(
     expectationMeters: metrics === undefined ? {} : metrics.executionMeters,
     onChannelInbound,
     scheduleMeters: metrics?.schedules,
-    ...countedBy(metrics),
+    ...meteredNoticesOf(metrics),
   };
 }
 

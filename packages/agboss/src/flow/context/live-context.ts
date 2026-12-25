@@ -9,6 +9,7 @@ import {
 import { ExecutionContext, type WorkflowClass } from "./execution-context.js";
 import { currentFrame, depthOf, type ExecutionFacts, type Frame } from "./frame.js";
 import { ancestorContextOf, parentContextOf } from "./ancestor-context.js";
+import { currentShadowRun } from "../../experiments/shadow-run.js";
 import { TenantContext } from "./tenant-context.js";
 import { FENCE, liveFenceOf } from "./execution-fence.js";
 
@@ -103,6 +104,7 @@ const executionReads = (type: ExecutionContextClass): ReadonlyMap<string, Read> 
     ["parent", (frame) => parentContextOf(type, frame.execution)],
     ["depth", (frame) => depthOf(frame.execution)],
     ["origin", (frame) => frame.execution.origin],
+    ["isShadowExperiment", () => currentShadowRun() !== undefined],
     ...ownFields(type, (execution) => execution.values),
   ]);
 

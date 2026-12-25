@@ -207,6 +207,12 @@ const alive = (
   snapshotHash: sha(snapshot),
   buildSequence,
   instances: 1,
+  canaryInstances: 0,
+});
+/** A build of which only a canary is alive. */
+const canary = (...of: Parameters<typeof alive>): LiveBuild => ({
+  ...alive(...of),
+  canaryInstances: 1,
 });
 const root = (id: string, latest: ResumeSnapshot = OLD, buildSequence = 1): RestingRoot => ({
   tenantId: "t1",
@@ -318,6 +324,35 @@ describe("the stranded scan", () => {
       next: undefined,
     });
     expect(calls.held).toEqual([]);
+  });
+
+  it("#1665: a build whose only worker is a canary is none to wait for; with a primary beside it, it is", async () => {
+    live = [alive(REMOVED, 2, "build-mine"), canary(OLD, 7, "build-canary")];
+    keep(OLD);
+    pages = [{ items: [root("r1")] }];
+    record("r1");
+
+    await holdStranded(await own(REMOVED), infrastructure(), log);
+
+    expect(calls.queries[0]).toMatchObject({
+      liveSnapshotHashes: [sha(REMOVED)],
+      highestLiveSequence: 2,
+    });
+    expect(calls.held).toHaveLength(1);
+
+    calls.held = [];
+    pages = [{ items: [root("r1")] }];
+    live = [alive(REMOVED, 2, "build-mine"), { ...canary(OLD, 7, "build-canary"), instances: 2 }];
+    await holdStranded(await own(REMOVED), infrastructure(), log);
+    expect(calls.held).toEqual([]);
+  });
+
+  it("#1665: holds nothing while canaries alone are alive: a primary may only be on its way", async () => {
+    live = [canary(REMOVED, 2)];
+    pages = [{ items: [root("r1")] }];
+
+    expect(await holdStranded(await own(REMOVED), infrastructure(), log)).toEqual({ held: 0 });
+    expect(calls.queries).toEqual([]);
   });
 
   describe("an instance that has not registered its build", () => {

@@ -1,5 +1,7 @@
 import { remoteChildSignals } from "../../flow/runtime/remote/remote-child-signals.js";
+import type { ExecutionLeases } from "../execution-leases.js";
 import type { Clock } from "../../infrastructure/clock.js";
+import { SHADOW_LEASE_TAKE } from "../queued-shadow.js";
 import {
   ExecutionRecordStatus,
   type ExecutionRecordRepository,
@@ -17,9 +19,11 @@ import { unparkedLeftRoots, type ParkedLookParts } from "./root-parked.js";
 const STUCK_PAGE = 100;
 
 /** What the look at stuck roots reads. */
-export interface StuckRootParts extends Pick<ParkedLookParts, "leases"> {
+export interface StuckRootParts {
   readonly queue: RootExecutionQueueRepository;
   readonly records: Pick<ExecutionRecordRepository, "findByTenantIdAndRunId">;
+  /** What reads a parked root's mark (#1890) and tells a shadow at work from one whose worker died (#1665). */
+  readonly leases: ParkedLookParts["leases"] & Pick<ExecutionLeases, "tryHold">;
   readonly clock: Clock;
   readonly log: FrameworkLog;
 }
@@ -37,6 +41,21 @@ const ENDED_AS: Readonly<Record<string, ExecutionRecordStatus | undefined>> = {
   [ExecutionRecordStatus.Cancelled]: ExecutionRecordStatus.Cancelled,
 };
 
+/** A shadow (#1665) keeps no record, so another instance may be at it: its worker is gone when its lease is free, and then it is over. */
+async function failedIfDead(
+  { leases, queue }: StuckRootParts,
+  { tenantId, executionId }: QueuedRootExecution,
+  claimedAt: Date,
+): Promise<void> {
+  const free = await leases.tryHold({ tenantId, rootExecutionId: executionId }, SHADOW_LEASE_TAKE);
+  if (free === undefined) return;
+  try {
+    await queue.completeIfClaimed(tenantId, executionId, claimedAt, ExecutionRecordStatus.Failed);
+  } finally {
+    await free.release();
+  }
+}
+
 /**
  * Settles a `Running` row older than the lease whose root is not at work in this instance: its record is missing or still
  * `queued` (the claimer never began it) — the row goes back to the queue; its record is over or rests (a claimer died after it
@@ -52,6 +71,10 @@ async function settledIfAbandoned(
   const { claimedAt } = row;
   if (claimedAt === undefined || claimedAt.getTime() > cutoff) return;
   if (running.has(treeKeyOf(row.tenantId, row.executionId))) return;
+  if (row.isShadowDryRun === true) {
+    await failedIfDead(parts, row, claimedAt);
+    return;
+  }
   const record = await parts.records.findByTenantIdAndRunId(row.tenantId, row.executionId);
   if (record === undefined || record.status === QUEUED) {
     await parts.queue.requeueIfClaimed(row.tenantId, row.executionId, claimedAt);

@@ -138,6 +138,7 @@ describe("#831 AC3: instances: [{ clockSkew, meterProvider }] — one entry per 
       readonly clockSkew?: ClockSkew;
       readonly meterProvider?: MeterProvider;
       readonly role?: ExecutionRole;
+      readonly canary?: boolean;
     }>();
   });
 });

@@ -7,6 +7,7 @@ import type { ClaimedExecution, TreeGone } from "../infrastructure/tree-gone.js"
 import type { AppDeps } from "./app-deps.js";
 import type { CancelParts } from "./cancel-requests.js";
 import type { OwnBuild } from "./own-build.js";
+import type { RootRouting } from "./root-routing.js";
 import type { ExecutionRequest } from "./run-events.js";
 
 /** What `app.enqueue` of one workflow is made of (#1614). */
@@ -19,6 +20,8 @@ export interface EnqueueParts {
   readonly clock: Clock;
   readonly inline: InlineFiles;
   readonly ownBuild?: OwnBuild | undefined;
+  /** The instance's online experiments (#1665); absent = every root runs on control. */
+  readonly experiments?: RootRouting | undefined;
   /** Where the durable cancel mark of a refused root is written (#1609). */
   readonly cancel: Pick<CancelParts, "leases" | "trees">;
   /** Observes a refused request (`onExecutionRejected`) and rethrows. */

@@ -90,6 +90,18 @@ const namesOver =
     };
   };
 
+const ignoresExpectedTenant =
+  (method: "pause" | "resume"): Breakage =>
+  (store) => {
+    if (method === "pause") {
+      const real = store.pause.bind(store);
+      store.pause = (key, reason) => real(key, reason);
+    } else {
+      const real = store.resume.bind(store);
+      store.resume = (key, { catchesUp }) => real(key, { catchesUp });
+    }
+  };
+
 /** `field` keeps what it had after `method`, as when a store leaves an `undefined` out of its update. */
 const keeps = (method: Method, field: keyof ScheduleRecord): Breakage =>
   after(method, ({ record }, was) =>
@@ -335,12 +347,21 @@ export class PauseWithoutToken extends InMemoryScheduleRepository {
       : "claim-lost";
   }
 
-  override async pause(key: ScheduleKey, reason?: string): Promise<PauseScheduleOutcome> {
+  override async pause(
+    key: ScheduleKey,
+    reason?: string,
+    expectedTenantId?: string,
+  ): Promise<PauseScheduleOutcome> {
     const row = this.#documents.get(keyOf(key));
-    if (row === undefined || row.record.erasedAt !== undefined) return super.pause(key, reason);
+    if (row === undefined || row.record.erasedAt !== undefined)
+      return super.pause(key, reason, expectedTenantId);
+    if (expectedTenantId !== undefined && row.record.tenantId !== expectedTenantId)
+      return "unknown";
     await roundTrip();
     const next = { ...row, record: pausedRow(row, reason).record };
-    return this.#replaced(key, row.token, next) ? "updated" : this.pause(key, reason);
+    return this.#replaced(key, row.token, next)
+      ? "updated"
+      : this.pause(key, reason, expectedTenantId);
   }
 }
 
@@ -408,6 +429,8 @@ export const BROKEN: Readonly<Record<string, Breakage>> = {
   })),
   "a reserved fire is confirmed under a lost claim": confirmsWithoutClaim,
   "a slot that was given up counts as fired": givenUpInLedger,
+  "a pause ignores the expected tenant": ignoresExpectedTenant("pause"),
+  "a resume ignores the expected tenant": ignoresExpectedTenant("resume"),
   "a pause does not end the claim": after("pause", (_now, was) => claimOf(was)),
   "a commit does not end the claim": after("commitEvaluation", (_now, was) => claimOf(was)),
   "a give-up is answered and not written": after("giveUpReservation", undecided),

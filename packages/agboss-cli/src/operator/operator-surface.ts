@@ -1,4 +1,5 @@
 import type {
+  AnyTenantApp,
   CancelOptions,
   CancelOutput,
   ExecutionAuditEventRecord,
@@ -134,6 +135,8 @@ export interface OperatorSurface {
   recordFeedback(request: ExecutionFeedbackRequest): Promise<boolean>;
   /** What the ended runs add up to (#1664). */
   readonly reflection: ReflectionCalls;
+  /** The online experiments (#1665, ADR-0048), `app.experiments` locally and `/control/v1/experiments` remotely. */
+  readonly experiments: AnyTenantApp["experiments"];
   checkHealth(probe: "readiness" | "liveness"): Promise<HealthReport>;
   /**
    * The stores that stop the GC of ended trees' fence rows (#1689): each one an erasure reaches with no `holdsDataOf`, as

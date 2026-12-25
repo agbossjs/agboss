@@ -1,3 +1,4 @@
+import { experimentsOfApp, rememberExperiments } from "../application/remembered-experiments.js";
 import { attachChannelSeam, channelSeamOf } from "../app/channel-seam.js";
 import { expectationsProbeOf } from "./test-app-expectations.js";
 import { intakeOf } from "./test-app-intake.js";
@@ -24,6 +25,7 @@ import { lazyLoad } from "../infrastructure/clock.js";
 import type { ScheduleCommands } from "../app/schedule-control-types.js";
 import { erasureProbesOf } from "./test-app-erase.js";
 import { scheduleCallsUnder } from "./test-app-schedules.js";
+import { experimentsProbeOf } from "./test-app-experiments.js";
 import {
   checked,
   forwardedControlOf,
@@ -77,6 +79,7 @@ export interface TestApp extends Pick<
   | "cancelErasure"
   | "erasureStatus"
   | keyof ScheduleCommands
+  | "experiments"
   | "resolve"
 > {
   readonly clock: VirtualClock;
@@ -154,6 +157,8 @@ function remembering(testApp: TestApp, readyApp: () => AnyTenantApp, gate: Lease
   attachChannelSeam(testApp, () => channelSeamOf(readyApp()));
   // a transport built from this app reaches its trees by id (#807: an A2A server in a test)
   rememberExecutionControl(testApp, forwardedControlOf(readyApp));
+  // the online experiments of the built instance (#1665)
+  rememberExperiments(testApp, () => experimentsOfApp(readyApp()));
   // `leases.freeze(app)` closes this instance's gate (#471)
   rememberLeaseGate(testApp, gate);
   return testApp;
@@ -221,10 +226,8 @@ export function createTestApp(environment: TestEnvironment, at = 0): TestApp {
     ...{ watchExecution: watchOf(probed), reflection: reflectionOf(environment, probed) },
     ...erasureProbesOf((work) => checked(environment, work), probed),
     ...scheduleCallsUnder((work) => checked(environment, work), built),
-    ready: () =>
-      checked(environment, async () => {
-        await built();
-      }),
+    ...experimentsProbeOf((work) => checked(environment, work), probed),
+    ready: () => checked(environment, () => built().then(() => undefined)),
     ...resolvingOf(readyApp),
     // the instance's role is its build's (`instances[at].role`): `All` until it is built
     get role() {

@@ -39,7 +39,7 @@ const isQueuedNow = (placement: ChildPlacement): boolean =>
 
 /**
  * The queue site of a child launched with a queued `placement`, when it can run
- * elsewhere: its own thread (ADR-0022), a shared checkpointer and the instance's queue.
+ * elsewhere — never in a dry run, whose children all run here —: its own thread (ADR-0022), a shared checkpointer and the instance's queue.
  */
 export function remoteSiteOf(
   node: RuntimeNode,

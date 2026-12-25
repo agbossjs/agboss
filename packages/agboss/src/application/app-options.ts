@@ -11,6 +11,7 @@ const APP_OPTIONS: readonly (keyof CreateAppOptions)[] = [
   "handleSignals",
   "processEnv",
   "role",
+  "canary",
 ];
 
 const REFUSED = "infrastructure and settings go in @Application({ … }), test seams in testWith";
@@ -38,6 +39,12 @@ function checkedProcessOptions(given: CreateAppOptions): void {
   }
 }
 
+/** `canary` is a boolean — a JavaScript caller's `"false"` would make a canary of the primary (#1665). */
+function checkedCanary(given: CreateAppOptions): void {
+  if (given.canary !== undefined && typeof given.canary !== "boolean")
+    throw new TypeError(`createApp's canary is true or false — not ${shownValueOf(given.canary)}`);
+}
+
 /** `role` is one of the `ExecutionRole` values — a JavaScript caller's other text is refused (#1614). */
 function checkedRole(given: CreateAppOptions): void {
   if (given.role === undefined) return;
@@ -46,6 +53,15 @@ function checkedRole(given: CreateAppOptions): void {
       `createApp's role is ExecutionRole.All, Ingress, Api or Worker — not ${shownValueOf(given.role)}`,
     );
 }
+
+/** The OpenTelemetry providers given, each only when it is. */
+const telemetryOf = (
+  given: CreateAppOptions,
+): Pick<CreateAppOptions, "meterProvider" | "tracerProvider" | "loggerProvider"> => ({
+  ...(given.meterProvider === undefined ? {} : { meterProvider: given.meterProvider }),
+  ...(given.tracerProvider === undefined ? {} : { tracerProvider: given.tracerProvider }),
+  ...(given.loggerProvider === undefined ? {} : { loggerProvider: given.loggerProvider }),
+});
 
 /**
  * `createApp`'s options as a fresh object of its keys only (#834) — so no seam reaches the
@@ -68,14 +84,14 @@ export function productionOptionsOf(options: unknown): CreateAppOptions {
   const given = options as CreateAppOptions;
   checkedProcessOptions(given);
   checkedRole(given);
+  checkedCanary(given);
   return {
     // a library takes no signals unasked (the CLI asks)
     handleSignals: given.handleSignals ?? false,
     ...(given.processEnv === undefined ? {} : { processEnv: given.processEnv }),
     ...(given.profile === undefined ? {} : { profile: given.profile }),
-    ...(given.meterProvider === undefined ? {} : { meterProvider: given.meterProvider }),
-    ...(given.tracerProvider === undefined ? {} : { tracerProvider: given.tracerProvider }),
-    ...(given.loggerProvider === undefined ? {} : { loggerProvider: given.loggerProvider }),
+    ...telemetryOf(given),
     ...(given.role === undefined ? {} : { role: given.role }),
+    ...(given.canary === undefined ? {} : { canary: given.canary }),
   };
 }

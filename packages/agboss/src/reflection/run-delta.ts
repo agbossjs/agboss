@@ -1,3 +1,4 @@
+import { notComparedCodeOf } from "../experiments/shadow-run.js";
 import { ExecutionHistoryStatus } from "../infrastructure/execution-history-types.js";
 import { NO_METRICS } from "../infrastructure/reflection-rollup-merge.js";
 import type {
@@ -82,6 +83,8 @@ const observedOf = (ms: number | undefined): LatencyBuckets =>
 
 /** The counters of the run: its status, tokens, spend, histograms, nodes and error codes, or why it is refused. */
 function metricsOf(facts: EndedRunFacts): ReflectionBucketMetrics | { readonly refused: string } {
+  if (facts.notCompared !== undefined)
+    return { ...NO_METRICS, errorCodeCounts: { [notComparedCodeOf(facts.notCompared)]: 1 } };
   if (facts.status === ExecutionHistoryStatus.Paused) return { ...NO_METRICS, heldRuns: 1 };
   const nodes = nodesOf(facts.steps, facts.pauses);
   if ("refused" in nodes) return nodes;
@@ -123,7 +126,7 @@ export function runRollupOf(facts: EndedRunFacts, settings: ReflectionSettings):
       anomalyReservoirPerBucket: settings.anomalyReservoirPerBucket,
     },
     anomaly:
-      facts.status === ExecutionHistoryStatus.Paused
+      facts.status === ExecutionHistoryStatus.Paused || facts.notCompared !== undefined
         ? undefined
         : anomalyOf(facts, settings, metrics.totalSpendMicros),
   };

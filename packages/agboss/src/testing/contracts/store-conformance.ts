@@ -1,4 +1,3 @@
-import { it } from "vitest";
 import type { BaseCheckpointSaver } from "../../langchain-adapter/checkpoints.js";
 import type { ChildExecutionQueueRepository } from "../../infrastructure/child-execution-queue.repository.js";
 import type { RootExecutionQueueRepository } from "../../infrastructure/root-execution-queue.repository.js";
@@ -6,6 +5,7 @@ import type { CostLedgerRepository } from "../../infrastructure/cost-ledger.repo
 import type { ExecutionHistoryRepository } from "../../infrastructure/execution-history.repository.js";
 import type { ScheduleRepository } from "../../infrastructure/schedule.repository.js";
 import type { ExecutionStreamRepository } from "../../infrastructure/execution-stream.repository.js";
+import type { ExperimentRepository } from "../../infrastructure/experiment.repository.js";
 import type { ExecutionAuditLogRepository } from "../../infrastructure/execution-audit-log.repository.js";
 import type { ExecutionLeaseRepository } from "../../infrastructure/execution-lease.repository.js";
 import type { ExecutionRecordRepository } from "../../infrastructure/execution-record.repository.js";
@@ -24,6 +24,7 @@ import { executionHistoryContract } from "./execution-history.contract.js";
 import { executionAuditLogContract } from "./execution-audit-log.contract.js";
 import { scheduleContract } from "./schedule.contract.js";
 import { executionStreamContract } from "./execution-stream.contract.js";
+import { experimentContract } from "./experiment.contract.js";
 import { executionLeaseContract } from "./execution-lease.contract.js";
 import { executionRecordContract } from "./execution-record.contract.js";
 import { executionTreeContract } from "./execution-tree.contract.js";
@@ -46,11 +47,8 @@ import type { ContractTarget, StoreInstanceContext } from "./instance-context.js
 import { checkStoreSet, type LeftOutContract } from "./store-conformance-check.js";
 import { registerInterleavings, type InterleavingOptions } from "./explorer/register.js";
 import { registerInterleavingsOff } from "./explorer/floor.js";
-import { erasedTreesFinishedContract } from "./erased-trees-finished.contract.js";
-import { erasureContract } from "./erasure.contract.js";
-import { treeDataProbeContract } from "./tree-data-probe.contract.js";
 import type { ErasureContractTarget } from "./erasure-data.js";
-import { snapshotSweepContract } from "./snapshot-sweep.contract.js";
+import { registerErasure } from "./store-set-erasure.js";
 import { registerStoreSet } from "./store-set.cases.js";
 import type { StoreCapability } from "./store-capability.js";
 
@@ -82,6 +80,8 @@ export interface StoreSet {
   readonly executionAuditLog?: StoreEntry<ExecutionAuditLogRepository>;
   readonly executionRecord?: StoreEntry<ExecutionRecordRepository>;
   readonly executionStream?: StoreEntry<ExecutionStreamRepository>;
+  /** The online experiments and their sticky pins (#1665). */
+  readonly experiment?: StoreEntry<ExperimentRepository>;
   readonly schedule?: StoreEntry<ScheduleRepository>;
   readonly executionTree?: StoreEntry<ExecutionTreeRepository>;
   readonly fencedEffect?: StoreEntry<FencedEffectTarget>;
@@ -159,23 +159,6 @@ function targetOf<TStore>(
   };
 }
 
-/** The erasure proof (#1472) when the set gives a target, else its gap as one skipped case (#799). */
-function registerErasure(target: ErasureContractTarget | undefined): void {
-  if (target !== undefined) {
-    erasureContract(target);
-    // the target's stores are the set's on one backing store: what a sweep of the records reads of the queues is proven on them
-    snapshotSweepContract(target);
-    // the target gives the fence rows and the queue and stream rows of one backing store
-    erasedTreesFinishedContract(target);
-    // #1689: the same world proves every store's tree-data probe and the GC of fence rows built on it
-    treeDataProbeContract(target);
-    return;
-  }
-  it("erasure is not proven: no erasure target given", (context) => {
-    context.skip("no erasure target: no raw-row proof that an erasure leaves nothing of a subject");
-  });
-}
-
 /** Registers one contract's suite when the set gives its store. */
 const each = <TStore>(
   options: StoreConformanceOptions,
@@ -224,6 +207,7 @@ export function storeConformance(options: StoreConformanceOptions): void {
   each(options, stores.executionAuditLog, executionAuditLogContract);
   each(options, stores.executionRecord, executionRecordContract);
   each(options, stores.executionStream, executionStreamContract);
+  each(options, stores.experiment, experimentContract);
   each(options, stores.schedule, scheduleContract);
   each(options, stores.executionTree, executionTreeContract);
   // the set's own suite shows an opt-out (#543): its contracts do not show it again
@@ -240,7 +224,7 @@ export function storeConformance(options: StoreConformanceOptions): void {
   });
   each(options, stores.pausedExecution, pausedExecutionContract);
   each(options, stores.rateLimit, rateLimitContract);
-  registerErasure(options.erasure);
+  registerErasure(options.erasure, stores.experiment !== undefined);
   const interleavings = executionLease === undefined ? undefined : (options.interleavings ?? {});
   registerStoreSet(
     options.name,

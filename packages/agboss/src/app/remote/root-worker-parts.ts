@@ -13,6 +13,7 @@ import type { StepCapacity } from "../step-slots.js";
 import type { QueueFairnessWiring } from "./queue-fairness-wiring.js";
 import type { HoldBackParts } from "./root-hold-back.js";
 import type { LeftoverParts } from "./root-leftovers.js";
+import type { PinParts } from "./root-pins.js";
 import type { StuckRootParts } from "./root-stuck.js";
 
 /** What the root workers of one instance claim with, run and tell (`root-workers.ts`). */
@@ -23,6 +24,8 @@ export interface RootWorkerParts
   readonly childQueue: Pick<ChildExecutionQueueRepository, "countByStatus" | "hasQueuedUnderCap">;
   /** Where a root's record is: the look at a stuck `Running` row reads it, the look at the leftovers ends it. */
   readonly records: StuckRootParts["records"] & LeftoverParts["records"];
+  /** The leases of the roots' trees: a claimed shadow no one holds is over. */
+  readonly leases: StuckRootParts["leases"];
   readonly clock: Clock;
   readonly log: FrameworkLog;
   readonly capacity?: StepCapacity | undefined;
@@ -42,6 +45,8 @@ export interface RootWorkerParts
   /** Called of a root this instance claimed and could not run (#786), once it waits again. */
   readonly onLeft?:
     ((root: QueuedRootExecution, reason: WakeRefusalReason) => Promise<void>) | undefined;
+  /** Releases the roots queued for a variant after its abort (#1665): the look at the pinned roots. */
+  readonly releaseAborted?: PinParts["releaseAborted"];
   /** The tenants' share of the queue (#1616): the claim's fairness and caps, and what is counted when a cap holds rows back. */
   readonly fairness?: QueueFairnessWiring | undefined;
 }

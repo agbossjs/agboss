@@ -7,25 +7,14 @@ import type { ApplicationDeploymentOptions } from "../../application/deployment.
 import type { ApplicationQueueFairnessOptions } from "../../application/queue-fairness.js";
 import type { ApplicationRecoveryOptions } from "../../application/recovery-options.js";
 import type { FileDefaults } from "../../files/model-files.js";
-import type {
-  ActionDefaults,
-  ApplicationDefaults,
-  ChildWorkflowDefaults,
-  GuardrailDefaults,
-  ModelDefaults,
-  RouterDefaults,
-  ToolDefaults,
-  WorkflowDefaults,
-  WorkflowExecutionLimits,
-  WorkflowOptions,
-} from "../../flow/decorators/workflow.js";
+import type * as W from "../../flow/decorators/workflow.js";
 import type { SoftLimitOptions } from "../../application/soft-limits.js";
 import { optionKeys } from "../option-keys.js";
 import { LOOP_POLICY_KEYS } from "./flow.js";
 import { HOLD_POLICY_KEYS } from "./hold-policy.js";
 import { REFLECTION_KEYS } from "./reflection.js";
 
-const MODEL_DEFAULTS = optionKeys<ModelDefaults>()([
+const MODEL_DEFAULTS = optionKeys<W.ModelDefaults>()([
   "model",
   "temperature",
   "maxTokens",
@@ -33,15 +22,18 @@ const MODEL_DEFAULTS = optionKeys<ModelDefaults>()([
   "cache",
 ]);
 
-const ROUTER_DEFAULTS = optionKeys<RouterDefaults>()(["model"]);
+const ROUTER_DEFAULTS = optionKeys<W.RouterDefaults>()(["model"]);
 
-const GUARDRAIL_DEFAULTS = optionKeys<GuardrailDefaults>()(["model"]);
+const GUARDRAIL_DEFAULTS = optionKeys<W.GuardrailDefaults>()(["model"]);
 
-const ACTION_DEFAULTS = optionKeys<ActionDefaults>()(["timeout"]);
+const ACTION_DEFAULTS = optionKeys<W.ActionDefaults>()(["timeout"]);
 
-const TOOL_DEFAULTS = optionKeys<ToolDefaults>()(["maxToolCalls", "maxResultSize", "loopPolicy"], {
-  loopPolicy: LOOP_POLICY_KEYS,
-});
+const TOOL_DEFAULTS = optionKeys<W.ToolDefaults>()(
+  ["maxToolCalls", "maxResultSize", "loopPolicy"],
+  {
+    loopPolicy: LOOP_POLICY_KEYS,
+  },
+);
 
 const FILE_DEFAULTS = optionKeys<FileDefaults>()([
   "sources",
@@ -59,9 +51,9 @@ const FILE_DEFAULTS = optionKeys<FileDefaults>()([
   "transcriptionMaxTokens",
 ]);
 
-const CHILD_DEFAULTS = optionKeys<ChildWorkflowDefaults>()(["placement"]);
+const CHILD_DEFAULTS = optionKeys<W.ChildWorkflowDefaults>()(["placement"]);
 
-const WORKFLOW_DEFAULTS = optionKeys<WorkflowDefaults>()(
+const WORKFLOW_DEFAULTS = optionKeys<W.WorkflowDefaults>()(
   ["files", "models", "router", "guardrail", "tools", "actions"],
   {
     files: FILE_DEFAULTS,
@@ -82,7 +74,7 @@ const SOFT_LIMIT_KEYS = optionKeys<SoftLimitOptions>()([
   "markAnomaly",
 ]);
 
-const APPLICATION_DEFAULTS = optionKeys<ApplicationDefaults>()(
+const APPLICATION_DEFAULTS = optionKeys<W.ApplicationDefaults>()(
   ["files", "models", "router", "guardrail", "tools", "actions", "workflows", "softLimits"],
   {
     files: FILE_DEFAULTS,
@@ -161,7 +153,7 @@ export const APPLICATION_KEYS = optionKeys<ApplicationOptions>()(
   },
 );
 
-export const WORKFLOW_KEYS = optionKeys<WorkflowOptions>()(
+export const WORKFLOW_KEYS = optionKeys<W.WorkflowOptions>()(
   [
     "name",
     "version",
@@ -191,7 +183,7 @@ export const WORKFLOW_KEYS = optionKeys<WorkflowOptions>()(
     softLimits: SOFT_LIMIT_KEYS,
     holdPolicy: HOLD_POLICY_KEYS,
     defaults: WORKFLOW_DEFAULTS,
-    executionLimits: optionKeys<WorkflowExecutionLimits>()([
+    executionLimits: optionKeys<W.WorkflowExecutionLimits>()([
       "maxSteps",
       "maxDepth",
       "maxPathDepth",

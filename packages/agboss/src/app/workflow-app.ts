@@ -29,6 +29,7 @@ export type WorkflowApp = Omit<
   | "flushLogs"
   | "role"
   | "simulate"
+  | "experiments"
   | keyof HoldCommands<unknown>
   | keyof EraseCommands
   | keyof SettleCommands<unknown>

@@ -84,7 +84,9 @@ export function singleTarget(
       all.flatMap((one) => [one.name, one.className]),
     );
     throw new CliError("usage", code, `no component or workflow of the project is named ${typed}`, {
-      ...(closest === undefined ? {} : { hint: `did you mean ${closest}?`, details: { closest } }),
+      ...(closest === undefined
+        ? {}
+        : { hint: `Did you mean "${closest}"?`, details: { closest } }),
     });
   }
   throw new CliError(

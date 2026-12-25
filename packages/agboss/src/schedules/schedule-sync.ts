@@ -1,3 +1,4 @@
+import { hasPrimary } from "../application/canary.js";
 import type { Clock } from "../infrastructure/clock.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import type {
@@ -13,7 +14,7 @@ import { countOfRest } from "./slot-rest.js";
 
 /**
  * A worker keeps the store's schedules at what its build declares (#1615): once when it starts, again whenever a row of its
- * own is missing or another build's. The highest build with a live worker owns the rows. After a rollback the newer build
+ * own is missing or another build's. The highest build with a live worker that is no canary owns the rows. After a rollback the newer build
  * has none left, and the older one takes its schedules back with its own definitions — a warning, and `takeover` on the row.
  */
 
@@ -26,8 +27,7 @@ export interface ScheduleBuildFacts {
   /** `undefined` before the build registered: nothing is declared then. */
   ref(): BuildRef | undefined;
   /**
-   * The builds with a live worker, this instance's own among them.
-   * TODO(#1665): without the canary workers, once an instance says that it is one: a canary owns no schedule.
+   * The builds with a live worker, this instance's own among them, and how many of its workers are canaries (#1665).
    */
   liveBuilds(): Promise<readonly LiveBuild[]>;
 }
@@ -138,7 +138,8 @@ export class ScheduleSync {
 
   async #isHighestAlive(own: ScheduleBuild): Promise<boolean> {
     const live = await this.parts.builds.liveBuilds();
-    return live.every(({ buildSequence }) => buildSequence <= own.buildSequence);
+    // a canary (#1665) declares nothing and fires nothing: a build with canaries alone owns no schedule
+    return live.filter(hasPrimary).every(({ buildSequence }) => buildSequence <= own.buildSequence);
   }
 
   async #declare(own: ScheduleBuild, rolledBack: readonly ScheduleBuild[]): Promise<void> {

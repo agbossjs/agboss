@@ -1,7 +1,7 @@
 import { describedDataOf, type AssembledWorkflow } from "@agboss/core/internal";
 import type { ComponentCoverage } from "../analysis/test-coverage.js";
 import type { ComponentTarget } from "../targets/component-targets.js";
-import { cassetteLinksOf, evalLinksOf } from "./eval-links.js";
+import { cassetteLinksOf, evalLinksOf, workflowCassetteLinksOf } from "./eval-links.js";
 import { incomingScopeOf } from "./scope.js";
 import type {
   InspectComponentSlice,
@@ -21,7 +21,7 @@ function boundsOf(node: Node): Readonly<Record<string, unknown>> {
   const agent = (node.agent ?? {}) as Readonly<Record<string, unknown>>;
   const action = (node.action ?? {}) as Readonly<Record<string, unknown>>;
   const picked: Record<string, unknown> = {};
-  for (const key of ["maxTokens", "maxModelCalls", "maxToolCalls", "timeout"])
+  for (const key of ["maxTokens", "maxModelCalls", "maxToolCalls"])
     if (agent[key] !== undefined) picked[key] = agent[key];
   if (node.maxVisits !== undefined) picked.maxVisits = node.maxVisits;
   for (const key of ["compensateWith", "committedBy"])
@@ -184,6 +184,10 @@ export function workflowSliceOf(
     limits: workflow.limits,
     tests: testsOf(inputs, target),
     evals: evalLinksOf(root, [workflow.name, target.className]),
-    cassettes: workflow.nodes.flatMap((node) => cassetteLinksOf(root, assembled, node.name)),
+    cassettes: workflowCassetteLinksOf(
+      root,
+      assembled,
+      workflow.nodes.map((node) => node.name),
+    ),
   };
 }

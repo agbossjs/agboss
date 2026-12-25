@@ -36,6 +36,7 @@ const STORE_NAMES = [
   "rootQueue",
   "reflectionRollups",
   "executionStreams",
+  "experiments",
   "fencedEffects",
   "outboundCalls",
   "schedules",

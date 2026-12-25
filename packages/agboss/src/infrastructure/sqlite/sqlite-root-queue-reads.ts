@@ -53,13 +53,16 @@ export function countsOf(database: DatabaseSync): RootExecutionQueueCounts {
   const { Paused, Queued, Running } = ExecutionRecordStatus;
   const row = database
     .prepare(
-      `SELECT COALESCE(SUM(status = ? AND COALESCE(is_shadow_dry_run, 0) = 0), 0) AS queued, COALESCE(SUM(status = ?), 0) AS running,
-              COALESCE(SUM(${PARKED}), 0) AS parked, MIN(CASE WHEN status = ? AND COALESCE(is_shadow_dry_run, 0) = 0 THEN queued_at END) AS oldest
+      `SELECT COALESCE(SUM(status = ? AND is_shadow_dry_run IS NOT 1), 0) AS queued,
+              COALESCE(SUM(status = ? AND is_shadow_dry_run IS NOT 1), 0) AS running,
+              COALESCE(SUM(${PARKED}), 0) AS parked,
+              COALESCE(SUM(status = ? AND is_shadow_dry_run = 1), 0) AS shadows,
+              MIN(CASE WHEN status = ? AND is_shadow_dry_run IS NOT 1 THEN queued_at END) AS oldest
        FROM root_execution_queue WHERE status IN (?, ?, ?)`,
     )
-    .get(Queued, Running, Queued, Queued, Running, Paused);
-  const { queued, running, parked, oldest } = CountRow.parse(row);
-  return { queued, running, parked, oldestQueuedAt: dateOf(oldest) };
+    .get(Queued, Running, Queued, Queued, Queued, Running, Paused);
+  const { queued, running, parked, shadows, oldest } = CountRow.parse(row);
+  return { queued, running, parked, oldestQueuedAt: dateOf(oldest), queuedShadows: shadows };
 }
 
 /** What a claim with `codecs` skips (#1689): how many `Queued` roots, and the oldest `limit` unread ones. */

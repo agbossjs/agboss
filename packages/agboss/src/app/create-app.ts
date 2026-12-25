@@ -32,7 +32,7 @@ import type { WorkflowApp } from "./workflow-app.js";
 import { ExecutionOperation } from "../core/observability.js";
 import { ApplicationStoppingError } from "../core/errors.js";
 import { orphanEndsOf, type OrphanEnds } from "./orphan-tree.js";
-import { treeToolsOf, treeQuestionAnswersOf, treeMissingInputAnswersOf } from "./child-deps.js";
+import { treeAnswersOf } from "./child-deps.js";
 import { rootMovesOf, type RootMoves } from "./root-moves.js";
 import { intakeCallsOf, scheduledCallOf } from "./intake-calls.js";
 import type { ScheduleStarts } from "./scheduled-root.js";
@@ -99,10 +99,11 @@ export async function buildApp(
   const known = knownThreadOf(deps, parts.infrastructure.rootQueue);
   const fresh = (access: ThreadAccess) => isNewThread(deps.turns, deps.config.name, access);
   // a pause inside a child (#263) is validated against the child's tool
-  const questions = treeQuestionAnswersOf(deps);
-  const missingInputs = treeMissingInputAnswersOf(deps);
-  const gate = { ...judged, rootWorkflow: deps.config.name, missingInputs };
-  const answers = { pauses, paused, owned, tools: treeToolsOf(deps), questions, ...gate, ...marks };
+  const asked = treeAnswersOf(deps);
+  const pins = parts.experiments;
+  const { missingInputs } = asked;
+  const gate = { ...judged, rootWorkflow: deps.config.name, missingInputs, pins };
+  const answers = { pauses, paused, owned, ...asked, ...gate, ...marks };
   const replies = answerPartsOf(deps, business, log);
   const ownerOf = async (tenantId: string, threadId: string): Promise<string | undefined> =>
     (await deps.turns.threadOwner(deps.config.name, tenantId, threadId))?.owner;
@@ -119,7 +120,7 @@ export async function buildApp(
     parts,
   );
   // a caller's wait ends when the stop gives the run up (#954)
-  const told = { auditLog, onPassEnded: parts.onPassEnded };
+  const told = { auditLog, onPassEnded: parts.onPassEnded, pins };
   const moves = live.abandonable(
     tenantMovesOf(gatedMovesOf({ ...cancelParts, ...told }, judged, admit)),
   );

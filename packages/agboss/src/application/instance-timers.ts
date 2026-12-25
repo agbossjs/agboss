@@ -17,6 +17,8 @@ import type { StartedBuild } from "../manifest/build-status.js";
 import type { HoldPolicy } from "./hold-policy.js";
 import type { HoldPolicyActionRecord } from "./hold-policy-look.js";
 import type { HoldPolicyParts, HoldWorkflowParts } from "./hold-policy-wiring.js";
+import type { InstanceExperiments } from "./instance-experiments.js";
+import { claimsOf } from "./instance-claims.js";
 import { leavePauseOf } from "./left-work.js";
 import { waitingLookOf } from "./waiting-look.js";
 import type { WakeRefuser } from "./wake-refuser.js";
@@ -43,6 +45,11 @@ export interface InstanceTimerParts {
   readonly build?: StartedBuild | undefined;
   /** The instance's audit log: a takeover by the hold policy is recorded like any other (#1552). */
   readonly auditLog?: AuditLogWriter | undefined;
+  /** The instance's online experiments (#1665): a held tree is lifted only by an instance that may move it. */
+  readonly experiments?:
+    Pick<InstanceExperiments, "canMove" | "watch" | "candidates" | "pinnedProfiles"> | undefined;
+  /** Whether it is a canary (#1665). */
+  readonly isCanary?: boolean | undefined;
   /** `@Application({ holdPolicy })` (#1552). */
   readonly holdPolicy?: HoldPolicy | undefined;
   /** What the reflection rollups are told of the instance's pauses (#1664); absent when it records none. */
@@ -109,6 +116,7 @@ export function instanceTimersOf(
       ...waitingLooksOf(parts, infrastructure, workflows, signal),
       // last (#1552): its code loads with its first tick, which must not delay the notices and expiries of that tick
       ...holdPolicyLooksOf(parts, infrastructure, workflows),
+      ...(parts.experiments === undefined ? [] : [parts.experiments.watch()]),
       pendingCallLookLazy(parts),
     ],
   });
@@ -139,26 +147,29 @@ function stalledLooksOf(
   return [{ name: "stalled-pauses", run }];
 }
 
-/** The look at the rows no claim of this instance takes (#786); none without a build, whose pool it speaks for. */
+/** The look at the rows no claim of this instance takes (#786); none without a build, whose pool it speaks for, and none for a canary. */
 const waitingLooksOf = (
-  { ownBuild, refuser, notices }: InstanceTimerParts,
+  parts: InstanceTimerParts,
   infrastructure: Infrastructure,
   workflows: readonly ExpiringWorkflow[],
   signal: AbortSignal,
-): readonly TimerLook[] =>
-  ownBuild === undefined || refuser === undefined
-    ? []
-    : [
-        waitingLookOf({
-          infrastructure,
-          leases: leasingOf(infrastructure).repository,
-          own: ownBuild,
-          refuser,
-          workflows: new Set(workflows.map((one) => one.deps.config.name)),
-          recipients: () => notices.recipients(),
-          signal,
-        }),
-      ];
+): readonly TimerLook[] => {
+  const { ownBuild, refuser, notices, isCanary } = parts;
+  // a refusal speaks for the whole build: what a canary (#1665) leaves, a primary instance of its build would take
+  if (ownBuild === undefined || refuser === undefined || isCanary === true) return [];
+  return [
+    waitingLookOf({
+      infrastructure,
+      leases: leasingOf(infrastructure).repository,
+      own: ownBuild,
+      claims: claimsOf(parts),
+      refuser,
+      workflows: new Set(workflows.map((one) => one.deps.config.name)),
+      recipients: () => notices.recipients(),
+      signal,
+    }),
+  ];
+};
 
 /** The hold policy's look (#1552) of an instance with a build: it acts on what is held, in the same tick. */
 function holdPolicyLooksOf(
@@ -175,6 +186,7 @@ function holdPolicyLooksOf(
     log,
     application: parts.holdPolicy,
     auditLog: parts.auditLog,
+    canMove: parts.experiments?.canMove,
     onAction: parts.onHoldPolicyAction,
   };
   return [holdPolicyLookLazy(policy, workflows)];

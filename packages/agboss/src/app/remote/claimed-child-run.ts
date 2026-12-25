@@ -9,6 +9,7 @@ import { treeKeyOf } from "../../infrastructure/in-memory-database.js";
 import { remoteChildSignals } from "../../flow/runtime/remote/remote-child-signals.js";
 import { isLeftToSweep, stopIfRootEnded, watchRunningChild } from "./child-watch.js";
 import { completedChild } from "./child-completion.js";
+import { requeueIfStillClaimed } from "./look-pacing.js";
 import { announcePass } from "./child-end-event.js";
 import type { ChildWorkerParts } from "./child-workers.js";
 import { treeRefusalOf } from "./tree-refusal.js";
@@ -44,6 +45,44 @@ async function isBarred(
  * ended first would fail a cancelled tree. `false` when nothing started: no end is to be told, or a parent that still waits would
  * have the child claimed again at once, and again.
  */
+/** Aborts the child's run with the stop, pause, or cancel error its lease found. */
+const abortForCause = (stop: AbortController, cause: unknown): void => {
+  if (isPause(cause)) {
+    stop.abort(new ExecutionPausedError({ message: "the child's tree was paused" }));
+    return;
+  }
+  stop.abort(
+    isStop(cause)
+      ? new ExecutionStoppedError({ message: "the child's tree was stopped" })
+      : new ExecutionCancelledError({ message: "the child's tree was cancelled" }),
+  );
+};
+
+/** Completes a claimed child run, retires its lease when over, and notifies waiting parents. */
+async function finishClaimed(
+  parts: ChildWorkerParts,
+  row: QueuedChildExecution,
+  stop: AbortController,
+  ran: NonNullable<Awaited<ReturnType<typeof completedChild>>>,
+  signal: AbortSignal,
+): Promise<boolean> {
+  const { pass, done } = ran;
+  // answered or failed: its lease is retired, no stale worker takes it again (#520)
+  const isRetired = pass.end.status !== ExecutionRecordStatus.Paused && !isLeftToSweep(signal);
+  // announced by the completion that won, never by its parent (#562), while this pass still
+  // holds the lease; then the waiting parent reads the row, before the lease's cleanup (#917)
+  await announcePass(parts.queue, pass, done);
+  remoteChildSignals.ended(treeKeyOf(row.tenantId, row.executionId));
+  if (!done && !stop.signal.aborted) {
+    const text = `child execution ${row.executionId} ended, but its tree no longer waits for it`;
+    parts.log.warn("child-queue.not-completed", text, {
+      executionId: row.executionId,
+      tenantId: row.tenantId,
+    });
+  }
+  return isRetired;
+}
+
 export async function executeClaimed(
   parts: ChildWorkerParts,
   row: QueuedChildExecution,
@@ -63,8 +102,7 @@ async function ranUnderLease(
   row: QueuedChildExecution,
   lease: HeldExecutionLease,
 ): Promise<void> {
-  const { tenantId, executionId } = row;
-  const { queue, interruption, log } = parts;
+  const { queue, interruption } = parts;
   const stop = new AbortController();
   lease.beforeEachStep(async () => {
     const found = await treeRefusalOf(parts.leases, row);
@@ -76,37 +114,25 @@ async function ranUnderLease(
   const watching = watchRunningChild(parts, row, stop, lease);
   // a write of the child refused by its root's cancel stops it at once (#909)
   lease.whenCancelFound((cause) => {
-    // a write refused by the tree's `Immediate` pause (#1341c) parks the child, as the watch does
-    if (isPause(cause))
-      stop.abort(new ExecutionPausedError({ message: "the child's tree was paused" }));
-    else
-      stop.abort(
-        isStop(cause)
-          ? new ExecutionStoppedError({ message: "the child's tree was stopped" })
-          : new ExecutionCancelledError({ message: "the child's tree was cancelled" }),
-      );
+    abortForCause(stop, cause);
   });
   let isRetired = false;
+  let isLeft = false;
   try {
     await stopIfRootEnded(parts, row, stop, signal);
     // stopped before its first step: its row stays `Running`, for the sweep of an ended tree or the next take of its lease
     if (signal.aborted) return;
-    const ran = await completedChild(parts, row, lease, signal);
-    if (ran === undefined) return;
-    const { pass, done } = ran;
-    // answered or failed: its lease is retired, no stale worker takes it again (#520)
-    isRetired = pass.end.status !== ExecutionRecordStatus.Paused && !isLeftToSweep(signal);
-    // announced by the completion that won, never by its parent (#562), while this pass still
-    // holds the lease; then the waiting parent reads the row, before the lease's cleanup (#917)
-    await announcePass(queue, pass, done);
-    remoteChildSignals.ended(treeKeyOf(tenantId, executionId));
-    if (!done && !stop.signal.aborted) {
-      const text = `child execution ${executionId} ended, but its tree no longer waits for it`;
-      log.warn("child-queue.not-completed", text, { executionId, tenantId });
-    }
+    const run = (registry: ChildWorkerParts["registry"]) =>
+      completedChild({ ...parts, registry }, row, lease, signal);
+    const ran = await (parts.onTreeRegistry?.(row, parts.registry, run) ?? run(parts.registry));
+    isLeft = ran === "left";
+    if (ran === undefined || ran === "left") return;
+    isRetired = await finishClaimed(parts, row, stop, ran, signal);
   } finally {
     stop.abort();
     await watching;
     await lease.release({ isRetired });
+    // its tree's profile cannot be built here (#1665): queued again, and passed by from the next claim on
+    if (isLeft) await requeueIfStillClaimed(queue, row, () => undefined);
   }
 }

@@ -3,7 +3,7 @@
  * root execution) or of a whole tenant, on the in-memory, the local-disk and the S3 store; another owner's files,
  * another tenant's and a shared corpus's stay.
  */
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -166,5 +166,57 @@ describe.each([
     const store = await seeded();
     expect((await store.eraseData(target(owner("nobody"), []))).erased).toStrictEqual({ files: 0 });
     expect(await has(store, "acme", "f-1")).toBe(true);
+  });
+});
+
+describe("the local-disk file store erases what says that an owner ended", () => {
+  /** Two owners of a tenant and one of another ended; only `run-1` kept a file. */
+  async function ended() {
+    const { store } = localDisk();
+    await store.save(fileOf("acme", "run-1", "f-1"));
+    for (const [tenantId, ownerId] of [
+      ["acme", "run-1"],
+      ["acme", "run-2"],
+      ["globex", "run-2"],
+    ] as const)
+      await store.markOwnerCompleted({
+        tenantId,
+        ownerId,
+        workflow: "w",
+        completedAt: new Date(0),
+      });
+    const marks = join(store.folder, "completed-owners");
+    return { store, marks, left: () => readdirSync(marks).length };
+  }
+  const target = (scope: ErasureScope, roots: readonly string[]) => ({
+    scope,
+    keys: () => Promise.resolve({ roots, threads: [] }),
+  });
+
+  it("an owner that kept no file is forgotten as one that did; the others stay; a second erasure finds nothing", async () => {
+    const { store, left } = await ended();
+
+    await store.eraseData(target(owner("u-2"), ["run-2"]));
+    const afterOne = left();
+    const erased = await store.eraseData(target(owner("u-1"), ["run-1", "run-2"]));
+    const again = await store.eraseData(target(owner("u-1"), ["run-1", "run-2"]));
+
+    expect([afterOne, left()]).toEqual([2, 1]);
+    expect([erased.erased, again.erased]).toEqual([{ files: 1 }, { files: 0 }]);
+  });
+
+  it("a tenant's erasure forgets all of its owners, one whose record cannot be read too, and no other tenant's", async () => {
+    const { store, marks, left } = await ended();
+    const acme = createHash("sha256").update("acme").digest("hex");
+    const name = readdirSync(marks).find((each) => each.startsWith(`${acme}.`)) ?? "";
+    // what a write that died left beside a record, and records cut short
+    writeFileSync(join(marks, `${name}.0.tmp`), "{");
+    for (const each of readdirSync(marks)) writeFileSync(join(marks, each), "{");
+
+    await store.eraseData(target({ kind: ErasureKind.Tenant, tenantId: "acme" }, []));
+    const afterAcme = left();
+    await store.eraseData(target({ kind: ErasureKind.Tenant, tenantId: "globex" }, []));
+
+    expect([afterAcme, left()]).toEqual([1, 0]);
   });
 });

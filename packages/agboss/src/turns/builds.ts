@@ -1,8 +1,9 @@
 import { forgetting } from "./builds-forget.js";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
-import type { BuildDrift, BuildRegistration, BuildStore, LiveBuild } from "./build-types.js";
+import type { BuildDrift, BuildRegistration, BuildStore } from "./build-types.js";
 import { buildExecutionMethods } from "./builds-executions.js";
+import { liveness } from "./builds-liveness.js";
 import { BuildRow, buildOf, inTransaction, refOf } from "./builds-rows.js";
 import { savedSnapshot, type QueuedSnapshots } from "./builds-snapshots.js";
 import type { ErasedWriteGuard } from "./types.js";
@@ -133,54 +134,6 @@ function ranks(db: DatabaseSync): Pick<BuildStore, "buildSequenceOf" | "listBuil
             const listed = ListedRow.parse(row);
             return { ...refOf(listed), registeredAt: Date.parse(listed.registered_at) };
           }),
-      ),
-  };
-}
-
-const LIVE = `SELECT b.build_id, b.snapshot_hash, b.build_sequence, COUNT(*) AS instances
-  FROM agboss_build_instances i JOIN agboss_builds b
-    ON b.application_name = i.application_name AND b.build_id = i.build_id
-  WHERE i.application_name = ? AND i.beat_at >= ? AND i.is_worker = 1
-  GROUP BY b.build_id, b.snapshot_hash, b.build_sequence ORDER BY b.build_sequence`;
-
-/** The liveness rows: an instance's beat, and the builds alive since an instant. */
-function liveness(
-  db: DatabaseSync,
-): Pick<BuildStore, "heartbeatBuild" | "liveBuilds" | "retireInstance"> {
-  return {
-    retireInstance: (application, instanceId) => {
-      db.prepare(
-        "DELETE FROM agboss_build_instances WHERE application_name = ? AND instance_id = ?",
-      ).run(application, instanceId);
-      return Promise.resolve();
-    },
-    heartbeatBuild: (beat) =>
-      Promise.resolve(
-        inTransaction(db, () => {
-          const own = buildOf(db, beat.application, beat.buildId);
-          if (own === undefined) throw new Error("a build beats only after it registered");
-          db.prepare(
-            "INSERT OR REPLACE INTO agboss_build_instances (application_name, instance_id, build_id, snapshot_hash, beat_at, is_worker) VALUES (?, ?, ?, ?, ?, ?)",
-          ).run(
-            beat.application,
-            beat.instanceId,
-            beat.buildId,
-            beat.snapshotHash,
-            beat.at,
-            beat.isWorker === false ? 0 : 1,
-          );
-          return own.buildSequence;
-        }),
-      ),
-    liveBuilds: (application, since) =>
-      Promise.resolve(
-        db
-          .prepare(LIVE)
-          .all(application, since)
-          .map((row): LiveBuild => ({
-            ...refOf(BuildRow.parse(row)),
-            instances: z.object({ instances: z.number() }).parse(row).instances,
-          })),
       ),
   };
 }

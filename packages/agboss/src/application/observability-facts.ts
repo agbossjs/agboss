@@ -45,7 +45,9 @@ const byName = <TNamed extends { readonly name: string }>(items: readonly TNamed
 const unique = (names: readonly string[]): string[] => [...new Set(names)].sort();
 
 /** The model providers of the application: its first workflow's (every workflow has the same list). */
-export function providerClassesOf(assembled: AssembledApplication): readonly ModelProviderType[] {
+export function providerClassesOf(
+  assembled: Pick<AssembledApplication, "workflows">,
+): readonly ModelProviderType[] {
   return assembled.workflows[0]?.modelProviders ?? [];
 }
 

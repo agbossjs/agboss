@@ -6,6 +6,7 @@ import { setImmediate } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import type { RootExecutionQueueRepository } from "../../../src/infrastructure/root-execution-queue.repository.js";
 import type { SqliteConnection } from "../../../src/infrastructure/sqlite/sqlite-connection.js";
+import { boundToSource } from "../../../src/infrastructure/sqlite/sqlite-erasure-source.js";
 import { INSERT_SQL, valuesOf } from "../../../src/infrastructure/sqlite/sqlite-root-queue-rows.js";
 import { erasureCases } from "../../../src/testing/contracts/erasure-cases.js";
 import { erasureEndedRootCases } from "../../../src/testing/contracts/erasure-collected-root.js";
@@ -33,10 +34,12 @@ function lockless(stores: ErasureStores): ErasureStores {
          WHERE tenant_id = ? AND root_execution_id = ? AND erased_at IS NOT NULL`,
       )
       .get(root.tenantId, root.executionId);
-    if (erased !== undefined) return { kind: "erased" };
+    // a shadow's source is looked at too (#1665), as unlocked as the rest
+    const bound = erased === undefined ? boundToSource(database, root) : undefined;
+    if (bound === undefined) return { kind: "erased" };
     for (let turn = 0; turn < 4; turn += 1) await setImmediate();
-    database.prepare(INSERT_SQL).run(...valuesOf(root));
-    return { kind: "enqueued", row: root };
+    database.prepare(INSERT_SQL).run(...valuesOf(bound));
+    return { kind: "enqueued", row: bound };
   };
   const rootQueue = new Proxy(queue, {
     get: (target, key) => {

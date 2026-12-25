@@ -6,7 +6,13 @@ import { givenBackIn, prunedLevels } from "./in-memory-queue-levels.js";
 import { fairlyClaimed } from "./in-memory-tenant-queue.js";
 import type { RootClaimCodecs, RootClaimEligibility } from "./root-claim.js";
 import type { QueuedRootExecution } from "./root-execution-queue.repository.js";
-import { claimedRoot, endedRoot, rootClaimOrder, type KeptRoot } from "./root-queue-results.js";
+import {
+  claimedRoot,
+  endedRoot,
+  rootClaimOrder,
+  type KeptRoot,
+  type RunningRootPage,
+} from "./root-queue-results.js";
 import type { QueueClaimFairness } from "./tenant-fairness.js";
 
 /** What the in-memory root queue does to its rows from a claim to the retention: each a synchronous step, so each is atomic. */
@@ -91,4 +97,27 @@ export function expiredDeletedIn(
   const count = sweptIn(database, at, kept);
   prunedLevels(database, at.cutoff);
   return count;
+}
+
+/** Two texts as a store compares them: by their UTF-8 bytes, the order of the cursor and of the page alike. */
+const byBytes = (first: string, second: string): number =>
+  Buffer.compare(Buffer.from(first), Buffer.from(second));
+
+/** `RootExecutionQueueRepository.findRunningByStatus`: by key, whatever order the rows were saved in. */
+export function runningPageIn(
+  database: InMemoryDatabase,
+  limit: number,
+  after = "",
+): RunningRootPage {
+  const running = [...database.rootQueue]
+    .filter(
+      ([key, root]) => root.status === ExecutionRecordStatus.Running && byBytes(key, after) > 0,
+    )
+    .sort(([first], [second]) => byBytes(first, second));
+  const page = running.slice(0, limit);
+  const last = page.at(-1)?.[0];
+  return {
+    items: page.map(([, root]) => root),
+    ...(running.length > limit && last !== undefined ? { nextCursor: last } : {}),
+  };
 }

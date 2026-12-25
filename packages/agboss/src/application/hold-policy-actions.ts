@@ -69,6 +69,8 @@ export interface HoldPolicySources {
   readonly workflows: ReadonlyMap<string, HoldPolicyWorkflow>;
   /** The `configHash` of every workflow of this build. */
   readonly configHashes: ReadonlySet<string>;
+  /** Whether this instance may move the tree (#1665); absent: nothing is pinned. */
+  readonly canMove?: ((tree: HeldTree) => Promise<boolean>) | undefined;
   /** The tree's lease when it is free now (its takeover recorded); `undefined` while another holds it. */
   readonly takeLease: (tree: HeldTree) => Promise<NoticeLease | undefined>;
   /** Counts an action (`agboss.instance.holds.policy_actions`); none without a meter. */
@@ -137,6 +139,7 @@ async function isProven(sources: HoldPolicySources, looked: Looked): Promise<boo
       own: sources.own,
       build: sources.build,
       configHashes: sources.configHashes,
+      canMove: sources.canMove,
       pausedExecutions: sources.infrastructure.pausedExecutions,
     },
     { tree, record, policy, now: looked.now, probe },

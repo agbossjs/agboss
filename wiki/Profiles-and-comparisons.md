@@ -51,3 +51,21 @@ no path on Windows. See [Testing](Testing#a-profile-in-a-test).
 ## Comparing profiles
 
 Run the same eval suite under each profile and read the two artifacts side by side (`agboss eval run --suite <name> --profile scout-low-thinking --report low.run.json`), or in code `compareEvalSuite(App, Suite, { variants })` from `@agboss/core/eval`: the suite is run once per variant — the application built under that variant's profiles — and every later variant is compared with the first, case by case ([Eval suites](Eval-Suites)). Each run is gated by the suite's checks and its signed baseline; everything runs within the application's budgets (#261) and stops cleanly once one is exhausted ([FinOps](FinOps#eval-spend)).
+
+## Comparing profiles on live traffic (#1665)
+
+An online experiment sends a share of the live roots to a profile (`ProfileSplit`) or mirrors them into dry runs under it
+(`ShadowMirror`); [ADR-0048](ADR-0048-Online-experiments-auto-rollback-and-build-pinned-canaries) says how a variant is judged, rolled back and promoted.
+
+- **Only roots of `app.enqueue` take part.** A direct `app.execute` stays on the profile the instance runs with and is in no arm. A schedule's roots take part in no experiment. The call that creates an
+  experiment says so in its warnings.
+- A candidate profile is assembled before the experiment is written. One that does not exist, is invalid, or changes the storage is refused.
+- `app.experiments` creates, moves and ends an experiment, and `agboss experiments` does it on the command line ([CLI](CLI)). `gate` tells a
+  pipeline by its exit code whether a variant may be promoted. A promoted variant takes every root until `close`: deploy it as the default in code first.
+- One worker at a time looks at the experiments every 30 seconds and rolls a bad variant back alone. How runs go comes from the reflection rollups
+  (`reflection`, on by default), by the hour. While no worker runs, a split with a guardrail, a spend cap or `auto-progressive` is refused
+  (`experiment.not-monitored`).
+- **A split's spend cap is not exact.** It is read from the cost ledger at each look, so a variant can spend its cap, plus what it spends in 35 seconds (about
+  two minutes when the watching worker crashed), plus the rest of the runs under way: at 600 runs an hour of $0.05 that is $0.29, or $1.04 after a crash. A
+  cluster needs a shared ledger: the default one is each instance's own memory, and so is a cap kept in it. A mirror's `maxSpendUsd` is a budget of its shadows, read before each call.
+- A thread stays on its first variant (`stickyBy`), and a started execution finishes under the profile it began with.

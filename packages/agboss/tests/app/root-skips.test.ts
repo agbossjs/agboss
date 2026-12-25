@@ -163,7 +163,13 @@ describe("BlockedRoots", () => {
   function looks(queued: number, oldestQueuedAt?: Date) {
     const clock = new VirtualClock();
     const warn = vi.fn();
-    const counts = { queued, running: 0, parked: 0, oldestQueuedAt: oldestQueuedAt ?? clock.now() };
+    const counts = {
+      queued,
+      running: 0,
+      parked: 0,
+      queuedShadows: 0,
+      oldestQueuedAt: oldestQueuedAt ?? clock.now(),
+    };
     const countByStatus = vi.fn(() => Promise.resolve(counts));
     const blocked = new BlockedRoots({
       queue: { countByStatus },

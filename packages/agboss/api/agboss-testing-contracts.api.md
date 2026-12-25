@@ -180,6 +180,7 @@ export interface ErasureStores {
     readonly executionStreams?: ExecutionStreamRepository;
     // (undocumented)
     readonly executionTrees?: ExecutionTreeRepository;
+    readonly experiments?: ExperimentRepository;
     // (undocumented)
     readonly fencedEffects?: FencedEffectRepository;
     // (undocumented)
@@ -231,6 +232,9 @@ export function executionStreamContract(target: ContractTarget<ExecutionStreamRe
 
 // @public
 export function executionTreeContract(target: ContractTarget<ExecutionTreeRepository>): void;
+
+// @public
+export function experimentContract(target: ContractTarget<ExperimentRepository>): void;
 
 // @public
 export class FakeTransportApp implements ChannelTransportApp {
@@ -490,6 +494,7 @@ export interface StoreSet {
     readonly executionStream?: StoreEntry<ExecutionStreamRepository>;
     // (undocumented)
     readonly executionTree?: StoreEntry<ExecutionTreeRepository>;
+    readonly experiment?: StoreEntry<ExperimentRepository>;
     // (undocumented)
     readonly fencedEffect?: StoreEntry<FencedEffectTarget>;
     // (undocumented)

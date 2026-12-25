@@ -19,6 +19,7 @@ processors:
           - agboss.cluster.executions.held
           - agboss.cluster.executions.held.by_reason
           - agboss.cluster.executions.oldest_held.age
+          - agboss.cluster.experiments.oldest_queued.age
           - agboss.cluster.models.circuit.state
           - agboss.cluster.outbound_calls.oldest_pending.age
           - agboss.cluster.outbound_calls.pending
@@ -30,6 +31,8 @@ processors:
           - agboss.cluster.roots.queued
           - agboss.cluster.roots.unclaimable
           - agboss.cluster.schedules.due
+          - agboss.cluster.shadows.oldest_queued.age
+          - agboss.cluster.shadows.queued
           - agboss.cluster.work.refused
           - agboss.instance.build
           - agboss.instance.channels.deliveries
@@ -45,6 +48,8 @@ processors:
           - agboss.instance.executions.output_tokens
           - agboss.instance.executions.soft_limit_exceeded
           - agboss.instance.executions.spend
+          - agboss.instance.experiments.looks
+          - agboss.instance.experiments.shadow_dropped
           - agboss.instance.holds.policy_actions
           - agboss.instance.leases.held
           - agboss.instance.leases.takeovers

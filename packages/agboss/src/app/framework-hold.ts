@@ -98,18 +98,27 @@ export async function raisedHold(
  * cannot is a warning and an empty one, `checkpointOf`), `isHeld` and the reason on it. `isUnread` (#1878): the tree takes down whoever
  * reads it, so the output is that of an empty checkpoint.
  */
-export async function heldOutputOf(
+export const heldOutputOf = async (
   deps: AppDeps,
   state: TreeState,
   hold: Pick<FrameworkHold, "reason">,
+  isUnread = false,
+): Promise<PausedExecutionOutput> => ({
+  ...(await restingOutputOf(deps, state, isUnread)),
+  isHeld: true,
+  holdReason: hold.reason,
+});
+
+/** The output of a tree that rests where its last checkpoint is, waiting for no answer. */
+export async function restingOutputOf(
+  deps: AppDeps,
+  state: TreeState,
   isUnread = false,
 ): Promise<PausedExecutionOutput> {
   const values = isUnread ? EMPTY_STATE : await checkpointOf(deps, state);
   return {
     status: ExecutionStatus.Paused,
     isExternallyPaused: false,
-    isHeld: true,
-    holdReason: hold.reason,
     threadId: state.threadId,
     tenantId: state.tenantId,
     executionId: state.runId,

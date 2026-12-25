@@ -29,7 +29,8 @@ export interface Case {
   readonly surface: () => EraseSurface;
 }
 
-const OPTIONAL: readonly (keyof ErasureStores)[] = [
+/** The stores an erasure reaches besides the leases, each of them optional in a target. */
+export const ERASED_STORES: readonly (keyof ErasureStores)[] = [
   "records",
   "pausedExecutions",
   "executionTrees",
@@ -43,6 +44,7 @@ const OPTIONAL: readonly (keyof ErasureStores)[] = [
   "rootQueue",
   "reflectionRollups",
   "executionStreams",
+  "experiments",
   "schedules",
   "fencedEffects",
   "outboundCalls",
@@ -51,7 +53,7 @@ const OPTIONAL: readonly (keyof ErasureStores)[] = [
 /** Each store the world has, its calls tracked on the case's clock (a networked store's round trip, #511). */
 const trackedStores = (stores: ErasureStores, clock: VirtualClock): ErasureStores => {
   const tracked: ErasureStores = { leases: trackedStore(stores.leases, clock) };
-  for (const name of OPTIONAL) {
+  for (const name of ERASED_STORES) {
     const store = stores[name];
     if (store !== undefined) Object.assign(tracked, { [name]: trackedStore(store, clock) });
   }

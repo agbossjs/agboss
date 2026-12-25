@@ -117,17 +117,25 @@ export abstract class ScheduleRepository {
 
   /**
    * Pauses a schedule, or gives a paused one new words, and ends the claim: what was being evaluated writes nothing more, and
-   * a fire it reserved is settled by the next claimer. An erased schedule is refused.
+   * a fire it reserved is settled by the next claimer. With `expectedTenantId`, a schedule that belongs to another tenant
+   * answers `"unknown"`, as one that is not there does, before `erasedAt` is looked at. An erased schedule is refused.
    */
-  abstract pause(key: ScheduleKey, reason?: string): Promise<PauseScheduleOutcome>;
+  abstract pause(
+    key: ScheduleKey,
+    reason?: string,
+    expectedTenantId?: string,
+  ): Promise<PauseScheduleOutcome>;
 
   /**
    * Lifts a pause and ends the claim: the row's `resumed` tells the next evaluation what to do with the slots that came due by
-   * now. A schedule that knew no next slot is looked at again. An erased schedule is refused.
+   * now. A schedule that knew no next slot is looked at again. With `expectedTenantId`, a schedule that belongs to another
+   * tenant answers `"unknown"`, as one that is not there does, before `erasedAt` is looked at. An erased schedule is refused.
    */
   abstract resume(
     key: ScheduleKey,
-    options: Pick<ScheduleResumption, "catchesUp">,
+    options: Pick<ScheduleResumption, "catchesUp"> & {
+      readonly expectedTenantId?: string | undefined;
+    },
   ): Promise<ResumeScheduleOutcome>;
 
   /**

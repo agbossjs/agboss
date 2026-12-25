@@ -1,5 +1,6 @@
 /** #1664: a certificate is written by the strict Judge Gate of the judge as production runs it, and held against it at the build and the start. */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { candidateOf } from "../../src/application/candidate-application.js";
 import { createApp } from "../../src/application/create-app.js";
 import { JudgeFixtureKind, type JudgeFixture } from "../../src/eval/judge-gate/fixtures.js";
 import { JudgeGateOutcome } from "../../src/eval/judge-gate/gate.js";
@@ -193,5 +194,32 @@ describe("#1664: the start of an application with live judges", () => {
     const one = await desk.instance(deskApplication({ judges: toneWith(drifted) }));
 
     expect(one.workflows).toHaveLength(1);
+  });
+});
+
+describe("#1665: a candidate profile that changes the live judge", () => {
+  const under = async (certificate: JudgeCertificate, checksCertificates?: true) => {
+    const { assembled } = await desk.instance(deskApplication({ judges: toneWith(certified) }));
+    const changed = await desk.instance(deskApplication({ judges: toneWith(certificate) }));
+    const withCandidateProfile = () => Promise.resolve(changed.assembled);
+    return candidateOf(
+      {
+        assembled: { ...assembled, withCandidateProfile },
+        options: { processEnv: {} },
+        seams: { checksCertificates },
+      },
+      "economy",
+    );
+  };
+
+  it("is refused before an experiment is written: its judge is not the one CI certified", async () => {
+    await expect(under(drifted, true)).rejects.toMatchObject({
+      ...{ code: "reflection.judge-refused", refusal: JudgeRefusal.OtherCriteria },
+    });
+  });
+
+  it("goes with a certificate that fits, and unasked on the paths that check none", async () => {
+    expect((await under(certified, true)).name).toBe("desk-application");
+    expect((await under(drifted)).name).toBe("desk-application");
   });
 });

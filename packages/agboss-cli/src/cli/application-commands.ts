@@ -7,6 +7,7 @@ import { GATE_COMMAND } from "./gate-command.js";
 import { HOLDOUT_COMMAND } from "./holdout-commands.js";
 import { HOLDS_COMMAND } from "./holds-commands.js";
 import { DB_COMMAND } from "./db-commands.js";
+import { EXPERIMENTS_COMMAND } from "./experiments-commands.js";
 import { EXECUTIONS_COMMAND } from "./executions-commands.js";
 import { DOCTOR_COMMAND, HEALTH_COMMAND } from "./health-commands.js";
 import { PAUSES_COMMAND } from "./pauses-commands.js";
@@ -14,6 +15,7 @@ import { THREADS_COMMAND } from "./threads-commands.js";
 import { REFLECT_COMMAND } from "./reflect-commands.js";
 import { STEER_COMMAND } from "./steer.js";
 import { FEATURES_COMMAND } from "./features-commands.js";
+import { SCHEDULES_COMMAND } from "./schedules-commands.js";
 import { SNAPSHOTS_COMMAND } from "./snapshots-commands.js";
 import { ERASE_COMMAND } from "./erase-commands.js";
 import { HUB_COMMAND } from "./hub-commands.js";
@@ -116,10 +118,12 @@ export const APPLICATION_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     seeAlso: ["agboss describe"],
   },
   executions: EXECUTIONS_COMMAND,
+  experiments: EXPERIMENTS_COMMAND,
   hub: HUB_COMMAND,
   signers: SIGNERS_COMMAND,
   holdout: HOLDOUT_COMMAND,
   holds: HOLDS_COMMAND,
+  schedules: SCHEDULES_COMMAND,
   pauses: PAUSES_COMMAND,
   features: FEATURES_COMMAND,
   health: HEALTH_COMMAND,

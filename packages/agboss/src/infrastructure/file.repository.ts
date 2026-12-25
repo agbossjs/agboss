@@ -62,6 +62,14 @@ export interface FileOrphanSweep {
   /** Whether the owner has an execution (running, paused or ended), an A2A task: asked of the stores. */
   readonly isLive: (owner: FileOwner) => Promise<boolean>;
   /**
+   * Whether the owner's tree was erased, or collected with nothing left of it: a completion mark keeps no file of such an owner.
+   * Asked only of an owner that is marked completed and whose files were all saved before `createdBefore`, in any order. Left
+   * out: a mark keeps them. A rejection stops the rest of a direct `deleteOrphans` call, as `isLive` does; the framework's own
+   * sweep catches it, warns once for the pass, stops the pass after three failures in a row, and retries failed owners in the
+   * next round.
+   */
+  readonly isGone?: (owner: FileOwner) => Promise<boolean>;
+  /**
    * The longest a store leaves alone what it could not remove since a record cannot be read (#1400: a damaged one, one the
    * bucket refuses): 5 minutes at first, twice as long each time, up to this. The sweep fails all the same meanwhile. Left
    * out: tried again at every sweep.
@@ -126,7 +134,8 @@ export abstract class FileRepository {
    * The sweep of orphans (#1316): the files of owners that were never marked completed, were all
    * saved before `createdBefore` and that `isLive` says have no execution or task — a crashed
    * upload, an attempt that never ran a tree. An owner that is live, or is marked completed (the
-   * `deleteExpired` sweep's), keeps its files whatever their age. Gives the number of files removed.
+   * `deleteExpired` sweep's), keeps its files whatever their age, unless `isGone` says that its tree was
+   * erased or collected: then its mark goes with them. Gives the number of files removed.
    */
   abstract deleteOrphans(sweep: FileOrphanSweep): Promise<number>;
 
@@ -227,10 +236,15 @@ export function isFileExpired(
   return file.ttl !== undefined && completed + file.ttl < sweep.now.getTime();
 }
 
-/**
- * The owners of `files` a sweep of orphans removes: not completed, all their files saved before the
- * cutoff, and not live. One owner once.
- */
+/** Whether a sweep of orphans removes an owner whose files are all old enough: no live one, no completed one whose tree is there. */
+export const isOrphan = async (
+  owner: FileOwner,
+  isCompleted: boolean,
+  sweep: FileOrphanSweep,
+): Promise<boolean> =>
+  isCompleted ? (await sweep.isGone?.(owner)) === true : !(await sweep.isLive(owner));
+
+/** The owners of `files` a sweep of orphans removes: all their files saved before the cutoff, and `isOrphan`. One owner once. */
 export async function orphanOwnersOf(
   files: Iterable<FileMetadata>,
   isCompleted: (owner: FileOwner) => boolean,
@@ -244,7 +258,7 @@ export async function orphanOwnersOf(
   }
   const orphans: FileOwner[] = [];
   for (const { owner, at } of newest.values())
-    if (at < sweep.createdBefore.getTime() && !isCompleted(owner) && !(await sweep.isLive(owner)))
+    if (at < sweep.createdBefore.getTime() && (await isOrphan(owner, isCompleted(owner), sweep)))
       orphans.push(owner);
   return orphans;
 }

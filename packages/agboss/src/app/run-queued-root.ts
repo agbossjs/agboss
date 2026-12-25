@@ -1,3 +1,4 @@
+import { variantAccountOf } from "../experiments/experiment-spend.js";
 import { endOfUntaken, preparedRoot, rowStateOf, type PreparedRoot } from "./prepared-root.js";
 import {
   endOfMoved,
@@ -23,6 +24,7 @@ import { isHandedOver } from "./handed-over.js";
 import type { RefusedRootParts } from "./refused-root.js";
 import { knownRootBar, type ParkedRootParts } from "./parked-roots.js";
 import { executionEventAt } from "./run-events.js";
+import { keptAssignment } from "./tree-assignment.js";
 import { treeOf } from "./tree-ends.js";
 import type { TreeMoves, TreeState } from "./tree-move-types.js";
 import { ExecutionStatus } from "./types.js";
@@ -132,9 +134,13 @@ async function runUnderLease(
   if (barred === undefined) return UNSTARTED;
   if (barred === "paused") return parkedEnd(parts, state, row, lease);
   const start = { executionId, threadId, start: row.start, ownerId, contexts };
-  const budgets = await openExecutionBudgets(deps, start, turn.earlier);
+  const account = variantAccountOf(row);
+  const accounts = account === undefined ? [] : [account];
+  const budgets = await openExecutionBudgets(deps, start, turn.earlier, accounts);
   if (!(await isMovedHere(parts, state, turn.id, totalCost(turn.earlier))))
     return endOfMoved(deps, state);
+  // from here on the tree stays where its row sent it (#1665), however long it waits; until then the row says it
+  await keptAssignment(parts.cancel.trees, treeOf(state), row);
   // read again: one that landed since is ended by it, and the first read's own is still there
   const now = await bar();
   if (now === undefined) return UNSTARTED;

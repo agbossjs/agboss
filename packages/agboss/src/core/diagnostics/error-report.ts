@@ -1,3 +1,4 @@
+import { errorChainOf, safeErrorProperty } from "../error-causes.js";
 import { backtraceLines, backtraceModeOf, backtraceNote, type BacktraceMode } from "./backtrace.js";
 import { spanTraceLines, type ExecutionSpanFrame } from "./span-trace.js";
 import { spanText, userFrameOf, type LabeledSpan, type SourceSpan } from "./source-span.js";
@@ -48,21 +49,18 @@ const MAX_CHAIN = 16;
 
 /** `error`, its cause, that cause's cause, … */
 export function chainOf(error: Error): readonly Error[] {
-  const chain: Error[] = [];
-  for (
-    let current: unknown = error;
-    current instanceof Error && !chain.includes(current) && chain.length < MAX_CHAIN;
-    current = current.cause
-  )
-    chain.push(current);
-  return chain;
+  return [...errorChainOf(error, { limit: MAX_CHAIN })];
 }
 
 /** What a report says of one error in a chain: a framework error's sentence, a foreign error's name only. */
 function chainEntryText(entry: Error, isFramework: (error: Error) => boolean): string {
+  const message = safeErrorProperty(entry, "message");
+  const name = safeErrorProperty(entry, "name");
   const text = isFramework(entry)
-    ? entry.message
-    : `${entry.name} (message withheld: not a framework error)`;
+    ? typeof message === "string"
+      ? message
+      : ""
+    : `${typeof name === "string" ? name : "Error"} (message withheld: not a framework error)`;
   return text.split("\n").join(`\n${" ".repeat(7)}`);
 }
 

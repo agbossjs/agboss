@@ -7,6 +7,7 @@ import { isParkedRoot } from "./root-queue-results.js";
 import {
   ROOT_LEVEL,
   fairlyFirst,
+  isLiveRow,
   fairlyRanked,
   keepsVirtualTime,
   mayClaimFairly,
@@ -27,6 +28,7 @@ interface CountedRow {
   readonly claimedAt?: Date | undefined;
   readonly endedAt?: Date | undefined;
   readonly isWaiting?: boolean | undefined;
+  readonly isShadowDryRun?: boolean | undefined;
 }
 
 /** Whether the lease of the row says someone moves it now; `undefined` when no lease row speaks of it. */
@@ -61,7 +63,7 @@ function isAtWork(
   return (row.claimedAt?.getTime() ?? 0) + EXECUTION_LEASE > now;
 }
 
-/** How many rows of each tenant are at work in the root queue and the child queue together: read once per claim, never a counter. */
+/** How many live rows (#1665: no shadow) of each tenant are at work in the root queue and the child queue together: read once per claim, never a counter. */
 export function activeRowsIn(
   database: InMemoryDatabase,
   now: Date,
@@ -71,7 +73,7 @@ export function activeRowsIn(
   const at = { now: now.getTime(), areLeasesElsewhere };
   for (const queue of [database.rootQueue, database.childQueue])
     for (const row of queue.values())
-      if (isAtWork(database, row, at))
+      if (isLiveRow(row) && isAtWork(database, row, at))
         active.set(row.tenantId, (active.get(row.tenantId) ?? 0) + 1);
   return active;
 }
@@ -82,6 +84,7 @@ interface WaitingRow {
   readonly tenantWeight?: number | undefined;
   readonly queuedAt: Date;
   readonly executionId: string;
+  readonly isShadowDryRun?: boolean | undefined;
 }
 
 const baseOrder = (left: WaitingRow, right: WaitingRow): number =>
@@ -100,7 +103,8 @@ export function waitingShares(
 ): number {
   const firsts = new Map<string, WaitingRow>();
   for (const row of rows) {
-    if (row.status !== ExecutionRecordStatus.Queued || row.erased === true) continue;
+    if (row.status !== ExecutionRecordStatus.Queued || row.erased === true || !isLiveRow(row))
+      continue;
     const first = firsts.get(row.tenantId);
     if (first === undefined || baseOrder(row, first) < 0) firsts.set(row.tenantId, row);
   }
@@ -123,15 +127,18 @@ function fairViewOf(
   };
 }
 
-/** Whether a row of `queued` belongs to a tenant with room under `fairness`: what a look yields to, or finds held back by a cap. */
+/** Whether a live row of `queued` belongs to a tenant with room under `fairness`: what a look yields to, or finds held back by a cap. */
 export function anyUnderCap(
   database: InMemoryDatabase,
-  queued: Iterable<{ readonly tenantId: string }>,
+  queued: Iterable<{
+    readonly tenantId: string;
+    readonly isShadowDryRun?: boolean | undefined;
+  }>,
   claim: { readonly fairness: QueueClaimFairness; readonly now: Date },
 ): boolean {
   // the order is not asked for, so either queue's view says it
   const view = fairViewOf(database, ROOT_LEVEL.queue, claim);
-  for (const { tenantId } of queued) if (mayClaimFairly(view, tenantId)) return true;
+  for (const row of queued) if (isLiveRow(row) && mayClaimFairly(view, row.tenantId)) return true;
   return false;
 }
 
@@ -144,7 +151,7 @@ type FairRow =
 /**
  * The row of `queued` — in the base order — a claim takes, with what its tenant was charged for it (`fairCharge`, given back when the
  * claim is): the first of them without a `fairness`, the one the strategy serves (and the cap and the exclusion allow) with one.
- * `undefined` when none may be claimed.
+ * `undefined` when none may be claimed. A shadow (#1665) is what is left when no live row is: the first of them, free of charge.
  */
 export function fairlyClaimed<T extends FairRow>(
   database: InMemoryDatabase,
@@ -158,10 +165,13 @@ export function fairlyClaimed<T extends FairRow>(
   },
 ): (T & { readonly fairCharge?: number | undefined }) | undefined {
   const { fairness, now, queue, rows } = claim;
-  if (fairness === undefined) return queued[0];
+  const live = queued.filter(isLiveRow);
+  const shadow = queued.find((row) => !isLiveRow(row));
+  if (fairness === undefined) return live[0] ?? shadow;
   const depthOf = (row: FairRow): number => levelOfRow(queue, row).depth;
-  const first = fairlyFirst(queued, depthOf, fairViewOf(database, queue, { fairness, now }));
-  if (first === undefined || !keepsVirtualTime(fairness)) return first;
+  const first = fairlyFirst(live, depthOf, fairViewOf(database, queue, { fairness, now }));
+  if (first === undefined) return shadow;
+  if (!keepsVirtualTime(fairness)) return first;
   const level = levelOfRow(queue, first);
   const waiting = waitingShares(
     [...rows].filter((row) => depthOf(row) === level.depth),
@@ -180,14 +190,15 @@ export function fairlyListed<T extends FairRow & { readonly depth: number }>(
   return fairlyRanked(queued, (row) => row.depth, view, read.limit);
 }
 
-/** How many tenants have a `Queued` or `Running` row in either queue: `agboss.cluster.queue.tenants_active`. */
+/** How many tenants have a live `Queued` or `Running` row in either queue: `agboss.cluster.queue.tenants_active`. */
 export function activeTenantsIn(database: InMemoryDatabase): number {
   const tenants = new Set<string>();
   for (const queue of [database.rootQueue, database.childQueue])
     for (const row of queue.values())
       if (
-        row.status === ExecutionRecordStatus.Queued ||
-        row.status === ExecutionRecordStatus.Running
+        isLiveRow(row) &&
+        (row.status === ExecutionRecordStatus.Queued ||
+          row.status === ExecutionRecordStatus.Running)
       )
         tenants.add(row.tenantId);
   return tenants.size;

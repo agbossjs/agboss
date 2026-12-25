@@ -63,6 +63,37 @@ export const HOLDS: Readonly<Record<string, Reach>> = {
   "holds cancel": HELD_CHANGE,
 };
 
+/** A schedule is looked up in the tenant before anything is asked: `schedules.test.ts` and `remote-schedules.test.ts` hold it. */
+const IN_ITS_TENANT = {
+  ...CONSENT,
+  tenant: "picks the schedule out of the application's",
+  "dry-run": "asks for the list alone",
+};
+const scheduleChange = (reaches: Reach["reaches"]): Reach => ({
+  base: ["s-1", "--yes"],
+  reaches: {
+    ...reaches,
+    ...PROFILE,
+    actor: text("sre", "id"),
+    org: text("ops", "orgId", ["s-1", "--yes", "--actor", "sre"]),
+  },
+  stays: IN_ITS_TENANT,
+});
+
+export const SCHEDULES: Readonly<Record<string, Reach>> = {
+  "schedules list": {
+    base: [],
+    reaches: PROFILE,
+    stays: {
+      tenant: IN_ITS_TENANT.tenant,
+      "all-tenants": "leaves the application's list as it is",
+    },
+  },
+  "schedules pause": scheduleChange({ reason: text("stock take", "reason") }),
+  "schedules resume": scheduleChange({ "catch-up": flag("catchUp=true") }),
+  "schedules trigger": scheduleChange({ "idempotency-key": text("january", "idempotencyKey") }),
+};
+
 /** Who answers a pause: its owner, or an actor of its channel. */
 const answeredBy = (base: readonly string[]) => ({
   owner: text("u-1", "ownerId"),

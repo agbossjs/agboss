@@ -24,3 +24,9 @@ export function rewrittenRow(
   if (row === undefined) throw new Error(`${executionId} has no row`);
   rowsOf(queue).set(key, { ...row, ...change });
 }
+
+/** The row of a root taken away, as a store loses it: nothing else of the root changes. */
+export function lostRow(queue: RootExecutionQueueRepository, executionId: string): void {
+  if (!rowsOf(queue).delete(treeKeyOf(TENANT, executionId)))
+    throw new Error(`${executionId} has no row`);
+}

@@ -92,8 +92,16 @@ const FAIR_STEP = {
 
 /** #1664: an older build's erasure would leave these rows. */
 const ROLLUPS_STEP = {
-  version: SQLITE_SCHEMA_VERSION,
+  version: 115,
   name: "reflection-rollups",
+  safety: MigrationSafety.StopRequired,
+  minReaderVersion: 115,
+};
+
+/** #1665: an older build's erasure would leave the sticky pins. */
+const EXPERIMENTS_STEP = {
+  version: SQLITE_SCHEMA_VERSION,
+  name: "online-experiments",
   safety: MigrationSafety.StopRequired,
   minReaderVersion: SQLITE_MIN_READER_VERSION,
 };
@@ -135,14 +143,14 @@ describe("#1617: the report of a SQLite file says its min reader", () => {
     });
   });
 
-  it("a file just below this build's stamp has one stop-required step, the reflection rollups'", async () => {
+  it("a file just below this build's stamp has one stop-required step, the experiments'", async () => {
     const report = await reportAt(stamped("middle", SQLITE_SCHEMA_VERSION - 1));
 
     expect(report).toMatchObject({
       rollout: "stop-required",
       minReaderVersion: SQLITE_SCHEMA_VERSION - 1,
     });
-    expect(report?.pending).toEqual([ROLLUPS_STEP]);
+    expect(report?.pending).toEqual([EXPERIMENTS_STEP]);
   });
 
   it("a file of the released 0.1.3 (stamp 108) is stop-required, and its min reader is that build", async () => {
@@ -157,10 +165,11 @@ describe("#1617: the report of a SQLite file says its min reader", () => {
       SETTLEMENT_STEP,
       FAIR_STEP,
       ROLLUPS_STEP,
+      EXPERIMENTS_STEP,
     ]);
   });
 
-  it("the 0.1.2 baseline has the stop-required steer and queue steps before the column, the trees' ends, the wake demand's, the settlement's, the fair claims' and the rollups' last", async () => {
+  it("the 0.1.2 baseline has the stop-required steer and queue steps before the column, the trees' ends, the wake demand's, the settlement's, the fair claims', the rollups' and the experiments' last", async () => {
     const report = await reportAt(stamped("baseline", MIGRATED_FROM));
 
     expect(report).toMatchObject({ rollout: "stop-required", minReaderVersion: MIGRATED_FROM });
@@ -178,6 +187,7 @@ describe("#1617: the report of a SQLite file says its min reader", () => {
       SETTLEMENT_STEP,
       FAIR_STEP,
       ROLLUPS_STEP,
+      EXPERIMENTS_STEP,
     ]);
   });
 

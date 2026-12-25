@@ -9,6 +9,7 @@ import { SUBJECTS, type ErasureContractTarget } from "./erasure-data.js";
 import { plantAll } from "./erasure-plant.js";
 import { inWorld } from "./erasure-world.js";
 import { lateWriteCases } from "./tree-data-probe-late.cases.js";
+import { lateSourceCases } from "./tree-data-probe-source.cases.js";
 import { sweptThreadCase } from "./tree-data-probe-swept.cases.js";
 import { plantedRowCases } from "./tree-data-probe-rows.cases.js";
 import {
@@ -164,6 +165,7 @@ export const treeDataProbeCases = (target: ErasureContractTarget): readonly Prob
   ...plantedRowCases(target),
   ...LOCATOR_SELECTIONS.map((selection) => locatorCase(target, selection)),
   ...lateWriteCases(target),
+  ...lateSourceCases(target),
 ];
 
 /** Registers the contract on `target` as `tree data probe (<name>)` (`storeConformance` does, with its `erasure` target). */

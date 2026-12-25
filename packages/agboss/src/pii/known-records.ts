@@ -1,4 +1,5 @@
-import { errorRecordOf, type ErrorRecord } from "../core/error-record.js";
+import { errorCausesOf, walkErrors } from "../core/error-causes.js";
+import { errorRecordOf, MAX_ERROR_CAUSES, type ErrorRecord } from "../core/error-record.js";
 import { storedFieldMask } from "./final-output-mask.js";
 import { hiddenOr, NOT_HIDDEN } from "./hidden-on-failure.js";
 import { knownValuesOf, type HideKnown } from "./known-values.js";
@@ -40,14 +41,25 @@ const shownDetailsOf = (
 };
 
 /** An error's record with its name, its text and its details, and its causes', through `hide`; its class's code stays. */
-export const shownErrorOf = ({ details, ...error }: ErrorRecord, hide: HideOwn): ErrorRecord => ({
-  ...error,
-  // an error may be given a name at run time, as it is given its text
-  name: String(hide(error.name)),
-  message: String(hide(error.message)),
-  ...shownDetailsOf(details, hide),
-  ...(error.cause === undefined ? {} : { cause: shownErrorOf(error.cause, hide) }),
-});
+export function shownErrorOf(error: ErrorRecord, hide: HideOwn): ErrorRecord {
+  const chain = [
+    ...errorCausesOf(error, { anyObject: true, limit: MAX_ERROR_CAUSES + 1 }),
+  ] as ErrorRecord[];
+  return (
+    chain.reduceRight<ErrorRecord | undefined>((cause, current) => {
+      const { details, ...rest } = current;
+      const copy: { cause?: ErrorRecord } & Omit<ErrorRecord, "cause"> = {
+        ...rest,
+        // an error may be given a name at run time, as it is given its text
+        name: String(hide(rest.name)),
+        message: String(hide(rest.message)),
+        ...shownDetailsOf(details, hide),
+      };
+      delete copy.cause;
+      return cause === undefined ? copy : { ...copy, cause };
+    }, undefined) ?? error
+  );
+}
 
 /** The fields of a record's entry that hold data of the run. */
 const DATA = ["value", "input", "output", "query", "results"] as const;
@@ -75,18 +87,20 @@ export interface QuoteMemory {
   readonly hidden: (error: unknown) => HideOwn;
 }
 
-/** An error, its causes and the errors it gathers, each once. */
-function errorsIn(error: unknown): readonly object[] {
-  const seen = new Set<object>();
-  const left: unknown[] = [error];
-  while (left.length > 0) {
-    const at = left.pop();
-    if (typeof at !== "object" || at === null || seen.has(at)) continue;
-    seen.add(at);
-    if ("cause" in at) left.push(at.cause);
-    if ("errors" in at && Array.isArray(at.errors)) left.push(...(at.errors as unknown[]));
-  }
-  return [...seen];
+/** An error, its causes and the errors it gathers, each once, plus whether hiding must fail closed. */
+function errorsIn(error: unknown): {
+  readonly errors: readonly object[];
+  readonly failClosed: boolean;
+} {
+  const walk = walkErrors(error, {
+    includeErrors: true,
+    anyObject: true,
+    includeNonErrors: false,
+  });
+  return {
+    errors: walk.entries as object[],
+    failClosed: !walk.complete || walk.threw,
+  };
 }
 
 /** What of an error is not looked at with its other fields: its causes are by themselves, its stack repeats its text. */
@@ -102,21 +116,24 @@ function mayHold(value: unknown, hide: HideOwn): boolean {
 }
 
 /** Whether `error`, a cause of it or an error it gathers holds anything `hide` hides: only then can someone quote it. */
-const mayQuote = (error: unknown, hide: HideOwn): boolean =>
-  errorsIn(error).some((at) => {
-    const told = at as Readonly<Record<string, unknown>>;
-    const { cause, errors } = told;
+const mayQuote = (error: unknown, hide: HideOwn): boolean => {
+  const { errors: visited, failClosed } = errorsIn(error);
+  if (failClosed) return true;
+  return visited.some((at) => {
+    const cause: unknown = Reflect.get(at, "cause");
+    const errors: unknown = Reflect.get(at, "errors");
     const own = Object.entries(Object.getOwnPropertyDescriptors(at)).filter(
       ([key]) => !NOT_ITS_DATA.has(key),
     );
     // an object among them is an entry of `errorsIn` itself; a text is looked at here
     const thrown = [cause, ...(Array.isArray(errors) ? (errors as unknown[]) : [errors])];
     return (
-      TOLD.some((field) => mayHold(told[field], hide)) ||
+      TOLD.some((field) => mayHold(Reflect.get(at, field), hide)) ||
       thrown.some((each) => typeof each !== "object" && mayHold(each, hide)) ||
       own.some(([, held]) => held.get !== undefined || mayHold(held.value, hide))
     );
   });
+};
 
 /**
  * How many places are remembered of one error, the last ones: an error object the code throws again and again must not
@@ -136,7 +153,9 @@ export function quoteMemory(): QuoteMemory {
       if (isNeeded) quotedBy.set(error, [...(quotedBy.get(error) ?? []), hide].slice(-MOST_PLACES));
     },
     hidden: (error) => {
-      const found = errorsIn(error).flatMap((at) => quotedBy.get(at) ?? []);
+      const { errors: visited, failClosed } = errorsIn(error);
+      if (failClosed) return () => NOT_HIDDEN;
+      const found = visited.flatMap((at) => quotedBy.get(at) ?? []);
       return (value) => found.reduce<unknown>((shown, hide) => hide(shown), value);
     },
   };

@@ -2,10 +2,12 @@ import { DATABASE_CODES } from "./cli-codes-db.js";
 import type { CliCode } from "./cli-codes.js";
 import { OUTBOUND_CALL_CODES } from "./cli-codes-outbound-calls.js";
 import { codesOf, REMOTE_CODES } from "./cli-codes-remote.js";
+import { SCHEDULE_CODES } from "./cli-codes-schedules.js";
 
-/** The failures of the operator commands (#1624): `agboss pauses`, `threads`, `executions`, `health`, `doctor` and `db`. */
+/** The failures of the operator commands (#1624): `agboss pauses`, `schedules`, `threads`, `executions`, `health`, `doctor` and `db`. */
 export const OPERATOR_CODES: readonly CliCode[] = [
   ...OUTBOUND_CALL_CODES,
+  ...SCHEDULE_CODES,
   ...codesOf("usage", [
     ["thread.unknown", "the tenant has no thread of this id", "check the thread id and --tenant"],
     [

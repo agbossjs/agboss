@@ -35,6 +35,8 @@ const ACTION_BY_REASON: Readonly<Record<HoldReason, string>> = {
     "deploy the fix of the graph that produces the missing input, then lift them",
   [HoldReason.ModelSnapshotMismatch]:
     "re-attest the build that seals the served model snapshot (`agboss build`) or roll the provider snapshot back, then lift them",
+  [HoldReason.VariantUnavailable]:
+    "start an instance of the build or with the profile their experiment pinned them to; they lift by themselves then, else cancel them",
   [HoldReason.EffectOutcomeUnknown]:
     "the actions named below may have taken effect (a workflow is named when it is not known which of its actions ran): look, undo by hand what is there, then lift them: nothing undoes them after that, and a step held before its failure was taken runs once more, so its first effect must be undone or be safe to repeat",
   [HoldReason.AnswerNotTaken]:

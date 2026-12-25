@@ -35,6 +35,11 @@ const REMEDIES: Readonly<Record<HoldReason, HoldRemedy>> = {
       "re-attest the build so that it seals the model snapshot the provider serves (agboss build), or roll the provider back, then lift it",
     command: "agboss holds lift --reason model-snapshot-mismatch --dry-run",
   },
+  [HoldReason.VariantUnavailable]: {
+    action:
+      "start an instance of the build or with the profile its experiment pinned it to (the log names it); that instance lifts it on its own, else cancel it",
+    command: "agboss holds lift --reason variant-unavailable --dry-run",
+  },
   [HoldReason.EffectOutcomeUnknown]: {
     action:
       "the named actions may have taken effect: the instance that ran them was lost, and they did not succeed in a run after that (a workflow is named when it is not known which of its actions ran). Look, undo by hand what is there, then lift it: nothing undoes them after that. A step held before its failure was taken runs once more after the lift, so what it did before must be undone, or be safe to repeat",

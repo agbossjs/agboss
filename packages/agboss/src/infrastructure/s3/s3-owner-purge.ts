@@ -2,7 +2,9 @@ import {
   indexEntryOf,
   completedKeyOf,
   completionMarkKeyOf,
+  emptyExpiryKeyOf,
   expiresKeyOf,
+  expiryBodyOf,
   fileKeyOf,
   ownerFolderOf,
   segmentOf,
@@ -53,10 +55,14 @@ export class S3OwnerPurge {
     const markOf = async () => (await unreadable.past(() => this.records.markOf(owner)))?.value;
     const completion = (await markOf()) ?? known;
     const purge: Purge = { owner, completion, files: new Map(), unreadable };
+    // a purge that dies after deleting the last file and before removing the mark leaves no owner entry:
+    // this expiry lets the sweep remove the mark and its completed/ entry a day later, even on Ttl.Forever
+    if (completion !== undefined) await this.#putEmptyExpiry(completion);
     await this.#removeIndexed(purge);
     // read again: the owner may have completed while its files went
     const last = (await markOf()) ?? completion;
     if (last === undefined || !unreadable.isEmpty) return purge;
+    if (completion === undefined) await this.#putEmptyExpiry(last);
     await this.#removeCompletion(purge, last);
     // a file saved until the mark went may have an `expires/` entry, which only the completion names
     const ended: Purge = { ...purge, completion: last };
@@ -116,6 +122,17 @@ export class S3OwnerPurge {
     for (const key of keys) await this.#delete(key);
     await this.#delete(completionMarkKeyOf(purge.owner));
     for (const key of keys) await this.#delete(key);
+    // last: it lets a sweep finish removing completed/ and completion/ if this purge dies first; left behind after the mark goes, it waits up to a day for deleteExpired
+    await this.#delete(emptyExpiryKeyOf(completion));
+  }
+
+  /** Writes the owner's empty expiry entry so a crash between file delete and mark delete is cleaned up a day later. */
+  async #putEmptyExpiry(completion: FileOwnerCompletion): Promise<void> {
+    await this.records.client.putIfAbsent(
+      `${this.records.prefix}${emptyExpiryKeyOf(completion)}`,
+      expiryBodyOf(completion, undefined),
+      {},
+    );
   }
 
   /** One file of an owner removed, with every index entry that names it (one per save of it); whether it was there. */
@@ -139,6 +156,19 @@ export class S3OwnerPurge {
     for await (const key of this.#keys(ownerFolderOf(owner)))
       if (indexEntryOf(key) !== undefined) return true;
     return false;
+  }
+
+  /**
+   * The entry of an owner that completes with no file, written before its mark: whatever is written after it, by a call that
+   * dies too, is found by the sweep a day later, for a workflow whose files are kept for ever as well. Its key, when written.
+   */
+  async indexedEmpty(completion: FileOwnerCompletion): Promise<string | undefined> {
+    if (await this.hasFiles(completion)) return undefined;
+    // the first moment counts, as for the mark
+    const at = (await this.records.markOf(completion)) ?? completion;
+    const key = `${this.records.prefix}${emptyExpiryKeyOf(at)}`;
+    await this.records.client.putIfAbsent(key, expiryBodyOf(at, undefined), {});
+    return key;
   }
 
   /** An owner's completion ended: its index entry goes, then its mark. */

@@ -8,7 +8,6 @@ import type {
   CompensationEndEvent,
   CompensationStartEvent,
 } from "../flow/observers/compensation-events.js";
-import type {} from "../flow/observers/audit-log.js";
 import type {
   ActionEndEvent,
   ActionStartEvent,
@@ -39,7 +38,9 @@ import type {
   ToolStartEvent,
   AgentRetryEvent,
 } from "./observability.js";
-import { isWanted, type ObserverHook, type ExecutionObserver } from "./observer-hooks.js";
+import { currentShadowRun } from "../experiments/shadow-run.js";
+import { includesShadows, isWanted } from "./observer-filter.js";
+import type { ObserverHook, ExecutionObserver } from "./observer-hooks.js";
 import { callAll, type ObserverFailure } from "./observer-call.js";
 import type { CallMeters } from "../metrics/call-meters.js";
 
@@ -88,24 +89,25 @@ export class ExecutionObserverManager
     event: TEvent,
     call: (observer: ExecutionObserver, event: TEvent) => Promise<void> | void,
   ): Promise<void> {
-    await callAll(this.builtIn, hook, event, call, this.onFailure);
+    // a breaker's change is the provider's, whoever's call it was; every other event of a shadow is the shadow's (#1665)
+    const isShadow = hook !== "onCircuitStateChange" && currentShadowRun() !== undefined;
+    const told = isShadow ? { ...event, isShadow } : event;
+    await callAll(this.builtIn, hook, told, call, this.onFailure);
     // an observer's `workflows` / `agents` read the event as it is, before the mask
-    const wanting = this.observers.filter((observer) => isWanted(observer, event as object));
+    const wanting = this.observers.filter(
+      (observer) => (!isShadow || includesShadows(observer)) && isWanted(observer, told as object),
+    );
     if (wanting.length === 0) return;
-    const shown = await this.#shown(event);
-    if (shown !== undefined) return callAll(wanting, hook, shown.event, call, this.onFailure);
-    // what the mask threw may hold the value it could not read; no failure of the step it tells of either: that ran (#1763)
-    for (const observer of wanting)
-      this.onFailure(observer.constructor.name, hook, new Error("the event could not be masked"));
-  }
-
-  /** The event masked: its shape kept, every string masked, each instance and error a copy of its class; none when the mask failed. */
-  async #shown<TEvent>(event: TEvent): Promise<{ readonly event: TEvent } | undefined> {
+    let shown: TEvent;
     try {
-      return { event: (await this.mask(event)) as TEvent };
+      shown = (await this.mask(told)) as TEvent;
     } catch {
-      return undefined;
+      // what the mask threw may hold the value it could not read; no failure of the step it tells of either: that ran (#1763)
+      const err = new Error("the event could not be masked");
+      for (const observer of wanting) this.onFailure(observer.constructor.name, hook, err);
+      return;
     }
+    await callAll(wanting, hook, shown, call, this.onFailure);
   }
 
   onExecutionStart(event: ExecutionStartEvent): Promise<void> {

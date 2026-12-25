@@ -77,6 +77,9 @@ describe("AC2: the files that go with a component", () => {
   it("AC2: the new stem replaces the old, a taken name is a conflict", () => {
     const workspace = new VirtualWorkspace("/nowhere");
     workspace.write("src/a/invoice.agent.ts", "x");
+    expect(renamedPath("src/a/custom-file.agent.ts", "billing", "invoice")).toBe(
+      "src/a/custom-file.agent.ts",
+    );
 
     const { moves, conflicts } = planMoves(
       workspace,
@@ -192,5 +195,12 @@ describe("AC3: unwiring", () => {
     expect(
       withoutUnusedImport("a.ts", 'import { A, RefundTool } from "./x.js";\n', "RefundTool"),
     ).toBe('import { A } from "./x.js";\n');
+    expect(
+      withoutUnusedImport(
+        "a.ts",
+        'import D, { RefundTool } from "./x.js";\nexport const d = D;\n',
+        "RefundTool",
+      ),
+    ).toBe('import D from "./x.js";\nexport const d = D;\n');
   });
 });

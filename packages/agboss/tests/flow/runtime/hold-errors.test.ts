@@ -9,6 +9,7 @@ import {
   ModelSnapshotMismatchError,
   RequiredInputMissingError,
   RestoredValueInvalidError,
+  VariantUnavailableError,
 } from "../../../src/flow/runtime/hold-errors.js";
 
 describe("#1458: the errors of a step that must not run", () => {
@@ -77,6 +78,17 @@ describe("#1458: the errors of a step that must not run", () => {
 
     expect(error.message).toBe(
       "the value of slot quote:1 restored from the checkpoint no longer fits Quote (its shape) — the execution is held",
+    );
+  });
+
+  it("VariantUnavailableError names what the tree is pinned to (#1665)", () => {
+    const error = new VariantUnavailableError('the profile "economy"');
+
+    expect(error).toBeInstanceOf(HeldStepError);
+    expect(error.reason).toBe(HoldReason.VariantUnavailable);
+    expect(error.code).toBe("execution.hold.variant-unavailable");
+    expect(error.message).toBe(
+      'the tree is pinned to the profile "economy", which no instance runs',
     );
   });
 

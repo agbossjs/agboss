@@ -11,6 +11,7 @@ import type { ExecutionTreeRepository } from "../../infrastructure/execution-tre
 import type { A2ADirectMessageRepository } from "../../infrastructure/a2a-direct-message.repository.js";
 import type { A2ATaskRepository } from "../../infrastructure/a2a-task.repository.js";
 import type { FencedEffectRepository } from "../../infrastructure/fenced-effect.repository.js";
+import type { ExperimentRepository } from "../../infrastructure/experiment.repository.js";
 import type { FileRepository } from "../../infrastructure/file.repository.js";
 import type { MeshRequestRepository } from "../../infrastructure/mesh-request.repository.js";
 import type { OutboundCallRepository } from "../../infrastructure/outbound-call.repository.js";
@@ -45,6 +46,8 @@ export interface ErasureStores {
   readonly rootQueue?: RootExecutionQueueRepository;
   readonly reflectionRollups?: ReflectionRollupRepository;
   readonly executionStreams?: ExecutionStreamRepository;
+  /** The experiments and their sticky pins (#1665): a pin names a thread, an owner or a tenant. */
+  readonly experiments?: ExperimentRepository;
   readonly schedules?: ScheduleRepository;
   readonly fencedEffects?: FencedEffectRepository;
   readonly outboundCalls?: OutboundCallRepository;

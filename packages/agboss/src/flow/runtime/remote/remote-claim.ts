@@ -64,6 +64,8 @@ export async function assertNotResting(
 /** A queue row for `site` with `run`. */
 async function rowOf(site: RemoteChildSite, run: RemoteChildRun): Promise<QueuedChildExecution> {
   const build = site.children.build?.();
+  const { tenantId, rootExecutionId } = site;
+  const pin = (await site.children.pinOf?.({ tenantId, rootExecutionId })) ?? "";
   return {
     tenantId: site.tenantId,
     executionId: site.executionId,
@@ -89,11 +91,11 @@ async function rowOf(site: RemoteChildSite, run: RemoteChildRun): Promise<Queued
           buildId: build.buildId,
           snapshotHash: build.snapshotHash,
           buildSequence: build.buildSequence,
-          entryKey: entryKeyOf({
+          entryKey: `${entryKeyOf({
             root: site.rootWorkflow,
             parent: site.parentWorkflow,
             node: site.node,
-          }),
+          })}${pin}`,
         }),
   };
 }

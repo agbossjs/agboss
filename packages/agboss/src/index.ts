@@ -31,6 +31,7 @@ export * from "./public/environments.js";
 export * from "./public/infrastructure.js";
 export * from "./public/outbound-calls.js";
 export * from "./public/execution-stream.js";
+export * from "./public/experiments.js";
 export * from "./public/schedule-store.js";
 export * from "./public/wake-demand.js";
 export * from "./public/interrupt.js";

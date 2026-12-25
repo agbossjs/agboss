@@ -28,6 +28,7 @@ describe("#1552 AC1: the defaults", () => {
     [HoldReason.RestoredValueInvalid, true],
     [HoldReason.NoCompatibleBuild, true],
     [HoldReason.ModelSnapshotMismatch, true],
+    [HoldReason.VariantUnavailable, true],
     [HoldReason.CheckpointUnreadable, false],
     [HoldReason.RequiredInputMissing, false],
     [HoldReason.EffectOutcomeUnknown, false],

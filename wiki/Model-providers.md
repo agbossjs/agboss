@@ -873,7 +873,7 @@ structure and cost; `rateLimitPolicy` governs the provider API's capacity.
 
 ### `rateLimitPolicy`
 
-`RateLimitPolicy.of({ maxConcurrentCalls?, perMinute?: { calls?, tokens? }, balancing? })` — at
+`RateLimitPolicy.of({ maxConcurrentCalls?, perMinute?: { calls?, tokens? }, balancing?, shadowShedding? })` — at
 least one limit, each a whole number ≥ 1; `ConfigError.RateLimitPolicy` otherwise. **Without it there is
 no limit**, as before #266.
 
@@ -888,6 +888,10 @@ no limit**, as before #266.
   is ended by the execution's signal — `app.cancel` (`ExecutionCancelledError`) or the caller's own
   `signal` — and the call never reaches the provider. Waiting never counts toward the attempt's
   `timeout`.
+- **A shadow experiment's call never waits** (#1665, [ADR-0048](ADR-0048-Online-experiments-auto-rollback-and-build-pinned-canaries)):
+  it is let in while fewer than `shadowShedding.atConcurrency` (default `0.8`) of the slots are held and at least
+  `shadowShedding.belowHeadroom` (default `0.2`) of a per-minute limit is left; otherwise, at its first 429 or while the breaker
+  is not closed, it fails with `model.shadow-shed` — no retry, no fallback, no pause of the live queue, the breaker not told.
 - **A streamed answer has a ceiling in total** (#1462): `timeout` is only the longest silence between two
   chunks, so a provider that trickles a chunk every few seconds would run for hours. `maxStreamDuration`
   (required on a chat driver or a transport; a `DecisionsDriver` provider takes none, it does not stream) is the whole answer's wall-clock ceiling per attempt, counted from the request: past it the

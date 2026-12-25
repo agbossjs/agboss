@@ -42,6 +42,8 @@ export interface AutoLiftFacts {
 
 /** What the decision reads of the instance. */
 export interface AutoLiftSources {
+  /** Whether this instance may move the tree (#1665): never lifted onto a build or a profile it is not pinned to. */
+  readonly canMove?: ((tree: HeldTree) => Promise<boolean>) | undefined;
   readonly own: OwnBuild;
   readonly build?: StartedBuild | undefined;
   /** The `configHash` of every workflow of this build: an identity a hold may name (`heldByBuildId` of a mid-pass hold). */
@@ -56,6 +58,7 @@ export type AutoLiftRefusal =
   | "attempts-spent"
   | "unregistered"
   | "same-build"
+  | "pinned-elsewhere"
   | "lower-rank"
   | "unreadable-snapshot"
   | "resting-point"
@@ -96,12 +99,27 @@ async function buildRefusal(
   const ref = own.ref;
   // an operator's read of the store registers no build: it has no ref
   if (ref === undefined) return "unregistered";
-  if (isOwnBuild(sources, ref, facts.tree.hold.heldByBuildId)) return "same-build";
+  if ((await sources.canMove?.(facts.tree)) === false) return "pinned-elsewhere";
+  // a variant nobody ran is no fault of the build that said so: it may be the one that runs it now
+  const isOfVariant = facts.tree.hold.reason === HoldReason.VariantUnavailable;
+  if (!isOfVariant && isOwnBuild(sources, ref, facts.tree.hold.heldByBuildId)) return "same-build";
   const { tenantId, rootExecutionId } = facts.tree;
   const taken = await own.records.executionBuild(tenantId, rootExecutionId);
-  if (taken === undefined) return "lower-rank";
-  if ((await own.refreshedRank(true)) < taken.latest.buildSequence) return "lower-rank";
-  const old = await snapshotOf(own, ref, taken.latest);
+  // a variant's tree no build took (its worker died as it began) rests nowhere yet: whoever may move it begins it
+  if (taken === undefined) return isOfVariant ? undefined : "lower-rank";
+  return restingRefusal(sources, facts, { ref, latest: taken.latest, workflow });
+}
+
+/** The checks against the build that took the tree last: its rank, its snapshot, and the points the tree rests at. */
+async function restingRefusal(
+  sources: AutoLiftSources,
+  facts: AutoLiftFacts,
+  on: { readonly ref: BuildRef; readonly latest: BuildRef; readonly workflow: string },
+): Promise<AutoLiftRefusal | undefined> {
+  const { own } = sources;
+  const { ref, latest, workflow } = on;
+  if ((await own.refreshedRank(true)) < latest.buildSequence) return "lower-rank";
+  const old = await snapshotOf(own, ref, latest);
   if (old.kind !== "snapshot") return "unreadable-snapshot";
   const points = await pointsOf(sources, facts.tree);
   const fits = points.every(

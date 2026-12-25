@@ -19,7 +19,11 @@ const listed = (buildSequence: number, registeredAt = 0) => ({
   ...ref(buildSequence),
   registeredAt,
 });
-const live = (buildSequence: number) => ({ ...ref(buildSequence), instances: 1 });
+const live = (buildSequence: number) => ({
+  ...ref(buildSequence),
+  instances: 1,
+  canaryInstances: 0,
+});
 
 const facts = (
   options: ApplicationDeploymentOptions,

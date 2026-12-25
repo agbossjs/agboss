@@ -1,3 +1,4 @@
+import { errorChainOf } from "../../../core/error-causes.js";
 import { isStoreOutcomeUnknown } from "../../../infrastructure/store-call-timeout.js";
 
 /**
@@ -6,9 +7,8 @@ import { isStoreOutcomeUnknown } from "../../../infrastructure/store-call-timeou
  * timeout). The framework hands the tree over on it; the sabotages of #928 act on it instead.
  */
 export function isUnknownOutcome(error: unknown): boolean {
-  for (let current = error, depth = 0; current instanceof Error && depth < 8; depth += 1) {
+  for (const current of errorChainOf(error, { limit: 8 })) {
     if (isStoreOutcomeUnknown(current)) return true;
-    current = current.cause;
   }
   return false;
 }

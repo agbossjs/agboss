@@ -25,5 +25,5 @@ export const StoredFileCompletion = z.looseObject({
   completedAt: z.string(),
 });
 
-/** An expiry entry: the completion it ages from, and the file. */
-export const StoredFileExpiry = z.looseObject({ fileId: z.string() });
+/** An expiry entry: the completion it ages from, and the file; none in the entry of an owner with no files left. */
+export const StoredFileExpiry = z.looseObject({ fileId: z.string().optional() });

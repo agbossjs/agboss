@@ -24,7 +24,9 @@ export type QueuedRootEnd =
   /** A store did not answer before the root began: no step ran, the row goes back to the queue (#1609). */
   | { readonly kind: "unstarted" }
   /** The payload cannot be opened here (no key, damaged): another instance may; the row goes back to the queue. */
-  | { readonly kind: "unreadable" };
+  | { readonly kind: "unreadable" }
+  /** Its variant's profile cannot be built here (#1665): the row goes back, this instance's claims pass it by, and nothing waits for it. */
+  | { readonly kind: "left" };
 
 export const FAILED: QueuedRootEnd = { kind: "ended", status: ExecutionRecordStatus.Failed };
 

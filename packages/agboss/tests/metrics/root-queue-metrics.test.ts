@@ -20,6 +20,9 @@ import { rewrittenRow } from "../helpers/queued-row.js";
 const QUEUED = "agboss.cluster.roots.queued";
 const OLDEST = "agboss.cluster.roots.oldest_queued.age";
 const SKIPPED = "agboss.instance.roots.codec_skipped";
+const OF_VARIANTS = "agboss.cluster.experiments.oldest_queued.age";
+const SHADOWS = "agboss.cluster.shadows.queued";
+const OLDEST_SHADOW = "agboss.cluster.shadows.oldest_queued.age";
 const HELD_BACK = "agboss.instance.roots.held_back";
 const INPUT = { text: "find", limit: 3 };
 
@@ -80,13 +83,49 @@ describe("#1614 AC5: root queue gauges", () => {
     expect(acrossInstances(after, SKIPPED)).toEqual([2, 2]);
   });
 
+  test("#1665: how long the longest-waiting live root of a variant waits; 0 with none, a shadow never counted", async ({
+    apps,
+    clock,
+  }) => {
+    const [ingress, api] = apps;
+    if (ingress === undefined || api === undefined) throw new Error("two instances");
+    await ingress.ready();
+    await api.ready();
+    const queue = ingress.resolve(RootExecutionQueueRepository);
+    const [plain, shadow, live] = [
+      await ingress.enqueue(SearchStart, INPUT as never),
+      await ingress.enqueue(SearchStart, INPUT as never),
+      await ingress.enqueue(SearchStart, INPUT as never),
+    ];
+    const sentTo = (executionId: string, waited: number, isShadowDryRun?: true) => {
+      const queuedAt = new Date(clock.now().getTime() - seconds(waited));
+      const variant = { experimentId: "e-1", variantId: "v-1", targetProfile: "economy" };
+      const source = isShadowDryRun && { isShadowDryRun, sourceExecutionId: plain.executionId };
+      rewrittenRow(queue, executionId, { ...variant, ...source, queuedAt });
+    };
+    sentTo(shadow.executionId, 90, true);
+    const collections = await collectAll(two);
+    expect(acrossInstances(collections, OF_VARIANTS)).toEqual([0, 0]);
+    // live work alone in the queue's own gauges, what a scaler reads; the shadow in its own
+    expect(acrossInstances(collections, QUEUED)).toEqual([2, 2]);
+    expect(acrossInstances(collections, OLDEST)).toEqual([0, 0]);
+    expect(acrossInstances(collections, OLDEST_SHADOW)).toEqual([90, 90]);
+    expect(acrossInstances(collections, SHADOWS)).toEqual([1, 1]);
+
+    sentTo(live.executionId, 30);
+    expect(acrossInstances(await collectAll(two), OF_VARIANTS)).toEqual([30, 30]);
+  });
+
   it("#1609: the roots this instance holds back are a gauge, read without the store", async () => {
     const meters = instanceMeters(1)[0];
     if (meters === undefined) throw new Error("no meter");
     const roots = new HeldLeaseTally().roots;
     const meter = meters.provider.getMeter("held-back");
     const { callback, observables } = rootGaugesOf(meter, {
-      rootQueue: { countByStatus: () => Promise.reject(new Error("db down")) },
+      rootQueue: {
+        countByStatus: () => Promise.reject(new Error("db down")),
+        queuedOfVariants: () => Promise.reject(new Error("db down")),
+      },
       heldRoots: roots,
       clock: new VirtualClock(),
       log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },

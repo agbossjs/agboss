@@ -6,6 +6,7 @@ import {
   type KeptRoot,
 } from "../root-queue-results.js";
 import type { QueuedRootExecution } from "../root-execution-queue.repository.js";
+import { boundToSource } from "./sqlite-erasure-source.js";
 import { ExecutionRecordStatus } from "../execution-record-status.js";
 import { COLLECTED } from "../fence-mark.js";
 import { notedOver } from "./sqlite-root-over.js";
@@ -125,7 +126,9 @@ export function savedRoot(
   const taken = slotOutcome(database, root);
   if (taken !== undefined) return taken;
   if (isLate(root, new Date(now))) return { kind: "late" };
-  database.prepare(INSERT_SQL).run(...valuesOf(root));
+  const bound = boundToSource(database, root);
+  if (bound === undefined) return { kind: "erased" };
+  database.prepare(INSERT_SQL).run(...valuesOf(bound));
   return {
     kind: "enqueued",
     row: rootOf(sameRoot(database, root)),

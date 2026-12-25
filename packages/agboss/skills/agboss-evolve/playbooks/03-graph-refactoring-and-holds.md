@@ -96,7 +96,8 @@ from operator pause (`app.pause` / `app.unpause`): `app.unpause` never clears a 
 
 Since 0.1.3 the framework acts on a held tree by its `holdPolicy` before an operator does: a compatible build of
 another id lifts `restored-value-invalid`, `no-compatible-build` and `model-snapshot-mismatch` trees on its own (under
-the tree's lease, `actor: "system:hold-policy"` in the status history); every reason is escalated once across the
+the tree's lease, `actor: "system:hold-policy"` in the status history); an instance of the build or with the profile an
+experiment pinned a tree to lifts `variant-unavailable`; every reason is escalated once across the
 cluster (`initial`, then `escalated` after `escalateAfter`) to the `HoldEscalationNotice` channel or the
 `hold.escalation-due` log; an opt-in `ttl` cancels with the full undo and stays held on `[execution.hold-undo-blocked]`.
 Watch `agboss.cluster.executions.oldest_held.age` and `agboss.instance.holds.policy_actions`; what is still held after a

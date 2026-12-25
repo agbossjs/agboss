@@ -201,6 +201,7 @@ export const CONTRACTS: readonly string[] = [
   "executionAuditLog",
   "executionRecord",
   "executionStream",
+  "experiment",
   "schedule",
   "executionTree",
   "fencedEffect",

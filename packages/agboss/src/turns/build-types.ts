@@ -71,11 +71,35 @@ export interface BuildBeat {
    * build's snapshot alive but is no live worker — `liveBuilds` counts only workers. Default `true`.
    */
   readonly isWorker?: boolean | undefined;
+  /**
+   * Whether the instance is a canary (#1665): a worker of what is pinned to its build, which `liveBuilds` counts among the build's
+   * `canaryInstances` too. Written by every beat: an instance that comes back without it is a primary. Default `false`.
+   */
+  readonly isCanary?: boolean | undefined;
+  /**
+   * The profiles of the experiments' variants the instance tried to run and cannot (#1665), each once: a key or a file is missing on it.
+   * Written by every beat: one it can run again is no longer in it. One it never tried is not in it. Default none.
+   */
+  readonly unavailableProfiles?: readonly string[] | undefined;
 }
 
 /** A build with an instance alive. */
 export interface LiveBuild extends BuildRef {
+  /** Its workers alive, the canaries among them. */
   readonly instances: number;
+  /** How many of `instances` are canaries (#1665): a build all of whose workers are takes nothing that is not pinned to it. */
+  readonly canaryInstances: number;
+  /**
+   * The profiles some of its workers alive cannot run (#1665), by name, each with how many of them said so at their last beat and how
+   * many of those are canaries; absent when none said so.
+   */
+  readonly unavailableProfiles?:
+    | readonly {
+        readonly profile: string;
+        readonly instances: number;
+        readonly canaryInstances: number;
+      }[]
+    | undefined;
 }
 
 /** A snapshot the store holds. */

@@ -62,6 +62,7 @@ import { SqliteFencedEffectRepository } from "../../src/infrastructure/sqlite/sq
 import { SqliteExecutionAuditLogRepository } from "../../src/infrastructure/sqlite/sqlite-execution-audit-log.repository.js";
 import { SqliteScheduleRepository } from "../../src/infrastructure/sqlite/sqlite-schedule.repository.js";
 import { SqliteExecutionStreamRepository } from "../../src/infrastructure/sqlite/sqlite-execution-stream.repository.js";
+import { SqliteExperimentRepository } from "../../src/infrastructure/sqlite/sqlite-experiment.repository.js";
 import { SqliteOutboundCallRepository } from "../../src/infrastructure/sqlite/sqlite-outbound-call.repository.js";
 import { RandomIdGenerator, SystemClock } from "../../src/infrastructure/clock.js";
 import type { Class } from "../../src/components/injection.js";
@@ -87,6 +88,7 @@ const SQLITE_STORES: readonly Class[] = [
   SqliteFencedEffectRepository,
   SqliteExecutionAuditLogRepository,
   SqliteExecutionStreamRepository,
+  SqliteExperimentRepository,
   SqliteScheduleRepository,
   SqliteOutboundCallRepository,
 ];

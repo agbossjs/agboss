@@ -11,12 +11,13 @@ import type { FrameworkLog } from "../infrastructure/logger.js";
 import { claimCodecsOf } from "../infrastructure/root-claim.js";
 import type { RootExecutionQueueRepository } from "../infrastructure/root-execution-queue.repository.js";
 import { METRICS, type MetricSpec } from "./metric-catalog.js";
+import { EXPERIMENT_METRICS } from "./metric-catalog-experiments.js";
 
 /** What the root queue's gauges read (#1614). */
 export interface RootQueueGaugeSources {
   readonly rootQueue: Pick<
     RootExecutionQueueRepository,
-    "countByStatus" | "codecBlocked" | "countActiveTenants"
+    "countByStatus" | "codecBlocked" | "queuedOfVariants" | "countActiveTenants"
   >;
   /** The child queue (#1616): the tenants it holds count beside the root queue's. */
   readonly queue?: Pick<ChildExecutionQueueRepository, "countActiveTenants"> | undefined;
@@ -36,6 +37,22 @@ interface RootQueueRegistration {
 
 const gaugeOf = (meter: Meter, spec: MetricSpec): ObservableGauge =>
   meter.createObservableGauge(spec.name, { unit: spec.unit, description: spec.description });
+
+/** How long the longest-waiting live root of a variant has waited, and the longest-waiting shadow, in seconds (#1665). */
+async function variantsWaitOf({
+  rootQueue,
+  clock,
+}: RootQueueGaugeSources): Promise<{ readonly live: number; readonly shadow: number }> {
+  const now = clock.now().getTime();
+  const queued = await rootQueue.queuedOfVariants();
+  const longestOf = (isShadow: boolean): number => {
+    const waits = queued
+      .filter((one) => one.isShadowDryRun === isShadow)
+      .map((one) => now - one.oldestQueuedAt.getTime());
+    return Math.max(0, ...waits) / 1000;
+  };
+  return { live: longestOf(false), shadow: longestOf(true) };
+}
 
 /**
  * The tenants with a queued or running row (#1616): each store counts those of both its queues, so the larger answer is the
@@ -67,6 +84,9 @@ export function rootGaugesOf(meter: Meter, sources: RootQueueGaugeSources): Root
   const paused = gaugeOf(meter, METRICS.rootsPaused);
   const oldest = gaugeOf(meter, METRICS.rootsOldestQueued);
   const skipped = gaugeOf(meter, METRICS.rootsCodecSkipped);
+  const ofVariants = gaugeOf(meter, EXPERIMENT_METRICS.oldestQueued);
+  const shadows = gaugeOf(meter, EXPERIMENT_METRICS.shadowsQueued);
+  const oldestShadow = gaugeOf(meter, EXPERIMENT_METRICS.shadowsOldestQueued);
   const tenants = gaugeOf(meter, METRICS.queueTenantsActive);
   const heldBack = gaugeOf(meter, METRICS.rootsHeldBack);
   let isFailing = false;
@@ -81,6 +101,10 @@ export function rootGaugesOf(meter: Meter, sources: RootQueueGaugeSources): Root
       result.observe(paused, depth.parked);
       result.observe(oldest, Math.max(0, waited) / 1000);
       result.observe(skipped, await skippedOf(sources));
+      result.observe(shadows, depth.queuedShadows);
+      const waits = await variantsWaitOf(sources);
+      result.observe(ofVariants, waits.live);
+      result.observe(oldestShadow, waits.shadow);
       await observedTenants(result, tenants, sources);
     } catch (error) {
       if (!isFailing) {
@@ -90,5 +114,9 @@ export function rootGaugesOf(meter: Meter, sources: RootQueueGaugeSources): Root
       isFailing = true;
     }
   };
-  return { callback, observables: [queued, paused, oldest, skipped, tenants, heldBack] };
+  const variants = [ofVariants, shadows, oldestShadow];
+  return {
+    callback,
+    observables: [queued, paused, oldest, skipped, ...variants, tenants, heldBack],
+  };
 }

@@ -8,7 +8,11 @@ import { minutes, type Milliseconds } from "../units/index.js";
 import type { Clock } from "../infrastructure/clock.js";
 import type { Expiry } from "../infrastructure/expiry.js";
 import type { FileOwner, FileRepository } from "../infrastructure/file.repository.js";
+import type { FrameworkLog } from "../infrastructure/logger.js";
 import { UnreadableRecords } from "../infrastructure/unreadable-records.js";
+import { FileGoneLook, GONE_OWNERS_EVERY, MAX_GONE_ASKS_PER_PASS } from "./file-gone-look.js";
+
+export { GONE_OWNERS_EVERY, MAX_GONE_ASKS_PER_PASS };
 
 /**
  * Per workflow with a finite `@FilePolicy.ttl` (a workflow with no policy: the built-in 24 hours):
@@ -48,11 +52,19 @@ export const fileExpiryOf = (sources: {
   readonly options: ComponentOptions;
   /** Whether an owner has an execution or an A2A task: what keeps its files from the orphan sweep. */
   readonly isLive: (owner: FileOwner) => Promise<boolean>;
+  /** Whether an owner's tree was erased or collected: its completion mark keeps no file then. Asked every `GONE_OWNERS_EVERY`. */
+  readonly isGone?: ((owner: FileOwner) => Promise<boolean>) | undefined;
   /** The longest a file that cannot be read is left alone (`executionLimits.maxErasureRetryPause`, #1400). */
   readonly maxRetryPause?: Milliseconds | undefined;
-}): Expiry => ({
-  what: "the files of ended executions",
-  remove: async () => {
+  /** Where a failed `isGone` check is warned about, once per pass. */
+  readonly log?: FrameworkLog | undefined;
+  /** Optional per-round salt generator (defaults to random bytes). */
+  readonly salt?: (() => string) | undefined;
+}): Expiry => {
+  const goneLook = new FileGoneLook(sources.isGone, sources.clock, sources.log, {
+    salt: sources.salt,
+  });
+  const remove = async (): Promise<number> => {
     const now = sources.clock.now();
     const { maxRetryPause } = sources;
     const pauses = maxRetryPause === undefined ? {} : { maxRetryPause };
@@ -66,15 +78,24 @@ export const fileExpiryOf = (sources: {
       }),
     );
     // a file whose owner never came to be (a crashed upload, an attempt that ran no tree)
-    const orphans = await unreadable.past(() =>
-      sources.files.deleteOrphans({
-        createdBefore: new Date(now.getTime() - ORPHAN_AFTER),
-        isLive: sources.isLive,
-        ...pauses,
-      }),
-    );
+    const gone = goneLook.begin(now);
+    let orphanSucceeded = false;
+    const orphans = await unreadable.past(async () => {
+      try {
+        const removed = await sources.files.deleteOrphans({
+          createdBefore: new Date(now.getTime() - ORPHAN_AFTER),
+          isLive: sources.isLive,
+          ...(gone === undefined ? {} : { isGone: gone.isGone }),
+          ...pauses,
+        });
+        orphanSucceeded = true;
+        return removed;
+      } finally {
+        gone?.end(orphanSucceeded, now);
+      }
+    });
     unreadable.check();
     return (expired?.value ?? 0) + (orphans?.value ?? 0);
-  },
-  retention: 0,
-});
+  };
+  return { what: "the files of ended executions", remove, retention: 0 };
+};

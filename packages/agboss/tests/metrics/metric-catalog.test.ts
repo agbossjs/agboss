@@ -54,6 +54,9 @@ const DOCUMENTED = {
   "agboss.cluster.roots.oldest_queued.age": [MetricKind.ObservableGauge, "s", []],
   "agboss.instance.roots.held_back": [MetricKind.ObservableGauge, "{execution}", []],
   "agboss.instance.roots.codec_skipped": [MetricKind.ObservableGauge, "{execution}", []],
+  "agboss.cluster.experiments.oldest_queued.age": [MetricKind.ObservableGauge, "s", []],
+  "agboss.cluster.shadows.queued": [MetricKind.ObservableGauge, "{execution}", []],
+  "agboss.cluster.shadows.oldest_queued.age": [MetricKind.ObservableGauge, "s", []],
   "agboss.cluster.queue.tenants_active": [MetricKind.ObservableGauge, "{tenant}", []],
   "agboss.instance.queue.quota_skips": [MetricKind.Counter, "{look}", ["queue", "scope"]],
   "agboss.cluster.roots.unleased": [MetricKind.ObservableGauge, "{execution}", []],
@@ -74,7 +77,11 @@ const DOCUMENTED = {
   "agboss.instance.leases.held": [MetricKind.ObservableGauge, "{lease}", []],
   "agboss.instance.leases.takeovers": [MetricKind.Counter, "{takeover}", ["reason"]],
   "agboss.instance.steps.handed_over": [MetricKind.Counter, "{step}", ["reason"]],
-  "agboss.instance.executions.ended": [MetricKind.Counter, "{execution}", ["workflow", "outcome"]],
+  "agboss.instance.executions.ended": [
+    MetricKind.Counter,
+    "{execution}",
+    ["workflow", "outcome", "is_shadow"],
+  ],
   "agboss.instance.executions.active_duration": [MetricKind.Histogram, "s", ["workflow", "start"]],
   "agboss.instance.executions.output_tokens": [
     MetricKind.Histogram,
@@ -145,6 +152,8 @@ const DOCUMENTED = {
     "{action}",
     ["workflow", "reason", "action", "outcome"],
   ],
+  "agboss.instance.experiments.looks": [MetricKind.Counter, "{look}", ["outcome"]],
+  "agboss.instance.experiments.shadow_dropped": [MetricKind.Counter, "{execution}", ["reason"]],
   "agboss.instance.pii.tool_answers_withheld": [MetricKind.Counter, "{call}", ["workflow", "tool"]],
   "agboss.instance.resume.skipped_newer_format": [MetricKind.Counter, "{execution}", []],
   "agboss.instance.models.calls": [
@@ -226,7 +235,8 @@ const BOUNDED: Readonly<Record<string, readonly (string | boolean)[]>> = {
     ...Object.values(HandOverReason),
     ...Object.values(HoldReason),
   ],
-  outcome: ["finished", "failed", "cancelled", ...Object.values(CompensationStatus)],
+  // `done`: a look of the experiments' monitor (#1665)
+  outcome: ["finished", "failed", "cancelled", "done", ...Object.values(CompensationStatus)],
   workflow: ["metrics-batch-workflow", "remote-item-workflow"],
   // the start an execution entered through (#1550): the application's own names
   start: ["remote-item-workflow-start", "metrics-batch-workflow-start"],
@@ -460,8 +470,12 @@ describe("#485 AC5: through an in-memory OpenTelemetry reader", () => {
       const collected = await collect(meter);
 
       const shapes = shapesOf(collected);
-      for (const [name, shape] of Object.entries(shapes))
-        expect(shape, name).toEqual(DOCUMENTED[name as keyof typeof DOCUMENTED]);
+      for (const [name, shape] of Object.entries(shapes)) {
+        const [kind, unit, labels] = DOCUMENTED[name as keyof typeof DOCUMENTED];
+        // a shadow's alone (#1665): live work has no such label
+        const live = labels.filter((label) => label !== "is_shadow");
+        expect(shape, name).toEqual([kind, unit, live]);
+      }
       expect(Object.keys(shapes)).toEqual(
         expect.arrayContaining([
           "agboss.cluster.children.queued",

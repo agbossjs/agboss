@@ -5,6 +5,7 @@ import { newTask, saved } from "./a2a-task-data.js";
 import { effectKeyForTesting } from "./effect-key.js";
 import type { ErasureStores } from "./erasure-data.js";
 import { keyOf, leaseOf } from "./fenced-effect-data.js";
+import { pinOf } from "./experiment-data.js";
 import { fileOf } from "./file-contract-support.js";
 import { intentOf } from "./outbound-call-data.js";
 import { pausedRunOf } from "./paused-execution-data.js";
@@ -95,6 +96,13 @@ const SERVICE_ROWS: readonly PlantedRow[] = [
     plant: (stores, { tenantId, ownerId, threadId, root }) =>
       stores.rootQueue?.enqueue(queuedRoot(root, { tenantId, ownerId, threadId })) ??
       Promise.resolve(),
+  },
+  {
+    ...{ store: "experiments", collection: "agboss_experiment_sticky_pins", foundBy: ["thread"] },
+    plant: ({ experiments }, { tenantId, ownerId, threadId, root }) =>
+      experiments?.pin(pinOf(threadId, "v1", { tenantId, ownerId }), {
+        ...{ rootExecutionId: root, ownerId, threadId },
+      }) ?? Promise.resolve(),
   },
   {
     ...{ store: "fencedEffects", collection: "fenced_effect_results", foundBy: ["root", "thread"] },

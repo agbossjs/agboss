@@ -172,12 +172,14 @@ const ROOT_QUEUE_CASES: readonly ContractCase<RootExecutionQueueRepository>[] = 
   {
     name: "its depth counts every queued and running row once, with the oldest still queued",
     run: async ({ first }) => {
-      expect(await first.countByStatus()).toEqual({
+      const none = {
         queued: 0,
         running: 0,
         parked: 0,
         oldestQueuedAt: undefined,
-      });
+        queuedShadows: 0,
+      };
+      expect(await first.countByStatus()).toEqual(none);
       await first.enqueue(root("r-1", { queuedAt: new Date("2026-01-05T09:00:01Z") }));
       await first.enqueue(root("r-2", { queuedAt: new Date("2026-01-05T09:00:07Z") }));
       await first.enqueue(root("r-3", { queuedAt: new Date("2026-01-05T09:00:09Z") }));
@@ -188,6 +190,7 @@ const ROOT_QUEUE_CASES: readonly ContractCase<RootExecutionQueueRepository>[] = 
         running: 1,
         parked: 0,
         oldestQueuedAt: new Date("2026-01-05T09:00:07Z"),
+        queuedShadows: 0,
       });
     },
   },

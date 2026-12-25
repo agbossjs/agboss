@@ -6,7 +6,13 @@ import type { RunSlice } from "./bucket-key.js";
 import { feedbackRollupOf, type FeedbackFacts } from "./feedback-delta.js";
 import { pauseDeltasOf, type PauseMoments } from "./pause-events.js";
 import { runRollupOf } from "./run-delta.js";
-import type { EndedRunFacts, LateRunFacts, ReflectionSettings } from "./run-facts.js";
+import type {
+  EndedRunFacts,
+  LateRunFacts,
+  ReflectionSettings,
+  VariantSlice,
+  VariantSliceRead,
+} from "./run-facts.js";
 
 /** Where the recorder's warnings go. */
 export interface ReflectionLog {
@@ -19,13 +25,15 @@ export const MAX_PENDING_ROLLUPS = 1_000;
 /** Reads what a run's end does not wait for: its thread's owner, the time its pauses took. */
 export type LateFactsRead = () => Promise<LateRunFacts>;
 
-/** The execution a rollup is of, as a warning names it. */
-type ReflectedExecution = Pick<EndedRunFacts, "tenantId" | "executionId">;
+/** The execution a rollup is of, as a warning names it; a shadow names its experiment itself (#1665). */
+type ReflectedExecution = Pick<EndedRunFacts, "tenantId" | "executionId" | "experimentId">;
 
 /** One rollup that waits for the store. */
 interface Pending {
   readonly of: ReflectedExecution;
-  readonly write: () => Promise<void>;
+  /** The arm of an experiment the execution counts for, being read since the rollup was added. */
+  readonly slice?: Promise<VariantSlice> | undefined;
+  readonly write: (slice: VariantSlice) => Promise<void>;
   /** The writes to try: a run and a pause count once however often they are written, a feedback counts each time. */
   readonly attempts: number;
   /** A tree that is being collected (#1689) refuses it as an erased one does; a feedback then waits for the next rollup, once. */
@@ -72,6 +80,8 @@ export class ReflectionRecorder {
     readonly settings: ReflectionSettings,
     private readonly log: ReflectionLog,
     private readonly maxPending: number = MAX_PENDING_ROLLUPS,
+    /** The experiment and variant the execution was sent to (#1665); none for an application on its own. */
+    private readonly variantOf?: VariantSliceRead,
   ) {}
 
   /** The rollups that were never written because the queue was full or the instance closed first. */
@@ -84,8 +94,8 @@ export class ReflectionRecorder {
     this.#add({
       of: run,
       attempts: 2,
-      write: async () => {
-        await this.#writeRun({ ...run, ...(await late?.()) });
+      write: async (slice) => {
+        await this.#writeRun({ ...run, ...slice, ...(await late?.()) });
       },
     });
   }
@@ -96,8 +106,8 @@ export class ReflectionRecorder {
       of: run,
       attempts: 1,
       whenErased: "wait",
-      write: async () => {
-        await this.#writeFeedback({ ...run, ...(await late?.()) }, feedback);
+      write: async (slice) => {
+        await this.#writeFeedback({ ...run, ...slice, ...(await late?.()) }, feedback);
       },
     });
   }
@@ -108,8 +118,8 @@ export class ReflectionRecorder {
     this.#add({
       of,
       attempts: 2,
-      write: async () => {
-        await this.#writePause(of, pause, await sliceOf(), now);
+      write: async (slice) => {
+        await this.#writePause(of, pause, { ...(await sliceOf()), ...slice }, now);
       },
     });
   }
@@ -135,7 +145,17 @@ export class ReflectionRecorder {
     this.#sayDropped();
   }
 
-  #add(...pending: readonly Pending[]): void {
+  /** What the execution counts for, asked at once: the tree forgets it soon after its end. The read's failure waits for whoever takes it. */
+  #sliceNow(of: ReflectedExecution): Promise<VariantSlice> | undefined {
+    const { variantOf } = this;
+    if (variantOf === undefined || of.experimentId !== undefined) return undefined;
+    const read = this.#outside(() => variantOf(of));
+    read.catch(() => undefined);
+    return read;
+  }
+
+  #add(...added: readonly Pending[]): void {
+    const pending = added.map((one) => ({ ...one, slice: this.#sliceNow(one.of) }));
     this.#pending.push(...this.#refused.splice(0), ...pending);
     const surplus = Math.max(0, this.#pending.length - this.maxPending);
     this.#countDropped(this.#pending.splice(0, surplus).length);
@@ -153,9 +173,11 @@ export class ReflectionRecorder {
 
   async #writeOne(pending: Pending): Promise<void> {
     const { of, write, attempts } = pending;
+    let read = pending.slice;
     for (let left = attempts; left > 0; left -= 1) {
       try {
-        await write();
+        // a run whose variant cannot be read is not written as one of none: the monitor misses it, and says so
+        await write((await read) ?? {});
         return;
       } catch (error) {
         if (isErasure(error)) {
@@ -163,6 +185,7 @@ export class ReflectionRecorder {
           return;
         }
         if (left === 1) this.#warn("reflection.failed", of, "could not be written");
+        else read = this.#sliceNow(of);
       }
     }
   }

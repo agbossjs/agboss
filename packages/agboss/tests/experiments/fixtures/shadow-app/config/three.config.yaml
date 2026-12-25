@@ -1,0 +1,6 @@
+workflows:
+  mirrored-workflow:
+    version: 1.0.0-three
+    agents:
+      mirrored-agent:
+        model: mirrored/shadow-three

@@ -504,7 +504,7 @@ export class ModelCallError extends AGBossError {
 }
 
 // @public
-export type ModelCallErrorCode = "model.circuit-open" | "model.unsupported-input" | "model.cli-failed";
+export type ModelCallErrorCode = "model.circuit-open" | "model.unsupported-input" | "model.cli-failed" | "model.shadow-shed";
 
 // @public
 export interface ModelCallErrorOptions {
@@ -1027,6 +1027,7 @@ export interface RateLimitOptions<TTenant extends TenantContext = TenantContext>
     readonly maxConcurrentCalls?: number;
     // (undocumented)
     readonly perMinute?: PerMinuteLimits;
+    readonly shadowShedding?: Partial<ShadowShedding>;
     readonly tenantWeight?: (tenant: TTenant) => number;
 }
 
@@ -1038,6 +1039,8 @@ export interface RateLimitPolicy {
     readonly maxConcurrentCalls: number | undefined;
     // (undocumented)
     readonly perMinute: PerMinuteLimits;
+    // (undocumented)
+    readonly shadowShedding: ShadowShedding;
     readonly tenantWeight: ((tenant: TenantContext) => number) | undefined;
 }
 
@@ -1132,6 +1135,12 @@ export const RetryPolicy: {
 export interface RoutingProblem {
     readonly supported: string;
     readonly value: string;
+}
+
+// @public
+export interface ShadowShedding {
+    readonly atConcurrency: number;
+    readonly belowHeadroom: number;
 }
 
 // @public
@@ -1445,6 +1454,7 @@ export interface WireTool {
 // src/models/policies/rate-limit-policy.ts - (ae-undocumented) Missing documentation for "maxConcurrentCalls".
 // src/models/policies/rate-limit-policy.ts - (ae-undocumented) Missing documentation for "perMinute".
 // src/models/policies/rate-limit-policy.ts - (ae-undocumented) Missing documentation for "balancing".
+// src/models/policies/rate-limit-policy.ts - (ae-undocumented) Missing documentation for "shadowShedding".
 // src/models/policies/rate-limit-policy.ts - (ae-undocumented) Missing documentation for "RateLimitPolicy".
 // src/models/problems.ts - (ae-undocumented) Missing documentation for "code".
 // src/models/problems.ts - (ae-undocumented) Missing documentation for "key".

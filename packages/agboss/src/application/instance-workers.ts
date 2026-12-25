@@ -1,6 +1,5 @@
 import type { BuiltApp } from "../app/create-app.js";
 import type { AuditLogWriter } from "../app/execution-leases.js";
-import type { ForkLauncher } from "../app/remote/fork-handle.js";
 import type { StepHolds } from "../app/step-slots.js";
 import { launchesQueued } from "../flow/analyse/child-placements.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
@@ -8,7 +7,9 @@ import { lazyLoad } from "../infrastructure/clock.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { StartedBuild } from "../manifest/build-status.js";
 import type { AssembledApplication } from "./assemble.js";
-import type { InstanceSeams } from "./instance-seams.js";
+import { claimsOf } from "./instance-claims.js";
+import type { InstanceExperiments } from "./instance-experiments.js";
+import type { IsolatedParts } from "./instance-surface.js";
 import { isolatedSupervisorOf } from "./isolated-supervisor-of.js";
 import type { StepsAtStop } from "./instance-steps.js";
 import { startPauseTimers, type PauseTimers } from "./pause-timers.js";
@@ -29,38 +30,6 @@ import { allOf, schedulesOf, type ScheduleMetered } from "./schedule-worker-star
  * worker, its one targeted claim and the idle looks that stand in for the sweep and the pause timers.
  */
 
-/** What an instance needs of `@Application({ isolatedWorker })` (#1286b). */
-export interface IsolatedParts {
-  /** An eval attempt (#884): a virtual worker claims the isolated children, and no process is forked. */
-  readonly isVirtual?: boolean | undefined;
-  /** Set in the fork of an isolated child: the child it runs. */
-  readonly child?: InstanceSeams["isolatedChild"] | undefined;
-  /** How its supervisor starts a process; absent = a child process. */
-  readonly launch?: ForkLauncher | undefined;
-}
-
-/** What an instance's seams and contexts give its isolated workers (#1286b). */
-export const isolatedPartsOf = (
-  seams: Pick<InstanceSeams, "isolatedChild" | "isolatedLauncher" | "virtualWorker">,
-): IsolatedParts => ({
-  child: seams.isolatedChild,
-  launch: seams.isolatedLauncher,
-  isVirtual: seams.virtualWorker,
-});
-
-/** What the instance's app is composed from: the shared parts, its observer, log and contexts, and what its seams say. */
-export const surfaceOf = <TCommon extends object, TOwn extends object>(
-  common: TCommon,
-  own: TOwn,
-  seams: InstanceSeams,
-): TCommon &
-  TOwn & { readonly quiet: InstanceSeams["quiet"]; readonly isolated: IsolatedParts } => ({
-  ...common,
-  ...own,
-  quiet: seams.quiet,
-  isolated: isolatedPartsOf(seams),
-});
-
 /** What the workers read of the instance. */
 export interface WorkerParts extends RefusingParts, ScheduleMetered {
   readonly infrastructure: Infrastructure;
@@ -73,6 +42,11 @@ export interface WorkerParts extends RefusingParts, ScheduleMetered {
   readonly auditLog?: AuditLogWriter;
   /** Which duties the instance runs (#1614); default `All`. */
   readonly role?: ExecutionRole | undefined;
+  /** Whether it is a canary (#1665): it claims only the roots pinned to its build. */
+  readonly isCanary?: boolean | undefined;
+  /** The instance's online experiments (#1665): a queued child of a variant's tree runs on its profile's set. */
+  readonly experiments?:
+    Pick<InstanceExperiments, "onTreeRegistry" | "candidates" | "pinnedProfiles"> | undefined;
   /** Counts a claim a tenant's cap skipped (#1616). */
   readonly onQuotaSkip?: ((skip: QuotaSkip) => void) | undefined;
 }
@@ -127,9 +101,10 @@ export function childWorkersOf(
       capacity: parts.stepSlots,
       interruption,
       registry: registry.childRegistryOf(workflows),
+      onTreeRegistry: parts.experiments?.onTreeRegistry,
       serde: infrastructure.checkpointer.serde,
       // #1465: the claim takes only what this build may continue, in the store's one atomic step
-      eligibility: eligible.eligibilityOf(parts.ownBuild),
+      eligibility: eligible.eligibilityOf(parts.ownBuild, claimsOf(parts)),
       fairness,
     };
     const general =

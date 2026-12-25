@@ -122,7 +122,10 @@ function rig(
       findByStatus: () => Promise.resolve({ items: [] }),
       completeIfStatus: () => Promise.resolve(false),
     },
-    leases: { markedOf: () => Promise.resolve({ isCancelRequested: false }) },
+    leases: {
+      markedOf: () => Promise.resolve({ isCancelRequested: false }),
+      tryHold: () => Promise.resolve(undefined),
+    },
     clock,
     log: {
       info: () => undefined,
@@ -636,7 +639,10 @@ describe("#1614 AC3: the look at the running roots a worker left", () => {
     };
     const warn = vi.fn();
     const parts = {
-      leases: { markedOf: () => Promise.resolve({ isCancelRequested: false }) },
+      leases: {
+        markedOf: () => Promise.resolve({ isCancelRequested: false }),
+        tryHold: () => Promise.resolve(undefined),
+      },
       queue: queue as never,
       records: records(status) as never,
       clock,
@@ -756,7 +762,10 @@ describe("#1614 AC3: the look at the running roots a worker left", () => {
           findRunningByStatus: () => Promise.reject(new Error("db down")),
           findParked: () => Promise.resolve({ items: [] }),
         } as never,
-        leases: { markedOf: () => Promise.resolve({ isCancelRequested: false }) },
+        leases: {
+          markedOf: () => Promise.resolve({ isCancelRequested: false }),
+          tryHold: () => Promise.resolve(undefined),
+        },
         records: records(undefined) as never,
         clock: new VirtualClock(),
         log: { info: vi.fn(), warn, error: vi.fn() },

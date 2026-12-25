@@ -3,8 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 import { errorRecordOf } from "../../src/core/error-record.js";
 import { CostReport } from "../../src/finops/usage.js";
 import { mergedRecordsOf } from "../../src/flow/runtime/carried-records.js";
-import { reflectEnded } from "../../src/app/reflection-hook.js";
+import { reflectEnded, reflectNotCompared } from "../../src/app/reflection-hook.js";
+import { inShadowRun, outcomeOf, type ShadowRun } from "../../src/experiments/shadow-run.js";
 import { ExecutionHistoryStatus } from "../../src/infrastructure/execution-history-types.js";
+import type { QueuedRootExecution } from "../../src/infrastructure/root-execution-queue.repository.js";
 import type { LateFactsRead } from "../../src/reflection/recorder.js";
 import { PauseResolution } from "../../src/infrastructure/pause-record.js";
 import type { EndedRunFacts } from "../../src/reflection/run-facts.js";
@@ -172,6 +174,53 @@ describe("what an ended run hands the reflection recorder (#1664)", () => {
     reflectEnded(deps, state, values(), { status: ExecutionHistoryStatus.Finished }, NOW);
 
     expect((await wholeOf(recorded))[0]).toMatchObject({ isOwnerUnknown: true });
+  });
+
+  describe("of an experiment's shadow (#1665 r2 N1)", () => {
+    const { Failed, Finished, Cancelled, Stopped } = ExecutionHistoryStatus;
+    const ended = (status: ExecutionHistoryStatus, steps = [visit("triage", 5)]) => {
+      const recorded: Recorded[] = [];
+      const run: ShadowRun = { experimentId: "e-1", variantId: "v1" };
+      inShadowRun(run, () => {
+        reflectEnded(depsOf({ recorded }), state, values(steps), { status }, NOW);
+      });
+      return { recorded, outcome: outcomeOf(run) };
+    };
+
+    it("records what the variant did itself, its failure too", () => {
+      for (const status of [Finished, Failed]) {
+        const { recorded, outcome } = ended(status, [
+          visit("triage", 5, { error: errorOf("tool.failed") }),
+        ]);
+        expect(recorded[0]?.run).toMatchObject({
+          ...{ experimentId: "e-1", variantId: "v1", isShadowDryRun: true, status },
+          durationMs: 7_000,
+        });
+        expect(outcome).toBeUndefined();
+      }
+    });
+
+    it("leaves one that met its spend cap or was stopped to whoever counts them apart", () => {
+      const capped = [visit("triage", 5, { error: errorOf("limit.budget") })];
+      // a side path took the error and the run finished: it is no comparison all the same
+      for (const status of [Failed, Finished])
+        expect(ended(status, capped)).toEqual({ recorded: [], outcome: "spend_cap" });
+      for (const status of [Cancelled, Stopped])
+        expect(ended(status)).toEqual({ recorded: [], outcome: "stopped" });
+    });
+
+    it("is counted by the reason for the profile and the hour of its row", () => {
+      const recorded: Recorded[] = [];
+      const row = asFixture<QueuedRootExecution>({
+        ...{ tenantId: "acme", executionId: "shadow-1", threadId: "t", workflow: "desk-workflow" },
+        ...{ experimentId: "e-1", variantId: "v1", targetProfile: "economy" },
+      });
+      reflectNotCompared(depsOf({ recorded }), row, "stale", NOW);
+      expect(recorded[0]?.run).toMatchObject({
+        ...{ executionId: "shadow-1", experimentId: "e-1", variantId: "v1", profile: "economy" },
+        ...{ isShadowDryRun: true, notCompared: "stale", endedAt: NOW },
+      });
+    });
   });
 
   it("does nothing, and reads nothing, when the instance does not record", () => {

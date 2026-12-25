@@ -25,7 +25,7 @@ import { ExecutionRecordStatus } from "../execution-record.repository.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
 import { claimedChildOf } from "./sqlite-child-queue-claim.js";
 import { hasRowUnderCap } from "./sqlite-fair-claim.js";
-import { activeTenantCount, markedWaiting } from "./sqlite-tenant-queue-state.js";
+import { activeTenantCount, markedWaiting } from "./sqlite-waiting-mark.js";
 import type { QueueClaimFairness } from "../tenant-fairness.js";
 import { childDemandOf } from "./sqlite-wake-demand.js";
 import type { ChildDemandCounts, DemandQuery } from "../wake-demand.js";

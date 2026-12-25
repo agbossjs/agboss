@@ -7,6 +7,7 @@ import {
   advancedTime,
   chargeOf,
   chargedState,
+  isLiveRow,
   rebasedTime,
   virtualStartOf,
   type QueueClaimFairness,
@@ -87,11 +88,14 @@ export function givenBackIn(
   tenants?.set(row.tenantId, { ...state, virtualTime: state.virtualTime - row.fairCharge });
 }
 
-/** Whether a row waits at the level of `key`. */
+/** Whether a live row waits at the level of `key`: a shadow (#1665) waits at none. */
 const isAnyQueuedAt = (database: InMemoryDatabase, key: string): boolean =>
   [...database.rootQueue.values()].some(
-    ({ status, erased }) =>
-      status === ExecutionRecordStatus.Queued && erased !== true && key === levelKeyOf(ROOT_LEVEL),
+    (row) =>
+      row.status === ExecutionRecordStatus.Queued &&
+      row.erased !== true &&
+      isLiveRow(row) &&
+      key === levelKeyOf(ROOT_LEVEL),
   ) ||
   [...database.childQueue.values()].some(
     (row) =>

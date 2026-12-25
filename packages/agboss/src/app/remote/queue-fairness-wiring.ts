@@ -5,7 +5,11 @@ import { remoteChildSignals } from "../../flow/runtime/remote/remote-child-signa
 import { treeKeyOf } from "../../infrastructure/in-memory-database.js";
 import { leasesElsewhere } from "../../infrastructure/lease-place.js";
 import type { RootExecutionQueueRepository } from "../../infrastructure/root-execution-queue.repository.js";
-import { countsRowsAtWork, type QueueClaimFairness } from "../../infrastructure/tenant-fairness.js";
+import {
+  countsRowsAtWork,
+  isLiveRow,
+  type QueueClaimFairness,
+} from "../../infrastructure/tenant-fairness.js";
 import { QueueBalancingStrategy } from "../../models/policies/rate-limit-policy.js";
 import { seconds, type Milliseconds } from "../../units/index.js";
 import { LookAgain } from "./look-pacing.js";
@@ -26,6 +30,7 @@ export interface CappedQueue extends Pick<RootExecutionQueueRepository, "hasQueu
 interface ClaimedRow {
   readonly tenantId: string;
   readonly executionId: string;
+  readonly isShadowDryRun?: boolean | undefined;
 }
 
 /** `lookAgainAfter` when the application does not say: a few cheap reads of an instance, and only while rows wait. */
@@ -44,7 +49,7 @@ export interface FairnessParts {
  * What one instance's claimers share of the tenants' share of the durable queues (#1616): `@Application({ queueFairness })`
  * under the profiles, and which claims of each tenant run on this instance now — the roots' workers and the children's enter and
  * leave it together, so `maxConcurrentPerTenantOnInstance` counts both. A run that only waits for its remote children is not
- * counted (as in the cluster's cap): its child takes the place it leaves, at any cap.
+ * counted (as in the cluster's cap): its child takes the place it leaves, at any cap. Nor is a shadow's claim (#1665).
  */
 export class QueueFairnessWiring {
   /** The claims at work here: the tenant of each, by its tree's key. */
@@ -70,8 +75,8 @@ export class QueueFairnessWiring {
   }
 
   /** A claim began on this instance. */
-  entered({ tenantId, executionId }: ClaimedRow): void {
-    this.#running.set(treeKeyOf(tenantId, executionId), tenantId);
+  entered(row: ClaimedRow): void {
+    if (isLiveRow(row)) this.#running.set(treeKeyOf(row.tenantId, row.executionId), row.tenantId);
   }
 
   /** A claim ended on this instance: with a cap, the place it leaves may be another row's, a root's or a child's. */
@@ -85,10 +90,10 @@ export class QueueFairnessWiring {
     if (this.hasCaps) remoteChildSignals.placeFreed();
   }
 
-  /** A claim of `tenantId` was put back (its lease is another worker's, or this instance cannot run it): the store took its charge back. */
-  putBack(queue: QuotaSkip["queue"], tenantId: string): void {
-    if (this.settings.balancing !== QueueBalancingStrategy.Fifo)
-      this.#passedOver.set(queue, tenantId);
+  /** The claim of `row` was put back (its lease is another worker's, or this instance cannot run it): the store took its charge back. */
+  putBack(queue: QuotaSkip["queue"], row: ClaimedRow): void {
+    if (this.settings.balancing !== QueueBalancingStrategy.Fifo && isLiveRow(row))
+      this.#passedOver.set(queue, row.tenantId);
   }
 
   /** Whether a cap is set: only then can an empty claim while rows wait be a skip. */

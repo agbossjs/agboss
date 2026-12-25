@@ -8,6 +8,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { wasNeverSent } from "../../src/operator/remote-outcome.js";
 import { agboss, envelope } from "../cli/agboss.js";
 
 const TOKEN = "operator-token-value-0123456789-0123456789-0123456789";
@@ -308,6 +309,40 @@ describe("#1626 G6: a request that was never sent", () => {
     const late = { code: "ECONNREFUSED", syscall: "read" };
     const maybe = await run(CANCEL, both(Object.assign(new Error("b"), late)));
     expect(maybe.error?.code).toBe("remote.outcome-unknown");
+  });
+
+  it("never reports never-sent when AggregateError has >64 entries, non-objects, throwing getters, or a misleading cause", () => {
+    const refused = () =>
+      Object.assign(new Error("r"), { code: "ECONNREFUSED", syscall: "connect" });
+    const resetErr = Object.assign(new Error("reset"), { code: "ECONNRESET", syscall: "read" });
+
+    // 65 entries: 64 refused + 1 reset at index 64
+    const wide = new AggregateError([...Array.from({ length: 64 }, refused), resetErr], "wide");
+    expect(wasNeverSent(new TypeError("fetch failed", { cause: wide }))).toBe(false);
+
+    // 65 deep nested AggregateErrors ending in reset
+    let deep: Error = resetErr;
+    for (let i = 0; i < 65; i += 1) deep = new AggregateError([deep], `d-${String(i)}`);
+    expect(wasNeverSent(new TypeError("fetch failed", { cause: deep }))).toBe(false);
+
+    // non-object item in errors
+    const withText = new AggregateError([refused(), "boom"], "text");
+    expect(wasNeverSent(new TypeError("fetch failed", { cause: withText }))).toBe(false);
+
+    // throwing index getter
+    const badItems: unknown[] = [refused()];
+    Object.defineProperty(badItems, 1, {
+      get() {
+        throw new Error("getter boom");
+      },
+    });
+    const withThrow = new AggregateError([], "throw");
+    Object.defineProperty(withThrow, "errors", { value: badItems });
+    expect(wasNeverSent(new TypeError("fetch failed", { cause: withThrow }))).toBe(false);
+
+    // AggregateError whose .errors are all refused, but .cause is ECONNRESET (must NOT follow .cause)
+    const aggWithCause = new AggregateError([refused()], "ok-errors", { cause: resetErr });
+    expect(wasNeverSent(new TypeError("fetch failed", { cause: aggWithCause }))).toBe(true);
   });
 });
 

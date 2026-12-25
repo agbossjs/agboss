@@ -46,6 +46,7 @@ describe("#834 AC1: one retention group", () => {
       | "sweepBudgetPerTick"
       | "executionStream"
       | "maxStreamEventsPerTree"
+      | "experiments"
     >();
     expectTypeOf<
       Required<RetentionOptions>[Exclude<
@@ -77,7 +78,7 @@ describe("#834 AC1: one retention group", () => {
 });
 
 describe("#834 AC4 / #1324f / #1324e: createApp takes profile, the providers, handleSignals, processEnv and the role only", () => {
-  it("its options are those seven", () => {
+  it("its options are those eight", () => {
     expectTypeOf<keyof CreateAppOptions>().toEqualTypeOf<
       | "profile"
       | "meterProvider"
@@ -86,6 +87,7 @@ describe("#834 AC4 / #1324f / #1324e: createApp takes profile, the providers, ha
       | "handleSignals"
       | "processEnv"
       | "role"
+      | "canary"
     >();
     expectTypeOf<CreateAppOptions["handleSignals"]>().toEqualTypeOf<boolean | undefined>();
     expectTypeOf<CreateAppOptions["processEnv"]>().toEqualTypeOf<NodeJS.ProcessEnv | undefined>();

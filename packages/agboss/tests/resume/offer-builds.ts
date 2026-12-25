@@ -60,6 +60,8 @@ export interface OfferOptions {
   readonly draftMaxLength?: number;
   /** Runs on the shared durable stores of a test: every build of it reads the same database. */
   readonly durable?: boolean;
+  /** Runs on this database storage instead: stores that can erase, as an erasure asks of them. */
+  readonly storage?: Class;
 }
 
 /** A build of the offer application, with the classes a test runs it by. */
@@ -278,6 +280,7 @@ export function buildOffer(options: OfferOptions = {}): OfferBuild {
     version: "1.0.0",
     workflows: [OfferWorkflow],
     budgets: TEST_BUDGETS,
+    ...(options.storage === undefined ? {} : { storage: options.storage }),
     providers: options.durable === true ? [InboxChannel, ...DURABLE] : [InboxChannel],
   })
   class OfferApplication {}

@@ -16,7 +16,7 @@ export interface ScaleToZeroFacts {
   readonly deployment: ApplicationDeployment;
   /** Every build the application registered. */
   readonly builds: readonly ListedBuild[];
-  /** The builds with an instance alive. */
+  /** The builds with a primary worker alive. */
   readonly live: readonly LiveBuild[];
   /** The build that looks; none when it registered nothing. */
   readonly own: { readonly buildId?: string | undefined };

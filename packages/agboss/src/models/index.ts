@@ -96,6 +96,7 @@ export {
   RateLimitPolicy,
   type PerMinuteLimits,
   type RateLimitOptions,
+  type ShadowShedding,
 } from "./policies/rate-limit-policy.js";
 export { type ModelProblem, type ModelProblemCode } from "./problems.js";
 export type {

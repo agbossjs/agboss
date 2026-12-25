@@ -1,3 +1,4 @@
+import { errorChainOf } from "../../core/error-causes.js";
 import { ModelFileLimit } from "../../files/model-files.js";
 import type { FileReader, RefusedFile } from "./file-values.js";
 import type { PathRunOutcome } from "./path-run.js";
@@ -29,11 +30,9 @@ export const readersOn = (readers: readonly FileReader[], nodes: readonly string
 
 /** The agent whose refusal of a file `error` is, or was caused by (a join's error holds its branch's); undefined for any other. */
 export function refuserOf(error: unknown): string | undefined {
-  const seen = new Set<unknown>();
-  for (let at = error; at instanceof Error && !seen.has(at); at = at.cause) {
+  for (const at of errorChainOf(error, { limit: Number.POSITIVE_INFINITY })) {
     const { code, agent } = at as { readonly code?: unknown; readonly agent?: unknown };
     if (code === "step.model-file-limit") return String(agent);
-    seen.add(at);
   }
   return undefined;
 }

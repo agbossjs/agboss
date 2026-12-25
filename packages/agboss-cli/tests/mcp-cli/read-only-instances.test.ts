@@ -94,16 +94,23 @@ const STARTING: Readonly<Record<string, Tried>> = {
   "executions outbound": { args: ["e1"] },
   "executions pending-outbound": { args: [] },
   "holds list": { args: [] },
+  "experiments list": { args: [] },
+  "experiments status": { args: ["--id", "e1"], code: "experiment.not-found" },
+  "experiments gate": {
+    args: ["--id", "e1", "--variant", "v1"],
+    code: "experiment.not-found",
+  },
+  "reflect summary": { args: [] },
+  "reflect hotspots": { args: [] },
+  "reflect anomalies": { args: [] },
+  "reflect sample": { args: ["exec-42"], code: "records.not-found" },
+  "schedules list": { args: [] },
   "pauses list": { args: [] },
   health: { args: [] },
   doctor: { args: [] },
   "threads history": { args: ["t1"] },
   "snapshots export": { args: [] },
   "erase status": { args: ["j1"], code: "erase.unknown-job" },
-  "reflect summary": { args: [] },
-  "reflect hotspots": { args: [] },
-  "reflect anomalies": { args: [] },
-  "reflect sample": { args: ["e1"], code: "records.not-found" },
 };
 
 /** It starts one on a database of this build only, for the open pauses that name assignees (#1520); it reads any other without one. */

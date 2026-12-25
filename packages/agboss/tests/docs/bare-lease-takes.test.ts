@@ -22,9 +22,12 @@ const ALLOWED: Readonly<Record<string, string>> = {
   "agboss/src/app/store-call-kind.ts": "names the holder's store calls, makes none",
   "agboss/src/app/store-outages.ts":
     "names the calls whose failure is an outage of the lease store, makes none",
+  "agboss/src/application/experiment-watch.ts": "a rate limit's slot, no execution's lease",
+  "agboss/src/application/shadow-dispatcher.ts": "a rate limit's slot, no execution's lease",
   "agboss/src/infrastructure/cluster-lease.ts":
     "a store itself: it hands on what the cluster answers",
-  "agboss/src/models/calls/provider-gate.ts": "a rate limit's slot, no execution's lease",
+  "agboss/src/models/calls/shadow-shed.ts": "a rate limit's slot, no execution's lease",
+  "agboss/src/models/calls/shared-room.ts": "a rate limit's slot, no execution's lease",
   "agboss/src/flow/runtime/launch/branch-runner.ts": "a branch's slot, no execution's lease",
   "agboss/src/flow/runtime/launch/shared-tree-slots.ts": "a tree's slot, no execution's lease",
 };

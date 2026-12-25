@@ -9,7 +9,7 @@ import type { AnswerParts } from "./resume.js";
 /** What finding a pause's resting run, and judging this build on it, needs. */
 type RestingRunParts = Pick<
   AnswerParts,
-  "paused" | "ownBuild" | "current" | "policy" | "rootWorkflow"
+  "paused" | "ownBuild" | "current" | "policy" | "rootWorkflow" | "pins"
 >;
 
 /**
@@ -51,7 +51,9 @@ export async function restingRunOf(
     rootWorkflow: parts.rootWorkflow,
     point: () => Promise.resolve({ workflow: pause.workflow, node: pause.nodeId }),
   };
+  // one pinned to another build or profile (#1665) is judged by its own build when that moves it;
   // one that may still be moved by a holder is only asked about: the build is written on the tree under the lease
-  await decideResume(parts.ownBuild, request, { stamps: resting !== undefined });
+  const isHere = (await parts.pins?.movesHere({ tenantId, rootExecutionId: runId })) ?? true;
+  if (isHere) await decideResume(parts.ownBuild, request, { stamps: resting !== undefined });
   return resting?.run;
 }

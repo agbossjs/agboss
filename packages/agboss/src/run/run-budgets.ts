@@ -1,24 +1,10 @@
 import { nodeRecordIn, workflowIdentityOf } from "../flow/runtime/workflow-keys.js";
 import {
-  accountOf,
-  budgetKeyOf,
-  budgetsOfExecution,
-  counterOf,
   meterOf,
-  type ApplicationBudgets,
   type BudgetMeter,
   type ExecutionBudgetRecord,
-  type ExecutionKeys,
 } from "../budgets/execution-budgets.js";
-import type { Class } from "../components/injection.js";
 import { BudgetScope } from "../budgets/budget.js";
-import {
-  budgetExceededErrorOf,
-  exhaustedUnitOf,
-  limitOf,
-  limitsOf,
-  spendOfUsage,
-} from "../budgets/budget-spend.js";
 import type { ExecutionDeadline } from "../budgets/execution-deadline.js";
 import type { ExecutionContextValues } from "../flow/context/context-values.js";
 import { runInFrame, type ExecutionFacts, type FrameSpec } from "../flow/context/frame.js";
@@ -29,6 +15,7 @@ import { totalCost, type UsageRecord } from "../finops/usage.js";
 import { executionGraphOf, type ExecutionGraph } from "../flow/runtime/build.js";
 import { InMemoryCostLedgerRepository } from "../infrastructure/cost-ledger.repository.js";
 import { systemClock } from "../infrastructure/clock.js";
+import { openBudgets } from "./open-budgets.js";
 import type { GraphDeps } from "../graph/deps.js";
 import type { AgentExecutionDeps } from "./types.js";
 
@@ -116,43 +103,6 @@ export const inStartFrame =
   <T>(work: () => Promise<T>): Promise<T> =>
     runInFrame(startFrameOf(deps, start, deps.lease), work);
 
-/**
- * Opens the budgets of a new execution: the limits of each read once (in `inFrame`, where the
- * execution's `ExecutionContext` can be read) and kept in the ledger as the last known limits, then
- * every counter read — one exhausted rejects the execution before its first step.
- */
-async function openBudgets(
-  application: ApplicationBudgets,
-  workflow: Class,
-  keys: ExecutionKeys,
-  inFrame: <T>(work: () => Promise<T>) => Promise<T>,
-  claimed: readonly ExecutionBudgetRecord[],
-): Promise<readonly ExecutionBudgetRecord[]> {
-  const records: ExecutionBudgetRecord[] = [];
-  for (const { type, meta } of budgetsOfExecution(application, workflow)) {
-    const limit = await limitsOf(application.resolve(type), meta, inFrame);
-    records.push({
-      budget: { name: meta.name },
-      scope: meta.scope,
-      ...(meta.period === undefined ? {} : { period: meta.period }),
-      key: budgetKeyOf(meta.scope, keys),
-      ...limit,
-    });
-  }
-  records.push(...claimed);
-  const now = application.clock.now();
-  for (const record of records) {
-    const used = spendOfUsage(await application.ledger.findUsageByCounter(counterOf(record, now)));
-    const unit = exhaustedUnitOf(record, used);
-    if (unit !== undefined)
-      throw budgetExceededErrorOf(record, used, unit, { path: [], executionSpent: 0, usage: [] });
-  }
-  // kept only once the execution is admitted: a refused request leaves no trace
-  for (const record of records)
-    await application.ledger.saveLimit(accountOf(record), limitOf(record));
-  return records;
-}
-
 /** The built-in execution budget a trusted mesh caller's claim sets (#398 PR 2). */
 export const CALLER_BUDGET = "caller-budget";
 
@@ -193,12 +143,13 @@ const unbudgeted = (): PassBudgets => ({
 /**
  * The budgets of a new execution, before its first step: each `maxSpend()` once, the counters
  * read — one exhausted throws `LimitError.Budget` (the execution is rejected). `spentBefore`: what earlier tries to begin a
- * queued root spent (#1609), in the counters already.
+ * queued root spent (#1609), in the counters already. `accounts` are charged beside them (#1665).
  */
 export async function openExecutionBudgets<TName extends string>(
   deps: AgentExecutionDeps<TName>,
   start: ExecutionStart,
   spentBefore: readonly UsageRecord[] = [],
+  accounts: readonly ExecutionBudgetRecord[] = [],
 ): Promise<PassBudgets> {
   const application = deps.budgets;
   if (application === undefined) return unbudgeted();
@@ -208,7 +159,7 @@ export async function openExecutionBudgets<TName extends string>(
     tenantId: start.contexts.tenant.tenantId,
     executionId: start.executionId,
   };
-  const claimed = callerBudgetsOf(start.contexts, start.executionId);
+  const claimed = [...callerBudgetsOf(start.contexts, start.executionId), ...accounts];
   const records = await openBudgets(
     application,
     deps.graph.type,
@@ -218,6 +169,14 @@ export async function openExecutionBudgets<TName extends string>(
   );
   const { deadline } = start.contexts;
   const meter = meterOf(application, records, totalCost(spentBefore), deadline, spentBefore);
+  return refreshed(meter, records);
+}
+
+/** A pass's budgets once their counters are read. */
+async function refreshed(
+  meter: BudgetMeter,
+  records: readonly ExecutionBudgetRecord[],
+): Promise<PassBudgets> {
   await meter.refresh();
   return { meter, records };
 }
@@ -236,9 +195,7 @@ export async function continuedExecutionBudgets<TName extends string>(
   const application = deps.budgets;
   if (application === undefined) return unbudgeted();
   const kept = records ?? [];
-  const meter = meterOf(application, kept, totalCost(spentBefore), deadline, spentBefore);
-  await meter.refresh();
-  return { meter, records: kept };
+  return refreshed(meterOf(application, kept, totalCost(spentBefore), deadline, spentBefore), kept);
 }
 
 /** Writes spend to the budgets' counters as it happens; remembers it for the Turn. */

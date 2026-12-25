@@ -180,6 +180,31 @@ describe("#1552 AC2 (a): a lift is proven", () => {
   });
 });
 
+describe("#1665: a tree pinned to a build or a profile", () => {
+  const gone = treeOf({ reason: HoldReason.VariantUnavailable, heldByBuildId: "build-3" });
+
+  it("is never lifted by an instance that may not move it, whatever it proves", async () => {
+    const sources = await sourcesOf({ canMove: (tree) => Promise.resolve(tree !== gone) });
+
+    expect(await autoLiftRefusalOf(sources, factsOf({ tree: gone }))).toBe("pinned-elsewhere");
+    expect(await autoLiftRefusalOf(sources, factsOf())).toBeUndefined();
+  });
+
+  it("is lifted by the build that held it once that build may move it: nothing of the build was wrong", async () => {
+    const sources = await sourcesOf({ canMove: () => Promise.resolve(true) });
+
+    expect(await autoLiftRefusalOf(sources, factsOf({ tree: gone }))).toBeUndefined();
+  });
+
+  it("is lifted though no build took it yet: its worker died as it began; a tree held for another reason is not", async () => {
+    taken = undefined;
+    const sources = await sourcesOf({ canMove: () => Promise.resolve(true) });
+
+    expect(await autoLiftRefusalOf(sources, factsOf({ tree: gone }))).toBeUndefined();
+    expect(await autoLiftRefusalOf(sources, factsOf())).toBe("lower-rank");
+  });
+});
+
 describe("#1552 AC2 (a): the policy refuses", () => {
   it("a reason whose lift is off", async () => {
     const tree = treeOf({ reason: HoldReason.CheckpointUnreadable });

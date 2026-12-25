@@ -681,7 +681,7 @@ export interface App<TApp = unknown> extends AppCommands<TApp> {
 }
 
 // @public
-export interface AppCommands<TApp> extends HoldCommands<TApp>, EraseCommands, SettleCommands<TApp>, BuildCommands, ClusterDemandRead, ScheduleCommands, OperatorCommands<TApp>, EnqueueCommands<TApp> {
+export interface AppCommands<TApp> extends HoldCommands<TApp>, EraseCommands, SettleCommands<TApp>, BuildCommands, ExperimentsOfApp, ClusterDemandRead, ScheduleCommands, OperatorCommands<TApp>, EnqueueCommands<TApp> {
     readonly reflection: ReflectionReads;
 }
 
@@ -1084,6 +1084,9 @@ export interface BooleanQuestion {
     readonly type: "boolean";
 }
 
+// @public (undocumented)
+export const BPS_PER_SLOT = 10;
+
 // @public
 type BranchCheck<TPath> = [StartOfPath<TPath>] extends [never] ? unknown : [StartOfPath<TPath>] extends [Class] ? [KindOf<InstanceType<StartOfPath<TPath>>>] extends [never] ? unknown : [KindOf<InstanceType<StartOfPath<TPath>>>] extends [BranchKind] ? unknown : {
     readonly __error: "a branch is toAgent(…), toAction(…), toExternalTask(…), toWorkflow(…) or toRouter(…).chooseMany([…])";
@@ -1239,9 +1242,11 @@ export interface BuildBeat {
     readonly buildId: string;
     // (undocumented)
     readonly instanceId: string;
+    readonly isCanary?: boolean | undefined;
     readonly isWorker?: boolean | undefined;
     // (undocumented)
     readonly snapshotHash: string;
+    readonly unavailableProfiles?: readonly string[] | undefined;
 }
 
 // @public
@@ -2651,6 +2656,9 @@ export type ContextUnavailableVariant = ErrorVariant<ExecutionErrorKind.ContextU
 export type ContextValues<T> = T extends ExecutionContext ? Readonly<Pick<T, Exclude<DataKeysOf<T>, keyof ExecutionContext>>> : T extends TenantContext ? Readonly<Pick<T, Exclude<DataKeysOf<T>, keyof TenantContext>>> & TenantValues : never;
 
 // @public
+export const CONTROL = "control";
+
+// @public
 export function ControlPlaneAuthenticator<const TDeps extends readonly Token[] = []>(options?: ControlPlaneAuthenticatorOptions<TDeps>): <TClass extends new (...args: ResolvedAll<TDeps>) => ControlPlaneAuthenticatorHandler>(value: TClass) => TClass;
 
 // @public
@@ -2770,6 +2778,7 @@ export enum CostCategory {
     Review = "review",
     // (undocumented)
     Routing = "routing",
+    ShadowExperiment = "shadow-experiment",
     // (undocumented)
     Tools = "tools"
 }
@@ -2856,6 +2865,7 @@ export function createApp<TApplication extends Class>(application: ApplicationCl
 
 // @public
 export interface CreateAppOptions {
+    readonly canary?: boolean | undefined;
     readonly handleSignals?: boolean;
     readonly loggerProvider?: OtelLoggerProvider | LoggingAdapter;
     readonly meterProvider?: MeterProvider;
@@ -2863,6 +2873,42 @@ export interface CreateAppOptions {
     readonly profile?: ProfileSelection | undefined;
     readonly role?: ExecutionRole | undefined;
     readonly tracerProvider?: TracerProvider | TracingAdapter;
+}
+
+// @public
+export interface CreatedExperiment {
+    // (undocumented)
+    readonly experiment: ExperimentRecord;
+    // (undocumented)
+    readonly warnings: readonly string[];
+}
+
+// @public (undocumented)
+export interface CreateExperimentInput {
+    // (undocumented)
+    readonly control: {
+        readonly profile?: string | undefined;
+        readonly buildId?: string | undefined;
+    };
+    // (undocumented)
+    readonly criteria?: ExperimentCriteria | undefined;
+    // (undocumented)
+    readonly guardrails?: ExperimentGuardrails | undefined;
+    readonly maxConcurrentShadows?: number | undefined;
+    readonly maxDuration?: Milliseconds | undefined;
+    // (undocumented)
+    readonly mode: ExperimentMode;
+    // (undocumented)
+    readonly name: string;
+    // (undocumented)
+    readonly promotionMode?: PromotionMode | undefined;
+    readonly shadowQueueTtl?: Milliseconds | undefined;
+    readonly stickyBy?: StickyBy | undefined;
+    readonly tenantScope: string;
+    readonly ttl?: Milliseconds | undefined;
+    readonly variants: readonly ExperimentVariantSpec[];
+    // (undocumented)
+    readonly workflow: string;
 }
 
 // @public
@@ -3864,6 +3910,7 @@ export abstract class ExecutionContext {
     readonly executionId: string;
     readonly executionOf: (workflow: WorkflowClass) => this | undefined;
     readonly handledError: HandledErrorRecord | undefined;
+    readonly isShadowExperiment: boolean;
     readonly itemIndex: number | undefined;
     readonly onInterrupted: (cleanup: InterruptCleanup) => void;
     readonly origin: ExecutionOrigin | undefined;
@@ -4060,6 +4107,7 @@ export enum ExecutionErrorKind {
 // @public
 export interface ExecutionEvent {
     readonly executionId: string;
+    readonly isShadow?: true;
     readonly origin?: ExecutionOrigin;
     readonly parentExecutionId: string | undefined;
     readonly rootExecutionId: string;
@@ -4899,6 +4947,174 @@ export interface ExpectedThread {
 }
 
 // @public
+export interface ExperimentCommands {
+    abort(experimentId: string): Promise<ExperimentRecord>;
+    abortVariant(experimentId: string, variantId: string): Promise<ExperimentRecord>;
+    close(experimentId: string): Promise<ExperimentRecord>;
+    create(input: CreateExperimentInput): Promise<CreatedExperiment>;
+    gate(experimentId: string, variantId: string): Promise<ExperimentGateVerdict>;
+    // (undocumented)
+    list(query: ExperimentQuery): Promise<readonly ExperimentRecord[]>;
+    promote(experimentId: string, variantId: string): Promise<ExperimentRecord>;
+    reweight(experimentId: string, change: ExperimentReweight): Promise<ExperimentRecord>;
+    // (undocumented)
+    status(experimentId: string): Promise<ExperimentStatusReport>;
+    step(experimentId: string, variantId: string, fromBps?: number): Promise<ExperimentRecord>;
+}
+
+// @public (undocumented)
+export interface ExperimentCriteria {
+    readonly maturityLag?: Milliseconds | undefined;
+    readonly maxCostIncreaseRatio?: number | undefined;
+    readonly minObservationWindow?: Milliseconds | undefined;
+    readonly minRunsPerVariant?: number | undefined;
+    readonly nonInferiorityMargin?: number | undefined;
+    // (undocumented)
+    readonly objective?: "pareto" | "quality" | "cost" | "latency" | undefined;
+}
+
+// @public
+export class ExperimentError extends AGBossError {
+    constructor(options: MessageErrorOptions);
+    // (undocumented)
+    static readonly code: string;
+    // (undocumented)
+    readonly code: ExperimentErrorCode;
+}
+
+// @public
+export type ExperimentErrorCode = "experiment" | "experiment.invalid-weights" | "experiment.too-many-variants" | "experiment.invalid" | "experiment.not-found" | "experiment.state" | "experiment.conflict" | "experiment.not-monitored";
+
+// @public
+export type ExperimentGateVerdict = "promote" | "rollback" | "hold";
+
+// @public (undocumented)
+export interface ExperimentGuardrails {
+    readonly grossErrorRateDelta?: number | undefined;
+    readonly guardrailMinRuns?: number | undefined;
+    readonly maxErrorRateDelta?: number | undefined;
+    readonly maxFailedRunRate?: number | undefined;
+    readonly maxGuardrailBlockDelta?: number | undefined;
+    readonly maxHoldCount?: number | undefined;
+    readonly maxP95ExecutionLatencyFactor?: number | undefined;
+    // (undocumented)
+    readonly maxSpendUsdPerVariant?: number | undefined;
+    readonly maxSpinRateDelta?: number | undefined;
+    readonly maxStalledPauseDelta?: number | undefined;
+    readonly targetBuildOfflineGrace?: Milliseconds | undefined;
+}
+
+// @public
+export enum ExperimentMode {
+    BuildSplit = "build-split",
+    ProfileSplit = "profile-split",
+    ShadowMirror = "shadow-mirror"
+}
+
+// @public
+export interface ExperimentQuery {
+    readonly after?: Pick<ExperimentRecord, "createdAt" | "experimentId"> | undefined;
+    // (undocumented)
+    readonly limit: number;
+    readonly statuses?: readonly ExperimentStatus[] | undefined;
+    readonly tenantId?: string | undefined;
+    // (undocumented)
+    readonly workflow?: string | undefined;
+}
+
+// @public
+export interface ExperimentRecord extends Omit<CreateExperimentInput, "variants" | "stickyBy"> {
+    // (undocumented)
+    readonly createdAt: Date;
+    readonly endedAt?: Date | undefined;
+    // (undocumented)
+    readonly experimentId: string;
+    readonly expiresAt?: Date | undefined;
+    readonly salt: string;
+    // (undocumented)
+    readonly slotMap: readonly string[];
+    // (undocumented)
+    readonly status: ExperimentStatus;
+    // (undocumented)
+    readonly stickyBy: StickyBy;
+    // (undocumented)
+    readonly updatedAt: Date;
+    // (undocumented)
+    readonly variants: readonly ExperimentVariantRecord[];
+    readonly version: number;
+}
+
+// @public
+export type ExperimentReplaceOutcome = {
+    readonly replaced: true;
+    readonly record: ExperimentRecord;
+} | {
+    readonly replaced: false;
+    readonly current: ExperimentRecord | undefined;
+};
+
+// @public
+export abstract class ExperimentRepository {
+    abstract create(record: ExperimentRecord): Promise<boolean>;
+    abstract deleteExpiredBefore(cutoff: Date): Promise<number>;
+    abstract find(experimentId: string): Promise<ExperimentRecord | undefined>;
+    abstract findPin(key: StickyPinKey): Promise<StickyPin | undefined>;
+    abstract list(query: ExperimentQuery): Promise<readonly ExperimentRecord[]>;
+    abstract pin(pin: StickyPin, source: PinSource): Promise<StickyPinOutcome>;
+    abstract ping(): Promise<void>;
+    abstract replace(next: ExperimentRecord, expectedVersion: number): Promise<ExperimentReplaceOutcome>;
+}
+
+// @public
+export interface ExperimentReweight {
+    // (undocumented)
+    readonly addVariants?: readonly ExperimentVariantSpec[] | undefined;
+    // (undocumented)
+    readonly weights?: Readonly<Record<string, number>> | undefined;
+}
+
+// @public
+export interface ExperimentsOfApp {
+    readonly experiments: ExperimentCommands;
+}
+
+// @public
+export type ExperimentStatus = "active" | "promoted" | "aborted" | "completed";
+
+// @public
+export interface ExperimentStatusReport {
+    // (undocumented)
+    readonly experiment: ExperimentRecord;
+    readonly isMonitored: boolean;
+    // (undocumented)
+    readonly isStale: boolean;
+    readonly notCompared?: readonly NotComparedShadows[] | undefined;
+    // (undocumented)
+    readonly queued: readonly QueuedOfVariant[];
+}
+
+// @public
+export interface ExperimentVariantRecord extends ExperimentVariantSpec {
+    // (undocumented)
+    readonly status: VariantStatus;
+    readonly weightedAt?: Date | undefined;
+}
+
+// @public (undocumented)
+export interface ExperimentVariantSpec {
+    // (undocumented)
+    readonly buildId?: string | undefined;
+    // (undocumented)
+    readonly maxSpendUsd?: number | undefined;
+    // (undocumented)
+    readonly profile?: string | undefined;
+    readonly stepsBps?: readonly number[] | undefined;
+    // (undocumented)
+    readonly variantId: string;
+    readonly weightBps: number;
+}
+
+// @public
 export interface ExpiredContext<TTarget> extends PauseAssignment {
     readonly askedAt: Date;
     readonly expiresAt: Date;
@@ -5246,6 +5462,7 @@ export interface FileModelOverlay {
 // @public
 export interface FileOrphanSweep {
     readonly createdBefore: Date;
+    readonly isGone?: (owner: FileOwner) => Promise<boolean>;
     readonly isLive: (owner: FileOwner) => Promise<boolean>;
     readonly maxRetryPause?: Milliseconds;
 }
@@ -5750,6 +5967,9 @@ export interface FrameworkHoldRequest {
 
 // @public
 export const fromProcess: SecretSourceProvider;
+
+// @public (undocumented)
+export const FULL_BPS: number;
 
 // @public
 export type GcpAuth = ({
@@ -6363,6 +6583,7 @@ export interface HoldPolicy {
     readonly [HoldReason.RestoredValueInvalid]?: HoldReasonPolicy;
     readonly [HoldReason.TakeoverCeiling]?: HoldReasonPolicy;
     readonly [HoldReason.TakeoverLimit]?: HoldReasonPolicy;
+    readonly [HoldReason.VariantUnavailable]?: HoldReasonPolicy;
     readonly escalation?: HoldEscalationPolicy;
     readonly [HoldReason.Unrecognised]?: UnrecognisedHoldPolicy;
 }
@@ -6378,7 +6599,8 @@ export enum HoldReason {
     RestoredValueInvalid = "restored-value-invalid",
     TakeoverCeiling = "takeover-ceiling",
     TakeoverLimit = "takeover-limit",
-    Unrecognised = "unrecognised"
+    Unrecognised = "unrecognised",
+    VariantUnavailable = "variant-unavailable"
 }
 
 // @public
@@ -7660,8 +7882,13 @@ export interface ListWrapper<TElement extends ListElementShape = ListElementShap
 
 // @public
 export interface LiveBuild extends BuildRef {
-    // (undocumented)
+    readonly canaryInstances: number;
     readonly instances: number;
+    readonly unavailableProfiles?: readonly {
+        readonly profile: string;
+        readonly instances: number;
+        readonly canaryInstances: number;
+    }[] | undefined;
 }
 
 // @public
@@ -7789,6 +8016,9 @@ export interface MaskPartAction {
     // (undocumented)
     readonly part: PiiPartOptions;
 }
+
+// @public
+export const MAX_VARIANTS = 8;
 
 // @public
 export interface MaxItemsOptions {
@@ -8102,7 +8332,7 @@ export class ModelCallError extends AGBossError {
 }
 
 // @public
-export type ModelCallErrorCode = "model.circuit-open" | "model.unsupported-input" | "model.cli-failed";
+export type ModelCallErrorCode = "model.circuit-open" | "model.unsupported-input" | "model.cli-failed" | "model.shadow-shed";
 
 // @public
 export interface ModelCallErrorOptions {
@@ -8435,6 +8665,15 @@ type NoRouteMethod<TClass extends Class> = InstanceType<TClass> extends {
 } : unknown;
 
 // @public
+export interface NotComparedShadows {
+    readonly reason: string;
+    // (undocumented)
+    readonly shadows: number;
+    // (undocumented)
+    readonly variantId: string;
+}
+
+// @public
 export interface NotExecutedReconciliation {
     // (undocumented)
     readonly [reconciliationBrand]: true;
@@ -8493,6 +8732,7 @@ export interface ObserverOptions<TDeps extends readonly Token[] = readonly Token
     readonly deps?: TDeps;
     // (undocumented)
     readonly description?: string;
+    readonly includeShadows?: boolean;
     readonly name?: string;
     readonly workflows?: readonly Class[];
 }
@@ -9701,6 +9941,7 @@ export enum PauseRespondent {
 // @public (undocumented)
 export interface PauseScheduleOptions extends ScheduleCallOptions {
     readonly reason?: string | undefined;
+    readonly tenantId?: string | undefined;
 }
 
 // @public (undocumented)
@@ -10107,6 +10348,16 @@ export type PinnedRun = (tree: {
     readonly rootExecutionId: string;
 }) => Promise<boolean>;
 
+// @public
+export interface PinSource {
+    // (undocumented)
+    readonly ownerId?: string | undefined;
+    // (undocumented)
+    readonly rootExecutionId: string;
+    // (undocumented)
+    readonly threadId?: string | undefined;
+}
+
 // @public (undocumented)
 type PlainDto<TValue> = TValue extends undefined ? never : WithoutTrack<TValue>;
 
@@ -10180,6 +10431,19 @@ type ProducerOutputOf<TInstance> = GeneratedEntry<AGBossTypes.ProducerOutputs, T
 
 // @public
 export type ProfileSelection = string | readonly string[];
+
+// @public
+export enum PromotionMode {
+    // (undocumented)
+    AutoProgressive = "auto-progressive",
+    // (undocumented)
+    ManualGate = "manual-gate"
+}
+
+// @public (undocumented)
+export type PromotionVerdictKind = "collecting" | "promote" | "inconclusive" | "rollback"
+/** The variant has runs and control has none beside them: nothing to judge by, never promoted. */
+| "no-control-data";
 
 // @public
 export type PromptFilePath = `./${string}` | `../${string}` | `/${string}`;
@@ -10271,6 +10535,23 @@ export interface QueuedChildExecution {
 }
 
 // @public
+export interface QueuedOfVariant {
+    // (undocumented)
+    readonly experimentId: string;
+    // (undocumented)
+    readonly isShadowDryRun: boolean;
+    readonly oldestQueuedAt: Date;
+    // (undocumented)
+    readonly queued: number;
+    // (undocumented)
+    readonly targetBuildId: string | undefined;
+    // (undocumented)
+    readonly targetProfile: string | undefined;
+    // (undocumented)
+    readonly variantId: string;
+}
+
+// @public
 export interface QueuedRootExecution {
     readonly buildId?: string | undefined;
     // (undocumented)
@@ -10304,6 +10585,7 @@ export interface QueuedRootExecution {
     readonly scheduleSlotKey?: string | undefined;
     // (undocumented)
     readonly snapshotHash?: string | undefined;
+    readonly sourceExecutionId?: string | undefined;
     readonly start: string;
     readonly status: ExecutionRecordStatus;
     readonly targetBuildId?: string | undefined;
@@ -11179,6 +11461,7 @@ export type ResumeRequest = DecisionResumeRequest | ReplyResumeRequest;
 // @public (undocumented)
 export interface ResumeScheduleOptions extends ScheduleCallOptions {
     readonly catchUp?: boolean | undefined;
+    readonly tenantId?: string | undefined;
 }
 
 // @public
@@ -11195,6 +11478,7 @@ export interface RetentionOptions {
     readonly costLedgerEntries?: Milliseconds;
     readonly executionRecords?: Milliseconds;
     readonly executionStream?: ExecutionStreamRetention;
+    readonly experiments?: Milliseconds;
     readonly fullPayloadGraceWindow?: Milliseconds | Ttl.Forever;
     readonly idleThreadTtl?: Milliseconds | Ttl.Forever;
     readonly maxStreamEventsPerTree?: number;
@@ -11228,7 +11512,9 @@ export interface RootClaimEligibility {
     readonly buildSequence: number;
     // (undocumented)
     readonly entries: readonly RootClaimEntry[];
+    readonly pinnedOnly?: boolean | undefined;
     readonly selfBuildId?: string | undefined;
+    readonly withoutProfiles?: readonly string[] | undefined;
 }
 
 // @public
@@ -11243,6 +11529,7 @@ export interface RootExecutionQueueCounts {
     readonly oldestQueuedAt: Date | undefined;
     readonly parked: number;
     readonly queued: number;
+    readonly queuedShadows: number;
     readonly running: number;
 }
 
@@ -11256,6 +11543,7 @@ export abstract class RootExecutionQueueRepository {
     abstract countByStatus(): Promise<RootExecutionQueueCounts>;
     countDemand?(query?: DemandQuery): Promise<number>;
     abstract deleteExpiredBefore(cutoff: Date, kept?: readonly KeptRoot[]): Promise<number>;
+    abstract endedOfExperiment(experimentId: string): Promise<readonly EndedOfVariant[]>;
     abstract enqueue(root: QueuedRootExecution): Promise<EnqueueRootOutcome>;
     abstract findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedRootExecution | undefined>;
     abstract findOpenByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]>;
@@ -11266,8 +11554,10 @@ export abstract class RootExecutionQueueRepository {
     notifyWorkAvailable?(): Promise<void>;
     abstract parkByTenantIdAndExecutionId(tenantId: string, executionId: string, claimedAt?: Date): Promise<boolean>;
     abstract ping(): Promise<void>;
+    abstract queuedOfVariants(): Promise<readonly QueuedOfVariant[]>;
     abstract releaseKey(tenantId: string, executionId: string): Promise<void>;
-    abstract releasePinnedBuildForExperiment(experimentId: string): Promise<number>;
+    abstract releasePinnedBuildForExperiment(experimentId: string, variantId?: string): Promise<number>;
+    abstract releaseUnstartablePins(eligibility: RootClaimEligibility, queuedBefore: Date): Promise<number>;
     abstract requeueIfClaimed(tenantId: string, executionId: string, claimedAt: Date): Promise<boolean>;
     abstract unparkByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<boolean>;
     watchQueued?(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
@@ -11655,11 +11945,13 @@ export abstract class ScheduleRepository {
     abstract holdReservation(claim: ScheduleClaim): Promise<HoldReservationOutcome>;
     abstract list(application: string): Promise<readonly ScheduleRecord[]>;
     abstract nameActive(key: ScheduleKey, run: RunToName): Promise<boolean>;
-    abstract pause(key: ScheduleKey, reason?: string): Promise<PauseScheduleOutcome>;
+    abstract pause(key: ScheduleKey, reason?: string, expectedTenantId?: string): Promise<PauseScheduleOutcome>;
     abstract ping(): Promise<void>;
     abstract readmitTenant(tenantId: string): Promise<boolean>;
     abstract reserveFire(claim: ScheduleClaim, fire: FireToReserve): Promise<ReserveFireOutcome>;
-    abstract resume(key: ScheduleKey, options: Pick<ScheduleResumption, "catchesUp">): Promise<ResumeScheduleOutcome>;
+    abstract resume(key: ScheduleKey, options: Pick<ScheduleResumption, "catchesUp"> & {
+        readonly expectedTenantId?: string | undefined;
+    }): Promise<ResumeScheduleOutcome>;
 }
 
 // @public
@@ -12104,6 +12396,9 @@ interface SkipHandling<TInstance, THead extends PathHead> {
 type SkipOf<TInstance, THead extends PathHead> = THead extends SideHead ? SkipHandling<TInstance, THead> : unknown;
 
 // @public
+export const SLOT_COUNT = 1000;
+
+// @public
 export interface SlotRest {
     readonly cadence: string;
     readonly since?: Date | undefined;
@@ -12476,6 +12771,33 @@ export class SqliteExecutionTreeRepository extends ExecutionTreeRepository {
 }
 
 // @public
+export class SqliteExperimentRepository extends ExperimentRepository {
+    constructor(connection: SqliteConnection);
+    // (undocumented)
+    create(record: ExperimentRecord): Promise<boolean>;
+    static readonly dataMap: DataMap;
+    // (undocumented)
+    deleteExpiredBefore(cutoff: Date): Promise<number>;
+    readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
+    // (undocumented)
+    find(experimentId: string): Promise<ExperimentRecord | undefined>;
+    // (undocumented)
+    findPin(key: StickyPinKey): Promise<StickyPin | undefined>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
+    // (undocumented)
+    list(query: ExperimentQuery): Promise<readonly ExperimentRecord[]>;
+    // (undocumented)
+    pin(pin: StickyPin, source: PinSource): Promise<StickyPinOutcome>;
+    // (undocumented)
+    ping(): Promise<void>;
+    // (undocumented)
+    replace(next: ExperimentRecord, expectedVersion: number): Promise<ExperimentReplaceOutcome>;
+    readonly scrubStorage: (asked?: {
+        readonly erasure: object;
+    }) => Promise<StorageScrub>;
+}
+
+// @public
 export class SqliteFencedEffectRepository extends FencedEffectRepository {
     constructor(connection: SqliteConnection, clock: Pick<StoreClock, "now">);
     static readonly dataMap: DataMap;
@@ -12710,6 +13032,8 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     static readonly dataMap: DataMap;
     deleteExpiredBefore(cutoff: Date, kept?: readonly KeptRoot[]): Promise<number>;
     // (undocumented)
+    endedOfExperiment(experimentId: string): Promise<readonly EndedOfVariant[]>;
+    // (undocumented)
     enqueue(root: QueuedRootExecution): Promise<EnqueueRootOutcome>;
     readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
@@ -12730,9 +13054,13 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
+    queuedOfVariants(): Promise<readonly QueuedOfVariant[]>;
+    // (undocumented)
     releaseKey(tenantId: string, executionId: string): Promise<void>;
     // (undocumented)
-    releasePinnedBuildForExperiment(experimentId: string): Promise<number>;
+    releasePinnedBuildForExperiment(experimentId: string, variantId?: string): Promise<number>;
+    // (undocumented)
+    releaseUnstartablePins(eligibility: RootClaimEligibility, queuedBefore: Date): Promise<number>;
     // (undocumented)
     requeueIfClaimed(tenantId: string, executionId: string, claimedAt: Date): Promise<boolean>;
     readonly scrubStorage: (asked?: {
@@ -12774,7 +13102,7 @@ export class SqliteScheduleRepository extends ScheduleRepository {
     // (undocumented)
     nameActive(key: ScheduleKey, run: RunToName): Promise<boolean>;
     // (undocumented)
-    pause(key: ScheduleKey, reason?: string): Promise<PauseScheduleOutcome>;
+    pause(key: ScheduleKey, reason?: string, expectedTenantId?: string): Promise<PauseScheduleOutcome>;
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
@@ -12782,7 +13110,9 @@ export class SqliteScheduleRepository extends ScheduleRepository {
     // (undocumented)
     reserveFire(claim: ScheduleClaim, fire: FireToReserve): Promise<ReserveFireOutcome>;
     // (undocumented)
-    resume(key: ScheduleKey, input: Pick<ScheduleResumption, "catchesUp">): Promise<ResumeScheduleOutcome>;
+    resume(key: ScheduleKey, input: Pick<ScheduleResumption, "catchesUp"> & {
+        readonly expectedTenantId?: string | undefined;
+    }): Promise<ResumeScheduleOutcome>;
     readonly scrubStorage: (asked?: {
         readonly erasure: object;
     }) => Promise<StorageScrub>;
@@ -13272,6 +13602,40 @@ export interface StepRecord {
     readonly validationAttempts: number;
     readonly visitNumber: number;
 }
+
+// @public
+export type StickyBy = "thread" | "owner" | "tenant" | "execution";
+
+// @public
+export interface StickyPin extends StickyPinKey {
+    // (undocumented)
+    readonly createdAt: Date;
+    // (undocumented)
+    readonly ownerId?: string | undefined;
+    // (undocumented)
+    readonly threadId?: string | undefined;
+    // (undocumented)
+    readonly variantId: string;
+}
+
+// @public
+export interface StickyPinKey {
+    // (undocumented)
+    readonly experimentId: string;
+    // (undocumented)
+    readonly kind: StickyBy;
+    readonly subjectKey: string;
+    // (undocumented)
+    readonly tenantId: string;
+}
+
+// @public
+export type StickyPinOutcome = {
+    readonly kind: "pinned";
+    readonly pin: StickyPin;
+} | {
+    readonly kind: "erased";
+};
 
 // @public
 export interface StopMark {
@@ -14127,6 +14491,7 @@ export interface TreeMarks extends PauseMarks {
 // @public (undocumented)
 export interface TriggerScheduleOptions extends ScheduleCallOptions {
     readonly idempotencyKey?: string | undefined;
+    readonly tenantId?: string | undefined;
 }
 
 // @public
@@ -14444,6 +14809,9 @@ type VariantFacts<TVariant extends AGBossError> = Omit<TVariant, keyof AGBossErr
 
 // @public
 type VariantOptions<TVariant extends AGBossError> = VariantFacts<TVariant> & PaidFacts<TVariant> & VariantCommon;
+
+// @public (undocumented)
+export type VariantStatus = "active" | "ready-to-promote" | "promoted" | "aborted-by-guardrail" | "aborted-by-operator";
 
 // @public
 export interface W3CTraceContext {
@@ -14848,6 +15216,13 @@ export interface ZlibCodecOptions {
 // src/app/execution-output.ts - (ae-undocumented) Missing documentation for "reason".
 // src/app/execution-output.ts - (ae-undocumented) Missing documentation for "finish".
 // src/app/execution-output.ts - (ae-undocumented) Missing documentation for "output".
+// src/app/experiment-types.ts - (ae-undocumented) Missing documentation for "experiment".
+// src/app/experiment-types.ts - (ae-undocumented) Missing documentation for "warnings".
+// src/app/experiment-types.ts - (ae-undocumented) Missing documentation for "experiment".
+// src/app/experiment-types.ts - (ae-undocumented) Missing documentation for "isStale".
+// src/app/experiment-types.ts - (ae-undocumented) Missing documentation for "queued".
+// src/app/experiment-types.ts - (ae-undocumented) Missing documentation for "list".
+// src/app/experiment-types.ts - (ae-undocumented) Missing documentation for "status".
 // src/app/fork-types.ts - (ae-undocumented) Missing documentation for "nodeId".
 // src/app/fork-types.ts - (ae-undocumented) Missing documentation for "visit".
 // src/app/fork-types.ts - (ae-undocumented) Missing documentation for "executionId".
@@ -15556,6 +15931,55 @@ export interface ZlibCodecOptions {
 // src/eval/percentile.ts - (ae-undocumented) Missing documentation for "p95".
 // src/eval/percentile.ts - (ae-undocumented) Missing documentation for "p99".
 // src/eval/suite/errors.ts - (ae-undocumented) Missing documentation for "reason".
+// src/experiments/create-schema.ts - (ae-undocumented) Missing documentation for "weights".
+// src/experiments/create-schema.ts - (ae-undocumented) Missing documentation for "addVariants".
+// src/experiments/errors.ts - (ae-undocumented) Missing documentation for "code".
+// src/experiments/errors.ts - (ae-undocumented) Missing documentation for "code".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "status".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "experimentId".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "stickyBy".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "variants".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "slotMap".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "status".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "createdAt".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "updatedAt".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "limit".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "experimentId".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "kind".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "variantId".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "threadId".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "ownerId".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "createdAt".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "ownerId".
+// src/experiments/record.ts - (ae-undocumented) Missing documentation for "threadId".
+// src/experiments/rollup-hours.ts - (ae-undocumented) Missing documentation for "variantId".
+// src/experiments/rollup-hours.ts - (ae-undocumented) Missing documentation for "shadows".
+// src/experiments/types.ts - (ae-undocumented) Missing documentation for "ManualGate".
+// src/experiments/types.ts - (ae-undocumented) Missing documentation for "AutoProgressive".
+// src/experiments/types.ts - (ae-undocumented) Missing documentation for "VariantStatus".
+// src/experiments/types.ts - (ae-undocumented) Missing documentation for "PromotionVerdictKind".
+// src/experiments/types.ts - (ae-undocumented) Missing documentation for "BPS_PER_SLOT".
+// src/experiments/types.ts - (ae-undocumented) Missing documentation for "FULL_BPS".
+// src/experiments/types.ts - (ae-undocumented) Missing documentation for "ExperimentVariantSpec".
+// src/experiments/types.ts - (ae-undocumented) Missing documentation for "variantId".
+// src/experiments/types.ts - (ae-undocumented) Missing documentation for "profile".
+// src/experiments/types.ts - (ae-undocumented) Missing documentation for "buildId".
+// src/experiments/types.ts - (ae-undocumented) Missing documentation for "maxSpendUsd".
+// src/experiments/types.ts - (ae-undocumented) Missing documentation for "ExperimentGuardrails".
+// src/experiments/types.ts - (ae-undocumented) Missing documentation for "maxSpendUsdPerVariant".
+// src/experiments/types.ts - (ae-undocumented) Missing documentation for "ExperimentCriteria".
+// src/experiments/types.ts - (ae-undocumented) Missing documentation for "objective".
+// src/experiments/types.ts - (ae-undocumented) Missing documentation for "CreateExperimentInput".
+// src/experiments/types.ts - (ae-undocumented) Missing documentation for "name".
+// src/experiments/types.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/experiments/types.ts - (ae-undocumented) Missing documentation for "mode".
+// src/experiments/types.ts - (ae-undocumented) Missing documentation for "control".
+// src/experiments/types.ts - (ae-undocumented) Missing documentation for "promotionMode".
+// src/experiments/types.ts - (ae-undocumented) Missing documentation for "guardrails".
+// src/experiments/types.ts - (ae-undocumented) Missing documentation for "criteria".
 // src/files/file-bytes.ts - (ae-undocumented) Missing documentation for "mediaType".
 // src/files/file-bytes.ts - (ae-undocumented) Missing documentation for "filename".
 // src/files/file-bytes.ts - (ae-undocumented) Missing documentation for "bytes".
@@ -16213,6 +16637,12 @@ export interface ZlibCodecOptions {
 // src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "threadId".
 // src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "kind".
+// src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "experimentId".
+// src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "variantId".
+// src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "targetBuildId".
+// src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "targetProfile".
+// src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "isShadowDryRun".
+// src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "queued".
 // src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "items".
 // src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "nextCursor".
 // src/infrastructure/root-wakes.ts - (ae-undocumented) Missing documentation for "tenantId".
@@ -16344,6 +16774,14 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-execution-tree.repository.ts - (ae-undocumented) Missing documentation for "saveIfAbsentInTree".
 // src/infrastructure/sqlite/sqlite-execution-tree.repository.ts - (ae-undocumented) Missing documentation for "findByIdInTree".
 // src/infrastructure/sqlite/sqlite-execution-tree.repository.ts - (ae-undocumented) Missing documentation for "deleteAllInTree".
+// src/infrastructure/sqlite/sqlite-experiment.repository.ts - (ae-undocumented) Missing documentation for "ping".
+// src/infrastructure/sqlite/sqlite-experiment.repository.ts - (ae-undocumented) Missing documentation for "create".
+// src/infrastructure/sqlite/sqlite-experiment.repository.ts - (ae-undocumented) Missing documentation for "find".
+// src/infrastructure/sqlite/sqlite-experiment.repository.ts - (ae-undocumented) Missing documentation for "list".
+// src/infrastructure/sqlite/sqlite-experiment.repository.ts - (ae-undocumented) Missing documentation for "replace".
+// src/infrastructure/sqlite/sqlite-experiment.repository.ts - (ae-undocumented) Missing documentation for "pin".
+// src/infrastructure/sqlite/sqlite-experiment.repository.ts - (ae-undocumented) Missing documentation for "findPin".
+// src/infrastructure/sqlite/sqlite-experiment.repository.ts - (ae-undocumented) Missing documentation for "deleteExpiredBefore".
 // src/infrastructure/sqlite/sqlite-fenced-effect.repository.ts - (ae-undocumented) Missing documentation for "store".
 // src/infrastructure/sqlite/sqlite-fenced-effect.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/infrastructure/sqlite/sqlite-fenced-effect.repository.ts - (ae-undocumented) Missing documentation for "runInTransaction".
@@ -16441,6 +16879,9 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "findOpenByThread".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "releaseKey".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "releasePinnedBuildForExperiment".
+// src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "releaseUnstartablePins".
+// src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "queuedOfVariants".
+// src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "endedOfExperiment".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "findRunningByStatus".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "countDemand".
 // src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "ping".
@@ -16784,7 +17225,6 @@ export interface ZlibCodecOptions {
 // src/turns/build-types.ts - (ae-undocumented) Missing documentation for "instanceId".
 // src/turns/build-types.ts - (ae-undocumented) Missing documentation for "buildId".
 // src/turns/build-types.ts - (ae-undocumented) Missing documentation for "snapshotHash".
-// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "instances".
 // src/turns/build-types.ts - (ae-undocumented) Missing documentation for "snapshotHash".
 // src/turns/build-types.ts - (ae-undocumented) Missing documentation for "snapshotFormatVersion".
 // src/turns/build-types.ts - (ae-undocumented) Missing documentation for "payload".

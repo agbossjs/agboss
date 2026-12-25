@@ -7,6 +7,9 @@ import { ROOT_EXECUTION_ID_KEY } from "../../infrastructure/checkpoint-threads.j
 import { streamConfig } from "../../run/stream-config.js";
 import { queuedChildMetadataOf } from "../../tracing/workflow-chain.js";
 import type { AppDeps } from "../app-deps.js";
+import type { QueuedChildExecution } from "../../infrastructure/child-execution-queue.repository.js";
+import { NO_OBSERVABILITY_MASK } from "../../pii/observability-mask.js";
+import { RunStream } from "../../run/stream/run-stream.js";
 
 /**
  * Where a queued child runs: the worker's signal and lease, its own workflow's PII runtime — its
@@ -60,4 +63,23 @@ export function childStreamConfig(
       ...queuedChildMetadataOf(childDeps.config, run.parent),
     },
   };
+}
+
+/**
+ * The stream of a child on another instance: its text is recorded in its tree's stream like its parent's (#1613), the tree's root,
+ * not its own id; nothing when the application records no stream.
+ */
+export function childStreamOf(
+  { log, streamRecording }: Pick<AppDeps, "log" | "streamRecording">,
+  run: RemoteChildRun,
+  row: Pick<QueuedChildExecution, "tenantId" | "rootExecutionId" | "rootWorkflow">,
+  mask: PiiRuntime["observability"] | undefined,
+): Pick<RunContext, "stream"> {
+  if (streamRecording === undefined) return {};
+  const { tenantId, rootExecutionId, rootWorkflow: workflow } = row;
+  const tap = streamRecording.tapOf(
+    { tenantId, rootExecutionId, threadId: run.threadId, workflow },
+    mask ?? NO_OBSERVABILITY_MASK,
+  );
+  return { stream: new RunStream(() => undefined, log, {}, tap) };
 }

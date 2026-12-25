@@ -61,10 +61,19 @@ describe("#198 AC1: every command has --help and a --json description", () => {
     ).toEqual(["hub", "signers", "features", "explain", "skills", "create", "help", "mcp-cli"]); // mcp-cli works in the folder it is started in or --cwd (#1625); the hub reads files, never a project (#401); signers reads the registry in the working directory (#1467); features reads the sources and git of the working directory, as data (#1703); explain reads a catalog (#1325c); skills works on the project's folders (#999); migrate db takes one (#1321f)
     // generate's --workflow is a workflow's full name, found in the application (#268 AC8)
     // and eval mine-traces' --workflow is the workflow whose kept executions are mined (#1030);
-    // executions list's --workflow filters the kept executions to one workflow (#1624)
-    // and inspect's --workflow picks the workflow a component is placed in (#1625)
-    // and reflect's --workflow takes the runs of one workflow (#1664)
-    expect(taking("--workflow")).toEqual(["eval", "executions", "reflect", "generate", "inspect"]);
+    // executions list's --workflow filters the kept executions to one workflow (#1624),
+    // experiments list's to one workflow's experiments (#1665), reflect's to one workflow's rollups (#1664),
+    // and inspect/rename/remove's --workflow picks the workflow a component is in (#1625)
+    expect(taking("--workflow")).toEqual([
+      "eval",
+      "executions",
+      "experiments",
+      "reflect",
+      "generate",
+      "inspect",
+      "rename",
+      "remove",
+    ]);
   });
 
   it("agboss describe --json: every workflow of the application as data, only the envelope on stdout", async () => {

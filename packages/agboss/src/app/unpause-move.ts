@@ -10,6 +10,7 @@ import { ExecutionRecordStatus } from "../infrastructure/execution-record.reposi
 import { LeaseTakeoverReason } from "../infrastructure/execution-audit-log.repository.js";
 import { isAtBusinessPause } from "./answered-wake.js";
 import { currentOutputOf } from "./current-output.js";
+import { leftOutputOf } from "./left-tree.js";
 import { rootRecordOf } from "./ended-tree.js";
 import { rootTakeOf, type HeldExecutionLease } from "./execution-leases.js";
 import { runOptionsOf } from "./live-runs.js";
@@ -20,6 +21,8 @@ import { heldOutputOf } from "./framework-hold.js";
 import type { FrameworkHold } from "../infrastructure/execution-hold.js";
 import { ExecutionStatus, type ExecutionOutput } from "./types.js";
 import { ResumeReason } from "../core/observability.js";
+import { inPassOf } from "../flow/runtime/outside-step.js";
+import { executionEventAt } from "./run-events.js";
 import type { TreeResume } from "../run/resume-map.js";
 
 /**
@@ -35,8 +38,26 @@ import type { TreeResume } from "../run/resume-map.js";
  * tree running with the freeze half lifted.
  */
 
+/** Tells the observers of a lift with the operator's reason, under the tree's lease (#1894). */
+export async function toldUnpaused(
+  deps: TreeMoveParts["deps"],
+  state: TreeState,
+  unpauseReason: string | undefined,
+): Promise<void> {
+  const told = {
+    ...executionEventAt(state, deps),
+    reason: ResumeReason.Unpaused,
+    decision: undefined,
+    actor: undefined,
+    ...(unpauseReason === undefined ? {} : { unpauseReason }),
+  };
+  await inPassOf(treeOf(state), () => deps.observer.onExecutionResume(told));
+}
+
 /** What the move needs of the mover that holds the tree (`tree-moves.ts`). */
 export interface UnpauseHooks {
+  /** Whether this instance may move the tree (#1665): one pinned elsewhere has its freeze lifted only. */
+  readonly movesHere: () => Promise<boolean>;
   /** A cancel or stop request or an undo under way ends the tree at the take (the lease released). */
   readonly endedAtTake: (
     state: TreeState,
@@ -85,6 +106,18 @@ const liftOf = (
   ...(command.reason === undefined ? {} : { reason: command.reason }),
 });
 
+/** The record of a tree that may still be unpaused; `ExecutionError.AlreadyTerminal` for one that ended. */
+async function openRecordOf(
+  deps: TreeMoveParts["deps"],
+  state: TreeState,
+): Promise<NonNullable<Awaited<ReturnType<typeof rootRecordOf>>>> {
+  const record = await rootRecordOf(deps, state);
+  if (record !== undefined && !ENDED.includes(record.status)) return record;
+  throw new ExecutionError.AlreadyTerminal({
+    message: `thread "${state.threadId}" has ended: it cannot be unpaused`,
+  });
+}
+
 /** Lifts the freeze of `state`'s tree; its output (a continued pass's, or the rest it stays at). */
 export async function unpausedMove(
   parts: TreeMoveParts,
@@ -104,12 +137,7 @@ export async function unpausedMove(
     const ended = await hooks.endedAtTake(state, lease);
     if (ended instanceof Error) throw ended;
     if (ended !== undefined) return ended;
-    const record = await rootRecordOf(deps, state);
-    if (record === undefined || ENDED.includes(record.status)) {
-      throw new ExecutionError.AlreadyTerminal({
-        message: `thread "${state.threadId}" has ended: it cannot be unpaused`,
-      });
-    }
+    const record = await openRecordOf(deps, state);
     // another unpause lifted it while this one waited for the lease; two slots (#1458): the operator's pause is
     // lifted, the framework's hold is not — the tree stays frozen
     const hold = await assertPausedFromOutside(leases, state);
@@ -124,6 +152,7 @@ export async function unpausedMove(
       await deps.turns.completeIfStatus(record.id, ExecutionRecordStatus.Paused, outcome, context);
     }
     await leases.unpause(tree, liftOf(state, ThreadStatus.Running, command));
+    if (!(await hooks.movesHere())) return await leftUnpaused(parts, state, lease);
     await hooks.announce(ResumeReason.Unpaused, undefined, state, command.reason);
     const interrupted = { ...state, turnId: record.id };
     const pass: PlannedPass = {
@@ -133,6 +162,16 @@ export async function unpausedMove(
   } catch (error) {
     return releasedWith(lease, error);
   }
+}
+
+/** A tree whose freeze is lifted and that an instance of its own goes on with. */
+async function leftUnpaused(
+  parts: TreeMoveParts,
+  state: TreeState,
+  lease: HeldExecutionLease,
+): Promise<ExecutionOutput> {
+  await lease.release();
+  return leftOutputOf(parts, state);
 }
 
 /**
@@ -197,6 +236,7 @@ async function liftedAtRest(
   const { state, call, command, lease } = at;
   const { deps, leases, paused } = parts;
   await leases.unpause(treeOf(state), liftOf(state, ThreadStatus.Paused, command));
+  if (!(await hooks.movesHere())) return leftUnpaused(parts, state, lease);
   const next = await restedPassOf(parts, state, call, { passed: new Set(), tried: new Set() });
   if (next === undefined) {
     await lease.release();

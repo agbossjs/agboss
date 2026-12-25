@@ -19,20 +19,8 @@ import type {
 import { heldBy } from "./schedule-reservation-steps.js";
 import { declaredRow, isLeftOpen, removedRow, type DeclaredRow } from "./schedule-declared-row.js";
 import { takenFrom, type Declarer } from "./schedule-ownership.js";
-import {
-  activeNamedRow,
-  byDueTime,
-  claimedRow,
-  evaluatedRow,
-  isClaimable,
-  openReservation,
-  pausedRow,
-  reservedRow,
-  resumedRow,
-  settlesReservation,
-  tenantOfFire,
-  type ScheduleRow,
-} from "./schedule-row.js";
+import * as rowMoves from "./schedule-row.js";
+import type { ScheduleRow } from "./schedule-row.js";
 
 /**
  * The operations of the two built-in schedule stores (#1615), each run whole inside the store's one atomic step: the rows
@@ -140,11 +128,11 @@ export const claimStep = (
 ): readonly ClaimedSchedule[] =>
   tables
     .rowsOf(application)
-    .filter((row) => isClaimable(row, options, now))
-    .sort(byDueTime(now))
+    .filter((row) => rowMoves.isClaimable(row, options, now))
+    .sort(rowMoves.byDueTime(now))
     .slice(0, options.limit)
     .map((row) => {
-      const claimed = claimedRow(row, options, now);
+      const claimed = rowMoves.claimedRow(row, options, now);
       tables.save(claimed);
       const { schedule } = row.record;
       const claim = { application, schedule, token: claimed.token };
@@ -166,9 +154,9 @@ export function reserveStep(
     const isOwn = fired.tenantId === row.record.tenantId;
     return { kind: "already-fired", executionId: isOwn ? fired.executionId : undefined };
   }
-  const reserved = openReservation(row, fire);
+  const reserved = rowMoves.openReservation(row, fire);
   if (reserved !== undefined) return { kind: "reservation-open", reserved };
-  const next = reservedRow(row, fire);
+  const next = rowMoves.reservedRow(row, fire);
   if (next === undefined) return { kind: "stopped" };
   tables.save(next);
   return { kind: "reserved" };
@@ -187,33 +175,46 @@ export function commitStep(
   });
   const row = heldBy(tables, claim);
   if (row === undefined) return "claim-lost";
-  if (!settlesReservation(row, evaluation)) return "reservation-open";
+  if (!rowMoves.settlesReservation(row, evaluation)) return "reservation-open";
   if (fired !== undefined) {
-    const tenantId = tenantOfFire(row, fired);
+    const tenantId = rowMoves.tenantOfFire(row, fired);
     // erased since its enqueue: the ledger names nothing of it, and `lastSlotAt` alone keeps the slot from firing again
     if (!tables.isErasedTree(tenantId, fired.executionId)) tables.saveFire(claim, tenantId, fired);
   }
-  tables.save(evaluatedRow(row, evaluation));
+  tables.save(rowMoves.evaluatedRow(row, evaluation));
   return "committed";
 }
+
+const rowOfExpected = (
+  tables: ScheduleTables,
+  key: ScheduleKey,
+  expectedTenantId?: string,
+): ScheduleRow | undefined => {
+  const row = tables.rowAt(key);
+  return row === undefined ||
+    (expectedTenantId !== undefined && row.record.tenantId !== expectedTenantId)
+    ? undefined
+    : row;
+};
 
 /** `ScheduleRepository.pause`. */
 export function pauseStep(
   tables: ScheduleTables,
   key: ScheduleKey,
   reason: string | undefined,
+  expectedTenantId?: string,
 ): PauseScheduleOutcome {
-  const row = tables.rowAt(key);
+  const row = rowOfExpected(tables, key, expectedTenantId);
   if (row === undefined) return "unknown";
   if (row.record.erasedAt !== undefined) return "erased";
-  tables.save(pausedRow(row, reason));
+  tables.save(rowMoves.pausedRow(row, reason));
   return "updated";
 }
 
 /** `ScheduleRepository.nameActive`. */
 export function nameActiveStep(tables: ScheduleTables, key: ScheduleKey, run: RunToName): boolean {
   const row = tables.rowAt(key);
-  const next = row === undefined ? undefined : activeNamedRow(row, run);
+  const next = row === undefined ? undefined : rowMoves.activeNamedRow(row, run);
   if (next === undefined) return false;
   tables.save(next);
   return true;
@@ -225,11 +226,12 @@ export function resumeStep(
   key: ScheduleKey,
   catchesUp: boolean,
   now: Date,
+  expectedTenantId?: string,
 ): ResumeScheduleOutcome {
-  const row = tables.rowAt(key);
+  const row = rowOfExpected(tables, key, expectedTenantId);
   if (row === undefined) return "unknown";
   if (row.record.erasedAt !== undefined) return "erased";
   if (!row.record.isPaused) return "not-paused";
-  tables.save(resumedRow(row, now, catchesUp));
+  tables.save(rowMoves.resumedRow(row, now, catchesUp));
   return "updated";
 }

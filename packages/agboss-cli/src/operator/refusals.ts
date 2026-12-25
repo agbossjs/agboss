@@ -56,6 +56,14 @@ const REFUSALS: ReadonlyMap<string, Refusal> = new Map<string, Refusal>([
       }),
   ],
   ["reflection.score-key-in-use", conflict("reflection.score-key-in-use")],
+  ["experiment.invalid", conflict("experiment.invalid")],
+  ["experiment.invalid-weights", conflict("experiment.invalid-weights")],
+  ["experiment.too-many-variants", conflict("experiment.too-many-variants")],
+  ["experiment.not-found", conflict("experiment.not-found")],
+  ["experiment.state", conflict("experiment.state")],
+  ["experiment.conflict", conflict("experiment.conflict")],
+  ["experiment.not-monitored", conflict("experiment.not-monitored")],
+  ["experiment.no-instance", conflict("experiment.no-instance")],
   [
     "history.not-configured",
     usage("history.not-configured", {
@@ -90,12 +98,32 @@ const SETTLE_REFUSALS: ReadonlyMap<string, Refusal> = new Map<string, Refusal>([
   ["outbound-call.payload-too-large", usage("usage.option-value")],
 ]);
 
+/** What only `agboss schedules` is refused with (#1615): a step may meet a taken key of its own. */
+const SCHEDULE_REFUSALS: ReadonlyMap<string, Refusal> = new Map<string, Refusal>([
+  [
+    "schedule.unknown",
+    usage("schedule.unknown", {
+      hint: "agboss schedules list --all-tenants names them with their tenants; pass --tenant <id>",
+    }),
+  ],
+  ["schedule.tenant-erased", conflict("schedule.tenant-erased")],
+  ["schedule.disabled", conflict("schedule.disabled")],
+  ["schedule.not-declared", conflict("schedule.not-declared")],
+  ["schedule.reason-not-maskable", conflict("schedule.reason-not-maskable")],
+  ["idempotency.key-conflict", conflict("schedule.key-taken")],
+  [
+    "idempotency.secret-key-missing",
+    usage("schedule.key-unsupported", { hint: "set idempotencySecret in @DatabaseStorage" }),
+  ],
+]);
+
 /** The command that words some refusals its own way. */
-export type RefusedCommand = "stop" | "settle" | "cancel";
+export type RefusedCommand = "stop" | "settle" | "cancel" | "schedules";
 
 /** What only the one command is told: a step that an answer or an unpause woke fails its undo too, and nobody asked for a cancel. */
 const OWN_REFUSALS: Readonly<Partial<Record<RefusedCommand, ReadonlyMap<string, Refusal>>>> = {
   settle: SETTLE_REFUSALS,
+  schedules: SCHEDULE_REFUSALS,
   cancel: new Map([["execution.compensation-failed", conflict("thread.cancel-failed")]]),
 };
 

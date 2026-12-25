@@ -240,6 +240,7 @@ describe("#1689: the stores that stop the GC, as `agboss doctor` shows them", ()
       executionHistory: probing,
       childQueue: probing,
       rootQueue: probing,
+      experiments: probing,
       reflectionRollups: probing,
       fencedEffects: probing,
       outboundCalls: probing,

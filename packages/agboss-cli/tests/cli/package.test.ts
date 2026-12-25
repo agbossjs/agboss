@@ -74,8 +74,14 @@ describe("the command ships apart from the framework (#101, #205)", () => {
       mkdirSync(sharedContent, { recursive: true });
       symlinkSync(sharedContent, join(cacheDir, "_cacache"), "dir");
 
-      await run("npm", ["pack", "--pack-destination", packDir], { cwd: frameworkDir });
-      await run("npm", ["pack", "--pack-destination", packDir], { cwd: cliDir });
+      await run("npm", ["pack", "--quiet", "--pack-destination", packDir], {
+        cwd: frameworkDir,
+        maxBuffer: 16 * 1024 * 1024,
+      });
+      await run("npm", ["pack", "--quiet", "--pack-destination", packDir], {
+        cwd: cliDir,
+        maxBuffer: 16 * 1024 * 1024,
+      });
       const agbossTarball = join(packDir, `agboss-core-${framework.version}.tgz`);
       const cliTarball = join(packDir, `agboss-cli-${cli.version}.tgz`);
       await run("tar", ["-xzf", agbossTarball, "-C", unpackDir]);

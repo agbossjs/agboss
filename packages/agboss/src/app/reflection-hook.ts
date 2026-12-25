@@ -1,7 +1,15 @@
 import { errorRecordOf } from "../core/error-record.js";
 import { CostReport } from "../finops/usage.js";
 import type { ExecutionStepRecord } from "../flow/runtime/step-records.js";
+import {
+  currentShadowRun,
+  notComparedAs,
+  outcomeOf,
+  type NotComparedReason,
+  type ShadowRun,
+} from "../experiments/shadow-run.js";
 import { ExecutionHistoryStatus } from "../infrastructure/execution-history-types.js";
+import type { QueuedRootExecution } from "../infrastructure/root-execution-queue.repository.js";
 import { pauseMomentsOf } from "../reflection/pause-events.js";
 import type { EndedRunFacts, LateRunFacts, ReflectedStep } from "../reflection/run-facts.js";
 import { launchNodesOf } from "../reflection/run-pauses.js";
@@ -87,10 +95,49 @@ async function pauseFactsOf(
   }
 }
 
+/** Which experiment's shadow the run is, if it is one: a live run's arm is read by the recorder. */
+const shadowFactsOf = (
+  shadow: ShadowRun | undefined,
+): Pick<EndedRunFacts, "isShadowDryRun" | "experimentId" | "variantId"> =>
+  shadow === undefined
+    ? { isShadowDryRun: false }
+    : { isShadowDryRun: true, experimentId: shadow.experimentId, variantId: shadow.variantId };
+
+/** The code of the only budget a shadow has, its variant's `maxSpendUsd` (`open-budgets.ts`). */
+const SPEND_CAP_CODE = "limit.budget";
+
+/** Whether the shadow that ended is a comparison with control: one that met its variant's spend cap or was stopped is none. */
+function isCompared(shadow: ShadowRun, { status, steps, error }: EndedRunFacts): boolean {
+  if ([error, ...steps.map((step) => step.error)].some((one) => one?.code === SPEND_CAP_CODE))
+    notComparedAs(shadow, "spend_cap");
+  if (status === ExecutionHistoryStatus.Cancelled || status === ExecutionHistoryStatus.Stopped)
+    notComparedAs(shadow, "stopped");
+  return outcomeOf(shadow) === undefined;
+}
+
+/** Hands the recorder a shadow that is no comparison with control (#1665): counted for its variant by the reason alone. */
+export function reflectNotCompared(
+  deps: Pick<AppDeps, "expectations" | "reflection">,
+  row: QueuedRootExecution,
+  reason: NotComparedReason,
+  now: Date,
+): void {
+  const { tenantId, executionId, threadId, workflow, experimentId, variantId } = row;
+  const identity = identityOf(deps);
+  deps.reflection?.recordEnded({
+    ...{ tenantId, executionId, threadId, workflow, experimentId, variantId },
+    ...{ ...identity, profile: row.targetProfile ?? identity.profile },
+    ...{ isShadowDryRun: true, isOwnerUnknown: true, notCompared: reason },
+    ...{ status: ExecutionHistoryStatus.Stopped, startedAt: now, endedAt: now },
+    ...{ durationMs: undefined, steps: [], path: [], spend: CostReport.fromUsage([]) },
+  });
+}
+
 /**
  * Hands the reflection recorder (#1664) the facts of a root that ended or rests at a pause: its checkpoint's steps and spend,
  * those of the visit that ended it, the instance's build and profile. A no-op when the instance does not record, and for a dry run
- * (#1620). Nothing here waits for a store: the thread's owner and the tree's pauses are read by the recorder, in the background.
+ * (#1620) — but a shadow (#1665): its counters are kept apart from the live runs' and it leaves no sample, and one that is
+ * no comparison is counted by whoever ran it (`reflectNotCompared`). Nothing here waits for a store: the thread's owner and the tree's pauses are read by the recorder, in the background.
  */
 export function reflectEnded(
   deps: AppDeps,
@@ -101,7 +148,9 @@ export function reflectEnded(
 ): void {
   const { reflection } = deps;
   // the recorder writes outside the run's scopes: a dry run's rollup would be in the instance's own store, not in its overlay
-  if (reflection === undefined || currentDryRunScope() !== undefined) return;
+  const shadow = currentShadowRun();
+  if (reflection === undefined || (currentDryRunScope() !== undefined && shadow === undefined))
+    return;
   const startedAt = values.startedAt === "" ? now : new Date(values.startedAt);
   const run: EndedRunFacts = {
     tenantId: state.tenantId,
@@ -109,7 +158,7 @@ export function reflectEnded(
     threadId: state.threadId,
     workflow: executionEventAt(state, deps).workflow.name,
     ...identityOf(deps),
-    isShadowDryRun: false,
+    ...shadowFactsOf(shadow),
     status: end.status,
     startedAt,
     endedAt: now,
@@ -123,6 +172,13 @@ export function reflectEnded(
     tenantId: state.tenantId,
     threadId: state.threadId,
   };
+  if (shadow !== undefined) {
+    // its thread and its pauses are its dry run's own: none is in a store the recorder reads
+    const durationMs = now.getTime() - startedAt.getTime();
+    if (end.status !== ExecutionHistoryStatus.Paused && !isCompared(shadow, run)) return;
+    reflection.recordEnded({ ...run, durationMs, isOwnerUnknown: true });
+    return;
+  }
   const isResting = end.status === ExecutionHistoryStatus.Paused;
   const launched = launchNodesOf(values.children);
   reflection.recordEnded(run, async () => ({

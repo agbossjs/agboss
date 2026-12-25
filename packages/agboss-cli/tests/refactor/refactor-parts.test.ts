@@ -473,7 +473,7 @@ describe("AC3: unwiring", () => {
     expect(unwire('import { T, U } from "./t.js";\n')).toBe('import { U } from "./t.js";\n');
     expect(unwire('import { U, T } from "./t.js";\n')).toBe('import { U } from "./t.js";\n');
     expect(unwire('import { U, T, V } from "./t.js";\n')).toBe('import { U, V } from "./t.js";\n');
-    expect(unwire('import D, { T } from "./t.js";\n')).toBe('import D, {  } from "./t.js";\n');
+    expect(unwire('import D, { T } from "./t.js";\n')).toBe('import D from "./t.js";\n');
     expect(unwire('import * as ns from "./t.js";\nconst x = 1;\n')).toBe(
       'import * as ns from "./t.js";\nconst x = 1;\n',
     );

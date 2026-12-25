@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { agboss, envelope } from "../cli/agboss.js";
-import { ERASE, EXECUTIONS, HOLDS, PAUSES, REST, THREADS } from "../cli/option-reach.js";
+import { ERASE, EXECUTIONS, HOLDS, PAUSES, REST, SCHEDULES, THREADS } from "../cli/option-reach.js";
 
 const CWD = mkdtempSync(join(tmpdir(), "agboss-remote-reach-"));
 
@@ -46,7 +46,7 @@ async function asked(argv: readonly string[]): Promise<Asked> {
 }
 
 describe("#1626: with --remote no option is dropped", () => {
-  const table = { ...HOLDS, ...PAUSES, ...THREADS, ...EXECUTIONS, ...ERASE, ...REST };
+  const table = { ...HOLDS, ...SCHEDULES, ...PAUSES, ...THREADS, ...EXECUTIONS, ...ERASE, ...REST };
 
   it.each(Object.entries(table))("agboss %s", async (command, { base, reaches }) => {
     const words = command.split(" ");

@@ -1,11 +1,11 @@
 import type { StartedBuild } from "../manifest/build-status.js";
 import type { SteerSeam } from "../graph/agent-loop/steer-seam.js";
 import type { BudgetListing } from "./budget-listing.js";
-
 export type { BudgetListing } from "./budget-listing.js";
 import { buildDepsOf, hashedProvidersOf } from "./build-deps.js";
 import type { OwnBuild } from "./own-build.js";
-import type { ExecutionRole } from "./execution-role.js";
+import type { EnqueueParts } from "./enqueue-parts.js";
+import type { CreateAppOptions } from "./create-app-options.js";
 import { runPartsOf } from "./run-parts.js";
 import type { MeterProvider, TracerProvider } from "@opentelemetry/api";
 import type { BuildDrift } from "../turns/index.js";
@@ -117,11 +117,10 @@ export type McpConnect = (
 ) => Promise<McpConnections>;
 
 /** Everything an app may be given instead of its production default. */
-export interface AppDepsOptions extends SecretStoreOptions {
+export interface AppDepsOptions
+  extends Pick<CreateAppOptions, "role" | "canary">, SecretStoreOptions {
   /** The process environment: model provider keys, MCP servers, stores. Default: process.env. */
   readonly processEnv?: NodeJS.ProcessEnv;
-  /** Which execution duties the instance runs (#1614, `CreateAppOptions.role`); default `ExecutionRole.All`. */
-  readonly role?: ExecutionRole | undefined;
   /**
    * Every model call goes through it. Default: the workflow's model providers, credentials from
    * `processEnv`, each model's settings checked against what its provider says it supports.
@@ -180,7 +179,7 @@ export interface BuildOptions extends AppDepsOptions {
  * when the application runs the lifecycle hooks itself (all its workflows' components at once), the
  * list its container's instances go into.
  */
-export interface WorkflowDepsParts extends InstanceListeners {
+export interface WorkflowDepsParts extends InstanceListeners, Pick<EnqueueParts, "experiments"> {
   /** The instance's build (#1461), checked at start. */
   readonly build?: StartedBuild;
   readonly ownBuild?: OwnBuild;

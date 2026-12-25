@@ -13,7 +13,8 @@ import type { GracefulStop } from "./graceful-stop.js";
 import type { ReflectionLifeParts } from "./instance-reflection.js";
 import type { StepsAtStop } from "./instance-steps.js";
 import type { InstanceTimerParts } from "./instance-timers.js";
-import type { IsolatedParts } from "./instance-workers.js";
+import type { InstanceExperiments } from "./instance-experiments.js";
+import type { IsolatedParts } from "./instance-surface.js";
 import type { PauseNoticeHub } from "./pause-notice-hub.js";
 import type { PauseTimers } from "./pause-timers.js";
 import type { WakeRefuser } from "./wake-refuser.js";
@@ -45,6 +46,10 @@ export interface InstanceParts
   readonly reflection?: ReflectionLifeParts["reflection"];
   /** Which duties the instance runs (#1614); default `All`. */
   readonly role?: ExecutionRole | undefined;
+  /** Whether it is a canary (#1665): its sweep and timers move only the trees its build took last. */
+  readonly isCanary?: boolean | undefined;
+  /** The instance's online experiments (#1665): the sets of their profiles stop with it. */
+  readonly experiments?: InstanceExperiments | undefined;
   /** The instance's audit log (#501): its remote children's takeovers and hand-overs. */
   readonly auditLog?: AuditLogWriter;
   /** The instance's pause notices (#940): the pause timers' look, and the fast path's looks. */

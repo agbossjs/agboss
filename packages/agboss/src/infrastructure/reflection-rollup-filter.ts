@@ -1,3 +1,4 @@
+import { CONTROL } from "../experiments/types.js";
 import type {
   ReflectionAnomalyFilter,
   ReflectionAnomalySample,
@@ -8,15 +9,12 @@ import type {
 
 /** The reads' selection rules, for the stores that filter in memory (#1664). */
 
-/** The variant of an experiment's runs that got no variant (#1665): the ordinary traffic of real users, so the primary scope counts it. */
-export const CONTROL_VARIANT = "control";
-
 /** The slice a row belongs to. */
 type Slice = Pick<ReflectionAnomalySample, "experimentId" | "variantId" | "isShadowDryRun">;
 
-/** Whether a slice is the ordinary traffic: outside every experiment, or an experiment's control. */
+/** Whether a slice is the ordinary traffic of real users, which the primary scope counts: outside every experiment, or an experiment's control (#1665). */
 const isOrdinary = ({ experimentId, variantId }: Slice): boolean =>
-  experimentId === undefined || experimentId === "" || variantId === CONTROL_VARIANT;
+  experimentId === undefined || experimentId === "" || variantId === CONTROL;
 
 const inScope = (scope: ReflectionScope, slice: Slice): boolean => {
   const isShadow = slice.isShadowDryRun === true;

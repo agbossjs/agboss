@@ -1,4 +1,10 @@
 import type { Class } from "../components/injection.js";
+import { errorCausesOf, safeErrorProperty, safeErrorText, walkErrors } from "./error-causes.js";
+import {
+  durableRecordOf,
+  errorRecordFromDurable,
+  type DurableErrorRecord,
+} from "./error-record-durable.js";
 import { AGBossError, type ErrorDetails } from "./errors.js";
 
 /**
@@ -56,10 +62,21 @@ function lineageOf(error: Error): readonly string[] {
   return codes.length === 0 ? ["Error"] : codes;
 }
 
-const detailsOf = (error: Error): ErrorDetails | undefined =>
-  "details" in error && typeof error.details === "object" && error.details !== null
-    ? Object.fromEntries(Object.entries(error.details))
-    : undefined;
+const detailsOf = (error: Error): ErrorDetails | undefined => {
+  try {
+    const details = safeErrorProperty(error, "details");
+    return typeof details === "object" && details !== null
+      ? Object.fromEntries(Object.entries(details))
+      : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+const safeStringField = (error: Error, key: "name" | "message", fallback: string): string => {
+  const value = safeErrorProperty(error, key);
+  return typeof value === "string" ? value : fallback;
+};
 
 /**
  * How deep a record's cause chain goes (#598): the same depth wherever a record is made — on the
@@ -90,7 +107,7 @@ export class RecordedError extends AGBossError {
    * failure rebuilt from a record as they treat the original; its `code` is the original's own.
    */
   constructor(record: ErrorRecord) {
-    const cause = record.cause === undefined ? undefined : new RecordedError(record.cause);
+    const cause = buildingInnerCause ? undefined : recordedCauseOf(record);
     super(record.message, { cause });
     this.name = record.name;
     this.record = record;
@@ -102,30 +119,67 @@ export class RecordedError extends AGBossError {
   }
 }
 
-/** A record cut to `depth` causes below it. */
-function cutTo(record: ErrorRecord, depth: number): ErrorRecord {
-  const { cause, ...rest } = record;
-  return cause === undefined || depth <= 0 ? rest : { ...rest, cause: cutTo(cause, depth - 1) };
+let buildingInnerCause = false;
+
+/** Builds the inner `RecordedError` chain iteratively, stopping on cycles or past `MAX_ERROR_CAUSES`. */
+function recordedCauseOf(record: ErrorRecord): RecordedError | undefined {
+  const walk = walkErrors(record, { anyObject: true, limit: MAX_ERROR_CAUSES + 1 });
+  const chain = walk.entries as ErrorRecord[];
+  if (chain.length <= 1) return undefined;
+  let built: RecordedError | undefined;
+  buildingInnerCause = true;
+  try {
+    for (let index = chain.length - 1; index >= 1; index -= 1) {
+      const entry = chain[index];
+      if (entry === undefined) continue;
+      const node = new RecordedError(entry);
+      if (built !== undefined)
+        Object.defineProperty(node, "cause", { value: built, writable: true, configurable: true });
+      built = node;
+    }
+  } finally {
+    buildingInnerCause = false;
+  }
+  return built;
 }
 
-/** The record of `thrown` at `depth` in its chain; `seen` stops a cause chain that loops. */
-function recordAt(thrown: unknown, depth: number, seen: Set<unknown>): ErrorRecord {
-  if (thrown instanceof RecordedError) return cutTo(thrown.record, MAX_ERROR_CAUSES - depth);
-  if (!(thrown instanceof Error)) {
-    return { name: "Error", code: "Error", lineage: ["Error"], message: String(thrown) };
-  }
-  seen.add(thrown);
+const withoutCause = (record: ErrorRecord): Omit<ErrorRecord, "cause"> => {
+  const copy: { cause?: ErrorRecord } & Omit<ErrorRecord, "cause"> = { ...record };
+  delete copy.cause;
+  return copy;
+};
+
+/** A record cut to `depth` causes below it. */
+function cutTo(record: ErrorRecord, depth: number): ErrorRecord {
+  const chain = [
+    ...errorCausesOf(record, { anyObject: true, limit: Math.max(0, depth) + 1 }),
+  ] as ErrorRecord[];
+  return (
+    chain.reduceRight<ErrorRecord | undefined>((cause, current) => {
+      const rest = withoutCause(current);
+      return cause === undefined ? rest : { ...rest, cause };
+    }, undefined) ?? withoutCause(record)
+  );
+}
+
+const nonErrorRecordOf = (thrown: unknown): ErrorRecord => ({
+  name: "Error",
+  code: "Error",
+  lineage: ["Error"],
+  message: safeErrorText(thrown),
+});
+
+function singleRecordOf(thrown: unknown, cause: ErrorRecord | undefined): ErrorRecord {
+  if (!(thrown instanceof Error)) return nonErrorRecordOf(thrown);
   const details = detailsOf(thrown);
   const lineage = lineageOf(thrown);
-  const { cause } = thrown;
-  const hasCause = cause !== undefined && depth < MAX_ERROR_CAUSES && !seen.has(cause);
   return {
-    name: thrown.name,
+    name: safeStringField(thrown, "name", "Error"),
     code: lineage[0] ?? "Error",
     lineage,
-    message: thrown.message,
+    message: safeStringField(thrown, "message", ""),
     ...(details === undefined ? {} : { details }),
-    ...(hasCause ? { cause: recordAt(cause, depth + 1, seen) } : {}),
+    ...(cause === undefined ? {} : { cause }),
   };
 }
 
@@ -135,7 +189,21 @@ function recordAt(thrown: unknown, depth: number, seen: Set<unknown>): ErrorReco
  * `RecordedError`'s is the record it was rebuilt from.
  */
 export function errorRecordOf(thrown: unknown): ErrorRecord {
-  return recordAt(thrown, 0, new Set());
+  const walk = walkErrors(thrown, {
+    limit: MAX_ERROR_CAUSES + 1,
+    includeNonErrors: true,
+    stopAt: (entry) => entry instanceof RecordedError,
+  });
+  const { entries } = walk;
+  let record: ErrorRecord | undefined;
+  for (let index = entries.length - 1; index >= 0; index -= 1) {
+    const entry = entries[index];
+    record =
+      entry instanceof RecordedError
+        ? cutTo(entry.record, MAX_ERROR_CAUSES - index)
+        : singleRecordOf(entry, record);
+  }
+  return record ?? nonErrorRecordOf(thrown);
 }
 
 /** How closely a handler's code matches a record: its distance in the class line and cause depth. */
@@ -150,14 +218,17 @@ export interface ErrorMatch {
 export function errorMatchOf(
   record: ErrorRecord,
   code: string | undefined,
-  depth = 0,
+  startDepth = 0,
 ): ErrorMatch | undefined {
-  const own = code === undefined ? -1 : record.lineage.indexOf(code);
-  const here = own >= 0 ? { distance: own, depth } : undefined;
-  const deeper =
-    record.cause === undefined ? undefined : errorMatchOf(record.cause, code, depth + 1);
-  if (here === undefined) return deeper;
-  return deeper !== undefined && deeper.distance < here.distance ? deeper : here;
+  let best: ErrorMatch | undefined;
+  let depth = startDepth;
+  for (const entry of errorCausesOf(record, { anyObject: true, limit: MAX_ERROR_CAUSES + 1 })) {
+    const current = entry as ErrorRecord;
+    const own = code === undefined ? -1 : current.lineage.indexOf(code);
+    if (own >= 0 && (best === undefined || own < best.distance)) best = { distance: own, depth };
+    depth += 1;
+  }
+  return best;
 }
 
 /** Whether a record (or one of its causes) is of the code, or of a class under it. */
@@ -174,58 +245,16 @@ export function recordMatches(record: ErrorRecord, code: string | undefined): bo
  * on every instance.
  */
 
-/** JSON, as the stores keep it. */
-export type DurableJson =
-  | string
-  | number
-  | boolean
-  | null
-  | readonly DurableJson[]
-  | { readonly [field: string]: DurableJson };
-
-/** A durable error record: an `ErrorRecord` without its details. */
-export type DurableErrorRecord = Readonly<Record<string, DurableJson>>;
-
-/** The durable form of a record. */
-export function durableRecordOf(record: ErrorRecord): DurableErrorRecord {
-  const { name, code, lineage, message, cause } = record;
-  return {
-    name,
-    code,
-    lineage: [...lineage],
-    message,
-    ...(cause === undefined ? {} : { cause: durableRecordOf(cause) }),
-  };
-}
+export {
+  durableRecordOf,
+  errorRecordFromDurable,
+  type DurableErrorRecord,
+  type DurableJson,
+} from "./error-record-durable.js";
 
 /** The durable form of a thrown value's record (`errorRecordOf`). */
 export const durableErrorOf = (thrown: unknown): DurableErrorRecord =>
   durableRecordOf(errorRecordOf(thrown));
-
-const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-const isLineage = (value: unknown): value is readonly string[] =>
-  Array.isArray(value) &&
-  value.length > 0 &&
-  value.every((code: unknown) => typeof code === "string");
-
-/** The record a durable value holds, its causes up to `MAX_ERROR_CAUSES` deep; else `undefined`. */
-function durableRecordAt(value: unknown, depth: number): ErrorRecord | undefined {
-  if (!isObject(value)) return undefined;
-  const { name, code, lineage, message, cause } = value;
-  if (typeof name !== "string" || typeof code !== "string" || typeof message !== "string")
-    return undefined;
-  if (!isLineage(lineage)) return undefined;
-  const record = { name, code, lineage: [...lineage], message };
-  if (cause === undefined || depth >= MAX_ERROR_CAUSES) return record;
-  const inner = durableRecordAt(cause, depth + 1);
-  return inner === undefined ? undefined : { ...record, cause: inner };
-}
-
-/** The record a store's value holds (its boundary: checked, never cast); `undefined` when none. */
-export const errorRecordFromDurable = (value: unknown): ErrorRecord | undefined =>
-  durableRecordAt(value, 0);
 
 /** The failure a store's value holds, rebuilt; `undefined` when it holds no record. */
 export function recordedErrorOf(value: unknown): RecordedError | undefined {

@@ -43,6 +43,8 @@
         "tests/helpers/lint-worker.mjs",
         // the process the locale tests start by path, and the script its fixtures were written with (#1757)
         "tests/fixtures/locale-order/{process,write}.ts",
+        // the process an isolated fork of a signed build starts by url (#1758)
+        "tests/app/isolated-attested-process.ts",
         "src/testing/vitest.ts",
         // loaded by path: `--application <file>` (#268)
         "tests/fixtures/loader/**/*.{workflow,application}.ts",

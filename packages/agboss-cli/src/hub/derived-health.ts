@@ -1,4 +1,5 @@
 import { ExecutionHistoryStatus, type ExecutionHistoryRecord } from "@agboss/core";
+import { errorCausesOf, safeErrorProperty } from "@agboss/core/internal";
 import type { HubEvalRun } from "./hub-inputs.js";
 
 /**
@@ -48,8 +49,13 @@ interface ErrorLike {
 /** The watched codes of an error and its causes. */
 function watchedCodes(error: ErrorLike | undefined): string[] {
   if (error === undefined) return [];
-  const own = WATCHED_CODES.test(error.code) ? [error.code] : [];
-  return [...own, ...watchedCodes(error.cause)];
+  const codes: string[] = [];
+  for (const entry of errorCausesOf(error, { anyObject: true, limit: Number.POSITIVE_INFINITY })) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const code = safeErrorProperty(entry, "code");
+    if (typeof code === "string" && WATCHED_CODES.test(code)) codes.push(code);
+  }
+  return codes;
 }
 
 const count = (values: readonly string[]): Record<string, number> => {

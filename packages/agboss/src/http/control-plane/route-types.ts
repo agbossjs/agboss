@@ -18,6 +18,8 @@ export interface RouteContext {
   readonly scoringLimits: ControlPlaneScoringLimits;
   /** The application's time: what a stalled stream is let go on. */
   readonly clock: Clock;
+  /** Records validated target fields as a change is parsed, so refused requests still audit them. */
+  readonly noteTarget?: (target: ChangeTarget) => void;
 }
 
 interface RoutePlace {

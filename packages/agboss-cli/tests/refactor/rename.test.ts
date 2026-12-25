@@ -6,6 +6,8 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { planGenerate } from "../../src/scaffold/generate.js";
+import { applyChanges } from "../../src/scaffold/write.js";
 import { agboss } from "../cli/agboss.js";
 import { makeDesk } from "../day2-desk.js";
 import { removeRoots, writeFiles } from "../day2-project.js";
@@ -31,31 +33,36 @@ const withoutStrings = (text: string): string =>
 
 const INTENT = (node: string): string =>
   `statement: Refunds over 100 need a manager\nscope:\n  cohorts: ["*"]\n  nodes:\n    - ${node}\n`;
-const CASSETTE = (component: string, tool: string): string =>
-  `${JSON.stringify(
-    {
-      version: 2,
-      interactions: [
-        {
-          key: `agent:${component}`,
-          kind: "chat",
-          component,
-          reply: { content: "x", tool_calls: [{ name: tool }] },
-        },
-      ],
-    },
-    null,
-    2,
-  )}\n`;
 
 let desk: string;
 beforeEach(async () => {
   desk = await makeDesk("rename");
   writeFiles(desk, {
-    "tests/agents/billing/billing.cassette.json": CASSETTE("billing-agent", "refund-tool"),
+    "tests/agents/billing/billing.cassette.json": `${JSON.stringify(
+      {
+        version: 2,
+        interactions: [
+          {
+            reply: { content: "x", tool_calls: [{ name: "refund-tool" }] },
+            component: "billing-agent",
+            kind: "chat",
+            key: "agent:billing-agent",
+          },
+        ],
+      },
+      null,
+      2,
+    )}\n`,
+    "eval-suites/billing.eval-suite.ts": [
+      'import { BillingAgent } from "../src/agents/billing/billing.agent.js";',
+      "export const billed = BillingAgent;",
+      "",
+    ].join("\n"),
     "eval-suites/intent-changes/desk-workflow/draft-one.intent.yaml": INTENT("billing-agent"),
     "eval-suites/intent-changes/desk-workflow/signed-one.intent.yaml": INTENT("billing-agent"),
-    "eval/approvals.jsonl": '{"item":"intent-change:desk-workflow/signed-one"}\n',
+    // prefix collision guard: must NOT mark draft-one as signed
+    "eval/approvals.jsonl":
+      '{"item":"intent-change:desk-workflow/signed-one"}\n{"item":"intent-change:desk-workflow/draft-one-extra"}\n',
   });
 }, 60_000);
 
@@ -86,6 +93,15 @@ describe("AC2: agboss rename", () => {
     expect(envelope.result.deleted).toEqual(
       expect.arrayContaining([expect.stringMatching(/billing\.agent\.ts$/)]),
     );
+    expect(envelope.result.modified).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/billing\.cassette\.json$/),
+        expect.stringMatching(/draft-one\.intent\.yaml$/),
+      ]),
+    );
+    expect(envelope.result.staleApprovals).toEqual(["intent-change:desk-workflow/signed-one"]);
+    expect(envelope.result.staleApprovals).not.toContain("intent-change:desk-workflow/draft-one");
+    expect(envelope.result.staleCassettes).toEqual([]);
     expect(treeOf(desk)).toEqual(before);
   }, 180_000);
 
@@ -104,6 +120,11 @@ describe("AC2: agboss rename", () => {
     expect(names.some((file) => file.endsWith("billing.agent.ts"))).toBe(false);
     expect(names.some((file) => file.endsWith("invoice.agent.ts"))).toBe(true);
     expect(names.some((file) => file.endsWith("invoice.prompt.md"))).toBe(true);
+    expect(names.some((file) => file.endsWith("invoice.agent.test.ts"))).toBe(true);
+    expect(tree["src/agents/billing/invoice.agent.ts"]).toContain('prompt: "./invoice.prompt.md"');
+    expect(tree["tests/agents/billing/invoice.agent.test.ts"]).toContain("invoice.agent.js");
+    expect(tree["eval-suites/billing.eval-suite.ts"]).toContain("InvoiceAgent");
+    expect(tree["eval-suites/billing.eval-suite.ts"]).not.toContain("BillingAgent");
     const everything = Object.entries(tree)
       .filter(([file]) => /^(src|tests)\/.*\.(ts|md)$/.test(file))
       .map(([, text]) => text)
@@ -123,16 +144,24 @@ describe("AC2: agboss rename", () => {
     expect(offenders).toEqual([]);
     expect(everything).toContain("InvoiceAgent");
     expect(everything).toContain('name: "invoice-agent"');
-    expect(tree["tests/agents/billing/billing.cassette.json"]).toContain(
-      '"component": "invoice-agent"',
-    );
-    expect(tree["tests/agents/billing/billing.cassette.json"]).toContain('"name": "refund-tool"');
+    // cassette rewritten in canonical sorted-key JSON (stableJson)
+    const cassette = tree["tests/agents/billing/billing.cassette.json"] ?? "";
+    expect(cassette).toContain('"component": "invoice-agent"');
+    expect(cassette).toContain('"name": "refund-tool"');
+    const parsedCassette = JSON.parse(cassette) as { interactions: Record<string, unknown>[] };
+    expect(Object.keys(parsedCassette.interactions[0] ?? {})).toEqual([
+      "component",
+      "key",
+      "kind",
+      "reply",
+    ]);
     expect(tree["eval-suites/intent-changes/desk-workflow/draft-one.intent.yaml"]).toContain(
       "invoice-agent",
     );
     expect(tree["eval-suites/intent-changes/desk-workflow/signed-one.intent.yaml"]).toBe(signed);
     expect(tree["eval/approvals.jsonl"]).toBe(approvals);
     expect(envelope.result.staleApprovals).toEqual(["intent-change:desk-workflow/signed-one"]);
+    expect(envelope.result.staleApprovals).not.toContain("intent-change:desk-workflow/draft-one");
     expect(envelope.result.nextCommand).toBe("agboss eval review --list --json");
     expect(envelope.warnings.join("\n")).toContain("agboss eval review --list --json");
     expect((await agboss(["check", "--json"], desk)).code).toBe(0);
@@ -143,10 +172,66 @@ describe("AC2: agboss rename", () => {
 
     expect(run.code, run.stderr).toBe(0);
     expect(envelope.result.staleCassettes).toEqual(["tests/agents/billing/billing.cassette.json"]);
+    expect(envelope.warnings.join("\n")).toContain("--vcr record-stale");
+    expect(envelope.warnings.join("\n")).toContain("--vcr-node payback-tool");
     expect(
       readFileSync(join(desk, "tests/agents/billing/billing.cassette.json"), "utf8"),
     ).toContain('"name": "refund-tool"');
     expect(existsSync(join(desk, "src/tools/payback.tool.ts"))).toBe(true);
+  }, 240_000);
+
+  it("AC2: renaming a workflow moves unsigned intents and leaves signed ones in place", async () => {
+    const { run, envelope } = await rename("desk-workflow", "intake-workflow", "--yes");
+
+    expect(run.code, run.stderr).toBe(0);
+    expect(
+      existsSync(join(desk, "eval-suites/intent-changes/intake-workflow/draft-one.intent.yaml")),
+    ).toBe(true);
+    expect(
+      existsSync(join(desk, "eval-suites/intent-changes/desk-workflow/draft-one.intent.yaml")),
+    ).toBe(false);
+    expect(
+      existsSync(join(desk, "eval-suites/intent-changes/desk-workflow/signed-one.intent.yaml")),
+    ).toBe(true);
+    expect(envelope.result.staleApprovals).toEqual(["intent-change:desk-workflow/signed-one"]);
+    expect(envelope.result.staleApprovals).not.toContain("intent-change:desk-workflow/draft-one");
+  }, 240_000);
+
+  it("AC2: a rename whose result fails agboss check is exit 3, refactor.breaks-graph, with zero writes", async () => {
+    const agentFile = join(desk, "src/agents/billing/billing.agent.ts");
+    const broken = readFileSync(agentFile, "utf8").replace("maxTokens: 4000,", "maxTokens: 0,");
+    writeFiles(desk, { "src/agents/billing/billing.agent.ts": broken });
+    const before = treeOf(desk);
+
+    const { run, envelope } = await rename("billing-agent", "invoice-agent", "--yes");
+
+    expect(run.code).toBe(3);
+    expect(envelope.error.code).toBe("refactor.breaks-graph");
+    expect(envelope.error.details.problems.length).toBeGreaterThan(0);
+    expect(treeOf(desk)).toEqual(before);
+  }, 240_000);
+
+  it("AC2: --workflow restricts rename lookup to that workflow", async () => {
+    await applyChanges(desk, await planGenerate("workflow", "checkout-workflow", {}, desk));
+    const wrong = await rename(
+      "billing-agent",
+      "invoice-agent",
+      "--workflow",
+      "checkout-workflow",
+      "--dry-run",
+    );
+    expect(wrong.run.code).toBe(2);
+    expect(wrong.envelope.error.code).toBe("refactor.not-found");
+
+    const right = await rename(
+      "billing-agent",
+      "invoice-agent",
+      "--workflow",
+      "desk-workflow",
+      "--dry-run",
+    );
+    expect(right.run.code, right.run.stderr).toBe(0);
+    expect(right.envelope.result.dryRun).toBe(true);
   }, 240_000);
 
   it("AC2: a name without the kind's suffix is exit 2, refactor.invalid-name, and nothing is written", async () => {

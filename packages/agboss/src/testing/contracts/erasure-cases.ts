@@ -3,6 +3,7 @@ import type { EraseSelection } from "../../app/erase-types.js";
 import { ACTORS, type ErasureContractTarget } from "./erasure-data.js";
 import { actorCase } from "./erasure-actor-case.js";
 import { erasureAppCases } from "./erasure-app-cases.js";
+import { erasureExperimentCases } from "./erasure-experiment-cases.js";
 import { erasureEndedRootCases } from "./erasure-collected-root.js";
 import { erasureFaultCases } from "./erasure-fault-cases.js";
 import { erasureErasedSlotCases } from "./erasure-erased-slot.js";
@@ -181,6 +182,7 @@ export const erasureCases = (
   ...(withFaults
     ? [
         ...lateWritersOf(target).map((writer) => lateCase(target, writer)),
+        ...erasureExperimentCases(target),
         ...erasureFaultCases(target),
         ...erasureAppCases(target),
       ]

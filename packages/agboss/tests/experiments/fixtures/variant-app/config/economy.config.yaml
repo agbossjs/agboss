@@ -1,0 +1,5 @@
+workflows:
+  variant-workflow:
+    version: 1.0.0-economy
+    prompts:
+      variant-agent: Answer cheaply.

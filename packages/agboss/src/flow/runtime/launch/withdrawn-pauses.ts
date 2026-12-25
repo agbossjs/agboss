@@ -1,3 +1,4 @@
+import { errorChainOf } from "../../../core/error-causes.js";
 import type { RunnableConfig } from "../../../langchain-adapter/runnables.js";
 import { extractRunContext } from "../../../core/run-context.js";
 import {
@@ -116,7 +117,7 @@ export async function withdrawBranchPauses(
 
 /** Whether a branch stopped because its pause was withdrawn (also through a cause). */
 export function isWithdrawn(error: unknown): boolean {
-  for (let current: unknown = error; current instanceof Error; current = current.cause) {
+  for (const current of errorChainOf(error, { limit: Number.POSITIVE_INFINITY })) {
     if (current instanceof PauseWithdrawnError) return true;
   }
   return false;

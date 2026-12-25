@@ -50,6 +50,7 @@ const HOLD_POLICY: Shape = {
     "checkpoint-unreadable",
     "required-input-missing",
     "model-snapshot-mismatch",
+    "variant-unavailable",
     "effect-outcome-unknown",
     "answer-not-taken",
     "takeover-limit",
@@ -728,7 +729,7 @@ const PAUSES: Readonly<Record<string, Shape>> = {
     keys: ["name", "description", "timeout", "deps"],
   },
   OBSERVER_KEYS: {
-    keys: ["name", "description", "workflows", "agents", "deps"],
+    keys: ["name", "description", "workflows", "agents", "includeShadows", "deps"],
   },
   SCHEDULE_KEYS: {
     keys: [
