@@ -7,7 +7,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
  * network) is a plain `AsyncLocalStorage`, kept, and named with its reason in `tests/core/step-local.test.ts`.
  */
 
-const all: StepLocal<unknown>[] = [];
+const all: AsyncLocalStorage<unknown>[] = [];
 
 /** A context that belongs to the step that opened it. */
 export class StepLocal<T> extends AsyncLocalStorage<T> {
@@ -17,6 +17,9 @@ export class StepLocal<T> extends AsyncLocalStorage<T> {
   }
 }
 
-/** `work` with no step's context around it: every `StepLocal` is as outside any step. */
+/**
+ * `work` with no step's context around it: every `StepLocal` is as outside any step. Not by `exit`: before Node 24 the
+ * first `run` inside it brings the step's value back for the rest of the work.
+ */
 export const outsideStepLocals = <T>(work: () => T): T =>
-  all.reduce<() => T>((inner, local) => () => local.exit(inner), work)();
+  all.reduce<() => T>((inner, local) => () => local.run(undefined, inner), work)();

@@ -100,7 +100,9 @@ describe("#1093: a pending public call keeps the process alive", () => {
       const child = await runScript(file, "cancel", "held-1");
 
       expect(child.status, ended(child)).toBe(0);
-      expect(child.stdout, ended(child)).toContain('result {"cancelled":true}');
+      expect(child.stdout, ended(child)).toContain(
+        'result {"cancelled":true,"isUndoPending":false}',
+      );
       expect(child.stdout, ended(child)).toContain("closed");
     },
     60_000,

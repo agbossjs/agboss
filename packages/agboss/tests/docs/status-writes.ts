@@ -14,6 +14,8 @@ const NAMED: ReadonlySet<string> = new Set([
 /** Names that other things have too: writes of a record unless called on one of these. */
 const COMMON: ReadonlySet<string> = new Set(["append", "complete"]);
 const NOT_RECORDS = /(?:headers|searchParams|notices)$/u;
+/** A source without one of the names has no such write: it is not parsed. */
+const ANY_NAME = new RegExp(String.raw`\b(?:${[...NAMED, ...COMMON].join("|")})\b`, "u");
 
 /** What keeps a write from ending a tree that another worker moves. */
 export type Fence =
@@ -65,18 +67,19 @@ function fenceOf(method: string, args: readonly ts.Expression[]): Fence {
   return outcome !== undefined && NO_END.test(flat(meaningOf(outcome))) ? "no end" : undefined;
 }
 
-/** The name of a member `node` takes from something, and from what. */
-function memberOf(node: ts.Node): { readonly name: string; readonly of: string } | undefined {
+/** The name of a member `node` takes from something, and from what: read only for a name that asks it. */
+function memberOf(node: ts.Node): { readonly name: string; readonly of: () => string } | undefined {
   if (ts.isPropertyAccessExpression(node))
-    return { name: node.name.text, of: flat(node.expression) };
+    return { name: node.name.text, of: () => flat(node.expression) };
   if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression))
-    return { name: node.argumentExpression.text, of: flat(node.expression) };
+    return { name: node.argumentExpression.text, of: () => flat(node.expression) };
   if (ts.isBindingElement(node))
-    return { name: (node.propertyName ?? node.name).getText(), of: "" };
+    return { name: (node.propertyName ?? node.name).getText(), of: () => "" };
   return undefined;
 }
 
 export function statusWritesOf(source: string): readonly StatusWrite[] {
+  if (!ANY_NAME.test(source)) return [];
   const found: StatusWrite[] = [];
   const visit = (node: ts.Node): void => {
     ts.forEachChild(node, visit);
@@ -84,7 +87,7 @@ export function statusWritesOf(source: string): readonly StatusWrite[] {
     if (member === undefined) return;
     const { parent } = node;
     const isCall = ts.isCallExpression(parent) && parent.expression === node;
-    const isCommon = isCall && COMMON.has(member.name) && !NOT_RECORDS.test(member.of);
+    const isCommon = isCall && COMMON.has(member.name) && !NOT_RECORDS.test(member.of());
     if (!NAMED.has(member.name) && !isCommon) return;
     if (isCall) found.push({ text: flat(parent), fence: fenceOf(member.name, parent.arguments) });
     else found.push({ text: flat(node), fence: undefined });

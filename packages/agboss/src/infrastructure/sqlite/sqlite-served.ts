@@ -15,7 +15,7 @@ interface Operation {
 }
 
 /** The async context of the gated operations, one for every file. */
-const operations = new AsyncLocalStorage<Operation>();
+const operations = new AsyncLocalStorage<Operation | undefined>();
 
 /** `work` (a gated method's call) as an operation of `owner`: its continuations are marked. */
 export function inSqliteOperation<TValue>(owner: object, work: () => TValue): TValue {
@@ -26,10 +26,11 @@ export function inSqliteOperation<TValue>(owner: object, work: () => TValue): TV
  * `work` outside every operation (#1555): what it starts — a timer, a callback, the work a callback
  * starts — is nobody's continuation. A watch is opened by a gated method, but what it wakes (a claimer's
  * look, the children it claims and runs) must not inherit that method's mark, or each of their
- * statements would be refused as one that slipped past the gate.
+ * statements would be refused as one that slipped past the gate. Not by `exit`: before Node 24 the first
+ * operation inside it brings the mark back for the rest of the work.
  */
 export function outsideSqliteOperation<TValue>(work: () => TValue): TValue {
-  return operations.exit(work);
+  return operations.run(undefined, work);
 }
 
 /** The served groups of one connection: how deep the synchronous gated work running now is. */

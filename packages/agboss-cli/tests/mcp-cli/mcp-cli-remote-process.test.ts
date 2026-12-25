@@ -86,7 +86,7 @@ describe("#1626: a call of a remote server, in its own process", () => {
 
     expect(code, stderr).toBe(0);
     const reply = JSON.parse(stdout) as Reply;
-    expect(reply.result?.structuredContent, stderr).toMatchObject({ ok: true });
+    expect(reply.result?.structuredContent, stdout + stderr).toMatchObject({ ok: true });
     expect(plane.calls.map((one) => one.method)).toEqual(["stop"]);
     expect(isLoaded()).toBe(false);
     expect(stdout + stderr).not.toContain(TOKENS.ADMIN);
