@@ -71,18 +71,35 @@ function ioModuleOf(project: SourceProject, node: ts.Identifier): string | undef
   return module !== undefined && IO_NODE.has(module) ? `node:${module}` : undefined;
 }
 
+const USED_IO_MODULES = new WeakMap<SourceProject, Map<ts.Node, readonly string[]>>();
+
+function ioModulesOf(project: SourceProject, node: ts.Node): readonly string[] {
+  let byNode = USED_IO_MODULES.get(project);
+  if (byNode === undefined) {
+    byNode = new Map();
+    USED_IO_MODULES.set(project, byNode);
+  }
+  const cached = byNode.get(node);
+  if (cached !== undefined) return cached;
+  const found = new Set<string>();
+  const visit = (current: ts.Node): void => {
+    const module = ts.isIdentifier(current) ? ioModuleOf(project, current) : undefined;
+    if (module !== undefined) found.add(module);
+    ts.forEachChild(current, visit);
+  };
+  visit(node);
+  const result = [...found];
+  byNode.set(node, result);
+  return result;
+}
+
 /** The Node I/O modules (`node:fs`, `node:http`, …) whose imported names the code uses. */
 export function usedIoModules(
   project: SourceProject,
   nodes: readonly ts.Node[],
 ): readonly string[] {
   const found = new Set<string>();
-  const visit = (node: ts.Node): void => {
-    const module = ts.isIdentifier(node) ? ioModuleOf(project, node) : undefined;
-    if (module !== undefined) found.add(module);
-    ts.forEachChild(node, visit);
-  };
-  for (const node of nodes) visit(node);
+  for (const node of nodes) for (const module of ioModulesOf(project, node)) found.add(module);
   return [...found].sort();
 }
 
@@ -96,11 +113,22 @@ function isTrusted(statement: ts.Statement): boolean {
   );
 }
 
+interface OwnedClosure {
+  readonly statements: readonly ts.Statement[];
+  readonly files: readonly string[];
+}
+
+const OWNED_CLOSURES = new WeakMap<SourceProject, Map<ts.ClassDeclaration, OwnedClosure>>();
+
 /** The statements and files a component's code can reach in the project, without what only a service it injects reaches. */
-export function closureOf(
-  project: SourceProject,
-  declaration: ts.ClassDeclaration,
-): { readonly statements: readonly ts.Statement[]; readonly files: readonly string[] } {
+export function closureOf(project: SourceProject, declaration: ts.ClassDeclaration): OwnedClosure {
+  let byClass = OWNED_CLOSURES.get(project);
+  if (byClass === undefined) {
+    byClass = new Map();
+    OWNED_CLOSURES.set(project, byClass);
+  }
+  const cached = byClass.get(declaration);
+  if (cached !== undefined) return cached;
   const whole = closureOfStatement(project, declaration);
   const behind = new Set<ts.Statement>();
   for (const entry of whole.entries)
@@ -110,10 +138,12 @@ export function closureOf(
   const own = whole.entries.filter(
     (one) => one.statement === declaration || !behind.has(one.statement),
   );
-  return {
+  const result = {
     statements: own.map((one) => one.statement),
     files: [...new Set(own.map((one) => one.file))].sort(),
   };
+  byClass.set(declaration, result);
+  return result;
 }
 
 /** Whether the class carries `@AllowAmbientEffects`. */

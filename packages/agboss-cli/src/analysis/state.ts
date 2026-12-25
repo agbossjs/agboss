@@ -155,16 +155,30 @@ const isModuleVariable = (project: SourceProject, declaration: ts.Declaration): 
   ts.isSourceFile(declaration.parent.parent.parent) &&
   project.pathOf(declaration.parent.parent.parent) !== undefined;
 
+const ROOT_DECLARATIONS = new WeakMap<SourceProject, Map<ts.Identifier, ts.Declaration | null>>();
+
 /** The declaration an identifier written into stands for, through an import alias. */
 function declarationOfRoot(
   project: SourceProject,
   root: ts.Identifier,
 ): ts.Declaration | undefined {
+  let byRoot = ROOT_DECLARATIONS.get(project);
+  if (byRoot === undefined) {
+    byRoot = new Map();
+    ROOT_DECLARATIONS.set(project, byRoot);
+  }
+  const cached = byRoot.get(root);
+  if (cached !== undefined) return cached ?? undefined;
   const symbol = project.checker.getSymbolAtLocation(root);
-  if (symbol === undefined) return undefined;
   const target =
-    symbol.flags & ts.SymbolFlags.Alias ? project.checker.getAliasedSymbol(symbol) : symbol;
-  return target.declarations?.[0];
+    symbol === undefined
+      ? undefined
+      : symbol.flags & ts.SymbolFlags.Alias
+        ? project.checker.getAliasedSymbol(symbol)
+        : symbol;
+  const declaration = target?.declarations?.[0];
+  byRoot.set(root, declaration ?? null);
+  return declaration;
 }
 
 /** What a write by a function the component reaches is, when it is module-level or static state. */

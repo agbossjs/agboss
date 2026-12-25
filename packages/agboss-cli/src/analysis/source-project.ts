@@ -169,10 +169,15 @@ export function openSourceProject(options: SourceProjectOptions): SourceProject 
   const roots = options.files?.map((file) => resolve(root, file)) ?? config.fileNames;
   const host = hostOf(root, config.options);
   const program = ts.createProgram({ rootNames: roots, options: config.options, host });
+  const paths = new WeakMap<ts.SourceFile, string | null>();
   const pathOf = (file: ts.SourceFile): string | undefined => {
+    const known = paths.get(file);
+    if (known !== undefined) return known ?? undefined;
     const path = fromRoot(root, file.fileName);
     const own = !isOutside(path) && !file.isDeclarationFile;
-    return own && !program.isSourceFileFromExternalLibrary(file) ? path : undefined;
+    const resolved = own && !program.isSourceFileFromExternalLibrary(file) ? path : undefined;
+    paths.set(file, resolved ?? null);
+    return resolved;
   };
   const files = program
     .getSourceFiles()

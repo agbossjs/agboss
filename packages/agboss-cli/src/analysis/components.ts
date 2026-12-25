@@ -52,10 +52,15 @@ const isFrameworkImport = (statement: ts.Statement): statement is ts.ImportDecla
   ts.isStringLiteral(statement.moduleSpecifier) &&
   isFramework(statement.moduleSpecifier.text);
 
+const FRAMEWORK_IMPORTS = new WeakMap<ts.SourceFile, FrameworkImports>();
+
 function frameworkImportsOf(file: ts.SourceFile): FrameworkImports {
+  const cached = FRAMEWORK_IMPORTS.get(file);
+  if (cached !== undefined) return cached;
   const found = { named: new Map<string, string>(), namespaces: new Set<string>() };
   for (const statement of file.statements.filter(isFrameworkImport))
     bind(statement.importClause?.namedBindings, found);
+  FRAMEWORK_IMPORTS.set(file, found);
   return found;
 }
 

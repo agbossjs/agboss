@@ -44,6 +44,19 @@ export function packageOf(specifier: string): string {
     .join("/");
 }
 
+const RESOLUTION_CACHES = new WeakMap<SourceProject, ts.ModuleResolutionCache>();
+const IMPORT_TARGETS = new WeakMap<SourceProject, Map<string, Map<string, ImportTarget>>>();
+const FILE_IMPORTS = new WeakMap<SourceProject, Map<string, readonly ModuleEdge[]>>();
+
+function resolutionCacheOf(project: SourceProject): ts.ModuleResolutionCache {
+  let cache = RESOLUTION_CACHES.get(project);
+  if (cache === undefined) {
+    cache = ts.createModuleResolutionCache(project.root, (name) => name, project.options);
+    RESOLUTION_CACHES.set(project, cache);
+  }
+  return cache;
+}
+
 /** The project file a specifier resolves to, as the compiler resolves it; undefined for none. */
 function projectPathOf(
   project: SourceProject,
@@ -55,6 +68,7 @@ function projectPathOf(
     from.fileName,
     project.options,
     project.host,
+    resolutionCacheOf(project),
   );
   const own =
     resolvedModule === undefined
@@ -69,7 +83,30 @@ export function importTargetOf(
   from: ts.SourceFile,
   specifier: string,
 ): ImportTarget {
+  let byFile = IMPORT_TARGETS.get(project);
+  if (byFile === undefined) {
+    byFile = new Map();
+    IMPORT_TARGETS.set(project, byFile);
+  }
+  let bySpec = byFile.get(from.fileName);
+  if (bySpec === undefined) {
+    bySpec = new Map();
+    byFile.set(from.fileName, bySpec);
+  }
+  const cached = bySpec.get(specifier);
+  if (cached !== undefined) return cached;
   const bare = specifier.replace(/^node:/, "");
+  const target = computeTarget(project, from, specifier, bare);
+  bySpec.set(specifier, target);
+  return target;
+}
+
+function computeTarget(
+  project: SourceProject,
+  from: ts.SourceFile,
+  specifier: string,
+  bare: string,
+): ImportTarget {
   // a `node:` name this Node has no module of is no built-in: it stays a package, with its prefix, so that nothing mistakes it for a pure one;
   // a name of the modules that exist only under `node:` (`node:test`) is a built-in with it, and a package without
   if (BUILTINS.has(bare) || isBuiltin(specifier)) return { kind: "builtin", module: bare };
@@ -141,8 +178,20 @@ function collect(node: ts.Node, found: Raw[]): void {
 
 /** The imports of one source file, in the order written. */
 export function importsOf(project: SourceProject, path: string): readonly ModuleEdge[] {
+  let byPath = FILE_IMPORTS.get(project);
+  if (byPath === undefined) {
+    byPath = new Map();
+    FILE_IMPORTS.set(project, byPath);
+  }
+  const cached = byPath.get(path);
+  if (cached !== undefined) return cached;
   const file = project.sourceFile(path);
-  if (file === undefined) return [];
+  const edges = file === undefined ? [] : edgesOf(project, path, file);
+  byPath.set(path, edges);
+  return edges;
+}
+
+function edgesOf(project: SourceProject, path: string, file: ts.SourceFile): readonly ModuleEdge[] {
   const raw: Raw[] = [];
   collect(file, raw);
   return raw.map(({ specifier, form }) => ({
@@ -171,9 +220,13 @@ export function reachableFiles(
   options: { readonly includeTypes?: boolean } = {},
 ): readonly string[] {
   const seen = [path];
+  const visited = new Set(seen);
   for (const current of seen) {
     for (const next of directFiles(project, current, options.includeTypes === true))
-      if (!seen.includes(next)) seen.push(next);
+      if (!visited.has(next)) {
+        visited.add(next);
+        seen.push(next);
+      }
   }
   return seen;
 }
