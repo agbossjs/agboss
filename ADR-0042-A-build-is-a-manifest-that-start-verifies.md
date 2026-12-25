@@ -31,7 +31,9 @@ checked; here the source is compiled again at every start.
    settings with `EnvRef`s as the declared reference, budgets' scopes, storage drivers; a credential-named field
    is only "set"), `models` by slot (`<workflow>/<kind>:<name>`: provider, model, `modelSnapshot`,
    `snapshotKind` `pinned` / `observed` / `unversioned-alias` by one grammar, generation parameters, the
-   fallback chain, `modelIdentityDigest` without the transport endpoint, decision 74) and `prompts` by slot (the
+   fallback chain — each hop of the provider's `fallback` in order: its provider, the model it is asked for in
+   place of the slot's, its `snapshotKind`; always empty for an embedding model —, `modelIdentityDigest` without
+   the transport endpoint, decision 74) and `prompts` by slot (the
    digest of the text the model reads, variables resolved — so a prompt variable read from another environment
    is seen). The key is the canonical selection (`prod`, `prod,economy`).
 4. **An attestation is the attester's SSHSIG** in `agboss.build-attestation.v1`, over the manifest hash, the
@@ -50,13 +52,18 @@ checked; here the source is compiled again at every start.
    profile's workflows, runtime configuration, models and prompts, and refuses naming what differs — files,
    workflows and slots, never a value.
 6. **One override, with a reason.** `AGBOSS_UNATTESTED_START_REASON=<reason>` lets an unattested build start
-   (decision 63: no second variable). The reason (one line, bounded) is in the start log, the health report
+   (decision 63: no second variable). It does not let through a manifest whose format this version does not read:
+   nothing in it can be compared, so that start is refused (`[build.format-unsupported]`) until the build is written
+   and attested again with this version; a profile that manifest does not list as attested still starts where the
+   root is not pinned. The reason (one line, bounded) is in the start log, the health report
    (`build` component, `Degraded`); a metric of the build is owed; a switch with no reason is refused.
 7. **A model served as another snapshot is held, not trusted.** Start stays offline: no probe. Where a provider
    reports the model it served and the attested manifest sealed an explicit `modelSnapshot` for the agent's slot,
    a reply from any other is discarded before a tool or an effect sees it, its spend is counted, and the tree is
    held by the framework (`HoldReason.ModelSnapshotMismatch`, `[model.snapshot-mismatch]`) with `heldByBuildId`
-   the manifest hash. An unattested or overridden build seals nothing, so nothing is held. Outside a workflow
+   the manifest hash. A reply of a fallback is compared with the hop that answered, never with the slot's own
+   snapshot: a hop the manifest seals is no mismatch (compared with its own snapshot where it has one), a
+   provider or model outside the sealed chain is. An unattested or overridden build seals nothing, so nothing is held. Outside a workflow
    tree the commands that call models refuse with exit 8 (#1464's eval gate).
 8. **What an attestation means, and what it does not.** It says: the files in this directory, under this
    lockfile and these compiler options, with this configuration, these models and these prompts, are what a
