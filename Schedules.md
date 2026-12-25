@@ -70,7 +70,8 @@ sees the same slots. It is from 10 seconds to 365 days.
 | anything else | `input`, or a `buildInput(tick)` method |
 
 `buildInput` only reads: a dependency that writes is `[effect.read-only-kind]` in `agboss check`, and it may be called more
-than once for one slot. A schedule has no caller, so an application whose `executionContext` has required fields cannot be scheduled.
+than once for one slot. Its `tick` also says whether the slot had waited for an earlier run (`isBufferedCatchUp`) and whether an
+operator started the run (`isManual`). A schedule has no caller, so an application whose `executionContext` has required fields cannot be scheduled.
 
 ## What fires a slot
 
@@ -106,7 +107,30 @@ time of the change too: when the clock of the instance that declares it is ahead
 - `BufferOne`: the latest such slot waits, and fires when the run is over, whatever its age by then.
 - `AllowParallel`: the slot fires beside it.
 
+A slot that an instance reserved and did not get to queue is decided on again by the next one: when an operator started a run
+meanwhile that is still going, `Skip` skips the slot and `BufferOne` keeps it.
+
+**A crash can cost `BufferOne` one slot, never run one twice.** When an instance dies between giving that reservation up and writing
+that the slot is kept, the next instance cannot tell why it was given up. It skips the slot (`dropped`), and the warning
+`schedule.reservation-given-up` names the schedule and the slot, once. If the slot must not be lost, start it by hand:
+`app.triggerScheduleNow(name, { idempotencyKey })`, with a key of its own for the slot.
+
 A schedule that moves to another tenant forgets the run of the former one.
+
+### A run that no build can start
+
+A run waits in the queue until a worker may start it. A worker of another build may do so once it can read the snapshot that the
+run's own build stored. When an instance dies between the queue and that snapshot, or when no build has the workflow any more,
+the run waits until somebody acts, as one of `app.enqueue` does. Such a run is not over, so **it holds up its schedule**: with
+`Skip` every later slot is skipped, with `BufferOne` the latest one waits.
+
+- What you see: the schedule's own warning `schedule.run-not-started`, at the first look at the schedule after
+  five minutes of waiting (with `Skip`, that is its next slot), then at most once an hour, from each instance: the schedule, the
+  execution, its thread, how long it has waited. `app.listSchedules()` has the run as
+  `activeExecutionId`, and `agboss.instance.schedules.skipped` counts the slots as `overlap`. Besides, the warnings `root-queue.build-blocked` (how many roots wait, and for how long) and `wake.work-refused` (with the
+  execution's id), and `schedule.slots-skipped` with the previous run not over, slot after slot.
+- What you do: start an instance of the build that queued it, or cancel the run with `app.cancel(threadId)` or
+  `agboss threads cancel`. The next slot then fires.
 
 ## Slots that were missed
 
@@ -167,18 +191,88 @@ A slot whose run was being started at that moment is settled first: a run that i
 the tenant it was started for, and one that is not is cancelled. When the data of that run was erased meanwhile, the slot is
 counted as erased, and the schedule goes on with its next one.
 
-## A pause that is lifted
+## What an operator can do
 
-The slots that came due during an operator's pause are passed over by default: the schedule goes on with the next one. A
-resume that asks for a catch-up fires the latest missed slot, once, whatever its age. A pause ends an evaluation under way; a
-run it had already put in the queue goes on.
+The calls are on the `App`, on an instance of any role. They reach the schedules of **every tenant** of the application: who may
+make them is for your code to check, as with `app.listHeld`.
+
+```ts no-check: needs the project's own application
+for (const schedule of await app.listSchedules())
+  console.log(schedule.name, schedule.nextFireAt, schedule.isPaused, schedule.pauseReason);
+
+await app.pauseSchedule("morning-digest-schedule", { reason: "the mail provider is down", actor: { id: "ops-7" } });
+await app.resumeSchedule("morning-digest-schedule", { catchUp: true });
+const run = await app.triggerScheduleNow("morning-digest-schedule", { idempotencyKey: "digest-of-28-december" });
+```
+
+| Call | What it does |
+| --- | --- |
+| `app.listSchedules()` | every schedule in the store, by name: what a build declared and what became of it. One that no worker has declared yet is not there |
+| `app.pauseSchedule(name, { reason?, actor? })` | no slot fires until the resume, through restarts and deployments. A run that was started goes on. A second pause replaces the reason |
+| `app.resumeSchedule(name, { catchUp?, actor? })` | the slots of the pause are passed over, and the schedule goes on with the next one; `catchUp: true` fires the latest of them, once, whatever its age. A schedule that is not paused stays as it is |
+| `app.triggerScheduleNow(name, { idempotencyKey?, actor? })` | starts a run now, beside the slots |
+| `app.readmitTenant(tenantId, { actor? })` | lets an erased tenant have schedules again; answers whether it was marked as erased |
+
+A row of `listSchedules` has, besides the declaration, `isPaused` and `pauseReason`, `nextFireAt`, `lastSlotAt` and `lastFiredAt`,
+`activeExecutionId`, `hasBufferedRun`, `isErased`, `isDormant` (enabled, and no slot to come), `droppedSlotAt`,
+`reservedExecutionId` and `takeover`.
+
+**The reason** is kept with the schedule after the PII policies of the workflow it starts were applied. An instance whose build has
+not that workflow refuses a call with a reason and changes nothing; without a reason it pauses. **The actor** goes to the log
+(`schedule.paused`, `schedule.resumed`, `schedule.triggered`, `schedule.tenant-readmitted`) and not into the store.
+
+All of them but `listSchedules` are refused inside `Idempotency.runOnce`, as every call that starts or changes something is
+(`IdempotencyError.ExternalCallInTransaction`): make them after it.
+
+### A run started by hand
+
+`triggerScheduleNow` puts a run in the root queue and answers it as `app.enqueue` does. The build of the instance you ask makes the
+input: `scheduledFor` and `firedAt` are both now, and `isManual` is `true`. The run is of no slot, so it takes no slot's place and is
+not in the ledger of the slots.
+
+- It starts during a pause, outside the calendar, for a dormant schedule, and beside a run that is still going.
+- When no other run of the schedule is going, it becomes the active one, and every slot decided on after the call has answered
+  treats it as `overlapPolicy` says. A slot that an instance was putting in the queue at that very moment may still start beside it.
+- **Give an `idempotencyKey` when a second run would do harm.** Asked again under the same key, the call answers the first run with
+  `deduplicated: true`, for as long as the store keeps its row; only when the key is older than 24 hours **and** the
+  idempotency secret was rotated since, a second run starts. Without a key each call starts a run. The key needs
+  `@DatabaseStorage({ idempotencySecret })`; only its digest is stored. It is one of the tenant's keys of `app.enqueue`: used
+  there or for another schedule, it is `IdempotencyError.KeyConflict`.
+- A call under a key that rejected may have started the run: repeat it under the same key. `ExecutionError.AlreadyTerminal` is the
+  exception: the run was accepted and is over, its record may be gone, and a repeat may start a second one. Look at what the run did
+  before you start another.
+- When a deployment gave the schedule another workflow or start since, the key is an `IdempotencyError.KeyConflict` too, and
+  nothing is written. The first run is not lost: it runs on the workflow it was accepted for. While no build has that workflow, it
+  waits in the queue, and the workers warn of it with `wake.work-refused`.
+
+### What is refused
+
+A refused call changed and started nothing. The error is a `ScheduleError`, with the name in `schedule`:
+
+| Error | When |
+| --- | --- |
+| `ScheduleError.Unknown` | the store has no schedule of the name |
+| `ScheduleError.TenantErased` | the data of its tenant was erased |
+| `ScheduleError.Disabled` | a trigger of a schedule that is disabled, or that the running build no longer lists |
+| `ScheduleError.NotDeclared` | a trigger asked of an instance whose build has not the schedule, or has it for another tenant |
+| `ScheduleError.ReasonNotMaskable` | a reason given to an instance whose build has not the workflow |
+
+A pause ends an evaluation under way; a run it had already put in the queue goes on, and one that was being started may still begin.
 
 ## An erased tenant
 
 The erasure of a tenant ends its schedules ([Erasure](Erasure)): nothing fires, and a pause cannot be lifted. A deployment
 that declares a schedule for the tenant, or moves one to it, is refused with the warning `schedule.tenant-erased`: the
-application starts and its other schedules run. The refusal holds until the tenant is readmitted in the store of the schedules
-(`readmitTenant`); its schedules then start anew with the next look, within a minute.
+application starts and its other schedules run. The refusal holds until an operator readmits the tenant
+(`app.readmitTenant`); its schedules then start anew with the next look, within a minute. Nothing that was erased comes back.
+
+## The metrics
+
+`agboss.cluster.schedules.due` is how many schedules need a worker now, `agboss.instance.schedules.fired` counts the slots that
+started a run, and `agboss.instance.schedules.skipped` those that started none, by the reasons of the log: `overlap`, `non-working`,
+`misfire`, `paused`, `dropped`, `erased` ([Metrics](Metrics)). A number the log cannot tell is not counted either. An instance that
+dies between the write and the line loses the count with it, and a fire whose write was answered by an error although it landed is
+not counted.
 
 ## Profiles
 

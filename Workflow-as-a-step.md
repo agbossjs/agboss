@@ -502,7 +502,9 @@ export const anyInstancePaths = [
   one of the instance's step slots, but not while it only waits for its own children; a cancel, the budgets and the ledger work across the process
   boundary through the shared stores, a pause or the child's end ends the fork and a resume forks
   another, a fork that dies is a lost lease the child is taken over from, and the application's close
-  ends its forks; one that hangs is ended, see below). An `OtherWorker` child no worker claimed in time is withdrawn from the queue
+  ends its forks; one that hangs is ended, see below). With a signed build ([ADR-0042](ADR-0042-A-build-is-a-manifest-that-start-verifies))
+  the process of an isolated child is checked at its own start, against the manifest its parent was checked with. It verifies the signature, the
+  files and the profile again itself. An `OtherWorker` child no worker claimed in time is withdrawn from the queue
   atomically before its parent's step fails, so it never runs later; a claim that wins that race
   keeps the parent waiting.
 - **An `IsolatedWorker` process that hangs** lives but does nothing, so its instance ends it, with

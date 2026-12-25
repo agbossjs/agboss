@@ -167,7 +167,20 @@ prompt-injection-guardrail has no model and no modelProvider — set model or de
 ## Limits — `maxSteps`, `maxVisits`, `@Budget`, `maxConcurrency`, `maxConcurrentSteps`
 
 `@Workflow({ historyTtl })` is required (#1318): a duration such as `days(90)`, `Ttl.Forever` or `Ttl.None`; a workflow
-without it is `[limits.history-ttl-required]`.
+without it is `[limits.history-ttl-required]`. A history is kept only when the application says so,
+`@Application({ retention: { executionRecords } })`, and then for the **shorter** of the two: `historyTtl: hours(1)` under
+`executionRecords: days(30)` removes the workflow's records an hour after they ended, `days(90)` under it after 30 days.
+`Ttl.Forever` sets no limit of its own, so the application's retention still applies; `Ttl.None` keeps no record. A value
+shortened later reaches the records already there at the next look of the recovery sweep; the record of a run that rests
+paused goes after the run has ended. **Feedback needs the record**: `app.recordFeedback` gives `false` once it is gone, so
+`hours(1)` means no feedback an hour after the end. **One database, one history**: the sweep goes by the workflow's name, not by
+the build or profile that kept the record, so of two builds or profiles on one database the shorter `historyTtl` applies to
+both. A canary with `hours(1)` beside live instances with `days(30)` shortens the history of the live runs too: give it the same
+`historyTtl`, or a database of its own. A child workflow's records lie in
+its root's record and go with it, by the root workflow's `historyTtl`. The thread's `@Memory({ ttl })` is not shortened. A
+duration in an application that sets no `retention.executionRecords` does nothing, since nothing is kept: the warning
+`[retention.history-not-kept]`. A history store of your own must sweep by workflow to take part
+(`[store.history-ttl-unsupported]`, [Your own store](Your-own-store#a-history-store-sweeps-by-workflow-1318)).
 
 `@Workflow({ runTtl })` is required of a workflow with no `@Memory` (#1661): how long its finished runs, and the rows of its tree
 that nothing else keeps (its lease, fence, execution ids and build identity), stay in the `@DatabaseStorage` — a duration such
@@ -199,6 +212,9 @@ action steps of one application instance work at once, over every tree and tenan
 in its queue, a full instance is `Degraded` in readiness and leaves orphaned executions to the others. It does not limit the memory of
 `IsolatedWorker` processes: one that only waits for its children holds no slot but stays alive
 ([Several instances → An instance's cap on steps](Several-instances#an-instances-cap-on-steps-332)).
+`@Application({ recovery: { maxTakeovers } })` (#1878, default `3`, a whole number from 1 or `false`,
+`[limits.max-takeovers-invalid]`): at which takeover without progress — its process died or hung again, and nothing was finished since — an
+execution is held instead of started again ([Several instances → Recovery](Several-instances#recovery)).
 `@Application({ executionLimits: { maxAnswerTakes } })` (#1614, default 10; a whole number from 1, `[limits.max-answer-takes-invalid]`) is
 how many answered executions one instance tries to take at once, not how many it runs
 ([Several instances → An answer wakes a worker](Several-instances#an-answer-wakes-a-worker-1614)).
@@ -219,7 +235,8 @@ read is tried again ([Erasure](Erasure#the-two-phases)).
 A profile changes any of a workflow's limits (`workflows.<name>.executionLimits` in a `.config.ts` or
 `.config.yaml`, field by field, also under `"*"`) and how long its history is kept
 (`workflows.<name>.historyTtl`: milliseconds, `"forever"` or `"none"`; `@Workflow({ historyTtl })` is the
-declared one, and `Ttl.None` keeps no record of the workflow's trees). The run, the assembly rules, the worst case and
+declared one, `Ttl.None` keeps no record of the workflow's trees, and the application's `retention.executionRecords` stays the
+upper bound). The run, the assembly rules, the worst case and
 `describe` all read the same value, so a `maxSteps` of 5 from a profile stops a run at its 6th step and is the
 bound `agboss check` holds the flow against; the declared `@Workflow` is never changed.
 Details: [FinOps](FinOps).
@@ -359,7 +376,7 @@ export class ClaimsWorkflow {} // a @Workflow of its own
   version: "1.0.0",
   workflows: [ClaimsWorkflow],
   retention: {
-    pauseRecords: hours(24), // a resolved pause record, and an ended row of the root queue: that one never less than a schedule's timeout + 15 s (default hours(24))
+    pauseRecords: hours(24), // a resolved pause record, and an ended row of the root queue: that one never less than a schedule's timeout + 15 s, and a paused root's row only loses its input then, and goes once its lease was removed (default hours(24))
     executionRecords: hours(24 * 30), // each root execution's history (unset: nothing kept)
     auditLog: hours(24), // the audit log (default hours(24))
     costLedgerEntries: hours(24), // the cost ledger's entries (default hours(24))

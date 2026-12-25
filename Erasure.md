@@ -6,14 +6,14 @@ person, not a company: one owner of a tenant, sometimes one conversation, someti
 
 ## What an operator runs
 
-| Command | What it does |
-| --- | --- |
-| `agboss erase tenant --tenant <id> --dry-run` | what the selector reaches; no job, no block |
-| `agboss erase owner --tenant <id> --owner <id> --confirm owner:<tenant>/<id>` | erases the threads that owner holds and everything under them |
-| `agboss erase thread --tenant <id> --thread <id> --confirm thread:<tenant>/<id>` | erases one thread |
-| `agboss erase actor --tenant <id> --actor <id> --confirm actor:<tenant>/<id>` | anonymises one actor: its id is replaced by a pseudonym, nothing is deleted |
-| `agboss erase status <jobId>` | where a request is: the final report, or its progress |
-| `agboss erase cancel <jobId> --yes` | calls off a request still in phase 1 |
+| Command                                                                          | What it does                                                                |
+| -------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `agboss erase tenant --tenant <id> --dry-run`                                    | what the selector reaches; no job, no block                                 |
+| `agboss erase owner --tenant <id> --owner <id> --confirm owner:<tenant>/<id>`    | erases the threads that owner holds and everything under them               |
+| `agboss erase thread --tenant <id> --thread <id> --confirm thread:<tenant>/<id>` | erases one thread                                                           |
+| `agboss erase actor --tenant <id> --actor <id> --confirm actor:<tenant>/<id>`    | anonymises one actor: its id is replaced by a pseudonym, nothing is deleted |
+| `agboss erase status <jobId>`                                                    | where a request is: the final report, or its progress                       |
+| `agboss erase cancel <jobId> --yes`                                              | calls off a request still in phase 1                                        |
 
 `--provenance-manifest-out <file.jsonl>` on `tenant`, `owner` and `thread` streams every execution tree and thread the
 request reaches, before anything is erased; `agboss eval find-provenance (--execution <ids> | --thread <ids> |
@@ -207,8 +207,17 @@ pseudonym; the replacement becomes irreversible only once the key is rotated out
   payload: a decision, a tool's arguments or a reason that happens to equal the id stays as it is. The decisions, their
   times, every other actor and every other tenant are as they were. The organisation (`PauseActor.orgId`) stays unless
   `anonymiseOrgId: true` (`--anonymise-org-id`).
+- **The external reference.** The reference a channel gave a pause (`externalRef`: a ticket key, a chat message's id) may name
+  the person it was asked of, and the framework cannot tell. It is removed from every **closed** pause the actor answered or
+  was ever assigned to: from the pause, its trail and its queued notices (`previousExternalRef`), the pause-answer log and the
+  kept executions' pauses. It becomes absent; no placeholder replaces it. An **open** pause keeps its
+  reference, because whoever is assigned now answers by it, also when it was moved from the actor to somebody else: the report
+  names these pauses, and the write that closes one removes it. The channel is then told of the close without the reference, so
+  the messages it sent to the other assignees are not updated, and a late click on one is not taken. A pause that replaced the
+  actor's keeps its own reference and loses the replaced pause's. The request can be repeated: it then goes over the rows of
+  the pseudonym again, which also finds a row that the first time missed because a retention sweep removed others beside it.
 - **The pseudonym.** One per actor and tenant, deterministic and one-way: `"anon:" + HMAC(key, ["actor-pseudonym",
-  tenantId, actorId])` (32 hex), the lookup hash `HMAC(key, ["actor-lookup", tenantId, actorId])` and an organisation's
+tenantId, actorId])` (32 hex), the lookup hash `HMAC(key, ["actor-lookup", tenantId, actorId])` and an organisation's
   `"anon-org:" + HMAC(key, ["actor-org", tenantId, orgId])` each over a JSON array, so a colon in an id never
   collides and one person's pseudonyms of two tenants cannot be linked. The key is
   `@DatabaseStorage({ anonymisationSecret })` when the storage names one (never rotated), else derived from `piiSecret`
@@ -218,7 +227,7 @@ pseudonym; the replacement becomes irreversible only once the key is rotated out
   `agboss_actor_rewrites` in the transaction that opens its job, once under the lookup hash of every key the instance
   holds (the current root's and the previous one's), so an instance still on the old key during a rotation reads it
   too; every write to an actor-bearing store reads it, so an execution that finishes while the request runs cannot
-  write the id back. A tenant that has a rewrite and an instance with no key refuses the write
+  write the id, or a closed pause's external reference, back. A tenant that has a rewrite and an instance with no key refuses the write
   (`erasure.actor-key-missing`).
 - **A lost key fails closed.** Each rewrite carries the key checks (an HMAC of a constant) of the keys it was written
   under. A tenant that has a rewrite none of the instance's keys can read (the old `piiSecret` was retired without
@@ -277,10 +286,14 @@ none for a sweep's look). A set's local-disk file store is read from its folder,
 stores have no raw-row reader: their state is private (the record store is an in-memory SQLite database), so `erasure (in-memory)` is
 not offered; the SQLite file is the proof for the core.
 
+## The reflection rollups (#1664)
+
+`ReflectionRollupRepository` keeps five collections. `agboss_reflection_rollups` holds counters and component names per tenant and hour, no person, and is deleted by tenant. `agboss_reflection_counted_runs` holds the ids of the runs already counted, for 48 hours, and is deleted by tenant and with its tree. `agboss_reflection_anomalies` holds the structure of single runs and, sealed, a masked preview, and is deleted by tenant, owner, thread and root; no sample is rewritten for an actor's anonymisation. `agboss_reflection_scores` holds one row per run and judge that `scoreSample` claimed: ids, a digest of the judge, the verdict and its cost; it is deleted by tenant, owner, thread and root, and by the sweep when the run's history record would be. Its verdict is written only when the tree is not erased, so one that comes back late is dropped. `agboss_reflection_score_requests` holds digests of the keys a `scoreSample` was asked under and its report, counts and cost only, for 24 hours; it names no person and is deleted by tenant. A write for an erased tree, or for keys an unfinished erasure blocks, is refused inside its own transaction.
+
 ## The execution stream (#1613)
 
 `ExecutionStreamRepository` keeps one timeline of events per execution tree. Its two collections, `execution_stream_heads` and `execution_stream_events`, are deleted by tenant, owner, thread and root; the event is masked before it is kept and carries no actor, so an actor's anonymisation never rewrites a stream row. Every write and every read looks at the tree's `erased_at` inside its own step and fails with `ExecutionError.Erased`, so a writer frozen across an erasure leaves nothing in the raw rows.
 
 `ScheduleRepository` (#1615) keeps three collections. A row of `agboss_schedule_fires` goes with the tree it started. A row of `agboss_schedules` belongs to a tenant, so only a tenant's erasure reaches it: the operator's pause reason is cleared, and the schedule is paused for good with `erased_at` set. A slot that a schedule had reserved for the tenant before it moved to another one goes too. It cannot be resumed, and a deployment that declares a schedule for the same tenant is refused; an erasure of an owner or a thread names the collection in `notSelected`.
 
-**The tenant's id stays** in `agboss_schedule_erased_tenants (tenant_id, erased_at)` after a tenant's erasure, as it does in the request's own row (`agboss_erasure_jobs`) and in the fence rows of its trees (`agboss_tree_fences.erased_at`): the id and an instant, nothing a person wrote. The code of the application still names the tenant in `@Schedule({ tenant })`, so without the mark the next deployment would start the tenant's schedules again and write new data for a tenant that was erased. The mark is the schedules' own because the declaration checks it in the transaction that writes the row, and the leases, which hold the other two, may be in another database. `readmitTenant(tenantId)` of the store deletes it when the tenant begins anew.
+**The tenant's id stays** in `agboss_schedule_erased_tenants (tenant_id, erased_at)` after a tenant's erasure, as it does in the request's own row (`agboss_erasure_jobs`) and in the fence rows of its trees (`agboss_tree_fences.erased_at`): the id and an instant, nothing a person wrote. The code of the application still names the tenant in `@Schedule({ tenant })`, so without the mark the next deployment would start the tenant's schedules again and write new data for a tenant that was erased. The mark is the schedules' own because the declaration checks it in the transaction that writes the row, and the leases, which hold the other two, may be in another database. `app.readmitTenant(tenantId)` deletes it when the tenant begins anew: the next declaration may give it schedules, and nothing that was erased comes back.

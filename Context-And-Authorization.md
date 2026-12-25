@@ -380,6 +380,7 @@ const service = new StaticBearerControlPlaneAuthenticator({
       token: secret("OPS_BOT_TOKEN"),
       actor: { id: "ops-bot", orgId: "acme" },
       roles: ["viewer"],
+      // grants: ["override-assignee"]: what no role gives, by name
       allowedTenants: ["acme"],
     },
   ],
@@ -387,7 +388,9 @@ const service = new StaticBearerControlPlaneAuthenticator({
 ```
 
 The roles add up capabilities: a `viewer` reads (pauses without their ids); an `operator` also answers pauses, steers threads, lifts
-holds and sees pause ids; an `eraser` reads and erases and never operates; an `admin` holds all of them. A token that names no
+holds and sees pause ids; an `eraser` reads and erases and never operates; an `admin` holds all of them. No role lets
+an operator act on a pause that is assigned to somebody else, or is another organisation's: that is `override-assignee`, given by name beside a role — `grants` of a service
+token or of your own authenticator's principal, `grantMap: { "agboss-pause-override": "override-assignee" }` of the OIDC one, which reads the role claim. A token that names no
 role or no tenant is `403`; one that is not valid is `401` with one answer for every cause, so a prober learns nothing of the
 token. An OIDC token is checked for `iss`, `aud`, `exp` (required), `nbf`, within `clockTolerance` (30 s, at most 5 minutes) on the application's clock;
 only asymmetric algorithms verify (RS256/384/512, PS256, ES256/384, EdDSA). The issuer's keys are cached for 15 minutes (`jwksCacheTtl`, at most 24 hours) and renewed
@@ -420,14 +423,19 @@ const server = createServer(
 ```
 
 An application's own authenticator is a `@ControlPlaneAuthenticator()` class listed in `@Application({ services })` and named by the
-listener's `authenticator`; its `authenticate(request)` answers with `ControlPlaneAuthResult.authenticated({ actor, roles, allowedTenants })`,
+listener's `authenticator`; its `authenticate(request)` answers with `ControlPlaneAuthResult.authenticated({ actor, roles, grants?, allowedTenants })`,
 `.unauthenticated(reason)` or `.forbidden(reason)`. Answer `.unauthenticated(…)` for a bad credential, also when your token library throws for
 one: an `authenticate` that throws is `500`, told to `onError`, and with `rateLimit` it counts against the caller's address all the same.
 
 The routes read (every role): `GET /health?probe=readiness|liveness`, `/pauses` (`includePauseIds=true` and `pauseId=` need an
 `operator` or `admin`: a pause's id is the right to answer it), `/threads/:id/history`, `/holds`, `/executions` (`compact=true`),
 `/executions/stats`, `/executions/pending-outbound`, `/executions/:id`, `/executions/:id/audit`, `/executions/:id/outbound`,
-`/executions/:id/stream` (server-sent events) and `/snapshots` (a caller of every tenant). A request names its tenant with
+`/executions/:id/stream` (server-sent events), `/snapshots` (a caller of every tenant) and the
+[reflections](Observability#reflection-what-the-runs-add-up-to-1664): `/reflections/summary` and `/reflections/hotspots` (`since`, `until`, `workflow`,
+`buildId`, `experimentId`, `variantId`, `includeCanaries`), `/reflections/anomalies` (`since`, `workflow`, `bucket`, `limit` up to 1000) and
+`/reflections/samples/:executionId`; `includeCanaries=true` counts the runs of the experiments' variants too, `false` only the ordinary traffic, an experiment's
+control included ([the scopes](Observability#reflection-what-the-runs-add-up-to-1664)); `since` is 7 days ago unless given, names and numbers only, never a thread's owner. They are of one tenant; only
+`/reflections/summary` takes `allTenants=true`, and only from an `admin`. A request names its tenant with
 `?tenantId=` (`default` when it names none) or `?allTenants=true`, and a tenant the caller's token does not reach is `403
 control.tenant-forbidden`. `/executions/stats` answers for the instance that was
 asked, not for the cluster: `{ instanceId, startedAt, window: { from, to }, stats }`. It, `/executions`, `/executions/:id` and
@@ -442,22 +450,35 @@ percent-encoded as `X-AGBoss-Expected-Actor` (and `X-AGBoss-Expected-Org`); when
 ### What an operator may change
 
 Every changing route is a `POST` whose `Content-Type` is `application/json` (else `415`: a cross-site form cannot send it) with a JSON body of at most `maxBodySize` (256 KB); a field the route does not take — above all
-`actor`, or an override or a group membership for a pause (`anyAssignee`, `anyOrg`, `groups`) — is `400`, because the operator is the authenticated principal's and nobody else's. A request names its tenant with
+`actor`, or another organisation or a group membership for a pause (`anyOrg`, `groups`) — is `400`, because the operator is the authenticated principal's and nobody else's. A request names its tenant with
 `tenantId` in the body; one that names none is refused by an application of many tenants (`400 validation.tenant-required`), and no route
 fills one in. A parameter in the query of a change is `400` too: `?dryRun=true` would be ignored.
 
 | Route                                                      | Needs      | Body                                                                        |
 | ---------------------------------------------------------- | ---------- | --------------------------------------------------------------------------- |
-| `POST /pauses/:id/answer`                                  | `operate`  | `decision` or `reply`, `includeRecord?`                                     |
-| `POST /pauses/:id/reassign`, `/timeout`                    | `operate`  | `assignees?` (each a text, or `{ "group": "<id>" }`), `target?`, `channel?`, `timeout?` / `clear`, `reason?`, `dryRun?` |
+| `POST /pauses/:id/answer`                                  | `operate`  | `decision` or `reply`, `includeRecord?`, `anyAssignee?` (\*)                |
+| `POST /pauses/:id/reassign`, `/timeout`                    | `operate`  | `assignees?` (each a text, or `{ "group": "<id>" }`), `target?`, `channel?`, `timeout?` / `clear`, `reason?`, `dryRun?`, `anyAssignee?` (\*) |
 | `POST /threads/:id/cancel`, `/stop`, `/pause`, `/unpause`  | `operate`  | `ownerId?`, `anyOwner?`, `reason?`, `mode?` (stop, pause: `after-step` or `immediate`), `dryRun?` (cancel, stop) |
 | `POST /threads/:id/steer`                                  | `operate`  | `instruction`, `agent?`, `unpause?`, `ownerId?`                             |
 | `POST /holds/lift`, `/holds/cancel`                        | `operate`  | `executionId`, `threadId`, `reason` or `heldByBuildId` (all given apply), or `all: true`; `limit?`, `operatorReason?`, `dryRun?`, `allTenants?` |
+| `POST /reflections/score-sample`                           | `operate`  | `workflow`, `maxSpendUsd` (may be left out where the host sets a default), `maxTokens?`, `sampleRate?`, `since?`, `idempotencyKey?` |
 | `POST /executions/:id/feedback`                            | `operate`  | `score`, `kind`, `tags?`, `comment?`, `outcome?`                            |
 | `POST /outbound-calls/:id/settle`                          | `operate`  | `outcome` (`executed` or `not-executed`), `reason`, `result?`: a call of unknown outcome (#1843); `:id` is its `idempotencyKey` |
 | `POST /executions/export`                                  | `operate` (one tenant) or `admin` (`allTenants`) | `tenantId` or `allTenants: true`, `since?`, `until?` (ISO 8601, a time with its offset), `includeRunning?`, `workflow?`; answers JSON lines |
 | `POST /snapshots/activate`                                 | `admin`, every tenant | `buildId`, `dryRun?`                                              |
 | `POST /erase`, `GET /erase/:job`, `POST /erase/:job/cancel` | `erase`    | `selection` (`tenantId` and exactly one of `ownerId`, `threadId` and `actorId`; or `wholeTenant: true`), `dryRun?`, `abandonUndo?`, `undoDrainTimeoutMs?`, `anonymiseOrgId?` and `reassignOpenPausesTo?` (with an `actorId` only), `streamProvenance?` |
+
+(\*) `anyAssignee: true` acts on a pause assigned to somebody else, also when the operator is of another organisation than the one the
+pause names or its channel serves. It needs `override-assignee` beside `operate`, else `403
+control.capability-forbidden`; `agboss pauses … --any-assignee --remote` sends it.
+
+`POST /reflections/score-sample` pays for model calls, so it never runs without a limit in dollars. The host may set one in
+`controlPlaneHttpListener(app, { reflectionScoring: { defaultSpendUsd: usd(1), spendCeilingUsd: usd(10) } })`: the default stands in for a request
+that names no `maxSpendUsd` (without it that is `400`, whatever `maxTokens` says), and a larger `maxSpendUsd` is lowered to the ceiling. Send an
+`idempotencyKey` and repeat the same request after a timeout: within 24 hours it answers with the first one's report and starts no second paid batch.
+A client that disconnects, by its own timeout too, stops the scoring after the call under way, whose cost and verdict are kept; the same request under the same key goes on
+with what is left of its limits.
+While the first still runs, and for a key given with another request, it is `409` with `reflection.score-key-in-use`.
 
 A refusal of the application (an owner that does not match, a pause that is closed) is `409` — or `404` for something it did not
 find — with the error's code and a fixed text: nothing was changed. An error that is not known to come before the change — a step that failed after
@@ -473,7 +494,8 @@ asked, and `outcome` when the request is over, with the `status`, `succeeded`, `
 client left first, and what the change says of itself (an erasure's status as `result`, a bulk's `matched` and `changed`). Both name the action, the principal's id, the tenant the request named, the ids the change is about (of a reassignment to groups the first ten as `assigneeGroups`, a JSON text, and `assigneeGroupCount`; never a person) and `dryRun`; neither
 holds a body, a reason, an instruction or a pause's id (its key instead). These names and ids are not masked by your `piiPolicies`, or two
 operators known by their e-mail would be one: use an actor id that is no personal data, because an erasure does not reach a log. An erasure's entries name the operator and what is forgotten by
-keyed pseudonyms: give the listener an `auditKey`, a `secret("…")` of at least 32 bytes, or they change at every start.
+keyed pseudonyms, and an override of a pause's assignees says `anyAssignee` and names the persons it passed over the same way (the first ten as
+`bypassedAssignees`, with `bypassedAssigneeCount`), the groups (`bypassedAssigneeGroups`), the organisation the pause names (`bypassedOrgId`) and its channel (`bypassedChannel`, whose own organisation was not asked for) by their ids: give the listener an `auditKey`, a `secret("…")` of at least 32 bytes, or they change at every start.
 
 **A change that cannot be audited does not run**: when your `Logger` throws, a PII detector of yours fails, or the entry is not taken within five seconds, the answer is
 `503 control.audit-unavailable`. Stopping, pausing and cancelling a thread are the exception: they run, and the answer says

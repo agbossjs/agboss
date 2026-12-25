@@ -94,8 +94,9 @@ console.log(result.threadId, result.executionId, result.pending.length);
   channel's `ChannelOutcome.decided(…)` (the step fails). Approved → the tool runs once (with the
   `overrideInput`, if given); rejected → the model reads `Tool error: the call was rejected by
 <who answered>[: <reason>]`.
-- `app.cancel(threadId)` stays by thread — a conversation is cancelled, not a pause: its pauses are
-  withdrawn.
+- `app.cancel(threadId)` stays by thread, not by pause: the execution that waits on the thread is cancelled and its pauses
+  are withdrawn. When two executions wait on one thread, a call ends one of them, usually the newer one, and answers
+  `cancelled: true`; the other one keeps waiting. Call it again to end that one too. `app.stop` does the same.
 
 ## Who may answer a pause that names assignees (#1520)
 
@@ -133,7 +134,8 @@ deadline follow the same rule, unless the target has `permitReassign` or `permit
   `channelRefusalOf` gives `not-possible-now`, never `wrong-person`.
 - **An operator** overrides the rule with `anyAssignee: true` beside their `actor` (`--any-assignee`), on `app.resume`,
   `app.enqueueResume`, `app.reassignPause` and `app.setPauseTimeout`. Let only an authenticated and authorised operator reach it;
-  the target's hooks are asked as ever.
+  the target's hooks are asked as ever. On the remote control plane it needs the grant `override-assignee`
+  ([Context and authorization](Context-And-Authorization#what-an-operator-may-change)).
 - **What is not found refuses.** Where the pause's target or channel is not in the build that takes the answer (renamed,
   removed, the other build of a rolling deployment), who may answer is unknown: `PauseError.PermissionDenied`, the pause stays
   open, and `pause.channel-not-found` is logged. Answer on the build that has it, or move the pause to a channel this one has:

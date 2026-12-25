@@ -47,7 +47,10 @@ export class DeskApplication {}
   `Clock` at the root's start) and the contexts are in the tree's state. A save that fails is a
   warning in the log (`execution-history.failed`), never the execution's failure.
 - **Removed** by the recovery sweep (every 30 s, on the `Clock`) once it ended longer ago than
-  `retention.executionRecords`; a record still paused or running is never removed. A `Running` header whose root ended or is gone
+  `retention.executionRecords`, or than its workflow's `@Workflow({ historyTtl })` when that is a shorter duration
+  (`Ttl.Forever` sets no limit of its own: the application's retention still applies). A value shortened later, also by a
+  profile, reaches the records already there at the next look. The records of child workflows lie in their root's record
+  (`children`) and go with it, by the root workflow's `historyTtl`. A record still paused or running is never removed. A `Running` header whose root ended or is gone
   (a crash, a failed save) is pruned by the sweep once it is an hour old.
 - **Payload compaction (`retention.fullPayloadGraceWindow`, #865)**: opt-in (`Ttl.Forever` / unset by
   default; recommended `hours(72)`). When set, the recovery sweep on the business clock strips the
@@ -67,7 +70,7 @@ export class DeskApplication {}
 
 The history record is stored as it is: it is **not compressed** (`@DatabaseStorage({ compression })` compresses checkpoints and the
 payloads of queued roots, not this table) — compressing it would put a read-merge-write loop on the path that anonymises an actor, and
-that is not worth the risk in 0.1.4. Two tools keep it small: `historyTtl` (and `retention.executionRecords`), which says how long a
+that is not worth the risk in 0.1.4. Two tools keep it small: `retention.executionRecords` and a workflow's shorter `historyTtl`, which say how long a
 record is kept, and `{ observability: "summary" }` on a heavy DTO field, which keeps a summary of it in place of the value, so a megabyte
 series never reaches this table.
 
@@ -139,7 +142,7 @@ created by its driver, Spring Data names:
 | `markAnomaly(tenantId, executionId, mark)` | appends one anomaly mark to a record of any status in one atomic step (#865); a code the record already has is kept once; `false`, no row made, when the store has no such record |
 | `compactPayloadsBefore(cutoff, limit?)` | strips the payloads (`payloadCompacted: true`) of up to `limit` ended records (every matching record when `limit` is omitted) that ended before `cutoff` and have neither feedback nor an anomaly mark, each in one step with that check, and gives how many it compacted (#865): a record flagged by `appendFeedback` or `markAnomaly` is never stripped, in either order of the race |
 | `deleteRunning(tenantId, executionId)` | the sweep: removes a header row only while it is still `Running` |
-| `deleteByEndedAtBefore(cutoff)` | the sweep: removes what ended before `cutoff` |
+| `deleteExpired(cutoff, cutoffsByWorkflow?)` | the sweep: removes what ended before `cutoff`, or before the cutoff of its own workflow (a shorter `historyTtl`, #1318) |
 
 ## Feedback: `app.recordFeedback`
 
@@ -164,7 +167,8 @@ await app.recordFeedback({
 The feedback is appended to the execution's history row in one atomic step — while it runs, rests
 paused or has ended — and a later save of the same execution never wipes it. `comment` and `tags`
 go through the PII policies of the execution's workflow before they are kept. `true` when
-appended, `false` when the history holds no such execution (no row is made). An application where
+appended, `false` when the history holds no such execution (no row is made) — so also once its record is past the workflow's
+`historyTtl` (#1318). An application where
 no workflow keeps a history (`retention.executionRecords` unset, or every `historyTtl` is
 `Ttl.None`) rejects with `HistoryError.NotConfigured` (`history.not-configured`); a request that is not
 valid rejects with `ValidationError.DtoInvalid` (`ExecutionFeedbackRequest`).
@@ -251,8 +255,8 @@ applications are its observed edges, and their statuses, durations, errors and s
 ## A storage limit: a finished tree that has rotated reads `NotStarted`
 
 A kept record is not a tombstone. A finished tree leaves no checkpoints (#1321d) and its record is
-removed once it ended longer ago than its retention — the workflow's `historyTtl` for its turn, and
-`retention.executionRecords` for this history — so after a **full rotation** nothing of the execution
+removed once it ended longer ago than its retention — the thread's `@Memory({ ttl })` or the workflow's `runTtl` for its
+turn, and the shorter of the workflow's `historyTtl` and `retention.executionRecords` for this history — so after a **full rotation** nothing of the execution
 is left in the storage, on purpose: a tombstone that lived for ever would contradict the required
 TTLs of #1318 and #1321. What reads the storage then sees no such execution — `NotStarted`:
 

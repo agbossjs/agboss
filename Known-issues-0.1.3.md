@@ -31,8 +31,9 @@ means that there is no public page for it yet.
 | [An instance without the workflow ends a waiting run without its undo](#an-instance-without-the-workflow-ends-a-waiting-run-without-its-undo) | core 0.1.1 to 0.1.3 | Read | Planned |
 | [A cancel of a paused run is lost when the process dies](#a-cancel-of-a-paused-run-is-lost-when-the-process-dies) | core 0.1.1 to 0.1.3 | Run | [#1845](https://github.com/agbossjs/agboss/pull/1845) |
 | [A failed read of the store can block a run](#a-failed-read-of-the-store-can-block-a-run) | core 0.1.1 to 0.1.3 | Read | Planned |
-| [A retry in your own model provider can end the process](#a-retry-in-your-own-model-provider-can-end-the-process) | core 0.1.1 to 0.1.3 | Run | Planned |
-| [A cancel does not stop a model call that waits for its retry](#a-cancel-does-not-stop-a-model-call-that-waits-for-its-retry) | core 0.1.1 to 0.1.3 | Run | Planned |
+| [A retry in your own model provider can end the process](#a-retry-in-your-own-model-provider-can-end-the-process) | core 0.1.1 to 0.1.3 | Run | [#1619](https://github.com/agbossjs/agboss/issues/1619) |
+| [A cancel does not stop a model call that waits for its retry](#a-cancel-does-not-stop-a-model-call-that-waits-for-its-retry) | core 0.1.1 to 0.1.3 | Run | [#1880](https://github.com/agbossjs/agboss/pull/1880) |
+| [A failed step does not show all it paid](#a-failed-step-does-not-show-all-it-paid) | core 0.1.1 to 0.1.3 | Read | [#899](https://github.com/agbossjs/agboss/issues/899) |
 | [A cancelled run does not show all it paid](#a-cancelled-run-does-not-show-all-it-paid) | core 0.1.1 to 0.1.3 | Read | [#1872](https://github.com/agbossjs/agboss/issues/1872) |
 | [Commands that only read start a full instance](#commands-that-only-read-start-a-full-instance) | cli 0.1.2, 0.1.3 | Read | [#1625](https://github.com/agbossjs/agboss/issues/1625) |
 | [agboss holds ignores the thread option](#agboss-holds-ignores-the-thread-option) | cli 0.1.2, 0.1.3 | Read | [#1626](https://github.com/agbossjs/agboss/issues/1626) |
@@ -59,6 +60,7 @@ means that there is no public page for it yet.
 | [A test writes to the storage of the application](#a-test-writes-to-the-storage-of-the-application) | core 0.1.1 to 0.1.3 | Read | [#1625](https://github.com/agbossjs/agboss/issues/1625) |
 | [A phone mask stops the answers from chat channels](#a-phone-mask-stops-the-answers-from-chat-channels) | core, slack, telegram and github 0.1.3 | Run in part | [#1815](https://github.com/agbossjs/agboss/pull/1815) |
 | [A shadow replay can report a wrong match](#a-shadow-replay-can-report-a-wrong-match) | core and cli 0.1.3 | Read | [#1826](https://github.com/agbossjs/agboss/pull/1826) |
+| [The time limit of a hold does not cancel the run](#the-time-limit-of-a-hold-does-not-cancel-the-run) | core 0.1.3 | Read | [#1926](https://github.com/agbossjs/agboss/issues/1926) |
 | [Suggested command lines are not quoted](#suggested-command-lines-are-not-quoted) | cli 0.1.2, 0.1.3 | Read | [#1626](https://github.com/agbossjs/agboss/issues/1626) |
 
 The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mysql`, `@agboss/mongodb`, `@agboss/github`, `@agboss/slack` and
@@ -283,6 +285,15 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
   `retryPolicy` short, for example with a small `maxDelay`. With the OpenAI-compatible and OpenRouter drivers a `rateLimitPolicy` does
   not stop the fallback.
 - **After the upgrade.** Nothing to do.
+
+### A failed step does not show all it paid
+
+- **What you see.** An agent's step fails after it has called its model or its tools: a file of a tool's result is over a limit or cannot be
+  read, an output guardrail blocks the answer, or an error of your own code ends the step. What the step had paid by then is missing from its record,
+  from the record of its child workflow, from `result.spend` and from the cost of the turn. Budgets and the cost ledger have it.
+- **Who is affected.** Everybody who reads the cost of steps or runs that failed, also when `.onError` took the failure.
+- **Until 0.1.4.** Take the cost of a failed step from the cost ledger or from the provider's bill.
+- **After the upgrade.** The records of runs that failed earlier stay as they are.
 
 ### A cancelled run does not show all it paid
 
@@ -525,6 +536,16 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
   gives it the passages that production found. No data of another tenant is shown.
 - **Until 0.1.4.** Do not use the shadow replay to judge such a change. Compare the profiles with `agboss eval matrix`.
 - **After the upgrade.** Records kept by 0.1.3 do not say how a search was made. Their replays will be reported as `diverged-boundary`.
+
+### The time limit of a hold does not cancel the run
+
+- **What you see.** A hold policy sets a `ttl`, but a run that is held for longer is not cancelled. It stays held, and the log says
+  `hold.ttl-failed` with `execution.thread-owner-mismatch`. Nothing is cancelled by mistake.
+- **Who is affected.** Applications that set `ttl` in a `holdPolicy`. Lifts and notices of the policy are not affected.
+- **Until 0.1.4.** Look for held runs with `app.listHeld`, and cancel them yourself with `app.cancelHeld`. If the thread has an owner, pass that
+  owner's id as `ownerId`.
+- **After the upgrade.** The `ttl` will work. Runs that are held for longer than it are then cancelled, and their undo runs. Before you upgrade,
+  look at the held runs and check that you want this.
 
 ### Suggested command lines are not quoted
 

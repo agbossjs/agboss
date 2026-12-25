@@ -585,6 +585,173 @@ woken and told. See [Erasure](Erasure#the-execution-stream-1613).
 The inspector (`agboss dev --inspect`, `agboss hub ui --live`) is a server on 127.0.0.1 only behind a random token, read-only
 and with no CORS header. It follows an execution you name, or one picked from the kept executions of a tenant (`/api/executions`, read like `agboss executions list`: it needs `retention.executionRecords`).
 
+## Reflection: what the runs add up to (#1664)
+
+An application counts its own runs, at no model cost, and keeps the counters after `historyTtl` took the runs' records: per hour,
+workflow, build and profile the runs that succeeded, failed or were cancelled, feedback, judge verdicts, tokens, cached tokens, spend,
+a duration histogram and the error codes, and per node its visits, errors, judge retries, tool spins, `maxVisits` hits and guardrail
+blocks, the pauses it opened, the ones nobody answered (their deadline passed, or the run ended while they waited) and the tool approvals a
+person declined or edited. A node's pauses are counted once the run has ended; a child workflow's count at the node that launched it, and the
+time they waited is not in the run's duration. The bucket's own pause counters move while the runs wait: `pausesOpened` in the hour a pause
+was asked, `pausesClosed` in the hour it closed, so over a window that holds both their difference is what waits now; and `stalledPauseRuns`
+once per pause that waited longer than its reminder or, without a reminder, than `stalledPauseAfter`. Beside them it keeps a few **samples** of the runs that went wrong (a tool spin, a saturated cycle, an incident, a pause nobody
+answered, a declined or edited tool approval, a negative feedback, a judge a person disagreed with): the names on the run's path, its status and its codes — no input, no answer, no free text.
+
+It is on by default. `@Application({ reflection })` changes or stops it:
+
+```ts
+import { Reflection } from "@agboss/core";
+import { days, hours, minutes } from "@agboss/core/units";
+
+// @Application({ …, reflection })
+export const reflection = Reflection.periodic({
+  rollupTtl: days(90), // default days(30)
+  bucketWindow: "1d", // default "1h"
+  anomalyReservoirPerBucket: 50, // 0 to 200 per tenant, workflow, kind and slice; default 25; 0 keeps no sample
+  anomalyTtl: days(14), // the default
+  repeatAfter: minutes(10), // the default; from ms(0) to hours(24)
+  stalledPauseAfter: hours(24), // the default; a pause with a reminder stalls at its reminder
+});
+```
+
+A slice is an experiment's variant, its control, the shadow runs, or the runs outside every experiment: each has a ring of its own, so a
+canary's samples never push out those of the ordinary traffic.
+
+`Reflection.disabled()`, or `rollupTtl: Ttl.None`, records nothing. A TTL that is not finite is refused at the assembly
+(`reflection.unbounded-ttl`), as are a reservoir outside 0 to 200 (`reflection.invalid-reservoir`), another window
+(`reflection.invalid-window`), a `stalledPauseAfter`, `repeatAfter` or `scoreLease` that is no such duration (`reflection.invalid-duration`)
+and a live judge that is none (`reflection.invalid-judge`). The retention sweep removes what is past its TTL, also after recording was stopped. A dry run
+(`app.simulate`) is never counted, and a failed write is a warning in the log (`reflection.failed`), never the run's failure.
+
+The rollups are written in the background: no run waits for them. `app.close` writes what waits within the shutdown timeout; past it, and past 1000
+waiting rollups, the oldest are dropped and the log says how many (`reflection.dropped`). An application that keeps its history
+(`retention.executionRecords`) records its own runs of the last 47 hours again when it starts (not those another application kept in the same store), so a crash loses none of
+them, and each still counts once. A run that ended less than `repeatAfter` before is left until then: the instance it ended on knows more of it (its build, what its last
+visit spent) and writes first; what that one writes later adds nothing. Without a history a crash loses the rollups that waited; a feedback is never repeated, but for one
+the store refused while it looked whether the old tree of its run can be collected: it is written with the next rollup, or dropped with a warning (`reflection.failed`) when it is refused again.
+
+**Reading it.** `app.reflection`, or `deps: [ReflectionService]` in an `@Action` of a reflection workflow of your own:
+
+- `summarize({ tenantId, sinceMs?, untilMs?, workflow?, buildId? })` — the totals, `p50` and `p95`, and each workflow with its nodes;
+- `detectHotspots(request, thresholds?)` — `{ hotspots, workflows }`: the places worth a look, the most severe first, by fixed rules over the
+  counters, each with what to discuss and the runs that show it; `workflows` marks one with fewer than 20 runs as `insufficient-data`, which is
+  not health; `judgeFirstBlocked` says a judge of that workflow is disagreed with, so calibrate it first;
+- `listAnomalies({ tenantId, bucketKind?, limit })` and `getSample({ tenantId, executionId })` — the samples.
+
+A read's `scope` says whose runs it counts:
+
+| `scope` | the runs it counts |
+| --- | --- |
+| `"primary"` (the default) | the ordinary traffic of your users: the runs outside every experiment and those of an experiment's **control** (`variantId: "control"`), which got no variant |
+| `"include-canaries"` | the runs of the experiments' variants too; the default of a `summarize` or `detectHotspots` that names an `experimentId` or a `variantId` |
+| `"shadow-only"` | the shadow dry runs alone, which neither of the others counts |
+
+The counters are kept by the hour (or by the day, with `bucketWindow: "1d"`) and an hour cannot be split: a window counts the hour its `sinceMs` falls into
+whole, and the `window.sinceMs` of the summary says from when it counted.
+
+From a terminal: [`agboss reflect`](CLI) reads the same, with `--remote <url>` from the
+[control plane](Context-And-Authorization) of a running instance, with no project and no database credentials. `agboss generate workflow ops-reflect-workflow --template reflection` writes a workflow whose
+action reads the hotspots of its run's tenant with no model call; start it from your scheduler and send its text where you want it.
+
+Every read is of one tenant and names it (`validation.tenant-required`); only `summarize({ allTenants: true })` adds up every tenant's runs, for an
+operator's view, never for what a tenant is shown. The rows are in the store of
+[`ReflectionRollupRepository`](App); [`app.eraseData`](Erasure) deletes a tenant's counters and samples, and an owner's or a thread's samples. A write for keys an
+unfinished erasure blocks is refused, so no sample of an erased person is written behind it.
+
+### Judges on kept runs
+
+<!--
+```ts file=support.workflow.ts
+import { Agent, inline, onStart, Ttl, Workflow, WorkflowFinish, WorkflowStart } from "@agboss/core";
+import { WorkflowFinishTextDto, WorkflowStartTextDto } from "@agboss/core/dto";
+import { days } from "@agboss/core/units";
+@WorkflowStart({ name: "kept-support-workflow-start", description: "A message", input: WorkflowStartTextDto })
+export class KeptStart {}
+@Agent({ name: "kept-support-agent", description: "Answers", prompt: inline("Answer the message."), model: "moonshotai/kimi-k2.6" })
+export class KeptAgent {}
+@WorkflowFinish({ name: "kept-support-workflow-finish", description: "The answer", output: WorkflowFinishTextDto })
+export class KeptFinish {}
+@Workflow({
+  name: "kept-support-workflow",
+  version: "1.0.0",
+  runTtl: days(7), historyTtl: Ttl.Forever,
+  flow: [
+    onStart(KeptStart)
+      .toAgent(KeptAgent)
+      .toFinish(KeptFinish),
+  ],
+})
+export class SupportWorkflow {}
+```
+-->
+
+`app.reflection.scoreSample` has the judges you name score a share of a workflow's kept, finished runs and adds their verdicts to
+`judgePassedRuns` and `judgeFailedRuns` of the hour each run ended in. It is the one method of the service that calls models. Name the judges beside the application, the same
+`@Judge` classes your eval suites list; no file is searched for them:
+
+```ts
+import { inline, Judge, judgeCertificateIn, Reflection } from "@agboss/core";
+import { PlainTextDto } from "@agboss/core/dto";
+import { days, minutes } from "@agboss/core/units";
+import { SupportWorkflow } from "./support.workflow.js";
+
+@Judge({ name: "tone-judge", model: "openai/gpt-6-luna", output: PlainTextDto, prompt: inline("The answer is polite.") })
+export class ToneJudge {}
+
+// written by `agboss eval certify --out src/judges`; it never throws, so an application with a damaged file can be certified again
+const certificate = judgeCertificateIn(new URL("./judges/tone-judge.support-workflow.json", import.meta.url));
+
+// @Application({ …, reflection }); your build copies the JSON beside the code
+export const reflection = Reflection.periodic({
+  judges: [{ workflow: SupportWorkflow, judge: ToneJudge, certificate }],
+  scoreLease: minutes(10), // the default; up to hours(24)
+  maxCertificateAge: days(90), // unset: a certificate never expires
+});
+```
+
+`scoreSample({ tenantId, workflow, judges?, sampleRate?, maxSpendUsd?, maxTokens?, sinceMs?, idempotencyKey?, signal? })`:
+
+- **It has a limit or is refused.** Without `maxSpendUsd` or `maxTokens` it throws `ConfigError.Option`. The call that reaches the limit is the last
+  one (`stoppedBy`). Under `maxSpendUsd` alone it stops after the first call of a model that has no price (`"unpriced"`).
+- **A call that fails without saying its cost** (a timeout, a broken connection) may have been billed: it counts against the limits as the dearest call before it,
+  and three in a row, of one judge or of all, stop the scoring (`"unknown-cost"`) whatever its limits are: another judge that answers, a judge of code or a text the PII policies refused does not hide a judge that is down. A later `scoreSample` asks for those runs again.
+- **It is production spend, and stops no run.** Every paid call is in `agboss.instance.models.spend` and `…models.tokens` of the instance that made it, under the
+  scored `workflow` and the judge's model, also a call whose holder died before its verdict was kept ([Metrics](Metrics)). It counts against the limits of this
+  call only, never against a [budget](FinOps) of the application, a tenant or an execution, so a judge cannot use up what a customer's run needs. The cost report of
+  the scored run stays as it was.
+- **What it cost stands beside the runs it is about**: `summarize` and `agboss reflect summary` tell it per tenant and workflow as `judgeCalls`, `judgeSpendMicros` and
+  `judgeTokens`, apart from `totalSpendMicros`, which is what the runs spent themselves. A cost nobody can know, of a call that failed without saying it or of an instance that
+  died, is `estimatedJudgeCalls`, `estimatedJudgeSpendMicros` and `estimatedJudgeTokens`: a guess by what the known calls cost, no invoice. Two limits: it is dated by the **end
+  of the scored run**, not by the call, and it lives as long as `rollupTtl`. Only the metrics have the calls whose end was never written: of a run erased meanwhile, of a run
+  whose rollup had expired, and of an instance that died when nobody took its run over.
+- **Only a certified judge scores.** A certificate is `{ judgeId, model, promptCriteriaHash, agreementScore, calibratedAt }`. Before anything is spent it is compared
+  with the judge as this instance runs it: another model, provider, snapshot, criterion, threshold or generation parameter, an agreement (Cohen's κ) below 0.7, or no
+  certificate at all is a `ReflectionJudgeRefusedError` (`reflection.judge-refused`, its `refusal` says which). Production never calibrates. A judge
+  decided by code alone costs nothing and needs none; a judge whose class asks the model itself cannot be certified: declare it as `@Judge({ model, prompt })`.
+- **CI writes the certificate**: `agboss eval certify --suite <name> --out <dir>` runs the strict [Judge Gate](Judges-And-Quality-Gates) on the judge's fixtures (the signed ones, in a project that signs), with the
+  suite's workflow and the model provider the judge has in production (a provider the suite names for its own runs is not used), and writes `<judge>.<workflow>.json` for each
+  reliable judge. It calls the models each time. A judge that fails gets no file, and its older one is removed.
+  A judge of several workflows is certified for each, by a suite of its start: one `--out` directory holds them all. Its one fixtures file has the strict gate's ten of a kind for each workflow,
+  told apart by the fixture's `finish`. The judge's name is part of the file's name, so it must be kebab-case (`eval.judge-name-no-file`).
+- **A drift shows before production scores**: `agboss build` ends (`build.judge-certificate`, exit 3) and `createApp` refuses to start when a certificate is not the judge's as it runs now. A
+  file that is missing, unreadable or damaged is such a drift too (`invalid-certificate`, with the file). A judge declared without a `certificate` is only a warning of the build: leave it out until
+  the first one is written. Tests and the CLI's own commands start such an application, so that it can be certified again.
+- **An age limit is yours to set.** A provider may move a model alias to other weights without a change in your code, and no hash sees that; `maxCertificateAge` asks for a new
+  certificate after that time. Time alone never stops a start: a certificate that is too old stops `scoreSample` and `agboss build`, and an application that ran yesterday restarts today.
+- **It protects against drift, not against forgery.** A certificate is a plain file without a signature: whoever may change your repository or your build can write one by hand, and
+  the judge then scores and spends within the limits of each request. Review a change of the file like a change of code, and let CI write it.
+- **A run is scored once per judge**, whoever asks and however often: it is claimed before the model is called. When an instance dies while it scores, another
+  takes the run over after `scoreLease` (a judge may take longer: an instance at work renews it); what the lost call cost nobody knows, so the new one counts twice against the limits; when the new one asks nobody (the run is gone), the lost one counts as the dearest call so far. A changed judge scores the runs anew.
+- **A request can be repeated.** Under an `idempotencyKey` (24 hours, per tenant) the same request again gets the first one's report and spends nothing; after a crash,
+  `signal` or `"unknown-cost"` it goes on with what is left of its limits. While the first still runs, and for a key given with another request, it is a `ReflectionScoreKeyError`
+  (`reflection.score-key-in-use`, `isRunning` says which). Only a digest of the key is kept.
+- **The sample is stable**: `sampleRate` (default 0.1) picks runs by their ids, so the same runs are in it every time. The window is the last 7 days unless `sinceMs` says otherwise.
+- **It needs the history** (`retention.executionRecords`, a `historyTtl` other than `Ttl.None`), else `HistoryError.NotConfigured`. Runs whose payload was compacted are left out.
+- The judge's model reads through the workflow's PII policies. A text they block, or a detector that fails, gives no verdict (`noVerdict`), and nothing is sent; what a detector
+  that asks a model cost counts, and such a run is not asked again.
+- `agboss reflect score --workflow <name> --max-spend <usd>` and `POST /control/v1/reflections/score-sample` do the same from outside. A client of the route that leaves, or whose own timeout ends, stops the scoring: the call under way is still settled.
+- An erased run is not scored, and a verdict that comes back after the erasure is dropped (`discarded`).
+
 ## Registering an observer
 
 1. A class decorated with `@Injectable()` (its `deps` injected like any component).

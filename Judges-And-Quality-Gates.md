@@ -477,7 +477,8 @@ overrides) on a saved run's `judged` snapshots (`--report`), on a `JudgeFixture`
 on exported execution records (`--traces`), metered by `--max-spend` / `--max-tokens` at `$0` agent cost
 (see [Eval Suites](Eval-Suites#calibrating-a-judge-agboss-eval-calibrate)); offline
 `agboss eval calibrate --traces <score-traces.jsonl> --labels <file-or-dir>` joins `score-traces` verdicts
-with `mine-traces --export-judge-labels` at `$0`. Still to come: `agboss eval seed-judge`'s project check.
+with `mine-traces --export-judge-labels` at `$0`. `agboss eval certify --suite <name> --out <dir>` runs the strict gate and writes
+the certificate a judge needs to score [kept production runs](Observability#judges-on-kept-runs). Still to come: `agboss eval seed-judge`'s project check.
 
 ## `[judge.wrong-output]`
 

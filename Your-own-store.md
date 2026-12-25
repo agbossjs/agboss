@@ -80,6 +80,9 @@ it give two charges. The contract suites race exactly those gaps, so a store wit
 | `RateLimitRepository`                              | slots, windows, pauses                                                          | count and take under one lock                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | the limit is exceeded under load                                                                                                                                                                                                                                                                                                                                            |
 | `ExecutionAuditLogRepository`                      | `save`                                                                          | an append, read back as it was                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | an operator cannot tell a zombie from a takeover — no atomicity with the lease is needed                                                                                                                                                                                                                                                                                    |
 | `ExecutionStreamRepository` (#1613)                | `appendBatch`, `readAfter`                                                      | one transaction: refuse an erased tree (`ExecutionError.Erased`), give the next sequences, trim the ring buffer, set the head; `readAfter` reads the erased check, head and events in one step | two writers of one tree get one sequence, or a late writer's text outlives an erasure — `executionStreamContract` races writers across two instances and the erasure contract freezes one |
+| `ReflectionRollupRepository` (#1664)               | `recordRunDelta`, `recordFeedbackDelta`                                         | `assertReflectionWrite` first; then one transaction: refuse an erased tree, or one marked as being collected ([#1689](#ended-trees-fence-rows-holdsdataof-1689)) (`ExecutionError.Erased`), and keys an unfinished erasure blocks (`ErasureInProgressError`: the tenant, the owner and thread of the tree's fence row and those of the sample); insert `(tenant_id, execution_id, run_phase)` `ON CONFLICT DO NOTHING` and stop when it was there (a feedback has no such row); read the bucket under a lock, add the delta with `addedMetrics` (it caps sums and names), write it; insert the sample and trim its ring, the samples of one `(tenant_id, workflow, bucket_kind, experiment_id, variant_id, is_shadow)`. The scope `primary` of a read selects the rows with no experiment and those whose `variant_id` is `control`, `include-canaries` every row that is no shadow, `shadow-only` the shadows. Counters are 64-bit, names compare by their bytes (`COLLATE "C"`). The primary key is `(tenant_id, bucket_start_ms, bucket_width_ms, workflow, build_id, profile, experiment_id, variant_id, is_shadow)` | a retried or taken-over run is counted twice, two instances lose each other's counts, a ring overshoots its size, a canary's samples push out the primary ones, an hour and a day of one midnight merge into one row, or a sample of a person is written behind the erasure that just passed the table |
+| `ReflectionRollupRepository` (#1664, scores) | `claimScore`, `settleScore` | `assertReflectionScoreClaim` / `assertReflectionScoreSettlement` first; then one transaction. Both refuse an erased tree and keys an unfinished erasure blocks (the claim's owner and thread; at the settlement those of the row). `claimScore` also refuses a tree marked as being collected; `settleScore` only changes a row that `holdsDataOf` answers for. `claimScore`: insert `(tenant_id, execution_id, judge_hash)` as `claimed`, or take over a `claimed` row whose `claimed_until <= claimedAt`, with the new claim id and one more attempt; a `claimed` row of this very claim id is its holder's, still at work: the new `claimed_until` and `expires_at`, no attempt more; any other row stays and its state is the answer. `settleScore`: lock the row; `false` and nothing written unless it is `claimed` by this claim id; write the state, verdict and cost (`released` deletes the row) and add the delta, which any of the three states may bring, to its bucket in the same transaction | two instances pay for one verdict, a holder that was taken over counts its verdict beside the new one's, or a verdict on an erased person's run comes back |
+| `ReflectionRollupRepository` (#1664, score requests) | `claimScoreRequest`, `updateScoreRequest` | `assertReflectionScoreRequestClaim` / `assertReflectionScoreRequestUpdate` first; then one transaction. `claimScoreRequest`: insert `(tenant_id, request_key)`, or take it over with the new claim id when it has no report, its `request_hash` is the same and `claimed_until <= claimedAt`; what was spent stays with a take-over. Any other row stays, and its hash and report are the answer. `updateScoreRequest`: `false` and nothing written unless the row is held by this claim id | a request repeated after a timeout pays for a second batch, or a take-over starts with a fresh budget |
 | `ScheduleRepository` (#1615) | `declare`, `claimDue`, `reserveFire`, `commitEvaluation`, `holdReservation`, `giveUpReservation`, `pause`, `resume`, `eraseData`, `holdsDataOf`, `readmitTenant` | one transaction each: read the row, check the claim's token (or the build's sequence, and that the tenant is not marked erased), write the row where its token is still the one read, and move the token; the ledger row of a fire is inserted in the commit's transaction, a conflict leaves it as it is | two instances evaluate one schedule, a slot fires twice after a crash, an operator's pause is lost, or an erased tenant's schedule fires again |
 
 `ExecutionStreamRepository` (#1613) is the stream of an execution tree's events (text deltas, tool calls, pauses, the end), kept so that any instance reads it from any `afterSequence` cursor. It needs the same atomicity as the other payload stores: its write looks at the tree's `erased_at` inside its own transaction, so it lives on the lease store's database (`SqliteExecutionStreamRepository` ships; `storeConformance({ stores: { executionStream } })` runs `executionStreamContract`, and `erasure` proves the rows of both its tables go). `watchTree` is optional: polling on the `Clock` is the floor.
@@ -100,6 +103,7 @@ Do not write these rules a second time: `@agboss/core/stores` exports the functi
 | `holdReservation` | `holdScheduleStep` | the row |
 | `pause` | `pauseScheduleStep` | the row |
 | `resume` | `resumeScheduleStep` | the row |
+| `nameActive` | `nameActiveScheduleStep` | the row |
 
 `declareSchedulesStep` takes a row you left out for a new schedule and writes over it.
 
@@ -148,6 +152,7 @@ export class PostgresFencedEffectRepository extends FencedEffectRepository {
   `"in-memory"` and `"sqlite"`. Stores on a second PostgreSQL database declare
   `"postgres:billing"`. Two stores share a transactional backend exactly when they declare the same
   text.
+  A history store adds `sweepsByWorkflow: true` ([below](#a-history-store-sweeps-by-workflow-1318)).
 - **Assembly** compares each listed fenced-effect or outbound-call store with the application's
   lease store (the listed one, else the in-memory default):
   - two backends fail with `[application.store-backend-mismatch]`, naming both classes and both
@@ -187,6 +192,25 @@ application's container the first time a store needs it, once per instance. It n
 reaches it through a workflow: the workflow's graph check treats an unlisted class under an
 infrastructure implementation as its own registration (#526). A dependency of your store that is an
 `InjectionToken` (a value) must still be provided.
+
+## A history store sweeps by workflow (#1318)
+
+`ExecutionHistoryRepository.deleteExpired(cutoff, cutoffsByWorkflow?)` removes a record that ended before `cutoff` (the
+application's `retention.executionRecords`) **or** before the cutoff of its workflow, by the record's `workflow.name`, when
+the map has one (a `@Workflow({ historyTtl })` shorter than the application's retention). It never keeps a record longer
+because of the map, never removes one that is paused or running, and gives the number removed. In SQL, in one transaction:
+
+```sql
+DELETE FROM execution_history WHERE ended_at IS NOT NULL AND ended_at < :cutoff;
+-- for each entry of the map
+DELETE FROM execution_history WHERE workflow = :workflow AND ended_at IS NOT NULL AND ended_at < :workflow_cutoff;
+```
+
+A store that ignored the second argument would keep personal data past the time its workflow declares, and nobody would
+see it. So the store says that it reads it, `static store = { backend: "postgres", sweepsByWorkflow: true }`: an application
+with a workflow that keeps its history shorter than `retention.executionRecords` does not assemble on a store that does not,
+`[store.history-ttl-unsupported]`, and `executionHistoryContract` fails both a store that does not declare it and one that
+declares it and does not do it.
 
 ## The key's rules: use the core's helpers
 
@@ -529,7 +553,13 @@ checkpoint. Anywhere else the caller gets `StoreError.CallTimeout`. So:
 - **What a long outage costs.** While the whole store is gone, a tree is handed over once: a takeover reads the running
   records and writes the lease, both in your store, so nobody takes the tree before the store answers again. While the
   store fails only in part (the lease can be taken, a later write of the run cannot be made), each next holder gives the
-  tree up too, about once per lease (30 s), until that write passes.
+  tree up too, about once per lease (30 s), until that write passes. What these takeovers count towards
+  `recovery.maxTakeovers` (#1878, [Recovery](Several-instances#recovery)) depends on the names of your errors: one is not counted when the instance
+  that takes the tree over saw a call that was not for this tree fail lately, with `StoreError.CallTimeout`, `StoreError.OutcomeUnknown` or
+  `StoreError.Unavailable` with `source` `Transport` or `Command`, or a call that takes, renews, yields or gives back a lease with any error but its
+  refusals. A timeout of a fenced effect counts when the effect's own work took half of the `timeout` you name in the error or more, unless the error has a `cause` or the work threw it: give a timeout of the
+  whole call no `cause`, and one of a single statement the driver's error. An outage that
+  fails only the tree's own calls counts, and holds the tree at the third takeover; any outage does at ten times the limit.
 - `storeConformance` does not check the name, since it has no way to cut your store's connection: test it with a
   connection that you cut.
 - **A late commit must be fenced.** The abandoned call may still commit after the next holder took
@@ -779,7 +809,7 @@ which is then level again and older, and that level is first come, first served.
 - `tenant_queue_state (tenant_id, queue, depth, virtual_time, claimed_total, updated_at)`, one row per tenant and level it claimed at;
 - `queue_system_time (queue, depth, virtual_time, updated_at)`, one row per level: its virtual time `V`, in a table of its own so that no tenant id
   can name it;
-- on each queue row `is_waiting` and `fair_charge`, both cleared by a claim (`fair_charge` is then set), a requeue and an end, and
+- on each queue row `is_waiting` and `fair_charge`, both cleared by a claim (`fair_charge` is then set), a requeue, a park and an end, and
   `waiting_token`, which nothing clears.
 
 Both tables are in both data maps. A tenant's erasure deletes its rows of the first and keeps the second.
@@ -788,7 +818,8 @@ Both tables are in both data maps. A tenant's erasure deletes its rows of the fi
 
 1. A tenant may be served when it is not excluded and has fewer rows **at work** than the cap, its roots and children of every depth counted
    together. A row is at work when it is not `is_waiting`, its tree has no framework hold (`agboss_tree_fences.hold_reason IS NULL`), and its lease
-   lives (`execution_leases.released = 0 AND expires_at > now`): a `running` row, or a `paused` one an answer resumed. A `running` row also
+   lives (`execution_leases.released = 0 AND expires_at > now`): a `running` row, or a `paused` one with an `ended_at` that an answer resumed (a parked root has
+   none and never counts). A `running` row also
    counts for 30 s after `claimed_at`, before its worker took the lease; after that a row without a lease row is a dead worker's. With
    `fairness.areLeasesElsewhere` no lease row will ever say so: a `running` row without one then counts until it ends. The
    core sets it unless both queues and the lease store declare one backend (`static store = { backend: "postgres" }`); leases on a cluster
@@ -852,7 +883,7 @@ takes them in this order, or two transactions can wait for each other:
   still. Only what queues a claimed child again (`saveIfAbsent` with `claimedAt`) may need both, where your store checks the fence in it: the fence first;
 - a **claim** locks no fence and no lease, it only reads them: with a join, lock the queue row alone (`FOR UPDATE OF q SKIP LOCKED`), since a plain
   `FOR UPDATE` locks the rows of every joined table;
-- a **give-back** takes the claim lock before the queue row. The claim writes `virtual_time` as an absolute value and would overwrite one made at
+- a **give-back** (`requeueIfClaimed`, a child queued again, and `parkByTenantIdAndExecutionId` with `claimedAt`) takes the claim lock before the queue row. The claim writes `virtual_time` as an absolute value and would overwrite one made at
   the same time;
 - an **erasure** takes the claim lock before the queue rows too, or else deletes the queue rows before the tenant's state, never after;
 - the **retention** takes the lock before it deletes states and levels: a claim must not charge a level that is being removed. The rows of erased
@@ -1475,6 +1506,8 @@ write after the GC of the tree's rows`. Broken stores fail them (`tests/testing/
       Keys, replays and records use `effectKeyIdentityOf`, `replayedFromOf`, `storedKeyFactsOf` and `pendingOutboundCallOf`.
 - [ ] The lease, fenced-effect and outbound-call stores declare `static store = { backend }` (one
       text for one database); a unit runner finds the lease store by it.
+- [ ] The history store's `deleteExpired(cutoff, cutoffsByWorkflow)` reads both arguments, and the store declares
+      `static store = { backend, sweepsByWorkflow: true }` (#1318).
 - [ ] `findAllByTenantIdAndStatus({ tenantId, status, limit, after? })` pages on an immutable order
       of your own (a sequence, a row id) with an opaque cursor — never an offset (#825).
 - [ ] A pause's times are `Date`s in memory and `toISOString()` text (or a `timestamptz` / BSON `Date` column, never mixed

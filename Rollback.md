@@ -143,14 +143,19 @@ export class OrderWorkflow {}
 
 - `compensateWith` and `committedBy` name `@Action` classes — an undo is code, never a model call
   (`[action.compensator-not-an-action]`, `[action.committer-not-an-action]`); an action does not
-  undo itself (`[action.self-compensation]`), and an undo action is not undone
+  undo itself, nor does it name itself or its undo action in `committedBy` (`[action.self-compensation]`), and an undo action is not undone
   (`[action.compensator-compensates]`, no chains).
 - An undo is declared `effect: "idempotent"` (#1459): a rollback runs again after a takeover, so its
   write goes through `Idempotency` (`[effect.undo-not-idempotent]`), and an action that is
   `effect: "read-only"` has nothing to undo (`[effect.read-only-with-undo]`).
 - The undo reads only what the path holds **right after** its action — what reached the action and
   what it returned, on every path (`[action.invalid-compensator-input]`): `ReleaseStockAction`
-  reads the `StockReservationDto` its action returned.
+  reads the `StockReservationDto` its action returned. For a branch of a launch (`.inParallel(…)`
+  or `.forEachItem(…)`), that is what the launch gave the branch (and its item, for `.forEachItem(…)`)
+  plus what the action returned — never a sibling branch's output or what the join writes. On a
+  `.join().onError(…)` side path (including an inner launch branch there), a non-list output from
+  the failed join may be missing, so a required undo input reading it is refused — declare
+  `optional(…)` on the undo's field instead.
 - A side path entered after an undoable action succeeded — `.onError` of a later step, or
   the join's `.onError` of a later launch — reaches a finish only through its undo action
   (`[flow.uncompensated-action]`), and runs several undo actions newest first
@@ -173,6 +178,35 @@ ship-order-action reaches order-failed-workflow-finish without refund-card-actio
 charge-card-action); add it to the side path, or commit the action before it
 ```
 
+### A booking that can be open several times
+
+Each run of an undoable action opens a record of its own, and one visit of its undo action closes the newest only. So a side
+path that runs the undo once does not undo an action that ran in a loop, for each item of a list, or as copies in
+`.inParallel`. The check refuses such a flow (#1756):
+
+```
+[flow.uncompensated-action] trip-workflow: the .onError(StepError, …) side path after pay-action can reach
+failed-workflow-finish with a run of book-action still open — book-action can be open several times, and one visit of
+undo-action undoes only the newest. Run book-action in a child workflow of its own, or leave out this .onError: the
+framework then undoes every run. In a loop, committedBy before the next run also works
+```
+
+| Way out | What you get | Price |
+| - | - | - |
+| Leave out this `.onError` | The framework undoes every run, newest first | The execution fails with the error; it does not end in the side path's finish |
+| A child workflow for each booking | The framework undoes every booking before the side path starts; the side path keeps its finish, without the undo action | One workflow more; not for a side path that tries again with the bookings kept |
+| `committedBy`, before the next run | A loop goes on with nothing open | A committed booking is never undone. In a loop only: no path leaves a launched branch, so its committer is `[flow.committer-unreachable]` |
+
+Refused as well, although it can be right in your other system:
+
+| Flow | Why | Way out |
+| - | - | - |
+| One undo action that cancels **all** bookings with one call, after an action that ran several times | The runtime closes one record for each visit of the undo action; the other runs keep an open record, and nobody can see that they are cancelled | Book all of them in **one** action, whose undo cancels them all. Or let the undo cancel one booking, and leave out this `.onError`: the framework runs it once for each |
+| A side path that undoes in a router loop | The router may leave the loop too early | Leave out this `.onError`, or a child workflow for each booking |
+
+A flow in which so many actions share one undo action that the check cannot walk their combinations is refused with
+`[flow.analysis-too-large]`; see [Cancellation and idempotency](Saga-And-Cancellation#a-flow-too-large-to-check).
+
 `agboss describe` prints each undoable action (`--json`: its node's `action`,
 [CLI](CLI#the-declarative-snapshot-268)):
 
@@ -194,8 +228,9 @@ the scope held them right after the action. A parallel branch's record opens whe
 A record is closed by
 
 - its **committer** succeeding (`committedBy`): nothing undoes it any more;
-- a **finish**, for a record without `committedBy` (with one, the rules close it first); a child
-  workflow's finish commits the child's own records ([Workflow as a step](Workflow-as-a-step));
+- a **finish** of the root, for a record without `committedBy` (with one, the rules close it first); a child
+  workflow's finish commits nothing: the child's open records move up to its parent, whose finish commits them and whose
+  failure undoes them ([Workflow as a step](Workflow-as-a-step));
 - its **undo action on a side path** — it closes the newest open record of the action it undoes:
   `CompensationReason.SidePath`, `CompensationStatus.Compensated`, or `Failed` (with its error) when
   the undo's own `.onError` took its failure. That undo keeps its own visit's key. A visit of it
@@ -344,8 +379,8 @@ before it ends (#340 PR 3): `CompensationReason.ExecutionFailed` for a failure o
 (above): its own frame and key, the clean-up signal, no slot, no budget check. Where it happens:
 
 - **A child workflow** undoes its own actions in its parent's step, before its error reaches the
-  parent ([Workflow as a step](Workflow-as-a-step)); its finish commits them, so a finished child
-  is never undone by a later failure of its parent.
+  parent ([Workflow as a step](Workflow-as-a-step)). What a finished child left open is its parent's: a later failure of the
+  parent undoes it, before a side path of the parent starts.
 - **A root** is undone by the instance that holds its lease, after its pass fails and before its
   record is failed, its keys are removed and `onExecutionError` is observed (whose `compensations`
   lists what ran, [Observability](Observability#automatic-undo)) — the actions of a paused child of
@@ -402,6 +437,16 @@ tree — also after a cancel — and undoes nothing more: `compensations` of its
 `CompensationStatus.Failed` and the error code `execution.hold-undo-blocked`, for a person to settle by hand.
 The undo of a step a cancel cut off is kept with the hold; when the database refuses that write the tree is held all the same,
 and the log says `execution.undo-not-kept` with the actions to check by hand.
+
+An undo action whose required input the checkpoint does not hold is held in the same way (`required-input-missing`; a tree the
+look at the builds held first keeps `no-compatible-build`) and never run without it (#1757). `ExecutionError.HoldUndoBlocked` says
+which of two cases it is:
+
+- The checkpoint holds the input, a list of several classes, under a name another locale sorted
+  ([ADR-0043](ADR-0043-Resume-across-a-deployment-is-a-proof-between-two-snapshots)): lift the hold and cancel on an instance of the
+  release that started the execution, under its locale.
+- The checkpoint does not hold it, as when 0.1.3 ran an action that gives a list as a branch of a launch: a lifted hold comes back.
+  Check by hand what the action did, then `app.stop` the execution. Do not cancel it on 0.1.3, which runs the undo without its input.
 
 ```ts no-check: the send-offer example's test (examples/flow-patterns/tests/hiring/workflows/send-offer/send-offer.workflow.test.ts), shown here as the case it proves
 test("a cancel while paused: the pause is withdrawn, both undone, then cancelled", async ({ app, mockModel, mockService }) => {
