@@ -48,7 +48,11 @@ suffixes scrapes `agboss_cluster_children_oldest_queued_age_seconds`, never a do
 | `agboss.cluster.children.queued` (`agboss_cluster_children_queued`)                       | gauge | `{execution}` | children launched with `ChildPlacement.AnyWorker` waiting to be claimed, every tenant and tree |
 | `agboss.cluster.children.running` (`agboss_cluster_children_running`)                     | gauge | `{execution}` | those claimed by an instance                                                                     |
 | `agboss.cluster.children.oldest_queued.age` (`agboss_cluster_children_oldest_queued_age`) | gauge | `s`           | how long the longest-waiting queued child has waited, on the app's `Clock`; `0` when none        |
-| `agboss.cluster.roots.queued` (`agboss_cluster_roots_queued`)                             | gauge | `{execution}` | roots `app.enqueue` accepted on any instance and no worker has claimed yet (#1614), every tenant |
+| `agboss.cluster.roots.queued` (`agboss_cluster_roots_queued`) | gauge | `{execution}` | roots `app.enqueue` accepted on any instance and no worker has claimed yet (#1614), every tenant; no shadow of an experiment |
+| `agboss.cluster.roots.unleased` (`agboss_cluster_roots_unleased`) | gauge | `{execution}` | running roots no live instance holds (#786): handed over, crashed, or answered by `app.enqueueResume` and not taken yet |
+| `agboss.cluster.roots.unclaimable` (`agboss_cluster_roots_unclaimable`) | gauge | `{execution}` | queued roots pinned to a build with no live worker, by `state` (#786): `unregistered` (no such build, nobody takes them), `offline` (a registered build at zero workers) |
+| `agboss.cluster.work.refused` (`agboss_cluster_work_refused`) | gauge | `{work}` | work a worker looked at and did not do (#786), by `kind` and `reason`: `incompatible`, `unknown` (another build has to take it), `failed`, `blocked` (tried again after a growing wait) |
+| `agboss.cluster.wake_demand` (`agboss_cluster_wake_demand`) | gauge | `{work}` | the work that needs a live worker (#786), by `queue` (`roots`, `children`, `pauses`, `holds`, `schedules`, `erasures`) and `tier` (`default`); the sum is `app.readClusterDemand()`'s `totalWakeDemand` |
 | `agboss.cluster.roots.oldest_queued.age` (`agboss_cluster_roots_oldest_queued_age`)       | gauge | `s`           | how long the longest-waiting queued root has waited, on the app's `Clock`; `0` when none         |
 | `agboss.instance.roots.held_back` (`agboss_instance_roots_held_back`)                     | gauge | `{execution}` | queued roots this instance claimed and holds back before the next try, since a store did not answer before they began (#1609); `0` when none; sum over the instances |
 | `agboss.instance.roots.codec_skipped` (`agboss_instance_roots_codec_skipped`)             | gauge | `{execution}` | queued roots this instance passes over for want of a decoder of their payload's compression codec, and the later roots of their threads (#1689); `0` when none |
@@ -62,6 +66,12 @@ value — and the log warns `metrics.child-queue-unreadable` once per failure st
 The two root gauges come from **one** call of `RootExecutionQueueRepository.countByStatus()` per collection, the same way; a failed read reports
 neither and the log warns `metrics.root-queue-unreadable` once per streak. Aggregate both with `max`. A queue that grows while its oldest age
 rises means no worker claims: an `Ingress` front with no `Worker` (or `All`) instance on the same database ([Several instances](Several-instances#roles-and-the-root-queue-1614)).
+
+The unleased roots and the wake demand come from **one** `app.readClusterDemand()` per collection. A read that fails, or a store without
+the counts, reports neither and the log warns once per streak: a gap, never a `0` that looks idle. Take the total with
+`sum(max by (queue, tier) (agboss_cluster_wake_demand))`. Both speak for the pool of the instance's own build. A queued root
+pinned to another build with no worker is in `agboss.cluster.roots.unclaimable` instead; the log warns
+`roots.pinned-build-unregistered` once per streak when that build was never registered.
 
 ### Per instance — this pod's own numbers
 
@@ -187,10 +197,11 @@ through their slots and leases once they run. A scale-in still removes a pod tha
 its graceful stop (`app.close({ timeout })` within the pod's termination grace) and the
 [recovery](Several-instances#recovery) of what it hands over are what make that safe —
 [Autoscaling → Graceful termination](Autoscaling#graceful-termination).
-That recovery is a live pod's sweep: a root handed over, or left by a crash, is on no gauge until a
-sweep takes it, so idle may read true in that window (#751,
-[`hand-over-window.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/metrics/hand-over-window.test.ts)) —
-never scale to zero on it.
+That recovery is a live pod's sweep: until it takes a root handed over, or left by a crash, none of the gauges of this
+expression shows it (#751), so never scale to zero on idle alone. `agboss.cluster.roots.unleased` does show it (#786,
+[`hand-over-window.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/metrics/hand-over-window.test.ts)).
+At zero pods, though, nothing exports a metric: a pool that rests at zero is woken by a query of the database
+([Scaling a worker pool to zero](Deploying-on-Kubernetes#scaling-a-worker-pool-to-zero)).
 
 ## Testing
 
