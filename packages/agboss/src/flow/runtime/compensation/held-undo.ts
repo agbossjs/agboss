@@ -1,11 +1,10 @@
 import type { UsageRecord } from "../../../finops/usage.js";
+import type { HeldUndo, HeldVisitSite } from "../../compensation.js";
 import {
   COMPENSATION_TIMEOUT,
   CompensationEntryStatus,
   CompensationReason,
-  type HeldUndo,
-  type HeldVisitSite,
-} from "../../compensation.js";
+} from "./entry-status.js";
 import { treeOfFrame } from "./held-entries.js";
 import {
   fallsWith,

@@ -3,12 +3,8 @@ import { handedOverOf, recordedHandOver } from "../../../app/handed-over.js";
 import type { Class } from "../../../components/injection.js";
 import type { GraphDeps } from "../../../graph/deps.js";
 import { HandOverSite } from "../../../infrastructure/execution-audit-log.repository.js";
-import { hasUndoableActions } from "../../compensation.js";
-import {
-  CompensationEntryStatus,
-  type CompensationEntry,
-  type EntryLaunch,
-} from "../../compensation.js";
+import type { CompensationEntry, EntryLaunch } from "../../compensation.js";
+import { CompensationEntryStatus, hasUndoableActions } from "./entry-status.js";
 import { rootFactsOf, type FrameSpec } from "../../context/frame.js";
 import type { ExecutionTree } from "../../../infrastructure/execution-tree.repository.js";
 import type { RuntimeGraph, RuntimeNode } from "../graph-model.js";

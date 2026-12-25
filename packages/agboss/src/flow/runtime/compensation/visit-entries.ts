@@ -4,13 +4,10 @@ import { valueWrite } from "../../analyse/flow-graph.js";
 import { slotOfField } from "../../analyse/scope.js";
 import { withSlices } from "../../analyse/slices.js";
 import { actionDeclarationOf, undoOf } from "../../analyse/compensation.js";
-import {
-  CompensationEntryStatus,
-  CompensationReason,
-  CompensationStatus,
-  type CompensationEntry,
-  type CompensationRecord,
-  type VisitCompensationSite,
+import type {
+  CompensationEntry,
+  CompensationRecord,
+  VisitCompensationSite,
 } from "../../compensation.js";
 import type { StepDescriptor } from "../../context/execution-context.js";
 import type { ActionDeclaration } from "../../decorators/declaration.js";
@@ -20,7 +17,12 @@ import { recordsOfWrites } from "../scope.js";
 import { effectsOfStep } from "../../context/effect-makers.js";
 import { stepEffectsOf } from "./step-effects.js";
 import { foreignEffectsOf } from "./foreign-effects.js";
-import { NO_UNDO } from "./entry-status.js";
+import {
+  CompensationEntryStatus,
+  CompensationReason,
+  CompensationStatus,
+  NO_UNDO,
+} from "./entry-status.js";
 import { lookedAtBy } from "./skipped-undo.js";
 import { skippedEntries } from "./undo-choice.js";
 import { branchOf, factsOf, sequenceOf, type VisitFacts } from "./visit-facts.js";

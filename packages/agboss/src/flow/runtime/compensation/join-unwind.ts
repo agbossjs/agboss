@@ -3,13 +3,12 @@ import { ExecutionStoppedError } from "../../../app/lease-stopped.js";
 import type { RunnableConfig } from "../../../langchain-adapter/runnables.js";
 import { extractRunContext } from "../../../core/run-context.js";
 import type { ExecutionTree } from "../../../infrastructure/execution-tree.repository.js";
+import type { CompensationEntry, FailedJoinUndo } from "../../compensation.js";
 import {
   COMPENSATION_TIMEOUT,
   CompensationEntryStatus,
   CompensationReason,
-  type CompensationEntry,
-  type FailedJoinUndo,
-} from "../../compensation.js";
+} from "./entry-status.js";
 import { rootFactsOf } from "../../context/frame.js";
 import type { JoinDeps } from "../launch/join-node.js";
 import type { LaunchTicket } from "../launch/records.js";
