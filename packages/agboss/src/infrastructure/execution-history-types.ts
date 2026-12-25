@@ -83,6 +83,25 @@ export interface ExecutionTreeSummary {
   readonly profile?: string;
 }
 
+/** An undoable action that still runs while its tree ends (#1850). */
+export interface OwedEffect {
+  /** The action's name. */
+  readonly name: string;
+  /** The execution that runs it: a child's. */
+  readonly executionId: string;
+}
+
+/** What one wait of an ending tree still owes, as its lease's holder reports it (#1850, `recordOwedEffects`). */
+export interface OwedEffectsReport {
+  /** The lease the holder waits under, and its token: a report of an earlier token than the row knows is refused. */
+  readonly leaseExecutionId: string;
+  readonly token: number;
+  /** What it waits for: the child it gave up, or the root for the whole tree. */
+  readonly waitsFor: string;
+  /** The actions; none: the wait is over. */
+  readonly effects: readonly OwedEffect[];
+}
+
 /** Where an operator's directive stands (#1529, `app.steer`), as the history keeps it. */
 export enum ExecutionSteerStatus {
   /** Recorded on the tree's fence row; no `@Agent` has read it yet. */
@@ -186,6 +205,14 @@ export interface ExecutionHistoryRecord extends ExecutionRecord {
    * entries the row already has, and a payload compaction keeps them too. Absent while it has none.
    */
   readonly steers?: readonly ExecutionSteerEntry[] | undefined;
+  /**
+   * The undoable actions that still run while its tree ends (#1850): a child on another instance was told to stop, and the
+   * undo waits until it did. At most 50; absent when nothing is owed, when the tree has settled, and in an application that
+   * keeps no history. A report for people, refreshed every few seconds: it may be a moment old, and nothing decides by it.
+   */
+  readonly owedEffects?: readonly OwedEffect[] | undefined;
+  /** What `recordOwedEffects` compares (internal): no application's read shows it. */
+  readonly owedEffectReports?: readonly OwedEffectsReport[] | undefined;
   /**
    * `true` when a payload compaction (#865, `compactPayloadsBefore`) stripped its heavy payloads: the
    * record is the header, the path, the spend, the error, the finish, `feedback` and `anomalies` only —

@@ -22,11 +22,13 @@ import {
   type EndedChild,
 } from "./child-exit.js";
 import { isFailedUndo } from "./failed-undo.js";
+import { givenUpEnd, wasGivenUp } from "./given-up.js";
 import type { ExecutionStateType } from "./state.js";
 import { handedOverOf, recordedHandOver } from "../../app/handed-over.js";
 import { HandOverSite } from "../../infrastructure/execution-audit-log.repository.js";
 import { isFailureClaimed } from "./child-reentry.js";
 import { assertNotParked, childEndCauseOf } from "./child-parked.js";
+import { stoppedEndOf } from "./child-stopped.js";
 import { lazyLoad } from "../../infrastructure/clock.js";
 
 /**
@@ -98,6 +100,7 @@ async function undoneChild(
     readonly last: ExecutionStateType | undefined;
     readonly config: RunnableConfig;
     readonly error: unknown;
+    readonly isAlone: boolean | undefined;
   },
 ): Promise<{ readonly thrown: unknown; readonly compensations: readonly CompensationRecord[] }> {
   const { child } = parent.undo;
@@ -115,7 +118,7 @@ async function undoneChild(
       checkpointer: parent.undo.checkpointer,
       budgets: parent.undo.budgets,
       last: held,
-      error: run.error,
+      ...{ error: run.error, isAlone: run.isAlone },
       // #1713: the child's contexts, key and tokens: what its undo's model calls read with
       state: run.last,
     },
@@ -138,6 +141,10 @@ async function keptForParent(
   if (isFailedUndo(raised)) await parent.undo.budgets?.record(failure.usage);
 }
 
+/** What the claim of a child's failure keeps of it (#596): its own error, or the cancel that ended it. */
+const claimedCauseOf = ({ thrown }: ChildFailure, error: unknown): unknown =>
+  isExecutionCancelled(thrown) ? thrown : error;
+
 /**
  * A child that threw: undone, its record and spend kept, its error event, its failure as the parent sees it. An operator's
  * pause is no end of it: it rises before any of that (`child-parked.ts`).
@@ -150,32 +157,35 @@ export async function failedChild(
     readonly last: ExecutionStateType | undefined;
     /** Whether this pass announces the failure (#562, `assertAnnouncing`, `child-failure.ts`). */
     readonly announces: boolean;
+    /** Nobody runs or undoes what is below the child any more (#1850): `ChildUnwindSite.isAlone`. */
+    readonly isAlone?: boolean;
   },
   config: RunnableConfig,
 ): Promise<never> {
   const { frame } = parent;
   const { last } = thrown;
   const signal = config.signal ?? new AbortController().signal;
-  const error = childEndCauseOf(thrown.error, signal);
-  await assertNotParked(parent, ended.identity, error, signal);
+  const met = childEndCauseOf(thrown.error, signal);
+  await assertNotParked(parent, ended.identity, met, signal);
+  // #1861: in a stopped tree nothing of it is undone, whatever it failed with
+  const error = await stoppedEndOf(parent, ended.identity, met, signal);
   const failure = childFailureOf(error, ended, ownUsageOf(last, ended.identity), signal);
   // before anything of it is stored: its undo's mark and its claimed failure are the tree's, which has none of its values
-  const own = ownRecordsOf(
-    last,
-    carriedRecordsOf(error, executionScopeOf(ended.identity.executionId)),
-  );
+  const scope = executionScopeOf(ended.identity.executionId);
+  const own = ownRecordsOf(last, carriedRecordsOf(error, scope));
   rememberQuoted(error, childValuesHidden(ended, last, own));
-  const undone = await undoneChild(parent, ended, failure.thrown, { last, config, error }).catch(
-    (met: unknown) => {
-      // a hold or a hand-over cut the undo: it takes up what the child spent, as one of the child's own does
-      carrySpend(met, failure.usage, stepScopeOf(frame));
-      throw met;
-    },
-  );
+  const undone = await undoneChild(parent, ended, failure.thrown, {
+    ...{ last, config, error },
+    isAlone: thrown.isAlone,
+  }).catch((met: unknown) => {
+    // a hold or a hand-over cut the undo: it takes up what the child spent, as one of the child's own does
+    carrySpend(met, failure.usage, stepScopeOf(frame));
+    throw met;
+  });
   const raised = undone.thrown;
   await keptForParent(parent, failure, raised);
   // the failed visit's calls and step, carried by the child's own error (#395 S6), are the child's
-  const carried = takeCarriedRecords(error, executionScopeOf(ended.identity.executionId));
+  const carried = takeCarriedRecords(error, scope);
   frame.services.recordChild?.(childRecordOf(ended, last, { ...failure, error: raised, carried }));
   // what the child masked stays revealable by the parent's side path (#120)
   if (last !== undefined) frame.services.keepPiiTokens?.(last.piiTokens);
@@ -183,7 +193,8 @@ export async function failedChild(
   assertAnnouncing(frame);
   // #596: one pass of all that saw it wins the claim; its fence checked again after the round trip
   const { tenantId } = frame.execution.tenant;
-  const cause = isExecutionCancelled(failure.thrown) ? failure.thrown : error;
+  const isLeft = wasGivenUp(error, signal);
+  const cause = isLeft ? givenUpEnd(ended.identity.executionId) : claimedCauseOf(failure, error);
   if (!(await isFailureClaimed(parent.deps, ended.identity, tenantId, cause))) throw raised;
   assertAnnouncing(frame);
   const asError = raised instanceof Error ? raised : new Error(String(error));

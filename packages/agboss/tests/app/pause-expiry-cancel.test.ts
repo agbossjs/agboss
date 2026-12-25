@@ -186,7 +186,7 @@ describe("#941 AC8: a cancel beats an expiry", () => {
       const { result: cancelled } = await cancelUnderWay(app);
       release();
 
-      await expect(cancelled).resolves.toEqual({ cancelled: true });
+      await expect(cancelled).resolves.toEqual({ cancelled: true, isUndoPending: false });
       expect(expiry.errors).toEqual([]);
       expect(expiry.cancels).toHaveLength(1);
       expect(expiry.recorded).toEqual([]);
@@ -214,7 +214,7 @@ describe("#941 AC8: a cancel beats an expiry", () => {
       const { result: cancelled } = await cancelUnderWay(app);
       release();
 
-      await expect(cancelled).resolves.toEqual({ cancelled: true });
+      await expect(cancelled).resolves.toEqual({ cancelled: true, isUndoPending: false });
       expect(expiry.directorAsked).toEqual([]);
       expect(expiry.errors).toEqual([]);
       expect(expiry.cancels).toHaveLength(1);
@@ -238,7 +238,7 @@ describe("#941 AC8: a cancel beats an expiry", () => {
       await clock.advance(hours(4));
       await until(() => started !== undefined);
 
-      await expect(started?.result).resolves.toEqual({ cancelled: true });
+      await expect(started?.result).resolves.toEqual({ cancelled: true, isUndoPending: false });
       expect(expiry.asked).toEqual([]);
       expect(expiry.recorded).toEqual([]);
       expect(expiry.errors).toEqual([]);
@@ -259,7 +259,7 @@ describe("#941 AC8: a cancel beats an expiry", () => {
       await clock.advance(hours(4));
       await until(() => started !== undefined);
 
-      await expect(started?.result).resolves.toEqual({ cancelled: true });
+      await expect(started?.result).resolves.toEqual({ cancelled: true, isUndoPending: false });
       expect(expiry.recorded).toEqual([]);
       expect(expiry.ended).toEqual([]);
       expect(expiry.errors).toEqual([]);

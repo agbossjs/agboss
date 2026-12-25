@@ -269,7 +269,7 @@ for (const [store, application] of [
 
       const { answer, status } = await askedByY(app, () => app.cancel("thread-X"));
 
-      expect(answer).toEqual({ cancelled: true });
+      expect(answer).toEqual({ cancelled: true, isUndoPending: false });
       expect(status).toBe(ExecutionStatus.Finished);
       expect(ownTreeSeen.steps.filter((step) => step.startsWith("released"))).toEqual([
         "released X",

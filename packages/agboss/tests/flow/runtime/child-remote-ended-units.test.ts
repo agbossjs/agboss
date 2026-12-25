@@ -11,6 +11,7 @@ import { ExecutionRecordStatus } from "../../../src/infrastructure/execution-rec
 const mocks = vi.hoisted(() => ({ lostToClaim: vi.fn() }));
 vi.mock("../../../src/flow/runtime/remote/remote-claim.js", () => ({
   lostToClaim: mocks.lostToClaim,
+  assertNotResting: () => Promise.resolve(),
   rowOf: vi.fn(),
 }));
 vi.mock("../../../src/flow/runtime/child-thread.js", async (original) => ({
@@ -21,9 +22,10 @@ vi.mock("../../../src/flow/runtime/child-thread.js", async (original) => ({
 }));
 
 describe("#1286: the wait for a remote child's row", () => {
-  it("a claim that won the race is read again at once: the running row is told, no sleep is taken", async () => {
+  it("a claim that won the race is read again at once: the running row is told before any sleep", async () => {
     const rows = [
       { status: ExecutionRecordStatus.Queued },
+      { status: ExecutionRecordStatus.Running },
       { status: ExecutionRecordStatus.Running },
       { status: ExecutionRecordStatus.Answered },
     ];
@@ -49,8 +51,12 @@ describe("#1286: the wait for a remote child's row", () => {
     const end = await remoteChildEndOf(graph as never, {} as never, site as never, undefined);
 
     expect(end).toMatchObject({ failed: false });
-    expect(sleep).not.toHaveBeenCalled();
-    expect(running).toHaveBeenCalledWith({ status: ExecutionRecordStatus.Running });
+    expect(running).toHaveBeenCalledExactlyOnceWith(
+      { status: ExecutionRecordStatus.Running },
+      true,
+    );
+    expect(sleep).toHaveBeenCalledOnce();
+    expect(running).toHaveBeenCalledBefore(sleep);
     running.mockRestore();
   });
 });

@@ -1,3 +1,4 @@
+import type { OutboundCallRepository } from "../infrastructure/outbound-call.repository.js";
 import type { TakeoverLimit } from "../app/takeover-limit.js";
 import type { InstanceSeams } from "./instance-seams.js";
 import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
@@ -16,33 +17,12 @@ import type { ChildExecutionQueueRepository } from "../infrastructure/child-exec
 import type { RemoteChildren } from "../flow/runtime/remote/remote-child.js";
 import type { Milliseconds } from "../units/index.js";
 import type { AssembledApplication } from "./assemble.js";
-import { lazyLoad } from "../infrastructure/clock.js";
+import { stepSlotsOf } from "./instance-step-slots.js";
 
 /**
  * What an application instance shares between its workflows and what its graceful stop does with
  * the running step bodies (#367): the registry, the stop's end, the warning for a body still running.
  */
-
-type ForkPermitRead = NonNullable<NonNullable<InstanceSeams["isolatedChild"]>["permit"]>;
-
-/**
- * The instance's step slots (#332), one for all its workflows — loaded only when the application
- * caps them (QUALITY.md → Design: the root import keeps only the option's type).
- */
-async function stepSlotsOf(
-  assembled: AssembledApplication,
-  clock: Clock,
-  permit: ForkPermitRead | undefined,
-): Promise<StepSlots | undefined> {
-  const cap = assembled.maxConcurrentSteps;
-  if (cap === undefined) return undefined;
-  if (permit !== undefined) {
-    const { ForkStepSlots } = await lazyLoad(import("../app/remote/fork-permit.js"));
-    return new ForkStepSlots(cap, clock, permit);
-  }
-  const { StepSlots: Slots } = await lazyLoad(import("../app/step-slots.js"));
-  return new Slots(cap, clock);
-}
 
 /** What the instance shares between its workflows: its step slots (#332) and running steps (#367). */
 export interface SharedInstanceParts {
@@ -53,7 +33,7 @@ export interface SharedInstanceParts {
   /** What its graceful stop does with them. */
   readonly stepsAtStop: StepsAtStop;
   /** Its queue of children on any instance and its clock (#333 PR 2). */
-  readonly remoteChildren: RemoteChildren;
+  readonly remoteChildren: Omit<RemoteChildren, "isIdle">;
   /** Its pause notices (#940): who is told, the fast path and the delivery's loading. */
   readonly notices: PauseNoticeHub;
   /** `@Application({ recovery: { maxTakeovers } })` (#1878); `undefined`: no limit. */
@@ -68,6 +48,8 @@ export interface InstanceStores {
   readonly rateLimits: RateLimitRepository;
   /** The pause store: where the notices are written and claimed (#940). */
   readonly pausedExecutions: PausedExecutionRepository;
+  /** The calls that left the system: what a step cut off with its instance is known to have done (#1850). */
+  readonly outboundCalls: OutboundCallRepository;
   /** What the instance's calls to its stores failed at lately (#1878). */
   readonly outages?: TakeoverLimit["outages"];
 }
@@ -93,6 +75,7 @@ export async function instancePartsOf(
     registry: new CompensationRegistry(),
     log,
     trees,
+    outboundCalls: stores.outboundCalls,
   };
   const stepSlots = await stepSlotsOf(assembled, clock, seams.isolatedChild?.permit);
   const remoteChildren = {

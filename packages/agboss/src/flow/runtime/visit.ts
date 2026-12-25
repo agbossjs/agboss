@@ -1,4 +1,3 @@
-import { holdErrorOf } from "../../app/hold-reason.js";
 import { LimitError } from "../../core/error-families/limit-errors.js";
 import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
 import type { InterruptReason } from "../../app/interrupt-types.js";
@@ -6,7 +5,8 @@ import { nodeEventOf } from "../observers/execution-event.js";
 import { extractRunContext } from "../../core/run-context.js";
 import { formatTraceparent } from "../../tracing/w3c-trace-context.js";
 import { runInFrame, type FrameServices, type FrameSpec } from "../context/frame.js";
-import { withTaken } from "./compensation/held-entries.js";
+import { isUndoableNode, withTaken } from "./compensation/held-entries.js";
+import { passThroughHold } from "./compensation/lost-step.js";
 import type { RuntimeGraph, RuntimeNode } from "./graph-model.js";
 import { handledErrorFrame } from "./handled-error-frame.js";
 import { checkVisit, countsAsStep, sidePathAfter, type ExecutionLimits } from "./limits.js";
@@ -24,7 +24,7 @@ import { startedVersionOf, stepFrameOf, type StepFrameDeps, inTreeSlot } from ".
 import type { ExecutionStateType, ExecutionStateUpdate } from "./state.js";
 import { exitOf, visitWrite, type SpentOutcome, type VisitWrite } from "./visit-write.js";
 import { succeededStepsOf, type VisitAt } from "./visit-step.js";
-import { caught, risenFromStep, visited } from "./visit-failure.js";
+import { caught, visited } from "./visit-failure.js";
 import { handledFailure, stoppedAtDispatch } from "./visit-handled.js";
 import type { FlowEdge } from "../analyse/flow-graph.js";
 import { launchEdgeOf, launchFor, nextOfLaunch, type DeadlineSite } from "./launch/launch-exit.js";
@@ -187,6 +187,8 @@ export function visitNode(node: RuntimeNode, runner: NodeRunner, deps: VisitDeps
     const startedAt = clock.now();
     recordLostPasses({ node, nodeId: node.id, config, runId: state.runId, services, deps });
     const undoables = { node, entries: state.compensations, frame, startedAt };
+    // open until what the visit leaves to undo is written (#1850): a worker that must keep it waits for that
+    const leave = deps.stepEntries?.visits.enter(frame, { isUndoable: isUndoableNode(node) });
     try {
       const slot = { slots: deps.slots, graph: deps.graph, node, state, config, ...frame };
       // a slot of the tree first (#264), then the limits (#634: every node that can spend)
@@ -212,20 +214,18 @@ export function visitNode(node: RuntimeNode, runner: NodeRunner, deps: VisitDeps
       if (done.stopped === undefined) return visited;
       return await stoppedAtDispatch(visited, { state, frame, deps, clock, cause: done.stopped });
     } catch (error) {
-      // the runtime did not run the step (#1458): no `.onError`, no retry, no failure record — the pass ends held
-      if (holdErrorOf(error) !== undefined) throw risenFromStep(frame, error, error);
+      const failedAt = { node, frame, parts: deps.compensation, signal: config?.signal };
+      await passThroughHold(failedAt, error);
       const visit = { frame, node, state, startedAt, endedAt: clock.now() };
       const handled = caught(deps, visit, error, { ranAsStep, reported }, config?.signal);
       // #675: a limit thrown before the node ran held the visit back — it ran nothing
       const isHeldBack = !limitsChecked.isDone && error instanceof LimitError;
-      const failed = {
-        ...undoables,
-        parts: deps.compensation,
-        scope: state.scope,
-        endedAt: clock.now(),
-      };
+      const ended = { scope: state.scope, endedAt: clock.now() };
+      const failed = { ...undoables, parts: deps.compensation, ...ended };
       const site = { ...failed, state, failure: error, isHeldBack, clock, deps, reported };
       return { ...(await handledFailure(handled, site)), ...kept };
+    } finally {
+      leave?.();
     }
   };
 }

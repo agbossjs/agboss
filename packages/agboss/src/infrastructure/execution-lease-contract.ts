@@ -529,9 +529,11 @@ export abstract class ExecutionLeaseRepository extends WakeDemandLeases {
   abstract treeGoneOf(execution: ClaimedExecution): Promise<TreeGone | undefined>;
 
   /**
-   * Both marks of the tree's lease row in one read (#1341b): what a take of the lease asks, so a
-   * stop costs no round trip more than the cancel alone did. The default asks `isCancelRequested`
-   * and `stopOf` together; a store that answers both from its one row overrides it.
+   * Every mark of the tree's lease row in one read (#1341b): the cancel, the stop, the pause, the hold and the fence. A take
+   * of the lease asks it, and the holder of a queued child before each step of the child (#1859): a mark whose write has
+   * resolved is in the next answer, on every instance, so it is read where the marks are written and never from a replica that
+   * lags. A read that fails rejects — never an answer without marks: the child then starts nothing. The default asks for each
+   * mark on its own; a store that answers them from its one row overrides it.
    */
   async markedOf(tree: ExecutionTree): Promise<TreeMarks> {
     const [isCancelRequested, stop, paused] = await Promise.all([

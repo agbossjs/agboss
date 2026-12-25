@@ -1400,6 +1400,7 @@ export interface CancelOptions {
 export interface CancelOutput {
     // (undocumented)
     readonly cancelled: boolean;
+    readonly isUndoPending: boolean;
 }
 
 // @public
@@ -1890,6 +1891,7 @@ export abstract class ChildExecutionQueueRepository {
     abstract countByStatus(): Promise<ChildExecutionQueueCounts>;
     countDemand?(query?: DemandQuery): Promise<ChildDemandCounts>;
     abstract deleteAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<void>;
+    abstract findAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<readonly QueuedChildExecution[]>;
     abstract findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedChildExecution | undefined>;
     abstract findOpen(limit: number, after?: string): Promise<OpenChildPage>;
     abstract findQueuedIsolatedWorkerChildren(limit: number, eligibility?: ChildClaimEligibility, fairness?: QueueClaimFairness): Promise<readonly QueuedChildExecution[]>;
@@ -4118,6 +4120,8 @@ export interface ExecutionHistoryRecord extends ExecutionRecord {
     readonly outboundCallsUnreadable?: true;
     // (undocumented)
     readonly output?: unknown;
+    readonly owedEffectReports?: readonly OwedEffectsReport[] | undefined;
+    readonly owedEffects?: readonly OwedEffect[] | undefined;
     readonly parentExecutionId?: string;
     readonly payloadCompacted?: true;
     readonly rootExecutionId: string;
@@ -4147,6 +4151,7 @@ export abstract class ExecutionHistoryRepository {
     abstract markAnomaly(tenantId: string, executionId: string, mark: ExecutionAnomalyMark): Promise<boolean>;
     abstract ping(): Promise<void>;
     abstract query(search: ExecutionHistorySearch): Promise<Page<ExecutionHistoryRecord>>;
+    abstract recordOwedEffects(tenantId: string, executionId: string, report: OwedEffectsReport): Promise<boolean>;
     abstract recordSteer(tenantId: string, executionId: string, entry: ExecutionSteerEntry): Promise<boolean>;
     abstract save(record: ExecutionHistoryRecord): Promise<void>;
     static readonly store: StoreDescriptor;
@@ -4503,7 +4508,8 @@ export abstract class ExecutionRecordRepository {
     abstract byIds(ids: readonly string[]): Promise<Turn[]>;
     abstract complete(turnId: string, outcome: TurnOutcome, context?: StatusContext): Promise<void>;
     abstract completeIfStatus(turnId: string, expected: ExecutionRecordStatus, outcome: TurnOutcome, context?: StatusContext): Promise<boolean>;
-    abstract completeUnlessInterrupted(turnId: string, outcome: TurnOutcome, context?: StatusContext): Promise<boolean>;
+    abstract completeUnderLease(turnId: string, outcome: TurnOutcome, context?: StatusContext, lease?: FinishingLease): Promise<RecordEnd>;
+    abstract completeUnlessInterrupted(turnId: string, outcome: TurnOutcome, context?: StatusContext, lease?: FinishingLease): Promise<boolean>;
     countUnleasedRunningRoots?(query?: DemandQuery): Promise<UnleasedRootCounts>;
     abstract createThread(thread: NewThread): Promise<string>;
     abstract deleteIdleThreads(cutoffs: ReadonlyMap<string, Date>, isEnded: EndedTree): Promise<number>;
@@ -5426,6 +5432,14 @@ interface FinishHandling<TInstance, THead extends PathHead, TRemaining> {
 }
 
 // @public
+export interface FinishingLease {
+    // (undocumented)
+    readonly holderInstanceId?: string | undefined;
+    // (undocumented)
+    readonly token: number;
+}
+
+// @public
 export interface FireToReserve extends ReservedFire {
     readonly next?: ScheduleNext | undefined;
     readonly skipped?: SkippedSlotCounts | undefined;
@@ -6124,6 +6138,7 @@ export interface HeldExecution {
     // (undocumented)
     readonly tenantId: string;
     readonly threadId?: string | undefined;
+    readonly unknownEffects?: readonly UnknownEffect[] | undefined;
 }
 
 // @public
@@ -6341,6 +6356,7 @@ export class HoldMissingInputTask {
 export interface HoldPolicy {
     readonly [HoldReason.AnswerNotTaken]?: HoldReasonPolicy;
     readonly [HoldReason.CheckpointUnreadable]?: UnreadableHoldPolicy;
+    readonly [HoldReason.EffectOutcomeUnknown]?: UnknownEffectHoldPolicy;
     readonly [HoldReason.ModelSnapshotMismatch]?: HoldReasonPolicy;
     readonly [HoldReason.NoCompatibleBuild]?: HoldReasonPolicy;
     readonly [HoldReason.RequiredInputMissing]?: RequiredInputMissingHoldPolicy;
@@ -6355,6 +6371,7 @@ export interface HoldPolicy {
 export enum HoldReason {
     AnswerNotTaken = "answer-not-taken",
     CheckpointUnreadable = "checkpoint-unreadable",
+    EffectOutcomeUnknown = "effect-outcome-unknown",
     ModelSnapshotMismatch = "model-snapshot-mismatch",
     NoCompatibleBuild = "no-compatible-build",
     RequiredInputMissing = "required-input-missing",
@@ -6923,6 +6940,8 @@ export class InMemoryOutboundCallRepository extends OutboundCallRepository {
     findAllByTenantIdAndStatus(query: OutboundCallStatusQuery): Promise<Page<OutboundCallRecord>>;
     // (undocumented)
     findByKey(key: EffectKey): Promise<OutboundCallRecord | undefined>;
+    // (undocumented)
+    findByKeyAndAttemptOwner(key: EffectKey, attemptOwner: string): Promise<OutboundCallRecord | undefined>;
     // (undocumented)
     findByTenantIdAndIdempotencyKey(tenantId: string, idempotencyKey: string): Promise<OutboundCallRecord | undefined>;
     readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
@@ -8981,6 +9000,7 @@ export interface OutboundCallRecord extends OutboundCallIntent {
     readonly firstAttemptStartedAt?: string;
     readonly leaseExecutionId: string;
     readonly name: string;
+    readonly otherAttempts?: readonly OutboundCallAttempt[];
     readonly readAt?: string;
     readonly recordedAt: string;
     readonly result?: string;
@@ -8999,6 +9019,7 @@ export abstract class OutboundCallRepository {
     abstract findAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<readonly OutboundCallRecord[]>;
     abstract findAllByTenantIdAndStatus(query: OutboundCallStatusQuery): Promise<Page<OutboundCallRecord>>;
     abstract findByKey(key: EffectKey): Promise<OutboundCallRecord | undefined>;
+    abstract findByKeyAndAttemptOwner(key: EffectKey, attemptOwner: string): Promise<OutboundCallRecord | undefined>;
     abstract findByTenantIdAndIdempotencyKey(tenantId: string, idempotencyKey: string): Promise<OutboundCallRecord | undefined>;
     abstract leaseStateOf(lease: OutboundCallLease): Promise<OutboundCallLeaseState>;
     abstract markCompleted(key: EffectKey, attemptOwner: string, result: string, expiresAt: Date | null): Promise<boolean>;
@@ -9124,6 +9145,21 @@ export type OutputShape = DtoClass | ListWrapper | OneOfWrapper;
 export type OverlayPartial<TValue> = TValue extends readonly unknown[] ? TValue : TValue extends object ? {
     readonly [TKey in keyof TValue]?: OverlayPartial<TValue[TKey]>;
 } : TValue;
+
+// @public
+export interface OwedEffect {
+    readonly executionId: string;
+    readonly name: string;
+}
+
+// @public
+export interface OwedEffectsReport {
+    readonly effects: readonly OwedEffect[];
+    readonly leaseExecutionId: string;
+    // (undocumented)
+    readonly token: number;
+    readonly waitsFor: string;
+}
 
 // @public
 export interface OwnerPauseOptions {
@@ -10613,6 +10649,13 @@ export interface RecordedServiceEffect {
     readonly fenced?: true;
     // (undocumented)
     readonly reason?: string;
+}
+
+// @public
+export enum RecordEnd {
+    AlreadyEnded = "already-ended",
+    LeaseLost = "lease-lost",
+    Written = "written"
 }
 
 // @public
@@ -12150,6 +12193,7 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
     completeByTenantIdAndExecutionId(tenantId: string, executionId: string, end: ChildExecutionEnd): Promise<boolean>;
     // (undocumented)
     countActiveTenants(): Promise<number>;
+    // (undocumented)
     countByStatus(): Promise<ChildExecutionQueueCounts>;
     // (undocumented)
     countDemand(query?: DemandQuery): Promise<ChildDemandCounts>;
@@ -12157,6 +12201,8 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
     // (undocumented)
     deleteAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<void>;
     readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
+    // (undocumented)
+    findAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<readonly QueuedChildExecution[]>;
     // (undocumented)
     findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedChildExecution | undefined>;
     // (undocumented)
@@ -12263,6 +12309,8 @@ export class SqliteExecutionHistoryRepository extends ExecutionHistoryRepository
     // (undocumented)
     query(search: ExecutionHistorySearch): Promise<Page<ExecutionHistoryRecord>>;
     // (undocumented)
+    recordOwedEffects(tenantId: string, id: string, report: OwedEffectsReport): Promise<boolean>;
+    // (undocumented)
     recordSteer(tenantId: string, executionId: string, entry: ExecutionSteerEntry): Promise<boolean>;
     // (undocumented)
     save(record: ExecutionHistoryRecord): Promise<void>;
@@ -12337,6 +12385,8 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     complete(turnId: string, outcome: TurnOutcome, context?: StatusContext): Promise<void>;
     // (undocumented)
     completeIfStatus(...args: Parameters<ExecutionRecordRepository["completeIfStatus"]>): Promise<boolean>;
+    // (undocumented)
+    completeUnderLease(...args: Parameters<ExecutionRecordRepository["completeUnderLease"]>): Promise<RecordEnd>;
     // (undocumented)
     completeUnlessInterrupted(...args: Parameters<ExecutionRecordRepository["completeUnlessInterrupted"]>): Promise<boolean>;
     countUnleasedRunningRoots(query?: DemandQuery): Promise<UnleasedRootCounts>;
@@ -12484,6 +12534,8 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
     findAllByTenantIdAndStatus(query: OutboundCallStatusQuery): Promise<Page<OutboundCallRecord>>;
     // (undocumented)
     findByKey(key: EffectKey): Promise<OutboundCallRecord | undefined>;
+    // (undocumented)
+    findByKeyAndAttemptOwner(key: EffectKey, attemptOwner: string): Promise<OutboundCallRecord | undefined>;
     // (undocumented)
     findByTenantIdAndIdempotencyKey(tenantId: string, idempotencyKey: string): Promise<OutboundCallRecord | undefined>;
     readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
@@ -14188,6 +14240,20 @@ export interface UnderstoodChannelInterpretation<out TOutput> {
 // @public
 export type UnionToIntersection<TUnion> = (TUnion extends unknown ? (value: TUnion) => void : never) extends (value: infer TIntersection) => void ? TIntersection : never;
 
+// @public
+export interface UnknownEffect {
+    readonly callId?: string | undefined;
+    readonly executionId?: string | undefined;
+    readonly name: string;
+    readonly step?: string | undefined;
+}
+
+// @public
+export interface UnknownEffectHoldPolicy extends Omit<UnreadableHoldPolicy, "autoLift"> {
+    // (undocumented)
+    readonly autoLift?: never;
+}
+
 // @public (undocumented)
 export type UnknownExecutionVariant = ErrorVariant<ExecutionErrorKind.UnknownExecution, "execution.unknown-execution">;
 
@@ -14734,6 +14800,8 @@ export interface ZlibCodecOptions {
 // src/app/build-types.ts - (ae-undocumented) Missing documentation for "snapshots".
 // src/app/build-types.ts - (ae-undocumented) Missing documentation for "buildId".
 // src/app/build-types.ts - (ae-undocumented) Missing documentation for "dryRun".
+// src/app/cancel-types.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/app/cancel-types.ts - (ae-undocumented) Missing documentation for "cancelled".
 // src/app/enqueue-types.ts - (ae-undocumented) Missing documentation for "executionId".
 // src/app/enqueue-types.ts - (ae-undocumented) Missing documentation for "threadId".
 // src/app/enqueue-types.ts - (ae-undocumented) Missing documentation for "tenantId".
@@ -14882,8 +14950,6 @@ export interface ZlibCodecOptions {
 // src/app/types.ts - (ae-undocumented) Missing documentation for "anyAssignee".
 // src/app/types.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/app/types.ts - (ae-undocumented) Missing documentation for "ownerId".
-// src/app/types.ts - (ae-undocumented) Missing documentation for "tenantId".
-// src/app/types.ts - (ae-undocumented) Missing documentation for "cancelled".
 // src/app/types.ts - (ae-undocumented) Missing documentation for "name".
 // src/app/types.ts - (ae-undocumented) Missing documentation for "version".
 // src/app/types.ts - (ae-undocumented) Missing documentation for "kind".
@@ -14898,6 +14964,7 @@ export interface ZlibCodecOptions {
 // src/app/watch-types.ts - (ae-undocumented) Missing documentation for "signal".
 // src/application/application.ts - (ae-undocumented) Missing documentation for "Application".
 // src/application/hold-policy.ts - (ae-undocumented) Missing documentation for "ttl".
+// src/application/hold-policy.ts - (ae-undocumented) Missing documentation for "autoLift".
 // src/application/types.ts - (ae-undocumented) Missing documentation for "__error".
 // src/budgets/budget-overlay.ts - (ae-undocumented) Missing documentation for "maxSpend".
 // src/budgets/budget-overlay.ts - (ae-undocumented) Missing documentation for "maxTokens".
@@ -15998,6 +16065,7 @@ export interface ZlibCodecOptions {
 // src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "execution".
 // src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "outputTokens".
 // src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "totalTokens".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "token".
 // src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "steerId".
 // src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "status".
 // src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "consumedByExecutionId".
@@ -16074,6 +16142,7 @@ export interface ZlibCodecOptions {
 // src/infrastructure/in-memory-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "store".
 // src/infrastructure/in-memory-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/infrastructure/in-memory-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "findByKey".
+// src/infrastructure/in-memory-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "findByKeyAndAttemptOwner".
 // src/infrastructure/in-memory-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "saveIfAbsent".
 // src/infrastructure/in-memory-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "markPending".
 // src/infrastructure/in-memory-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "markCompleted".
@@ -16188,12 +16257,14 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "claimIsolatedWorkerByTenantIdAndExecutionId".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "completeByTenantIdAndExecutionId".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "withdrawByTenantIdAndExecutionIdIfQueued".
+// src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "findAllByTenantIdAndRootExecutionId".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "requeueIfClaimed".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "findOpen".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "deleteAllByTenantIdAndRootExecutionId".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "countActiveTenants".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "markWaitingForChildren".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "hasQueuedUnderCap".
+// src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "countByStatus".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "countDemand".
 // src/infrastructure/sqlite/sqlite-cost-ledger.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/infrastructure/sqlite/sqlite-cost-ledger.repository.ts - (ae-undocumented) Missing documentation for "findUsageByCounter".
@@ -16211,6 +16282,7 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "appendFeedback".
 // src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "markAnomaly".
 // src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "recordSteer".
+// src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "recordOwedEffects".
 // src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "compactPayloadsBefore".
 // src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "deleteRunning".
 // src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "findByTenantIdAndExecutionId".
@@ -16248,6 +16320,7 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "forgetStatusHistory".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "completeIfStatus".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "completeUnlessInterrupted".
+// src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "completeUnderLease".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "lastTurns".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "byIds".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "findByStatus".
@@ -16285,6 +16358,7 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "store".
 // src/infrastructure/sqlite/sqlite-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/infrastructure/sqlite/sqlite-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "findByKey".
+// src/infrastructure/sqlite/sqlite-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "findByKeyAndAttemptOwner".
 // src/infrastructure/sqlite/sqlite-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "saveIfAbsent".
 // src/infrastructure/sqlite/sqlite-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "markPending".
 // src/infrastructure/sqlite/sqlite-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "markCompleted".
@@ -16740,6 +16814,8 @@ export interface ZlibCodecOptions {
 // src/turns/build-types.ts - (ae-undocumented) Missing documentation for "next".
 // src/turns/build-types.ts - (ae-undocumented) Missing documentation for "findSnapshot".
 // src/turns/build-types.ts - (ae-undocumented) Missing documentation for "executionBuild".
+// src/turns/record-end.ts - (ae-undocumented) Missing documentation for "token".
+// src/turns/record-end.ts - (ae-undocumented) Missing documentation for "holderInstanceId".
 // src/turns/status-transition.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/turns/status-transition.ts - (ae-undocumented) Missing documentation for "threadId".
 // src/turns/status-transition.ts - (ae-undocumented) Missing documentation for "toStatus".

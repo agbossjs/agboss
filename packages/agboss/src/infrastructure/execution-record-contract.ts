@@ -1,3 +1,4 @@
+import type { RecordEnd } from "../turns/index.js";
 import type { Page } from "../app/page.js";
 import type { ExecutionRecordStatusQuery } from "./execution-record-status-page.js";
 import type {
@@ -12,7 +13,7 @@ import type {
   TurnOutcome,
 } from "../turns/index.js";
 import type { EndedTree } from "./execution-audit-log.repository.js";
-import type { ExpectedThread, PinnedRun } from "../turns/index.js";
+import type { ExpectedThread, FinishingLease, PinnedRun } from "../turns/index.js";
 import type { PauseAnswerRecord } from "../flow/runtime/execution-record.js";
 import type { ExecutionRecordStatus } from "./execution-record-status.js";
 import type { DemandQuery, UnleasedRootCounts } from "./wake-demand.js";
@@ -71,8 +72,8 @@ export abstract class ExecutionRecordRepository {
    * gone, swept or of another workflow `ExecutionError.UnknownThread`, and nothing is written (review 0.1.4, C3).
    * It throws `ExecutionError.Erased` (`erasedWriteOf`) and writes nothing once the tree `(turn.tenantId, turn.runId)` has
    * `erased_at` (#1471), checked first in the transaction as `appendIfRunAbsent` says; a record with no `runId` checks no tree.
-   * `complete`, `completeIfStatus` and `completeUnlessInterrupted` only change the row that is there: with none they write
-   * nothing, no history row either.
+   * `complete`, `completeIfStatus`, `completeUnlessInterrupted` and `completeUnderLease` only change the row that is there: with
+   * none they write nothing, no history row either.
    */
   abstract append(turn: NewTurn, context?: StatusContext, expected?: ExpectedThread): Promise<Turn>;
   /**
@@ -109,12 +110,35 @@ export abstract class ExecutionRecordRepository {
    * transaction: the store is on the lease store's backend (as the thread's status history, #1341d),
    * so a mark written meanwhile by any instance serializes with it and a finish never lands over a
    * durable mark. `true` when it wrote, `false` when it refused (nothing written).
+   *
+   * It refuses two more finishes (#1850), in the same transaction: one of a record that ended already (`answered`, `failed`,
+   * `cancelled`, `stopped`, `guarded`), and one of a holder that lost the tree — the tree's lease row carries another token than
+   * `lease`, or its token under another instance. So a holder that stalled past its lease never writes `answered` over a tree
+   * that another instance is undoing or has ended. A tree with no lease row is not refused for that; no clock is read (a lease
+   * that ran out and that nobody took is still its holder's). Read the row in a way a take of the lease waits for or conflicts
+   * with (`FOR SHARE`; MongoDB: a write to it in the transaction).
    */
   abstract completeUnlessInterrupted(
     turnId: string,
     outcome: TurnOutcome,
     context?: StatusContext,
+    lease?: FinishingLease,
   ): Promise<boolean>;
+  /**
+   * Completes a record with how its run ended without a finish — failed, cancelled or stopped — only for the holder of its tree
+   * (#1850). It refuses the same two writes as `completeUnlessInterrupted`, compared in the same transaction the same way, and says
+   * which: first the lease — `LeaseLost`, the tree is another holder's now —, then the record — `AlreadyEnded`. The tree's stop or
+   * cancel mark refuses nothing here: this write carries it out. A refusal writes nothing, no history row either.
+   *
+   * The same write puts a root that never began back to `queued` (#1890), with a context that names the thread's status: `outcome` may
+   * say any status, and the refusals are the same.
+   */
+  abstract completeUnderLease(
+    turnId: string,
+    outcome: TurnOutcome,
+    context?: StatusContext,
+    lease?: FinishingLease,
+  ): Promise<RecordEnd>;
   /**
    * The thread's status history (#1341d), oldest first: one row per change of its status, written
    * in the transaction of the change (a record's status write, a lease's stop or cancel mark);

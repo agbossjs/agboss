@@ -87,7 +87,10 @@ for (const storage of ["memory", "sqlite"] as const)
           const mine = await parts.queuedWithoutThread({ ownerId: "me" });
           const theirs = await parts.queuedWithoutThread({ ownerId: "them" });
 
-          expect(await parts[by].cancel(SHARED, { ownerId: "me" })).toEqual({ cancelled: true });
+          expect(await parts[by].cancel(SHARED, { ownerId: "me" })).toEqual({
+            cancelled: true,
+            isUndoPending: false,
+          });
 
           expect(await parts.statusOf(mine)).toBe("cancelled");
           expect(await parts.statusOf(theirs)).toBe("queued");
@@ -113,7 +116,7 @@ for (const storage of ["memory", "sqlite"] as const)
         await expect(parts.api.cancel(SHARED, { ownerId: "me" })).rejects.toEqual(unknown);
         const mine = await parts.queuedWithoutThread({ ownerId: "me" });
 
-        expect(await parts.api.cancel(SHARED)).toEqual({ cancelled: true });
+        expect(await parts.api.cancel(SHARED)).toEqual({ cancelled: true, isUndoPending: false });
 
         expect(await parts.statusOf(open)).toBe("cancelled");
         expect(await parts.statusOf(mine)).toBe("queued");
@@ -153,7 +156,10 @@ for (const storage of ["memory", "sqlite"] as const)
           const theirs = await parts.queuedWithoutThread({ ownerId: "them", start: theirsOf });
           const mine = await parts.queuedWithoutThread({ ownerId: "me", start: mineOf });
 
-          expect(await parts.api.cancel(SHARED, { ownerId: "me" })).toEqual({ cancelled: true });
+          expect(await parts.api.cancel(SHARED, { ownerId: "me" })).toEqual({
+            cancelled: true,
+            isUndoPending: false,
+          });
 
           expect(await parts.statusOf(mine)).toBe("cancelled");
           expect(await parts.statusOf(theirs)).toBe("queued");
@@ -167,6 +173,7 @@ for (const storage of ["memory", "sqlite"] as const)
 
       expect(await parts.api.cancel(SHARED, { ownerId: "me", tenantId: "acme" })).toEqual({
         cancelled: true,
+        isUndoPending: false,
       });
 
       expect(await parts.statusOf(mine, "acme")).toBe("cancelled");
@@ -181,7 +188,10 @@ for (const storage of ["memory", "sqlite"] as const)
         const second = await parts.queuedWithoutThread({ ownerId: "them" });
         const other = await parts.queuedWithoutThread({ ownerId: "me", start: OtherSearchStart });
 
-        expect(await parts.api.cancel(SHARED, OPERATOR)).toEqual({ cancelled: true });
+        expect(await parts.api.cancel(SHARED, OPERATOR)).toEqual({
+          cancelled: true,
+          isUndoPending: false,
+        });
 
         expect(await parts.statusOf(first)).toBe("cancelled");
         expect(await parts.statusOf(second)).toBe("cancelled");
@@ -199,7 +209,10 @@ for (const storage of ["memory", "sqlite"] as const)
           threadId: SHARED,
         });
 
-        expect(await parts.api.cancel(SHARED, { ownerId: "me" })).toEqual({ cancelled: true });
+        expect(await parts.api.cancel(SHARED, { ownerId: "me" })).toEqual({
+          cancelled: true,
+          isUndoPending: false,
+        });
 
         expect(await parts.statusOf(mine.executionId)).toBeUndefined();
         expect(await parts.statusOf(theirs)).toBe("queued");
@@ -242,7 +255,10 @@ for (const storage of ["memory", "sqlite"] as const)
           return create(thread);
         });
 
-        expect(await parts.api.cancel(SHARED, OPERATOR)).toEqual({ cancelled: true });
+        expect(await parts.api.cancel(SHARED, OPERATOR)).toEqual({
+          cancelled: true,
+          isUndoPending: false,
+        });
         expect(await parts.statusOf(root)).toBe("cancelled");
       },
     );

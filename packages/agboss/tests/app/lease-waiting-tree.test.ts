@@ -2,6 +2,8 @@
  * #1614: a held lease tells this process that its tree only waits for remote children, so the tree is not counted as one about to take
  * a step slot. Said while the lease is yielded, and taken back when the tree goes on, is released or is lost.
  */
+import { NO_LOSS } from "../../src/testing/contracts/lease-taker.js";
+import { TEST_TAKE } from "../helpers/lease-take.js";
 import { describe, expect, it } from "vitest";
 import { executionLeasesOf } from "../../src/app/execution-leases.js";
 import { remoteChildSignals } from "../../src/flow/runtime/remote/remote-child-signals.js";
@@ -26,7 +28,11 @@ async function waitingTree(rootExecutionId: string) {
   );
   const isWaiting = (): boolean =>
     remoteChildSignals.isParentWaiting(treeKeyOf("acme", rootExecutionId));
-  const lease = await executionLeasesOf(store, clock).hold({ tenantId: "acme", rootExecutionId });
+  const lease = await executionLeasesOf(store, clock, NO_LOSS).hold(
+    { tenantId: "acme", rootExecutionId },
+    undefined,
+    TEST_TAKE,
+  );
   expect(isWaiting()).toBe(false);
   let childEnds = (): void => undefined;
   const child = new Promise<void>((resolve) => {

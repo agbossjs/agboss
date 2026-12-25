@@ -1,3 +1,5 @@
+import { NO_LOSS } from "../../src/testing/contracts/lease-taker.js";
+import { TEST_TAKE } from "../helpers/lease-take.js";
 import { fencedRefusalOf } from "../../src/app/lease-lost.js";
 import { fenceOf } from "../../src/flow/context/execution-fence.js";
 /**
@@ -67,7 +69,11 @@ async function heldOn(
 ): Promise<{ readonly lease: HeldExecutionLease; readonly gate: LeaseGate }> {
   const gate = new LeaseGate();
   gate.close();
-  const lease = await executionLeasesOf(store, gate.clockOf(clock)).hold(TREE);
+  const lease = await executionLeasesOf(store, gate.clockOf(clock), NO_LOSS).hold(
+    TREE,
+    undefined,
+    TEST_TAKE,
+  );
   return { lease, gate };
 }
 
@@ -200,7 +206,11 @@ describe.each(kinds)("#471: the held lease's fence ($name)", (target) => {
     withTarget(target, async ({ clock, first, second }) => {
       const { lease } = await heldOn(first, clock);
       await clock.advance(seconds(31));
-      const other = await executionLeasesOf(second, clock).hold(TREE);
+      const other = await executionLeasesOf(second, clock, NO_LOSS).hold(
+        TREE,
+        undefined,
+        TEST_TAKE,
+      );
 
       await expect(lease.renewNow()).rejects.toThrow(ExecutionLeaseLostError);
 
@@ -215,7 +225,11 @@ describe.each(kinds)("#471: the held lease's fence ($name)", (target) => {
     withTarget(target, async ({ clock, first, second }) => {
       const { lease } = await heldOn(first, clock);
       await clock.advance(seconds(31));
-      const other = await executionLeasesOf(second, clock).hold(TREE);
+      const other = await executionLeasesOf(second, clock, NO_LOSS).hold(
+        TREE,
+        undefined,
+        TEST_TAKE,
+      );
 
       const refusedNew = fencedRefusalOf({
         scopeKey: other.scopeKey,

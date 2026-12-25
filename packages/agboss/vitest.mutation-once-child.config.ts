@@ -20,6 +20,7 @@ export default defineConfig({
       "tests/app/{nested-pauses,nested-branches,reassigned-child-row,unmatched-answer}.test.ts",
       "tests/flow/runtime/remote-children*.test.ts",
       "tests/flow/runtime/remote-child-end.units.test.ts",
+      "tests/flow/runtime/recorded-end-units.test.ts",
       "tests/budgets/remote-child-marks.test.ts",
       "tests/pii/chain-remote.test.ts",
       // #1613: a child on another instance records its text in its tree's stream, masked by its chain
@@ -28,6 +29,11 @@ export default defineConfig({
       "tests/flow/runtime/other-worker.test.ts",
       // #1700: a queued child whose step failed before its tree's pause ends failed, never parked
       "tests/app/queued-child-failed-vs-pause.test.ts",
+      // #1850: every effect of a child on another instance is undone once, or its tree is held
+      "tests/app/remote-effects{,-lost,-callers}.test.ts",
+      "tests/app/{settled-children,child-losses,kept-entries}-units.test.ts",
+      "tests/app/owed-effects.test.ts",
+      "tests/infrastructure/execution-history-owed.test.ts",
     ],
   },
 });

@@ -209,7 +209,7 @@ test("a cancel while paused: the pause is withdrawn, both undone, then cancelled
 
   const cancel = await app.cancel(paused.threadId); // waits for the undo, each bounded by compensationTimeout
 
-  expect(cancel).toEqual({ cancelled: true });
+  expect(cancel).toEqual({ cancelled: true, isUndoPending: false });
   expect(mockService(HrCalendarService).releaseSlot.mock.calls).toHaveLength(1);
   expect(mockService(AtsClientService).withdrawOffer.mock.calls).toHaveLength(1);
 });

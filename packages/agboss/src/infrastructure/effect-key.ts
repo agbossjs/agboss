@@ -85,7 +85,8 @@ export interface EffectKeyFields {
   /**
    * Set by `effectKeyOf` for a step of an automatic undo (#909, `step.compensates`): a cancel never
    * refuses such a key — the cancel's own unwinding refunds and releases through it. Only
-   * `effectKeyOf` and `effectKeyForTesting` set it: keys are issued (#825).
+   * `effectKeyOf` and `effectKeyForTesting` set it, and the notice of a held tree, which a cancel may
+   * have held (#1850): keys are issued (#825).
    */
   readonly isCompensation?: true;
 }

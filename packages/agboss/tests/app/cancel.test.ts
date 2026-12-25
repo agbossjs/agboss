@@ -46,11 +46,11 @@ describe("#187 AC1: after cancelling a paused run, approving it does not execute
     const resumed = app.resume(answerOf(paused, approve));
 
     expect(paused.status).toBe(ExecutionStatus.Paused);
-    expect(cancelled).toEqual({ cancelled: true });
+    expect(cancelled).toEqual({ cancelled: true, isUndoPending: false });
     await expect(resumed).rejects.toBeInstanceOf(PauseError.Closed);
     expect(seen.charges).toEqual([]);
     expect(seen.payments).toEqual([]);
-    expect(await app.cancel(paused.threadId)).toEqual({ cancelled: false });
+    expect(await app.cancel(paused.threadId)).toEqual({ cancelled: false, isUndoPending: false });
   });
 
   test("the cancel holds after a restart: the recovered app cannot resume it either", async ({
@@ -75,7 +75,7 @@ describe("#187 AC1: after cancelling a paused run, approving it does not execute
     mockModel(Clerk).thenReturn(replyWith(ReceiptDto, { text: "nothing" }));
     const done = await execute(app, Start, { text: "hi" });
 
-    expect(await app.cancel(done.threadId)).toEqual({ cancelled: false });
+    expect(await app.cancel(done.threadId)).toEqual({ cancelled: false, isUndoPending: false });
   });
 
   test("#261: a thread the tenant does not have is ExecutionError.UnknownThread", async ({
@@ -96,13 +96,13 @@ describe("#187 AC2: cancelling a running run stops it before the next model/tool
 
     const cancelled = await app.cancel(thread);
 
-    expect(cancelled).toEqual({ cancelled: true });
+    expect(cancelled).toEqual({ cancelled: true, isUndoPending: true });
     await expect(run.done).resolves.toMatchObject({ status: ExecutionStatus.Cancelled });
     expect(seen.blocked).toHaveLength(1);
     expect(seen.blocked[0]?.aborted).toBe(true);
     expect(mockModel(Clerk).requests).toHaveLength(1);
     expect(seen.payments).toEqual([]);
-    expect(await app.cancel(thread)).toEqual({ cancelled: false });
+    expect(await app.cancel(thread)).toEqual({ cancelled: false, isUndoPending: false });
   });
 
   test("a resumed run in flight is cancelled the same way", async ({ app, mockModel }) => {
@@ -114,7 +114,7 @@ describe("#187 AC2: cancelling a running run stops it before the next model/tool
     const run = waitingRun(() => app.resume(answerOf(paused, approve)));
     await run.thread;
 
-    expect(await app.cancel(paused.threadId)).toEqual({ cancelled: true });
+    expect(await app.cancel(paused.threadId)).toEqual({ cancelled: true, isUndoPending: true });
     await expect(run.done).resolves.toMatchObject({ status: ExecutionStatus.Cancelled });
     expect(seen.charges).toHaveLength(1);
     expect(mockModel(Clerk).requests).toHaveLength(2);

@@ -20,6 +20,8 @@ export interface ChildEndWatch {
   close(): void;
 }
 
+/** What a waiting parent's look at a `Running` child asks of a worker; `isAnew`: its first since it waits, or since its tree went on. */
+type Reclaim = (row: QueuedChildExecution, isAnew: boolean) => void;
 /** Told when the run of `key` begins to wait for its remote children, and when it goes on. */
 export type ParentWaitListener = (key: string, isWaiting: boolean) => void;
 
@@ -27,7 +29,7 @@ export type ParentWaitListener = (key: string, isWaiting: boolean) => void;
 class ChildSignals {
   readonly #claimers = new Set<() => void>();
   readonly #rootClaimers = new Set<() => void>();
-  readonly #reclaimers = new Set<(row: QueuedChildExecution) => void>();
+  readonly #reclaimers = new Set<Reclaim>();
   readonly #claiming = new Set<string>();
   readonly #waiting = new Map<string, Set<AbortController>>();
   readonly #waitingParents = new Map<string, object>();
@@ -56,15 +58,15 @@ class ChildSignals {
     for (const claim of [...this.#rootClaimers]) claim();
   }
 
-  onRunning(reclaim: (row: QueuedChildExecution) => void): () => void {
+  onRunning(reclaim: Reclaim): () => void {
     this.#reclaimers.add(reclaim);
     return () => {
       this.#reclaimers.delete(reclaim);
     };
   }
 
-  running(row: QueuedChildExecution): void {
-    for (const reclaim of [...this.#reclaimers]) reclaim(row);
+  running(row: QueuedChildExecution, isAnew: boolean): void {
+    for (const reclaim of [...this.#reclaimers]) reclaim(row, isAnew);
   }
 
   enterClaim(key: string): () => void {
@@ -162,13 +164,13 @@ export const remoteChildSignals = {
   },
 
   /** Calls `reclaim` when a waiting parent sees a `Running` child row (#333 PR 4). */
-  onRunning(reclaim: (row: QueuedChildExecution) => void): () => void {
+  onRunning(reclaim: Reclaim): () => void {
     return current().onRunning(reclaim);
   },
 
-  /** A waiting parent saw `row` `Running`: a live worker reclaims it if its lease is free. */
-  running(row: QueuedChildExecution): void {
-    current().running(row);
+  /** A waiting parent saw `row` `Running`: a live worker reclaims it if its lease is free, at once when it `isAnew` (#1859). */
+  running(row: QueuedChildExecution, isAnew = false): void {
+    current().running(row, isAnew);
   },
 
   /** Marks `key` while its claimer acquires its initial lease; returns how to unmark. */

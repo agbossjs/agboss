@@ -436,7 +436,9 @@ naming it, a name that is no key's text is `ValidationError.DtoInvalid`.
 Aborts a running run — it stops before its next model or tool call and `execute` rejects with
 `ExecutionCancelledError` — or drops a paused one, whose pauses are withdrawn (their `resume` then
 throws `PauseError.Closed`, `reason: cancelled`);
-`{ cancelled }` is `false` when the thread had neither ([Cancellation and idempotency](Saga-And-Cancellation)).
+`cancelled` is `false` when the thread had neither ([Cancellation and idempotency](Saga-And-Cancellation)).
+`isUndoPending: true` (#1850): the call answered before the tree had ended — it runs, or its end takes longer than
+`compensationTimeout` —, so undoes may still be owed ([What the answer says](Saga-And-Cancellation#global-cancellation)).
 A thread the tenant does not have is `ExecutionError.UnknownThread` (#261: a thread's key is `tenantId` +
 `threadId`).
 

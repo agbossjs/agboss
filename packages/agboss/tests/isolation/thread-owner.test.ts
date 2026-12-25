@@ -96,13 +96,16 @@ describe("#202 AC1: threads are bound to their owner", () => {
     const app = await createTestAppWith(PaymentsApplication, offline(book));
     const paused = await execute(app, ChatStart, { text: "pay A-1" }, { ownerId: "alice" });
 
-    expect(await app.cancel(paused.threadId, { ownerId: "alice" })).toEqual({ cancelled: true });
+    expect(await app.cancel(paused.threadId, { ownerId: "alice" })).toEqual({
+      cancelled: true,
+      isUndoPending: false,
+    });
     const open = await execute(app, ChatStart, { text: "hi" });
     expect(open.status).toBe(ExecutionStatus.Finished);
     await expect(app.cancel(open.threadId, { ownerId: "bob" })).rejects.toBeInstanceOf(
       ExecutionError.ThreadOwnerMismatch,
     );
-    expect(await app.cancel(open.threadId)).toEqual({ cancelled: false });
+    expect(await app.cancel(open.threadId)).toEqual({ cancelled: false, isUndoPending: false });
     expect(app.resolve(ApprovalDesk).posted).toHaveLength(1);
     await app.close();
   });

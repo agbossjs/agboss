@@ -4,7 +4,8 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { QueuedRootEnd, RunQueuedRoot } from "../../src/app/run-queued-root.js";
+import type { QueuedRootEnd } from "../../src/app/queued-root-end.js";
+import type { RunQueuedRoot } from "../../src/app/run-queued-root.js";
 import { remoteChildSignals } from "../../src/flow/runtime/remote/remote-child-signals.js";
 import { startRootWorkers, type RootWorkers } from "../../src/app/remote/root-workers.js";
 import { requeuedStuckRoots } from "../../src/app/remote/root-stuck.js";

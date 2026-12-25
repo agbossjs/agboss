@@ -133,7 +133,11 @@ function siteOf(
     entries: [],
     frame: {
       step: stepOf(nodeId),
-      execution: { executionId: "root-1", tenant: { tenantId: "acme" } },
+      execution: {
+        executionId: "root-1",
+        tenant: { tenantId: "acme" },
+        lease: { scopeKey: "the-lease" },
+      },
     } as never,
     scope: { [GUEST_SLOT]: record(GUEST_SLOT, { name: "ada" }, "start") },
     startedAt: new Date("2026-10-20T12:00:00.000Z"),
@@ -172,7 +176,7 @@ describe("#633: an undoable action's visit opens an entry", () => {
     expect(opened?.input).toStrictEqual({});
   });
 
-  it("the registry gives its place in the tree's order, and mirrors the entry", () => {
+  it("the registry gives its place in the tree's order, and mirrors the entry with the lease of its step", () => {
     const registry = { nextSequence: vi.fn(() => 9), write: vi.fn() };
     const parts = { timeout: 1, registry } as never;
 
@@ -186,6 +190,7 @@ describe("#633: an undoable action's visit opens an entry", () => {
     expect(registry.write).toHaveBeenCalledWith(
       { tenantId: "acme", rootExecutionId: "root-1" },
       written,
+      "the-lease",
     );
   });
 

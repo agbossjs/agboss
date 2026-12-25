@@ -1,3 +1,4 @@
+import type { RecordEnd } from "../../turns/index.js";
 import { scrubbingOn } from "./sqlite-scrub.js";
 import { erasingOn } from "./sqlite-erase-by-map.js";
 import type { ActorKeyring } from "../actor-keys.js";
@@ -25,16 +26,15 @@ import { Clock, IdGenerator, mintedThreadIdsOf } from "../clock.js";
 import {
   ExecutionRecordRepository,
   TurnStoreRecordRepository,
-  type AnswerArgs,
   type ExecutionRecordStatusQuery,
 } from "../execution-record.repository.js";
 import type { EndedTree } from "../execution-audit-log.repository.js";
 import type { BuildStore, StatusContext, ThreadStatusTransition } from "../../turns/index.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
 import { queuedSnapshotsOn } from "./sqlite-queued-snapshots.js";
-import { refusedIfGone } from "./sqlite-erasure-late.js";
+import { answeredUnlessGone, refusedIfGone } from "./sqlite-erasure-late.js";
 import { servedBuildStore } from "./sqlite-served-builds.js";
-import { sqliteInterruptedOf } from "./sqlite-stop.js";
+import { sqliteEndGuardOf } from "./sqlite-stop.js";
 import { unleasedRootsRead } from "./sqlite-wake-demand.js";
 import type { DemandQuery, UnleasedRootCounts } from "../wake-demand.js";
 
@@ -80,7 +80,7 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
         }),
       ),
       // the lease rows of this file, read inside the finish's own `BEGIN IMMEDIATE` (#1341b)
-      sqliteInterruptedOf(connection.database),
+      sqliteEndGuardOf(connection.database),
     );
     this.#builds = servedBuildStore(this.#records.builds, connection);
   }
@@ -140,6 +140,12 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     ...args: Parameters<ExecutionRecordRepository["completeUnlessInterrupted"]>
   ): Promise<boolean> {
     return this.#records.completeUnlessInterrupted(...args);
+  }
+
+  completeUnderLease(
+    ...args: Parameters<ExecutionRecordRepository["completeUnderLease"]>
+  ): Promise<RecordEnd> {
+    return this.#records.completeUnderLease(...args);
   }
 
   lastTurns(tenantId: string, threadId: string, limit: number): Promise<Turn[]> {
@@ -202,29 +208,14 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
   savePauseAnswer(
     ...args: Parameters<ExecutionRecordRepository["savePauseAnswer"]>
   ): Promise<void> {
-    return this.#answered(args, () => this.#records.savePauseAnswer(...args));
+    return answeredUnlessGone(this.connection, args, () => this.#records.savePauseAnswer(...args));
   }
 
   markPauseAnswerNotTaken(
     ...args: Parameters<ExecutionRecordRepository["markPauseAnswerNotTaken"]>
   ): Promise<void> {
-    return this.#answered(args, () => this.#records.markPauseAnswerNotTaken(...args));
-  }
-
-  /**
-   * A pause answer written in the transaction that reads its tree's marks (#1689 re-review): refused once the tree is erased
-   * or being collected. The Turn store writes before its promise is handed back, so the write is inside.
-   */
-  async #answered(
-    [tenantId, rootExecutionId]: AnswerArgs,
-    write: () => Promise<void>,
-  ): Promise<void> {
-    await this.connection.serve(() =>
-      this.connection.transaction(() => {
-        const tree = { tenantId, rootExecutionId };
-        refusedIfGone(this.connection.database, tree, "savePauseAnswer");
-        return write();
-      }),
+    return answeredUnlessGone(this.connection, args, () =>
+      this.#records.markPauseAnswerNotTaken(...args),
     );
   }
 

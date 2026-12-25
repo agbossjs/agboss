@@ -1,23 +1,18 @@
+import { treeLostError, writtenEnd } from "../run/ended-record.js";
 import { inTenant } from "../flow/context/tenant-scope.js";
 import { isExecutionCancelled } from "../core/execution-cancelled.js";
+import type { FrameLease } from "../flow/context/frame.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record.repository.js";
 import { runningOutcome } from "../run/execute.js";
-import type { Turn, TurnOutcome } from "../turns/index.js";
+import { RecordEnd, type Turn } from "../turns/index.js";
 import type { AppDeps } from "./app-deps.js";
-import { cancelledRecordOutcome } from "./cancelled-run.js";
-import {
-  InterruptKind,
-  interruptErrorOf,
-  isStop,
-  reasonOfError,
-  STOPPED_STOP_REASON,
-} from "./interrupt-requests.js";
+import { endedOutcomeOf, endOfOver } from "./ended-outcome.js";
+import { InterruptKind, isStop, reasonOfError } from "./interrupt-requests.js";
 import { executionEventAt } from "./run-events.js";
 import { forgetTree, treeOf } from "./tree-ends.js";
 import { historyEndOf, keepExecutionRecord } from "./execution-history.js";
 import { isCheckpointUnreadable } from "./checkpoint-readable.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
-import { endOfRecord } from "./tree-end-pauses.js";
 import type { TreeMoveParts, TreeState } from "./tree-move-types.js";
 import { withKnownContexts } from "./tree-origin.js";
 import { undoneTreeEnd, type EndedTreeUndo } from "./tree-unwind.js";
@@ -43,7 +38,10 @@ import type { CancelledExecutionOutput, StoppedExecutionOutput } from "./types.j
  */
 
 /** What ending a tree without a pass needs from its workflow's app. */
-export type EndedTreeParts = Pick<TreeMoveParts, "deps" | "paused" | "trees" | "clock" | "leases">;
+export type EndedTreeParts = Pick<
+  TreeMoveParts,
+  "deps" | "paused" | "trees" | "clock" | "leases" | "isLook"
+>;
 
 /**
  * The root's record, by its id (#808: however many later turns its thread has); `undefined` when it
@@ -54,29 +52,24 @@ export async function rootRecordOf(deps: AppDeps, state: TreeState): Promise<Tur
   return record?.threadId === state.threadId ? record : undefined;
 }
 
-/** The record's outcome for the tree's final error: a cancel, or what ended it. */
-function endedOutcomeOf(record: Turn, error: Error): TurnOutcome {
-  const outcome = cancelledRecordOutcome(record.route, record.costUsd);
-  if (isStop(error)) return { ...outcome, status: "stopped", stopReason: STOPPED_STOP_REASON };
-  return isExecutionCancelled(error)
-    ? outcome
-    : { ...outcome, status: "failed", stopReason: error.message };
-}
-
-/** Fails a `running` or `paused` record; `true` when this call did (it is the one). */
-async function failedRecord(deps: AppDeps, record: Turn, error: Error): Promise<boolean> {
-  const outcome = endedOutcomeOf(record, error);
+/**
+ * Ends the record under the root's lease; `true` when this call did (it is the one). A holder that lost the tree is refused
+ * (#1850) and hands over: whoever holds the tree goes on with it, so nothing of it is forgotten here. One that ended meanwhile
+ * under this lease is only cleaned up.
+ */
+async function endedRecord(
+  deps: AppDeps,
+  { runId }: TreeState,
+  { id: turnId, route, costUsd }: Turn,
+  { error, lease }: { readonly error: Error; readonly lease: FrameLease },
+): Promise<boolean> {
   // the operator's reason goes to the thread's status history with the record's end (#1341d)
   const context = { reason: reasonOfError(error) };
-  return (
-    (await deps.turns.completeIfStatus(
-      record.id,
-      ExecutionRecordStatus.Running,
-      outcome,
-      context,
-    )) ||
-    (await deps.turns.completeIfStatus(record.id, ExecutionRecordStatus.Paused, outcome, context))
-  );
+  const ending = { turns: deps.turns, lease };
+  const outcome = endedOutcomeOf({ route, costUsd }, error);
+  const end = await writtenEnd(ending, { runId, turnId }, outcome, context);
+  if (end === RecordEnd.LeaseLost) throw treeLostError(runId);
+  return end === RecordEnd.Written;
 }
 
 /** `app.cancel` of a tree whose checkpoint no key opens: refused, nothing changed (ids only, never a value). */
@@ -97,28 +90,6 @@ export async function assertUndoReadable(
   if (command?.kind === InterruptKind.Stop) return;
   await assertRead(trees, treeOf(state));
   if (await isCheckpointUnreadable(deps, state)) throw undoBlockedError(state);
-}
-
-/** The statuses of a root that is not over (a record's status is text). */
-const ALIVE: ReadonlySet<string> = new Set([
-  ExecutionRecordStatus.Running,
-  ExecutionRecordStatus.Paused,
-]);
-
-/**
- * The end of a tree whose record is over already, `undefined` for one that is not: another instance ended it while this
- * call waited for the lease. `cause` itself when it is the same kind of end (it has the operator's reason), else what the record says.
- */
-function endOfOver(record: Turn | undefined, cause: Error): Error | undefined {
-  if (record === undefined || ALIVE.has(record.status)) return undefined;
-  const status: string = record.status;
-  if (status === (ExecutionRecordStatus.Stopped as string))
-    return isStop(cause) ? cause : interruptErrorOf({ kind: InterruptKind.Stop }, record.threadId);
-  const isSame =
-    status === (ExecutionRecordStatus.Cancelled as string) &&
-    isExecutionCancelled(cause) &&
-    !isStop(cause);
-  return isSame ? cause : endOfRecord(record);
 }
 
 /** How a tree ended without a pass: its final error, and whether this call ended its record. */
@@ -213,12 +184,29 @@ async function undoneOrHeld(
   end: TreeEnd & { readonly undo: EndedTreeUndo },
 ): Promise<Error> {
   const { cause: error, signal, lease } = end;
-  const failure = { error, signal, lease, takeover: undoTakeoverOf(parts, state, lease) };
+  const takeover = undoTakeoverOf(parts, state, lease);
+  const failure = { error, signal, lease, isLook: parts.isLook, takeover };
   try {
     return await undoneTreeEnd(parts.deps, state, failure, end.undo);
   } catch (thrown) {
     return undoHeld(parts, state, end.lease, thrown);
   }
+}
+
+/** Drops the pause the tree rested at, when its thread still shows it. */
+async function droppedPause(
+  paused: EndedTreeParts["paused"],
+  state: TreeState,
+  cause: TreeEnd["cause"],
+): Promise<void> {
+  const stored = await paused.find(state);
+  if (stored?.run.runId === state.runId) await paused.drop(state, state.runId, cause);
+}
+
+/** Puts what a stop left of an undo under way (#1763) into the end's records. */
+async function tellLeftUndone(deps: AppDeps, state: TreeState, undo: EndedTreeUndo): Promise<void> {
+  const { leftUndone } = await lazyLoad(import("./compensation/left-undone.js"));
+  undo.compensations = await leftUndone(deps, state);
 }
 
 /**
@@ -250,13 +238,11 @@ async function endedUnderLease(
     const running = runningOutcome(record.route, record.costUsd);
     await deps.turns.completeIfStatus(record.id, ExecutionRecordStatus.Paused, running);
   }
-  const stored = await paused.find(state);
-  if (stored?.run.runId === state.runId) await paused.drop(state, state.runId, end.cause);
+  await droppedPause(paused, state, end.cause);
   const ended = await undoneOrHeld(parts, state, end);
-  if (isUndoCut) {
-    const { leftUndone } = await lazyLoad(import("./compensation/left-undone.js"));
-    end.undo.compensations = await leftUndone(deps, state);
-  }
-  const isEnded = record !== undefined && (await failedRecord(deps, record, ended));
+  if (isUndoCut) await tellLeftUndone(deps, state, end.undo);
+  const isEnded =
+    record !== undefined &&
+    (await endedRecord(deps, state, record, { error: ended, lease: end.lease }));
   return { deps, lost, ended, isEnded };
 }

@@ -5,8 +5,9 @@ import type { UsageRecord } from "../finops/usage.js";
 import { executionGraphOf, type ExecutionGraph } from "../flow/runtime/build.js";
 import { turnTaskOf } from "./stateless-task.js";
 import type { ExecutionStateType } from "../flow/runtime/state.js";
-import { failedOutcome, outcomeError, recordFailure, type TurnBase } from "./execute.js";
+import { outcomeError, recordFailure, type TurnBase } from "./execute.js";
 import { continuedExecutionBudgets, recorder } from "./run-budgets.js";
+import { recordEnd } from "./ended-record.js";
 import { finishRun } from "./finish.js";
 import { streamConfig } from "./stream-config.js";
 import type { AgentExecutionOutput, AgentExecutionDeps, AgentExecutionOptions } from "./types.js";
@@ -96,7 +97,7 @@ export async function continueRun<TName extends string>(
     );
     throw await recordFailure(
       cause,
-      (ended) => deps.turns.complete(run.turnId, failedOutcome(ended, [...run.spent, ...spent])),
+      (ended) => recordEnd(deps, run, { error: ended, spent: [...run.spent, ...spent] }),
       deps.compensation?.rootUnwind,
     );
   }

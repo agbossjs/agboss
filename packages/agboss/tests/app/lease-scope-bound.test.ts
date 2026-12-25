@@ -66,9 +66,12 @@ describe("#928 AC1 lease scopes: #drain", () => {
       desk.reserve.mockImplementation((kind: string) => Promise.resolve(`${kind}-1`));
       mockService(UnwindGate).wait.mockRejectedValue(new UndoDeskError("the gate is down"));
       const [a, b] = await ready(apps);
-      hangNext("records.complete");
+      hangNext("records.completeUnderLease");
       const failure = rejectionOf(execute(a, UnwindWorkflowStart, GUEST, THREAD));
-      await until(() => callsOf("records.complete") > 0, "the record's completion is held");
+      await until(
+        () => callsOf("records.completeUnderLease") > 0,
+        "the record's completion is held",
+      );
       expect(desk.release.mock.calls.map(([id]) => id)).toEqual(["room-1", "seat-1"]);
 
       await passLive(clock, seconds(40));
@@ -85,7 +88,7 @@ describe("#928 AC1 lease scopes: #drain", () => {
       expect(await rootOf(b)).toEqual({ status: "failed", isUnwinding: false });
       // the undos done are marked: the next holder runs none again
       expect(desk.release.mock.calls.map(([id]) => id)).toEqual(["room-1", "seat-1"]);
-      expect(hung.left.get("records.complete")).toBe(0);
+      expect(hung.left.get("records.completeUnderLease")).toBe(0);
     },
   );
 });
@@ -99,9 +102,9 @@ describe("#928 AC1 lease scopes: endedWithoutPass", () => {
       mockModel(GuestAgent).thenReturn(callTool(AskGuestTool, GUEST));
       const [a, b] = await ready(apps);
       await execute(a, UnwindGuestWorkflowStart, GUEST, THREAD);
-      hangNext("records.completeIfStatus.running");
+      hangNext("records.completeUnderLease");
       const cancelled = rejectionOf(a.cancel("t-1"));
-      await until(() => callsOf("records.completeIfStatus.running") > 0, "failedRecord is held");
+      await until(() => callsOf("records.completeUnderLease") > 0, "failedRecord is held");
 
       await passLive(clock, seconds(40));
       const error = await cancelled;

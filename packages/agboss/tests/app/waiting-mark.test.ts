@@ -3,6 +3,8 @@
  * such run, so its child always finds a place. Written at the yield and taken back at the reclaim, tried again until the store took
  * it, set back after a dead holder, and never a reason to stop the run.
  */
+import { NO_LOSS } from "../../src/testing/contracts/lease-taker.js";
+import { TEST_TAKE } from "../helpers/lease-take.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { executionLeasesOf, type HeldExecutionLease } from "../../src/app/execution-leases.js";
 import { callScopeOf, leaseScope } from "../../src/app/lease-scope.js";
@@ -64,7 +66,10 @@ function world({ areLeasesElsewhere = false } = {}) {
       applicationOn("waiting", instanceId),
       database,
     );
-    return executionLeasesOf(frozen.repositoryOf(store), frozen.clockOf(clock), { waitingRows });
+    return executionLeasesOf(frozen.repositoryOf(store), frozen.clockOf(clock), {
+      ...NO_LOSS,
+      waitingRows,
+    });
   };
   return { clock, rows, leasesOf };
 }
@@ -73,7 +78,7 @@ const held: HeldExecutionLease[] = [];
 const holdBy = async (
   leases: ReturnType<ReturnType<typeof world>["leasesOf"]>,
 ): Promise<HeldExecutionLease> => {
-  const lease = await leases.hold(TREE);
+  const lease = await leases.hold(TREE, undefined, TEST_TAKE);
   held.push(lease);
   return lease;
 };

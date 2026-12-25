@@ -12,7 +12,7 @@ import { extractRunContext } from "../../../core/run-context.js";
 import { heldEntriesUndone, withHeldUndone } from "../compensation/held-on-error.js";
 import type { StepErrorSite } from "../compensation/step-error-undo.js";
 import { stepFrameAt } from "../step-frame.js";
-import { firstFailedOf } from "./branch-end.js";
+import { firstFailedOf, leftBehind } from "./branch-end.js";
 import { isSkippedBranch } from "./branch-skip.js";
 import { errorHandlerOf } from "../graph-model.js";
 import { sidePathEntered } from "../limits.js";
@@ -230,7 +230,7 @@ export function failingRecordOf(
 ): BranchOutcomeRecord | undefined {
   const failed = firstFailedOf(records);
   if (failed !== undefined || launch.quorum !== undefined) return failed;
-  return records.find(
+  const expired = records.find(
     (record) =>
       record.status === BranchStatus.Expired &&
       !isSkippedBranch(
@@ -238,4 +238,5 @@ export function failingRecordOf(
         record.error ?? failureRecordOf(record),
       ),
   );
+  return expired ?? leftBehind(records);
 }

@@ -239,10 +239,8 @@ export async function runInFrame<TResult>(
   const services = spec.services ?? {};
   const hold = openHoldOf(spec.execution) ?? {};
   const activeAtOpen = otelSeam.activeTrace?.();
-  const frame: Frame = {
-    ...spec,
-    ...{ services, isClosed: () => closed, interrupts, activeAtOpen, hold },
-  };
+  const isClosed = (): boolean => closed;
+  const frame: Frame = { ...spec, services, isClosed, interrupts, hold, activeAtOpen };
   const { signal } = spec.execution;
   const interrupted = interruptedOf(interrupts, services, signal);
   return storage.run(frame, async () => {

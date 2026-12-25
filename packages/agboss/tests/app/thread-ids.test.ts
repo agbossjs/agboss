@@ -34,7 +34,7 @@ describe("#262 Q4: a caller's own thread id", () => {
 
     expect([first.threadId, second.threadId]).toEqual(["order-7", "order-7"]);
     expect(historyOf(mockModel(Writer).lastRequest)).toBe("with the first turn");
-    expect(await app.cancel("order-7")).toEqual({ cancelled: false });
+    expect(await app.cancel("order-7")).toEqual({ cancelled: false, isUndoPending: false });
   });
 
   test("the same id from another tenant is a different thread", async ({ app, mockModel }) => {

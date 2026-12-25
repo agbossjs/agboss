@@ -11,6 +11,7 @@ import type {
   ExecutionHistoryRecord,
   ExecutionHistoryRepository,
 } from "../infrastructure/execution-history.repository.js";
+import { withoutReports } from "../infrastructure/execution-history-owed.js";
 import type { ExecutionHistorySearch } from "../infrastructure/execution-history-search.js";
 
 /**
@@ -60,7 +61,10 @@ export async function getExecutionIn(
   executionId: string,
   tenantId: string = DEFAULT_TENANT_ID,
 ): Promise<ExecutionHistoryRecord | undefined> {
-  return tenantRead(tenantId, () => history.findByTenantIdAndExecutionId(tenantId, executionId));
+  const record = await tenantRead(tenantId, () =>
+    history.findByTenantIdAndExecutionId(tenantId, executionId),
+  );
+  return record === undefined ? undefined : withoutReports(record);
 }
 
 /** The store's position inside the query's cursor, checked: a non-empty text of this very query. */
@@ -132,9 +136,10 @@ export async function listExecutionsIn(
       ? refused("cursor", "a cursor is the nextCursor of a page before, as the store gave it")
       : Promise.reject(error as Error),
   );
+  const items = page.items.map(withoutReports);
   return page.nextCursor === undefined
-    ? { items: page.items }
-    : { items: page.items, nextCursor: sealedCursor(page.nextCursor, hash) };
+    ? { items }
+    : { items, nextCursor: sealedCursor(page.nextCursor, hash) };
 }
 
 /** `app.getExecution` and `app.listExecutions` of an instance over its history store. */

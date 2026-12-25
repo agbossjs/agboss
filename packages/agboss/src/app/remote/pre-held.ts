@@ -4,7 +4,7 @@ import type {
 } from "../../infrastructure/child-execution-queue.repository.js";
 import type { FrameworkLog } from "../../infrastructure/logger.js";
 import type { ExecutionLeases, HeldExecutionLease } from "../execution-leases.js";
-import { isFrozenAtOnce, isRootOver, type ChildWatchParts } from "./child-watch.js";
+import { isRootOver, type ChildWatchParts } from "./child-watch.js";
 import { requeueIfStillClaimed } from "./look-pacing.js";
 
 /**
@@ -23,9 +23,8 @@ export async function releasedUnlessUsed(
 }
 
 /**
- * Whether a child of the tree is not to be put back in the queue: the framework holds the tree (#1763), an operator paused it at
- * once (`Immediate`, #1341c) or its root ended (#1892). Its worker would park it before its first step, and its waiting parent, woken by that, would tell of it
- * again, without end. Lifted, the parent waits for it again. A child of a tree paused `AfterStep` goes on: its parent rests only once it ended. A store that does not answer says no, the child's worker meets it itself.
+ * Whether a child of the tree is not to be put back in the queue: the tree is paused (#1859) or held (#1763), or its root ended (#1892),
+ * and its worker would meet the same again at once. A store that does not answer says no, the child's worker meets it itself.
  */
 export async function isTreeStill(
   parts: {
@@ -36,8 +35,7 @@ export async function isTreeStill(
 ): Promise<boolean> {
   const { tenantId, rootExecutionId } = row;
   const marks = await parts.leases.pauseOf({ tenantId, rootExecutionId }).catch(() => undefined);
-  if (isFrozenAtOnce(marks)) return true;
-  return isRootOver(parts, row);
+  return marks?.pause !== undefined || marks?.hold !== undefined || (await isRootOver(parts, row));
 }
 
 /** A child claimed while its workers were being stopped (#1865) goes back to the queue, never begun; one that cannot is left to a later look. */

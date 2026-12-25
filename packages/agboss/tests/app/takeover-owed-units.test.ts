@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { InMemoryExecutionTreeRepository } from "../../src/infrastructure/execution-tree.repository.js";
+import { GivenUpWhy, keptGivenUpIn } from "../../src/app/lease-abandon.js";
 import { takeoverLimitReached } from "../../src/app/takeover-limit.js";
 import { oweDeath, owedDeathOf, owedDeathSettled } from "../../src/app/takeover-owed.js";
 import { forgottenTakeovers } from "../../src/app/takeover-streak.js";
@@ -106,5 +107,22 @@ describe("#1878: whether a take asks for an owed death", () => {
       await takeoverLimitReached(parts, { ...taken, claim: "c-1" }, { token: 2 }),
     ).toBeUndefined();
     expect(reads).not.toHaveBeenCalled();
+  });
+});
+
+describe("#1850: a holder whose instance was stopped in good order while a step still ran", () => {
+  it("is no death to count, and the tree counts as read", async () => {
+    const trees = storeOf();
+    const child = { tree: TREE, executionId: "child-1" };
+    await keptGivenUpIn(trees)({ ...child, token: 4 }, GivenUpWhy.Stopped);
+    type Parts = Parameters<typeof takeoverLimitReached>[0];
+    const parts = asFixture<Parts>({ trees, deps: { takeoverLimit: { max: 1 } } });
+    const read = vi.fn(() => Promise.resolve());
+    const taken = { ...child, threadId: "thread-1", checkpointThread: "child-1", claim: "c-1" };
+    const lease = { token: 5, previousToken: 4 };
+
+    const reading = { streak: undefined, isAtLimit: false, read };
+    expect(await takeoverLimitReached(parts, taken, lease, reading)).toBeUndefined();
+    expect(read).toHaveBeenCalledOnce();
   });
 });

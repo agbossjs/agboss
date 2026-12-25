@@ -78,10 +78,7 @@ describe("#1341c: a pause of a tree whose child runs on another instance", () =>
         status: ExecutionStatus.Paused,
         isExternallyPaused: true,
       });
-      // a worker may take the parked child up again before its parent's step ends (`AfterStep`): only
-      // the payment is pinned here
-      expect(tree.ran.slice(0, 2)).toEqual(["first", "pay"]);
-      expect(tree.ran).not.toContain("received");
+      expect(tree.ran).toEqual(["first", "pay"]);
       expect(tree.errors).toEqual([]);
 
       expect(await settledIn(clock, first.unpause(THREAD))).toMatchObject({
@@ -93,7 +90,7 @@ describe("#1341c: a pause of a tree whose child runs on another instance", () =>
     },
   );
 
-  test("AfterStep with two steps of the child left: the call comes to rest, and each step ran once", async ({
+  test("#1859: AfterStep with two steps of the child left: the call rests once the step in flight ended, the others wait for the unpause", async ({
     apps,
     clock,
   }) => {
@@ -116,7 +113,7 @@ describe("#1341c: a pause of a tree whose child runs on another instance", () =>
       status: ExecutionStatus.Paused,
       isExternallyPaused: true,
     });
-    expect(tree.ran).toEqual(["first", "pay", "last"]);
+    expect(tree.ran).toEqual(["first"]);
 
     expect(await settledIn(clock, first.unpause(THREAD))).toMatchObject({
       status: ExecutionStatus.Finished,

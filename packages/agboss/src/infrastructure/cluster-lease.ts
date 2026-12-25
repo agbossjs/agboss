@@ -98,12 +98,19 @@ export class ClusterExecutionLeaseRepository extends ClusterFenceRows {
     duration: Milliseconds,
   ): Promise<ExecutionLease | undefined> {
     const tree = { tenantId, rootExecutionId };
+    // the cluster names a lost holder once (#1882): kept over the attempts, since each gives the lease back
+    // (another instance that takes it between two attempts, or a raise that fails, ends this call without that word: the lease went back)
+    let lost: ExecutionLease["takenOverFrom"];
     for (let attempt = 1; attempt <= CATCH_UP_ATTEMPTS; attempt += 1) {
       const lease = await this.cluster.acquire(tenantId, rootExecutionId, duration);
       if (lease === undefined) return undefined;
-      const sync = await this.#mirrored(lease);
-      if (sync.outcome === ClusterLeaseSyncOutcome.Synced) return lease;
-      await this.cluster.release(lease);
+      lost ??= lease.takenOverFrom;
+      const taken = lost === undefined ? lease : { ...lease, takenOverFrom: lost };
+      const sync = await this.#mirrored(taken);
+      if (sync.outcome === ClusterLeaseSyncOutcome.Synced) return taken;
+      if (sync.outcome === ClusterLeaseSyncOutcome.Behind && attempt === CATCH_UP_ATTEMPTS)
+        await this.#givenUp(taken);
+      else await this.cluster.release(lease);
       if (sync.outcome === ClusterLeaseSyncOutcome.Retired) return undefined;
       await this.cluster.raiseEpoch(tree, sync.rowToken);
     }
@@ -236,9 +243,17 @@ export class ClusterExecutionLeaseRepository extends ClusterFenceRows {
     try {
       return await this.database.syncClusterLease(lease, take);
     } catch (error) {
-      await this.cluster.release(lease).catch(() => undefined);
+      await this.#givenUp(lease).catch(() => undefined);
       throw error;
     }
+  }
+
+  /**
+   * A lease that is not handed out goes back — but one taken over from a lost holder (#1882) runs out instead, so the next take is a
+   * takeover too: given back, it would look as if its holder had ended.
+   */
+  async #givenUp(lease: ExecutionLease): Promise<void> {
+    if (lease.takenOverFrom === undefined) await this.cluster.release(lease);
   }
 
   /** The tree's marks, as the row holds them now, pushed to the cluster. */

@@ -2,10 +2,10 @@ import { ExecutionError } from "../core/error-families/run-errors.js";
 import type { FrameLease } from "../flow/context/frame.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
-import type { HoldReason } from "../infrastructure/execution-hold.js";
 import { RequiredInputMissingError } from "../flow/runtime/hold-errors.js";
 import { errorOfClass } from "./handed-over-error.js";
 import { heldNow, heldOutputOf } from "./framework-hold.js";
+import { HoldReason } from "../infrastructure/execution-hold.js";
 import { holdErrorOf, holdReasonOf, isUnsealedCall, UNSEALED_CALL_ADVICE } from "./hold-reason.js";
 import { interruptCauseOf, isStop } from "./interrupt-requests.js";
 import { isHeldUnread } from "./takeover-limit.js";
@@ -24,6 +24,15 @@ import type { PausedExecutionOutput } from "./types.js";
 /** The reserved key of a tree whose undo raised its hold: a sweep that finds the hold leaves the tree to it. */
 export const UNDO_HELD_KEY = "@agboss/undo-held";
 
+/** Marks the tree as held by its own undo, before the hold is raised: no sweep repeats the undo while the hold stands. */
+export async function markUndoHeld(
+  { trees }: Pick<TreeMoveParts, "trees">,
+  state: TreeState,
+  reason: HoldReason,
+): Promise<void> {
+  await trees.saveIfAbsentInTree(treeOf(state), UNDO_HELD_KEY, { reason });
+}
+
 type HeldUndoParts = Pick<TreeMoveParts, "deps" | "leases" | "trees">;
 
 /** What lets a held undo go on. */
@@ -32,6 +41,8 @@ function wayOut(
   isStoredOtherwise: boolean,
   reason: HoldReason | undefined,
 ): string {
+  // it names the actions and says what to look for (#1850)
+  if (reason === HoldReason.EffectOutcomeUnknown) return holdErrorOf(error)?.message ?? reason;
   if (reason !== undefined && isOfTakeovers(reason))
     return `${holdErrorOf(error)?.message ?? reason}: find out why, then lift the hold`;
   return isStoredOtherwise
@@ -60,7 +71,7 @@ export async function undoHeld(
   // a cancel an operator's pause put off is ended here, by the instance that alone knows of the step it cut off
   const { keptEntries } = await lazyLoad(import("./compensation/kept-entries.js"));
   if (!isHeldUnread(error)) await keptEntries(parts.deps, state, lease);
-  await parts.trees.saveIfAbsentInTree(treeOf(state), UNDO_HELD_KEY, { reason });
+  await markUndoHeld(parts, state, reason);
   await heldNow(parts, state, lease, reason, error);
   throw new ExecutionError.HoldUndoBlocked({
     message: `execution ${state.runId} is held: ${adviceOf(error, reason)}`,

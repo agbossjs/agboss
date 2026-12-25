@@ -1,3 +1,4 @@
+import { namedEffects, type UnknownEffect } from "./compensation/unknown-effects.js";
 import { AGBossError } from "../../core/errors.js";
 import { HoldReason } from "../../infrastructure/execution-hold.js";
 
@@ -89,5 +90,22 @@ export class ModelSnapshotMismatchError extends HeldStepError {
     this.slot = site.slot;
     this.sealed = site.sealed;
     this.served = site.served;
+  }
+}
+
+/**
+ * An undo that did all it could while it is not known whether further actions took effect (#1850): their instance was lost
+ * as they ran. The execution is held until a person has looked: names of actions, never a value.
+ */
+export class EffectOutcomeUnknownError extends HeldStepError {
+  static override readonly code: string = "execution.hold.effect-outcome-unknown";
+  readonly actions: readonly string[];
+
+  constructor(effects: readonly UnknownEffect[]) {
+    super(
+      HoldReason.EffectOutcomeUnknown,
+      `may have taken effect, and nothing undoes it: ${namedEffects(effects)} — the instance that ran it was lost, and it did not succeed in a run after that; if the flow went on another way, that way may have done the same once more. A workflow is named when it is not known which of its actions ran. Look where the effect would be, undo it by hand if it is there, then lift the hold`,
+    );
+    this.actions = effects.map((effect) => effect.name);
   }
 }

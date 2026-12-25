@@ -136,10 +136,13 @@ export {
   type JsonValue,
 } from "../infrastructure/fenced-effect.repository.js";
 export { InMemoryFencedEffectRepository } from "../infrastructure/in-memory-fenced-effect.repository.js";
+// what became of a write that ends a run's record (#1850)
+export { RecordEnd } from "../turns/index.js";
 // every type an infrastructure contract's members name (#511 AC4, tests/public-api/contract-types):
 // a store outside the core implements the contract with these, never derives them from the class
 export type {
   ExpectedThread,
+  FinishingLease,
   NewSummary,
   NewTurn,
   PinnedRun,

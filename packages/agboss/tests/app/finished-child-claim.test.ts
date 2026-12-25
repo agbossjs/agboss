@@ -136,7 +136,10 @@ describe("#520 AC2: a stale instance does not re-claim a finished AnyWorker chil
     leases,
   }) => {
     const frozen = await frozenReclaim(apps, { clock, leases });
-    expect(await frozen.b.cancel("thread-a", { tenantId: "default" })).toEqual({ cancelled: true });
+    expect(await frozen.b.cancel("thread-a", { tenantId: "default" })).toEqual({
+      cancelled: true,
+      isUndoPending: true,
+    });
     // B's look at the running child (every 10 s) finds the request and stops it
     await clock.advance(seconds(10));
     await until(

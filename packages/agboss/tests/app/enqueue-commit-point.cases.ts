@@ -91,7 +91,10 @@ export function enqueueCommitPointCases(makeTest: () => TestAPI<WorkflowFixtures
 
       expect(root).toMatchObject({ status: "queued", deduplicated: false });
       expect(await records.findByTenantIdAndRunId("default", root.executionId)).toBeUndefined();
-      expect(await ingress.cancel(root.threadId)).toEqual({ cancelled: true });
+      expect(await ingress.cancel(root.threadId)).toEqual({
+        cancelled: true,
+        isUndoPending: false,
+      });
       await worker.ready();
       await clock.advance(seconds(31));
       expect(seen.actions).toHaveLength(0);
@@ -214,7 +217,10 @@ export function enqueueCommitPointCases(makeTest: () => TestAPI<WorkflowFixtures
         return rows;
       });
 
-      expect(await ingress.cancel(root.threadId)).toEqual({ cancelled: true });
+      expect(await ingress.cancel(root.threadId)).toEqual({
+        cancelled: true,
+        isUndoPending: false,
+      });
 
       expect(await queue.findByTenantIdAndExecutionId("default", root.executionId)).toBeUndefined();
       const records = ingress.resolve(ExecutionRecordRepository);

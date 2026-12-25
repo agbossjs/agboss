@@ -72,7 +72,7 @@ describe("AC2: an operator interrupts a user-owned thread with actor + anyOwner"
 
     const cancelled = await app.cancel(paused.threadId, { actor: OPERATOR, anyOwner: true });
 
-    expect(cancelled).toEqual({ cancelled: true });
+    expect(cancelled).toEqual({ cancelled: true, isUndoPending: false });
     const history = await app.getStatusHistory(paused.threadId);
     expect(history.find((one) => one.trigger === StatusTrigger.Cancel)).toMatchObject({
       actor: "sre-oncall",

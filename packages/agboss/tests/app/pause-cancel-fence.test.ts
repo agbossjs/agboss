@@ -64,6 +64,6 @@ describe("#1341c: cancel within the window after pause(Immediate)", () => {
     // the thread ends cancelled, whichever of the two the caller was told first
     const [record] = await app.resolve(ExecutionRecordRepository).lastTurns("default", THREAD, 1);
     expect(record?.status).toBe("cancelled");
-    expect(await app.cancel(THREAD)).toEqual({ cancelled: false });
+    expect(await app.cancel(THREAD)).toEqual({ cancelled: false, isUndoPending: false });
   });
 });

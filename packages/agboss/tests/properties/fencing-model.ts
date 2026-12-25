@@ -10,7 +10,7 @@ import fc from "fast-check";
 import { scopeKeyOf } from "../../src/app/lease-lost.js";
 import { applicationContextOf } from "../../src/flow/context/application-context.js";
 import type { ExecutionLease } from "../../src/infrastructure/execution-lease.repository.js";
-import { effectKeyIdentityOf } from "../../src/infrastructure/fenced-effect-key.js";
+import { stepIdentityOf } from "../../src/infrastructure/step-rows.js";
 import type { EffectKey } from "../../src/infrastructure/fenced-effect.repository.js";
 import type { OutboundCallStatus } from "../../src/infrastructure/outbound-call.repository.js";
 import { TEST_START, VirtualClock } from "../../src/testing/clock.js";
@@ -159,7 +159,7 @@ function keyOf(
     tree: treeOf(TENANT, leaseTree),
     token: key.token,
     scope: key.scopeKey,
-    identity: effectKeyIdentityOf(key),
+    identity: stepIdentityOf(key),
     leaseExecutionId: leaseTree,
   };
   return { key, facts };

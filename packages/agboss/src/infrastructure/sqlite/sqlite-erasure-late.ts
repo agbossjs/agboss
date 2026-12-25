@@ -1,6 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import { COLLECTED } from "../fence-mark.js";
 import { erasedWriteOf, type WrittenTree } from "../erasure-write.js";
+import type { AnswerArgs } from "../execution-record.repository.js";
+import type { SqliteConnection } from "./sqlite-connection.js";
 
 const isErased = (database: DatabaseSync, tree: WrittenTree): boolean => {
   const found = database
@@ -39,4 +41,21 @@ export function isGone(database: DatabaseSync, tree: WrittenTree): boolean {
  */
 export function refusedIfGone(database: DatabaseSync, tree: WrittenTree, writer: string): void {
   if (isGone(database, tree)) throw erasedWriteOf(tree, writer);
+}
+
+/**
+ * A pause answer written in the transaction that reads its tree's marks (#1689 re-review): refused once the tree is erased
+ * or being collected. The Turn store writes before its promise is handed back, so the write is inside.
+ */
+export async function answeredUnlessGone(
+  connection: SqliteConnection,
+  [tenantId, rootExecutionId]: AnswerArgs,
+  write: () => Promise<void>,
+): Promise<void> {
+  await connection.serve(() =>
+    connection.transaction(() => {
+      refusedIfGone(connection.database, { tenantId, rootExecutionId }, "savePauseAnswer");
+      return write();
+    }),
+  );
 }

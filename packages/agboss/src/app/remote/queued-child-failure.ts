@@ -3,18 +3,32 @@ import { isPause } from "../lease-stopped.js";
 import type { RunContext } from "../../core/run-context.js";
 import { failureBeforePauseIn } from "../../flow/runtime/run-failure.js";
 import { failureTextOf } from "../../flow/runtime/remote/remote-failure.js";
+import type { QueuedChildExecution } from "../../infrastructure/child-execution-queue.repository.js";
 import { ExecutionRecordStatus } from "../../infrastructure/execution-record.repository.js";
 import { outcomeError } from "../../run/execute.js";
-import type { FrameLease } from "../../flow/context/frame.js";
 import { lazyLoad } from "../../infrastructure/clock.js";
-import type { ExecutionLeases } from "../execution-leases.js";
+import type { AppDeps } from "../app-deps.js";
+import type { ExecutionLeases, HeldExecutionLease } from "../execution-leases.js";
 import { raisedHold } from "../framework-hold.js";
 import { holdReasonOf } from "../hold-reason.js";
 import type { ChildRegistry } from "./child-registry.js";
+import type { LossParts } from "./child-losses.js";
+import type { FrameworkLog } from "../../infrastructure/logger.js";
 import { cancelledOf, type AnnouncedPass, type ClaimedChild } from "./child-end-event.js";
 
 /** How a queued child's pass that threw ends (#333 PR 2, #1341c, #1700). */
 
+/** What a claimed child's run needs from its instance. */
+export interface QueuedChildParts extends LossParts {
+  readonly registry: ChildRegistry;
+  readonly log: FrameworkLog;
+  /** Where a child's hold is raised on its tree (#1763). */
+  readonly leases: ExecutionLeases;
+  /** The instance's stop past its timeout: a stopped child's steps are waited for no longer (#1850). */
+  readonly interruption: AbortSignal;
+}
+
+/** A claimed child whose row or registry does not let it run. */
 export class QueuedChildError extends Error {
   override name = "QueuedChildError";
 }
@@ -30,11 +44,10 @@ const NOT_RUN: object = Object.freeze({});
  * Whether a child's pass met a hold (#1458, #1763), raised on its tree here: a sealed value no key opens is no failure of
  * the child, whose parent would take its side path and do the work again. The row stays `Running`, as when its tree is
  * paused: the parent's holder finds the hold and parks the tree, and once it is lifted a worker takes the child from its
- * checkpoint. The entries only this worker knows of are kept first, for a cancelled child too.
+ * checkpoint. The entries only this worker knows of are kept before (`child-effects-kept.ts`), for a cancelled child too.
  */
 export async function heldChildTree(
   parts: { readonly registry: ChildRegistry; readonly leases: ExecutionLeases },
-  lease: Pick<FrameLease, "renewNow">,
   error: unknown,
   signal: AbortSignal,
   claimed: ClaimedChild | undefined,
@@ -51,9 +64,6 @@ export async function heldChildTree(
     runId: row.rootExecutionId,
     startedVersion: deps.config.version,
   };
-  // the tree's end, on another instance, reads what this worker alone knows of from the checkpoint
-  const { keptEntries } = await lazyLoad(import("../compensation/kept-entries.js"));
-  await keptEntries(deps, state, lease);
   // a cancel ends the child: the tree's own undo meets the hold, and raises it
   if (signal.aborted) return false;
   await raisedHold({ deps, leases: parts.leases }, state, reason, error);
@@ -65,7 +75,7 @@ export async function heldChildTree(
  * (the row stays `Running`); else failed — with the failure its run had before a pause aborted it
  * (#1700), never parked to run that step again.
  */
-export function failedPassOf(
+function failedPassOf(
   error: unknown,
   signal: AbortSignal,
   ran: { readonly claimed: ClaimedChild | undefined; readonly context: RunContext | undefined },
@@ -82,4 +92,55 @@ export function failedPassOf(
   const end = { status: ExecutionRecordStatus.Failed, failure: failureTextOf(cause) } as const;
   const { claimed } = ran;
   return { end, cancelled: claimed === undefined ? undefined : cancelledOf(claimed, cause) };
+}
+
+/** A pass of a claimed child that threw, on its worker. */
+interface ThrownPass {
+  readonly row: QueuedChildExecution;
+  readonly error: unknown;
+  readonly signal: AbortSignal;
+  readonly lease: HeldExecutionLease;
+  readonly claimed: ClaimedChild | undefined;
+  /** The deps of the tree's root under the lease. */
+  readonly rootDeps: AppDeps | undefined;
+  readonly context: RunContext | undefined;
+}
+
+/**
+ * A child this worker cannot even read ends failed and never runs again: when a worker was lost while it ran the child, what
+ * that one had under way is unknown for good. It is named under the tree's keys, for which the tree is held when it ends,
+ * and told at once: the child's parent may go on without it.
+ */
+async function namedUnread(parts: QueuedChildParts, row: QueuedChildExecution): Promise<void> {
+  const { lostEffectsOf } = await lazyLoad(import("./child-losses.js"));
+  const effects = await lostEffectsOf(parts, row);
+  if (effects.length === 0) return;
+  const { tenantId, rootExecutionId, executionId, workflow } = row;
+  const { keepUnknownEffects } = await lazyLoad(
+    import("../../flow/runtime/compensation/unknown-effects.js"),
+  );
+  const at = { trees: parts.trees, tree: { tenantId, rootExecutionId } };
+  await keepUnknownEffects(at, executionId, effects);
+  parts.log.error(
+    "execution.undo-not-kept",
+    `the worker of child execution ${executionId} was lost and the next one cannot read it: check what ${workflow} did by hand, it may never be undone`,
+    { executionId: rootExecutionId, tenantId },
+  );
+}
+
+/** What the worker does with it: what its steps did is kept first (#1850), then its tree held, or the child ended as `failedPassOf` says. */
+export async function thrownPassOf(
+  parts: QueuedChildParts,
+  { row, error, signal, lease, claimed, rootDeps, context }: ThrownPass,
+): Promise<AnnouncedPass | undefined> {
+  if (claimed !== undefined && rootDeps !== undefined) {
+    const { childEffectsKept } = await lazyLoad(import("./child-effects-kept.js"));
+    const { interruption } = parts;
+    await childEffectsKept({ parts, claimed, rootDeps, lease, signal, interruption });
+    // lost while its steps returned: the row is the next holder's to complete
+    if (lease.signal.aborted) return undefined;
+  }
+  if (claimed === undefined) await namedUnread(parts, row);
+  if (await heldChildTree(parts, error, signal, claimed)) return undefined;
+  return failedPassOf(error, signal, { claimed, context });
 }

@@ -5,6 +5,7 @@ import {
   ExecutionHistoryStatus,
   ExecutionSteerStatus,
   type ExecutionSteerEntry,
+  type OwedEffectsReport,
   type ExecutionAnomalyMark,
   type ExecutionFeedbackEntry,
   type ExecutionHistoryRecord,
@@ -126,6 +127,16 @@ const StoredSteer: z.ZodType<ExecutionSteerEntry> = z.object({
   consumedByExecutionId: text.optional(),
 });
 
+/** An action an ending tree waits for (#1850). */
+const StoredOwedEffect = z.object({ name: text, executionId: text });
+
+const StoredOwedReport: z.ZodType<OwedEffectsReport> = z.object({
+  leaseExecutionId: text,
+  token: z.number(),
+  waitsFor: text,
+  effects: z.array(StoredOwedEffect),
+});
+
 const StoredHistoryRecord: z.ZodType<ExecutionHistoryRecord> = z.object({
   ...executed,
   executionId: text,
@@ -155,6 +166,8 @@ const StoredHistoryRecord: z.ZodType<ExecutionHistoryRecord> = z.object({
   feedback: z.array(StoredFeedback),
   anomalies: z.array(StoredAnomaly),
   steers: z.array(StoredSteer).optional(),
+  owedEffects: z.array(StoredOwedEffect).optional(),
+  owedEffectReports: z.array(StoredOwedReport).optional(),
   payloadCompacted: z.literal(true).optional(),
   treeSummary: StoredTreeSummary.optional(),
   failedStep: z.object({ nodeId: text, visitNumber: count }).optional(),

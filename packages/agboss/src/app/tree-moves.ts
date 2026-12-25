@@ -1,6 +1,12 @@
 import { ResumeReason } from "../core/observability.js";
 import { recoveryPassOf, RootCalls, takenPassOf } from "./recovery-pass.js";
-import { admittedUnder, recoveryTakeOf, resumeTakeOf, warnedOfRecovery } from "./recovery-take.js";
+import {
+  admittedUnder,
+  heldRoot,
+  recoveryTakeOf,
+  resumeTakeOf,
+  warnedOfRecovery,
+} from "./recovery-take.js";
 import type {
   AdmitRecovery,
   ExpiryTaking,
@@ -67,7 +73,7 @@ class TreeMover implements TreeMoves {
   ): Promise<ExecutionOutput> {
     // #860: a run no recovery continues says so before its first pass, in its tree's keys
     await markedIfWithoutRecovery(call, this.parts.trees, treeOf(state));
-    const lease = held ?? (await this.parts.leases.hold(treeOf(state)));
+    const lease = held ?? (await heldRoot(this.parts, state));
     // #1030: the history's header row, before the first step — feedback finds the execution from now on
     await keepRunningHeader(this.parts.deps, state);
     return startedOrSaid(lease, this.drained(state, call, lease, { pass }));
@@ -91,7 +97,7 @@ class TreeMover implements TreeMoves {
       const lease = await leases.hold(treeOf(state), given.signal, take);
       // ended at the take: a cancelled tree resolves cancelled (#1341); one whose undo failed, or
       // that failed, rejects with its final error (#340 S7 1)
-      const ended = await this.endedAtTake(state, lease);
+      const ended = await endedAtTakeOf(this.parts, state, lease);
       if (ended instanceof Error) throw ended;
       if (ended !== undefined) return ended;
       // the tree failed after the answer was recorded (#901): its holder's drain took the answer and
@@ -128,7 +134,7 @@ class TreeMover implements TreeMoves {
     const take = recoveryTakeOf(this.parts, interrupted, found);
     const lease = held ?? (await this.parts.leases.tryHold(treeOf(found), take));
     if (lease === undefined) return undefined;
-    if ((await this.endedAtTake(found, lease)) !== undefined) return undefined;
+    if ((await endedAtTakeOf(this.parts, found, lease)) !== undefined) return undefined;
     const unread = await heldUnread(this.parts, found, lease);
     if (unread !== undefined) return unread;
     const own = await admittedUnder(this.parts, lease, { interrupted, call, state: found }, admit);
@@ -182,7 +188,9 @@ class TreeMover implements TreeMoves {
   async expired(interrupted: InterruptedRun, call: TreeCall, taking?: ExpiryTaking): Promise<void> {
     if (this.#isBusy(interrupted)) return;
     const hooks = {
-      endedAtTake: (state: TreeState, lease: HeldExecutionLease) => this.endedAtTake(state, lease),
+      // the look waits for this end before its next tree (#1850)
+      endedAtTake: (state: TreeState, lease: HeldExecutionLease) =>
+        endedAtTakeOf({ ...this.parts, isLook: true }, state, lease),
       announce: (resume: TreeResume | undefined, state: TreeState) =>
         this.announce(ResumeReason.Expired, resume, state),
       drained: (state: TreeState, held: HeldExecutionLease, planned: PlannedPass) =>
@@ -197,18 +205,6 @@ class TreeMover implements TreeMoves {
    */
   #isBusy(interrupted: InterruptedRun): boolean {
     return this.#resuming.has(interrupted.runId);
-  }
-
-  /**
-   * A lease just taken: a tree with a cancel request (#360) or an undo under way (#340 PR 4) is
-   * ended without a pass and the lease released — its cancelled output, or its final error when it
-   * failed; `undefined` otherwise.
-   */
-  private async endedAtTake(
-    state: TreeState,
-    lease: HeldExecutionLease,
-  ): Promise<ExecutionOutput | Error | undefined> {
-    return endedAtTakeOf(this.parts, state, lease);
   }
 
   /** Tells the observers under the lease: a hook is of the pass it announces (#1894), so it cannot wait for that lease. */

@@ -1,3 +1,4 @@
+import { recordEnd } from "./ended-record.js";
 import { newRunId } from "./new-run-id.js";
 import { usd } from "../units/index.js";
 import { totalCost, type UsageRecord } from "../finops/usage.js";
@@ -202,7 +203,7 @@ async function runOnce<TName extends string>(
     return await finishRun(finish, state, turnId);
   } catch (error) {
     const cause = outcomeError(error, options.signal, failureBeforePauseOf(config, runId, error));
-    throw await failureRecorded(deps, base, cause, { turnId, spent, writer });
+    throw await failureRecorded(deps, base, cause, { runId, turnId, spent, writer });
   }
 }
 
@@ -215,19 +216,20 @@ function failureRecorded<TName extends string>(
   base: TurnBase,
   cause: unknown,
   run: {
+    readonly runId: string;
     readonly turnId: string | undefined;
     readonly spent: readonly UsageRecord[];
     readonly writer: RunWriter;
   },
 ): Promise<unknown> {
-  const { turnId, spent, writer } = run;
+  const { runId, turnId, spent, writer } = run;
   const unwind = turnId === undefined ? undefined : deps.compensation?.rootUnwind;
   return recordFailure(
     cause,
     (ended) =>
       turnId === undefined
         ? failedOnThread(deps, { ...base, ...failedOutcome(ended, spent) }, writer)
-        : deps.turns.complete(turnId, failedOutcome(ended, spent)),
+        : recordEnd(deps, { runId, turnId }, { error: ended, spent }),
     unwind,
   );
 }

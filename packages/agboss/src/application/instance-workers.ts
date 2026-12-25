@@ -84,6 +84,7 @@ export interface Stoppable {
   readonly startFailure?: () => string | undefined;
 }
 
+/** What an instance that continues nothing runs in place of its workers. */
 const NO_WORKER: Stoppable = { stop: () => Promise.resolve() };
 
 /** Whether a workflow of the instance launches a child on any instance (#333 PR 2). */

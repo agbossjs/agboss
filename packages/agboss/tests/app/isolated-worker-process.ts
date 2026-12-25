@@ -7,6 +7,7 @@
  *   run       — one isolated child runs to its end.
  *   cancel    — a child holds; the execution is cancelled.
  *   pause     — a child pauses at a question in its fork; the answer is resumed.
+ *   rest      — the tree is paused `AfterStep` while its child holds: the child's next step waits for the unpause.
  *   crash     — a child holds; its fork is killed (SIGKILL) and the child is taken over and finished.
  *   hang      — a child holds beside a process it started; its fork is stopped (SIGSTOP), ended with that process, and the child finished.
  *   capped    — two executions of one tenant under a cap of 1: the second child waits for the first (#1616).
@@ -17,7 +18,7 @@ import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createAppWith } from "../../src/application/create-app.js";
-import { ApplicationContext } from "../../src/index.js";
+import { ApplicationContext, InterruptMode } from "../../src/index.js";
 import { seconds } from "../../src/units/index.js";
 import { report } from "../helpers/child-channel.js";
 import { execute } from "../helpers/flow.js";
@@ -88,6 +89,21 @@ function childStatuses(): string[] {
   }
 }
 
+/** Whether the pause of the one tree stands in its fence row: what the fork reads before a step. */
+function isTreePaused(): boolean {
+  const database = new DatabaseSync(file);
+  try {
+    const row = database
+      .prepare(
+        "SELECT COUNT(*) AS paused FROM agboss_tree_fences WHERE external_pause_mode IS NOT NULL",
+      )
+      .get() as { paused: number };
+    return row.paused > 0;
+  } finally {
+    database.close();
+  }
+}
+
 const item = (name: string) => ({ name, delay: 0, outcome: "ok" });
 const app = await createAppWith(IsolatedProcessApplication, {
   registersBuild: true,
@@ -143,6 +159,19 @@ if (mode === "run") {
     { actor: { id: "reviewer-1" } },
   );
   await summary({ ...afterPause, resumedStatus: done.status, output: done.output });
+} else if (mode === "rest") {
+  const call = execute(app, IsolatedAskRootWorkflowStart, item("hold"), { threadId: "t-rest" });
+  await until(() => startedBy("start") !== undefined);
+  const firstFork = startedBy("start")?.pid ?? 0;
+  const pausing = app.pause("t-rest", { mode: InterruptMode.AfterStep });
+  await until(isTreePaused);
+  writeFileSync(join(dir, "release"), "");
+  const rested = await call;
+  await pausing;
+  await until(() => !isAlive(firstFork));
+  const askedAtRest = lines().filter((one) => one.phase === "asked").length;
+  const gone = await app.unpause("t-rest");
+  await summary({ status: rested.status, firstFork, askedAtRest, resumedStatus: gone.status });
 } else if (mode === "hang") {
   const call = execute(app, IsolatedRunRootWorkflowStart, item("helper"), { threadId: "t-hang" });
   call.catch(() => undefined);

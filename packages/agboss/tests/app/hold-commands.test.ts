@@ -3,6 +3,7 @@
  * (one execution, one thread, a reason, a build, a tenant or all), a page and its cursor, what a held execution
  * shows, a dry run, a lift that finds the tree no longer held, a cancel's options and a failure's code.
  */
+import { keepUnknownEffects } from "../../src/flow/runtime/compensation/unknown-effects.js";
 import { describe, expect, it } from "vitest";
 import { AGBossError } from "../../src/core/errors.js";
 import { cancelHeldIn, liftedTree, liftHeldIn } from "../../src/app/hold-changes.js";
@@ -189,6 +190,25 @@ describe("#1458: what a held execution shows and how the list selects", () => {
     });
     expect(last.items.map((one) => one.executionId)).toEqual(["run-b"]);
     expect(last.nextCursor).toBeUndefined();
+  });
+});
+
+describe("#1850: a tree held for effects of unknown outcome", () => {
+  it("names them, for this reason only", async () => {
+    clock.at = T0;
+    const { surface, leases } = surfaceOf(plain);
+    const effects = [
+      { name: "pay-action", executionId: "child-1" },
+      { name: "mail", callId: "c" },
+    ];
+    for (const root of ["run-a", "run-b"])
+      await keepUnknownEffects({ trees: surface.trees, tree: tree(root) }, "child-1", effects);
+    await leases.raiseFrameworkHold(tree("run-a"), { reason: HoldReason.EffectOutcomeUnknown });
+    await leases.raiseFrameworkHold(tree("run-b"), { reason: HoldReason.CheckpointUnreadable });
+
+    const { items } = await listHeldIn(surface);
+
+    expect(items.map((one) => one.unknownEffects)).toEqual([effects, undefined]);
   });
 });
 

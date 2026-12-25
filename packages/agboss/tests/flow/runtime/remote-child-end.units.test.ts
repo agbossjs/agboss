@@ -316,6 +316,9 @@ describe("#1366: the wait for a child's row to settle", () => {
       rowIn(ExecutionRecordStatus.Queued),
       rowIn(ExecutionRecordStatus.Queued),
       rowIn(ExecutionRecordStatus.Queued),
+      // two looks, each with the read after its sleep: a look tells once (#1859)
+      running,
+      running,
       running,
       running,
       rowIn(ExecutionRecordStatus.Answered),
@@ -330,8 +333,7 @@ describe("#1366: the wait for a child's row to settle", () => {
     expect(end.failed).toBe(false);
     expect(clock.sleep.mock.calls.length).toBeGreaterThanOrEqual(2);
     expect(clock.sleep.mock.calls[0]?.[0]).toBe(1000);
-    expect(seen.length).toBeGreaterThanOrEqual(2);
-    expect(new Set(seen)).toEqual(new Set([ExecutionRecordStatus.Running]));
+    expect(seen).toEqual([ExecutionRecordStatus.Running, ExecutionRecordStatus.Running]);
   });
 
   it("is woken at once by the child's end in this process", async () => {

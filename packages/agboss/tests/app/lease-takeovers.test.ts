@@ -3,6 +3,7 @@
  * holds, and that recording one never throws: a mask, a store or an observer that fails is a
  * warning. Units over the in-memory stores and a virtual clock.
  */
+import { NO_LOSS } from "../../src/testing/contracts/lease-taker.js";
 import { describe, expect, it } from "vitest";
 import { executionLeasesOf } from "../../src/app/execution-leases.js";
 import { recordTakeover } from "../../src/app/audit-log.js";
@@ -292,7 +293,7 @@ describe("#501: a waiting hold that takes an expired lease reports it", () => {
     // the first holder's background renewals never reach a store: it froze
     const frozen = await first.acquire("default", "root-1", seconds(30));
 
-    const waiting = executionLeasesOf(second, clock, { events }).hold(tree, undefined, {
+    const waiting = executionLeasesOf(second, clock, { ...NO_LOSS, events }).hold(tree, undefined, {
       reason: LeaseTakeoverReason.Resumed,
     });
     await clock.advance(seconds(31));

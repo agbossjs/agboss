@@ -4,6 +4,8 @@
  * claimed through `OutboundCallRepository` under the held tree's own lease, so two pods never page twice, a send that
  * failed or whose sender died is tried again by one instance only, and a notice is given up after its attempts.
  */
+import { NO_LOSS } from "../../src/testing/contracts/lease-taker.js";
+import { TEST_TAKE } from "../helpers/lease-take.js";
 import { describe, expect, it, vi } from "vitest";
 import { executionLeasesOf } from "../../src/app/execution-leases.js";
 import type { ChannelSender } from "../../src/channels/channel-sender.js";
@@ -84,15 +86,16 @@ function logOf(): FrameworkLog & {
 function sourcesOf(stores: Stores, clock: VirtualClock, log: FrameworkLog): NoticeSources {
   const gate = new LeaseGate();
   gate.close();
-  const leases = executionLeasesOf(stores.leases, gate.clockOf(clock));
+  const leases = executionLeasesOf(stores.leases, gate.clockOf(clock), NO_LOSS);
   return {
     outboundCalls: stores.calls,
     log,
     now: () => clock.now(),
     isStillHeld: async (tree) =>
       (await stores.leases.pauseOf(tree)).hold?.holdEpoch === tree.hold.holdEpoch,
+    effectsOf: () => Promise.resolve([]),
     takeLease: async (tree) => {
-      const held = await leases.tryHold(tree);
+      const held = await leases.tryHold(tree, TEST_TAKE);
       if (held?.token === undefined) return undefined;
       return { token: held.token, release: () => held.release() };
     },
@@ -190,6 +193,22 @@ describe.each(kinds)(
     );
 
     it(
+      "#1850: a tree held in its cancel is told all the same: its cancel mark refuses no notice",
+      withTarget(target, async ({ clock, first, second }) => {
+        await first.leases.requestCancel(ROOT);
+        const tree = await heldOn(first, HoldReason.EffectOutcomeUnknown);
+        const channel = channelOf();
+        const outcome = await sentNotice(
+          sourcesOf(second, clock, logOf()),
+          noticeOf(tree, channel),
+        );
+
+        expect(outcome).toBe(NoticeOutcome.Sent);
+        expect(channel.sent).toHaveLength(1);
+      }),
+    );
+
+    it(
       "a tree whose lease another holder has is not told now (busy) and nothing is recorded",
       withTarget(target, async ({ clock, first, second }) => {
         const tree = await heldOn(first);
@@ -241,6 +260,7 @@ describe.each(kinds)(
         const claimed = sentNotice(
           {
             ...dying,
+            effectsOf: () => Promise.resolve([]),
             takeLease: async (held) => {
               const lease = await dying.takeLease(held);
               released = lease === undefined ? undefined : () => lease.release();
@@ -413,6 +433,7 @@ describe("#1552: a notice's claim against a store that answers otherwise", () =>
     log: logOf(),
     now: () => new Date(0),
     isStillHeld: () => Promise.resolve(true),
+    effectsOf: () => Promise.resolve([]),
     takeLease: () => Promise.resolve({ token: 7, release: () => Promise.resolve() }),
   });
 

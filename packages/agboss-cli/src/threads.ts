@@ -33,6 +33,10 @@ const MODE_BY_TEXT = new Map<string, InterruptMode>(
   Object.values(InterruptMode).map((one) => [one, one]),
 );
 
+/** What an operator does after a cancel that answered before the execution had ended (#1850). */
+const NOT_SETTLED =
+  "not settled yet: steps may still run and undoes are owed; look at `agboss executions list` until it is over, and at `agboss holds list`";
+
 /** `--any-owner` is an audited operator's: it needs one, and names no owner. */
 function checkAnyOwner(
   command: string,
@@ -101,6 +105,7 @@ const VERBS: Readonly<Record<string, (context: CommandContext) => Plan>> = {
           ...(dryRun ? { dryRun } : {}),
         });
         context.say(`${dryRun ? "would cancel" : "cancel"}: ${jsonText(result)}`);
+        if ("isUndoPending" in result && result.isUndoPending) context.say(NOT_SETTLED);
         return { result };
       },
     };

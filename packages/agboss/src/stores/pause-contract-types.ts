@@ -106,3 +106,15 @@ export type {
   PauseInPlaceReassignment,
   PauseReassignmentChange,
 } from "../infrastructure/pause-notices.js";
+// the records of a pause an application reads too
+export type {
+  PauseCancellation,
+  PausedExecution,
+  PauseRecord,
+  PauseTrailEntry,
+  PendingApproval,
+  PendingPause,
+  PendingPauseBase,
+  PendingQuestion,
+  WaitingPause,
+} from "../index.js";

@@ -20,11 +20,8 @@ import {
   InMemoryExecutionLeaseRepository,
   LeaseCheck,
 } from "../../../src/infrastructure/execution-lease.repository.js";
-import {
-  effectKeyIdentityOf,
-  replayedFromOf,
-  storedKeyFactsOf,
-} from "../../../src/infrastructure/fenced-effect-key.js";
+import { replayedFromOf, storedKeyFactsOf } from "../../../src/infrastructure/fenced-effect-key.js";
+import { stepIdentityOf } from "../../../src/infrastructure/step-rows.js";
 import {
   FencedEffectRepository,
   IdempotencyRunStatus,
@@ -106,7 +103,7 @@ abstract class BrokenEffects extends FencedEffectRepository {
   /** Stores `key`'s result: Ran. */
   protected stored<TResult>(key: EffectKey, result: unknown): IdempotencyRunOutcome<TResult> {
     const text = this.storedResultOf(key, result);
-    this.results.set(effectKeyIdentityOf(key), {
+    this.results.set(stepIdentityOf(key), {
       token: key.token,
       storedAt: this.seam.storeClock.now().getTime(),
       expiresAt: key.expiresAt?.getTime() ?? null,
@@ -137,7 +134,7 @@ export class CheckThenWriteEffects extends BrokenEffects {
     work: FencedEffectWork<TResult>,
   ): Promise<IdempotencyRunOutcome<TResult>> {
     this.check(key);
-    const found = this.results.get(effectKeyIdentityOf(key));
+    const found = this.results.get(stepIdentityOf(key));
     await roundTrip();
     if (found !== undefined) return this.replayOf(key, found);
     // the cancel's check as the package's store has it (#909): the rule this store breaks is another
@@ -159,7 +156,7 @@ export class RowsOutsideEffects extends BrokenEffects {
     work: FencedEffectWork<TResult>,
   ): Promise<IdempotencyRunOutcome<TResult>> {
     this.check(key);
-    const found = this.results.get(effectKeyIdentityOf(key));
+    const found = this.results.get(stepIdentityOf(key));
     if (found !== undefined) return this.replayOf(key, found);
     checkInMemoryCancel(this.seam.database, key); // #909: the rule this store breaks is another
     const result = await withBuffer(new AmbientBuffer(true), work);

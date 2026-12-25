@@ -1,3 +1,4 @@
+import { underLease } from "./step-under-lease.js";
 import { ComponentKind } from "./records.js";
 import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
 import { ExecutionCancelledError } from "../../core/errors.js";
@@ -251,18 +252,17 @@ export async function inTreeSlot<TResult>(
   site: TreeSlotSite,
   work: () => Promise<TResult>,
 ): Promise<TResult> {
-  if (!takesSlot(site.node)) return work();
-  // the step's work is an entry of the instance's running steps until its body returned (#367),
-  // and a running step of its lease — never yielded under it, taken back first when it was (#471)
-  const body = async (): Promise<TResult> => {
-    const leave = await site.execution.lease?.enterStep();
-    try {
+  // a question works in no slot, and asks somebody: a paused or stopped tree asks nothing new either (#1859)
+  if (!takesSlot(site.node))
+    return site.node.kind === ComponentKind.ExternalTask
+      ? underLease(site.execution.lease, work)
+      : work();
+  // the step's work is an entry of the instance's running steps until its body returned (#367)
+  const body = (): Promise<TResult> =>
+    underLease(site.execution.lease, async () => {
       await slotOfProcess(site);
-      return await inStepEntry(site.slots?.steps, site, work);
-    } finally {
-      leave?.();
-    }
-  };
+      return inStepEntry(site.slots?.steps, site, work);
+    });
   if (site.slots === undefined) return body();
   const hold = await takeSlots(site, site.slots);
   try {

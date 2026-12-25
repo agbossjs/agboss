@@ -215,7 +215,6 @@ describe("#1366: a step's slots and its lease", () => {
     ComponentKind.WorkflowStart,
     ComponentKind.WorkflowFinish,
     ComponentKind.Workflow,
-    ComponentKind.ExternalTask,
   ] as const)(
     "a %s takes no slot and is no running step of its lease: its work runs as it is",
     async (kind) => {
@@ -500,6 +499,29 @@ describe("#1616: a step enters its lease before it waits for the slot of its pro
     await expect(inTreeSlot(site, () => Promise.resolve(1))).rejects.toThrow("the lease is lost");
 
     expect(log).toEqual(["instance", "tree"]);
+  });
+
+  it("#1859: a question takes no slot and is a step of its lease: entered, asked, left", async () => {
+    const { registry, log } = slotsOf({ instance: "grant" });
+    const execution = { lease: leasedBy(log) };
+    const site = siteOf({ slots: registry, execution }, ComponentKind.ExternalTask);
+
+    await inTreeSlot(site, () => Promise.resolve(log.push("asks")));
+
+    expect(log).toEqual(["entered", "asks", "left"]);
+  });
+
+  it("#1859: a question of a tree that lets no new step start is not asked", async () => {
+    const lease = {
+      scopeKey: "s",
+      enterStep: () => Promise.reject(new Error("the tree was paused")),
+    };
+    const site = siteOf({ execution: { lease } }, ComponentKind.ExternalTask);
+    const ask = vi.fn(() => Promise.resolve(1));
+
+    await expect(inTreeSlot(site, ask)).rejects.toThrow("the tree was paused");
+
+    expect(ask).not.toHaveBeenCalled();
   });
 });
 

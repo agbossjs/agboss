@@ -131,11 +131,24 @@ const dataOf = (state: ExecutionStateType): ExecutionData => ({
  * Every graph ends at a finish node, which sets `finish`: a graph that stopped without one and is
  * not waiting did not end (#1090) — it fails, never recorded as answered.
  */
-function assertEnded(runId: string, state: ExecutionStateType, paused: boolean): void {
-  if (paused || state.finish !== "") return;
+function assertEnded(runId: string, state: ExecutionStateType): void {
+  if (state.finish !== "") return;
   throw new AGBossError(
     `execution ${runId} stopped at no finish node and waits for nothing: its graph did not end — a framework bug; the run is failed, not recorded as answered`,
   );
+}
+
+/** The last checks before the record of a run that is not paused: it ended, and nothing is above its finish. */
+async function assertMayFinish<TName extends string>(
+  ctx: FinishContext<TName>,
+  state: ExecutionStateType,
+): Promise<void> {
+  assertEnded(ctx.runId, state);
+  // a finish never lands over a durable stop or cancel mark (#1341b): the run ends as that
+  const interrupted = await standingInterruptOf(ctx);
+  if (interrupted !== undefined) throw interrupted;
+  // nor over an effect a child left (#1850)
+  await ctx.deps.compensation?.nothingLeft?.(state.compensations);
 }
 
 /** The mask the finish line is written through: the workflow's observability, none without PII policies. */
@@ -186,10 +199,7 @@ export async function finishRun<TName extends string>(
   existingTurnId?: string,
 ): Promise<AgentExecutionOutput> {
   const { usage, paused, pending } = await stoppedState(ctx, state);
-  assertEnded(ctx.runId, state, paused);
-  // a finish never lands over a durable stop or cancel mark (#1341b): the run ends as that
-  const interrupted = paused ? undefined : await standingInterruptOf(ctx);
-  if (interrupted !== undefined) throw interrupted;
+  if (!paused) await assertMayFinish(ctx, state);
   const fields = { graph: ctx.deps.graph, mask: storedFieldMask(ctx.deps.pii, state) };
   const outcome = await outcomeOf(state, usage, paused, maskOf(ctx), fields);
   const turnId = await writtenTurnOf(ctx, outcome, { existingTurnId, paused });

@@ -7,6 +7,7 @@ import { readingGraphOf } from "../run/run-budgets.js";
 import { pendingPausesOf } from "../run/waiting-pauses.js";
 import type { LeaseTaken } from "./head-checkpoint.js";
 import { errorOfClass } from "./handed-over-error.js";
+import { GivenUpWhy, whyGivenUp } from "./lease-abandon.js";
 import type { StoreOutages } from "./store-outages.js";
 import { positionOf, type PositionSources } from "./takeover-position.js";
 import { lostText, READING, type TakeoverPlace } from "./takeover-text.js";
@@ -199,7 +200,13 @@ async function deathOf(
   taken: TakenExecution,
   lease: LeaseTaken | undefined,
 ): Promise<(Partial<OwedDeath> & Pick<OwedDeath, "token">) | undefined> {
-  const token = lease?.previousToken;
+  const { tree, executionId } = taken;
+  const last = lease?.previousToken;
+  // its instance was stopped in good order while a step still ran (#1850): nobody died
+  const isStopped =
+    last !== undefined &&
+    (await whyGivenUp(trees, { tree, executionId, token: last })) === GivenUpWhy.Stopped;
+  const token = isStopped ? undefined : last;
   // the claim of a child tells of its dead worker itself, and nobody can have died before the first lease
   const isAsked = taken.claim === undefined && !isFirstLease(lease);
   const owed = isAsked ? await owedDeathOf(trees, taken) : undefined;
@@ -220,7 +227,10 @@ export async function takeoverLimitReached(
   const { deps } = parts;
   if (deps.takeoverLimit === undefined) return undefined;
   const died = await deathOf(parts, taken, lease);
-  if (died === undefined) return undefined;
+  if (died === undefined) {
+    await reading?.read();
+    return undefined;
+  }
   const { tree, executionId, threadId, checkpointThread } = taken;
   const graph = taken.graph ?? readingGraphOf(deps);
   const position = await positionOf(await sourcesOf(deps, tree), graph, checkpointThread);

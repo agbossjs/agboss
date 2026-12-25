@@ -2,7 +2,6 @@ import { ExecutionError } from "../../core/error-families/run-errors.js";
 import { effectKeyForTesting } from "./effect-key.js";
 import { expect } from "vitest";
 import { OutboundCallLeaseState } from "../../infrastructure/execution-audit-log.repository.js";
-import {} from "../../app/lease-lost.js";
 import type { ExecutionLease } from "../../infrastructure/execution-lease.repository.js";
 import type { EffectKey } from "../../infrastructure/fenced-effect.repository.js";
 import { OutboundCallStatus } from "../../infrastructure/outbound-call.repository.js";
@@ -11,6 +10,7 @@ import type { ContractGroup } from "./define.js";
 import { keyOf, leaseOf, rejectionOf } from "./fenced-effect-data.js";
 import {
   intentOf,
+  ownAttemptOf,
   recorded,
   type OutboundCallCase,
   type OutboundCallTarget,
@@ -133,6 +133,7 @@ const HOLDER_WRITES: readonly (readonly [
   (stores: OutboundCallTarget, key: EffectKey) => Promise<unknown>,
 ])[] = [
   ["findByKey", (stores, key) => stores.calls.findByKey(key)],
+  ["findByKeyAndAttemptOwner", ownAttemptOf],
   ["saveIfAbsent", (stores, key) => stores.calls.saveIfAbsent(key, intentOf(key))],
   [
     "markPending",

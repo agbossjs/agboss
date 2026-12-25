@@ -120,6 +120,11 @@ export interface OutboundCallRecord extends OutboundCallIntent {
    * measured to. Set by every read by key, never stored.
    */
   readonly readAt?: string;
+  /**
+   * The other attempts of the same step still pending (#1868): rows of a version up to 0.1.3, which kept one for each lease
+   * the step ran under. Set by a read by key when there are any, never stored.
+   */
+  readonly otherAttempts?: readonly OutboundCallAttempt[];
 }
 
 /** The lease a pending intent was written under (#508): its tree key and the token it was held at. */
@@ -129,6 +134,11 @@ export interface OutboundCallLease {
   readonly token: number;
   /** The lease's holder when the caller names one (#1689): the lease at `token` of another holder is not this one. */
   readonly holderInstanceId?: string | undefined;
+}
+
+/** A pending attempt: the lease it was written under and who owns it. */
+export interface OutboundCallAttempt extends OutboundCallLease {
+  readonly attemptOwner: string;
 }
 
 /** A new attempt as its caller claims it: its number, the owner id the caller minted, and its own deadlines. */

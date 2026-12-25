@@ -1,5 +1,5 @@
 import { Command } from "../../langchain-adapter/graph.js";
-import type { ExecutionLeases, HeldExecutionLease } from "../execution-leases.js";
+import type { HeldExecutionLease } from "../execution-leases.js";
 import { leasedDeps, leasedGraphDeps } from "../tree-ends.js";
 import { runIdOf, type RunContext } from "../../core/run-context.js";
 import { answersOpen } from "../../flow/runtime/answered-interrupts.js";
@@ -12,20 +12,22 @@ import {
   isExecutionState,
   valuesWritten,
 } from "../../flow/runtime/child-thread.js";
-import { decodedRun, parentOfRecord } from "../../flow/runtime/remote/remote-child-run.js";
-import type { RemoteChildRun } from "../../flow/runtime/remote/remote-child-run.js";
+import {
+  decodedRun,
+  parentOfRecord,
+  type RemoteChildRun,
+} from "../../flow/runtime/remote/remote-child-run.js";
 import {
   contextsOutsideExecution,
   tenantOfExecution,
 } from "../../flow/context/runtime-contexts.js";
 import type { GraphDeps } from "../../graph/deps.js";
-import type { PiiRuntime } from "../../pii/runtime.js";
 import { ExecutionRecordStatus } from "../../infrastructure/execution-record.repository.js";
 import type { QueuedChildExecution } from "../../infrastructure/child-execution-queue.repository.js";
 import { drainRun } from "../../run/execute.js";
 import { executionScopeOf } from "../../flow/runtime/carried-scope.js";
 import { markCarriedRecorded } from "../../flow/runtime/carried-spend.js";
-import { failedPassOf, heldChildTree, QueuedChildError } from "./queued-child-failure.js";
+import { QueuedChildError, thrownPassOf, type QueuedChildParts } from "./queued-child-failure.js";
 import { hasGraphEnded } from "../../run/graph-end.js";
 import { continuedExecutionBudgets, recorder } from "../../run/run-budgets.js";
 import { piiKeysOf } from "../../run/stream-config.js";
@@ -33,7 +35,7 @@ import { RunStream } from "../../run/stream/run-stream.js";
 import { NO_OBSERVABILITY_MASK } from "../../pii/observability-mask.js";
 import type { AppDeps } from "../app-deps.js";
 import { claimedPassTraceOf, emitterOf } from "../../tracing/queued-child-link.js";
-import { childStreamConfig } from "./queued-child-stream-config.js";
+import { childStreamConfig, type ChildRunSite } from "./queued-child-stream-config.js";
 import type { ChildRegistry } from "./child-registry.js";
 import { resumedSpendOf } from "./queued-child-spend.js";
 import type { AnnouncedPass, ClaimedChild } from "./child-end-event.js";
@@ -48,18 +50,6 @@ import type { ExecutionStateType, ExecutionStateUpdate } from "../../flow/runtim
  * last checkpoint on `<parentThreadId>/child/<id>` with `stream(null)`. A hand-over (`isHandedOver`)
  * returns `undefined` so the queue row stays `Running` for per-child recovery.
  */
-
-/**
- * Where a queued child runs: the worker's signal and lease, its own workflow's PII runtime — its
- * mask (#505) and the key of a business key's handle (#508).
- */
-interface ChildRunSite {
-  readonly signal: AbortSignal;
-  readonly lease: HeldExecutionLease;
-  readonly pii: Pick<PiiRuntime, "observability" | "fieldKey"> | undefined;
-  /** The application's idempotency keys (#825): its steps' fingerprints. */
-  readonly fingerprintKeys: GraphDeps<string>["fingerprintKeys"];
-}
 
 /** The child's run context on this instance: its parents rebuilt, the worker's signal. */
 function runContextOf(
@@ -196,14 +186,6 @@ export async function streamed(
   );
 }
 
-/** What a claimed child's run needs from its instance. */
-export interface QueuedChildParts {
-  readonly registry: ChildRegistry;
-  readonly serde: Parameters<typeof decodedRun>[0];
-  /** Where a child's hold is raised on its tree (#1763). */
-  readonly leases: ExecutionLeases;
-}
-
 /** Runs one claimed child pass under `lease`; `undefined` when handed over or its tree is held (row stays `Running`). */
 export async function runQueuedChild(
   parts: QueuedChildParts,
@@ -213,6 +195,7 @@ export async function runQueuedChild(
 ): Promise<AnnouncedPass | undefined> {
   let claimed: ClaimedChild | undefined;
   let context: RunContext | undefined;
+  let rootDeps: AppDeps | undefined;
   try {
     const root = parts.registry.rootOf(row.rootWorkflow);
     const rawChildDeps = parts.registry.depsOf(row.workflow);
@@ -220,7 +203,7 @@ export async function runQueuedChild(
       throw new QueuedChildError(
         `${row.workflow} (of ${row.rootWorkflow}) is not a workflow of this application`,
       );
-    const rootDeps = leasedDeps(root.deps, lease);
+    rootDeps = leasedDeps(root.deps, lease);
     const run = await decodedRun(parts.serde, row.run);
     // under its chain's policies, by the names its launch carries (#1150): an unknown one throws
     const chained = parts.registry.chainedDepsOf(rawChildDeps, run.piiPolicies);
@@ -236,7 +219,6 @@ export async function runQueuedChild(
   } catch (error) {
     // the child's row and its state are what its parent reads: nothing of it stays on the error
     markCarriedRecorded(error, executionScopeOf(row.executionId));
-    if (await heldChildTree(parts, lease, error, signal, claimed)) return undefined;
-    return failedPassOf(error, signal, { claimed, context });
+    return thrownPassOf(parts, { row, error, signal, lease, claimed, rootDeps, context });
   }
 }

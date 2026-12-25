@@ -53,7 +53,7 @@ async function expectUndoneOnce(app: TestApp): Promise<void> {
   expect(seen.released).toEqual(["reservation-order-1"]);
   const [record] = await app.resolve(ExecutionRecordRepository).lastTurns("default", THREAD, 1);
   expect(record?.status).toBe("cancelled");
-  expect(await app.cancel(THREAD)).toEqual({ cancelled: false });
+  expect(await app.cancel(THREAD)).toEqual({ cancelled: false, isUndoPending: false });
 }
 
 beforeEach(() => {
@@ -88,7 +88,7 @@ describe("#1694: a cancel that lands while an Immediate-paused holder is parking
     const outcome = await call;
     await settle();
 
-    expect(cancelled).toEqual({ cancelled: true });
+    expect(cancelled).toEqual({ cancelled: true, isUndoPending: true });
     expect(outcome.status).toBe(ExecutionStatus.Cancelled);
     await expectUndoneOnce(app);
   });
@@ -105,7 +105,10 @@ describe("#1694: a cancel that lands while an Immediate-paused holder is parking
     const outcome = await call;
     expect(outcome).toMatchObject({ status: ExecutionStatus.Paused, isExternallyPaused: true });
 
-    expect(await app.cancel(THREAD, { reason: "withdrawn" })).toEqual({ cancelled: true });
+    expect(await app.cancel(THREAD, { reason: "withdrawn" })).toEqual({
+      cancelled: true,
+      isUndoPending: false,
+    });
     await settle();
 
     await expectUndoneOnce(app);
@@ -126,7 +129,10 @@ describe("#1694: across instances", () => {
       letAllGo();
       await hold.isReached;
 
-      expect(await second.cancel(THREAD, { reason: "withdrawn" })).toEqual({ cancelled: true });
+      expect(await second.cancel(THREAD, { reason: "withdrawn" })).toEqual({
+        cancelled: true,
+        isUndoPending: true,
+      });
       hold.release();
       const outcome = await call;
       await settle();
@@ -151,7 +157,7 @@ describe("#1694: across instances", () => {
       await settle();
       letAllGo();
       const outcome = await call;
-      expect(await cancelling).toEqual({ cancelled: true });
+      expect(await cancelling).toEqual({ cancelled: true, isUndoPending: true });
       await settle();
 
       expect([ExecutionStatus.Paused, ExecutionStatus.Cancelled]).toContain(outcome.status);
@@ -169,7 +175,10 @@ describe("#1694: across instances", () => {
       await second.pause(THREAD, { mode: InterruptMode.Immediate });
 
       // the holder's run is aborted by the cancel, not the pause: its undo would run under the fenced token
-      expect(await first.cancel(THREAD, { reason: "withdrawn" })).toEqual({ cancelled: true });
+      expect(await first.cancel(THREAD, { reason: "withdrawn" })).toEqual({
+        cancelled: true,
+        isUndoPending: true,
+      });
       const outcome = await call;
       await settle();
 

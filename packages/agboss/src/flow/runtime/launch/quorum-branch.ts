@@ -1,3 +1,4 @@
+import { giveUp } from "../given-up.js";
 import type { UsageRecord } from "../../../finops/usage.js";
 import type { Clock } from "../../../infrastructure/clock.js";
 import type { NodeValue } from "../scope.js";
@@ -50,7 +51,7 @@ export interface QuorumSite {
 
 /** The decided quorum's launch: aborted, its waiting branches' pauses withdrawn. */
 function stopDecided(quorum: Pick<LiveQuorum, "withdrawal">, controller: AbortController): void {
-  controller.abort();
+  giveUp(controller);
   quorum.withdrawal.start();
 }
 
@@ -67,7 +68,7 @@ async function readied(
   else if (deadlineAt !== undefined)
     watchDeadline(site.clock, deadlineAt, stop.signal, queued, () => {
       state.close();
-      controller.abort();
+      giveUp(controller);
       // withdrawn only while the pass runs: a deadline while the tree rests waits for the next pass
       live.withdrawal.startWhileRunning();
     });

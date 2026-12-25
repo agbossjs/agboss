@@ -170,6 +170,7 @@ describe("#1763: what the store holds and what a read gives", () => {
     const expected = { status: OutboundCallStatus.Failed, attempt: 1, attemptOwner: "owner-1" };
     const every = (): readonly Promise<unknown>[] => [
       calls.findByKey(key),
+      calls.findByKeyAndAttemptOwner(key, "owner-1"),
       calls.saveIfAbsent(key, intent),
       calls.markPending(key, expected, claim),
       calls.markCompleted(key, "owner-1", RESULT, null),
@@ -178,7 +179,10 @@ describe("#1763: what the store holds and what a read gives", () => {
     const unreadable = new StoreError.UnreadableRecord({ record: "outbound call record" });
     const down = new Error("the store is down");
     for (const thrown of [unreadable, down]) {
-      for (const method of ["findByKey", "saveIfAbsent", "markPending"] as const)
+      for (const method of [
+        ...(["findByKey", "findByKeyAndAttemptOwner"] as const),
+        ...(["saveIfAbsent", "markPending"] as const),
+      ])
         vi.spyOn(store, method).mockRejectedValue(thrown);
       for (const call of every())
         if (thrown === down) await expect(call).rejects.toBe(down);
@@ -483,6 +487,26 @@ describe("#1763: what a seal is bound to", () => {
 
     expect(await calls.markCompleted(finisher, "owner-1", RESULT, null)).toBe(true);
     expect((await treeOf(calls))[0]).toMatchObject({ request: REQUEST, result: RESULT });
+  });
+
+  it("#1868: of a step's several rows, an attempt's end is bound to the tree of the row it owns", async () => {
+    const it = world();
+    const key = keyOf(await leaseOf(it));
+    const calls = it.sealing();
+    await calls.saveIfAbsent(key, intentOf(key, { request: REQUEST }));
+    // a store of 0.1.3 with a row of another lease, recorded under another tree, that decides
+    const find = it.store.findByKey.bind(it.store);
+    const reads = vi.spyOn(it.store, "findByKey").mockImplementation(async (one) => {
+      const own = await find(one);
+      return own === undefined ? own : { ...own, rootExecutionId: "execution-9" };
+    });
+
+    expect(await calls.markCompleted(key, "owner-1", RESULT, null)).toBe(true);
+
+    reads.mockRestore();
+    expect(await calls.findByKey(key)).toMatchObject({ request: REQUEST, result: RESULT });
+    expect(await calls.findByKeyAndAttemptOwner(key, "owner-1")).toMatchObject({ result: RESULT });
+    expect(await calls.findByKeyAndAttemptOwner(key, "owner-2")).toBeUndefined();
   });
 });
 

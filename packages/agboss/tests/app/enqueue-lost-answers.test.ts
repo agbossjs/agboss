@@ -144,7 +144,10 @@ for (const storage of ["memory", "sqlite"] as const)
         const replayed = await api.enqueue(SearchStart, INPUT as never, KEYED);
 
         expect(replayed).toMatchObject({ deduplicated: true, status: "queued" });
-        expect(await api.cancel(replayed.threadId)).toEqual({ cancelled: true });
+        expect(await api.cancel(replayed.threadId)).toEqual({
+          cancelled: true,
+          isUndoPending: false,
+        });
         await worker.ready();
         await clock.advance(seconds(31));
         await clock.advance(seconds(31));

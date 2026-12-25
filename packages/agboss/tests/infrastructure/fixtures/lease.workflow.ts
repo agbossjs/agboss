@@ -26,6 +26,7 @@ import { TurnStoreRecordRepository } from "../../../src/infrastructure/execution
 import {
   createSqliteTurnStore,
   type NewTurn,
+  type RecordEnd,
   type Turn,
   type TurnOutcome,
 } from "../../../src/turns/index.js";
@@ -255,6 +256,13 @@ export class SeenExecutionRecordRepository extends TurnStoreRecordRepository {
   override complete(turnId: string, outcome: TurnOutcome): Promise<void> {
     seen.completed.push(outcome.status);
     return super.complete(turnId, outcome);
+  }
+
+  override completeUnderLease(
+    ...end: Parameters<TurnStoreRecordRepository["completeUnderLease"]>
+  ): Promise<RecordEnd> {
+    seen.completed.push(end[1].status);
+    return super.completeUnderLease(...end);
   }
 }
 

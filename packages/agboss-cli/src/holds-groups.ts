@@ -35,6 +35,8 @@ const ACTION_BY_REASON: Readonly<Record<HoldReason, string>> = {
     "deploy the fix of the graph that produces the missing input, then lift them",
   [HoldReason.ModelSnapshotMismatch]:
     "re-attest the build that seals the served model snapshot (`agboss build`) or roll the provider snapshot back, then lift them",
+  [HoldReason.EffectOutcomeUnknown]:
+    "the actions named below may have taken effect (a workflow is named when it is not known which of its actions ran): look, undo by hand what is there, then lift them: nothing undoes them after that, and a step held before its failure was taken runs once more, so its first effect must be undone or be safe to repeat",
   [HoldReason.AnswerNotTaken]:
     "look at the pauses they wait at (app.listPauses; the log's pause.answer-not-taken names the answer that reached no step), deploy the fix and lift them: the recorded answer is given once more, and no new one is accepted while they are held; or cancel them (`agboss holds cancel`)",
   [HoldReason.TakeoverLimit]:
@@ -127,7 +129,13 @@ export function groupLines(group: HeldGroup): readonly string[] {
 
 /** One held execution as a line of `holds list`. */
 export const heldLine = (held: HeldExecution): string =>
-  `${held.executionId}  ${held.threadId ?? "(no record)"}  ${held.reason}${held.recordedReason === undefined ? "" : ` (${held.recordedReason})`}${held.detail === undefined ? "" : `: ${held.detail}`}  build ${held.heldByBuildId ?? "-"}  held ${held.heldAt.toISOString()}${held.liftAt === undefined ? "" : `  lifting since ${held.liftAt.toISOString()}`}`;
+  `${held.executionId}  ${held.threadId ?? "(no record)"}  ${held.reason}${held.recordedReason === undefined ? "" : ` (${held.recordedReason})`}${held.detail === undefined ? "" : `: ${held.detail}`}  build ${held.heldByBuildId ?? "-"}  held ${held.heldAt.toISOString()}${held.liftAt === undefined ? "" : `  lifting since ${held.liftAt.toISOString()}`}${effectsText(held)}`;
+
+/** The actions whose outcome is unknown, for the reason that names them. */
+const effectsText = ({ unknownEffects = [] }: HeldExecution): string =>
+  unknownEffects.length === 0
+    ? ""
+    : `  outcome unknown: ${unknownEffects.map(({ name, executionId }) => (executionId === undefined ? name : `${name} of ${executionId}`)).join(", ")}`;
 
 /** What a bulk change did, as lines. */
 export const changeLines = (

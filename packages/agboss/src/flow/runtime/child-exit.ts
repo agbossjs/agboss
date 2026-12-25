@@ -22,6 +22,7 @@ import type { CarriedRecords } from "./carried-records.js";
 import { childValuesHidden, maskedOwnOf, ownRecordsOf } from "./child-own.js";
 import { quotedErrorRecordOf, rememberQuoted } from "../../pii/known-records.js";
 import { isFailedUndo } from "./failed-undo.js";
+import { isGivenUpEnd } from "./given-up.js";
 import { executionScopeOf, type CarryScope } from "./carried-scope.js";
 import { handSpendUp, onlySpendUp, takeSpend } from "./carried-spend.js";
 
@@ -143,11 +144,22 @@ export function childFailureOf(
   assertOwnFailure(error, signal, own);
   // taken off the error: it may be thrown on as it is, beside what is reported (a cancel, a rebuilt budget's)
   const usage = [...spent, ...takeSpend(error, own)];
+  const { executionId } = child.identity;
+  const wrapped = (): StepError.Child =>
+    new StepError.Child({
+      childExecutionId: executionId,
+      workflow: child.workflow,
+      cause: error,
+      usage,
+    });
+  // given up by a pass before this one (#1850): the step fails for its launch, and nothing cancels the tree
+  if (!signal.aborted && isGivenUpEnd(error))
+    return { thrown: wrapped(), status: ChildExecutionStatus.Cancelled, usage, reported: [] };
   if (signal.aborted || isExecutionCancelled(error)) {
     const cancelled = isExecutionCancelled(error)
       ? error
       : new ExecutionCancelledError({
-          message: `child execution ${child.identity.executionId} was cancelled`,
+          message: `child execution ${executionId} was cancelled`,
         });
     return { thrown: cancelled, status: ChildExecutionStatus.Cancelled, usage, reported: usage };
   }
@@ -161,12 +173,5 @@ export function childFailureOf(
   // a failed automatic undo passes the boundary as it is: no side path takes it (#340 S5)
   if (isFailedUndo(error))
     return { thrown: error, status: ChildExecutionStatus.Failed, usage, reported: [] };
-  const identity = { executionId: child.identity.executionId, workflow: child.workflow };
-  const thrown = new StepError.Child({
-    childExecutionId: identity.executionId,
-    workflow: identity.workflow,
-    cause: error,
-    usage,
-  });
-  return { thrown, status: ChildExecutionStatus.Failed, usage, reported: [] };
+  return { thrown: wrapped(), status: ChildExecutionStatus.Failed, usage, reported: [] };
 }

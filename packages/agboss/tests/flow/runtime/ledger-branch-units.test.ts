@@ -130,6 +130,9 @@ const liveOf = (changes: Record<string, unknown> = {}) => ({
 const stateOf = () => ({ runId: "run-1", path: ["a"], usage: [record(1, "before")] });
 
 /** A branch node over fakes; `limits.budgets.tally` counts what the arbiters spent. */
+/** The branch's node: an action without an undo. */
+const NODE = { id: "n", declaration: { kind: "action", options: {} } };
+
 function setup(options: { live?: ReturnType<typeof liveOf>; runner?: () => unknown } = {}) {
   const live = options.live ?? liveOf();
   vi.mocked(liveLaunchOf).mockReturnValue(live as never);
@@ -146,7 +149,7 @@ function setup(options: { live?: ReturnType<typeof liveOf>; runner?: () => unkno
   const runner = vi.fn((_view: { usage: UsageRecord[] }, _config: unknown) =>
     (options.runner ?? (() => Promise.resolve({ value: { x: 1 }, read: ["r"] })))(),
   );
-  const node = branchNode({ id: "n" } as never, runner as never, deps as never);
+  const node = branchNode(NODE as never, runner as never, deps as never);
   return { live, tally, keep, started, deps, runner, node };
 }
 
@@ -354,7 +357,7 @@ describe("#1366: a branch that failed carries the spend its error holds and its 
     vi.mocked(failedStatusOf).mockReturnValue(BranchStatus.Failed);
     const made = setup({ live, runner: () => Promise.reject(paid()) });
     const bare = branchNode(
-      { id: "n" } as never,
+      NODE as never,
       made.runner as never,
       {
         ...made.deps,

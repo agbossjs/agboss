@@ -3,6 +3,11 @@ import type {
   ChildExecutionQueueRepository,
   QueuedChildExecution,
 } from "../../infrastructure/child-execution-queue.repository.js";
+import {
+  unwindingAbove,
+  type UnwindingAbove,
+} from "../../flow/runtime/compensation/unwinding-marks.js";
+import { giveUp } from "../../flow/runtime/given-up.js";
 import { waitOf, type Clock } from "../../infrastructure/clock.js";
 import { isEndedStatus } from "../../infrastructure/ended-status.js";
 import type { ExecutionRecordRepository } from "../../infrastructure/execution-record.repository.js";
@@ -81,6 +86,8 @@ interface TreeLook {
   /** Its root's record ended. */
   readonly isRootEnded: boolean;
   readonly request: InterruptRequest | undefined;
+  /** Whose undo is under way, if any (#1850): the tree's, which the root does, or the child's own, given up by its parent. */
+  readonly unwinding: UnwindingAbove | undefined;
   readonly marks: Awaited<ReturnType<ExecutionLeases["pauseOf"]>> | undefined;
   /** Whether every store answered: nothing that could stop the child is unknown. */
   readonly isWhole: boolean;
@@ -91,26 +98,28 @@ const isEndedRoot = (root: Answer<{ readonly status: string } | undefined>): boo
   root?.value !== undefined && isEndedStatus(root.value.status);
 
 /**
- * Reads the child's row, its root's record, its tree's request and its tree's pause. The root's record is terminal before
- * anything of an ended tree is removed (`forgetTree`), so an instance that died in that clean-up leaves a `Running` row and
+ * Reads the child's row, its root's record, its tree's request, the undo under way above it and its tree's pause. The root's
+ * record is terminal before anything of an ended tree is removed (`forgetTree`), so an instance that died in that clean-up leaves a `Running` row and
  * no request, and only the record says that the tree is over (#1892). A paused root is not over, nor is one with no record
  * here. What a store does not answer is unknown, never a reason to stop at this look.
  */
 async function lookAt(parts: ChildWatchParts, row: QueuedChildExecution): Promise<TreeLook> {
   const { tenantId, executionId, rootExecutionId } = row;
   const tree: ExecutionTree = { tenantId, rootExecutionId };
-  const [found, root, request, marks] = await Promise.all([
+  const [found, root, request, unwinding, marks] = await Promise.all([
     answerOf(() => parts.queue.findByTenantIdAndExecutionId(tenantId, executionId)),
     answerOf(() => parts.records.findByTenantIdAndRunId(tenantId, rootExecutionId)),
     answerOf(() => interruptStrictOf(parts.trees, tree)),
+    answerOf(() => unwindingAbove(parts.trees, tree, executionId)),
     answerOf(async () => parts.leases?.pauseOf(tree)),
   ]);
   return {
     isGone: found !== undefined && found.value === undefined,
     isRootEnded: isEndedRoot(root),
     request: request?.value,
+    unwinding: unwinding?.value,
     marks: marks?.value,
-    isWhole: [found, root, request, marks].every((answer) => answer !== undefined),
+    isWhole: [found, root, request, unwinding, marks].every((answer) => answer !== undefined),
   };
 }
 
@@ -143,13 +152,11 @@ interface ChildStop {
  * did not answer (asked again at the next look: a read that fails never parks a child).
  */
 function parkedByTree(marks: TreeLook["marks"], { stop, lease }: ChildStop): boolean {
+  if (marks?.hold === undefined && marks?.pause === undefined) return false;
   const parked = new ExecutionPausedError({ message: "the child's tree was paused" });
-  // the framework's hold (#1458, #1763) freezes the whole tree at once, as an `Immediate` pause does
-  if (marks?.pause === undefined) {
-    if (marks?.hold !== undefined) stop.abort(parked);
-    return marks?.hold !== undefined;
-  }
-  if (marks.pause.mode === InterruptMode.Immediate || lease === undefined) {
+  // the framework's hold (#1458, #1763) freezes the whole tree at once, also beside an operator's `AfterStep` pause
+  const isAtOnce = marks.hold !== undefined || marks.pause?.mode === InterruptMode.Immediate;
+  if (isAtOnce || lease === undefined) {
     stop.abort(parked);
     return true;
   }
@@ -157,39 +164,28 @@ function parkedByTree(marks: TreeLook["marks"], { stop, lease }: ChildStop): boo
   return false;
 }
 
-/** Whether the tree is frozen at once: the framework holds it, or its operator's pause is `Immediate`. */
-export const isFrozenAtOnce = (marks: TreeLook["marks"]): boolean =>
-  marks?.hold !== undefined || marks?.pause?.mode === InterruptMode.Immediate;
-
-/**
- * Asked before a child begins as well (#1878): one of a frozen tree may be back in the queue, and starts no step. An `AfterStep` pause is
- * left to the watch: its parent, already waiting, comes to rest only once the child has ended.
- */
-export async function parkedAtStart(
-  { leases }: Pick<ChildWatchParts, "leases">,
-  { tenantId, rootExecutionId }: QueuedChildExecution,
-  child: ChildStop,
-): Promise<boolean> {
-  const marks = await answerOf(async () => leases?.pauseOf({ tenantId, rootExecutionId }));
-  return isFrozenAtOnce(marks?.value) && parkedByTree(marks?.value, child);
-}
-
-/** Acts on what a look found; `true` when the child is stopped and the watch over. */
-function stoppedBy(look: TreeLook, child: ChildStop): boolean {
-  const { isGone, isRootEnded, request, marks } = look;
-  if (isRootEnded && !isGone) {
-    child.stop.abort(endedRootError());
-    return true;
-  }
-  if (!isGone && request === undefined) return parkedByTree(marks, child);
+/** The child's tree wants no more of it: cancelled, told to stop, undone or gone; `true` when the watch is over. */
+function interruptedBy({ isGone, request, unwinding }: TreeLook, child: ChildStop): boolean {
   const error = interruptedChildOf(request);
   // an `AfterStep` stop (#1341b): the step in flight finishes, none starts; an escalation or the tree's end aborts
   if (!isGone && request?.mode === InterruptMode.AfterStep && child.lease !== undefined) {
     child.lease.stopAfterStep(error);
     return false;
   }
-  child.stop.abort(error);
+  // given up, its tree goes on (#1850): a child of its own on another instance is undone here
+  if (request === undefined && unwinding === "child") giveUp(child.stop, error);
+  else child.stop.abort(error);
   return true;
+}
+
+/** Acts on what a look found; `true` when the child is stopped and the watch over. */
+function stoppedBy(look: TreeLook, child: ChildStop): boolean {
+  if (look.isRootEnded && !look.isGone) {
+    child.stop.abort(endedRootError());
+    return true;
+  }
+  const isWanted = !look.isGone && look.request === undefined && look.unwinding === undefined;
+  return isWanted ? parkedByTree(look.marks, child) : interruptedBy(look, child);
 }
 
 /** A wake-up this much later than asked for: the process was frozen, the store was not. */
@@ -235,7 +231,7 @@ class LookTrust {
 const isAborted = (signal: AbortSignal): boolean => signal.aborted;
 
 /**
- * Every 10 s while the child runs: its tree cancelled or ended stops it, its tree paused from
+ * Every 10 s while the child runs: its tree cancelled or ended, or its parent giving it up (#1850), stops it, its tree paused from
  * outside (#1341c) parks it — `Immediate` aborts its step at once, `AfterStep` lets the step in
  * flight finish and starts none. A parked child leaves its row `Running` and its lease released:
  * the parent, once unpaused, waits for it again and a live worker takes it from its last checkpoint.

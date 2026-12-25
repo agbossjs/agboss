@@ -207,9 +207,13 @@ export async function expiredMove(
     await hooks.announce(planned.resume, state);
     await drainedAfterExpiry(parts, hooks, { state, lease, planned }, interrupted.turnId);
   } catch (error) {
-    return releasedWith(lease, error);
+    return leftOrThrown(lease, error);
   }
 }
+
+/** A handed-over end waits for a child on another instance (#1850): recovery goes on with it, beside the other trees. */
+const leftOrThrown = (lease: HeldExecutionLease, error: unknown): Promise<void> =>
+  isHandedOver(error) ? lease.release() : releasedWith(lease, error);
 
 /**
  * What a drain continues with at a rest: the answers recorded meanwhile (`Answered`), else the due

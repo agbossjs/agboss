@@ -9,7 +9,9 @@ import { runConfig } from "../run/paused.js";
 import { readingGraphOf } from "../run/run-budgets.js";
 import type { AppDeps } from "./app-deps.js";
 import { rootRecordOf } from "./ended-tree.js";
-import { StatusTrigger, ThreadStatus } from "../turns/index.js";
+import { writtenEnd } from "../run/ended-record.js";
+import { RecordEnd, StatusTrigger, ThreadStatus } from "../turns/index.js";
+import { isHandedOver } from "./handed-over.js";
 import { errorOfClass } from "./handed-over-error.js";
 import { isHeld, isHeldUnbegun, isHeldUnread } from "./unbegun-takeover.js";
 import type { ExecutionLeases, HeldExecutionLease, LeaseTake } from "./execution-leases.js";
@@ -53,17 +55,29 @@ export const isMovedUnbegun = async (deps: AppDeps, state: TreeState): Promise<b
 
 /**
  * The record of a root that never began, `queued` again (#1890): its worker met a pause after it moved the record, and nobody runs the
- * root. A `running` record would ask for a worker for as long as the pause lasts. The caller holds the tree's lease.
+ * root. A `running` record would ask for a worker for as long as the pause lasts. Written under the tree's `lease`, which the store
+ * compares (#1850): a worker that stalled in this write would else put back a root that another one runs, and a cancel would then end it
+ * as one that never paid. `false` when the tree is another holder's now: neither the root nor its row is the caller's.
  */
-export async function queuedAgain(deps: AppDeps, state: TreeState): Promise<void> {
+export async function queuedAgain(
+  deps: AppDeps,
+  state: TreeState,
+  lease: HeldExecutionLease,
+): Promise<boolean> {
   const record = await rootRecordOf(deps, state);
-  if (record?.status !== RUNNING_TEXT || (await hasCheckpoint(deps, treeOf(state)))) return;
-  await deps.turns.completeIfStatus(
-    record.id,
-    Running,
-    { ...record, status: Queued },
-    { toStatus: ThreadStatus.ExternallyPaused, trigger: StatusTrigger.Pause },
-  );
+  if (record?.status !== RUNNING_TEXT || (await hasCheckpoint(deps, treeOf(state)))) return true;
+  try {
+    const end = await writtenEnd(
+      { turns: deps.turns, lease },
+      { runId: state.runId, turnId: record.id },
+      { ...record, status: Queued },
+      { toStatus: ThreadStatus.ExternallyPaused, trigger: StatusTrigger.Pause },
+    );
+    return end !== RecordEnd.LeaseLost;
+  } catch (error) {
+    if (isHandedOver(error)) return false;
+    throw error;
+  }
 }
 
 /** The errors of a store call with no verdict (`isStoreWithoutVerdict`), looked for behind another error. */
@@ -91,9 +105,10 @@ export interface UnbegunRootParts {
 async function parkedPutRight(
   { deps, rootQueue }: Pick<UnbegunRootParts, "deps" | "rootQueue">,
   state: TreeState,
+  lease: HeldExecutionLease,
 ): Promise<void> {
   const row = await rootQueue.findByTenantIdAndExecutionId(state.tenantId, state.runId);
-  if (row !== undefined && isParkedRoot(row)) await queuedAgain(deps, state);
+  if (row !== undefined && isParkedRoot(row)) await queuedAgain(deps, state, lease);
 }
 
 /** A root nobody runs is the queue's again: a claimed row waits once more, a parked one (#1890) starts when `app.unpause` queues it. */
@@ -101,8 +116,9 @@ async function putRight(
   parts: Pick<UnbegunRootParts, "deps" | "rootQueue">,
   state: TreeState,
   row: QueuedRootExecution,
+  lease: HeldExecutionLease,
 ): Promise<void> {
-  if (isParkedRoot(row)) await parkedPutRight(parts, state);
+  if (isParkedRoot(row)) await parkedPutRight(parts, state, lease);
   else if (row.claimedAt !== undefined)
     await parts.rootQueue.requeueIfClaimed(row.tenantId, row.executionId, row.claimedAt);
 }
@@ -139,7 +155,7 @@ export async function lookedAtQueued(
     const isBegun = !isStopped && !(await isUnbegun(deps, state));
     if (isBegun && lease.taken?.previousToken !== undefined) return { isLeft: false, lease };
     if (!isStopped && !isBegun && !(await isHeldUnbegun(parts, state, lease)))
-      await putRight(parts, state, row);
+      await putRight(parts, state, row, lease);
     await lease.release();
     return { isLeft: !isBegun };
   });

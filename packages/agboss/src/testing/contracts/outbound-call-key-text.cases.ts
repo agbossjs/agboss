@@ -8,6 +8,7 @@ import { keyOf, leaseOf, rejectionOf } from "./fenced-effect-data.js";
 import { bytesOf, REFUSED_BUSINESS_KEYS, ROUND_TRIP_KEYS } from "./key-text-data.js";
 import {
   intentOf,
+  ownAttemptOf,
   recorded,
   type OutboundCallCase,
   type OutboundCallTarget,
@@ -19,6 +20,7 @@ const KEYED_METHODS: readonly (readonly [
   (stores: OutboundCallTarget, key: EffectKey) => Promise<unknown>,
 ])[] = [
   ["findByKey", (stores, key) => stores.calls.findByKey(key)],
+  ["findByKeyAndAttemptOwner", ownAttemptOf],
   ["saveIfAbsent", (stores, key) => stores.calls.saveIfAbsent(key, intentOf(key))],
   [
     "markPending",
@@ -59,7 +61,7 @@ const roundTrip: OutboundCallCase = {
 };
 
 const refusedByHand: OutboundCallCase = {
-  name: "#538: a key built by hand whose business key breaks a rule is IdempotencyError.InvalidKey naming the rule at every method — findByKey, saveIfAbsent, markPending, markCompleted, markFailed —, never the key; nothing recorded",
+  name: "#538: a key built by hand whose business key breaks a rule is IdempotencyError.InvalidKey naming the rule at every method — findByKey, findByKeyAndAttemptOwner, saveIfAbsent, markPending, markCompleted, markFailed —, never the key; nothing recorded",
   run: async ({ first, second }) => {
     const lease = await leaseOf(first);
 

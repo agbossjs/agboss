@@ -192,7 +192,7 @@ export function cancelShard() {
   return {
     configFile: "vitest.mutation-cancel.config.ts",
     mutate: [
-      "src/app/cancel-{marks,paused,remote,requests,resting,thread,watch}.ts",
+      "src/app/cancel-{bound,marks,paused,remote,requests,resting,thread,watch}.ts",
       // #1341b: a stop is a cancel that undoes nothing — its requests, thread call and lease marks
       "src/app/{interrupt-controls,interrupt-requests,stop-requests,stop-thread,lease-marks,interrupt-mode,request-checks,external-pause,take-end,lease-guard}.ts",
       "src/app/{lease-lost,lease-stopped,lease-releases,lease-reporting}.ts",

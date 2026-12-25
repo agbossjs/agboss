@@ -248,12 +248,14 @@ describe("#261 AC5: the default tenant; a thread's key is tenant + thread", () =
     );
     expect(await app.cancel(first.threadId, { tenantId: "tel-aviv-clinic" })).toEqual({
       cancelled: false,
+      isUndoPending: false,
     });
     await expect(app.cancel(first.threadId, { tenantId: "eilat-clinic" })).rejects.toBeInstanceOf(
       ExecutionError.UnknownThread,
     );
     expect(await app.cancel(first.threadId, { tenantId: "haifa-clinic" })).toEqual({
       cancelled: false,
+      isUndoPending: false,
     });
   });
 

@@ -10,6 +10,8 @@ export function storeBoundShard() {
       "src/app/lease-abandon.ts",
       "src/app/lease-erased.ts",
       "src/app/lease-scope.ts",
+      // a loss is told once: no lease without it, and the note of the reading first (#1850, #1878)
+      "src/app/loss-noted.ts",
     ],
   };
 }

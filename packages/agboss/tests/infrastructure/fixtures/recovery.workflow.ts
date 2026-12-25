@@ -35,7 +35,7 @@ import {
 import type { InMemoryDatabase } from "../../../src/infrastructure/in-memory-database.js";
 import type { ClaimedExecution, TreeGone } from "../../../src/infrastructure/tree-gone.js";
 import { createSqliteTurnStore, type BuildStore, type Turn } from "../../../src/turns/index.js";
-import { inMemoryInterruptedOf } from "../../../src/infrastructure/in-memory-tree-fence.js";
+import { inMemoryEndGuardOf } from "../../../src/infrastructure/in-memory-tree-fence.js";
 import { days, hours, seconds, type Milliseconds } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart } from "../../helpers/flow.js";
@@ -293,7 +293,7 @@ export class StampedExecutionRecordRepository extends TurnStoreRecordRepository 
   constructor(database: InMemoryDatabase) {
     super(
       createSqliteTurnStore(":memory:", () => new Date()),
-      inMemoryInterruptedOf(database),
+      inMemoryEndGuardOf(database),
     );
     stores.records ??= this;
   }

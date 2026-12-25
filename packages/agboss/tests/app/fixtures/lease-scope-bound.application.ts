@@ -9,16 +9,13 @@ import {
 } from "../../../src/infrastructure/execution-audit-log.repository.js";
 import { InMemoryExecutionHistoryRepository } from "../../../src/infrastructure/execution-history.repository.js";
 import { InMemoryExecutionLeaseRepository } from "../../../src/infrastructure/execution-lease.repository.js";
-import {
-  InMemoryExecutionRecordRepository,
-  type ExecutionRecordStatus,
-} from "../../../src/infrastructure/execution-record.repository.js";
+import { InMemoryExecutionRecordRepository } from "../../../src/infrastructure/execution-record.repository.js";
 import {
   InMemoryExecutionTreeRepository,
   type ExecutionTree,
 } from "../../../src/infrastructure/execution-tree.repository.js";
 import { IN_MEMORY_DATABASE } from "../../../src/infrastructure/in-memory-database.js";
-import type { TurnOutcome } from "../../../src/turns/index.js";
+import type { RecordEnd } from "../../../src/turns/index.js";
 import { processHoldPoints } from "../../../src/testing/holds/hold-points.js";
 import { StoreHoldPoint } from "../../../src/testing/holds/store-points.js";
 import { withHoldPoints } from "../../../src/testing/faults/held-stores.js";
@@ -35,7 +32,7 @@ import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
 
 /**
  * #928 lease scopes — stores whose next call of a named operation never answers, as a silent
- * server's does: `hangNext("records.complete")` holds the next such call for ever (deaf to every
+ * server's does: `hangNext("records.completeUnderLease")` holds the next such call for ever (deaf to every
  * signal); `calls` counts every call of an operation, answered or not.
  */
 export const hung = { left: new Map<string, number>(), calls: new Map<string, number>() };
@@ -75,17 +72,10 @@ const never = <T>(): Promise<T> => new Promise<T>(() => undefined);
 
 @Injectable({ deps: [Clock, IdGenerator, IN_MEMORY_DATABASE] })
 export class ScopedRecords extends InMemoryExecutionRecordRepository {
-  override complete(turnId: string, outcome: TurnOutcome): Promise<void> {
-    return isHung("records.complete") ? never() : super.complete(turnId, outcome);
-  }
-
-  override completeIfStatus(
-    turnId: string,
-    expected: ExecutionRecordStatus,
-    outcome: TurnOutcome,
-  ): Promise<boolean> {
-    const operation = `records.completeIfStatus.${expected}`;
-    return isHung(operation) ? never() : super.completeIfStatus(turnId, expected, outcome);
+  override completeUnderLease(
+    ...end: Parameters<InMemoryExecutionRecordRepository["completeUnderLease"]>
+  ): Promise<RecordEnd> {
+    return isHung("records.completeUnderLease") ? never() : super.completeUnderLease(...end);
   }
 }
 

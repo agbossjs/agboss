@@ -58,7 +58,7 @@ describe("a cancel of a paused tree (Q6)", () => {
 
     const cancel = await app.cancel("t-1");
 
-    expect(cancel).toEqual({ cancelled: true });
+    expect(cancel).toEqual({ cancelled: true, isUndoPending: false });
     expect(releasedIds(desk)).toEqual(["room-1"]);
     expect(unwindSeen.undos.map((event) => event.reason)).toEqual([
       CompensationReason.ExecutionCancelled,
@@ -112,7 +112,7 @@ describe("a cancel of a paused tree (Q6)", () => {
     });
     expect(unwindSeen.errors[0]?.error.name).toBe("ExecutionError.CompensationFailed");
     // the tree ended all the same: a second cancel finds nothing to cancel
-    await expect(app.cancel("t-1")).resolves.toEqual({ cancelled: false });
+    await expect(app.cancel("t-1")).resolves.toEqual({ cancelled: false, isUndoPending: false });
   });
 });
 
@@ -146,7 +146,7 @@ describe("a cancel from another instance (#360)", () => {
       });
 
       const cancel = await second.cancel("t-1");
-      expect(cancel).toEqual({ cancelled: true });
+      expect(cancel).toEqual({ cancelled: true, isUndoPending: true });
       await clock.advance(seconds(10));
       open();
 

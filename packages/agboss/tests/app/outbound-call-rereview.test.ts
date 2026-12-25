@@ -418,7 +418,7 @@ describe("#508 re-review LOW/MEDIUM6: a AttemptSuperseded attempt is logged on t
 function joiningRun(outcome: Promise<unknown>, isAnswered: boolean) {
   const controller = new AbortController();
   const key = { name: "charge", tenantId: "default", scopeKey: "s", idempotencyKey: "k" };
-  const liveKey = "default\u0000s\u0000k\u0000charge";
+  const liveKey = "step\u0000default\u0000k\u0000charge";
   const live = new Map([[liveKey, { fingerprint: undefined, outcome, answer: { isAnswered } }]]);
   // a failed first call leaves the live calls, as its own `joinedOrMade` does; a sent one stays
   outcome.catch(() => live.delete(liveKey));

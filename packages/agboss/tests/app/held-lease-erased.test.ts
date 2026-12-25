@@ -2,6 +2,8 @@
  * A held lease over a tree that is erased meanwhile: no renewal and no reclaim counts for its holder once the tree's mark is
  * set, by the root's lease and by a child's own, and a mark that cannot be read extends nothing.
  */
+import { NO_LOSS } from "../../src/testing/contracts/lease-taker.js";
+import { TEST_TAKE } from "../helpers/lease-take.js";
 import { describe, expect, it } from "vitest";
 import { executionLeasesOf } from "../../src/app/execution-leases.js";
 import { HeldLease } from "../../src/app/held-lease.js";
@@ -52,7 +54,11 @@ async function held(
     await store.claimExecutionId({ tenantId: "acme", executionId, rootExecutionId: "root" });
   const gate = new LeaseGate();
   if (!isGateOpen) gate.close();
-  const lease = await executionLeasesOf(store, gate.clockOf(clock)).hold(tree);
+  const lease = await executionLeasesOf(store, gate.clockOf(clock), NO_LOSS).hold(
+    tree,
+    undefined,
+    TEST_TAKE,
+  );
   if (!(lease instanceof HeldLease)) throw new TypeError("a held lease was expected");
   const erase = () => store.markErased({ ...ROOT, ownerId: undefined, threadId: undefined });
   return { clock, store, lease, erase };

@@ -113,7 +113,7 @@ describe("#1152: a parked tree ended by a sweep beside an operator's call", () =
       const answer = await b.cancel(THREAD);
       expect(atSweep).toEqual({ status: "cancelled", undone: 1 });
       expect(undone()).toHaveLength(1);
-      expect(answer).toEqual({ cancelled: true });
+      expect(answer).toEqual({ cancelled: true, isUndoPending: false });
     },
   );
 
@@ -141,7 +141,7 @@ describe("#1152: a parked tree ended by a sweep beside an operator's call", () =
       });
       const answer = await b.cancel(THREAD);
       expect(await statusOf(a)).toBe("cancelled");
-      expect(answer).toEqual({ cancelled: true });
+      expect(answer).toEqual({ cancelled: true, isUndoPending: false });
     },
   );
 

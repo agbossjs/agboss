@@ -10,7 +10,7 @@ with its undo after a time. The defaults never lose money: they never cancel.
 A hold in one branch of a parallel launch holds the whole tree, also under a quorum that is decided already: when a branch
 that is no longer needed meets a hold, the next step waits. After the lift the branches that answered are not run again.
 
-## The nine reasons and their runbooks
+## The reasons and their runbooks
 
 | Reason | Why it is held | What to do | The command |
 | --- | --- | --- | --- |
@@ -20,12 +20,29 @@ that is no longer needed meets a hold, the next step waits. After the lift the b
 | `required-input-missing` | A node's required input has no value | Deploy the fix of the graph that produces it, then lift. | `agboss holds lift --reason required-input-missing --dry-run` |
 | `model-snapshot-mismatch` | A provider served another model snapshot than the attested build sealed, or a fallback answered that is not in the sealed chain (#1461) | Re-attest the build so that it seals the served snapshot (`agboss build`), or roll the provider back. An attested build of another manifest, or an explicit override, lifts it on its own. | `agboss holds lift --reason model-snapshot-mismatch --dry-run` |
 | `answer-not-taken` | A recorded answer reached none of the steps that wait, and the pass moved nothing else (#333): the same pass would only repeat | Look at the pauses it waits at (`app.listPauses`); the log's warning `pause.answer-not-taken` names the one whose answer reached no step. Deploy the fix, then lift: the recorded answer is given once more, and the execution is held again if it still reaches no step. No answer is accepted while it is held (`execution.held`), and the recorded one is not replaced by another. If it cannot be repaired, cancel it with its undo (`agboss holds cancel --reason answer-not-taken --dry-run`). | `agboss holds lift --reason answer-not-taken --dry-run` |
+| `effect-outcome-unknown`  | It ends, and an undoable action of it may or may not have taken effect: the instance that ran the action was lost (#1850) | Look at each action it names where its effect would be (the payment provider, say) and undo by hand what is there, then lift: the execution ends as it was asked to. Everything whose outcome is known is undone already. | `agboss holds lift --reason effect-outcome-unknown --dry-run`  |
 | `takeover-limit` | Its process died, or hung past its lease, `recovery.maxTakeovers` times (default 3) with nothing finished in between (#1878, [Recovery](Several-instances#recovery)) | Find why the process died (out of memory, a blocked event loop), or whether the work inside `Idempotency.runOnce` takes longer than the store's command timeout (`store.call-timeout` in the log), and **whether its last step took effect**: nobody saw that step end. `detail` (`app.listHeld`, `agboss holds list`) names the step, the undo or the read it died in, and how often. Several trees held at about the same time may have one culprit; the others only need the lift. Deploy the fix, then lift: it gets its attempts anew, and an undo goes on with what it still owes. | `agboss holds lift --reason takeover-limit --dry-run` |
 | `takeover-ceiling` | Its process died, or hung past its lease, ten times `recovery.maxTakeovers` (default 30) with nothing finished in between, and too few of them counted for `takeover-limit`: the others fell into outages of a store (#1878) | Find why the stores could not be reached, and whether the step brings them down itself. The log's `execution.takeover-spared` says how many takeovers an outage explained. Then lift: it gets its attempts anew. | `agboss holds lift --reason takeover-ceiling --dry-run` |
 | `unrecognised` | A newer build held it for a reason this build does not know (#1851) | `agboss holds list` shows the word the newer build recorded (`recordedReason` in `app.listHeld`). Act on it with that build's `agboss`, or lift it once you know that its cause is gone: this build cannot check that, and the execution goes on from its checkpoint as after any lift, at your word. This build never lifts or cancels it on its own. While such a hold is due and no newer build has planned it, a pool of older builds does not scale to zero: lift or cancel the execution, or run the newer build. | `agboss holds lift --reason unrecognised --dry-run` |
 
+`effect-outcome-unknown` names the actions and their executions (`unknownEffects` of `app.listHeld`, `agboss holds list`),
+never an input. An action that had not begun yet when its instance was lost is named as well, since nobody can tell. Only a
+success settles it: another instance runs the action again, and if that run fails or is stopped, the first one may still
+have taken effect. The execution is held then even when the parent has an `.onError` for the child. When it could not be
+read which actions were under way, the child's workflow is named instead; that may be a false alarm.
+
+It is held earlier when the second run fails, in the execution's own process or in a child on another worker: before an
+`.onError` is taken, the child's own or the parent's, and before anything ends `failed`. After a lift the step runs once more, with the same idempotency key, and a failure then goes its
+usual way; when its instance is lost once more, the execution is held again. Before the lift make sure that its first effect is undone, or that a repeat is safe. There is no hold when the
+records show that the first run did nothing: it had recorded a call of `Idempotency.sendOnce` before its instance was lost, and
+every such call of the step was definitely refused. A call that only the second run recorded says nothing of the first. An action that
+also does something outside `sendOnce` before its call cannot be seen: send every effect of such an action through it.
+
+The same holds for a child whose own flow went on without the action, because its join needed fewer branches. The child ends well, and the execution is held at its end. The way the flow took instead may have done the same once
+more, so look for two effects. `step` names the step and its visit (`pay-action:1`), where it is known.
+
 `agboss holds list` groups the held executions by `(reason, heldByBuildId)` with the count, the oldest age and the
-recommended action and command of each group (`--json`: `items` as in 0.1.2, plus `groups`); `--reason` takes all nine
+recommended action and command of each group (`--json`: `items` as in 0.1.2, plus `groups`); `--reason` takes all
 reasons on `list`, `lift` and `cancel`.
 
 ## The policy
@@ -34,14 +51,15 @@ reasons on `list`, `lift` and `cancel`.
 application's, the application's over the defaults (field by field, as `defaults` do). The policy of a held tree is the
 one of its root workflow.
 
-| Reason | Default |
-| --- | --- |
-| `restored-value-invalid` | auto-lift, escalation |
-| `no-compatible-build` | auto-lift, escalation |
+| Reason                    | Default                                                      |
+| ------------------------- | ------------------------------------------------------------ |
+| `restored-value-invalid`  | auto-lift, escalation                                        |
+| `no-compatible-build`     | auto-lift, escalation                                        |
 | `model-snapshot-mismatch` | auto-lift (an attested or overridden build only), escalation |
-| `checkpoint-unreadable` | escalation; `ttl` refused |
-| `required-input-missing` | escalation; a person is asked first only with `ask` |
-| `answer-not-taken` | escalation |
+| `checkpoint-unreadable`   | escalation; `ttl` refused                                    |
+| `required-input-missing`  | escalation; a person is asked first only with `ask`          |
+| `answer-not-taken`        | escalation                                                   |
+| `effect-outcome-unknown`  | escalation; `autoLift` and `ttl` refused                     |
 | `takeover-limit` | escalation |
 | `takeover-ceiling` | escalation |
 | `unrecognised` | escalation; `autoLift` and `ttl` refused |
@@ -75,7 +93,7 @@ export const holdPolicy: HoldPolicy = {
   moved by the time held, the hold cleared, a `StatusTrigger.LiftHold` history row with `actor: "system:hold-policy"` —
   under the tree's own lease, so two instances never both lift it.
 - **`escalation`** — `true` (the inherited escalation), `false`, or `{ enabled, channel, assignees, escalateAfter,
-  escalateTo: { channel, assignees } }` (default `escalateAfter: hours(4)`). The `initial` notice when the tree is seen
+escalateTo: { channel, assignees } }` (default `escalateAfter: hours(4)`). The `initial` notice when the tree is seen
   held, the `escalated` one after `escalateAfter` (to `escalateTo`, else the same channel and assignees), each **once
   across the cluster**: its intent is claimed through the application's `OutboundCallRepository` under the tree's own
   lease, keyed by `(tenantId, rootExecutionId, holdEpoch, stage)` — two pods never page twice, a failed send is tried
@@ -225,17 +243,17 @@ export const holdPolicy: HoldPolicy = {
   `expected` says what to write and whose message never repeats the reply; the pause stays pending, and the channel tells
   the person `expected`. `PauseError.ChannelInterpreterMissing` never comes from this ask.
 
-  | Field | What a bare reply must be | Else |
-  | --- | --- | --- |
-  | `@Integer`, `@Float`, `@DecimalString` | digits, a sign, one decimal point; not `1.000`, `1,5`, `$5`, `5 USD` | asked again |
-  | `@Bool` | `true` or `false` | asked again |
-  | `@Enum` | one of the choices, letter for letter | asked again |
-  | `@Email`, `@Uuid`, `@PhoneNumber`, `@TimeZone`, `@IsoDate`, `@IsoDateTime`, `@IsoDuration` | the format from its first character to its last | asked again |
-  | `@Url` | `http://` or `https://`, no white space, not ending in `?` or `!` | `field: value` |
-  | `@Text`, `@KeyText` with a `pattern` | one word with a digit in it that the pattern covers whole, however it is anchored (`ORD-17`) | `field: value` |
-  | `@Text`, `@KeyText` without one | never: "wait" is a text | `field: value` |
-  | `@CountryCode`, `@CurrencyCode`, `@MediaType` | never: `NO` is Norway, `ALL` the lek, `n/a` a media type | `field: value` |
-  | a list, a nested DTO, several fields | never | the JSON object |
+  | Field                                                                                      | What a bare reply must be                                                                    | Else            |
+  | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- | --------------- |
+  | `@Integer`, `@Float`, `@DecimalString`                                                     | digits, a sign, one decimal point; not `1.000`, `1,5`, `$5`, `5 USD`                         | asked again     |
+  | `@Bool`                                                                                    | `true` or `false`                                                                            | asked again     |
+  | `@Enum`                                                                                    | one of the choices, letter for letter                                                        | asked again     |
+  | `@Email`, `@Uuid`, `@PhoneNumber`, `@TimeZone`, `@IsoDate`, `@IsoDateTime`, `@IsoDuration` | the format from its first character to its last                                              | asked again     |
+  | `@Url`                                                                                     | `http://` or `https://`, no white space, not ending in `?` or `!`                            | `field: value`  |
+  | `@Text`, `@KeyText` with a `pattern`                                                       | one word with a digit in it that the pattern covers whole, however it is anchored (`ORD-17`) | `field: value`  |
+  | `@Text`, `@KeyText` without one                                                            | never: "wait" is a text                                                                      | `field: value`  |
+  | `@CountryCode`, `@CurrencyCode`, `@MediaType`                                              | never: `NO` is Norway, `ALL` the lek, `n/a` a media type                                     | `field: value`  |
+  | a list, a nested DTO, several fields                                                       | never                                                                                        | the JSON object |
 
   A `field: value` reply that names the field in two lines, or repeats the card's `<text>`, asks again. In the JSON object a
   `@DecimalString` such as `"1.000"` asks again too, at any depth: it says one and one thousand. Write `1` or `1000`.
@@ -267,4 +285,3 @@ export const holdPolicy: HoldPolicy = {
   other fields stays with its own pause.
 - **Deploys** — `agboss check --against` treats a node that may rest at an ask like any resting point: the new build must
   still read the field, as a DTO that accepts what the old one did (`resume.incompatible-answer`).
-

@@ -48,6 +48,14 @@ describe("#633: leasedGraphDeps", () => {
     expect(leased.remoteChildren).toMatchObject({ queue: "q" });
   });
 
+  it("remote children: what stops the lease's next step is told to their waits (#1882)", () => {
+    const stopped = new Error("paused");
+    const deps = graphDeps({ pause: { checkpointer: {} }, remoteChildren: { queue: "q" } });
+    const leased = leasedGraphDeps(deps, { yieldWhile, stoppedAfterStep: stopped } as never);
+
+    expect(leased.remoteChildren?.stoppedAfterStep?.()).toBe(stopped);
+  });
+
   it("children: each child's deps leased as well; a workflow with none stays none", () => {
     const child = graphDeps({ graph: "child" });
     const deps = graphDeps({

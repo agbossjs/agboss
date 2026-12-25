@@ -30,6 +30,7 @@ describe("#1552 AC1: the defaults", () => {
     [HoldReason.ModelSnapshotMismatch, true],
     [HoldReason.CheckpointUnreadable, false],
     [HoldReason.RequiredInputMissing, false],
+    [HoldReason.EffectOutcomeUnknown, false],
     [HoldReason.AnswerNotTaken, false],
     [HoldReason.TakeoverLimit, false],
     [HoldReason.Unrecognised, false],
@@ -52,6 +53,18 @@ describe("#1552 AC1: the defaults", () => {
   it("the defaults are 4 hours and 3 attempts", () => {
     expect(DEFAULT_ESCALATE_AFTER).toBe(hours(4));
     expect(DEFAULT_MAX_AUTO_LIFT_ATTEMPTS).toBe(3);
+  });
+});
+
+describe("#1850: an effect of unknown outcome is a person's to look at", () => {
+  it("neither lifted nor cancelled, whatever a JavaScript caller wrote; told where it says", () => {
+    const written: object = { autoLift: true, ttl: days(1), escalation: { channel: PagerChannel } };
+    const application: HoldPolicy = { [HoldReason.EffectOutcomeUnknown]: written };
+    const policy = resolvedHoldPolicy(HoldReason.EffectOutcomeUnknown, application, undefined);
+
+    expect(policy.autoLift.enabled).toBe(false);
+    expect("ttl" in policy).toBe(false);
+    expect(policy.escalation.channel).toBe(PagerChannel);
   });
 });
 

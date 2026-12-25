@@ -9,6 +9,7 @@ import {
   isHungPut,
   never,
   opOf,
+  recordEndWrite,
   recordWrite,
   pausesWindowWorkflows,
   WindowChannel,
@@ -20,7 +21,7 @@ import { MortalSqliteExecutionLeaseRepository } from "./sqlite.workflow.js";
 import { ApplicationContext } from "../../../../src/flow/context/application-context.js";
 import { Clock, IdGenerator } from "../../../../src/infrastructure/clock.js";
 import type { ExecutionRecordStatus } from "../../../../src/infrastructure/execution-record.repository.js";
-import type { TurnOutcome } from "../../../../src/turns/index.js";
+import type { RecordEnd, TurnOutcome } from "../../../../src/turns/index.js";
 
 /** #1098 — the trees of `writes-window-pauses.application.ts` on SQLite, its saver's log and cut. */
 
@@ -52,12 +53,11 @@ export class PausesWindowSqliteRecords extends SqliteExecutionRecordRepository {
     this.#instanceId = applicationContext.instanceId;
   }
 
-  override async complete(turnId: string, outcome: TurnOutcome): Promise<void> {
-    const write = { op: "complete" as const, status: outcome.status, instanceId: this.#instanceId };
-    await recordWrite(write, async () => {
-      await super.complete(turnId, outcome);
-      return true;
-    });
+  override completeUnderLease(
+    ...end: Parameters<SqliteExecutionRecordRepository["completeUnderLease"]>
+  ): Promise<RecordEnd> {
+    const write = { status: end[1].status, instanceId: this.#instanceId };
+    return recordEndWrite(write, () => super.completeUnderLease(...end));
   }
 
   override completeIfStatus(

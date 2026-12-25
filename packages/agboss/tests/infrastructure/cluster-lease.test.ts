@@ -123,6 +123,36 @@ describe("#1321e: the cluster's lease is mirrored into the database row first", 
     expect(await two.leases.acquire("default", "root-1", LEASE)).toMatchObject({ token: 2 });
   });
 
+  it("#1882: a holder that was lost is still named when the row is ahead and the take is asked again", async () => {
+    const { one, two, clock } = world();
+    await one.leases.acquire("default", "root-1", LEASE);
+    const row = { ...TREE, holderInstanceId: "a", token: 9, expiresAt: now, remaining: LEASE };
+    await one.database.syncClusterLease(row);
+    clock.value = new Date(now.getTime() + seconds(31));
+
+    const next = await two.leases.acquire("default", "root-1", LEASE);
+
+    expect(next?.token).toBeGreaterThan(9);
+    expect(next?.takenOverFrom).toEqual({ holderInstanceId: "a", token: 1 });
+  });
+
+  it("#1882: a takeover the database cannot take in is not given back: the next take is a takeover too", async () => {
+    const { one, two, clock } = world();
+    await one.leases.acquire("default", "root-1", LEASE);
+    clock.value = new Date(now.getTime() + seconds(31));
+    two.setDatabaseDown(true);
+    await expect(two.leases.acquire("default", "root-1", LEASE)).rejects.toThrow(
+      "database is down",
+    );
+    two.setDatabaseDown(false);
+
+    expect(await one.leases.acquire("default", "root-1", LEASE)).toBeUndefined();
+    clock.value = new Date(now.getTime() + seconds(62));
+    expect(await one.leases.acquire("default", "root-1", LEASE)).toMatchObject({
+      takenOverFrom: { holderInstanceId: "b", token: 2 },
+    });
+  });
+
   it("a cluster that forgot its counters is raised past the row, never a stale token", async () => {
     const { one, cluster } = world();
     await one.leases.acquire("default", "root-1", LEASE);

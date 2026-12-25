@@ -1,6 +1,7 @@
 import type { QueuedChildExecution } from "../../infrastructure/child-execution-queue.repository.js";
 import { remoteChildSignals } from "../../flow/runtime/remote/remote-child-signals.js";
-import { childTakeOf, isSameRunningClaim } from "./child-registry.js";
+import { isSameRunningClaim } from "./child-registry.js";
+import { takeChildLease } from "./child-take.js";
 import { reclaimedLease } from "./child-takeover.js";
 import { executeClaimed } from "./claimed-child-run.js";
 import type { ChildWorkerParts, ChildWorkers } from "./child-workers.js";
@@ -26,9 +27,7 @@ export interface ChildWorkerTarget {
 
 /** Runs the claimed child under its lease, or queues it again when that is another worker's. */
 async function runClaimed(parts: ChildWorkerParts, row: QueuedChildExecution): Promise<void> {
-  const { tenantId, executionId } = row;
-  const take = childTakeOf(parts.queue, row, false);
-  const lease = await parts.leases.tryHold({ tenantId, rootExecutionId: executionId }, take);
+  const lease = await takeChildLease(parts, row, false);
   if (lease === undefined) await requeueIfStillClaimed(parts.queue, row, () => undefined);
   else await executeClaimed(parts, row, lease);
 }
@@ -40,6 +39,7 @@ async function runClaimed(parts: ChildWorkerParts, row: QueuedChildExecution): P
 async function requeueAbandoned(parts: ChildWorkerParts, row: QueuedChildExecution): Promise<void> {
   const current = await parts.queue.findByTenantIdAndExecutionId(row.tenantId, row.executionId);
   if (!isSameRunningClaim(current, row)) return;
+  // the take writes down what the dead worker had under way (#1850): the next claim is no takeover any more
   const lease = await reclaimedLease(parts, current);
   if (lease === undefined) return;
   await lease.release();

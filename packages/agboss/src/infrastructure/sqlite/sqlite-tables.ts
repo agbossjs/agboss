@@ -35,6 +35,8 @@ export const CHILD_QUEUE_SCHEMA = `CREATE TABLE IF NOT EXISTS child_execution_qu
   PRIMARY KEY (tenant_id, execution_id));
 CREATE INDEX IF NOT EXISTS child_execution_queue_claims
   ON child_execution_queue (status, depth DESC, queued_at);
+CREATE INDEX IF NOT EXISTS child_execution_queue_by_root
+  ON child_execution_queue (tenant_id, root_execution_id);
 CREATE INDEX IF NOT EXISTS child_execution_queue_running
   ON child_execution_queue (tenant_id) WHERE status = 'running';
 CREATE INDEX IF NOT EXISTS child_execution_queue_isolated
@@ -178,6 +180,8 @@ CREATE TABLE IF NOT EXISTS fenced_effect_business_results (
   expires_at INTEGER, root_execution_id TEXT NOT NULL, owner_id TEXT, thread_id TEXT,
   erased INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (tenant_id, name, business_key));
+CREATE INDEX IF NOT EXISTS fenced_effect_results_by_owner_step
+  ON fenced_effect_results (tenant_id, idempotency_key, name);
 CREATE INDEX IF NOT EXISTS fenced_effect_results_tree
   ON fenced_effect_results (tenant_id, root_execution_id);
 CREATE INDEX IF NOT EXISTS fenced_effect_business_results_tree

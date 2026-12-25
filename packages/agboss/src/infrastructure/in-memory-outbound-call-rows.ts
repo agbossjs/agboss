@@ -1,9 +1,10 @@
 import { EffectErasedError } from "../core/erasure-errors.js";
 import type { EffectKey } from "./fenced-effect.repository.js";
-import { effectKeyIdentityOf, previousIdentityOf } from "./fenced-effect-key.js";
+import { previousIdentityOf } from "./fenced-effect-key.js";
 import type { InMemoryDatabase } from "./in-memory-database.js";
 import type { OutboundCallRecord } from "./outbound-call-record.js";
 import { nextPlaceIn } from "./outbound-call-pages.js";
+import { stepIdentityOf } from "./step-rows.js";
 
 /** The rows of the in-memory outbound calls: which one a key has, and what an erasure leaves of one. */
 
@@ -12,10 +13,10 @@ import { nextPlaceIn } from "./outbound-call-pages.js";
  * written under the previous digest of its business key; a new intent is written under the key's.
  */
 export function rowOf(database: InMemoryDatabase, key: EffectKey): string {
-  const row = effectKeyIdentityOf(key);
+  const row = stepIdentityOf(key);
   const previous = previousIdentityOf(key);
   if (previous === undefined || database.outboundCalls.has(row)) return row;
-  const earlier = effectKeyIdentityOf(previous);
+  const earlier = stepIdentityOf(previous);
   return database.outboundCalls.has(earlier) ? earlier : row;
 }
 
@@ -52,4 +53,24 @@ export function erasedCallOf(record: OutboundCallRecord): OutboundCallRecord {
       ? {}
       : { settlement: { outcome: settlement.outcome, settledAt: settlement.settledAt } }),
   };
+}
+
+/** Writes what `change` makes of the key's intent, under the key's lease and token; none recorded, or none made: nothing, `false`. */
+export function changedIn(
+  database: InMemoryDatabase,
+  key: EffectKey,
+  change: (found: OutboundCallRecord) => OutboundCallRecord | undefined,
+  expiresAt: number | null | undefined,
+): boolean {
+  const row = rowOf(database, key);
+  checkNotErased(database, row);
+  const found = database.outboundCalls.get(row);
+  const changed = found === undefined ? undefined : change(found);
+  if (changed === undefined) return false;
+  const owner = { token: key.token, leaseExecutionId: key.leaseExecutionId };
+  database.outboundCalls.set(row, { ...changed, ...owner });
+  // an ended intent has an expiry (`null`: never); a claimed one — pending again — none
+  if (expiresAt === undefined) database.outboundCallExpiries.delete(row);
+  else database.outboundCallExpiries.set(row, expiresAt);
+  return true;
 }

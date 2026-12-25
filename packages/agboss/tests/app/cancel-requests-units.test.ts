@@ -423,7 +423,7 @@ describe("#1356: a cancel of a thread that runs on another instance", () => {
     ]);
     turns.byIds.mockResolvedValue([turn({ id: "t1" })]);
 
-    expect(await remoteCancel(parts, thread, "owner-1")).toBe(true);
+    expect(await remoteCancel(parts, thread, { ownerId: "owner-1" })).toBe(true);
 
     expect(turns.lastTurns).toHaveBeenCalledWith("acme", "thread-1", 20);
     expect(leases.requestCancel.mock.calls).toEqual([
@@ -445,7 +445,7 @@ describe("#1356: a cancel of a thread that runs on another instance", () => {
     turns.lastTurns.mockResolvedValue([turn({})]);
     turns.byIds.mockResolvedValue([]);
 
-    expect(await remoteCancel(parts, thread, undefined)).toBe(false);
+    expect(await remoteCancel(parts, thread, {})).toBe(false);
     expect(trees.saveIfAbsentInTree).toHaveBeenCalledWith(expect.anything(), CANCEL_REQUEST_KEY, {
       requestedAt: "2026-11-20T10:00:00.000Z",
       ownerId: null,
@@ -453,7 +453,7 @@ describe("#1356: a cancel of a thread that runs on another instance", () => {
 
     const quiet = partsOf();
     quiet.turns.lastTurns.mockResolvedValue([turn({ status: "finished" })]);
-    expect(await remoteCancel(quiet.parts, thread, undefined)).toBe(false);
+    expect(await remoteCancel(quiet.parts, thread, {})).toBe(false);
     expect(quiet.turns.byIds).not.toHaveBeenCalled();
     expect(quiet.trees.saveIfAbsentInTree).not.toHaveBeenCalled();
   });
@@ -463,7 +463,7 @@ describe("#1356: a cancel of a thread that runs on another instance", () => {
     turns.lastTurns.mockResolvedValue([turn({})]);
     turns.byIds.mockResolvedValue([turn({})]);
 
-    expect(await remoteCancel(parts, thread, undefined)).toBe(true);
+    expect(await remoteCancel(parts, thread, {})).toBe(true);
     expect(leases.hold).not.toHaveBeenCalled();
   });
 
@@ -474,7 +474,7 @@ describe("#1356: a cancel of a thread that runs on another instance", () => {
     // an end as cancelled has the tree's cancelled output
     ended.end.mockResolvedValueOnce({ error: new Error("ended"), isEnded: true, output: {} });
 
-    expect(await remoteCancel(parts, thread, undefined)).toBe(true);
+    expect(await remoteCancel(parts, thread, {})).toBe(true);
 
     expect(leases.tryHold).not.toHaveBeenCalled();
     const [tree, noTake, take] = firstOf(leases.hold.mock.calls);
@@ -500,7 +500,7 @@ describe("#1356: a cancel of a thread that runs on another instance", () => {
     turns.byIds.mockResolvedValue([turn({ status: "paused", configVersion: undefined })]);
     ended.end.mockResolvedValueOnce({ error: new Error("ended"), isEnded: true });
 
-    await remoteCancel(parts, thread, undefined);
+    await remoteCancel(parts, thread, {});
 
     expect(ended.end.mock.calls.at(-1)?.[1]).toMatchObject({ startedVersion: "7" });
   });
@@ -510,14 +510,14 @@ describe("#1356: a cancel of a thread that runs on another instance", () => {
     busy.turns.lastTurns.mockResolvedValue([turn({})]);
     busy.turns.byIds.mockResolvedValue([turn({ status: "paused" })]);
     busy.leases.hold.mockResolvedValue(undefined as never);
-    expect(await remoteCancel(busy.parts, thread, undefined)).toBe(false);
+    expect(await remoteCancel(busy.parts, thread, {})).toBe(false);
 
     const failing = partsOf();
     failing.turns.lastTurns.mockResolvedValue([turn({})]);
     failing.turns.byIds.mockResolvedValue([turn({ status: "paused" })]);
     const failure = new ExecutionError.CompensationFailed({ failures: [] });
     ended.end.mockResolvedValueOnce({ error: failure, isEnded: true });
-    await expect(remoteCancel(failing.parts, thread, undefined)).rejects.toBe(failure);
+    await expect(remoteCancel(failing.parts, thread, {})).rejects.toBe(failure);
   });
 
   it("a root that ended between the request and now is not cancelled; its keys go with the request", async () => {
@@ -525,7 +525,7 @@ describe("#1356: a cancel of a thread that runs on another instance", () => {
     turns.lastTurns.mockResolvedValue([turn({})]);
     turns.byIds.mockResolvedValue([turn({ status: "finished" })]);
 
-    expect(await remoteCancel(parts, thread, undefined)).toBe(false);
+    expect(await remoteCancel(parts, thread, {})).toBe(false);
     expect(trees.deleteAllInTree).toHaveBeenCalledWith({
       tenantId: "acme",
       rootExecutionId: "root-1",
@@ -537,7 +537,7 @@ describe("#1356: a cancel of a thread that runs on another instance", () => {
     turns.lastTurns.mockResolvedValue([turn({ runId: null })]);
     turns.byIds.mockResolvedValue([turn({ runId: null })]);
 
-    expect(await remoteCancel(parts, thread, undefined)).toBe(false);
+    expect(await remoteCancel(parts, thread, {})).toBe(false);
     expect(trees.saveIfAbsentInTree).not.toHaveBeenCalled();
     expect(trees.deleteAllInTree).not.toHaveBeenCalled();
   });
@@ -609,7 +609,9 @@ describe("#1552: a cancel request bound to a hold", () => {
     ]);
     turns.byIds.mockResolvedValue([turn({ id: "t2", runId: "root-2" })]);
 
-    expect(await remoteCancel(parts, thread, "ops", "stuck", heldBy)).toBe(true);
+    expect(await remoteCancel(parts, thread, { ownerId: "ops", reason: "stuck", heldBy })).toBe(
+      true,
+    );
 
     expect(leases.requestCancel.mock.calls).toEqual([
       [{ tenantId: "acme", rootExecutionId: "root-2" }, expect.anything(), BOUND],
@@ -622,7 +624,7 @@ describe("#1552: a cancel request bound to a hold", () => {
     turns.lastTurns.mockResolvedValue([turn({ id: "t2", runId: "root-2" })]);
     leases.requestCancel.mockResolvedValue(false);
 
-    expect(await remoteCancel(parts, thread, "ops", undefined, heldBy)).toBe(false);
+    expect(await remoteCancel(parts, thread, { ownerId: "ops", heldBy })).toBe(false);
     expect(trees.saveIfAbsentInTree).not.toHaveBeenCalled();
     expect(turns.byIds).not.toHaveBeenCalled();
   });
@@ -631,7 +633,7 @@ describe("#1552: a cancel request bound to a hold", () => {
     const { parts, turns, leases } = partsOf();
     turns.lastTurns.mockResolvedValue([turn({ id: "t1", runId: "root-1" })]);
 
-    expect(await remoteCancel(parts, thread, "ops", undefined, heldBy)).toBe(false);
+    expect(await remoteCancel(parts, thread, { ownerId: "ops", heldBy })).toBe(false);
     expect(leases.requestCancel).not.toHaveBeenCalled();
     expect(turns.byIds).not.toHaveBeenCalled();
   });

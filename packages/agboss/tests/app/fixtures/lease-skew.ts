@@ -6,6 +6,8 @@
  * store stops answering it; the taker asks for the lease every step. The invariants are checked at
  * every step of the real time, and the run reports what broke.
  */
+import { NO_LOSS } from "../../../src/testing/contracts/lease-taker.js";
+import { TEST_TAKE } from "../../helpers/lease-take.js";
 import { executionLeasesOf, type HeldExecutionLease } from "../../../src/app/execution-leases.js";
 import { EXECUTION_LEASE, LEASE_SAFETY_MARGIN } from "../../../src/app/lease-fence.js";
 import { applicationContextOf } from "../../../src/flow/context/application-context.js";
@@ -169,7 +171,11 @@ async function instancesOf(
   const holderStore = reachable(await build("instance-1", holderClock), state, base, delay);
   const taker = await build("instance-2", new SkewedClock(base, scenario.taker));
   const safetyMargin = scenario.margin ?? LEASE_SAFETY_MARGIN;
-  const held = await executionLeasesOf(holderStore, holderClock, { safetyMargin }).hold(TREE);
+  const held = await executionLeasesOf(holderStore, holderClock, { ...NO_LOSS, safetyMargin }).hold(
+    TREE,
+    undefined,
+    TEST_TAKE,
+  );
   const stall = (): void => {
     state.isDown = true;
     if (host !== undefined) scenario.host?.event(host);

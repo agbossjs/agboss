@@ -2,6 +2,8 @@
  * #928 AC1 lease scopes — `LeasedCheckpointSaver`: a put is lease-held work (a hand-over when it
  * never answers), the renewal it makes first is the lease store's own and never one.
  */
+import { NO_LOSS } from "../../src/testing/contracts/lease-taker.js";
+import { TEST_TAKE } from "../helpers/lease-take.js";
 import { StoreError } from "../../src/core/error-families/store-errors.js";
 import {
   MemorySaver,
@@ -118,10 +120,14 @@ async function leasedSilent() {
     application,
     new InMemoryDatabase(),
   );
-  const lease = await executionLeasesOf(store, clock).hold({
-    tenantId: "acme",
-    rootExecutionId: "root-scope",
-  });
+  const lease = await executionLeasesOf(store, clock, NO_LOSS).hold(
+    {
+      tenantId: "acme",
+      rootExecutionId: "root-scope",
+    },
+    undefined,
+    TEST_TAKE,
+  );
   const bounded = boundedStoreOf(BaseCheckpointSaver, new SilentCheckpoints(), { clock });
   return { clock, lease, saver: new LeasedCheckpointSaver(bounded, lease) };
 }

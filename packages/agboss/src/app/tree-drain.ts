@@ -4,6 +4,7 @@ import { passesOf, type DrainSteps } from "./drain-passes.js";
 import { historyEndOf, historyRestOf, keepExecutionRecord } from "./execution-history.js";
 import { cancelCauseOf } from "./cancelled-output.js";
 import { isHandedOver } from "./handed-over.js";
+import { isRecordOver } from "../run/ended-record.js";
 import { leaseScope } from "./lease-scope.js";
 import { forgetTree, passEnded } from "./tree-ends.js";
 import { isTreeEndedWith } from "./deferred-end.js";
@@ -54,6 +55,8 @@ export async function drainTree(
       await keepExecutionRecord(deps, state, historyEndOf(error, undo.compensations));
       await forgetTree(parts, state, error);
     }
+    // its record had ended before this pass could end it (#1850): nothing is written over it, what is left of the tree goes
+    if (isRecordOver(error)) await forgetTree(parts, state, error);
     if (!isHandedOver(error)) isEnded = true;
     throw error;
   } finally {

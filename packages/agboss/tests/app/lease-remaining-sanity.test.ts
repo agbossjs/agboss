@@ -4,6 +4,8 @@
  * 0 — the holder fails closed, its fence over at once —, and more than it asked for is the lease it
  * asked for: with its store down from then on, it stops 29 s later, never after.
  */
+import { NO_LOSS } from "../../src/testing/contracts/lease-taker.js";
+import { TEST_TAKE } from "../helpers/lease-take.js";
 import { describe, expect, it } from "vitest";
 import { executionLeasesOf } from "../../src/app/execution-leases.js";
 import { ExecutionLeaseLostError } from "../../src/app/lease-lost.js";
@@ -59,7 +61,7 @@ describe("#533 review H2: a remaining the holder cannot use", () => {
     async (_, answer) => {
       const clock = new VirtualClock();
       const { store } = storeAnswering(clock, answer);
-      const held = await executionLeasesOf(store, clock).hold(TREE);
+      const held = await executionLeasesOf(store, clock, NO_LOSS).hold(TREE, undefined, TEST_TAKE);
 
       expect(() => {
         held.assertHeld();
@@ -76,7 +78,7 @@ describe("#533 review H2: a remaining the holder cannot use", () => {
     async (_, answer) => {
       const clock = new VirtualClock();
       const { store, state } = storeAnswering(clock, answer);
-      const held = await executionLeasesOf(store, clock).hold(TREE);
+      const held = await executionLeasesOf(store, clock, NO_LOSS).hold(TREE, undefined, TEST_TAKE);
       state.down = true;
 
       await clock.advance(seconds(28.999));

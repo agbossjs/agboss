@@ -1,3 +1,4 @@
+import { NO_LOSS } from "./lease-taker.js";
 import { expect } from "vitest";
 import {
   executionLeasesOf,
@@ -19,6 +20,9 @@ import type { VirtualClock } from "../clock.js";
 import type { ContractCase } from "./define.js";
 import type { ContractInstances } from "./instance-context.js";
 import { lazyLoad } from "../../infrastructure/clock.js";
+
+/** Why the cases take the lease: none of them records it. */
+const TAKE: LeaseTake = { reason: LeaseTakeoverReason.Recovered };
 
 /** What each case below gets. */
 type Instances = ContractInstances<ExecutionLeaseRepository>;
@@ -68,9 +72,9 @@ export const LEASE_RETIRE_HOLDER_CASES: readonly ContractCase<ExecutionLeaseRepo
     name: "a stale instance's reclaim of a finished child's lease takes nothing and writes no takeover, also past the lease",
     run: async ({ clock, first, second }: Instances): Promise<void> => {
       const { events, rows } = leaseLogOn(clock);
-      const holder = await executionLeasesOf(first, clock).hold(CHILD);
+      const holder = await executionLeasesOf(first, clock, NO_LOSS).hold(CHILD, undefined, TAKE);
       await holder.release({ isRetired: true });
-      const stale = executionLeasesOf(second, clock, { events });
+      const stale = executionLeasesOf(second, clock, { ...NO_LOSS, events });
 
       const atOnce = await stale.tryHold(CHILD, RECLAIM);
       await clock.advance(seconds(31));
@@ -89,7 +93,7 @@ export const LEASE_RETIRE_HOLDER_CASES: readonly ContractCase<ExecutionLeaseRepo
       // over at its second look: once the store gave the lease
       const isOver = (): Promise<boolean> => Promise.resolve((looks += 1) > 1);
 
-      const taken = await executionLeasesOf(second, clock, { events }).tryHold(CHILD, {
+      const taken = await executionLeasesOf(second, clock, { ...NO_LOSS, events }).tryHold(CHILD, {
         ...RECLAIM,
         isOver,
       });
@@ -108,7 +112,7 @@ export const LEASE_RETIRE_HOLDER_CASES: readonly ContractCase<ExecutionLeaseRepo
     run: async ({ clock, first, second }: Instances): Promise<void> => {
       const { events, rows } = leaseLogOn(clock);
 
-      const taken = await executionLeasesOf(second, clock, { events }).tryHold(CHILD, {
+      const taken = await executionLeasesOf(second, clock, { ...NO_LOSS, events }).tryHold(CHILD, {
         ...RECLAIM,
         isOver: () => Promise.resolve(true),
       });
@@ -125,7 +129,7 @@ export const LEASE_RETIRE_HOLDER_CASES: readonly ContractCase<ExecutionLeaseRepo
     run: async ({ clock, second }: Instances): Promise<void> => {
       const { events, rows } = leaseLogOn(clock);
 
-      const taken = await executionLeasesOf(second, clock, { events }).tryHold(CHILD, {
+      const taken = await executionLeasesOf(second, clock, { ...NO_LOSS, events }).tryHold(CHILD, {
         ...RECLAIM,
         isOver: () => Promise.reject(new Error("the queue did not answer")),
       });

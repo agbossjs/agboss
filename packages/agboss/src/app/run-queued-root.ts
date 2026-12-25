@@ -1,7 +1,13 @@
-import { failedStart } from "./queued-unreadable.js";
 import { endOfUntaken, preparedRoot, rowStateOf, type PreparedRoot } from "./prepared-root.js";
+import {
+  endOfMoved,
+  FAILED,
+  failedStart,
+  parkedEnd,
+  type QueuedRootEnd,
+} from "./queued-root-end.js";
 import { inPassOf } from "../flow/runtime/outside-step.js";
-import type { HeldExecutionLease } from "./execution-leases.js";
+import { rootTakeOf, type HeldExecutionLease } from "./execution-leases.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record-status.js";
 import type { QueuedRootExecution } from "../infrastructure/root-execution-queue.repository.js";
 import { totalCost } from "../finops/usage.js";
@@ -12,10 +18,10 @@ import { StatusTrigger, type Turn } from "../turns/index.js";
 import type { Usd } from "../units/index.js";
 import type { AppDeps } from "./app-deps.js";
 import { endCancelled, type CancelParts } from "./cancel-requests.js";
+import { treeLostError } from "../run/ended-record.js";
 import { isHandedOver } from "./handed-over.js";
 import type { RefusedRootParts } from "./refused-root.js";
 import { knownRootBar, type ParkedRootParts } from "./parked-roots.js";
-import { endOfMoved, parkedEnd } from "./queued-root-ends.js";
 import { executionEventAt } from "./run-events.js";
 import { treeOf } from "./tree-ends.js";
 import type { TreeMoves, TreeState } from "./tree-move-types.js";
@@ -42,21 +48,6 @@ import { isMovedUnbegun, isStoreUnanswered, isUnbegun } from "./unbegun-root.js"
  * (#1609): the row goes back to the queue. The move it gave up on may have landed, or land later: step 4 takes both.
  */
 
-/** What the worker does with the queue row after it ran. */
-export type QueuedRootEnd =
-  /** The root ended or rests: the row gets this status. `unrecorded` says why when no record is left that could. */
-  | {
-      readonly kind: "ended";
-      readonly status: ExecutionRecordStatus;
-      readonly unrecorded?: string;
-    }
-  /** The tree's lease is another's: the row goes back to the queue. */
-  | { readonly kind: "locked" }
-  /** A store did not answer before the root began: no step ran, the row goes back to the queue (#1609). */
-  | { readonly kind: "unstarted" }
-  /** The payload cannot be opened here (no key, damaged): another instance may; the row goes back to the queue. */
-  | { readonly kind: "unreadable" };
-
 /** What running a queued root needs of its workflow's app. */
 export interface QueuedRootParts {
   readonly deps: AppDeps;
@@ -80,7 +71,6 @@ const STATUS_OF: Readonly<Record<ExecutionStatus, ExecutionRecordStatus>> = {
   [ExecutionStatus.Cancelled]: ExecutionRecordStatus.Cancelled,
 };
 
-const failed: QueuedRootEnd = { kind: "ended", status: ExecutionRecordStatus.Failed };
 const UNSTARTED: QueuedRootEnd = { kind: "unstarted" };
 
 /** The root ended before its first step by the cancel or stop mark it found: its undo (none ran), its record, its events. */
@@ -90,7 +80,7 @@ async function endedByMark(
   lease: Parameters<typeof endCancelled>[2],
 ): Promise<QueuedRootEnd> {
   const ended = await endCancelled(parts.cancel, state, lease);
-  if (ended instanceof Error) return failed;
+  if (ended instanceof Error) return FAILED;
   return { kind: "ended", status: STATUS_OF[ended.status] };
 }
 
@@ -122,7 +112,7 @@ async function endedUnopened(
   lease: HeldExecutionLease,
 ): Promise<QueuedRootEnd | undefined> {
   if (!(await isMovedHere(parts, state, record.id, record.costUsd)))
-    return endOfMoved(parts, state);
+    return endOfMoved(parts.deps, state);
   await toldStarted(parts.deps, state);
   return endedByMark(parts, state, lease);
 }
@@ -140,15 +130,15 @@ async function runUnderLease(
   const bar = () => knownRootBar(parts.cancel.leases, row);
   const barred = await bar();
   if (barred === undefined) return UNSTARTED;
-  if (barred === "paused") return parkedEnd(parts, state, row);
+  if (barred === "paused") return parkedEnd(parts, state, row, lease);
   const start = { executionId, threadId, start: row.start, ownerId, contexts };
   const budgets = await openExecutionBudgets(deps, start, turn.earlier);
   if (!(await isMovedHere(parts, state, turn.id, totalCost(turn.earlier))))
-    return endOfMoved(parts, state);
+    return endOfMoved(deps, state);
   // read again: one that landed since is ended by it, and the first read's own is still there
   const now = await bar();
   if (now === undefined) return UNSTARTED;
-  if (now === "paused") return parkedEnd(parts, state, row);
+  if (now === "paused") return parkedEnd(parts, state, row, lease);
   // told once: a root that goes back to the queue has not started
   await toldStarted(deps, state);
   if (now === "ending") return endedByMark(parts, state, lease);
@@ -188,8 +178,10 @@ async function runTaken(
     if (isHandedOver(error)) throw error;
     if (await isUnstartedFor(parts, state, error)) return UNSTARTED;
     // a failure of the pass is recorded by it; one before the pass (the budgets) ends the record here
-    await failedStart(parts.deps, state, error);
-    return failed;
+    const end = await failedStart(parts.deps, state, error, lease);
+    // another worker has the root (#1850): neither its row nor its lease is this one's to give up
+    if (end === undefined) throw treeLostError(state.runId);
+    return end;
   }
 }
 
@@ -199,7 +191,7 @@ export const queuedRootRunnerOf =
   async (row) => {
     const state = rowStateOf(parts.deps, row);
     const lease = await parts.cancel.leases.tryHold(treeOf(state), {
-      reason: LeaseTakeoverReason.Recovered,
+      ...rootTakeOf(parts.deps.pause, state, LeaseTakeoverReason.Recovered),
       isReading: true,
     });
     if (lease === undefined) return (await endOfUntaken(parts, row)) ?? { kind: "locked" };
@@ -209,10 +201,8 @@ export const queuedRootRunnerOf =
     try {
       return await runTaken(parts, row, lease);
     } catch (error) {
-      if (isHandedOver(error)) {
-        isHandedOverAway = true;
-        return undefined;
-      }
+      isHandedOverAway = isHandedOver(error);
+      if (isHandedOverAway) return undefined;
       if (await isUnstartedFor(parts, state, error)) return UNSTARTED;
       // it could not be prepared, and no record may say so: the row stays claimed, and a sweep puts it back
       throw error;

@@ -1,3 +1,4 @@
+import type { RecordEnd } from "../turns/index.js";
 import type { ProbedTree } from "./tree-data-probe.js";
 import * as TurnErase from "./turn-store-erase.js";
 import { scopeKeysOf } from "./in-memory-erase.js";
@@ -27,13 +28,12 @@ import {
   type Turn,
   type TurnOutcome,
   type TurnStore,
-  type TurnTree,
 } from "../turns/index.js";
 import { IN_MEMORY_DATABASE, InMemoryDatabase } from "./in-memory-database.js";
 import { countingUnleasedRoots } from "./in-memory-demand.js";
 import type { DemandQuery, UnleasedRootCounts } from "./wake-demand.js";
-import type { PinnedRun } from "../turns/index.js";
-import { inMemoryInterruptedOf } from "./in-memory-tree-fence.js";
+import { NO_GUARD, type TreeEndGuard } from "./finishing-lease.js";
+import { inMemoryEndGuardOf } from "./in-memory-tree-fence.js";
 import type { EndedTree } from "./execution-audit-log.repository.js";
 import { Injectable } from "../components/decorators.js";
 import type { PauseAnswerRecord } from "../flow/runtime/execution-record.js";
@@ -46,8 +46,8 @@ export { ExecutionRecordStatus } from "./execution-record-status.js";
 /** What a pause answer is saved by: its tenant, its tree and the entry. */
 export type AnswerArgs = Parameters<ExecutionRecordRepository["savePauseAnswer"]>;
 
-/** A Turn store with no lease row beside it: no tree's mark is visible to its writes. */
-const NO_MARKS = (): boolean => false;
+/** What an end is written with. */
+type EndArgs = Parameters<ExecutionRecordRepository["completeUnderLease"]>;
 
 /** The records kept in a Turn store: what the built-in default and the SQLite ones build on. */
 export class TurnStoreRecordRepository extends ActorTurnRecords {
@@ -55,12 +55,12 @@ export class TurnStoreRecordRepository extends ActorTurnRecords {
   static readonly dataMap: DataMap = EXECUTION_RECORD_DATA_MAP;
 
   /**
-   * `isInterrupted` reads a tree's stop and cancel marks on the lease store's backend, inside the
-   * Turn store's write (#1341b); a Turn store off that backend sees none (`NO_MARKS`).
+   * `guard` reads a tree's stop and cancel marks and its lease on the lease store's backend, inside the
+   * Turn store's write (#1341b); a Turn store off that backend sees none (`NO_GUARD`).
    */
   constructor(
     protected readonly store: TurnStore,
-    private readonly isInterrupted: (tree: TurnTree) => boolean = NO_MARKS,
+    private readonly guard: TreeEndGuard = NO_GUARD,
     private readonly scopeKeys?: (scope: ErasureScope) => ScopeKeys,
     memory?: InMemoryDatabase,
   ) {
@@ -118,12 +118,15 @@ export class TurnStoreRecordRepository extends ActorTurnRecords {
   completeIfStatus(...args: Parameters<TurnStore["completeIfStatus"]>): Promise<boolean> {
     return this.store.completeIfStatus(...args);
   }
-  completeUnlessInterrupted(
-    turnId: string,
-    outcome: TurnOutcome,
-    context?: StatusContext,
-  ): Promise<boolean> {
-    return this.store.completeUnlessInterrupted(turnId, outcome, context, this.isInterrupted);
+  completeUnlessInterrupted(...end: EndArgs): Promise<boolean> {
+    const [turnId, outcome, context, lease] = end;
+    const { isInterrupted } = this.guard;
+    return this.store.completeUnlessInterrupted(turnId, outcome, context, lease, isInterrupted);
+  }
+  completeUnderLease(...end: EndArgs): Promise<RecordEnd> {
+    const [turnId, outcome, context, lease] = end;
+    const { isLeaseLost } = this.guard;
+    return this.store.completeUnderLease(turnId, outcome, context, lease, isLeaseLost);
   }
   lastTurns(tenantId: string, threadId: string, limit: number): Promise<Turn[]> {
     return this.store.lastTurns(tenantId, threadId, limit);
@@ -140,14 +143,8 @@ export class TurnStoreRecordRepository extends ActorTurnRecords {
   deleteIdleThreads(cutoffs: ReadonlyMap<string, Date>, isEnded: EndedTree): Promise<number> {
     return this.store.deleteIdleThreads(cutoffs, isEnded);
   }
-  pruneThreadTurns(
-    tenantId: string,
-    threadId: string,
-    keepLatest: number,
-    compactions?: readonly string[],
-    isPinned?: PinnedRun,
-  ): Promise<number> {
-    return this.store.pruneThreadTurns(tenantId, threadId, keepLatest, compactions, isPinned);
+  pruneThreadTurns(...args: Parameters<TurnStore["pruneThreadTurns"]>): Promise<number> {
+    return this.store.pruneThreadTurns(...args);
   }
   get builds(): BuildStore {
     return this.store;
@@ -205,7 +202,7 @@ export class InMemoryExecutionRecordRepository extends TurnStoreRecordRepository
     super(
       inMemoryTurnStoreOf(database, clock, idGenerator),
       // the marks are the in-memory lease store's, read in the finish's synchronous step (#1341b)
-      inMemoryInterruptedOf(database),
+      inMemoryEndGuardOf(database),
       (scope) => scopeKeysOf(database, scope),
       database,
     );

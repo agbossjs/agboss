@@ -26,9 +26,10 @@ const treesHolding = async (value?: unknown) => {
   return trees;
 };
 
-const leaseOf = () => ({
+const leaseOf = (isYielded = false) => ({
   stopAfterStep: vi.fn(),
   token: 3,
+  isYielded,
   afterEachRenewal: vi.fn(),
   whenCancelFound: vi.fn(),
 });
@@ -75,7 +76,7 @@ describe("#1356: the holder's watch over a stop", () => {
     const watch = cancelWatchOf(await treesHolding({ kind: "stop", mode: "after-step" }), STATE, {
       isCancelRequested: () => Promise.resolve(false),
       stopOf: () => Promise.resolve({ mode: InterruptMode.Immediate }),
-      pauseOf: () => Promise.resolve({}),
+      markedOf: () => Promise.resolve({ isCancelRequested: false }),
     });
     await watch.check();
     expect(watch.signal.reason).toBeInstanceOf(ExecutionStoppedError);
@@ -87,8 +88,11 @@ describe("#1356: the holder's watch over a pause", () => {
     ({
       isCancelRequested: () => Promise.resolve(false),
       stopOf: () => Promise.resolve(undefined),
-      pauseOf: vi.fn(() =>
-        Promise.resolve({ pause: { mode, ...(reason === undefined ? {} : { reason }) } }),
+      markedOf: vi.fn(() =>
+        Promise.resolve({
+          isCancelRequested: false,
+          pause: { mode, ...(reason === undefined ? {} : { reason }) },
+        }),
       ),
     }) as never;
 
@@ -101,7 +105,7 @@ describe("#1356: the holder's watch over a pause", () => {
     );
     await stop.check();
     expect(stop.signal.reason).not.toBeInstanceOf(ExecutionPausedError);
-    expect((leases as { pauseOf: unknown }).pauseOf).not.toHaveBeenCalled();
+    expect((leases as { markedOf: unknown }).markedOf).not.toHaveBeenCalled();
   });
 
   it("aborts the run for an Immediate pause, with the pause's reason in the error", async () => {
@@ -138,9 +142,53 @@ describe("#1356: the holder's watch over a pause", () => {
     const watch = cancelWatchOf(await treesHolding(), STATE, {
       isCancelRequested: () => Promise.resolve(false),
       stopOf: () => Promise.resolve(undefined),
-      pauseOf: () => Promise.resolve({}),
+      markedOf: () => Promise.resolve({ isCancelRequested: false }),
     });
     await watch.check();
+    expect(watch.signal.aborted).toBe(false);
+  });
+});
+
+describe("#1882: a mark with no key, read by a holder that waits for remote children: its caller dead between the two or an erasure's", () => {
+  const leasesMarked = (marks: object) => ({
+    isCancelRequested: () => Promise.resolve(false),
+    stopOf: () => Promise.resolve(undefined),
+    markedOf: () => Promise.resolve({ isCancelRequested: false, ...marks }),
+  });
+  const pause = { mode: InterruptMode.Immediate };
+
+  it("a cancel aborts the run as a cancel, before a stop and a pause", async () => {
+    const marks = { isCancelRequested: true, stop: { mode: InterruptMode.Immediate }, pause };
+    const watch = cancelWatchOf(await treesHolding(), STATE, leasesMarked(marks));
+    watch.attach(leaseOf(true));
+    await watch.check();
+    expect(watch.signal.reason).toBeInstanceOf(ExecutionCancelledError);
+    expect(watch.signal.reason).not.toBeInstanceOf(ExecutionStoppedError);
+  });
+
+  it("a stop aborts it as a stop, before a pause", async () => {
+    const marks = { stop: { mode: InterruptMode.Immediate }, pause };
+    const watch = cancelWatchOf(await treesHolding(), STATE, leasesMarked(marks));
+    watch.attach(leaseOf(true));
+    await watch.check();
+    expect(watch.signal.reason).toBeInstanceOf(ExecutionStoppedError);
+    expect(watch.signal.reason).not.toBeInstanceOf(ExecutionPausedError);
+  });
+
+  it("a holder with a step at work goes on: its next fenced write is refused", async () => {
+    const marks = { isCancelRequested: true };
+    const watch = cancelWatchOf(await treesHolding(), STATE, leasesMarked(marks));
+    watch.attach(leaseOf());
+    await watch.check();
+    expect(watch.signal.aborted).toBe(false);
+  });
+
+  it("marks that cannot be read stop nothing: the next renewal asks again", async () => {
+    const watch = cancelWatchOf(await treesHolding(), STATE, {
+      ...leasesMarked({}),
+      markedOf: () => Promise.reject(new Error("connection reset")),
+    });
+    await expect(watch.check()).resolves.toBeUndefined();
     expect(watch.signal.aborted).toBe(false);
   });
 });

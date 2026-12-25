@@ -114,6 +114,7 @@ const CALLS: readonly [string, (given: Fixture) => Promise<unknown>][] = [
     "completeUnlessInterrupted",
     ({ records, running }) => records.completeUnlessInterrupted(running.id, outcome),
   ],
+  ["completeUnderLease", ({ records, running }) => records.completeUnderLease(running.id, outcome)],
   [
     "registerBuild",
     ({ records }) =>

@@ -229,7 +229,9 @@ export interface Leasing {
 }
 
 /** The lease store and clock of an instance's lease holders. */
-export const leasingOf = (infrastructure: Infrastructure): Leasing =>
+export const leasingOf = (
+  infrastructure: Pick<Infrastructure, "leasing" | "executionLeases" | "clock">,
+): Leasing =>
   infrastructure.leasing ?? {
     repository: infrastructure.executionLeases,
     clock: infrastructure.clock,

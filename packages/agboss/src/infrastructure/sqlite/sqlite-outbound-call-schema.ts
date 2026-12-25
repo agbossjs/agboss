@@ -2,9 +2,9 @@ import { EffectErasedError } from "../../core/erasure-errors.js";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { previousIdentityOf } from "../fenced-effect-key.js";
-import { issuedKey } from "../issued-keys.js";
-import type { EffectKey, EffectKeyFields } from "../fenced-effect.repository.js";
+import type { EffectKey } from "../fenced-effect.repository.js";
 import type { OutboundCallRecord } from "../outbound-call-record.js";
+import { callOfStep } from "../step-rows.js";
 import { parsedStoredJson } from "../stored-step.js";
 import { readStoredRow } from "../../core/stored-json.js";
 
@@ -37,6 +37,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS outbound_calls_by_step
   ON outbound_calls (scope_key, idempotency_key, name) WHERE business_key IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS outbound_calls_by_business_key
   ON outbound_calls (tenant_id, name, business_key) WHERE business_key IS NOT NULL;
+CREATE INDEX IF NOT EXISTS outbound_calls_by_owner_step
+  ON outbound_calls (tenant_id, idempotency_key, name) WHERE business_key IS NULL;
 CREATE INDEX IF NOT EXISTS outbound_calls_by_tree ON outbound_calls (tenant_id, root_execution_id);
 CREATE INDEX IF NOT EXISTS outbound_calls_by_status ON outbound_calls (tenant_id, status, seq);
 CREATE INDEX IF NOT EXISTS outbound_calls_expiry ON outbound_calls (expires_at);
@@ -50,13 +52,17 @@ export const OUTBOUND_CALLS_SCHEMA = `${OUTBOUND_CALLS_TABLE}${INDEXES}`;
 export const OUTBOUND_CALL_COLUMNS =
   "scope_key, idempotency_key, name, tenant_id, root_execution_id, status, expires_at, record, business_key, owner_id, thread_id";
 
-const BY_STEP = "scope_key = ? AND idempotency_key = ? AND name = ? AND business_key IS NULL";
+// whatever lease wrote it (#1868): the key begins with the execution that owns the step
+const BY_STEP = "tenant_id = ? AND idempotency_key = ? AND name = ? AND business_key IS NULL";
 const BY_BUSINESS_KEY = "tenant_id = ? AND name = ? AND business_key = ?";
 
-/** Where `key`'s row is (#508): by its step, or by its tenant, name and business key. */
-export const whereOf = (key: EffectKey): readonly [string, readonly string[]] =>
+/** Where a found record keeps its row's `seq`: a symbol, so it is never written with the record. */
+export const ROW = Symbol("agboss.outbound-call.row");
+
+/** Where `key`'s rows are (#508): by its step, or by its tenant, name and business key. */
+const whereOf = (key: EffectKey): readonly [string, readonly string[]] =>
   key.businessKey === undefined
-    ? [BY_STEP, [key.scopeKey, key.idempotencyKey, key.name]]
+    ? [BY_STEP, [key.tenantId, key.idempotencyKey, key.name]]
     : [BY_BUSINESS_KEY, [key.tenantId, key.name, key.businessKey]];
 
 /** The row as its writer read it: its status, attempt and attempt owner (#508). */
@@ -78,6 +84,9 @@ export const recordOf = (row: unknown): OutboundCallRecord => {
   return record as OutboundCallRecord;
 };
 
+/** A row as its writer found it: its place in the table, which no other row is ever given. */
+export type FoundCall = OutboundCallRecord & { readonly [ROW]: number };
+
 /**
  * The intent of `key`: under its own business key — or, after a rotation of the idempotency secret
  * (#1317d), under the digest the previous secret made of it.
@@ -85,22 +94,18 @@ export const recordOf = (row: unknown): OutboundCallRecord => {
 export function recordFound(
   database: DatabaseSync,
   key: EffectKey,
-): OutboundCallRecord | undefined {
+  attemptOwner?: string,
+): FoundCall | undefined {
   for (const at of [key, previousIdentityOf(key)]) {
     if (at === undefined) continue;
     const [where, values] = whereOf(at);
-    const row = database
-      .prepare(`SELECT record, erased FROM outbound_calls WHERE ${where}`)
-      .get(...values);
+    const rows = database
+      .prepare(`SELECT seq, record, erased FROM outbound_calls WHERE ${where} ORDER BY seq`)
+      .all(...values);
     // an erased key (#1471) keeps its mark and no payload: a replay of it is refused, before any comparison
-    if (row?.erased === 1) throw new EffectErasedError();
-    if (row !== undefined) return recordOf(row);
+    if (rows.some(({ erased }) => erased === 1)) throw new EffectErasedError();
+    const calls = rows.map((row) => ({ ...recordOf(row), [ROW]: Number(row.seq) }));
+    if (calls.length > 0) return callOfStep(key, calls, attemptOwner);
   }
   return undefined;
 }
-
-/** `key` as the row `from` is stored under: its business key is the one the row was written with. */
-export const storedUnder = (key: EffectKey, from: OutboundCallRecord): EffectKey =>
-  from.businessKey === undefined || from.businessKey === key.businessKey
-    ? key
-    : (issuedKey({ ...(key as EffectKeyFields), businessKey: from.businessKey }) as EffectKey);

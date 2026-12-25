@@ -9,6 +9,7 @@ import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { KeyTextRule } from "../../src/core/errors.js";
 import { leftByChange } from "../../src/core/made-change.js";
 import { ExecutionOperation } from "../../src/core/observability.js";
+import { CancelBound } from "../../src/app/cancel-bound.js";
 import { InterruptSettlement } from "../../src/app/cancel-remote.js";
 import {
   InterruptMode,
@@ -588,7 +589,10 @@ describe("#1356: `app.cancel` of a thread", () => {
 
   it("marks every tree here with the cancel's row — its owner and masked reason, none when none — then drops the paused run of a run aborted here", async () => {
     const made = partsOf({ trees: [TREE], running: true, pii: true });
-    expect(await cancel(made, { ownerId: "op", reason: "why" })).toStrictEqual({ cancelled: true });
+    expect(await cancel(made, { ownerId: "op", reason: "why" })).toStrictEqual({
+      cancelled: true,
+      isUndoPending: true,
+    });
     expect(made.leases.requestCancel).toHaveBeenCalledWith(TREE, {
       tenantId: "acme",
       threadId: "thread-1",
@@ -613,12 +617,15 @@ describe("#1356: `app.cancel` of a thread", () => {
   it("cancels a run that rests paused here with the options and the masked reason", async () => {
     stopped.paused.mockResolvedValue(true);
     const made = partsOf({ pii: true });
-    expect(await cancel(made, { ownerId: "op", reason: "why" })).toStrictEqual({ cancelled: true });
+    expect(await cancel(made, { ownerId: "op", reason: "why" })).toStrictEqual({
+      cancelled: true,
+      isUndoPending: false,
+    });
     expect(stopped.paused).toHaveBeenCalledWith(
       made.parts,
       { tenantId: "acme", threadId: "thread-1" },
       undefined,
-      { tenantId: "acme", ownerId: "op", reason: "<why>" },
+      { tenantId: "acme", ownerId: "op", reason: "<why>", bound: expect.any(CancelBound) },
     );
     expect(stopped.cancel).not.toHaveBeenCalled();
     expect(made.paused.drop).not.toHaveBeenCalled();
@@ -627,15 +634,17 @@ describe("#1356: `app.cancel` of a thread", () => {
   it("asks another instance otherwise: its answer is the cancel's", async () => {
     stopped.cancel.mockResolvedValue(true);
     const made = partsOf({ pii: true });
-    expect(await cancel(made, { ownerId: "op", reason: "why" })).toStrictEqual({ cancelled: true });
+    expect(await cancel(made, { ownerId: "op", reason: "why" })).toStrictEqual({
+      cancelled: true,
+      isUndoPending: false,
+    });
     expect(stopped.cancel).toHaveBeenCalledWith(
       made.parts,
       { tenantId: "acme", threadId: "thread-1" },
-      "op",
-      "<why>",
+      { tenantId: "acme", ownerId: "op", reason: "<why>", bound: expect.any(CancelBound) },
     );
     stopped.cancel.mockResolvedValue(false);
-    expect(await cancel(partsOf())).toStrictEqual({ cancelled: false });
+    expect(await cancel(partsOf())).toStrictEqual({ cancelled: false, isUndoPending: false });
   });
 });
 

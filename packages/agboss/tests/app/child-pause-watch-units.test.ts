@@ -5,6 +5,7 @@
  * starts none (and escalates on the next look when the pause does); no pause, another tree's pause, a
  * pause lifted before the look and a store that does not answer leave the child running.
  */
+import { NO_LOSS } from "../../src/testing/contracts/lease-taker.js";
 import { HoldReason } from "../../src/infrastructure/execution-hold.js";
 import { describe, expect, it, vi } from "vitest";
 import { executionLeasesOf } from "../../src/app/execution-leases.js";
@@ -42,7 +43,7 @@ function setup() {
     ...{ startedAt: clock.now(), profiles: ["test"] },
   });
   const repository = new InMemoryExecutionLeaseRepository(storeClockOf(clock), context, database);
-  const leases = executionLeasesOf(repository, clock);
+  const leases = executionLeasesOf(repository, clock, NO_LOSS);
   const queue = { findByTenantIdAndExecutionId: () => Promise.resolve(ROW) };
   const stop = new AbortController();
   const lease = { stopAfterStep: vi.fn() };
@@ -91,6 +92,25 @@ describe("#1341c: a claimed child under its tree's pause", () => {
     await clock.advance(seconds(10));
     await watch;
 
+    expect(stop.signal.reason).toBeInstanceOf(ExecutionPausedError);
+    expect(lease.stopAfterStep).not.toHaveBeenCalled();
+  });
+
+  it("#1859 the hold comes on top of an AfterStep pause: the step in flight is aborted, not waited for", async () => {
+    const { clock, leases, stop, lease, watching } = setup();
+    const watch = watching();
+    await leases.requestPause(ROOT, { mode: InterruptMode.AfterStep });
+    await leases.raiseFrameworkHold(ROOT, {
+      reason: HoldReason.CheckpointUnreadable,
+      heldByBuildId: "build-1",
+    });
+    await clock.advance(seconds(10));
+    const isAborted = stop.signal.aborted;
+    // an end of the watch without the fix too
+    stop.abort();
+    await watch;
+
+    expect(isAborted).toBe(true);
     expect(stop.signal.reason).toBeInstanceOf(ExecutionPausedError);
     expect(lease.stopAfterStep).not.toHaveBeenCalled();
   });

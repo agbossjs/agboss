@@ -8,7 +8,11 @@ import { withBuild } from "../../../src/application/instance-own-build.js";
 import { StepError } from "../../../src/core/error-families/step-errors.js";
 import { ChildPlacement } from "../../../src/flow/child-placement.js";
 import type { RemoteChildren } from "../../../src/flow/runtime/remote/remote-child.js";
-import { lostToClaim, savedChild } from "../../../src/flow/runtime/remote/remote-claim.js";
+import {
+  assertNotResting,
+  lostToClaim,
+  savedChild,
+} from "../../../src/flow/runtime/remote/remote-claim.js";
 import type { QueuedChildExecution } from "../../../src/infrastructure/child-execution-queue.repository.js";
 import { ExecutionRecordStatus } from "../../../src/infrastructure/execution-record.repository.js";
 
@@ -188,6 +192,48 @@ describe("#1614: the snapshot a queued child names", () => {
 
     await expect(
       parts.remoteChildren.keepSnapshot?.({} as QueuedChildExecution),
+    ).resolves.toBeUndefined();
+  });
+});
+
+describe("#1882: the wait of a parent whose tree lets no new step start", () => {
+  const paused = new Error("paused");
+  const running = rowOf(new Date(0), ExecutionRecordStatus.Running);
+  const restingSite = (isIdle: () => Promise<boolean>) =>
+    ({
+      tenantId: "acme",
+      executionId: "child-1",
+      children: { isIdle, stoppedAfterStep: () => paused },
+    }) as never;
+
+  it("goes on while nothing stops the tree, nobody asked who runs the child", async () => {
+    const isIdle = vi.fn(() => Promise.resolve(true));
+
+    const site = { children: { isIdle, stoppedAfterStep: () => undefined } } as never;
+    await expect(assertNotResting(site, running)).resolves.toBeUndefined();
+    await expect(
+      assertNotResting({ children: { isIdle } } as never, running),
+    ).resolves.toBeUndefined();
+    expect(isIdle).not.toHaveBeenCalled();
+  });
+
+  it("ends with the pause for a child still queued, nobody asked who runs it", async () => {
+    const isIdle = vi.fn(() => Promise.resolve(false));
+
+    await expect(assertNotResting(restingSite(isIdle), rowOf(new Date(0)))).rejects.toBe(paused);
+    expect(isIdle).not.toHaveBeenCalled();
+  });
+
+  it("ends with the pause for a claimed child nobody runs, and waits on while a worker runs it", async () => {
+    const isIdle = vi.fn(() => Promise.resolve(true));
+
+    await expect(assertNotResting(restingSite(isIdle), running)).rejects.toBe(paused);
+    expect(isIdle).toHaveBeenCalledExactlyOnceWith(running);
+    await expect(
+      assertNotResting(
+        restingSite(() => Promise.resolve(false)),
+        running,
+      ),
     ).resolves.toBeUndefined();
   });
 });

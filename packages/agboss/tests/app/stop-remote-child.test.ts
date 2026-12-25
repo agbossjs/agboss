@@ -72,7 +72,7 @@ describe("#1341b: a stop of a parent whose child runs on another instance", () =
       reason: "enough",
     });
     expect(yieldSeen.runs.map((run) => run.name)).toEqual(["gate"]);
-    expect(await first.cancel(THREAD)).toEqual({ cancelled: false });
+    expect(await first.cancel(THREAD)).toEqual({ cancelled: false, isUndoPending: false });
   });
 
   test("AfterStep: the child's step in flight is not aborted — the parent still waits after the look — and the run ends Stopped once the step returns", async ({

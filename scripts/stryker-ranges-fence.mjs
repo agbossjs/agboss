@@ -89,7 +89,9 @@ export function fenceWorkersShard() {
       "src/app/remote/fork-watch.ts",
       "src/app/remote/claimed-child-run.ts",
       "src/app/remote/pre-held.ts",
-      "src/flow/runtime/step-frame.ts",
+      // #1859: the marks a child's worker and its waiting parent read, and the pace of its reclaims
+      "src/app/remote/{tree-refusal,reclaim-pacing,waiting-parent}.ts",
+      "src/flow/runtime/{step-frame,step-under-lease}.ts",
     ],
   };
 }

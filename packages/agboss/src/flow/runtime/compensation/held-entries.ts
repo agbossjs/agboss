@@ -11,7 +11,7 @@ import {
 } from "../../compensation.js";
 import { rootFactsOf, type FrameSpec } from "../../context/frame.js";
 import type { ExecutionTree } from "../../../infrastructure/execution-tree.repository.js";
-import type { RuntimeGraph } from "../graph-model.js";
+import type { RuntimeGraph, RuntimeNode } from "../graph-model.js";
 import { joinKeysOf, workflowIdentityOf } from "../workflow-keys.js";
 import type { CompensationParts } from "./registry.js";
 import { launchOfFrame, openedExecutionOf, type LaunchedLevel } from "./launching-step.js";
@@ -149,7 +149,8 @@ export function withTaken<TOwn extends { readonly compensations?: readonly Compe
   const found = site.taken ?? [];
   if (found.length === 0) return own;
   const taken = site.branch === undefined ? found : inBranch(found, site.branch);
-  site.parts?.registry.write(treeOfFrame(site.frame), taken);
+  const scopeKey = site.frame.execution.lease?.scopeKey;
+  site.parts?.registry.write(treeOfFrame(site.frame), taken, scopeKey);
   return { compensations: [...taken, ...(own.compensations ?? [])] };
 }
 
@@ -198,11 +199,14 @@ export function canHoldEntries(deps: ChildDepsSource, seen = new Set<RuntimeGrap
   });
 }
 
+/** Whether the node is an action that declares its undo. */
+export const isUndoableNode = ({ declaration }: Pick<RuntimeNode, "declaration">): boolean =>
+  declaration.kind === ComponentKind.Action && declaration.options.compensateWith !== undefined;
+
 /** Whether a launched node can leave an entry to its join: an undoable action, a child that can hold one. */
 export function canLeaveEntries(deps: ChildDepsSource, node: string): boolean {
-  const { declaration } = deps.graph.nodes.get(node) ?? {};
-  if (declaration?.kind === ComponentKind.Action)
-    return declaration.options.compensateWith !== undefined;
+  const found = deps.graph.nodes.get(node);
+  if (found?.declaration.kind === ComponentKind.Action) return isUndoableNode(found);
   const child = childOf(deps, node);
   if (child === SAME) return hasUndoableActions(deps.graph);
   return child !== undefined && canHoldEntries(child);

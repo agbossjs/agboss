@@ -53,9 +53,13 @@ export interface GivenUpLease {
   readonly token: number;
 }
 
-/** Why a living holder gave its lease up: a store it could not reach, or a fenced effect whose own work used its store call's time up. */
+/**
+ * Why a living holder gave its lease up: a store it could not reach, a fenced effect whose own work used its store call's time up, or the
+ * orderly stop of its instance while a step still ran (#1850).
+ */
 export enum GivenUpWhy {
   Unreached = "unreached",
+  Stopped = "stopped",
   SlowWork = "slow-work",
 }
 

@@ -575,7 +575,11 @@ describe("#1366: a child that failed", () => {
     await expect(run()).rejects.toThrow("the child failed");
 
     const [parent, ended, failure, config] = callsOf("failedChild")[0] ?? [];
-    expect(failure).toEqual({ error: "the-error", last: "last-state", announces: true });
+    expect(failure).toEqual({
+      ...{ error: "the-error", last: "last-state", announces: true },
+      // whoever ran it undoes what is below it
+      isAlone: false,
+    });
     expect(parent).toMatchObject({ frame: h.frame, undo: { child: expect.anything() } });
     expect(ended).toMatchObject({ start: "child-start" });
     expect(config).toBeDefined();
@@ -605,6 +609,8 @@ describe("#1366: a child that failed", () => {
       error: "the-interrupted-undo",
       last: undefined,
       announces: true,
+      // nobody enters the executions below it again: its undo covers them
+      isAlone: true,
     });
   });
 });

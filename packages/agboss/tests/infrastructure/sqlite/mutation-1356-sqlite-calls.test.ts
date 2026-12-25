@@ -7,8 +7,6 @@ import { SqliteChildExecutionQueueRepository } from "../../../src/infrastructure
 import { ensureBaselineSchema } from "../../../src/infrastructure/sqlite/sqlite-baseline-schema.js";
 import { SqliteExecutionLeaseRepository } from "../../../src/infrastructure/sqlite/sqlite-execution-lease.repository.js";
 import { SqliteOutboundCallRepository } from "../../../src/infrastructure/sqlite/sqlite-outbound-call.repository.js";
-import { storedUnder } from "../../../src/infrastructure/sqlite/sqlite-outbound-call-schema.js";
-import type { OutboundCallRecord } from "../../../src/infrastructure/outbound-call-record.js";
 import { ExecutionRecordStatus } from "../../../src/infrastructure/execution-record.repository.js";
 import { businessKeyOf, keyOf } from "../../../src/testing/contracts/fenced-effect-data.js";
 import { effectKeyForTesting } from "../../../src/testing/contracts/effect-key.js";
@@ -70,34 +68,20 @@ describe("#1356: the outbound call store", () => {
     });
   });
 
-  it("a key stored under the business key its row was written with is read under that one", () => {
-    const key = effectKeyForTesting(
-      {
-        scopeKey: "default:execution-1",
-        tenantId: "default",
-        leaseExecutionId: "execution-1",
-        token: 1,
-        idempotencyKey: "execution-1:charge-action:1",
-        name: "charge",
-      },
-      { businessKey: "new" },
-    );
-    const rowOf = (businessKey: string | undefined) => ({ businessKey }) as OutboundCallRecord;
-
-    expect(storedUnder(key, rowOf(undefined))).toBe(key);
-    expect(storedUnder(key, rowOf("new"))).toBe(key);
-    const other = storedUnder(key, rowOf("old"));
-    expect(other).not.toBe(key);
-    expect(other).toMatchObject({
-      businessKey: "old",
-      scopeKey: key.scopeKey,
-      name: "charge",
-      token: 1,
+  it("a change of an intent recorded under a rotated secret's digest goes to its row", async () => {
+    const { calls, lease, connection } = await stores();
+    const old = effectKeyForTesting(businessKeyOf(lease), { businessKey: "old-digest" });
+    await calls.saveIfAbsent(old, intentOf(old));
+    const rotated = effectKeyForTesting(businessKeyOf(lease), {
+      businessKey: "new-digest",
+      previousBusinessKey: "old-digest",
     });
-    // a key with no business key is read under a row's own
-    const plain = effectKeyForTesting(key, { businessKey: undefined });
-    expect(storedUnder(plain, rowOf(undefined))).toBe(plain);
-    expect(storedUnder(plain, rowOf("old"))).toMatchObject({ businessKey: "old" });
+
+    expect(await calls.markCompleted(rotated, "owner-1", '"r"', null)).toBe(true);
+
+    expect(
+      connection.database.prepare("SELECT business_key, status FROM outbound_calls").all(),
+    ).toEqual([{ business_key: "old-digest", status: "completed" }]);
   });
 
   it("its table keeps one intent per step and per business key, and the indexes the readers use", async () => {
@@ -110,6 +94,7 @@ describe("#1356: the outbound call store", () => {
       .map((row) => String(row.name));
     for (const name of [
       "outbound_calls_by_step",
+      "outbound_calls_by_owner_step",
       "outbound_calls_by_business_key",
       "outbound_calls_by_tree",
       "outbound_calls_by_status",

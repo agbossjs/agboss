@@ -125,6 +125,17 @@ export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRe
     return Promise.resolve(true);
   }
 
+  findAllByTenantIdAndRootExecutionId(
+    tenantId: string,
+    rootExecutionId: string,
+  ): Promise<readonly QueuedChildExecution[]> {
+    return Promise.resolve(
+      [...this.database.childQueue.values()].filter(
+        (child) => child.tenantId === tenantId && child.rootExecutionId === rootExecutionId,
+      ),
+    );
+  }
+
   requeueIfClaimed(
     tenantId: string,
     executionId: string,

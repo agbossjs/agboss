@@ -104,7 +104,7 @@ describe("a parked tree whose cancel or stop only left its request", () => {
       expect(await statusOf(app)).toBe("cancelled");
       expect(seen.released).toEqual(["reservation-order-1"]);
       expect(seen.charged).toEqual([]);
-      expect(await app.cancel(THREAD)).toEqual({ cancelled: false });
+      expect(await app.cancel(THREAD)).toEqual({ cancelled: false, isUndoPending: false });
     },
   );
 
@@ -129,7 +129,7 @@ describe("a parked tree whose cancel or stop only left its request", () => {
       await ingress.ready();
       await parkedTree(worker);
 
-      expect(await ingress.cancel(THREAD)).toEqual({ cancelled: true });
+      expect(await ingress.cancel(THREAD)).toEqual({ cancelled: true, isUndoPending: true });
       expect(await statusOf(worker)).toBe("paused");
       await swept(clock);
 

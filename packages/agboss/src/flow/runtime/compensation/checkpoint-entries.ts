@@ -115,10 +115,7 @@ export async function entriesInCheckpoint(
       (entry) => entry.executionId === executionId || entry.heldBy === executionId,
     );
     found.push({
-      namespace,
-      executionId,
-      entries,
-      at: tuple.config,
+      ...{ namespace, executionId, entries, at: tuple.config },
       child: identityOf(values.child),
     });
   }

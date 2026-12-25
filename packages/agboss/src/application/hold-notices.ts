@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { scopeKeyOf } from "../app/lease-lost.js";
 import type { ChannelSender } from "../channels/channel-sender.js";
 import type { HoldEscalationNoticeDto, HoldEscalationStage } from "../channels/hold-targets.js";
+import { namedEffects, type UnknownEffect } from "../flow/runtime/compensation/unknown-effects.js";
 import type { EffectKey } from "../infrastructure/effect-key.js";
 import type { HeldTree } from "../infrastructure/execution-hold.js";
 import { issuedKey } from "../infrastructure/issued-keys.js";
@@ -48,6 +49,8 @@ export interface NoticeSources {
   readonly takeLease: (tree: HeldTree) => Promise<NoticeLease | undefined>;
   /** Whether the tree is still held under the same hold (its epoch), read under its lease: a lifted or ended tree is told nothing. */
   readonly isStillHeld: (tree: HeldTree) => Promise<boolean>;
+  /** The effects a tree is held for because their outcome is unknown (#1850): the notice names them. */
+  readonly effectsOf: (tree: HeldTree) => Promise<readonly UnknownEffect[]>;
 }
 
 /** One notice to send. */
@@ -80,7 +83,10 @@ export enum NoticeOutcome {
 export const noticeKeyOf = (tree: HeldTree, stage: HoldEscalationStage): string =>
   `hold-notice:${tree.rootExecutionId}:epoch-${String(tree.hold.holdEpoch)}:${stage}`;
 
-/** The fenced key of the notice under the tree's lease at `token`. */
+/**
+ * The fenced key of the notice under the tree's lease at `token`. It belongs to the tree's end, as an undo does: a tree held
+ * in its cancel (#1763, #1850) has its cancel mark already, which refuses every other new call.
+ */
 const effectKeyOf = (tree: HeldTree, stage: HoldEscalationStage, token: number): EffectKey =>
   issuedKey({
     scopeKey: scopeKeyOf(tree.tenantId, tree.rootExecutionId),
@@ -91,10 +97,15 @@ const effectKeyOf = (tree: HeldTree, stage: HoldEscalationStage, token: number):
     idempotencyKey: noticeKeyOf(tree, stage),
     name: NOTICE_NAME,
     expiresAt: null,
+    isCompensation: true,
   }) as EffectKey;
 
 /** What a notice says: ids, the reason, the advice; never a value of the run. */
-export function noticeInputOf(notice: HoldNotice, now: Date): HoldEscalationNoticeDto {
+export function noticeInputOf(
+  notice: HoldNotice,
+  now: Date,
+  effects: readonly UnknownEffect[] = [],
+): HoldEscalationNoticeDto {
   const { tree, record, stage } = notice;
   const { hold } = tree;
   const remedy = holdRemedyOf(hold.reason);
@@ -109,7 +120,8 @@ export function noticeInputOf(notice: HoldNotice, now: Date): HoldEscalationNoti
     holdAge: Math.max(0, now.getTime() - hold.heldAt),
     holdEpoch: hold.holdEpoch,
     stage,
-    recommendedAction: remedy.action,
+    recommendedAction:
+      effects.length === 0 ? remedy.action : `${remedy.action} (${namedEffects(effects)})`,
     recommendedCommand: `${remedy.command} --tenant ${tree.tenantId} --execution ${tree.rootExecutionId}`,
     assignees: [...notice.assignees],
   };
@@ -201,7 +213,7 @@ export async function sentNotice(
   try {
     if (!(await sources.isStillHeld(notice.tree))) return NoticeOutcome.Gone;
     const key = effectKeyOf(notice.tree, notice.stage, lease.token);
-    const input = noticeInputOf(notice, sources.now());
+    const input = noticeInputOf(notice, sources.now(), await sources.effectsOf(notice.tree));
     const claimed = await claimedAttempt(sources, key, notice, input);
     if (typeof claimed === "string") return claimed;
     const { owner } = claimed;

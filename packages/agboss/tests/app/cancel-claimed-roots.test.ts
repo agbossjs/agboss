@@ -161,7 +161,10 @@ for (const storage of ["memory", "sqlite"] as const)
         const parts = await opened(apps);
         const root = await claimedWithoutRecord(parts);
 
-        expect(await parts.ingress.cancel(root.threadId)).toEqual({ cancelled: true });
+        expect(await parts.ingress.cancel(root.threadId)).toEqual({
+          cancelled: true,
+          isUndoPending: true,
+        });
 
         await parts.worker.ready();
         for (let look = 0; look < 3; look += 1) await clock.advance(seconds(31));
@@ -205,10 +208,16 @@ for (const storage of ["memory", "sqlite"] as const)
           vi.spyOn(records, failing).mockRejectedValueOnce(new Error("the store blinked"));
           await expect(ingress.cancel(root.threadId)).rejects.toThrow("the store blinked");
 
-          expect(await ingress.cancel(root.threadId)).toEqual({ cancelled: true });
+          expect(await ingress.cancel(root.threadId)).toEqual({
+            cancelled: true,
+            isUndoPending: false,
+          });
 
           expect(await statusOf(root.executionId)).toBe("cancelled");
-          expect(await ingress.cancel(root.threadId)).toEqual({ cancelled: false });
+          expect(await ingress.cancel(root.threadId)).toEqual({
+            cancelled: false,
+            isUndoPending: false,
+          });
         },
       );
 
@@ -222,7 +231,10 @@ for (const storage of ["memory", "sqlite"] as const)
             await poll(() => parts.statusOf(executionId)).toBe("running");
           });
 
-          expect(await parts[by].cancel(root.threadId)).toEqual({ cancelled: true });
+          expect(await parts[by].cancel(root.threadId)).toEqual({
+            cancelled: true,
+            isUndoPending: true,
+          });
           goOn.open();
 
           await poll(() => parts.statusOf(root.executionId)).not.toBe("running");
@@ -241,7 +253,10 @@ for (const storage of ["memory", "sqlite"] as const)
           await poll(() => parts.statusOf(executionId)).toBe("answered");
         });
 
-        expect(await parts.ingress.cancel(root.threadId)).toEqual({ cancelled: false });
+        expect(await parts.ingress.cancel(root.threadId)).toEqual({
+          cancelled: false,
+          isUndoPending: false,
+        });
 
         expect(await parts.statusOf(root.executionId)).toBe("answered");
         expect(seen.actions).toHaveLength(1);

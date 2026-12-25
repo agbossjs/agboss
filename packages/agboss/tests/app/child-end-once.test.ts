@@ -146,7 +146,10 @@ describe("#562: a cancelled child", () => {
       const call = execute(a, start, item("gate"), { threadId: thread });
       call.catch(() => undefined);
       await until(() => yieldSeen.runs.length === 1, "the child at its gate");
-      expect(await b.cancel(thread, { tenantId: "default" })).toEqual({ cancelled: true });
+      expect(await b.cancel(thread, { tenantId: "default" })).toEqual({
+        cancelled: true,
+        isUndoPending: true,
+      });
       // the holder looks for a cancel request at its renewals, a worker at its running child's (10 s)
       await clock.advance(seconds(10));
       const error = await call;
@@ -182,7 +185,10 @@ describe("#562: a cancel the worker finds first", () => {
     expect(yieldSeen.runs).toMatchObject([{ instanceId: "instance-1" }]);
     const child = childOf(a);
     leases.freeze(a);
-    expect(await b.cancel("thread-r", { tenantId: "default" })).toEqual({ cancelled: true });
+    expect(await b.cancel("thread-r", { tenantId: "default" })).toEqual({
+      cancelled: true,
+      isUndoPending: true,
+    });
     await clock.advance(seconds(10));
     await until(
       () => statusOf(a, child) === ExecutionRecordStatus.Failed,

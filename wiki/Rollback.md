@@ -387,6 +387,9 @@ before it ends (#340 PR 3): `CompensationReason.ExecutionFailed` for a failure o
   it too, read from its checkpoint. The record is written **after** the undo (#340 S7): while it
   runs the root stays `running`, then its status and error are final (`ExecutionError.CompensationFailed`
   included).
+- **A root that had reached its finish** ends without it when a cancel was accepted before the finish was
+  recorded, or when an undo below it failed (#1850). What the finish had kept is undone then, like the rest;
+  what a `committedBy` action committed stays.
 - **`app.cancel` of a paused tree** takes its lease, withdraws its pauses (their channels are told,
   #337), undoes, and only then returns `{ cancelled: true }`
   ([Cancellation](Saga-And-Cancellation#global-cancellation)); a cancel from another instance
@@ -415,6 +418,9 @@ instance (#1860): `failures` names every failed undo of the tree once, whoever r
 An undo's calls are an action's: an `Idempotency.sendOnce` in it is stored masked by the PII policies of the workflow the undo
 belongs to (#1860). A child's undo stands in its tree wherever it runs: `executionContext.root`, `parent` and `depth` are the
 child's, and its calls are listed with the root's.
+The record of such a call, and of an `Idempotency.runOnce`, belongs to its step, not to the instance that made it (#1868): when an undo that
+a queued child's instance began is finished by the root's, the refund already answered is replayed, one sent without an answer is
+reconciled or refused as unreconciled, and one still being sent is waited for, up to the undo's own timeout. None is sent blindly again.
 
 **Durable (#340 PR 4).** An undo that an instance's stop, crash or lost lease interrupts is finished
 by the instance that takes the tree over: before a root's undo starts the reserved tree key

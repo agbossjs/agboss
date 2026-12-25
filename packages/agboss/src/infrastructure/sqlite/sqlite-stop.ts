@@ -5,8 +5,13 @@ import { checkedInterruptMode } from "../../app/interrupt-mode.js";
 import { InterruptMode } from "../../app/interrupt-types.js";
 import type { SqliteConnection } from "./sqlite-connection.js";
 import { refusedIfErased } from "./sqlite-erasure-late.js";
+import { isLeaseOfAnother, type TreeEndGuard } from "../finishing-lease.js";
 import type { TreeMarks } from "../execution-lease-contract.js";
-import { sqliteStatusLog, type NewStatusTransition } from "../../turns/index.js";
+import {
+  sqliteStatusLog,
+  type FinishingLease,
+  type NewStatusTransition,
+} from "../../turns/index.js";
 
 /**
  * The stop mark on a SQLite file (#1341b): the columns `stop_requested_at` and `stop_mode` of the
@@ -84,16 +89,39 @@ export function marksOf(
   return { isCancelRequested, ...(mode === null ? {} : { stop: { mode } }) };
 }
 
+const LeaseRow = z.object({ lease_epoch: z.number(), holder_instance_id: z.string() });
+
+/** The token and the holder of the tree's lease row; `undefined` for a tree never leased here. */
+function leaseRowOf(
+  database: DatabaseSync,
+  tree: { readonly tenantId: string; readonly rootExecutionId: string },
+): FinishingLease | undefined {
+  const row = database
+    .prepare(
+      `SELECT lease_epoch, holder_instance_id FROM execution_leases
+       WHERE tenant_id = ? AND root_execution_id = ?`,
+    )
+    .get(tree.tenantId, tree.rootExecutionId);
+  if (row === undefined) return undefined;
+  const { lease_epoch: token, holder_instance_id: holderInstanceId } = LeaseRow.parse(row);
+  return { token, holderInstanceId };
+}
+
 /**
- * Whether a tree carries a stop or a cancel mark on its fence row of this file (#1341b): read by the
- * SQLite records inside the finish's own `BEGIN IMMEDIATE`, which a mark's own one serializes with.
+ * What a tree's rows of this file say to a write that ends it (#1341b, #1850): its marks and its lease, read by the SQLite
+ * records inside the write's own `BEGIN IMMEDIATE`, which a mark's and a take's serialize with.
  */
-export const sqliteInterruptedOf =
-  (database: DatabaseSync) =>
-  (tree: { readonly tenantId: string; readonly rootExecutionId: string }): boolean => {
-    const marks = marksOf(database, tree);
-    return marks.isCancelRequested || marks.stop !== undefined;
+export function sqliteEndGuardOf(database: DatabaseSync): TreeEndGuard {
+  const isLeaseLost: TreeEndGuard["isLeaseLost"] = (tree, lease) =>
+    lease !== undefined && isLeaseOfAnother(leaseRowOf(database, tree), lease);
+  return {
+    isLeaseLost,
+    isInterrupted: (tree, lease) => {
+      const marks = marksOf(database, tree);
+      return marks.isCancelRequested || marks.stop !== undefined || isLeaseLost(tree, lease);
+    },
   };
+}
 
 /** `markedStopRequested` in a `BEGIN IMMEDIATE` of its own, like every fenced method, so the mark and its row serialize with them. */
 export function stopRequestedOn(

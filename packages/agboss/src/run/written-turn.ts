@@ -2,6 +2,8 @@ import { ExecutionLeaseLostError } from "../app/lease-lost.js";
 import { AGBossError } from "../core/errors.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record-status.js";
 import type { TurnOutcome } from "../turns/index.js";
+import { isHandedOver } from "../app/handed-over-error.js";
+import { underFinishingLease } from "./ended-record.js";
 import type { FinishContext } from "./execute.js";
 
 /**
@@ -25,12 +27,52 @@ async function refusedFinishOf<TName extends string>(ctx: FinishContext<TName>):
   }
 }
 
+/** Whether the record says that this finish was written; a store that does not answer leaves the tree to the next holder. */
+async function isFinishRecorded<TName extends string>(
+  ctx: FinishContext<TName>,
+  turnId: string,
+): Promise<boolean> {
+  try {
+    const [record] = await ctx.deps.turns.byIds([turnId]);
+    return record?.status === ExecutionRecordStatus.Answered;
+  } catch (cause) {
+    throw new ExecutionLeaseLostError({ rootExecutionId: ctx.runId, cause });
+  }
+}
+
+/**
+ * The finish written, `false` when it was refused. A write may land and still reject (a connection lost after its commit,
+ * #1850): it is asked once more, which is refused over a finish that landed, and the record says which it was. Only a finish
+ * that is known not to be recorded fails the run: its failure undoes what the finish would have kept.
+ */
+async function isFinishWritten<TName extends string>(
+  ctx: FinishContext<TName>,
+  turnId: string,
+  outcome: TurnOutcome,
+): Promise<boolean> {
+  const { turns, lease } = ctx.deps;
+  const write = () =>
+    underFinishingLease(lease, ctx.runId, (own) =>
+      turns.completeUnlessInterrupted(turnId, outcome, undefined, own),
+    );
+  try {
+    return await write();
+  } catch (error) {
+    if (isHandedOver(error)) throw error;
+    const again = await write().catch(() => undefined);
+    if (again === true || (await isFinishRecorded(ctx, turnId))) return true;
+    if (again === false) return false;
+    throw error;
+  }
+}
+
 /**
  * The Turn written: a new one, a paused one completed, or a finish written only while no stop or
  * cancel is under way (#1341b) — the look before it is not
  * enough — a remote `app.cancel` may mark the tree between that look and this write —, so the write
  * reads the mark's history row in its own transaction and refuses over it; the run then ends as
- * that mark, never `answered` beside a cancel that answered `cancelled: true`.
+ * that mark, never `answered` beside a cancel that answered `cancelled: true`. A holder that lost the tree is refused by the
+ * same write (#1850) and hands over.
  */
 export async function writtenTurnOf<TName extends string>(
   ctx: FinishContext<TName>,
@@ -40,7 +82,7 @@ export async function writtenTurnOf<TName extends string>(
   const { existingTurnId: turnId, paused } = turn;
   if (turnId === undefined) return (await ctx.deps.turns.append({ ...ctx.base, ...outcome })).id;
   if (paused) return restedTurnOf(ctx, turnId, outcome);
-  if (await ctx.deps.turns.completeUnlessInterrupted(turnId, outcome)) return turnId;
+  if (await isFinishWritten(ctx, turnId, outcome)) return turnId;
   throw await refusedFinishOf(ctx);
 }
 

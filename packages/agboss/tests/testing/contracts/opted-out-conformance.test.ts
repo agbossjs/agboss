@@ -161,6 +161,8 @@ describe("#543 AC2: the opt-out is the author's statement, never overridden", ()
       '#574: on one instance a call with none in flight beside one with fingerprint "" is refused, not joined',
       '#574: on one instance a call with fingerprint "" in flight beside one with none is refused, not joined',
       '#574: two instances racing under one business key, one with fingerprint "" and one with none, write once and refuse the other',
+      // one step's effect under two leases: a check-then-write store runs both
+      "#1868: two leases on two instances running one step's effect at the same moment, round after round: written once",
     ]);
     // every other case the un-flagged store fails is a fencing case: skipped once it says so
     const fencingFailures = named(unflagged, "fail").filter(

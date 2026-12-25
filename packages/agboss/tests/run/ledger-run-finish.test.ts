@@ -67,7 +67,7 @@ const stateOf = (changes: Record<string, unknown> = {}) =>
 const setup = (options: { paused?: boolean; compacted?: unknown; pause?: boolean } = {}) => {
   const append = vi.fn(() => Promise.resolve({ id: "turn-new" }));
   const completeIfStatus = vi.fn((_id: string, _expected: string) => Promise.resolve(true));
-  const completeUnlessInterrupted = vi.fn(() => Promise.resolve(true));
+  const completeUnlessInterrupted = vi.fn((..._write: unknown[]) => Promise.resolve(true));
   const recorded = vi.fn(() => Promise.resolve());
   const pauses = { name: "pauses" };
   const checkpointer = { name: "saver" };
@@ -179,6 +179,8 @@ describe("#1366: a finished run's turn", () => {
     expect(completeUnlessInterrupted).toHaveBeenCalledWith(
       "turn-running",
       expect.objectContaining({ status: "answered", costUsd: usd(0.5) }),
+      undefined,
+      undefined, // under no lease of its own (#1850)
     );
     expect(out.turnId).toBe("turn-running");
   });
@@ -244,6 +246,25 @@ describe("#1366: a finished run's turn", () => {
     expect(((refusal as Error).cause as Error).message).toBe(
       "execution run-1 is being stopped or cancelled: its finish is not recorded over the request",
     );
+  });
+
+  it("#1850: the write names the root's lease, so that a holder that lost it is refused; a run under no lease names none", async () => {
+    const held = setup();
+    const leave = vi.fn();
+    const enterStep = vi.fn(() => Promise.resolve(leave));
+    const lease = {
+      ...{ leaseExecutionId: "run-1", token: 7, holderInstanceId: "instance-1" },
+      enterStep,
+    };
+    Object.assign(held.raw.deps, { lease });
+    const free = setup();
+
+    await finishRun(held.ctx, stateOf(), "turn-running");
+    await finishRun(free.ctx, stateOf(), "turn-running");
+
+    const own = { token: 7, holderInstanceId: "instance-1" };
+    expect(held.completeUnlessInterrupted.mock.calls[0]?.slice(2)).toEqual([undefined, own]);
+    expect(free.completeUnlessInterrupted.mock.calls[0]?.slice(2)).toEqual([undefined, undefined]);
   });
 
   it("#1152: a mark nobody can read: the look before the write goes on to the write, a refused write is handed over with the store's error", async () => {

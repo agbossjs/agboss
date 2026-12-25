@@ -48,6 +48,18 @@ describe("#1878: a take that reads its tree", () => {
     expect((await note(leaseOf(4, 3), TAKE))?.streak).toEqual({ counted: 3, spared: 0 });
   });
 
+  it("says when nobody is to read the tree any more: at the limit, or at the ceiling of the spared", async () => {
+    const counted = rigOf({ max: 2 });
+    expect((await counted.note(leaseOf(2, 1), TAKE))?.isAtLimit).toBe(false);
+    expect((await counted.note(leaseOf(3, 2), TAKE))?.isAtLimit).toBe(true);
+
+    const spared = rigOf({ max: 1, isOutage: () => true });
+    const atLimit: unknown[] = [];
+    for (let token = 2; token < 12; token += 1)
+      atLimit.push((await spared.note(leaseOf(token, token - 1), TAKE))?.isAtLimit);
+    expect(atLimit).toEqual([...Array.from({ length: 9 }, () => false), true]);
+  });
+
   it("writes nothing for a lease its last holder gave back, and the chain ends there", async () => {
     const { note } = rigOf();
     await note(leaseOf(2, 1), TAKE);

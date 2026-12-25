@@ -155,6 +155,26 @@ describe("the channel and the registry", () => {
     expect([registry.entriesOf(tree, () => true), registry.nextSequence(tree, 0)]).toEqual([[], 1]);
   });
 
+  it("#1850: the pass of a tree ends: what a queued child at work here wrote stays until its worker is done", () => {
+    const registry = new CompensationRegistry();
+    const keys = () => registry.entriesOf(tree, () => true).map((each) => each.key);
+    const [done, late] = [registry.enterChild(tree, "child"), registry.enterChild(tree, "child")];
+    registry.write(tree, [entry("root", 1)], "root");
+    registry.write(tree, [entry("queued", 2)], "child");
+    registry.write(tree, [entry("nobody", 3)]);
+    registry.forget(tree);
+    expect(keys()).toEqual(["queued"]);
+    done();
+    expect(keys()).toEqual(["queued"]);
+    late();
+    expect(keys()).toEqual([]);
+    expect(registry.nextSequence(tree, 0)).toBe(1);
+
+    registry.write(tree, [entry("queued", 2)], "child");
+    registry.enterChild(tree, "child")();
+    expect(keys()).toEqual(["queued"]);
+  });
+
   it("ExecutionError.CompensationFailed names each failed undo and keeps the cause", () => {
     const failure: CompensationRecord = {
       compensated: entry("a", 1).compensated,

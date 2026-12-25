@@ -5,10 +5,10 @@ import { scrubbingOn } from "./sqlite-scrub.js";
 import { erasingOn, probingOn } from "./sqlite-erase-by-map.js";
 import type { DataMap } from "../data-map.js";
 import { CHILD_EXECUTION_QUEUE_DATA_MAP } from "../service-data-maps.js";
-import { childOf, dateOf, DepthRow } from "./sqlite-child-queue-rows.js";
+import { childOf, depthOf } from "./sqlite-child-queue-rows.js";
 import { isolatedClaimOf, queuedIsolatedOf } from "./sqlite-isolated-claim.js";
 import { savedChildOf } from "./sqlite-child-queue-save.js";
-import { openPageOf, requeuedClaimOf } from "./sqlite-child-queue-open.js";
+import { childrenOfTree, openPageOf, requeuedClaimOf } from "./sqlite-child-queue-open.js";
 import { Injectable } from "../../components/decorators.js";
 import { ApplicationContext } from "../../flow/context/application-context.js";
 import { Clock, lazyLoad, RUNTIME_CLOCK } from "../clock.js";
@@ -152,6 +152,14 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
     return Promise.resolve(Number(changes) === 1);
   }
 
+  findAllByTenantIdAndRootExecutionId(
+    tenantId: string,
+    rootExecutionId: string,
+  ): Promise<readonly QueuedChildExecution[]> {
+    const tree = { tenantId, rootExecutionId };
+    return this.connection.serve(() => childrenOfTree(this.connection.database, tree));
+  }
+
   requeueIfClaimed(
     tenantId: string,
     executionId: string,
@@ -197,18 +205,8 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
     );
   }
 
-  /** One aggregate over the claims index's `status` prefix: the queued and the running rows only. */
   countByStatus(): Promise<ChildExecutionQueueCounts> {
-    const { Queued, Running } = ExecutionRecordStatus;
-    const row = this.connection.database
-      .prepare(
-        `SELECT COALESCE(SUM(status = ?), 0) AS queued, COALESCE(SUM(status = ?), 0) AS running,
-                MIN(CASE WHEN status = ? THEN queued_at END) AS oldest
-         FROM child_execution_queue WHERE status IN (?, ?)`,
-      )
-      .get(Queued, Running, Queued, Queued, Running);
-    const { queued, running, oldest } = DepthRow.parse(row);
-    return Promise.resolve({ queued, running, oldestQueuedAt: dateOf(oldest) });
+    return Promise.resolve(depthOf(this.connection.database));
   }
 
   override countDemand(query?: DemandQuery): Promise<ChildDemandCounts> {

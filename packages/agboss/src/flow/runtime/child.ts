@@ -113,14 +113,18 @@ async function runChild(
   run: ChildRun,
 ): Promise<{ readonly state: ExecutionStateType; readonly usage: readonly UsageRecord[] }> {
   if (run.interrupted !== undefined) {
-    const interrupted = { error: run.interrupted, last: undefined, announces: true };
+    // its steps are gone with the pass that began the undo, and the ones they launched are entered by nobody
+    const interrupted = { error: run.interrupted, last: undefined, announces: true, isAlone: true };
     return failedChild(parent, ended, interrupted, run.config);
   }
   const end = await endOfRun(child, parent, run);
   if (end.failed) {
     // #596: with tree keys the claim decides who announces it; without, the pass that saw it first
     const announces = end.announces || parent.deps.compensation?.trees !== undefined;
-    return failedChild(parent, ended, { error: end.error, last: end.state, announces }, run.config);
+    // a worker that ended the child has undone what ran in its process, and marked it; a lost one has not
+    const isAlone = run.remote !== undefined;
+    const failed = { error: end.error, last: end.state, announces, isAlone };
+    return failedChild(parent, ended, failed, run.config);
   }
   const { announces } = end;
   const last = end.state;

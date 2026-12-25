@@ -10,6 +10,7 @@ import {
 } from "./ended-tree.js";
 import { unsealErrorOf } from "./hold-reason.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record.repository.js";
+import type { CancelBound } from "./cancel-bound.js";
 import type { ThreadKey } from "./live-runs.js";
 import type { PausedExecution } from "./paused-runs.js";
 import { treeOf } from "./tree-ends.js";
@@ -28,6 +29,8 @@ export interface CancelCommand {
   readonly mode?: InterruptMode | undefined;
   /** A cancel of a held tree (#1552, internal): bound to its hold, refused once the tree is lifted or held again. */
   readonly heldBy?: HeldCancelBinding | undefined;
+  /** How long the caller waits for the ends this cancel carries out (#1850, internal); absent: until they are done. */
+  readonly bound?: CancelBound | undefined;
 }
 
 /** The hold a cancel of a held tree is bound to (#1552): `app.cancelHeld` and the hold policy's `ttl` pass it. */
@@ -71,9 +74,9 @@ async function pausedRunOf(
  * tree's lease its paused run is dropped — its pauses withdrawn first (#337) — then its open
  * undoable actions are undone (each bounded by `compensationTimeout`) while its record is `running`
  * (S7 3), then its record is failed as cancelled, its keys removed and `onExecutionError` observed.
- * The cancel returns after the undo; `false` when the thread rests paused no more. An undo that
- * failed — the others ran — rejects the cancel with `ExecutionError.CompensationFailed`, its cause the
- * `ExecutionCancelledError` (S7 1). With `runId`, only that execution's paused run (#807).
+ * The cancel returns after the undo, or at its `bound` (#1850) while the end goes on; `false` when the thread rests paused
+ * no more. An undo that failed — the others ran — rejects the cancel with `ExecutionError.CompensationFailed`, its cause the
+ * `ExecutionCancelledError` (S7 1), unless the cancel had answered by then. With `runId`, only that execution's paused run (#807).
  */
 export async function cancelledPaused(
   parts: CancelParts,
@@ -81,7 +84,7 @@ export async function cancelledPaused(
   runId?: string,
   command?: CancelCommand,
 ): Promise<boolean> {
-  const { deps, paused, leases } = parts;
+  const { deps } = parts;
   const found = await pausedRunOf(parts, thread, runId, command);
   if (found === undefined) return false;
   // a cancel of one execution (#807) holds that tree's lease and ends that run only — never
@@ -96,8 +99,20 @@ export async function cancelledPaused(
   await assertUndoReadable(parts, { ...tree, startedVersion }, command);
   // #1552: a cancel bound to a hold the tree no longer has changes nothing
   if (!(await requestedBy(parts, requested, thread, command))) return false;
+  const end = () => endedPaused(parts, thread, { ...tree, startedVersion }, command);
+  return command?.bound === undefined ? end() : command.bound.within(requested, end, true);
+}
+
+/** Ends the paused tree under its lease; `false` when a holder moved it on meanwhile and did not end it as asked. */
+async function endedPaused(
+  parts: CancelParts,
+  thread: ThreadKey,
+  tree: TreeState,
+  command: CancelCommand | undefined,
+): Promise<boolean> {
+  const { deps, paused, leases } = parts;
   const take = rootTakeOf(deps.pause, tree, LeaseTakeoverReason.Cancelled);
-  const lease = await leases.hold(treeOf({ ...tree, startedVersion }), undefined, take);
+  const lease = await leases.hold(treeOf(tree), undefined, take);
   try {
     // a holder moved it meanwhile — not paused any more, or another run of the thread paused
     // since: the caller asks its holder instead. The run is read, not dropped: the end below
@@ -105,8 +120,7 @@ export async function cancelledPaused(
     // closes its pauses (#1132) — an instance that dies between any two of these leaves a tree
     // the recovery sweep or a second cancel finishes, never a pause open under a run that is gone
     const run = (await paused.find(thread, { runId: tree.runId }))?.run;
-    if (run?.runId !== tree.runId)
-      return await endedAsCancelled(parts, { ...tree, startedVersion }, requested);
+    if (run?.runId !== tree.runId) return await endedAsCancelled(parts, tree, treeOf(tree));
     const state = { ...tree, startedVersion: run.startedVersion ?? deps.config.version };
     const cause = pausedCauseOf(command, thread);
     const ended = await endedWithoutPass(parts, state, { cause, signal: lease.signal, lease });

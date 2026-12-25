@@ -1,3 +1,5 @@
+import type { PiiRuntime } from "../../pii/runtime.js";
+import type { HeldExecutionLease } from "../execution-leases.js";
 import type { RunContext } from "../../core/run-context.js";
 import type { RemoteChildRun } from "../../flow/runtime/remote/remote-child-run.js";
 import type { GraphDeps } from "../../graph/deps.js";
@@ -5,6 +7,18 @@ import { ROOT_EXECUTION_ID_KEY } from "../../infrastructure/checkpoint-threads.j
 import { streamConfig } from "../../run/stream-config.js";
 import { queuedChildMetadataOf } from "../../tracing/workflow-chain.js";
 import type { AppDeps } from "../app-deps.js";
+
+/**
+ * Where a queued child runs: the worker's signal and lease, its own workflow's PII runtime — its
+ * mask (#505) and the key of a business key's handle (#508).
+ */
+export interface ChildRunSite {
+  readonly signal: AbortSignal;
+  readonly lease: HeldExecutionLease;
+  readonly pii: Pick<PiiRuntime, "observability" | "fieldKey"> | undefined;
+  /** The application's idempotency keys (#825): its steps' fingerprints. */
+  readonly fingerprintKeys: GraphDeps<string>["fingerprintKeys"];
+}
 
 /** Builds the LangGraph config for the child's own thread. */
 export function childStreamConfig(

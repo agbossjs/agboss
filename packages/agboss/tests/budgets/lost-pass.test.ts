@@ -304,7 +304,10 @@ describe("#875: the metric counts a lost pass whatever the execution's end", () 
 
       await loseLease(a, clock, leases);
       await until(() => lostPassSeen.modelCalls >= 2, "the re-run's model call under way");
-      expect(await instance(apps, 1).cancel("t-875")).toEqual({ cancelled: true });
+      expect(await instance(apps, 1).cancel("t-875")).toEqual({
+        cancelled: true,
+        isUndoPending: true,
+      });
       await until(() => lostPassSeen.failures === 1, "the cancelled execution's end");
 
       expect(lostPassSeen.ends).toEqual([]);

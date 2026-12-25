@@ -1,3 +1,4 @@
+import { effectTwoLeasesCases } from "./step-of-two-leases.cases.js";
 import { registerContract } from "./define.js";
 import { optOutOf, type FencingContractOptions, type OptOut } from "./fencing-gate.js";
 import { cancelCases } from "./fenced-effect-cancel.cases.js";
@@ -65,6 +66,7 @@ export function registerFencedEffectContract(
       fingerprintCases(),
       keyTextCases(),
       zombieCases(),
+      effectTwoLeasesCases(),
       cancelCases(),
       stopCases(),
       pauseCases(),

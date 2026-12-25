@@ -25,8 +25,8 @@ import {
 } from "../outbound-call.repository.js";
 import { pendingOutboundCallOf } from "../fenced-effect-key.js";
 import { sqlitePageOf } from "./sqlite-outbound-call-pages.js";
-import { recordFound, recordOf } from "./sqlite-outbound-call-schema.js";
-import { insertedIntent, writtenOver } from "./sqlite-outbound-call-write.js";
+import { recordFound, recordOf, type FoundCall } from "./sqlite-outbound-call-schema.js";
+import { changedCall, insertedIntent, type CallChange } from "./sqlite-outbound-call-write.js";
 import { checkSqliteCancel, SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
 import { checkSqliteFence, raiseSqliteMark } from "./sqlite-fenced-effect.repository.js";
 
@@ -70,8 +70,19 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
   }
 
   findByKey(key: EffectKey): Promise<OutboundCallRecord | undefined> {
+    return this.#read(key);
+  }
+
+  findByKeyAndAttemptOwner(
+    key: EffectKey,
+    attemptOwner: string,
+  ): Promise<OutboundCallRecord | undefined> {
+    return this.#read(key, attemptOwner);
+  }
+
+  #read(key: EffectKey, attemptOwner?: string): Promise<OutboundCallRecord | undefined> {
     return this.#fenced(key, () => {
-      const found = this.#found(key);
+      const found = this.#found(key, attemptOwner);
       // read now (#658), on the store's clock
       return found === undefined ? undefined : { ...structuredClone(found), readAt: this.#now() };
     });
@@ -98,7 +109,10 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
     // #909: a new attempt is a new send, refused after the tree's cancel; after the await the
     // gate no longer covers this call: its transaction is served again (sqlite-served.ts)
     return this.connection.serve(() =>
-      this.#changed(key, (found) => claimedOf(found, expected, claim, startedAt), true),
+      this.#changed(key, expected.attemptOwner, {
+        change: (found) => claimedOf(found, expected, claim, startedAt),
+        isSend: true,
+      }),
     );
   }
 
@@ -133,12 +147,11 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
     const { endedOf } = await this.#changes;
     // after the await: served again, never inside another's open runOnce (sqlite-served.ts)
     return this.connection.serve(() =>
-      this.#changed(
-        key,
-        (found) => endedOf(found, attemptOwner, ending, endedAt),
-        false,
-        expiresAt?.getTime() ?? null,
-      ),
+      this.#changed(key, attemptOwner, {
+        change: (found) => endedOf(found, attemptOwner, ending, endedAt),
+        isSend: false,
+        expiresAt: expiresAt?.getTime() ?? null,
+      }),
     );
   }
 
@@ -201,30 +214,18 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
     return Promise.resolve(Number(changes));
   }
 
-  #found(key: EffectKey): OutboundCallRecord | undefined {
-    return recordFound(this.connection.database, key);
+  #found(key: EffectKey, attemptOwner?: string): FoundCall | undefined {
+    return recordFound(this.connection.database, key, attemptOwner);
   }
 
   /**
-   * A fenced change of the key's intent, written under the key's token; none recorded → nothing.
+   * A fenced change of the intent `attemptOwner` owns under the key, written under the key's token; none recorded → nothing.
    * Synchronous: the caller serves it (`connection.serve`).
    */
-  #changed(
-    key: EffectKey,
-    change: (found: OutboundCallRecord) => OutboundCallRecord | undefined,
-    isSend: boolean,
-    expiresAt: number | null = null,
-  ): boolean {
-    return this.#inFence(key, () => {
-      if (isSend) checkSqliteCancel(this.connection.database, key);
-      const found = this.#found(key);
-      if (found === undefined) return false;
-      const changed = change(found);
-      return (
-        changed !== undefined &&
-        writtenOver(this.connection.database, key, { changed, found, expiresAt })
-      );
-    });
+  #changed(key: EffectKey, attemptOwner: string, change: CallChange): boolean {
+    return this.#inFence(key, () =>
+      changedCall(this.connection.database, key, attemptOwner, change),
+    );
   }
 
   /** `work` after the fencing checks, the mark raised, in one transaction (a rejection when it throws). */
