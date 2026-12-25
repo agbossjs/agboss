@@ -8,8 +8,12 @@ import {
   addModule,
   enterFile,
   followModule,
+  isPlainOptions,
+  plainClosureOf,
   refuse,
   resultOf,
+  savePlainClosure,
+  visitWithCache,
   walkOf,
   type Walk,
 } from "./closure-walk.js";
@@ -65,11 +69,18 @@ function takeDeclaration(
 ): void {
   if (!ts.isSourceFile(declaration)) {
     // a declaration that is no file is in a top-level statement of one
-    if (!isWithinRoots(walk, declaration)) add(walk, topLevelOf(declaration), "reference");
+    if (!isWithinRoots(walk, declaration)) {
+      const statement = topLevelOf(declaration);
+      walk.record?.push({ kind: "statement", statement });
+      add(walk, statement, "reference");
+    }
     return;
   }
   const path = walk.project.pathOf(declaration);
-  if (path !== undefined && !asMember) addModule(walk, path);
+  if (path !== undefined && !asMember) {
+    walk.record?.push({ kind: "module", path });
+    addModule(walk, path);
+  }
 }
 
 /** Whether a declaration lies inside one of the nodes the walk started from (a property of the object literal it reads). */
@@ -90,7 +101,10 @@ function addAliasModule(walk: Walk, alias: ts.Node): void {
     alias.getSourceFile(),
     declaration.moduleSpecifier.text,
   );
-  if (target.kind === "project") addModule(walk, target.path);
+  if (target.kind === "project") {
+    walk.record?.push({ kind: "module", path: target.path });
+    addModule(walk, target.path);
+  }
 }
 
 /** The files a reference passes through on its way to its declaration contribute their top-level code. */
@@ -111,7 +125,10 @@ function enterBarrels(
   for (const source of [...chain, ...stars]) {
     // a file of a package a chain of aliases passes through is no file of the project
     const path = walk.project.pathOf(source);
-    if (path !== undefined && !declaredIn.has(source)) enterFile(walk, source, path);
+    if (path !== undefined && !declaredIn.has(source)) {
+      walk.record?.push({ kind: "barrel", source, path });
+      enterFile(walk, source, path);
+    }
   }
 }
 
@@ -132,7 +149,10 @@ function follow(walk: Walk, id: ts.Identifier): void {
   const isErasedUse =
     walk.vouch !== undefined && ts.findAncestor(id, isErasedTypeNode) !== undefined;
   if (!isErasedUse)
-    for (const line of externalLinesOf(walk.project, symbol)) walk.externals.add(line);
+    for (const line of externalLinesOf(walk.project, symbol)) {
+      walk.record?.push({ kind: "external", line });
+      walk.externals.add(line);
+    }
   const declarations = declarationsOf(walk, symbol);
   enterBarrels(walk, symbol, declarations);
   const asMember = ts.isPropertyAccessExpression(id.parent) && id.parent.expression === id;
@@ -147,13 +167,14 @@ function isDynamicImport(node: ts.Node): node is ts.CallExpression {
 function followModuleCall(walk: Walk, call: ts.CallExpression, name: string): void {
   const [argument] = call.arguments;
   if (argument === undefined || !ts.isStringLiteralLike(argument)) {
-    refuse(
-      walk,
-      `${present(walk.project.pathOf(call.getSourceFile()))}: a dynamic import or require with a computed argument: it may miss code`,
-    );
+    const reason = `${present(walk.project.pathOf(call.getSourceFile()))}: a dynamic import or require with a computed argument: it may miss code`;
+    walk.record?.push({ kind: "refuse", reason });
+    refuse(walk, reason);
     return;
   }
-  followModule(walk, call.getSourceFile(), argument.text, name);
+  const source = call.getSourceFile();
+  walk.record?.push({ kind: "moduleCall", source, specifier: argument.text, name });
+  followModule(walk, source, argument.text, name);
 }
 
 function visit(walk: Walk, node: ts.Node): void {
@@ -173,14 +194,19 @@ export function closureOfStatement(
   statement: ts.Statement,
   options: ClosureOptions = {},
 ): Closure {
+  const plain = isPlainOptions(options);
+  const cached = plain ? plainClosureOf(project, statement) : undefined;
+  if (cached !== undefined) return cached;
   const walk = walkOf(project, options);
   add(walk, statement, "root");
   for (const next of walk.queue)
-    if (next === statement || walk.boundary?.(next) !== true) visit(walk, next);
+    if (next === statement || walk.boundary?.(next) !== true) visitWithCache(walk, next, visit);
   const root = walk.entries.get(statement);
   if (root === undefined)
     throw new Error("closureOfStatement: the statement is not in the project");
-  return { root, ...resultOf(walk) };
+  const closure = { root, ...resultOf(walk) };
+  if (plain) savePlainClosure(project, statement, closure);
+  return closure;
 }
 
 /**

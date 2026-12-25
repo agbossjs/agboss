@@ -44,6 +44,28 @@ export function aliasChainFiles(project: SourceProject, symbol: ts.Symbol): ts.S
   return files;
 }
 
+const EXPORT_TARGETS = new WeakMap<SourceProject, Map<ts.SourceFile, readonly ts.SourceFile[]>>();
+
+/** The project files a file's `export … from` declarations point to, cached per project. */
+function exportTargetsOf(project: SourceProject, file: ts.SourceFile): readonly ts.SourceFile[] {
+  let byFile = EXPORT_TARGETS.get(project);
+  if (byFile === undefined) {
+    byFile = new Map();
+    EXPORT_TARGETS.set(project, byFile);
+  }
+  const cached = byFile.get(file);
+  if (cached !== undefined) return cached;
+  const targets: ts.SourceFile[] = [];
+  for (const statement of file.statements) {
+    if (!ts.isExportDeclaration(statement) || statement.moduleSpecifier === undefined) continue;
+    if (!ts.isStringLiteral(statement.moduleSpecifier)) continue;
+    const next = projectFileOf(project, file, statement.moduleSpecifier.text);
+    if (next !== undefined) targets.push(next);
+  }
+  byFile.set(file, targets);
+  return targets;
+}
+
 /** The files of `export * from` paths that lead from `start` to one of `targets`. */
 export function starPathFiles(
   project: SourceProject,
@@ -60,12 +82,7 @@ export function starPathFiles(
     // a path that comes back to a file it is still walking leads nowhere new
     leads.set(file, false);
     let found = false;
-    for (const statement of file.statements) {
-      if (!ts.isExportDeclaration(statement) || statement.moduleSpecifier === undefined) continue;
-      if (!ts.isStringLiteral(statement.moduleSpecifier)) continue;
-      const next = projectFileOf(project, file, statement.moduleSpecifier.text);
-      if (next !== undefined && reaches(next)) found = true;
-    }
+    for (const next of exportTargetsOf(project, file)) if (reaches(next)) found = true;
     leads.set(file, found);
     if (found) through.push(file);
     return found;

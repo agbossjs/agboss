@@ -1,7 +1,7 @@
 import ts from "typescript";
 import { isTopLevelCode, kindOf, nameOf } from "./closure-entry.js";
 import { externalLine, isSideEffectImport } from "./closure-imports.js";
-import type { ClosureEntry, ClosureOptions, NodesClosure } from "./closure-types.js";
+import type { Closure, ClosureEntry, ClosureOptions, NodesClosure } from "./closure-types.js";
 import { canonicalOrder, compareText } from "./closure-text.js";
 import { enterWhole } from "./closure-whole.js";
 import { present } from "./present.js";
@@ -10,6 +10,20 @@ import { normalizedTextOf } from "./normalize.js";
 import type { SourceProject } from "./source-project.js";
 
 /** The state of a walk and the operations that grow it: entries, files, bare imports, whole modules (#997, #1467). */
+
+/** One direct effect of visiting a top-level statement, cached per project so shared statements are walked once. */
+export type VisitAction =
+  | { readonly kind: "external"; readonly line: string }
+  | { readonly kind: "barrel"; readonly source: ts.SourceFile; readonly path: string }
+  | { readonly kind: "statement"; readonly statement: ts.Statement }
+  | { readonly kind: "module"; readonly path: string }
+  | {
+      readonly kind: "moduleCall";
+      readonly source: ts.SourceFile;
+      readonly specifier: string;
+      readonly name: string;
+    }
+  | { readonly kind: "refuse"; readonly reason: string };
 
 /** The mutable state of one walk. */
 export interface Walk {
@@ -23,10 +37,90 @@ export interface Walk {
   readonly opaqueMarkers: Set<string>;
   /** The nodes a `closureOfNodes` walk started from: a declaration inside one is the node's own text, not another entry. */
   roots: readonly ts.Node[];
+  /** While recording a statement's direct effects for reuse on later walks. */
+  record?: VisitAction[];
   readonly boundary?: (statement: ts.Statement) => boolean;
   readonly opaque?: (statement: ts.Statement) => string | undefined;
   readonly vouch?: ClosureOptions["vouch"];
   readonly wholeFiles?: ClosureOptions["wholeFiles"];
+}
+
+export const STATEMENT_ACTIONS = new WeakMap<
+  SourceProject,
+  Map<ts.Statement, readonly VisitAction[]>
+>();
+
+/** Replays a cached statement's direct actions on `walk` in their original order. */
+export function replayActions(walk: Walk, actions: readonly VisitAction[]): void {
+  for (const action of actions) {
+    if (action.kind === "external") walk.externals.add(action.line);
+    else if (action.kind === "barrel") enterFile(walk, action.source, action.path);
+    else if (action.kind === "statement") add(walk, action.statement, "reference");
+    else if (action.kind === "module") addModule(walk, action.path);
+    else if (action.kind === "moduleCall")
+      followModule(walk, action.source, action.specifier, action.name);
+    else refuse(walk, action.reason);
+  }
+}
+
+export const PLAIN_CLOSURES = new WeakMap<SourceProject, Map<ts.Statement, Closure>>();
+
+export const isPlainOptions = (options: ClosureOptions): boolean =>
+  options.boundary === undefined &&
+  options.opaque === undefined &&
+  options.vouch === undefined &&
+  options.wholeFiles === undefined;
+
+export const plainClosureOf = (
+  project: SourceProject,
+  statement: ts.Statement,
+): Closure | undefined => PLAIN_CLOSURES.get(project)?.get(statement);
+
+export const savePlainClosure = (
+  project: SourceProject,
+  statement: ts.Statement,
+  closure: Closure,
+): void => {
+  let byStmt = PLAIN_CLOSURES.get(project);
+  if (byStmt === undefined) {
+    byStmt = new Map();
+    PLAIN_CLOSURES.set(project, byStmt);
+  }
+  byStmt.set(statement, closure);
+};
+
+export const saveActions = (
+  project: SourceProject,
+  statement: ts.Statement,
+  actions: readonly VisitAction[],
+): void => {
+  let byStmt = STATEMENT_ACTIONS.get(project);
+  if (byStmt === undefined) {
+    byStmt = new Map();
+    STATEMENT_ACTIONS.set(project, byStmt);
+  }
+  byStmt.set(statement, actions);
+};
+
+/** Visits `statement` using its cached direct actions when the walk has no `vouch` or node roots. */
+export function visitWithCache(
+  walk: Walk,
+  statement: ts.Statement,
+  visitNode: (walk: Walk, node: ts.Node) => void,
+): void {
+  if (walk.vouch !== undefined || walk.roots.length > 0) {
+    visitNode(walk, statement);
+    return;
+  }
+  const cached = STATEMENT_ACTIONS.get(walk.project)?.get(statement);
+  if (cached !== undefined) {
+    replayActions(walk, cached);
+    return;
+  }
+  const recorded = (walk.record = []);
+  visitNode(walk, statement);
+  delete walk.record;
+  saveActions(walk.project, statement, recorded);
 }
 
 /** The closure cannot be vouched for: it is not complete, and says why. */

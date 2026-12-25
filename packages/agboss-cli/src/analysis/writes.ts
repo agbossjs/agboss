@@ -122,6 +122,8 @@ function mutated(project: SourceProject, call: ts.CallExpression): readonly ts.N
     : [];
 }
 
+const WRITES = new WeakMap<SourceProject, Map<ts.Node, readonly Write[]>>();
+
 /**
  * Every write in `node` and its descendants, in the order written; `skip` names the nodes whose
  * insides are left out (a nested function has a `this` of its own).
@@ -129,11 +131,15 @@ function mutated(project: SourceProject, call: ts.CallExpression): readonly ts.N
 export function writesIn(
   project: SourceProject,
   node: ts.Node,
-  skip: (node: ts.Node) => boolean = () => false,
+  skip?: (node: ts.Node) => boolean,
 ): readonly Write[] {
+  if (skip === undefined) {
+    const cached = WRITES.get(project)?.get(node);
+    if (cached !== undefined) return cached;
+  }
   const found: Write[] = [];
   const visit = (current: ts.Node): void => {
-    if (skip(current)) return;
+    if (skip?.(current) === true) return;
     for (const target of writtenBy(project, current)) {
       const root = rootOf(target);
       if (root !== undefined) found.push({ ...root, node: current });
@@ -141,5 +147,13 @@ export function writesIn(
     ts.forEachChild(current, visit);
   };
   visit(node);
+  if (skip === undefined) {
+    let byNode = WRITES.get(project);
+    if (byNode === undefined) {
+      byNode = new Map();
+      WRITES.set(project, byNode);
+    }
+    byNode.set(node, found);
+  }
   return found;
 }

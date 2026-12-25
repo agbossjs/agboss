@@ -81,9 +81,19 @@ function collect(project: SourceProject, node: ts.Node, found: AmbientUse[]): vo
   });
 }
 
+const AMBIENT_USES = new WeakMap<SourceProject, Map<ts.Node, readonly AmbientUse[]>>();
+
 /** The ambient names `node` uses (a statement, a class, a whole file), in the order written. */
 export function ambientUsesOf(project: SourceProject, node: ts.Node): readonly AmbientUse[] {
+  let byNode = AMBIENT_USES.get(project);
+  if (byNode === undefined) {
+    byNode = new Map();
+    AMBIENT_USES.set(project, byNode);
+  }
+  const cached = byNode.get(node);
+  if (cached !== undefined) return cached;
   const found: AmbientUse[] = [];
   collect(project, node, found);
+  byNode.set(node, found);
   return found;
 }
