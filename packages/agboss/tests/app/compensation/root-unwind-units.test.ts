@@ -32,11 +32,14 @@ import {
   unwindingOf,
   UNWINDING_KEY,
 } from "../../../src/flow/runtime/compensation/unwinding-marks.js";
-import { recordToolCost } from "../../../src/finops/usage.js";
+import { CANCEL_REQUEST_KEY } from "../../../src/app/interrupt-requests.js";
+import { EXECUTION_LEASE } from "../../../src/app/lease-fence.js";
+import { CostSource, recordToolCost } from "../../../src/finops/usage.js";
 import { systemClock } from "../../../src/infrastructure/clock.js";
 import { InMemoryCostLedgerRepository } from "../../../src/infrastructure/cost-ledger.repository.js";
 import { InMemoryDatabase } from "../../../src/infrastructure/in-memory-database.js";
 import { InMemoryExecutionTreeRepository } from "../../../src/infrastructure/execution-tree.repository.js";
+import { LedgerState } from "../../../src/finops/ledger-mark.js";
 import { BudgetScope } from "../../../src/budgets/budget.js";
 import { VirtualClock } from "../../../src/testing/index.js";
 import { seconds } from "../../../src/units/index.js";
@@ -170,6 +173,7 @@ beforeEach(() => {
       closed: site.known.map((entry) => closedOf(entry)),
       usage: [USAGE],
       failures: [],
+      finish: () => Promise.resolve(),
     }),
   );
 });
@@ -302,7 +306,12 @@ describe("#633: a tree with an undo", () => {
   it("an undo that failed: ExecutionError.CompensationFailed, caused by the original", async () => {
     const { deps } = depsOf({ nodes: [undoable] });
     const failure = closedOf(entryOf("open"), CompensationStatus.Failed).undo;
-    mocks.unwound.mockResolvedValue({ closed: [], usage: [], failures: [failure] });
+    mocks.unwound.mockResolvedValue({
+      closed: [],
+      usage: [],
+      failures: [failure],
+      finish: () => Promise.resolve(),
+    });
     const ending = call();
 
     const ended = await unwoundTree(deps, STATE, ending);
@@ -342,6 +351,7 @@ describe("#633: a tree with an undo", () => {
 
     await unwoundTree(deps, STATE, call());
 
+    expect(unwindAsked().tally([USAGE])).toEqual([USAGE]);
     await expect(unwindAsked().record([USAGE])).resolves.toBeUndefined();
   });
 
@@ -375,8 +385,11 @@ describe("#633: a tree with an undo", () => {
     const before = (await ledger.findUsageByCounter({ ...counter, period: "" })).spent;
 
     await unwoundTree(deps, STATE, call());
-    await unwindAsked().record([USAGE]);
+    // counted as the undo ends (#1872), then waited for: one entry
+    const counted = unwindAsked().tally([USAGE]);
+    await unwindAsked().record(counted);
 
+    expect(counted).toMatchObject([{ ...USAGE, ledger: { state: LedgerState.Written } }]);
     expect(before).toBe(0);
     const periodOf = (await import("../../../src/budgets/budget-period.js")).periodStartOf;
     const spent = (
@@ -386,5 +399,65 @@ describe("#633: a tree with an undo", () => {
       })
     ).spent;
     expect(spent).toBeCloseTo(0.5);
+  });
+});
+
+describe("#1872 Option A: one remote-child wait at the start of unwoundTree", () => {
+  it("a tree with nothing to undo still waits once before canUnwind, bounded by one lease from the stored cancel mark", async () => {
+    const { deps, trees } = depsOf({ nodes: [plain] });
+    const clock = deps.clock as VirtualClock;
+    const requestedAt = new Date(clock.now().getTime() - 10_000).toISOString();
+    await trees.saveIfAbsentInTree(TREE, CANCEL_REQUEST_KEY, { requestedAt, ownerId: null });
+    const settled = vi.fn(() => Promise.resolve([]));
+    Object.assign(deps, { remoteChildren: { settled } });
+
+    const ended = await unwoundTree(deps, STATE, call());
+
+    expect(settled).toHaveBeenCalledOnce();
+    expect(settled).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tree: TREE,
+        isEvery: true,
+        spendDeadlineAt: Date.parse(requestedAt) + EXECUTION_LEASE,
+      }),
+    );
+    expect(ended.compensations).toEqual([]);
+    expect(mocks.unwound).not.toHaveBeenCalled();
+  });
+
+  it("a tree with an undo waits for remote children once, not twice in a row", async () => {
+    const { deps } = depsOf({ nodes: [undoable] });
+    const settled = vi.fn(() => Promise.resolve([]));
+    Object.assign(deps, { remoteChildren: { settled } });
+
+    await unwoundTree(deps, STATE, call());
+
+    expect(settled).toHaveBeenCalledOnce();
+  });
+
+  it("a non-undoable child still running after the bound surfaces one child-still-running unknown-cost entry", async () => {
+    const { deps } = depsOf({ nodes: [plain] });
+    const unknownEntry = {
+      caller: "child-still-running:far-workflow",
+      model: "unknown",
+      provider: "none",
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      costUsd: 0,
+      costSource: CostSource.Unknown,
+    };
+    const settled = vi.fn(
+      (arg: { onStillRunning?: (records: readonly (typeof unknownEntry)[]) => void }) => {
+        arg.onStillRunning?.([unknownEntry]);
+        return Promise.resolve([]);
+      },
+    );
+    Object.assign(deps, { remoteChildren: { settled } });
+
+    const ended = await unwoundTree(deps, STATE, call());
+
+    expect(ended.unknownSpend).toEqual([unknownEntry]);
   });
 });

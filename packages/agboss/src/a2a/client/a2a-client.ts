@@ -9,7 +9,8 @@ import { AgentConfig, type ResolvedAgent } from "./a2a-agent-config.js";
 import { AgentProfile } from "./a2a-agent-profile.js";
 import { boundCallOf, stepSignalOf } from "./a2a-call-bounds.js";
 import { cardCacheOf } from "./a2a-client-cache.js";
-import { taskCancelOf, taskReadOf, waitedOf, type WireOf } from "./a2a-client-reads.js";
+import { taskCancelOf, taskReadOf, type WireOf } from "./a2a-client-reads.js";
+import { settleAccepted } from "./a2a-client-settle.js";
 import {
   agentNameOf,
   allowedOriginsOfClass,
@@ -29,13 +30,6 @@ import {
   storedFileReaderOf,
   type A2AClientServices,
 } from "./a2a-client-services.js";
-import {
-  chargedOf,
-  recordRefused,
-  refusedCall,
-  settledChargeOf,
-  settledPeerOf,
-} from "./a2a-charges.js";
 import { activatedMeshOf } from "./a2a-activation.js";
 import { callPeerOf, onUnknownOf } from "./a2a-call-peer.js";
 import { outputOf, untypedResultOf } from "./a2a-outcome.js";
@@ -226,42 +220,30 @@ export class A2AClient<TIn extends object = object, TOut extends object = object
       seam: this.#services()?.mesh,
     });
     const clock = this.#clock();
+    const price = this.contract?.costPerCall;
     const accepted = await accept({
-      agent: this.#agent,
-      url: this.url,
-      // deduplicated by a declared application, for a signed call only (#1619), a direct reply for its message retention (#860)
+      ...{ agent: this.#agent, url: this.url, client: wire.client, clock, parts, skill },
       ...callPeerOf(wire.checked, skill, this.contract?.application),
-      client: wire.client,
-      clock,
-      parts,
-      skill,
-      ...{ contextId: call.contextId, taskId, key },
-      onUnknown: onUnknownOf(this.constructor),
-      sign: (message) => activation.sign(message),
-      meshEchoOf: wire.meshEchoOf,
+      ...{ contextId: call.contextId, taskId, key, onUnknown: onUnknownOf(this.constructor) },
+      ...(price === undefined ? {} : { costPerCall: price }),
+      ...(this.contract?.application === undefined
+        ? {}
+        : { application: this.contract.application }),
+      ...{ sign: (message) => activation.sign(message), meshEchoOf: wire.meshEchoOf },
       signal: call.signal,
     });
-    const price = this.contract?.costPerCall;
-    const charged = chargedOf(accepted, clock);
-    if (accepted.isRefused) {
-      return refusedCall({
-        agent: this.#agent,
-        taskId: accepted.taskId,
-        read: (taskId) => taskReadOf(this.#agent, this.#wired, taskId, call),
-        charge: () => {
-          activation.charge(price, charged);
-        },
-        record: () => {
-          recordRefused(activation, accepted, this.contract?.application ?? this.#agent);
-        },
-      });
-    }
-    activation.charge(price, charged);
-    const task = await waitedOf({ agent: this.#agent, wire, accepted, clock, call });
-    // #860: a direct reply settles on its message (its run report rides its metadata)
-    activation.settle(task ?? accepted.message, price, settledChargeOf(charged, clock));
-    const peer = settledPeerOf(activation, accepted, this.contract?.application ?? this.#agent);
-    return { accepted, task, peer };
+    const peerName = this.contract?.application ?? this.#agent;
+    return settleAccepted({
+      accepted,
+      call,
+      wire,
+      activation,
+      clock,
+      agent: this.#agent,
+      peerName,
+      price,
+      read: (id) => taskReadOf(this.#agent, this.#wired, id, call),
+    });
   }
 }
 

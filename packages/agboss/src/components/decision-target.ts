@@ -1,4 +1,5 @@
 import { ConfigError } from "../core/error-families/config-errors.js";
+import { trackedCall } from "../finops/open-calls.js";
 import type { AgentsConfigOf } from "../config/types.js";
 import { OMITTED_MODEL, type ModelCascade } from "../models/model-cascade.js";
 import { modelResolverOf, type ModelUseLike } from "../models/model-resolver.js";
@@ -54,5 +55,8 @@ export const decisionServiceOf =
       throw new TypeError(`${caller}: the model gateway has no decisions (${model})`);
     if (gateway.kindOf?.(modelProvider) === ModelKind.Chat)
       throw new ConfigError.ModelKind({ model, modelKind: ModelKind.Chat, call: "decide" });
-    return gateway.decide({ caller, model, modelProvider, request });
+    const { decide } = gateway;
+    return trackedCall({ caller, model, provider: modelProvider }, () =>
+      decide({ caller, model, modelProvider, request }),
+    );
   };

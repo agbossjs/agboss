@@ -18,7 +18,7 @@ import { ERROR_VIEW, EventsView, type EchoView } from "./echo-view.js";
  * The shortest secret that is looked for: a shorter one is a word or a number (`none`, `1234`, a team's name) an answer holds by
  * itself, and replacing it would take the error's code away.
  */
-const SHORTEST_SECRET = 8;
+export const SHORTEST_SECRET = 8;
 
 /** Bytes as text, one character each: a secret is found whatever the body's encoding, and every other byte is kept. */
 const LATIN = "latin1";

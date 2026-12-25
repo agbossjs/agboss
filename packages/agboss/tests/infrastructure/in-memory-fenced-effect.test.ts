@@ -48,8 +48,17 @@ const receipt = (text: string) => () => ({ receipt: text });
 
 /** A lease store of another database (what a listed SQLite one is to the in-memory store). */
 class ElsewhereExecutionLeaseRepository extends ExecutionLeaseRepository {
-  requestStop(): Promise<void> {
-    return Promise.resolve();
+  requestStop(): Promise<boolean> {
+    return Promise.resolve(true);
+  }
+  beginUndo(): Promise<never> {
+    return Promise.reject(new Error("no undo here"));
+  }
+  finishUndo(): Promise<never> {
+    return Promise.reject(new Error("no undo here"));
+  }
+  markedOf(): Promise<{ readonly isCancelRequested: boolean }> {
+    return Promise.resolve({ isCancelRequested: false });
   }
   stopOf(): Promise<undefined> {
     return Promise.resolve(undefined);
@@ -98,6 +107,9 @@ class ElsewhereExecutionLeaseRepository extends ExecutionLeaseRepository {
     return Promise.resolve(false);
   }
   treesOfScope(): Promise<{ readonly items: readonly [] }> {
+    return Promise.resolve({ items: [] });
+  }
+  forksOf(): Promise<{ readonly items: readonly [] }> {
     return Promise.resolve({ items: [] });
   }
   markErased(): Promise<boolean> {

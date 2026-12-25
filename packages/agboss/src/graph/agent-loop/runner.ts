@@ -5,7 +5,7 @@ import { readerMemoryOf } from "../../flow/runtime/history.js";
 import type { AgentAnswer } from "../../flow/runtime/answer-tools.js";
 import type { UsageRecord } from "../../finops/usage.js";
 import type { ApprovalRecord } from "../../pause/index.js";
-import type { AgentLoopStateType } from "./state.js";
+import type { AgentLoopStateType, UnsettledCallEntry } from "./state.js";
 import type { SensitiveValue } from "../../pii/policy-set.js";
 import type { PiiTokenMap } from "../../pii/tokens.js";
 import type { ToolCallRecord } from "../../flow/runtime/tool-calls.js";
@@ -71,6 +71,8 @@ export function loopInputOf(
     reminderToken: "",
     // a visit's spin log is its own (#1525): a loop policy counts the calls of this visit only
     spinLog: [],
+    // unsettled calls live for the whole execution (#1843)
+    unsettledCalls: [...state.unsettledCalls],
     results: {},
     decisions: {},
     prepared: {},
@@ -116,6 +118,8 @@ export interface LoopResult {
   readonly answerFiles: readonly FileDto[];
   /** The source files it saw (#899 §8), numbered in the order it was shown them. */
   readonly seen: readonly SeenFile[];
+  /** Calls whose outcome is unknown or whose answer was withheld (#1843). */
+  readonly unsettledCalls: readonly UnsettledCallEntry[];
 }
 
 export const loopResultOf = (after: AgentLoopStateType): LoopResult => ({
@@ -131,4 +135,5 @@ export const loopResultOf = (after: AgentLoopStateType): LoopResult => ({
   fileTranscripts: after.fileTranscripts,
   answerFiles: after.answerFiles,
   seen: after.seen,
+  unsettledCalls: after.unsettledCalls,
 });

@@ -1,7 +1,7 @@
 import { hasSensitiveFields } from "../dto/redact.js";
 import type { DtoClass } from "../dto/types.js";
 
-/** An A2A peer a workflow reaches (review-014 B2): its `@A2AAgent` name and its contract DTOs. */
+/** An A2A peer a workflow reaches: its `@A2AAgent` name and its contract DTOs. */
 export interface PeerContract {
   readonly agent: string;
   readonly input?: DtoClass | undefined;
@@ -24,7 +24,7 @@ export function mayQuoteContract(graph: object, agent: string): boolean {
 export type CallSide = "input" | "output";
 
 /**
- * The DTOs a workflow's kept records are masked by (review-014 B2): its paths' (`graph.dtos`) and the contract DTOs of
+ * The DTOs a workflow's kept records are masked by: its paths' (`graph.dtos`) and the contract DTOs of
  * the A2A peers it reaches, which no node declares — an `@A2AAgent`'s `input` and `output` reach the history's
  * `a2aCalls` and a child's ended record all the same. The map is made once per graph, so the
  * mask's class index is built once.

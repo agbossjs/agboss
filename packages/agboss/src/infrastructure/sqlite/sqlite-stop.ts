@@ -12,6 +12,8 @@ import {
   type FinishingLease,
   type NewStatusTransition,
 } from "../../turns/index.js";
+import { refusesStop, undoMarksOf } from "../execution-undo.js";
+import { sqliteUndoFenceOf, UndosColumn } from "./sqlite-undo.js";
 
 /**
  * The stop mark on a SQLite file (#1341b): the columns `stop_requested_at` and `stop_mode` of the
@@ -38,6 +40,7 @@ export function stopModeOf(
 /**
  * Marks the tree's stop at `now` (ms) on its fence row, in the caller's transaction: once, escalated
  * from `after-step` to `immediate`, never lowered. The history row is written only when this call set or escalated the mark.
+ * `false`: the undo of the whole tree has begun, nothing written; a held tree's stop is marked as such, for good.
  */
 export function markedStopRequested(
   database: DatabaseSync,
@@ -47,14 +50,22 @@ export function markedStopRequested(
     readonly now: number;
     readonly transition?: NewStatusTransition;
   },
-): void {
+): boolean {
   // an erased tree takes no mark and no history row (#1604)
   refusedIfErased(database, tree, "requestStop");
   // #1689 review: a collected tree is over and holds nothing: no fence row is written for it again
-  if (isFenceCollected(database, tree)) return;
+  if (isFenceCollected(database, tree)) return true;
+  const fence = sqliteUndoFenceOf(database, tree);
+  if (refusesStop(fence)) return false;
+  if (fence.isHeld && !fence.isHeldStop)
+    database
+      .prepare(
+        "UPDATE agboss_tree_fences SET is_held_stop = 1 WHERE tenant_id = ? AND root_execution_id = ?",
+      )
+      .run(tree.tenantId, tree.rootExecutionId);
   const before = stopModeOf(database, tree);
   const isEscalated = before === InterruptMode.AfterStep && stop.mode === InterruptMode.Immediate;
-  if (before !== undefined && !isEscalated) return;
+  if (before !== undefined && !isEscalated) return true;
   database
     .prepare(
       `INSERT INTO agboss_tree_fences (tenant_id, root_execution_id, stop_requested_at, stop_mode)
@@ -66,27 +77,37 @@ export function markedStopRequested(
     .run(tree.tenantId, tree.rootExecutionId, stop.now, stop.mode);
   if (stop.transition !== undefined)
     sqliteStatusLog(database).appended(stop.transition, new Date(stop.now));
+  return true;
 }
 
 const MarksRow = z.object({
   is_cancelled: z.number().transform(Boolean),
   stop_mode: z.enum(InterruptMode).nullable(),
+  undos: UndosColumn,
+  is_held_stop: z.number().transform(Boolean),
 });
 
-/** Both marks of the tree\'s fence row in one read: its cancel mark and its stop mark. */
+/** The marks of the tree's fence row in one read: its cancel, its stop, its undos and the held stop. */
 export function marksOf(
   database: DatabaseSync,
   tree: { readonly tenantId: string; readonly rootExecutionId: string },
 ): TreeMarks {
   const row = database
     .prepare(
-      `SELECT cancel_requested_at IS NOT NULL AS is_cancelled, stop_mode FROM agboss_tree_fences
+      `SELECT cancel_requested_at IS NOT NULL AS is_cancelled, stop_mode, undos, is_held_stop
+       FROM agboss_tree_fences
        WHERE tenant_id = ? AND root_execution_id = ?`,
     )
     .get(tree.tenantId, tree.rootExecutionId);
   if (row === undefined) return { isCancelRequested: false };
-  const { is_cancelled: isCancelRequested, stop_mode: mode } = MarksRow.parse(row);
-  return { isCancelRequested, ...(mode === null ? {} : { stop: { mode } }) };
+  const {
+    is_cancelled: isCancelRequested,
+    stop_mode: mode,
+    undos,
+    is_held_stop: isHeldStop,
+  } = MarksRow.parse(row);
+  const stop = mode === null ? {} : { stop: { mode } };
+  return { isCancelRequested, ...stop, ...undoMarksOf({ undos, isHeldStop }) };
 }
 
 const LeaseRow = z.object({ lease_epoch: z.number(), holder_instance_id: z.string() });
@@ -132,13 +153,13 @@ export function stopRequestedOn(
     readonly now: number;
     readonly transition?: NewStatusTransition | undefined;
   },
-): void {
+): boolean {
   checkedInterruptMode("requestStop", stop.mode);
-  connection.transaction(() => {
+  return connection.transaction(() =>
     markedStopRequested(connection.database, tree, {
       mode: stop.mode,
       now: stop.now,
       ...(stop.transition ? { transition: stop.transition } : {}),
-    });
-  });
+    }),
+  );
 }

@@ -20,6 +20,7 @@ import {
   type StoreDescriptor,
 } from "./execution-lease-contract.js";
 import { forgetTreeRefusalsIn } from "./in-memory-wake-refusals.js";
+import { undoMarksIn } from "./in-memory-undo.js";
 import { InMemoryErasureLeases } from "./in-memory-erasure-leases.js";
 import { claimedInMemoryWithKeys } from "./in-memory-erasure.js";
 import { inMemoryPauseOf, pausedInMemory, unpausedInMemory } from "./in-memory-pause-mark.js";
@@ -180,26 +181,23 @@ export class InMemoryExecutionLeaseRepository extends InMemoryErasureLeases {
     tree: ExecutionTree,
     mode: InterruptMode,
     transition?: NewStatusTransition,
-  ): Promise<void> {
-    const now = this.clock.now().getTime();
-    return markedInMemoryStop(this.database, tree, {
-      mode: checkedInterruptMode("requestStop", mode),
-      now,
-      ...(transition ? { transition } : {}),
-    });
+  ): Promise<boolean> {
+    const checked = checkedInterruptMode("requestStop", mode);
+    return markedInMemoryStop(this.database, tree, { mode: checked, ...this.#mark(transition) });
   }
 
   stopOf(tree: ExecutionTree): Promise<StopMark | undefined> {
     return Promise.resolve(inMemoryStopOf(this.database, tree));
   }
 
-  override markedOf(tree: ExecutionTree): Promise<TreeMarks> {
+  markedOf(tree: ExecutionTree): Promise<TreeMarks> {
     const stop = inMemoryStopOf(this.database, tree);
     const isCancelRequested = isInMemoryCancelMarked(this.database, tree);
     const paused = inMemoryPauseOf(this.database, tree);
     return Promise.resolve({
       isCancelRequested,
       ...(stop === undefined ? {} : { stop }),
+      ...undoMarksIn(this.database, tree),
       ...paused,
     });
   }
@@ -209,18 +207,16 @@ export class InMemoryExecutionLeaseRepository extends InMemoryErasureLeases {
     request: PauseRequest,
     transition?: NewStatusTransition,
   ): Promise<void> {
-    const now = this.clock.now().getTime();
     checkedInterruptMode("requestPause", request.mode);
-    return pausedInMemory(this.database, tree, {
-      request,
-      now,
-      ...(transition ? { transition } : {}),
-    });
+    return pausedInMemory(this.database, tree, { request, ...this.#mark(transition) });
   }
 
   async unpause(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void> {
-    const now = this.clock.now().getTime();
-    return unpausedInMemory(this.database, tree, { now, ...(transition ? { transition } : {}) });
+    return unpausedInMemory(this.database, tree, this.#mark(transition));
+  }
+
+  #mark(transition?: NewStatusTransition) {
+    return { now: this.clock.now().getTime(), ...(transition ? { transition } : {}) };
   }
 
   pauseOf(tree: ExecutionTree): Promise<PauseMarks> {

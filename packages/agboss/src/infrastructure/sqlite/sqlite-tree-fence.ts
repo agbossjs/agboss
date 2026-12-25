@@ -12,6 +12,8 @@ import { InterruptMode } from "../../app/interrupt-types.js";
 import type { EffectKey } from "../effect-key.js";
 import { cancelTreeOf } from "../issued-keys.js";
 import type { CancelRequestOptions } from "../execution-lease-contract.js";
+import { stopRefusesWrite } from "../execution-undo.js";
+import { UndosColumn } from "./sqlite-undo.js";
 import { refusedIfErased } from "./sqlite-erasure-late.js";
 
 /**
@@ -89,7 +91,8 @@ export function checkSqliteCancel(database: DatabaseSync, key: EffectKey): void 
   const { tenantId, rootExecutionId } = cancelTreeOf(key);
   const row = database
     .prepare(
-      `SELECT cancel_requested_at IS NOT NULL AS is_cancelled, stop_mode, fenced_through_token,
+      `SELECT cancel_requested_at IS NOT NULL AS is_cancelled, stop_mode, fenced_through_token, undos,
+         is_held_stop,
          COALESCE((SELECT lease_epoch FROM execution_leases AS lease
            WHERE lease.tenant_id = fence.tenant_id AND lease.root_execution_id = fence.root_execution_id), 0)
            AS lease_epoch
@@ -103,6 +106,8 @@ export function checkSqliteCancel(database: DatabaseSync, key: EffectKey): void 
     stop_mode: stopMode,
     fenced_through_token: fenced,
     lease_epoch: epoch,
+    undos,
+    is_held_stop: isHeldStop,
   } = FenceRow.parse(row);
   // a pause fenced the root lease through a token (#1341c): its holder at or below it is stale, and
   // so is every child's write while the root's current token is the fenced one (a child's own token
@@ -112,10 +117,11 @@ export function checkSqliteCancel(database: DatabaseSync, key: EffectKey): void 
       key.leaseExecutionId === rootExecutionId ? key.token <= fenced : fenced >= epoch;
     if (isStale) throw pauseFencedOf(key);
   }
-  // a cancelled tree's undo runs; a stopped one (`immediate`) has none, and nothing of it is written
-  if (!isCancelled && stopMode === InterruptMode.Immediate) throw stopFencedOf(key);
-  if (key.isCompensation === true) return;
-  if (isCancelled) throw cancelFencedOf(key);
+  const isUndo = key.isCompensation === true;
+  const isStopped = !isCancelled && stopMode === InterruptMode.Immediate;
+  if (stopRefusesWrite({ undos, isHeldStop, isStopped }, { isUndo, undoId: key.undoId }))
+    throw stopFencedOf(key);
+  if (isCancelled && !isUndo) throw cancelFencedOf(key);
 }
 
 const FenceRow = z.object({
@@ -123,6 +129,8 @@ const FenceRow = z.object({
   stop_mode: z.string().nullable(),
   fenced_through_token: z.number().nullable(),
   lease_epoch: z.number(),
+  undos: UndosColumn,
+  is_held_stop: z.number().transform(Boolean),
 });
 
 /**

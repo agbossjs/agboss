@@ -15,7 +15,7 @@ export const INSPECT_USAGE_CODES: readonly CliCode[] = [
   usage("rag.tenant-required", "a knowledge base that is not Shared needs --tenant"),
   usage(
     "records.ambiguous-execution",
-    "two tenants have an execution with that id",
+    "more than one record has that execution id: of two tenants, or twice in a --records file",
     "add --tenant <id>",
   ),
   usage("records.tenant-required", "the command needs --tenant <id> (or --all-tenants)"),

@@ -11,12 +11,13 @@ import { deadlineFrom } from "../../src/budgets/execution-deadline.js";
 import { DEFAULT_CONTEXT_VALUES } from "../../src/flow/context/context-values.js";
 import { InMemoryCostLedgerRepository } from "../../src/infrastructure/cost-ledger.repository.js";
 import {
-  CALLER_BUDGET,
   continuedExecutionBudgets,
   inStartFrame,
   openExecutionBudgets,
   recorder,
 } from "../../src/run/run-budgets.js";
+import { CALLER_BUDGET, FORK_BUDGET } from "../../src/run/claimed-budgets.js";
+import { ForkRun, type ForkRunParts } from "../../src/run/fork-run.js";
 import type { AgentExecutionDeps } from "../../src/run/types.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { usd } from "../../src/units/index.js";
@@ -164,6 +165,76 @@ const ORIGIN: ExecutionOrigin = {
   workflow: { name: "orders-workflow", version: "1.0.0" },
   step: { component: "pay-step", idempotencyKey: "caller-execution:pay-step:1" },
 };
+
+const forkCappedAt = (cap: ForkRunParts["cap"]): ForkRun =>
+  new ForkRun(
+    "source-execution",
+    {
+      target: { nodeId: "agent", visitNumber: 1, index: 0 },
+      start: "chat-workflow-start",
+      startInput: {},
+      scope: {},
+      outdatedValues: [],
+      path: [],
+      visits: {},
+      steps: 0,
+      lastError: null,
+      sidePath: null,
+      handledErrors: [],
+      stepRecords: [],
+      skippedUpstreamSteps: 0,
+      rehydratedSlots: [],
+    },
+    { cap },
+  );
+
+describe("#1621: the cap of a fork", () => {
+  const forkOf = (cap: ForkRunParts["cap"]) => ({
+    executionId: "execution-1",
+    threadId: "thread-1",
+    start: "chat-workflow-start",
+    contexts: DEFAULT_CONTEXT_VALUES,
+    fork: forkCappedAt(cap),
+  });
+
+  it("is a budget of the fork beside the application's, in money and in tokens", async () => {
+    const deps = await fakeDeps({}, { executionBudget: 5 });
+
+    const { meter, records } = await openExecutionBudgets(
+      deps,
+      forkOf({ maxSpendUsd: usd(2), maxTokens: 100 }),
+    );
+
+    expect(records.at(-1)).toStrictEqual({
+      budget: { name: FORK_BUDGET },
+      scope: BudgetScope.Execution,
+      key: "execution-1",
+      maxSpend: 2,
+      maxTokens: 100,
+    });
+    expect(records).toHaveLength(4);
+    expect(meter.remaining()).toBe(2);
+    expect(meter.remainingTokens()).toBe(100);
+    await meter.record([{ ...usageRecord("agent", 0), inputTokens: 60, outputTokens: 60 }]);
+    expect(() => {
+      meter.check([], ["agent"]);
+    }).toThrow(/fork-budget/u);
+  });
+
+  it("none given, there is none", async () => {
+    const deps = await fakeDeps({}, { executionBudget: 5 });
+
+    const { records } = await openExecutionBudgets(deps, forkOf({}));
+
+    expect(records.map((one) => one.budget.name)).not.toContain(FORK_BUDGET);
+  });
+
+  it("is refused where nothing would count it", async () => {
+    await expect(
+      openExecutionBudgets(withoutBudgets(), forkOf({ maxTokens: 100 })),
+    ).rejects.toThrow("a fork's cap needs an application instance");
+  });
+});
 
 describe("#1356: the budgets of a new execution of an application", () => {
   const startOf = (contexts = DEFAULT_CONTEXT_VALUES) => ({

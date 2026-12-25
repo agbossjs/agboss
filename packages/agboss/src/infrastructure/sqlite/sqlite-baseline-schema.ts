@@ -93,10 +93,15 @@ const BASELINE_DDL: readonly string[] = [
 /** Each column a later release added to a baseline table. */
 const ADDED_COLUMNS: readonly (readonly [table: string, column: string, type: string])[] = [
   ["agboss_tree_fences", "pending_steer", "TEXT"],
+  // the undos begun on the tree and a stop of a held one, in one order with its stop
+  ["agboss_tree_fences", "undos", "TEXT"],
+  ["agboss_tree_fences", "is_held_stop", "INTEGER NOT NULL DEFAULT 0"],
   // #786: when a hold's policy acts next; NULL on a hold raised before, until a worker's look plans it
   ["agboss_tree_fences", "hold_action_at", "INTEGER"],
   // #1689: the trees' ends, under the stamp 111 — an older build refuses the file rather than ignore them
   ["agboss_tree_fences", "lease_ended_at", "INTEGER"],
+  // #1621: the source of a live fork — an older build, which refuses the file by its stamp, would erase the source and leave the fork
+  ["agboss_tree_fences", "forked_from", "TEXT"],
   // #1689 review: a collected tree's last token and its collected fence row, on its id's row (never removed)
   ["execution_ids", "ended_token", "INTEGER"],
   ["execution_ids", "fence_collected", "INTEGER"],
@@ -141,6 +146,9 @@ function addedColumns(database: DatabaseSync): void {
   // the GC of fence rows reads its candidates in the order of their lease's end (#1689): after the column exists
   database.exec(`CREATE INDEX IF NOT EXISTS agboss_tree_fences_lease_ended
     ON agboss_tree_fences (lease_ended_at, tenant_id, root_execution_id) WHERE lease_ended_at IS NOT NULL`);
+  // the forks of a tree (#1621): what an erasure follows and the GC of fence rows asks about each candidate
+  database.exec(`CREATE INDEX IF NOT EXISTS agboss_tree_fences_forked_from
+    ON agboss_tree_fences (tenant_id, forked_from, root_execution_id) WHERE forked_from IS NOT NULL`);
   // the marks a sweep of them has set and not settled yet: a handful, whatever the number of ids
   database.exec(`CREATE INDEX IF NOT EXISTS execution_ids_fence_marks
     ON execution_ids (fence_collected) WHERE fence_collected > 0`);

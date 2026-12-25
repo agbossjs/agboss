@@ -22,6 +22,7 @@ import {
 } from "./branch-end.js";
 import { endedBranch } from "./branch-failed.js";
 import {
+  branchFrameOf,
   branchLaunchOf,
   branchStateOf,
   branchTicketOf,
@@ -37,7 +38,6 @@ import { answeredEnd, answeredEntriesOf, markedAnswer } from "./branch-answer.js
 import { BranchStatus, type BranchTicket } from "./records.js";
 import { settledEnd, type BranchEnd } from "./branch-settle.js";
 import { gated, inSchedule, type ScheduledBranch } from "./branch-schedule.js";
-import { branchFrameOf } from "./branch-view.js";
 import type { EndedChildRecord } from "../child-records.js";
 import type { PiiTokenMap } from "../../../pii/tokens.js";
 

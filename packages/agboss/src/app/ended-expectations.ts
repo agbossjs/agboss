@@ -1,3 +1,4 @@
+import { joinedSpend } from "../finops/pass-spend.js";
 import { CostReport } from "../finops/usage.js";
 import type { ExpectationSample } from "../describe/expected-bounds.js";
 import { percentilesOf } from "../eval/percentile.js";
@@ -49,7 +50,7 @@ export function endedSummaryOf(
   deps: AppDeps,
   figures: EndedFigures,
 ): ExecutionTreeSummary | undefined {
-  const spend = CostReport.fromUsage([...figures.values.usage, ...(figures.lostUsage ?? [])]);
+  const spend = CostReport.fromUsage(joinedSpend(figures.values.usage, figures.lostUsage ?? []));
   return treeSummaryOf({
     spend,
     startedAt: figures.startedAt,
@@ -215,6 +216,8 @@ export async function endedOf(
     pauses: await pausesOf(deps, state, keeper),
   });
   if (summary === undefined) return undefined;
+  // a fork ran only a part of its path (#1621): its figures are kept, and say nothing of a whole run
+  if (values.forkEntry !== "") return { summary, observe: () => Promise.resolve() };
   const sample = endedSampleOf(deps, state, { values, status: end.status, summary, endedAt });
   return { summary, observe: (history) => observeEnded(deps, state, { sample, history }) };
 }

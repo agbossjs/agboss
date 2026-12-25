@@ -1,6 +1,7 @@
 import { Annotation } from "../../langchain-adapter/graph.js";
 import type { ExecutionBudgetRecord } from "../../budgets/execution-budgets.js";
 import type { ErrorRecord } from "../../core/error-record.js";
+import { joinedSpend } from "../../finops/pass-spend.js";
 import type { UsageRecord } from "../../finops/usage.js";
 import type { ApprovalRecord } from "../../pause/index.js";
 import type { HistoryTurn, ReaderMemory } from "./history.js";
@@ -21,6 +22,7 @@ import type { RagCallRecord } from "./rag-calls.js";
 import type { ActionCallRecord } from "./action-calls.js";
 import type { A2ACallRecord } from "./a2a-calls.js";
 import type { ExecutionStepRecord } from "./step-records.js";
+import { appendUnsettled, type UnsettledCallEntry } from "../../graph/agent-loop/tool-data.js";
 import type { SidePathRecord } from "./limits.js";
 
 /**
@@ -90,9 +92,9 @@ export const ExecutionState = Annotation.Root({
   /** The finish the execution ended at ("" until then) and its output DTO. */
   finish: Annotation<string>({ reducer: replace, default: () => "" }),
   output: Annotation<unknown>({ reducer: replace, default: () => undefined }),
-  /** FinOps: what this execution may spend; every model call appends one record. */
+  /** FinOps: what this execution may spend; every call appends one record, and is one however many hand it on (#1872). */
   budgetUsd: Annotation<number>({ reducer: replace, default: () => Number.POSITIVE_INFINITY }),
-  usage: Annotation<UsageRecord[]>({ reducer: append, default: () => [] }),
+  usage: Annotation<UsageRecord[]>({ reducer: joinedSpend, default: () => [] }),
   /**
    * The execution's budgets (#261): each one's `maxSpend()` read once, at its start, kept for the
    * whole execution — a resume and a recovery count against the same amounts.
@@ -167,6 +169,11 @@ export const ExecutionState = Annotation.Root({
    */
   compensations: Annotation<CompensationEntry[]>({
     reducer: mergeCompensations,
+    default: () => [],
+  }),
+  /** Calls whose outcome is unknown or whose answer was withheld (#1843): lives for the whole execution. */
+  unsettledCalls: Annotation<UnsettledCallEntry[]>({
+    reducer: appendUnsettled,
     default: () => [],
   }),
 });

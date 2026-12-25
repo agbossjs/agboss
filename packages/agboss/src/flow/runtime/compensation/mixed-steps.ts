@@ -1,4 +1,5 @@
 import { isHandedOver } from "../../../app/handed-over-error.js";
+import { quotedErrorRecordOf } from "../../../pii/known-records.js";
 import type { UsageRecord } from "../../../finops/usage.js";
 import type { CompensationEntry } from "../../compensation.js";
 import { EffectOutcomeUnknownError } from "../hold-errors.js";
@@ -9,6 +10,7 @@ import {
   type UnknownEffect,
 } from "./unknown-effects.js";
 import type { UnwindSite } from "./unwind.js";
+import type { Undone } from "./undo.js";
 
 /**
  * The steps an unwind may not undo (#1621): their undo action would undo another execution's work with their own. Everything
@@ -18,6 +20,20 @@ import type { UnwindSite } from "./unwind.js";
 
 /** An entry its undo action may not undo. */
 export type MixedEntry = CompensationEntry & { readonly foreign: MixedEffects };
+
+/** How the undo of an entry ended: it ran, or it is left to a person (#1621). */
+export type UndoEnd = Undone | MixedEntry;
+
+/** Undoes an entry an unwind's seal caught: it opened after the unwind ended. */
+export type LateUndo = (entry: CompensationEntry) => void;
+
+/** An ended unwind: which entries it covers and what undoes a late one. */
+export interface Seal {
+  readonly covers: (entry: CompensationEntry) => boolean;
+  readonly undo: LateUndo;
+  /** Whether the unwind was the whole tree's: nothing is left for any other one. */
+  readonly isWholeTree: boolean;
+}
 
 export const isMixedEntry = (entry: CompensationEntry): entry is MixedEntry =>
   entry.foreign !== undefined && isMixed(entry.foreign);
@@ -61,6 +77,21 @@ export async function assertNoneMixed(
   if (open.length > 0) throw new EffectOutcomeUnknownError(open);
 }
 
+/** The undos were cut by a hold or a hand-over: nobody gets what they spent but the ledger, and its failure hides no hold. */
+async function spentWhenCut(
+  site: Pick<UnwindSite, "tree" | "parts" | "record">,
+  usage: readonly UsageRecord[],
+): Promise<void> {
+  try {
+    await site.record(usage);
+  } catch (error) {
+    if (isHandedOver(error)) throw error;
+    const { rootExecutionId: executionId, tenantId } = site.tree;
+    const text = `what the undos of execution ${executionId} spent before they were cut is not in the ledger: ${quotedErrorRecordOf(error).message}`;
+    site.parts?.log?.warn("compensation.spend-unrecorded", text, { executionId, tenantId });
+  }
+}
+
 /** Keeps any mixed entries and records spend before rethrowing an error that aborted the unwind loop. */
 export async function keepMixedOnThrow(
   site: Pick<UnwindSite, "tree" | "parts" | "record">,
@@ -70,11 +101,7 @@ export async function keepMixedOnThrow(
 ): Promise<never> {
   // a name that could not be kept goes first: the pass must not end as if nobody had to look at them
   await keepMixed(site, mixed);
-  if (usage.length > 0) {
-    await site.record(usage).catch((recordError: unknown) => {
-      if (isHandedOver(recordError)) throw recordError;
-    });
-  }
+  await spentWhenCut(site, usage);
   throw error;
 }
 

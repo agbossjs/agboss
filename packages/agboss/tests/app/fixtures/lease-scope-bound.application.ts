@@ -3,10 +3,8 @@ import { Application } from "../../../src/application/application.js";
 import { Clock, IdGenerator } from "../../../src/infrastructure/clock.js";
 import { InMemoryCheckpointSaver } from "../../../src/infrastructure/contracts.js";
 import { InMemoryChildExecutionQueueRepository } from "../../../src/infrastructure/in-memory-child-execution-queue.repository.js";
-import {
-  InMemoryExecutionAuditLogRepository,
-  type ExecutionAuditEventRecord,
-} from "../../../src/infrastructure/execution-audit-log.repository.js";
+import { type ExecutionAuditEventRecord } from "../../../src/infrastructure/execution-audit-log.repository.js";
+import { InMemoryExecutionAuditLogRepository } from "../../../src/infrastructure/in-memory-execution-audit-log.repository.js";
 import { InMemoryExecutionHistoryRepository } from "../../../src/infrastructure/execution-history.repository.js";
 import { InMemoryExecutionLeaseRepository } from "../../../src/infrastructure/execution-lease.repository.js";
 import { InMemoryExecutionRecordRepository } from "../../../src/infrastructure/execution-record.repository.js";

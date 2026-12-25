@@ -1,3 +1,4 @@
+import { joinedSpend } from "../../../finops/pass-spend.js";
 import type { RunnableConfig } from "../../../langchain-adapter/runnables.js";
 import { interruptServicesOf } from "../interrupt-services.js";
 import { extractRunContext } from "../../../core/run-context.js";
@@ -82,7 +83,7 @@ export function branchStateOf(
     scope: withItem(state.scope, launch, ticket),
     visits: { ...state.visits, [ticket.node]: ticket.visitNumber - 1 },
     steps: ticket.stepsBefore,
-    usage: [...state.usage, ...spentBySiblings],
+    usage: joinedSpend(state.usage, spentBySiblings),
   };
 }
 
@@ -223,6 +224,8 @@ export function branchFrameOf(run: BranchFrameRun, view: ExecutionStateType): Br
     reportUsage: (record: UsageRecord): void => {
       run.services.push(countedServiceSpend(deps.limits, node, view.path, record));
     },
+    tally: (record: UsageRecord, isLate?: boolean): UsageRecord =>
+      countedServiceSpend(deps.limits, node, view.path, record, isLate),
     recordChild: (record: EndedChildRecord): void => {
       run.children.push(record);
     },

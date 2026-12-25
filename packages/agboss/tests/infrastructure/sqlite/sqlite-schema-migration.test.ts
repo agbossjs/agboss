@@ -52,7 +52,7 @@ const versionOf = (path: string): number => {
 describe("#1529: the 0.1.2 baseline is migrated, not refused", () => {
   it("a 0.1.2 file opens: stamped with this build's version, pending_steer added, its rows kept", () => {
     expect(MIGRATED_FROM).toBe(107);
-    expect(SQLITE_SCHEMA_VERSION).toBe(117);
+    expect(SQLITE_SCHEMA_VERSION).toBe(119);
     const path = releasedFile(MIGRATED_FROM);
 
     const connection = connectionTo(path);
@@ -175,6 +175,37 @@ describe("#1689: the GC of fence rows' columns and index are added to a file tha
   });
 });
 
+describe("#1621: the source of a fork is added to a file that lacks it", () => {
+  it("a file without forked_from opens with it (TEXT) and its index, its rows kept with none", () => {
+    const path = temporarySqlitePath();
+    connectionTo(path).onDestroy();
+    const old = openSqliteDatabase(path);
+    old.exec("DROP INDEX agboss_tree_fences_forked_from");
+    old.exec("ALTER TABLE agboss_tree_fences DROP COLUMN forked_from");
+    old.exec("INSERT INTO agboss_tree_fences (tenant_id, root_execution_id) VALUES ('t', 'r')");
+    old.close();
+
+    const connection = connectionTo(path);
+    const { database } = connection;
+
+    expect(
+      database
+        .prepare("SELECT type FROM pragma_table_info('agboss_tree_fences') WHERE name = ?")
+        .get("forked_from"),
+    ).toEqual({ type: "TEXT" });
+    const index = database
+      .prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?")
+      .get("agboss_tree_fences_forked_from");
+    expect(String(index?.sql)).toMatch(
+      /\(tenant_id, forked_from, root_execution_id\) WHERE forked_from IS NOT NULL/u,
+    );
+    expect(database.prepare("SELECT forked_from FROM agboss_tree_fences").all()).toEqual([
+      { forked_from: null },
+    ]);
+    connection.onDestroy();
+  });
+});
+
 describe("#1689: what a migrated file has still to apply", () => {
   it("a released 0.1.3 file (108) has the root queue, the trees' ends, the wake demand, the fair claims, the reflection rollups and the experiments pending, stop-required; a 0.1.2 file (107) the steer's column too; a current one nothing", async () => {
     const at = (stamp: number): string => {
@@ -198,10 +229,12 @@ describe("#1689: what a migrated file has still to apply", () => {
       ["reflection-rollups", 115, "stop-required"],
       ["online-experiments", 116, "stop-required"],
       ["effect-undo-marks", 117, "stop-required"],
+      ["live-fork-source", 118, "stop-required"],
+      ["tree-fences-undos", 119, "stop-required"],
     ]);
-    // the wake demand's step keeps the number of the trees' ends; no older build reads the file after any of the last five
+    // the wake demand's step keeps the number of the trees' ends; no older build reads the file after any of the last seven
     expect(of013.pending.map((step) => step.minReaderVersion)).toEqual([
-      109, 109, 111, 111, 113, 114, 115, 116, 117,
+      109, 109, 111, 111, 113, 114, 115, 116, 117, 118, 119,
     ]);
     const ofDevelopment = await inspectedSqliteSchema(at(109));
     expect(ofDevelopment.pending.map((step) => step.name)).toEqual([
@@ -213,6 +246,8 @@ describe("#1689: what a migrated file has still to apply", () => {
       "reflection-rollups",
       "online-experiments",
       "effect-undo-marks",
+      "live-fork-source",
+      "tree-fences-undos",
     ]);
     const of012 = await inspectedSqliteSchema(at(107));
     expect(of012.pending.map((step) => step.name)).toEqual([
@@ -226,13 +261,17 @@ describe("#1689: what a migrated file has still to apply", () => {
       "reflection-rollups",
       "online-experiments",
       "effect-undo-marks",
+      "live-fork-source",
+      "tree-fences-undos",
     ]);
     expect((await inspectedSqliteSchema(at(112))).rollout).toBe("stop-required");
     expect((await inspectedSqliteSchema(at(113))).rollout).toBe("stop-required");
     expect((await inspectedSqliteSchema(at(114))).rollout).toBe("stop-required");
     expect((await inspectedSqliteSchema(at(115))).rollout).toBe("stop-required");
     expect((await inspectedSqliteSchema(at(116))).rollout).toBe("stop-required");
-    expect((await inspectedSqliteSchema(at(117))).rollout).toBe("current");
+    expect((await inspectedSqliteSchema(at(117))).rollout).toBe("stop-required");
+    expect((await inspectedSqliteSchema(at(118))).rollout).toBe("stop-required");
+    expect((await inspectedSqliteSchema(at(SQLITE_SCHEMA_VERSION))).rollout).toBe("current");
   });
 });
 

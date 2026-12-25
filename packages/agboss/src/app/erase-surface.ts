@@ -110,6 +110,14 @@ export function sourcesOf(surface: EraseSurface): TreeSources {
   return { leases: surface.leases, reach: isReaching(target) ? target : undefined };
 }
 
+/** The progress kept and the request given back; `false` when its runner's lease was over: nothing is written then. */
+export const givenBack = (
+  surface: EraseSurface,
+  job: ErasureJob,
+  { status, progress }: { readonly status: ErasureStatus; readonly progress: Progress },
+): Promise<boolean> =>
+  surface.leases.saveErasureState(job, { status, state: JSON.stringify(progress) }, RELEASED);
+
 export async function save(
   surface: EraseSurface,
   job: ErasureJob,

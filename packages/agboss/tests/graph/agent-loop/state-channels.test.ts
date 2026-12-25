@@ -79,6 +79,8 @@ describe("#1366: the channels of an agent's loop", () => {
       ...MERGED,
       ...ADDED,
       "piiTokens",
+      // #1843 repeat guard: unsettled unknown or withheld tool calls, deduped across visits
+      "unsettledCalls",
     ];
 
     expect(Object.keys(channels).toSorted()).toEqual(named.toSorted());

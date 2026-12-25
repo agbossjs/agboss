@@ -11,6 +11,8 @@ import {
 import { mayBeCarriedOut } from "./outbound-call-unknown.js";
 import { supersededErrorOf } from "./outbound-call-endings.js";
 import { answerKept, failedAfterSettlement } from "./outbound-call-late.js";
+import { bookCallCost } from "./outbound-call-cost.js";
+import type { OutboundCallCost } from "../infrastructure/outbound-call-record.js";
 import { outcomeOf, storedResultOf, type CallRun } from "./outbound-call-parts.js";
 import { OutboundCallSendStatus, type OutboundCallOutcome } from "./outbound-call-types.js";
 
@@ -87,6 +89,7 @@ async function lateAnswerOf<TRequest, TResult>(
 export async function sendNow<TRequest, TResult>(
   run: CallRun<TRequest, TResult>,
   sent: SentAttempt,
+  cost?: OutboundCallCost,
 ): Promise<OutboundCallOutcome<TResult>> {
   const { attempt, owner } = sent;
   // sent again on the replay of its key: the earlier attempt may have been carried out, whatever becomes of this one
@@ -138,5 +141,6 @@ export async function sendNow<TRequest, TResult>(
     run.answer.isAnswered = true;
     throw await supersededErrorOf(run, attempt);
   }
+  bookCallCost(run, cost, answer, run.parts.clock.now());
   return outcomeOf(run, OutboundCallSendStatus.Sent, answer, attempt);
 }

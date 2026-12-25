@@ -261,12 +261,17 @@ describe("#1356: the core's way into a source", () => {
 describe("#1356: the caller a spend reported in a tool call is billed to", () => {
   const spent = (caller: string) => record(0.25, caller);
 
-  it.each(["rag:docs", "reranker:docs-reranker", "pii:email", "files:redactor"])(
-    "a service that names itself (%s) keeps its own caller",
-    (caller) => {
-      expect(callerOfSpend(spent(caller), "tool:search")).toBe(caller);
-    },
-  );
+  it.each([
+    "rag:docs",
+    "reranker:docs-reranker",
+    "pii:email",
+    "files:redactor",
+    "judge:tone",
+    "arbiter:skills",
+    "guardrail:topic",
+  ])("a service that names itself (%s) keeps its own caller", (caller) => {
+    expect(callerOfSpend(spent(caller), "tool:search")).toBe(caller);
+  });
 
   it.each(["tool:search", "agent", "my-rag:docs", "not-pii:x", "xrag:docs", "rag", "docs:rag:"])(
     "any other caller (%s) is billed to the tool's own",

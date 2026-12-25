@@ -1,5 +1,6 @@
 import { undrained } from "../flow/runtime/drained.js";
 import { executionScopeOf } from "../flow/runtime/carried-scope.js";
+import type { PassSpend } from "../finops/pass-spend.js";
 import { unrecordedSpendOf } from "../flow/runtime/carried-spend.js";
 import { isExecutionCancelled } from "../core/execution-cancelled.js";
 import { type Usd } from "../units/index.js";
@@ -42,6 +43,8 @@ export interface FinishContext<TName extends string> {
   readonly record: (records: readonly UsageRecord[]) => Promise<void>;
   /** The run's usage records already in the ledger (this pass's and the passes before). */
   readonly recorded: readonly UsageRecord[];
+  /** All this pass made (#1872): what the state does not hold of it is of a step that was stopped. */
+  readonly made?: PassSpend | undefined;
   /** The resolved pauses this pass answered: their loops went on, they no longer wait. */
   readonly takenPauseIds?: ReadonlySet<string> | undefined;
   readonly callbacks: BaseCallbackHandler[];

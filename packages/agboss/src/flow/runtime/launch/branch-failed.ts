@@ -1,9 +1,16 @@
+import { joinedSpend } from "../../../finops/pass-spend.js";
 import { isGraphInterrupt } from "../../../langchain-adapter/graph.js";
-import { stepScopeOf } from "../carried-scope.js";
+import { carrierOf, stepScopeOf } from "../carried-scope.js";
 import { markCarriedRecorded, unrecordedSpendOf } from "../carried-spend.js";
 import { failedVisitOf } from "../visit-step.js";
 import { failedEntriesOf } from "./branch-answer.js";
-import { failureOfBranch, failedStatusOf, keptErrorOf, passThroughStops } from "./branch-end.js";
+import {
+  failureOfBranch,
+  failedStatusOf,
+  keptErrorOf,
+  passThroughStops,
+  tallyStopped,
+} from "./branch-end.js";
 import { failureWithCallsKept, passThroughUnsettled } from "./branch-loss.js";
 import { abortLaunch, type BranchEnd } from "./branch-settle.js";
 import { isSkippedBranch } from "./branch-skip.js";
@@ -20,13 +27,14 @@ export async function endedBranch(run: BranchRun, thrown: unknown): Promise<Bran
   if (isGraphInterrupt(thrown)) throw thrown;
   const site = run.visited?.();
   const frame = site?.frame;
-  const error = await failureWithCallsKept(run, thrown, frame);
+  const error = await failureWithCallsKept(run, carrierOf(thrown), frame);
+  const scope = stepScopeOf(frame);
+  tallyStopped(run, error, scope);
   passThroughStops(run.config, run.state.runId, error, frame);
   await passThroughUnsettled(run, error, frame);
   const { live, ticket } = run;
   // the spend the error carries is the original one's (an aborted loop's calls so far)
-  const scope = stepScopeOf(frame);
-  const usage = [...unrecordedSpendOf(error, scope), ...run.answered, ...run.services];
+  const usage = joinedSpend(unrecordedSpendOf(error, scope), [...run.answered, ...run.services]);
   live.spent.push(...usage);
   const failure = failureOfBranch(run.budgetStop, error);
   const status = failedStatusOf({ live, ticket, isQuorum: live.quorum !== undefined }, failure);

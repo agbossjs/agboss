@@ -6,6 +6,8 @@ import { CostReport } from "../../finops/usage.js";
 import { eventContextsOf } from "../../pii/event-mask.js";
 import type { RemoteChildRun } from "../../flow/runtime/remote/remote-child-run.js";
 import type { ExecutionStateType } from "../../flow/runtime/state.js";
+import { canHoldEntries } from "../../flow/runtime/compensation/held-entries.js";
+import { claimChildFailure, isUnwinding } from "../../flow/runtime/compensation/unwinding-marks.js";
 import { nodeRecordIn, workflowIdentityOf } from "../../flow/runtime/workflow-keys.js";
 import type { GraphDeps } from "../../graph/deps.js";
 import type {
@@ -74,8 +76,36 @@ export interface AnnouncedPass {
 }
 
 /**
+ * Whether this worker announces a cancelled child: when its row went with the tree (and no other pass
+ * claimed it), or when it won completion and either the child cannot hold entries or the tree is
+ * already unwinding — sharing `#596`'s claim key so the child's error is told exactly once.
+ */
+async function shouldAnnounceCancelled(
+  queue: ChildExecutionQueueRepository,
+  cancelled: CancelledChild,
+  isCompleted: boolean,
+): Promise<boolean> {
+  if (cancelled.deps.observer === undefined) return false;
+  const { tenantId, executionId, rootExecutionId } = cancelled.row;
+  const trees = cancelled.deps.compensation?.trees;
+  const tree = { tenantId, rootExecutionId };
+  if (!isCompleted) {
+    const row = await queue.findByTenantIdAndExecutionId(tenantId, executionId).catch(() => null);
+    if (row !== undefined) return false;
+    return trees === undefined
+      ? true
+      : claimChildFailure(trees, tree, executionId, cancelled.error).catch(() => false);
+  }
+  if (trees === undefined) return false;
+  const mayClaim =
+    !canHoldEntries(cancelled.deps) || (await isUnwinding(trees, tree).catch(() => false));
+  if (!mayClaim) return false;
+  return claimChildFailure(trees, tree, executionId, cancelled.error).catch(() => false);
+}
+
+/**
  * Announces what the worker ended (see above): a finish whose completion won (`isCompleted`), a
- * cancel whose row went with its tree.
+ * cancel whose row went with its tree or that won `#596`'s claim while the parent unwinds.
  */
 export async function announcePass(
   queue: ChildExecutionQueueRepository,
@@ -85,10 +115,8 @@ export async function announcePass(
   if (isCompleted && pass.finished !== undefined)
     await pass.finished.deps.observer?.onExecutionEnd(childEndEventOf(pass.finished));
   const { cancelled } = pass;
-  if (isCompleted || cancelled === undefined) return;
-  const { tenantId, executionId } = cancelled.row;
-  const row = await queue.findByTenantIdAndExecutionId(tenantId, executionId).catch(() => null);
-  if (row !== undefined) return;
+  if (cancelled === undefined) return;
+  if (!(await shouldAnnounceCancelled(queue, cancelled, isCompleted))) return;
   const event = { ...eventOf(cancelled), error: cancelled.error, compensations: [] };
   await cancelled.deps.observer?.onExecutionError(event);
 }

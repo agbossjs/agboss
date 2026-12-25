@@ -1,15 +1,14 @@
 import { releasedWith } from "./lease-guard.js";
 import { PauseError } from "../core/error-families/pause-errors.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
-import { continueUnpaused } from "./unpause-continue.js";
+import { continueUnpaused, leftUnpaused, liftOf } from "./unpause-continue.js";
 import { readingGraphOf } from "../run/run-budgets.js";
 import { hasTreeCutShort } from "../flow/runtime/answered-interrupts.js";
-import { StatusTrigger, ThreadStatus, type NewStatusTransition } from "../turns/index.js";
+import { ThreadStatus } from "../turns/index.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record.repository.js";
 import { LeaseTakeoverReason } from "../infrastructure/execution-audit-log.repository.js";
 import { isAtBusinessPause } from "./answered-wake.js";
 import { currentOutputOf } from "./current-output.js";
-import { leftOutputOf } from "./left-tree.js";
 import { rootRecordOf } from "./ended-tree.js";
 import { rootTakeOf, type HeldExecutionLease } from "./execution-leases.js";
 import { treeOf } from "./tree-ends.js";
@@ -92,19 +91,7 @@ const ENDED: readonly string[] = [
   ExecutionRecordStatus.Cancelled,
 ];
 
-/** The history row of the lift (#1341d): the thread is `Running` again, or `Paused` at its business pause. */
-export const liftOf = (
-  state: TreeState,
-  toStatus: ThreadStatus,
-  command: UnpauseCommand,
-): NewStatusTransition => ({
-  tenantId: state.tenantId,
-  threadId: state.threadId,
-  toStatus,
-  trigger: StatusTrigger.Unpause,
-  ...(command.ownerId === undefined ? {} : { actor: command.ownerId }),
-  ...(command.reason === undefined ? {} : { reason: command.reason }),
-});
+export { leftUnpaused, liftOf };
 
 /** The record of a tree that may still be unpaused; `ExecutionError.AlreadyTerminal` for one that ended. */
 async function openRecordOf(
@@ -169,16 +156,6 @@ async function unpausedAfterHold(
     return await liftedAtRest(parts, hooks, { state, call, command, lease, admission, isHere });
   await admission?.under(lease);
   return await continueUnpaused(parts, hooks, { state, call, command, lease, record, isHere });
-}
-
-/** A tree whose freeze is lifted and that an instance of its own goes on with. */
-export async function leftUnpaused(
-  parts: TreeMoveParts,
-  state: TreeState,
-  lease: HeldExecutionLease,
-): Promise<ExecutionOutput> {
-  await lease.release();
-  return leftOutputOf(parts, state);
 }
 
 /**

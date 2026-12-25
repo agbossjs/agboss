@@ -44,7 +44,11 @@ CREATE INDEX IF NOT EXISTS child_execution_queue_isolated
 CREATE INDEX IF NOT EXISTS child_execution_queue_tenants
   ON child_execution_queue (depth DESC, tenant_id, queued_at, execution_id) WHERE status = 'queued';
 CREATE INDEX IF NOT EXISTS child_execution_queue_oldest
-  ON child_execution_queue (depth DESC, queued_at, execution_id) WHERE status = 'queued';`;
+  ON child_execution_queue (depth DESC, queued_at, execution_id) WHERE status = 'queued';
+CREATE INDEX IF NOT EXISTS child_execution_queue_open_tenants
+  ON child_execution_queue (tenant_id) WHERE status IN ('queued', 'running');
+CREATE INDEX IF NOT EXISTS child_execution_queue_demand_roots
+  ON child_execution_queue (tenant_id, root_execution_id) WHERE status IN ('queued', 'running');`;
 
 /**
  * The durable queue of root executions (#1614, `RootExecutionQueueRepository`): one row per accepted root, its payload
@@ -78,6 +82,8 @@ CREATE INDEX IF NOT EXISTS root_execution_queue_shadows
 CREATE INDEX IF NOT EXISTS root_execution_queue_tenants
   ON root_execution_queue (tenant_id, queued_at, execution_id)
   WHERE status = 'queued' AND erased = 0 AND is_shadow_dry_run IS NOT 1;
+CREATE INDEX IF NOT EXISTS root_execution_queue_open_tenants
+  ON root_execution_queue (tenant_id) WHERE status IN ('queued', 'running') AND is_shadow_dry_run IS NOT 1;
 CREATE INDEX IF NOT EXISTS root_execution_queue_experiment
   ON root_execution_queue (experiment_id, variant_id, ended_at) WHERE experiment_id IS NOT NULL AND ended_at IS NOT NULL;`;
 

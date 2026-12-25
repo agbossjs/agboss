@@ -13,7 +13,8 @@ import { releaseHeldLease, retakeHeldLease } from "./lease-retake.js";
 import { reclaimLeaseInStore, yieldLeaseInStore } from "./lease-yield-ops.js";
 import { LeaseAttempts, LeaseTurns, LeaseYields } from "./lease-yields.js";
 import { WaitingMark } from "./waiting-mark.js";
-import { ReportingLease, type HeldLeaseStart } from "./lease-reporting.js";
+import type { HeldLeaseStart } from "./lease-reporting.js";
+import { UndoingLease } from "./lease-undos.js";
 import type { Milliseconds } from "../units/index.js";
 
 /**
@@ -23,7 +24,7 @@ import type { Milliseconds } from "../units/index.js";
  * no step of the tree runs (#333 PR 4, #471) — yielded in the store, not released (#516): the lease
  * stays this holder's and is renewed on, so no other instance takes the waiting tree over.
  */
-export class HeldLease extends ReportingLease implements HeldExecutionLease {
+export class HeldLease extends UndoingLease implements HeldExecutionLease {
   readonly signal: AbortSignal;
   readonly #checks: RenewalCheck[] = [() => this.#waiting.renewed()];
   readonly #lost = new AbortController();
@@ -56,7 +57,7 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
     initial: ExecutionLease,
     { sentAt, take }: HeldLeaseStart,
   ) {
-    super(taking.events, tree, initial);
+    super(taking, tree, initial);
     this.#attempts = new LeaseAttempts(taking.clock);
     this.#waiting = new WaitingMark(taking, initial, this.#lost.signal);
     this.#take = take;
@@ -180,6 +181,9 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
       await this.#yields.stopWaiting(handedOver);
     }
   }
+
+  protected heldNow = (): ExecutionLease | undefined => this.#current;
+  protected lost = (): never => this.#fence.lose();
 
   keepWhile(attempt: Promise<unknown>, maxWait: Milliseconds): void {
     this.#attempts.keep(attempt, maxWait, () => this.#yields.enterStep());

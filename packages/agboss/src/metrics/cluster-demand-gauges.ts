@@ -67,6 +67,7 @@ export function demandGaugesOf(
   const refused = gaugeOf(METRICS.workRefused);
   const toldOf = unregisteredWarningOf(sources.log);
   let isFailing = false;
+  let isTruncated = false;
   /** What waits and wakes nobody. */
   const observeWaiting = async (result: BatchObservableResult): Promise<void> => {
     for (const { kind, reason, count } of (await sources.refused?.()) ?? [])
@@ -82,6 +83,13 @@ export function demandGaugesOf(
     try {
       const demand = await sources.demand();
       isFailing = false;
+      if (demand.isTruncated === true && !isTruncated) {
+        sources.log.warn(
+          "metrics.wake-demand-truncated",
+          "the wake demand scan reached childDemandMaxRoots: totalWakeDemand is fail-closed (>= 1) — raise childDemandMaxRoots or investigate backlog",
+        );
+      }
+      isTruncated = demand.isTruncated === true;
       result.observe(unleased, demand.unleasedRunningRoots);
       result.observe(due, demand.dueSchedules);
       for (const [queue, count] of Object.entries(demandByQueue(demand)))

@@ -14,8 +14,8 @@ import {
   type CommandOutcome,
 } from "./cli/context.js";
 import { usageError } from "./cli/errors.js";
-import { actorOf, assertConfirmed, idArgument, tenantOf } from "./cli/operator-options.js";
-import { checkedKeyOption } from "./cli/run-context.js";
+import { assertConfirmed, idArgument, tenantOf } from "./cli/operator-options.js";
+import { threadCallerOf } from "./cli/thread-caller.js";
 import { openOperatorSurface } from "./operator/open-surface.js";
 import { isRemote } from "./operator/remote-options.js";
 import type { OperatorSurface } from "./operator/operator-surface.js";
@@ -37,44 +37,11 @@ const MODE_BY_TEXT = new Map<string, InterruptMode>(
 const NOT_SETTLED =
   "not settled yet: steps may still run and undoes are owed; look at `agboss executions list` until it is over, and at `agboss holds list`";
 
-/** `--any-owner` is an audited operator's: it needs one, and names no owner. */
-function checkAnyOwner(
-  command: string,
-  { isNamed, hasOwner }: { readonly isNamed: boolean; readonly hasOwner: boolean },
-): void {
-  if (!isNamed)
-    throw usageError(
-      command,
-      "usage.option-value",
-      "option --any-owner needs --actor <id>: name the operator",
-    );
-  if (hasOwner)
-    throw usageError(
-      command,
-      "usage.option-value",
-      "pass --owner <ownerId> or --any-owner, not both",
-    );
-}
-
-/** What every call carries: the thread's tenant, and who asks — an owner, or an audited operator. */
+/** What every call carries: the thread's tenant, who asks, and why. */
 function callerOf(context: CommandContext, command: string) {
-  const tenantId = tenantOf(context, command);
-  const owner = textOption(context.values, "owner");
-  const actor = actorOf(context, command);
-  const anyOwner = flagOption(context.values, "any-owner");
-  // refused here, before the application starts, as the application refuses it before any store is read
-  // remotely the operator is the token's: --actor is only what the user expects to be
-  if (anyOwner)
-    checkAnyOwner(command, {
-      isNamed: actor !== undefined || isRemote(context),
-      hasOwner: owner !== undefined,
-    });
   const reason = textOption(context.values, "reason");
   return {
-    ...(tenantId === undefined ? {} : { tenantId }),
-    ...(owner === undefined ? {} : { ownerId: checkedKeyOption(command, "owner", owner) }),
-    ...(actor === undefined ? {} : { actor }),
-    ...(anyOwner ? { anyOwner: true } : {}),
+    ...threadCallerOf(context, command, { isActorKnown: isRemote(context) }),
     ...(reason === undefined ? {} : { reason }),
   };
 }

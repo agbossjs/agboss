@@ -16,7 +16,7 @@ import {
 } from "../infrastructure/outbound-call.repository.js";
 import { refuseUnknownFields } from "../app/query-fields.js";
 import type { AnyTenantApp, ExecutionTreeQuery, PendingOutboundCallsQuery } from "../app/types.js";
-import { clusterDemandOf, withSchedules } from "./cluster-demand.js";
+import { clusterDemandOf, MAX_CHILD_DEMAND_PAGE_SIZE, withSchedules } from "./cluster-demand.js";
 import type { InstanceSurface } from "./compose-app.js";
 import { ReflectionService } from "../reflection/service.js";
 import { watchExecutionOf } from "./instance-watch.js";
@@ -95,16 +95,57 @@ function cursorOf(after: string | undefined): { readonly cursor?: string } {
 
 /** What `app.readClusterDemand` reads (#786): its error's DTO. */
 const DEMAND_QUERY = "ClusterDemandOptions";
-const DEMAND_FIELDS: ReadonlySet<string> = new Set(["buildId"]);
+const DEMAND_FIELDS: ReadonlySet<string> = new Set([
+  "buildId",
+  "childDemandPageSize",
+  "childDemandMaxRoots",
+  "childDemandMaxRunningIdsPerPage",
+]);
 
-/** The build asked for: absent, or the text of one — an empty id would read as no work, and a pool would scale to zero. */
+function checkedInt(
+  value: number | undefined,
+  path: string,
+  min: number,
+  max?: number,
+): number | undefined {
+  if (value === undefined) return undefined;
+  const inMax = max === undefined || value <= max;
+  if (Number.isInteger(value) && value >= min && inMax) return value;
+  const reason =
+    max === undefined
+      ? `an integer >= ${String(min)}`
+      : `an integer between ${String(min)} and ${String(max)}`;
+  throw invalidDto({ dto: DEMAND_QUERY, issues: [{ path, reason }] });
+}
+
+/** Validates `ClusterDemandOptions`: build id (non-empty text), page size (`1..1_000`), max roots (`>= 1`). */
 function demandQueryOf(options: ClusterDemandOptions = {}): ClusterDemandOptions {
   refuseUnknownFields(DEMAND_QUERY, options, DEMAND_FIELDS);
   const { buildId } = options;
-  if (buildId === undefined) return {};
-  if (typeof buildId === "string" && buildId !== "") return { buildId };
-  const reason = "a build id is a non-empty text";
-  throw invalidDto({ dto: DEMAND_QUERY, issues: [{ path: "buildId", reason }] });
+  if (buildId !== undefined && (typeof buildId !== "string" || buildId === "")) {
+    throw invalidDto({
+      dto: DEMAND_QUERY,
+      issues: [{ path: "buildId", reason: "a build id is a non-empty text" }],
+    });
+  }
+  const childDemandPageSize = checkedInt(
+    options.childDemandPageSize,
+    "childDemandPageSize",
+    1,
+    MAX_CHILD_DEMAND_PAGE_SIZE,
+  );
+  const childDemandMaxRoots = checkedInt(options.childDemandMaxRoots, "childDemandMaxRoots", 1);
+  const childDemandMaxRunningIdsPerPage = checkedInt(
+    options.childDemandMaxRunningIdsPerPage,
+    "childDemandMaxRunningIdsPerPage",
+    1,
+  );
+  return {
+    ...(buildId === undefined ? {} : { buildId }),
+    ...(childDemandPageSize === undefined ? {} : { childDemandPageSize }),
+    ...(childDemandMaxRoots === undefined ? {} : { childDemandMaxRoots }),
+    ...(childDemandMaxRunningIdsPerPage === undefined ? {} : { childDemandMaxRunningIdsPerPage }),
+  };
 }
 
 /** What an operator reads of the instance: its probes, its audit log, its outbound calls, its reflection. */
@@ -147,13 +188,19 @@ export const instanceReadsOf = (
       });
     },
     // #786: what needs a live worker, by source; the trees of another application on a shared store are its own workers'
-    readClusterDemand: async (options) =>
-      clusterDemandOf(withSchedules(surface, surface.ownBuild?.application), {
-        // the pool of this build, unless another build's is asked for
-        primaryBuildId: surface.ownBuild?.sources.buildId,
-        ...demandQueryOf(options),
-        workflows: workflows.map(({ deps }) => deps.config.name),
-      }),
+    readClusterDemand: async (options) => {
+      const { buildId, childDemandPageSize, childDemandMaxRoots } = demandQueryOf(options);
+      return clusterDemandOf(
+        withSchedules(surface, surface.ownBuild?.application),
+        {
+          // the pool of this build, unless another build's is asked for
+          primaryBuildId: surface.ownBuild?.sources.buildId,
+          ...(buildId === undefined ? {} : { buildId }),
+          workflows: workflows.map(({ deps }) => deps.config.name),
+        },
+        { childDemandPageSize, childDemandMaxRoots },
+      );
+    },
     // every call that returns a promise is async: a failure rejects, it is never thrown at the call (#1325)
     checkLiveness: async () => health.checkLiveness(),
     checkReadiness: async () => health.checkReadiness(),

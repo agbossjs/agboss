@@ -163,9 +163,10 @@ export class ClusterExecutionLeaseRepository extends ClusterFenceRows {
     tree: ExecutionTree,
     mode: InterruptMode,
     transition?: NewStatusTransition,
-  ): Promise<void> {
-    await this.database.requestStop(tree, mode, transition);
-    await this.#pushed(tree);
+  ): Promise<boolean> {
+    const isMarked = await this.database.requestStop(tree, mode, transition);
+    if (isMarked) await this.#pushed(tree); // a refused stop wrote nothing to push
+    return isMarked;
   }
 
   stopOf(tree: ExecutionTree): Promise<StopMark | undefined> {
@@ -217,7 +218,7 @@ export class ClusterExecutionLeaseRepository extends ClusterFenceRows {
     return this.database.listFrameworkHolds(query);
   }
 
-  override markedOf(tree: ExecutionTree): Promise<TreeMarks> {
+  markedOf(tree: ExecutionTree): Promise<TreeMarks> {
     return this.database.markedOf(tree);
   }
 

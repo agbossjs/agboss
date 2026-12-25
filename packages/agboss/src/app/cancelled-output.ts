@@ -1,8 +1,12 @@
+import { executionScopeOf } from "../flow/runtime/carried-scope.js";
+import { unrecordedSpendOf } from "../flow/runtime/carried-spend.js";
+import { joinedSpend } from "../finops/pass-spend.js";
 import { CostReport, type UsageRecord } from "../finops/usage.js";
 import { compensationRecordsOf, type CompensationRecord } from "../flow/compensation.js";
 import { withChildPauses } from "../flow/runtime/child-records.js";
 import type { AppDeps } from "./app-deps.js";
-import { checkpointStateOf, EMPTY_STATE, type RecordedState } from "./execution-history.js";
+import { spentStateOf } from "./lost-attempt.js";
+import { EMPTY_STATE, type RecordedState } from "./execution-history.js";
 import type { TreeState } from "./tree-move-types.js";
 import { traceUrlFieldOf } from "../tracing/trace-url.js";
 import { isStop, reasonOfError } from "./interrupt-requests.js";
@@ -36,10 +40,10 @@ const causes = new WeakMap<object, Error>();
 /** The cancel `output` was built for; `undefined` for any other output. */
 export const cancelCauseOf = (output: ExecutionOutput): Error | undefined => causes.get(output);
 
-/** The tree's checkpoint; one that cannot be read is a warning and an empty one. */
+/** The tree's checkpoint, with all it spent; one that cannot be read is a warning and an empty one. */
 export async function checkpointOf(deps: AppDeps, state: TreeState): Promise<RecordedState> {
   try {
-    return await checkpointStateOf(deps, state);
+    return await spentStateOf(deps, state);
   } catch (error) {
     const text = `the checkpoint of cancelled execution ${state.runId} could not be read: ${String(error)}`;
     deps.log.warn("execution.cancelled-checkpoint-unread", text, {
@@ -49,6 +53,20 @@ export async function checkpointOf(deps: AppDeps, state: TreeState): Promise<Rec
     return EMPTY_STATE;
   }
 }
+
+/** The cancelled output, with what the stopped steps spent and no state holds (#1872): the kept record takes it off the error later. */
+export const stoppedOutputOf = (
+  deps: AppDeps,
+  state: TreeState,
+  cause: Error,
+  compensations?: readonly CompensationRecord[],
+  unknownSpend: readonly UsageRecord[] = [],
+): Promise<CancelledExecutionOutput | StoppedExecutionOutput> =>
+  cancelledOutputOf(deps, state, {
+    cause,
+    compensations,
+    lostUsage: joinedSpend(unrecordedSpendOf(cause, executionScopeOf(state.runId)), unknownSpend),
+  });
 
 /**
  * The cancelled output of `state`'s tree. A checkpoint that cannot be read (its store failing right
@@ -71,7 +89,7 @@ export async function cancelledOutputOf(
     tenantId: state.tenantId,
     executionId: state.runId,
     path: values.path,
-    spend: CostReport.fromUsage([...values.usage, ...(end.lostUsage ?? [])]),
+    spend: CostReport.fromUsage(joinedSpend(values.usage, end.lostUsage ?? [])),
     launches: values.launches,
     children: withChildPauses(values.children, []),
     handledErrors: values.handledErrors,

@@ -8,7 +8,12 @@ import type {
   OpenChildPage,
   WithdrawalLease,
 } from "./child-queue-results.js";
-import type { ChildDemandCounts, DemandQuery } from "./wake-demand.js";
+import type {
+  ActiveTenantsPage,
+  ChildDemandByRootPage,
+  ChildDemandCounts,
+  DemandQuery,
+} from "./wake-demand.js";
 
 export type {
   ChildExecutionEnd,
@@ -164,6 +169,21 @@ export abstract class ChildExecutionQueueRepository {
    */
   countDemand?(query?: DemandQuery): Promise<ChildDemandCounts>;
   /**
+   * Per-root open child demand, paged deterministically by `(tenantId, rootExecutionId)` (#786). No `KEYS`/`SCAN`.
+   * Used by `clusterDemandOf` when `countDemand` is absent or when root and child queues are on different backends.
+   * Returns only roots with `queued > 0` or non-empty `runningExecutionIds`. Queued children omit those wake-refused
+   * for `query`. For `runningExecutionIds`, a queue that sees leases omits those known to be live (non-mirrored),
+   * while one that does not returns all running children; capped at `page.maxRunningIds` per page (`isTruncated: true`).
+   */
+  listDemandByRoot?(
+    query: Pick<DemandQuery, "buildId" | "primaryBuildId">,
+    page: {
+      readonly limit: number;
+      readonly after?: string | undefined;
+      readonly maxRunningIds?: number | undefined;
+    },
+  ): Promise<ChildDemandByRootPage>;
+  /**
    * Wakes this instance's claimer soon after a child is queued by any instance, in any process
    * (#777) — PostgreSQL's `LISTEN` / `NOTIFY`, a MongoDB change stream. `onQueued` is a hint: it
    * names no child, the claimer still claims, and a wake-up lost (a dropped connection, a
@@ -179,6 +199,22 @@ export abstract class ChildExecutionQueueRepository {
    * `agboss.cluster.queue.tenants_active` reports — a number, never a tenant. Optional: a store without it reports none.
    */
   countActiveTenants?(): Promise<number>;
+  /**
+   * Non-zero counts of currently-at-work, non-waiting rows with live leases in this queue, keyed by tenant id (#1616).
+   * Required on both queues when root and child queues are on different backends and `maxConcurrentPerTenant` or `TenantLeastInFlight` is enabled.
+   * When `options.areLeasesElsewhere` is `true`, a running row with no local lease row counts as active until it ends.
+   */
+  activeCountsByTenant?(options?: {
+    readonly areLeasesElsewhere?: boolean | undefined;
+  }): Promise<ReadonlyMap<string, number>>;
+  /**
+   * Distinct tenants with a `Queued` or `Running` row in this queue, sorted by `tenantId`, paged by cursor (#1616). No `KEYS`/`SCAN`.
+   * Used to compute the exact bounded union across split backends for `agboss.cluster.queue.tenants_active`.
+   */
+  listActiveTenants?(page: {
+    readonly limit: number;
+    readonly after?: string | undefined;
+  }): Promise<ActiveTenantsPage>;
   /**
    * Marks a claimed child as waiting for its own remote children, or at work again (#1616); `false` when it is not this store's `Running`
    * or `Paused` child. A waiting row takes no place under `maxConcurrentPerTenant`, so a tenant whose parents fill its cap can still

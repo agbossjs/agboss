@@ -12,17 +12,23 @@ import { ExecutionLeaseRepository } from "../../src/infrastructure/execution-lea
 import { ExecutionTreeRepository } from "../../src/infrastructure/execution-tree.repository.js";
 import { HELD_STOP_KEY } from "../../src/app/interrupt-requests.js";
 import { SWEEP_EVERY } from "../../src/infrastructure/recovery.js";
-import { ExecutionStatus, InterruptMode } from "../../src/index.js";
-import { testWith, type VirtualClock } from "../../src/testing/index.js";
+import { seconds } from "../../src/units/index.js";
+import { ExecutionStatus, InterruptMode, ThreadStatus } from "../../src/index.js";
+import { TestConcurrency, testWith, type VirtualClock } from "../../src/testing/index.js";
 import type { TestApp } from "../../src/testing/test-app.js";
 import { execute } from "../helpers/flow.js";
+import { until } from "../helpers/until.js";
 import { logged, resetLogged } from "../helpers/log.js";
 import { sqliteFilePerTest } from "../infrastructure/sqlite/fixtures/sqlite.workflow.js";
 import {
   booking,
+  LateStart,
   paid,
+  ParentPartStart,
+  PartStart,
   ran,
   SeedStart,
+  transfer,
   UndoStart,
   UnsealedCallApplication,
 } from "./fixtures/unsealed-call.workflow.js";
@@ -35,6 +41,7 @@ afterEach(() => {
   paid.length = 0;
   ran.length = 0;
   booking.during = undefined;
+  transfer.during = undefined;
   resetLogged();
 });
 
@@ -241,4 +248,186 @@ describe("#1763: a cancelled tree whose undo cannot go on", () => {
     // steps the stop left are told as not undone; none of them is an undo that ran and failed (#1860)
     expect(JSON.stringify(kept)).not.toContain("execution.compensation-failed");
   });
+
+  test("a part of the tree held by its undo: a stop names what it cut off, and not a finished step no undo covered", async ({
+    app,
+    clock,
+  }) => {
+    await execute(app, SeedStart, { text: "order 42" });
+    changeCalls(ENVELOPE, LOST);
+    const output = await execute(app, PartStart, { text: "order 42" }, { threadId: THREAD });
+    expect(output).toMatchObject({ status: ExecutionStatus.Paused, isHeld: true });
+
+    expect(await app.stop(THREAD)).toEqual({ state: "stopped" });
+    await swept(clock, 6);
+
+    const kept = await keptOf(app, output.executionId);
+    expect(kept).toMatchObject({ status: "stopped", compensations: LEFT_BOOKED });
+    expect(kept?.compensations).toHaveLength(1);
+    expect({ ran, paid }).toEqual({ ran: ["deposit", "booked"], paid: ["primary"] });
+  });
+
+  test("a part of the tree held by its undo, the key back and the hold lifted: the part is undone, its held child too (#1281 (10)), on its side path", async ({
+    app,
+    clock,
+  }) => {
+    await execute(app, SeedStart, { text: "order 42" });
+    changeCalls(ENVELOPE, LOST);
+    const output = await execute(app, PartStart, { text: "order 42" }, { threadId: THREAD });
+    changeCalls(LOST, ENVELOPE);
+
+    await app.liftHold({ executionId: output.executionId });
+    await swept(clock, 6);
+
+    // DepositWorkflow's entry is held by PartWorkflow, so #1281 (10) requires the join's .onError to undo it on the side path.
+    expect({ ran, paid }).toEqual({
+      ran: ["deposit", "booked", "refunded", "deposit returned"],
+      paid: ["primary"],
+    });
+    expect(await heldIds(app)).toEqual([]);
+    expect((await statusesOf(app)).at(-1)).toBe(ThreadStatus.Finished);
+  });
+
+  test("a child part held by its undo, the key back and the hold lifted: only the part is undone, parent deposit stays", async ({
+    app,
+    clock,
+  }) => {
+    await execute(app, SeedStart, { text: "order 42" });
+    changeCalls(ENVELOPE, LOST);
+    const output = await execute(app, ParentPartStart, { text: "order 42" }, { threadId: THREAD });
+    expect(output).toMatchObject({ status: ExecutionStatus.Paused, isHeld: true });
+    changeCalls(LOST, ENVELOPE);
+
+    await app.liftHold({ executionId: output.executionId });
+    await swept(clock, 6);
+
+    expect({ ran, paid }).toEqual({
+      ran: ["deposit", "booked", "refunded", "next"],
+      paid: ["primary"],
+    });
+    expect(await heldIds(app)).toEqual([]);
+    expect((await statusesOf(app)).at(-1)).toBe(ThreadStatus.Finished);
+  });
+
+  test("a child part held by its undo: a stop names what it cut off, not the parent deposit", async ({
+    app,
+    clock,
+  }) => {
+    await execute(app, SeedStart, { text: "order 42" });
+    changeCalls(ENVELOPE, LOST);
+    const output = await execute(app, ParentPartStart, { text: "order 42" }, { threadId: THREAD });
+    expect(output).toMatchObject({ status: ExecutionStatus.Paused, isHeld: true });
+
+    expect(await app.stop(THREAD)).toEqual({ state: "stopped" });
+    await swept(clock, 6);
+
+    const kept = await keptOf(app, output.executionId);
+    expect(kept).toMatchObject({ status: "stopped", compensations: LEFT_BOOKED });
+    expect(kept?.compensations).toHaveLength(1);
+    expect({ ran, paid }).toEqual({ ran: ["deposit", "booked"], paid: ["primary"] });
+  });
+});
+
+describe("the waiting rule (#1852): a hold waits for running steps, a lost holder holds unknown", () => {
+  const pair = testWith(UnsealedCallApplication, {
+    instances: 2,
+    concurrency: TestConcurrency.Real,
+    storage: "listed",
+  });
+
+  for (const isFirstLost of [false, true])
+    pair(
+      `nothing held or undone while the step runs; lifted where ${isFirstLost ? "the first instance is gone" : "it ran"}`,
+      async ({ apps, clock }) => {
+        const [first, second] = apps;
+        if (first === undefined || second === undefined) throw new Error("two instances");
+        await Promise.all(apps.map((app) => app.ready()));
+        let letReturn = (): void => undefined;
+        transfer.during = () =>
+          new Promise<void>((resolve) => {
+            letReturn = resolve;
+          });
+        await execute(first, SeedStart, { text: "order 42" });
+        changeCalls(ENVELOPE, LOST);
+        const call = execute(first, LateStart, { text: "order 42" }, { threadId: THREAD }).catch(
+          (error: unknown) => error,
+        );
+        await until(() => ran.includes("booked"), "the booking");
+        // Advance in small steps so the lease renews normally and stays inside the step timeout.
+        await clock.advance(seconds(5));
+        await clock.advance(seconds(5));
+        expect(await heldIds(second)).toEqual([]);
+        expect(ran).toEqual(["booked"]);
+
+        letReturn();
+        await until(() => ran.includes("transferred"), "the step's return");
+        const output = await call;
+        expect(output).toMatchObject({ status: ExecutionStatus.Paused, isHeld: true });
+        const [executionId = ""] = await heldIds(second);
+        expect(executionId).not.toBe("");
+        if (isFirstLost) await first.close();
+        changeCalls(LOST, ENVELOPE);
+        await second.liftHold({ executionId });
+        await until(async () => {
+          await clock.advance(SWEEP_EVERY);
+          return (await statusesOf(second)).at(-1) === ThreadStatus.Failed;
+        }, "the tree's end");
+
+        expect([...new Set(ran)].sort()).toEqual([
+          "booked",
+          "deposit returned",
+          "refunded",
+          "transferred",
+        ]);
+      },
+    );
+
+  pair(
+    "an instance dies with its step running: takeover holds it as outcome unknown",
+    async ({ apps, clock, leases }) => {
+      const [first, second] = apps;
+      if (first === undefined || second === undefined) throw new Error("two instances");
+      await Promise.all(apps.map((app) => app.ready()));
+      let letReturn = (): void => undefined;
+      let blocked = false;
+      transfer.during = () => {
+        if (blocked) return Promise.resolve();
+        blocked = true;
+        return new Promise<void>((resolve) => {
+          letReturn = resolve;
+        });
+      };
+      await execute(first, SeedStart, { text: "order 42" });
+      changeCalls(ENVELOPE, LOST);
+      const call = execute(first, LateStart, { text: "order 42" }, { threadId: THREAD }).catch(
+        (error: unknown) => error,
+      );
+      await until(() => ran.includes("booked"), "the booking");
+      leases.freeze(first);
+      await clock.advance(SWEEP_EVERY);
+      await clock.advance(SWEEP_EVERY);
+      await until(async () => (await heldIds(second)).length === 1, "the takeover hold");
+      const held = await second.listHeld();
+      expect(held.items).toHaveLength(1);
+      const [executionId = ""] = held.items.map((item) => item.executionId);
+      expect(ran).toEqual(["booked", "transferred", "deposit returned"]);
+
+      // Once the dead holder's step returns, its lease is gone; the takeover already finished the tree's hold.
+      letReturn();
+      leases.thaw(first);
+      await call;
+      changeCalls(LOST, ENVELOPE);
+      await second.liftHold({ executionId });
+      await until(async () => {
+        await clock.advance(SWEEP_EVERY);
+        return (await statusesOf(second)).at(-1) === ThreadStatus.Failed;
+      }, "the tree's end");
+      expect([...new Set(ran)].sort()).toEqual([
+        "booked",
+        "deposit returned",
+        "refunded",
+        "transferred",
+      ]);
+    },
+  );
 });

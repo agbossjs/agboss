@@ -5,7 +5,9 @@
  */
 import { describe, expect, it } from "vitest";
 import { applicationOf } from "../../../src/application/assemble.js";
+import type { ExecutionAuditLogRepository } from "../../../src/index.js";
 import type { BuiltApp } from "../../../src/app/create-app.js";
+import type { ErasureMarks } from "../../../src/app/fork-trust.js";
 import { forkIn } from "../../../src/app/fork.js";
 import type { ExecutionOptions, ExecutionOutput } from "../../../src/app/types.js";
 import { ForkError } from "../../../src/core/error-families/fork-errors.js";
@@ -14,7 +16,9 @@ import {
   ExecutionHistoryStatus,
   type ExecutionHistoryRecord,
 } from "../../../src/infrastructure/execution-history-types.js";
-import type { ExecutionHistoryRepository } from "../../../src/infrastructure/execution-history.repository.js";
+import { sealOfRecord } from "../../../src/infrastructure/record-seal.js";
+import { TEST_PSEUDONYM_KEY } from "../../../src/pii/application-key.js";
+import { ExecutionHistoryRepository } from "../../../src/infrastructure/execution-history.repository.js";
 import { testWith, type WorkflowFixtures } from "../../../src/testing/index.js";
 import { asFixture } from "../../helpers/as-fixture.js";
 import { execute } from "../../helpers/flow.js";
@@ -27,6 +31,7 @@ import {
   ReviewKitAgent,
   SHORTLIST,
 } from "./fork-fixture.js";
+import { forkLive, SCOPE } from "./fork-loop-run.js";
 
 const test = testWith(ForkLoopApplication);
 const OWN = "tenant-a";
@@ -127,17 +132,21 @@ describe("#1621 security: a handed-in record of another tenant", () => {
     expect(forked.fork.sourceKind).toBe("exported-record");
   });
 
-  test("never falls back to the history's record of the same id", async ({ app, mockModel }) => {
-    const { executionId, record } = await ranOnce({ app, mockModel });
+  test("of the id of a kept execution never stands in for it: the history's own is the source", async ({
+    app,
+    mockModel,
+  }) => {
+    const { executionId, record, review } = await ranOnce({ app, mockModel });
+    review.thenReturn(approvedReply(), approvedReply());
 
-    await expect(
-      app.fork({
-        ...FROM,
-        tenantId: OWN,
-        executionId,
-        records: [exportedOf(record, executionId, FOREIGN, FOREIGN)],
-      }),
-    ).rejects.toBeInstanceOf(ForkError.SourceNotFound);
+    for (const given of [
+      exportedOf(record, executionId, FOREIGN, FOREIGN),
+      exportedOf(record, executionId, OWN, OWN),
+    ]) {
+      const { fork } = await app.fork({ ...FROM, tenantId: OWN, executionId, records: [given] });
+      expect(fork).toMatchObject({ sourceKind: "execution-history", isVouched: true });
+      expect(fork.sourceThreadId).not.toBe(given.threadId);
+    }
   });
 
   test("beside the caller's own of the same id: the caller's own is the source", async ({
@@ -164,6 +173,33 @@ describe("#1621 security: a handed-in record of another tenant", () => {
 });
 
 describe("#1621 security: the caller's own execution", () => {
+  test("forks live as its tenant, from the history and from a sealed export", async ({
+    app,
+    mockModel,
+  }) => {
+    const { executionId, review } = await ranOnce({ app, mockModel });
+    const kept = await app
+      .resolve(ExecutionHistoryRepository)
+      .findByTenantIdAndExecutionId(OWN, executionId);
+    if (kept === undefined) throw new Error("no record");
+    const sealed = { ...kept, seal: sealOfRecord(kept, TEST_PSEUDONYM_KEY, SCOPE) };
+    review.thenReturn(approvedReply(), approvedReply());
+
+    for (const records of [undefined, [sealed]]) {
+      const { executionId: forked } = await forkLive(app, {
+        ...{ ...FROM, tenantId: OWN, executionId },
+        ...(records === undefined ? {} : { records }),
+      });
+      const again = { ...FROM, executionId: forked };
+      review.thenReturn(approvedReply());
+      expect((await app.fork({ ...again, tenantId: OWN })).fork.sourceExecutionId).toBe(forked);
+      for (const tenantId of [FOREIGN, undefined])
+        await expect(app.fork({ ...again, tenantId })).rejects.toBeInstanceOf(
+          ForkError.SourceNotFound,
+        );
+    }
+  });
+
   test("forks for its tenant, and for no other", async ({ app, mockModel }) => {
     const { executionId, review } = await ranOnce({ app, mockModel });
     review.thenReturn(approvedReply());
@@ -193,8 +229,11 @@ describe("#1621 security: a record read from the history", () => {
       steps: [{ step: { nodeId: "kit-workflow-start", visitNumber: 1, component: {} } }],
       scope: [],
       outdatedValues: [],
+      toolCalls: [],
+      retrievals: [],
       compensations: [],
       children: [],
+      pauses: [],
       ...more,
     });
 
@@ -206,8 +245,25 @@ describe("#1621 security: a record read from the history", () => {
       {
         history: asFixture<ExecutionHistoryRepository>({
           findByTenantIdAndExecutionId: () => Promise.resolve(record),
+          findAllByTenantIdAndThreadId: () => Promise.resolve([]),
         }),
-        workflows: workflows.map((deps) => asFixture<BuiltApp>({ deps })),
+        workflows: workflows.map((deps) =>
+          asFixture<BuiltApp>({
+            bundle: {},
+            deps: {
+              ...deps,
+              guardrails: undefined,
+              turns: {
+                findByTenantIdAndRunId: () => Promise.resolve(undefined),
+                threadOwner: () => Promise.resolve({ owner: undefined }),
+              },
+            },
+          }),
+        ),
+        auditLog: asFixture<ExecutionAuditLogRepository>({}),
+        outboundCalls: { findAllByTenantIdAndRootExecutionId: () => Promise.resolve([]) },
+        newThreadId: () => "fork-thread",
+        marks: asFixture<ErasureMarks>({ treesOfScope: () => Promise.resolve({ items: [] }) }),
         execute: (_start, _input, options) => {
           given = options;
           return Promise.resolve(asFixture<ExecutionOutput>({}));
@@ -218,12 +274,12 @@ describe("#1621 security: a record read from the history", () => {
     return given;
   }
 
-  it("runs with the tenant's other values, as the tenant the call was allowed for", async () => {
+  it("runs dry with the tenant's other values but its weight, as the tenant the call was allowed for", async () => {
     const options = await optionsOf(
-      recordOf({ contexts: { tenant: { tenantId: OWN, weight: 2 }, execution: {} } }),
+      recordOf({ contexts: { tenant: { tenantId: OWN, weight: 2, plan: "a" }, execution: {} } }),
     );
 
-    expect(options?.tenant).toEqual({ tenantId: OWN, weight: 2 });
+    expect(options?.tenant).toEqual({ tenantId: OWN, plan: "a" });
   });
 
   it.each([

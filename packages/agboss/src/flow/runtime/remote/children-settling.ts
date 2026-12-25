@@ -1,3 +1,4 @@
+import type { UsageRecord } from "../../../finops/usage.js";
 import type { FrameLease } from "../../context/frame-lease.js";
 import type { ExecutionTree } from "../../../infrastructure/execution-tree.repository.js";
 import type { KeptEffect, UnknownEffect } from "../compensation/unknown-effects.js";
@@ -18,6 +19,10 @@ export interface ChildrenSettling {
   readonly isLook?: boolean | undefined;
   /** The tree ends as cancelled (#1843): lost steps that recorded a pending or completed call are handled by `recordedCallsListed`. */
   readonly isCancelled?: boolean | undefined;
+  /** Wall-clock deadline (ms) up to which non-undoable children are waited for (#1872 Option A); absent: unbounded. */
+  readonly spendDeadlineAt?: number | undefined;
+  /** Receives `child-still-running:<workflow>` unknown-cost entries when non-undoable children outlive `spendDeadlineAt`. */
+  readonly onStillRunning?: ((records: readonly UsageRecord[]) => void) | undefined;
 }
 
 /**

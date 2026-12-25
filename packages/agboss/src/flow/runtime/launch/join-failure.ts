@@ -4,14 +4,13 @@ import { quotedErrorRecordOf } from "../../../pii/known-records.js";
 import { valueWrite, type FlowEdge } from "../../analyse/flow-graph.js";
 import {
   compensationsOfFailedJoin,
-  mergeCompensations,
   type CompensationEntry,
   type FailedJoinUndo,
 } from "../../compensation.js";
-import { extractRunContext } from "../../../core/run-context.js";
+import { treeOfFrame } from "../compensation/held-entries.js";
 import { heldEntriesUndone, withHeldUndone } from "../compensation/held-on-error.js";
-import type { StepErrorSite } from "../compensation/step-error-undo.js";
-import { stepFrameAt } from "../step-frame.js";
+import { heldSiteOf } from "./join-held-site.js";
+import { assertNotStopped } from "../compensation/stopped-tree.js";
 import { firstFailedOf, leftBehind } from "./branch-end.js";
 import { isSkippedBranch } from "./branch-skip.js";
 import { errorHandlerOf } from "../graph-model.js";
@@ -57,9 +56,15 @@ async function failedJoin(
 ): Promise<ExecutionStateUpdate> {
   const { record } = failed;
   const handler = errorHandlerOf({ errors: launch.joinErrors }, record);
-  if (handler === undefined) throw cause;
-  const held = await heldEntriesUndone(heldSiteOf(failed, cause));
+  const site = heldSiteOf(failed, cause);
+  if (handler === undefined) {
+    await assertNotStopped(site.frame.execution.lease, treeOfFrame(site.frame));
+    throw cause;
+  }
+  const held = await heldEntriesUndone(site);
   try {
+    // no side path is taken in a stopped tree
+    await assertNotStopped(site.frame.execution.lease, treeOfFrame(site.frame));
     const handled = handledErrorOf(failed.deps, record, failed.node, handler.to);
     const entered = sidePathEntered(failed.state, record, handler.to, undefined, handled);
     const settled = await settledValues(launch, handler, failed);
@@ -70,27 +75,6 @@ async function failedJoin(
     await failed.deps.limits.budgets.record(held?.usage ?? []);
     throw error;
   }
-}
-
-/** Where a failed join undoes the held entries: the launching step's frame, the state as its undo left it. */
-function heldSiteOf(
-  failed: {
-    readonly state: ExecutionStateType;
-    readonly config: RunnableConfig | undefined;
-    readonly ticket: LaunchTicket;
-    readonly deps: JoinDeps;
-    readonly joinUndo: FailedJoinUndo;
-  },
-  cause: Error,
-): StepErrorSite {
-  const { state, config, ticket, deps } = failed;
-  const node = deps.graph.nodes.get(ticket.launcher);
-  if (node === undefined) throw new TypeError(`${ticket.launcher} is not a node of the graph`);
-  const frame = stepFrameAt({ node, visitNumber: ticket.visitNumber }, state, config, deps);
-  const undone = failed.joinUndo.compensations ?? [];
-  const compensations = mergeCompensations(state.compensations, undone);
-  const { clock } = extractRunContext(config, state.runId);
-  return { state: { ...state, compensations }, frame, deps, clock, cause };
 }
 
 /** The settled answers' write onto the side path's scope; nothing when the launch gives no value. */

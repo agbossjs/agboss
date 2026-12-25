@@ -219,6 +219,29 @@ describe("AC4: agboss doctor", () => {
     expect(checks.map((one) => one.check)).not.toContain("pii-secret");
   });
 
+  it("#1843: a secret shorter than 8 characters warns with environment.short-secret-unscrubbed, never printing the value", async () => {
+    const shortSecret = "abcd";
+    const {
+      code,
+      body,
+      call: outcome,
+    } = await call(project(), ["doctor"], NEEDS_APP, {
+      ENV_NEEDS_URL: "https://example.invalid",
+      ENV_NEEDS_KEY: shortSecret,
+    });
+
+    expect(code, outcome.stderr).toBe(0);
+    const checks = (
+      body.result as { checks: { check: string; level: string; code?: string; message: string }[] }
+    ).checks;
+    const warning = checks.find((one) => one.code === "environment.short-secret-unscrubbed");
+    expect(warning).toBeDefined();
+    expect(warning?.level).toBe("warn");
+    expect(warning?.message).toMatch(/NeedsObserver\..*key/);
+    expect(warning?.message).toContain("ENV_NEEDS_KEY");
+    expect(outcome.stdout + outcome.stderr).not.toContain(shortSecret);
+  });
+
   it("AC4: a failing project check is a failing readiness finding", async () => {
     process.env.AGBOSS_FIXTURE_HEALTH = "unhealthy";
 

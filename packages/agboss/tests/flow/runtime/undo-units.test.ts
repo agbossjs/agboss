@@ -17,8 +17,15 @@ import {
   CompensationStatus,
   type CompensationEntry,
 } from "../../../src/flow/compensation.js";
+import { damagedCall } from "../../../src/app/hold-reason.js";
+import { recordToolCost } from "../../../src/finops/usage.js";
 import { racedWith } from "../../../src/flow/runtime/compensation/undo-timeout.js";
-import { undone, type Undone, type UndoSite } from "../../../src/flow/runtime/compensation/undo.js";
+import {
+  undone as undoneOrCut,
+  type CutUndoSpend,
+  type Undone,
+  type UndoSite,
+} from "../../../src/flow/runtime/compensation/undo.js";
 import { currentFrame } from "../../../src/flow/context/frame.js";
 import { HandOverSite } from "../../../src/infrastructure/execution-audit-log.repository.js";
 import { VirtualClock } from "../../../src/testing/index.js";
@@ -237,10 +244,28 @@ function siteOf(options: SiteOptions = {}): UndoSite {
   return site;
 }
 
+const PAID = recordToolCost("pay-api", 0.25);
+
 const BOOKED = entryOf("root-1:book-action:1", {
   action: "book-action",
   compensator: "cancel-booking-action",
 });
+
+const NO_ASKS = {
+  isLeft: false,
+  isWholeRoot: () => Promise.resolve(false),
+  isEnding: true,
+  covers: () => true,
+  entries: () => [],
+};
+
+/** The undo, by a caller whom what a cut one spent does not concern. */
+const undone = (
+  entry: CompensationEntry,
+  site: UndoSite,
+  asks = NO_ASKS,
+  cut: CutUndoSpend = () => undefined,
+) => undoneOrCut(entry, site, asks, cut);
 
 /** An observer that records each hook it gets, with the event. */
 function observerOf() {
@@ -260,13 +285,7 @@ function observerOf() {
 
 /** The undo of an entry with no effect of a business key: nothing is asked before it. */
 async function undoneBy(entry: CompensationEntry, site: UndoSite): Promise<Undone> {
-  const ran = await undone(entry, site, {
-    isLeft: false,
-    isWholeRoot: () => Promise.resolve(false),
-    isEnding: true,
-    covers: () => true,
-    entries: () => [],
-  });
+  const ran = await undone(entry, site, NO_ASKS);
   if (!("record" in ran)) throw new Error("the undo was left to a person");
   return ran;
 }
@@ -504,6 +523,22 @@ describe("#633: the undo's clean-up signal", () => {
 
     await expect(undoneBy(BOOKED, siteOf({ signal: run.signal }))).rejects.toBe(lost);
     expect(behaviour.signals.map((signal) => signal.aborted)).toEqual([true]);
+  });
+
+  it("cut by a hold after it paid (#1872): what it spent is given to its caller, the hold rises as it is", async () => {
+    const held = damagedCall(new Error("the row is damaged"));
+    const instance = {
+      execute: () => {
+        currentFrame()?.services.reportUsage?.(PAID);
+        return Promise.reject(held);
+      },
+    };
+    const cut = vi.fn();
+
+    await expect(undoneOrCut(BOOKED, siteOf({ instance }), NO_ASKS, cut)).rejects.toBe(held);
+    expect(cut).toHaveBeenCalledExactlyOnceWith([
+      { ...PAID, caller: "action:cancel-booking-action" },
+    ]);
   });
 
   it("returned: its timer ended, and a later loss of the lease no longer reaches its signal", async () => {

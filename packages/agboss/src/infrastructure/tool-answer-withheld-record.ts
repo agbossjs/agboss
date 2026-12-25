@@ -1,7 +1,7 @@
 import type {
   AuditEventStep,
-  ExecutionAuditEventBase,
   ExecutionAuditEventKind,
+  LeaseAuditEventBase,
 } from "./execution-audit-log.repository.js";
 
 /** What failed on a tool's answer after the tool had run (#1763). */
@@ -23,7 +23,7 @@ export enum ToolAnswerWithheldReason {
 }
 
 /** A tool's answer withheld (`ExecutionAuditEventKind.ToolAnswerWithheld`, #1763): the tool, the call and why, never the answer. */
-export interface ToolAnswerWithheldRecord extends ExecutionAuditEventBase {
+export interface ToolAnswerWithheldRecord extends LeaseAuditEventBase {
   readonly kind: ExecutionAuditEventKind.ToolAnswerWithheld;
   readonly tool: string;
   /** The SHA-256 of the step's key and the call's id: the id itself is the model provider's text, and may hold anything. */

@@ -69,7 +69,7 @@ export const RUN_CODES: readonly CliCode[] = [
   ),
   usage(
     "usage.option-conflict",
-    "--dry-run was given with --pause: a pause resume is no run to simulate",
+    "two options exclude each other: agboss run --dry-run with --pause (a resume is no run to simulate), or two of agboss executions fork",
     "drop one of them",
   ),
 ];

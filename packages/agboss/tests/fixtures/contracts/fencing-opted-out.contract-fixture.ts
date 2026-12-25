@@ -1,6 +1,6 @@
 // #526 AC1, AC2, #543 AC2: storeConformance on a set whose outbound-call store opts out of the atomic lease
 // check (an atomic store with the flag stuck on), the opt-out accepted.
-import { InMemoryExecutionAuditLogRepository } from "../../../src/infrastructure/execution-audit-log.repository.js";
+import { InMemoryExecutionAuditLogRepository } from "../../../src/infrastructure/in-memory-execution-audit-log.repository.js";
 import { InMemoryExecutionLeaseRepository } from "../../../src/infrastructure/execution-lease.repository.js";
 import { storeConformance } from "../../../src/testing/contracts/index.js";
 import { inMemoryFencedEffects } from "../../infrastructure/contracts/fenced-effect-stores.js";

@@ -88,6 +88,11 @@ export enum EraseStatus {
   BlockedByUndo = "blocked-by-undo",
   /** Another instance is running this request: call again for its report. */
   Running = "running",
+  /**
+   * The selector's own data is erased; a fork made of it (`forks`, #1621) is not yet: it still runs, its store cannot be read, or
+   * another instance is erasing it. The block stays, and the recovery sweep ends the request once the last fork is erased.
+   */
+  WaitingForForks = "waiting-for-forks",
   /** Everything ran; the report is final. */
   Completed = "completed",
   /**
@@ -121,6 +126,15 @@ export interface KeptReport {
   readonly why: string;
 }
 
+/** The thread of a live fork an erasure follows (#1621): erased whole, by a request of its own. */
+export interface ForkErasure {
+  readonly threadId: string;
+  /** Its request (`agboss erase status <jobId>`); absent before one is opened: a dry run, or an undo that has not drained. */
+  readonly jobId?: string | undefined;
+  /** Whether its data is erased, as this request last saw it. */
+  readonly isErased: boolean;
+}
+
 /** The erasure report: one per request, the same on every call. */
 export interface EraseReport {
   readonly jobId: string;
@@ -152,6 +166,11 @@ export interface EraseReport {
    * has not drained, or they could not be cancelled, read or marked erased.
    */
   readonly unfinishedUndo: readonly string[];
+  /**
+   * The threads of the live forks made of what is erased, over forks of forks, whoever owns them (#1621): a fork holds a copy of
+   * its source's data, so its whole thread goes too. Not the ones the selector reaches itself.
+   */
+  readonly forks: readonly ForkErasure[];
   /** Said when an owner is erased: an actor's traces in other owners' executions are another selector's. */
   readonly notices: readonly string[];
   readonly outOfReach: {

@@ -1,11 +1,10 @@
 import type { StoreDescriptor } from "./execution-lease.repository.js";
 import { waitingRootsIn } from "./in-memory-wake-queues.js";
-import type { DemandQuery } from "./wake-demand.js";
+import type { ActiveTenantsPage, DemandQuery } from "./wake-demand.js";
 import { inMemoryProbing, rootQueueRows } from "./in-memory-tree-probe.js";
 import { Injectable } from "../components/decorators.js";
 import { ApplicationContext, applicationContextAs } from "../flow/context/application-context.js";
 import { StoreClock } from "./clock.js";
-import { ExecutionRecordStatus } from "./execution-record.repository.js";
 import { erasing } from "./in-memory-erase.js";
 import { erasedRootQueue } from "./in-memory-erase-root-queue.js";
 import { IN_MEMORY_DATABASE, treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
@@ -32,7 +31,7 @@ import {
 } from "./root-execution-queue.repository.js";
 import { markedRootsErased } from "./in-memory-erase-marked.js";
 import { ROOT_EXECUTION_QUEUE_DATA_MAP } from "./service-data-maps.js";
-import { activeTenantsIn, anyUnderCap } from "./in-memory-tenant-queue.js";
+import * as tenants from "./in-memory-tenant-queue.js";
 import { isMarkedWaitingIn } from "./in-memory-waiting-rows.js";
 import type { QueueClaimFairness } from "./tenant-fairness.js";
 import type { ChildExecutionQueueWatch } from "./child-queue-results.js";
@@ -65,82 +64,60 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
   ping(): Promise<void> {
     return Promise.resolve();
   }
-
   enqueue(root: QueuedRootExecution): Promise<EnqueueRootOutcome> {
     return stepOf(() => ops.enqueuedIn(this.database, this.clock.now(), root));
   }
-
   findByTenantIdAndExecutionId(
-    tenantId: string,
-    executionId: string,
+    ...args: Parameters<RootExecutionQueueRepository["findByTenantIdAndExecutionId"]>
   ): Promise<QueuedRootExecution | undefined> {
-    return Promise.resolve(this.database.rootQueue.get(treeKeyOf(tenantId, executionId)));
+    return Promise.resolve(this.database.rootQueue.get(treeKeyOf(args[0], args[1])));
   }
-
   claimNextQueued(
-    eligibility?: RootClaimEligibility,
-    codecs?: RootClaimCodecs,
-    fairness?: QueueClaimFairness,
+    ...args: Parameters<RootExecutionQueueRepository["claimNextQueued"]>
   ): Promise<QueuedRootExecution | undefined> {
+    const [eligibility, codecs, fairness] = args;
     const { instanceId } = this.applicationContext;
     const claim = { instanceId, eligibility, codecs, fairness };
     return stepOf(() => claims.claimedRootIn(this.database, { ...claim, now: this.clock.now() }));
   }
-
   override codecBlocked(codecs: RootClaimCodecs, limit: number): Promise<CodecBlocked> {
     return stepOf(() => ops.codecBlockedIn(this.database, codecs, limit));
   }
-
   requeueIfClaimed(tenantId: string, executionId: string, claimedAt: Date): Promise<boolean> {
     return stepOf(() =>
       claims.requeuedIn(this.database, treeKeyOf(tenantId, executionId), claimedAt),
     );
   }
-
   completeIfClaimed(
-    tenantId: string,
-    executionId: string,
-    claimedAt: Date,
-    status: ExecutionRecordStatus,
+    ...args: Parameters<RootExecutionQueueRepository["completeIfClaimed"]>
   ): Promise<boolean> {
+    const [tenantId, executionId, claimedAt, status] = args;
     const end = { status, at: this.clock.now() };
-    return stepOf(() =>
-      claims.endedIn(
-        this.database,
-        treeKeyOf(tenantId, executionId),
-        end,
-        claims.isClaimOf(claimedAt),
-      ),
-    );
+    const key = treeKeyOf(tenantId, executionId);
+    return stepOf(() => claims.endedIn(this.database, key, end, claims.isClaimOf(claimedAt)));
   }
-
   completeByTenantIdAndExecutionId(
-    tenantId: string,
-    executionId: string,
-    status: ExecutionRecordStatus,
+    ...args: Parameters<RootExecutionQueueRepository["completeByTenantIdAndExecutionId"]>
   ): Promise<boolean> {
+    const [tenantId, executionId, status] = args;
     const end = { status, at: this.clock.now() };
     const { instanceId } = this.applicationContext;
     const key = treeKeyOf(tenantId, executionId);
     return stepOf(() => claims.endedIn(this.database, key, end, claims.isHeldBy(instanceId)));
   }
-
   withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean> {
     return stepOf(() =>
       ops.withdrawnRootIn(this.database, this.clock.now(), { tenantId, executionId }),
     );
   }
-
   findOpenByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]> {
     return stepOf(() => ops.openOfThreadIn(this.database, roots));
   }
-
   releaseKey(tenantId: string, executionId: string): Promise<void> {
     return stepOf(() => {
       ops.releasedKeyIn(this.database, { tenantId, executionId });
     });
   }
-
   releasePinnedBuildForExperiment(experimentId: string, variantId?: string): Promise<number> {
     return stepOf(() =>
       variants.releasedOfExperimentIn(this.database, this.clock.now(), experimentId, variantId),
@@ -160,16 +137,13 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
   endedOfExperiment(experimentId: string): Promise<readonly EndedOfVariant[]> {
     return Promise.resolve(variants.endedOfExperimentIn(this.database, experimentId));
   }
-
   findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage> {
     return stepOf(() => qParked.rootPageIn(this.database, qParked.isRunningRoot, limit, after));
   }
-
   parkByTenantIdAndExecutionId(
-    tenantId: string,
-    executionId: string,
-    claimedAt?: Date,
+    ...args: Parameters<RootExecutionQueueRepository["parkByTenantIdAndExecutionId"]>
   ): Promise<boolean> {
+    const [tenantId, executionId, claimedAt] = args;
     return stepOf(() => qParked.parkedIn(this.database, { tenantId, executionId }, claimedAt));
   }
   unparkByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<boolean> {
@@ -184,13 +158,24 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
       () => markedRootsErased(this.database) + claims.expiredDeletedIn(this.database, times, kept),
     );
   }
-
   countByStatus(): Promise<RootExecutionQueueCounts> {
     return Promise.resolve(rootCountsOf(this.database.rootQueue.values()));
   }
-
   override countActiveTenants(): Promise<number> {
-    return Promise.resolve(activeTenantsIn(this.database));
+    return Promise.resolve(tenants.activeTenantsIn(this.database));
+  }
+  override activeCountsByTenant(options?: {
+    readonly areLeasesElsewhere?: boolean | undefined;
+  }): Promise<ReadonlyMap<string, number>> {
+    const queue = this.database.rootQueue;
+    return Promise.resolve(
+      tenants.activeRowsOfQueueIn(this.database, queue, this.clock.now(), options),
+    );
+  }
+  override listActiveTenants(
+    page: Parameters<NonNullable<RootExecutionQueueRepository["listActiveTenants"]>>[0],
+  ): Promise<ActiveTenantsPage> {
+    return Promise.resolve(tenants.activeTenantsPageIn(this.database.rootQueue, page));
   }
 
   override markWaitingForChildren(
@@ -210,7 +195,9 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
 
   override hasQueuedUnderCap(fairness: QueueClaimFairness): Promise<boolean> {
     const queued = ops.claimableIn(this.database);
-    return Promise.resolve(anyUnderCap(this.database, queued, { fairness, now: this.clock.now() }));
+    return Promise.resolve(
+      tenants.anyUnderCap(this.database, queued, { fairness, now: this.clock.now() }),
+    );
   }
 
   override countDemand(query: DemandQuery = {}): Promise<number> {

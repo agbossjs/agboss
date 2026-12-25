@@ -32,6 +32,7 @@ const state = {
   piiValues: [],
   piiKey: null,
   spinLog: [],
+  unsettledCalls: [],
 } as never;
 
 const budgets = {

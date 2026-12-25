@@ -1,8 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
-import { isGone } from "./sqlite-erasure-late.js";
+import { isGone, refusedIfGone } from "./sqlite-erasure-late.js";
+import { savedChildOf } from "./sqlite-child-queue-save.js";
 import { givenBack } from "./sqlite-tenant-queue-state.js";
-import type { OpenChild, OpenChildPage } from "../child-queue-results.js";
+import type { ChildExecutionEnd, OpenChild, OpenChildPage } from "../child-queue-results.js";
 import type { QueuedChildExecution } from "../child-execution-queue.repository.js";
 import type { ExecutionTree } from "../execution-tree.repository.js";
 import { childOf } from "./sqlite-child-queue-rows.js";
@@ -89,4 +90,61 @@ export function openPageOf(database: DatabaseSync, limit: number, after = ""): O
       ? { nextCursor: `${last.tenantId}\u0000${last.executionId}` }
       : {}),
   };
+}
+
+/** Ends a running child claimed by `instanceId`; `true` when one row changed. */
+export const completedChildOf = (
+  database: DatabaseSync,
+  args: {
+    readonly tenantId: string;
+    readonly executionId: string;
+    readonly end: ChildExecutionEnd;
+    readonly at: number;
+    readonly instanceId: string;
+  },
+): boolean =>
+  Number(
+    database
+      .prepare(
+        `UPDATE child_execution_queue SET status = ?, ended_at = ?, failure = ?, is_waiting = NULL, fair_charge = NULL
+         WHERE tenant_id = ? AND execution_id = ? AND status = ? AND instance_id = ?`,
+      )
+      .run(
+        args.end.status,
+        args.at,
+        args.end.failure ?? null,
+        args.tenantId,
+        args.executionId,
+        Running,
+        args.instanceId,
+      ).changes,
+  ) === 1;
+
+/** Finds one child row by `(tenantId, executionId)`. */
+export function findChildRow(
+  database: DatabaseSync,
+  tenantId: string,
+  executionId: string,
+): QueuedChildExecution | undefined {
+  const row = database
+    .prepare("SELECT * FROM child_execution_queue WHERE tenant_id = ? AND execution_id = ?")
+    .get(tenantId, executionId);
+  return row === undefined ? undefined : childOf(row);
+}
+
+/** Removes all rows of a tree. */
+export const deletedTreeChildren = (
+  database: DatabaseSync,
+  tenantId: string,
+  rootExecutionId: string,
+): void => {
+  database
+    .prepare("DELETE FROM child_execution_queue WHERE tenant_id = ? AND root_execution_id = ?")
+    .run(tenantId, rootExecutionId);
+};
+
+/** Saves a queued child unless its tree is gone or already present. */
+export function savedChildIfAbsent(database: DatabaseSync, child: QueuedChildExecution): boolean {
+  refusedIfGone(database, child, "saveQueuedChild");
+  return savedChildOf(database, child);
 }

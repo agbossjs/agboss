@@ -25,8 +25,8 @@ import { ExecutionLeaseLostError, type ExecutionLease } from "../../src/index.js
 import {
   ExecutionAuditEventKind,
   HandOverSite,
-  InMemoryExecutionAuditLogRepository,
 } from "../../src/infrastructure/execution-audit-log.repository.js";
+import { InMemoryExecutionAuditLogRepository } from "../../src/infrastructure/in-memory-execution-audit-log.repository.js";
 import { InMemoryExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
 import { InMemoryDatabase, treeKeyOf } from "../../src/infrastructure/in-memory-database.js";
 import { VirtualClock } from "../../src/testing/clock.js";

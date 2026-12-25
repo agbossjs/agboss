@@ -23,6 +23,7 @@ import { waitingIn } from "./in-memory-wake-queues.js";
 import { isPollDueAt } from "./pause-poll-transitions.js";
 import { PauseStatus, type PauseRecord } from "./pause-record.js";
 import { isAtOrBefore, isBefore } from "./instants.js";
+export { childDemandByRootIn, childDemandRootsIn } from "./in-memory-split-demand.js";
 import type { ChildDemandCounts, DemandQuery, UnleasedRootCounts } from "./wake-demand.js";
 import { RESEND_WAIT } from "./wake-demand-waits.js";
 import { isUnfinishedErasure } from "./execution-erasure.js";

@@ -450,7 +450,8 @@ describe("the stop request", () => {
   });
 
   it("writes the lease mark with its row, then the tree key with a stop's value", async () => {
-    const requestStop = vi.fn(() => Promise.resolve());
+    const requestStop = vi.fn(() => Promise.resolve(true));
+    const markedOf = vi.fn(() => Promise.resolve({ isCancelRequested: false }));
     const pauseOf = () => Promise.resolve({});
     const trees = new InMemoryExecutionTreeRepository(new InMemoryDatabase());
     const request = {
@@ -459,7 +460,7 @@ describe("the stop request", () => {
       mode: InterruptMode.AfterStep,
       reason: "why",
     };
-    await writeStopRequest({ leases: { requestStop, pauseOf } as never, trees }, TREE, {
+    await writeStopRequest({ leases: { requestStop, markedOf, pauseOf } as never, trees }, TREE, {
       ...request,
       threadId: "t-1",
     });
@@ -480,7 +481,11 @@ describe("the stop request", () => {
     });
     // no thread: the mark is written without a row
     requestStop.mockClear();
-    await writeStopRequest({ leases: { requestStop, pauseOf } as never, trees }, TREE, request);
+    await writeStopRequest(
+      { leases: { requestStop, markedOf, pauseOf } as never, trees },
+      TREE,
+      request,
+    );
     expect(requestStop).toHaveBeenCalledWith(TREE, "after-step", undefined);
   });
 
@@ -490,7 +495,8 @@ describe("the stop request", () => {
       const trees = new InMemoryExecutionTreeRepository(new InMemoryDatabase());
       await trees.saveIfAbsentInTree(TREE, CANCEL_REQUEST_KEY, { requestedAt: "s", ownerId: null });
       const leases = {
-        requestStop: () => Promise.resolve(),
+        requestStop: () => Promise.resolve(true),
+        markedOf: () => Promise.resolve({ isCancelRequested: true, isHeldStop: "hold" in marks }),
         pauseOf: () => Promise.resolve(marks),
         isCancelRequested: () => Promise.resolve(true),
       } as never;

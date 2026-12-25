@@ -23,6 +23,13 @@ export default defineConfig({
       "tests/files/masked-tool-spend.test.ts",
       "tests/flow/runtime/shared-error.test.ts",
       "tests/app/history-end.test.ts",
+      // what a stopped pass spent and no state holds (#1872)
+      "tests/finops/pass-spend.test.ts",
+      "tests/finops/cancelled-spend.test.ts",
+      "tests/finops/cancelled-check-spend.test.ts",
+      "tests/finops/handed-over-spend.test.ts",
+      "tests/finops/held-spend.test.ts",
+      "tests/finops/resting-spend.test.ts",
       // #1689: a heavy field is a summary in what an observer keeps, whole in the run
       "tests/dto/observability-summary.test.ts",
       "tests/dto/observability-summary-corners.test.ts",
@@ -42,7 +49,7 @@ export default defineConfig({
       // the failure a run had before an `Immediate` pause aborted it (src/flow/runtime/run-failure.ts, #1700)
       "tests/flow/runtime/run-failure-units.test.ts",
       "tests/app/pause-failed-step.test.ts",
-      // review-014 B2: an A2A peer's contract DTOs masked in the kept records (src/flow/runtime/child-own.ts)
+      // an A2A peer's contract DTOs masked in the kept records (src/flow/runtime/child-own.ts)
       "tests/app/{history-sensitive-calls,history-peer-sensitive,history-peer-overlap}.test.ts",
       "tests/pii/record-dtos.test.ts",
     ],

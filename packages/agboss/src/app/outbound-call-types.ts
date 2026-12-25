@@ -1,7 +1,7 @@
 import type { FencedEffectOrigin, JsonValue } from "../infrastructure/fenced-effect.repository.js";
 import type { VisitOfStep } from "../infrastructure/effect-undo.js";
 import type { OutboundCallError } from "../core/error-families/effect-errors.js";
-import type { Bytes, Milliseconds, Ttl } from "../units/index.js";
+import type { Bytes, Milliseconds, Ttl, Usd } from "../units/index.js";
 import type { NotSentTrust } from "./outbound-call-contract.js";
 import type { OutboundRecovery, Reconciliation } from "./outbound-recovery.js";
 
@@ -121,6 +121,12 @@ export interface IdempotencySendOptions<TRequest, TResult> {
   /** The largest request and the largest result, each in UTF-8 bytes of its JSON (default `kilobytes(64)`). */
   readonly maxPayloadSize?: Bytes;
   /**
+   * Declared price of one call (`usd(...)`, #1843): reserved against the execution's budgets while the intent is
+   * pending (including over restarts, takeovers, pauses, holds and cancels), booked once when executed, and released
+   * when not executed.
+   */
+  readonly costPerCall?: Usd;
+  /**
    * What a dry run (#1620, ADR-0046) answers instead of `send`, from the request the call was made
    * with: it reads live and writes nothing (`[effect.simulate-writes]`, and the runtime refuses a write in it).
    */
@@ -151,6 +157,14 @@ export interface OutboundCallRun<TRequest, TResult> {
   /** Whether `reconcile` asks the other system (`CheckedRecovery.isLookup`). */
   readonly isLookup: boolean;
   readonly onUnknown: OnUnknownOutcome;
+  /** Declared price of one call (`usd(...)`, #1843). */
+  readonly costPerCall?: Usd | undefined;
+  /** Internal override for the cost's deterministic ledger id (A2A uses `a2a:<messageId>:price`). */
+  readonly priceLedgerId?: ((idempotencyKey: string) => string) | undefined;
+  /** Internal override for the cost's service name (A2A uses `a2a:<who>`). */
+  readonly priceService?: string | undefined;
+  /** Internal predicate: a completed result that must not be charged (e.g. a rejected A2A task). */
+  readonly isUncharged?: ((result: unknown) => boolean) | undefined;
 }
 
 /**

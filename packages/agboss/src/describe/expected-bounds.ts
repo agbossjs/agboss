@@ -86,6 +86,8 @@ const tripletOf = (values: readonly number[]): PercentileTriplet => {
 
 /** The sample of a kept record: its summary, or one derived from its spend and times (a record from before #1550). */
 export function sampleOfRecord(record: ExecutionHistoryRecord): ExpectationSample | undefined {
+  // a fork ran only a part of its path (#1621): its figures say nothing of a whole run
+  if (record.replayOf !== undefined) return undefined;
   // Stryker disable next-line StringLiteral: equivalent: any text that does not read as a time gives the same no sample
   const endedAtMs = Date.parse(record.endedAt ?? "");
   const summary = record.treeSummary ?? legacyTreeSummaryOf(record);

@@ -7,11 +7,7 @@ import {
   hasUndoableActions,
 } from "./runtime/compensation/entry-status.js";
 import { leavesEntry, touchesCompensations } from "./runtime/compensation/undo-target.js";
-import type {
-  EffectOfOtherStep,
-  ForeignEffect,
-  MixedEffects,
-} from "./runtime/compensation/foreign-effects.js";
+import type { MixedEffects, SkippedUndo } from "./runtime/compensation/foreign-effects.js";
 import type { KeyedEffect } from "./context/keyed-effects.js";
 import type { ErrorRecord } from "../core/error-record.js";
 import type { StepRecord } from "./context/execution-context.js";
@@ -47,13 +43,7 @@ export {
   hasUndoableActions,
 };
 
-/** Whose the effects of a step are whose undo action was skipped (#1621): names and ids only. */
-export interface SkippedUndo {
-  /** The effects another step of the execution got too: that step's undo is the only one that runs for them. */
-  readonly otherSteps: readonly EffectOfOtherStep[];
-  /** The effects another execution made. */
-  readonly others: readonly ForeignEffect[];
-}
+export type { SkippedUndo };
 
 /** One undo action that ran (`result.compensations`, `ExecutionError.CompensationFailed.failures`). */
 export interface CompensationRecord {
@@ -221,6 +211,8 @@ export interface HeldVisitSite extends VisitCompensationSite {
   };
   /** What of the run the owed undo's reading knows (#1713). */
   readonly run: UndoSite["run"];
+  /** The limit that held it back: what its undo is for. */
+  readonly failure: unknown;
 }
 
 /** What the owed undo of a held-back visit writes: its entry closed, and the undo's spend. */

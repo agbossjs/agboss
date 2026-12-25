@@ -156,9 +156,10 @@ const CLI_ONLY = /node_modules\/(typescript|tsx|esbuild|@inquirer|@apidevtools)\
  * 1,960 with #1626's control-plane authenticators (the root loads 1,945 here): the OIDC verifier, its claims, JWS and key
  * cache, the static bearer, the answer's builder, the roles and the setting reader — ten modules and the bounded body
  * reader they share; the rest of the headroom is CI's few more.
- * 2,420: measured 2,413 with the undo and hold modules, plus 7 of headroom.
+ * 2,420: measured 2,413 with the undo and hold modules plus 7 modules of headroom.
+ * 2,430: measured 2,423 with split queues (#786, #1616), plus 7 modules of headroom.
  */
-const MODULE_BUDGET = 2_420;
+const MODULE_BUDGET = 2_430;
 
 async function importInFreshProcess(module: string): Promise<Probe> {
   const probe = join(dir, "probe.mjs");

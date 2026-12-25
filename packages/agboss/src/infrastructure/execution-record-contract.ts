@@ -17,7 +17,8 @@ import type { ExpectedThread, FinishingLease, PinnedRun } from "../turns/index.j
 import type { PauseAnswerRecord } from "../flow/runtime/execution-record.js";
 import type { ExecutionRecordStatus } from "./execution-record-status.js";
 import type { StoreDescriptor } from "./execution-lease-contract.js";
-import type { DemandQuery, UnleasedRootCounts } from "./wake-demand.js";
+import type { ChildDemandRootState, DemandQuery, UnleasedRootCounts } from "./wake-demand.js";
+import type { ExecutionTree } from "./execution-tree.repository.js";
 
 /**
  * Infrastructure (#261, S28): the records of the application's executions — threads and their
@@ -178,6 +179,14 @@ export abstract class ExecutionRecordRepository {
    * `app.readClusterDemand()` refuses a store without it (`store.deployment-unsupported`), it never reads 0 for it.
    */
   countUnleasedRunningRoots?(query?: DemandQuery): Promise<UnleasedRootCounts>;
+  /**
+   * Evaluates database-owned eligibility for roots whose child demand was listed off-database (#786).
+   * Used by `clusterDemandOf` when `childQueue` is queried through `listDemandByRoot`.
+   */
+  filterChildDemandRoots?(
+    trees: readonly ExecutionTree[],
+    query: DemandQuery,
+  ): Promise<readonly ChildDemandRootState[]>;
   /**
    * The record an execution of the tenant wrote (#808), by its id (`runId`, a root's: its A2A task
    * id) — the latest one if it wrote several —, however many later records its thread has;

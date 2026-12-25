@@ -89,6 +89,19 @@ describe("#1366: the status of a branch that threw", () => {
     expect(failedStatusOf(siteOf({ isQuorum: true }), "plain text")).toBe(BranchStatus.Failed);
   });
 
+  it("a code timeout: an arbiter's fails the launch, any other code's is its own branch's (#1877)", () => {
+    for (const codeKind of ["arbiter", "judge", "router", "guardrail"] as const) {
+      const timeout = Object.assign(Object.create(StepError.CodeTimeout.prototype) as Error, {
+        codeKind,
+      });
+      const status = codeKind === "arbiter" ? BranchStatus.Failed : BranchStatus.Skipped;
+
+      expect(failedStatusOf(siteOf({ isQuorum: true }), timeout)).toBe(status);
+      expect(failedStatusOf(siteOf({ skip: ["*"] }), timeout)).toBe(status);
+      expect(failedStatusOf(siteOf(), timeout)).toBe(BranchStatus.Failed);
+    }
+  });
+
   it("a step failure: skipped under skip() or in a quorum, else failed", () => {
     expect(failedStatusOf(siteOf({ skip: ["*"] }), stepFailed())).toBe(BranchStatus.Skipped);
     expect(failedStatusOf(siteOf({ isQuorum: true }), stepFailed())).toBe(BranchStatus.Skipped);

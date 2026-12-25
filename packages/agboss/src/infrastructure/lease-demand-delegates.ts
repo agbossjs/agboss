@@ -3,6 +3,7 @@ import type { ExecutionLeaseRepository } from "./execution-lease-contract.js";
 const READS = [
   "countUnfinishedErasures",
   "filterLiveLeases",
+  "filterRetiredLeases",
   "countDueHoldActions",
   "planHoldAction",
   "wakeVersionOf",

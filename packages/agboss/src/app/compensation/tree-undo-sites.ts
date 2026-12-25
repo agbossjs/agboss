@@ -1,3 +1,4 @@
+import type { UsageRecord } from "../../finops/usage.js";
 import { ComponentKind } from "../../flow/runtime/records.js";
 import type {
   CompensationEntry,
@@ -47,6 +48,10 @@ export interface TreeUnwindCall<TCause> {
   readonly takeover?: UndoTakeover | undefined;
   /** Shared `onInterrupted` cleanup bound across `PassWait`, `rootUnwind` and `passEnded`. */
   readonly cleanupBound?: SharedCleanupBound | undefined;
+  /** Entries whose undo already ran and failed in this takeover: do not run them again. */
+  readonly alreadyFailed?:
+    | { readonly keys: ReadonlySet<string>; readonly records: readonly CompensationRecord[] }
+    | undefined;
 }
 
 /** What the tree's end raises and the undo records its error event carries. */
@@ -54,6 +59,8 @@ export interface TreeUnwound<TCause> {
   /** The cause, or `ExecutionError.CompensationFailed` (caused by it) when an undo failed. */
   readonly error: TCause | ExecutionError.CompensationFailed;
   readonly compensations: readonly CompensationRecord[];
+  /** Unknown-cost entries for non-undoable remote children still running after the wait bound (#1872 Option A). */
+  readonly unknownSpend?: readonly UsageRecord[] | undefined;
 }
 
 /** A tree's sites: by execution id, its namespace in the checkpoint (`""` for the root). */

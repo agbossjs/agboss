@@ -21,6 +21,7 @@ import { treeKeyOf } from "../../infrastructure/in-memory-database.js";
 import { seconds, type Milliseconds } from "../../units/index.js";
 import { ExecutionLeaseLostError } from "../lease-lost.js";
 import { aheadOf, closedKeyOf, overOf, type SettlingParts } from "./children-ahead.js";
+import { isUndoableRow, spendOnlyWaitOf } from "./children-spend-wait.js";
 import { effectsNowOf, lostEffectsOf } from "./child-losses.js";
 import { takeChildLease } from "./child-take.js";
 import { OwedReport } from "./owed-report.js";
@@ -87,7 +88,7 @@ async function closed(
 ): Promise<void> {
   const { queue, trees } = parts;
   const { tenantId, executionId } = row;
-  await namedLosses(parts, call, row);
+  if (isUndoableRow(parts, row)) await namedLosses(parts, call, row);
   await trees.saveIfAbsentInTree(call.tree, closedKeyOf(executionId), true);
   // the row goes too, so that nobody counts it as running; one another worker claimed meanwhile stays, closed by its key
   if (row.status === ExecutionRecordStatus.Running) await requeuedClaim(parts, row);
@@ -128,13 +129,14 @@ async function nextLook(
   parts: SettlingParts,
   rows: readonly QueuedChildExecution[],
   signal: AbortSignal,
+  waitMs: Milliseconds = RECHECK_EVERY,
 ): Promise<void> {
   const watches = rows.map((row) =>
     remoteChildSignals.watchEnd(treeKeyOf(row.tenantId, row.executionId)),
   );
   try {
     const until = AbortSignal.any([signal, ...watches.map((watch) => watch.signal)]);
-    await parts.clock.sleep(RECHECK_EVERY, until);
+    await parts.clock.sleep(waitMs, until);
   } finally {
     for (const watch of watches) watch.close();
   }
@@ -180,6 +182,17 @@ async function toldToStop(
       );
 }
 
+async function finishOver(
+  parts: SettlingParts,
+  call: ChildrenSettling,
+  rows: readonly QueuedChildExecution[],
+  owed: OwedReport,
+): Promise<void> {
+  for (const row of await overOf(parts, call, rows))
+    if (isUndoableRow(parts, row)) await namedLosses(parts, call, row);
+  if (rows.length > 0) owed.settled();
+}
+
 async function untilSettled(parts: SettlingParts, call: ChildrenSettling): Promise<void> {
   const { tenantId, rootExecutionId } = call.tree;
   const tell = waitTold(parts, call);
@@ -189,16 +202,17 @@ async function untilSettled(parts: SettlingParts, call: ChildrenSettling): Promi
     const rows = await parts.queue.findAllByTenantIdAndRootExecutionId(tenantId, rootExecutionId);
     const ahead = await aheadOf(parts, call, rows);
     // read again after the last one settled: it may have queued a child of its own
-    if (ahead.length === 0) {
-      // one that ended after a loss, however it ended: the lost step may still be open
-      for (const row of await overOf(parts, call, rows)) await namedLosses(parts, call, row);
-      if (rows.length > 0) owed.settled();
-      return;
-    }
+    if (ahead.length === 0) return finishOver(parts, call, rows, owed);
     await toldToStop(parts, call, ahead);
     const running: QueuedChildExecution[] = [];
     for (const row of ahead) if (!(await settledNow(parts, call, row))) running.push(row);
     if (running.length === 0) continue;
+    const spendWait = spendOnlyWaitOf(parts, call, running, RECHECK_EVERY);
+    if (spendWait === "done") return finishOver(parts, call, rows, owed);
+    if (spendWait !== "not-spend-only") {
+      await nextLook(parts, running, call.signal, spendWait);
+      continue;
+    }
     // the tree is marked unwinding and its record runs: the recovery sweep waits on, beside the other trees
     if (call.isLook === true) throw new ExecutionLeaseLostError({ rootExecutionId });
     owed.running(running);

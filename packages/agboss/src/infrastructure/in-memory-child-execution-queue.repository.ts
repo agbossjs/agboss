@@ -10,7 +10,6 @@ import {
   ChildExecutionQueueRepository,
   type QueuedChildExecution,
 } from "./child-execution-queue.repository.js";
-import { ExecutionRecordStatus } from "./execution-record.repository.js";
 import { queueCountsOf } from "./child-queue-order.js";
 import type { ChildClaimEligibility } from "./child-claim.js";
 import type {
@@ -19,23 +18,32 @@ import type {
   OpenChildPage,
   WithdrawalLease,
 } from "./child-queue-results.js";
-import { byBytes } from "./text-order.js";
-import { activeTenantsIn } from "./in-memory-tenant-queue.js";
+import {
+  activeRowsOfQueueIn,
+  activeTenantsIn,
+  activeTenantsPageIn,
+} from "./in-memory-tenant-queue.js";
 import {
   claimedChildIn,
   claimedIsolatedIn,
   endedChildIn,
   hasChildUnderCap,
   listedIsolatedIn,
+  openChildrenPageIn,
   requeuedChildIn,
   savedChildIn,
   withdrawnChildIn,
 } from "./in-memory-child-queue-ops.js";
 import { isMarkedWaitingIn } from "./in-memory-waiting-rows.js";
 import type { QueueClaimFairness } from "./tenant-fairness.js";
-import { childDemandIn } from "./in-memory-demand.js";
+import { childDemandByRootIn, childDemandIn } from "./in-memory-demand.js";
 import { IN_MEMORY_DATABASE, treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
-import type { ChildDemandCounts, DemandQuery } from "./wake-demand.js";
+import type {
+  ActiveTenantsPage,
+  ChildDemandByRootPage,
+  ChildDemandCounts,
+  DemandQuery,
+} from "./wake-demand.js";
 
 /**
  * The built-in default: the queue in this instance's memory — every operation is one synchronous
@@ -147,21 +155,7 @@ export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRe
   }
 
   findOpen(limit: number, after = ""): Promise<OpenChildPage> {
-    const { Queued, Running } = ExecutionRecordStatus;
-    const open = [...this.database.childQueue]
-      .filter(([, { status }]) => status === Queued || status === Running)
-      .filter(([key]) => byBytes(key, after) > 0)
-      .sort(([first], [second]) => byBytes(first, second));
-    const page = open.slice(0, limit);
-    const last = page.at(-1)?.[0];
-    return Promise.resolve({
-      items: page.map(([, { tenantId, executionId, rootExecutionId }]) => ({
-        tenantId,
-        executionId,
-        rootExecutionId,
-      })),
-      ...(open.length > limit && last !== undefined ? { nextCursor: last } : {}),
-    });
+    return Promise.resolve(openChildrenPageIn(this.database, limit, after));
   }
 
   deleteAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<void> {
@@ -177,6 +171,21 @@ export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRe
 
   override countActiveTenants(): Promise<number> {
     return Promise.resolve(activeTenantsIn(this.database));
+  }
+
+  override activeCountsByTenant(options?: {
+    readonly areLeasesElsewhere?: boolean | undefined;
+  }): Promise<ReadonlyMap<string, number>> {
+    return Promise.resolve(
+      activeRowsOfQueueIn(this.database, this.database.childQueue, this.clock.now(), options),
+    );
+  }
+
+  override listActiveTenants(page: {
+    readonly limit: number;
+    readonly after?: string | undefined;
+  }): Promise<ActiveTenantsPage> {
+    return Promise.resolve(activeTenantsPageIn(this.database.childQueue, page));
   }
 
   override markWaitingForChildren(
@@ -195,6 +204,17 @@ export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRe
 
   override countDemand(query: DemandQuery = {}): Promise<ChildDemandCounts> {
     return stepOf(() => childDemandIn(this.database, this.clock.now(), query));
+  }
+
+  override listDemandByRoot(
+    query: Pick<DemandQuery, "buildId" | "primaryBuildId">,
+    page: {
+      readonly limit: number;
+      readonly after?: string | undefined;
+      readonly maxRunningIds?: number | undefined;
+    },
+  ): Promise<ChildDemandByRootPage> {
+    return stepOf(() => childDemandByRootIn(this.database, this.clock.now(), query, page));
   }
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */

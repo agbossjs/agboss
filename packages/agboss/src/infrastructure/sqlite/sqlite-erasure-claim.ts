@@ -5,6 +5,7 @@ import { ErasureInProgressError } from "../../core/erasure-errors.js";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import type { ExecutionIdentity } from "../execution-lease-contract.js";
+import { assertForkable, keptTreeKeys, linkedToSource } from "./sqlite-fork-claims.js";
 import type { StartKeys } from "../execution-erasure.js";
 import type { WrittenTree } from "../erasure-write.js";
 
@@ -133,6 +134,11 @@ function assertClaimable(
     throw new ErasureInProgressError();
 }
 
+const isIdTaken = (database: DatabaseSync, executionId: string): boolean =>
+  database
+    .prepare("SELECT 1 AS found FROM execution_ids WHERE execution_id = ?")
+    .get(executionId) !== undefined;
+
 /** The claim: `true` when the id is new, `ErasureInProgressError` while its keys are blocked, `ExecutionError.Erased` for an erased tree. */
 export function claimedWithKeys(database: DatabaseSync, identity: ExecutionIdentity): boolean {
   const root = identity.rootExecutionId ?? identity.executionId;
@@ -140,6 +146,10 @@ export function claimedWithKeys(database: DatabaseSync, identity: ExecutionIdent
   // #1689 re-review: a collected tree is over and holds nothing — no claim under it writes its fence row again
   if (isFenceCollected(database, { tenantId, rootExecutionId: root })) return false;
   assertClaimable(database, identity, root, fenceOf(database, tenantId, root));
+  const tree = { tenantId, rootExecutionId: root };
+  // an id already taken is nobody's fork: the claim is refused, and the execution that has it keeps its own origin
+  const origin = isIdTaken(database, identity.executionId) ? undefined : identity.forkedFrom;
+  if (origin !== undefined) assertForkable(database, tree, origin);
   const { changes } = database
     .prepare(
       `INSERT INTO execution_ids (execution_id, tenant_id, root_execution_id) VALUES (?, ?, ?)
@@ -147,16 +157,9 @@ export function claimedWithKeys(database: DatabaseSync, identity: ExecutionIdent
     )
     .run(identity.executionId, tenantId, root);
   // the fence row is born by a claim that carries a key (a child's keys go on its root's row); a tree claimed with
-  // none (a thread minted afterwards) has no row and is found by `execution_ids` (ADR-0037)
+  // none (a thread minted afterwards) has no row unless it is a fork, and is found by `execution_ids` (ADR-0037)
   if (ownerId !== undefined || threadId !== undefined)
-    database
-      .prepare(
-        `INSERT INTO agboss_tree_fences (tenant_id, root_execution_id, owner_id, thread_id)
-         VALUES (?, ?, ?, ?)
-         ON CONFLICT (tenant_id, root_execution_id) DO UPDATE SET
-           owner_id = COALESCE(agboss_tree_fences.owner_id, excluded.owner_id),
-           thread_id = COALESCE(agboss_tree_fences.thread_id, excluded.thread_id)`,
-      )
-      .run(tenantId, root, ownerId ?? null, threadId ?? null);
+    keptTreeKeys(database, { ...tree, ownerId, threadId });
+  if (origin !== undefined) linkedToSource(database, tree, origin);
   return Number(changes) === 1;
 }

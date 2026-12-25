@@ -18,7 +18,7 @@ const isJoin = (graph: ForkGraph, nodeId: string): boolean =>
   graph.launches.some((launch) => launch.joinNodeId === nodeId);
 
 /** Whether `nodeId` is a main-path node of the workflow. */
-const isMainPath = (graph: ForkGraph, nodeId: string): boolean =>
+export const isMainPath = (graph: ForkGraph, nodeId: string): boolean =>
   nodeId !== "" &&
   graph.nodes.has(nodeId) &&
   !graph.branchNodes.has(nodeId) &&

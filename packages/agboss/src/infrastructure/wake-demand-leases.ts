@@ -57,4 +57,10 @@ export abstract class WakeDemandLeases {
    * has it, when its coordinator does: a database's lease rows say it themselves.
    */
   filterLiveLeases?(trees: readonly ExecutionTree[]): Promise<ReadonlySet<string>>;
+  /**
+   * Of `trees`, those whose lease is retired (`released = 3`), each as `${tenantId}\u0000${rootExecutionId}` (#786):
+   * one batched read, never one round trip per child. Used when counting dead running children listed by a queue
+   * that cannot see leases itself so a retired child never counts as dead work.
+   */
+  filterRetiredLeases?(trees: readonly ExecutionTree[]): Promise<ReadonlySet<string>>;
 }

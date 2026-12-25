@@ -124,6 +124,7 @@ export function effectKeyOf<TFingerprint>(
     threadId: executionContext.threadId,
     ...(executionContext.ownerId === undefined ? {} : { ownerId: executionContext.ownerId }),
     ...(step.compensates === undefined ? {} : { isCompensation: true as const }),
+    ...(fence.undoId === undefined ? {} : { undoId: fence.undoId }),
   };
   // the one maker of a key for an application (#825): branded here, never by a literal
   if (options === undefined) return issuedKey(key) as EffectKey;
@@ -248,15 +249,6 @@ export function replayedFromOf(
   return origin === undefined || sameOrigin(origin, key.origin) ? undefined : origin;
 }
 
-/** A key's business identity as a record keeps it (#508): none for a step's key. */
-const businessFactsOf = (
-  key: EffectKey,
-): Pick<OutboundCallRecord, "businessKey" | "fingerprint" | "businessKeyHash"> => ({
-  ...(key.businessKey === undefined ? {} : { businessKey: key.businessKey }),
-  ...(key.fingerprint === undefined ? {} : { fingerprint: key.fingerprint }),
-  ...(key.businessKeyHash === undefined ? {} : { businessKeyHash: key.businessKeyHash }),
-});
-
 /**
  * The record `saveIfAbsent` keeps for `key`'s intent (#505, exported for stores outside the core,
  * #526): the intent as given, `Pending` under the key's lease and token, its business identity
@@ -275,7 +267,9 @@ export const pendingOutboundCallOf = (
   status: OutboundCallStatus.Pending,
   token: key.token,
   leaseExecutionId: key.leaseExecutionId,
-  ...businessFactsOf(key),
+  ...(key.businessKey === undefined ? {} : { businessKey: key.businessKey }),
+  ...(key.fingerprint === undefined ? {} : { fingerprint: key.fingerprint }),
+  ...(key.businessKeyHash === undefined ? {} : { businessKeyHash: key.businessKeyHash }),
   recordedAt: recordedAt.toISOString(),
   // its first attempt starts now (#658): a store with a clock of its own writes its time instead
   attemptStartedAt: recordedAt.toISOString(),

@@ -17,7 +17,8 @@ import { InMemoryExecutionTreeRepository } from "../../src/infrastructure/execut
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { applicationContextOf } from "../../src/flow/context/application-context.js";
-import { minutes } from "../../src/units/index.js";
+import { CostSource } from "../../src/finops/usage.js";
+import { minutes, seconds } from "../../src/units/index.js";
 import { storeClockOf } from "../helpers/store-clock.js";
 
 const TREE = { tenantId: "acme", rootExecutionId: "root-1" };
@@ -188,5 +189,109 @@ describe("#1850: a queued child of a tree that ends", () => {
     await keepUnknownEffects({ trees, tree: TREE }, "root-1", [effect]);
     expect(await settledWith(OutboundCallStatus.Pending)).toEqual([effect]);
     expect(await settledWith(OutboundCallStatus.Completed)).toEqual([]);
+  });
+});
+
+describe("#1872 Option A: non-undoable remote children wait bounded by one lease, never hold", () => {
+  const nonUndoableParts = async () => {
+    const clock = new VirtualClock();
+    const database = new InMemoryDatabase();
+    const queue = new InMemoryChildExecutionQueueRepository(clock, APPLICATION, database);
+    const repository = new InMemoryExecutionLeaseRepository(
+      storeClockOf(clock),
+      APPLICATION,
+      database,
+    );
+    const leases = executionLeasesOf(repository, clock, NO_LOSS);
+    await queue.saveIfAbsent({ ...ROW, workflow: "plain-workflow" });
+    const trees = new InMemoryExecutionTreeRepository(database);
+    const log = { warn: vi.fn() };
+    const plainDeps = { graph: { nodes: new Map() } };
+    const parts = {
+      ...{ queue, leases, clock, timeout: minutes(1), serde: {}, trees, log },
+      registry: { depsOf: () => plainDeps },
+    };
+    const claimAndHold = async () => {
+      const claimed = await queue.claimFirstByStatusQueuedOrderByDepthDesc();
+      if (claimed === undefined) throw new Error("nothing to claim");
+      await repository.acquire("acme", "child-1", minutes(1));
+      return claimed;
+    };
+    return { parts, clock, queue, repository, trees, log, claimAndHold };
+  };
+
+  it("a running non-undoable child past the bound yields one child-still-running:<workflow> unknown-cost entry and logs the child id, with no hold", async () => {
+    const { parts, clock, claimAndHold, log } = await nonUndoableParts();
+    await claimAndHold();
+    const unknownSpend: unknown[] = [];
+    const deadline = clock.now().getTime() + seconds(5);
+
+    const waiting = settledChildren(parts as never, {
+      tree: TREE,
+      signal: new AbortController().signal,
+      isEvery: true,
+      spendDeadlineAt: deadline,
+      onStillRunning: (records) => {
+        unknownSpend.push(...records);
+      },
+    });
+    await clock.advance(seconds(5));
+    const held = await waiting;
+
+    expect(held).toEqual([]);
+    expect(unknownSpend).toMatchObject([
+      {
+        caller: "child-still-running:plain-workflow",
+        costSource: CostSource.Unknown,
+        costUsd: 0,
+      },
+    ]);
+    expect(log.warn).toHaveBeenCalledWith(
+      "compensation.child-still-running",
+      expect.stringContaining("child-1"),
+      expect.objectContaining({ executionId: "child-1" }),
+    );
+  });
+
+  it("a sweep (isLook) never waits and never throws for a running non-undoable child", async () => {
+    const { parts, clock, claimAndHold, log } = await nonUndoableParts();
+    await claimAndHold();
+    const before = clock.now().getTime();
+    const unknownSpend: unknown[] = [];
+
+    const held = await settledChildren(parts as never, {
+      tree: TREE,
+      signal: new AbortController().signal,
+      isEvery: true,
+      isLook: true,
+      spendDeadlineAt: before + seconds(30),
+      onStillRunning: (records) => {
+        unknownSpend.push(...records);
+      },
+    });
+
+    expect(clock.now().getTime()).toBe(before);
+    expect(held).toEqual([]);
+    expect(unknownSpend).toMatchObject([{ caller: "child-still-running:plain-workflow" }]);
+    expect(log.warn).toHaveBeenCalledWith(
+      "compensation.child-still-running",
+      expect.stringContaining("child-1"),
+      expect.objectContaining({ executionId: "child-1" }),
+    );
+  });
+
+  it("a lost non-undoable child is closed without keeping unknown effects (never holds)", async () => {
+    const { parts, clock, claimAndHold } = await nonUndoableParts();
+    await claimAndHold();
+    await clock.advance(minutes(2));
+
+    const held = await settledChildren(parts as never, {
+      tree: TREE,
+      signal: new AbortController().signal,
+      isEvery: true,
+      spendDeadlineAt: clock.now().getTime() + seconds(30),
+    });
+
+    expect(held).toEqual([]);
   });
 });

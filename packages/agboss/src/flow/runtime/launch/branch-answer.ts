@@ -1,3 +1,4 @@
+import { joinedSpend } from "../../../finops/pass-spend.js";
 import type { RunnableConfig } from "../../../langchain-adapter/runnables.js";
 import type { UsageRecord } from "../../../finops/usage.js";
 import { compensationsOfBranch, type CompensationEntry } from "../../compensation.js";
@@ -111,7 +112,7 @@ export function answeredEnd(
   // its arbiters' decisions counted as they end (#338), in the ledger (#727); its node counted
   // its own calls
   const arbiters = run.deps.limits.budgets.tally(marked?.usage ?? []);
-  const usage = [...(outcome.usage ?? []), ...arbiters, ...run.services];
+  const usage = joinedSpend(outcome.usage ?? [], [...arbiters, ...run.services]);
   run.live.spent.push(...usage);
   const stepRecords = visitStepsOf(site, { outcome, usage }); // #395 C3
   const visited = { ...branchVisitOf(run), ...recordsOf(outcome) };

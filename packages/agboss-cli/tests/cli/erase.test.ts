@@ -82,6 +82,54 @@ async function left(): Promise<readonly string[]> {
   }
 }
 
+describe("#1621: the live forks of what is erased", () => {
+  it("a dry run names their threads; one another instance is erasing exits 4 (erase.waiting-for-forks), and status shows it", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "agboss-erase-forks-"));
+    const env = { ...ENV, AGBOSS_SQLITE_TEST_PATH: join(cwd, "app.db") };
+    const app = await createAppWith(SqliteCheckoutApplication, {
+      processEnv: env,
+      registersBuild: true,
+    });
+    try {
+      const leases = app.resolve(ExecutionLeaseRepository);
+      const keys = { tenantId: "default" };
+      await leases.claimExecutionId({ ...keys, executionId: "a", ownerId: "u-1", threadId: "t-a" });
+      await leases.claimExecutionId({
+        ...{ ...keys, executionId: "b", ownerId: "u-2", threadId: "t-b" },
+        forkedFrom: { rootExecutionId: "a" },
+      });
+      await leases.openErasure({
+        jobId: "theirs",
+        selector: { kind: ErasureKind.Thread, tenantId: "default", threadId: "t-b" },
+        options: "{}",
+      });
+      await leases.claimErasure("theirs", hours(1));
+    } finally {
+      await app.close();
+    }
+    const owner = ["erase", "owner", ...BASE, "--owner", "u-1"];
+
+    const dry = await agboss([...owner, "--dry-run"], cwd, env);
+    expect(dry.code).toBe(0);
+    expect(dry.stdout + dry.stderr).toContain("fork thread t-b: would be erased with its source");
+
+    const call = await agboss([...owner, "--yes", "--json"], cwd, env);
+    expect(call.code).toBe(4);
+    expect(envelope(call)).toMatchObject({
+      ok: false,
+      error: { code: "erase.waiting-for-forks" },
+    });
+    const { message } = (envelope(call) as { error: { message: string } }).error;
+    expect(message).toContain("1 fork thread(s) made of it are not yet (t-b)");
+    const jobId = /\(job (.+?)\)/u.exec(message)?.[1] ?? "";
+    const status = envelope(await agboss(["erase", "status", jobId, ...BASE, "--json"], cwd, env));
+    expect(status.result).toMatchObject({
+      status: "waiting-for-forks",
+      forks: [{ threadId: "t-b", jobId: "theirs", isErased: false }],
+    });
+  });
+});
+
 describe("#1471: agboss erase", () => {
   it("an erasure nobody confirmed is refused: exit 2 without --dry-run, --confirm or --yes, whatever the terminal", async () => {
     const refused = await agboss(["erase", "owner", ...BASE, "--owner", "u-1", "--json"], CWD, ENV);

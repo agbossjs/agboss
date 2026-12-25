@@ -1,4 +1,5 @@
 /** What each option of an operator command becomes in the call of the application (#1626): the table `option-reach.test.ts` runs. */
+import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -205,6 +206,12 @@ export const THREADS: Readonly<Record<string, Reach>> = {
 
 const TREE: Reach = { base: ["e-1"], reaches: { ...TENANT, ...PROFILE }, stays: EPHEMERAL };
 const EXPORT = ["--tenant", "acme", "--out", "records.jsonl"];
+const FORK_BASE = ["e-1", "--from-step", "writer-agent"];
+const PROMPT_FILE = join(tmpdir(), "agboss-option-reach-prompt.txt");
+writeFileSync(PROMPT_FILE, "from file", "utf8");
+const mock = (name: string): Reach["reaches"] => ({
+  [`mock-${name}`]: { given: [`${name}-k={"ok":true}`], pair: "ok=true" },
+});
 
 export const EXECUTIONS: Readonly<Record<string, Reach>> = {
   "executions list": {
@@ -287,6 +294,44 @@ export const EXECUTIONS: Readonly<Record<string, Reach>> = {
       ...PROFILE,
     },
     stays: { output: "the file the figures go to" },
+  },
+  "executions fork": {
+    base: FORK_BASE,
+    reaches: {
+      "from-step": text("writer-agent", "fromStep"),
+      prompt: { given: ["writer-agent=hello"], pair: "writer-agent=hello" },
+      "prompt-file": { given: [`writer-agent=${PROMPT_FILE}`], pair: "writer-agent=from file" },
+      model: { given: ["writer-agent=openai:gpt-4o"], pair: "writer-agent=openai:gpt-4o" },
+      ...mock("tool"),
+      ...mock("action"),
+      ...mock("a2a"),
+      ...mock("mcp"),
+      "replay-reads": flag("boundaryMode=replay-then-live"),
+      "freeze-boundaries": flag("boundaryMode=frozen"),
+      "auto-approve": flag("pausePolicy=auto-approve"),
+      "strict-dry-run": flag("onUnstubbedWrite=fail"),
+      "live-effects": flag("dryRun=false", [...FORK_BASE, "--ack-effects", "none"]),
+      "ack-effects": {
+        given: ["a-1"],
+        pair: "acknowledgeNonIdempotentEffects=a-1",
+        instead: [...FORK_BASE, "--live-effects"],
+      },
+      "max-spend": { given: ["0.5"], pair: "maxSpendUsd=0.5" },
+      "max-tokens": text("100", "maxTokens"),
+      tenant: text("acme", "tenantId"),
+      execution: { given: ['{"requestId":"r-1"}'], pair: "requestId=r-1" },
+      owner: text("u-1", "ownerId"),
+      actor: text("sre", "id"),
+      org: text("ops", "orgId", [...FORK_BASE, "--actor", "sre"]),
+      "any-owner": flag("anyOwner=true", [...FORK_BASE, "--actor", "sre"]),
+      ...PROFILE,
+    },
+    stays: {
+      ...EPHEMERAL,
+      records:
+        "reads the export file before calling the application: executions-fork.test.ts holds it",
+      report: "the file the result goes to",
+    },
   },
 };
 

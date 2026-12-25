@@ -1,15 +1,22 @@
 import { LimitError } from "../../core/error-families/limit-errors.js";
 import { isPaidError } from "../../core/error-families/paid.js";
-import { LedgerState } from "../../finops/ledger-mark.js";
+import { joinedSpend, spendNotIn } from "../../finops/pass-spend.js";
 import type { UsageRecord } from "../../finops/usage.js";
+import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
+import type { FrameSpec } from "../context/frame.js";
+import type { BudgetCheck } from "../../budgets/budget-check.js";
 import { takeCarriedRecords } from "./carried-records.js";
 import {
   CarriedByScope,
+  carrierOf,
   currentScope,
   executionOfScope,
   isObject,
+  stepScopeOf,
   type CarryScope,
 } from "./carried-scope.js";
+
+export { spendNotIn };
 
 /**
  * What a failure carries of the spend its execution's state does not hold (#899): a step's loop keeps what
@@ -31,20 +38,6 @@ const owners = new WeakMap<object, string>();
 
 /** The errors whose own `usage` a state holds. */
 const taken = new WeakSet<object>();
-
-const ledgerIdOf = ({ ledger }: UsageRecord): string | undefined =>
-  ledger?.state === LedgerState.Written ? ledger.ledgerId : undefined;
-
-/** Whether two records are one call's: the same object, or read back from a store under one ledger id. */
-const isSameCall = (one: UsageRecord, other: UsageRecord): boolean =>
-  one === other || (ledgerIdOf(one) !== undefined && ledgerIdOf(one) === ledgerIdOf(other));
-
-/** The records of `usage` that `held` has not: by the call, never by its amounts — two calls may cost the same. */
-export const spendNotIn = (
-  usage: readonly UsageRecord[],
-  held: readonly UsageRecord[],
-): readonly UsageRecord[] =>
-  usage.filter((record) => !held.some((other) => isSameCall(record, other)));
 
 /** Puts `usage` on the error; a frozen one keeps what it has. */
 const showOn = (error: object, usage: readonly UsageRecord[]): boolean =>
@@ -92,15 +85,16 @@ export function carrySpend(
   scope: CarryScope = currentScope(),
 ): void {
   if (!isObject(error)) return;
-  const added = spendNotIn(earlier, unrecordedSpendOf(error, scope));
+  const added = spendNotIn(joinedSpend([], earlier), unrecordedSpendOf(error, scope));
   if (added.length === 0) return;
   beside.set(error, scope, [...added, ...(beside.get(error, scope) ?? [])]);
   // not on a limit's: one stops every branch of a launch, each with a spend of its own
   if (!(error instanceof LimitError)) show(error, unrecordedSpendOf(error, scope), scope);
 }
 
-/** The error, carrying what was spent before it. */
-export function withSpend(error: unknown, earlier: readonly UsageRecord[]): unknown {
+/** What was thrown, as an error that carries what was spent before it. */
+export function withSpend(thrown: unknown, earlier: readonly UsageRecord[]): unknown {
+  const error = carrierOf(thrown);
   carrySpend(error, earlier);
   return error;
 }
@@ -116,6 +110,32 @@ export function takeSpend(
   return usage;
 }
 
+/**
+ * What the failure of a stopped step carries, with what the step had `answered` for, counted at once (#1872): the run
+ * ended with its cancel and may never see this error.
+ */
+export function tallyCarried(
+  error: unknown,
+  scope: CarryScope,
+  budgets: BudgetCheck,
+  answered: readonly UsageRecord[] = [],
+): void {
+  const carried = [...answered, ...unrecordedSpendOf(error, scope)];
+  if (carried.length > 0) replaceSpend(error, budgets.tally(carried), scope);
+}
+
+/** What a step threw, as an error that carries its spend: counted at once when the run was stopped. */
+export function stoppedFailureOf(
+  thrown: unknown,
+  frame: FrameSpec,
+  config: RunnableConfig | undefined,
+  budgets: BudgetCheck,
+): unknown {
+  const error = carrierOf(thrown);
+  if (config?.signal?.aborted === true) tallyCarried(error, stepScopeOf(frame), budgets);
+  return error;
+}
+
 /** Makes `usage` all the error carries in the scope: its own is in it already. */
 export function replaceSpend(
   error: unknown,
@@ -128,7 +148,11 @@ export function replaceSpend(
   show(error, usage, scope);
 }
 
-/** A child's error that its parent's step fails with as it is: the parent's from now on, with the child's whole spend. */
+/**
+ * A child's error that its parent's step fails with as it is: the parent's from now on, with the child's whole spend.
+ * One error may stop several children of a launch (an exhausted budget's): its `usage` then shows only the child that
+ * handed it up last. Each child's spend is kept beside it by scope, and nothing is counted from what it shows.
+ */
 export function handSpendUp(
   error: object,
   usage: readonly UsageRecord[],

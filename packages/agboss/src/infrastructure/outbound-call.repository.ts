@@ -43,6 +43,7 @@ export type {
   OutboundCallLease,
   OutboundCallEnding,
   OutboundCallFailure,
+  OutboundCallCost,
   OutboundCallIntent,
   OutboundCallRecord,
   OutboundCallReliance,

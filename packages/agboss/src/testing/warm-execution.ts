@@ -39,6 +39,7 @@ const WARM_LOADERS: readonly (() => Promise<unknown>)[] = [
   () => lazyLoad(import("../app/steer-end.js")),
   () => lazyLoad(import("../app/stream-observer.js")),
   () => lazyLoad(import("../app/stream-recording.js")),
+  () => lazyLoad(import("../application/compose-instance.js")),
   () => lazyLoad(import("../application/experiment-readers.js")),
   () => lazyLoad(import("../application/experiment-watch.js")),
   () => lazyLoad(import("../application/hold-policy-wiring.js")),

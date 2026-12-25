@@ -119,6 +119,7 @@ export function stateOf(
     handledErrors: [],
     sidePath: null,
     compensations: [],
+    unsettledCalls: [],
   };
 }
 

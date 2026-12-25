@@ -3,13 +3,15 @@ import type { CodeKind } from "../core/error-families/step-error-specs.js";
 import { stepCoordinatesOf } from "../graph/step-coordinates.js";
 import { ComponentKind } from "../flow/runtime/records.js";
 import type { Milliseconds } from "../units/index.js";
+import { withOpenCalls } from "../finops/open-calls.js";
 import { timeoutOn, type Clock } from "./clock.js";
 
 /**
  * The wall-clock bound of the code of a read-only component (#1462, decision 102): a code router, arbiter,
  * judge, guardrail, `@ChannelSelector` or pause hook runs against `defaults.actions.timeout` (or its own).
  * Past it the step fails with `StepError.CodeTimeout` — not `ActionOutcomeUnknown`: this code changes
- * nothing, so nothing is unknown and a retry is safe. The framework cannot stop the code, only stop waiting.
+ * nothing, so nothing is unknown and a retry is safe. The framework cannot stop the code, only stop waiting: a model
+ * call it leaves under way is counted once (`open-calls.ts`, #1872).
  */
 
 /** What is bounded: the component, its kind, and the bound — none declared, none run. */
@@ -24,7 +26,13 @@ export interface CodeSite {
 export type CodeBound = Pick<CodeSite, "timeout" | "clock">;
 
 /** `work` against the site's timeout: its result, or a rejection with `StepError.CodeTimeout` the moment it fires. */
-export async function boundedCode<T>(
+export const boundedCode = <T>(
+  site: CodeSite,
+  nodeKind: ComponentKind,
+  work: () => T | Promise<T>,
+): Promise<T> => withOpenCalls(() => raced(site, nodeKind, work));
+
+async function raced<T>(
   site: CodeSite,
   nodeKind: ComponentKind,
   work: () => T | Promise<T>,

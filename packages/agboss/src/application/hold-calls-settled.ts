@@ -1,4 +1,5 @@
 import { areItsCallsSettled } from "../app/held-effects.js";
+import { bookCompletedTreePrices } from "../app/settle-price-booking.js";
 import {
   counted,
   HoldPolicyAction,
@@ -15,7 +16,21 @@ export async function callsSettledLifted(
   looked: Looked,
 ): Promise<boolean> {
   const { tree } = looked;
-  if (!(await areItsCallsSettled(surfaceOf(sources), tree))) return false;
+  const surface = surfaceOf(sources);
+  if (!(await areItsCallsSettled(surface, tree))) return false;
+  try {
+    await bookCompletedTreePrices(
+      {
+        costLedger: sources.infrastructure.costLedger,
+        outboundCalls: sources.infrastructure.outboundCalls,
+        log: sources.log,
+      },
+      tree,
+    );
+  } catch {
+    // Keep the hold so the next sweep retries booking idempotently by `cost.ledgerId`.
+    return false;
+  }
   const isLifted = await liftedUnderLease(sources, looked, "auto-lift: its outbound calls ended");
   counted(sources, looked, HoldPolicyAction.AutoLift, isLifted ? "lifted" : "gone");
   if (isLifted)

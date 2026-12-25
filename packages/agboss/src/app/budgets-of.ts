@@ -16,5 +16,6 @@ export const budgetsOf = (
         ...listing,
         resolve: (budget) => container.get(budget as Class<BudgetHandler>),
         ledger: infrastructure.costLedger,
+        outboundCalls: infrastructure.outboundCalls,
         clock: businessClockOf(infrastructure), // a budget's day and month are the business time (#884)
       };

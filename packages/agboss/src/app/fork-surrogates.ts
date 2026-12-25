@@ -7,6 +7,8 @@ import type { RuntimeGraph } from "../flow/runtime/graph-model.js";
 import type { OutdatedValueRecord, ScopeValueRecord } from "../flow/runtime/records.js";
 import type { ExecutionHistoryRecord } from "../infrastructure/execution-history-types.js";
 import { MASK_FAILED } from "../pii/detector-timeout.js";
+import { PARTLY_HIDDEN, PLACEHOLDER_FORM, TOKEN_FORM } from "../pii/mask-forms.js";
+import { SUMMARY } from "./fork-hidden.js";
 import type { ForkRehydrated } from "./fork-types.js";
 import { createSurrogates, surrogateSaltOf, type Surrogates } from "../pii/surrogate/index.js";
 
@@ -25,16 +27,19 @@ export interface ForkableRecord {
 type Graph = Pick<RuntimeGraph, "nodes" | "dtos">;
 
 /** The surrogates of a record's execution: every value of one source is replaced by the same engine. */
-const surrogatesOf = (record: ExecutionHistoryRecord): Surrogates =>
+export const surrogatesOf = (record: ExecutionHistoryRecord): Surrogates =>
   createSurrogates({
     salt: surrogateSaltOf(record.application.name),
     tenantId: record.tenantId,
     traceId: record.executionId,
   });
 
-/** The DTO of a scope value: the slot is its class name (a `oneOf`'s is its variant's). */
+/**
+ * The DTO of a scope value, or of each item of a list: the slot is its class name, a `oneOf`'s its variant's. The items of a list
+ * of several classes do not say which they are: what a mask hid in them is found by its form alone.
+ */
 const dtoOfValue = (graph: Graph, value: ScopeValueRecord): DtoClass | undefined =>
-  graph.dtos.get(value.variant ?? value.slot);
+  graph.dtos.get((value.variant ?? value.slot).replace(/^list:/, ""));
 
 /** The DTO a start takes; none for a start that takes nothing or a map of fields. */
 function dtoOfStart(graph: Graph, start: string): DtoClass | undefined {
@@ -70,15 +75,10 @@ export function surrogatedRecord(record: ExecutionHistoryRecord, graph: Graph): 
   };
 }
 
-const PLACEHOLDER = /^<[a-z][a-z0-9-]*>$|<[a-z][a-z0-9-]*:[0-9a-f]{6,64}>/;
-/** What a partial mask leaves (`•••• 4242`, `d•••@acme.com`). */
-const PARTLY_HIDDEN = "•••";
-
-/** What a field kept as its summary holds in place of its value. */
-const SUMMARY = "$summary";
+const PLACEHOLDER = new RegExp(`^${PLACEHOLDER_FORM}$|${TOKEN_FORM}`, "u");
 
 /** Whether a value holds something a mask hid and no surrogate replaced. */
-function isOpaque(value: unknown): boolean {
+export function isOpaque(value: unknown): boolean {
   if (typeof value === "string")
     return PLACEHOLDER.test(value) || value.includes(PARTLY_HIDDEN) || value.includes(MASK_FAILED);
   if (Array.isArray(value)) return value.some(isOpaque);

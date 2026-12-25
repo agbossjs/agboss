@@ -5,7 +5,7 @@ import {
   childUnwindingKeyOf,
   UNWINDING_KEY,
 } from "../../flow/runtime/compensation/unwinding-marks.js";
-import type { StepEntry } from "../../flow/runtime/step-entries.js";
+import { takeUnkeptUndoable, type StepEntry } from "../../flow/runtime/step-entries.js";
 import type { AppDeps } from "../app-deps.js";
 import { entriesNotKept, keptEntries, tellNotKept } from "../compensation/kept-entries.js";
 import type { HeldExecutionLease } from "../execution-leases.js";
@@ -81,15 +81,18 @@ async function isEnding({ claimed, rootDeps }: StoppedChild): Promise<boolean> {
  * that ends, the undoable steps that still ran here are told once they returned, whatever they did: a step that ends without
  * its lease records no outcome, and leaves no entry even when its action succeeded.
  */
-async function toldOfLate(child: StoppedChild, open: readonly StepEntry[]): Promise<void> {
+async function toldOfLate(
+  child: StoppedChild,
+  open: readonly StepEntry[],
+  unkept: readonly string[],
+  leave: (() => void) | undefined,
+): Promise<void> {
   const state = stateOf(child);
-  const { registry } = child.rootDeps.compensation ?? {};
-  const leave = registry?.enterChild(treeOf(state), child.lease.scopeKey);
   try {
     await stepsReturned(child, new AbortController().signal);
     const late = open.filter((entry) => entry.isUndoable === true).map((entry) => entry.nodeId);
     const done = (await notKeptOf(child, state)).map((entry) => entry.action);
-    const actions = [...new Set([...late, ...done])].map((action) => ({ action }));
+    const actions = [...new Set([...late, ...unkept, ...done])].map((action) => ({ action }));
     if (actions.length > 0 && (await isEnding(child)))
       tellNotKept(
         child.rootDeps,
@@ -125,9 +128,15 @@ export async function childEffectsKept(child: StoppedChild): Promise<void> {
   const { claimed, rootDeps, lease, interruption } = child;
   if (!canHoldEntries(claimed.deps)) return;
   const open = await stepsReturned(child, AbortSignal.any([lease.signal, interruption]));
-  // it writes nothing any more: whoever took the lease of an ending tree found the step under way, and names it
-  if (lease.signal.aborted) {
-    void toldOfLate(child, open);
+  const unkept = takeUnkeptUndoable(lease);
+  // it writes nothing any more: whoever took the lease of an ending tree found the step under way, and names it;
+  // enterChild synchronously BEFORE returning so #1934 cleanup in child-completion cannot drop entries mid-handoff.
+  if (lease.signal.aborted || unkept.length > 0) {
+    const leaveLate = rootDeps.compensation?.registry.enterChild(
+      treeOf(stateOf(child)),
+      lease.scopeKey,
+    );
+    void toldOfLate(child, open, unkept, leaveLate);
     return;
   }
   const state = stateOf(child);

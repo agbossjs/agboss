@@ -9,6 +9,7 @@ import type { AsyncNode } from "../types.js";
 import { callsOf, invalidCallsOf } from "./deps.js";
 import type { RagCallRecord } from "../../flow/runtime/rag-calls.js";
 import { loopUsage, type AgentLoopStateType, type AgentLoopUpdate } from "./state.js";
+import { carrierOf } from "../../flow/runtime/carried-scope.js";
 import { carrySpend } from "../../flow/runtime/carried-spend.js";
 
 /**
@@ -48,7 +49,8 @@ export const carryingLoopRecords =
   async (state: AgentLoopStateType, config?: RunnableConfig): Promise<AgentLoopUpdate> => {
     try {
       return await node(state, config);
-    } catch (error) {
+    } catch (thrown) {
+      const error: unknown = carrierOf(thrown);
       if (!isGraphInterrupt(error)) {
         carryRecords(error, loopRecordsOf(state), CarriedOrder.Before);
         carrySpend(error, loopUsage(state));

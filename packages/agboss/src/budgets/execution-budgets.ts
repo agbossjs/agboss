@@ -1,7 +1,8 @@
 import { LimitError } from "../core/error-families/limit-errors.js";
 import { usd } from "../units/index.js";
 import type { Clock } from "../infrastructure/clock.js";
-import { unrecordedOf } from "../finops/record-stream.js";
+import { BudgetLedgerQueue } from "./budget-ledger-queue.js";
+import { PassSpend } from "../finops/pass-spend.js";
 import type { UsageRecord } from "../finops/usage.js";
 import {
   countersOf,
@@ -16,16 +17,22 @@ import {
 } from "./budget-spend.js";
 import { LedgerState } from "../finops/ledger-mark.js";
 import type {
+  CostCounter,
   CostLedgerRepository,
   LedgerEntry,
 } from "../infrastructure/cost-ledger.repository.js";
 import { counterKeyOf } from "../infrastructure/cost-ledger.repository.js";
+import { ReservationHold, type OutboundReservationStore } from "./budget-reservations.js";
 import { checkDeadline, type ExecutionDeadline } from "./execution-deadline.js";
-import { counterOf, isRecordedHere, ledgerEntryOf, LedgerIds } from "./budget-check.js";
+import { counterOf, isRecordedHere, LedgerIds } from "./budget-check.js";
 import type { BudgetCheck, CounterSnapshot, ExecutionBudgetRecord } from "./budget-check.js";
 
 export * from "./budget-check.js";
+
+type Records = readonly UsageRecord[];
+
 export { settledSaverOf } from "../app/settled-spend-checkpointer.js";
+export { meterOf } from "./budget-meter-factory.js";
 
 /**
  * Budgets at run time (#261 PR 5): which budgets an execution has — its own workflow's execution
@@ -76,92 +83,92 @@ export { settledSaverOf } from "../app/settled-spend-checkpointer.js";
  * late is never counted twice — and one within it counts once.
  */
 export class BudgetMeter implements BudgetCheck {
-  /** What this pass wrote to the ledger, and what it took in as written there elsewhere. */
-  #recorded: Spend = NO_SPEND;
   #snapshot: CounterSnapshot = { values: new Map(), recorded: NO_SPEND };
-  /** The pass's spend tallied as it was made and not in the ledger yet (its write pending). */
-  #tallied: LedgerEntry[] = [];
-  /** The `ledgerId`s this pass gave, took in, or found counted before it (#727). */
-  readonly #ids: LedgerIds;
-  /** Tallied spend whose write failed: written again before the next write or checkpoint. */
-  #unwritten: LedgerEntry[] = [];
-  /** The meter's reads and writes, one at a time. */
-  #turns: Promise<unknown> = Promise.resolve();
   readonly #exhausted = new AbortController();
+  readonly #reservations = new ReservationHold();
+  readonly #io: BudgetLedgerQueue;
+  /** All the pass spent, budgets or none (#1872). */
+  readonly made = new PassSpend();
 
-  /**
-   * `spentBefore` is what the execution spent before this pass — already in the ledger (0 for a new
-   * execution); `counted` its records, when the pass has them: their `ledgerId`s are never taken in.
-   */
   constructor(
     readonly records: readonly ExecutionBudgetRecord[],
     private readonly ledger: CostLedgerRepository,
     private readonly clock: Clock,
     spentBeforeUsd: number,
-    /** The execution's deadline (#398 PR 2): checked with the budgets. */
     readonly deadline?: ExecutionDeadline,
     // Stryker disable next-line ArrayDeclaration: a stray string has no ledgerId, so it counts no id
     counted: readonly UsageRecord[] = [],
+    private readonly outboundCalls?: OutboundReservationStore,
+    private readonly knownTenantId?: string,
   ) {
-    this.#ids = new LedgerIds(counted);
-    // the tokens it spent before are those of the records it counted (a bare amount has none)
+    this.#io = new BudgetLedgerQueue(records, ledger, clock, new LedgerIds(counted));
     this.spentBefore = { usd: spentBeforeUsd, tokens: spendOf(counted).tokens };
   }
 
-  /** What the execution spent before this pass: already in the ledger. */
   private readonly spentBefore: Spend;
 
-  /** Aborted, with its `LimitError.Budget` as the reason, when a tally exhausts a budget. */
   get exhausted(): AbortSignal {
     return this.#exhausted.signal;
   }
 
-  /** Runs `work` after the meter's reads and writes before it: never beside one. */
   #inTurn(work: () => Promise<void>): Promise<void> {
-    const turn = this.#turns.then(work);
-    this.#turns = turn.catch(() => undefined);
-    return turn;
+    return this.#io.inTurn(work);
   }
 
-  /**
-   * Every counter of the execution's budgets in its current period, as the ledger holds it now.
-   * Tallied spend whose write failed is written again first (#770): a write whose answer was lost
-   * may have landed, and a read that held it while the tally still counts it would count it twice
-   * — so a read never runs beside such spend; when it fails again, so does the read.
-   */
+  async #flushUnwritten(): Promise<void> {
+    await this.#io.writeUnwritten(
+      () => this.#readCounters(),
+      (values, recorded) => {
+        this.#snapshot = { values, recorded };
+      },
+    );
+  }
+
   async #read(): Promise<ReadonlyMap<string, Spend>> {
-    await this.#writeUnwritten();
+    await this.#flushUnwritten();
     return this.#readCounters();
   }
 
-  /** The counters of `#read`, without the write of unwritten spend before it. */
-  #readCounters(): Promise<ReadonlyMap<string, Spend>> {
+  async #readCounters(): Promise<ReadonlyMap<string, Spend>> {
+    // Load pending reservations BEFORE reading ledger spend so a call booking between the two
+    // reads can never produce a transient undercount ($0 spent + $0 reserved).
+    await this.#reservations.load(this.outboundCalls, this.records, this.knownTenantId);
     return countersOf(this.ledger, this.records, this.clock.now());
   }
+  countersNow(now = this.clock.now()): readonly CostCounter[] {
+    return this.records.map((record) => counterOf(record, now));
+  }
+  reserve(idempotencyKey: string, costUsd: number, counters: readonly CostCounter[]): void {
+    if (this.records.length === 0 || !Number.isFinite(costUsd) || costUsd <= 0) return;
+    if (this.#reservations.hasActive(idempotencyKey)) return;
+    const breach = this.breachIf({ usd: costUsd, tokens: 0 });
+    if (breach !== undefined) throw breach;
+    this.#reservations.holdLocal(idempotencyKey, costUsd, counters);
+  }
+  releaseReservation(idempotencyKey: string): void {
+    this.#reservations.release(idempotencyKey);
+  }
 
-  /** Reads every counter of the execution's budgets in their current period. */
   refresh(): Promise<void> {
     return this.#inTurn(async () => {
-      const values = await this.#read();
-      this.#snapshot = { values, recorded: this.#recorded };
+      this.#snapshot = { values: await this.#read(), recorded: this.#io.recorded };
     });
   }
 
-  /** A budget's spend now, from the last read and the execution's total `executionSpent`. */
   #spentOf(record: ExecutionBudgetRecord, executionSpent: Spend, now: Date): Spend {
-    const counted = this.#snapshot.values.get(counterKeyOf(counterOf(record, now))) ?? NO_SPEND;
-    return plus(counted, minus(minus(executionSpent, this.spentBefore), this.#snapshot.recorded));
+    const key = counterKeyOf(counterOf(record, now));
+    const counted = this.#snapshot.values.get(key) ?? NO_SPEND;
+    const reserved = this.#reservations.forCounter(key);
+    return plus(
+      { usd: counted.usd + reserved, tokens: counted.tokens },
+      minus(minus(executionSpent, this.spentBefore), this.#snapshot.recorded),
+    );
   }
 
-  /** The execution's total as the meter knows it: before this pass, recorded, tallied. */
   #executionSpent(): Spend {
-    return plus(plus(this.spentBefore, this.#recorded), spendOf(this.#tallied));
+    return plus(plus(this.spentBefore, this.#io.recorded), spendOf(this.#io.tallied));
   }
 
-  /**
-   * The first budget exhausted at `executionSpent`, as its error; `counted` is the part of it the
-   * counters do not hold through an earlier pass's writes (`executionSpent` when none).
-   */
   #breachOf(
     executionSpent: Spend,
     path: readonly string[],
@@ -177,13 +184,9 @@ export class BudgetMeter implements BudgetCheck {
    * Throws the first exhausted budget's error. `state` is what the execution's state holds — its
    * records, or their total (a state without spend written by an earlier pass).
    */
-  check(
-    state: number | readonly UsageRecord[],
-    path: readonly string[],
-    usage: readonly UsageRecord[] = [],
-  ): void {
+  check(state: number | Records, path: readonly string[], usage: Records = []): void {
     const stateSpent = typeof state === "number" ? { usd: state, tokens: 0 } : spendOf(state);
-    const written = typeof state === "number" ? NO_SPEND : this.#ids.writtenBefore(state);
+    const written = typeof state === "number" ? NO_SPEND : this.#io.ids.writtenBefore(state);
     const meterSpent = this.#executionSpent();
     const spent = larger(stateSpent, meterSpent);
     checkDeadline(this.deadline, this.clock.now(), { path, spentUsd: usd(spent.usd), usage });
@@ -192,172 +195,92 @@ export class BudgetMeter implements BudgetCheck {
     if (breach !== undefined) throw breach;
   }
 
-  /** Adds `entries` to every counter (their period). */
-  #save(entries: readonly LedgerEntry[]): Promise<void> {
-    const now = this.clock.now();
-    const counters = this.records.map((record) => counterOf(record, now));
-    return this.ledger.saveAll(counters, entries);
-  }
-
-  /** `record` as an entry of the ledger under a new id of this pass, made now (#727, #771, #817). */
-  #entryOf(record: UsageRecord): LedgerEntry {
-    return ledgerEntryOf(record, this.#ids.mint(), this.clock.now());
-  }
-
-  /**
-   * Writes tallied spend: in the ledger, out of the tally, with a read after it — an entry an
-   * earlier run of its step wrote is not added again (#727), so only a read says what it holds.
-   */
   async #write(records: readonly LedgerEntry[]): Promise<void> {
-    await this.#save(records);
-    this.#commit(records, await this.#read());
+    await this.#io.save(records);
+    const values = await this.#read();
+    this.#snapshot = { values, recorded: this.#io.commit(records) };
   }
 
-  /** `records` written and counted, with `values` read after the write. */
-  #commit(records: readonly LedgerEntry[], values: ReadonlyMap<string, Spend>): void {
-    this.#recorded = plus(this.#recorded, spendOf(records));
-    this.#tallied = [...unrecordedOf(this.#tallied, records)];
-    this.#snapshot = { values, recorded: this.#recorded };
+  tally(records: Records, path: readonly string[] = []): Records {
+    return this.made.keep(this.tallyForLedger(records, path));
   }
 
-  /**
-   * Writes the tallied spend whose write failed; throws when it fails again. It reads the counters
-   * without `#read`'s first write of unwritten spend: this is that write, and a read that called it
-   * again would loop for ever, in microtasks no timer or test timeout ends (#1379).
-   */
-  async #writeUnwritten(): Promise<void> {
-    const records = this.#unwritten;
-    if (records.length === 0) return;
-    this.#unwritten = [];
-    try {
-      await this.#save(records);
-      this.#commit(records, await this.#readCounters());
-    } catch (error) {
-      this.#unwritten.push(...records);
-      throw error;
-    }
-  }
-
-  tally(records: readonly UsageRecord[], path: readonly string[] = []): readonly UsageRecord[] {
+  /** `tally` of what no record of the execution shows, a child's undo: in its budgets and the ledger only (#340). */
+  tallyForLedger(records: Records, path: readonly string[] = []): Records {
     // spend recorded elsewhere is in the ledger already: counted when it is taken in (#685)
-    if (this.records.length === 0 || !records.some(isRecordedHere)) return records;
+    if (!this.#io.hasPendingHere(records)) return records;
     // written at once (#727, #732): another instance's check sees it at its next read of the
     // counters; marked with its id, so no pass writes or counts it again
     const own: LedgerEntry[] = [];
     const kept = records.map((record): UsageRecord => {
       if (!isRecordedHere(record)) return record;
-      // its entry's date (#771): a write of it retried after the ledger pruned it is refused
-      const entry = this.#entryOf(record);
+      const entry = this.#io.entryOf(record);
       own.push(entry);
       const { ledgerId, madeAt, caller } = entry;
       return { ...record, caller, ledger: { state: LedgerState.Written, ledgerId, madeAt } };
     });
-    this.#tallied.push(...own);
-    // a failed write is kept, still counted in the tally: the next write or checkpoint writes it
+    this.#io.tallied.push(...own);
     void this.#inTurn(() =>
       this.#write(own).catch(() => {
-        this.#unwritten.push(...own);
+        this.#io.unwritten.push(...own);
       }),
     );
-    // the records are in the tally (and soon in the state): the error carries none of them
     const breach = this.#breachOf(this.#executionSpent(), path, []);
     if (breach !== undefined) this.#exhausted.abort(breach);
     return kept;
   }
 
-  /**
-   * Resolves once every spend tallied so far is in the ledger (#727, #732): awaited before a
-   * checkpoint write, so a state that holds a record marked as in the ledger is never durable
-   * before its write, and before a child is queued for any instance. Rejects when a write failed
-   * twice.
-   */
   settled(): Promise<void> {
-    return this.#inTurn(() => this.#writeUnwritten());
+    return this.#inTurn(() => this.#flushUnwritten());
   }
 
-  /** The least any budget has left of `cap` when the execution has spent `spent` (`Infinity` without that cap). */
   #left(cap: "maxSpend" | "maxTokens", spent: Spend): number {
     const now = this.clock.now();
     return leastLeft(this.records, cap, (record) => this.#spentOf(record, spent, now));
   }
 
-  /** The budget `extra` more spend would exhaust now, as its error (#1519); none when all have room. */
   breachIf(extra: Spend): LimitError.Budget | undefined {
     return this.#breachOf(plus(this.#executionSpent(), extra), [], []);
   }
 
-  /** What the execution may still spend now: the least any of its budgets has left. */
   remaining(): number {
     return this.#left("maxSpend", this.#executionSpent());
   }
 
-  /** The tokens the execution may still use now: the least any of its token budgets has left (`Infinity` without one). */
   remainingTokens(): number {
     return this.#left("maxTokens", this.#executionSpent());
   }
 
-  /**
-   * What the execution may spend in total at the last read: the least that any of its budgets has
-   * left, plus what it spent before this pass (`Infinity` without budgets).
-   */
   budgetUsd(): number {
     return this.#left("maxSpend", this.spentBefore) + this.spentBefore.usd;
   }
 
-  /**
-   * Counts spend already in the ledger, with a read that holds it: in one turn, nothing between.
-   * Its `ledgerId`s count as this pass's from then on — with `recorded`, never before it.
-   */
   async #takeIn(records: readonly UsageRecord[]): Promise<void> {
-    if (records.length === 0) return;
-    const values = await this.#read();
-    this.#recorded = plus(this.#recorded, spendOf(records));
-    this.#snapshot = { values, recorded: this.#recorded };
-    this.#ids.count(records);
+    await this.#io.takeIn(
+      records,
+      () => this.#read(),
+      (values, recorded) => {
+        this.#snapshot = { values, recorded };
+      },
+    );
   }
 
-  /**
-   * Takes in a child's spend that its instance wrote to the ledger as it was made (#333 PR 3,
-   * #685), before the parent's state shows it: counted, never written again — once, when its records
-   * reach `record` later.
-   */
   takeRecordedElsewhere(records: readonly UsageRecord[]): Promise<void> {
-    // without budgets nothing is taken in: a deadline's error carries the caller's spend only
     if (this.records.length === 0) return Promise.resolve();
-    return this.#inTurn(async () => {
-      await this.#takeIn(this.#ids.uncounted(records, true));
-    });
+    return this.#inTurn(() =>
+      this.#takeIn(this.made.takenIn(this.#io.ids.uncounted(records, true))),
+    );
   }
 
-  /**
-   * Adds the calls' cost to every counter (their period); one in the ledger already (recorded
-   * elsewhere, or written by a tally) only counts, once (#333, #685, #727). Resolves once every
-   * spend tallied before it is in the ledger too.
-   */
   record(records: readonly UsageRecord[]): Promise<void> {
     if (this.records.length === 0) return Promise.resolve();
     return this.#inTurn(async () => {
-      await this.#writeUnwritten();
-      // written at its step's end: each an entry of its own under a new id of the pass (#817 — the
-      // ledger saves nothing without an identity; a step run again mints new ones, as a tally does)
-      const own = records.filter(isRecordedHere).map((record) => this.#entryOf(record));
-      const elsewhere = this.#ids.uncounted(records, false);
-      this.#recorded = plus(this.#recorded, spendOf(own));
-      if (own.length > 0) await this.#save(own);
+      await this.#flushUnwritten();
+      const own = records.filter(isRecordedHere).map((record) => this.#io.entryOf(record));
+      const elsewhere = this.#io.ids.uncounted(records, false);
+      this.#io.recorded = plus(this.#io.recorded, spendOf(own));
+      if (own.length > 0) await this.#io.save(own);
       await this.#takeIn(elsewhere);
     });
   }
 }
-
-/** A record written at its step's end under its own identity (#810), when it has one. */
-
-/** A pass's budgets over the records the execution keeps. */
-export const meterOf = (
-  application: { readonly ledger: CostLedgerRepository; readonly clock: Clock },
-  records: readonly ExecutionBudgetRecord[],
-  spentBefore: number,
-  deadline?: ExecutionDeadline,
-  // Stryker disable next-line ArrayDeclaration: a stray string has no ledgerId, so it counts no id
-  counted: readonly UsageRecord[] = [],
-): BudgetMeter =>
-  new BudgetMeter(records, application.ledger, application.clock, spentBefore, deadline, counted);

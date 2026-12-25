@@ -1,36 +1,40 @@
 import { isCancelEnd } from "../cancel-cut.js";
-import { ComponentKind } from "../../flow/runtime/records.js";
-import type { UsageRecord } from "../../finops/usage.js";
-import { hasUndoableActions, type CompensationEntry } from "../../flow/compensation.js";
-import { settledChildrenOf } from "../../flow/runtime/remote/children-settling.js";
-import type { ChildIdentityRecord } from "../../flow/runtime/child-records.js";
-import { entriesInCheckpoint } from "../../flow/runtime/compensation/checkpoint-entries.js";
-import { unwound } from "../../flow/runtime/compensation/unwind.js";
+import type { CompensationEntry } from "../../flow/compensation.js";
+import type { KeptEffect } from "../../flow/runtime/compensation/unknown-effects.js";
+import { undoOf, UndoKind } from "../../flow/runtime/compensation/undo-names.js";
 import {
-  markUnwinding,
   reasonOfCause,
-  unwindingMarkOf,
-  UNWINDING_KEY,
   withUndoneMarks,
-  type UnwindingMark,
   type UnwindMarks,
 } from "../../flow/runtime/compensation/unwinding-marks.js";
 import { refreshedEntries } from "./after-undo-look.js";
-import { hiddenLaterOr, NOT_HIDDEN } from "../../pii/hidden-on-failure.js";
-import { ownValuesHidden, type HideOwn } from "../../pii/known-records.js";
-import { recordNamesOf } from "../../pii/sensitive-names.js";
-import type { GraphDeps } from "../../graph/deps.js";
-import { runConfig } from "../../run/paused.js";
+import type { UndoRequest } from "../../infrastructure/execution-undo.js";
 import type { AppDeps } from "../app-deps.js";
 import { treeStateOf } from "../pause-frame.js";
 import { treeOf } from "../tree-ends.js";
 import type { TreeState } from "../tree-move-types.js";
 import { endOf } from "./undos-before-end.js";
-import { leftUndone } from "./left-undone.js";
-import { buildUnwindSite, heldStopReasonOf, settleTreeBodies } from "./root-unwind-site.js";
+import { heldStopReasonOf, runRootUnwind, settleTreeBodies } from "./root-unwind-site.js";
 import { type TreeUndoSites, type TreeUnwindCall, type TreeUnwound } from "./tree-undo-sites.js";
 import { withoutFinish } from "./finish-reversed.js";
-import { recordAtOnce, undoneInFull, type TreeUndone } from "./undone-in-full.js";
+import { heldStoppedResultOf } from "./left-undone.js";
+import {
+  canUnwind,
+  checkpointOf,
+  markDeferredEnd,
+  marksOf,
+  markTreeUnwinding,
+  treeSitesOf,
+  undoLedgerOf,
+  type StoredEntries,
+} from "./tree-unwind-state.js";
+import {
+  settleBeforeUnwind,
+  undoneInFull,
+  withoutAlreadyFailed,
+  withPriorFailures,
+  type TreeUndone,
+} from "./undone-in-full.js";
 import type { UndoTakeover } from "../undo-takeover.js";
 
 /**
@@ -49,93 +53,18 @@ import type { UndoTakeover } from "../undo-takeover.js";
  * rest, the undos marked done skipped (`withUndoneMarks`).
  */
 
-/** Every entry a tree's checkpoint holds (its root's and its descendants'), with their namespaces and identities. */
-interface StoredEntries {
-  readonly entries: readonly CompensationEntry[];
-  readonly namespaces: ReadonlyMap<string, string>;
-  readonly children: ReadonlyMap<string, ChildIdentityRecord>;
-}
+export {
+  canUnwind,
+  checkpointOf,
+  markDeferredEnd,
+  marksOf,
+  markTreeUnwinding,
+  treeSitesOf,
+  type StoredEntries,
+};
 
-/** The entries of the tree's checkpoint; none without a saver. */
-export async function checkpointOf(deps: AppDeps, state: TreeState): Promise<StoredEntries> {
-  const namespaces = new Map<string, string>();
-  const children = new Map<string, ChildIdentityRecord>();
-  const saver = deps.pause?.checkpointer;
-  if (saver === undefined) return { entries: [], namespaces, children };
-  const found = await entriesInCheckpoint(
-    saver,
-    runConfig(state.runId, state.tenantId),
-    state.runId,
-  );
-  for (const { executionId, namespace, child } of found) {
-    namespaces.set(executionId, namespace);
-    if (child !== undefined) children.set(executionId, child);
-  }
-  return { entries: found.flatMap((each) => each.entries), namespaces, children };
-}
-
-/** Whether a workflow of the tree (its own, or a child's at any depth) declares an undo. */
-function treeHasUndoableActions(deps: GraphDeps<string>, seen = new Set<string>()): boolean {
-  if (seen.has(deps.config.name)) return false;
-  seen.add(deps.config.name);
-  if (hasUndoableActions(deps.graph)) return true;
-  return [...deps.graph.nodes.values()].some((node) => {
-    const child =
-      node.kind === ComponentKind.Workflow ? deps.childDepsOf?.(node.component) : undefined;
-    return child !== undefined && treeHasUndoableActions(child, seen);
-  });
-}
-
-/** The tree's marks (none kept when the application has no tree keys). */
-export const marksOf = (deps: AppDeps, state: TreeState): UnwindMarks => ({
-  trees: deps.compensation?.trees,
-  tree: treeOf(state),
-  key: UNWINDING_KEY,
-});
-
-/** Whether the tree can have anything to undo (a workflow of it declares an undo). */
-export const canUnwind = (deps: AppDeps): boolean => treeHasUndoableActions(deps);
-
-/** The mark of the root's own end: the values its checkpoint holds hidden in it; its whole text, when that cannot be read. */
-async function rootMarkOf(deps: AppDeps, state: TreeState, cause: unknown): Promise<UnwindingMark> {
-  if (recordNamesOf(deps).actions.size === 0) return unwindingMarkOf(cause);
-  const tree = { tenantId: state.tenantId, rootExecutionId: state.runId };
-  const hide = await hiddenLaterOr<HideOwn>(
-    async () => {
-      const { startInput, contexts, scope, outdatedValues, ...made } = await treeStateOf(
-        deps,
-        tree,
-      );
-      const calls = [made.actionCalls, made.a2aCalls, made.toolCalls];
-      return ownValuesHidden(deps, [startInput, contexts, scope, outdatedValues, calls]);
-    },
-    () => () => NOT_HIDDEN,
-  );
-  return unwindingMarkOf(cause, hide);
-}
-
-/** Marks the tree's undo under way (before it starts, or before its record leaves `paused`). */
-export async function markTreeUnwinding(
-  deps: AppDeps,
-  state: TreeState,
-  cause: unknown,
-): Promise<void> {
-  if (canUnwind(deps))
-    await markUnwinding(marksOf(deps, state), await rootMarkOf(deps, state, cause));
-}
-
-/**
- * Marks the end a fenced holder defers (#1694): written whatever the workflows declare — the one
- * durable trace of a failure its holder could not record, which the end at rest, the recovery sweep
- * or the next take of the lease finishes, so the failed step is never run again.
- */
-export async function markDeferredEnd(
-  deps: AppDeps,
-  state: TreeState,
-  cause: unknown,
-): Promise<void> {
-  await markUnwinding(marksOf(deps, state), await rootMarkOf(deps, state, cause));
-}
+/** The undo of the whole tree, as its fence row names it. */
+const treeUndoOf = (state: TreeState): UndoRequest => undoOf(UndoKind.Tree, state.runId);
 
 /** An undo of the pass that ends its own tree: no takeover. */
 const NOT_COUNTED: UndoTakeover = { counted: () => Promise.resolve() };
@@ -175,36 +104,43 @@ async function finishUnwind<TCause>(
   call: TreeUnwindCall<TCause>,
   marks: UnwindMarks,
   counted: UndoTakeover["counted"],
+  unknown: readonly KeptEffect[],
 ): Promise<TreeUnwound<TCause>> {
   const tree = treeOf(state);
   const isCancelled = isCancelEnd(call.cause);
-  // first of all nobody else may add to what is undone below (#1850): the checkpoint is read after the wait
-  const unknown = await settledChildrenOf(deps.remoteChildren, {
-    ...call,
-    tree,
-    isEvery: true,
-    isCancelled,
-  });
   await settleTreeBodies(deps, tree, { lost: call.signal, cleanupBound: call.cleanupBound });
   const ctx = await unwindContextOf(deps, state, call, marks);
-  const { checkpoint, namespaces, children, known, mirrored, awaited, reason, sites } = ctx;
-  const record = (usage: readonly UsageRecord[]): Promise<void> =>
-    recordAtOnce(deps, checkpoint, usage);
+  const { known, mirrored, awaited, sites, checkpoint, namespaces, children, reason } = ctx;
+  const ledger = undoLedgerOf(deps, checkpoint);
   await counted(known);
   const afterLoop = () =>
     refreshedEntries(deps, state, marks, () => checkpointOf(deps, state), namespaces, children);
-  const undo = async (entries: readonly CompensationEntry[]): Promise<TreeUndone> => {
-    const base = { tree, lost: call.signal, cleanupBound: call.cleanupBound, skipBodiesWait: true };
-    const undone = await unwound(
-      buildUnwindSite(deps, { ...base, marks, known: entries, sites, reason, record, afterLoop }),
-    );
-    await record(undone.usage);
-    return undone;
-  };
-  const done = await undoneInFull(sites, { ...call, tree }, { known, mirrored, unknown }, undo);
+  const beginning = { undo: treeUndoOf(state), lease: call.lease, cause: call.cause, reason };
+  const base = { tree, lost: call.signal, cleanupBound: call.cleanupBound, skipBodiesWait: true };
+  const undo = (entries: readonly CompensationEntry[]): Promise<TreeUndone> =>
+    runRootUnwind(deps, {
+      ...base,
+      beginning,
+      marks,
+      known: entries,
+      sites,
+      reason,
+      ...ledger,
+      afterLoop,
+    });
+  const knownToUndo = withoutAlreadyFailed(known, call.alreadyFailed?.keys);
+  const settleCall = { ...call, tree, isEvery: false, isCancelled };
+  const done = await undoneInFull(
+    sites,
+    settleCall,
+    { known: knownToUndo, mirrored, unknown },
+    undo,
+  );
+  if ((done.skipped?.length ?? 0) === 0) await done.finish();
   // read only now: a child's own undo may have ended while this one ran
   const ended = deps.compensation?.registry.entriesOf(tree, () => true) ?? [];
-  return endOf(state.runId, call.cause, { known, mirrored: ended, awaited }, done);
+  const result = endOf(state.runId, call.cause, { known, mirrored: ended, awaited }, done);
+  return withPriorFailures(result, call.alreadyFailed?.records);
 }
 
 /** Undoes the tree's open entries; what its end raises. */
@@ -215,16 +151,17 @@ export async function unwoundTree<TCause>(
 ): Promise<TreeUnwound<TCause>> {
   const { counted } = takeoverOf(call);
   const tree = treeOf(state);
+  const { unknown, extra } = await settleBeforeUnwind(deps, state, tree, call);
   if (!canUnwind(deps)) {
     await counted([]);
-    return { error: call.cause, compensations: [] };
+    return { error: call.cause, compensations: [], ...extra };
   }
-  const initialStop = await heldStopReasonOf(deps, tree);
+  const initialStop = await heldStopReasonOf(deps, tree, call.lease);
   if (initialStop !== undefined) {
     await counted([]);
-    return { error: call.cause, compensations: await leftUndone(deps, state, initialStop) };
+    return { ...(await heldStoppedResultOf(deps, state, call.cause, call.lease)), ...extra };
   }
   const marks = marksOf(deps, state);
   await markTreeUnwinding(deps, state, call.cause);
-  return finishUnwind(deps, state, call, marks, counted);
+  return { ...(await finishUnwind(deps, state, call, marks, counted, unknown)), ...extra };
 }

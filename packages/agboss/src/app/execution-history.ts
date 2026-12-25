@@ -11,6 +11,7 @@ import {
   ExecutionHistoryStatus,
   type ExecutionHistoryRecord,
 } from "../infrastructure/execution-history.repository.js";
+import { graphProofOf } from "../run/graph-proof.js";
 import { runConfig } from "../run/paused.js";
 import { readingGraphOf } from "../run/run-budgets.js";
 import type { AppDeps } from "./app-deps.js";
@@ -46,8 +47,11 @@ export async function checkpointStateOf(deps: AppDeps, state: TreeState): Promis
   return { ...EMPTY_STATE, ...(snapshot.values as Partial<ExecutionStateType>) };
 }
 
+/** What a record is made with, whether or not it is kept. */
+export type ExecutionRecordSources = Omit<ExecutionHistoryKeeper, "repository">;
+
 /** Who and what the execution is: its ids, application and workflow. */
-const identityOf = (deps: AppDeps, keeper: ExecutionHistoryKeeper, state: TreeState) => ({
+const identityOf = (deps: AppDeps, keeper: ExecutionRecordSources, state: TreeState) => ({
   executionId: state.runId,
   rootExecutionId: state.runId,
   threadId: state.threadId,
@@ -74,9 +78,9 @@ function failedStepOf({ failedVisit }: HistoryEnd): Pick<ExecutionHistoryRecord,
 }
 
 /** The record of the tree as its checkpoint holds it, unmasked. */
-function historyRecordOf(
+export function historyRecordOf(
   deps: AppDeps,
-  keeper: ExecutionHistoryKeeper,
+  keeper: ExecutionRecordSources,
   state: TreeState,
   kept: RecordedState,
   end: HistoryEnd,
@@ -168,6 +172,18 @@ export async function keepRunningHeader(deps: AppDeps, state: TreeState): Promis
 /** What a tree's checkpoint gave: its values, and whether a key was missing. */
 type KeptValues = Awaited<ReturnType<typeof keptValuesOf>>;
 
+/** What a later fork of this execution reads (#1621): what its nodes were and, for a fork itself, what it was made from. */
+async function forkPartOf(
+  deps: AppDeps,
+  { tenantId, runId }: TreeState,
+  { forkEntry }: RecordedState,
+): Promise<Pick<ExecutionHistoryRecord, "graph" | "replayOf">> {
+  const graph = graphProofOf(deps);
+  if (forkEntry === "") return { graph };
+  const turn = await deps.turns.findByTenantIdAndRunId(tenantId, runId);
+  return turn?.replayOf == null ? { graph } : { graph, replayOf: turn.replayOf };
+}
+
 /** Saves the tree's record as it stands now, when the application keeps its history; an ended one also joins the window (#1550) and the rollups (#1664). */
 export async function keepExecutionRecord(
   deps: AppDeps,
@@ -209,8 +225,12 @@ async function saveRecord(
   if (keeper !== undefined) {
     const record = { ...historyRecordOf(deps, keeper, state, values, end), ...flag };
     const masked = await maskedRecordOf(deps, keeper, record);
-    // the summary is numbers and the instance's build: set after the mask, which reads text
-    await keeper.repository.save({ ...masked, ...(ended && { treeSummary: ended.summary }) });
+    // the summary is numbers and the instance's build, the rest digests and an id: set after the mask, which reads text
+    await keeper.repository.save({
+      ...masked,
+      ...(ended && { treeSummary: ended.summary }),
+      ...(await forkPartOf(deps, state, values)),
+    });
   }
   await ended?.observe(keeper?.repository);
 }

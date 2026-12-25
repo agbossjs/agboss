@@ -159,7 +159,7 @@ function setup(reportedUsage: UsageRecord[] = []) {
   vi.mocked(reportingOf).mockReturnValue({ reported, services: {} });
   vi.mocked(checkVisit).mockResolvedValue(true);
   const deps = {
-    limits: { budgets: {} },
+    limits: { budgets: { record: vi.fn(() => Promise.resolve()) } },
     workflow: { name: "workflow" },
     provenance: {},
     graph: {},
@@ -342,7 +342,7 @@ describe("#1366: the spend of a visit", () => {
     )(stateOf(), undefined);
 
     expect(out.children).toEqual([]);
-    expect(reportingOf).toHaveBeenCalledWith(deps.limits, node, ["a"]);
+    expect(reportingOf).toHaveBeenCalledWith(deps.limits, node, ["a"], undefined);
   });
 });
 

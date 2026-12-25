@@ -6,7 +6,7 @@ import { openedRecord, type RunWriter } from "./append-on-thread.js";
 import { memoryBeforeRun, type MemoryBeforeRun, type MemoryOfRun } from "./compact-before-run.js";
 import { drainRun, runningOutcome, type TurnBase } from "./execute.js";
 import { finishRun } from "./finish.js";
-import { initialOf, type forkRunOf } from "./fork-run.js";
+import { initialOf, type ForkRun, type forkRunOf } from "./fork-run.js";
 import { settledAfterGraph } from "./pass-wait.js";
 import { keptAsSpent } from "./queued-turn.js";
 import { inStartFrame, recorder, type ExecutionStart, type PassBudgets } from "./run-budgets.js";
@@ -29,6 +29,8 @@ async function memoryOf<TName extends string>(
   deps: AgentExecutionDeps<TName>,
   options: AgentExecutionOptions,
   pass: {
+    /** A fork's thread is new, so what its agents remember is the source's (#1621). */
+    readonly fork: ForkRun | undefined;
     readonly site: ExecutionStart;
     readonly thread: Pick<
       MemoryBeforeRun,
@@ -51,14 +53,16 @@ async function memoryOf<TName extends string>(
   const inFrame = inStartFrame(deps, { ...options, ...site, threadId: thread.threadId });
   // hidden in what a compaction reads
   const sensitive = deps.pii?.contextValuesOf(site.contexts) ?? [];
-  const read = await memoryBeforeRun(deps, {
-    ...thread,
-    record,
-    ...left,
-    callbacks,
-    inFrame,
-    sensitive,
-  });
+  const read =
+    pass.fork?.memoryOfRun() ??
+    (await memoryBeforeRun(deps, {
+      ...thread,
+      record,
+      ...left,
+      callbacks,
+      inFrame,
+      sensitive,
+    }));
   return { ...read, usage: [...earlier, ...read.usage] };
 }
 
@@ -96,6 +100,7 @@ export async function streamNewRun<TName extends string>(
   };
   const { callbacks } = config;
   const read = await memoryOf(deps, params.options, {
+    fork: params.fork,
     site,
     thread,
     meter,
@@ -116,5 +121,5 @@ export async function streamNewRun<TName extends string>(
     drainRun(await graph.stream(initial, config), record, usage, runId),
   );
   const finished = { deps, graph, base, runId, budgetUsd, record, recorded: spent, callbacks };
-  return finishRun({ ...finished, compacted: read.compacted }, state, turnId);
+  return finishRun({ ...finished, made: meter.made, compacted: read.compacted }, state, turnId);
 }

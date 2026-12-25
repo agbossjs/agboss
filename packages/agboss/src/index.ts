@@ -21,6 +21,7 @@ export * from "./public/pause-targets.js";
 export * from "./public/calendar.js";
 export * from "./public/http.js";
 export * from "./public/app.js";
+export type * from "./public/fork.js";
 export * from "./public/schedules.js";
 export * from "./public/logging.js";
 export * from "./public/execution-roles.js";

@@ -1,7 +1,8 @@
 import type {
-  ExecutionAuditEventBase,
+  LeaseAuditEventBase,
   ExecutionAuditEventKind,
 } from "./execution-audit-log.repository.js";
+import type { CostCounter } from "./cost-ledger.repository.js";
 import type { OutboundCallStatus } from "./outbound-call.repository.js";
 import type { EffectReliance, EffectUndoFacts } from "./effect-undo.js";
 
@@ -22,6 +23,18 @@ export interface OutboundCallFailure {
 export interface OutboundCallStep {
   readonly nodeId: string;
   readonly visitNumber: number;
+}
+
+/** A call's declared price, reserved while pending and booked once when executed (#1843). */
+export interface OutboundCallCost {
+  /** Declared price in USD (finite, > 0). */
+  readonly usd: number;
+  /** Deterministic ledger entry id: booked at most once by `CostLedgerRepository.saveAll`. */
+  readonly ledgerId: string;
+  /** Service name charged in the usage record (`outbound:<target>` or `a2a:<who>`). */
+  readonly service: string;
+  /** Budget counters the execution held when the call was recorded. */
+  readonly counters: readonly CostCounter[];
 }
 
 /** What is recorded before a call is sent. */
@@ -56,6 +69,8 @@ export interface OutboundCallIntent {
   readonly ttl?: number | null;
   /** How long one attempt may take, in milliseconds: until then nobody settles it from outside the call. */
   readonly timeout?: number;
+  /** Declared price of the call, reserved while pending and booked once when executed (#1843). */
+  readonly cost?: OutboundCallCost;
 }
 
 /** What an operator says became of a call whose outcome nobody knew. */
@@ -202,7 +217,7 @@ export interface StalePendingCalls {
  * An operator's word on a call of unknown outcome (`ExecutionAuditEventKind.OutboundCallSettled`, #1843):
  * the call, the outcome and who said so; never the reason or a result, which are kept with the call.
  */
-export interface OutboundCallSettledRecord extends ExecutionAuditEventBase {
+export interface OutboundCallSettledRecord extends LeaseAuditEventBase {
   readonly kind: ExecutionAuditEventKind.OutboundCallSettled;
   readonly name: string;
   readonly target: string;
@@ -219,7 +234,7 @@ export interface OutboundCallSettledRecord extends ExecutionAuditEventBase {
  * depends on it, so the execution ended; the call stays listed until somebody settles it. An instance lost at that very
  * moment writes the row again.
  */
-export interface OutboundCallLeftRecord extends ExecutionAuditEventBase {
+export interface OutboundCallLeftRecord extends LeaseAuditEventBase {
   readonly kind: ExecutionAuditEventKind.OutboundCallLeft;
   readonly name: string;
   readonly target: string;

@@ -8,8 +8,8 @@ import type { Where } from "./sqlite-erase-select.js";
 const goesWhole = (field: string): string =>
   `CASE json_type(record, '$.${field}') WHEN 'object' THEN '$.result' ELSE '$.${field}' END`;
 
-/** A call's record without its result, who settled it and why, and without a failure or a settlement that is none (#1843). */
-const CLEARED_CALL = `json_remove(record, '$.result', '$.settlement.actor', '$.settlement.reason', ${goesWhole("failure")}, ${goesWhole("settlement")})`;
+/** A call's record without its result, cost, who settled it and why, and without a failure or a settlement that is none (#1843). */
+const CLEARED_CALL = `json_remove(record, '$.result', '$.cost', '$.settlement.actor', '$.settlement.reason', ${goesWhole("failure")}, ${goesWhole("settlement")})`;
 
 /**
  * What a payload tombstone sets (#1471): the key, the mark and the row stay, every payload goes and `erased`

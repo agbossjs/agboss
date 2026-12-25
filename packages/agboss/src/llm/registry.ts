@@ -1,4 +1,5 @@
 import { FileView } from "../files/model-files.js";
+import { trackedCall } from "../finops/open-calls.js";
 import { ModelKind } from "./decision-errors.js";
 import type { BaseChatModel } from "../langchain-adapter/models.js";
 import { maxTokensMissing } from "../models/token-bound-rules.js";
@@ -121,7 +122,12 @@ function decisionJudge(
   return {
     kind: ModelKind.Decisions,
     model,
-    decide: (request) => decide({ caller: `judge:${judge}`, model, modelProvider, request }),
+    decide: (request) => {
+      const caller = `judge:${judge}`;
+      return trackedCall({ caller, model, provider: modelProvider }, () =>
+        decide({ caller, model, modelProvider, request }),
+      );
+    },
   };
 }
 

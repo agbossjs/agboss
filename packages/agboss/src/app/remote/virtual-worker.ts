@@ -35,7 +35,11 @@ class IsolatedRuns {
     if (this.#isStopped) return;
     const { queue, fairness, log } = this.parts;
     const rows = await queue
-      .findQueuedIsolatedWorkerChildren(LOOK_LIMIT, undefined, fairness?.claim())
+      .findQueuedIsolatedWorkerChildren(
+        LOOK_LIMIT,
+        undefined,
+        fairness?.isSplitCounted === true ? await fairness.claimFor("child") : fairness?.claim(),
+      )
       .catch((error: unknown) => {
         log.warn("child-queue.failed", `the child queue could not be read: ${String(error)}`, {});
         return [];

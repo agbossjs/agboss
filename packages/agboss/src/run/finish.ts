@@ -1,3 +1,6 @@
+import { joinedSpend } from "../finops/pass-spend.js";
+import { readLostSpend } from "../flow/runtime/lost-spend-store.js";
+import { keptInTree } from "./lost-spend.js";
 import { AGBossError } from "../core/errors.js";
 import { ExecutionStatus } from "../app/types.js";
 import { CostReport, totalCost } from "../finops/usage.js";
@@ -192,13 +195,26 @@ export function runOutputOf<TName extends string>(
   };
 }
 
+/** All the run spent: what its stop `held`, and what no state holds at a rest, or never will, of steps that were stopped (#1872). */
+async function spentInAll<TName extends string>(
+  ctx: FinishContext<TName>,
+  held: readonly UsageRecord[],
+): Promise<readonly UsageRecord[]> {
+  const run = { tenantId: ctx.base.tenantId, runId: ctx.runId };
+  const tree = { tenantId: run.tenantId, rootExecutionId: run.runId };
+  const left = ctx.made?.notIn(held) ?? [];
+  await keptInTree(ctx.deps, run, left, () => ctx.record([]));
+  return joinedSpend(held, [...left, ...(await readLostSpend(ctx.deps, tree))]);
+}
+
 /** Writes (or completes) the Turn and shapes the result: finished or paused. */
 export async function finishRun<TName extends string>(
   ctx: FinishContext<TName>,
   state: ExecutionStateType,
   existingTurnId?: string,
 ): Promise<AgentExecutionOutput> {
-  const { usage, paused, pending } = await stoppedState(ctx, state);
+  const { usage: held, paused, pending } = await stoppedState(ctx, state);
+  const usage = await spentInAll(ctx, held);
   if (!paused) await assertMayFinish(ctx, state);
   const fields = { graph: ctx.deps.graph, mask: storedFieldMask(ctx.deps.pii, state) };
   const outcome = await outcomeOf(state, usage, paused, maskOf(ctx), fields);

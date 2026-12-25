@@ -32,8 +32,12 @@ import { CandidateDto, ScoreDto } from "../../flow/fixtures/quorum-dtos.js";
 import { SkillsPanelAgent } from "../../flow/fixtures/quorum-runtime-parts.js";
 import { onStart, toAgent } from "../../helpers/flow.js";
 
-/** How many questions the code asks before it hangs, and what is called once it hangs. */
-export const plan: { asks: number; hung: () => void } = { asks: 1, hung: () => undefined };
+/** How many questions the code asks before it hangs, and what is called as it asks and once it hangs. */
+export const plan: { asks: number; asking: () => void; hung: () => void } = {
+  asks: 1,
+  asking: () => undefined,
+  hung: () => undefined,
+};
 
 const QUESTION = {
   state: "an answer",
@@ -41,7 +45,11 @@ const QUESTION = {
 } as const;
 
 async function askThenHang(ask: () => Promise<unknown>): Promise<never> {
-  for (let asked = 0; asked < plan.asks; asked += 1) await ask();
+  for (let asked = 0; asked < plan.asks; asked += 1) {
+    const answer = ask();
+    plan.asking();
+    await answer;
+  }
   plan.hung();
   return new Promise<never>(() => undefined);
 }

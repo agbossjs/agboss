@@ -22,7 +22,9 @@ describe("unwound", () => {
 
     const result = await unwound(site);
 
-    expect(result).toStrictEqual({ closed: [], usage: [], failures: [] });
+    // stop-keeps-finished rule adds finish() to Unwound
+    expect(result).toMatchObject({ closed: [], usage: [], failures: [] });
+    expect(typeof result.finish).toBe("function");
     expect(undoSiteOf).not.toHaveBeenCalled();
     expect(onUndone).not.toHaveBeenCalled();
   });

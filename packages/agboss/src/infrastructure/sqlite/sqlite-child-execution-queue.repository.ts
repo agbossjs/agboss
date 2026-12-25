@@ -1,35 +1,37 @@
 import type { StoreDescriptor } from "../execution-lease.repository.js";
-import { refusedIfGone } from "./sqlite-erasure-late.js";
 import { stepOf } from "../in-memory-step.js";
 import { scrubbingOn } from "./sqlite-scrub.js";
 import { erasingOn, probingOn } from "./sqlite-erase-by-map.js";
 import type { DataMap } from "../data-map.js";
 import { CHILD_EXECUTION_QUEUE_DATA_MAP } from "../service-data-maps.js";
-import { childOf, depthOf } from "./sqlite-child-queue-rows.js";
+import { depthOf } from "./sqlite-child-queue-rows.js";
 import { isolatedClaimOf, queuedIsolatedOf } from "./sqlite-isolated-claim.js";
-import { savedChildOf, withdrawnChild } from "./sqlite-child-queue-save.js";
-import { childrenOfTree, openPageOf, requeuedClaimOf } from "./sqlite-child-queue-open.js";
+import { withdrawnChild } from "./sqlite-child-queue-save.js";
+import * as open from "./sqlite-child-queue-open.js";
 import { Injectable } from "../../components/decorators.js";
 import { ApplicationContext } from "../../flow/context/application-context.js";
 import { Clock, lazyLoad, RUNTIME_CLOCK } from "../clock.js";
 import {
   ChildExecutionQueueRepository,
-  type ChildExecutionEnd,
   type ChildExecutionQueueCounts,
   type ChildExecutionQueueWatch,
   type OpenChildPage,
   type QueuedChildExecution,
   type WithdrawalLease,
 } from "../child-execution-queue.repository.js";
-import type { ChildClaimEligibility } from "../child-claim.js";
-import { ExecutionRecordStatus } from "../execution-record.repository.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
 import { claimedChildOf } from "./sqlite-child-queue-claim.js";
 import { hasRowUnderCap } from "./sqlite-fair-claim.js";
+import * as state from "./sqlite-tenant-queue-state.js";
 import { activeTenantCount, markedWaiting } from "./sqlite-waiting-mark.js";
 import type { QueueClaimFairness } from "../tenant-fairness.js";
-import { childDemandOf } from "./sqlite-wake-demand.js";
-import type { ChildDemandCounts, DemandQuery } from "../wake-demand.js";
+import { childDemandByRootOf, childDemandOf } from "./sqlite-wake-demand.js";
+import type {
+  ActiveTenantsPage,
+  ChildDemandByRootPage,
+  ChildDemandCounts,
+  DemandQuery,
+} from "../wake-demand.js";
 
 /**
  * `ChildExecutionQueueRepository` on the application's SQLite file (#333 PR 2): one row per queued
@@ -59,82 +61,65 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
   ping(): Promise<void> {
     return this.connection.ping();
   }
-
   saveIfAbsent(child: QueuedChildExecution): Promise<boolean> {
     return stepOf(() =>
-      this.connection.transaction((): boolean => {
-        refusedIfGone(this.connection.database, child, "saveQueuedChild");
-        return savedChildOf(this.connection.database, child);
-      }),
+      this.connection.transaction(() => open.savedChildIfAbsent(this.connection.database, child)),
     );
   }
-
   findByTenantIdAndExecutionId(
     tenantId: string,
     executionId: string,
   ): Promise<QueuedChildExecution | undefined> {
-    const row = this.connection.database
-      .prepare("SELECT * FROM child_execution_queue WHERE tenant_id = ? AND execution_id = ?")
-      .get(tenantId, executionId);
-    return Promise.resolve(row === undefined ? undefined : childOf(row));
+    return Promise.resolve(open.findChildRow(this.connection.database, tenantId, executionId));
   }
-
   claimFirstByStatusQueuedOrderByDepthDesc(
-    eligibility?: ChildClaimEligibility,
-    fairness?: QueueClaimFairness,
+    ...args: Parameters<ChildExecutionQueueRepository["claimFirstByStatusQueuedOrderByDepthDesc"]>
   ): Promise<QueuedChildExecution | undefined> {
-    const at = this.clock.now().getTime();
-    const claim = { eligibility, fairness, at, instanceId: this.applicationContext.instanceId };
+    const claim = {
+      eligibility: args[0],
+      fairness: args[1],
+      at: this.clock.now().getTime(),
+      instanceId: this.applicationContext.instanceId,
+    };
     return Promise.resolve(
       this.connection.transaction(() => claimedChildOf(this.connection.database, claim)),
     );
   }
-
   findQueuedIsolatedWorkerChildren(
-    limit: number,
-    eligibility?: ChildClaimEligibility,
-    fairness?: QueueClaimFairness,
+    ...args: Parameters<ChildExecutionQueueRepository["findQueuedIsolatedWorkerChildren"]>
   ): Promise<readonly QueuedChildExecution[]> {
-    const read = { eligibility, fairness, at: this.clock.now().getTime() };
-    return Promise.resolve(queuedIsolatedOf(this.connection.database, limit, read));
+    const query = { eligibility: args[1], fairness: args[2], at: this.clock.now().getTime() };
+    return Promise.resolve(queuedIsolatedOf(this.connection.database, args[0], query));
   }
-
   claimIsolatedWorkerByTenantIdAndExecutionId(
-    tenantId: string,
-    executionId: string,
-    eligibility?: ChildClaimEligibility,
-    fairness?: QueueClaimFairness,
+    ...args: Parameters<
+      ChildExecutionQueueRepository["claimIsolatedWorkerByTenantIdAndExecutionId"]
+    >
   ): Promise<QueuedChildExecution | undefined> {
-    const at = this.clock.now().getTime();
-    const { instanceId } = this.applicationContext;
-    const claim = { tenantId, executionId, instanceId, at, eligibility, fairness };
+    const claim = {
+      tenantId: args[0],
+      executionId: args[1],
+      instanceId: this.applicationContext.instanceId,
+      at: this.clock.now().getTime(),
+      eligibility: args[2],
+      fairness: args[3],
+    };
     return Promise.resolve(
       this.connection.transaction(() => isolatedClaimOf(this.connection, claim)),
     );
   }
-
   completeByTenantIdAndExecutionId(
-    tenantId: string,
-    executionId: string,
-    end: ChildExecutionEnd,
+    ...args: Parameters<ChildExecutionQueueRepository["completeByTenantIdAndExecutionId"]>
   ): Promise<boolean> {
-    const { changes } = this.connection.database
-      .prepare(
-        `UPDATE child_execution_queue SET status = ?, ended_at = ?, failure = ?, is_waiting = NULL, fair_charge = NULL
-         WHERE tenant_id = ? AND execution_id = ? AND status = ? AND instance_id = ?`,
-      )
-      .run(
-        end.status,
-        this.clock.now().getTime(),
-        end.failure ?? null,
-        tenantId,
-        executionId,
-        ExecutionRecordStatus.Running,
-        this.applicationContext.instanceId,
-      );
-    return Promise.resolve(Number(changes) === 1);
+    const end = {
+      tenantId: args[0],
+      executionId: args[1],
+      end: args[2],
+      at: this.clock.now().getTime(),
+      instanceId: this.applicationContext.instanceId,
+    };
+    return Promise.resolve(open.completedChildOf(this.connection.database, end));
   }
-
   withdrawByTenantIdAndExecutionIdIfQueued(
     tenantId: string,
     executionId: string,
@@ -153,69 +138,72 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
     rootExecutionId: string,
   ): Promise<readonly QueuedChildExecution[]> {
     const tree = { tenantId, rootExecutionId };
-    return this.connection.serve(() => childrenOfTree(this.connection.database, tree));
+    return this.connection.serve(() => open.childrenOfTree(this.connection.database, tree));
   }
-
   requeueIfClaimed(
-    tenantId: string,
-    executionId: string,
-    claimedAt: Date,
-    queuedAt: Date,
+    ...args: Parameters<ChildExecutionQueueRepository["requeueIfClaimed"]>
   ): Promise<boolean> {
-    const claim = { tenantId, executionId, claimedAt, queuedAt };
-    const { connection } = this;
+    const claim = {
+      tenantId: args[0],
+      executionId: args[1],
+      claimedAt: args[2],
+      queuedAt: args[3],
+    };
     return stepOf(() =>
-      connection.transaction((): boolean => requeuedClaimOf(connection.database, claim)),
+      this.connection.transaction((): boolean =>
+        open.requeuedClaimOf(this.connection.database, claim),
+      ),
     );
   }
-
   findOpen(limit: number, after?: string): Promise<OpenChildPage> {
-    return stepOf(() => openPageOf(this.connection.database, limit, after));
+    return stepOf(() => open.openPageOf(this.connection.database, limit, after));
   }
-
-  deleteAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<void> {
-    this.connection.database
-      .prepare("DELETE FROM child_execution_queue WHERE tenant_id = ? AND root_execution_id = ?")
-      .run(tenantId, rootExecutionId);
+  deleteAllByTenantIdAndRootExecutionId(tenantId: string, rootId: string): Promise<void> {
+    open.deletedTreeChildren(this.connection.database, tenantId, rootId);
     return Promise.resolve();
   }
-
   override countActiveTenants(): Promise<number> {
     return Promise.resolve(activeTenantCount(this.connection.database));
   }
-
+  override activeCountsByTenant(options?: {
+    readonly areLeasesElsewhere?: boolean | undefined;
+  }): Promise<ReadonlyMap<string, number>> {
+    const at = this.clock.now().getTime();
+    const db = this.connection.database;
+    return Promise.resolve(state.activeCountsOf(db, "child_execution_queue", at, options));
+  }
+  override listActiveTenants(
+    page: Parameters<NonNullable<ChildExecutionQueueRepository["listActiveTenants"]>>[0],
+  ): Promise<ActiveTenantsPage> {
+    const db = this.connection.database;
+    return Promise.resolve(state.activeTenantsPageOf(db, "child_execution_queue", page));
+  }
   override markWaitingForChildren(
-    tenantId: string,
-    executionId: string,
-    isWaiting: boolean,
-    leaseToken: number,
+    ...args: Parameters<NonNullable<ChildExecutionQueueRepository["markWaitingForChildren"]>>
   ): Promise<boolean> {
-    const row = { tenantId, executionId, isWaiting, leaseToken };
-    return Promise.resolve(markedWaiting(this.connection.database, "child_execution_queue", row));
+    const [tenantId, executionId, isWaiting, leaseToken] = args;
+    const mark = { tenantId, executionId, isWaiting, leaseToken };
+    return Promise.resolve(markedWaiting(this.connection.database, "child_execution_queue", mark));
   }
-
   override hasQueuedUnderCap(fairness: QueueClaimFairness): Promise<boolean> {
-    const now = this.clock.now().getTime();
-    return Promise.resolve(
-      hasRowUnderCap(this.connection.database, "child_execution_queue", fairness, now),
-    );
+    const at = this.clock.now().getTime();
+    const db = this.connection.database;
+    return Promise.resolve(hasRowUnderCap(db, "child_execution_queue", fairness, at));
   }
-
   countByStatus(): Promise<ChildExecutionQueueCounts> {
     return Promise.resolve(depthOf(this.connection.database));
   }
-
   override countDemand(query?: DemandQuery): Promise<ChildDemandCounts> {
     return stepOf(() => childDemandOf(this.connection.database, this.clock.now().getTime(), query));
   }
+  override listDemandByRoot(
+    ...args: Parameters<NonNullable<ChildExecutionQueueRepository["listDemandByRoot"]>>
+  ): Promise<ChildDemandByRootPage> {
+    return stepOf(() =>
+      childDemandByRootOf(this.connection.database, this.clock.now().getTime(), args[0], args[1]),
+    );
+  }
 
-  /**
-   * The wake-up of the file's other connections (#1555): `onQueued` is called, within
-   * `QUEUE_WATCH_EVERY`, when another process — or another connection — committed and a child is
-   * queued. The watch is loaded when one opens (a store nobody waits on never loads it), and opened
-   * in a served group: its first reading of the file is taken between two operations. A file that
-   * cannot be read rejects, as an open that failed does (the claimers warn and try again).
-   */
   override async watchQueued(onQueued: () => void): Promise<ChildExecutionQueueWatch> {
     const { openedWatch } = await lazyLoad(import("./sqlite-child-queue-watch.js"));
     return this.connection.serve(() => openedWatch(this.connection, onQueued));

@@ -38,6 +38,8 @@ export default defineConfig({
       "tests/app/{settled-children,child-losses,kept-entries}-units.test.ts",
       "tests/app/owed-effects.test.ts",
       "tests/infrastructure/execution-history-owed.test.ts",
+      "tests/app/queued-child-forgotten.test.ts",
+      "tests/finops/handed-over-spend.test.ts",
     ],
   },
 });

@@ -44,7 +44,9 @@ export function tombstonedOutboundCalls(
     if (scoped?.isErased === true) continue;
     if (!isIn({ tenantId: record.tenantId, rootExecutionId: record.rootExecutionId, ...scoped }))
       continue;
-    database.outboundCalls.set(row, { ...erasedCallOf(record), reliedBy: undefined });
+    const erased = { ...erasedCallOf(record), reliedBy: undefined };
+    Reflect.deleteProperty(erased, "cost");
+    database.outboundCalls.set(row, erased);
     database.outboundCallScopes.set(row, { ...scoped, isErased: true });
     count += 1;
   }

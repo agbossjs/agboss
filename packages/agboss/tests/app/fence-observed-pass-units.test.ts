@@ -20,7 +20,7 @@ const mocks = vi.hoisted(() => ({
   maskedRecordOf: vi.fn(),
   maskedPendingOf: vi.fn(),
   nodeRecordIn: vi.fn(),
-  cancelledOutputOf: vi.fn(),
+  cancelledOutputOf: vi.fn<(...args: unknown[]) => unknown>(),
   parkedOutputOf: vi.fn(),
   storedOutputOf: vi.fn(),
   interruptOf: vi.fn(),
@@ -31,6 +31,18 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("../../src/app/cancelled-output.js", () => ({
   cancelledOutputOf: mocks.cancelledOutputOf,
+  stoppedOutputOf: (
+    deps: unknown,
+    state: unknown,
+    cause: unknown,
+    compensations: unknown,
+    unknownSpend?: readonly unknown[],
+  ) =>
+    mocks.cancelledOutputOf(deps, state, {
+      cause,
+      compensations,
+      ...(unknownSpend === undefined ? {} : { unknownSpend }),
+    }),
 }));
 vi.mock("../../src/app/framework-hold.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/app/framework-hold.js")>()),

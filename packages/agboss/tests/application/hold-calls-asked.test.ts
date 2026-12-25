@@ -909,10 +909,11 @@ describe("#1843: auto-retry safety under races, duplicate rows, and corrupt time
 
     const stopLeases = {
       requestStop: async (tree: typeof TREE, mode: InterruptMode) => {
-        await stores.leases.requestStop(tree, mode);
+        const accepted = await stores.leases.requestStop(tree, mode);
         await stores.leases.clearFrameworkHold(tree);
+        return accepted;
       },
-      pauseOf: stores.leases.pauseOf.bind(stores.leases),
+      markedOf: stores.leases.markedOf.bind(stores.leases),
     };
 
     await writeStopRequest({ leases: stopLeases as never, trees: stores.trees }, TREE, {

@@ -32,6 +32,7 @@ export function actorReported(
     stores: parts.progress.stores,
     kept: parts.kept,
     unfinishedUndo: [],
+    forks: [],
     notices: [NOTICE_ACTOR, ...(parts.notices ?? [])],
     outOfReach: {
       tracingBackend: true,

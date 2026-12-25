@@ -6,6 +6,7 @@ export {
   OutboundCallRepository,
   OutboundCallStatus,
   type OutboundCallFailure,
+  type OutboundCallCost,
   type OutboundCallIntent,
   type OutboundCallPage,
   type OutboundCallRecord,

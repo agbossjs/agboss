@@ -1,3 +1,5 @@
+import { treeKeyOf } from "./in-memory-database.js";
+import { isMirrored } from "./in-memory-wake-clauses.js";
 import { unfinishedErasuresIn } from "./in-memory-demand.js";
 import type { ClaimedExecution, TreeGone } from "./tree-gone.js";
 import type { Milliseconds } from "../units/index.js";
@@ -19,6 +21,7 @@ import {
   deleteInMemoryEndedTrees,
   type InMemoryEndedTreeCursor,
 } from "./in-memory-ended-tree-gc.js";
+import { forksInMemory } from "./in-memory-fork-claims.js";
 import { lazyLoad } from "./clock.js";
 import type { IsSweepOver } from "./expiry.js";
 import type { HoldsDataOfEach } from "./tree-data-probe.js";
@@ -101,6 +104,32 @@ export abstract class InMemoryErasureLeases extends InMemoryHoldLeases {
     return Promise.resolve(unfinishedErasuresIn(this.database, this.clock.now()));
   }
 
+  override filterLiveLeases(trees: readonly ExecutionTree[]): Promise<ReadonlySet<string>> {
+    const now = this.clock.now().getTime();
+    const live = new Set<string>();
+    for (const { tenantId, rootExecutionId } of trees) {
+      const key = treeKeyOf(tenantId, rootExecutionId);
+      const stored = this.database.executionLeases.get(key);
+      if (
+        stored !== undefined &&
+        !stored.released &&
+        !isMirrored(stored) &&
+        stored.lease.expiresAt.getTime() > now
+      )
+        live.add(key);
+    }
+    return Promise.resolve(live);
+  }
+
+  override filterRetiredLeases(trees: readonly ExecutionTree[]): Promise<ReadonlySet<string>> {
+    const retired = new Set<string>();
+    for (const { tenantId, rootExecutionId } of trees) {
+      const key = treeKeyOf(tenantId, rootExecutionId);
+      if (this.database.executionLeases.get(key)?.isRetired === true) retired.add(key);
+    }
+    return Promise.resolve(retired);
+  }
+
   unfinishedErasures(limit: number): Promise<readonly ErasureJob[]> {
     return Promise.resolve(
       [...this.database.erasureJobs.values()]
@@ -142,6 +171,13 @@ export abstract class InMemoryErasureLeases extends InMemoryHoldLeases {
     page: { readonly after?: string | undefined; readonly limit: number },
   ): Promise<ScopedTreePage> {
     return Promise.resolve(scopedInMemoryTrees(this.database, scope, page));
+  }
+
+  forksOf(
+    source: ExecutionTree,
+    page: { readonly after?: string | undefined; readonly limit: number },
+  ): Promise<ScopedTreePage> {
+    return Promise.resolve(forksInMemory(this.database, source, page));
   }
 
   markErased(tree: ExecutionTree & Pick<TreeKeys, "ownerId" | "threadId">): Promise<boolean> {

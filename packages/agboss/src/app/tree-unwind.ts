@@ -1,3 +1,5 @@
+import { joinedSpend } from "../finops/pass-spend.js";
+import type { UsageRecord } from "../finops/usage.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import type { FrameLease } from "../flow/context/frame.js";
 import type { CompensationEntry, CompensationRecord } from "../flow/compensation.js";
@@ -8,7 +10,11 @@ import { isCancelEnd } from "./cancel-cut.js";
 import { keptForNext } from "./kept-for-next.js";
 import { heldStopStatusOf } from "./held-stop-check.js";
 import { isStop, withReasonAsked } from "./interrupt-requests.js";
+import { isPause, type ExecutionStoppedError } from "./lease-stopped.js";
 import { treeOf } from "./tree-ends.js";
+import type { TreeUnwindCall } from "./compensation/tree-undo-sites.js";
+import { UndoStoppedError } from "../flow/runtime/compensation/stopped-tree.js";
+import { reasonOfCause } from "../flow/runtime/compensation/unwinding-marks.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import { pausedErrorOf } from "./paused-tree.js";
 import { deferredPause } from "./deferred-end.js";
@@ -34,6 +40,8 @@ export interface EndedTreeUndo {
   isHeldStopMissing?: boolean;
   /** Shared `onInterrupted` cleanup start timestamp across `PassWait` and `passEnded` (#1341b, #1852). */
   cleanupBound?: SharedCleanupBound;
+  /** Unknown-cost entries for non-undoable remote children still running after the wait bound (#1872 Option A). */
+  unknownSpend?: readonly UsageRecord[];
 }
 
 /**
@@ -41,6 +49,32 @@ export interface EndedTreeUndo {
  * an undo failed, else `failure.error` (never a hand-over: its callers end the tree); `undo` gets
  * the records.
  */
+async function runTreeUnwind<TCause>(
+  deps: AppDeps,
+  state: TreeState,
+  call: {
+    readonly cause: TCause;
+    readonly signal: AbortSignal;
+    readonly lease: FrameLease;
+    readonly isLook?: boolean | undefined;
+    readonly takeover?: UndoTakeover;
+    readonly cleanupBound?: SharedCleanupBound;
+  },
+) {
+  const { unwoundTree } = await lazyLoad(import("./compensation/root-unwind.js"));
+  const tree = treeOf(state);
+  // Protect mirrored child entries when unwinding outside drainTree (endIfCancelled, endUnwindingIfFree, endedAtTake; #1934).
+  const leaveRoot = deps.compensation?.registry.enterRoot(tree);
+  try {
+    const unwind = () => unwoundTree(deps, state, call);
+    return isCancelEnd(call.cause)
+      ? await keptForNext({ ...state, log: deps.log }, "the end", unwind)
+      : await unwind();
+  } finally {
+    leaveRoot?.();
+  }
+}
+
 export async function undoneTreeEnd<TError>(
   deps: AppDeps,
   state: TreeState,
@@ -52,42 +86,65 @@ export async function undoneTreeEnd<TError>(
     readonly isLook?: boolean | undefined;
     /** For an undo that ends a tree taken over (#1878); absent: its own pass undoes. */
     readonly takeover?: UndoTakeover;
+    /** Entries whose undo already ran and failed in this takeover: do not run them again. */
+    readonly alreadyFailed?: TreeUnwindCall<unknown>["alreadyFailed"];
   },
   undo: EndedTreeUndo,
-): Promise<TError | ExecutionError.CompensationFailed> {
-  // a stop undoes nothing (#1341b): what the tree had done stays, its undoable actions open.
-  // #1852: ask held-stop first in every case — after an app.stop of a held tree, never undo.
-  if (isStop(failure.error)) {
-    undo.compensations = [];
-    return failure.error;
-  }
-  const heldStop = await heldStopStatusOf(deps, {
-    tenantId: state.tenantId,
-    rootExecutionId: state.runId,
-  });
-  if (heldStop !== "clear") {
-    const why =
-      heldStop === "stopped"
-        ? "the execution was stopped while its undo was held"
-        : "held-stop state could not be verified (row or store missing); not undoing";
-    const { leftUndone } = await lazyLoad(import("./compensation/left-undone.js"));
-    if (heldStop === "missing") undo.isHeldStopMissing = true;
-    undo.compensations = await leftUndone(deps, state, why);
-    return failure.error;
-  }
-  const { unwoundTree } = await lazyLoad(import("./compensation/root-unwind.js"));
+): Promise<TError | ExecutionError.CompensationFailed | ExecutionStoppedError> {
   const { error: cause, ...under } = failure;
   const call = { cause, ...under, cleanupBound: undo.cleanupBound };
-  const unwind = () => unwoundTree(deps, state, call);
-  const done = isCancelEnd(cause)
-    ? await keptForNext({ ...state, log: deps.log }, "the end", unwind)
-    : await unwind();
-  undo.compensations = done.compensations;
-  if (isCancelEnd(cause)) {
-    const { toldCallsLeft } = await lazyLoad(import("./compensation/calls-left.js"));
-    await toldCallsLeft(deps, treeOf(state), failure.lease);
+  // a stop undoes nothing (#1341b): what the tree had done stays — but the undo of a part begun before it is ended
+  if (isStop(cause)) {
+    undo.compensations = await stoppedPartsOf(deps, state, call);
+    return cause;
   }
-  return done.error;
+  const tree = treeOf(state);
+  const heldStop = await heldStopStatusOf(deps, tree, failure.lease);
+  if (heldStop !== "clear") {
+    if (heldStop === "missing") {
+      // M1 fail-closed (#1852): cannot read the held-stop store, so undo nothing and do not read it again.
+      undo.isHeldStopMissing = true;
+      return cause;
+    }
+    const { cutOffBy, leftUndone } = await lazyLoad(import("./compensation/left-undone.js"));
+    const cut = (await cutOffBy(deps, state, failure.lease)) ?? { reason: reasonOfCause(cause) };
+    undo.compensations = await leftUndone(deps, state, cut);
+    return cause;
+  }
+  try {
+    const done = await runTreeUnwind(deps, state, call);
+    undo.compensations = done.compensations;
+    recordUnknownSpend(undo, done.unknownSpend);
+    if (isCancelEnd(cause)) {
+      const { toldCallsLeft } = await lazyLoad(import("./compensation/calls-left.js"));
+      await toldCallsLeft(deps, tree, failure.lease);
+    }
+    return done.error;
+  } catch (error) {
+    if (!(error instanceof UndoStoppedError)) throw error;
+    // a stop was accepted before the undo began: the tree ends as stopped, not as what it failed with
+    undo.compensations = await stoppedPartsOf(deps, state, call);
+    return error;
+  }
+}
+
+function recordUnknownSpend(
+  undo: EndedTreeUndo,
+  unknownSpend: readonly UsageRecord[] | undefined,
+): void {
+  if (unknownSpend !== undefined && unknownSpend.length > 0)
+    undo.unknownSpend = joinedSpend(undo.unknownSpend ?? [], unknownSpend);
+}
+
+/** The parts of a stopped tree whose undo had begun, ended; a pause undoes and ends nothing. */
+async function stoppedPartsOf(
+  deps: AppDeps,
+  state: TreeState,
+  call: TreeUnwindCall<unknown>,
+): Promise<readonly CompensationRecord[]> {
+  if (isPause(call.cause)) return [];
+  const { partsOfStopped } = await lazyLoad(import("./compensation/begun-parts.js"));
+  return partsOfStopped(deps, state, call);
 }
 
 /**

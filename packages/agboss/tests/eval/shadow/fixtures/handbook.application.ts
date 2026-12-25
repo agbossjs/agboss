@@ -81,6 +81,7 @@ export class HandbookQueryDto {
 export function handbookApplicationOf(search: HandbookSearch = {}): {
   readonly HandbookApplication: Class;
   readonly HandbookStart: Class;
+  readonly HandbookAgent: Class;
 } {
   const { topK = 2, scope = RagScope.Custom, scopeId = "sales", filter } = search;
 
@@ -197,6 +198,7 @@ export function handbookApplicationOf(search: HandbookSearch = {}): {
 
   return {
     HandbookApplication,
+    HandbookAgent,
     HandbookStart: search.inChild === true ? HandbookDeskStart : HandbookStart,
   };
 }

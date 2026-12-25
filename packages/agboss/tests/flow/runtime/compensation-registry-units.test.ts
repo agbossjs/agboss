@@ -126,3 +126,64 @@ describe("#633: seals", () => {
     expect(current).toHaveBeenCalledOnce();
   });
 });
+
+describe("#1934: queued children without a root pass on the same instance", () => {
+  it("drops a child's entries, writers and sequence when its worker finishes and no root pass runs here", () => {
+    const registry = new CompensationRegistry();
+    const leave = registry.enterChild(TREE, "child-lease-1");
+    registry.nextSequence(TREE, 0);
+    registry.write(TREE, [entryOf("a", { executionId: "child-1" })], "child-lease-1");
+    expect(registry.entriesOf(TREE, all)).toHaveLength(1);
+    expect(registry.trackedTrees).toBe(1);
+
+    leave();
+
+    expect(registry.entriesOf(TREE, all)).toHaveLength(0);
+    expect(registry.trackedTrees).toBe(0);
+    expect(registry.nextSequence(TREE, 0)).toBe(1);
+  });
+
+  it("drops only the finished child's entries when another child of the same tree is still running", () => {
+    const registry = new CompensationRegistry();
+    const leaveFirst = registry.enterChild(TREE, "child-lease-1");
+    const leaveSecond = registry.enterChild(TREE, "child-lease-2");
+    expect(registry.nextSequence(TREE, 0)).toBe(1);
+    registry.write(TREE, [entryOf("a", { executionId: "child-1" })], "child-lease-1");
+    registry.write(TREE, [entryOf("b", { executionId: "child-2" })], "child-lease-2");
+
+    leaveFirst();
+    expect(registry.entriesOf(TREE, all).map((entry) => entry.key)).toEqual(["b"]);
+    expect(registry.nextSequence(TREE, 0)).toBe(2);
+
+    leaveSecond();
+    expect(registry.entriesOf(TREE, all)).toEqual([]);
+    expect(registry.trackedTrees).toBe(0);
+  });
+
+  it("keeps a finished child's entries while a root pass runs on the same instance until forget", () => {
+    const registry = new CompensationRegistry();
+    const leaveRoot = registry.enterRoot(TREE);
+    const leaveChild = registry.enterChild(TREE, "child-lease-1");
+    registry.write(TREE, [entryOf("a", { executionId: "child-1" })], "child-lease-1");
+
+    leaveChild();
+    expect(registry.entriesOf(TREE, all).map((entry) => entry.key)).toEqual(["a"]);
+
+    registry.forget(TREE);
+    leaveRoot();
+    leaveRoot();
+    expect(registry.entriesOf(TREE, all)).toEqual([]);
+    expect(registry.trackedTrees).toBe(0);
+  });
+
+  it("drops a child's sequence even when it wrote no entry and no root runs here", () => {
+    const registry = new CompensationRegistry();
+    const leave = registry.enterChild(TREE, "child-lease-1");
+    expect(registry.nextSequence(TREE, 4)).toBe(5);
+
+    leave();
+
+    expect(registry.trackedTrees).toBe(0);
+    expect(registry.nextSequence(TREE, 0)).toBe(1);
+  });
+});

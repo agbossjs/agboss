@@ -33,6 +33,7 @@ import { outcomeAfter, outcomeKnown } from "./outbound-call-unknown.js";
 import { assertStepNotHeld } from "../flow/context/step-hold.js";
 import { stepIdentityOf } from "../infrastructure/step-rows.js";
 import { sendNow } from "./outbound-call-attempt.js";
+import { callCostOf, releaseCallCost, reserveCallCost } from "./outbound-call-cost.js";
 
 export type { OutboundCallParts } from "./outbound-call-parts.js";
 
@@ -82,7 +83,7 @@ async function movedAndSent<TRequest, TResult>(
     if (isNotSent)
       told(run, OutboundCallEventOutcome.NotSent, [OutboundCallStatus.Pending, attempt]);
     madeBy(run, { by: maker === undefined ? undefined : executionId, attemptOwner, step: maker });
-    return sendNow(run, { attempt, owner: attemptOwner, isEarlierUnknown });
+    return sendNow(run, { attempt, owner: attemptOwner, isEarlierUnknown }, found.cost);
   });
 }
 
@@ -93,28 +94,37 @@ async function recordedAndSent<TRequest, TResult>(
 ): Promise<OutboundCallOutcome<TResult> | undefined> {
   const { frame, key, options } = run;
   const owner = mintedOwner(run.key.origin);
-  return owning(run, owner, async () => {
-    const isSaved = await run.parts.repository.saveIfAbsent(key, {
-      rootExecutionId: rootFactsOf(frame.execution).executionId,
-      executionId: frame.execution.executionId,
-      workflow: frame.execution.workflow.name,
-      target: options.target,
-      operation: options.operation,
-      idempotencyKey: run.idempotencyKey,
-      request,
-      attempt: 1,
-      attemptOwner: owner,
-      step: { nodeId: frame.step.nodeId, visitNumber: frame.step.visitNumber },
-      ttl: options.ttl === Ttl.Forever ? null : options.ttl,
-      timeout: options.timeout,
+  const cost = callCostOf(run);
+  // check room and hold reservation locally before saveIfAbsent so concurrent calls in one pass cannot both pass (#1843)
+  reserveCallCost(run, cost);
+  const saved = { value: false };
+  try {
+    return await owning(run, owner, async () => {
+      saved.value = await run.parts.repository.saveIfAbsent(key, {
+        rootExecutionId: rootFactsOf(frame.execution).executionId,
+        executionId: frame.execution.executionId,
+        workflow: frame.execution.workflow.name,
+        target: options.target,
+        operation: options.operation,
+        idempotencyKey: run.idempotencyKey,
+        request,
+        attempt: 1,
+        attemptOwner: owner,
+        step: { nodeId: frame.step.nodeId, visitNumber: frame.step.visitNumber },
+        ttl: options.ttl === Ttl.Forever ? null : options.ttl,
+        timeout: options.timeout,
+        ...(cost === undefined ? {} : { cost }),
+      });
+      // another call recorded the same key at the same moment: an undo waits for that one (#1868)
+      if (!saved.value && key.isCompensation === true) return undefined;
+      if (!saved.value) throw inFlight(run);
+      told(run, OutboundCallEventOutcome.Recorded, [OutboundCallStatus.Pending, 1]);
+      madeBy(run, { by: frame.execution.executionId, attemptOwner: owner, step: key.origin });
+      return sendNow(run, { attempt: 1, owner, isEarlierUnknown: false }, cost);
     });
-    // another call recorded the same key at the same moment: an undo waits for that one (#1868)
-    if (!isSaved && key.isCompensation === true) return undefined;
-    if (!isSaved) throw inFlight(run);
-    told(run, OutboundCallEventOutcome.Recorded, [OutboundCallStatus.Pending, 1]);
-    madeBy(run, { by: frame.execution.executionId, attemptOwner: owner, step: key.origin });
-    return sendNow(run, { attempt: 1, owner, isEarlierUnknown: false });
-  });
+  } finally {
+    if (!saved.value) releaseCallCost(run);
+  }
 }
 
 /**

@@ -103,11 +103,13 @@ export function inMemoryPageOf(
     const from = cursor === undefined ? 0 : placeOfCursor(cursor);
     const { outboundCalls, outboundCallOrder } = database;
     // a row is inserted when its place is given and keeps its position while it lives: the map's
-    // order is the record order, so the rows come in it as they are
+    // order is the record order, so the rows come in it as they are; slice BEFORE cloning so paging
+    // is O(N) instead of O(N^2) when a tenant has many pending calls.
     const rows = [...outboundCalls]
       .map(([row, record]) => ({ place: placeIn(outboundCallOrder, row), record }))
       .filter(({ place, record }) => place > from && record.tenantId === tenantId)
       .filter(({ record }) => record.status === status)
+      .slice(0, limit + 1)
       .map(({ place, record }) => ({ place, record: structuredClone(record) }));
     resolve(outboundCallPageOf(rows, limit));
   });

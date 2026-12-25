@@ -222,7 +222,7 @@ export async function workflowOf(
     onIncompatibleResume: settingsOf(workflow).onIncompatibleResume,
     routers,
     prompts: patchedPrompts(await promptsOf(agents, loader), owner?.patch),
-    tools: toolBuilder(bundle, tools),
+    ...{ tools: toolBuilder(bundle, tools), toolClasses: tools.local },
     ...(rags.length === 0 ? {} : { ragClasses: rags, ...ragParts(bundle, agents, rags) }),
     ...judgePartsOf(bundle, judges),
     ...mcpPartsOf(mcp),

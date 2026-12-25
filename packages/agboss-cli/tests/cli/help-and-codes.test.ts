@@ -18,6 +18,7 @@ const NEW: Readonly<Record<string, readonly string[]>> = {
     "outbound",
     "watch",
     "pending-outbound",
+    "fork",
     "feedback",
     "settle-outbound",
     "export",
@@ -66,6 +67,7 @@ describe("AC6: agboss help --json", () => {
     expect(mutates("threads", "stop")).toBe("writes-store");
     expect(mutates("executions", "get")).toBe("read-only");
     expect(mutates("executions", "feedback")).toBe("writes-store");
+    expect(mutates("executions", "fork")).toBe("writes-state");
     expect(mutates("db", "migrate")).toBe("writes-store");
     expect((COMMANDS.health as { mutates?: string } | undefined)?.mutates).toBe("read-only");
   });

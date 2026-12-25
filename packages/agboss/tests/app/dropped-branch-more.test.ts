@@ -1,5 +1,5 @@
 /**
- * #1341 review follow-up tests (red first):
+ * #1341 — a dropped branch, further cases:
  * - HIGH 1: winning / normally-completed branch runs no cleanup whatever its frame (code router)
  * - HIGH 2: execution-level reasons win over Dropped in local child workflows, nested launches, and remote children
  * - MEDIUM 3: step.code-timeout is TimedOut
@@ -91,7 +91,7 @@ const frameSpecOf = (
   services,
 });
 
-describe("#1341 review follow-up", () => {
+describe("#1341 further cases", () => {
   it("HIGH 1: winning branch that returned normally runs NO onInterrupted cleanup even when runner uses branch-runner's frame directly", async () => {
     const seen: string[] = [];
     const launchKey = "k-win";

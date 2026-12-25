@@ -82,6 +82,11 @@ export interface UnwindingMark {
   readonly error?: ErrorRecord;
   /** The child was given up by its parent (#1850): its tree goes on, whoever reads the mark. */
   readonly isGivenUp?: true;
+  /**
+   * The undo's name on the tree's fence row: whether it began is read there. None in a mark an older build wrote, whose undo
+   * may have begun without the row knowing it.
+   */
+  readonly undoId?: string | undefined;
 }
 
 /** Where one unwind keeps its marks: the tree's store (none: no marks are kept), and its own key. */
@@ -116,11 +121,12 @@ export function unwindingMarkOf(cause: unknown, hide: HideOwn = (value) => value
 }
 
 /** A mark as the tree's store keeps it. */
-const markValueOf = (mark: UnwindingMark): ExecutionTreeValue => ({
+export const markValueOf = (mark: UnwindingMark): ExecutionTreeValue => ({
   reason: mark.reason,
   cause: { name: mark.cause.name, message: mark.cause.message },
   ...(mark.error === undefined ? {} : { error: durableRecordOf(mark.error) }),
   ...(mark.isGivenUp === undefined ? {} : { isGivenUp: true }),
+  ...(mark.undoId === undefined ? {} : { undoId: mark.undoId }),
 });
 
 /** Records the undo under way (a mark already there is kept: the first reason wins). */
@@ -133,19 +139,21 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
 
 const REASONS: readonly unknown[] = Object.values(CompensationReason);
 
-const isReason = (value: unknown): value is CompensationReason => REASONS.includes(value);
+export const isReason = (value: unknown): value is CompensationReason => REASONS.includes(value);
 
 /** The mark the store holds (its boundary: checked, not cast); `undefined` when none. */
-function markOf(value: ExecutionTreeValue | undefined): UnwindingMark | undefined {
+export function markFromStore(value: unknown): UnwindingMark | undefined {
   if (!isRecord(value) || !isRecord(value.cause) || !isReason(value.reason)) return undefined;
   const { name, message } = value.cause;
   if (typeof name !== "string" || typeof message !== "string") return undefined;
   const error = errorRecordFromDurable(value.error);
+  const { undoId } = value;
   return {
     reason: value.reason,
     cause: { name, message },
     ...(error === undefined ? {} : { error }),
     ...(value.isGivenUp === true ? { isGivenUp: true } : {}),
+    ...(typeof undoId === "string" ? { undoId } : {}),
   };
 }
 
@@ -155,7 +163,7 @@ export async function unwindingOf(
   tree: ExecutionTree,
   key: string,
 ): Promise<UnwindingMark | undefined> {
-  return markOf(await trees.findByIdInTree(tree, key));
+  return markFromStore(await trees.findByIdInTree(tree, key));
 }
 
 /** Whether a root's undo is under way in the tree (a store error is thrown: asked again later). */

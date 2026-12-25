@@ -3,7 +3,7 @@ import { isInMemoryFenceCollected } from "./in-memory-erasure-reach.js";
 import type { ExecutionTree } from "./execution-tree.repository.js";
 import type { PendingSteer, SteerClaim, SteerRecorded, SteerRecording } from "./execution-steer.js";
 import { treeKeyOf, type InMemoryDatabase, type TreeFenceRow } from "./in-memory-database.js";
-import { isStartBlockedInMemory } from "./in-memory-erasure.js";
+import { isStartBlockedInMemory } from "./in-memory-start-blocks.js";
 import { refusedIfErasedInMemory } from "./in-memory-erasure-late.js";
 import {
   assertSteerable,

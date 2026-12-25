@@ -199,13 +199,22 @@ describe("#786: app.readClusterDemand", () => {
     ] as const;
     for (const [store, method] of lacking) {
       const without = new Proxy(stores[store], {
-        get: (target, key): unknown => (key === method ? undefined : Reflect.get(target, key)),
+        get: (target, key): unknown =>
+          key === method || (store === "childQueue" && key === "listDemandByRoot")
+            ? undefined
+            : Reflect.get(target, key),
       });
       await expect(clusterDemandOf({ ...stores, [store]: without })).rejects.toMatchObject({
         kind: StoreErrorKind.DeploymentUnsupported,
         message: expect.stringContaining(method) as string,
       });
     }
+    const childWithoutCount = new Proxy(stores.childQueue, {
+      get: (target, key): unknown => (key === "countDemand" ? undefined : Reflect.get(target, key)),
+    });
+    await expect(
+      clusterDemandOf({ ...stores, childQueue: childWithoutCount }),
+    ).resolves.toMatchObject({ queuedChildren: 0, unleasedRunningChildren: 0 });
   });
 
   test("the schedules of an application that has them (#1615) are part of the whole demand, not of one build's", async ({

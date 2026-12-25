@@ -23,9 +23,9 @@ import {
 } from "../../src/infrastructure/execution-lease.repository.js";
 import {
   ExecutionAuditEventKind,
-  InMemoryExecutionAuditLogRepository,
   LeaseTakeoverReason,
 } from "../../src/infrastructure/execution-audit-log.repository.js";
+import { InMemoryExecutionAuditLogRepository } from "../../src/infrastructure/in-memory-execution-audit-log.repository.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { seconds } from "../../src/units/index.js";

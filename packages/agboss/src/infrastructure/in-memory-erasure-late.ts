@@ -2,7 +2,7 @@ import { ErasureInProgressError } from "../core/erasure-errors.js";
 import { COLLECTED } from "./fence-mark.js";
 import type { InMemoryDatabase } from "./in-memory-database.js";
 import { treeKeyOf } from "./in-memory-database.js";
-import { isStartBlockedInMemory } from "./in-memory-erasure.js";
+import { isStartBlockedInMemory } from "./in-memory-start-blocks.js";
 import { erasedWriteOf, type WrittenTree } from "./erasure-write.js";
 
 /** Refuses `writer`'s write when the tree's fence row says it was erased; call it first in the write's one step. */

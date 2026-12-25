@@ -41,7 +41,7 @@ const limitsChildAndRouterSpend = () => [
   "src/flow/runtime/limits.ts",
   "src/flow/runtime/child-exit.ts",
   "src/flow/runtime/child-own.ts",
-  // the DTOs a child's and a root's kept records are masked by, an A2A peer's contract included (review-014 B2)
+  // the DTOs a child's and a root's kept records are masked by, an A2A peer's contract included
   "src/pii/record-dtos.ts",
   "src/flow/runtime/runners/router.ts",
 ];
@@ -55,6 +55,10 @@ const lostPassAndRunSpend = () => [
   "src/app/history-end.ts",
   "src/graph/agent-loop/tool-failure.ts",
   "src/run/execute.ts",
+  // what a stopped pass spent and no state holds (#1872)
+  "src/run/lost-spend.ts",
+  "src/finops/pass-spend.ts",
+  "src/flow/runtime/lost-spend-store.ts",
   // the failure a run had before an `Immediate` pause aborted it: what it ends with (#1700)
   "src/flow/runtime/run-failure.ts",
   "src/run/paused.ts",

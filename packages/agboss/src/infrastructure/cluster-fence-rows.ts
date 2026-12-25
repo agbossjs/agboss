@@ -5,6 +5,7 @@ import type {
   ErasureStatus,
   ScopedTreePage,
 } from "./execution-erasure.js";
+import type { ExecutionTree } from "./execution-tree.repository.js";
 import type { Milliseconds } from "../units/index.js";
 import { dataMapOf, type DataMap } from "./data-map.js";
 import type { ExecutionIdStore } from "./execution-id-store.js";
@@ -55,6 +56,12 @@ export abstract class ClusterFenceRows extends ExecutionLeaseRepository {
   /** The database's word: the marks an erasure sets are its rows, and the cluster's store collects none. */
   readonly treeGoneOf: ExecutionIdStore["treeGoneOf"] = (e) => this.database.treeGoneOf(e);
 
+  /** The undos of a tree are the database row's (`beginUndo`): the cluster is not asked. */
+  readonly beginUndo: ExecutionIdStore["beginUndo"] = (t, l, u) => this.database.beginUndo(t, l, u);
+
+  readonly finishUndo: ExecutionIdStore["finishUndo"] = (t, l, u) =>
+    this.database.finishUndo(t, l, u);
+
   openErasure(request: ErasureOpen): Promise<ErasureJob> {
     return this.database.openErasure(request);
   }
@@ -89,5 +96,12 @@ export abstract class ClusterFenceRows extends ExecutionLeaseRepository {
     page: { readonly after?: string | undefined; readonly limit: number },
   ): Promise<ScopedTreePage> {
     return this.database.treesOfScope(scope, page);
+  }
+
+  forksOf(
+    source: ExecutionTree,
+    page: { readonly after?: string | undefined; readonly limit: number },
+  ): Promise<ScopedTreePage> {
+    return this.database.forksOf(source, page);
   }
 }

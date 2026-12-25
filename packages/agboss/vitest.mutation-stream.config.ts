@@ -35,6 +35,8 @@ export default defineConfig({
       "tests/models/fallback-chain-spend.test.ts",
       "tests/metrics/decision-broken-answers.test.ts",
       "tests/finops/paid-then-failed.test.ts",
+      "tests/finops/open-calls.test.ts",
+      "tests/finops/timeout-spend.test.ts",
     ],
   },
 });

@@ -19,7 +19,9 @@ export function queueFairnessShard() {
       // #1897: the refusal of a withdrawal by a parent that lost its lease
       "src/infrastructure/child-withdrawal.ts",
       "src/infrastructure/sqlite/sqlite-tenant-queue-state.ts",
+      "src/infrastructure/sqlite/sqlite-active-tenants.ts",
       "src/app/remote/queue-fairness-wiring.ts",
+      "src/app/remote/cross-backend-fairness.ts",
       "src/app/waiting-mark.ts",
       "src/infrastructure/sqlite/sqlite-fair-claim.ts",
       "src/infrastructure/sqlite/sqlite-fair-isolated.ts",

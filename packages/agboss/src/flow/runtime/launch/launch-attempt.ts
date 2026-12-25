@@ -39,6 +39,8 @@ export interface LaunchSite {
   readonly executionId: string;
   readonly now: Date;
   readonly calendar: DeadlineSite;
+  /** The failure an earlier pass stopped this launch with and undid for: it stops it again. */
+  readonly bound?: Error | undefined;
 }
 
 /** The launch a visit takes, with the ticket of its branches; none for a visit that launches nothing. */
@@ -51,6 +53,10 @@ export async function launchAttemptOf(
 ): Promise<LaunchAttempt | undefined> {
   if (launch === undefined) return undefined;
   const { state, deps, executionId, now, calendar } = site;
+  if (site.bound !== undefined) {
+    const at = { launch, node, state, records: deps };
+    return { stoppedBy: joinErrorTaken(at, site.bound), failure: site.bound };
+  }
   const scope = write.scope ?? state.scope;
   const visit = { graph: deps.graph, node, state, outcome, executionId, scope, now, calendar };
   try {

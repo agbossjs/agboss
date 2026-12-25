@@ -1,5 +1,4 @@
 import type { DatabaseSync } from "node:sqlite";
-import { EXECUTION_LEASE } from "../../app/lease-fence.js";
 import { ExecutionRecordStatus } from "../execution-record.repository.js";
 import {
   REBASE_FROM,
@@ -13,6 +12,7 @@ import {
   type QueueLevel,
 } from "../tenant-fairness.js";
 import { waitingSharesOf } from "./sqlite-waiting-tenants.js";
+export { activeCountsOf, activeTenantsPageOf } from "./sqlite-active-tenants.js";
 
 /**
  * What the two SQLite queues read and write of a tenant for the fair claim (#1616): its rows at work, counted live from both queues'
@@ -28,60 +28,8 @@ export interface SqlPart {
   readonly params: readonly (string | number)[];
 }
 
-/** One queue as the count reads it (`q`): the column of the tree a row belongs to, and which rows are live work (no shadow, #1665). */
-interface CountedQueue {
-  readonly table: string;
-  readonly rootColumn: string;
-  readonly live: string;
-}
-
-const QUEUES: readonly CountedQueue[] = [
-  { table: "child_execution_queue", rootColumn: "root_execution_id", live: "" },
-  {
-    table: "root_execution_queue",
-    rootColumn: "execution_id",
-    live: "q.is_shadow_dry_run IS NOT 1 AND ",
-  },
-];
-
-/** That the row `q` is live work that neither waits for its children nor belongs to a tree a framework hold froze. */
-const movedSql = ({ rootColumn, live }: CountedQueue): string =>
-  `${live}q.is_waiting IS NOT 1 AND NOT EXISTS (SELECT 1 FROM agboss_tree_fences h
-     WHERE h.tenant_id = q.tenant_id AND h.root_execution_id = q.${rootColumn} AND h.hold_reason IS NOT NULL)`;
-
-/** The claimed rows at work: `?` now, `?` a lease's length ago. */
-const claimedSql = (queue: CountedQueue, unleased: string): string =>
-  `SELECT q.tenant_id FROM ${queue.table} q INDEXED BY ${queue.table}_running
-     LEFT JOIN execution_leases l ON l.tenant_id = q.tenant_id AND l.root_execution_id = q.execution_id
-   WHERE q.status = 'running' AND ${movedSql(queue)}
-     AND (${unleased}(l.released = 0 AND l.expires_at > ?) OR q.claimed_at > ?)`;
-
-/**
- * The paused rows an answer resumed, found by the live leases (`?` now): the many that rest are never read. A parked root (#1890, no
- * end) is none of them: it did not begin, whoever holds its tree's lease.
- */
-const resumedSql = (queue: CountedQueue): string =>
-  `SELECT q.tenant_id FROM execution_leases l INDEXED BY execution_leases_live
-     CROSS JOIN ${queue.table} q ON q.tenant_id = l.tenant_id AND q.execution_id = l.root_execution_id
-   WHERE l.released = 0 AND l.expires_at > ? AND q.status = 'paused' AND q.ended_at IS NOT NULL AND ${movedSql(queue)}`;
-
-/**
- * The common table `active (tenant_id, n)`: each tenant's rows at work in both queues. A row is at work while its lease lives — a
- * claimed one, or a paused one an answer resumed —; a claimed one also for a lease's length after its claim (its worker has yet to
- * take the lease) and, with `areLeasesElsewhere`, while no lease row speaks of it.
- */
-export const activeSql = (
-  now: number,
-  { areLeasesElsewhere = false }: Pick<QueueClaimFairness, "areLeasesElsewhere">,
-): SqlPart => ({
-  sql: `active (tenant_id, n) AS MATERIALIZED (SELECT tenant_id, COUNT(*) FROM (${QUEUES.flatMap(
-    (queue) => [
-      claimedSql(queue, areLeasesElsewhere ? "l.tenant_id IS NULL OR " : ""),
-      resumedSql(queue),
-    ],
-  ).join(" UNION ALL ")}) GROUP BY tenant_id)`,
-  params: QUEUES.flatMap(() => [now, now - EXECUTION_LEASE, now]),
-});
+/** The common table `active (tenant_id, n)`: each tenant's live rows at work in both queues plus `externalActiveByTenant` when split. */
+export { activeSql } from "./sqlite-active-tenants.js";
 
 /** The virtual time `V` of the level of `queue` whose depth is the SQL `depth`; 0 before the level's first charged claim. */
 export const systemTimeSql = (queue: QueueLevel["queue"], depth: string): string =>

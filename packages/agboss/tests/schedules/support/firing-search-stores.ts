@@ -86,22 +86,27 @@ export class FaultyStores {
     this.#healed.add(op);
   }
 
-  /** Wraps the calls `ops` of a store, once however many instances share it. */
+  /** Wraps the calls `ops` of a store or prototype, once however many instances share it. */
   wrap(store: object, ops: readonly string[]): void {
     if (this.#wrapped.has(store)) return;
     this.#wrapped.add(store);
     for (const op of ops) {
-      const real = (Reflect.get(store, op) as AnyCall).bind(store);
-      vi.spyOn(store as Record<string, AnyCall>, op).mockImplementation((...args) =>
+      const real = Reflect.get(store, op) as AnyCall;
+      const run = (target: object, args: unknown[]) =>
         this.#called(op, args, async () => {
-          const answer = await real(...args);
+          const answer = await real.apply(target, args);
           reaches(`${op}: ${outcomeOf(op, args, answer)}`);
           this.seen.push({ op, args, answer, at: this.clock.now() });
           const isQuiet = Array.isArray(answer) && answer.length === 0;
           if (!isQuiet) this.tell(`${op} ${textOf(args)} -> ${textOf(answer)}`);
           return answer;
-        }),
-      );
+        });
+      vi.spyOn(store as Record<string, AnyCall>, op).mockImplementation(function (
+        this: object,
+        ...args: unknown[]
+      ) {
+        return run(this, args);
+      });
     }
   }
 

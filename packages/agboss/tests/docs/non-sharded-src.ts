@@ -323,7 +323,11 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ),
   ...reviewed(
     "the re-exports of the storage drivers and of what they report of their schema (#1321, #1624): `export { … } from`, no code",
-    ["src/stores/storage-driver-exports.ts", "src/stores/row-rule-exports.ts"],
+    [
+      "src/stores/storage-driver-exports.ts",
+      "src/stores/row-rule-exports.ts",
+      "src/stores/tree-undos.ts",
+    ],
   ),
   ...reviewed(
     "the storage settings of a container that is no application's (`agboss check`, a workflow on its own, #1321): reads the one listing application's driver settings from the process variables, leaves a missing variable out; no spend, lease, fence or limit decision of its own — which store holds them is decided in the sharded storage-assembly; covered by tests/storage/storage-application.test.ts",
@@ -355,14 +359,14 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ),
   ...reviewed(
     "the variables a component names through defineEnv, found for `agboss check` (#1324): a walk of decorator options listing variable names, never a value; it decides nothing at run time; covered by tests/storage/referenced-variables.test.ts",
-    ["src/application/referenced-variables.ts"],
+    ["src/application/referenced-variables.ts", "src/application/short-secrets.ts"],
   ),
   ...reviewed(
     "an answered record's result read for a late resume (#1321d): the finish name, the masked output with its DTO's prototype and the cost the record kept, no spend, lease or cancel rule of its own; the masking is done where the line is written (run/finish.ts); covered by tests/app/ended-output.test.ts and tests/app/execution-control.test.ts",
     ["src/app/ended-output.ts"],
   ),
   ...reviewed(
-    "the types of a fork (#1621): the step it starts from, the source record's parts it reads and the state it rebuilds — declarations only, no runtime rule; the rules are in fork-visits.ts, fork-project.ts and fork-rehydrate.ts, in the `fork` shard",
+    "the types of a fork (#1621): the step it starts from, the source record's parts it reads and the state it rebuilds — declarations only, no runtime rule; the rules are in the other `fork*.ts`, in the `fork` shard",
     ["src/app/fork-types.ts"],
   ),
   ...reviewed(
@@ -414,6 +418,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/app/cancel-types.ts",
       "src/app/types.ts",
       "src/app/watch-types.ts",
+      "src/app/workflow-life.ts",
       "src/app/workflow-lifecycle.ts",
     ],
   ),
@@ -496,6 +501,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/application/idempotency-key.ts",
       "src/application/instance-seams.ts",
       "src/application/instance-timers.ts",
+      "src/application/run-calls.ts",
       "src/application/kept-alive-app.ts",
       "src/application/lease-gate.ts",
       "src/application/listed-providers.ts",
@@ -526,6 +532,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed(
     "builds the application instance and its workflows and starts the components; wiring only",
     [
+      "src/application/compose-instance.ts",
       "src/application/create-app.ts",
       "src/application/instance-budgets.ts",
       "src/application/instance-lifecycle.ts",
@@ -968,10 +975,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed("the agent loop's graph wiring: no spend, lease or cancel decision of its own", [
     "src/graph/agent-loop/judge-points.ts",
     "src/graph/agent-loop/loop-graph.ts",
-    "src/graph/agent-loop/loop-records.ts",
     "src/graph/agent-loop/reply-node.ts",
     "src/graph/agent-loop/run-tool.ts",
     "src/graph/agent-loop/runner.ts",
+    "src/graph/agent-loop/finalize-tool-task.ts",
     "src/graph/agent-loop/stored-call.ts",
     "src/graph/agent-loop/tool-hooks.ts",
     "src/graph/agent-loop/tool-interception.ts",
@@ -1080,6 +1087,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ]),
   ...reviewed("audit event record types, enums and an in-memory audit log repository", [
     "src/infrastructure/execution-audit-log.repository.ts",
+    "src/infrastructure/in-memory-execution-audit-log.repository.ts",
   ]),
   ...reviewed("checkpoint ordering: its own shard is #1165", [
     "src/infrastructure/in-memory-checkpoint-order.ts",
@@ -1149,7 +1157,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/flow/context/frame-interrupt.ts"],
   ),
   ...reviewed(
-    "the shared `onInterrupted` cleanup timer budget and given-up signal mark, split beside `frame-interrupt.ts` (#1341): not a money or lease path; covered by tests/app/dropped-branch-cleanup.test.ts and tests/app/dropped-branch-review.test.ts",
+    "the shared `onInterrupted` cleanup timer budget and given-up signal mark, split beside `frame-interrupt.ts` (#1341): not a money or lease path; covered by tests/app/dropped-branch-cleanup.test.ts and tests/app/dropped-branch-more.test.ts",
     ["src/flow/context/cleanup-budget.ts", "src/flow/context/given-up-mark.ts"],
   ),
   ...reviewed(
@@ -1158,7 +1166,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ),
   ...reviewed(
     "matches the #1366 grep for money, limit or deadline words and is not mutated by a shard; the round-8 Stryker sweep mutated it whole over the unit project: 31 mutants, 30 killed in the final run; the 13 that had lived in the first run each got a test (13), an equivalence reason (0) or was classed message text (0); covered by tests/sweep-1366h/infrastructure/sqlite/execution-record-delegation-1366h.test.ts, tests/infrastructure/store-conformance.sqlite.test.ts, tests/app/cancel-paused-crash.sqlite.test.ts; survivors listed in the #1366 round-8 notes",
-    ["src/infrastructure/sqlite/sqlite-execution-record.repository.ts"],
+    [
+      "src/infrastructure/sqlite/sqlite-execution-record.repository.ts",
+      "src/infrastructure/sqlite/sqlite-record-turn-store.ts",
+    ],
   ),
   ...reviewed(
     "the S3 file store's keys, sweeps and purge: a store of no spend, lease or cancel state; what signs its requests — s3-answers, s3-auth, s3-client, s3-file-location, s3-transfer and the driver — is in the cloud-auth shard (#1400)",
@@ -1281,8 +1292,8 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/metrics/framework-version.ts"],
   ),
   ...reviewed(
-    "the root queue's gauges (#1614): the queued roots and the longest wait, read from the queue at collection; observability only, no rule of money, lease or cancel; covered by tests/metrics/root-queue-metrics.test.ts",
-    ["src/metrics/root-queue-gauges.ts"],
+    "the root queue's gauges (#1614, #1616): the queued roots, longest wait, and bounded active-tenant union across split backends; observability only, no rule of money, lease or cancel; covered by tests/metrics/root-queue-metrics.test.ts and tests/infrastructure/split-queues.contract.test.ts",
+    ["src/metrics/root-queue-gauges.ts", "src/metrics/active-tenants-union.ts"],
   ),
   ...reviewed(
     "#1612: declares the names, units, labels and bounds of the model, RAG and channel metrics, and the types of what reports to them; the facts the generated artifacts are made of are read from the assembly, covered by tests/metrics/model-provider-metrics.test.ts and the CLI's tests/cli/observability-*.test.ts",
@@ -1739,8 +1750,14 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/app/build-types.ts"],
   ),
   ...reviewed(
-    "an interface an execution's start asks of the instance's build (#1465): a declaration, no code; the stamp itself is `own-build.ts`, mutated by the shard `resume`",
-    ["src/run/build-stamp.ts"],
+    "the types of the live fork's link to its source and the identity/fence rows (#591, #1621): interfaces and re-exports only, no runtime rule",
+    [
+      "src/infrastructure/execution-identity.ts",
+      "src/infrastructure/fork-origin.ts",
+      "src/infrastructure/in-memory-fence-row.ts",
+      "src/public/fork.ts",
+      "src/stores/fork-contract-types.ts",
+    ],
   ),
   ...reviewed(
     "the signatures of the lease store's part of the wake demand (#786), all optional: a declaration with no body; what the stores do under it is mutated by the shard `unleased-roots`",

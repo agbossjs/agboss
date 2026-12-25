@@ -2,6 +2,9 @@ import type { ExecutionError } from "../../core/error-families/run-errors.js";
 import type { StoreWithoutVerdict } from "../../infrastructure/store-call-timeout.js";
 import type { InterruptFenced } from "../../app/lease-stopped.js";
 import type { OutboundCallRecord } from "../../infrastructure/outbound-call-record.js";
+import type { TreeMarks } from "../../infrastructure/execution-lease.repository.js";
+import type { ExecutionTree } from "../../infrastructure/execution-tree.repository.js";
+import type { BeginUndoAnswer, UndoRequest } from "../../infrastructure/execution-undo.js";
 import type { Milliseconds } from "../../units/index.js";
 import type {
   IdempotencyRunReport,
@@ -72,6 +75,14 @@ export interface FrameLease {
   readonly left?: number;
   /** Aborted when the lease is lost (#928): a call hanging under it ends then, not at its bound. */
   readonly signal?: AbortSignal;
+  /**
+   * Begins an undo on the tree's fence row, in one order with its stop (`ExecutionLeaseRepository.beginUndo`), and finishes
+   * it; a lease the store calls over is a hand-over. Absent where no lease store is asked (a unit runner).
+   */
+  beginUndo?(tree: ExecutionTree, undo: UndoRequest): Promise<BeginUndoAnswer>;
+  finishUndo?(tree: ExecutionTree, undoId: string): Promise<void>;
+  /** The marks of the tree's row, read from the store: its stop, its cancel, its undos. */
+  undoMarksOf?(tree: ExecutionTree): Promise<TreeMarks>;
   /**
    * A store call under the lease gave no verdict (#928, #1609): the holder stops as if
    * its lease expired — no release, the lease expires in the store — and the next holder reconciles.

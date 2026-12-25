@@ -22,11 +22,15 @@ describe("CLI cost output", () => {
   });
 
   it("#853 AC3: says how many calls are of unknown cost, next to the known total", () => {
-    const lost = { ...usageRecord("agent:writer-agent", 0), costSource: CostSource.Unknown };
+    const unknown = { ...usageRecord("agent:writer-agent", 0), costSource: CostSource.Unknown };
+    const lost = { ...unknown, model: "unknown" };
     const withLost = CostReport.fromUsage([...[lost], usageRecord("researcher", 0.003378)]);
 
     expect(costTotal(withLost)).toBe("total $0.003378 (1 calls, 1 of unknown cost)");
     expect(costTrace(withLost)[0]).toMatch(/unknown: a lost pass \(#853\)$/);
+    expect(costTrace(CostReport.fromUsage([unknown]))[0]).toMatch(
+      /unknown: still under way when its step ended \(#1872\)$/,
+    );
   });
 
   it("says how each call was priced", () => {

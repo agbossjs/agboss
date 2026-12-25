@@ -12,6 +12,7 @@ import { extractRunContext } from "../../../core/run-context.js";
 import { recordingOf } from "./action-record.js";
 import { reportNodeEvent } from "../../observers/execution-event.js";
 import { currentFrame, runInFrame, type FrameSpec } from "../../context/frame.js";
+import { assertActionLease, noteUnkeptUndoable } from "../step-entries.js";
 import { dryRunStep, type DryStep } from "../../../app/dry-run-step.js";
 import type { StepEffectClass } from "../../../components/step-effect.js";
 import { dryActionOf } from "./dry-action.js";
@@ -204,7 +205,8 @@ function dryStepOf(
 export function actionRunner(node: RuntimeNode, deps: GraphDeps<string>): NodeRunner {
   const { declaration } = node;
   if (declaration.kind !== ComponentKind.Action) throw new TypeError(`${node.id} is not an action`);
-  const { output, effect } = declaration.options;
+  const { output, effect, compensateWith } = declaration.options;
+  const isUndoable = compensateWith !== undefined;
   // #1462: its own timeout, else the cascade's `defaults.actions.timeout` (the rule refuses neither missing)
   const timeout = (declaration.options.timeout ?? deps.config.defaults.actions?.timeout) as
     Milliseconds | undefined;
@@ -237,18 +239,16 @@ export function actionRunner(node: RuntimeNode, deps: GraphDeps<string>): NodeRu
       // a failure under a lease lost meanwhile is a hand-over, not the action's (#1318e); a zombie's
       // write refused by a newer token is already that signal, as ExecutionError.Fenced: it stays
       // the fenced error (the evidence and audit rows say fenced), never the plain lease-lost one
-      if (!(
-        error instanceof StepError.ActionOutcomeUnknown ||
-        error instanceof ExecutionLeaseLostError ||
-        error instanceof ExecutionError.Fenced
-      ))
-        currentFrame()?.execution.lease?.assertHeld();
+      if (error instanceof ExecutionLeaseLostError || error instanceof ExecutionError.Fenced) {
+        if (isUndoable) noteUnkeptUndoable(currentFrame()?.execution.lease, node.id);
+      } else if (!(error instanceof StepError.ActionOutcomeUnknown))
+        assertActionLease(currentFrame()?.execution.lease, node.id, isUndoable);
       const failed = failure(node.id, error);
       recorded.failed(failed);
       throw failed;
     });
     // #1318e: the fence once more before the result is committed — the action may have run long
-    currentFrame()?.execution.lease?.assertHeld();
+    assertActionLease(currentFrame()?.execution.lease, node.id, isUndoable);
     await reportNodeEvent((base) => deps.observer?.onActionEnd({ ...base, name, output: result }));
     const value = recorded.valued(() =>
       output === undefined ? undefined : checkedActionValue(node.id, output, result),

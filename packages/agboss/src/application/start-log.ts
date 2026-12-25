@@ -25,6 +25,10 @@ import { AskLevel } from "./hold-policy-ask.js";
 import type { ExecutionStreamRetention } from "./retention-stream.js";
 import { inMemoryQueueWarningsOf } from "./in-memory-queue-warnings.js";
 import type { ApplicationDeployment } from "./deployment.js";
+import { SHORTEST_SECRET } from "../models/echoed-secrets.js";
+import type { Secret } from "../environments/secret.js";
+import type { AssembledApplication } from "./assemble.js";
+import { shortSecretsOf } from "./short-secrets.js";
 import { coldStartGraceWarnings } from "./schedule-warnings.js";
 
 /**
@@ -188,6 +192,20 @@ export function askChannelIgnoredWarnings(
   return [...new Set(messages)].map((message) => ({ code: "ask.channel-ignored", message }));
 }
 
+/**
+ * `[environment.short-secret-unscrubbed]` (#1843): a secret shorter than `SHORTEST_SECRET` cannot be scrubbed from echoed
+ * provider responses. Names the field and variable, never the value.
+ */
+export const shortSecretWarningsOf = (
+  assembled: AssembledApplication,
+  processEnv: NodeJS.ProcessEnv,
+  resolved?: ReadonlyMap<unknown, Secret>,
+): readonly AssemblyWarning[] =>
+  shortSecretsOf(assembled, processEnv, resolved).map((found) => ({
+    code: "environment.short-secret-unscrubbed",
+    message: `${found.field} (${found.variable}) is shorter than ${String(SHORTEST_SECRET)} characters and will not be scrubbed from echoed provider responses`,
+  }));
+
 /** `[application.in-memory-pauses] in-memory pauses: …` — a warning as `app.warnings` lists it. */
 export const warningText = (warning: AssemblyWarning): string =>
   `[${warning.code}] ${warning.message}`;
@@ -202,6 +220,18 @@ export function startedLine(application: ApplicationContext): string {
   ];
   return `Started ${name} ${version} — ${where.join(", ")}`;
 }
+
+/** The assembly warnings, short-secret warnings, then each workflow's own (#1843). */
+export const startupWarningsOf = (
+  assembled: AssembledApplication,
+  workflowWarnings: readonly string[],
+  processEnv: NodeJS.ProcessEnv,
+  resolvedSecrets?: ReadonlyMap<unknown, Secret>,
+): readonly string[] => [
+  ...assemblyWarningsOf(assembled).map(warningText),
+  ...shortSecretWarningsOf(assembled, processEnv, resolvedSecrets).map(warningText),
+  ...workflowWarnings,
+];
 
 /** The start log of an instance: what started, each start's worst case, then each warning. */
 export function logStart(

@@ -87,3 +87,15 @@ export function codecBlockedOf(
     .map(rootOf);
   return { count: z.object({ n: z.number() }).parse(counted).n, rows };
 }
+
+/** Finds one root row by `(tenantId, executionId)`. */
+export function findRootRow(
+  database: DatabaseSync,
+  tenantId: string,
+  executionId: string,
+): QueuedRootExecution | undefined {
+  const row = database
+    .prepare("SELECT * FROM root_execution_queue WHERE tenant_id = ? AND execution_id = ?")
+    .get(tenantId, executionId);
+  return row === undefined ? undefined : rootOf(row);
+}

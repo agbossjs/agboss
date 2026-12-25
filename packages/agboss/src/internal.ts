@@ -86,6 +86,8 @@ export {
   unsetVariablesOf,
   type InvalidVariable,
 } from "./application/referenced-variables.js";
+export { shortSecretsOf, type ShortSecret } from "./application/short-secrets.js";
+export { SHORTEST_SECRET } from "./models/echoed-secrets.js";
 export { VariableUse, type ProcessVariable } from "./environments/process-variable.js";
 export { checkEvalSuite, evalSuiteWarningsOf } from "./eval/suite/check-suite.js";
 export { cohortsOf } from "./eval/suite/cohorts.js";

@@ -68,7 +68,10 @@ interface JoinSiteRead {
       | { readonly timeout: Milliseconds; readonly registry: object; readonly trees: object }
       | undefined;
     readonly limits: {
-      readonly budgets: { readonly record: (usage: readonly unknown[]) => Promise<void> };
+      readonly budgets: {
+        readonly record: (usage: readonly unknown[]) => Promise<void>;
+        readonly tally: (usage: readonly unknown[]) => readonly unknown[];
+      };
     };
   };
   readonly cause: unknown;
@@ -93,7 +96,7 @@ function siteOf(compensations: readonly CompensationEntry[], withParts = true) {
       observer: undefined,
       stepEntries: undefined,
       compensation: withParts ? { timeout: seconds(6), registry: {}, trees } : undefined,
-      limits: { budgets: { record } },
+      limits: { budgets: { record, tally: (usage: readonly unknown[]) => usage } },
     },
     cause: new Error("branch failed"),
   };
@@ -112,6 +115,7 @@ beforeEach(() => {
         .map((e) => closedOf(e)),
       usage: [USAGE],
       failures: [],
+      finish: () => Promise.resolve(),
     }),
   );
 });

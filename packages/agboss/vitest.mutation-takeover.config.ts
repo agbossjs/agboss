@@ -23,6 +23,8 @@ export default defineConfig({
       "tests/app/steer.test.ts",
       // #860: a run no recovery continues, and its lost pass's call of unknown cost (D1)
       "tests/app/{without-recovery,lost-attempt}.test.ts",
+      // #1872: what the steps that have not finished spent, in every report of the tree
+      "tests/finops/resting-spend.test.ts",
       // #1307: a Date fact of an error is an ISO text in its details
       "tests/core/error-details-dates.test.ts",
       // #1090: a new run handed over before its first checkpoint, and after it

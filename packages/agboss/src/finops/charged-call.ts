@@ -6,6 +6,7 @@ import type { ResolvedModelSettings } from "../config/types.js";
 import { originalErrorOf } from "../models/transport/failed-call.js";
 import { earlierUsageRecordsOf, partialUsageRecordsOf } from "./partial-usage.js";
 import { ConfigError } from "../core/error-families/config-errors.js";
+import { billed, trackedCall } from "./open-calls.js";
 import { reportToFrame } from "./report-to-frame.js";
 import { recordUsage, unpricedUsageOf, type UsageCarrier, type UsageRecord } from "./usage.js";
 
@@ -69,12 +70,25 @@ const sizeOf = (sent: ChargedSpec["sent"]): number =>
 /**
  * `call` with a chunk counter among its callbacks. Its answer is returned as it is — the sink gets
  * what the providers that failed before the answering one billed; a failure is rethrown as it is —
- * after the sink got what it spent.
+ * after the sink got what it spent. A run that ends before the answer leaves it under way (`open-calls.ts`, #1872).
  */
-export async function chargedCall<T extends { readonly response_metadata?: unknown }>(
-  spec: ChargedSpec,
+export function chargedCall<T extends { readonly response_metadata?: unknown }>(
+  given: ChargedSpec,
   call: (callbacks: Callbacks) => Promise<T>,
   callbacks?: Callbacks,
+): Promise<T> {
+  const { caller, settings } = given;
+  const sink = (records: readonly UsageRecord[]): void => {
+    billed(records, given.sink);
+  };
+  const asked = { caller, model: settings.model, provider: settings.modelProvider };
+  return trackedCall(asked, () => accountedCall({ ...given, sink }, call, callbacks));
+}
+
+async function accountedCall<T extends { readonly response_metadata?: unknown }>(
+  spec: ChargedSpec,
+  call: (callbacks: Callbacks) => Promise<T>,
+  callbacks: Callbacks | undefined,
 ): Promise<T> {
   const counter = new ChunkCounter();
   const chars = sizeOf(spec.sent);

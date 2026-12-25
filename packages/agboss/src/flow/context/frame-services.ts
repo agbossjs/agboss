@@ -6,6 +6,7 @@ import type { UsageRecord } from "../../finops/usage.js";
 import type { RagSearchReport } from "../runtime/rag-calls.js";
 import type { CallRecorders } from "../runtime/a2a-calls.js";
 import type { LimitError } from "../../core/error-families/limit-errors.js";
+import type { CostCounter } from "../../infrastructure/cost-ledger.repository.js";
 import type { InterruptReason } from "../../app/interrupt-types.js";
 
 /**
@@ -14,6 +15,12 @@ import type { InterruptReason } from "../../app/interrupt-types.js";
  */
 export interface FrameServices extends CallRecorders {
   readonly reportUsage?: (usage: UsageRecord) => void;
+  /**
+   * Counts what a call was billed in the budgets and their ledger at once (#1872), and gives the record back as the
+   * ledger has it: whoever asked keeps that one. `isLate`: the step's record is closed and shows the call already, so
+   * the ledger alone takes its price.
+   */
+  readonly tally?: (usage: UsageRecord, isLate?: boolean) => UsageRecord;
   /**
    * Where a search of a `@Rag` made inside a tool call is recorded (#887): the agent's loop keeps it
    * with the visit's retrievals. Absent where no loop is (an action's step, a unit runner): not recorded.
@@ -75,4 +82,14 @@ export interface FrameServices extends CallRecorders {
     readonly usd: number;
     readonly tokens: number;
   }) => LimitError.Budget | undefined;
+  /** The budget counters of the execution at `now` (#1843). */
+  readonly countersNow?: (now?: Date) => readonly CostCounter[];
+  /** Checks room and reserves `costUsd` locally under `idempotencyKey` (#1843). */
+  readonly reserveBudget?: (
+    idempotencyKey: string,
+    costUsd: number,
+    counters: readonly CostCounter[],
+  ) => void;
+  /** Releases a local or cached reservation for `idempotencyKey` (#1843). */
+  readonly releaseBudgetReservation?: (idempotencyKey: string) => void;
 }

@@ -6,7 +6,13 @@ import {
 } from "../infrastructure/execution-erasure.js";
 import { isRecord, parsedJson } from "./erase-json.js";
 import { SAMPLE, selectorText, type Census } from "./erase-scope.js";
-import type { EraseReport, EraseStatus, KeptReport, StoreReport } from "./erase-types.js";
+import type {
+  EraseReport,
+  EraseStatus,
+  ForkErasure,
+  KeptReport,
+  StoreReport,
+} from "./erase-types.js";
 import { targetOf } from "./store-call-bound.js";
 import type { AddedAbandon } from "./erase-options.js";
 import type { Waiting } from "./erase-waiting.js";
@@ -26,6 +32,10 @@ export interface Progress {
   readonly markedAt?: number | undefined;
   /** `abandonUndo` that a later call added to the open request. */
   readonly abandon?: AddedAbandon | undefined;
+  /** The forks' threads and the request of each (#1621), as they were last looked at. */
+  readonly forks?: readonly ForkErasure[] | undefined;
+  /** Every store of the selector itself is done: what is left is to wait for the forks. */
+  readonly isOwnErased?: boolean | undefined;
 }
 
 export const EMPTY: Progress = { cancelled: 0, stores: {}, unfinishedUndo: [] };
@@ -45,7 +55,9 @@ function isProgress(value: unknown): value is Progress {
     isAbsentOr(Array.isArray, value.unmarked) &&
     isAbsentOr((at) => typeof at === "number", value.markedAt) &&
     isAbsentOr(isWaiting, value.waiting) &&
-    isAbsentOr(isAdded, value.abandon)
+    isAbsentOr(isAdded, value.abandon) &&
+    isAbsentOr(Array.isArray, value.forks) &&
+    isAbsentOr((done) => typeof done === "boolean", value.isOwnErased)
   );
 }
 
@@ -122,6 +134,7 @@ export function reported(
     stores: progress.stores,
     kept: parts.kept,
     unfinishedUndo: [...new Set([...progress.unfinishedUndo, ...(progress.unmarked ?? [])])],
+    forks: progress.forks ?? [],
     notices: [
       ...(scope.kind === ErasureKind.Owner ? [NOTICE_OWNER] : []),
       ...(census.notSelected > 0 ? [noticeNotSelected(scope, census.notSelected)] : []),

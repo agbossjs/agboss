@@ -1,6 +1,7 @@
 import { PiiError } from "../../core/error-families/guardrail-errors.js";
 import type { BaseMessage } from "../../langchain-adapter/messages.js";
 import type { UsageRecord } from "../../finops/usage.js";
+import { keepingIn } from "../../finops/open-calls.js";
 import type { DecisionRequest, DecisionQuestions } from "../../llm/decisions.js";
 import { KeySurrogates } from "../../pii/key-surrogates.js";
 import type { PiiFinding } from "../../pii/masking.js";
@@ -24,6 +25,8 @@ const NO_NAMES: ReadonlySet<string> = new Set();
 export class JudgeReading {
   readonly tokens: Record<string, string> = {};
   readonly usage: UsageRecord[] = [];
+  /** Where each text's cost goes as it is paid, while a request is read `into` it: a run may end between two texts. */
+  #keep: ((records: readonly UsageRecord[]) => void) | undefined;
   /** The keys of a request already read and found clean: each distinct key is searched once. */
   readonly #cleanKeys = new Set<string>();
 
@@ -35,7 +38,7 @@ export class JudgeReading {
   readonly text = async (text: string): Promise<string> => {
     const read = await this.mask([text]);
     Object.assign(this.tokens, read.tokens);
-    this.usage.push(...read.usage);
+    this.#paid(read.usage);
     return read.texts[0] ?? text;
   };
 
@@ -44,14 +47,18 @@ export class JudgeReading {
    * wraps a refusal as a cause, where nobody counts what the refusal itself carries.
    */
   async into<T>(spent: UsageRecord[], read: () => Promise<T>): Promise<T> {
+    this.#keep = keepingIn(spent);
     try {
       return await read();
     } catch (error) {
-      if (error instanceof PiiError) this.usage.push(...error.usage);
+      if (error instanceof PiiError) this.#paid(error.usage);
       throw error;
-    } finally {
-      spent.push(...this.usage);
     }
+  }
+
+  #paid(records: readonly UsageRecord[]): void {
+    this.usage.push(...records);
+    this.#keep?.(records);
   }
 
   /** A chat call's input as the model reads it. */

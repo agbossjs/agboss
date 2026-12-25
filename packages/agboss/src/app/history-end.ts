@@ -1,5 +1,6 @@
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import { isExecutionCancelled } from "../core/execution-cancelled.js";
+import { joinedSpend } from "../finops/pass-spend.js";
 import type { UsageRecord } from "../finops/usage.js";
 import type { CompensationRecord } from "../flow/compensation.js";
 import {
@@ -98,6 +99,9 @@ export function withCarried(end: HistoryEnd, executionId: string): HistoryEnd {
     error instanceof ExecutionError.CompensationFailed ? [error.cause, error] : [error];
   const carried = failures.map((failure) => takeCarriedRecords(failure, own));
   const failedVisit = mergedRecordsOf(carried);
-  const usage = failures.flatMap((failure) => takeSpend(failure, own));
-  return { ...end, failedVisit, lostUsage: [...lostUsage, ...usage] };
+  // the error of a failed undo and its cause may name the same calls (#1872)
+  const usage = failures
+    .map((failure) => takeSpend(failure, own))
+    .reduce((held, taken) => joinedSpend(held, taken), lostUsage);
+  return { ...end, failedVisit, lostUsage: usage };
 }

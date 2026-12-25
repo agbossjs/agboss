@@ -198,9 +198,13 @@ describe("#1366: the orphan look's end of a tree", () => {
   it("the look at a parked root: the parked-wake of the same parts, unless a stop was asked while it was held", async () => {
     const resting = record({ status: ExecutionRecordStatus.Paused });
     const lookWith = (stop: unknown) => {
-      const { parts } = partsOf(undefined);
+      const { parts, tryHold } = partsOf(undefined);
       const findByIdInTree = vi.fn(() => Promise.resolve(stop));
-      Object.assign(parts, { trees: { findByIdInTree } });
+      const markedOf = vi.fn(() => Promise.resolve({ isCancelRequested: false }));
+      Object.assign(parts, {
+        trees: { findByIdInTree },
+        leases: { tryHold, markedOf },
+      });
       return { findByIdInTree, look: orphanEndsOf(parts, {} as never).wakeParked };
     };
     mocks.wakeParked.mockResolvedValue(true);
@@ -538,11 +542,11 @@ describe("#1366: failedChild", () => {
     expect(record).not.toHaveBeenCalled();
   });
 
-  it("a failed undo carries no spend: it is written to the ledger now — by class and by record, never for another error", async () => {
+  it("#1872: a failed undo carries no spend: its parent's step gets it — by class and by record, never for another error", async () => {
     const spend = [{ costUsd: usd(3) }] as never;
     const undoFailed = new ExecutionError.CompensationFailed({ failures: [], cause: undefined });
     const recorded = new RecordedError(errorRecordOf(undoFailed));
-    for (const [error, isWritten] of [
+    for (const [error, isReported] of [
       [undoFailed, true],
       [recorded, true],
       [new Error("other"), false],
@@ -552,9 +556,8 @@ describe("#1366: failedChild", () => {
 
       await failed(parent, error, false, stateOf(spend)).catch(() => undefined);
 
-      expect(record).toHaveBeenCalledTimes(isWritten ? 1 : 0);
-      if (isWritten) expect(record).toHaveBeenCalledWith(spend);
-      expect(services.reportUsage).not.toHaveBeenCalled();
+      expect(services.reportUsage.mock.calls).toEqual(isReported ? [[{ costUsd: usd(3) }]] : []);
+      expect(record).not.toHaveBeenCalled();
     }
   });
 

@@ -1,19 +1,19 @@
 import { readFileSync } from "node:fs";
 import {
-  executionHistoryRecordOfJson,
+  exportedRecordOfJson,
   type ExecutionHistoryRecord,
   type ExecutionHistoryRepository,
 } from "@agboss/core/stores";
 import { CliError } from "../cli/errors.js";
 import { resolve } from "node:path";
-import { ExecutionHistoryStatus } from "@agboss/core";
+import { ExecutionHistoryStatus, type ExportedExecutionRecord } from "@agboss/core";
 import { historyRecordsOf, openExecutionHistory } from "@agboss/core/internal";
 import { loadCliApplication } from "../cli/cli-application.js";
 import { textOption, type CommandContext } from "../cli/context.js";
 import { commandOf, type Reading } from "./mine-options.js";
 
 /** The records of an export file, each line checked whole; a line that is no record names itself. */
-export function* recordsOfFile(file: string): Generator<ExecutionHistoryRecord> {
+export function* recordsOfFile(file: string): Generator<ExportedExecutionRecord> {
   const lines = readFileSync(file, "utf8").split("\n");
   for (const [index, line] of lines.entries()) {
     if (line.trim() === "") continue;
@@ -28,7 +28,7 @@ export function* recordsOfFile(file: string): Generator<ExecutionHistoryRecord> 
       );
     }
     try {
-      yield executionHistoryRecordOfJson(parsed);
+      yield exportedRecordOfJson(parsed);
     } catch {
       throw new CliError(
         "language",

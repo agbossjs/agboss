@@ -31,6 +31,13 @@ export const executionOfScope = (scope: CarryScope): string =>
 export const isObject = (value: unknown): value is object =>
   (typeof value === "object" || typeof value === "function") && value !== null;
 
+/**
+ * A thrown value that can carry something (#1872): the value itself, or, when it is no object (`throw "text"`), an
+ * `Error` with its text and the value as its cause.
+ */
+export const carrierOf = (thrown: unknown): object =>
+  isObject(thrown) ? thrown : new Error(String(thrown), { cause: thrown });
+
 /** What errors carry, by scope: beside the object, never on it, and gone with it. */
 export class CarriedByScope<TValue> {
   readonly #kept = new WeakMap<object, Map<CarryScope, TValue>>();

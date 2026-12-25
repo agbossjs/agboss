@@ -111,6 +111,7 @@ interface RemoteSiteRead {
     readonly areLeasesBesideQueue?: boolean;
   };
   readonly checkpointer: BaseCheckpointSaver;
+  readonly lostSpend: object;
   readonly tenantId: string;
   readonly executionId: string;
   readonly rootExecutionId: string;
@@ -164,6 +165,7 @@ function siteOf(
       areLeasesBesideQueue: true,
     },
     checkpointer: new MemorySaver(),
+    lostSpend: {},
     tenantId: "acme",
     executionId: "child-1",
     rootExecutionId: "root-1",

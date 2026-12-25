@@ -51,6 +51,7 @@ const REPORT = (text: string, status: string): object => ({
   stores: { [text]: { erased: { [text]: 1 }, tombstoned: {}, cleared: {} } },
   notices: [text],
   unfinishedUndo: [text],
+  forks: [],
   residue: [text],
 });
 

@@ -6,10 +6,13 @@ import {
   ensureBaselineSchema,
 } from "../../../src/infrastructure/sqlite/sqlite-baseline-schema.js";
 import {
+  EFFECT_UNDO_STAMP,
   EXPERIMENTS_STAMP,
+  LIVE_FORK_STAMP,
   MIGRATED_FROM,
   SQLITE_MIN_READER_VERSION,
   SQLITE_SCHEMA_VERSION,
+  TREE_FENCES_UNDOS_STAMP,
 } from "../../../src/infrastructure/sqlite/sqlite-schema-version.js";
 import { standingOf } from "../../../src/storage/sqlite-schema-standing.js";
 import { MigrationSafety } from "../../../src/storage/storage-driver.js";
@@ -65,8 +68,23 @@ const SETTLEMENT = {
 
 /** #1621: an older build would not ask who relies on an effect, nor whether it was undone. */
 const UNDO = {
-  version: SQLITE_SCHEMA_VERSION,
+  version: EFFECT_UNDO_STAMP,
   name: "effect-undo-marks",
+  safety: MigrationSafety.StopRequired,
+  minReaderVersion: EFFECT_UNDO_STAMP,
+};
+/** #1621: an older build would collect a source's fence row and erase without its live forks. */
+const LIVE_FORK = {
+  version: LIVE_FORK_STAMP,
+  name: "live-fork-source",
+  safety: MigrationSafety.StopRequired,
+  minReaderVersion: LIVE_FORK_STAMP,
+};
+
+/** #1341: an older build would ignore a tree's begun undos and held stop. */
+const TREE_UNDOS = {
+  version: TREE_FENCES_UNDOS_STAMP,
+  name: "tree-fences-undos",
   safety: MigrationSafety.StopRequired,
   minReaderVersion: SQLITE_MIN_READER_VERSION,
 };
@@ -134,6 +152,10 @@ describe("#1617: where a stamp stands", () => {
     ["the refused work", "DROP TABLE agboss_wake_refusals"],
     ["a hold's next act", "ALTER TABLE agboss_tree_fences DROP COLUMN hold_action_at"],
     ["who relies on a call", "ALTER TABLE outbound_calls DROP COLUMN relied_by"],
+    [
+      "the source of a live fork",
+      "DROP INDEX agboss_tree_fences_forked_from; ALTER TABLE agboss_tree_fences DROP COLUMN forked_from",
+    ],
     ["a step of the Turn tables", "PRAGMA user_version = 3"],
   ])(
     "this build's stamp without %s is not current: a killed migration is to be finished",
@@ -178,60 +200,104 @@ describe("#1617: where a stamp stands", () => {
     });
   });
 
-  it("the 0.1.2 baseline (107) has the steer and the queue steps, the column, the trees' ends, the wake demand's, the rollups', the experiments' and the undo marks", () => {
+  it("the 0.1.2 baseline (107) has the steer and the queue steps, the column, the trees' ends, the wake demand's, the rollups', the experiments', the undo marks and the live fork source", () => {
     expect(MIGRATED_FROM).toBe(107);
     expect(standingOf(fileAt(MIGRATED_FROM, MIGRATED_FROM), MIGRATED_FROM)).toEqual({
       rollout: "stop-required",
-      pending: [STEER, QUEUE, COLUMN, ENDS, WAKE, SETTLEMENT, FAIR, ROLLUPS, EXPERIMENTS, UNDO],
+      pending: [
+        STEER,
+        QUEUE,
+        COLUMN,
+        ENDS,
+        WAKE,
+        SETTLEMENT,
+        FAIR,
+        ROLLUPS,
+        EXPERIMENTS,
+        UNDO,
+        LIVE_FORK,
+        TREE_UNDOS,
+      ],
     });
   });
 
   it("a file of the released 0.1.3 (108) is stop-required: that build refuses the file once it is migrated", () => {
     expect(standingOf(fileAt(108, 108), 108)).toEqual({
       rollout: "stop-required",
-      pending: [QUEUE, COLUMN, ENDS, WAKE, SETTLEMENT, FAIR, ROLLUPS, EXPERIMENTS, UNDO],
+      pending: [
+        QUEUE,
+        COLUMN,
+        ENDS,
+        WAKE,
+        SETTLEMENT,
+        FAIR,
+        ROLLUPS,
+        EXPERIMENTS,
+        UNDO,
+        LIVE_FORK,
+        TREE_UNDOS,
+      ],
     });
   });
 
   it("a stamp below the min reader (109, 110, 111) is stop-required, though the column's own step is online-safe", () => {
-    expect(SQLITE_MIN_READER_VERSION).toBe(117);
+    expect(SQLITE_MIN_READER_VERSION).toBe(119);
     expect(standingOf(fileAt(109, 109), 109)).toEqual({
       rollout: "stop-required",
-      pending: [COLUMN, ENDS, WAKE, SETTLEMENT, FAIR, ROLLUPS, EXPERIMENTS, UNDO],
+      pending: [
+        COLUMN,
+        ENDS,
+        WAKE,
+        SETTLEMENT,
+        FAIR,
+        ROLLUPS,
+        EXPERIMENTS,
+        UNDO,
+        LIVE_FORK,
+        TREE_UNDOS,
+      ],
     });
     expect(standingOf(fileAt(110, 109), 110)).toEqual({
       rollout: "stop-required",
-      pending: [ENDS, WAKE, SETTLEMENT, FAIR, ROLLUPS, EXPERIMENTS, UNDO],
+      pending: [ENDS, WAKE, SETTLEMENT, FAIR, ROLLUPS, EXPERIMENTS, UNDO, LIVE_FORK, TREE_UNDOS],
     });
     expect(standingOf(fileAt(111, 111), 111)).toEqual({
       rollout: "stop-required",
-      pending: [WAKE, SETTLEMENT, FAIR, ROLLUPS, EXPERIMENTS, UNDO],
+      pending: [WAKE, SETTLEMENT, FAIR, ROLLUPS, EXPERIMENTS, UNDO, LIVE_FORK, TREE_UNDOS],
     });
   });
 
   it("a file of the wake demand (112) has the steps after it, stop-required", () => {
     expect(standingOf(fileAt(112, 111), 112)).toEqual({
       rollout: "stop-required",
-      pending: [SETTLEMENT, FAIR, ROLLUPS, EXPERIMENTS, UNDO],
+      pending: [SETTLEMENT, FAIR, ROLLUPS, EXPERIMENTS, UNDO, LIVE_FORK, TREE_UNDOS],
     });
   });
 
-  it("a file of the settlement (113), the fair claims (114), the rollups (115) or the experiments (116) lacks the steps after it, stop-required", () => {
+  it("a file of the settlement (113), the fair claims (114), the rollups (115), the experiments (116), the effect undos (117) or the live fork (118) lacks the steps after it, stop-required", () => {
     expect(standingOf(fileAt(113, 113), 113)).toEqual({
       rollout: "stop-required",
-      pending: [FAIR, ROLLUPS, EXPERIMENTS, UNDO],
+      pending: [FAIR, ROLLUPS, EXPERIMENTS, UNDO, LIVE_FORK, TREE_UNDOS],
     });
     expect(standingOf(fileAt(114, 114), 114)).toEqual({
       rollout: "stop-required",
-      pending: [ROLLUPS, EXPERIMENTS, UNDO],
+      pending: [ROLLUPS, EXPERIMENTS, UNDO, LIVE_FORK, TREE_UNDOS],
     });
     expect(standingOf(fileAt(115, 115), 115)).toEqual({
       rollout: "stop-required",
-      pending: [EXPERIMENTS, UNDO],
+      pending: [EXPERIMENTS, UNDO, LIVE_FORK, TREE_UNDOS],
     });
     expect(standingOf(fileAt(116, 116), 116)).toEqual({
       rollout: "stop-required",
-      pending: [UNDO],
+      pending: [UNDO, LIVE_FORK, TREE_UNDOS],
+    });
+    expect(standingOf(fileAt(117, 117), 117)).toEqual({
+      rollout: "stop-required",
+      pending: [LIVE_FORK, TREE_UNDOS],
+    });
+    expect(standingOf(fileAt(118, 118), 118)).toEqual({
+      rollout: "stop-required",
+      pending: [TREE_UNDOS],
     });
   });
 

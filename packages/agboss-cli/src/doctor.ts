@@ -2,6 +2,8 @@ import { HealthStatus } from "@agboss/core";
 import {
   inspectedDatabaseOf,
   policiesWithoutSecretOf,
+  SHORTEST_SECRET,
+  shortSecretsOf,
   withApplicationEnv,
 } from "@agboss/core/internal";
 import { environmentProblems } from "./cli/check-environment.js";
@@ -32,14 +34,28 @@ async function variables(context: CommandContext): Promise<readonly Finding[]> {
     env: context.io.env,
     needsSecrets: true,
   });
-  if (problems.length === 0)
-    return [found("environment", "ok", "every variable the application reads is set and valid")];
-  return problems.map((problem) =>
-    found("environment", "fail", problem.message, {
-      code: problem.code,
-      fix: "set it in the environment or the project's .env",
-    }),
+  const shortWarnings = shortSecretsOf(assembled, context.io.env).map((short) =>
+    found(
+      "environment",
+      "warn",
+      `[environment.short-secret-unscrubbed] ${short.field} (${short.variable}) is shorter than ${String(SHORTEST_SECRET)} characters and will not be scrubbed from echoed provider responses`,
+      {
+        code: "environment.short-secret-unscrubbed",
+        fix: `use a secret of at least ${String(SHORTEST_SECRET)} characters`,
+      },
+    ),
   );
+  if (problems.length === 0 && shortWarnings.length === 0)
+    return [found("environment", "ok", "every variable the application reads is set and valid")];
+  return [
+    ...problems.map((problem) =>
+      found("environment", "fail", problem.message, {
+        code: problem.code,
+        fix: "set it in the environment or the project's .env",
+      }),
+    ),
+    ...shortWarnings,
+  ];
 }
 
 /** What the application's PII policies do without a secret: nothing to repair, but good to know before a thread is resumed. */

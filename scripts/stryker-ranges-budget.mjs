@@ -18,10 +18,13 @@ export function budgetLoopShard() {
       "src/graph/agent-loop/approval-node.ts",
       // the calls prepared before any approval (#1295c): the spend of their PII search and of the hooks' services
       "src/graph/agent-loop/prepare-node.ts",
+      "src/graph/agent-loop/repeat-guard.ts",
       "src/graph/agent-loop/question-ask.ts",
       // what a move's call ids keep and the call that never reaches a tool (#1295c)
       "src/graph/agent-loop/move-entries.ts",
       "src/graph/agent-loop/call-output.ts",
+      // a failure of the loop carries what it spent (#899, #1872)
+      "src/graph/agent-loop/loop-records.ts",
       "src/graph/agent-loop/limits.ts",
       // a declared loop policy (#1525): the spin a run fails on and the spend its error carries
       "src/graph/agent-loop/loop-policy.ts",

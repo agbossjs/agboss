@@ -83,4 +83,5 @@ export {
   ActorKeyMissingError,
   EffectErasedError,
   ErasureInProgressError,
+  ForkSourceGoneError,
 } from "./core/erasure-errors.js";

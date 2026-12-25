@@ -22,7 +22,8 @@ it("the version of the file is the version of the last migration step, and every
   const { pending, expectedVersion } = await inspectedSqliteSchema(path);
 
   const versions = pending.map(({ version }) => version);
-  expect(versions).toEqual(versions.map((_, at) => MIGRATED_FROM + 1 + at));
+  // 118 is live-fork-source (#1621); tree-fences-undos (#1341) uses 119.
+  expect(versions).toEqual([108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119]);
   expect(versions.at(-1)).toBe(SQLITE_SCHEMA_VERSION);
   expect(expectedVersion).toBe(SQLITE_SCHEMA_VERSION);
   // the step that lays the marks and the index of the sweeps of ended trees is one of them

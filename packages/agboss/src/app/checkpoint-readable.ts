@@ -1,3 +1,4 @@
+import { lazyLoad } from "../infrastructure/clock.js";
 import { unsealErrorOf } from "./hold-reason.js";
 import { checkpointStateOf, EMPTY_STATE, type RecordedState } from "./execution-history.js";
 import type { AppDeps } from "./app-deps.js";
@@ -27,5 +28,6 @@ export async function keptValuesOf(
 }> {
   if (await isCheckpointUnreadable(deps, state))
     return { values: EMPTY_STATE, flag: { checkpointUnreadable: true } };
-  return { values: await checkpointStateOf(deps, state), flag: {} };
+  const { spentStateOf } = await lazyLoad(import("./lost-attempt.js"));
+  return { values: await spentStateOf(deps, state), flag: {} };
 }

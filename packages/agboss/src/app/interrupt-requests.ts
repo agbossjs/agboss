@@ -128,7 +128,10 @@ export async function interruptStrictOf(
 export function interruptOfMarks({
   isCancelRequested,
   stop,
-}: Pick<TreeMarks, "isCancelRequested" | "stop">): InterruptRequest | undefined {
+  isHeldStop,
+}: Pick<TreeMarks, "isCancelRequested" | "stop" | "isHeldStop">): InterruptRequest | undefined {
+  if (isHeldStop === true)
+    return { kind: InterruptKind.Stop, mode: stop?.mode ?? InterruptMode.AfterStep };
   if (isCancelRequested) return { kind: InterruptKind.Cancel, mode: InterruptMode.Immediate };
   return stop === undefined ? undefined : { kind: InterruptKind.Stop, mode: stop.mode };
 }
@@ -223,12 +226,15 @@ export async function stopModeOf(
  * stop undoes nothing, so one nobody could read must never let the undo run.
  */
 async function outrankedOf(
-  parts: { readonly trees: ExecutionTreeRepository },
+  parts: { readonly trees: ExecutionTreeRepository; readonly leases: ExecutionLeases },
   tree: ExecutionTree,
   cancel: InterruptRequest,
 ): Promise<InterruptRequest> {
   const stop = await parts.trees.findByIdInTree(tree, HELD_STOP_KEY);
-  return stop === undefined ? cancel : requestOf(stop);
+  if (stop !== undefined) return requestOf(stop);
+  // the instance died between the row and the key
+  const { isHeldStop } = await parts.leases.markedOf(tree);
+  return isHeldStop === true ? { kind: InterruptKind.Stop, mode: InterruptMode.AfterStep } : cancel;
 }
 
 /**

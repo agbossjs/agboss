@@ -1,5 +1,5 @@
 /**
- * review-014 B2 — an A2A peer's contract DTOs are masked in the kept history like the workflow's own: an action calls
+ * an A2A peer's contract DTOs are masked in the kept history like the workflow's own: an action calls
  * an `@A2AAgent` whose input and output DTOs no node of the flow declares, each with a `sensitive` field; the history
  * record's `a2aCalls[0]` keeps the placeholder, never the value, in its input and its output.
  */

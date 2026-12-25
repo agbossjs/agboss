@@ -1,3 +1,5 @@
+import { begunInMemoryUndo, finishedInMemoryUndo } from "./in-memory-undo.js";
+import type { BeginUndoAnswer, UndoLease, UndoRequest } from "./execution-undo.js";
 import type { NewStatusTransition } from "../turns/index.js";
 import type {
   FrameworkHold,
@@ -68,6 +70,18 @@ export abstract class InMemoryHoldLeases extends InMemoryClusterMirror {
       holdEpoch,
       ...(transition ? { transition } : {}),
     });
+  }
+
+  async beginUndo(
+    tree: ExecutionTree,
+    lease: UndoLease,
+    request: UndoRequest,
+  ): Promise<BeginUndoAnswer> {
+    return begunInMemoryUndo(this.database, tree, { lease, request, now: this.clock.now() });
+  }
+
+  async finishUndo(tree: ExecutionTree, lease: UndoLease, undoId: string): Promise<boolean> {
+    return finishedInMemoryUndo(this.database, tree, { lease, undoId, now: this.clock.now() });
   }
 
   listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage> {

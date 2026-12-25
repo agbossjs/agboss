@@ -16,6 +16,10 @@ vi.mock("../../src/app/compensation/root-unwind.js", () => ({
 }));
 vi.mock("../../src/app/compensation/undone-in-full.js", () => ({
   recordAtOnce: () => Promise.resolve(),
+  undoLedgerOf: () => ({
+    record: () => Promise.resolve(),
+    tally: (usage: unknown) => usage,
+  }),
 }));
 vi.mock("../../src/flow/runtime/remote/children-settling.js", () => ({
   settledChildrenOf: found.settledChildrenOf,
@@ -80,7 +84,12 @@ describe("#1850: the last look before a finish", () => {
     const committed = { key: "child-1:charge-action:1", status: CompensationEntryStatus.Committed };
     const ofRoot = { key: "root-1:book-action:1", status: CompensationEntryStatus.Committed };
     found.checkpointOf.mockResolvedValue({ entries: [committed, OPEN, ofRoot] });
-    found.unwound.mockResolvedValue({ closed: [], usage: [], failures: [] });
+    found.unwound.mockResolvedValue({
+      closed: [],
+      usage: [],
+      failures: [],
+      finish: () => Promise.resolve(),
+    });
 
     await finish({ kept: [ofRoot] });
 

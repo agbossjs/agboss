@@ -1,10 +1,13 @@
+import { joinedSpend } from "../finops/pass-spend.js";
 import type { BaseCheckpointSaver } from "../langchain-adapter/checkpoints.js";
 import { INTERRUPT } from "../langchain-adapter/graph.js";
 import type { ExecutionGraph } from "../flow/runtime/build.js";
 import type { AgentLoopStateType } from "../graph/agent-loop/state.js";
 import type { RunServices } from "../core/run-context.js";
 import type { UsageRecord } from "../finops/usage.js";
-import { childGraphOf, waitingForOf } from "../flow/runtime/child-thread.js";
+import type { ExecutionStateType } from "../flow/runtime/state.js";
+import { recordedElsewhere } from "../flow/runtime/remote/remote-state.js";
+import { childGraphOf, childThreadIn, waitingForOf } from "../flow/runtime/child-thread.js";
 
 /** The `configurable` of a run: the caller's own keys, then the checkpoint thread and run services. */
 export type RunConfigurable = Record<string, unknown> & { readonly thread_id: string };
@@ -39,7 +42,8 @@ export async function isWaiting(
 
 /**
  * A step a run waits in: an agent loop's own spend so far (what it added to the usage it was
- * handed), or none for a step that waits at its own interrupt — a question role's (#659).
+ * handed), or none for a step that waits at its own interrupt — a question role's (#659). The ended steps of a
+ * waiting child are one too (#1872).
  */
 export interface PausedLoop {
   readonly usage: readonly UsageRecord[];
@@ -68,7 +72,10 @@ interface PausedSearch {
   readonly checkpointer: BaseCheckpointSaver;
   readonly runId: string;
   readonly tenantId: string;
-  readonly isOpen: (interruptValue: unknown) => boolean;
+  /** The open interrupts, for the steps that wait at one; without it, every step that has not finished. */
+  readonly isOpen?: ((interruptValue: unknown) => boolean) | undefined;
+  /** Below a child that runs on any instance: its worker wrote the spend to the ledger. */
+  readonly isRemote: boolean;
 }
 
 /** The channels a task writes when it does not finish: its interrupt, the resume it was given, its error. */
@@ -99,11 +106,17 @@ export async function finishedTaskIdsOf(
 const isChildState = (values: unknown): boolean =>
   typeof values === "object" && values !== null && "child" in values && values.child !== undefined;
 
-/** A child waited for on its own thread (ADR-0022): its graph and its snapshot, read with its parent's. */
+/** A child waited for on its own thread (ADR-0022): its graph and its snapshot. */
+interface WaitedChild {
+  readonly snapshot: Snapshot;
+  readonly search: PausedSearch;
+}
+
+/** The child a task waits for, read with its parent's. */
 async function waitedChildOf(
   task: Snapshot["tasks"][number],
   search: PausedSearch,
-): Promise<{ readonly snapshot: Snapshot; readonly search: PausedSearch } | undefined> {
+): Promise<WaitedChild | undefined> {
   for (const pending of task.interrupts) {
     const waiting = waitingForOf(pending.value);
     if (waiting === undefined) continue;
@@ -112,37 +125,71 @@ async function waitedChildOf(
     const snapshot = await graph.getState(runConfig(waiting.thread, search.tenantId), {
       subgraphs: true,
     });
-    return { snapshot, search: { ...search, graph, runId: waiting.thread } };
+    const isRemote = search.isRemote || waiting.remote === true;
+    return { snapshot, search: { ...search, graph, runId: waiting.thread, isRemote } };
   }
   return undefined;
 }
 
-/** The agent loops the open interrupts of `snapshot` wait in — inside a child, the child's own. */
+/** The child of the node on its own thread; a recursion is no node's subgraph, but the graph itself. */
+async function childAt(node: string, thread: string, search: PausedSearch): Promise<WaitedChild> {
+  const own = await childGraphOf(search.graph, { thread, node, isRecursive: false });
+  const graph = own ?? search.graph;
+  const snapshot = await graph.getState(runConfig(thread, search.tenantId), { subgraphs: true });
+  return { snapshot, search: { ...search, graph, runId: thread } };
+}
+
+/** What a waiting child spent in the steps it ended: its parent's state has it only once the child ends (#1872). */
+function endedStepsOf({ values }: Snapshot, isRemote: boolean): readonly PausedLoop[] {
+  // LangGraph boundary: a child's checkpoint holds its own flow's state
+  const { child, usage = [] } = values as Partial<ExecutionStateType>;
+  const inherited = child?.inheritedUsage ?? 0;
+  const held = isRemote ? recordedElsewhere({ usage }, inherited).usage : usage;
+  const own = held.slice(inherited);
+  return own.length === 0 ? [] : [{ usage: own }];
+}
+
+/** What a child's steps hold, with what it spent before them; none of either when an open interrupt is asked for and none is. */
+async function childLoopsIn({ snapshot, search }: WaitedChild): Promise<readonly PausedLoop[]> {
+  const loops = await loopsIn(snapshot, search);
+  const isAsked = search.isOpen === undefined || loops.length > 0;
+  return !isAsked ? [] : [...endedStepsOf(snapshot, search.isRemote), ...loops];
+}
+
+/** The agent loops the open interrupts of `snapshot` wait in — inside a child, the child's own and its ended steps. */
 async function loopsIn(snapshot: Snapshot, search: PausedSearch): Promise<readonly PausedLoop[]> {
   const { checkpointer, runId, tenantId, isOpen } = search;
   const waited = await Promise.all(snapshot.tasks.map((task) => waitedChildOf(task, search)));
   const inChildren = await Promise.all(
-    waited.flatMap((child) => (child === undefined ? [] : [loopsIn(child.snapshot, child.search)])),
+    waited.flatMap((child) => (child === undefined ? [] : [childLoopsIn(child)])),
   );
   const finished = await finishedTaskIdsOf(checkpointer, { runId, tenantId });
   const tasks = snapshot.tasks.filter(
     (candidate) =>
-      !finished.has(candidate.id) && candidate.interrupts.some((pending) => isOpen(pending.value)),
+      !finished.has(candidate.id) &&
+      (isOpen === undefined
+        ? waited[snapshot.tasks.indexOf(candidate)] === undefined
+        : candidate.interrupts.some((pending) => isOpen(pending.value))),
   );
   const parent = namespaceOf(snapshot);
   const loops = await Promise.all(
     tasks.map(async (task): Promise<readonly PausedLoop[]> => {
-      // a child workflow's node (#263): its own snapshot, read with the root's; the loops are below it
-      if (isSnapshot(task.state)) return loopsIn(task.state, search);
       const own = `${task.name}:${task.id}`;
       const namespace = parent === "" ? own : `${parent}|${own}`;
       const config = {
         configurable: { tenant_id: tenantId, thread_id: runId, checkpoint_ns: namespace },
       };
       const tuple = await checkpointer.getTuple(config);
+      // a child under way on its own thread, that no interrupt names: its parent's pass was stopped while it ran
+      const thread = childThreadIn(tuple?.checkpoint.channel_values);
+      if (thread !== undefined) return childLoopsIn(await childAt(task.name, thread, search));
+      // a child workflow's node (#263): its own snapshot, read with the root's; the loops are below it
+      if (isSnapshot(task.state)) return childLoopsIn({ snapshot: task.state, search });
       // A recursion (#264): the workflow's own graph, run from the registry — read it the same way
-      if (isChildState(tuple?.checkpoint.channel_values))
-        return loopsIn(await search.graph.getState(config, { subgraphs: true }), search);
+      if (isChildState(tuple?.checkpoint.channel_values)) {
+        const snapshot = await search.graph.getState(config, { subgraphs: true });
+        return childLoopsIn({ snapshot, search });
+      }
       // no checkpoint under the task: the flow's node waits at its own interrupt (a question, #659)
       if (tuple === undefined) return [{ usage: [] }];
       // LangGraph boundary: checkpoint values are untyped; they are the agent loop's own state
@@ -169,7 +216,7 @@ export async function pausedLoopsOf(
 ): Promise<readonly PausedLoop[]> {
   const { runId, tenantId } = run;
   const snapshot = await graph.getState(runConfig(runId, tenantId), { subgraphs: true });
-  return loopsIn(snapshot, { graph, checkpointer, runId, tenantId, isOpen });
+  return loopsIn(snapshot, { graph, checkpointer, runId, tenantId, isOpen, isRemote: false });
 }
 
 /**
@@ -179,4 +226,21 @@ export async function pausedLoopsOf(
 export const pausedUsageOf = (
   flowUsage: readonly UsageRecord[],
   loops: readonly PausedLoop[],
-): readonly UsageRecord[] => [...flowUsage, ...loops.flatMap((loop) => loop.usage)];
+): readonly UsageRecord[] =>
+  joinedSpend(
+    flowUsage,
+    loops.flatMap((loop) => loop.usage),
+  );
+
+/** The spend of a run that its root's state does not hold: of every step that has not finished, at any depth. */
+export async function unfinishedSpendOf(
+  graph: ExecutionGraph,
+  run: { readonly runId: string; readonly tenantId: string },
+): Promise<readonly UsageRecord[]> {
+  const { checkpointer } = graph;
+  if (typeof checkpointer !== "object") return [];
+  const { runId, tenantId } = run;
+  const snapshot = await graph.getState(runConfig(runId, tenantId), { subgraphs: true });
+  const search = { graph, checkpointer, runId, tenantId, isRemote: false };
+  return pausedUsageOf([], await loopsIn(snapshot, search));
+}

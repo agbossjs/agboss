@@ -8,7 +8,7 @@ import type { ForkExecutionRequest } from "./fork-types.js";
 import type { DryRunMocks } from "./simulate-types.js";
 import type { ExecutionOptions } from "./types.js";
 
-/** What a fork's request says of how it runs (#1621): the live one is refused, the mocks of the dry one are checked. */
+/** What a fork's request says of how it runs (#1621): a live one takes no mocks, those of a dry one are checked. */
 
 /** The groups of mocks a request may give. */
 const MOCK_GROUPS = [
@@ -19,12 +19,28 @@ const MOCK_GROUPS = [
   "idempotency",
 ] as const satisfies readonly (keyof DryRunMocks)[];
 
+/** A cap that is no amount would bound nothing: a comparison with `NaN` is never true. */
+function checkCap({ maxSpendUsd, maxTokens }: ForkExecutionRequest): void {
+  if (maxSpendUsd !== undefined && !(Number.isFinite(maxSpendUsd) && maxSpendUsd > 0))
+    throw new TypeError("app.fork: maxSpendUsd must be an amount above 0");
+  if (maxTokens !== undefined && !(Number.isSafeInteger(maxTokens) && maxTokens > 0))
+    throw new TypeError("app.fork: maxTokens must be a whole number above 0");
+}
+
 /**
- * A live fork, refused before anything is read: nothing here proves yet that going on from the source is safe — that
- * its values are the real ones, its work was not undone, its approvals were given to this run.
+ * What a request may not ask for together, refused before anything is read. Mocks and kept answers are a dry run's: a live fork
+ * would make each call they are given for. A prompt or a model of its own is not kept with an execution, so what goes on with
+ * a live one later — after a pause, on another instance, in a child on a worker — would run on the deployed one.
  */
-export function checkRequest({ dryRun }: ForkExecutionRequest): void {
-  if (dryRun === false) throw new ForkError.NeedsDryRun({ option: "dryRun" });
+export function checkRequest(request: ForkExecutionRequest): void {
+  checkCap(request);
+  const { dryRun, overrides = {}, boundaryMode = "live" } = request;
+  if (dryRun !== false) return;
+  if (overrides.mocks !== undefined) throw new ForkError.NeedsDryRun({ option: "overrides.mocks" });
+  if (boundaryMode !== "live") throw new ForkError.NeedsDryRun({ option: "boundaryMode" });
+  for (const option of ["prompts", "models"] as const)
+    if (overrides[option] !== undefined)
+      throw new ForkError.UnkeptOverride({ option: `overrides.${option}` });
 }
 
 /** The dry run a fork runs under: the caller's own, each mock of its overrides over the one of its name. */

@@ -1,4 +1,5 @@
 import { isGraphInterrupt } from "../../langchain-adapter/graph.js";
+import { joinedSpend } from "../../finops/pass-spend.js";
 import { quotedErrorRecordOf } from "../../pii/known-records.js";
 import { handedOverOf, recordedHandOver } from "../../app/handed-over.js";
 import { HandOverSite } from "../../infrastructure/execution-audit-log.repository.js";
@@ -51,7 +52,7 @@ export function caught(
     );
   const record = quotedErrorRecordOf(error);
   const handler = errorHandlerOf(node.exits, record);
-  const usage = [...unrecordedSpendOf(error, scope), ...reported.usage];
+  const usage = joinedSpend(unrecordedSpendOf(error, scope), reported.usage);
   if (handler === undefined) throw failureCarryingStep(visit, error, usage);
   const handled = handledErrorOf(deps, record, node.id, handler.to);
   const failed = failedVisitOf(visit, error, usage);

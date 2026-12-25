@@ -21,6 +21,8 @@ export default defineConfig({
       "tests/app/steer.test.ts",
       // #860: a run no recovery continues, and its lost pass's call of unknown cost (D1)
       "tests/app/{without-recovery,lost-attempt}.test.ts",
+      // #1872: what the steps that have not finished spent, in every report of the tree
+      "tests/finops/resting-spend.test.ts",
       // #1307: a Date fact of an error is an ISO text in its details
       "tests/core/error-details-dates.test.ts",
       // #1090: a new run handed over before its first checkpoint, and after it
@@ -61,7 +63,7 @@ export default defineConfig({
       // #1356: the pause and stop commands' units, the stop and pause marks' reads
       // #1624: an operator interrupts a user-owned thread as a named actor
       "tests/app/thread-actor-override.test.ts",
-      // review-014 A1: an operator's unpause with anyOwner moves the tree as its owner
+      // an operator's unpause with anyOwner moves the tree as its owner
       "tests/app/unpause-any-owner.test.ts",
       "tests/app/operator-caller-units.test.ts",
       // #1609: a read that fails right after a take, and a late resume of a tree frozen and then ended

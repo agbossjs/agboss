@@ -1,6 +1,6 @@
 /**
- * The two failures of a quorum (#279): an arbiter could not judge an answer (`StepError.Arbiter`) — not a
- * rejection, it fails the launch — and the quorum was not reached (`StepError.QuorumNotReached`): too few
+ * The two failures of a quorum (#279): an arbiter could not judge an answer (`StepError.Arbiter`; one that ran past its timeout
+ * `StepError.CodeTimeout`, #1877) — not a rejection, it fails the launch — and the quorum was not reached (`StepError.QuorumNotReached`): too few
  * answers counted, or no group complete, by the deadline or once it could no longer be. Both are
  * step failures (`StepError`), taken by `.onError(E, …)` right after the join; without
  * one the execution fails.

@@ -51,6 +51,7 @@ export {
   type EraseOptions,
   type EraseReport,
   type EraseSelection,
+  type ForkErasure,
   type KeptReport,
   type ProvenanceEntry,
   type ProvenanceSink,

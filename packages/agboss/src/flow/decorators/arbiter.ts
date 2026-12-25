@@ -141,7 +141,8 @@ export interface CodeArbiterOptions<TDeps extends readonly Token[] = readonly To
   /**
    * How long its code may run, with units: `timeout: seconds(5)`, above 0 and at most 24 hours. Left out: the
    * cascade's `defaults.actions.timeout` (`[limits.timeout-required]` when neither is set, #1462). Past it the
-   * step fails as `StepError.CodeTimeout`: this code changes nothing, so nothing is unknown.
+   * launch fails with `StepError.CodeTimeout`, though its other answers would do: an answer nobody could judge is not
+   * a rejected one (#1877). This code changes nothing, so nothing is unknown.
    */
   readonly timeout?: Milliseconds;
 }

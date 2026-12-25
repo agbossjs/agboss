@@ -1,5 +1,6 @@
 import type { ExecutionTree } from "./execution-tree.repository.js";
-import { isStartBlockedInMemory } from "./in-memory-erasure.js";
+import { isStartBlockedInMemory } from "./in-memory-start-blocks.js";
+import { isForkedByLiving } from "./in-memory-fork-claims.js";
 import {
   treeKeyOf,
   treeOfKey,
@@ -38,6 +39,13 @@ const leasedTreesOf = (database: InMemoryDatabase): ReadonlySet<string> =>
     }),
   );
 
+/** Whether the row's lease ended before `cutoff`, and neither an erasure nor a hold needs the row. */
+const isAtRestBefore = ({ leaseEndedAt, erasedAt, hold }: TreeFenceRow, cutoff: number): boolean =>
+  leaseEndedAt !== undefined &&
+  leaseEndedAt < cutoff &&
+  erasedAt === undefined &&
+  hold === undefined;
+
 /**
  * The row of `key` when it may go at `cutoff` (ms), else `undefined`: the look's test and the removal's. Its lease row is
  * gone — the lease sweep stamps `leaseEndedAt` as it removes it, and a take of the tree is refused from then on.
@@ -49,11 +57,10 @@ function collectableRow(
   leased = leasedTreesOf(database),
 ): TreeFenceRow | undefined {
   const fence = database.treeFences.get(key);
-  if (fence?.leaseEndedAt === undefined || fence.leaseEndedAt >= cutoff) return undefined;
-  if (fence.erasedAt !== undefined || fence.hold !== undefined) return undefined;
+  if (fence === undefined || !isAtRestBefore(fence, cutoff)) return undefined;
   // its lease row gone, as SQLite's candidates (a lease store that forgot the tree's end could have one back)
-  if (database.executionLeases.has(key)) return undefined;
-  if (leased.has(key)) return undefined;
+  if (database.executionLeases.has(key) || leased.has(key)) return undefined;
+  if (isForkedByLiving(database, key)) return undefined;
   const { tenantId } = treeOfKey(key);
   const keys = { tenantId, ownerId: fence.ownerId, threadId: fence.threadId };
   return isStartBlockedInMemory(database, keys) ? undefined : fence;

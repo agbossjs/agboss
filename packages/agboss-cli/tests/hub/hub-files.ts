@@ -103,7 +103,7 @@ export const evalRunOf = (application: string, workflow: string): EvalRunReport 
 const shopRun = (): EvalRunReport => evalRunOf(SHOP, "quote-workflow");
 
 const lines = (records: readonly ExecutionHistoryRecord[]): string =>
-  `${records.map(exportedRecordLine).join("\n")}\n`;
+  `${records.map((record) => exportedRecordLine(record)).join("\n")}\n`;
 
 /** A folder `hub/` with every kind of input, in the layout the issue's example uses. */
 export async function hubFolder(

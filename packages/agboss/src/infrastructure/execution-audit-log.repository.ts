@@ -1,10 +1,3 @@
-import { holdsNoTreeData } from "./in-memory-tree-probe.js";
-import type { DataMap } from "./data-map.js";
-import { EXECUTION_AUDIT_LOG_DATA_MAP } from "./service-data-maps.js";
-import { Injectable } from "../components/decorators.js";
-import { IN_MEMORY_DATABASE } from "./in-memory-database.js";
-import type { InMemoryDatabase } from "./in-memory-database.js";
-import { prunedAuditLogAt } from "./in-memory-effect-expiry.js";
 import type { FencedEffectOrigin } from "./fenced-effect.repository.js";
 import type { OutboundCallLeftRecord, OutboundCallSettledRecord } from "./outbound-call-record.js";
 import type { OutboundCallStatus } from "./outbound-call.repository.js";
@@ -40,6 +33,10 @@ export enum ExecutionAuditEventKind {
   OutboundCallLeft = "outbound-call-left",
   /** A tool ran and its answer was withheld (#1763): something failed on it after the tool (`onToolAnswerWithheld`). */
   ToolAnswerWithheld = "pii.tool-answer-withheld",
+  /** A fork (#1621) of the tree was made: every live one, and every one an operator made of another owner's thread. */
+  Forked = "forked",
+  /** A row of a kind this version does not know: another one wrote it (`recordedKind`). */
+  Unrecognised = "unrecognised",
 }
 
 /** What happened to a call that leaves the system (#505), as the audit log keeps it. */
@@ -165,7 +162,7 @@ export interface AuditEventStep {
   readonly isForUndo?: true;
 }
 
-/** What every row carries: when, which tree and execution, and the lease. */
+/** What every row carries: when, and which tree and execution. */
 export interface ExecutionAuditEventBase {
   readonly kind: ExecutionAuditEventKind;
   /** When it happened (ISO 8601, the application's `Clock`). */
@@ -173,8 +170,12 @@ export interface ExecutionAuditEventBase {
   readonly tenantId: string;
   /** The tree's root: what `app.auditLogOf` finds the row by. */
   readonly rootExecutionId: string;
-  /** The execution whose lease was taken over, or whose step was handed over. */
+  /** The execution whose lease was taken over, whose step it was, or which was forked. */
   readonly executionId: string;
+}
+
+/** What a row about a lease, or a step under one, carries besides. */
+export interface LeaseAuditEventBase extends ExecutionAuditEventBase {
   /** The lease scope (`executionContext.fence.scopeKey`). */
   readonly scopeKey: string;
   /** The lease's token: the new holder's for a takeover, the stopped holder's for a hand-over. */
@@ -184,7 +185,7 @@ export interface ExecutionAuditEventBase {
 }
 
 /** A takeover of a tree's lease (`ExecutionAuditEventKind.Takeover`). */
-export interface LeaseTakeoverRecord extends ExecutionAuditEventBase {
+export interface LeaseTakeoverRecord extends LeaseAuditEventBase {
   readonly kind: ExecutionAuditEventKind.Takeover;
   readonly reason: LeaseTakeoverReason;
   /** The holder whose lease had expired (the store's `takenOverFrom`), when the store names it. */
@@ -197,7 +198,7 @@ export interface LeaseTakeoverRecord extends ExecutionAuditEventBase {
 }
 
 /** A step handed over (`ExecutionAuditEventKind.HandedOver`). */
-export interface StepHandedOverRecord extends ExecutionAuditEventBase {
+export interface StepHandedOverRecord extends LeaseAuditEventBase {
   readonly kind: ExecutionAuditEventKind.HandedOver;
   readonly reason: HandOverReason;
   readonly site: HandOverSite;
@@ -209,7 +210,7 @@ export interface StepHandedOverRecord extends ExecutionAuditEventBase {
 }
 
 /** One call of a step's fenced effect (`ExecutionAuditEventKind.IdempotencyRun`), never its result. */
-export interface IdempotencyRunRecord extends ExecutionAuditEventBase {
+export interface IdempotencyRunRecord extends LeaseAuditEventBase {
   readonly kind: ExecutionAuditEventKind.IdempotencyRun;
   /** The effect's name (`effectKeyOf(executionContext, name)`). */
   readonly name: string;
@@ -227,7 +228,7 @@ export interface IdempotencyRunRecord extends ExecutionAuditEventBase {
  * One move of a step's call that leaves the system (`ExecutionAuditEventKind.OutboundCall`, #505):
  * never its request or its result.
  */
-export interface OutboundCallEventRecord extends ExecutionAuditEventBase {
+export interface OutboundCallEventRecord extends LeaseAuditEventBase {
   readonly kind: ExecutionAuditEventKind.OutboundCall;
   /** The call's name (`effectKeyOf(executionContext, name)`). */
   readonly name: string;
@@ -259,6 +260,30 @@ export interface OutboundCallClosedLease {
   readonly token: number;
 }
 
+/**
+ * A fork of the tree (`ExecutionAuditEventKind.Forked`, #1621), on the tree it was made from and written before the fork's
+ * first step: never a value of either execution.
+ */
+export interface ExecutionForkedRecord extends ExecutionAuditEventBase {
+  readonly kind: ExecutionAuditEventKind.Forked;
+  /** The new execution. */
+  readonly forkExecutionId: string;
+  readonly mode: "live" | "dry-run";
+  /** The visit of the source it starts at. */
+  readonly forkedFromStep: { readonly nodeId: string; readonly visitNumber: number };
+  /**
+   * Who asked for it, by the tenant's pseudonyms (`auditActorOf`), never the ids: the row outlives an erasure. Absent when the
+   * caller named nobody or the application has no key to make one; the name is on the fork's own status history.
+   */
+  readonly actor?: { readonly id: string; readonly orgId?: string };
+}
+
+/** A row of a kind this version does not know (`ExecutionAuditEventKind.Unrecognised`): what every row carries, and what it was. */
+export interface UnrecognisedAuditEventRecord extends ExecutionAuditEventBase {
+  readonly kind: ExecutionAuditEventKind.Unrecognised;
+  readonly recordedKind: string;
+}
+
 /** One row of the audit log. */
 export type ExecutionAuditEventRecord =
   | LeaseTakeoverRecord
@@ -267,7 +292,21 @@ export type ExecutionAuditEventRecord =
   | OutboundCallEventRecord
   | OutboundCallSettledRecord
   | OutboundCallLeftRecord
-  | ToolAnswerWithheldRecord;
+  | ToolAnswerWithheldRecord
+  | ExecutionForkedRecord
+  | UnrecognisedAuditEventRecord;
+
+const KNOWN_KINDS: ReadonlySet<string> = new Set(Object.values(ExecutionAuditEventKind));
+
+/** A row of a kind a later version writes, as this one shows it: one of them never hides the others of its tree. */
+export function unrecognisedAuditEventOf(
+  row: Omit<ExecutionAuditEventBase, "kind"> & { readonly kind: string },
+): UnrecognisedAuditEventRecord | undefined {
+  if (KNOWN_KINDS.has(row.kind)) return undefined;
+  const { occurredAt, tenantId, rootExecutionId, executionId, kind: recordedKind } = row;
+  const base = { occurredAt, tenantId, rootExecutionId, executionId };
+  return { ...base, kind: ExecutionAuditEventKind.Unrecognised, recordedKind };
+}
 
 /** The outcomes a row written before #825 names by their old values. */
 const RENAMED_OUTCOMES: Readonly<Record<string, OutboundCallEventOutcome>> = {
@@ -278,9 +317,12 @@ const RENAMED_OUTCOMES: Readonly<Record<string, OutboundCallEventOutcome>> = {
 /**
  * A row of the audit log as this version names it (#825, the migration of rows written before):
  * an outbound call's `superseded` is `attempt-superseded`, its `lease-superseded` is `lease-closed`
- * and its `supersededLease` is `closedLease`. Every other row, and a row already current, as it is.
+ * and its `supersededLease` is `closedLease`. A row of a kind it does not know is `Unrecognised`; every other row, and a
+ * row already current, as it is.
  */
 export function currentAuditEventOf(record: ExecutionAuditEventRecord): ExecutionAuditEventRecord {
+  const unrecognised = unrecognisedAuditEventOf(record);
+  if (unrecognised !== undefined) return unrecognised;
   if (record.kind !== ExecutionAuditEventKind.OutboundCall) return record;
   const { supersededLease, ...rest } = record as OutboundCallEventRecord & {
     readonly supersededLease?: OutboundCallClosedLease;
@@ -301,7 +343,11 @@ export abstract class ExecutionAuditLogRepository {
   /** Appends a row; rows are never changed. */
   abstract save(record: ExecutionAuditEventRecord): Promise<void>;
 
-  /** The rows of one tree of a tenant, oldest first; rows of one moment in the order saved. */
+  /**
+   * The rows of one tree of a tenant, oldest first; rows of one moment in the order saved. A row of a kind the store does not
+   * know — a later version of the core wrote it — comes back too, as it was or as `auditEventRecordOfJson` reads it
+   * (`Unrecognised`): it never fails the read of the others and is never left out.
+   */
   abstract findAllByTenantIdAndRootExecutionIdOrderByOccurredAt(
     tenantId: string,
     rootExecutionId: string,
@@ -320,41 +366,3 @@ export abstract class ExecutionAuditLogRepository {
 
 /** Whether a tree has ended (finished, failed or was cancelled): terminal, it never turns live again. */
 export type EndedTree = (tree: ExecutionTree) => Promise<boolean>;
-
-/** The built-in default: the rows in this instance's memory (a test's instances share them). */
-@Injectable({ deps: [IN_MEMORY_DATABASE] })
-export class InMemoryExecutionAuditLogRepository extends ExecutionAuditLogRepository {
-  /** What the store keeps of a person (#1470, ADR-0037). */
-  static readonly dataMap: DataMap = EXECUTION_AUDIT_LOG_DATA_MAP;
-
-  /** Whether the log holds data of an ended tree (#1689): never — its rows are kept as they are (`ErasureAction.Keep`). */
-  readonly holdsDataOf = holdsNoTreeData;
-
-  constructor(private readonly database: InMemoryDatabase) {
-    super();
-  }
-
-  ping(): Promise<void> {
-    return Promise.resolve();
-  }
-
-  save(record: ExecutionAuditEventRecord): Promise<void> {
-    this.database.executionAuditLog.push(structuredClone(record));
-    return Promise.resolve();
-  }
-
-  findAllByTenantIdAndRootExecutionIdOrderByOccurredAt(
-    tenantId: string,
-    rootExecutionId: string,
-  ): Promise<readonly ExecutionAuditEventRecord[]> {
-    const found = this.database.executionAuditLog
-      .filter((row) => row.tenantId === tenantId && row.rootExecutionId === rootExecutionId)
-      // a stable sort: rows of one moment keep the order they were saved in
-      .sort((left, right) => Date.parse(left.occurredAt) - Date.parse(right.occurredAt));
-    return Promise.resolve(found.map((row) => structuredClone(row)));
-  }
-
-  deleteExpired(cutoff: Date, isEnded: EndedTree): Promise<number> {
-    return prunedAuditLogAt(this.database, cutoff, isEnded);
-  }
-}

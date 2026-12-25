@@ -3,6 +3,7 @@ import { registerContract } from "./define.js";
 import { optOutOf, type FencingContractOptions, type OptOut } from "./fencing-gate.js";
 import { outboundAttemptCases } from "./outbound-call-attempt.cases.js";
 import { outboundCancelCases } from "./outbound-call-cancel.cases.js";
+import { outboundUndoStopCases } from "./outbound-call-begun-undo.cases.js";
 import { outboundCancelRetentionCases } from "./outbound-call-cancel-retention.cases.js";
 import { outboundExpiryCases } from "./outbound-call-expiry.cases.js";
 import { outboundKeyTextCases } from "./outbound-call-key-text.cases.js";
@@ -17,6 +18,7 @@ import { outboundPagingCases } from "./outbound-call-paging.cases.js";
 import { outboundUndoCases } from "./outbound-call-undo.cases.js";
 import { outboundSettleCases } from "./outbound-call-settle.cases.js";
 import { outboundSettleRaceCases } from "./outbound-call-settle-race.cases.js";
+import { outboundCostCases } from "./outbound-call-cost.cases.js";
 import { outboundTextCases } from "./outbound-call-text.cases.js";
 import { outboundTimeCases } from "./outbound-call-time.cases.js";
 import { outboundWriteCases } from "./outbound-call-write.cases.js";
@@ -70,9 +72,11 @@ export function registerOutboundCallContract(
       outboundExpiryCases(),
       outboundTimeCases(),
       outboundCancelCases(),
+      outboundUndoStopCases(),
       outboundCancelRetentionCases(),
       outboundSettleCases(),
       outboundSettleRaceCases(ROUNDS),
+      outboundCostCases(),
       outboundLateWriteCases(),
     ],
     (stores) => stores.calls.ping(),

@@ -1,3 +1,4 @@
+import { joinedSpend } from "../finops/pass-spend.js";
 import { CostReport } from "../finops/usage.js";
 import { compensationRecordsOf } from "../flow/compensation.js";
 import { withChildPauses } from "../flow/runtime/child-records.js";
@@ -68,7 +69,7 @@ export const recordPartOf = (
     hide,
   ),
   ...(values.lastError === null ? {} : { lastError: shownErrorOf(values.lastError, hide) }),
-  spend: CostReport.fromUsage([...values.usage, ...(end.lostUsage ?? [])]),
+  spend: CostReport.fromUsage(joinedSpend(values.usage, end.lostUsage ?? [])),
   children: withChildPauses(values.children, []),
   pauses: [],
   compensations: shownEntriesOf(compensationRecordsOf(values.compensations), hide),

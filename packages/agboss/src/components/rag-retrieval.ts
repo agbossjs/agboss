@@ -21,7 +21,8 @@ import type { Class } from "./injection.js";
 import type { RagMeta } from "./rag.js";
 import { meteredRetrieval } from "../rag/metered-retrieval.js";
 import { boundRerankerOf } from "./rag-reranker.js";
-import { inSearch, searchIdentityOf } from "../rag/search-identity.js";
+import { inSearch, searchIdentityOf, type RagSearchIdentity } from "../rag/search-identity.js";
+import { replayedAnswer } from "../app/dry-run-scope.js";
 import { scopeKeyOfRetrieval, tenantOfRetrieval } from "./rag-scope.js";
 
 /** What reads the passages of a scope: the source's `retrieve`, or (a test's) a stand-in for it. */
@@ -54,6 +55,19 @@ function policyRead(
       options,
     );
   };
+}
+
+/**
+ * What a kept execution's very same search found, in a fork's dry run that replays it (#1621): asked once the search has
+ * its scope, wherever it is made; free, for nothing is searched or reranked.
+ */
+async function keptRetrieval(
+  name: string,
+  query: string,
+  identity: RagSearchIdentity,
+): Promise<KnowledgeRetrieval | undefined> {
+  const kept = await replayedAnswer({ boundary: "rag", name, input: query, options: identity });
+  return kept?.value as KnowledgeRetrieval | undefined;
 }
 
 /**
@@ -95,7 +109,10 @@ export function knowledgeRetrieveOf(
       });
     const fetch = fetchOf(query, signal, key, filter);
     const digests = { services, tenantId: tenantOfRetrieval(), rag: meta.name };
-    return inSearch(searchIdentityOf(key, { topK, filter }, digests), async () => {
+    const identity = searchIdentityOf(key, { topK, filter }, digests);
+    return inSearch(identity, async () => {
+      const kept = await keptRetrieval(meta.name, query, identity);
+      if (kept !== undefined) return kept;
       if (reranker === undefined) return fetch(topK);
       const { rerankedRetrieval } = await lazyLoad(import("../rag/rerank.js"));
       return rerankedRetrieval(fetch, reranker, { query, topK, ...key, signal });

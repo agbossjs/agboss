@@ -105,7 +105,7 @@ async function begunRootOf(
 }
 
 /**
- * Whom the tree moves as (review-014 A1): the caller's owner — or, for an operator's `anyOwner` call, the thread's
+ * Whom the tree moves as: the caller's owner — or, for an operator's `anyOwner` call, the thread's
  * owner, as resume, recovery and expiry do; the operator stays the status history's actor.
  */
 async function movingOwnerOf(

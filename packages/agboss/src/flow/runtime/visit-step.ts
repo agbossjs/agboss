@@ -9,12 +9,13 @@ import {
   takeCarriedRecords,
 } from "./carried-records.js";
 import { executionScopeOf, stepScopeOf } from "./carried-scope.js";
-import { replaceSpend, takeSpend } from "./carried-spend.js";
+import { replaceSpend, takeSpend, unrecordedSpendOf } from "./carried-spend.js";
 import type { ToolCallRecord } from "./tool-calls.js";
 import type { RagCallRecord } from "./rag-calls.js";
 import type { ActionCallRecord } from "./action-calls.js";
 import type { A2ACallRecord } from "./a2a-calls.js";
 import { extractRunContext } from "../../core/run-context.js";
+import { joinedSpend } from "../../finops/pass-spend.js";
 import type { UsageRecord } from "../../finops/usage.js";
 import { versionOf } from "../../turns/index.js";
 import type { FrameSpec } from "../context/frame.js";
@@ -171,6 +172,7 @@ export function failureCarryingStep(
   const steps = [...records.steps, ...stepRecords];
   carryRecords(error, { ...records, steps }, CarriedOrder.After, execution);
   takeSpend(error, step);
-  replaceSpend(error, usage, execution);
+  // a cancel is one error of every step it stops: the run's end, or a sibling, may have put the execution's spend on it
+  replaceSpend(error, joinedSpend(unrecordedSpendOf(error, execution), usage), execution);
   return error;
 }

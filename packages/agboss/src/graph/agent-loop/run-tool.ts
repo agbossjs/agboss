@@ -1,3 +1,4 @@
+import { SimulationError } from "../../core/error-families/simulation-errors.js";
 import { holdErrorOf } from "../../app/hold-reason.js";
 import { handedOverOf, recordedHandOver } from "../../app/handed-over.js";
 import { HandOverSite } from "../../infrastructure/execution-audit-log.repository.js";
@@ -6,6 +7,13 @@ import { isRerankFailure } from "../nodes/knowledge.js";
 
 const errorMessage = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
+
+/**
+ * A failure the model is not asked about: a reranking that must fail the step (#703), and a dry run that refuses
+ * (#1620, #1621), which pays for no further answer.
+ */
+const endsTheStep = (error: unknown): boolean =>
+  isRerankFailure(error) || error instanceof SimulationError;
 
 /** Whether a tool's code met LangGraph's interrupt: the pause's, never the tool's error. */
 const isInterrupt = (error: unknown): boolean =>
@@ -23,7 +31,7 @@ export async function runTool(
     if (output.kind === "error" && isRerankFailure(output.cause)) throw output.cause;
     return output;
   } catch (error) {
-    if (isRerankFailure(error) || isInterrupt(error)) throw error;
+    if (endsTheStep(error) || isInterrupt(error)) throw error;
     // a hand-over (#471: a fenced write too) ends the loop before onToolEnd and the tally
     const handedOver = handedOverOf(error, context.signal);
     if (handedOver !== undefined) throw recordedHandOver(handedOver, HandOverSite.Tool);

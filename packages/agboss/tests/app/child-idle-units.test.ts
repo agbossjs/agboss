@@ -11,7 +11,7 @@ import { childIdleOf } from "../../src/application/child-idle.js";
 import { ExecutionObserverManager } from "../../src/core/observer-manager.js";
 import { applicationContextOf } from "../../src/flow/context/application-context.js";
 import type { QueuedChildExecution } from "../../src/infrastructure/child-execution-queue.repository.js";
-import { InMemoryExecutionAuditLogRepository } from "../../src/infrastructure/execution-audit-log.repository.js";
+import { InMemoryExecutionAuditLogRepository } from "../../src/infrastructure/in-memory-execution-audit-log.repository.js";
 import { InMemoryExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
 import { InMemoryExecutionTreeRepository } from "../../src/infrastructure/execution-tree.repository.js";
 import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record.repository.js";

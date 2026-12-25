@@ -162,6 +162,8 @@ export function streamShard() {
       "src/models/{answered-fetch,fallback-shares}.ts",
       "src/llm/charged-decision.ts",
       "src/finops/report-to-frame.ts",
+      // #1872: the calls a component's code leaves under way at its timeout
+      "src/finops/open-calls.ts",
       // #1311b: a transport stream's chunks as they come
       "src/models/transport/transport-chunks.ts",
       "src/graph/agent-loop/chunk-counter.ts",

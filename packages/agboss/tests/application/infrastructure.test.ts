@@ -19,7 +19,7 @@ import { PausedExecutionRepository } from "../../src/infrastructure/paused-execu
 import { InMemoryExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
 import { InMemoryExecutionTreeRepository } from "../../src/infrastructure/execution-tree.repository.js";
 import { InMemoryMeshRequestRepository } from "../../src/infrastructure/mesh-request.repository.js";
-import { InMemoryExecutionAuditLogRepository } from "../../src/infrastructure/execution-audit-log.repository.js";
+import { InMemoryExecutionAuditLogRepository } from "../../src/infrastructure/in-memory-execution-audit-log.repository.js";
 import { InMemoryRateLimitRepository } from "../../src/infrastructure/rate-limit.repository.js";
 import { replyWith } from "../../src/testing/index.js";
 import { ScriptBook } from "../../src/testing/script-book.js";

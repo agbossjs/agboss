@@ -796,6 +796,37 @@ is what the runtime's next `poll` of that channel gets. A card is a snapshot (`o
 told once per `deliveryId`, `replacesPauseId`); clicking a closed or replaced card is `test.simulated-card-closed`, a target
 with no open card `test.no-open-pause`. A refused actor (`permitAnswer`) or a reply no interpreter reads leaves the card open.
 
+### A kept execution from one of its steps — `testApp.fork` (#1621)
+
+`app.fork` in a test runs on the scripted models: script the answers of the steps the fork runs, not those before it. The
+application must keep its executions (`retention.executionRecords`), or the test passes `records`.
+
+<!-- snippet-context
+import { Agent, inline, type App } from "@agboss/core";
+import { replyWith, type WorkflowFixtures } from "@agboss/core/testing";
+import { expect } from "vitest";
+@Agent({ name: "writer-agent", description: "Writes", prompt: inline("Write."), model: "test/model" })
+class WriterAgent {}
+declare const app: App;
+declare const mockModel: WorkflowFixtures["mockModel"];
+declare const source: { readonly executionId: string };
+-->
+
+```ts
+mockModel(WriterAgent).thenReturn(replyWith("Shorter."));
+
+const forked = await app.fork({
+  executionId: source.executionId,
+  fromStep: "writer-agent",
+  overrides: { prompts: { "writer-agent": "Answer in one sentence." } },
+});
+
+expect(forked.output).toEqual({ text: "Shorter." });
+expect(forked.simulation?.effects).toEqual([]);
+```
+
+What a fork takes and what it never does: [Execution history](Execution-history#time-travel-debugging-agboss-executions-fork-and-appfork-1621).
+
 ## Matchers
 
 | Matcher                                          | On                       | Passes when                                          |

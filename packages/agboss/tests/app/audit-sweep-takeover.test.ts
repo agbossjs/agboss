@@ -7,9 +7,9 @@ import { describe, expect, it } from "vitest";
 import { lostPassesAtTake } from "../../src/app/lost-passes-at-take.js";
 import {
   ExecutionAuditEventKind,
-  InMemoryExecutionAuditLogRepository,
   LeaseTakeoverReason,
 } from "../../src/infrastructure/execution-audit-log.repository.js";
+import { InMemoryExecutionAuditLogRepository } from "../../src/infrastructure/in-memory-execution-audit-log.repository.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record.repository.js";
 import { removeExpired } from "../../src/infrastructure/retention-sweep.js";

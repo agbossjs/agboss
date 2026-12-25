@@ -36,7 +36,12 @@ function siteOf(entries: HeldVisitSite["entries"], parts?: HeldVisitSite["parts"
     frame: { execution: { tenant: { tenantId: "acme" }, executionId: "root-1" } },
     parts,
     clock: {},
-    deps: { graph: {}, container: {}, components: new Map(), limits: { budgets: { record } } },
+    deps: {
+      graph: {},
+      container: {},
+      components: new Map(),
+      limits: { budgets: { record, tally: (usage: readonly unknown[]) => usage } },
+    },
   } as never;
   return { site, record };
 }
@@ -53,6 +58,7 @@ beforeEach(() => {
         .map((entry) => closedOf(entry)),
       usage: [USAGE],
       failures: [],
+      finish: () => Promise.resolve(),
     }),
   );
 });

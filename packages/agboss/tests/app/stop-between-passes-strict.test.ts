@@ -1,5 +1,5 @@
 /**
- * Red-first coverage for independent review of `6816eeca6` (P1-1, P1-2, P1-3, P2-4, P2-5, P2-6,
+ * A stop between two undo passes, strictly:
  * P2-7, P3-9, P3-11) on both in-memory and SQLite stores.
  */
 import { beforeEach, describe, expect, vi } from "vitest";

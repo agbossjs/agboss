@@ -67,6 +67,11 @@ export { costLedgerContract } from "./cost-ledger.contract.js";
 export { executionHistoryContract } from "./execution-history.contract.js";
 export { executionLeaseContract } from "./execution-lease.contract.js";
 export { wakeDemandContract } from "./wake-demand.contract.js";
+export {
+  splitQueuesContract,
+  type SplitQueuesContractTarget,
+  type SplitQueueStores,
+} from "./split-queues.contract.js";
 export type { WakeDemandContractTarget, WakeDemandStores } from "./wake-demand-data.js";
 export { threadPruningContract } from "./execution-record-pruning.cases.js";
 export { endedTreeMetadataContract } from "./execution-lease-ended-trees.cases.js";

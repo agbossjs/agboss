@@ -58,6 +58,8 @@ export const SHARDS = {
   // #1613: `agboss executions watch` and the live timeline inspector (`dev --inspect`, `hub ui --live`): what is printed of an
   // execution's stream, what a refusal is called, and a server that answers nothing without its token
   "executions-watch": operatorShards.executionsWatchShard(),
+  // #1621: a fork is a dry run unless told and confirmed, and says before that what it could do again
+  "executions-fork": operatorShards.executionsForkShard(),
   "supply-chain": checkShards.supplyChainShard(),
   // #1467, ADR-0038, Decision 125: the positive grammar of the static source digest — what a case's, suite's or judge's
   // code may say and still be digested (kinds, names, declarations, expressions, the framework's and the bare names):

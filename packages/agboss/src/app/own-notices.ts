@@ -10,14 +10,17 @@ import type { AppDeps } from "./app-deps.js";
 export function ownNoticesOf(hub: PauseNoticeHub | undefined): {
   readonly notices: PauseNotices | undefined;
   readonly made: (deps: AppDeps) => AppDeps;
+  /** The deps `made` was given; asked before, a `TypeError`. */
+  readonly deps: () => AppDeps;
 } {
   const built: { deps?: AppDeps } = {};
-  const notices = hub?.noticesFor(() => {
+  const depsOf = (): AppDeps => {
     if (built.deps === undefined) throw new TypeError("the workflow's deps are not made yet");
     return built.deps;
-  });
+  };
   return {
-    notices,
+    notices: hub?.noticesFor(depsOf),
+    deps: depsOf,
     made: (deps) => {
       built.deps = deps;
       return deps;

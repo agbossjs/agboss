@@ -125,7 +125,7 @@ export const mcpServerClassesOf = (
 /**
  * The A2A peers (`@A2AAgent`) among `classes` and the classes they reach — those a module binds to a token too
  * (`provide(TOKEN, PeerAgent)`), and the class of a peer instance it binds (`provide(TOKEN, new PeerAgent())`) —, each
- * with its contract DTOs (review-014 B2).
+ * with its contract DTOs.
  */
 export function a2aContractsOf(
   classes: readonly Class[],
@@ -149,7 +149,7 @@ export function a2aContractsOf(
 
 /**
  * The MCP servers of the classes a workflow's components reach (`mcpOf`) — and, remembered on its graph, the A2A peers
- * its kept records are masked by as its paths' DTOs are (review-014 B2).
+ * its kept records are masked by as its paths' DTOs are.
  */
 export function reachedMcpOf(
   graph: object,

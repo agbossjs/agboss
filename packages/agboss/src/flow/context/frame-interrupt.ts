@@ -179,22 +179,21 @@ export function interruptedOf(
   };
 }
 
+const INHERITED_REPORT_KEYS = [
+  "interruptCleanupFailed",
+  "interruptBound",
+  "executionSignal",
+  "breachIf",
+  "countersNow",
+  "reserveBudget",
+  "releaseBudgetReservation",
+] as const;
+
 /** A tool call's services, told of an `onInterrupted` cleanup failing as its step is, and bound as it is (#1341b). */
-export const withReport = (parent: FrameServices, own: FrameServices): FrameServices => ({
-  ...own,
-  ...(own.interruptCleanupFailed === undefined && parent.interruptCleanupFailed !== undefined
-    ? { interruptCleanupFailed: parent.interruptCleanupFailed }
-    : {}),
-  // its cleanups are bounded like the step's own (`shutdownTimeout`)
-  ...(own.interruptBound === undefined && parent.interruptBound !== undefined
-    ? { interruptBound: parent.interruptBound }
-    : {}),
-  // execution-level signals outrank a branch drop inside tool calls too (#1341)
-  ...(own.executionSignal === undefined && parent.executionSignal !== undefined
-    ? { executionSignal: parent.executionSignal }
-    : {}),
-  // a tool call's spend checked before it is made against the step's budgets (#1519)
-  ...(own.breachIf === undefined && parent.breachIf !== undefined
-    ? { breachIf: parent.breachIf }
-    : {}),
-});
+export function withReport(parent: FrameServices, own: FrameServices): FrameServices {
+  const inherited: Record<string, unknown> = {};
+  for (const key of INHERITED_REPORT_KEYS) {
+    if (own[key] === undefined && parent[key] !== undefined) inherited[key] = parent[key];
+  }
+  return { ...own, ...inherited };
+}

@@ -461,7 +461,36 @@ over and runs the step again records one ledger entry for each lost pass before 
   checkpoint, the pass goes on without the entries; the log says `cost.unknown-unrecorded` and
   [`agboss.instance.costs.unknown_unrecorded`](Metrics) adds one (#875).
 
-Limits — what Unknown does not say:
+#### A call still under way at a timeout (#1872)
+
+A judge, an arbiter, a guardrail or a router in code that runs past its `timeout` is no longer waited for, but a model
+call it made may still be under way, and its provider may bill it. The step holds that call as one `CostSource.Unknown`
+record with the caller and the model, `costUsd` 0, counted in `unknownCalls`. If the answer comes after all, its cost
+is added to the budgets' ledger alone, once: the step's record is closed by then and does not change.
+
+#### What a stopped execution's steps had paid (#1872)
+
+A cancel, a stop, an immediate pause, a framework hold and an instance that shuts down end a run while its steps work. What such a step
+had paid is in no checkpoint. A cancelled or stopped execution counts it in its history, its record's
+cost and its output, also for the branches of a launch and for a child. An execution that is parked, held or handed over keeps
+it in its tree's keys (`@agboss/lost-spend/<n>`): the first step of the next pass takes it into the checkpoint, and an
+execution that ends without another pass takes it into its record. A child with `ChildPlacement.AnyWorker` keeps it there too when its
+worker stops or its step fails.
+
+An execution that waits for an approval shows all it spent as well: its kept history, its record's cost and its output hold the
+agent's calls before the approval and the steps a waiting child ended, at any depth, though the execution's own state has neither yet.
+
+Every call counts once, by its id in the ledger, wherever its record is found. So for an execution that ended, the ledger, the history
+and the record's cost are the same amount, with these exceptions, which are in the ledger only:
+
+- what a step spends after its execution's record is written. On a cancel, the tree waits up to one lease from the stored cancel mark
+  for a child on another instance that has nothing to undo (a recovery sweep never waits, and it never holds the tree); a child still
+  at work after that bound gets one unknown-cost entry named `child-still-running:<workflow>`, with the child's id in the log;
+- a call that answers after its component's timeout ([above](#a-call-still-under-way-at-a-timeout-1872)), and the undo of a child or a root;
+- what an instance that dies or loses its lease had not written down: its pass is one call of unknown cost
+  ([above](#a-lost-pass-unknown-cost-853)).
+
+Limits — what Unknown does not say of a lost pass:
 
 - **Unknown may be nothing**: a pass that took the tree over and died before it ran the step is a
   lost pass too; the amount is never estimated.
@@ -623,7 +652,7 @@ decides what to show:
 | --------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | `totalUsd`, `calls`                    | the turn in total (`totalUsd` is `Usd`)                                                         |
 | `inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheWriteTokens`, `totalTokens` | the turn's tokens; `totalTokens` is input plus output, what a token budget counts |
-| `unknownCalls`                         | the [lost passes of unknown cost](#a-lost-pass-unknown-cost-853) (#853), outside every sum      |
+| `unknownCalls`                         | the [lost passes of unknown cost](#a-lost-pass-unknown-cost-853) (#853) and the [calls still under way at a timeout](#a-call-still-under-way-at-a-timeout-1872) (#1872), outside every sum |
 | `byCategory`                           | `agents`, `routing`, `guardrails`, `review`, `tools`, `memory`, `rag`, `files`, `pii`, `arbiters`, `pauses`, `shadow-experiment` — every key present |
 | `byModel`, `byCaller`                  | the same money by model and by caller                                                           |
 | `trace`                                | every call in order: caller, category, model, cost, how it was priced, tokens                   |

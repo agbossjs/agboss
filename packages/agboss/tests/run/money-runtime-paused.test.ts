@@ -8,7 +8,10 @@ import { usd } from "../../src/units/index.js";
  */
 import { INTERRUPT } from "../../src/langchain-adapter/index.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { LedgerState } from "../../src/finops/ledger-mark.js";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../src/finops/usage.js";
+import type { ExecutionGraph } from "../../src/flow/runtime/build.js";
+import { asFixture } from "../helpers/as-fixture.js";
 import { childGraphOf, waitingForOf } from "../../src/flow/runtime/child-thread.js";
 import {
   finishedTaskIdsOf,
@@ -17,11 +20,14 @@ import {
   pausedLoopsOf,
   pausedUsageOf,
   runConfig,
+  unfinishedSpendOf,
 } from "../../src/run/paused.js";
 
 vi.mock("../../src/flow/runtime/child-thread.js", () => ({
   childGraphOf: vi.fn(),
   waitingForOf: vi.fn(),
+  childThreadIn: (values: { readonly childThread?: string } | null | undefined) =>
+    values?.childThread,
 }));
 
 const record = (costUsd: number, caller = "agent:a"): UsageRecord => ({
@@ -372,6 +378,89 @@ describe("#1366: the loops a paused run waits in", () => {
 
     expect(childGraphOf).toHaveBeenCalledTimes(1);
     expect(loops.length).toBeLessThanOrEqual(1);
+  });
+});
+
+describe("#1872: what the steps that have not finished spent", () => {
+  const callers = (usage: readonly UsageRecord[]) => usage.map(({ caller }) => caller);
+  const childState = (inheritedUsage: number, ...own: UsageRecord[]) => ({
+    child: { inheritedUsage },
+    usage: [...Array.from({ length: inheritedUsage }, () => record(9, "handed")), ...own],
+  });
+  const withSaver = (graph: object, saver: object): ExecutionGraph =>
+    asFixture<ExecutionGraph>({ ...graph, checkpointer: saver });
+
+  it("a waiting child gives the steps it ended before its loops, never what it was handed", async () => {
+    const inner = snapshotOf([taskOf("t2")], "child:c1", childState(1, record(1, "ended")));
+    const { graph, saver } = setup(snapshotOf([taskOf("t1", { state: inner })]), {
+      "run-1/child:c1|agent:t2": tupleOf(loopState(0, record(1, "loop"))),
+    });
+
+    const loops = await pausedLoopsOf(graph, saver, RUN, isOpen);
+
+    expect(callers(pausedUsageOf([], loops))).toEqual(["ended", "loop"]);
+  });
+
+  it("a waiting child on another instance: its worker wrote it to the ledger", async () => {
+    const child = setup(snapshotOf([taskOf("c-t1")], undefined, childState(0, record(1, "ended"))));
+    vi.mocked(waitingForOf).mockImplementation(((value: { waits?: boolean }) =>
+      value.waits === true ? { thread: "child-thread", remote: true } : undefined) as never);
+    vi.mocked(childGraphOf).mockResolvedValue(child.graph);
+    const { graph, saver } = setup(
+      snapshotOf([taskOf("t1", { interrupts: [{ value: { waits: true } }] })]),
+    );
+
+    const loops = await pausedLoopsOf(graph, saver, RUN, isOpen);
+
+    expect(pausedUsageOf([], loops)).toEqual([
+      { ...record(1, "ended"), ledger: { state: LedgerState.RecordedElsewhere } },
+    ]);
+  });
+
+  it.each([
+    ["its node's graph", true],
+    ["a recursion: the graph itself", false],
+  ])(
+    "a child under way that no interrupt names is read from its thread, by %s",
+    async (_by, isNode) => {
+      const child = snapshotOf([], undefined, childState(1, record(1, "ended")));
+      const root = snapshotOf([taskOf("t1", { interrupts: [] })]);
+      const { graph, saver, getState } = setup(root, {
+        "run-1/agent:t1": tupleOf({ child: { executionId: "c1" }, childThread: "child-thread" }),
+      });
+      const own = setup(child);
+      vi.mocked(childGraphOf).mockResolvedValue(isNode ? own.graph : undefined);
+      getState.mockResolvedValueOnce(root);
+      if (!isNode) getState.mockResolvedValueOnce(child);
+
+      expect(callers(await unfinishedSpendOf(withSaver(graph, saver), RUN))).toEqual(["ended"]);
+      expect(isNode ? own.getState : getState).toHaveBeenLastCalledWith(
+        { configurable: { tenant_id: "acme", thread_id: "child-thread" } },
+        { subgraphs: true },
+      );
+    },
+  );
+
+  it("a loop whose approval was answered counts, a step that finished does not", async () => {
+    const { graph, saver } = setup(
+      snapshotOf([
+        taskOf("t-answered", { interrupts: [{ value: { open: false } }] }),
+        taskOf("t-finished"),
+      ]),
+      {
+        "run-1/": tupleOf({}, [["t-finished", "result", 1]]),
+        "run-1/agent:t-answered": tupleOf(loopState(0, record(1, "answered"))),
+        "run-1/agent:t-finished": tupleOf(loopState(0, record(2, "finished"))),
+      },
+    );
+
+    expect(callers(await unfinishedSpendOf(withSaver(graph, saver), RUN))).toEqual(["answered"]);
+  });
+
+  it("a graph with no checkpoints has none", async () => {
+    const { graph } = setup(snapshotOf([taskOf("t1")]));
+
+    expect(await unfinishedSpendOf(graph, RUN)).toEqual([]);
   });
 });
 

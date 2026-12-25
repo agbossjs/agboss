@@ -1,3 +1,4 @@
+import { takeLostSpend } from "./lost-spend-store.js";
 import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
 import { lazyLoad } from "../../infrastructure/clock.js";
 import type { GraphDeps } from "../../graph/deps.js";
@@ -11,6 +12,7 @@ import type { ApprovalRecord } from "../../pause/index.js";
 import type { PiiTokenMap } from "../../pii/tokens.js";
 import type { CompensationEntry } from "../compensation.js";
 import type { NodeValue } from "./scope.js";
+import type { UnsettledCallEntry } from "../../graph/agent-loop/tool-data.js";
 import type { ToolCallRecord } from "./tool-calls.js";
 import type { RagCallRecord } from "./rag-calls.js";
 import type { ActionCallRecord } from "./action-calls.js";
@@ -62,6 +64,8 @@ export interface NodeOutcome {
   readonly isReplayed?: true;
   /** The node is an undo action that did not run, because it would undo another execution's work (#1621): it gives no value. */
   readonly undoSkipped?: UndoSkippedRecord;
+  /** Calls whose outcome is unknown or whose answer was withheld (#1843). */
+  readonly unsettledCalls?: readonly UnsettledCallEntry[];
 }
 
 /** Runs one node: an agent's loop, a router's decision, an action's or a finish's handler, … */
@@ -110,14 +114,34 @@ export interface Reported {
   readonly compensations: CompensationEntry[];
 }
 
+const budgetServicesOf = (limits: ExecutionLimits): Partial<FrameServices> => ({
+  remainingBudget: () => {
+    const left = limits.budgets.remaining();
+    return Number.isFinite(left) ? left : undefined;
+  },
+  remainingTokens: () => {
+    const left = limits.budgets.remainingTokens();
+    return Number.isFinite(left) ? left : undefined;
+  },
+  breachIf: (extra) => limits.budgets.breachIf(extra),
+  countersNow: (now) => limits.budgets.countersNow(now),
+  reserveBudget: (idempotencyKey, costUsd, counters) => {
+    limits.budgets.reserve(idempotencyKey, costUsd, counters);
+  },
+  releaseBudgetReservation: (idempotencyKey) => {
+    limits.budgets.releaseReservation(idempotencyKey);
+  },
+});
+
 /** What a visit's code reports through its frame's services, and the services that collect it. */
 export function reportingOf(
   limits: ExecutionLimits,
   node: RuntimeNode,
   path: readonly string[],
+  config?: RunnableConfig,
 ): { readonly reported: Reported; readonly services: FrameServices } {
   const reported: Reported = {
-    usage: [],
+    usage: [...takeLostSpend(config)], // an earlier pass's (#1872), counted by it
     children: [],
     actionCalls: [],
     a2aCalls: [],
@@ -128,6 +152,7 @@ export function reportingOf(
     reportUsage: (record: UsageRecord): void => {
       reported.usage.push(countedServiceSpend(limits, node, path, record));
     },
+    tally: (record, isLate) => countedServiceSpend(limits, node, path, record, isLate),
     recordChild: (record: EndedChildRecord): void => {
       reported.children.push(record);
     },
@@ -143,15 +168,7 @@ export function reportingOf(
     keepCompensations: (entries: readonly CompensationEntry[]): void => {
       reported.compensations.push(...entries);
     },
-    remainingBudget: () => {
-      const left = limits.budgets.remaining();
-      return Number.isFinite(left) ? left : undefined;
-    },
-    remainingTokens: () => {
-      const left = limits.budgets.remainingTokens();
-      return Number.isFinite(left) ? left : undefined;
-    },
-    breachIf: (extra) => limits.budgets.breachIf(extra),
+    ...budgetServicesOf(limits),
   };
   return { reported, services };
 }

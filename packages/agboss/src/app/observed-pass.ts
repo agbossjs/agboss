@@ -1,3 +1,5 @@
+import { executionScopeOf } from "../flow/runtime/carried-scope.js";
+import { carrySpend, unrecordedSpendOf } from "../flow/runtime/carried-spend.js";
 import { isExecutionCancelled } from "../core/execution-cancelled.js";
 import {
   interruptErrorOf,
@@ -14,7 +16,7 @@ import type { HeldPass, TreeCall, TreeMoveParts, TreePass, TreeState } from "./t
 import { unwindingDeps } from "./tree-unwind.js";
 import type { ExecutionOutput } from "./types.js";
 import { withCallersCancel } from "./cancel-cut.js";
-import { cancelledOutputOf } from "./cancelled-output.js";
+import { stoppedOutputOf } from "./cancelled-output.js";
 import { isPause } from "./lease-stopped.js";
 import { parkedOutputOf } from "./parked-output.js";
 import { heldOutputOf, raisedHold } from "./framework-hold.js";
@@ -36,10 +38,15 @@ import { deferredCauseOf, deferredOutput, isDeferredOutput } from "./deferred-en
 const cancelCauseOf = async (
   error: Error,
   interrupted: () => Promise<Error | undefined>,
-): Promise<Error> =>
-  reasonOfError(error) !== undefined
-    ? error
-    : ((await interrupted().catch(() => undefined)) ?? error);
+  executionId: string,
+): Promise<Error> => {
+  if (reasonOfError(error) !== undefined) return error;
+  const found = await interrupted().catch(() => undefined);
+  if (found === undefined || found === error) return error;
+  const scope = executionScopeOf(executionId);
+  carrySpend(found, unrecordedSpendOf(error, scope), scope);
+  return found;
+};
 
 interface ObservedLegContext {
   readonly parts: TreeMoveParts;
@@ -80,8 +87,8 @@ async function runObservedLeg(ctx: ObservedLegContext): Promise<ExecutionOutput>
       });
     if (!isExecutionCancelled(error)) throw error;
     if (isPause(error)) return await parkedPassOf(deps, state, error);
-    const cause = await cancelCauseOf(error, interrupted);
-    return await cancelledOutputOf(deps, state, { cause, compensations: undo.compensations });
+    const cause = await cancelCauseOf(error, interrupted, state.runId);
+    return await stoppedOutputOf(deps, state, cause, undo.compensations, undo.unknownSpend);
   } finally {
     if (passWait.hasUnstored) undo.hasUnstoredWrites = true;
   }

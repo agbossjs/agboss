@@ -8,6 +8,7 @@ import type {
   ScopedTreePage,
   TreeKeys,
 } from "./execution-erasure.js";
+import type { ExecutionIdentity } from "./execution-identity.js";
 import type { Milliseconds } from "../units/index.js";
 import type { InterruptMode } from "../app/interrupt-types.js";
 import type { NewStatusTransition } from "../turns/index.js";
@@ -26,8 +27,11 @@ import type { CancelRequestOptions } from "./cancel-request.js";
 import type { StoreDescriptor } from "./store-descriptor-types.js";
 import type { TreeGone, ClaimedExecution } from "./tree-gone.js";
 import type { HoldsDataOfEach, IsSweepOver } from "./tree-data-probe.js";
+import type { BeginUndoAnswer, UndoLease, TreeUndoMark, UndoRequest } from "./execution-undo.js";
 
 export type { StoreDescriptor };
+export * from "./execution-undo.js";
+export type { ExecutionIdentity };
 export type { PendingSteer, SteerClaim, SteerRecorded, SteerRecording };
 export type { FrameworkHold, FrameworkHoldRequest, HeldTreePage, HeldTreeQuery };
 
@@ -71,27 +75,6 @@ export interface ExecutionLease {
    * previous holder.
    */
   readonly takenOverFrom?: PreviousLeaseHolder;
-}
-
-/**
- * An execution's identity (#591): its id, made once by the application's `IdGenerator`, and the
- * tenant it was made for. Unique by `executionId` alone, across tenants: the steps' idempotency
- * keys (`<executionId>:<nodeId>:<visit>`) and the key an outbound call sends with no business key
- * carry no tenant.
- */
-export interface ExecutionIdentity {
-  /** The id: a root's, a child's or a recursion level's. */
-  readonly executionId: string;
-  /** The tenant it was made for (kept, never part of the key). */
-  readonly tenantId: string;
-  /**
-   * Where an erasure finds the tree (#1471): the owner and the thread it is started for, and — for a
-   * child or a recursion level — the root it belongs to (absent: the id is a root's). The claim
-   * refuses a start an erasure blocks (`ErasureInProgressError`) in its own transaction.
-   */
-  readonly ownerId?: string | undefined;
-  readonly threadId?: string | undefined;
-  readonly rootExecutionId?: string | undefined;
 }
 
 /** Who held a lease that expired before another `acquire` took it over (#501). */
@@ -343,16 +326,44 @@ export abstract class ExecutionLeaseRepository extends WakeDemandLeases {
    * and permanent like the cancel mark, on the tree's own lease row (a seed row before its first
    * `acquire`), changing no lease. `mode` only escalates — `AfterStep` becomes `Immediate`, never
    * back. From then on, when the mode is `Immediate` and no cancel is marked, every fencing store of
-   * this backend refuses a new effect of the tree (an undo's too: a stop has none) with
-   * `ExecutionStopFencedError`; an `AfterStep` stop fences nothing — the step in flight commits. With
+   * this backend refuses a new effect of the tree with `ExecutionStopFencedError` — an undo's too, unless its key
+   * names an undo the row records as begun: such an undo is ended, never left half done; an `AfterStep` stop fences nothing — the step in flight commits. With
    * a `transition` the thread's status-history row is written in the mark's own transaction, only
    * when this call set or escalated the mark.
+   *
+   * Resolves `false`, nothing written, only when the undo of the WHOLE tree has begun or is finished on the row and the tree
+   * is not held (a hold reason and no lift latched): it is too late to keep anything. Otherwise `true`: the stop is marked.
+   * Of a held tree it is the way out: `isHeldStop` is set in the same transaction, also when a stop was marked before, and
+   * nothing of the tree is undone any more. The undo of a part neither refuses a stop nor is changed by it.
    */
   abstract requestStop(
     tree: ExecutionTree,
     mode: InterruptMode,
     transition?: NewStatusTransition,
-  ): Promise<void>;
+  ): Promise<boolean>;
+
+  /**
+   * Begins an undo, under the caller's own lease, in one transaction on the tree's fence row — the row a stop is marked on,
+   * so the two have an order. In this order: an erased tree is refused (`ExecutionError.Erased`); a lease that is over
+   * (released, retired, expired, taken at another token or by another holder, or no lease of this tree) answers
+   * `LeaseLost`, no fence row written; a token an `Immediate` pause or a hold fenced is refused as a fenced write is (a
+   * child's lease by the root's current token); `isHeldStop` answers `Stopped`, for every `undoId` and with every cancel; a
+   * recorded `undoId` answers `Begun`, also after a later stop, so the next holder ends it; a stop with no cancel answers
+   * `Stopped`; otherwise the undo is recorded and answered `Begun`. The scope `Tree` under a child's lease rejects. A
+   * rejection says that the outcome is not known: nothing is undone, and the caller asks again with the same `undoId`.
+   */
+  abstract beginUndo(
+    tree: ExecutionTree,
+    lease: UndoLease,
+    undo: UndoRequest,
+  ): Promise<BeginUndoAnswer>;
+
+  /**
+   * Finishes a begun undo once everything it covers is undone, checked as `beginUndo` checks (`false`: the lease is over).
+   * The undo of a part is removed from the row while no stop is marked; with a stop, and for the whole tree, it stays as
+   * finished. One that is not recorded or not begun, and any under `isHeldStop`, changes nothing.
+   */
+  abstract finishUndo(tree: ExecutionTree, lease: UndoLease, undoId: string): Promise<boolean>;
 
   /** The tree's stop mark (#1341b), read from its own lease row; `undefined` for a tree never stopped. */
   abstract stopOf(tree: ExecutionTree): Promise<StopMark | undefined>;
@@ -516,6 +527,15 @@ export abstract class ExecutionLeaseRepository extends WakeDemandLeases {
   ): Promise<ScopedTreePage>;
 
   /**
+   * The live forks of a tree (#1621), a page at a time, ordered by root execution id: what an erasure of the source follows.
+   * A row that another one names here is not collected (#1689) until the fork's own row is gone or erased.
+   */
+  abstract forksOf(
+    source: ExecutionTree,
+    page: { readonly after?: string | undefined; readonly limit: number },
+  ): Promise<ScopedTreePage>;
+
+  /**
    * Phase 2's mark (#1471): `erased_at` on the tree's fence row, irreversible, in a transaction of
    * that row alone, with the free-text pause reason cleared; `true` when this call set it. The owner and
    * thread the tree is known by (a run the record store ties to the scope) are kept on the row where it has
@@ -535,26 +555,22 @@ export abstract class ExecutionLeaseRepository extends WakeDemandLeases {
   abstract treeGoneOf(execution: ClaimedExecution): Promise<TreeGone | undefined>;
 
   /**
-   * Every mark of the tree's lease row in one read (#1341b): the cancel, the stop, the pause, the hold and the fence. A take
+   * Every mark of the tree's lease row in one read (#1341b): the cancel, the stop, the undos, the pause, the hold and the fence. A take
    * of the lease asks it, and the holder of a queued child before each step of the child (#1859): a mark whose write has
    * resolved is in the next answer, on every instance, so it is read where the marks are written and never from a replica that
-   * lags. A read that fails rejects — never an answer without marks: the child then starts nothing. The default asks for each
-   * mark on its own; a store that answers them from its one row overrides it.
+   * lags. A read that fails rejects — never an answer without marks: the child then starts nothing.
    */
-  async markedOf(tree: ExecutionTree): Promise<TreeMarks> {
-    const [isCancelRequested, stop, paused] = await Promise.all([
-      this.isCancelRequested(tree),
-      this.stopOf(tree),
-      this.pauseOf(tree),
-    ]);
-    return { isCancelRequested, ...(stop === undefined ? {} : { stop }), ...paused };
-  }
+  abstract markedOf(tree: ExecutionTree): Promise<TreeMarks>;
 }
 
 /** What a tree's lease row carries: its cancel mark, and its stop mark when it has one. */
 export interface TreeMarks extends PauseMarks {
   readonly isCancelRequested: boolean;
   readonly stop?: StopMark;
+  /** The tree's undos, begun and finished (`beginUndo`); absent when there is none. */
+  readonly undos?: readonly TreeUndoMark[];
+  /** A stop was accepted while the tree was held: final, nothing of the tree is undone after it. */
+  readonly isHeldStop?: true;
 }
 
 /** How `requestPause` reaches the step in flight, and why the operator paused. */

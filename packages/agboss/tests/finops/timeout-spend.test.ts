@@ -1,18 +1,20 @@
 /**
- * #899, #1399: a judge or an arbiter that runs past its timeout after its model answered. The answer's own call, which
+ * #899, #1399, #1872: a judge or an arbiter that runs past its timeout, after its model answered or while it still does. The answer's own call, which
  * the failed step carries, and the check's, which the timeout does not carry, are each counted once: in the ledger, in
  * the step's record, in the execution's and in the turn's cost.
  */
 import { afterEach, describe, expect, vi } from "vitest";
 import { StepError } from "../../src/core/error-families/step-errors.js";
+import { CostSource } from "../../src/finops/usage.js";
 import { ExecutionRecordRepository } from "../../src/index.js";
 import { InMemoryCostLedgerRepository } from "../../src/infrastructure/cost-ledger.repository.js";
 import { InMemoryExecutionHistoryRepository } from "../../src/infrastructure/execution-history.repository.js";
-import { decideWith, replyWith, testWith } from "../../src/testing/index.js";
+import { decideWith, replyWith, testWith, waitFor } from "../../src/testing/index.js";
 import { seconds, usd } from "../../src/units/index.js";
 import { ScoreDto } from "../flow/fixtures/quorum-dtos.js";
 import { SkillsPanelAgent } from "../flow/fixtures/quorum-runtime-parts.js";
 import { execute } from "../helpers/flow.js";
+import { until } from "../helpers/until.js";
 import {
   ChatArbitratedStart,
   ChatJudgedAgent,
@@ -65,15 +67,11 @@ const CHECKS = [
   ],
 ] as const;
 
-/**
- * A judge's timeout fails its agent's step; an arbiter's leaves its candidate's place empty, and the quorum is missed.
- * The second records today's behaviour, not a rule: whether a hung arbiter should fail the launch, as one that throws
- * does, is an open question.
- */
-const failureOf = (start: unknown) =>
-  start === ChatJudgedStart || start === DecisionJudgedStart
-    ? StepError.CodeTimeout
-    : StepError.QuorumNotReached;
+const inputOf = (start: unknown) =>
+  start === ChatJudgedStart || start === DecisionJudgedStart ? { text: "go" } : { name: "Ann" };
+
+/** A judge's chat call runs under its agent's step: the failed step calls it off, so no answer and no price comes later. */
+const isCalledOff = (start: unknown): boolean => start === ChatJudgedStart;
 
 /** What the history and the ledger kept, watched for the test. */
 const kept = () => {
@@ -105,15 +103,11 @@ describe.each(CHECKS)("%s, past its timeout", (_name, start, agent, answer, chec
     plan.asks = 1;
     const hung = new Promise<void>((resolve) => (plan.hung = resolve));
 
-    const failed = execute(
-      app,
-      start,
-      start === ChatJudgedStart || start === DecisionJudgedStart ? { text: "go" } : { name: "Ann" },
-    ).catch((error: unknown) => error);
+    const failed = execute(app, start, inputOf(start)).catch((error: unknown) => error);
     await hung;
     await clock.advance(seconds(6));
 
-    expect(await failed).toBeInstanceOf(failureOf(start));
+    expect(await failed).toBeInstanceOf(StepError.CodeTimeout);
     expect(stores.costs()).toEqual([ANSWER, CHECK]);
     const record = stores.record();
     expect(record.spend).toMatchObject({ totalUsd: 3, calls: 2 });
@@ -124,5 +118,42 @@ describe.each(CHECKS)("%s, past its timeout", (_name, start, agent, answer, chec
       .resolve(ExecutionRecordRepository)
       .findByTenantIdAndRunId("default", record.executionId);
     expect(turn?.costUsd).toBe(3);
+  });
+
+  test("a check still under way is one call of unknown cost; answered later, if it is, the ledger alone takes its price", async ({
+    app,
+    mockModel,
+    clock,
+  }) => {
+    const stores = kept();
+    mockModel(agent).thenReturn(answer);
+    mockModel(check).thenReturn(waitFor(seconds(10)), checked);
+    plan.asks = 1;
+    const asked = new Promise<void>((resolve) => (plan.asking = resolve));
+
+    const failed = execute(app, start, inputOf(start)).catch((error: unknown) => error);
+    await asked;
+    await until(() => mockModel(check).requests.length === 1, "the check's call at its provider");
+    await clock.advance(seconds(6));
+
+    // the step does not wait for the answer
+    expect(await failed).toBeInstanceOf(StepError.CodeTimeout);
+    const record = stores.record();
+    expect(record.spend).toMatchObject({ totalUsd: 1, calls: 1, unknownCalls: 1 });
+    expect(record.spend.trace.at(-1)).toMatchObject({
+      costSource: CostSource.Unknown,
+      caller: expect.stringMatching(/^(judge|arbiter):late-/) as unknown,
+    });
+    expect(stores.costs()).toEqual([0, ANSWER]);
+
+    await clock.advance(seconds(6));
+    if (isCalledOff(start)) {
+      await clock.advance(seconds(6));
+      expect(stores.costs()).toEqual([0, ANSWER]);
+    } else {
+      await until(() => stores.costs().length === 3, "the late answer's price in the ledger");
+      expect(stores.costs()).toEqual([0, ANSWER, CHECK]);
+    }
+    expect(stores.record().spend).toEqual(record.spend);
   });
 });

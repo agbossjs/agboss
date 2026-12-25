@@ -19,6 +19,8 @@ export interface EndedToolCall {
   readonly reminders?: CallReminders;
   /** The tool ran, and its answer is withheld (#1763). */
   readonly isAnswerWithheld?: true | undefined;
+  /** The call left an outbound call of unknown outcome (#1843). */
+  readonly unknownCall?: { readonly callId?: string } | undefined;
 }
 
 /**
@@ -39,6 +41,7 @@ export function storedCallOf(
     ...(stop === undefined ? {} : { stop }),
     ...(meshLimit === undefined ? {} : { meshLimit }),
     ...(ended.isAnswerWithheld === undefined ? {} : { isAnswerWithheld: true }),
+    ...(ended.unknownCall === undefined ? {} : { unknownCall: ended.unknownCall }),
     ...(ended.files === undefined ? {} : { files: ended.files }),
     ...(ended.searches === undefined || ended.searches.length === 0
       ? {}

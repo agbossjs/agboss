@@ -61,7 +61,15 @@ export function scopedTrees(
   scope: ErasureScope,
   page: { readonly after?: string | undefined; readonly limit: number },
 ): ScopedTreePage {
-  const source = sourceOf(scope);
+  return pageOfTrees(database, sourceOf(scope), page);
+}
+
+/** One page of the trees a statement lists, ordered by root. */
+export function pageOfTrees(
+  database: DatabaseSync,
+  source: { readonly sql: string; readonly parameters: readonly string[] },
+  page: { readonly after?: string | undefined; readonly limit: number },
+): ScopedTreePage {
   const rows = database
     .prepare(
       `SELECT * FROM (${source.sql}) WHERE root_execution_id > ? ORDER BY root_execution_id LIMIT ?`,

@@ -1,5 +1,6 @@
 import type { SourceTree } from "./execution-erasure.js";
-import { claimedInMemoryWithKeys, isStartBlockedInMemory } from "./in-memory-erasure.js";
+import { claimedInMemoryWithKeys } from "./in-memory-erasure.js";
+import { isStartBlockedInMemory } from "./in-memory-start-blocks.js";
 import { isInMemoryCollecting } from "./in-memory-erasure-reach.js";
 import { treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
 import type { QueuedRootExecution } from "./root-execution-queue.repository.js";

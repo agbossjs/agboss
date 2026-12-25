@@ -1,3 +1,4 @@
+import { LEASE_FORK_CASES } from "./execution-lease-forks.cases.js";
 import { expect } from "vitest";
 import type { ExecutionLeaseRepository } from "../../infrastructure/execution-lease.repository.js";
 import { seconds } from "../../units/index.js";
@@ -13,6 +14,8 @@ import { LEASE_STEER_CASES } from "./execution-lease-steer.cases.js";
 import { LEASE_STEER_ERASURE_CASES } from "./execution-lease-steer-erasure.cases.js";
 import { LEASE_ERASED_MARK_CASES } from "./execution-lease-erased-marks.cases.js";
 import { LEASE_STOP_CASES } from "./execution-lease-stop.cases.js";
+import { LEASE_UNDO_CASES } from "./execution-lease-undo.cases.js";
+import { LEASE_UNDO_CALLER_CASES } from "./execution-lease-undo-caller.cases.js";
 import { LEASE_CONFIRM_CASES } from "./execution-lease-confirm.cases.js";
 import { LEASE_EXPIRY_RACE_CASES } from "./execution-lease-expiry-races.cases.js";
 import { LEASE_EXPIRY_CASES } from "./execution-lease-expiry.cases.js";
@@ -153,8 +156,13 @@ export function executionLeaseContract(target: ContractTarget<ExecutionLeaseRepo
       { title: "the store's time is the authority", cases: LEASE_AUTHORITY_CASES },
       { title: "a retired lease", cases: [...LEASE_RETIRE_CASES, ...LEASE_RETIRE_EDGE_CASES] },
       { title: "an execution's identity", cases: LEASE_IDENTITY_CASES },
+      { title: "a fork's link to its source (#1621)", cases: LEASE_FORK_CASES },
       { title: "a tree's cancel mark", cases: LEASE_CANCEL_CASES },
       { title: "a tree's stop mark", cases: LEASE_STOP_CASES },
+      {
+        title: "a tree's undos and its stop",
+        cases: [...LEASE_UNDO_CASES, ...LEASE_UNDO_CALLER_CASES],
+      },
       { title: "a tree's external pause and fence", cases: LEASE_PAUSE_CASES },
       { title: "the mirror of a cluster's lease (#1341c)", cases: LEASE_MIRROR_CASES },
       { title: "a tree's framework hold (#1458)", cases: LEASE_HOLD_CASES },

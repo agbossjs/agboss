@@ -1,6 +1,6 @@
 import type { ReflectionScoring } from "../reflection/scoring.js";
 import { ExecutionRole } from "../app/execution-role.js";
-import { foregroundOf, intakeOf } from "./foreground-calls.js";
+import { intakeOf } from "./foreground-calls.js";
 import type { ExpectationRecorder } from "./expectation-reservoir.js";
 import { logBuild } from "./instance-build.js";
 import type { StartedBuild } from "../manifest/build-status.js";
@@ -11,7 +11,8 @@ import { routesOf, type OfThread } from "./thread-routes.js";
 import type { RagTarget } from "../app/erase-rags.js";
 import { erasureResumeOf, ragTargetsOf, type EraseStores } from "./erase-calls.js";
 import { keptAlive, pauseCallsOf } from "./kept-alive-app.js";
-import { assemblyWarningsOf, logStart, warningText } from "./start-log.js";
+import type { Secret } from "../environments/secret.js";
+import { logStart, startupWarningsOf } from "./start-log.js";
 import { stopOf } from "./graceful-stop.js";
 import type { InstanceParts } from "./instance-parts.js";
 import type { BuiltApplication } from "./create-app.js";
@@ -35,7 +36,7 @@ import { keptExecutionCallsOf } from "./kept-execution-calls.js";
 import { rememberMeshSettings } from "../mesh/mesh-settings.js";
 import { meshSettingsFor } from "../mesh/mesh-start.js";
 import type { DryRunHost } from "./dry-run-host.js";
-import { dryRunCallsOf } from "./dry-run-execute.js";
+import { runCallsOf } from "./run-calls.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { LogPipeline } from "../logging/log-pipeline.js";
 
@@ -61,7 +62,10 @@ function startsOf(workflows: readonly BuiltApp[]): ReadonlyMap<Class, BuiltApp> 
 /** What an instance adds to its workflows' apps: its graceful stop, warnings and probes. */
 export interface InstanceSurface
   extends
-    Pick<Infrastructure, "pausedExecutions" | "executionHistory" | "records" | "executionLeases">,
+    Pick<
+      Infrastructure,
+      "pausedExecutions" | "executionHistory" | "records" | "executionLeases" | "costLedger"
+    >,
     Pick<Infrastructure, "clock" | "businessClock">,
     EraseStores,
     Pick<InstanceParts, "ownBuild" | "role"> {
@@ -142,6 +146,7 @@ export function composeApp(
   if (first === undefined) throw new Error(`${assembled.name} has no workflows`);
   const starts = startsOf(workflows);
   const { ofThread, ofPause } = routesOf(workflows, first, surface.rootQueue);
+  const foregroundOn = runCallsOf(surface, ofPause, settled);
   const app: AnyTenantApp = keptAlive(assembled.hasTenantContext, {
     name: assembled.name,
     version: assembled.version,
@@ -151,13 +156,7 @@ export function composeApp(
     textStart: workflows.map((one) => one.app.textStart).find((start) => start !== undefined),
     // a start no workflow has goes to the first, whose check rejects it (`onRunRejected`)
     role,
-    ...foregroundOf(role, {
-      ...dryRunCallsOf(surface, (start) => (starts.get(start) ?? first).app, settled),
-      resume: async (request, options) =>
-        settled(async () =>
-          (await ofPause(request.pauseId, options?.tenantId)).app.resume(request, options),
-        ),
-    }),
+    ...foregroundOn((start) => starts.get(start) ?? first),
     ...intakeOf(starts, first, ofPause, surface.wake),
     ...pauseCallsOf(ofPause),
     ...threadCallsOf(ofThread, settled),
@@ -165,7 +164,13 @@ export function composeApp(
     flushLogs: async () => surface.logs?.flush(),
     ...instanceReadsOf(surface, workflows),
     listPauses: async (query) => listPausesOf(workflows, ofThread, surface.pausedExecutions)(query),
-    ...keptExecutionCallsOf({ history: surface.executionHistory, workflows, settled }, () => app),
+    ...keptExecutionCallsOf(
+      {
+        ...{ surface, workflows, settled },
+        executeOn: (workflow) => foregroundOn(() => workflow).execute,
+      },
+      () => app,
+    ),
     ...operatorCallsOf(surface, ofThread, ofPause, () => app, workflows),
     ...scheduleCallsOf(assembled, workflows, surface, first.deps.log),
     resolve: (token) => first.app.resolve(token),
@@ -193,6 +198,8 @@ export interface InstanceAppParts extends InstanceParts {
   readonly quiet: boolean | undefined;
   /** The process environment the instance reads its references from (the mesh's keys). */
   readonly processEnv: NodeJS.ProcessEnv;
+  /** Resolved rotating secrets from cloud stores (#1843): checked for short unscrubbable values. */
+  readonly resolvedSecrets?: ReadonlyMap<unknown, Secret> | undefined;
   readonly build?: StartedBuild | undefined;
   /** What answers a dry run (#1620). */
   readonly dryRun?: DryRunHost | undefined;
@@ -210,7 +217,12 @@ export function instanceAppOf(
 ): Pick<BuiltApplication, "app" | "infrastructure" | "closed" | "log"> {
   const { infrastructure, log, build } = parts;
   const { stop, erasures, refuser, ...probes } = stopOf(assembled, workflows, parts);
-  const warnings = startupWarningsOf(assembled, workflows);
+  const warnings = startupWarningsOf(
+    assembled,
+    workflows.flatMap((workflow) => workflow.app.warnings),
+    parts.processEnv,
+    parts.resolvedSecrets,
+  );
   if (build !== undefined) logBuild(log, build);
   if (parts.quiet !== true)
     logStart(log, parts.contexts.application, assembled.workflows, warnings);
@@ -234,12 +246,3 @@ export function instanceAppOf(
   erasures.resume = erasureResumeOf(surface, () => app, { maxRetryPause, refuser });
   return { app, infrastructure, closed: stop.closed, log };
 }
-
-/** The assembly warnings, then each workflow's own (a config changed without a version bump). */
-const startupWarningsOf = (
-  assembled: AssembledApplication,
-  workflows: readonly BuiltApp[],
-): readonly string[] => [
-  ...assemblyWarningsOf(assembled).map(warningText),
-  ...workflows.flatMap((workflow) => workflow.app.warnings),
-];

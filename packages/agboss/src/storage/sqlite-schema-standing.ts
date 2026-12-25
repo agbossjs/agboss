@@ -7,12 +7,15 @@ import {
 import { hasPendingTurnMigration } from "../turns/index.js";
 import { hasWholeBaseline } from "../infrastructure/sqlite/sqlite-baseline-schema.js";
 import {
+  EFFECT_UNDO_STAMP,
   EXPERIMENTS_STAMP,
   holdsAgbossTables,
+  LIVE_FORK_STAMP,
   MIGRATED_FROM,
   minReaderOf,
   SQLITE_MIN_READER_VERSION,
   SQLITE_SCHEMA_VERSION,
+  TREE_FENCES_UNDOS_STAMP,
 } from "../infrastructure/sqlite/sqlite-schema-version.js";
 
 /** The step the open of a `MIGRATED_FROM` file applies (#1529): older builds refuse the stamp above theirs. */
@@ -108,10 +111,32 @@ const EXPERIMENTS: MigrationStepInfo = {
  * that was undone, and undo one that another execution relies on.
  */
 const EFFECT_UNDO: MigrationStepInfo = {
-  version: SQLITE_SCHEMA_VERSION,
+  version: EFFECT_UNDO_STAMP,
   name: "effect-undo-marks",
   safety: MigrationSafety.StopRequired,
-  minReaderVersion: SQLITE_SCHEMA_VERSION,
+  minReaderVersion: EFFECT_UNDO_STAMP,
+};
+
+/**
+ * The source of a live fork (#1621): `agboss_tree_fences.forked_from` and its index. Stop-required: an older build would collect
+ * a source's fence row and erase without following its live forks.
+ */
+const LIVE_FORK: MigrationStepInfo = {
+  version: LIVE_FORK_STAMP,
+  name: "live-fork-source",
+  safety: MigrationSafety.StopRequired,
+  minReaderVersion: LIVE_FORK_STAMP,
+};
+
+/**
+ * A tree's begun undos and held stop on `agboss_tree_fences` (`undos`, `is_held_stop`, #1341).
+ * Stop-required: an older build would ignore them, so a stop could undo finished work or miss a held stop.
+ */
+const TREE_FENCES_UNDOS: MigrationStepInfo = {
+  version: TREE_FENCES_UNDOS_STAMP,
+  name: "tree-fences-undos",
+  safety: MigrationSafety.StopRequired,
+  minReaderVersion: TREE_FENCES_UNDOS_STAMP,
 };
 
 /**
@@ -137,6 +162,8 @@ const STEPS = [
   REFLECTION,
   EXPERIMENTS,
   EFFECT_UNDO,
+  LIVE_FORK,
+  TREE_FENCES_UNDOS,
 ];
 
 const isFinished = (database: DatabaseSync): boolean =>

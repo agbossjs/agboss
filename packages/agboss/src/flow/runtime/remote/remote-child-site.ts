@@ -84,6 +84,7 @@ export function remoteSiteOf(
     children,
     checkpointer,
     pauses: deps.pause?.pauses,
+    lostSpend: deps,
     tenantId: frame.execution.tenant.tenantId,
     executionId: identity.executionId,
     rootExecutionId: identity.rootExecutionId,

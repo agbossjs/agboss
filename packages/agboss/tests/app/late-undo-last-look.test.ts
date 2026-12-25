@@ -8,6 +8,7 @@ import {
   CompensationReason,
   CompensationStatus,
 } from "../../src/flow/compensation.js";
+import { UndoScope } from "../../src/infrastructure/execution-undo.js";
 import { systemClock } from "../../src/infrastructure/clock.js";
 import { seconds } from "../../src/units/index.js";
 import { closedOf, entryOf, TREE } from "../flow/runtime/fixtures/compensation-entries.js";
@@ -40,6 +41,12 @@ describe("#1852 last look after undo regardless of outcome (M3)", () => {
 
     const result = await unwound({
       tree: TREE,
+      beginning: {
+        undo: { undoId: "a".repeat(64), scope: UndoScope.Tree },
+        lease: undefined,
+        cause: undefined,
+        reason: CompensationReason.ExecutionFailed,
+      },
       covers: () => true,
       runs: () => true,
       known: [first],
@@ -48,6 +55,7 @@ describe("#1852 last look after undo regardless of outcome (M3)", () => {
       timeout: seconds(10),
       isSealing: false,
       record: () => Promise.resolve(),
+      tally: (usage) => usage,
       afterLoop: () => {
         afterCalls += 1;
         return Promise.resolve([first, late]);
@@ -77,6 +85,12 @@ describe("#1852 last look after undo regardless of outcome (M3)", () => {
 
     const result = await unwound({
       tree: TREE,
+      beginning: {
+        undo: { undoId: "a".repeat(64), scope: UndoScope.Tree },
+        lease: undefined,
+        cause: undefined,
+        reason: CompensationReason.ExecutionFailed,
+      },
       covers: () => true,
       runs: () => true,
       known: [first],
@@ -85,6 +99,7 @@ describe("#1852 last look after undo regardless of outcome (M3)", () => {
       timeout: seconds(10),
       isSealing: false,
       record: () => Promise.resolve(),
+      tally: (usage) => usage,
       stopReasonBeforeUndo: () => Promise.resolve(stopped ? "stopped while held" : undefined),
       skippedRecordOf: (entry, why) => ({
         compensated: entry.compensated,

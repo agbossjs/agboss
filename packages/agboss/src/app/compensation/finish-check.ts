@@ -3,12 +3,12 @@ import {
   CompensationEntryStatus,
   CompensationReason,
   type CompensationEntry,
-  type CompensationRecord,
 } from "../../flow/compensation.js";
 import { ExecutionCancelledError } from "../../core/errors.js";
 import type { FrameLease } from "../../flow/context/frame.js";
 import { canLeaveEntries } from "../../flow/runtime/compensation/held-entries.js";
-import { mergedEntries, unwound } from "../../flow/runtime/compensation/unwind.js";
+import { undoOf, UndoKind } from "../../flow/runtime/compensation/undo-names.js";
+import { mergedEntries, unwound, type Unwound } from "../../flow/runtime/compensation/unwind.js";
 import { markUndone, withUndoneMarks } from "../../flow/runtime/compensation/unwinding-marks.js";
 import { settledChildrenOf } from "../../flow/runtime/remote/children-settling.js";
 import { ComponentKind } from "../../flow/runtime/records.js";
@@ -20,7 +20,7 @@ import { treeOf } from "../tree-ends.js";
 import type { TreeState } from "../tree-move-types.js";
 import { assertNoneLost } from "./root-losses.js";
 import { canUnwind, checkpointOf, marksOf } from "./root-unwind.js";
-import { recordAtOnce } from "./undone-in-full.js";
+import { undoLedgerOf } from "./undone-in-full.js";
 import { treeErrorOf } from "./tree-failures.js";
 import { undoSiteOf } from "./tree-undo-sites.js";
 
@@ -64,6 +64,22 @@ async function childrensIn(
   return withUndoneMarks(marksOf(deps, state), entries);
 }
 
+async function undoIfLeft(
+  deps: AppDeps,
+  state: TreeState,
+  call: FinishCall,
+  found: Awaited<ReturnType<typeof checkpointOf>> & {
+    readonly left: readonly CompensationEntry[];
+    readonly all: readonly CompensationEntry[];
+  },
+): Promise<Pick<Unwound, "failures" | "finish">> {
+  // a stop or a cancel accepted while the children were waited for ends the tree in its place: a stop undoes nothing
+  const interrupted = await call.interrupted?.();
+  if (interrupted !== undefined) throw interrupted;
+  if ((await call.isFenced?.()) === true) throw pausedErrorOf(state.threadId);
+  return undoLeft(deps, state, call, found);
+}
+
 /** Undoes what the tree's children left; rejects when an undo failed, or when the tree must be held. */
 export async function assertNothingLeft(
   deps: AppDeps,
@@ -80,22 +96,23 @@ export async function assertNothingLeft(
   const stored = await checkpointOf(deps, state);
   const entries = await childrensIn(deps, state, { stored: stored.entries, kept: call.kept });
   const left = entries.filter((entry) => entry.status === CompensationEntryStatus.Open);
-  let failures: readonly CompensationRecord[] = [];
-  if (left.length > 0) {
-    // a stop or a cancel accepted while the children were waited for ends the tree in its place: a stop undoes nothing
-    const interrupted = await call.interrupted?.();
-    if (interrupted !== undefined) throw interrupted;
-    if ((await call.isFenced?.()) === true) throw pausedErrorOf(state.threadId);
-    failures = await undoLeft(deps, state, call, { ...stored, left, all: entries });
-  }
+  const undo =
+    left.length === 0
+      ? undefined
+      : await undoIfLeft(deps, state, call, { ...stored, left, all: entries });
   await assertNoneLost(deps, { tree, signal, lease }, unknown);
+  await undo?.finish();
   // an undo that failed before, of a child given up: nobody read its error
-  const cause = new ExecutionCancelledError({
-    message: `a child of execution ${state.runId} ended without a finish and left what it had done`,
-  });
-  const failure = treeErrorOf(cause, entries, failures);
+  const cause = leftOf(state);
+  const failure = treeErrorOf(cause, entries, undo?.failures ?? []);
   if (failure !== cause) throw failure;
 }
+
+/** Why what a child left is undone. */
+const leftOf = (state: TreeState): ExecutionCancelledError =>
+  new ExecutionCancelledError({
+    message: `a child of execution ${state.runId} ended without a finish and left what it had done`,
+  });
 
 async function undoLeft(
   deps: AppDeps,
@@ -105,7 +122,7 @@ async function undoLeft(
     readonly left: readonly CompensationEntry[];
     readonly all: readonly CompensationEntry[];
   },
-): Promise<readonly CompensationRecord[]> {
+): Promise<Pick<Unwound, "failures" | "finish">> {
   const tree = treeOf(state);
   const checkpoint = await treeStateOf(deps, tree);
   const owner = await deps.turns.threadOwner(deps.config.name, state.tenantId, state.threadId);
@@ -117,8 +134,16 @@ async function undoLeft(
   };
   const keys = new Set(found.left.map((entry) => entry.key));
   const executions = new Set(found.left.map((entry) => entry.executionId));
-  const { usage, failures } = await unwound({
+  const cause = leftOf(state);
+  const ledger = undoLedgerOf(deps, checkpoint);
+  const { usage, failures, finish } = await unwound({
     tree,
+    beginning: {
+      undo: undoOf(UndoKind.Left, state.runId, ...[...keys].sort()),
+      lease,
+      cause,
+      reason: sites.reason,
+    },
     covers: (entry) => keys.has(entry.key),
     runs: (entry) => executions.has(entry.executionId),
     known: found.left,
@@ -131,9 +156,9 @@ async function undoLeft(
     clock: deps.clock ?? systemClock,
     timeout: deps.compensation?.timeout ?? COMPENSATION_TIMEOUT,
     isSealing: false,
-    record: (spent) => recordAtOnce(deps, checkpoint, spent),
+    ...ledger,
     onUndone: (entry) => markUndone(marksOf(deps, state), entry),
   });
-  await recordAtOnce(deps, checkpoint, usage);
-  return failures;
+  await ledger.record(usage);
+  return { failures, finish };
 }

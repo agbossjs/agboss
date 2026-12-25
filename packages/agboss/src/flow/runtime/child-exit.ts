@@ -1,3 +1,4 @@
+import { joinedSpend } from "../../finops/pass-spend.js";
 import { holdErrorOf } from "../../app/hold-reason.js";
 import { StepError } from "../../core/error-families/step-errors.js";
 import { LimitError } from "../../core/error-families/limit-errors.js";
@@ -143,7 +144,7 @@ export function childFailureOf(
   const own = executionScopeOf(child.identity.executionId);
   assertOwnFailure(error, signal, own);
   // taken off the error: it may be thrown on as it is, beside what is reported (a cancel, a rebuilt budget's)
-  const usage = [...spent, ...takeSpend(error, own)];
+  const usage = joinedSpend(spent, takeSpend(error, own));
   const { executionId } = child.identity;
   const wrapped = (): StepError.Child =>
     new StepError.Child({

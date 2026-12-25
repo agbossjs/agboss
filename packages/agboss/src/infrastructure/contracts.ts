@@ -40,10 +40,8 @@ import { RootExecutionQueueRepository } from "./root-execution-queue.repository.
 import { InMemoryRootExecutionQueueRepository } from "./in-memory-root-execution-queue.repository.js";
 import { FencedEffectRepository } from "./fenced-effect.repository.js";
 import { InMemoryFencedEffectRepository } from "./in-memory-fenced-effect.repository.js";
-import {
-  ExecutionAuditLogRepository,
-  InMemoryExecutionAuditLogRepository,
-} from "./execution-audit-log.repository.js";
+import { ExecutionAuditLogRepository } from "./execution-audit-log.repository.js";
+import { InMemoryExecutionAuditLogRepository } from "./in-memory-execution-audit-log.repository.js";
 import {
   ExecutionStreamRepository,
   InMemoryExecutionStreamRepository,

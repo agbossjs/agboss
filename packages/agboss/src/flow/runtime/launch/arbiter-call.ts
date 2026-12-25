@@ -4,6 +4,7 @@ import { HumanMessage } from "../../../langchain-adapter/messages.js";
 import type { ResolvedModelSettings, RouterModel } from "../../../config/types.js";
 import { originalErrorOf } from "../../../models/transport/failed-call.js";
 import { answeredUsageOf, chargedCall } from "../../../finops/charged-call.js";
+import { keepingIn, trackedCall } from "../../../finops/open-calls.js";
 import { decisionSpendOf } from "../../../finops/failed-decision.js";
 import type { UsageRecord } from "../../../finops/usage.js";
 import { lazyLoad } from "../../../infrastructure/clock.js";
@@ -83,10 +84,10 @@ function invokeOf(
       caller,
       settings,
       sent: asked,
-      sink: (r: readonly UsageRecord[]) => call.spent.push(...r),
+      sink: keepingIn(call.spent),
     };
     const reply = await chargedCall(spec, (callbacks) => chat.invoke(asked, { callbacks }));
-    call.spent.push(answeredUsageOf(spec, reply));
+    spec.sink([answeredUsageOf(spec, reply)]);
     return reading === undefined ? reply.text : reading.revealed(reply.text);
   };
 }
@@ -105,8 +106,8 @@ function decideOf(
         modelKind: ModelKind.Chat,
         call: "decide",
       });
-    const { gateway } = deps;
-    if (gateway.decide === undefined)
+    const { decide } = deps.gateway;
+    if (decide === undefined)
       throw new TypeError(
         `${arbiterCaller(name)}: the model gateway has no decisions (${model.model})`,
       );
@@ -117,20 +118,21 @@ function decideOf(
     const read =
       reading === undefined ? asked : await reading.into(call.spent, () => reading.request(asked));
     const sent = featuresKept(read, resolved);
-    const outcome = await gateway
-      .decide({
-        caller: arbiterCaller(name),
-        model: model.model,
-        ...(model.modelProvider === undefined ? {} : { modelProvider: model.modelProvider }),
-        request: sent,
-      })
-      .catch((error: unknown) => {
-        const billed = decisionSpendOf(error);
-        if (billed !== undefined) call.spent.push(billed); // an answer it billed and could not use (#1399)
-        throw originalErrorOf(error);
-      });
+    const sink = keepingIn(call.spent);
+    const open = {
+      caller: arbiterCaller(name),
+      model: model.model,
+      ...(model.modelProvider === undefined ? {} : { modelProvider: model.modelProvider }),
+    };
+    const outcome = await trackedCall({ ...open, provider: model.modelProvider }, () =>
+      decide({ ...open, request: sent }),
+    ).catch((error: unknown) => {
+      const spend = decisionSpendOf(error);
+      if (spend !== undefined) sink([spend]); // an answer it billed and could not use (#1399)
+      throw originalErrorOf(error);
+    });
     const decided = withFeatureAnswers(outcome, sent);
-    call.spent.push(decided.usage);
+    sink([decided.usage]);
     // validated against these very questions by the gateway: each id answered with its own type
     return decided.answers as AnswersOfRequest<R>;
   };

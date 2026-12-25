@@ -22,7 +22,7 @@ vi.mock("../../../src/flow/runtime/compensation/held-on-error.js", async (origin
   heldEntriesUndone: mocks.heldEntriesUndone,
 }));
 vi.mock("../../../src/flow/runtime/step-frame.js", () => ({
-  stepFrameAt: vi.fn(() => ({ execution: { executionId: "e1" } })),
+  stepFrameAt: vi.fn(() => ({ execution: { executionId: "e1", tenant: { tenantId: "t1" } } })),
 }));
 vi.mock("../../../src/flow/runtime/launch/join-write.js", () => ({
   joinedValues: mocks.joinedValues,

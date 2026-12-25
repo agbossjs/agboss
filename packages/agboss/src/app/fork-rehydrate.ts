@@ -17,17 +17,22 @@ export function rehydrate(
   graph: ForkGraph,
   fromStep: string | ForkStepTarget,
 ): ForkRehydrated {
+  assertForkable(source);
+  const target = resolveVisit(fromStep, source, graph);
+  const state = stateBefore(source, graph, target);
+  const node = graph.nodes.get(target.nodeId);
+  if (node !== undefined) checkInput(graph, node, state);
+  return state;
+}
+
+/** Refuses a record that has no state to give: compacted, unreadable, or of an execution still running. */
+export function assertForkable(source: ForkSource): void {
   const { executionId } = source;
   if (source.payloadCompacted === true) throw new ForkError.PayloadCompacted({ executionId });
   if (source.checkpointUnreadable === true)
     throw new ForkError.CheckpointUnreadable({ executionId });
   if (source.status === ExecutionHistoryStatus.Running)
     throw new ForkError.RunningHeader({ executionId });
-  const target = resolveVisit(fromStep, source, graph);
-  const state = stateBefore(source, graph, target);
-  const node = graph.nodes.get(target.nodeId);
-  if (node !== undefined) checkInput(graph, node, state);
-  return state;
 }
 
 /** Refuses a state that lacks what the step reads, as a refusal of the fork: at run time the same lack would hold the tree. */

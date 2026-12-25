@@ -67,6 +67,9 @@ const refusal = (run: () => void): unknown => {
   return undefined;
 };
 
+/** The version of the build after this one. */
+const NEWER = SQLITE_SCHEMA_VERSION + 1;
+
 describe("#1617: reading the stamp", () => {
   it("a stamp table with no row is the stamp 0; a stamp that is no number is an error, not a version", () => {
     const empty = new DatabaseSync(":memory:");

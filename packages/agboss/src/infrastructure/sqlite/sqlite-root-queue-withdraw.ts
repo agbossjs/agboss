@@ -1,4 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
+import { lazyLoad } from "../clock.js";
+import type { ScrubbableStore } from "../execution-erasure.js";
 import type {
   QueuedRootExecution,
   QueuedRootsOfThread,
@@ -86,4 +88,19 @@ export function expiredRootsDeleted(
   const count = sweptRoots(database, times, kept);
   prunedStates(database, times.at);
   return count;
+}
+
+/** Rows of trees already erased go first, whatever the cutoff: an older release's erasure left them (`markedRootsErased`). */
+export async function expiredRootsErasedAndDeleted(
+  connection: SqliteConnection,
+  scrub: ScrubbableStore["scrubStorage"],
+  times: { readonly at: number; readonly now: number },
+  kept: readonly KeptRoot[],
+): Promise<number> {
+  const { markedRootsErased } = await lazyLoad(import("./sqlite-erase-marked.js"));
+  // after an await the gate no longer covers this call: each step is served again
+  const served = <T>(step: (database: DatabaseSync) => T): Promise<T> =>
+    connection.serve(() => connection.transaction(() => step(connection.database)));
+  const finished = await markedRootsErased({ step: served, scrub });
+  return finished + (await served((database) => expiredRootsDeleted(database, times, kept)));
 }

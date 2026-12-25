@@ -236,6 +236,29 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
     - *The end of a level.* The retention of the root queue deletes a level nobody claimed from since its cutoff and nothing waits at, its tenants with it:
       no one is owed a turn there, and all start level again. A claim given back after that returns nothing, which costs its tenant one turn at most.
 
+15. **Split-backend queues (#786, #1616).** When the root queue and the child queue may be on different backends (`static store = { backend }`,
+    fail-closed when either omits it; for example PostgreSQL for roots/records and Redis for children):
+    - *Wake demand (`#786`).* `clusterDemandOf` pages `ChildExecutionQueueRepository.listDemandByRoot` (stable `(tenantId, rootExecutionId)` cursor, no `KEYS`/`SCAN`,
+      defaults `childDemandPageSize = 200` within `1..1_000`, `childDemandMaxRoots = 2_000`, `childDemandMaxRunningIdsPerPage = 1_000`), omitting queued children
+      wake-refused for `query` and listing `runningExecutionIds` (a queue that sees leases omits live non-mirrored ones; one that does not returns all, capped per page
+      with `isTruncated: true`). It evaluates database-owned eligibility via `ExecutionRecordRepository.filterChildDemandRoots` (checking erasure, freeze/ending fences,
+      and `query.workflows` for `acceptsQueuedChildren`, plus build-scoped `agboss_wake_refusals` for `isRunning` without regard to the root's lease — a `root` refusal hides running children, never queued ones), then checks `runningExecutionIds` of `isRunning` roots
+      via `executionLeases.filterLiveLeases` (and `filterRetiredLeases` in one batched read for non-live children so retired leases never count as dead work)
+      in batches of `childDemandPageSize`. Missing `filterChildDemandRoots` or `filterLiveLeases` fails closed with
+      `StoreError.DeploymentUnsupported`. If a page limit or `maxRunningIds` is hit, `ClusterWakeDemand.isTruncated` is `true`, `totalWakeDemand = Math.max(1, sum)`
+      (fail-closed so an autoscaler never scales to zero over unseen work), and `metrics.wake-demand-truncated` is warned once while truncated.
+    - *Tenant cap (`#1616`).* `maxConcurrentPerTenant` is a **concurrency/fairness throttle**, **not a hard cost ceiling** — even on a single database,
+      resumed roots and parents resuming from children can transiently exceed it. Hard cost limits belong exclusively to `@Budget` / `CostLedgerRepository`.
+      Under split backends, each queue exposes `activeCountsByTenant(options?)` (non-zero active non-waiting counts in that queue; when `options.areLeasesElsewhere` is
+      `true`, running rows with no local lease row count until they end; no `KEYS`/`SCAN`). Before claiming or calling `hasQueuedUnderCap` /
+      `findQueuedIsolatedWorkerChildren`, core reads the other backend's counts and passes them as `QueueClaimFairness.externalActiveByTenant`, which the store adds to
+      its local atomic count. Missing `activeCountsByTenant` on either queue when `maxConcurrentPerTenant` or `TenantLeastInFlight` is active fails closed at startup
+      with `StoreError.DeploymentUnsupported`. Simultaneous claims on two backends may momentarily pass the cap by the number of racing claimers and self-correct on the next claim.
+    - *Active tenants gauge.* `root-queue-gauges.ts` unions paged `listActiveTenants` sets (`pageSize = 500`, `maxTenants = 10_000`, sorted by `tenantId`,
+      no `KEYS`/`SCAN`) and observes only the integer cardinality (never logging or labeling tenant IDs). On truncation it warns `metrics.active-tenants-truncated`
+      once and observes `Math.max(union.size, rootCount ?? 0, childCount ?? 0)`.
+    - *Same backend.* Stores declaring one backend keep the exact single-backend paths with zero extra queries (unless `countDemand` is absent and `listDemandByRoot` is implemented).
+
 ## Consequences
 
 - Satellite stores implement `RootExecutionQueueRepository` and `ExecutionRecordRepository.appendIfRunAbsent` and pass the contract suites
