@@ -60,8 +60,21 @@ const processOf = (app: TestApp): Promise<<T>(call: () => T) => T> =>
     return AsyncLocalStorage.snapshot();
   });
 
+interface Watched {
+  readonly worker: TestApp;
+  readonly parent: TestApp;
+  readonly queue: ChildExecutionQueueRepository;
+  readonly childId: () => string | undefined;
+}
+
 /** The child of a parent on the `Api` instance is queued; the first instance claims it at its next sweep, 2 s from now. */
-async function queued({ apps, clock }: World, start: Class, deadline?: Milliseconds) {
+async function queued(
+  { apps, clock }: World,
+  start: Class,
+  deadline?: Milliseconds,
+  /** Runs before the call, when no worker can have claimed the child yet. */
+  watch?: (parties: Watched) => void,
+) {
   const [worker, parent, healthy] = [instance(apps, 0), instance(apps, 1), instance(apps, 2)];
   await processOf(worker);
   const inParent = await processOf(parent);
@@ -69,6 +82,7 @@ async function queued({ apps, clock }: World, start: Class, deadline?: Milliseco
   await pass(clock, 28);
   const queue = parent.resolve(ChildExecutionQueueRepository);
   const saves = vi.spyOn(queue, "saveIfAbsent");
+  watch?.({ worker, parent, queue, childId: () => saves.mock.calls[0]?.[0].executionId });
   const options = deadline === undefined ? {} : { deadline };
   const call = inParent(() => execute(parent, start, ITEM, options)).catch(
     (error: unknown) => error,
@@ -133,34 +147,37 @@ describe.each([
   waits(
     "a worker that claimed it and is slow to take its lease runs it once, or leaves it",
     async ({ apps, clock, leases }) => {
-      const run = await queued({ apps, clock, leases }, HandlingStart);
-      const { worker, parent, child } = run;
       const order: string[] = [];
-      // the worker asks for the lease once the parent's instance has given it back
-      const taking = worker.resolve(ExecutionLeaseRepository);
-      const acquire = taking.acquire.bind(taking);
-      vi.spyOn(taking, "acquire").mockImplementation(async (...args) => {
-        if (args[1] !== child) return acquire(...args);
-        await until(() => order.includes("released"), "the lease is given back");
-        const lease = await acquire(...args);
-        order.push("asked");
-        return lease;
-      });
-      const giving = parent.resolve(ExecutionLeaseRepository);
-      const release = giving.release.bind(giving);
-      vi.spyOn(giving, "release").mockImplementation(async (lease) => {
-        await release(lease);
-        if (lease.rootExecutionId === child) order.push("released");
-      });
-      // a return that gives the lease back first meets a worker that is at work on the child by then
-      const requeue = run.queue.requeueIfClaimed.bind(run.queue);
-      vi.spyOn(run.queue, "requeueIfClaimed").mockImplementation(async (...args) => {
-        if (order.includes("released"))
-          await until(() => lost.ran.includes("long"), "the worker is at work on the child");
-        const isQueued = await requeue(...args);
-        order.push("requeued");
-        return isQueued;
-      });
+      // the worker's sweep may claim the child as soon as it is queued: watched from before the call
+      const watch = ({ worker, parent, queue, childId }: Watched): void => {
+        // the worker asks for the lease once the parent's instance has given it back
+        const taking = worker.resolve(ExecutionLeaseRepository);
+        const acquire = taking.acquire.bind(taking);
+        vi.spyOn(taking, "acquire").mockImplementation(async (...args) => {
+          if (args[1] !== childId()) return acquire(...args);
+          await until(() => order.includes("released"), "the lease is given back");
+          const lease = await acquire(...args);
+          order.push("asked");
+          return lease;
+        });
+        const giving = parent.resolve(ExecutionLeaseRepository);
+        const release = giving.release.bind(giving);
+        vi.spyOn(giving, "release").mockImplementation(async (lease) => {
+          await release(lease);
+          if (lease.rootExecutionId === childId()) order.push("released");
+        });
+        // a return that gives the lease back first meets a worker that is at work on the child by then
+        const requeue = queue.requeueIfClaimed.bind(queue);
+        vi.spyOn(queue, "requeueIfClaimed").mockImplementation(async (...args) => {
+          if (order.includes("released"))
+            await until(() => lost.ran.includes("long"), "the worker is at work on the child");
+          const isQueued = await requeue(...args);
+          order.push("requeued");
+          return isQueued;
+        });
+      };
+      const run = await queued({ apps, clock, leases }, HandlingStart, undefined, watch);
+      const { parent } = run;
       // in memory nothing tells the refused worker that the child is queued: it claims it at its next sweep, within 30 s
       await pass(clock, 35);
       await until(
