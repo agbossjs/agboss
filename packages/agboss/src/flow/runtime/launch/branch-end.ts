@@ -1,4 +1,5 @@
 import { holdErrorOf } from "../../../app/hold-reason.js";
+import { OutboundCallError } from "../../../core/error-families/effect-errors.js";
 import { StepError } from "../../../core/error-families/step-errors.js";
 import { ExecutionError } from "../../../core/error-families/run-errors.js";
 import { LimitError } from "../../../core/error-families/limit-errors.js";
@@ -38,6 +39,11 @@ export interface BranchFailureSite {
   readonly isQuorum: boolean;
 }
 
+/** A failure of the branch's own step. A call of unknown outcome is one: it gets here only where the workflow names it (#1843). */
+const isOfStep = (error: unknown): boolean =>
+  (error instanceof StepError && !(error instanceof StepError.Arbiter)) ||
+  error instanceof OutboundCallError.Unreconciled;
+
 /** The status of a branch that threw `error`. */
 export function failedStatusOf(site: BranchFailureSite, error: unknown): BranchStatus {
   // before all (#1860), whatever the undo was for: the side effect it did not take back may still stand
@@ -48,8 +54,7 @@ export function failedStatusOf(site: BranchFailureSite, error: unknown): BranchS
   // a child given up before this pass is of a launch that was aborted then, whether or not this pass knows (#1850)
   const isLeft = site.live.controller.signal.aborted || isGivenUpChild(error);
   if (isLeft || isWithdrawn(error)) return BranchStatus.Cancelled;
-  if (error instanceof StepError.Arbiter || !(error instanceof StepError))
-    return BranchStatus.Failed;
+  if (!isOfStep(error)) return BranchStatus.Failed;
   const isDropped = isSkippedBranch(site.ticket, error) || site.isQuorum;
   return isDropped ? BranchStatus.Skipped : BranchStatus.Failed;
 }

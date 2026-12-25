@@ -70,6 +70,11 @@ export interface StepRecord {
    * `idempotencyKey` + `:compensation`; `undefined` everywhere else (an undo on a side path too).
    */
   readonly compensates?: StepRecord;
+  /**
+   * The step runs once more after its execution was cancelled, for what it did to be undone (#1843): a call it made was found
+   * to be carried out, and its undo needs what the step returns. It gets the stored results of its calls and makes no new one.
+   */
+  readonly isForUndo?: true;
 }
 
 /** One visit of a node: different in each parallel branch and in each tool call. */
@@ -129,11 +134,15 @@ export abstract class ExecutionContext {
   declare readonly executionOf: (workflow: WorkflowClass) => this | undefined;
   /**
    * Registers a cleanup of the current step or tool call (#1341b), run **only if it is interrupted** —
-   * `app.pause`, `app.stop`, `app.cancel`, its timeout, or another instance taking its lease — and
+   * `app.pause`, `app.stop`, `app.cancel`, its timeout, another instance taking its lease, or its
+   * join dropping the branch (`InterruptReason.Dropped`) — and
    * never when it ends normally (use `try` / `finally` or `await using` for that). Cleanups run
-   * awaited and one after another, the last registered first, before the step's frame closes —
-   * so `executionContext` still reads inside them — and before the lease is released or an undo
-   * starts; each gets the `InterruptReason`. One that throws is reported to `onInterruptCleanupError`
+   * awaited and one after another, the last registered first, bounded by
+   * `executionLimits.shutdownTimeout`, before the step's frame closes —
+   * so `executionContext` still reads inside them — and before the lease is released, an undo
+   * starts, or a succeeded quorum/race moves to the next step; each gets the `InterruptReason`.
+   * Execution-level reasons and `TimedOut` take precedence over `Dropped` if both occur
+   * concurrently. One that throws is reported to `onInterruptCleanupError`
    * and logged; it neither stops the others nor fails the execution. A tool call's are dropped when
    * it ends normally. Refused inside `Idempotency.runOnce`.
    */

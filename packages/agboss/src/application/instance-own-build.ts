@@ -11,17 +11,37 @@ import type { StartedBuild } from "../manifest/build-status.js";
 import { resumeSnapshotOf } from "../resume/resume-contracts.js";
 import { snapshotHashOf } from "../resume/resume-snapshot.js";
 import { versionOf, type BuildStore } from "../turns/index.js";
-import { businessClockOf, type Infrastructure } from "../infrastructure/contracts.js";
+import type { Infrastructure } from "../infrastructure/contracts.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
 import { rememberOwnBuild } from "./cluster-demand.js";
 import type { AssembledApplication } from "./assemble.js";
-import type { ReflectionRecorder } from "../reflection/recorder.js";
+import { reflectionOf, type ReflectionParts } from "./instance-reflection-parts.js";
+import { storeDescriptorOf } from "../infrastructure/store-descriptor.js";
+import type { Provider } from "../components/injection.js";
+import { idStoreClassOf } from "./id-store-class.js";
 import { applicationDeclarationOf } from "./application.js";
 import type { InstanceParts } from "./instance-parts.js";
 import type { PauseNoticeHub } from "./pause-notice-hub.js";
-import type { PauseReflection } from "./pause-reflection.js";
 import type { ExecutionRole } from "../app/execution-role.js";
+
+/**
+ * Whether the rows of the application's leases are on the database of its records (#1614), by the `backend` both classes
+ * declare: then a build is stamped only at a token those rows hold. A cluster's lease has its row in the durable lease
+ * store bound to `EXECUTION_ID_STORE`. A records store that declares no backend counts as elsewhere, and the start warns
+ * (`[application.records-backend-undeclared]`).
+ */
+export function leasesBesideRecords(
+  providers: readonly Provider[],
+  { records, executionLeases }: Pick<Infrastructure, "records" | "executionLeases">,
+): boolean {
+  const durable = idStoreClassOf(providers);
+  const own = storeDescriptorOf(records.constructor).backend;
+  const theirs = [durable, executionLeases.constructor].flatMap((cls) =>
+    cls === undefined ? [] : [storeDescriptorOf(cls).backend],
+  );
+  return own !== undefined && own !== "" && theirs.includes(own);
+}
 
 /**
  * The instance's build for the store (#1465, ADR-0043): its resume snapshot read from the assembly — the same facts
@@ -39,6 +59,8 @@ export function ownBuildOf(
     readonly contexts: Pick<RuntimeContexts, "application">;
     /** Counts an execution left to a newer build for its snapshot's format (the metric, when the instance has a meter). */
     readonly onNewerFormat?: (() => void) | undefined;
+    /** Counts a pause whose answer is left to another build (#1614). */
+    readonly onAnswerLeft?: (() => void) | undefined;
     /** `false`: an operator's read of the store: the instance registers no build. */
     readonly registers?: boolean | undefined;
     /** The instance's execution role (#1614). */
@@ -66,6 +88,7 @@ export function ownBuildOf(
     buildId,
     snapshot,
     snapshotHash,
+    isLeaseProven: leasesBesideRecords(assembled.providers, parts.infrastructure),
     ...(build?.reason === undefined ? {} : { unattestedReason: build.reason }),
     records: records.builds,
     deployment: assembled.deployment,
@@ -74,6 +97,7 @@ export function ownBuildOf(
     registers: parts.registers,
     ...{ role: parts.role, isCanary: parts.isCanary },
     ...(parts.onNewerFormat === undefined ? {} : { onNewerFormat: parts.onNewerFormat }),
+    onAnswerLeft: parts.onAnswerLeft,
   });
 }
 
@@ -125,39 +149,14 @@ export const expectationsOf = async (
 ): Promise<ExpectationRecorder> =>
   (await lazyLoad(import("./instance-expectations.js"))).expectationsOf(assembled, parts);
 
-/** What records the instance's ended runs and pauses for reflection (#1664). */
-interface ReflectionParts {
-  readonly reflection: ReflectionRecorder | undefined;
-  readonly pauseReflection: PauseReflection | undefined;
-}
-
-/** The instance's recorder, its modules loaded when the instance is built, and its pauses told to it from now on; none when the application records nothing. */
-const reflectionOf = async (
-  { reflection: settings }: AssembledApplication,
-  { infrastructure, log }: { readonly infrastructure: Infrastructure; readonly log: FrameworkLog },
-  expectations: ExpectationRecorder,
-  notices: Pick<PauseNoticeHub, "tallyTo">,
-): Promise<ReflectionParts> => {
-  if (settings === undefined) return { reflection: undefined, pauseReflection: undefined };
-  const { ReflectionRecorder: Recorder } = await lazyLoad(import("../reflection/recorder.js"));
-  const { pauseReflectionOf } = await lazyLoad(import("./pause-reflection.js"));
-  const { identityOf } = await lazyLoad(import("../app/reflection-hook.js"));
-  const { executionTrees, rootQueue, reflectionRollups, records } = infrastructure;
-  const recorder = new Recorder(reflectionRollups, settings, log, undefined, async (run) => {
-    const tree = { tenantId: run.tenantId, rootExecutionId: run.executionId };
-    const pin = await assignmentOf(executionTrees, rootQueue, tree);
-    return { experimentId: pin?.experimentId, variantId: pin?.variantId };
-  });
-  const pauseReflection = pauseReflectionOf({
-    recorder,
-    settings,
-    records,
-    identity: identityOf({ expectations }),
-    clock: businessClockOf(infrastructure),
-  });
-  notices.tallyTo(pauseReflection);
-  return { reflection: recorder, pauseReflection };
-};
+export type BuildParts = Pick<
+  InstanceParts,
+  "holdPolicy" | "onHoldPolicyAction" | "onQuotaSkip" | "pendingCallWarningAfter" | "scheduleMeters"
+> & {
+  ownBuild: OwnBuild | undefined;
+  expectations: ExpectationRecorder;
+  streamRecording: StreamRecording | undefined;
+} & ReflectionParts;
 
 /** The instance's build (#1465), its expectations (#1550) and its hold policy with its metric (#1552: `@Application({ holdPolicy })` as declared, no profile changes it). */
 export async function buildPartsOf(
@@ -165,33 +164,22 @@ export async function buildPartsOf(
   observed: Pick<InstanceParts, "onHoldPolicyAction" | "onQuotaSkip" | "scheduleMeters"> & {
     readonly streamRecording: StreamRecording | undefined;
     readonly onNewerFormat: Parameters<typeof ownBuildOf>[2]["onNewerFormat"];
+    readonly onAnswerLeft: Parameters<typeof ownBuildOf>[2]["onAnswerLeft"];
     readonly expectationMeters: Pick<ExpectationParts, "onEnded" | "onSoftLimit">;
   },
   parts: Parameters<typeof ownBuildOf>[2] extends infer P
-    ? Omit<P, "onNewerFormat"> & {
+    ? Omit<P, "onNewerFormat" | "onAnswerLeft"> & {
         readonly build: StartedBuild | undefined;
         readonly clock: ExpectationParts["clock"];
         /** Where the pauses the instance changes are told. */
         readonly notices: Pick<PauseNoticeHub, "tallyTo">;
       }
     : never,
-): Promise<
-  Pick<
-    InstanceParts,
-    | "holdPolicy"
-    | "onHoldPolicyAction"
-    | "onQuotaSkip"
-    | "pendingCallWarningAfter"
-    | "scheduleMeters"
-  > & {
-    ownBuild: OwnBuild | undefined;
-    expectations: ExpectationRecorder;
-    streamRecording: StreamRecording | undefined;
-  } & ReflectionParts
-> {
+): Promise<BuildParts> {
   const { build, clock, notices, ...rest } = parts;
   const declared = applicationDeclarationOf(assembled.application)?.options;
-  const ownBuild = ownBuildOf(assembled, build, { ...rest, onNewerFormat: observed.onNewerFormat });
+  const { onNewerFormat, onAnswerLeft } = observed;
+  const ownBuild = ownBuildOf(assembled, build, { ...rest, onNewerFormat, onAnswerLeft });
   rememberOwnBuild(rest.infrastructure, ownBuild);
   const expectations = await expectationsOf(assembled, {
     clock,

@@ -1,7 +1,8 @@
 import { ComponentKind } from "../../../src/flow/runtime/records.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CompensationEntryStatus, type CompensationEntry } from "../../../src/flow/compensation.js";
-import type { FrameSpec } from "../../../src/flow/context/frame.js";
+import { rootFactsOf, type FrameSpec } from "../../../src/flow/context/frame.js";
+import { StepEntries } from "../../../src/flow/runtime/step-entries.js";
 import type { UndoSite } from "../../../src/flow/runtime/compensation/undo.js";
 import {
   assertTaking,
@@ -378,6 +379,45 @@ describe("#1281b: where a held entry undoes", () => {
     expect(site.graph).toBe(root.graph);
     expect(site.execution.executionId).toBe("level");
     expect(site.execution.workflow).toEqual({ name: "root" });
+  });
+
+  it("its place: under the root of its holder's tree, which launched a direct child itself", () => {
+    const above = { ...holder.execution, executionId: "top" };
+    const below = {
+      ...holder.execution,
+      itemIndex: 3,
+      parent: { execution: above, step: {} as never },
+    };
+
+    const direct = heldUndoSiteOf(
+      { ...holder, execution: below },
+      root,
+      entry({ executionId: "child", childPath: ["middle"] }),
+    ).execution;
+
+    expect(rootFactsOf(direct).executionId).toBe("top");
+    // its launcher is the holder, and the holder's item is not its own
+    expect(direct.parent?.execution.executionId).toBe(holder.execution.executionId);
+    expect(direct.itemIndex).toBeUndefined();
+  });
+
+  it("its undo runs as a step of the tree: whoever waits for the tree's steps sees it", async () => {
+    const steps = new StepEntries();
+    const { execution } = heldUndoSiteOf(
+      holder,
+      root,
+      entry({ executionId: "grandchild", childPath: ["middle", "trip"] }),
+    );
+    const leave = steps.enter({ execution, step: { nodeId: "refund" } as never });
+
+    expect(steps.openOf({ tenantId: "t", rootExecutionId: "root" })).toMatchObject([
+      { executionId: "grandchild", nodeId: "refund" },
+    ]);
+    expect(steps.openOf({ tenantId: "t", rootExecutionId: "grandchild" })).toEqual([]);
+    leave();
+    await expect(
+      steps.closedOf({ tenantId: "t", rootExecutionId: "root" }, new AbortController().signal),
+    ).resolves.toEqual([]);
   });
 
   it("a path that names no child workflow fails closed", () => {

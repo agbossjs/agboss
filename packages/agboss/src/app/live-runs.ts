@@ -6,7 +6,7 @@ import { traceContextOf } from "../tracing/w3c-trace-context.js";
 import type { TreeMoves } from "./tree-move-types.js";
 import { threadMapKeyOf, type ThreadOfTenant } from "../infrastructure/in-memory-database.js";
 import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
-import type { StepEntries } from "../flow/runtime/step-entries.js";
+import type { StepEntries, StepEntry } from "../flow/runtime/step-entries.js";
 import { abortAll, counted, entered } from "./live-run-index.js";
 
 /** A thread's key in the app (#261): its tenant and its id — the same id in two tenants is two threads. */
@@ -26,6 +26,8 @@ export type TrackedLeg = ThreadKey & { readonly runId?: string };
 export class LiveRuns {
   readonly #runs = new Map<string, Set<AbortController>>();
   readonly #byTree = new Map<string, Set<AbortController>>();
+  /** The latest cancel reason recorded by a local `abort(thread, reason)` (#1852). */
+  readonly #cancelReasons = new Map<string, string>();
   /** The roots of the trees each thread moves here now (#909): what a local cancel marks. */
   readonly #rootsOf = new Map<string, Map<string, number>>();
   readonly #inFlight = new Set<Promise<unknown>>();
@@ -163,14 +165,31 @@ export class LiveRuns {
   }
 
   /**
-   * Before a tree's lease is released (#367): at once while the instance is not stopping; when it
-   * is, once the tree's running step bodies returned or its shutdown timeout ended — never before,
-   * so no other instance recovers a step whose body still runs here.
+   * Before a tree's lease is released (#367, #1852): at once while the instance is not stopping;
+   * when it is, once the tree's running step bodies and visits returned or its shutdown timeout
+   * ended — returns the entries still open if the deadline fired first.
    */
-  async stepsClosed(tree: ExecutionTree, steps: StepEntries | undefined): Promise<void> {
+  async stepsClosed(
+    tree: ExecutionTree,
+    steps: StepEntries | undefined,
+  ): Promise<readonly StepEntry[]> {
     const deadline = this.#stopDeadline;
-    if (steps === undefined || deadline === undefined) return;
-    await steps.closedOf(tree, deadline);
+    if (steps === undefined || deadline === undefined) return [];
+    const openBodies = await steps.closedOf(tree, deadline);
+    const openVisits = await steps.visits.closedOf(tree, deadline);
+    return [...openVisits, ...openBodies];
+  }
+
+  /** The reason the instance's shutdown deadline fired, if it has. */
+  get stopReason(): unknown {
+    return this.#stopDeadline?.aborted === true
+      ? (this.#stopDeadline.reason as unknown)
+      : undefined;
+  }
+
+  /** The instance's hard shutdown deadline (`shutdownTimeout`, #367); `undefined` until `close()`. */
+  get stopDeadline(): AbortSignal | undefined {
+    return this.#stopDeadline;
   }
 
   /**
@@ -207,7 +226,19 @@ export class LiveRuns {
 
   /** Aborts the thread's runs in flight for the operator's `reason`; `false` when none is running. */
   abort(thread: ThreadKey, reason?: string): boolean {
-    return abortAll(this.#runs.get(threadMapKeyOf(thread)), thread.threadId, reason);
+    const key = threadMapKeyOf(thread);
+    if (reason !== undefined && this.#runs.has(key)) this.#cancelReasons.set(key, reason);
+    return abortAll(this.#runs.get(key), thread.threadId, reason);
+  }
+
+  /** The reason given to the latest local cancel of `thread`, if any (#1852). */
+  cancelReasonOf(thread: ThreadKey): string | undefined {
+    return this.#cancelReasons.get(threadMapKeyOf(thread));
+  }
+
+  /** Clears the stored local cancel reason once the pass has ended (#1852). */
+  forgetCancelReason(thread: ThreadKey): void {
+    this.#cancelReasons.delete(threadMapKeyOf(thread));
   }
 
   /**

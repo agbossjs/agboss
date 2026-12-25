@@ -5,6 +5,9 @@ import type { EffectUnderWay } from "../../src/app/remote/effects-under-way.js";
 import { runLossKept, runLostEffectsOf } from "../../src/app/remote/child-losses.js";
 import { placeOf } from "../../src/flow/runtime/compensation/step-place.js";
 import { markEffectsTold } from "../../src/flow/runtime/compensation/unknown-effects.js";
+import { mintedOwner } from "../../src/infrastructure/attempt-owner.js";
+import { EffectUndoState } from "../../src/infrastructure/effect-undo.js";
+import { noteEffectUndoTarget } from "../../src/infrastructure/effect-undo-read.js";
 import { InMemoryExecutionTreeRepository } from "../../src/infrastructure/execution-tree.repository.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { OutboundCallStatus } from "../../src/infrastructure/outbound-call.repository.js";
@@ -139,4 +142,59 @@ describe("#1850: a failed step whose earlier run was lost", () => {
     });
     expect(await hold()).toBeDefined();
   });
+});
+
+describe("money-join #2: EffectUndone ownership uses the winning attempt's maker", () => {
+  const undoneError = () => {
+    const error = new Error("undone");
+    noteEffectUndoTarget(error, { kind: "outbound", key: { name: "pay" } as never });
+    return error;
+  };
+
+  const setupUndone = async (record: {
+    executionId: string;
+    attempt: number;
+    attemptOwner: string;
+    undoState: EffectUndoState;
+  }) => {
+    const trees = new InMemoryExecutionTreeRepository(new InMemoryDatabase());
+    await runLossKept(trees, ROOT, { underWay: [NOT_CALLED], succeeded: new Set() });
+    const outboundCalls = {
+      findAllByTenantIdAndRootExecutionId: () => Promise.resolve([]),
+      findByKey: () =>
+        Promise.resolve({
+          ...record,
+          step: { nodeId: "pay-action", visitNumber: 2 },
+          reliedBy: undefined,
+        } as never),
+    };
+    return unsettledLossOf({ trees, outboundCalls }, { ...STEP, error: undoneError() });
+  };
+
+  it("B won attempt 2 (record.executionId is A) and undid it -> not held, loss settled", async () => {
+    const ownerB = mintedOwner({ executionId: "other-b", nodeId: "pay-action", visitNumber: 1 });
+    expect(
+      await setupUndone({
+        executionId: "root-1",
+        attempt: 2,
+        attemptOwner: ownerB,
+        undoState: EffectUndoState.Begun,
+      }),
+    ).toBeUndefined();
+  });
+
+  it.each([EffectUndoState.Begun, EffectUndoState.Refused])(
+    "A won attempt 2 (record.executionId is B) and undoState=%s -> held, never settled silently",
+    async (undoState) => {
+      const ownerA = mintedOwner({ executionId: "root-1", nodeId: "pay-action", visitNumber: 2 });
+      expect(
+        await setupUndone({
+          executionId: "other-b",
+          attempt: 2,
+          attemptOwner: ownerA,
+          undoState,
+        }),
+      ).toBeDefined();
+    },
+  );
 });

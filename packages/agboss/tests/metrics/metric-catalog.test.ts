@@ -156,6 +156,7 @@ const DOCUMENTED = {
   "agboss.instance.experiments.shadow_dropped": [MetricKind.Counter, "{execution}", ["reason"]],
   "agboss.instance.pii.tool_answers_withheld": [MetricKind.Counter, "{call}", ["workflow", "tool"]],
   "agboss.instance.resume.skipped_newer_format": [MetricKind.Counter, "{execution}", []],
+  "agboss.instance.resume.skipped_answer": [MetricKind.Counter, "{pause}", []],
   "agboss.instance.models.calls": [
     MetricKind.Counter,
     "{call}",

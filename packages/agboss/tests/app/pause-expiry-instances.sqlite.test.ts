@@ -161,13 +161,14 @@ describe("#941 AC3: instances expiring one pause: one decision", () => {
     const record = instance(apps, 1).resolve(SqliteExecutionRecordRepository);
     const seen: { root?: string; pause?: string } = {};
     const reads = store.findAllByTenantIdAndRootExecutionId.bind(store);
-    let calls = 0;
+    let hasDied = false;
     vi.spyOn(store, "findAllByTenantIdAndRootExecutionId").mockImplementation(async (...args) => {
-      calls += 1;
-      // the first read finds the due pause; the one after the record is where the process dies
-      if (calls !== 2) return reads(...args);
+      const pauses = await reads(...args);
+      // die at the first read after the expiry was recorded, not by a count of reads
+      if (hasDied || pauses[0]?.resolution !== PauseResolution.Expired) return pauses;
+      hasDied = true;
       seen.root = (await record.findByTenantIdAndRunId("default", paused.executionId))?.status;
-      seen.pause = (await reads(...args))[0]?.resolution;
+      seen.pause = pauses[0].resolution;
       killed(instance(apps, 1));
       throw new Error("the process died");
     });

@@ -1,4 +1,5 @@
 import { ExecutionError } from "../core/error-families/run-errors.js";
+import { CallOutcomeUnknownError, EffectOutcomeUnknownError } from "../flow/runtime/hold-errors.js";
 import type { FrameLease } from "../flow/context/frame.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
@@ -82,6 +83,19 @@ export async function undoHeld(
 /** Whether `error` is that of an undo that held its tree: the hold is raised, told and recorded already. */
 export const isUndoHeld = (error: unknown): boolean =>
   error instanceof ExecutionError.HoldUndoBlocked && holdReasonOf(error) !== undefined;
+
+/**
+ * Whether the tree was held for calls alone (#1843): its cancel is taken and ends it once each call is settled, so its caller
+ * is told that the undo is pending. Any other held undo needs a person before it can go on, and rejects the cancel.
+ */
+export function isHeldForCalls(error: unknown): boolean {
+  if (!isUndoHeld(error)) return false;
+  const held = holdErrorOf(error);
+  return (
+    held instanceof CallOutcomeUnknownError ||
+    (held instanceof EffectOutcomeUnknownError && held.areCalls)
+  );
+}
 
 /** The held output of a tree whose undo `error` says was held; any other error is thrown on. */
 export async function heldUndoOutputOf(

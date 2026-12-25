@@ -1,6 +1,7 @@
 import type { ExecutionError } from "../../core/error-families/run-errors.js";
 import type { StoreWithoutVerdict } from "../../infrastructure/store-call-timeout.js";
 import type { InterruptFenced } from "../../app/lease-stopped.js";
+import type { OutboundCallRecord } from "../../infrastructure/outbound-call-record.js";
 import type { Milliseconds } from "../../units/index.js";
 import type {
   IdempotencyRunReport,
@@ -51,6 +52,8 @@ export interface FrameLease {
   recordOutboundCall?(report: OutboundCallReport): void;
   /** A tool a step under it ran had its answer withheld (#1763): its row and `onToolAnswerWithheld`. */
   recordToolAnswerWithheld?(report: ToolAnswerWithheldReport): void;
+  /** The tree it moves ends as cancelled and leaves a call of unknown outcome (#1843): its row. */
+  recordCallLeft?(call: OutboundCallRecord): void;
   /**
    * A fenced write or a call of a step under it was refused because its tree's cancel is durable
    * (#909, `ExecutionError.CancelFenced`): the holder stops the tree as cancelled — its signal

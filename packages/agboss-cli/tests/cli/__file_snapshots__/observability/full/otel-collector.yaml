@@ -82,6 +82,7 @@ processors:
           - agboss.instance.rag.retrieval.duration
           - agboss.instance.rag.retrieval.results
           - agboss.instance.rag.retrievals
+          - agboss.instance.resume.skipped_answer
           - agboss.instance.resume.skipped_newer_format
           - agboss.instance.roots.codec_skipped
           - agboss.instance.roots.held_back

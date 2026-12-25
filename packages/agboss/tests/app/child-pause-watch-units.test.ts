@@ -10,7 +10,10 @@ import { HoldReason } from "../../src/infrastructure/execution-hold.js";
 import { describe, expect, it, vi } from "vitest";
 import { executionLeasesOf } from "../../src/app/execution-leases.js";
 import { InterruptMode } from "../../src/app/interrupt-types.js";
-import { ExecutionPausedError } from "../../src/app/lease-stopped.js";
+import { ExecutionCancelledError } from "../../src/core/errors.js";
+import { ExecutionPausedError, ExecutionStoppedError } from "../../src/app/lease-stopped.js";
+import { CANCEL_REQUEST_KEY, InterruptKind } from "../../src/app/interrupt-requests.js";
+import { preStartBlockerOf } from "../../src/app/remote/claimed-child-run.js";
 import { watchRunningChild } from "../../src/app/remote/child-watch.js";
 import { applicationContextOf } from "../../src/flow/context/application-context.js";
 import type { QueuedChildExecution } from "../../src/infrastructure/child-execution-queue.repository.js";
@@ -47,13 +50,15 @@ function setup() {
   const queue = { findByTenantIdAndExecutionId: () => Promise.resolve(ROW) };
   const stop = new AbortController();
   const lease = { stopAfterStep: vi.fn() };
+  const trees = new InMemoryExecutionTreeRepository(database);
+  const records = { findByTenantIdAndRunId: () => Promise.resolve(undefined) };
   const watching = (override: Partial<Parameters<typeof watchRunningChild>[0]> = {}) =>
     watchRunningChild(
       {
         clock,
         queue,
-        trees: new InMemoryExecutionTreeRepository(database),
-        records: { findByTenantIdAndRunId: () => Promise.resolve(undefined) },
+        trees,
+        records,
         leases,
         ...override,
       },
@@ -61,7 +66,7 @@ function setup() {
       stop,
       lease,
     );
-  return { clock, leases, stop, lease, watching, repository };
+  return { clock, leases, trees, records, stop, lease, watching, repository };
 }
 
 const ROOT = { tenantId: "default", rootExecutionId: "root-1" };
@@ -153,5 +158,118 @@ describe("#1341c: a claimed child under its tree's pause", () => {
     expect(lease.stopAfterStep).not.toHaveBeenCalled();
     stop.abort();
     await watch;
+  });
+});
+
+describe("stopIfRootEnded: strict pre-start check before a child's first step (P2-8)", () => {
+  it("stops immediately on cancel/stop key, mark-only cancel/stop, pause (Immediate/AfterStep), and hold without waiting 10 s", async () => {
+    const cases: readonly {
+      readonly name: string;
+      readonly arrange: (s: ReturnType<typeof setup>) => Promise<void>;
+      readonly expected: new (...args: never[]) => Error;
+    }[] = [
+      {
+        name: "cancel key",
+        arrange: async (s) => {
+          await s.trees.saveIfAbsentInTree(ROOT, CANCEL_REQUEST_KEY, {
+            kind: InterruptKind.Cancel,
+            requestedAt: "2026-01-01T00:00:00.000Z",
+            ownerId: null,
+            mode: InterruptMode.Immediate,
+          });
+        },
+        expected: ExecutionCancelledError,
+      },
+      {
+        name: "stop key (AfterStep)",
+        arrange: async (s) => {
+          await s.trees.saveIfAbsentInTree(ROOT, CANCEL_REQUEST_KEY, {
+            kind: InterruptKind.Stop,
+            requestedAt: "2026-01-01T00:00:00.000Z",
+            ownerId: null,
+            mode: InterruptMode.AfterStep,
+          });
+        },
+        expected: ExecutionStoppedError,
+      },
+      {
+        name: "mark-only stop",
+        arrange: async (s) => {
+          await s.leases.requestStop(ROOT, InterruptMode.Immediate);
+        },
+        expected: ExecutionStoppedError,
+      },
+      {
+        name: "mark-only cancel",
+        arrange: async (s) => {
+          await s.leases.requestCancel(ROOT);
+        },
+        expected: ExecutionCancelledError,
+      },
+      {
+        name: "pause (AfterStep)",
+        arrange: async (s) => {
+          await s.leases.requestPause(ROOT, { mode: InterruptMode.AfterStep });
+        },
+        expected: ExecutionPausedError,
+      },
+      {
+        name: "pause (Immediate)",
+        arrange: async (s) => {
+          await s.leases.requestPause(ROOT, { mode: InterruptMode.Immediate });
+        },
+        expected: ExecutionPausedError,
+      },
+      {
+        name: "framework hold",
+        arrange: async (s) => {
+          await s.leases.raiseFrameworkHold(ROOT, {
+            reason: HoldReason.CheckpointUnreadable,
+            heldByBuildId: "build-1",
+          });
+        },
+        expected: ExecutionPausedError,
+      },
+    ];
+
+    for (const c of cases) {
+      const s = setup();
+      await c.arrange(s);
+      await expect(
+        preStartBlockerOf({ clock: s.clock, trees: s.trees, leases: s.leases }, ROW, s.stop.signal),
+      ).resolves.toBeInstanceOf(c.expected);
+    }
+  });
+
+  it("fails closed on store read errors from findByIdInTree, markedOf, and pauseOf", async () => {
+    const failTree = setup();
+    vi.spyOn(failTree.trees, "findByIdInTree").mockRejectedValue(new Error("tree down"));
+    await expect(
+      preStartBlockerOf(
+        { clock: failTree.clock, trees: failTree.trees, leases: failTree.leases },
+        ROW,
+        failTree.stop.signal,
+      ),
+    ).rejects.toThrow("tree down");
+
+    const failMarked = setup();
+    vi.spyOn(failMarked.leases, "markedOf").mockRejectedValue(new Error("markedOf down"));
+    await expect(
+      preStartBlockerOf(
+        { clock: failMarked.clock, trees: failMarked.trees, leases: failMarked.leases },
+        ROW,
+        failMarked.stop.signal,
+      ),
+    ).rejects.toThrow("markedOf down");
+
+    const failPause = setup();
+    vi.spyOn(failPause.leases, "pauseOf").mockRejectedValue(new Error("pauseOf down"));
+    await expect(
+      preStartBlockerOf(
+        { clock: failPause.clock, trees: failPause.trees, leases: failPause.leases },
+        ROW,
+        failPause.stop.signal,
+      ),
+    ).rejects.toThrow("pauseOf down");
   });
 });

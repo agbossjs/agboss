@@ -44,6 +44,8 @@ async function traced(config: RunnableConfig | undefined, runName: string, trace
     tags: parent.tags,
     metadata: parent.metadata,
     runName,
+    // Keep the trace report off an aborted ALS signal so a finished branch still captures its late write (#1852).
+    signal: new AbortController().signal,
   });
 }
 

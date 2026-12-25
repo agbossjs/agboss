@@ -1,0 +1,20 @@
+/** The kinds of `IdempotencyError`: `switch (error.kind)` is exhaustive. */
+export enum IdempotencyErrorKind {
+  KeyConflict = "key-conflict",
+  InvalidKey = "invalid-key",
+  InvalidName = "invalid-name",
+  FingerprintRequired = "fingerprint-required",
+  FingerprintNotJson = "fingerprint-not-json",
+  SecretKeyMissing = "secret-key-missing",
+  ResultTooLarge = "result-too-large",
+  StoreMismatch = "store-mismatch",
+  OutsideTransaction = "outside-transaction",
+  NestedRunOnce = "nested-run-once",
+  NestedTransaction = "nested-transaction",
+  TransactionPoisoned = "transaction-poisoned",
+  HoldTooLong = "hold-too-long",
+  ExternalCallInTransaction = "external-call-in-transaction",
+  UnprotectedWrite = "unprotected-write",
+  NestedEffect = "nested-effect",
+  EffectUndone = "effect-undone",
+}

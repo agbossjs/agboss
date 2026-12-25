@@ -6,7 +6,8 @@ import {
   generalClaimable,
   isolatedClaimable,
 } from "./child-queue-order.js";
-import type { ChildExecutionEnd } from "./child-queue-results.js";
+import type { ChildExecutionEnd, WithdrawalLease } from "./child-queue-results.js";
+import { refusedUnlessHeld } from "./child-withdrawal.js";
 import { ExecutionRecordStatus } from "./execution-record-status.js";
 import { treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
 import { isGoneInMemory, refusedIfGoneInMemory } from "./in-memory-erasure-late.js";
@@ -157,4 +158,22 @@ export function hasChildUnderCap(
     (child) => child.status === ExecutionRecordStatus.Queued,
   );
   return anyUnderCap(database, queued, claim);
+}
+
+/** `withdrawByTenantIdAndExecutionIdIfQueued`: the queued child's row removed, whether it was; the parent's lease first, when it is given (#1897). */
+export function withdrawnChildIn(
+  database: InMemoryDatabase,
+  child: { readonly tenantId: string; readonly executionId: string },
+  lease: WithdrawalLease | undefined,
+  now: Date,
+): boolean {
+  if (lease !== undefined) {
+    const { leaseExecutionId, token } = lease;
+    const row = database.executionLeases.get(treeKeyOf(child.tenantId, leaseExecutionId));
+    const isHeld = row?.released === false && row.lease.expiresAt > now;
+    refusedUnlessHeld(child.tenantId, lease, isHeld && row.lease.token === token, row?.lease.token);
+  }
+  const key = treeKeyOf(child.tenantId, child.executionId);
+  if (database.childQueue.get(key)?.status !== ExecutionRecordStatus.Queued) return false;
+  return database.childQueue.delete(key);
 }

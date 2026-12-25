@@ -24,7 +24,7 @@ export const isInState = (found: OutboundCallRecord, expected: OutboundCallState
 
 /**
  * `found` moved to `claim` — `Pending`, its new attempt started at `startedAt` (#658) — only while
- * it is still as `expected`; `undefined` otherwise.
+ * it is still as `expected` and not marked for its undo (#1621); `undefined` otherwise.
  */
 export const claimedOf = (
   found: OutboundCallRecord,
@@ -32,7 +32,7 @@ export const claimedOf = (
   claim: OutboundCallClaim,
   startedAt: Date,
 ): OutboundCallRecord | undefined =>
-  isInState(found, expected)
+  isInState(found, expected) && found.undoState === undefined
     ? {
         ...withoutEnd(found),
         status: PENDING,

@@ -1,3 +1,4 @@
+import type { PauseRecord } from "../infrastructure/pause-record.js";
 import type { EndedTreeUndo } from "./tree-unwind.js";
 import type { ExecutionTreeRepository } from "../infrastructure/execution-tree.repository.js";
 import type { Clock } from "../infrastructure/clock.js";
@@ -11,11 +12,14 @@ import type { ExecutionLeases, HeldExecutionLease } from "./execution-leases.js"
 import type { LiveRuns, TreeCall } from "./live-runs.js";
 import type { PausedRunBook } from "./paused-runs.js";
 import type { RecordedAnswer } from "./resume.js";
+import type { AdmittingLease, RootAdmission, RootAdmissionOf } from "./root-admission.js";
 import type { TreePins } from "./root-routing.js";
 import type { ObservedExecution } from "./run-events.js";
 import type { ExecutionOutput } from "./types.js";
 
 /** The types of moving an execution tree (`tree-moves.ts`): types only, nothing loaded. */
+
+import type { AnswerFit } from "./answer-fit.js";
 
 export type { TreeCall } from "./live-runs.js";
 
@@ -38,6 +42,8 @@ export interface TreeMoveParts {
   readonly business?: Clock;
   /** The audit log, read by a pass that takes a tree over for the passes lost before it (#853). */
   readonly auditLog?: AuditLogReader | undefined;
+  /** Whether this build can use the answers a pass is about to take (#1614); absent (a test's minimal parts): it can. */
+  readonly answerFit?: AnswerFit | undefined;
   /**
    * The move is one of a sweep's look, which visits its trees one after another (#1850): an end that would wait for a child
    * on another instance is handed over, and the recovery of `running` trees, each beside the others, goes on with it.
@@ -46,15 +52,32 @@ export interface TreeMoveParts {
   /** Hears the output of every pass, its record included, before its end is observed (#886). */
   readonly onPassEnded?: ((output: ExecutionOutput) => void) | undefined;
   /** The build's check of a resume whose answer was recorded without it (#1925); absent: a test's minimal parts. */
-  readonly admitAnswered?: ((state: TreeState) => Promise<void>) | undefined;
+  readonly admitAnswered?:
+    | ((
+        state: TreeState,
+        lease?: AdmittingLease,
+        pauses?: readonly Pick<PauseRecord, "workflow" | "nodeId">[],
+      ) => Promise<void>)
+    | undefined;
   /** What the trees of the instance are pinned to (#1665); absent: to nothing. */
   readonly pins?: TreePins | undefined;
+  /** Whether this build may continue a root that a resume or an unpause is about to move (#1614). */
+  readonly admissionOf?: RootAdmissionOf | undefined;
+}
+
+/** What a mover needs beside: whether this build may continue a root that a resume or an unpause is about to move. */
+export interface TreeMoverParts extends TreeMoveParts {
+  readonly admissionOf: RootAdmissionOf;
 }
 
 /** A pass and the answers it takes (none for a tree's first pass or a recovery from its checkpoint). */
 export interface PlannedPass {
   readonly pass: TreePass;
   readonly resume?: TreeResume | undefined;
+  /** True only for a brand-new `first` pass whose Turn record may not exist yet. */
+  readonly isFirst?: boolean | undefined;
+  /** Writes the unstarted first pass's Turn record and initial checkpoint before parking. */
+  readonly parkFirst?: ((lease: HeldExecutionLease) => Promise<void>) | undefined;
 }
 
 /** What a pass is moved under: the tree's lease and the watch over its cancel request (#360). */
@@ -77,7 +100,7 @@ export type TreeState = ObservedExecution;
  * Whether this build may continue the tree, asked and written on it under the lease just taken (#1614): what was decided before
  * the lease was about a tree its last holder, maybe of another build, still moved. It rejects to refuse: the lease goes back.
  */
-export type AdmitUnderLease = () => Promise<void>;
+export type AdmitUnderLease = RootAdmission["under"];
 
 /** What a recovery needs of a root and reads only once its lease is held (#1614): its trusted origin, and its thread's owner. */
 export interface AdmittedRoot {
@@ -87,7 +110,7 @@ export interface AdmittedRoot {
 }
 
 /** `AdmitUnderLease` of a recovery, with what it read under the lease: the first read of the tree since the take. */
-export type AdmitRecovery = () => Promise<AdmittedRoot>;
+export type AdmitRecovery = (lease: AdmittingLease) => Promise<AdmittedRoot>;
 
 /** What an expiry's move calls once the tree is its own to move: the build's admission, then the look's callback. */
 export interface ExpiryTaking {
@@ -105,6 +128,7 @@ export interface TreeMoves {
     call: TreeCall,
     pass: TreePass,
     held?: HeldExecutionLease,
+    parkFirst?: (deps: AgentExecutionDeps<string>) => Promise<void>,
   ): Promise<ExecutionOutput>;
   /**
    * A resume's second phase: the tree's lease (waiting while another call holds it), then every

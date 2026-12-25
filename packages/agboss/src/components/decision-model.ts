@@ -1,3 +1,4 @@
+import { assertNotForUndo } from "../app/for-undo.js";
 import { assertOutsideRunOnce } from "../app/idempotency-scope.js";
 import { modelReadingNow, type ModelReadingMask } from "../pii/model-boundary.js";
 import { currentFrame } from "../flow/context/frame.js";
@@ -79,6 +80,7 @@ export class LiveDecisionModel extends DecisionModel {
     const asked = questionsOf(request); // a feature set's questions (#1703), or the ad hoc ones
     // a store may run a `runOnce`'s `execute` again: a decision paid in it would be paid twice
     assertOutsideRunOnce(`DecisionModel.decide of ${this.consumer}`);
+    assertNotForUndo(`DecisionModel.decide of ${this.consumer}`);
     const frame = currentFrame();
     const live =
       frame?.isClosed() === false

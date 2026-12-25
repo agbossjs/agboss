@@ -107,12 +107,14 @@ export interface WaitingFor {
   readonly isRecursive: boolean;
   /** Whether the child runs on any instance through `ChildExecutionQueueRepository` (#333 PR 4). */
   readonly remote?: boolean | undefined;
+  /** The child's execution, by which the queue has its row; absent in a marker written without it. */
+  readonly executionId?: string | undefined;
 }
 
 /** A waiting marker read back from an interrupt's value; `undefined` for anything else (a pause). */
 export function waitingForOf(value: unknown): WaitingFor | undefined {
   if (!isRecord(value) || !isRecord(value.waitingForChild)) return undefined;
-  const { thread, node, isRecursive, remote } = value.waitingForChild;
+  const { thread, node, isRecursive, remote, executionId } = value.waitingForChild;
   if (typeof thread !== "string" || typeof node !== "string" || typeof isRecursive !== "boolean")
     return undefined;
   return {
@@ -120,6 +122,7 @@ export function waitingForOf(value: unknown): WaitingFor | undefined {
     node,
     isRecursive,
     ...(typeof remote === "boolean" ? { remote } : {}),
+    ...(typeof executionId === "string" ? { executionId } : {}),
   };
 }
 
@@ -210,4 +213,32 @@ export async function atLeafCheckpoint(
   }
   const leaves = [...ids].filter((id) => !parents.has(id));
   return leaves.length === 1 ? checkpointAt(config, { id: leaves[0] }) : config;
+}
+
+/** Runs a pre-ADR-0022 child graph (S4 D6) under its launching task's subgraph checkpoint. */
+export async function streamSubgraphChild(
+  graph: {
+    stream(
+      input: Readonly<Record<string, unknown>>,
+      config: RunnableConfig & { readonly streamMode: "values" },
+    ): Promise<AsyncIterable<ExecutionStateType>>;
+  },
+  initial: Readonly<Record<string, unknown>>,
+  config: RunnableConfig,
+): Promise<{
+  readonly state?: ExecutionStateType;
+  readonly error?: unknown;
+  readonly failed: boolean;
+  readonly announces: boolean;
+}> {
+  let last: ExecutionStateType | undefined;
+  try {
+    const states = await graph.stream(initial, { ...config, streamMode: "values" });
+    for await (const state of states) if (Array.isArray(state.usage)) last = state;
+  } catch (error) {
+    return { error, ...(last === undefined ? {} : { state: last }), failed: true, announces: true };
+  }
+  return last === undefined
+    ? { failed: false, announces: true }
+    : { state: last, failed: false, announces: true };
 }

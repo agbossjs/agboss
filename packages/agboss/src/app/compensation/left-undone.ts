@@ -7,6 +7,7 @@ import {
   type CompensationEntry,
   type CompensationRecord,
 } from "../../flow/compensation.js";
+import { isAllForeign } from "../../flow/runtime/compensation/foreign-effects.js";
 import { mergedEntries } from "../../flow/runtime/compensation/unwind.js";
 import {
   unwindingOf,
@@ -20,10 +21,11 @@ import type { TreeState } from "../tree-move-types.js";
 import { checkpointOf, marksOf } from "./root-unwind.js";
 
 /** The record of an undo a stop cut off: its step may still hold its side effect, as after an undo that threw. */
-const cutOffRecordOf = (
+export const cutOffRecordOf = (
   entry: CompensationEntry,
   reason: CompensationReason,
   at: string,
+  why = "the execution was stopped while its undo was held",
 ): CompensationRecord => ({
   compensated: entry.compensated,
   compensator: {
@@ -36,7 +38,7 @@ const cutOffRecordOf = (
   status: CompensationStatus.Failed,
   error: errorRecordOf(
     new ExecutionError.HoldUndoBlocked({
-      message: `${entry.action} is not undone: the execution was stopped while its undo was held`,
+      message: `${entry.action} is not undone: ${why}`,
     }),
   ),
   startedAt: at,
@@ -51,6 +53,7 @@ const cutOffRecordOf = (
 export async function leftUndone(
   deps: AppDeps,
   state: TreeState,
+  why?: string,
 ): Promise<readonly CompensationRecord[]> {
   try {
     const marks = marksOf(deps, state);
@@ -63,8 +66,8 @@ export async function leftUndone(
     return [...mergedEntries(known, mirrored)]
       .sort((first, second) => second.sequence - first.sequence)
       .flatMap((entry) =>
-        entry.status === CompensationEntryStatus.Open
-          ? cutOffRecordOf(entry, reason, at)
+        entry.status === CompensationEntryStatus.Open && !isAllForeign(entry.foreign)
+          ? cutOffRecordOf(entry, reason, at, why)
           : (entry.undo ?? []),
       );
   } catch (error) {

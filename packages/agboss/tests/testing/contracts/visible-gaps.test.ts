@@ -9,7 +9,10 @@
  *   instance only.
  */
 import { beforeAll, describe, expect, it } from "vitest";
-import { FLOOR_CASE } from "../../../src/testing/contracts/store-set.cases.js";
+import {
+  FLOOR_CASE,
+  RECORDS_BACKEND_CASE,
+} from "../../../src/testing/contracts/store-set.cases.js";
 import { NOT_EXPLORED_CASE } from "../../../src/testing/contracts/explorer/floor.js";
 import { runContractFixtures, type FixtureCase, type FixtureRun } from "./fixture-runs.js";
 
@@ -92,12 +95,14 @@ describe("#799 AC5: what a set does not check is skipped, never passed", () => {
         "a2aTask",
         "checkpointSaver",
         "childExecutionQueue",
+        "childWithdrawal",
         "rootExecutionQueue",
         "reflectionRollup",
         "costLedger",
         "executionHistory",
         "executionAuditLog",
         "executionRecord",
+        "executionRecordLease",
         "executionStream",
         "experiment",
         "schedule",
@@ -172,6 +177,26 @@ describe("#831 AC5: a store declares its capabilities — the suite reads the cl
     expect(watch.map((found) => found.state)).toEqual(["fail", "fail"]);
     expect(watch[0]?.errors[0]).toMatch(
       /\[store-conformance\.capability-missing\] the store declares StoreCapability\.WatchQueued but has no watchQueued/u,
+    );
+  });
+});
+
+describe("#1614: the records of a set name their backend, whether or not it gives executionRecordLease", () => {
+  it("a records store without the declaration fails the set's case, named, and only that case", () => {
+    const failed = run.cases.filter(
+      (found) =>
+        found.state === "fail" && found.suites[0]?.endsWith("(records that name no backend)"),
+    );
+
+    expect(failed.map((found) => found.name)).toEqual([RECORDS_BACKEND_CASE]);
+    expect(failed[0]?.errors[0]).toContain(
+      "RecordsWithoutBackend, the records store, declares no backend (static store)",
+    );
+  });
+
+  it("one with the declaration passes it", () => {
+    expect(stateOf("store set (records that name their backend)", RECORDS_BACKEND_CASE)).toBe(
+      "pass",
     );
   });
 });

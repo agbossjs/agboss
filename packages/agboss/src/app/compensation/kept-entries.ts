@@ -5,6 +5,7 @@ import {
 } from "../../flow/runtime/compensation/checkpoint-entries.js";
 import { holderOf } from "../../flow/runtime/compensation/held-entries.js";
 import { errorRecordOf } from "../../core/error-record.js";
+import { classifyLateWriteError, LATE_WRITE_MAX_RETRIES } from "../../run/late-write-flush.js";
 import { runConfig } from "../../run/paused.js";
 import type { FrameLease } from "../../flow/context/frame.js";
 import type { BaseCheckpointSaver } from "../../langchain-adapter/checkpoints.js";
@@ -80,6 +81,41 @@ export function tellNotKept(
  * every checkpoint value; an entry that is there as it stands is not written again. Made before the hold is raised, which
  * fences the lease. Never rejects: what may stay undone is told, and given back.
  */
+function onKeptError(
+  deps: Pick<AppDeps, "log">,
+  state: TreeState,
+  mirrored: readonly CompensationEntry[],
+  attempt: number,
+  error: unknown,
+): readonly CompensationEntry[] | "retry" {
+  const kind = classifyLateWriteError(error);
+  if (kind === "erased") {
+    deps.log.warn(
+      "execution.late-write-refused",
+      `late compensation entries of execution ${state.runId} were refused because the tree is erased: nothing stored`,
+      { executionId: state.runId, tenantId: state.tenantId },
+    );
+    return [];
+  }
+  if (kind === "transient" && attempt <= LATE_WRITE_MAX_RETRIES) return "retry";
+  const open = openOf(mirrored);
+  tellNotKept(deps, state, open, errorRecordOf(error).code);
+  return open;
+}
+
+async function saveAttempt(
+  deps: AppDeps,
+  state: TreeState,
+  saver: BaseCheckpointSaver,
+  mirrored: readonly CompensationEntry[],
+  lease: Pick<FrameLease, "renewNow"> | undefined,
+): Promise<readonly CompensationEntry[]> {
+  await lease?.renewNow();
+  const homeless = await writeMissing(saver, state, mirrored);
+  tellNotKept(deps, state, homeless, "its execution has no checkpoint");
+  return homeless;
+}
+
 export async function keptEntries(
   deps: AppDeps,
   state: TreeState,
@@ -89,16 +125,16 @@ export async function keptEntries(
   const mirrored = deps.compensation?.registry.entriesOf(treeOf(state), () => true) ?? [];
   const saver = deps.pause?.checkpointer;
   if (mirrored.length === 0 || saver === undefined) return [];
-  try {
-    await lease?.renewNow();
-    const homeless = await writeMissing(saver, state, mirrored);
-    tellNotKept(deps, state, homeless, "its execution has no checkpoint");
-    return homeless;
-  } catch (error) {
-    const open = openOf(mirrored);
-    tellNotKept(deps, state, open, errorRecordOf(error).code);
-    return open;
+  for (let attempt = 1; attempt <= LATE_WRITE_MAX_RETRIES + 1; attempt += 1) {
+    try {
+      return await saveAttempt(deps, state, saver, mirrored, lease);
+    } catch (error) {
+      const decision = onKeptError(deps, state, mirrored, attempt, error);
+      if (decision !== "retry") return decision;
+      if (attempt === 1) await new Promise<void>(setImmediate);
+    }
   }
+  return openOf(mirrored);
 }
 
 /** The open entries this instance knows of that the checkpoint has in no form: what a lost lease kept from being written. */

@@ -1,4 +1,3 @@
-import type { FencedEffectResultRow } from "./in-memory-fenced-effect-rows.js";
 import { inMemoryProbing, fencedEffectRows } from "./in-memory-tree-probe.js";
 import { EffectErasedError } from "../core/erasure-errors.js";
 import { erasing, tombstonedFencedEffects } from "./in-memory-erase.js";
@@ -6,16 +5,12 @@ import type { DataMap } from "./data-map.js";
 import { FENCED_EFFECT_DATA_MAP } from "./service-data-maps.js";
 import { fencedRefusalOf } from "../app/lease-lost.js";
 import { cancelTreeOf } from "./issued-keys.js";
-import { storeMismatch } from "./idempotency-errors.js";
-import { IdempotencyError } from "../core/error-families/effect-errors.js";
+import { inMemoryLeaseMismatch } from "./in-memory-lease-match.js";
+export { inMemoryLeaseMismatch } from "./in-memory-lease-match.js";
 import type { StoreDescriptor } from "./execution-lease.repository.js";
-import {} from "../app/lease-lost.js";
 import { Injectable } from "../components/decorators.js";
 import { StoreClock, type Clock } from "./clock.js";
-import {
-  ExecutionLeaseRepository,
-  InMemoryExecutionLeaseRepository,
-} from "./execution-lease.repository.js";
+import { ExecutionLeaseRepository } from "./execution-lease.repository.js";
 import {
   FencedEffectRepository,
   IdempotencyRunStatus,
@@ -27,20 +22,45 @@ import {
   assertBusinessKey,
   assertEffectName,
   previousIdentityOf,
-  replayedFromOf,
   storedKeyFactsOf,
 } from "./fenced-effect-key.js";
+import { replayWriterOf } from "./fenced-effect-writer.js";
 import { stepIdentityOf } from "./step-rows.js";
 import {
   checkInMemoryCancel,
   checkInMemoryErased,
   IN_MEMORY_DATABASE,
+  laterExpiry,
   treeKeyOf,
   type InMemoryDatabase,
 } from "./in-memory-database.js";
-import { laterExpiry, prunedFencedAt } from "./in-memory-expiry.js";
+import { prunedFencedAt } from "./in-memory-effect-expiry.js";
+import { registerFencedUndoReader } from "./effect-undo-read.js";
+import {
+  inMemoryUndoStateOf,
+  markedEffect,
+  reliedEffect,
+  storedEffectOf,
+} from "./in-memory-effect-undo.js";
+import type {
+  EffectReliance,
+  RelianceRequest,
+  UndoMarkAnswer,
+  UndoMarkRequest,
+} from "./effect-undo.js";
 import { assertFingerprintDecided } from "./fenced-effect-fingerprint.js";
 import { appliedEffectWrites, inEffectWrites, inTurns } from "./in-memory-effect-writes.js";
+
+/**
+ * What a transaction of the key waits its turn for: a step's scope, and the row another lease of the same step writes (#1868); a
+ * business key's one row for every scope of the tenant (#508), under both its digests while a secret is replaced (#1628).
+ */
+function turnsOf(key: EffectKey): readonly string[] {
+  const own = stepIdentityOf(key);
+  if (key.businessKey === undefined) return [key.scopeKey, own];
+  const previous = previousIdentityOf(key);
+  return previous === undefined ? [own] : [own, stepIdentityOf(previous)];
+}
 
 /**
  * The built-in default (#500): marks and results in the instance's `InMemoryDatabase` beside the
@@ -66,6 +86,7 @@ export class InMemoryFencedEffectRepository extends FencedEffectRepository {
     private readonly leases: ExecutionLeaseRepository,
   ) {
     super();
+    registerFencedUndoReader(this, (key) => inMemoryUndoStateOf(this.database, key));
   }
 
   ping(): Promise<void> {
@@ -78,14 +99,31 @@ export class InMemoryFencedEffectRepository extends FencedEffectRepository {
   ): Promise<IdempotencyRunOutcome<TResult>> {
     const mismatch = inMemoryLeaseMismatch(this, this.leases);
     if (mismatch !== undefined) return Promise.reject(mismatch);
-    // a business key is one row for every scope of the tenant: its transactions in turn too (#508)
-    // — and both digests of it while a secret is replaced (#1628), whichever of the two is the writer's own
-    const previous = previousIdentityOf(key);
-    const step = stepIdentityOf(key);
-    // a step's: after the scope's earlier ones, and after another lease's of the same step (#1868)
-    const own = key.businessKey === undefined ? [key.scopeKey, step] : [step];
-    const turns = previous === undefined ? own : [...own, stepIdentityOf(previous)];
-    return inTurns(this.database.fencedEffectLocks, turns, () => this.#transaction(key, work));
+    return inTurns(this.database.fencedEffectLocks, turnsOf(key), () =>
+      this.#transaction(key, work),
+    );
+  }
+
+  markUndoBegun(key: EffectKey, request: UndoMarkRequest): Promise<UndoMarkAnswer> {
+    return this.#fenced(key, () => markedEffect(this.database, key, request));
+  }
+
+  relyOn(
+    key: EffectKey,
+    request: RelianceRequest,
+  ): Promise<EffectReliance<IdempotencyRunOutcome<unknown>>> {
+    return this.#fenced(key, () => reliedEffect(this.database, key, request));
+  }
+
+  /** `work` in its turn under the business key, after the fencing checks, the mark raised: one synchronous step. */
+  #fenced<TValue>(key: EffectKey, work: () => TValue): Promise<TValue> {
+    const mismatch = inMemoryLeaseMismatch(this, this.leases);
+    if (mismatch !== undefined) return Promise.reject(mismatch);
+    return inTurns(this.database.fencedEffectLocks, turnsOf(key), async () => {
+      checkInMemoryFence(this.database, this.clock, key);
+      raiseInMemoryMark(this.database, this.clock, key);
+      return Promise.resolve(work());
+    });
   }
 
   deleteExpired(now: Date): Promise<number> {
@@ -97,18 +135,18 @@ export class InMemoryFencedEffectRepository extends FencedEffectRepository {
     work: FencedEffectWork<TResult>,
   ): Promise<IdempotencyRunOutcome<TResult>> {
     checkInMemoryFence(this.database, this.clock, key);
-    const stored = this.#stored(key);
+    const stored = storedEffectOf(this.database, key)?.[1];
     if (stored !== undefined) {
       // an erased key (#1471) keeps its mark and no payload (`result: null`): refused before any comparison
       if (stored.result === null) throw new EffectErasedError();
-      const replayedFrom = replayedFromOf(key, stored);
+      const writer = replayWriterOf(key, stored);
       raiseInMemoryMark(this.database, this.clock, key);
       const result = JSON.parse(stored.result) as TResult;
       return {
         status: IdempotencyRunStatus.Replayed,
         result,
         token: stored.token,
-        ...(replayedFrom === undefined ? {} : { replayedFrom }),
+        ...writer,
       };
     }
     // #909: no stored result — a new effect after a durable cancel is refused, the work not run
@@ -142,16 +180,6 @@ export class InMemoryFencedEffectRepository extends FencedEffectRepository {
       result: JSON.parse(text) as TResult,
       token: key.token,
     };
-  }
-
-  /** The result stored under the key — or, after a rotation of the idempotency secret, under its previous digest. */
-  #stored(key: EffectKey): FencedEffectResultRow | undefined {
-    const { fencedEffectResults: results } = this.database;
-    const previous = previousIdentityOf(key);
-    return (
-      results.get(stepIdentityOf(key)) ??
-      (previous === undefined ? undefined : results.get(stepIdentityOf(previous)))
-    );
   }
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
@@ -220,18 +248,4 @@ export function raiseInMemoryMark(
     // `null` (never) wins over any date, and a later date over an earlier one
     expiresAt: laterExpiry(mark?.expiresAt, key.expiresAt?.getTime() ?? null),
   });
-}
-
-/** The store-match check of an in-memory store: its leases must be the in-memory ones. */
-export function inMemoryLeaseMismatch(
-  store: object,
-  leases: ExecutionLeaseRepository,
-): IdempotencyError.StoreMismatch | undefined {
-  return leases instanceof InMemoryExecutionLeaseRepository
-    ? undefined
-    : storeMismatch({
-        fencedEffectRepository: store.constructor.name,
-        leaseRepository: leases.constructor.name,
-        expectedLeaseRepository: InMemoryExecutionLeaseRepository.name,
-      });
 }

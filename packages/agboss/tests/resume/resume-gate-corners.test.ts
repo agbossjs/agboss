@@ -15,6 +15,9 @@ import { snapshotOf, type OfferOptions } from "./offer-builds.js";
  * refuses and logs, and the verdict it keeps per pair of snapshots and node.
  */
 
+/** A lease its holder still trusts: what a build is written under. */
+const HELD = { lease: { token: 1, assertHeld: () => undefined } };
+
 const APPLICATION = "offer-application";
 const ROOT = "run-1";
 const POINT = { workflow: "offer-workflow", node: "approve-offer-external-task" };
@@ -119,7 +122,7 @@ describe("#1465 what the gate asks the store", () => {
     await watched.own.register({});
     watched.calls.stamp = 0;
 
-    await decideResume(watched.own, request());
+    await decideResume(watched.own, request(), HELD);
 
     expect(watched.calls).toEqual({ stamp: 0, rank: 0 });
   });
@@ -132,12 +135,37 @@ describe("#1465 what the gate asks the store", () => {
     await watched.own.register({});
     watched.calls.stamp = 0;
 
-    await decideResume(watched.own, request());
+    await decideResume(watched.own, request(), HELD);
 
     expect(watched.calls).toEqual({ stamp: 1, rank: 0 });
     expect((await at.records.builds.executionBuild("default", ROOT))?.latest.buildId).toBe(
       "build-1",
     );
+  });
+
+  it("#1614: without a lease nothing is written, and a lease that is no longer trusted refuses the write", async () => {
+    const at = setup();
+    const first = await instanceOf(at, "build-1", {});
+    const second = await instanceOf(at, "build-2", {}, "pod-2");
+    await first.stamp("default", ROOT);
+    const latest = async () =>
+      (await at.records.builds.executionBuild("default", ROOT))?.latest.buildId;
+
+    await decideResume(second, request(), { stamps: false });
+    const afterCheck = await latest();
+    const lost = new Error("the lease ran out while the process stalled");
+    const stalled = decideResume(second, request(), {
+      lease: {
+        token: 1,
+        assertHeld: () => {
+          throw lost;
+        },
+      },
+    });
+
+    await expect(stalled).rejects.toBe(lost);
+    expect(afterCheck).toBe("build-1");
+    expect(await latest()).toBe("build-1");
   });
 
   it("a build of a higher rank than the execution's does not re-read its rank either", async () => {
@@ -148,7 +176,7 @@ describe("#1465 what the gate asks the store", () => {
     const watched = counting(second, at.records.builds);
     await watched.own.register({});
 
-    await decideResume(watched.own, request());
+    await decideResume(watched.own, request(), HELD);
 
     expect(watched.calls.rank).toBe(0);
     expect((await at.records.builds.executionBuild("default", ROOT))?.latest.buildId).toBe(
@@ -163,7 +191,7 @@ describe("#1465 what the gate asks the store", () => {
     await at.records.builds.activateBuild(APPLICATION, "build-1");
     await at.clock.advance("5s");
 
-    await expect(decideResume(only, request())).resolves.toBeUndefined();
+    await expect(decideResume(only, request(), HELD)).resolves.toBeUndefined();
     expect((await at.records.builds.executionBuild("default", ROOT))?.latest).toMatchObject({
       buildId: "build-1",
       buildSequence: 2,
@@ -185,6 +213,7 @@ describe("#1465 what the gate asks the store", () => {
           return Promise.resolve(POINT);
         },
       }),
+      HELD,
     );
 
     expect(asked).toBe(0);
@@ -220,7 +249,7 @@ describe("#1465 the text of what the gate refuses and tells", () => {
   it("a newer snapshot format is refused naming the format, and logged naming the execution and its tenant", async () => {
     const { at, edited } = await leftBehindBy("future", SNAPSHOT_FORMAT_VERSION + 1);
 
-    await expect(decideResume(edited, request())).rejects.toThrow(
+    await expect(decideResume(edited, request(), HELD)).rejects.toThrow(
       `[resume.newer-snapshot-format] snapshot format ${String(SNAPSHOT_FORMAT_VERSION + 1)} is newer than this build reads`,
     );
 
@@ -236,7 +265,7 @@ describe("#1465 the text of what the gate refuses and tells", () => {
   it("a snapshot that is not in the store is refused naming it", async () => {
     const { edited } = await leftBehindBy("damaged", SNAPSHOT_FORMAT_VERSION, "not json");
 
-    await expect(decideResume(edited, request())).rejects.toThrow(
+    await expect(decideResume(edited, request(), HELD)).rejects.toThrow(
       "[resume.snapshot-missing] the snapshot of the build that wrote this checkpoint is not in the store",
     );
   });
@@ -248,7 +277,7 @@ describe("#1465 the text of what the gate refuses and tells", () => {
     const wider = await instanceOf(at, "build-2", { extraRoute: true }, "pod-2");
 
     await expect(
-      decideResume(wider, request({ point: () => Promise.resolve(undefined) })),
+      decideResume(wider, request({ point: () => Promise.resolve(undefined) }), HELD),
     ).rejects.toThrow("[resume.node-unknown] where the execution rests could not be read");
   });
 
@@ -258,7 +287,7 @@ describe("#1465 the text of what the gate refuses and tells", () => {
     const second = await instanceOf(at, "build-2", { prompt: "Two." }, "pod-2");
     await second.stamp("default", ROOT);
 
-    const refusal = decideResume(first, request());
+    const refusal = decideResume(first, request(), HELD);
 
     await expect(refusal).rejects.toThrow(
       "[resume.older-build] a build of a higher rank took this execution last (rank 2, this build is 1): it is left to that build — run agboss snapshots activate --build <buildId> to roll back",
@@ -294,10 +323,10 @@ describe("#1465 the verdict of the relation is kept per pair of snapshots and no
 
   it("the same pair at the same node is worked out once, whatever the execution", async () => {
     const { own, reads } = await twoBuilds({ extraRoute: true });
-    await decideResume(own, request());
+    await decideResume(own, request(), HELD);
     const once = reads();
 
-    await decideResume(own, request({ rootExecutionId: "run-2" }));
+    await decideResume(own, request({ rootExecutionId: "run-2" }), HELD);
 
     expect(once).toBeGreaterThan(0);
     expect(reads()).toBe(once);
@@ -305,7 +334,7 @@ describe("#1465 the verdict of the relation is kept per pair of snapshots and no
 
   it("another node, or another root workflow, is another verdict", async () => {
     const { own, reads } = await twoBuilds({ extraRoute: true });
-    await decideResume(own, request());
+    await decideResume(own, request(), HELD);
     const once = reads();
 
     await decideResume(
@@ -314,11 +343,13 @@ describe("#1465 the verdict of the relation is kept per pair of snapshots and no
         rootExecutionId: "run-2",
         point: () => Promise.resolve({ ...POINT, node: "elsewhere" }),
       }),
+      HELD,
     ).catch(() => undefined);
     const again = reads();
     await decideResume(
       own,
       request({ rootExecutionId: "run-3", rootWorkflow: "another-workflow" }),
+      HELD,
     ).catch(() => undefined);
 
     expect(again).toBeGreaterThan(once);
@@ -333,10 +364,12 @@ describe("#1465 the verdict of the relation is kept per pair of snapshots and no
       return ResumeDecision.Reject;
     };
 
-    await expect(decideResume(own, request({ policy }))).rejects.toThrow(/incompatible-answer/);
-    await expect(decideResume(own, request({ policy, rootExecutionId: "run-2" }))).rejects.toThrow(
+    await expect(decideResume(own, request({ policy }), HELD)).rejects.toThrow(
       /incompatible-answer/,
     );
+    await expect(
+      decideResume(own, request({ policy, rootExecutionId: "run-2" }), HELD),
+    ).rejects.toThrow(/incompatible-answer/);
 
     expect(asked).toBe(2);
   });

@@ -1,29 +1,30 @@
 import type { BaseCheckpointSaver } from "../../../langchain-adapter/checkpoints.js";
-import { interrupt, isGraphInterrupt } from "../../../langchain-adapter/graph.js";
+import { isGraphInterrupt } from "../../../langchain-adapter/graph.js";
 import type { RunnableConfig } from "../../../langchain-adapter/runnables.js";
 import { ExecutionRecordStatus } from "../../../infrastructure/execution-record.repository.js";
 import type {
   ChildExecutionQueueRepository,
   QueuedChildExecution,
+  WithdrawalLease,
 } from "../../../infrastructure/child-execution-queue.repository.js";
 import type { Clock } from "../../../infrastructure/clock.js";
 import type { BuildRef } from "../../../turns/index.js";
+import type { ExecutionTreeRepository } from "../../../infrastructure/execution-tree.repository.js";
 import type { RateLimitRepository } from "../../../infrastructure/rate-limit.repository.js";
 import type { ExecutionTree } from "../../../infrastructure/execution-tree.repository.js";
-import { treeKeyOf } from "../../../infrastructure/in-memory-database.js";
-import { seconds, type Milliseconds } from "../../../units/index.js";
+import type { PausedExecutionRepository } from "../../../infrastructure/paused-execution.repository.js";
+import type { Milliseconds } from "../../../units/index.js";
 import { ChildPlacement } from "../../child-placement.js";
 import type { ExecutionGraph } from "../build.js";
-import { answersThread, resumeMapOf } from "../answered-interrupts.js";
-import type { ChildWaiting } from "../child-own-thread.js";
-import type { PausedExecutionRepository } from "../../../infrastructure/paused-execution.repository.js";
 import type { ExecutionStateType } from "../state.js";
+import type { UsageRecord } from "../../../finops/usage.js";
+import type { ExecutionDeadline } from "../../../budgets/execution-deadline.js";
 import type { BudgetMeter } from "../../../budgets/execution-budgets.js";
 import type { RemoteChildRun } from "./remote-child-run.js";
-import { assertNotResting, lostToClaim, savedChild } from "./remote-claim.js";
-import { remoteChildSignals } from "./remote-child-signals.js";
+import { BegunChildLeft } from "./remote-claim.js";
+import { settledRow, type SeenRow } from "./remote-wait.js";
 import { remoteFailureOf } from "./remote-failure.js";
-import { ChildOffers, type ChildTree } from "./child-tree.js";
+import type { ChildTree } from "./child-tree.js";
 import type { SettleChildren } from "./children-settling.js";
 import { givenUpEnd, isGivenUp } from "../given-up.js";
 import { lastStateOf, recordedElsewhere } from "./remote-state.js";
@@ -45,6 +46,7 @@ import { lastStateOf, recordedElsewhere } from "./remote-state.js";
 export interface RemoteChildren {
   readonly queue: ChildExecutionQueueRepository;
   readonly rateLimits: RateLimitRepository;
+  readonly trees?: Pick<ExecutionTreeRepository, "findByIdInTree"> | undefined;
   readonly clock: Clock;
   /** This instance's `ApplicationContext.instanceId`: what an `OtherWorker` child excludes (#1286). */
   readonly instanceId: string;
@@ -64,20 +66,32 @@ export interface RemoteChildren {
   readonly pinOf?: ((tree: ExecutionTree) => Promise<string>) | undefined;
   /** What a waiting parent, or one whose child failed, asks of the tree (#1859, #1861); absent outside an application's instance. */
   readonly tree?: ChildTree | undefined;
+  /** The pauses of the tree (#1614): whether an answer handed down to a child was taken. Absent: every one was. */
+  readonly pauses?:
+    Pick<PausedExecutionRepository, "findAllByTenantIdAndRootExecutionId"> | undefined;
   /** Waits for the children that may still complete an effect (#1850); absent outside an application's instance. */
   readonly settled?: SettleChildren | undefined;
   /** Called once a row is queued: the snapshot of that build is stored, or saved again (#1614). It never rejects: a failure is logged. */
   readonly keepSnapshot?: ((child: QueuedChildExecution) => Promise<void>) | undefined;
   /** Yields the holder's lease in `ExecutionLeaseRepository` while waiting for remote children (#333 PR 4). */
   readonly yieldWhile?: (<T>(wait: () => Promise<T>) => Promise<T>) | undefined;
+  /** Rejects when the holder lost its lease: its child is then the next holder's to wait for or to give up (#1897). */
+  readonly confirmHeld?: (() => Promise<WithdrawalLease>) | undefined;
+  /** Whether the queue's store sees the leases' rows (#1897): it then checks the parent's in the withdrawal's own transaction. */
+  readonly areLeasesBesideQueue?: boolean | undefined;
   /** What lets no step of the waiting pass start any more: its tree's `AfterStep` pause or stop (#1882). */
   readonly stoppedAfterStep?: (() => Error | undefined) | undefined;
   /** Whether no worker runs the claimed child (#1882); a worker that was lost is told of by it. */
   readonly isIdle: (row: QueuedChildExecution) => Promise<boolean>;
 }
 
-/** How often a waiting parent reads its child's row (another process gives no hint). */
-const RECHECK_EVERY: Milliseconds = seconds(1);
+/** What ends the wait for a claim beside its timeout: the execution's deadline. */
+export interface WaitBound {
+  readonly deadline: ExecutionDeadline;
+  /** The launching step's path, and what the execution spent before it. */
+  readonly path: readonly string[];
+  readonly usage: readonly UsageRecord[];
+}
 
 /** One child the parent's node launches on any instance. */
 export interface RemoteChildSite {
@@ -101,6 +115,10 @@ export interface RemoteChildSite {
   readonly isRecursive: boolean;
   /** Where the child runs (#1286): decides who may claim its row. */
   readonly placement: ChildPlacement;
+  /** Whether its undo closes it when it is given up after it had begun (#1897): it can hold an entry, on an instance that waits for children. */
+  readonly isUndoable: boolean;
+  /** The execution's deadline, and what its error says of the parent's step (#1897); none without one. */
+  readonly bound?: WaitBound | undefined;
   readonly run: RemoteChildRun;
   /** The parent's step's signal: ends the wait. */
   readonly signal: AbortSignal;
@@ -115,117 +133,17 @@ export interface RemoteChildEnd {
   readonly announces: boolean;
 }
 
-const isSettled = (row: QueuedChildExecution): boolean =>
-  row.status === ExecutionRecordStatus.Answered ||
-  row.status === ExecutionRecordStatus.Failed ||
-  row.status === ExecutionRecordStatus.Paused;
-
-class RemoteChildLostError extends Error {
-  override name = "RemoteChildLostError";
-}
-
-/** The child's row, and whether this pass saw it before it settled — it queued it, or found it unsettled (#562). */
-interface SeenRow {
-  readonly row: QueuedChildExecution;
-  readonly isSeen: boolean;
-}
-
-/** The child's row: queued now unless it is there (a re-entry after a pause or a crash). */
-async function queuedRow(
-  site: RemoteChildSite,
-): Promise<{ readonly row: QueuedChildExecution | undefined; readonly isQueuedHere: boolean }> {
-  const { queue } = site.children;
-  const found = await queue.findByTenantIdAndExecutionId(site.tenantId, site.executionId);
-  if (found !== undefined) return { row: found, isQueuedHere: false };
-  const isQueuedHere = await savedChild(site, site.run);
-  remoteChildSignals.queued();
-  const row = await queue.findByTenantIdAndExecutionId(site.tenantId, site.executionId);
-  return { row, isQueuedHere };
-}
-
 /**
- * Until the child's row settles; a `Running` row whose worker lost its lease is reclaimed (#333 PR 4), while its tree goes on
- * (#1859, `child-tree.ts`): the pause, the stop or the cancel of the tree is thrown once nobody runs the child.
+ * The child's settled row, or why it was given up: meanwhile, by a launch that goes on without it (#1850), or after it had begun and lost
+ * its worker, when nobody claimed it any more (#1897). Either way it failed for its parent, which undoes it.
  */
-async function endedRow(
-  site: RemoteChildSite,
-  initial: QueuedChildExecution | undefined,
-): Promise<QueuedChildExecution> {
-  const { queue, clock } = site.children;
-  const key = treeKeyOf(site.tenantId, site.executionId);
-  const offers = new ChildOffers(site.children.tree);
-  let row = initial;
-  for (;;) {
-    site.signal.throwIfAborted();
-    if (row === undefined)
-      throw new RemoteChildLostError(`child execution ${site.executionId} is no longer queued`);
-    if (isSettled(row)) return row;
-    await assertNotResting(site, row);
-    if (await lostToClaim(site, row)) {
-      row = await queue.findByTenantIdAndExecutionId(site.tenantId, site.executionId);
-      continue;
-    }
-    const watch = remoteChildSignals.watchEnd(key);
-    try {
-      row = await queue.findByTenantIdAndExecutionId(site.tenantId, site.executionId);
-      if (row !== undefined && isSettled(row)) return row;
-      if (row !== undefined) await offers.look(row);
-      await clock.sleep(RECHECK_EVERY, AbortSignal.any([watch.signal, site.signal]));
-      row = await queue.findByTenantIdAndExecutionId(site.tenantId, site.executionId);
-    } finally {
-      watch.close();
-    }
-  }
-}
-
-/** Queues the child if absent and awaits its pass while yielding the parent's lease (#333 PR 4). */
-async function waitedRow(site: RemoteChildSite, isRequeued: boolean): Promise<SeenRow> {
-  const { row: initial, isQueuedHere } = await queuedRow(site);
-  // settled before this pass looked, by a row it did not queue: an end it only reads (#562)
-  if (initial !== undefined && isSettled(initial))
-    return { row: initial, isSeen: isQueuedHere || isRequeued };
-  const wait = (): Promise<QueuedChildExecution> => endedRow(site, initial);
-  const yieldWhile = site.children.yieldWhile;
-  const row = await (yieldWhile === undefined ? wait() : yieldWhile(wait));
-  return { row, isSeen: true };
-}
-
-const waitingOf = (site: RemoteChildSite): ChildWaiting => ({
-  waitingForChild: {
-    executionId: site.executionId,
-    thread: site.run.thread,
-    node: site.node,
-    isRecursive: site.isRecursive,
-    remote: true,
-  },
-});
-
-/** Continues the child across passes: interrupts on `Paused`, re-queues with `resume` on `app.resume`. */
-async function settledRow(
-  graph: ExecutionGraph,
-  config: RunnableConfig,
-  site: RemoteChildSite,
-): Promise<SeenRow> {
-  let isRequeued = false;
-  for (;;) {
-    const seen = await waitedRow(site, isRequeued);
-    if (seen.row.status !== ExecutionRecordStatus.Paused) return seen;
-    const answer: unknown = interrupt(waitingOf(site));
-    const resume = resumeMapOf(answer);
-    if (await answersThread(graph, config, site.run.thread, resume, site.pauses)) {
-      isRequeued = await savedChild(site, { ...site.run, resume });
-      if (isRequeued) remoteChildSignals.queued();
-    }
-  }
-}
-
-/** The child's settled row; `undefined` when it was given up meanwhile (#1850): it failed for its parent, which undoes it. */
 const seenRow = (
   ...[graph, config, site]: Parameters<typeof settledRow>
-): Promise<SeenRow | undefined> =>
+): Promise<SeenRow | { readonly givenUp: Error }> =>
   settledRow(graph, config, site).catch((error: unknown) => {
+    if (error instanceof BegunChildLeft) return { givenUp: error.failure };
     if (isGraphInterrupt(error) || !isGivenUp(site.signal)) throw error;
-    return undefined;
+    return { givenUp: givenUpEnd(site.executionId) };
   });
 
 /**
@@ -246,14 +164,7 @@ export async function remoteChildEndOf(
   const inherited = site.run.initial.child.inheritedUsage;
   const state = last === undefined ? {} : { state: recordedElsewhere(last, inherited) };
   await budgets?.takeRecordedElsewhere(state.state?.usage ?? []);
-  if (seen === undefined) {
-    return {
-      error: givenUpEnd(site.executionId),
-      ...state,
-      failed: true,
-      announces: true,
-    };
-  }
+  if ("givenUp" in seen) return { error: seen.givenUp, ...state, failed: true, announces: true };
   const { row, isSeen } = seen;
   // its finish is announced by the worker that completed its row, never here (#562)
   if (row.status === ExecutionRecordStatus.Answered)

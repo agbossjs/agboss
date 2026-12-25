@@ -128,12 +128,17 @@ export function resumeShard() {
     mutate: [
       "src/resume/resume-{contracts,flow,flow-facts,other-checks,problems,read,relation,scope-checks,site,snapshot}.ts",
       "src/{resume/child-entries,core/order}.ts",
-      "src/app/{own-build,build-deps,resume-gate,resting-point,resting-run,root-build-gate,gated-moves}.ts",
+      "src/app/{own-build,own-build-stamp,build-deps,resume-gate,resting-point,resting-run,root-build-gate,gated-moves}.ts",
+      // #1614: whether a recorded answer fits this build's form
+      "src/{app,channels}/answer-fit.ts",
+      "src/app/{kept-answers,left-answer-warnings,remote/handed-down-answers}.ts",
       "src/app/remote/child-eligibility.ts",
       "src/infrastructure/child-claim.ts",
       "src/application/{build-look,build-calls,build-scale-to-zero,deployment}.ts",
       "src/turns/builds{,-executions,-forget,-liveness,-rows,-snapshots,-stamp}.ts",
       "src/infrastructure/sqlite/sqlite-served-builds.ts",
+      // #1614: the lease row a build's stamp is checked against
+      "src/infrastructure/stamp-fence.ts",
       "src/infrastructure/{queued-snapshots,sqlite/sqlite-queued-snapshots}.ts",
     ],
   };
@@ -200,7 +205,7 @@ export function cancelShard() {
       "src/app/cancel-fenced.ts",
       "src/core/execution-cancelled.ts",
       // #1341c: an operator's pause and its lift — the command, the park, the unpause, the pause mark's reads
-      "src/app/{pause-thread,unpause-thread,unpause-move,own-execution,parked-output,paused-tree}.ts",
+      "src/app/{pause-thread,unpause-thread,unpause-move,unpause-continue,own-execution,parked-output,paused-tree}.ts",
       // #1894: a call of the application from inside a step leaves that step's contexts
       "src/core/step-local.ts",
       "src/flow/runtime/outside-step.ts",
@@ -283,21 +288,6 @@ export function pauseNoticesShard() {
   return {
     configFile: "vitest.mutation-pause-notices.config.ts",
     mutate: ["src/app/pause-notice-*.ts", "src/app/pause-timeout-events.ts"],
-  };
-}
-
-/**
- * The `rate-limits` shard (#1356) of `stryker.config.mjs`: the built-in rate limit stores — the slots a
- * provider's calls hold across instances, the windows and the pauses after a 429 — and the policy they apply.
- */
-export function rateLimitsShard() {
-  return {
-    configFile: "vitest.mutation-rate-limits.config.ts",
-    mutate: [
-      "src/infrastructure/rate-limit.repository.ts",
-      "src/infrastructure/sqlite/sqlite-rate-limit.repository.ts",
-      "src/models/policies/rate-limit-policy.ts",
-    ],
   };
 }
 

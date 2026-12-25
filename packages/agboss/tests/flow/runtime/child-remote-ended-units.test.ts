@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({ lostToClaim: vi.fn() }));
 vi.mock("../../../src/flow/runtime/remote/remote-claim.js", () => ({
   lostToClaim: mocks.lostToClaim,
   assertNotResting: () => Promise.resolve(),
-  rowOf: vi.fn(),
+  savedChild: vi.fn(),
 }));
 vi.mock("../../../src/flow/runtime/child-thread.js", async (original) => ({
   ...(await original<typeof import("../../../src/flow/runtime/child-thread.js")>()),
@@ -37,7 +37,7 @@ describe("#1286: the wait for a remote child's row", () => {
     const site = {
       children: {
         queue: { findByTenantIdAndExecutionId: find },
-        clock: { sleep },
+        clock: { sleep, now: () => new Date(0) },
         yieldWhile: undefined,
         claimTimeout: 5000,
       },

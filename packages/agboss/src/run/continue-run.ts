@@ -42,6 +42,7 @@ export type ContinuedPass = (
   graph: ExecutionGraph,
   streaming: ReturnType<typeof streamConfig>,
   record: (records: readonly UsageRecord[]) => Promise<void>,
+  meter?: { remaining(): number; remainingTokens(): number },
 ) => Promise<ExecutionStateType>;
 
 export type ContinueOptions = Omit<AgentExecutionOptions, "replayOf" | "runId" | "contexts">;
@@ -76,7 +77,7 @@ export async function continueRun<TName extends string>(
     const { threadId, tenantId, runId, contexts } = run;
     const identity = { threadId, tenantId, runId, input: run.startInput, contexts };
     streaming = streamConfig(deps, identity, options);
-    const state = await pass(graph, streaming, record);
+    const state = await pass(graph, streaming, record, budgets.meter);
     const context = {
       deps,
       graph,

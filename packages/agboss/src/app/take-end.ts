@@ -1,9 +1,14 @@
-import { orReleased } from "./lease-guard.js";
-import { isUnwinding } from "../flow/runtime/compensation/unwinding-marks.js";
+import { orReleased, releasedWith } from "./lease-guard.js";
+import { isUnwinding, UNWINDING_KEY } from "../flow/runtime/compensation/unwinding-marks.js";
 import { lazyLoad } from "../infrastructure/clock.js";
+import { ExecutionRecordStatus } from "../infrastructure/execution-record.repository.js";
 import type { HeldExecutionLease } from "./execution-leases.js";
-import { frozenOutputOf } from "./external-pause.js";
-import { heldUndoOutputOf } from "./held-undo.js";
+import { frozenOutputOf, type FreezeMarks } from "./external-pause.js";
+import { isHandedOver } from "./handed-over.js";
+import { holdReasonOf } from "./hold-reason.js";
+import { heldUndoOutputOf, isUndoHeld } from "./held-undo.js";
+import { CANCEL_REQUEST_KEY } from "./interrupt-requests.js";
+import { ExecutionLeaseLostError } from "./lease-lost.js";
 import { treeOf } from "./tree-ends.js";
 import type { TreeMoveParts, TreeState } from "./tree-move-types.js";
 import type { ExecutionOutput } from "./types.js";
@@ -15,18 +20,132 @@ import type { ExecutionOutput } from "./types.js";
  * brought the take stays recorded and the sweep's wake takes it after the unpause. The lease is
  * released when the tree ended or a read here fails (#1609); `undefined` otherwise, the take goes on.
  */
+
+/** Options of `endedAtTakeOf`: callers pass `true` when unpausing, or flags for a pre-pass check. */
+export interface TakeEndOptions {
+  /** The take of `app.unpause`: the tree frozen from outside is the very thing being lifted. */
+  readonly isUnpausing?: boolean | undefined;
+  /** Pre-pass check inside `drain-passes.ts`: parallel strict reads, hand-over on read errors, and full pause/hold metadata. */
+  readonly isBeforePass?: boolean | undefined;
+  /** A brand-new `first` pass whose Turn record does not exist yet. */
+  readonly isFirstPass?: boolean | undefined;
+  /** Writes the unstarted first pass's Turn record and initial checkpoint before parking. */
+  readonly parkFirst?: ((lease: HeldExecutionLease) => Promise<void>) | undefined;
+}
+
+const ALIVE: readonly string[] = [ExecutionRecordStatus.Running, ExecutionRecordStatus.Paused];
+
+/** Wraps a pre-pass read error as a hand-over unless it is already a hand-over, a held undo, or a hold. */
+export const asHandOverOf = (state: TreeState, error: unknown): unknown =>
+  isHandedOver(error) || isUndoHeld(error) || holdReasonOf(error) !== undefined
+    ? error
+    : new ExecutionLeaseLostError({ rootExecutionId: state.runId, cause: error });
+
 export async function endedAtTakeOf(
   parts: TreeMoveParts,
   state: TreeState,
   lease: HeldExecutionLease,
-  /** The take of `app.unpause`: the tree frozen from outside is the very thing being lifted. */
-  isUnpausing = false,
+  /** The take of `app.unpause` (`true`), or options of a pre-pass check. */
+  given: boolean | TakeEndOptions = false,
 ): Promise<ExecutionOutput | Error | undefined> {
+  const options: TakeEndOptions = typeof given === "boolean" ? { isUnpausing: given } : given;
   try {
-    return await endedOrFrozen(parts, state, lease, isUnpausing);
+    return options.isBeforePass === true
+      ? await prePassEndedOf(parts, state, lease, options)
+      : await endedOrFrozen(parts, state, lease, options);
   } catch (error) {
     // #1763: its undo cannot go on — the tree is held, and that is what the taking call resolves with
     return heldUndoOutputOf(parts, state, error);
+  }
+}
+
+type PrePassReads = readonly [
+  unknown,
+  unknown,
+  { readonly isCancelRequested: boolean; readonly stop?: unknown },
+  FreezeMarks,
+];
+
+const readPrePass = (parts: TreeMoveParts, state: TreeState): Promise<PrePassReads> => {
+  const tree = treeOf(state);
+  // `WITHOUT_RECOVERY_KEY` is for takeovers only (written before the holder's own first pass, #860).
+  return Promise.all([
+    parts.trees.findByIdInTree(tree, CANCEL_REQUEST_KEY),
+    parts.trees.findByIdInTree(tree, UNWINDING_KEY),
+    parts.leases.markedOf(tree),
+    parts.leases.pauseOf(tree),
+  ]);
+};
+
+async function isAliveMarked(
+  parts: TreeMoveParts,
+  state: TreeState,
+  isFirstPass: boolean,
+): Promise<boolean> {
+  const record = await parts.deps.turns.findByTenantIdAndRunId(state.tenantId, state.runId);
+  return record === undefined
+    ? isFirstPass
+    : record.threadId === state.threadId && ALIVE.includes(record.status);
+}
+
+async function endIfMarked(
+  parts: TreeMoveParts,
+  state: TreeState,
+  lease: HeldExecutionLease,
+  isFirstPass = false,
+): Promise<ExecutionOutput | Error> {
+  const { endCancelled } = await lazyLoad(import("./cancel-requests.js"));
+  try {
+    return await endCancelled(parts, state, lease, undefined, isFirstPass, true);
+  } finally {
+    await lease.release();
+  }
+}
+
+const hasStopOrCancel = (found: PrePassReads): boolean => found[0] !== undefined;
+
+const hasRowMark = (found: PrePassReads): boolean =>
+  found[2].isCancelRequested || found[2].stop !== undefined;
+
+/**
+ * Parallel strict pre-pass check (4 independent reads in 1 wave; 0 duplicate reads on Stop/Pause):
+ * any store error on these reads releases the lease and hands over as `ExecutionLeaseLostError`,
+ * leaving checkpoints, keys, answers, children and the Turn intact for recovery.
+ */
+async function prePassEndedOf(
+  parts: TreeMoveParts,
+  state: TreeState,
+  lease: HeldExecutionLease,
+  options: TakeEndOptions,
+): Promise<ExecutionOutput | Error | undefined> {
+  let found: PrePassReads;
+  try {
+    found = await readPrePass(parts, state);
+  } catch (error) {
+    return releasedWith(lease, asHandOverOf(state, error));
+  }
+  const [, unwinding, , marks] = found;
+  const isFirst = options.isFirstPass === true;
+  if (hasStopOrCancel(found)) return endIfMarked(parts, state, lease, isFirst);
+  if (hasRowMark(found)) {
+    const alive = await isAliveMarked(parts, state, isFirst).catch((error: unknown) =>
+      releasedWith(lease, asHandOverOf(state, error)),
+    );
+    if (alive) return endIfMarked(parts, state, lease, isFirst);
+  }
+  if (unwinding !== undefined) {
+    try {
+      const { endedUnwindingAtTake } = await lazyLoad(import("./unwinding-takeover.js"));
+      return await endedUnwindingAtTake(parts, state, lease);
+    } catch (error) {
+      throw asHandOverOf(state, error);
+    }
+  }
+  if (marks.pause === undefined && marks.hold === undefined) return undefined;
+  try {
+    return await frozenOutputOf(parts, state, lease, { ...options, prefetchedMarks: marks });
+  } catch (error) {
+    throw asHandOverOf(state, error);
   }
 }
 
@@ -34,14 +153,14 @@ async function endedOrFrozen(
   parts: TreeMoveParts,
   state: TreeState,
   lease: HeldExecutionLease,
-  isUnpausing: boolean,
+  options: TakeEndOptions,
 ): Promise<ExecutionOutput | Error | undefined> {
   const { endedAtTake } = await lazyLoad(import("./cancel-requests.js"));
-  const cancelled = await endedAtTake(parts, state, lease);
+  const cancelled = await endedAtTake(parts, state, lease, options.isFirstPass === true);
   if (cancelled !== undefined) return cancelled;
   if (await orReleased(lease, () => isUnwinding(parts.trees, treeOf(state)))) {
     const { endedUnwindingAtTake } = await lazyLoad(import("./unwinding-takeover.js"));
     return await endedUnwindingAtTake(parts, state, lease);
   }
-  return isUnpausing ? undefined : frozenOutputOf(parts, state, lease);
+  return options.isUnpausing === true ? undefined : frozenOutputOf(parts, state, lease, options);
 }

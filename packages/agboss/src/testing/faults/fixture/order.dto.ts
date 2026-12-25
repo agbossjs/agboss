@@ -14,7 +14,9 @@ export class FaultOrderDto {
   @Enum(
     [
       "lookup",
+      "lookup-fail-on-unknown",
       "replay-only",
+      "replay-only-fail-on-unknown",
       "replay-only-trusted-as-lookup",
       "every-error-definite",
       "unknown-as-not-sent",
@@ -23,7 +25,9 @@ export class FaultOrderDto {
   )
   payment!:
     | "lookup"
+    | "lookup-fail-on-unknown"
     | "replay-only"
+    | "replay-only-fail-on-unknown"
     | "replay-only-trusted-as-lookup"
     | "every-error-definite"
     | "unknown-as-not-sent";

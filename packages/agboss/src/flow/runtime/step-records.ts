@@ -5,6 +5,7 @@ import { CostReport, type UsageRecord } from "../../finops/usage.js";
 import { versionOf } from "../../turns/index.js";
 import type { DecisionRecord } from "../../finops/feature-answer.js";
 import type { StepRecord } from "../context/execution-context.js";
+import type { MixedEffects } from "./compensation/foreign-effects.js";
 import { bareRecordOf, ComponentKind, type ComponentRecord } from "./records.js";
 
 /**
@@ -85,6 +86,15 @@ export const failedGuardrailCallOf = (
   media: [...media],
 });
 
+/**
+ * Why the undo action of a side path did not run (#1621): it would have undone what another execution did under the same business
+ * key. Names and ids only.
+ */
+export interface UndoSkippedRecord extends MixedEffects {
+  /** The step the action would have undone. */
+  readonly compensated: StepRecord;
+}
+
 /** One visit of a node, as the execution record keeps it. */
 export interface ExecutionStepRecord {
   /** The visit: its component, node, visit, copy and item. */
@@ -121,6 +131,8 @@ export interface ExecutionStepRecord {
   readonly error?: ErrorRecord;
   /** An eval's replay (#863) answered the visit from the cache: no model ran, `spend` is empty; absent for a live visit. */
   readonly isReplayed?: true;
+  /** The visit is of an undo action that did not run (#1621), and why; absent for every other visit. */
+  readonly undoSkipped?: UndoSkippedRecord;
 }
 
 /** What a visit's step record is made of. */
@@ -135,6 +147,7 @@ export interface VisitedStep {
   readonly endedAt: Date;
   readonly error?: ErrorRecord;
   readonly isReplayed?: true | undefined;
+  readonly undoSkipped?: UndoSkippedRecord | undefined;
 }
 
 /** The visit's `decisions` (#1703): one per `decide` call over a feature set, none for a visit that asked none. */
@@ -160,4 +173,5 @@ export const executionStepRecordOf = (visited: VisitedStep): ExecutionStepRecord
   endedAt: visited.endedAt.toISOString(),
   ...(visited.error === undefined ? {} : { error: visited.error }),
   ...(visited.isReplayed === true ? { isReplayed: true as const } : {}),
+  ...(visited.undoSkipped === undefined ? {} : { undoSkipped: visited.undoSkipped }),
 });

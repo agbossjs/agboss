@@ -8,6 +8,7 @@
  *   cancel    — a child holds; the execution is cancelled.
  *   pause     — a child pauses at a question in its fork; the answer is resumed.
  *   rest      — the tree is paused `AfterStep` while its child holds: the child's next step waits for the unpause.
+ *   misfit    — a child pauses; the answer has a field the application accepts and the build its forks load does not.
  *   crash     — a child holds; its fork is killed (SIGKILL) and the child is taken over and finished.
  *   hang      — a child holds beside a process it started; its fork is stopped (SIGSTOP), ended with that process, and the child finished.
  *   capped    — two executions of one tenant under a cap of 1: the second child waits for the first (#1616).
@@ -19,19 +20,19 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createAppWith } from "../../src/application/create-app.js";
 import { ApplicationContext, InterruptMode } from "../../src/index.js";
+import { PausedExecutionRepository } from "../../src/infrastructure/paused-execution.repository.js";
 import { seconds } from "../../src/units/index.js";
 import { report } from "../helpers/child-channel.js";
 import { execute } from "../helpers/flow.js";
-import {
-  IsolatedAskRootWorkflowStart,
-  IsolatedProcessApplication,
-  IsolatedRunRootWorkflowStart,
-} from "../infrastructure/sqlite/fixtures/isolated-worker.application.js";
 
 const [dir = "", mode = ""] = process.argv.slice(2);
 const file = join(dir, "app.sqlite");
 process.env.AGBOSS_SQLITE_TEST_PATH = file;
 process.env.AGBOSS_ISOLATED_TEST_DIR = dir;
+if (mode === "misfit") process.env.AGBOSS_ISOLATED_TEST_NOTED = "1";
+// the build is read from the environment while its classes load
+const { IsolatedAskRootWorkflowStart, IsolatedProcessApplication, IsolatedRunRootWorkflowStart } =
+  await import("../infrastructure/sqlite/fixtures/isolated-worker.application.js");
 
 interface Line {
   readonly phase: string;
@@ -199,6 +200,29 @@ if (mode === "run") {
   const askedAtRest = lines().filter((one) => one.phase === "asked").length;
   const gone = await app.unpause("t-rest");
   await summary({ status: rested.status, firstFork, askedAtRest, resumedStatus: gone.status });
+} else if (mode === "misfit") {
+  const paused = await execute(app, IsolatedAskRootWorkflowStart, item("a"), {
+    threadId: "t-misfit",
+  });
+  const asked = lines().find((one) => one.phase === "asked");
+  await until(() => !isAlive(asked?.pid ?? 0));
+  // from here on a fork loads the older build
+  delete process.env.AGBOSS_ISOLATED_TEST_NOTED;
+  const rested = await app.resume(
+    { pauseId: asked?.pauseId ?? "", decision: { approved: true, note: "only 5" } },
+    { actor: { id: "reviewer-1" } },
+  );
+  const pause = await app
+    .resolve(PausedExecutionRepository)
+    .findByTenantIdAndPauseId("default", asked?.pauseId ?? "");
+  const cancelled = await app.cancel("t-misfit");
+  await summary({
+    status: paused.status,
+    resumedStatus: rested.status,
+    isHeld: (await app.listHeld({})).items.length > 0,
+    answer: pause?.status,
+    cancelled: cancelled.cancelled,
+  });
 } else if (mode === "hang") {
   const call = execute(app, IsolatedRunRootWorkflowStart, item("helper"), { threadId: "t-hang" });
   call.catch(() => undefined);

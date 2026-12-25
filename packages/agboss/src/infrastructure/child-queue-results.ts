@@ -42,3 +42,10 @@ export interface ChildExecutionQueueWatch {
   /** Ends the wake-ups and frees what the watch holds (a connection, a cursor). */
   close(): Promise<void>;
 }
+
+/** The lease a parent holds as it withdraws its child (#1897). */
+export interface WithdrawalLease {
+  /** The execution the lease is of: the root, or the remote child whose step launched the withdrawn one. */
+  readonly leaseExecutionId: string;
+  readonly token: number;
+}

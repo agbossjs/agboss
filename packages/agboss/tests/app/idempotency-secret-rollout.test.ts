@@ -116,7 +116,7 @@ describe("the old secret removed while a row under it is left", { timeout: 60_00
   it("a pending call is NOT found: the key is sent again under another wire key, the old call stays pending", async () => {
     gateway.failNext = 1; // an error of unknown outcome: the intent stays pending
     const before = await instanceOf(old[1]);
-    await expect(execute(before, ChargeOrderStart, ORDER)).rejects.toThrow();
+    expect(await execute(before, ChargeOrderStart, ORDER)).toMatchObject({ isHeld: true });
     const after = await instanceOf(removed[1]);
 
     await execute(after, ChargeOrderStart, ORDER);

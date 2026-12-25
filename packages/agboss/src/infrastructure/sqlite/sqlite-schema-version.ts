@@ -4,14 +4,17 @@ import { StoreError, StoreErrorKind } from "../../core/error-families/store-erro
 import { liveLeasesOf, liveLeasesRefusal } from "./sqlite-old-leases.js";
 import { BASELINE_TABLES } from "./sqlite-baseline-schema.js";
 
-/** The stamp of the experiments' tables (#1665), the last step: the one place its number is written. */
+/** The stamp of the experiments' tables (#1665): the one place its number is written. */
 export const EXPERIMENTS_STAMP = 116;
+
+/** The stamp of the effects' undo marks (#1621), the last step: derived from `EXPERIMENTS_STAMP`. */
+export const EFFECT_UNDO_STAMP = EXPERIMENTS_STAMP + 1;
 
 /**
  * The schema version of a SQLite file (#1104), kept in the table `agboss_schema` — not in
  * `PRAGMA user_version`, which the turn store already counts its own migrations in on this very file
  * (`src/turns/schema.ts`). `102` is the 0.1.2 baseline (`100` was 0.1.1's, #1321c; #1336 moved the trees' marks onto their own
- * table `agboss_tree_fences`; #1030 changed `execution_history` in place, so the stamp moved once, `101` → `102`; #865 added `execution_history.payload_compacted`, `102` → `103`; #1471 added the keys of `agboss_tree_fences`, the erasure tables and the keys of the fenced effects and outbound calls, `103` → `104`; #1471 added `execution_ids.root_execution_id`, `104` → `105`; #1471 let an erasure be cancelled in phase 1, so the active-job index leaves a cancelled job out, `105` → `106`; #1471 added the actor index, the actor rewrites and the sealed actor id of an erasure job, `106` → `107`, the released 0.1.2 baseline; #1529 added `agboss_tree_fences.pending_steer`, `107` → `108` — the first stamp a file is migrated to, `MIGRATED_FROM`; #1614 added `root_execution_queue`, `108` → `109`; #1617 added the column `agboss_schema.min_reader_version`, `109` → `110`, the first file an `N-1` build reads; #1689 added the trees' ends (`execution_ids.ended_token`, `fence_collected`, `agboss_tree_fences.lease_ended_at` and its index), `110` → `111` — every older build refuses it, so none ignores a collected tree's last token once this build's GC can have run; #786 added `agboss_wake_refusals` and `agboss_tree_fences.hold_action_at`, `111` → `112`; #1843 added the indexes an outbound call is settled and watched by and the triggers of the operator who settled it, `112` → `113`, refused by every older build; #1616 added what the fair claims keep (`tenant_queue_state`, `queue_system_time`, `queue_waiting_shares`, `is_waiting`, `waiting_token` and `fair_charge` of both queues, the child queue's `tenant_weight`), `113` → `114`, refused by every older build; #1664 added the tables of the reflection rollups, `114` → `115`, refused by every older build; #1665 added the tables of the experiments and their sticky pins, `EXPERIMENTS_STAMP`, refused by every older build): the whole schema in one place
+ * table `agboss_tree_fences`; #1030 changed `execution_history` in place, so the stamp moved once, `101` → `102`; #865 added `execution_history.payload_compacted`, `102` → `103`; #1471 added the keys of `agboss_tree_fences`, the erasure tables and the keys of the fenced effects and outbound calls, `103` → `104`; #1471 added `execution_ids.root_execution_id`, `104` → `105`; #1471 let an erasure be cancelled in phase 1, so the active-job index leaves a cancelled job out, `105` → `106`; #1471 added the actor index, the actor rewrites and the sealed actor id of an erasure job, `106` → `107`, the released 0.1.2 baseline; #1529 added `agboss_tree_fences.pending_steer`, `107` → `108` — the first stamp a file is migrated to, `MIGRATED_FROM`; #1614 added `root_execution_queue`, `108` → `109`; #1617 added the column `agboss_schema.min_reader_version`, `109` → `110`, the first file an `N-1` build reads; #1689 added the trees' ends (`execution_ids.ended_token`, `fence_collected`, `agboss_tree_fences.lease_ended_at` and its index), `110` → `111` — every older build refuses it, so none ignores a collected tree's last token once this build's GC can have run; #786 added `agboss_wake_refusals` and `agboss_tree_fences.hold_action_at`, `111` → `112`; #1843 added the indexes an outbound call is settled and watched by and the triggers of the operator who settled it, `112` → `113`, refused by every older build; #1616 added what the fair claims keep (`tenant_queue_state`, `queue_system_time`, `queue_waiting_shares`, `is_waiting`, `waiting_token` and `fair_charge` of both queues, the child queue's `tenant_weight`), `113` → `114`, refused by every older build; #1664 added the tables of the reflection rollups, `114` → `115`, refused by every older build; #1665 added the tables of the experiments and their sticky pins, `EXPERIMENTS_STAMP`, refused by every older build; #1621 added the marks of an effect's undo (`undo_state`, `undo_begun_by`, `relied_by` of the outbound calls and of the fenced effects), `EFFECT_UNDO_STAMP`, refused by every older build): the whole schema in one place
  * (`sqlite-baseline-schema.ts`). It is above every number a 0.1.0 or development build ever wrote
  * (`1`, then `2` from #1117; `0` is "no stamp"), so no older stamp can pass for it. Only a file
  * with no table of the baseline is stamped; a 0.1.0 or development file (any older stamp, or
@@ -21,7 +24,7 @@ export const EXPERIMENTS_STAMP = 116;
  * not read, so it opens the file as it is, writing no stamp (#1617, ADR-0044) — the refusal the PostgreSQL store makes with its own `PostgresSchemaTooNewError` (it takes this
  * variant when that store is ported to 0.1.1).
  */
-export const SQLITE_SCHEMA_VERSION = EXPERIMENTS_STAMP;
+export const SQLITE_SCHEMA_VERSION = EFFECT_UNDO_STAMP;
 
 /**
  * The oldest build that may read a file this build stamps (#1617). The stamp `111` keeps the trees' ends (#1689), which an older
@@ -30,10 +33,11 @@ export const SQLITE_SCHEMA_VERSION = EXPERIMENTS_STAMP;
  * build would ignore: it would claim past a tenant's cap and leave a stale wait or charge on a row. The stamp `115` adds the reflection rollups (#1664): an older build
  * would erase a person and leave the samples and the scores of its runs, and collect a fence row that still locates them.
  * The stamp of the experiments (#1665) adds their sticky pins, which name an owner and a thread: an older build's erasure would leave them.
+ * The current stamp keeps which effect was undone and who relies on it (#1621), which an older build would not ask: it would give away what was undone, or undo what another execution relies on.
  * The step to `112` (#786) adds a table and a column a build at `111` neither reads nor misses, so it kept the number. A later online-safe step stamps its own version and keeps this
  * number while a build at it still reads the file correctly; a step that does not raises it to its own version.
  */
-export const SQLITE_MIN_READER_VERSION = EXPERIMENTS_STAMP;
+export const SQLITE_MIN_READER_VERSION = SQLITE_SCHEMA_VERSION;
 
 /**
  * The stamp of the released 0.1.2 baseline (#1529): a file at it is migrated, not refused — its stamp moves

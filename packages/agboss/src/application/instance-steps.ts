@@ -1,7 +1,5 @@
-import type { OutboundCallRepository } from "../infrastructure/outbound-call.repository.js";
 import type { TakeoverLimit } from "../app/takeover-limit.js";
 import type { InstanceSeams } from "./instance-seams.js";
-import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
 import { pauseNoticeHubOf, type PauseNoticeHub } from "./pause-notice-hub.js";
 import type { StepSlots } from "../app/step-slots.js";
 import { StepEntries, type StepEntry } from "../flow/runtime/step-entries.js";
@@ -10,10 +8,10 @@ import {
   type CompensationParts,
 } from "../flow/runtime/compensation/registry.js";
 import type { Clock } from "../infrastructure/clock.js";
-import type { ExecutionTreeRepository } from "../infrastructure/execution-tree.repository.js";
+import { leasingOf, type Infrastructure } from "../infrastructure/contracts.js";
+import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
-import type { RateLimitRepository } from "../infrastructure/rate-limit.repository.js";
-import type { ChildExecutionQueueRepository } from "../infrastructure/child-execution-queue.repository.js";
+import { leasesBesideChildren } from "../infrastructure/lease-place.js";
 import type { RemoteChildren } from "../flow/runtime/remote/remote-child.js";
 import type { Milliseconds } from "../units/index.js";
 import type { AssembledApplication } from "./assemble.js";
@@ -40,19 +38,24 @@ export interface SharedInstanceParts {
   readonly takeoverLimit: TakeoverLimit | undefined;
 }
 
-/** The application's stores an instance's parts use (#340, #333). */
-export interface InstanceStores {
-  readonly executionTrees: ExecutionTreeRepository;
-  readonly childQueue: ChildExecutionQueueRepository;
-  /** Where the slots of a tree that can launch on any instance are kept (#333 PR 3). */
-  readonly rateLimits: RateLimitRepository;
-  /** The pause store: where the notices are written and claimed (#940). */
-  readonly pausedExecutions: PausedExecutionRepository;
-  /** The calls that left the system: what a step cut off with its instance is known to have done (#1850). */
-  readonly outboundCalls: OutboundCallRepository;
+/**
+ * The application's stores an instance's parts use (#340, #333): the slots of a tree that can launch on any instance are kept in the rate
+ * limits (#333 PR 3), the notices written and claimed in the pause store (#940), the fenced effects say whose an effect is (#1621), and the
+ * outbound calls say what a step cut off with its instance is known to have done (#1850).
+ */
+export type InstanceStores = Pick<
+  Infrastructure,
+  | "executionTrees"
+  | "childQueue"
+  | "executionLeases"
+  | "rateLimits"
+  | "fencedEffects"
+  | "pausedExecutions"
+  | "outboundCalls"
+> & {
   /** What the instance's calls to its stores failed at lately (#1878): named by every caller, or an outage would explain no takeover. */
   readonly outages: TakeoverLimit["outages"];
-}
+};
 
 /**
  * The instance's step slots and its running step bodies (its stop awaits them before onDestroy) —
@@ -75,17 +78,25 @@ export async function instancePartsOf(
     registry: new CompensationRegistry(),
     log,
     trees,
+    effects: { outboundCalls: stores.outboundCalls, fencedEffects: stores.fencedEffects },
+    isCancelled: (tree: ExecutionTree) =>
+      leasingOf({ ...stores, clock }).repository.isCancelRequested(tree),
+    isHeld: async (tree: ExecutionTree) =>
+      (await leasingOf({ ...stores, clock }).repository.pauseOf(tree)).hold !== undefined,
     outboundCalls: stores.outboundCalls,
   };
   const stepSlots = await stepSlotsOf(assembled, clock, seams.isolatedChild?.permit);
   const remoteChildren = {
     queue,
     rateLimits,
+    trees,
     clock,
     instanceId: contexts.application.instanceId,
+    pauses: stores.pausedExecutions,
     claimTimeout: assembled.childClaimTimeout,
     defaultPlacement: assembled.childPlacement,
     placements: assembled.componentOptions.placements,
+    areLeasesBesideQueue: leasesBesideChildren(stores),
   };
   const notices = pauseNoticeHubOf(
     assembled,

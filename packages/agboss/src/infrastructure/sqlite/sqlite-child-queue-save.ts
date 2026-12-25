@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { QueuedChildExecution } from "../child-execution-queue.repository.js";
+import type { QueuedChildExecution, WithdrawalLease } from "../child-execution-queue.repository.js";
+import { refusedUnlessHeld } from "../child-withdrawal.js";
 import { ExecutionRecordStatus } from "../execution-record.repository.js";
 import { givenBack } from "./sqlite-tenant-queue-state.js";
 
@@ -81,4 +82,31 @@ export function savedChildOf(database: DatabaseSync, child: QueuedChildExecution
       child.claimedAt === undefined ? -1 : child.claimedAt.getTime(),
     );
   return Number(updated.changes) === 1;
+}
+
+/** Whether the parent's lease is held at its token now, and the token its row has. */
+const LEASE_HELD = `SELECT lease_epoch AS epoch, released = 0 AND lease_epoch = ? AND expires_at > ? AS held
+  FROM execution_leases WHERE tenant_id = ? AND root_execution_id = ?`;
+
+/**
+ * The queued child's row removed; whether it was. The parent's lease first, when it is given (#1897): lost, the withdrawal is refused.
+ * Call it in a transaction: of the lease's next take and the withdrawal the file lets one be first.
+ */
+export function withdrawnChild(
+  database: DatabaseSync,
+  { tenantId, executionId }: Pick<QueuedChildExecution, "tenantId" | "executionId">,
+  lease: WithdrawalLease | undefined,
+  now: number,
+): boolean {
+  if (lease !== undefined) {
+    const { leaseExecutionId, token } = lease;
+    const row = database.prepare(LEASE_HELD).get(token, now, tenantId, leaseExecutionId);
+    refusedUnlessHeld(tenantId, lease, row?.held === 1, row && Number(row.epoch));
+  }
+  const { changes } = database
+    .prepare(
+      "DELETE FROM child_execution_queue WHERE tenant_id = ? AND execution_id = ? AND status = ?",
+    )
+    .run(tenantId, executionId, ExecutionRecordStatus.Queued);
+  return Number(changes) === 1;
 }

@@ -5,6 +5,7 @@ import {
   optsOutOfLeaseCheck,
   type ExecutionLeaseRepository,
 } from "../../infrastructure/execution-lease.repository.js";
+import type { ExecutionRecordRepository } from "../../infrastructure/execution-record-contract.js";
 import type { FencedEffectTarget } from "./fenced-effect-data.js";
 import { isOptedOutStore, OPTED_OUT_REASON, optedOutRefusal } from "./fencing-gate.js";
 import type { OutboundCallTarget } from "./outbound-call-data.js";
@@ -25,7 +26,8 @@ import type { InterleavingOptions } from "./explorer/register.js";
  * shows `gives NO double-charge protection for …` among its cases. #799: a contract the set does
  * not claim is a skipped case, `does not claim stores.<key>`, so a report shows what never ran; and a
  * set with a fenced-effect or outbound-call store explored below the floor — or not at all — fails
- * `explores its fencing stores at least at the floor`.
+ * `explores its fencing stores at least at the floor`. #1614: a records store declares its backend too: without it an application
+ * cannot tell that the leases are beside the records, and a build is recorded with no proof of its lease.
  */
 
 /** The fencing targets of a set, as `storeConformance` builds them. */
@@ -33,6 +35,8 @@ export interface FencingTargets {
   readonly executionLease?: ContractTarget<ExecutionLeaseRepository> | undefined;
   readonly fencedEffect?: ContractTarget<FencedEffectTarget> | undefined;
   readonly outboundCall?: ContractTarget<OutboundCallTarget> | undefined;
+  /** The records: no fencing store, but they name their backend too (#1614). */
+  readonly executionRecord?: ContractTarget<ExecutionRecordRepository> | undefined;
 }
 
 const classOf = (store: object): Class => store.constructor as Class;
@@ -198,6 +202,27 @@ function registerOptOutCases({ fencedEffect, outboundCall }: FencingTargets): vo
   });
 }
 
+/** The case of the records' backend (#1614), run whether or not the set gives `executionRecordLease`. */
+export const RECORDS_BACKEND_CASE = "the records store declares its backend (static store)";
+
+const LEASE_BACKEND_CASE = "the lease store declares its backend (static store)";
+
+/** The case `title`: the store of `target`, when the set has one, declares its backend. */
+function registerDeclared<TStore extends object>(
+  title: string,
+  target: ContractTarget<TStore> | undefined,
+  what: string,
+): void {
+  if (target === undefined) return;
+  it(
+    title,
+    withTarget(target, ({ first }) => {
+      expectDeclared(first, what);
+      return Promise.resolve();
+    }),
+  );
+}
+
 /** Registers the store set's cases for the fencing targets it has. */
 export function registerStoreSet(
   name: string,
@@ -207,14 +232,8 @@ export function registerStoreSet(
 ): void {
   describe(`store set (${name})`, () => {
     const { executionLease, fencedEffect, outboundCall } = targets;
-    if (executionLease !== undefined)
-      it(
-        "the lease store declares its backend (static store)",
-        withTarget(executionLease, ({ first }) => {
-          expectDeclared(first, "the lease store");
-          return Promise.resolve();
-        }),
-      );
+    registerDeclared(LEASE_BACKEND_CASE, executionLease, "the lease store");
+    registerDeclared(RECORDS_BACKEND_CASE, targets.executionRecord, "the records store");
     if (fencedEffect !== undefined)
       it(
         "the fenced-effect store is on the backend of the lease store it checks, or opts out",

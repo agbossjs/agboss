@@ -434,7 +434,8 @@ export class SupportApplication {}
   server's `inputSchema`, checked before it is sent (#1843; no `pattern`, `format` or `multipleOf`; log `mcp.arguments-unchecked`: that schema or call cannot be checked); no connection at all is
   `A2AError.Unavailable` with `sent: false`, from a custom `fetcher` only when it throws that itself) is resent with the same messageId only to an **AGBoss peer** (its card's mesh extension declares
   `idempotencyRetention`, `OutboundRecovery.replayWithin`); to a **foreign peer** it is never resent:
-  `OutboundCallError.Unreconciled`. Two calls of one step with other messages need `call.key`
+  `OutboundCallError.Unreconciled`, which holds the execution until the call is settled (#1843), unless the agent declares
+  `effect: "pure"`, `"reads"` or `"writes-idempotent"`, or `.onError` names exactly that error. Two calls of one step with other messages need `call.key`
   (`[a2a.repeated-call]`; 1–40 of `[A-Za-z0-9._-]`). The peer's trust is recorded with the call (a
   card that changed since is never resent to); a foreign reply counts as arrived only when the
   task's history holds its messageId; a step of no composed application (a unit runner's) is

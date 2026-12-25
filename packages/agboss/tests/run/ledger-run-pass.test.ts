@@ -204,7 +204,7 @@ describe("#1366: a new run records what it spends", () => {
     await executeAgent(startedWith, deps);
 
     expect(stamp).toHaveBeenCalledOnce();
-    expect(stamp).toHaveBeenCalledWith("default", "run-1");
+    expect(stamp).toHaveBeenCalledWith("default", "run-1", undefined);
     expect(order).toEqual(["append", "stamp"]);
   });
 

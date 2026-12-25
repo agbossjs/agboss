@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { OutboundCallError } from "../../../src/core/error-families/effect-errors.js";
 import { A2AError } from "../../../src/core/error-families/remote-errors.js";
 import type { App } from "../../../src/app/types.js";
-import { OutboundCallStatus } from "../../../src/index.js";
+import { ExecutionStatus, OutboundCallStatus } from "../../../src/index.js";
 import { HOW_TO_TRUST } from "../../../src/a2a/client/a2a-reconcile.js";
 import { A2A_MESH_EXTENSION } from "../../../src/a2a/a2a-extension-uris.js";
 import { A2AClient } from "../../../src/a2a/index.js";
@@ -115,7 +115,8 @@ describe("#1619: a peer that charges and then refuses", () => {
       expect(agent.count("SendMessage")).toBe(1);
       expect(errors).toHaveLength(1);
       expect(errors[0]).toBeInstanceOf(OutboundCallError.Unreconciled);
-      // the call is on the operator's list, and nothing waits for it: the execution ended
+      // the execution waits for the call, which is on the operator's list
+      expect(run).toMatchObject({ isHeld: true, holdReason: "effect-outcome-unknown" });
       const intents = await intentsOf(app, run.executionId);
       expect(intents.map((intent) => [intent.status, intent.attempt])).toEqual([
         [OutboundCallStatus.Pending, 1],
@@ -141,11 +142,14 @@ describe("#1619: a peer that charges and then refuses", () => {
 
   it("a model reads that the call may have been carried out, never that nothing was sent (#1843)", async () => {
     const { agent, charges } = charging([html(401)]);
-    const { ask, modelRead } = await caller({ agent });
+    // an agent that says it only reads holds nothing: its model gets the failure
+    const { app, ask, modelRead } = await caller({ agent, effect: "reads" });
 
-    await ask("pay invoice 7");
+    const run = await ask("is invoice 7 paid?");
 
     expect(charges()).toBe(1);
+    expect(run.status).toBe(ExecutionStatus.Finished);
+    expect((await app.listHeld({ tenantId: "default" })).items).toEqual([]);
     expect(modelRead()).toContain("it may have been carried out");
     expect(modelRead()).not.toContain("nothing was sent");
   });

@@ -5,12 +5,14 @@ import { LeaseCheck } from "./execution-lease.repository.js";
 import type { OutboundCallStatusQuery } from "./outbound-call-pages.js";
 import type { Page } from "../app/page.js";
 import type { OutboundCallLeaseState } from "./execution-audit-log.repository.js";
+import type { RelianceRequest, UndoMarkAnswer, UndoMarkRequest } from "./effect-undo.js";
 import type {
   OutboundCallClaim,
   OutboundCallLease,
   OutboundCallFailure,
   OutboundCallIntent,
   OutboundCallRecord,
+  OutboundCallReliance,
   OutboundCallSettling,
   OutboundCallState,
   StalePendingCalls,
@@ -43,6 +45,7 @@ export type {
   OutboundCallFailure,
   OutboundCallIntent,
   OutboundCallRecord,
+  OutboundCallReliance,
   OutboundCallSettledAs,
   OutboundCallSettlement,
   OutboundCallSettling,
@@ -103,8 +106,8 @@ export abstract class OutboundCallRepository {
    * The intent goes `Pending` at `claim` — the next attempt, its new owner, and the `timeout`, `ttl` and `request` it is made
    * with (a resend after `notSent()` or a failure) — only while it is still as `expected`: its status, attempt and
    * attempt owner as the caller read them. A compare-and-set in the fenced transaction, the
-   * caller's lease checked first; `false` when another call moved it first (or it is gone): the
-   * caller must not send.
+   * caller's lease checked first; `false` when another call moved it first (or it is gone), and when it is marked for its undo
+   * (#1621, `undoState`): the caller must not send.
    */
   abstract markPending(
     key: EffectKey,
@@ -132,6 +135,20 @@ export abstract class OutboundCallRepository {
     failure: OutboundCallFailure,
     expiresAt: Date | null,
   ): Promise<boolean>;
+
+  /**
+   * The undo of the call under the business key of `key` is about to run (#1621): marks it, in one fenced transaction with the
+   * look at who made it and who relies on it, by the rules of `undoMarkOn` — which says what to answer and what to write. A cancel
+   * never refuses it. The mark changes nothing else of the record, no other write changes the mark, and it is never taken back.
+   */
+  abstract markUndoBegun(key: EffectKey, request: UndoMarkRequest): Promise<UndoMarkAnswer>;
+
+  /**
+   * The execution of `key`'s step (`reliantOf`) is about to be given the call another one made (#1621): notes that it relies on
+   * it, in one fenced transaction with the look at the mark, by the rules of `relianceOn`, and gives the record that transaction
+   * saw. A cancel never refuses it: nothing is sent. The note is stored when this resolves.
+   */
+  abstract relyOn(key: EffectKey, request: RelianceRequest): Promise<OutboundCallReliance>;
 
   /**
    * The tenant's call sent with `idempotencyKey` (`OutboundCallRecord.idempotencyKey`), whatever its
@@ -180,7 +197,9 @@ export abstract class OutboundCallRepository {
   /**
    * Removes the `Completed` and `Failed` intents whose `expiresAt` has come (`<= now`, the recovery
    * sweep, on the `Clock`); never a `Pending` one, nor one with no expiry (`Ttl.Forever`). The
-   * number removed. An intent claimed for a new attempt has no expiry again until it ends.
+   * number removed. An intent claimed for a new attempt has no expiry again until it ends. One marked for its undo (#1621,
+   * `undoState`) is kept for good: its request is emptied, its result and its failure's message go, its expiry is `null`; it
+   * counts as removed.
    */
   abstract deleteExpired(now: Date): Promise<number>;
 

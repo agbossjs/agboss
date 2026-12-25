@@ -72,4 +72,5 @@ export {
   stableJson,
   versionOf,
 } from "./versions.js";
+export type { StampGuards } from "./builds-stamp.js";
 export { RecordEnd, type FinishingLease } from "./record-end.js";

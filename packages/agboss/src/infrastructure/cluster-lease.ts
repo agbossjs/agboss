@@ -200,12 +200,16 @@ export class ClusterExecutionLeaseRepository extends ClusterFenceRows {
     return hold;
   }
 
-  latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined> {
-    return this.database.latchHoldLift(tree);
+  latchHoldLift(tree: ExecutionTree, holdEpoch?: number): Promise<FrameworkHold | undefined> {
+    return this.database.latchHoldLift(tree, holdEpoch);
   }
 
-  async clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void> {
-    await this.database.clearFrameworkHold(tree, transition);
+  async clearFrameworkHold(
+    tree: ExecutionTree,
+    transition?: NewStatusTransition,
+    holdEpoch?: number,
+  ): Promise<void> {
+    await this.database.clearFrameworkHold(tree, transition, holdEpoch);
     await this.#pushed(tree);
   }
 

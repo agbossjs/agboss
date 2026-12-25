@@ -14,6 +14,7 @@ import { outboundRaceCases, ROUNDS } from "./outbound-call-race.cases.js";
 import type { OutboundCallTarget } from "./outbound-call-data.js";
 import { outboundListingCases, outboundRefusalCases } from "./outbound-call-refusal.cases.js";
 import { outboundPagingCases } from "./outbound-call-paging.cases.js";
+import { outboundUndoCases } from "./outbound-call-undo.cases.js";
 import { outboundSettleCases } from "./outbound-call-settle.cases.js";
 import { outboundSettleRaceCases } from "./outbound-call-settle-race.cases.js";
 import { outboundTextCases } from "./outbound-call-text.cases.js";
@@ -62,6 +63,7 @@ export function registerOutboundCallContract(
       outboundBusinessKeyCases(),
       outboundRolloutCases(),
       outboundKeyTextCases(),
+      outboundUndoCases(),
       outboundRaceCases(),
       outboundLeaseRaceCases(),
       outboundTwoLeasesCases(),

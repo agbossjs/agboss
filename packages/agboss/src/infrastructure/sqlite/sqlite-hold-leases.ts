@@ -63,12 +63,20 @@ export abstract class SqliteHoldLeases extends SqliteClusterMirror {
     });
   }
 
-  async latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined> {
-    return latchedHoldLiftOn(this.connection, tree, this.clock.now().getTime());
+  async latchHoldLift(tree: ExecutionTree, holdEpoch?: number): Promise<FrameworkHold | undefined> {
+    return latchedHoldLiftOn(this.connection, tree, this.clock.now().getTime(), holdEpoch);
   }
 
-  async clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void> {
-    clearedHoldOn(this.connection, tree, { now: this.clock.now().getTime(), transition });
+  async clearFrameworkHold(
+    tree: ExecutionTree,
+    transition?: NewStatusTransition,
+    holdEpoch?: number,
+  ): Promise<void> {
+    clearedHoldOn(this.connection, tree, {
+      now: this.clock.now().getTime(),
+      transition,
+      holdEpoch,
+    });
   }
 
   listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage> {

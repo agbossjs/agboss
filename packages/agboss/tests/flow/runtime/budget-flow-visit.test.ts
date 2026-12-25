@@ -137,7 +137,7 @@ const record = (costUsd: number, caller = "x"): UsageRecord => ({
 const node = {
   id: "n",
   fields: [],
-  exits: { next: { to: "after" }, routes: new Map(), cases: new Map() },
+  exits: { next: { to: "after" }, routes: new Map(), cases: new Map(), errors: [] },
 };
 /** A node that reads a required field the state has no value for (#1458): the ask, or the hold, comes first. */
 const needy = {

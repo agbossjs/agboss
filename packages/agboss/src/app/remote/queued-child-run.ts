@@ -1,7 +1,8 @@
 import { Command } from "../../langchain-adapter/graph.js";
 import type { HeldExecutionLease } from "../execution-leases.js";
+import type { AppDeps } from "../app-deps.js";
 import { leasedDeps, leasedGraphDeps } from "../tree-ends.js";
-import { runIdOf, type RunContext } from "../../core/run-context.js";
+import type { RunContext } from "../../core/run-context.js";
 import { answersOpen } from "../../flow/runtime/answered-interrupts.js";
 import { executionGraphOf, type ExecutionGraph } from "../../flow/runtime/build.js";
 import {
@@ -12,33 +13,24 @@ import {
   isExecutionState,
   valuesWritten,
 } from "../../flow/runtime/child-thread.js";
-import {
-  decodedRun,
-  parentOfRecord,
-  type RemoteChildRun,
-} from "../../flow/runtime/remote/remote-child-run.js";
-import {
-  contextsOutsideExecution,
-  tenantOfExecution,
-} from "../../flow/context/runtime-contexts.js";
+import { decodedRun, type RemoteChildRun } from "../../flow/runtime/remote/remote-child-run.js";
 import type { GraphDeps } from "../../graph/deps.js";
 import { ExecutionRecordStatus } from "../../infrastructure/execution-record.repository.js";
 import type { QueuedChildExecution } from "../../infrastructure/child-execution-queue.repository.js";
+import { COMPENSATION_TIMEOUT } from "../../flow/compensation.js";
+import { keepUnknownEffects } from "../../flow/runtime/compensation/unknown-effects.js";
+import { systemClock } from "../../infrastructure/clock.js";
 import { drainRun } from "../../run/execute.js";
+import { PassWait, settledAfterGraph, withPassWait } from "../../run/pass-wait.js";
+import type { SharedCleanupBound } from "../../flow/runtime/interrupt-wait.js";
 import { executionScopeOf } from "../../flow/runtime/carried-scope.js";
 import { markCarriedRecorded } from "../../flow/runtime/carried-spend.js";
 import { QueuedChildError, thrownPassOf, type QueuedChildParts } from "./queued-child-failure.js";
 import { hasGraphEnded } from "../../run/graph-end.js";
 import { continuedExecutionBudgets, recorder } from "../../run/run-budgets.js";
-import { piiKeysOf } from "../../run/stream-config.js";
-import type { AppDeps } from "../app-deps.js";
-import { claimedPassTraceOf, emitterOf } from "../../tracing/queued-child-link.js";
-import {
-  childStreamConfig,
-  childStreamOf,
-  type ChildRunSite,
-} from "./queued-child-stream-config.js";
-import type { ChildRegistry } from "./child-registry.js";
+import { runContextOf } from "./queued-child-context.js";
+import { isHandedDownLeft } from "./handed-down-answers.js";
+import { childStreamConfig } from "./queued-child-stream-config.js";
 import { resumedSpendOf } from "./queued-child-spend.js";
 import type { AnnouncedPass, ClaimedChild } from "./child-end-event.js";
 import type { ExecutionStateType, ExecutionStateUpdate } from "../../flow/runtime/state.js";
@@ -52,43 +44,6 @@ import type { ExecutionStateType, ExecutionStateUpdate } from "../../flow/runtim
  * last checkpoint on `<parentThreadId>/child/<id>` with `stream(null)`. A hand-over (`isHandedOver`)
  * returns `undefined` so the queue row stays `Running` for per-child recovery.
  */
-
-/** The child's run context on this instance: its parents rebuilt, the worker's signal. */
-function runContextOf(
-  run: RemoteChildRun,
-  row: QueuedChildExecution,
-  registry: ChildRegistry,
-  deps: AppDeps,
-  { signal, lease, pii, fingerprintKeys }: ChildRunSite,
-): RunContext {
-  const contexts = deps.contexts ?? contextsOutsideExecution(deps.config);
-  const values = run.initial.contexts;
-  const parent = parentOfRecord(run.parent, {
-    ...registry,
-    tenant: tenantOfExecution(contexts, values.tenant),
-    values: values.execution,
-    signal,
-  });
-  return {
-    runId: runIdOf(row.executionId),
-    threadId: run.threadId,
-    signal,
-    tenantId: row.tenantId,
-    input: run.input,
-    ...(run.ownerId === undefined ? {} : { ownerId: run.ownerId }),
-    // the child's own lease (#471): its steps fence with it, never its parent's
-    lease,
-    tree: { parent, itemIndex: run.initial.child.itemIndex },
-    // what its steps store is masked by its chain's policies (#505, #1150)
-    observability: pii?.observability,
-    ...piiKeysOf(pii),
-    fingerprintKeys,
-    // the trace its steps carry: its launching step's, else derived from its tree (#1611)
-    trace: claimedPassTraceOf(run, row, deps.clock),
-    ...emitterOf(deps),
-    ...childStreamOf(deps, run, row, pii?.observability),
-  };
-}
 
 /** How a pass left the child: resting at a pause, or ended with its last state. */
 interface StreamedPass {
@@ -112,10 +67,12 @@ async function passRunOf(
   drain: (states: AsyncIterable<ExecutionStateType>) => Promise<unknown>,
 ): Promise<StreamedPass> {
   const written: { id?: string } = {};
-  await asRootRun(async () => {
-    const chunks = await graph.stream(input, { ...config, streamMode: WRITTEN_MODES });
-    await drain(valuesWritten(chunks, written));
-  });
+  await asRootRun(() =>
+    settledAfterGraph(config, async () => {
+      const chunks = await graph.stream(input, { ...config, streamMode: WRITTEN_MODES });
+      await drain(valuesWritten(chunks, written));
+    }),
+  );
   return passOf(await asRootRun(() => graph.getState(checkpointAt(config, written))));
 }
 
@@ -126,9 +83,10 @@ export async function streamed(
   row: QueuedChildExecution,
   run: RemoteChildRun,
   context: RunContext,
+  passWait?: PassWait,
 ): Promise<StreamedPass> {
   const { initial, resume } = run;
-  const config = childStreamConfig(childDeps, rootDeps, run, context);
+  const config = withPassWait(childStreamConfig(childDeps, rootDeps, run, context), passWait);
   const reading = executionGraphOf(childDeps, {
     budgets: (await continuedExecutionBudgets(rootDeps, initial.budgets, initial.usage)).meter,
   });
@@ -170,12 +128,41 @@ export async function streamed(
   );
 }
 
-/** Runs one claimed child pass under `lease`; `undefined` when handed over or its tree is held (row stays `Running`). */
+const passWaitOfChild = (
+  p: QueuedChildParts,
+  r: QueuedChildExecution,
+  d: AppDeps,
+  l: HeldExecutionLease,
+  cleanupBound?: SharedCleanupBound,
+) => {
+  const tree = { tenantId: r.tenantId, rootExecutionId: r.rootExecutionId };
+  const trees = d.compensation?.trees;
+  const onUnstored =
+    trees === undefined
+      ? undefined
+      : (e: Parameters<typeof keepUnknownEffects>[2]) =>
+          keepUnknownEffects({ trees, tree }, r.executionId, e).then(() => undefined);
+  return new PassWait({
+    tree,
+    executionId: r.executionId,
+    scopeKey: l.scopeKey,
+    stepEntries: d.stepEntries,
+    lease: l,
+    clock: d.clock ?? systemClock,
+    timeout: d.compensation?.timeout ?? COMPENSATION_TIMEOUT,
+    cleanupBound,
+    interruption: p.interruption,
+    log: d.log,
+    onUnstored,
+  });
+};
 export async function runQueuedChild(
   parts: QueuedChildParts,
   row: QueuedChildExecution,
   lease: HeldExecutionLease,
   signal: AbortSignal,
+  executionSignal?: AbortSignal,
+  cleanupBound?: SharedCleanupBound,
 ): Promise<AnnouncedPass | undefined> {
   let claimed: ClaimedChild | undefined;
   let context: RunContext | undefined;
@@ -189,14 +176,30 @@ export async function runQueuedChild(
       );
     rootDeps = leasedDeps(root.deps, lease);
     const run = await decodedRun(parts.serde, row.run);
+    // an answer this build cannot use, here or below (#1614): nothing runs, the child rests as it was and its parent sees the answer untaken
+    if (await isHandedDownLeft(root.answerFit, row, run))
+      return { end: { status: ExecutionRecordStatus.Paused } };
     // under its chain's policies, by the names its launch carries (#1150): an unknown one throws
     const chained = parts.registry.chainedDepsOf(rawChildDeps, run.piiPolicies);
     const childDeps = leasedGraphDeps(chained, lease);
     claimed = { deps: childDeps, row, run };
     // its steps store what they store masked by the child's chain of policies (#505, #1150)
-    const site = { signal, lease, pii: chained.pii, fingerprintKeys: chained.fingerprintKeys };
+    const site = {
+      signal,
+      ...(executionSignal === undefined ? {} : { executionSignal }),
+      lease,
+      pii: chained.pii,
+      fingerprintKeys: chained.fingerprintKeys,
+    };
     context = runContextOf(run, row, parts.registry, rootDeps, site);
-    const { rests, last } = await streamed(childDeps, rootDeps, row, run, context);
+    const { rests, last } = await streamed(
+      childDeps,
+      rootDeps,
+      row,
+      run,
+      context,
+      passWaitOfChild(parts, row, rootDeps, lease, cleanupBound),
+    );
     if (rests) return { end: { status: ExecutionRecordStatus.Paused } };
     const finished = last === undefined ? undefined : { ...claimed, last };
     return { end: { status: ExecutionRecordStatus.Answered }, finished };

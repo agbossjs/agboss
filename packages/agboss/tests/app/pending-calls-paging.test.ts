@@ -27,7 +27,9 @@ beforeEach(() => {
 async function pendingCharges(app: Parameters<typeof execute>[0], orderIds: readonly string[]) {
   for (const orderId of orderIds) {
     gateway.failNext = 1;
-    await expect(execute(app, ChargeOrderStart, { orderId, amountUsd: 10 })).rejects.toThrow();
+    expect(await execute(app, ChargeOrderStart, { orderId, amountUsd: 10 })).toMatchObject({
+      isHeld: true,
+    });
   }
 }
 

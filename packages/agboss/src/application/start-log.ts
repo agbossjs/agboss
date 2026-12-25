@@ -14,6 +14,7 @@ import { launchesQueued } from "../flow/analyse/child-placements.js";
 import type { AssembledWorkflow } from "../workflow.js";
 import { piiChainTexts } from "../describe/pii-policies.js";
 import { implementationsOf, isInMemory, notAtomicStoresOf } from "./implementations.js";
+import { recordsWithoutBackend } from "./store-descriptor-rule.js";
 import { inlineFilesWarningOf } from "../a2a/a2a-file-store-rule.js";
 import { a2aCardWarningsOf } from "../a2a/a2a-card-warnings.js";
 import type { ProviderModule } from "../components/container/registrations.js";
@@ -132,7 +133,7 @@ function inlineFilesOf(sources: WarningSources): AssemblyWarning[] {
  * The assembly warnings (#261): tenant or application budgets on an in-memory ledger; possible
  * pauses with in-memory paused executions or checkpoints; children on any instance on an in-memory
  * queue (#333 PR 2); PII tokens on a key of the instance (#120); a fencing store that opts out of
- * the atomic lease check (#526).
+ * the atomic lease check (#526); a records store that names no backend (#1614).
  */
 export function assemblyWarningsOf(sources: WarningSources): readonly AssemblyWarning[] {
   const choices = implementationsOf(sources.providers);
@@ -157,6 +158,10 @@ export function assemblyWarningsOf(sources: WarningSources): readonly AssemblyWa
     ...found.flatMap(([applies, warning]) => (applies ? [warning] : [])),
     ...inMemoryQueueWarningsOf(choices, sources.executionStreamRetention !== undefined),
     ...notAtomicStoresOf(sources.providers).map(notAtomic),
+    ...recordsWithoutBackend(sources.providers).map((message) => ({
+      code: "application.records-backend-undeclared",
+      message,
+    })),
     ...inlineFilesOf(sources),
     ...a2aCardWarningsOf(sources),
     ...unboundedStorageWarnings(sources.workflows, sources),

@@ -23,6 +23,7 @@ import { Port } from "../../src/components/port.js";
 import { IdempotencyError } from "../../src/core/error-families/effect-errors.js";
 import { hours, seconds } from "../../src/units/index.js";
 import { testUnit } from "../../src/testing/index.js";
+import { errorOfClass } from "../../src/app/handed-over-error.js";
 import { asFixture } from "../helpers/as-fixture.js";
 import { callAll } from "../../src/core/observer-call.js";
 import type { ExecutionObserver } from "../../src/core/observer-hooks.js";
@@ -278,7 +279,13 @@ describe("#1459 AC4: an idempotent action is held to its guard, in a unit runner
     expect(calls).toEqual(["send 1"]);
 
     calls.length = 0;
-    const error = await unprotected(() => run(SendTwiceAction)(true));
+    // the first write went out, so the call's outcome is unknown (#1843): the refusal is its cause
+    const error = await unprotected(() =>
+      run(SendTwiceAction)(true).catch((held: unknown) => {
+        const refusal = errorOfClass(held, IdempotencyError.UnprotectedWrite);
+        throw refusal ?? held;
+      }),
+    );
     expect(error.message).toContain("a second external write of one sendOnce");
     expect(calls).toEqual(["send 1"]);
   });

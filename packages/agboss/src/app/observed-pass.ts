@@ -1,5 +1,10 @@
 import { isExecutionCancelled } from "../core/execution-cancelled.js";
-import { interruptErrorOf, interruptOf, markedInterruptStrictOf } from "./interrupt-requests.js";
+import {
+  interruptErrorOf,
+  interruptOf,
+  markedInterruptStrictOf,
+  reasonOfError,
+} from "./interrupt-requests.js";
 import { nodeRecordIn } from "../flow/runtime/workflow-keys.js";
 import { reportedResultOf, runResultOf } from "./result.js";
 import { maskedPendingOf } from "./record-masks.js";
@@ -8,15 +13,18 @@ import { leasedDeps, treeOf } from "./tree-ends.js";
 import type { HeldPass, TreeCall, TreeMoveParts, TreePass, TreeState } from "./tree-move-types.js";
 import { unwindingDeps } from "./tree-unwind.js";
 import type { ExecutionOutput } from "./types.js";
+import { withCallersCancel } from "./cancel-cut.js";
 import { cancelledOutputOf } from "./cancelled-output.js";
 import { isPause } from "./lease-stopped.js";
 import { parkedOutputOf } from "./parked-output.js";
 import { heldOutputOf, raisedHold } from "./framework-hold.js";
 import { lazyLoad } from "../infrastructure/clock.js";
-import type { HoldReason } from "../infrastructure/execution-hold.js";
+import { HoldReason } from "../infrastructure/execution-hold.js";
 import { holdReasonOf } from "./hold-reason.js";
 import { storedOutputOf } from "../pii/final-output-mask.js";
 import { isFencedHolder } from "./fenced-holder.js";
+import { passWaitOfRun } from "./observed-pass-wait.js";
+import { keepUnknownEffects } from "../flow/runtime/compensation/unknown-effects.js";
 import { deferredCauseOf, deferredOutput, isDeferredOutput } from "./deferred-end.js";
 
 /**
@@ -25,6 +33,60 @@ import { deferredCauseOf, deferredOutput, isDeferredOutput } from "./deferred-en
  * record is failed and its error observed (#340 PR 3, S7 3) — `ExecutionErrorEvent.compensations`
  * lists what ran; the undo stops only on a lost lease or the app's stop, never on a cancel.
  */
+const cancelCauseOf = async (
+  error: Error,
+  interrupted: () => Promise<Error | undefined>,
+): Promise<Error> =>
+  reasonOfError(error) !== undefined
+    ? error
+    : ((await interrupted().catch(() => undefined)) ?? error);
+
+interface ObservedLegContext {
+  readonly parts: TreeMoveParts;
+  readonly state: TreeState;
+  readonly call: TreeCall;
+  readonly held: HeldPass;
+  readonly pass: TreePass;
+  readonly moving: TreeMoveParts["deps"];
+  readonly passWait: ReturnType<typeof passWaitOfRun>;
+  readonly callSignal: AbortSignal | undefined;
+  readonly stops: readonly AbortSignal[];
+  readonly interrupted: () => Promise<Error | undefined>;
+}
+
+async function runObservedLeg(ctx: ObservedLegContext): Promise<ExecutionOutput> {
+  const { parts, state, call, held, pass, moving, callSignal, stops, passWait, interrupted } = ctx;
+  const { deps, live, paused } = parts;
+  const { undo } = held;
+  let passSignal: AbortSignal | undefined;
+  try {
+    const run = await withCallersCancel(callSignal, stops, (ends) =>
+      live.track(state, ends, (s) => {
+        passSignal = s;
+        return pass(moving, s);
+      }),
+    );
+    await paused.settle(run);
+    const withRecord = call.includeRecord === true || parts.onPassEnded !== undefined;
+    const result = runResultOf(run, withRecord, (name) => nodeRecordIn(deps, name));
+    return await reportedResultOf(result, deps, [run.startInput, run.contexts]);
+  } catch (error) {
+    const holdReason = holdReasonOf(error);
+    if (holdReason !== undefined)
+      return await heldPassOf(parts, moving, state, undo, {
+        reason: holdReason,
+        error,
+        isEnding: isCancelledBy(passSignal),
+      });
+    if (!isExecutionCancelled(error)) throw error;
+    if (isPause(error)) return await parkedPassOf(deps, state, error);
+    const cause = await cancelCauseOf(error, interrupted);
+    return await cancelledOutputOf(deps, state, { cause, compensations: undo.compensations });
+  } finally {
+    if (passWait.hasUnstored) undo.hasUnstoredWrites = true;
+  }
+}
+
 export function observedPass(
   parts: TreeMoveParts,
   state: TreeState,
@@ -32,53 +94,30 @@ export function observedPass(
   held: HeldPass,
   pass: TreePass,
 ): Promise<ExecutionOutput> {
-  const { deps, live, paused } = parts;
+  const { deps, live } = parts;
   const stops = [held.lease.signal, held.watch.signal];
-  const caller = call.signal === undefined ? stops : [call.signal, ...stops];
   const { undo } = held;
-  const withRecord = call.includeRecord === true || parts.onPassEnded !== undefined;
   const signal = AbortSignal.any([held.lease.signal, live.interruption]);
   const interrupted = interruptedOf(parts, state);
-  // #1694: read only when the pass would undo — whether its token is under the tree's fence; a fence
-  // that cannot be read is none (fail open): parking ends nothing, a fenced store refuses the undo itself
   const isFenced = () => isFencedHolder(parts.leases, treeOf(state), held.lease.token, false);
   const at = { signal, lease: held.lease, undo, interrupted, isFenced };
-  const moving = unwindingDeps(leasedDeps(deps, held.lease), state, at);
-  let passSignal: AbortSignal | undefined;
-  const leg = async (): Promise<ExecutionOutput> => {
-    try {
-      const run = await live.track(state, AbortSignal.any(caller), (signal) => {
-        passSignal = signal;
-        return pass(moving, signal);
-      });
-      await paused.settle(run);
-      const result = runResultOf(run, withRecord, (name) => nodeRecordIn(deps, name));
-      return await reportedResultOf(result, deps, [run.startInput, run.contexts]);
-    } catch (error) {
-      // the framework cannot continue the tree safely (#1458): it is held, no step ran, nothing undone
-      const holdReason = holdReasonOf(error);
-      if (holdReason !== undefined)
-        return heldPassOf(parts, moving, state, {
-          ...{ reason: holdReason, error },
-          isEnding: isCancelledBy(passSignal),
-        });
-      if (!isExecutionCancelled(error)) throw error;
-      if (isPause(error)) return parkedPassOf(deps, state, error);
-      // a cancel is an outcome, not a failure (#1341): its undo ran before this error, and the
-      // call resolves cancelled — an undo that failed is `ExecutionError.CompensationFailed`, thrown on
-      return cancelledOutputOf(deps, state, { cause: error, compensations: undo.compensations });
-    }
+  const passWait = passWaitOfRun(parts, state, held.lease, undo.cleanupBound);
+  const moving = { ...unwindingDeps(leasedDeps(deps, held.lease), state, at), passWait };
+  const ctx = {
+    ...{ parts, state, call, held, pass, moving, passWait, interrupted },
+    ...{ callSignal: call.signal, stops },
   };
   return observeLeg(
     deps.observer,
     executionEventAt(state, deps),
-    () => told(parts, heldAtTheEnd(held, leg)),
+    () =>
+      told(
+        parts,
+        heldAtTheEnd(held, () => runObservedLeg(ctx)),
+      ),
     () => undo.compensations ?? [],
-    // a child's pause in the root's event: masked by the child's chain too (#1150)
     (pending) => maskedPendingOf(deps, pending),
-    // the end event, and the A2A task written from it, hold the finish DTO's sensitive fields masked (#1301)
     (result) => maskedResultOutputOf(deps, result),
-    // #1694: a deferred end is announced at rest, as the end it is — or as a pause, if the tree parks
     (result) => !isDeferredOutput(result),
   );
 }
@@ -118,15 +157,28 @@ async function heldPassOf(
   parts: TreeMoveParts,
   moving: TreeMoveParts["deps"],
   state: TreeState,
+  undo: HeldPass["undo"],
   { reason, error, isEnding }: MetHold,
 ): Promise<ExecutionOutput> {
   const { keptEntries } = await lazyLoad(import("./compensation/kept-entries.js"));
-  await keptEntries(moving, state);
+  const missing = await keptEntries(moving, state);
+  let effectiveReason = reason;
+  if (missing.length > 0) {
+    undo.hasUnstoredWrites = true;
+    const trees = parts.deps.compensation?.trees;
+    if (trees !== undefined)
+      await keepUnknownEffects(
+        { trees, tree: treeOf(state) },
+        state.runId,
+        missing.map((entry) => ({ name: entry.action, executionId: entry.executionId })),
+      );
+    effectiveReason = HoldReason.EffectOutcomeUnknown;
+  }
   if (isEnding) {
     const { markUndoHeld } = await lazyLoad(import("./held-undo.js"));
-    await markUndoHeld(parts, state, reason);
+    await markUndoHeld(parts, state, effectiveReason);
   }
-  return heldOutputOf(parts.deps, state, await raisedHold(parts, state, reason, error));
+  return heldOutputOf(parts.deps, state, await raisedHold(parts, state, effectiveReason, error));
 }
 
 /** The pass's output, told to who listens for every pass (#886, an eval attempt) before anyone goes on with it. */

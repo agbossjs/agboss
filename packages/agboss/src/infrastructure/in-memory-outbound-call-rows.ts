@@ -4,7 +4,7 @@ import { previousIdentityOf } from "./fenced-effect-key.js";
 import type { InMemoryDatabase } from "./in-memory-database.js";
 import type { OutboundCallRecord } from "./outbound-call-record.js";
 import { nextPlaceIn } from "./outbound-call-pages.js";
-import { stepIdentityOf } from "./step-rows.js";
+import { callOfStep, stepIdentityOf } from "./step-rows.js";
 
 /** The rows of the in-memory outbound calls: which one a key has, and what an erasure leaves of one. */
 
@@ -12,7 +12,7 @@ import { stepIdentityOf } from "./step-rows.js";
  * The row of the key's intent: its own — or, after a rotation of the idempotency secret, the one
  * written under the previous digest of its business key; a new intent is written under the key's.
  */
-export function rowOf(database: InMemoryDatabase, key: EffectKey): string {
+export function callRowOf(database: InMemoryDatabase, key: EffectKey): string {
   const row = stepIdentityOf(key);
   const previous = previousIdentityOf(key);
   if (previous === undefined || database.outboundCalls.has(row)) return row;
@@ -21,9 +21,31 @@ export function rowOf(database: InMemoryDatabase, key: EffectKey): string {
 }
 
 /** An erased intent (#1471) keeps its mark and no payload: any use of its key is refused, before any comparison. */
-export function checkNotErased(database: InMemoryDatabase, row: string): void {
+export function assertCallNotErased(database: InMemoryDatabase, row: string): void {
   if (database.outboundCallScopes.get(row)?.isErased === true) throw new EffectErasedError();
 }
+
+/** The key's row and its intent; with `attemptOwner`, the one that attempt owns. An erased one is refused. */
+export function foundFor(
+  database: InMemoryDatabase,
+  key: EffectKey,
+  attemptOwner?: string,
+): { readonly row: string; readonly found: OutboundCallRecord | undefined } {
+  const row = callRowOf(database, key);
+  assertCallNotErased(database, row);
+  const kept = database.outboundCalls.get(row);
+  return { row, found: callOfStep(key, kept === undefined ? [] : [kept], attemptOwner) };
+}
+
+/** Every call of one tree of a tenant, in the order recorded, as copies. */
+export const callsOfTree = (
+  database: InMemoryDatabase,
+  tenantId: string,
+  rootExecutionId: string,
+): readonly OutboundCallRecord[] =>
+  [...database.outboundCalls.values()]
+    .filter((row) => row.tenantId === tenantId && row.rootExecutionId === rootExecutionId)
+    .map((row) => structuredClone(row));
 
 /** Writes the key's new intent as `row`. */
 export function recordedIn(
@@ -41,6 +63,14 @@ export function recordedIn(
   database.outboundCallOrder.set(row, nextPlaceIn(database));
 }
 
+/** Whether a call's payload was emptied so only its undo mark remains (#1621). */
+export const isCallEmptied = (record: OutboundCallRecord): boolean =>
+  record.request === "" &&
+  record.result === undefined &&
+  (record.failure === undefined || record.failure.message === "") &&
+  record.settlement?.actor === undefined &&
+  record.settlement?.reason === undefined;
+
 /** The erased record: no request, result, failure's text, nor who settled it and why; the outcome and its time stay. */
 export function erasedCallOf(record: OutboundCallRecord): OutboundCallRecord {
   const copy = { ...record, request: "" };
@@ -54,7 +84,6 @@ export function erasedCallOf(record: OutboundCallRecord): OutboundCallRecord {
       : { settlement: { outcome: settlement.outcome, settledAt: settlement.settledAt } }),
   };
 }
-
 /** Writes what `change` makes of the key's intent, under the key's lease and token; none recorded, or none made: nothing, `false`. */
 export function changedIn(
   database: InMemoryDatabase,
@@ -62,9 +91,7 @@ export function changedIn(
   change: (found: OutboundCallRecord) => OutboundCallRecord | undefined,
   expiresAt: number | null | undefined,
 ): boolean {
-  const row = rowOf(database, key);
-  checkNotErased(database, row);
-  const found = database.outboundCalls.get(row);
+  const { row, found } = foundFor(database, key);
   const changed = found === undefined ? undefined : change(found);
   if (changed === undefined) return false;
   const owner = { token: key.token, leaseExecutionId: key.leaseExecutionId };

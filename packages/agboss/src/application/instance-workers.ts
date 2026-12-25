@@ -68,7 +68,7 @@ const launchesAnywhere = (workflows: readonly BuiltApp[]): boolean =>
 /**
  * The instance's claims of queued children (#333 PR 2), loaded and started only when one of its
  * workflows launches a child on any instance — in the fork of an isolated worker (#1286b), its one
- * targeted claim; `stop()` resolves once they ended.
+ * targeted claim; an `Api` instance claims none and only puts back the lost ones it waits for. `stop()` resolves once they ended.
  */
 export function childWorkersOf(
   workflows: readonly BuiltApp[],
@@ -85,7 +85,8 @@ export function childWorkersOf(
     lazyLoad(import("../app/remote/child-registry.js")),
     lazyLoad(import("../app/remote/virtual-worker.js")),
     lazyLoad(import("../app/remote/child-eligibility.js")),
-  ]).then(([workers, targeted, registry, virtual, eligible]) => {
+    lazyLoad(import("../app/remote/child-returns.js")),
+  ]).then(([workers, targeted, registry, virtual, eligible, returns]) => {
     const own = {
       queue: infrastructure.childQueue,
       // the limit is the application's, so every workflow has the same
@@ -107,10 +108,10 @@ export function childWorkersOf(
       eligibility: eligible.eligibilityOf(parts.ownBuild, claimsOf(parts)),
       fairness,
     };
+    const startGeneral =
+      parts.role === ExecutionRole.Api ? returns.startChildReturns : workers.startChildWorkers;
     const general =
-      target === undefined
-        ? workers.startChildWorkers(own)
-        : targeted.startTargetWorker(own, target);
+      target === undefined ? startGeneral(own) : targeted.startTargetWorker(own, target);
     // an eval attempt (#884): a worker of another instance beside this one, so no child waits for a process that is not there
     const other = parts.isolated?.isVirtual === true ? virtual.startVirtualWorker(own) : undefined;
     return {
@@ -157,7 +158,9 @@ export function workersOf(
   signal: AbortSignal,
 ): { readonly workers: Stoppable; readonly supervisor: Stoppable } {
   if (parts.ownBuild?.isReadOnly === true) return { workers: NO_WORKER, supervisor: NO_WORKER };
-  // #1614: an `Ingress` or an `Api` instance claims nothing in the background
+  // #1614: an `Ingress` or an `Api` instance claims nothing in the background; an `Api` one waits for children (#1897)
+  if (parts.role === ExecutionRole.Api)
+    return { workers: childWorkersOf(workflows, parts, signal), supervisor: NO_WORKER };
   if (parts.role !== undefined && !runsBackground(parts.role))
     return { workers: NO_WORKER, supervisor: NO_WORKER };
   // #1616: one tenant load for the roots' and the children's claims of this instance

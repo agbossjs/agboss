@@ -1,5 +1,7 @@
 import type { RowKeys } from "./in-memory-erase.js";
 import { threadOfStatusKey, treeOfKey, type InMemoryDatabase } from "./in-memory-database.js";
+import { isCallEmptied } from "./in-memory-outbound-call-rows.js";
+import type { OutboundCallRecord } from "./outbound-call-record.js";
 import type { ProbedTree } from "./tree-data-probe.js";
 
 /**
@@ -80,13 +82,30 @@ export const fencedEffectRows = (database: InMemoryDatabase): Iterable<ProbedRow
   ...database.fencedEffectResults.values(),
 ];
 
-/** The outbound calls, tombstoned ones included: by their tree and the owner and thread their scope names. */
+/** Whether a call is an emptied marked row kept only for its undo mark (#1621), not erased data left behind. */
+const isEmptiedMarkedCall = (
+  database: InMemoryDatabase,
+  row: string,
+  record: OutboundCallRecord,
+): boolean =>
+  database.outboundCallScopes.get(row)?.isErased !== true &&
+  record.undoState !== undefined &&
+  !database.outboundCallExpiries.has(row) &&
+  isCallEmptied(record);
+
+/** The outbound calls, tombstoned ones included (emptied marked calls hold no data): by their tree and the owner and thread their scope names. */
 export const outboundCallRows = (database: InMemoryDatabase): Iterable<ProbedRow> =>
-  [...database.outboundCalls].map(([row, record]) => ({
-    tenantId: record.tenantId,
-    rootExecutionId: record.rootExecutionId,
-    ...database.outboundCallScopes.get(row),
-  }));
+  [...database.outboundCalls].flatMap(([row, record]) =>
+    isEmptiedMarkedCall(database, row, record)
+      ? []
+      : [
+          {
+            tenantId: record.tenantId,
+            rootExecutionId: record.rootExecutionId,
+            ...database.outboundCallScopes.get(row),
+          },
+        ],
+  );
 
 /** The thread status history (`thread_status_transitions`): by its thread. */
 export const statusHistoryRows = (database: InMemoryDatabase): Iterable<ProbedRow> =>

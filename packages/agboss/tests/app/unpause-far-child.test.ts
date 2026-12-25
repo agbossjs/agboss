@@ -54,7 +54,7 @@ async function settledIn(
 
 describe("#1341c: a pause of a tree whose child runs on another instance", () => {
   test.for([InterruptMode.AfterStep, InterruptMode.Immediate])(
-    "%s during the payment, unpaused: finished, nothing undone",
+    "#1852: %s during the payment returning normally, unpaused: finished, every step ran once, nothing undone",
     async (mode, { apps, clock }) => {
       const [first, second] = await bothReady(apps);
       let open = (): void => undefined;
@@ -84,11 +84,47 @@ describe("#1341c: a pause of a tree whose child runs on another instance", () =>
       expect(await settledIn(clock, first.unpause(THREAD))).toMatchObject({
         status: ExecutionStatus.Finished,
       });
-      const again = mode === InterruptMode.Immediate ? ["pay"] : [];
-      expect(tree.ran).toEqual(["first", "pay", ...again, "last", "received"]);
+      expect(tree.ran).toEqual(["first", "pay", "last", "received"]);
       expect(tree.errors).toEqual([]);
     },
   );
+
+  test("Immediate during the payment ended by its abort signal, unpaused: nothing stored, payment runs again", async ({
+    apps,
+    clock,
+  }) => {
+    const [first, second] = await bothReady(apps);
+    tree.during.set("pay", (signal) => {
+      tree.during.delete("pay");
+      return new Promise<never>((_resolve, reject) => {
+        const stop = (): void => {
+          reject(signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason)));
+        };
+        if (signal.aborted) stop();
+        else signal.addEventListener("abort", stop, { once: true });
+      });
+    });
+    const call = execute(first, RemoteStart, { note: "go" }, { threadId: THREAD });
+    call.catch(() => undefined);
+    await until(() => tree.ran.includes("pay"), "the child pays");
+
+    await second.pause(THREAD, { mode: InterruptMode.Immediate });
+    await clock.advance(seconds(20));
+    await settle();
+
+    expect(await settledIn(clock, call)).toMatchObject({
+      status: ExecutionStatus.Paused,
+      isExternallyPaused: true,
+    });
+    expect(tree.ran).toEqual(["first", "pay"]);
+    expect(tree.errors).toEqual([]);
+
+    expect(await settledIn(clock, first.unpause(THREAD))).toMatchObject({
+      status: ExecutionStatus.Finished,
+    });
+    expect(tree.ran).toEqual(["first", "pay", "pay", "last", "received"]);
+    expect(tree.errors).toEqual([]);
+  });
 
   test("#1859: AfterStep with two steps of the child left: the call rests once the step in flight ended, the others wait for the unpause", async ({
     apps,

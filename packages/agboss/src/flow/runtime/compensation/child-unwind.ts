@@ -1,4 +1,5 @@
 import { ExecutionError } from "../../../core/error-families/run-errors.js";
+import { isCancelEnd, isCutByCancel } from "../../../app/cancel-cut.js";
 import { ExecutionStoppedError } from "../../../app/lease-stopped.js";
 import type { RunnableConfig } from "../../../langchain-adapter/runnables.js";
 import type { BaseCheckpointSaver } from "../../../langchain-adapter/checkpoints.js";
@@ -23,6 +24,7 @@ import { entriesBelow, type EntriesBelow } from "./entries-below.js";
 import { isFailedUndo } from "../failed-undo.js";
 import { heldUndoSiteOf, isChildsEntry, takenFromChild } from "./held-entries.js";
 import type { UndoSite } from "./undo.js";
+import { owedAtEnd } from "./unknown-effects.js";
 import { unwound, type UnwindSite } from "./unwind.js";
 import {
   childUnwindingKeyOf,
@@ -150,6 +152,7 @@ async function settledBelow(site: ChildUnwindSite, tree: ExecutionTree) {
     childExecutionId,
     signal,
     lease: run.lease,
+    isEvery: true,
   });
 }
 
@@ -162,6 +165,10 @@ const childRunOf = ({ state, run }: ChildUnwindSite): ActionRun =>
         piiKey: state.piiKey ?? run.correlationKey,
         piiTokens: state.piiTokens,
       };
+
+/** Whether the child ends with its whole tree's cancel, not for a failure of its own. */
+const isCancelledIn = ({ error, config }: ChildUnwindSite): boolean =>
+  isCancelEnd(error) || isCutByCancel(config.signal);
 
 /** Undoes the child's open entries; the error its parent gets. */
 export async function unwoundChild(site: ChildUnwindSite, thrown: unknown): Promise<ChildUnwound> {
@@ -180,6 +187,7 @@ export async function unwoundChild(site: ChildUnwindSite, thrown: unknown): Prom
     execution: factsOf(site),
     clock: extractRunContext(site.config, executionId).clock,
     timeout: deps.compensation?.timeout ?? COMPENSATION_TIMEOUT,
+    interruptTimeout: deps.compensation?.interruptTimeout,
     stepEntries: deps.stepEntries,
     reason: isLeft ? CompensationReason.ExecutionCancelled : reasonOfCause(thrown),
     // #1713: the child's undo reads through the child workflow's policies, with its run's context
@@ -196,19 +204,25 @@ export async function unwoundChild(site: ChildUnwindSite, thrown: unknown): Prom
     tree: where,
     covers,
     runs: (entry) => below.has(entry.executionId),
+    lost: site.run.lease?.signal,
     known: await withUndoneMarks(marks, [...below.entries, ...site.last].filter(covers)),
     undoSiteOf: (entry) => heldUndoSiteOf(undo, deps, below.placed(entry)),
     parts: deps.compensation,
     stepEntries: deps.stepEntries,
     ...{ clock: undo.clock, timeout: undo.timeout },
+    // Kept for in-process children caught by a parent's `.onError` while a step inside the child
+    // ignores abort past `compensationTimeout` before the root pass ends (#1852). Application tree
+    // roots use the shared pass wait (`PassWait`) instead.
     isSealing: true,
+    // a cancel of the whole tree ends its other executions too; whatever else ends the child does not (#1621)
+    isWholeRoot: async () => (await deps.compensation?.isCancelled?.(where)) === true,
     isStopped: thrown instanceof ExecutionStoppedError,
     record,
     onUndone: (entry) => markUndone(marks, entry),
   };
   const { closed, usage, failures } = await unwound(unwind);
   await record(usage);
-  assertNoneUnknown(unknown);
+  assertNoneUnknown(owedAtEnd(unknown, !isLeft && isCancelledIn(site)));
   if (failures.length === 0) return { thrown, closed };
   return { thrown: new ExecutionError.CompensationFailed({ failures, cause: thrown }), closed };
 }

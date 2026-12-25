@@ -1,3 +1,7 @@
+import type { FrameSpec } from "../context/frame.js";
+import type { RuntimeNode } from "./graph-model.js";
+import { keptUnknownCallsOf, routedUnknownOf } from "./unknown-calls.js";
+import { passThroughHold } from "./compensation/lost-step.js";
 import type { UsageRecord } from "../../finops/usage.js";
 import type { Clock } from "../../infrastructure/clock.js";
 import {
@@ -77,4 +81,21 @@ export async function stoppedAtDispatch(
   const compensations = mergeCompensations(site.state.compensations, opened);
   const held = await heldEntriesUndone({ ...site, state: { ...site.state, compensations } });
   return withHeldUndone(visited, held);
+}
+
+/** What the visit failed with: a route for exactly a call of unknown outcome takes it (#1843); any other hold is thrown past every route. */
+export async function failureOf(
+  at: {
+    readonly node: RuntimeNode;
+    readonly frame: FrameSpec;
+    readonly deps: VisitDeps;
+    readonly signal: AbortSignal | undefined;
+  },
+  thrown: unknown,
+): Promise<unknown> {
+  const { node, frame, deps, signal } = at;
+  const error = routedUnknownOf(node.exits, thrown) ?? thrown;
+  await keptUnknownCallsOf(deps.compensation, frame, error);
+  await passThroughHold({ node, frame, parts: deps.compensation, signal }, error);
+  return error;
 }

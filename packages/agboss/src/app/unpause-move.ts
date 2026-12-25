@@ -1,8 +1,7 @@
 import { releasedWith } from "./lease-guard.js";
 import { PauseError } from "../core/error-families/pause-errors.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
-import { continueAgent } from "../run/continue-agent.js";
-import { runningOutcome } from "../run/execute.js";
+import { continueUnpaused } from "./unpause-continue.js";
 import { readingGraphOf } from "../run/run-budgets.js";
 import { hasTreeCutShort } from "../flow/runtime/answered-interrupts.js";
 import { StatusTrigger, ThreadStatus, type NewStatusTransition } from "../turns/index.js";
@@ -13,10 +12,10 @@ import { currentOutputOf } from "./current-output.js";
 import { leftOutputOf } from "./left-tree.js";
 import { rootRecordOf } from "./ended-tree.js";
 import { rootTakeOf, type HeldExecutionLease } from "./execution-leases.js";
-import { runOptionsOf } from "./live-runs.js";
 import { treeOf } from "./tree-ends.js";
 import { restedPassOf } from "./tree-expiry.js";
 import type { PlannedPass, TreeCall, TreeMoveParts, TreeState } from "./tree-move-types.js";
+import type { RootAdmission } from "./root-admission.js";
 import { heldOutputOf } from "./framework-hold.js";
 import type { FrameworkHold } from "../infrastructure/execution-hold.js";
 import { ExecutionStatus, type ExecutionOutput } from "./types.js";
@@ -35,7 +34,8 @@ import type { TreeResume } from "../run/resume-map.js";
  * channel decided, a deadline that passed — through the rest's own passes. The order is the safe
  * one: the record goes `running` first, the mark is cleared next; a crash between leaves a `running`
  * record with the mark still set, which recovery's take reads as frozen and parks again — never a
- * tree running with the freeze half lifted.
+ * tree running with the freeze half lifted. A build that may not continue the tree is refused under the lease, before the lift, as a
+ * recovery is (`ExecutionError.IncompatibleResume`), and one that continues it is written on it.
  */
 
 /** Tells the observers of a lift with the operator's reason, under the tree's lease (#1894). */
@@ -93,7 +93,7 @@ const ENDED: readonly string[] = [
 ];
 
 /** The history row of the lift (#1341d): the thread is `Running` again, or `Paused` at its business pause. */
-const liftOf = (
+export const liftOf = (
   state: TreeState,
   toStatus: ThreadStatus,
   command: UnpauseCommand,
@@ -127,9 +127,8 @@ export async function unpausedMove(
   command: UnpauseCommand,
 ): Promise<ExecutionOutput> {
   const { deps, leases } = parts;
-  const tree = treeOf(state);
   const lease = await leases.hold(
-    tree,
+    treeOf(state),
     call.signal,
     rootTakeOf(deps.pause, state, LeaseTakeoverReason.Resumed),
   );
@@ -142,30 +141,38 @@ export async function unpausedMove(
     // lifted, the framework's hold is not — the tree stays frozen
     const hold = await assertPausedFromOutside(leases, state);
     if (hold !== undefined) return await liftedUnderHold(parts, { state, command, lease, hold });
-    // from the tree's open pauses: a park after a resume leaves the earlier rest's paused run behind
-    if ((await isAtBusinessPause(deps, state)) && !(await wasAtWork(deps, state)))
-      return await liftedAtRest(parts, hooks, { state, call, command, lease });
-    // parked at a step boundary, or left `running` by a holder that died before it parked
-    if (record.status === "paused") {
-      const outcome = runningOutcome(record.route, record.costUsd);
-      const context = liftOf(state, ThreadStatus.Running, command);
-      await deps.turns.completeIfStatus(record.id, ExecutionRecordStatus.Paused, outcome, context);
-    }
-    await leases.unpause(tree, liftOf(state, ThreadStatus.Running, command));
-    if (!(await hooks.movesHere())) return await leftUnpaused(parts, state, lease);
-    await hooks.announce(ResumeReason.Unpaused, undefined, state, command.reason);
-    const interrupted = { ...state, turnId: record.id };
-    const pass: PlannedPass = {
-      pass: (moving, signal) => continueAgent(interrupted, moving, runOptionsOf(call, signal)),
-    };
-    return await hooks.drained(state, lease, pass);
+    // a build that may not continue the tree lifts nothing (#1614) when it would move the tree here (#1665)
+    return await unpausedAfterHold(parts, hooks, { state, call, command, lease, record });
   } catch (error) {
     return releasedWith(lease, error);
   }
 }
 
+async function unpausedAfterHold(
+  parts: TreeMoveParts,
+  hooks: UnpauseHooks,
+  at: {
+    readonly state: TreeState;
+    readonly call: TreeCall;
+    readonly command: UnpauseCommand;
+    readonly lease: HeldExecutionLease;
+    readonly record: Awaited<ReturnType<typeof openRecordOf>>;
+  },
+): Promise<ExecutionOutput> {
+  const { deps } = parts;
+  const { state, call, command, lease, record } = at;
+  const isHere = await hooks.movesHere();
+  const admission = isHere ? parts.admissionOf?.({ ...record, ...state }) : undefined;
+  await admission?.check();
+  // from the tree's open pauses: a park after a resume leaves the earlier rest's paused run behind
+  if ((await isAtBusinessPause(deps, state)) && !(await wasAtWork(deps, state)))
+    return await liftedAtRest(parts, hooks, { state, call, command, lease, admission, isHere });
+  await admission?.under(lease);
+  return await continueUnpaused(parts, hooks, { state, call, command, lease, record, isHere });
+}
+
 /** A tree whose freeze is lifted and that an instance of its own goes on with. */
-async function leftUnpaused(
+export async function leftUnpaused(
   parts: TreeMoveParts,
   state: TreeState,
   lease: HeldExecutionLease,
@@ -231,17 +238,20 @@ async function liftedAtRest(
     readonly call: TreeCall;
     readonly command: UnpauseCommand;
     readonly lease: HeldExecutionLease;
+    readonly admission: RootAdmission | undefined;
+    readonly isHere: boolean;
   },
 ): Promise<ExecutionOutput> {
-  const { state, call, command, lease } = at;
+  const { state, call, command, lease, admission, isHere } = at;
   const { deps, leases, paused } = parts;
   await leases.unpause(treeOf(state), liftOf(state, ThreadStatus.Paused, command));
-  if (!(await hooks.movesHere())) return leftUnpaused(parts, state, lease);
+  if (!isHere) return leftUnpaused(parts, state, lease);
   const next = await restedPassOf(parts, state, call, { passed: new Set(), tried: new Set() });
   if (next === undefined) {
     await lease.release();
     return currentOutputOf(deps, paused, state);
   }
+  await admission?.under(lease);
   await hooks.announce(next.reason, next.planned.resume, state);
   return hooks.drained(state, lease, next.planned);
 }

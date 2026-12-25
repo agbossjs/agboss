@@ -16,6 +16,8 @@ export function queueFairnessShard() {
       "src/infrastructure/in-memory-waiting-rows.ts",
       "src/infrastructure/in-memory-root-queue-claims.ts",
       "src/infrastructure/in-memory-child-queue-ops.ts",
+      // #1897: the refusal of a withdrawal by a parent that lost its lease
+      "src/infrastructure/child-withdrawal.ts",
       "src/infrastructure/sqlite/sqlite-tenant-queue-state.ts",
       "src/app/remote/queue-fairness-wiring.ts",
       "src/app/waiting-mark.ts",

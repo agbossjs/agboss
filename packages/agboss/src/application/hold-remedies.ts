@@ -42,7 +42,7 @@ const REMEDIES: Readonly<Record<HoldReason, HoldRemedy>> = {
   },
   [HoldReason.EffectOutcomeUnknown]: {
     action:
-      "the named actions may have taken effect: the instance that ran them was lost, and they did not succeed in a run after that (a workflow is named when it is not known which of its actions ran). Look, undo by hand what is there, then lift it: nothing undoes them after that. A step held before its failure was taken runs once more after the lift, so what it did before must be undone, or be safe to repeat",
+      "the named calls or actions may have taken effect, and nobody knows. A call: ask the other system, then settle it (agboss executions settle-outbound <id>), and the hold ends by itself. An action (a workflow when it is not known which of its actions ran): the instance that ran it was lost, and it did not succeed in a run after that. One named with effects of its own beside another execution's did take effect, and its undo would have undone both: undo its own only. Look, undo by hand what is there, then lift it: nothing runs or undoes them after that. A step held before its failure was taken runs once more after the lift, so what it did before must be undone, or be safe to repeat. The execution then goes on, or ends if it was cancelled",
     command: "agboss holds lift --reason effect-outcome-unknown --dry-run",
   },
   [HoldReason.AnswerNotTaken]: {

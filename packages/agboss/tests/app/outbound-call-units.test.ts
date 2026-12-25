@@ -31,6 +31,8 @@ const ORIGIN = { executionId: "execution-1", nodeId: "charge-action", visitNumbe
 /** A stored call made by the step `origin` names. */
 const storedBy = (origin: typeof ORIGIN) =>
   ({
+    attempt: 1,
+    attemptOwner: "owner-1",
     executionId: origin.executionId,
     step: { nodeId: origin.nodeId, visitNumber: origin.visitNumber },
   }) as never;

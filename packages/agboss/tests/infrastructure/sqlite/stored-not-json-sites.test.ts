@@ -29,6 +29,7 @@ import { SqliteExecutionTreeRepository } from "../../../src/infrastructure/sqlit
 import { SqliteFencedEffectRepository } from "../../../src/infrastructure/sqlite/sqlite-fenced-effect.repository.js";
 import { SqliteExecutionLeaseRepository } from "../../../src/infrastructure/sqlite/sqlite-execution-lease.repository.js";
 import { SqliteMeshRequestRepository } from "../../../src/infrastructure/sqlite/sqlite-mesh-request.repository.js";
+import { recordOf } from "../../../src/infrastructure/sqlite/sqlite-outbound-call-schema.js";
 import { SqliteOutboundCallRepository } from "../../../src/infrastructure/sqlite/sqlite-outbound-call.repository.js";
 import { directMessageOf } from "../../../src/infrastructure/sqlite/sqlite-a2a-direct-message-rows.js";
 import { messageOf, taskOf } from "../../../src/infrastructure/sqlite/sqlite-a2a-task-rows.js";
@@ -86,10 +87,15 @@ afterAll(() => {
 describe.each(TEXTS)("#1166: %s is the coded unreadable refusal", (_name, NOT_JSON) => {
   it("an outbound call's stored result (endings)", async () => {
     // #1763: a hold, never a failure a side path pays for again; the refusal is its cause
+    // Real damaged row (no attemptOwner/attempt/step): madeAsFound must not throw a TypeError
+    const frame = {
+      execution: { executionId: "run-1" },
+      step: { nodeId: "pay", visitNumber: 1 },
+    };
     const held = await thrownBy(() =>
       replayed(
-        { key: { name: "charge" }, options: {}, parts: {} } as never,
-        { result: NOT_JSON } as never,
+        { key: { name: "charge" }, options: {}, parts: {}, frame, answer: {} } as never,
+        { name: "charge", status: "completed", result: NOT_JSON } as never,
       ),
     );
     expect(held).toBeInstanceOf(CheckpointUnsealError);
@@ -206,11 +212,21 @@ describe.each(TEXTS)("#1166: %s is the coded unreadable refusal", (_name, NOT_JS
       )
       .run(NOT_JSON);
 
-    await refused(
-      () => calls.findAllByTenantIdAndRootExecutionId("default", "run-1"),
-      "outbound call record",
-      "",
-    );
+    // Listing hides no other row: returns the damaged call marked unreadable from its columns (#1843)
+    const listed = await calls.findAllByTenantIdAndRootExecutionId("default", "run-1");
+    expect(listed).toMatchObject([
+      {
+        tenantId: "default",
+        rootExecutionId: "run-1",
+        name: "charge",
+        status: "pending",
+        unreadable: true,
+      },
+    ]);
+    expect(inspect(listed, { depth: 12 })).not.toContain(SECRET);
+
+    // Reading ONE call still refuses with UnreadableRecord
+    await refused(() => recordOf({ record: NOT_JSON }), "outbound call record", "");
   });
 
   it("an execution tree value", async () => {

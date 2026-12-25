@@ -138,9 +138,9 @@ customer was charged.
   call's key. The answer is one of:
   - `Reconciliation.completed(result)`: the payment exists, nothing is sent (`Reconciled`);
   - `Reconciliation.notExecuted()`: it never arrived, so it is sent once more under the same key;
-  - `Reconciliation.unknown(reason)`: `OutboundCallError.Unreconciled`, nothing sent, the intent left for an
-    operator (`app.pendingOutboundCallsOf`), who looks it up and says what became of it
-    (`app.settleOutboundCall`, `agboss executions settle-outbound`).
+  - `Reconciliation.unknown(reason)`: `OutboundCallError.Unreconciled`, nothing sent, and the execution is
+    [held](Held-executions), so that no side path pays elsewhere (#1843). An operator looks the call up and says what became
+    of it (`app.settleOutboundCall`, `agboss executions settle-outbound`); the execution then goes on by itself.
 - **Guarantee:** P3. Assumption: A7 (G2, or G6).
 - **Boundary:** without a lookup (G2), a recovery can only say `unknown`, and a person decides.
 - **Proof:** `s09-crash-after-send`, `s10-one-order-two-executions`. Full example: `ps5`.
@@ -372,7 +372,7 @@ weekend, an operator's retry, a customer paying again the next day.
     PostgreSQL, the same on every pod and after a takeover. A call that declares the key's replay — `recovery: OutboundRecovery.replayWithin(window)` or `lookupWithin(window, …)`, the gateway's
     retention (Stripe `hours(24)`, Checkout.com `hours(72)`, Adyen `hours(168)`) — sends
     again only while `keyAge + timeout` is below the window; past it, or with the age
-    unknown, nothing is sent: `OutboundCallError.Unreconciled`, the intent pending for an operator.
+    unknown, nothing is sent: `OutboundCallError.Unreconciled`, the execution held for an operator (#1843).
 - **Guarantee:** P3. Assumptions: A7 (G3), A12 (retention), A15 (honest classification) and A16
   (the window at most the gateway's documented minimum, declared with `replayWithin` or `lookupWithin`
   wherever a resend relies on a replay — every call says its recovery, #795).

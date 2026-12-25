@@ -28,6 +28,12 @@ export enum InterruptReason {
   TimedOut = "timed-out",
   /** Another instance took the tree's lease: this one is no longer its holder. */
   HandedOver = "handed-over",
+  /**
+   * Its join dropped this branch: a sibling failed, a quorum or race was decided, or the join's
+   * deadline passed. Execution-level reasons (`Paused`, `Stopped`, `Cancelled`, `HandedOver`) and
+   * the step's own `TimedOut` take precedence if both occurred concurrently.
+   */
+  Dropped = "dropped",
 }
 
 /** `app.stop(threadId, { … })`: the thread's tenant, the caller's owner, why and how fast. */

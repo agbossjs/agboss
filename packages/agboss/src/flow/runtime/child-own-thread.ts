@@ -1,5 +1,6 @@
 import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
 import { Command, interrupt, isGraphInterrupt } from "../../langchain-adapter/graph.js";
+import { passWaitOf, withPassWait } from "../../run/pass-wait.js";
 import { answersOpen, hasCutShort, isWaitingAt, resumeMapOf } from "./answered-interrupts.js";
 import type { ExecutionGraph } from "./build.js";
 import type { ChildGraph } from "./child.js";
@@ -11,6 +12,7 @@ import {
   checkpointAt,
   isExecutionState,
   rootConfigOf,
+  streamSubgraphChild,
   valuesWritten,
   type WrittenCheckpoint,
 } from "./child-thread.js";
@@ -55,6 +57,8 @@ export interface OwnThreadRun {
   readonly waiting: ChildWaiting;
   /** The tree's pauses: an answer may name a reassigned one by another id of its chain (#946). */
   readonly pauses?: PausedExecutionRepository | undefined;
+  /** Called on a stream failure before `PassWait.settle()` waits, so a lost holder leaves the child's undo mark (#1850). */
+  readonly onStreamError?: ((error: unknown) => Promise<void>) | undefined;
 }
 
 /** How a child's run on its own thread ended in this step. */
@@ -94,10 +98,21 @@ async function stream(
 ): Promise<void> {
   seen.isStreamed = true;
   const written = (seen.written ??= {});
+  const childWait = passWaitOf(config)?.forChild(run.waiting.waitingForChild.executionId);
+  // M2 (#1852): do not start a new child stream iteration once the parent pass began closing.
+  if (childWait?.isClosing === true) throw childWait.closedError();
+  const childConfig = withPassWait(config, childWait);
   await asRootRun(async () => {
-    const chunks = await run.graph.stream(input, { ...config, streamMode: WRITTEN_MODES });
-    for await (const state of valuesWritten(chunks, written))
-      if (isExecutionState(state)) seen.last = state;
+    try {
+      const chunks = await run.graph.stream(input, { ...childConfig, streamMode: WRITTEN_MODES });
+      for await (const state of valuesWritten(chunks, written))
+        if (isExecutionState(state)) seen.last = state;
+    } catch (error) {
+      await run.onStreamError?.(error);
+      throw error;
+    } finally {
+      if (childWait !== undefined) await childWait.settle();
+    }
   });
 }
 
@@ -208,6 +223,7 @@ export interface ChildEndRun {
   readonly entered: ChildEntered;
   readonly node: string;
   readonly pauses?: PausedExecutionRepository | undefined;
+  readonly onStreamError?: ((error: unknown) => Promise<void>) | undefined;
 }
 
 /** The child's graph run to its end: on its own thread (ADR-0022), or an old child's subgraph way. */
@@ -240,6 +256,7 @@ export async function childEndOf(
       waiting,
       claimed: run.claimed,
       pauses: run.pauses,
+      onStreamError: run.onStreamError,
     });
     if (end.kind === "ended") return { state: end.state, failed: false, announces: end.isOwn };
     // a failure an earlier pass saw is not announced again when the re-run step fails again
@@ -247,14 +264,5 @@ export async function childEndOf(
     return { error: end.error, ...last, failed: true, announces: !end.isRepeated };
   }
   // started before ADR-0022 (S4 D6): its state is the subgraph checkpoint under its task
-  let last: ExecutionStateType | undefined;
-  try {
-    const states = await child.graph.stream(run.initial, { ...run.config, streamMode: "values" });
-    for await (const state of states) if (Array.isArray(state.usage)) last = state;
-  } catch (error) {
-    return { error, ...(last === undefined ? {} : { state: last }), failed: true, announces: true };
-  }
-  return last === undefined
-    ? { failed: false, announces: true }
-    : { state: last, failed: false, announces: true };
+  return streamSubgraphChild(child.graph, run.initial, run.config);
 }

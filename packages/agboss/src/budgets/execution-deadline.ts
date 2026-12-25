@@ -26,24 +26,28 @@ export function deadlineFrom(now: Date, delay: number | undefined): ExecutionDea
   return { at: new Date(now.getTime() + deadline).toISOString(), deadline };
 }
 
+/** Where an execution was when its deadline passed, and what it had spent. */
+interface DeadlinePlace {
+  readonly path: readonly string[];
+  readonly spentUsd: Usd;
+  readonly usage: readonly UsageRecord[];
+}
+
+/** The error of an execution whose deadline passed. */
+export const deadlineErrorOf = (
+  { deadline, at }: ExecutionDeadline,
+  { path, spentUsd, usage }: DeadlinePlace,
+): LimitError.Deadline =>
+  new LimitError.Deadline({ deadline, deadlineAt: new Date(at), path, spentUsd, usage });
+
 /** Throws `LimitError.Deadline` once `now` reached the deadline. */
 export function checkDeadline(
   deadline: ExecutionDeadline | undefined,
   now: Date,
-  place: {
-    readonly path: readonly string[];
-    readonly spentUsd: Usd;
-    readonly usage: readonly UsageRecord[];
-  },
+  place: DeadlinePlace,
 ): void {
   if (deadline === undefined || now.getTime() < Date.parse(deadline.at)) return;
-  throw new LimitError.Deadline({
-    deadline: deadline.deadline,
-    deadlineAt: new Date(deadline.at),
-    path: place.path,
-    spentUsd: place.spentUsd,
-    usage: place.usage,
-  });
+  throw deadlineErrorOf(deadline, place);
 }
 
 /** The smaller of two optional delays. */

@@ -66,7 +66,7 @@ when the repository, CI and the old process are gone; and what happens to an exe
    of the build that **started** it and of the build that **took it last** (a start, an answer, a recovery) —
    `started…`, `latest…`, `unattestedReason?` — in `agboss_execution_builds`, beside the record and keyed by it (the
    record's own row is not changed; the stamp moves up only: `UPDATE … WHERE latest_build_sequence <= $rank`; a recovery
-   and an expiry write it only once they hold the execution's lease, deciding again there, so a build that lost the lease to them is not the last one, #1614; an answer writes it before the lease, when it is given); a
+   and an expiry write it only once they hold the execution's lease, deciding again there, so a build that lost the lease is not the last one, #1614; an answer is checked before it is accepted, and the build is written when the answer is taken under the lease; a recorded answer that does not fit the taker's own form, an unknown field included, is taken by no pass of that build and waits for one it fits, and a queued child whose claimer cannot use it is queued again for the holder's own snapshot alone; `app.unpause` makes the same check under the lease, before it lifts anything); a
    queued child keeps `(buildId, snapshotHash, buildSequence, entryKey)`. Without a recorded build, or with that of
    another application name, the 0.1.1 rule applies (the same `configHash`, else the project's policy), which only
    ever refuses more. A snapshot is removed only when no live build, no running, paused or
@@ -113,7 +113,7 @@ when the repository, CI and the old process are gone; and what happens to an exe
 Core, the in-memory store, SQLite, `agboss snapshots export | activate`, `app.exportLiveSnapshots()`,
 `app.activateBuild()`, the metric `agboss.instance.resume.skipped_newer_format` (Prometheus
 `agboss_instance_resume_skipped_newer_format_total`, one per execution left to a newer build; the log line stays
-throttled), the claim of a queued child by the allowlist and the rank, `@Application({ deployment })` with the
+throttled), the metric `agboss.instance.resume.skipped_answer` (#1614), the claim of a queued child by the allowlist and the rank, `@Application({ deployment })` with the
 `scaleToZero` rule, the `ReminderLook` guard and the removal of `agboss_config_versions` land with this ADR.
 
 **The claim of a queued child** (decision 125). A child a parent queues keeps `(buildId, snapshotHash, buildSequence,

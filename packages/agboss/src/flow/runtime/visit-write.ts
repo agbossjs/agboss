@@ -37,7 +37,8 @@ export function visitWrite(
   outcome: NodeOutcome,
   provenance: RuntimeProvenance,
 ): VisitWrite {
-  if (exit === undefined) return NOTHING;
+  // a skipped undo gave no value (#1621): nothing is written for it
+  if (exit === undefined || outcome.undoSkipped !== undefined) return NOTHING;
   const read = { producer: node.id, read: outcome.read };
   const site = {
     node,
@@ -86,6 +87,9 @@ export function exitOf(
     const reason = `"${outcome.route}" is not one of its routes`;
     throw new StepError.RouterDecision({ ...step, reason, usage: outcome.usage });
   }
-  if (exits.cases.size > 0) return caseExitOf(node, outcome);
-  return exits.next;
+  return valueExitOf(node, outcome);
 }
+
+/** The edge the value of a node without routes leaves by. */
+export const valueExitOf = (node: RuntimeNode, outcome: NodeOutcome): FlowEdge | undefined =>
+  node.exits.cases.size > 0 ? caseExitOf(node, outcome) : node.exits.next;

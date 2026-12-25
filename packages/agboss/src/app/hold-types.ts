@@ -1,5 +1,6 @@
 import type { PauseActor } from "../channels/pause-contexts.js";
 import type { UnknownEffect } from "../flow/runtime/compensation/unknown-effects.js";
+import type { OnHoldLift } from "../flow/runtime/compensation/unknown-effects-text.js";
 import type { HoldReason } from "../infrastructure/execution-hold.js";
 import type { Page, PageQuery } from "./page.js";
 import type { TenantListArgs } from "./tenant-args.js";
@@ -41,10 +42,17 @@ export interface HeldExecution {
   readonly recordedReason?: string | undefined;
   readonly heldByBuildId?: string | undefined;
   /**
-   * The actions nobody can tell the outcome of (#1850), for `HoldReason.EffectOutcomeUnknown`: look where the effect of each
-   * would be, undo it by hand if it is there, then lift the hold. Names and ids only; absent for every other reason.
+   * What nobody can tell the outcome of, for `HoldReason.EffectOutcomeUnknown`. One with a `callId` is an outbound call
+   * (#1843): settle it (`app.settleOutboundCall`), and the hold ends by itself once none is left. One without is an action
+   * (#1850): look where its effect would be, undo it by hand if it is there, then lift the hold. Names and ids only; absent
+   * for every other reason, and when each call ended meanwhile.
    */
   readonly unknownEffects?: readonly UnknownEffect[] | undefined;
+  /**
+   * What the execution does when the hold is lifted, for `HoldReason.EffectOutcomeUnknown`: it `"continues"` from the step it
+   * was held at, or it `"ends"`, since it was cancelled or its undo is under way.
+   */
+  readonly onLift?: OnHoldLift | undefined;
   /** When the framework froze it. */
   readonly heldAt: Date;
   /** When a lift began and has not finished (a lift that died half way is finished by calling it again); absent otherwise. */

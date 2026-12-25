@@ -5,6 +5,7 @@ import { actorCase } from "./erasure-actor-case.js";
 import { erasureAppCases } from "./erasure-app-cases.js";
 import { erasureExperimentCases } from "./erasure-experiment-cases.js";
 import { erasureEndedRootCases } from "./erasure-collected-root.js";
+import { erasureDamagedCases } from "./erasure-damaged-cases.js";
 import { erasureFaultCases } from "./erasure-fault-cases.js";
 import { erasureErasedSlotCases } from "./erasure-erased-slot.js";
 import { erasureLiveRootCases } from "./erasure-live-root.js";
@@ -179,6 +180,7 @@ export const erasureCases = (
   ...erasureSweptRootCases(target),
   ...erasureWithdrawnRootCases(target),
   ...erasureErasedSlotCases(target),
+  ...erasureDamagedCases(target),
   ...(withFaults
     ? [
         ...lateWritersOf(target).map((writer) => lateCase(target, writer)),

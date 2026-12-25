@@ -399,6 +399,9 @@ export interface ApplicationRecord {
 export function assertBusinessKey(key: Pick<EffectKeyFields, "name" | "businessKey">): void;
 
 // @public
+export function assertBusinessKeyed(key: EffectKey): void;
+
+// @public
 export function assertEffectName(name: string): void;
 
 // @public
@@ -406,6 +409,9 @@ export function assertLedgerCutoff(cutoff: unknown): asserts cutoff is Date;
 
 // @public
 export function assertLedgerEntries(entries: readonly unknown[]): asserts entries is readonly LedgerEntry[];
+
+// @public
+export function assertNotUndone(key: Pick<EffectKey, "name" | "businessKeyHash" | "origin">, undoState: EffectUndoState | undefined, makerId: string | undefined): void;
 
 // @public
 export function assertPauseAnswerInstants(answer: Pick<PauseAnswerRecord, "askedAt" | "resolvedAt" | "trail">): void;
@@ -438,6 +444,7 @@ export const assertValidInstant: (at: Date | undefined, field: string, record?: 
 export interface AuditEventStep {
     // (undocumented)
     readonly idempotencyKey: string;
+    readonly isForUndo?: true;
     // (undocumented)
     readonly nodeId: string;
     // (undocumented)
@@ -578,7 +585,7 @@ export abstract class ChildExecutionQueueRepository {
     abstract requeueIfClaimed(tenantId: string, executionId: string, claimedAt: Date, queuedAt: Date): Promise<boolean>;
     abstract saveIfAbsent(child: QueuedChildExecution): Promise<boolean>;
     watchQueued?(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
-    abstract withdrawByTenantIdAndExecutionIdIfQueued(tenantId: string, executionId: string): Promise<boolean>;
+    abstract withdrawByTenantIdAndExecutionIdIfQueued(tenantId: string, executionId: string, lease?: WithdrawalLease): Promise<boolean>;
 }
 
 // @public
@@ -653,13 +660,13 @@ export class ClusterExecutionLeaseRepository extends ClusterFenceRows {
     // (undocumented)
     claimExecutionId(identity: ExecutionIdentity): Promise<boolean>;
     // (undocumented)
-    clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
+    clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition, holdEpoch?: number): Promise<void>;
     static readonly dataMap: DataMap;
     // (undocumented)
     isCancelRequested(tree: ExecutionTree): Promise<boolean>;
     readonly keepsFenceRows = "its leases are kept in the cluster: no ended lease is swept, so no fence row is ever collected";
     // (undocumented)
-    latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined>;
+    latchHoldLift(tree: ExecutionTree, holdEpoch?: number): Promise<FrameworkHold | undefined>;
     // (undocumented)
     listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage>;
     // (undocumented)
@@ -838,10 +845,14 @@ export interface CompensationEntry {
     // (undocumented)
     readonly compensated: StepRecord;
     readonly compensator: string;
+    readonly effects?: StepEffects | undefined;
     // (undocumented)
     readonly executionId: string;
+    readonly foreign?: MixedEffects | undefined;
     readonly heldBy?: string;
     readonly input: ScopeRecords;
+    readonly isFailedStep?: true;
+    readonly isUndoSettled?: true;
     readonly key: string;
     readonly launchedBy?: readonly {
         readonly executionId: string;
@@ -854,6 +865,7 @@ export interface CompensationEntry {
     // (undocumented)
     readonly status: CompensationEntryStatus;
     readonly undo?: CompensationRecord;
+    readonly undoSkipped?: MixedEffects;
 }
 
 // @public
@@ -880,6 +892,7 @@ export interface CompensationRecord {
     readonly endedAt: string;
     readonly error?: ErrorRecord;
     readonly reason: CompensationReason;
+    readonly skipped?: SkippedUndo;
     readonly startedAt: string;
     readonly status: CompensationStatus;
 }
@@ -887,7 +900,8 @@ export interface CompensationRecord {
 // @public
 export enum CompensationStatus {
     Compensated = "compensated",
-    Failed = "failed"
+    Failed = "failed",
+    Skipped = "skipped"
 }
 
 // @public
@@ -1204,6 +1218,29 @@ export function effectKeyOf<TFingerprint>(executionContext: ExecutionContext, na
 // @public
 export type EffectKeyOptions<TFingerprint = unknown> = FingerprintedKeyOptions<TFingerprint> | UnfingerprintedKeyOptions | OutboundCallKeyOptions;
 
+// @public
+export type EffectReliance<TRecord> = {
+    readonly reliance: Reliance.Relied;
+    readonly record: TRecord;
+} | {
+    readonly reliance: Exclude<Reliance, Reliance.Relied>;
+};
+
+// @public
+export interface EffectUndoFacts {
+    // (undocumented)
+    readonly reliedBy?: ReliedBy | undefined;
+    readonly undoBegunBy?: string | undefined;
+    // (undocumented)
+    readonly undoState?: EffectUndoState | undefined;
+}
+
+// @public
+export enum EffectUndoState {
+    Begun = "begun",
+    Refused = "refused"
+}
+
 export { emptyCheckpoint }
 
 // @public
@@ -1351,13 +1388,14 @@ export enum ExecutionAuditEventKind {
     HandedOver = "handed-over",
     IdempotencyRun = "idempotency-run",
     OutboundCall = "outbound-call",
+    OutboundCallLeft = "outbound-call-left",
     OutboundCallSettled = "outbound-call-settled",
     Takeover = "takeover",
     ToolAnswerWithheld = "pii.tool-answer-withheld"
 }
 
 // @public
-export type ExecutionAuditEventRecord = LeaseTakeoverRecord | StepHandedOverRecord | IdempotencyRunRecord | OutboundCallEventRecord | OutboundCallSettledRecord | ToolAnswerWithheldRecord;
+export type ExecutionAuditEventRecord = LeaseTakeoverRecord | StepHandedOverRecord | IdempotencyRunRecord | OutboundCallEventRecord | OutboundCallSettledRecord | OutboundCallLeftRecord | ToolAnswerWithheldRecord;
 
 // @public (undocumented)
 export abstract class ExecutionAuditLogRepository {
@@ -1549,7 +1587,7 @@ export abstract class ExecutionLeaseRepository extends WakeDemandLeases {
     abstract claimErasure(jobId: string, duration: Milliseconds): Promise<ErasureJob | undefined>;
     abstract claimExecutionId(identity: ExecutionIdentity): Promise<boolean>;
     abstract claimSteer(tree: ExecutionTree, steerId: string, claimKey: string): Promise<SteerClaim | undefined>;
-    abstract clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
+    abstract clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition, holdEpoch?: number): Promise<void>;
     abstract clearSteer(tree: ExecutionTree, steerId: string): Promise<PendingSteer | undefined>;
     closeUnusedExecutionId?(execution: ClaimedExecution): Promise<void>;
     deleteCollectableFencesBefore?(cutoff: Date, limit: number, holdsData: HoldsDataOfEach, isOver?: IsSweepOver): Promise<readonly ExecutionTree[]>;
@@ -1559,7 +1597,7 @@ export abstract class ExecutionLeaseRepository extends WakeDemandLeases {
     abstract isCancelRequested(tree: ExecutionTree): Promise<boolean>;
     isLeaseRemoved?(tree: ExecutionTree): Promise<boolean>;
     readonly keepsFenceRows: string | undefined;
-    abstract latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined>;
+    abstract latchHoldLift(tree: ExecutionTree, epoch?: number): Promise<FrameworkHold | undefined>;
     abstract listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage>;
     markedOf(tree: ExecutionTree): Promise<TreeMarks>;
     abstract markErased(tree: ExecutionTree & Pick<TreeKeys, "ownerId" | "threadId">): Promise<boolean>;
@@ -1653,6 +1691,7 @@ export abstract class ExecutionRecordRepository {
     abstract pruneThreadTurns(tenantId: string, threadId: string, keepLatest: number, compactions?: readonly string[], isPinned?: PinnedRun): Promise<number>;
     abstract savePauseAnswer(tenantId: string, rootExecutionId: string, answer: PauseAnswerRecord): Promise<void>;
     abstract statusHistory(tenantId: string, threadId: string): Promise<readonly ThreadStatusTransition[]>;
+    static readonly store: StoreDescriptor;
     // (undocumented)
     abstract summaryCount(tenantId: string, threadId: string, memory: string): Promise<number>;
     abstract threadOwner(workflow: string, tenantId: string, threadId: string): Promise<{
@@ -1708,6 +1747,7 @@ export interface ExecutionStepRecord {
     readonly spend: CostReport;
     readonly startedAt: string;
     readonly step: StepRecord;
+    readonly undoSkipped?: UndoSkippedRecord;
 }
 
 // @public
@@ -1942,6 +1982,7 @@ export const feedbackAsBucketDelta: (delta: ReflectionFeedbackDelta) => Reflecti
 export interface FencedEffectOrigin {
     // (undocumented)
     readonly executionId: string;
+    readonly itemIndex?: number;
     // (undocumented)
     readonly nodeId: string;
     // (undocumented)
@@ -1951,7 +1992,9 @@ export interface FencedEffectOrigin {
 // @public
 export abstract class FencedEffectRepository {
     abstract deleteExpired(now: Date): Promise<number>;
+    abstract markUndoBegun(key: EffectKey, request: UndoMarkRequest): Promise<UndoMarkAnswer>;
     abstract ping(): Promise<void>;
+    abstract relyOn(key: EffectKey, request: RelianceRequest): Promise<EffectReliance<IdempotencyRunOutcome<unknown>>>;
     protected abstract runInTransaction<TResult>(key: EffectKey, work: FencedEffectWork<TResult>): Promise<IdempotencyRunOutcome<TResult>>;
     runOnce<TResult>(key: EffectKey, work: FencedEffectWork<TResult>): Promise<IdempotencyRunOutcome<TResult>>;
     static readonly store: StoreDescriptor;
@@ -2006,6 +2049,18 @@ export interface FireToReserve extends ReservedFire {
     readonly skipped?: SkippedSlotCounts | undefined;
     // (undocumented)
     readonly uncounted?: UncountedSlots | undefined;
+}
+
+// @public
+export interface FoundForReliance extends EffectUndoFacts {
+    readonly isCleared: boolean;
+}
+
+// @public
+export interface FoundForUndo extends EffectUndoFacts {
+    // (undocumented)
+    readonly isPending?: boolean | undefined;
+    readonly maker: string | undefined;
 }
 
 // @public
@@ -2120,6 +2175,7 @@ export enum IdempotencyRunEventOutcome {
 
 // @public
 export interface IdempotencyRunOutcome<TResult> {
+    readonly isWriterUnknown?: true;
     readonly replayedFrom?: FencedEffectOrigin;
     // (undocumented)
     readonly result: TResult;
@@ -2262,6 +2318,9 @@ export const isPollDueAt: (pause: PauseRecord, at: Date) => pause is PauseRecord
 };
 
 // @public
+export const isSameVisit: (one: VisitOfStep, other: VisitOfStep) => boolean;
+
+// @public
 export const isScheduleClaimable: (input: ScheduleRow, input2: Pick<ScheduleClaimOptions, "build" | "except">, now: Date) => boolean;
 
 // @public
@@ -2329,6 +2388,30 @@ export interface KeptRoot {
     readonly executionId: string;
     // (undocumented)
     readonly tenantId: string;
+}
+
+// @public (undocumented)
+export interface KeyedEffect {
+    readonly businessKey: string;
+    // (undocumented)
+    readonly businessKeyHash?: string | undefined;
+    readonly expiresAt: string | null;
+    readonly isDeclined?: true | undefined;
+    readonly keptBy?: EffectOfOtherStep | undefined;
+    // (undocumented)
+    readonly kind: KeyedEffectKind;
+    readonly madeBy?: VisitOfStep | undefined;
+    readonly maker?: string | undefined;
+    // (undocumented)
+    readonly name: string;
+    // (undocumented)
+    readonly previousBusinessKey?: string | undefined;
+}
+
+// @public
+export enum KeyedEffectKind {
+    Call = "call",
+    Write = "write"
 }
 
 // @public
@@ -2735,6 +2818,9 @@ export interface OpenReservation extends ReservedFire {
 export const originalStepKeyOf: (pause: ReplacementKeyed) => string;
 
 // @public
+export const otherVisitOf: (key: Pick<EffectKey, "origin">, made: VisitOfStep | undefined) => VisitOfStep | undefined;
+
+// @public
 export interface OutboundCallAttempt extends OutboundCallLease {
     // (undocumented)
     readonly attemptOwner: string;
@@ -2868,7 +2954,7 @@ export enum OutboundCallLeaseState {
 }
 
 // @public
-export interface OutboundCallRecord extends OutboundCallIntent {
+export interface OutboundCallRecord extends OutboundCallIntent, EffectUndoFacts {
     readonly attemptStartedAt?: string;
     readonly businessKey?: string;
     readonly businessKeyHash?: string;
@@ -2892,6 +2978,9 @@ export interface OutboundCallRecord extends OutboundCallIntent {
 }
 
 // @public
+export type OutboundCallReliance = EffectReliance<OutboundCallRecord>;
+
+// @public
 export abstract class OutboundCallRepository {
     abstract deleteExpired(now: Date): Promise<number>;
     abstract findAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<readonly OutboundCallRecord[]>;
@@ -2903,8 +2992,10 @@ export abstract class OutboundCallRepository {
     abstract markCompleted(key: EffectKey, attemptOwner: string, result: string, expiresAt: Date | null): Promise<boolean>;
     abstract markFailed(key: EffectKey, attemptOwner: string, failure: OutboundCallFailure, expiresAt: Date | null): Promise<boolean>;
     abstract markPending(key: EffectKey, expected: OutboundCallState, claim: OutboundCallClaim): Promise<boolean>;
+    abstract markUndoBegun(key: EffectKey, request: UndoMarkRequest): Promise<UndoMarkAnswer>;
     abstract pendingSince(before: Date): Promise<StalePendingCalls>;
     abstract ping(): Promise<void>;
+    abstract relyOn(key: EffectKey, request: RelianceRequest): Promise<OutboundCallReliance>;
     abstract saveIfAbsent(key: EffectKey, intent: OutboundCallIntent): Promise<boolean>;
     abstract settle(settling: OutboundCallSettling): Promise<boolean>;
     static readonly store: StoreDescriptor;
@@ -4177,6 +4268,53 @@ export interface RefusedWork {
 export function releasePollChange(pause: PauseRecord, token: string): PauseTransition | undefined;
 
 // @public
+export enum Reliance {
+    Missing = "missing",
+    Relied = "relied",
+    Undone = "undone"
+}
+
+// @public
+export function relianceOn(reliant: ReliantVisit, input: FoundForReliance, input2: RelianceRequest): {
+    readonly isGiven: boolean;
+    readonly reliedBy?: ReliedBy;
+};
+
+// @public
+export interface RelianceRequest {
+    readonly isOwnExecution?: true;
+}
+
+// @public
+export interface Reliant {
+    // (undocumented)
+    readonly executionId: string;
+    // (undocumented)
+    readonly rootExecutionId: string;
+}
+
+// @public
+export const reliantOf: (key: EffectKey) => ReliantVisit;
+
+// @public
+export const RELIANTS_MAX = 10;
+
+// @public
+export interface ReliantVisit extends Reliant {
+    // (undocumented)
+    readonly visit: VisitOfStep;
+}
+
+// @public
+export interface ReliedBy {
+    // (undocumented)
+    readonly executions: readonly Reliant[];
+    readonly unlistedReliances?: number;
+    readonly unlistedVisits?: number;
+    readonly visits?: readonly VisitOfStep[];
+}
+
+// @public
 export const remainingOf: (expiresAt: Date, now: Date) => Milliseconds;
 
 // @public
@@ -4198,6 +4336,16 @@ export function replacementStepKeyOf(pause: ReplacementKeyed, taken: ReadonlySet
 
 // @public
 export function replayedFromOf(key: EffectKey, stored: StoredKeyFacts): FencedEffectOrigin | undefined;
+
+// @public
+export type ReplayWriter = {
+    readonly replayedFrom?: FencedEffectOrigin;
+} | {
+    readonly isWriterUnknown: true;
+};
+
+// @public
+export function replayWriterOf(key: EffectKey, stored: StoredEffectFacts): ReplayWriter;
 
 // @public
 export function reportsAfterSave(input: ExecutionHistoryRecord, reports: readonly OwedEffectsReport[] | undefined): Pick<ExecutionHistoryRecord, "owedEffectReports">;
@@ -4657,6 +4805,12 @@ export interface SetAsideMailbox {
 export type SkippedSlotCounts = Readonly<Partial<Record<string, number>>>;
 
 // @public
+export interface SkippedUndo {
+    readonly others: readonly ForeignEffect[];
+    readonly otherSteps: readonly EffectOfOtherStep[];
+}
+
+// @public
 export interface SlotRest {
     readonly cadence: string;
     readonly since?: Date | undefined;
@@ -4822,7 +4976,7 @@ export abstract class SqliteHoldLeases extends SqliteClusterMirror {
     // (undocumented)
     claimSteer(tree: ExecutionTree, steerId: string, claimKey: string): Promise<SteerClaim | undefined>;
     // (undocumented)
-    clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
+    clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition, holdEpoch?: number): Promise<void>;
     // (undocumented)
     clearSteer(tree: ExecutionTree, steerId: string): Promise<PendingSteer | undefined>;
     // (undocumented)
@@ -4838,7 +4992,7 @@ export abstract class SqliteHoldLeases extends SqliteClusterMirror {
         readonly after?: string | undefined;
     }): Promise<WaitingPage>;
     // (undocumented)
-    latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined>;
+    latchHoldLift(tree: ExecutionTree, holdEpoch?: number): Promise<FrameworkHold | undefined>;
     // (undocumented)
     listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage>;
     // (undocumented)
@@ -4933,6 +5087,13 @@ export type StatusContext = Partial<Pick<NewStatusTransition, "toStatus" | "trig
 export function statusPageOf(query: ExecutionRecordStatusQuery, read: (limit: number, after: string | undefined) => Promise<Turn[]>): Promise<Page<Turn>>;
 
 // @public
+export interface StepEffects {
+    readonly besides: readonly string[];
+    // (undocumented)
+    readonly keyed: readonly KeyedEffect[];
+}
+
+// @public
 export interface StepHandedOverRecord extends ExecutionAuditEventBase {
     // (undocumented)
     readonly kind: ExecutionAuditEventKind.HandedOver;
@@ -4962,6 +5123,7 @@ export interface StepRecord {
     readonly component: ComponentRecord;
     readonly copyNumber: number;
     readonly idempotencyKey: string;
+    readonly isForUndo?: true;
     readonly itemIndex: number | undefined;
     readonly nodeId: string;
     readonly toolLoopIteration: number | undefined;
@@ -5075,6 +5237,11 @@ export interface StorageSchemaReport {
     // (undocumented)
     readonly rollout: SchemaRolloutState;
     readonly target: string;
+}
+
+// @public
+export interface StoredEffectFacts extends StoredKeyFacts, EffectUndoFacts {
+    readonly result?: string | null | undefined;
 }
 
 // @public
@@ -5525,6 +5692,48 @@ export interface UncountedSlots {
 }
 
 // @public
+export const undoerOf: (stepKey: string) => string;
+
+// @public
+export enum UndoMark {
+    AlreadyBegun = "already-begun",
+    Marked = "marked",
+    Missing = "missing",
+    OtherOwner = "other-owner",
+    Pending = "pending",
+    ReliedOn = "relied-on"
+}
+
+// @public (undocumented)
+export type UndoMarkAnswer = {
+    readonly mark: Exclude<UndoMark, UndoMark.ReliedOn | UndoMark.AlreadyBegun>;
+}
+/** `begunBy`: the `UndoMarkRequest.by` of the first one. */
+| {
+    readonly mark: UndoMark.AlreadyBegun;
+    readonly begunBy: string | undefined;
+} | {
+    readonly mark: UndoMark.ReliedOn;
+    readonly reliedBy: ReliedBy;
+};
+
+// @public
+export function undoMarkOn(key: EffectKey, request: UndoMarkRequest, found: FoundForUndo): {
+    readonly answer: UndoMarkAnswer;
+    readonly facts?: EffectUndoFacts;
+};
+
+// @public
+export interface UndoMarkRequest {
+    readonly by: string;
+    readonly fallenVisits?: readonly VisitOfStep[];
+    readonly isHeld?: true;
+    readonly isWholeExecution?: true;
+    readonly isWholeRoot?: true;
+    readonly maker?: string | undefined;
+}
+
+// @public
 export interface UnfingerprintedKeyOptions extends BusinessKeyOptions {
     // (undocumented)
     readonly fingerprint?: never;
@@ -5556,6 +5765,18 @@ export interface UsageRecord extends TokenUsage, Decided {
     readonly model: string;
     readonly provider: string;
     readonly servedBy?: string;
+}
+
+// @public
+export const visitOf: (input: VisitOfStep) => VisitOfStep;
+
+// @public
+export interface VisitOfStep {
+    readonly itemIndex?: number | undefined;
+    // (undocumented)
+    readonly nodeId: string;
+    // (undocumented)
+    readonly visitNumber: number;
 }
 
 // @public
@@ -5650,6 +5871,13 @@ export interface WakeRow {
 export type WholeScheduleNext = {
     readonly [Field in keyof Required<ScheduleNext>]: ScheduleNext[Field];
 };
+
+// @public
+export interface WithdrawalLease {
+    readonly leaseExecutionId: string;
+    // (undocumented)
+    readonly token: number;
+}
 
 // @public
 export const withoutPoll: (pause: PauseRecord) => PauseRecord;
@@ -5830,10 +6058,16 @@ export interface WrittenTree {
 // src/flow/compensation.ts - (ae-undocumented) Missing documentation for "executionId".
 // src/flow/compensation.ts - (ae-undocumented) Missing documentation for "compensated".
 // src/flow/compensation.ts - (ae-undocumented) Missing documentation for "status".
+// src/flow/compensation.ts - (ae-undocumented) Missing documentation for "keyed".
 // src/flow/context/execution-context.ts - (ae-undocumented) Missing documentation for "name".
 // src/flow/context/execution-context.ts - (ae-undocumented) Missing documentation for "version".
 // src/flow/context/execution-context.ts - (ae-undocumented) Missing documentation for "component".
 // src/flow/context/execution-fence.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/flow/context/keyed-effects.ts - (ae-undocumented) Missing documentation for "KeyedEffect".
+// src/flow/context/keyed-effects.ts - (ae-undocumented) Missing documentation for "kind".
+// src/flow/context/keyed-effects.ts - (ae-undocumented) Missing documentation for "name".
+// src/flow/context/keyed-effects.ts - (ae-undocumented) Missing documentation for "previousBusinessKey".
+// src/flow/context/keyed-effects.ts - (ae-undocumented) Missing documentation for "businessKeyHash".
 // src/flow/runtime/child-records.ts - (ae-undocumented) Missing documentation for "outdatedValues".
 // src/flow/runtime/child-records.ts - (ae-undocumented) Missing documentation for "a2aCalls".
 // src/flow/runtime/execution-record.ts - (ae-undocumented) Missing documentation for "path".
@@ -5904,6 +6138,7 @@ export interface WrittenTree {
 // src/infrastructure/child-queue-results.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
 // src/infrastructure/child-queue-results.ts - (ae-undocumented) Missing documentation for "items".
 // src/infrastructure/child-queue-results.ts - (ae-undocumented) Missing documentation for "nextCursor".
+// src/infrastructure/child-queue-results.ts - (ae-undocumented) Missing documentation for "token".
 // src/infrastructure/cluster-fence-rows.ts - (ae-undocumented) Missing documentation for "database".
 // src/infrastructure/cluster-fence-rows.ts - (ae-undocumented) Missing documentation for "recordSteer".
 // src/infrastructure/cluster-fence-rows.ts - (ae-undocumented) Missing documentation for "pendingSteerOf".
@@ -5948,6 +6183,16 @@ export interface WrittenTree {
 // src/infrastructure/effect-key.ts - (ae-undocumented) Missing documentation for "executionId".
 // src/infrastructure/effect-key.ts - (ae-undocumented) Missing documentation for "nodeId".
 // src/infrastructure/effect-key.ts - (ae-undocumented) Missing documentation for "visitNumber".
+// src/infrastructure/effect-undo.ts - (ae-undocumented) Missing documentation for "executionId".
+// src/infrastructure/effect-undo.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
+// src/infrastructure/effect-undo.ts - (ae-undocumented) Missing documentation for "nodeId".
+// src/infrastructure/effect-undo.ts - (ae-undocumented) Missing documentation for "visitNumber".
+// src/infrastructure/effect-undo.ts - (ae-undocumented) Missing documentation for "visit".
+// src/infrastructure/effect-undo.ts - (ae-undocumented) Missing documentation for "executions".
+// src/infrastructure/effect-undo.ts - (ae-undocumented) Missing documentation for "undoState".
+// src/infrastructure/effect-undo.ts - (ae-undocumented) Missing documentation for "reliedBy".
+// src/infrastructure/effect-undo.ts - (ae-undocumented) Missing documentation for "UndoMarkAnswer".
+// src/infrastructure/effect-undo.ts - (ae-undocumented) Missing documentation for "isPending".
 // src/infrastructure/execution-audit-log.repository.ts - (ae-undocumented) Missing documentation for "nodeId".
 // src/infrastructure/execution-audit-log.repository.ts - (ae-undocumented) Missing documentation for "visitNumber".
 // src/infrastructure/execution-audit-log.repository.ts - (ae-undocumented) Missing documentation for "idempotencyKey".

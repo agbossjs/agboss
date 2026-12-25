@@ -37,7 +37,7 @@ import {
   settledPeerOf,
 } from "./a2a-charges.js";
 import { activatedMeshOf } from "./a2a-activation.js";
-import { callPeerOf } from "./a2a-call-peer.js";
+import { callPeerOf, onUnknownOf } from "./a2a-call-peer.js";
 import { outputOf, untypedResultOf } from "./a2a-outcome.js";
 import { inputPartsOf, partsOf } from "./a2a-parts.js";
 import { a2aCardOf } from "./a2a-card-map.js";
@@ -235,9 +235,8 @@ export class A2AClient<TIn extends object = object, TOut extends object = object
       clock,
       parts,
       skill,
-      contextId: call.contextId,
-      taskId,
-      key,
+      ...{ contextId: call.contextId, taskId, key },
+      onUnknown: onUnknownOf(this.constructor),
       sign: (message) => activation.sign(message),
       meshEchoOf: wire.meshEchoOf,
       signal: call.signal,

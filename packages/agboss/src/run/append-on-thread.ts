@@ -1,6 +1,19 @@
 import { ExecutionError } from "../core/error-families/run-errors.js";
+import { DEFAULT_CONTEXT_VALUES } from "../flow/context/context-values.js";
+import { executionGraphOf } from "../flow/runtime/build.js";
+import { startNamed, validStartInput } from "../flow/runtime/start-input.js";
+import { RunInputSchema } from "../input.js";
 import type { NewTurn, Turn, TurnStore } from "../turns/index.js";
+import { usd } from "../units/index.js";
+import { runningOutcome } from "./execute.js";
+import { forkRunOf, initialOf } from "./fork-run.js";
+import { newRunId } from "./new-run-id.js";
+import type { PassBudgets } from "./run-budgets.js";
+import { turnTaskOf } from "./stateless-task.js";
+import { streamConfig } from "./stream-config.js";
+import { openThread } from "./thread.js";
 import type { AgentExecutionDeps, AgentExecutionOptions } from "./types.js";
+import { executionVersions } from "./versions.js";
 
 /** Where a run writes its first record: its workflow, its owner, whether it minted the thread, and whether it was stopped. */
 interface FirstWrite {
@@ -63,13 +76,68 @@ export async function openedRecord<TName extends string>(
   const { runId, ownerId, isNewThread, signal } = writer;
   // a queued root's record is `running` already (#1614): the run completes it, never appends another — the build that runs it names itself
   if (queued !== undefined) {
-    await deps.buildStamp?.stamp(turn.tenantId, runId);
+    await deps.buildStamp?.stamp(turn.tenantId, runId, deps.lease);
     return queued;
   }
   const site = { workflow: deps.config.name, ownerId, isNewThread, signal };
   const { id } = await appendedOnThread(deps.turns, turn, site);
-  await deps.buildStamp?.stamp(turn.tenantId, runId);
+  await deps.buildStamp?.stamp(turn.tenantId, runId, deps.lease);
   return id;
+}
+
+/**
+ * Writes an unstarted first pass's Turn record and initial checkpoint without running `memoryOf`
+ * or entering any node, so a pause arriving before `runOnce` can be continued by `app.unpause`.
+ */
+export async function parkInitialRun<TName extends string>(
+  given: unknown,
+  deps: AgentExecutionDeps<TName>,
+  options: AgentExecutionOptions,
+  opened: PassBudgets,
+): Promise<void> {
+  const { start, input: payload, threadId: requested } = RunInputSchema.parse(given);
+  const fork = forkRunOf(options.configurable);
+  const input = validStartInput(startNamed(deps.graph, start), payload);
+  const contexts = options.contexts ?? DEFAULT_CONTEXT_VALUES;
+  const { tenantId } = contexts.tenant;
+  const runId =
+    options.executionId ?? (await newRunId(deps, tenantId, { ...options, threadId: requested }));
+  const known = requested === undefined ? undefined : await openThread(deps, tenantId, requested);
+  const { threadId } = known ?? (await openThread(deps, tenantId, undefined, runId));
+  const task = await turnTaskOf(deps, start, input);
+  const replayOf = fork === undefined ? (options.replayOf ?? null) : fork.sourceExecutionId;
+  const base = {
+    runId,
+    threadId,
+    tenantId,
+    workflow: deps.config.name,
+    task,
+    replayOf,
+    ...executionVersions(deps),
+  };
+  const writer: RunWriter = { ...options, runId, isNewThread: known === undefined };
+  const graph = executionGraphOf(deps, { budgets: opened.meter });
+  const kept = {
+    budgetUsd: opened.meter.budgetUsd(),
+    budgets: opened.records,
+    history: [],
+    memory: {},
+    usage: [...(options.queuedTurn?.earlier ?? [])],
+    runId,
+  };
+  const initial = {
+    ...initialOf(deps, { start, startInput: input, contexts, ...kept }, fork),
+    startedAt: "",
+  };
+  const config = streamConfig(deps, { threadId, tenantId, runId, input }, options);
+  // Checkpoint first so a failure here leaves no orphan `running` Turn; `startedAt: ""` defers memory read to unpause.
+  await graph.updateState(config, initial, "__start__");
+  await openedRecord(
+    deps,
+    { ...base, ...runningOutcome([], usd(0)) },
+    writer,
+    options.queuedTurn?.id,
+  );
 }
 
 /**

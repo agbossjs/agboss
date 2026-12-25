@@ -19,6 +19,7 @@ async function stopOf(clock: VirtualClock) {
   const stores = {
     executionTrees: {},
     childQueue: {},
+    executionLeases: {},
     rateLimits: {},
     pausedExecutions: {},
   };

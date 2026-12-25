@@ -33,7 +33,8 @@ export interface SettleCommands<TApp> {
   /**
    * Settles a call left pending, and gives it as it is kept from then on. Only a pending call, and exactly one
    * wins: when a reconciliation, a new attempt or another operator was first, it rejects with
-   * `OutboundCallError.NotPending` and changes nothing; `OutboundCallError.InFlight` while its attempt may
+   * `OutboundCallError.NotPending` and changes nothing. The same word again, by the same actor with the same outcome, reason
+   * and result (its answer was lost), gives the call as it is kept; `OutboundCallError.InFlight` while its attempt may
    * still be answered (its `timeout` has not passed); `OutboundCallError.NotFound` for no such call of the
    * tenant, or an erased one. The other system is never asked. An ended execution is not started again. An
    * answer that arrives later replaces the operator's word, with an entry in the log and in the audit log.

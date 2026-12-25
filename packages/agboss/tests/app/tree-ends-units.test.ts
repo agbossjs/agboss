@@ -48,6 +48,44 @@ describe("#633: leasedGraphDeps", () => {
     expect(leased.remoteChildren).toMatchObject({ queue: "q" });
   });
 
+  it("remote children: the lease is confirmed by a renewal and by its own fence (#1897)", async () => {
+    const calls: string[] = [];
+    const lost = new Error("the lease is lost");
+    const held = {
+      tenantId: "acme",
+      leaseExecutionId: "root-1",
+      // no token of a frame while it is yielded: the store's row still has it
+      token: undefined,
+      storedToken: 7,
+      renew: () => Promise.resolve(void calls.push("renew")),
+      assertHeld: () => {
+        calls.push("assertHeld");
+        if (calls.length > 2) throw lost;
+      },
+    } as never;
+    const deps = graphDeps({ pause: { checkpointer: {} }, remoteChildren: { queue: "q" } });
+    const children = leasedGraphDeps(deps, held).remoteChildren;
+
+    expect(await children?.confirmHeld?.()).toEqual({ leaseExecutionId: "root-1", token: 7 });
+    expect(calls).toEqual(["renew", "assertHeld"]);
+    await expect(children?.confirmHeld?.()).rejects.toBe(lost);
+  });
+
+  it("remote children: a lease that is held no more by then is a lost one (#1897)", async () => {
+    const held = {
+      tenantId: "acme",
+      leaseExecutionId: "root-1",
+      storedToken: undefined,
+      renew: () => Promise.resolve(),
+      assertHeld: () => undefined,
+    } as never;
+    const deps = graphDeps({ pause: { checkpointer: {} }, remoteChildren: { queue: "q" } });
+
+    await expect(leasedGraphDeps(deps, held).remoteChildren?.confirmHeld?.()).rejects.toMatchObject(
+      { code: "execution.lease-lost", rootExecutionId: "root-1" },
+    );
+  });
+
   it("remote children: what stops the lease's next step is told to their waits (#1882)", () => {
     const stopped = new Error("paused");
     const deps = graphDeps({ pause: { checkpointer: {} }, remoteChildren: { queue: "q" } });
@@ -219,13 +257,19 @@ describe("#633: forgetTree and passEnded", () => {
     ]);
   });
 
+  const LIVE = new AbortController().signal;
+
   it("a pass ended: its bodies awaited, its undo mirror forgotten — none without compensation", async () => {
-    const stepsClosed = vi.fn(() => Promise.resolve());
+    const stepsClosed = vi.fn(() => Promise.resolve([]));
     const forget = vi.fn();
 
-    await passEnded({ stepsClosed }, { stepEntries: undefined, compensation: undefined }, STATE);
     await passEnded(
-      { stepsClosed },
+      { stepsClosed, stopReason: undefined, interruption: LIVE },
+      { stepEntries: undefined, compensation: undefined },
+      STATE,
+    );
+    await passEnded(
+      { stepsClosed, stopReason: undefined, interruption: LIVE },
       { stepEntries: undefined, compensation: { registry: { forget } } } as never,
       STATE,
     );

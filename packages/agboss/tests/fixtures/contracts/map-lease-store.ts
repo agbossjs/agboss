@@ -92,6 +92,10 @@ function erasedRefusal(
   return Promise.reject(new ExecutionError.Erased({ ...facts, token: 0, effect: writer }));
 }
 
+/** Whether the hold is the one of `epoch`; any when none is named. */
+const isEpochOf = (hold: FrameworkHold, epoch: number | undefined): boolean =>
+  epoch === undefined || hold.holdEpoch === epoch;
+
 const isSameLease = (stored: ExecutionLease | undefined, held: ExecutionLease): boolean =>
   stored?.token === held.token && stored.holderInstanceId === held.holderInstanceId;
 
@@ -203,21 +207,27 @@ export class MapExecutionLeaseRepository extends ExecutionLeaseRepository {
     return Promise.resolve(hold);
   }
 
-  latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined> {
+  latchHoldLift(tree: ExecutionTree, holdEpoch?: number): Promise<FrameworkHold | undefined> {
     const refused = erasedRefusal(this.table, tree, "latchHoldLift");
     if (refused !== undefined) return refused;
     const key = keyOf(tree.tenantId, tree.rootExecutionId);
     const known = this.table.holds.get(key);
-    if (known === undefined) return Promise.resolve(undefined);
+    if (known === undefined || !isEpochOf(known, holdEpoch)) return Promise.resolve(undefined);
     const latched = { ...known, liftAt: known.liftAt ?? this.clock.now().getTime() };
     this.table.holds.set(key, latched);
     return Promise.resolve(latched);
   }
 
-  clearFrameworkHold(tree: ExecutionTree): Promise<void> {
+  clearFrameworkHold(
+    tree: ExecutionTree,
+    _transition?: NewStatusTransition,
+    holdEpoch?: number,
+  ): Promise<void> {
     const refused = erasedRefusal(this.table, tree, "clearFrameworkHold");
     if (refused !== undefined) return refused;
-    this.table.holds.delete(keyOf(tree.tenantId, tree.rootExecutionId));
+    const key = keyOf(tree.tenantId, tree.rootExecutionId);
+    const epoch = this.table.holds.get(key)?.holdEpoch;
+    if (holdEpoch === undefined || holdEpoch === epoch) this.table.holds.delete(key);
     return Promise.resolve();
   }
 

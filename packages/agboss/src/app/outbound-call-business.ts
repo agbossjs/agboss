@@ -13,6 +13,8 @@ import {
   type OutboundCallRecord,
   type OutboundCallState,
 } from "../infrastructure/outbound-call.repository.js";
+import { makerOfAttempt } from "../infrastructure/attempt-owner.js";
+import { isSameVisit } from "../infrastructure/effect-undo.js";
 import type { CallRun } from "./outbound-call-parts.js";
 import { businessKeyConflict } from "../infrastructure/idempotency-errors.js";
 import { inFlightError } from "./outbound-call-errors.js";
@@ -77,20 +79,18 @@ async function stateOfOther<TRequest, TResult>(
   return parts.repository.leaseStateOf({ tenantId, leaseExecutionId, token });
 }
 
-/** The step a replayed call was made by, when it is another step or execution (#508). */
+/**
+ * The step a replayed call was made by, when it is another step or execution (#508): the one that made its last attempt, which is
+ * not always the one that recorded it (#1621); none when the record does not say.
+ */
 export function replayedFromOf(
   key: EffectKey,
   found: OutboundCallRecord,
 ): FencedEffectOrigin | undefined {
-  const origin = {
-    executionId: found.executionId,
-    nodeId: found.step.nodeId,
-    visitNumber: found.step.visitNumber,
-  };
+  const origin = makerOfAttempt(found, key.origin?.executionId ?? "").step;
   const isSame =
-    key.origin?.executionId === origin.executionId &&
-    key.origin.nodeId === origin.nodeId &&
-    key.origin.visitNumber === origin.visitNumber;
+    origin === undefined ||
+    (key.origin?.executionId === origin.executionId && isSameVisit(key.origin, origin));
   return isSame ? undefined : origin;
 }
 

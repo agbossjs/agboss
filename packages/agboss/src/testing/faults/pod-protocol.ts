@@ -34,8 +34,12 @@ export enum FaultWorkflow {
 export enum FaultPayment {
   /** A lookup by the order's reference (it never expires); every error of unknown outcome. */
   Lookup = "lookup",
+  /** Same as `Lookup`, with `onUnknown: "fail"` for scenarios testing reconciliation rather than default hold. */
+  LookupFailOnUnknown = "lookup-fail-on-unknown",
   /** A gateway with no lookup: `reconcile` replays the key, the gateway's retention declared. */
   ReplayOnly = "replay-only",
+  /** Same as `ReplayOnly`, with `onUnknown: "fail"` for scenarios testing key expiry rather than default hold. */
+  ReplayOnlyFailOnUnknown = "replay-only-fail-on-unknown",
   /** The sabotage of `ReplayOnly`: the same replay, trusted as a lookup (`NotSentTrust.Lookup`, #795). */
   ReplayOnlyTrustedAsLookup = "replay-only-trusted-as-lookup",
   /** The sabotage of `Lookup`: every error the gateway answers taken for a definite failure. */

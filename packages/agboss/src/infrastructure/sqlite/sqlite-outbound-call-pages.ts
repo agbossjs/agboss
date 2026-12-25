@@ -8,11 +8,11 @@ import {
 } from "../outbound-call-pages.js";
 import type { Page } from "../../app/page.js";
 import type { OutboundCallRecord } from "../outbound-call-record.js";
+import { LISTED, LISTED_COLUMNS, listedRecordOf } from "./sqlite-outbound-call-schema.js";
 
 const PagedRow = z.object({ seq: z.number().int(), record: z.string() });
 
-const PAGE =
-  "SELECT seq, record FROM outbound_calls WHERE tenant_id = ? AND status = ? AND seq > ? ORDER BY seq LIMIT ?";
+const PAGE = `SELECT seq, ${LISTED_COLUMNS} FROM outbound_calls WHERE tenant_id = ? AND status = ? AND seq > ? AND ${LISTED} ORDER BY seq LIMIT ?`;
 
 /**
  * A page of a tenant's calls in `status` on the SQLite file (#825): keyset on `seq` — the row's
@@ -23,7 +23,6 @@ const PAGE =
 export function sqlitePageOf(
   database: DatabaseSync,
   query: OutboundCallStatusQuery,
-  recordOf: (row: unknown) => OutboundCallRecord,
 ): Promise<Page<OutboundCallRecord>> {
   return new Promise((resolve) => {
     const { tenantId, status, cursor } = query;
@@ -32,7 +31,17 @@ export function sqlitePageOf(
     const rows = database
       .prepare(PAGE)
       .all(tenantId, status, from, limit + 1)
-      .map((row) => ({ place: PagedRow.parse(row).seq, record: recordOf(row) }));
+      .map((row) => ({ place: PagedRow.parse(row).seq, record: listedRecordOf(row) }));
     resolve(outboundCallPageOf(rows, limit));
   });
 }
+
+const OF_TREE = `SELECT ${LISTED_COLUMNS} FROM outbound_calls WHERE tenant_id = ? AND root_execution_id = ? AND ${LISTED} ORDER BY seq`;
+
+/** The calls of a tree, in the order recorded: a damaged one is listed by its columns and hides no other (#1843). */
+export const sqliteCallsOfTree = (
+  database: DatabaseSync,
+  tenantId: string,
+  rootExecutionId: string,
+): readonly OutboundCallRecord[] =>
+  database.prepare(OF_TREE).all(tenantId, rootExecutionId).map(listedRecordOf);

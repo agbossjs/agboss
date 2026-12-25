@@ -214,6 +214,16 @@ function checkFence(
   if (isStale) throw pauseFencedOf(key);
 }
 
+/**
+ * The later of two expiries (ms; `null` = never, which is later than any date): what a scope's
+ * mark keeps when another key is written under it.
+ */
+export const laterExpiry = (
+  known: number | null | undefined,
+  given: number | null,
+): number | null =>
+  known === undefined ? given : known === null || given === null ? null : Math.max(known, given);
+
 /** A tree's lease as stored: the lease and whether its holder released it. */
 export interface ExecutionLeaseRow {
   readonly lease: ExecutionLease;

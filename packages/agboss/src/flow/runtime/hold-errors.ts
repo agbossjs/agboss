@@ -1,5 +1,7 @@
-import { namedEffects, type UnknownEffect } from "./compensation/unknown-effects.js";
+import { isToSettle, type UnknownEffect } from "./compensation/unknown-effects.js";
+import { unknownEffectsText } from "./compensation/unknown-effects-text.js";
 import { AGBossError } from "../../core/errors.js";
+import type { UnknownCall } from "../context/frame-hold.js";
 import { HoldReason } from "../../infrastructure/execution-hold.js";
 
 /**
@@ -13,8 +15,8 @@ export class HeldStepError extends AGBossError {
   static override readonly code: string = "execution.hold";
   readonly reason: HoldReason;
 
-  constructor(reason: HoldReason, message: string) {
-    super(message);
+  constructor(reason: HoldReason, message: string, options?: ErrorOptions) {
+    super(message, options);
     this.reason = reason;
   }
 }
@@ -54,6 +56,22 @@ export class RequiredInputMissingError extends HeldStepError {
     this.field = site.field;
     this.producers = site.producers;
     this.isStoredOtherwise = site.isStoredOtherwise === true;
+  }
+}
+
+/** An undo action that is not run (#1621), while a node the flow can reach needs the value it would have given. */
+export class SkippedUndoOutputNeededError extends HeldStepError {
+  static override readonly code: string = "execution.hold.skipped-undo-output-needed";
+  readonly undo: string;
+  readonly needing: readonly string[];
+
+  constructor(site: { readonly undo: string; readonly needing: readonly string[] }) {
+    super(
+      HoldReason.RequiredInputMissing,
+      `node ${site.undo} is held: it is not run, because it would undo what another execution did, and ${site.needing.join(", ")} needs the value it would have given. Make that input optional, or end the side path without it`,
+    );
+    this.undo = site.undo;
+    this.needing = site.needing;
   }
 }
 
@@ -109,12 +127,29 @@ export class ModelSnapshotMismatchError extends HeldStepError {
 export class EffectOutcomeUnknownError extends HeldStepError {
   static override readonly code: string = "execution.hold.effect-outcome-unknown";
   readonly actions: readonly string[];
+  /** Calls alone are in doubt: each has a record somebody settles, and the tree goes on by itself after that (#1843). */
+  readonly areCalls: boolean;
 
   constructor(effects: readonly UnknownEffect[]) {
-    super(
-      HoldReason.EffectOutcomeUnknown,
-      `may have taken effect, and nothing undoes it: ${namedEffects(effects)} — the instance that ran it was lost, and it did not succeed in a run after that; if the flow went on another way, that way may have done the same once more. A workflow is named when it is not known which of its actions ran. Look where the effect would be, undo it by hand if it is there, then lift the hold`,
-    );
+    super(HoldReason.EffectOutcomeUnknown, unknownEffectsText(effects));
     this.actions = effects.map((effect) => effect.name);
+    this.areCalls = effects.every(isToSettle);
+  }
+}
+
+/**
+ * A step that ended while nobody knows whether calls it made were carried out (#1843): not a failure, for what follows a
+ * failure — a side path, a retry, an undo — would do again what may be done. The execution is held until the calls are
+ * settled. Names and ids of calls, never a value.
+ */
+export class CallOutcomeUnknownError extends HeldStepError {
+  static override readonly code: string = "execution.hold.call-outcome-unknown";
+  readonly calls: readonly UnknownCall[];
+
+  constructor(calls: readonly UnknownCall[]) {
+    super(HoldReason.EffectOutcomeUnknown, unknownEffectsText(calls), {
+      cause: calls[0]?.error,
+    });
+    this.calls = calls;
   }
 }

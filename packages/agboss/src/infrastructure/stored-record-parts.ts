@@ -1,3 +1,4 @@
+import { mixedEffectsShape, StoredSkippedUndo } from "./stored-effects.js";
 import { z } from "zod";
 import { GuardrailSide } from "../components/policy-decorators.js";
 import type { ErrorRecord } from "../core/error-record.js";
@@ -54,6 +55,7 @@ export const StoredStepRecord: z.ZodType<StepRecord> = z.lazy(() =>
       toolLoopIteration: count.optional(),
       validationAttempts: count,
       compensates: StoredStepRecord.optional(),
+      isForUndo: z.literal(true).optional(),
     })
     .transform((step): StepRecord => ({
       ...step,
@@ -143,6 +145,12 @@ export const StoredExecutionStep: z.ZodType<ExecutionStepRecord> = z.object({
   endedAt: text,
   error: StoredError.optional(),
   isReplayed: z.literal(true).optional(),
+  undoSkipped: z
+    .object({
+      compensated: StoredStepRecord,
+      ...mixedEffectsShape,
+    })
+    .optional(),
 });
 
 /** One tool call (#395); one that gave no output has none in its JSON either (#1923): it is read as `undefined`. */
@@ -186,6 +194,7 @@ export const StoredCompensation: z.ZodType<CompensationRecord> = z.object({
   reason: z.enum(CompensationReason),
   status: z.enum(CompensationStatus),
   error: StoredError.optional(),
+  skipped: StoredSkippedUndo.optional(),
   startedAt: text,
   endedAt: text,
 });

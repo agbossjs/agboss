@@ -17,6 +17,7 @@ import {
   type OutboundCallFailure,
   type OutboundCallIntent,
   type OutboundCallRecord,
+  type OutboundCallReliance,
   type OutboundCallClaim,
   type OutboundCallEnding,
   type OutboundCallSettling,
@@ -24,9 +25,12 @@ import {
   type StalePendingCalls,
 } from "../outbound-call.repository.js";
 import { pendingOutboundCallOf } from "../fenced-effect-key.js";
-import { sqlitePageOf } from "./sqlite-outbound-call-pages.js";
-import { recordFound, recordOf, type FoundCall } from "./sqlite-outbound-call-schema.js";
-import { changedCall, insertedIntent, type CallChange } from "./sqlite-outbound-call-write.js";
+import { sqliteCallsOfTree, sqlitePageOf } from "./sqlite-outbound-call-pages.js";
+import { recordFound } from "./sqlite-outbound-call-schema.js";
+import { changedFor, insertedFor, type CallChange } from "./sqlite-outbound-call-write.js";
+import { markedCall, reliedCall } from "./sqlite-effect-undo.js";
+import { expiredEffects } from "./sqlite-undo-columns.js";
+import type { RelianceRequest, UndoMarkAnswer, UndoMarkRequest } from "../effect-undo.js";
 import { checkSqliteCancel, SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
 import { checkSqliteFence, raiseSqliteMark } from "./sqlite-fenced-effect.repository.js";
 
@@ -82,7 +86,7 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
 
   #read(key: EffectKey, attemptOwner?: string): Promise<OutboundCallRecord | undefined> {
     return this.#fenced(key, () => {
-      const found = this.#found(key, attemptOwner);
+      const found = recordFound(this.connection.database, key, attemptOwner);
       // read now (#658), on the store's clock
       return found === undefined ? undefined : { ...structuredClone(found), readAt: this.#now() };
     });
@@ -92,9 +96,9 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
     return this.#fenced(key, () => {
       checkSqliteCancel(this.connection.database, key); // #909: a new intent is a new send
       // recorded already — under the key, or under the digest of a secret since rotated
-      if (this.#found(key) !== undefined) return false;
+      if (recordFound(this.connection.database, key) !== undefined) return false;
       const record = pendingOutboundCallOf(key, intent, this.clock.now());
-      return insertedIntent(this.connection.database, key, record);
+      return insertedFor(this.connection.database, key, record);
     });
   }
 
@@ -155,6 +159,14 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
     );
   }
 
+  markUndoBegun(key: EffectKey, request: UndoMarkRequest): Promise<UndoMarkAnswer> {
+    return this.#fenced(key, () => markedCall(this.connection.database, key, request));
+  }
+
+  relyOn(key: EffectKey, request: RelianceRequest): Promise<OutboundCallReliance> {
+    return this.#fenced(key, () => reliedCall(this.connection.database, key, request, this.#now()));
+  }
+
   async findByTenantIdAndIdempotencyKey(
     tenantId: string,
     idempotencyKey: string,
@@ -183,12 +195,7 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
     tenantId: string,
     rootExecutionId: string,
   ): Promise<readonly OutboundCallRecord[]> {
-    const rows = this.connection.database
-      .prepare(
-        "SELECT record FROM outbound_calls WHERE tenant_id = ? AND root_execution_id = ? ORDER BY seq",
-      )
-      .all(tenantId, rootExecutionId);
-    return Promise.resolve(rows.map(recordOf));
+    return Promise.resolve(sqliteCallsOfTree(this.connection.database, tenantId, rootExecutionId));
   }
 
   /**
@@ -197,7 +204,7 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
    * last `seq`, as text.
    */
   findAllByTenantIdAndStatus(query: OutboundCallStatusQuery): Promise<Page<OutboundCallRecord>> {
-    return sqlitePageOf(this.connection.database, query, recordOf);
+    return sqlitePageOf(this.connection.database, query);
   }
 
   async leaseStateOf(lease: OutboundCallLease): Promise<OutboundCallLeaseState> {
@@ -208,23 +215,16 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
   }
 
   deleteExpired(now: Date): Promise<number> {
-    const { changes } = this.connection.database
-      .prepare("DELETE FROM outbound_calls WHERE expires_at IS NOT NULL AND expires_at <= ?")
-      .run(now.getTime());
-    return Promise.resolve(Number(changes));
+    const { database } = this.connection;
+    return Promise.resolve(
+      this.connection.transaction(() => expiredEffects(database, "outbound_calls", now.getTime())),
+    );
   }
 
-  #found(key: EffectKey, attemptOwner?: string): FoundCall | undefined {
-    return recordFound(this.connection.database, key, attemptOwner);
-  }
-
-  /**
-   * A fenced change of the intent `attemptOwner` owns under the key, written under the key's token; none recorded → nothing.
-   * Synchronous: the caller serves it (`connection.serve`).
-   */
+  /** A fenced change of the intent `attemptOwner` owns under the key. Synchronous: the caller serves it (`connection.serve`). */
   #changed(key: EffectKey, attemptOwner: string, change: CallChange): boolean {
     return this.#inFence(key, () =>
-      changedCall(this.connection.database, key, attemptOwner, change),
+      changedFor(this.connection.database, key, attemptOwner, change),
     );
   }
 

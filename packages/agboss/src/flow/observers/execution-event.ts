@@ -58,6 +58,7 @@ export const stepRecordOf = (step: StepDescriptor): StepRecord => ({
   toolLoopIteration: step.toolLoopIteration,
   validationAttempts: step.validationAttempts,
   ...(step.compensates === undefined ? {} : { compensates: step.compensates }),
+  ...(step.isForUndo === undefined ? {} : { isForUndo: step.isForUndo }),
 });
 
 /** The workflow as plain data: no class. */

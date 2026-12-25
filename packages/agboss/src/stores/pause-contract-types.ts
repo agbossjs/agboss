@@ -118,3 +118,13 @@ export type {
   PendingQuestion,
   WaitingPause,
 } from "../index.js";
+// the pause that takes another's place (#1324), and the shift of a pause's hold (#1471): rules every store keeps the same
+export {
+  replacementPause,
+  type PauseReplacementInput,
+} from "../infrastructure/pause-replacement.js";
+export {
+  holdShiftChange,
+  takenChange,
+  type HoldShift,
+} from "../infrastructure/pause-hold-shift.js";

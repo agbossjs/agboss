@@ -1,4 +1,5 @@
 import { CompensationEntryStatus, type CompensationEntry } from "../../flow/compensation.js";
+import { NO_UNDO } from "../../flow/runtime/compensation/entry-status.js";
 import type { ExecutionTree } from "../../infrastructure/execution-tree.repository.js";
 import type { AppDeps } from "../app-deps.js";
 
@@ -8,9 +9,17 @@ import type { AppDeps } from "../app-deps.js";
  * as cancelled or failed, so that commit is void and the entries are undone like the others.
  */
 
-/** Whether a finish committed the entry: one with a committer is committed by that action only. */
-const isKeptByFinish = ({ status, committer }: CompensationEntry): boolean =>
-  status === CompensationEntryStatus.Committed && committer === undefined;
+/** Whether a finish committed the entry: one with a committer, a failed step's, or one with no undo is not a finish's (#1621). */
+const isKeptByFinish = ({
+  status,
+  committer,
+  isFailedStep,
+  compensator,
+}: CompensationEntry): boolean =>
+  status === CompensationEntryStatus.Committed &&
+  committer === undefined &&
+  isFailedStep !== true &&
+  compensator !== NO_UNDO;
 
 /**
  * The checkpoint entries of a tree that ends without its finish, those its finish committed open again: here and in the

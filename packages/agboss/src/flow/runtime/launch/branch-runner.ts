@@ -1,30 +1,26 @@
 import type { RunnableConfig } from "../../../langchain-adapter/runnables.js";
-import { isGraphInterrupt } from "../../../langchain-adapter/graph.js";
 import type { UsageRecord } from "../../../finops/usage.js";
 import { runInFrame } from "../../context/frame.js";
-import { failedVisitOf, visitStepsOf, visitTimerOf, type VisitSite } from "../visit-step.js";
+import { visitTimerOf, type VisitSite } from "../visit-step.js";
 import type { CompensationEntry } from "../../compensation.js";
 import type { RuntimeGraph, RuntimeNode } from "../graph-model.js";
 import { checkVisit } from "../limits.js";
-import { recordsOf, type GraphNode, type NodeOutcome, type NodeRunner } from "../node-runner.js";
+import type { GraphNode, NodeRunner } from "../node-runner.js";
 import type { ExecutionStateType, ExecutionStateUpdate } from "../state.js";
 import { inTreeSlot, startedVersionOf } from "../step-frame.js";
-import { passThroughUnsettled } from "./branch-loss.js";
-import { inVisit } from "../step-entries.js";
+import { withCallsCutOff } from "../unknown-calls.js";
+import { captureLateWrite, passWaitOf } from "../../../run/pass-wait.js";
 import { isUndoableNode } from "../compensation/held-entries.js";
+import { branchCleanupsRan } from "./branch-cleanup.js";
 import type { VisitDeps } from "../visit.js";
-import { stepScopeOf } from "../carried-scope.js";
-import { markCarriedRecorded, unrecordedSpendOf } from "../carried-spend.js";
 import { recordBranchLostPasses } from "../lost-pass-records.js";
 import {
-  failureOfBranch,
-  keptErrorOf,
   branchRecordOf,
   executionSignalOf,
-  failedStatusOf,
   passThroughStops,
   type BranchErrors,
 } from "./branch-end.js";
+import { endedBranch } from "./branch-failed.js";
 import {
   branchLaunchOf,
   branchStateOf,
@@ -36,13 +32,12 @@ import {
 import type { LiveLaunch } from "./launch-registry.js";
 import { reportBranch } from "./launch-report.js";
 import { arbiterDepsFor, liveLaunchOf, type BranchQuorumDeps } from "./branch-quorum.js";
-import { leaveQuorum, type MarkedAnswer } from "./quorum-branch.js";
-import { answeredEntriesOf, markedAnswer } from "./branch-answer.js";
+import { leaveQuorum } from "./quorum-branch.js";
+import { answeredEnd, answeredEntriesOf, markedAnswer } from "./branch-answer.js";
 import { BranchStatus, type BranchTicket } from "./records.js";
-import { abortLaunch, settledEnd, type BranchEnd } from "./branch-settle.js";
-import { isSkippedBranch } from "./branch-skip.js";
+import { settledEnd, type BranchEnd } from "./branch-settle.js";
 import { gated, inSchedule, type ScheduledBranch } from "./branch-schedule.js";
-import { branchFrameOf, branchVisitOf } from "./branch-view.js";
+import { branchFrameOf } from "./branch-view.js";
 import type { EndedChildRecord } from "../child-records.js";
 import type { PiiTokenMap } from "../../../pii/tokens.js";
 
@@ -93,34 +88,8 @@ export interface BranchRun {
   budgetStop?: AbortSignal;
   /** Where its visit ran, once its frame is made: a failure records its step there (#395 S6). */
   visited?: () => VisitSite;
-}
-
-/** How a branch whose node answered ended: finished with its verdict, or cancelled by its quorum. */
-function answeredEnd(
-  run: BranchRun,
-  outcome: NodeOutcome,
-  marked: MarkedAnswer | undefined,
-  compensations: ExecutionStateUpdate,
-  site: VisitSite,
-): BranchEnd {
-  // its arbiters' decisions counted as they end (#338), in the ledger (#727); its node counted
-  // its own calls
-  const arbiters = run.deps.limits.budgets.tally(marked?.usage ?? []);
-  const usage = [...(outcome.usage ?? []), ...arbiters, ...run.services];
-  run.live.spent.push(...usage);
-  const stepRecords = visitStepsOf(site, { outcome, usage }); // #395 C3
-  const visited = { ...branchVisitOf(run), ...recordsOf(outcome) };
-  const update = { ...visited, usage, ...compensations, stepRecords };
-  // a quorum decided while its arbiters checked the answer: cancelled, its spend kept (#279 AC12)
-  if (marked !== undefined && marked.mark === undefined)
-    return { status: BranchStatus.Cancelled, read: outcome.read, update };
-  return {
-    status: BranchStatus.Finished,
-    ...(outcome.value === undefined ? {} : { value: outcome.value }),
-    ...(marked?.mark === undefined ? {} : { mark: marked.mark }),
-    read: outcome.read,
-    update,
-  };
+  /** Closes the visit entry after any late write was captured (#1852). */
+  leaveVisit?: () => void;
 }
 
 async function ran(run: BranchRun, runner: NodeRunner): Promise<BranchEnd> {
@@ -140,54 +109,26 @@ async function ran(run: BranchRun, runner: NodeRunner): Promise<BranchEnd> {
   // a slot of the tree (#264) after the launch's; a quorum's deadline excludes the wait (#279)
   const slot = { slots: deps.slots, graph: deps.graph, node, state: view, config, ...frame };
   const work = async () => {
+    const passWait = passWaitOf(config);
+    if (passWait?.isClosing === true) throw passWait.closedError();
     // the view's spend: the execution's at the launch plus the siblings that ended (#273 S71)
     const { component } = frame.step;
     run.ranAsStep = await checkVisit(view, node, deps.limits, deps.workflow, component);
     return runInFrame(frame, async () => {
-      // a test's completion gate (#262 S33): none in production
-      const answered = await gated(gate, () => runner(view, config));
+      // the branch's own step frame closes before `answeredEntriesOf` / `markedAnswer` can abort the launch (#1341)
+      const answered = await runInFrame(frame, () => gated(gate, () => runner(view, config)));
       // #1281: open before its arbiters run, so a failed mark carries them to the join
       const opened = await answeredEntriesOf(run, { view, frame, config }, answered);
       const done = { outcome: answered, entries: opened };
       return { ...done, marked: await markedAnswer(run, done, arbiters) };
     });
   };
-  // #1850: a worker whose child was told to stop waits for its paying branches, as for its steps
-  const { outcome, marked, entries } = await inVisit(
-    deps.stepEntries,
-    frame,
-    { isUndoable: isUndoableNode(node) },
-    () => inTreeSlot({ ...slot, watch: live.quorum?.queued }, work),
+  // #1850/#1852: stays open until `branchNode` finishes capturing any late write after abort
+  run.leaveVisit = deps.stepEntries?.visits.enter(frame, { isUndoable: isUndoableNode(node) });
+  const { outcome, marked, entries } = await withCallsCutOff(deps.compensation, frame, () =>
+    inTreeSlot({ ...slot, watch: live.quorum?.queued }, work),
   );
   return answeredEnd(run, outcome, marked, entries, run.visited());
-}
-
-/** A branch that threw: skipped, failed (aborting its siblings) or cancelled by a sibling. */
-async function ended(run: BranchRun, error: unknown): Promise<BranchEnd> {
-  if (isGraphInterrupt(error)) throw error;
-  const site = run.visited?.();
-  const frame = site?.frame;
-  passThroughStops(run.config, run.state.runId, error, frame);
-  await passThroughUnsettled(run, error, frame);
-  const { live, ticket } = run;
-  // the spend the error carries is the original one's (an aborted loop's calls so far)
-  const scope = stepScopeOf(frame);
-  const usage = [...unrecordedSpendOf(error, scope), ...run.answered, ...run.services];
-  live.spent.push(...usage);
-  const failure = failureOfBranch(run.budgetStop, error);
-  const status = failedStatusOf({ live, ticket, isQuorum: live.quorum !== undefined }, failure);
-  // an expired branch follows its launch: a quorum or `Skip` drops it, a plain `FailFast` launch fails
-  const isDropped = live.quorum !== undefined || isSkippedBranch(ticket, failure);
-  if (status === BranchStatus.Failed || (status === BranchStatus.Expired && !isDropped)) {
-    live.errors.set(ticket.index, failure);
-    run.deps.branchErrors?.keep(run.owner.ticket.launchId, ticket.index, failure);
-    await abortLaunch(run);
-  }
-  leaveQuorum(live, ticket);
-  const update = { ...branchVisitOf(run), usage, ...failedVisitOf(site, error, usage) };
-  // the join may fail with this same error: what it carried is the update's now
-  markCarriedRecorded(error, scope);
-  return { status, read: [], ...keptErrorOf(status, failure), update };
 }
 
 async function runBranch(run: BranchRun, runner: NodeRunner): Promise<BranchEnd> {
@@ -209,8 +150,10 @@ async function runBranch(run: BranchRun, runner: NodeRunner): Promise<BranchEnd>
   try {
     return await ran(run, runner);
   } catch (error) {
-    return await ended(run, error);
+    return await endedBranch(run, error);
   } finally {
+    // wait for nested tool-call cleanups if an agent loop rejected early on abort (#1341)
+    await branchCleanupsRan(run);
     live.slots.release();
   }
 }
@@ -218,30 +161,39 @@ async function runBranch(run: BranchRun, runner: NodeRunner): Promise<BranchEnd>
 /** The LangGraph node of a branch node: it runs only as a launch's `Send`. */
 export function branchNode(node: RuntimeNode, runner: NodeRunner, deps: BranchDeps): GraphNode {
   return async (state, config) => {
+    const passWait = passWaitOf(config);
+    if (passWait?.isClosing === true) throw passWait.closedError();
     const ticket = branchTicketOf(state);
     const owner = branchLaunchOf(state, deps.graph.launches);
     const live = liveLaunchOf(owner, state, config, deps);
     const scheduled = scheduledOf({ node, state, ticket, owner, live, graph: deps.graph });
     const run: BranchRun = {
       ...{ node, state, config, ticket, owner, live, deps, scheduled },
-      services: [],
-      children: [],
-      piiTokens: {},
-      compensations: [],
-      answered: [],
-      ranAsStep: false,
+      ...{
+        services: [],
+        children: [],
+        piiTokens: {},
+        compensations: [],
+        answered: [],
+        ranAsStep: false,
+      },
     };
-    const branch = (): Promise<BranchEnd> =>
-      inSchedule(deps.scheduler, scheduled, () => runBranch(run, runner));
-    // a decided quorum's withdrawal (#337): closed before the branch ends, so the drain takes it
-    const end = await (live.quorum?.withdrawal.during(branch) ?? branch());
-    const settled = await settledEnd(run, end);
-    await reportBranch(config, owner.ticket.launchId, ticket, settled);
-    return {
-      ...settled.update,
-      branchRecords: { add: [branchRecordOf(owner.ticket.launchId, ticket.index, settled)] },
-      next: owner.launch.joinNodeId,
-      startedVersion: startedVersionOf(state, deps.workflow),
-    };
+    try {
+      const branch = (): Promise<BranchEnd> =>
+        inSchedule(deps.scheduler, scheduled, () => runBranch(run, runner));
+      const end = await (live.quorum?.withdrawal.during(branch) ?? branch());
+      const settled = await settledEnd(run, end);
+      await reportBranch(config, owner.ticket.launchId, ticket, settled);
+      const record = branchRecordOf(owner.ticket.launchId, ticket.index, settled);
+      const update: ExecutionStateUpdate = {
+        ...settled.update,
+        branchRecords: { add: [record] },
+        next: owner.launch.joinNodeId,
+        startedVersion: startedVersionOf(state, deps.workflow),
+      };
+      return captureLateWrite(config, deps.lateWrite, node.id, update);
+    } finally {
+      run.leaveVisit?.();
+    }
   };
 }

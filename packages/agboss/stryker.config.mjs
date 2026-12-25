@@ -4,6 +4,7 @@ import * as ranges from "../../scripts/stryker-ranges.mjs";
 import * as core from "../../scripts/stryker-ranges-core.mjs";
 import * as dryRun from "../../scripts/stryker-ranges-dry-run.mjs";
 import * as fork from "../../scripts/stryker-ranges-fork.mjs";
+import * as undoneEffects from "../../scripts/stryker-ranges-undone-effects.mjs";
 import * as a2a from "../../scripts/stryker-ranges-a2a.mjs";
 import * as language from "../../scripts/stryker-ranges-language.mjs";
 import * as replay from "../../scripts/stryker-ranges-replay.mjs";
@@ -48,6 +49,8 @@ export const SHARDS = {
   recovery: core.recoveryShard(),
   undo: core.undoShard(),
   unwind: core.unwindShard(),
+  // #1621: whose an effect is, who relies on it, and whether its undo runs
+  "undone-effects": undoneEffects.undoneEffectsShard(),
   money: core.moneyShard(),
   // spend (#1356): what a call or a service cost and which usage counts, the budget's rules and the run's budgets
   spend: ranges.spendShard(),
@@ -61,7 +64,7 @@ export const SHARDS = {
   "pause-notices": ranges.pauseNoticesShard(),
   // #1492: a channel's poll of a pause it sent: the claim, the outcomes, the look, the pace, the guard
   "pause-poll": ranges.pausePollShard(),
-  "rate-limits": ranges.rateLimitsShard(),
+  "rate-limits": models.rateLimitsShard(),
   "a2a-tasks": a2a.a2aTasksShard(),
   "a2a-server": a2a.a2aServerShard(),
   "a2a-client": a2a.a2aClientShard(),

@@ -2,10 +2,11 @@ import { holdsNoTreeData } from "./in-memory-tree-probe.js";
 import type { DataMap } from "./data-map.js";
 import { EXECUTION_AUDIT_LOG_DATA_MAP } from "./service-data-maps.js";
 import { Injectable } from "../components/decorators.js";
-import { IN_MEMORY_DATABASE, treeKeyOf } from "./in-memory-database.js";
+import { IN_MEMORY_DATABASE } from "./in-memory-database.js";
 import type { InMemoryDatabase } from "./in-memory-database.js";
+import { prunedAuditLogAt } from "./in-memory-effect-expiry.js";
 import type { FencedEffectOrigin } from "./fenced-effect.repository.js";
-import type { OutboundCallSettledRecord } from "./outbound-call-record.js";
+import type { OutboundCallLeftRecord, OutboundCallSettledRecord } from "./outbound-call-record.js";
 import type { OutboundCallStatus } from "./outbound-call.repository.js";
 import type { ExecutionTree } from "./execution-tree.repository.js";
 import type { ToolAnswerWithheldRecord } from "./tool-answer-withheld-record.js";
@@ -35,6 +36,8 @@ export enum ExecutionAuditEventKind {
   OutboundCall = "outbound-call",
   /** An operator settled a call of unknown outcome (`app.settleOutboundCall`, #1843). */
   OutboundCallSettled = "outbound-call-settled",
+  /** An execution ended as cancelled while nobody knew whether a call of it was carried out (#1843). */
+  OutboundCallLeft = "outbound-call-left",
   /** A tool ran and its answer was withheld (#1763): something failed on it after the tool (`onToolAnswerWithheld`). */
   ToolAnswerWithheld = "pii.tool-answer-withheld",
 }
@@ -158,6 +161,8 @@ export interface AuditEventStep {
   readonly nodeId: string;
   readonly visitNumber: number;
   readonly idempotencyKey: string;
+  /** The step ran once more after its execution was cancelled, only for its undo (`StepDescriptor.isForUndo`, #1843). */
+  readonly isForUndo?: true;
 }
 
 /** What every row carries: when, which tree and execution, and the lease. */
@@ -261,6 +266,7 @@ export type ExecutionAuditEventRecord =
   | IdempotencyRunRecord
   | OutboundCallEventRecord
   | OutboundCallSettledRecord
+  | OutboundCallLeftRecord
   | ToolAnswerWithheldRecord;
 
 /** The outcomes a row written before #825 names by their old values. */
@@ -348,19 +354,7 @@ export class InMemoryExecutionAuditLogRepository extends ExecutionAuditLogReposi
     return Promise.resolve(found.map((row) => structuredClone(row)));
   }
 
-  async deleteExpired(cutoff: Date, isEnded: EndedTree): Promise<number> {
-    const rows = this.database.executionAuditLog;
-    const expired = rows.filter((row) => Date.parse(row.occurredAt) < cutoff.getTime());
-    const ended = new Map<string, boolean>();
-    for (const { tenantId, rootExecutionId } of expired) {
-      const key = treeKeyOf(tenantId, rootExecutionId);
-      if (!ended.has(key)) ended.set(key, await isEnded({ tenantId, rootExecutionId }));
-    }
-    // rows saved while the tree was asked about are not in `expired`: an index is no safe handle
-    const gone = new Set(
-      expired.filter((row) => ended.get(treeKeyOf(row.tenantId, row.rootExecutionId)) === true),
-    );
-    rows.splice(0, Infinity, ...rows.filter((row) => !gone.has(row)));
-    return gone.size;
+  deleteExpired(cutoff: Date, isEnded: EndedTree): Promise<number> {
+    return prunedAuditLogAt(this.database, cutoff, isEnded);
   }
 }

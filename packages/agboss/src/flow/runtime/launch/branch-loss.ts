@@ -1,5 +1,6 @@
 import type { FrameSpec } from "../../context/frame.js";
 import { lossBehind } from "../compensation/lost-step.js";
+import { keptUnknownCallsOf, routedUnknownOf } from "../unknown-calls.js";
 import { risenFromStep } from "../visit-failure.js";
 import { passThroughRefused } from "./branch-end.js";
 import type { BranchRun } from "./branch-runner.js";
@@ -21,4 +22,20 @@ export async function passThroughUnsettled(
   const site = { node, frame, parts: deps.compensation, signal: config?.signal, branch };
   const loss = await lossBehind(site, error);
   if (loss !== undefined) throw risenFromStep(frame, error, loss);
+}
+
+/**
+ * What a branch failed with (#1843): a call of unknown outcome is a failure of it only where its own `.onError(E, skip())`
+ * or its launch's `.onError(E, …)` names exactly that error. Else it holds the tree, whatever became of its siblings, and
+ * the held tree names the call.
+ */
+export async function failureWithCallsKept(
+  { deps, owner, ticket }: BranchRun,
+  thrown: unknown,
+  frame: FrameSpec | undefined,
+): Promise<unknown> {
+  const error = routedUnknownOf({ errors: owner.launch.joinErrors, skip: ticket.skip }, thrown);
+  if (error !== undefined || frame === undefined) return error ?? thrown;
+  await keptUnknownCallsOf(deps.compensation, frame, thrown);
+  return thrown;
 }

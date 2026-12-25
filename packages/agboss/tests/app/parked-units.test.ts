@@ -405,7 +405,7 @@ describe("#1356: what ends a tree at a lease take", () => {
   it("is the cancel or stop that ended it, before anything else is looked at", async () => {
     mocks.endedAtTake.mockResolvedValue("ended");
     expect(await endedAtTakeOf(parts, STATE, lease)).toBe("ended");
-    expect(mocks.endedAtTake).toHaveBeenCalledWith(parts, STATE, lease);
+    expect(mocks.endedAtTake).toHaveBeenCalledWith(parts, STATE, lease, false);
     expect(mocks.isUnwinding).not.toHaveBeenCalled();
   });
 

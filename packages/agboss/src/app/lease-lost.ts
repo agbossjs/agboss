@@ -78,6 +78,11 @@ export function leaseTakenWhileYieldedError(rootExecutionId: string): ExecutionL
   return error;
 }
 
+/** The token a holder's lease has in the store: `FrameLease.token` says none while it is yielded, the store's row still has it (#1897). */
+export interface StoredToken {
+  readonly storedToken: number | undefined;
+}
+
 /**
  * The key of one lease scope (#471): `${encodeURIComponent(tenantId)}:${encodeURIComponent(leaseExecutionId)}`
  * — exactly one `:`, so two scopes never collide and the parts decode back. A public format.

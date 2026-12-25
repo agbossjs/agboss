@@ -17,6 +17,7 @@ import type {
   ChildExecutionEnd,
   ChildExecutionQueueCounts,
   OpenChildPage,
+  WithdrawalLease,
 } from "./child-queue-results.js";
 import { byBytes } from "./text-order.js";
 import { activeTenantsIn } from "./in-memory-tenant-queue.js";
@@ -28,6 +29,7 @@ import {
   listedIsolatedIn,
   requeuedChildIn,
   savedChildIn,
+  withdrawnChildIn,
 } from "./in-memory-child-queue-ops.js";
 import { isMarkedWaitingIn } from "./in-memory-waiting-rows.js";
 import type { QueueClaimFairness } from "./tenant-fairness.js";
@@ -117,12 +119,10 @@ export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRe
   withdrawByTenantIdAndExecutionIdIfQueued(
     tenantId: string,
     executionId: string,
+    lease?: WithdrawalLease,
   ): Promise<boolean> {
-    const key = treeKeyOf(tenantId, executionId);
-    if (this.database.childQueue.get(key)?.status !== ExecutionRecordStatus.Queued)
-      return Promise.resolve(false);
-    this.database.childQueue.delete(key);
-    return Promise.resolve(true);
+    const child = { tenantId, executionId };
+    return stepOf(() => withdrawnChildIn(this.database, child, lease, this.clock.now()));
   }
 
   findAllByTenantIdAndRootExecutionId(

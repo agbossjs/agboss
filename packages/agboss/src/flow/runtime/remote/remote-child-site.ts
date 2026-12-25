@@ -6,20 +6,25 @@ import { isQueued, type ChildPlacement } from "../../child-placement.js";
 import { rootFactsOf, type Frame } from "../../context/frame.js";
 import type { EndedChild } from "../child-exit.js";
 import type { ChildEntered } from "../child-identity.js";
+import { canHoldEntries } from "../compensation/held-entries.js";
 import type { RuntimeNode } from "../graph-model.js";
+import type { ExecutionStateType } from "../state.js";
 import { parentRecordOf, type ChildInitialState } from "./remote-child-run.js";
 import type { AgbossSpanLink } from "../../../tracing/trace-origin.js";
 import { formatTraceparent } from "../../../tracing/w3c-trace-context.js";
-import type { RemoteChildSite } from "./remote-child.js";
+import type { RemoteChildSite, WaitBound } from "./remote-child.js";
 
 /** What a child on any instance is queued with (#333 PR 2); `undefined` for one on this instance. */
 export interface RemoteEntry {
+  /** The parent's state as its node launches the child. */
+  readonly state: Pick<ExecutionStateType, "usage" | "path">;
   readonly frame: Frame;
   readonly entered: ChildEntered;
   readonly run: RunContext;
   readonly initial: ChildInitialState;
   readonly ended: EndedChild;
-  readonly isRecursive: boolean;
+  /** The child as its parent's node runs it. */
+  readonly child: { readonly deps: GraphDeps<string>; readonly isRecursive: boolean };
   readonly checkpointer: BaseCheckpointSaver | undefined;
 }
 
@@ -29,6 +34,21 @@ const pauseLinksOf = (run: RunContext): { readonly pauseLinks?: readonly AgbossS
   return links.length === 0 ? {} : { pauseLinks: links };
 };
 
+/** The launching step's span: the worker continues its trace (#1611). */
+const traceContextOf = ({ trace }: Frame): Pick<RemoteChildSite["run"], "traceContext"> =>
+  trace === undefined
+    ? {}
+    : {
+        traceContext: { traceparent: formatTraceparent(trace), tracestate: trace.tracestate },
+      };
+
+/** The execution's deadline as the bound of the wait (#1897), when it has one. */
+function boundOf(node: RuntimeNode, { state, frame }: RemoteEntry): { readonly bound?: WaitBound } {
+  const { deadline } = frame.execution;
+  if (deadline === undefined) return {};
+  return { bound: { deadline, path: [...state.path, node.id], usage: state.usage } };
+}
+
 /**
  * Whether a child of this placement is queued. In a dry run none is (#1865): a worker claims from the application's queue and runs
  * in its own context, so it would never see the run's overlay of the stores, and would write for real. The child runs in the
@@ -36,6 +56,12 @@ const pauseLinksOf = (run: RunContext): { readonly pauseLinks?: readonly AgbossS
  */
 const isQueuedNow = (placement: ChildPlacement): boolean =>
   isQueued(placement) && currentDryRunScope() === undefined;
+
+/** Whether a child given up is closed and undone by its parent's step (`settled-children.ts`, #1850). */
+const isUndoneByParent = (deps: GraphDeps<string>): boolean =>
+  deps.compensation?.trees !== undefined &&
+  deps.remoteChildren?.settled !== undefined &&
+  canHoldEntries(deps);
 
 /**
  * The queue site of a child launched with a queued `placement`, when it can run
@@ -46,7 +72,7 @@ export function remoteSiteOf(
   deps: GraphDeps<string>,
   entry: RemoteEntry,
 ): RemoteChildSite | undefined {
-  const { frame, entered, run, initial, ended, isRecursive, checkpointer } = entry;
+  const { frame, entered, run, initial, ended, child, checkpointer } = entry;
   const { thread } = entered;
   const children = deps.remoteChildren;
   const { placement } = node;
@@ -67,8 +93,10 @@ export function remoteSiteOf(
     workflow: ended.workflow.name,
     depth: ended.depth,
     node: node.id,
-    isRecursive,
+    isRecursive: child.isRecursive,
+    isUndoable: isUndoneByParent(child.deps),
     placement,
+    ...boundOf(node, entry),
     run: {
       thread,
       threadId: run.threadId,
@@ -78,16 +106,8 @@ export function remoteSiteOf(
       parent: parentRecordOf({ execution: frame.execution, step: frame.step }),
       // the chain's policies the child is masked by on any instance (#1150)
       piiPolicies: (deps.pii?.observed.policies ?? []).map((policy) => policy.name),
-      // the launching step's span: the worker continues its trace (#1611)
       ...pauseLinksOf(run),
-      ...(frame.trace === undefined
-        ? {}
-        : {
-            traceContext: {
-              traceparent: formatTraceparent(frame.trace),
-              tracestate: frame.trace.tracestate,
-            },
-          }),
+      ...traceContextOf(frame),
     },
     signal: run.signal,
   };

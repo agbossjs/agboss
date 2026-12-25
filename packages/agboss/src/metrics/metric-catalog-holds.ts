@@ -27,7 +27,7 @@ export const HOLD_METRICS = {
   holdPolicyActions: counter(
     "agboss.instance.holds.policy_actions",
     "{action}",
-    "What the hold policy did on its own (#1552): auto-lift, ttl-cancel or escalation, by workflow, reason and outcome",
+    "What the hold policy did on its own (#1552): auto-lift, ttl-cancel, escalation or ask-again, by workflow, reason and outcome",
     ["workflow", "reason", "action", "outcome"],
   ),
 } as const satisfies Readonly<Record<string, MetricSpec>>;

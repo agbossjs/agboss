@@ -33,7 +33,8 @@ import { kilobytes, type Bytes } from "../units/index.js";
  * `app.settleOutboundCall` (#1843), loaded with its first call: an operator says what became of a call left
  * pending. One compare-and-set on the call as it was read, so that of a settlement, a reconciliation, a new
  * attempt and another settlement one wins; no lease is taken, no run is touched and the other system is never
- * asked. What an operator gives is masked by the calling workflow's PII policies before it is kept.
+ * asked. An operator whose word was kept and whose answer was lost says it again and gets the call as kept, never "somebody
+ * was first". What an operator gives is masked by the calling workflow's PII policies before it is kept.
  */
 
 /** What a settlement reads and writes. */
@@ -62,19 +63,23 @@ const factsOf = (call: OutboundCallRecord) => ({
   idempotencyKey: call.idempotencyKey,
 });
 
-/** The tenant's call, still pending, its attempt past its `timeout`: the only one an operator may settle. */
-async function pendingCallOf(
+/** The tenant's call. */
+async function callOf(
   surface: SettleSurface,
   { tenantId, id }: Settling,
 ): Promise<OutboundCallRecord> {
   const found = await surface.outboundCalls.findByTenantIdAndIdempotencyKey(tenantId, id);
   if (found === undefined) throw notFoundError(id);
+  return found;
+}
+
+/** Only a call that is pending, its attempt past its `timeout`, may be settled. */
+function assertPending(surface: SettleSurface, found: OutboundCallRecord): void {
   if (found.status !== OutboundCallStatus.Pending)
     throw notPendingError({ ...factsOf(found), status: found.status });
   const startedAt = Date.parse(found.attemptStartedAt ?? found.recordedAt);
   if (startedAt + (found.timeout ?? 0) > surface.clock.now().getTime())
     throw inFlightError(factsOf(found));
-  return found;
 }
 
 /** The result an operator gave, as the store keeps it; a marker for "carried out, its result not given". */
@@ -117,12 +122,13 @@ async function audited(
   surface: SettleSurface,
   call: OutboundCallRecord,
   { tenantId, outcome, actor }: Settling,
+  occurredAt: string,
 ): Promise<void> {
   const named = auditActorOf(surface.keyring, tenantId, actor);
   try {
     await surface.auditLog.save({
       kind: ExecutionAuditEventKind.OutboundCallSettled,
-      occurredAt: surface.clock.now().toISOString(),
+      occurredAt,
       tenantId,
       rootExecutionId: call.rootExecutionId,
       executionId: call.executionId,
@@ -150,37 +156,86 @@ const maskedReason = async (
   mask: ObservabilityMask | undefined,
 ): Promise<string> => (mask === undefined ? reason : String(await mask.traceData(reason)));
 
+/** What an operator says, as the call keeps it. */
+interface Word {
+  readonly settlement: OutboundCallSettlement;
+  readonly ending: OutboundCallEnding;
+}
+
+/** Whether the call was settled by this very operator, with this outcome and reason: as they are kept, after masking. */
+function isTheirs({ settlement }: OutboundCallRecord, word: Word): boolean {
+  const { outcome, actor, reason } = word.settlement;
+  const isSameActor =
+    settlement?.actor !== undefined &&
+    settlement.actor.id === actor?.id &&
+    settlement.actor.orgId === actor.orgId;
+  return isSameActor && settlement.outcome === outcome && settlement.reason === reason;
+}
+
+/** Whether the call still ends as the word said: a late answer of the other system may have taken its place since. */
+const isAsSaid = ({ status, result }: OutboundCallRecord, { ending }: Word): boolean =>
+  status === ending.status &&
+  (ending.status === OutboundCallStatus.Failed || ending.result === result);
+
+/** Keeps the word while the call is as it was read; `false`: somebody was first, or it was kept without an answer. */
+async function kept(
+  surface: SettleSurface,
+  { tenantId }: Settling,
+  call: OutboundCallRecord,
+  { settlement, ending }: Word,
+): Promise<boolean> {
+  const { status, attempt, attemptOwner, idempotencyKey, ttl } = call;
+  const endedAt = Date.parse(settlement.settledAt);
+  return surface.outboundCalls.settle({
+    tenantId,
+    idempotencyKey,
+    expected: { status, attempt, attemptOwner },
+    ending,
+    settlement,
+    expiresAt: typeof ttl === "number" ? new Date(endedAt + ttl) : null,
+  });
+}
+
+/**
+ * What became of a word that was not kept now: it was before, its answer lost on the way (a commit nobody heard of, a cut
+ * connection), so the call as it is kept; else somebody was first, or another answer took its place since.
+ */
+async function saidAgain(
+  surface: SettleSurface,
+  asked: Settling,
+  word: Word,
+): Promise<OutboundCallRecord> {
+  const now = await callOf(surface, asked);
+  if (now.settlement !== undefined && isTheirs(now, word)) {
+    // its audit row may be lost with the answer: written again, with the time of the settlement
+    await audited(surface, now, asked, now.settlement.settledAt);
+    if (isAsSaid(now, word)) return shownCallOf(now);
+  }
+  assertPending(surface, now);
+  // a new attempt
+  throw inFlightError(factsOf(now));
+}
+
 /** Settles one pending call of a tenant; the call as it is kept from then on. */
 export async function settleOutboundCallIn(
   surface: SettleSurface,
   request: SettleOutboundCallRequest & { readonly tenantId?: string },
 ): Promise<OutboundCallRecord> {
   const asked = checkedSettleRequest(request);
-  const call = await pendingCallOf(surface, asked);
+  const call = await callOf(surface, asked);
+  if (call.settlement === undefined) assertPending(surface, call);
   const mask = surface.maskOf(call.workflow);
   const { id, orgId } = asked.actor;
-  const now = surface.clock.now();
   const settlement: OutboundCallSettlement = {
     outcome: asked.outcome,
-    settledAt: now.toISOString(),
+    settledAt: surface.clock.now().toISOString(),
     actor: orgId === undefined ? { id } : { id, orgId },
     reason: await maskedReason(asked.reason, mask),
   };
-  const ending = await endingOf(call, asked, mask);
-  const { status, attempt, attemptOwner, idempotencyKey } = call;
-  const isSettled = await surface.outboundCalls.settle({
-    tenantId: asked.tenantId,
-    idempotencyKey,
-    expected: { status, attempt, attemptOwner },
-    ending,
-    settlement,
-    expiresAt: typeof call.ttl === "number" ? new Date(now.getTime() + call.ttl) : null,
-  });
-  // somebody was first: what they made of it, by a new read — or a new attempt, which is in flight
-  if (!isSettled) {
-    await pendingCallOf(surface, asked);
-    throw inFlightError(factsOf(call));
+  const word = { settlement, ending: await endingOf(call, asked, mask) };
+  if (call.settlement === undefined && (await kept(surface, asked, call, word))) {
+    await audited(surface, call, asked, settlement.settledAt);
+    return shownCallOf({ ...call, ...word.ending, endedAt: settlement.settledAt, settlement });
   }
-  await audited(surface, call, asked);
-  return shownCallOf({ ...call, ...ending, endedAt: settlement.settledAt, settlement });
+  return saidAgain(surface, asked, word);
 }

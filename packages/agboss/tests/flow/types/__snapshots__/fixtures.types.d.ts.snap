@@ -2,6 +2,8 @@
 // run `agboss check` again after changing a workflow or a component.
 import type { ComponentKind, HistoryOf, NoInput, NoOutput, Tracked, agbossComponent, agbossDto, agbossTenantContext } from "../src/flow/generated-types.js";
 import type { WorkflowFinishTextDto } from "../src/dto/index.js";
+import type { BesideStart, BranchStart, ExcludedAction, JamBranchStart, LoopChargesStart, MovedStart, MovedTwiceStart, OrderedStart, PlainJoinStart, PlainParentStart, PlainStart, RoundsStart, SettledStart, StandingStart, WinnerAction, WinnerStart } from "../tests/app/fixtures/undo-owner.workflow.js";
+import type { CountAction, FamilyStart, FirstAction, HeirsStart, JamStart, JoinStart, LookAction, LoopStart, OnceStart, OneFinish, OneStart, OneWorkflow, OtherFinish, OtherStart, OtherWorkflow, PayOrderDto, QuorumFinish, QuorumMissedFinish, QuorumStart, QuorumWorkflow, RefundAction, SecondAction, ShipAction, SideStart, TwiceStart, VoidAction, VoidedAction, VoidedFirstStart, VoidedLastStart } from "../tests/app/fixtures/undone-effects.workflow.js";
 import type { AgentBareWorkflow, AgentBareWorkflowStart, AgentBatchAction, AgentBatchSummaryDto, AgentBatchWorkflow, AgentBatchWorkflowFinish, AgentBatchWorkflowStart, AgentExpiryApplication, AgentExpiryWorkflow, AgentExpiryWorkflowFinish, AgentExpiryWorkflowStart, AgentGatedAction, AgentGatedWorkflow, AgentGatedWorkflowFinish, AgentGatedWorkflowStart, AgentRefundDoneDto, AgentRefundDto, EscalateRefundAction, ExpiringRefundTool, ExpiryBatchRefundAgent, ExpiryDecisionDto, ExpiryHoldAgent, ExpiryOrderDto, ExpiryRefundAgent, GateDto, GateTool, QuickRefundTool, QuickRefundToolApproval, RefundApprovalToolApproval, UrgentRefundTool, UrgentRefundToolApproval } from "../tests/flow/fixtures/agent-expiry.fixture.js";
 import type { ArticleDraftAgent, ArticleWorkflow, ArticleWorkflowFinish, ArticleWorkflowStart, DraftReviewerAgent, FinalReviewerAgent, WriterAgent } from "../tests/flow/fixtures/article.fixture.js";
 import type { BrokenReviewWorkflow, BrokenReviewWorkflowStart, CompanyGraderAgent, FullGradeWorkflowStart, QuickGradeWorkflowStart, TwinGradeWorkflow } from "../tests/flow/fixtures/broken-children.fixture.js";
@@ -263,15 +265,54 @@ declare module "../src/flow/generated-types.js" {
       "outline-agent": ResearchReportDto;
       "outline-workflow": ResearchFailedDto | ResearchReportDto;
       "outline-workflow-start": ResearchTopicDto;
+      "owner-beside-workflow-start": PayOrderDto;
+      "owner-branch-workflow-start": PayOrderDto;
       "owner-buyer-agent": NoOutput;
       "owner-buyer-workflow-start": WorkflowStartTextDto;
+      "owner-excluded-action": PayOrderDto;
+      "owner-jam-workflow-start": PayOrderDto;
+      "owner-loop-charges-workflow-start": PayOrderDto;
+      "owner-moved-twice-workflow-start": PayOrderDto;
+      "owner-moved-workflow-start": PayOrderDto;
+      "owner-ordered-workflow-start": PayOrderDto;
+      "owner-plain-join-workflow-start": PayOrderDto;
+      "owner-plain-parent-workflow-start": PayOrderDto;
+      "owner-plain-workflow-start": PayOrderDto;
       "owner-purchase-workflow-start": WorkflowStartTextDto;
+      "owner-rounds-workflow-start": PayOrderDto;
+      "owner-settled-workflow-start": PayOrderDto;
+      "owner-standing-workflow-start": PayOrderDto;
+      "owner-winner-action": PayOrderDto;
+      "owner-winner-workflow-start": PayOrderDto;
       "owner-workflow-start": ExpiryOrderDto;
       "panel-items-workflow-start": readonly CandidateDto[];
       "panel-summary-agent": ScoreReviewDto;
       "panel-workflow-start": CandidateDto;
       "parallel-panel-workflow-start": WorkflowStartTextDto;
       "parallel-panel-writer-agent": ArticleDraftDto;
+      "pay-count-action": PayOrderDto;
+      "pay-family-workflow-start": PayOrderDto;
+      "pay-first-action": NoOutput;
+      "pay-heirs-workflow-start": PayOrderDto;
+      "pay-jam-workflow-start": PayOrderDto;
+      "pay-join-workflow-start": PayOrderDto;
+      "pay-look-action": PayOrderDto;
+      "pay-loop-workflow-start": PayOrderDto;
+      "pay-once-workflow-start": PayOrderDto;
+      "pay-one-workflow": PayOrderDto;
+      "pay-one-workflow-start": PayOrderDto;
+      "pay-other-workflow": PayOrderDto;
+      "pay-other-workflow-start": PayOrderDto;
+      "pay-quorum-workflow-start": PayOrderDto;
+      "pay-refund-action": NoOutput;
+      "pay-second-action": NoOutput;
+      "pay-ship-action": PayOrderDto;
+      "pay-side-workflow-start": PayOrderDto;
+      "pay-twice-workflow-start": PayOrderDto;
+      "pay-void-action": NoOutput;
+      "pay-voided-action": NoOutput;
+      "pay-voided-first-workflow-start": PayOrderDto;
+      "pay-voided-last-workflow-start": PayOrderDto;
       "picked-offer-workflow-start": WorkflowStartTextDto;
       "place-purchase-action": PurchasePlacedDto;
       "plain-workflow-start": ExpiryOrderDto;
@@ -743,13 +784,29 @@ declare module "../src/flow/generated-types.js" {
       "outline-depth-router": { topic: Tracked<ResearchTopicDto, typeof OutlineWorkflowStart> };
       "outline-workflow": ResearchTopicDto;
       "outline-workflow-start": ResearchTopicDto;
+      "owner-beside-workflow-start": PayOrderDto;
+      "owner-branch-workflow-start": PayOrderDto;
       "owner-buyer-agent": { message: Tracked<WorkflowStartTextDto, typeof OwnerBuyerWorkflowStart> };
       "owner-buyer-workflow": WorkflowStartTextDto;
       "owner-buyer-workflow-finish": NoInput;
       "owner-buyer-workflow-start": WorkflowStartTextDto;
+      "owner-excluded-action": { order: Tracked<PayOrderDto, never> };
+      "owner-jam-workflow-start": PayOrderDto;
+      "owner-loop-charges-workflow-start": PayOrderDto;
+      "owner-moved-twice-workflow-start": PayOrderDto;
+      "owner-moved-workflow-start": PayOrderDto;
+      "owner-ordered-workflow-start": PayOrderDto;
+      "owner-plain-join-workflow-start": PayOrderDto;
+      "owner-plain-parent-workflow-start": PayOrderDto;
+      "owner-plain-workflow-start": PayOrderDto;
       "owner-purchase-workflow": WorkflowStartTextDto;
       "owner-purchase-workflow-finish": NoInput;
       "owner-purchase-workflow-start": WorkflowStartTextDto;
+      "owner-rounds-workflow-start": PayOrderDto;
+      "owner-settled-workflow-start": PayOrderDto;
+      "owner-standing-workflow-start": PayOrderDto;
+      "owner-winner-action": { order: Tracked<PayOrderDto, never> };
+      "owner-winner-workflow-start": PayOrderDto;
       "owner-workflow": ExpiryOrderDto;
       "owner-workflow-start": ExpiryOrderDto;
       "panel-failed-workflow-finish": NoInput;
@@ -765,6 +822,34 @@ declare module "../src/flow/generated-types.js" {
       "parallel-panel-writer-agent":
         | { plan: Tracked<PlanDto, typeof PlannerAgent>; research: Tracked<ResearchDto, typeof PlanResearcherAgent>; critique: Tracked<CritiqueDto, typeof CriticAgent> }
         | { plan: Tracked<PlanDto, typeof PlannerAgent>; research: Tracked<ResearchDto, typeof PlanResearcherAgent>; critique?: undefined };
+      "pay-count-action": { orders: readonly Tracked<PayOrderDto, typeof OneWorkflow | typeof OtherWorkflow>[] };
+      "pay-family-workflow-start": PayOrderDto;
+      "pay-first-action": { order: Tracked<PayOrderDto, typeof OneStart> };
+      "pay-heirs-workflow-start": PayOrderDto;
+      "pay-jam-workflow-start": PayOrderDto;
+      "pay-join-workflow-start": PayOrderDto;
+      "pay-look-action": { order: Tracked<PayOrderDto, typeof OneStart | typeof OtherStart> };
+      "pay-loop-workflow-start": PayOrderDto;
+      "pay-once-workflow-start": PayOrderDto;
+      "pay-one-workflow": PayOrderDto;
+      "pay-one-workflow-finish": NoInput;
+      "pay-one-workflow-start": PayOrderDto;
+      "pay-other-workflow": PayOrderDto;
+      "pay-other-workflow-finish": NoInput;
+      "pay-other-workflow-start": PayOrderDto;
+      "pay-quorum-missed-workflow-finish": NoInput;
+      "pay-quorum-workflow": PayOrderDto;
+      "pay-quorum-workflow-finish": NoInput;
+      "pay-quorum-workflow-start": PayOrderDto;
+      "pay-refund-action": { order: Tracked<PayOrderDto, never> };
+      "pay-second-action": { order: Tracked<PayOrderDto, typeof OtherStart> };
+      "pay-ship-action": { order: Tracked<PayOrderDto, never> };
+      "pay-side-workflow-start": PayOrderDto;
+      "pay-twice-workflow-start": PayOrderDto;
+      "pay-void-action": { order: Tracked<PayOrderDto, never> };
+      "pay-voided-action": { order: Tracked<PayOrderDto, never> };
+      "pay-voided-first-workflow-start": PayOrderDto;
+      "pay-voided-last-workflow-start": PayOrderDto;
       "payment-workflow-finish": NoInput;
       "payout-reply-interpreter": { readonly ask: PayoutRequestDto; readonly reply: string };
       "picked-offer-workflow-start": WorkflowStartTextDto;
@@ -1077,11 +1162,25 @@ declare module "../src/flow/generated-types.js" {
       "order-workflow-finish": OrderShippedDto;
       "org-chart-failed-workflow-finish": OrgChartFailedDto;
       "owner-buyer-workflow-finish": WorkflowFinishTextDto;
+      "owner-excluded-action": PayOrderDto;
       "owner-purchase-workflow-finish": PurchasePlacedDto;
+      "owner-winner-action": PayOrderDto;
       "panel-failed-workflow-finish": CandidateDto;
       "panel-review-workflow-finish": ScoreReviewDto;
       "panel-unjudged-workflow-finish": CandidateDto;
       "parallel-panel-workflow-finish": ArticleDraftDto;
+      "pay-count-action": PayOrderDto;
+      "pay-first-action": NoOutput;
+      "pay-look-action": PayOrderDto;
+      "pay-one-workflow-finish": PayOrderDto;
+      "pay-other-workflow-finish": PayOrderDto;
+      "pay-quorum-missed-workflow-finish": PayOrderDto;
+      "pay-quorum-workflow-finish": PayOrderDto;
+      "pay-refund-action": NoOutput;
+      "pay-second-action": NoOutput;
+      "pay-ship-action": PayOrderDto;
+      "pay-void-action": NoOutput;
+      "pay-voided-action": NoOutput;
       "payment-workflow-finish": PaymentDto;
       "payout-reply-interpreter": { readonly approved: boolean; readonly reason?: string; readonly overrideInput?: PayoutRequestDto };
       "place-purchase-action": PurchasePlacedDto;
@@ -1229,6 +1328,9 @@ declare module "../src/flow/generated-types.js" {
       "panel-items-workflow-start": { input: readonly CandidateDto[]; output: ScoreReviewDto; readonly finishes: "panel-review-workflow-finish" };
       "panel-workflow-start": { input: CandidateDto; output: CandidateDto | ScoreReviewDto; readonly finishes: "panel-failed-workflow-finish" | "panel-review-workflow-finish" | "panel-unjudged-workflow-finish" };
       "parallel-panel-workflow-start": { input: WorkflowStartTextDto; output: ArticleDraftDto; readonly finishes: "parallel-panel-workflow-finish" };
+      "pay-one-workflow-start": { input: PayOrderDto; output: PayOrderDto; readonly finishes: "pay-one-workflow-finish" };
+      "pay-other-workflow-start": { input: PayOrderDto; output: PayOrderDto; readonly finishes: "pay-other-workflow-finish" };
+      "pay-quorum-workflow-start": { input: PayOrderDto; output: PayOrderDto; readonly finishes: "pay-quorum-missed-workflow-finish" | "pay-quorum-workflow-finish" };
       "picked-offer-workflow-start": { input: WorkflowStartTextDto; output: CompanyRejectedDto | CompanyReviewFailedDto | JobOfferDto | WorkflowStartTextDto; readonly finishes: "job-offer-workflow-finish" | "no-offer-failed-workflow-finish" | "no-offer-rejected-workflow-finish" | "review-error-workflow-finish" };
       "plain-workflow-start": { input: ExpiryOrderDto; output: ExpiryDoneDto; readonly finishes: "expiry-workflow-finish" };
       "poll-workflow-start": { input: ExpiryOrderDto; output: ExpiryDoneDto; readonly finishes: "poll-workflow-finish" };
@@ -1271,6 +1373,8 @@ declare module "../src/flow/generated-types.js" {
       "org-drill-workflow": typeof OrgChartFailedWorkflowFinish | typeof TeamChartWorkflowFinish;
       "org-retry-workflow": typeof OrgChartFailedWorkflowFinish | typeof TeamChartWorkflowFinish;
       "outline-workflow": typeof ResearchFailedWorkflowFinish | typeof ResearchReportWorkflowFinish;
+      "pay-one-workflow": typeof OneFinish;
+      "pay-other-workflow": typeof OtherFinish;
       "remote-trip-workflow": typeof RemoteTripWorkflowFinish;
       "treasury-workflow": typeof TreasuryWorkflowFinish;
       "trip-child-workflow": typeof TripChildWorkflowFinish;
@@ -1539,6 +1643,7 @@ declare module "../src/flow/generated-types.js" {
       "OrgUnitDto": OrgUnitDto;
       "OwnerAskDto": OwnerAskDto;
       "PaymentDto": PaymentDto;
+      "PayOrderDto": PayOrderDto;
       "PayoutRequestDto": PayoutRequestDto;
       "PlanDto": PlanDto;
       "ProfileDto": ProfileDto;
@@ -1594,6 +1699,147 @@ declare module "../src/flow/generated-types.js" {
 declare module "../src/dto/index.js" {
   interface WorkflowFinishTextDto {
     readonly [agbossDto]?: "WorkflowFinishTextDto";
+  }
+}
+
+declare module "../tests/app/fixtures/undo-owner.workflow.js" {
+  interface BesideStart {
+    readonly [agbossComponent]?: { readonly name: "owner-beside-workflow-start"; readonly kind: ComponentKind.WorkflowStart };
+  }
+  interface BranchStart {
+    readonly [agbossComponent]?: { readonly name: "owner-branch-workflow-start"; readonly kind: ComponentKind.WorkflowStart };
+  }
+  interface ExcludedAction {
+    readonly [agbossComponent]?: { readonly name: "owner-excluded-action"; readonly kind: ComponentKind.Action };
+  }
+  interface JamBranchStart {
+    readonly [agbossComponent]?: { readonly name: "owner-jam-workflow-start"; readonly kind: ComponentKind.WorkflowStart };
+  }
+  interface LoopChargesStart {
+    readonly [agbossComponent]?: { readonly name: "owner-loop-charges-workflow-start"; readonly kind: ComponentKind.WorkflowStart };
+  }
+  interface MovedStart {
+    readonly [agbossComponent]?: { readonly name: "owner-moved-workflow-start"; readonly kind: ComponentKind.WorkflowStart };
+  }
+  interface MovedTwiceStart {
+    readonly [agbossComponent]?: { readonly name: "owner-moved-twice-workflow-start"; readonly kind: ComponentKind.WorkflowStart };
+  }
+  interface OrderedStart {
+    readonly [agbossComponent]?: { readonly name: "owner-ordered-workflow-start"; readonly kind: ComponentKind.WorkflowStart };
+  }
+  interface PlainJoinStart {
+    readonly [agbossComponent]?: { readonly name: "owner-plain-join-workflow-start"; readonly kind: ComponentKind.WorkflowStart };
+  }
+  interface PlainParentStart {
+    readonly [agbossComponent]?: { readonly name: "owner-plain-parent-workflow-start"; readonly kind: ComponentKind.WorkflowStart };
+  }
+  interface PlainStart {
+    readonly [agbossComponent]?: { readonly name: "owner-plain-workflow-start"; readonly kind: ComponentKind.WorkflowStart };
+  }
+  interface RoundsStart {
+    readonly [agbossComponent]?: { readonly name: "owner-rounds-workflow-start"; readonly kind: ComponentKind.WorkflowStart };
+  }
+  interface SettledStart {
+    readonly [agbossComponent]?: { readonly name: "owner-settled-workflow-start"; readonly kind: ComponentKind.WorkflowStart };
+  }
+  interface StandingStart {
+    readonly [agbossComponent]?: { readonly name: "owner-standing-workflow-start"; readonly kind: ComponentKind.WorkflowStart };
+  }
+  interface WinnerAction {
+    readonly [agbossComponent]?: { readonly name: "owner-winner-action"; readonly kind: ComponentKind.Action };
+  }
+  interface WinnerStart {
+    readonly [agbossComponent]?: { readonly name: "owner-winner-workflow-start"; readonly kind: ComponentKind.WorkflowStart };
+  }
+}
+
+declare module "../tests/app/fixtures/undone-effects.workflow.js" {
+  interface CountAction {
+    readonly [agbossComponent]?: { readonly name: "pay-count-action"; readonly kind: ComponentKind.Action };
+  }
+  interface FamilyStart {
+    readonly [agbossComponent]?: { readonly name: "pay-family-workflow-start"; readonly kind: ComponentKind.WorkflowStart };
+  }
+  interface FirstAction {
+    readonly [agbossComponent]?: { readonly name: "pay-first-action"; readonly kind: ComponentKind.Action };
+  }
+  interface HeirsStart {
+    readonly [agbossComponent]?: { readonly name: "pay-heirs-workflow-start"; readonly kind: ComponentKind.WorkflowStart };
+  }
+  interface JamStart {
+    readonly [agbossComponent]?: { readonly name: "pay-jam-workflow-start"; readonly kind: ComponentKind.WorkflowStart };
+  }
+  interface JoinStart {
+    readonly [agbossComponent]?: { readonly name: "pay-join-workflow-start"; readonly kind: ComponentKind.WorkflowStart };
+  }
+  interface LookAction {
+    readonly [agbossComponent]?: { readonly name: "pay-look-action"; readonly kind: ComponentKind.Action };
+  }
+  interface LoopStart {
+    readonly [agbossComponent]?: { readonly name: "pay-loop-workflow-start"; readonly kind: ComponentKind.WorkflowStart };
+  }
+  interface OnceStart {
+    readonly [agbossComponent]?: { readonly name: "pay-once-workflow-start"; readonly kind: ComponentKind.WorkflowStart };
+  }
+  interface OneFinish {
+    readonly [agbossComponent]?: { readonly name: "pay-one-workflow-finish"; readonly kind: ComponentKind.WorkflowFinish };
+  }
+  interface OneStart {
+    readonly [agbossComponent]?: { readonly name: "pay-one-workflow-start"; readonly kind: ComponentKind.WorkflowStart };
+  }
+  interface OneWorkflow {
+    readonly [agbossComponent]?: { readonly name: "pay-one-workflow"; readonly kind: ComponentKind.Workflow };
+  }
+  interface OtherFinish {
+    readonly [agbossComponent]?: { readonly name: "pay-other-workflow-finish"; readonly kind: ComponentKind.WorkflowFinish };
+  }
+  interface OtherStart {
+    readonly [agbossComponent]?: { readonly name: "pay-other-workflow-start"; readonly kind: ComponentKind.WorkflowStart };
+  }
+  interface OtherWorkflow {
+    readonly [agbossComponent]?: { readonly name: "pay-other-workflow"; readonly kind: ComponentKind.Workflow };
+  }
+  interface PayOrderDto {
+    readonly [agbossDto]?: "PayOrderDto";
+  }
+  interface QuorumFinish {
+    readonly [agbossComponent]?: { readonly name: "pay-quorum-workflow-finish"; readonly kind: ComponentKind.WorkflowFinish };
+  }
+  interface QuorumMissedFinish {
+    readonly [agbossComponent]?: { readonly name: "pay-quorum-missed-workflow-finish"; readonly kind: ComponentKind.WorkflowFinish };
+  }
+  interface QuorumStart {
+    readonly [agbossComponent]?: { readonly name: "pay-quorum-workflow-start"; readonly kind: ComponentKind.WorkflowStart };
+  }
+  interface QuorumWorkflow {
+    readonly [agbossComponent]?: { readonly name: "pay-quorum-workflow"; readonly kind: ComponentKind.Workflow };
+  }
+  interface RefundAction {
+    readonly [agbossComponent]?: { readonly name: "pay-refund-action"; readonly kind: ComponentKind.Action };
+  }
+  interface SecondAction {
+    readonly [agbossComponent]?: { readonly name: "pay-second-action"; readonly kind: ComponentKind.Action };
+  }
+  interface ShipAction {
+    readonly [agbossComponent]?: { readonly name: "pay-ship-action"; readonly kind: ComponentKind.Action };
+  }
+  interface SideStart {
+    readonly [agbossComponent]?: { readonly name: "pay-side-workflow-start"; readonly kind: ComponentKind.WorkflowStart };
+  }
+  interface TwiceStart {
+    readonly [agbossComponent]?: { readonly name: "pay-twice-workflow-start"; readonly kind: ComponentKind.WorkflowStart };
+  }
+  interface VoidAction {
+    readonly [agbossComponent]?: { readonly name: "pay-void-action"; readonly kind: ComponentKind.Action };
+  }
+  interface VoidedAction {
+    readonly [agbossComponent]?: { readonly name: "pay-voided-action"; readonly kind: ComponentKind.Action };
+  }
+  interface VoidedFirstStart {
+    readonly [agbossComponent]?: { readonly name: "pay-voided-first-workflow-start"; readonly kind: ComponentKind.WorkflowStart };
+  }
+  interface VoidedLastStart {
+    readonly [agbossComponent]?: { readonly name: "pay-voided-last-workflow-start"; readonly kind: ComponentKind.WorkflowStart };
   }
 }
 

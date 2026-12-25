@@ -51,4 +51,7 @@ export const FIXTURE_WORKFLOWS: readonly string[] = [
   "quorum-working-deadline.fixture.ts",
   "quorum-undo.fixture.ts",
   "child-undo.fixture.ts",
+  // their arbiters judge steps of their own (#1621)
+  "../../app/fixtures/undo-owner.workflow.ts",
+  "../../app/fixtures/undone-effects.workflow.ts",
 ].map((file) => new URL(`../fixtures/${file}`, import.meta.url).pathname);

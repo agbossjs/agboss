@@ -11,6 +11,7 @@ import { ExecutionError } from "../core/error-families/run-errors.js";
 import type { AuditLogWriter } from "./audit-log-writer.js";
 import { leaseMarksOf } from "./lease-marks.js";
 import type { TreeMarkOps } from "./hold-marks.js";
+import type { StoredToken } from "./lease-lost.js";
 import type { LeaseTakeoverReason } from "../infrastructure/execution-audit-log.repository.js";
 import type { ExecutionLeaseRepository } from "../infrastructure/execution-lease.repository.js";
 import { treeKeyOf } from "../infrastructure/in-memory-database.js";
@@ -50,7 +51,8 @@ export { auditLogWriterOf, type AuditLogParts, type AuditLogWriter } from "./aud
 const RETRY_EVERY: Milliseconds = seconds(1);
 
 /** A tree's lease while this instance moves the tree. */
-export interface HeldExecutionLease extends FrameLease, LeftToExpire, StoppableAfterStep {
+export interface HeldExecutionLease
+  extends FrameLease, StoredToken, LeftToExpire, StoppableAfterStep {
   readonly rootExecutionId: string;
   readonly stoppedAfterStep: Error | undefined;
   /** The take, and the one it took over from; absent for a lease that no take gave. */
@@ -95,6 +97,13 @@ export interface HeldExecutionLease extends FrameLease, LeftToExpire, StoppableA
    * `isRetired` (#520: `ExecutionLeaseRepository.retire`, the work under it is over).
    */
   release(options?: { readonly isRetired?: boolean }): Promise<void>;
+  /**
+   * N1 (#1852): releases the current fenced token and immediately acquires a new one on this same
+   * `HeldExecutionLease` instance so renewals, saver calls, record writes, and final release all
+   * stay under one lease. Returns `false` (and aborts `signal` with `ExecutionLeaseLostError`) if
+   * another instance took the lease in between.
+   */
+  retakeAboveFence?(): Promise<boolean>;
 }
 
 /** What the holder does after a confirmed renewal of its lease (#360). */

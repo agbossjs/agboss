@@ -1,6 +1,11 @@
 import type { ChildClaimEligibility, ChildClaimEntry } from "../../infrastructure/child-claim.js";
 import { ResumeProblemCode } from "../../resume/resume-problems.js";
-import { childEntriesOf, compatibleEntryKeys, entryKeyOf } from "../../resume/child-entries.js";
+import {
+  childEntriesOf,
+  compatibleEntryKeys,
+  entryKeyOf,
+  ownSnapshotKeyOf,
+} from "../../resume/child-entries.js";
 import { RANK_REFRESH_EVERY, type OwnBuild } from "../own-build.js";
 import { pinSuffixOf } from "../tree-assignment.js";
 import type { InstanceClaims } from "./root-eligibility.js";
@@ -37,14 +42,17 @@ export class ChildEligibility {
   /** The entry keys of each older snapshot this build may continue, by its hash: immutable once read. */
   readonly #compatible = new Map<string, readonly string[]>();
   readonly #newer = new Set<string>();
-  /** The launches of the snapshot this build runs: every one is compatible with itself. */
+  /** The launches of the snapshot this build runs: every one is compatible with itself, a child kept for this snapshot too (#1614). */
   readonly #mine: readonly string[];
 
   constructor(
     private readonly own: OwnBuild,
     private readonly claims: ChildClaims,
   ) {
-    this.#mine = childEntriesOf(own.snapshot).map(entryKeyOf);
+    this.#mine = childEntriesOf(own.snapshot).flatMap((entry) => {
+      const key = entryKeyOf(entry);
+      return [key, ownSnapshotKeyOf(key)];
+    });
   }
 
   /** The claim's filter now. */

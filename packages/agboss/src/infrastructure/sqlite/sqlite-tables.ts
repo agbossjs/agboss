@@ -183,7 +183,7 @@ CREATE TABLE IF NOT EXISTS fenced_effect_business_results (
   tenant_id TEXT NOT NULL, name TEXT NOT NULL, business_key TEXT NOT NULL,
   token INTEGER NOT NULL, stored_at INTEGER NOT NULL, result TEXT, facts TEXT,
   expires_at INTEGER, root_execution_id TEXT NOT NULL, owner_id TEXT, thread_id TEXT,
-  erased INTEGER NOT NULL DEFAULT 0,
+  erased INTEGER NOT NULL DEFAULT 0, undo_state TEXT, undo_begun_by TEXT, relied_by TEXT,
   PRIMARY KEY (tenant_id, name, business_key));
 CREATE INDEX IF NOT EXISTS fenced_effect_results_by_owner_step
   ON fenced_effect_results (tenant_id, idempotency_key, name);

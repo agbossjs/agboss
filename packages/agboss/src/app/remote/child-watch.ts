@@ -8,27 +8,22 @@ import {
   type UnwindingAbove,
 } from "../../flow/runtime/compensation/unwinding-marks.js";
 import { giveUp } from "../../flow/runtime/given-up.js";
-import { waitOf, type Clock } from "../../infrastructure/clock.js";
+import { type Clock } from "../../infrastructure/clock.js";
 import { isEndedStatus } from "../../infrastructure/ended-status.js";
 import type { ExecutionRecordRepository } from "../../infrastructure/execution-record.repository.js";
 import type {
   ExecutionTree,
   ExecutionTreeRepository,
 } from "../../infrastructure/execution-tree.repository.js";
-import { seconds, type Milliseconds } from "../../units/index.js";
+import { type Milliseconds } from "../../units/index.js";
 import type { ExecutionLeases, HeldExecutionLease } from "../execution-leases.js";
 import { InterruptKind, interruptStrictOf, type InterruptRequest } from "../interrupt-requests.js";
 import { InterruptMode } from "../interrupt-types.js";
-import { EXECUTION_LEASE, LEASE_SAFETY_MARGIN } from "../lease-fence.js";
 import { ExecutionLeaseLostError } from "../lease-lost.js";
 import { ExecutionPausedError, ExecutionStoppedError } from "../lease-stopped.js";
+import { LookTrust, RETRY_EVERY } from "./child-watch-trust.js";
 
-const WATCH_EVERY: Milliseconds = seconds(10);
-/** The next look after one a store did not answer. */
-const RETRY_EVERY: Milliseconds = seconds(5);
-
-/** How long a child works on while its tree cannot be read (#1892): as long as a holder trusts a lease nobody confirms. */
-const UNREAD_AT_MOST: Milliseconds = waitOf(EXECUTION_LEASE - LEASE_SAFETY_MARGIN);
+export { RETRY_EVERY };
 
 /** What the watch of a running child reads. */
 export interface ChildWatchParts {
@@ -37,11 +32,16 @@ export interface ChildWatchParts {
   readonly trees: ExecutionTreeRepository;
   /** The root's record: the one place that says its tree ended before anything of it is removed. */
   readonly records: Pick<ExecutionRecordRepository, "findByTenantIdAndRunId">;
-  readonly leases?: Pick<ExecutionLeases, "pauseOf"> | undefined;
+  readonly leases?:
+    | (Pick<ExecutionLeases, "pauseOf"> &
+        Partial<Pick<ExecutionLeases, "markedOf" | "isCancelRequested">>)
+    | undefined;
 }
 
 /** Why a child stops: its tree's stop (nothing undone), else its tree's cancel or end. */
-const interruptedChildOf = (request: InterruptRequest | undefined): ExecutionCancelledError =>
+export const interruptedChildOf = (
+  request: InterruptRequest | undefined,
+): ExecutionCancelledError =>
   request?.kind === InterruptKind.Stop
     ? new ExecutionStoppedError({ message: "the child's tree was stopped" })
     : new ExecutionCancelledError({ message: "the child's tree was cancelled or ended" });
@@ -57,11 +57,11 @@ class EndedRootError extends ExecutionCancelledError {
  */
 export const isLeftToSweep = ({ reason }: AbortSignal): boolean => reason instanceof EndedRootError;
 
-const endedRootError = (): EndedRootError =>
+export const endedRootError = (): EndedRootError =>
   new EndedRootError({ message: "the child's root execution has ended" });
 
 /** The child is handed over, not ended (#1892): its row stays `Running`, for a worker that can read its tree. */
-function unreadTreeError(row: QueuedChildExecution): ExecutionLeaseLostError {
+export function unreadTreeError(row: QueuedChildExecution): ExecutionLeaseLostError {
   const error = new ExecutionLeaseLostError({ rootExecutionId: row.executionId });
   error.message = `the tree of the child execution ${row.executionId} could not be read for as long as a lease lasts, so nothing says that it still wants the child: this instance stops, the next take of the child's lease continues it`;
   return error;
@@ -124,7 +124,7 @@ async function lookAt(parts: ChildWatchParts, row: QueuedChildExecution): Promis
 }
 
 /** `read` within `left`; `undefined` when a store holds it longer. */
-async function within<T>(
+export async function within<T>(
   clock: Clock,
   read: Promise<T>,
   left: Milliseconds,
@@ -143,6 +143,8 @@ async function within<T>(
 interface ChildStop {
   readonly stop: AbortController;
   readonly lease: Pick<HeldExecutionLease, "stopAfterStep"> | undefined;
+  /** Separate controller for tree-level cancel/stop/pause so they still record after `giveUp` (#1341). */
+  readonly treeStop?: AbortController | undefined;
 }
 
 /**
@@ -151,13 +153,14 @@ interface ChildStop {
  * lets its step in flight finish and starts none. `false` when the tree is not paused or the store
  * did not answer (asked again at the next look: a read that fails never parks a child).
  */
-function parkedByTree(marks: TreeLook["marks"], { stop, lease }: ChildStop): boolean {
+function parkedByTree(marks: TreeLook["marks"], { stop, lease, treeStop }: ChildStop): boolean {
   if (marks?.hold === undefined && marks?.pause === undefined) return false;
   const parked = new ExecutionPausedError({ message: "the child's tree was paused" });
+  const target = treeStop ?? stop;
   // the framework's hold (#1458, #1763) freezes the whole tree at once, also beside an operator's `AfterStep` pause
   const isAtOnce = marks.hold !== undefined || marks.pause?.mode === InterruptMode.Immediate;
   if (isAtOnce || lease === undefined) {
-    stop.abort(parked);
+    target.abort(parked);
     return true;
   }
   lease.stopAfterStep(parked);
@@ -174,57 +177,18 @@ function interruptedBy({ isGone, request, unwinding }: TreeLook, child: ChildSto
   }
   // given up, its tree goes on (#1850): a child of its own on another instance is undone here
   if (request === undefined && unwinding === "child") giveUp(child.stop, error);
-  else child.stop.abort(error);
+  else (child.treeStop ?? child.stop).abort(error);
   return true;
 }
 
 /** Acts on what a look found; `true` when the child is stopped and the watch over. */
 function stoppedBy(look: TreeLook, child: ChildStop): boolean {
   if (look.isRootEnded && !look.isGone) {
-    child.stop.abort(endedRootError());
+    (child.treeStop ?? child.stop).abort(endedRootError());
     return true;
   }
   const isWanted = !look.isGone && look.request === undefined && look.unwinding === undefined;
   return isWanted ? parkedByTree(look.marks, child) : interruptedBy(look, child);
-}
-
-/** A wake-up this much later than asked for: the process was frozen, the store was not. */
-const FROZEN_BY: Milliseconds = seconds(1);
-
-/** How long a child is trusted without a whole look, and when the next look is due. */
-class LookTrust {
-  #readAt: number;
-  #next = WATCH_EVERY;
-
-  constructor(private readonly clock: Clock) {
-    this.#readAt = clock.monotonicNow();
-  }
-
-  #left(): number {
-    return this.#readAt + UNREAD_AT_MOST - this.clock.monotonicNow();
-  }
-
-  /**
-   * Waits for the next look; how long it may take. An instance that was frozen past the trust asked no store meanwhile, so it
-   * gets one look before it gives the child up.
-   */
-  async nextLook(signal: AbortSignal): Promise<Milliseconds> {
-    const wait = waitOf(Math.min(this.#next, this.#left()));
-    const due = this.clock.monotonicNow() + wait;
-    await this.clock.sleep(wait, signal);
-    const wasFrozen = this.clock.monotonicNow() - due >= FROZEN_BY;
-    return waitOf(wasFrozen ? Math.max(this.#left(), RETRY_EVERY) : this.#left());
-  }
-
-  /** What the look said: only a whole one, as of when it was sent, is trusted. */
-  looked(isWhole: boolean, sentAt: number): void {
-    this.#next = isWhole ? WATCH_EVERY : RETRY_EVERY;
-    if (isWhole) this.#readAt = sentAt;
-  }
-
-  isOver(): boolean {
-    return this.#left() <= 0;
-  }
 }
 
 /** Read again after a wait: the child may have ended meanwhile. */
@@ -243,9 +207,11 @@ export async function watchRunningChild(
   row: QueuedChildExecution,
   stop: AbortController,
   lease?: Pick<HeldExecutionLease, "stopAfterStep">,
+  treeStop?: AbortController,
 ): Promise<void> {
   const { clock } = parts;
-  const { signal } = stop;
+  const signal =
+    treeStop === undefined ? stop.signal : AbortSignal.any([stop.signal, treeStop.signal]);
   const trust = new LookTrust(clock);
   while (!signal.aborted) {
     const time = await trust.nextLook(signal);
@@ -253,9 +219,9 @@ export async function watchRunningChild(
     const sentAt = clock.monotonicNow();
     const look = await within(clock, lookAt(parts, row), time, signal);
     if (isAborted(signal)) return;
-    if (look !== undefined && stoppedBy(look, { stop, lease })) return;
+    if (look !== undefined && stoppedBy(look, { stop, lease, treeStop })) return;
     trust.looked(look?.isWhole === true, sentAt);
-    if (trust.isOver()) stop.abort(unreadTreeError(row));
+    if (trust.isOver()) (treeStop ?? stop).abort(unreadTreeError(row));
   }
 }
 
@@ -276,11 +242,13 @@ export const isRootOver = async (
  */
 export async function stopIfRootEnded(
   parts: Pick<ChildWatchParts, "clock" | "records">,
-  { tenantId, rootExecutionId }: QueuedChildExecution,
+  row: QueuedChildExecution,
   stop: AbortController,
   signal: AbortSignal = stop.signal,
 ): Promise<void> {
-  const read = answerOf(() => parts.records.findByTenantIdAndRunId(tenantId, rootExecutionId));
+  const read = answerOf(() =>
+    parts.records.findByTenantIdAndRunId(row.tenantId, row.rootExecutionId),
+  );
   const root = await within(parts.clock, read, RETRY_EVERY, signal);
   if (isEndedRoot(root)) stop.abort(endedRootError());
 }

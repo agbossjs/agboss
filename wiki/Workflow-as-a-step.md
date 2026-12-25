@@ -183,15 +183,15 @@ export const ownPaths = [
 ] as const;
 ```
 
-| Form | |
-| --- | --- |
-| `.toWorkflow(W)` | one child execution of `W`; also `route(W)` among a router's routes |
+| Form                                                         |                                                                                                                                                                                                                                                                       |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.toWorkflow(W)`                                             | one child execution of `W`; also `route(W)` among a router's routes                                                                                                                                                                                                   |
 | `.forEachItem(toWorkflow(W), { takeFirst, maxConcurrency })` | one child per item, right after a step whose output is `listOf(ItemDto)`; one workflow class; `takeFirst` (or `maxItems`) required; followed by `.join()` like any launch ([Workflow → Parallel launches](Workflow#parallel-launches)); a router launches agents only |
-| One way in → inline | a child reached from one place is continued right after `.toWorkflow(W)` (`.onError(…)`, `.toOneOf([…])`); an own path for it → `[flow.single-entry-own-path]` |
-| Two or more ways in → own path | `onWorkflow(W).onError(…).toOneOf([…])`; every path into it ends with `.toWorkflow(W)`; inline → `[flow.shared-node-inline]` |
-| One class = one node | `W` mentioned again in the graph is the same node; two stages running the same child are two workflow classes (`[flow.continuation-twice]`) |
-| The kind is checked | `toAgent(VendorCheckWorkflow)` does not compile, and is `[graph.wrong-kind]` in untyped code |
-| Not listed | a child need not be in `@Application({ workflows })`: it belongs to its parent's application, which assembles it and runs it alone through its own starts (`app.execute(VendorCheckWorkflowStart, …)`) |
+| One way in → inline                                          | a child reached from one place is continued right after `.toWorkflow(W)` (`.onError(…)`, `.toOneOf([…])`); an own path for it → `[flow.single-entry-own-path]`                                                                                                        |
+| Two or more ways in → own path                               | `onWorkflow(W).onError(…).toOneOf([…])`; every path into it ends with `.toWorkflow(W)`; inline → `[flow.shared-node-inline]`                                                                                                                                          |
+| One class = one node                                         | `W` mentioned again in the graph is the same node; two stages running the same child are two workflow classes (`[flow.continuation-twice]`)                                                                                                                           |
+| The kind is checked                                          | `toAgent(VendorCheckWorkflow)` does not compile, and is `[graph.wrong-kind]` in untyped code                                                                                                                                                                          |
+| Not listed                                                   | a child need not be in `@Application({ workflows })`: it belongs to its parent's application, which assembles it and runs it alone through its own starts (`app.execute(VendorCheckWorkflowStart, …)`)                                                                |
 
 ## Which start
 
@@ -199,12 +199,12 @@ The start is chosen **per edge into the child**, by class — it is never named,
 `onWorkflow(W)` may enter through two starts (above: `vendor-check-workflow-start` from the picker,
 `vendor-link-check-workflow-start` from the link):
 
-| Edge | Start |
-| --- | --- |
-| The child has one start | it — also after an action without `output` or from `route(W)`, where the chain carries no value |
-| Per item (`.forEachItem(toWorkflow(…))`) | the start with a required field of the item's type; the item fills it |
+| Edge                                           | Start                                                                                            |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| The child has one start                        | it — also after an action without `output` or from `route(W)`, where the chain carries no value  |
+| Per item (`.forEachItem(toWorkflow(…))`)       | the start with a required field of the item's type; the item fills it                            |
 | Single launch (`.toWorkflow`, a join's `.to…`) | the start with a required field of the chain's current value — the step's output or right before |
-| Several such starts | the one whose other required fields are all on the parent's path |
+| Several such starts                            | the one whose other required fields are all on the parent's path                                 |
 
 None → `[graph.no-matching-start]`, naming the starts and their inputs; still two →
 `[graph.ambiguous-start]`, fixed by a subclass as one start's input
@@ -242,14 +242,14 @@ children
 
 ## Errors
 
-| Where | |
-| --- | --- |
-| One child, one way in | `.onError(E, path)` right after `.toWorkflow(W)` |
-| One child, own path | `.onError(E, path)` right after `onWorkflow(W)` |
-| Per item | `.onError(E, path)` right after the join; not between the launch and its join |
-| Soft failure | an error the child catches itself, ending at a failure finish (`VendorCheckFailedDto` above), is one more ordinary result class for the parent — the way to skip a failed item and go on |
-| No soft failure | a per-item child with no finish reachable from one of its `.onError` side paths warns `[graph.child-without-failure-finish]` — one failed item would cancel the others (a sibling branch's failure); an error under `language: { warnings: error }`; no flag silences it |
-| After a limit | a side path that can catch a `LimitError` — the class, a subclass (`LimitError.Budget`, `LimitError.Visits`, …) or a parent (`AGBossError`, `Error`) — leads only to actions and finishes, no model call past the limit — its actions run whatever the budgets, as the reaction to the limit, their spend counted ([FinOps](FinOps#at-run-time), #634): `[graph.limit-handler-uses-model]` when it reaches an agent, a router or a child workflow. This holds for every `.onError`, not only a child's |
+| Where                 |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| One child, one way in | `.onError(E, path)` right after `.toWorkflow(W)`                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| One child, own path   | `.onError(E, path)` right after `onWorkflow(W)`                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Per item              | `.onError(E, path)` right after the join; not between the launch and its join                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Soft failure          | an error the child catches itself, ending at a failure finish (`VendorCheckFailedDto` above), is one more ordinary result class for the parent — the way to skip a failed item and go on                                                                                                                                                                                                                                                                                                               |
+| No soft failure       | a per-item child with no finish reachable from one of its `.onError` side paths warns `[graph.child-without-failure-finish]` — one failed item would cancel the others (a sibling branch's failure); an error under `language: { warnings: error }`; no flag silences it                                                                                                                                                                                                                               |
+| After a limit         | a side path that can catch a `LimitError` — the class, a subclass (`LimitError.Budget`, `LimitError.Visits`, …) or a parent (`AGBossError`, `Error`) — leads only to actions and finishes, no model call past the limit — its actions run whatever the budgets, as the reaction to the limit, their spend counted ([FinOps](FinOps#at-run-time), #634): `[graph.limit-handler-uses-model]` when it reaches an agent, a router or a child workflow. This holds for every `.onError`, not only a child's |
 
 ### At run time: whose limit it is (S25)
 
@@ -365,19 +365,19 @@ parent's node to the child's thread. A child that started before ADR-0022 (its w
 task) is continued that way. One class is one node; only a workflow launching itself (#264) is run from the
 registry — the workflow's own compiled graph, never its own subgraph ([Recursion](#recursion-264)).
 
-| | |
-| --- | --- |
-| Identity | its own `executionId`, made on its first entry and kept in its launching task's marker: a pause, a restart or a crash continues it with the same id, from its own thread's last checkpoint — no second `onExecutionStart`, finished siblings not run again |
-| What it sees | its start's input only: no thread history, nothing of the parent's scope or its siblings; its own path, steps and `maxSteps` |
-| Inherited | the thread, `ownerId`, the tenant (`executionContext.tenant`, the same `TenantContext` and `ApplicationContext`) and the execution's own fields of the declared `ExecutionContext` — through its state, so a resume keeps them |
-| The tree | `executionContext.parent`, `.root`, `.depth`, `.itemIndex` (a per-item child's index from 0; `undefined` for a single child and a root), `.executionOf(W)` — the nearest execution of `W` from this one up, at any depth; `ExecutionTreeRepository` keys are the root's |
-| Money | a child spends from the **root's** budgets — the root's execution budget is the cost of one full pass, children included; its own spend is counted in the tenant and application budgets too, the moment each call is made (#338: its siblings see it while they run); a child workflow's own execution budget applies only when it runs as the root (`app.execute`) |
-| PII tokens | it starts with the parent's token map (#120), so it reveals what the parent masked; its own come back with its value — or, when it fails, with its error into the parent's state (never on the error itself), so the side path that takes it reveals what the child masked in its finished steps; a per-item child's too |
-| PII policies | its chain's (#1150): the application's, the root's, every ancestor's and its own `@Workflow({ piiPolicies })` mask its models and everything observed of it — on its parent's instance or, by the names its launch carries, on any other; `excludePiiPolicies` (an agent's, a router's, its `@Workflow`'s) removes an inherited one at its models only ([Guards → Levels](Guards#levels)) |
-| Steps | each workflow counts its own: a child's steps never spend the parent's `maxSteps` |
-| Concurrency | `maxConcurrency` of a per-item launch: a sliding window, a child frees its slot when it ends, fails or pauses |
-| Pauses | a paused child does not stop its siblings — the execution pauses only when nothing else can move; its pause is the root's, in `result.pending` with its `childExecutionId` (and `itemIndex` per item), and `app.resume({ pauseId, decision })` continues it where it waits; once resolved, it is in the child's record as `pauses` (#267 S124) ([Pauses](Pauses)). A sibling child's failure, or a decided quorum, withdraws a waiting child's pauses (#337: a pause records the launch branches above it) |
-| Traces | a nested run named after the child workflow under the parent's step, its metadata `executionId`, `parentExecutionId`, `rootExecutionId`, `itemIndex`, `workflowName` and `workflowChain` (the root's name first, its own last: what its spans are masked by, #1150) |
+|              |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Identity     | its own `executionId`, made on its first entry and kept in its launching task's marker: a pause, a restart or a crash continues it with the same id, from its own thread's last checkpoint — no second `onExecutionStart`, finished siblings not run again                                                                                                                                                                                                                                                 |
+| What it sees | its start's input only: no thread history, nothing of the parent's scope or its siblings; its own path, steps and `maxSteps`                                                                                                                                                                                                                                                                                                                                                                               |
+| Inherited    | the thread, `ownerId`, the tenant (`executionContext.tenant`, the same `TenantContext` and `ApplicationContext`) and the execution's own fields of the declared `ExecutionContext` — through its state, so a resume keeps them                                                                                                                                                                                                                                                                             |
+| The tree     | `executionContext.parent`, `.root`, `.depth`, `.itemIndex` (a per-item child's index from 0; `undefined` for a single child and a root), `.executionOf(W)` — the nearest execution of `W` from this one up, at any depth; `ExecutionTreeRepository` keys are the root's                                                                                                                                                                                                                                    |
+| Money        | a child spends from the **root's** budgets — the root's execution budget is the cost of one full pass, children included; its own spend is counted in the tenant and application budgets too, the moment each call is made (#338: its siblings see it while they run); a child workflow's own execution budget applies only when it runs as the root (`app.execute`)                                                                                                                                       |
+| PII tokens   | it starts with the parent's token map (#120), so it reveals what the parent masked; its own come back with its value — or, when it fails, with its error into the parent's state (never on the error itself), so the side path that takes it reveals what the child masked in its finished steps; a per-item child's too                                                                                                                                                                                   |
+| PII policies | its chain's (#1150): the application's, the root's, every ancestor's and its own `@Workflow({ piiPolicies })` mask its models and everything observed of it — on its parent's instance or, by the names its launch carries, on any other; `excludePiiPolicies` (an agent's, a router's, its `@Workflow`'s) removes an inherited one at its models only ([Guards → Levels](Guards#levels))                                                                                                                  |
+| Steps        | each workflow counts its own: a child's steps never spend the parent's `maxSteps`                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Concurrency  | `maxConcurrency` of a per-item launch: a sliding window, a child frees its slot when it ends, fails or pauses                                                                                                                                                                                                                                                                                                                                                                                              |
+| Pauses       | a paused child does not stop its siblings — the execution pauses only when nothing else can move; its pause is the root's, in `result.pending` with its `childExecutionId` (and `itemIndex` per item), and `app.resume({ pauseId, decision })` continues it where it waits; once resolved, it is in the child's record as `pauses` (#267 S124) ([Pauses](Pauses)). A sibling child's failure, or a decided quorum, withdraws a waiting child's pauses (#337: a pause records the launch branches above it) |
+| Traces       | a nested run named after the child workflow under the parent's step, its metadata `executionId`, `parentExecutionId`, `rootExecutionId`, `itemIndex`, `workflowName` and `workflowChain` (the root's name first, its own last: what its spans are masked by, #1150)                                                                                                                                                                                                                                        |
 
 **Records.** Every child execution that ended is a nested record in `result.children` (and
 `result.record.children`), in the order they ended — never in the thread's conversation history:
@@ -506,7 +506,15 @@ export const anyInstancePaths = [
   the process of an isolated child is checked at its own start, against the manifest its parent was checked with. It verifies the signature, the
   files and the profile again itself. An `OtherWorker` child no worker claimed in time is withdrawn from the queue
   atomically before its parent's step fails, so it never runs later; a claim that wins that race
-  keeps the parent waiting.
+  keeps the parent waiting. The timeout counts from the moment the parent starts to wait, or from the moment the child was
+  queued again after its worker was lost. After a pause, a lifted hold or a takeover of the parent it starts anew (#1897), so a
+  parent that is lost during every wait is bound by the execution's `deadline` alone, for `recovery.maxTakeovers` does not count a
+  parent while all it does is wait for the child: set one where that matters. The deadline ends the wait
+  of a queued child of any placement, an `AnyWorker` or `IsolatedWorker` one that has no timeout too: the child is withdrawn and the execution
+  fails with `LimitError.Deadline`. A child a worker runs is not cut off by its parent: it is under the same deadline itself.
+  A child that a worker had begun before it was queued again ends as any failed child: it is undone, its spend counts, and the
+  parent's step gets `StepError.Child` with `StepError.ChildWorkerUnavailable`, or `LimitError.Deadline` when that ended the wait, as its cause. `.onError(StepError.ChildWorkerUnavailable, …)`
+  takes only a child no worker ever ran, `.onError(StepError, …)` both.
 - **An `IsolatedWorker` process that hangs** lives but does nothing, so its instance ends it, with
   everything it started (its process group: an MCP server over stdio, a tool's process), and starts another for the child. It logs
   `isolated-worker.ended-hung` with the reason:
@@ -694,12 +702,12 @@ starts deeper than 1 while its first topic's `level` is 0.
 branch — a `.toOneOf([…])`, an `.onRoute(…)` — the options whose path launches
 the workflow itself before the next branch are not offered:
 
-| Who decides | On the last level |
-| --- | --- |
-| an agent's `oneOf` answer | the recursive variants' answer tools are not bound and the answer is checked against the narrowed schema — a second static request prefix, so a second cache prefix for that level ([Agents](Agents)) |
-| a model router | its model does not see the recursive routes (one route left: chosen without a model call) |
-| a code router | `route()` returning one fails with `StepError.RouterDecision` — "not ready on the last level" |
-| code or data (an action's or a child's `oneOf`, a launch with no branch) | the launch past `maxDepth` does not start: the hard stop below |
+| Who decides                                                              | On the last level                                                                                                                                                                                     |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| an agent's `oneOf` answer                                                | the recursive variants' answer tools are not bound and the answer is checked against the narrowed schema — a second static request prefix, so a second cache prefix for that level ([Agents](Agents)) |
+| a model router                                                           | its model does not see the recursive routes (one route left: chosen without a model call)                                                                                                             |
+| a code router                                                            | `route()` returning one fails with `StepError.RouterDecision` — "not ready on the last level"                                                                                                         |
+| code or data (an action's or a child's `oneOf`, a launch with no branch) | the launch past `maxDepth` does not start: the hard stop below                                                                                                                                        |
 
 So every branch with a recursive option keeps one that is not (`[graph.recursion-without-exit]`); a
 path with no branch at all — an action whose list of subtopics comes back empty — ends by its data.
@@ -764,9 +772,9 @@ took it. [Testing](Testing) has the rest.
 
 ## Patterns
 
-- *Waves*: `.inParallel([toAgent(A)])` → `.join()` → an action mapping to the next list →
+- _Waves_: `.inParallel([toAgent(A)])` → `.join()` → an action mapping to the next list →
   `.inParallel([toAgent(B)])` — everyone together, step by step, the same short chain for all.
-- *A child workflow per item*: each item its own way — no barrier between its steps, its own
+- _A child workflow per item_: each item its own way — no barrier between its steps, its own
   branches, repeats and failure isolation.
-- *A child workflow to keep a path shallow*: a branch deeper than 4 levels (`[flow.path-too-deep]`)
+- _A child workflow to keep a path shallow_: a branch deeper than 4 levels (`[flow.path-too-deep]`)
   moves into a child.

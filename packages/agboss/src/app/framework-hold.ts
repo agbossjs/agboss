@@ -1,3 +1,9 @@
+import { onLiftOf } from "./on-lift.js";
+import type { ExecutionTreeRepository } from "../infrastructure/execution-tree.repository.js";
+import {
+  unknownEffectsText,
+  type OnHoldLift,
+} from "../flow/runtime/compensation/unknown-effects-text.js";
 import { CostReport } from "../finops/usage.js";
 import { StatusTrigger, ThreadStatus, type NewStatusTransition } from "../turns/index.js";
 import { HoldReason, type FrameworkHold } from "../infrastructure/execution-hold.js";
@@ -5,13 +11,15 @@ import { executionVersions } from "../run/versions.js";
 import {
   markEffectsTold,
   namedEffects,
-  type UnknownEffect,
   unknownEffectsOf,
+  type UnknownEffect,
 } from "../flow/runtime/compensation/unknown-effects.js";
+import { listedUnknownCalls } from "../flow/runtime/unknown-calls.js";
 import { withChildPauses } from "../flow/runtime/child-records.js";
 import { compensationRecordsOf } from "../flow/compensation.js";
 import { traceUrlFieldOf } from "../tracing/trace-url.js";
 import type { AppDeps } from "./app-deps.js";
+import { keptForNext } from "./kept-for-next.js";
 import type { HeldExecutionLease } from "./execution-leases.js";
 import { EMPTY_STATE } from "./execution-history.js";
 import { holdReasonOf, isUnsealedCall, UNSEALED_CALL_ADVICE } from "./hold-reason.js";
@@ -42,16 +50,54 @@ const holdTransitionOf = (state: TreeState, reason: string): NewStatusTransition
   reason,
 });
 
+interface InDoubt {
+  readonly effects: readonly UnknownEffect[];
+  readonly onLift: OnHoldLift;
+}
+
+/** What a hold for unknown outcomes names: the effects in doubt and what the lift means for the tree. */
+async function inDoubtOf(
+  trees: ExecutionTreeRepository | undefined,
+  state: TreeState,
+  reason: HoldReason,
+): Promise<InDoubt> {
+  if (reason !== HoldReason.EffectOutcomeUnknown || trees === undefined)
+    return { effects: [], onLift: "continues" };
+  const tree = treeOf(state);
+  const { effects } = await unknownEffectsOf({ trees, tree });
+  return { effects, onLift: await onLiftOf({ trees }, tree) };
+}
+
+/** The hold in the store, with every call it waits for in the tree's list: its step may have failed to write them. */
+async function storedHold(
+  { deps, leases }: Pick<TreeMoveParts, "deps" | "leases">,
+  state: TreeState,
+  reason: HoldReason,
+  error: unknown,
+): Promise<{ readonly hold: FrameworkHold; readonly doubt: InDoubt }> {
+  const { trees } = deps.compensation ?? {};
+  if (trees !== undefined) await listedUnknownCalls(trees, treeOf(state), error);
+  const doubt = await inDoubtOf(trees, state, reason);
+  // the history keeps the names of the actions in doubt (#1850): the tree's keys, where they are, go with the tree
+  const because = doubt.effects.length === 0 ? reason : `${reason}: ${namedEffects(doubt.effects)}`;
+  const hold = await leases.raiseFrameworkHold(
+    treeOf(state),
+    { reason, heldByBuildId: deps.build?.buildId ?? executionVersions(deps).configHash },
+    holdTransitionOf(state, because),
+  );
+  return { hold, doubt };
+}
+
 /** What the log says of a hold just raised: what is held, and what a person does about it. */
 function heldTextOf(
   runId: string,
   { reason }: Pick<FrameworkHold, "reason">,
-  effects: readonly UnknownEffect[],
+  { effects, onLift }: InDoubt,
   error: unknown,
 ): string {
   const held = `execution ${runId} is held by the framework (${reason})`;
   if (reason === HoldReason.EffectOutcomeUnknown)
-    return `${held}: may have taken effect, and nothing undoes it: ${namedEffects(effects)} — the instance that ran it was lost, and it did not succeed in a run after that; if the flow went on another way, that way may have done the same once more. Look, undo it by hand if it is there, then lift the hold`;
+    return `${held}: ${unknownEffectsText(effects, onLift)}`;
   const advice = isUnsealedCall(error) ? UNSEALED_CALL_ADVICE : "fix the cause, then lift the hold";
   const why = isOfTakeovers(reason)
     ? "its process died again and again, and what it did last may have taken effect"
@@ -72,21 +118,15 @@ export async function raisedHold(
 ): Promise<FrameworkHold> {
   const { deps } = parts;
   const { trees } = deps.compensation ?? {};
-  const isUnknown = reason === HoldReason.EffectOutcomeUnknown && trees !== undefined;
-  const { effects } = isUnknown
-    ? await unknownEffectsOf({ trees, tree: treeOf(state) })
-    : { effects: [] };
-  // the history keeps the names of the actions in doubt (#1850): the tree's keys, where they are, go with the tree
-  const because = effects.length === 0 ? reason : `${reason}: ${namedEffects(effects)}`;
-  const hold = await parts.leases.raiseFrameworkHold(
-    treeOf(state),
-    { reason, heldByBuildId: deps.build?.buildId ?? executionVersions(deps).configHash },
-    holdTransitionOf(state, because),
-  );
+  const store = () => storedHold(parts, state, reason, error);
+  const { doubt, hold } =
+    reason === HoldReason.EffectOutcomeUnknown
+      ? await keptForNext({ ...state, log: deps.log }, "the hold for unknown outcomes", store)
+      : await store();
   // told once it is raised (#1850): the lift that follows acknowledges the effects known now, and no later one
   if (hold.reason === HoldReason.EffectOutcomeUnknown && trees !== undefined)
     await markEffectsTold({ trees, tree: treeOf(state) });
-  deps.log.warn("execution.held", heldTextOf(state.runId, hold, effects, error), {
+  deps.log.warn("execution.held", heldTextOf(state.runId, hold, doubt, error), {
     executionId: state.runId,
     tenantId: state.tenantId,
   });

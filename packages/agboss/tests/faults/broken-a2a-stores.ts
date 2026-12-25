@@ -17,6 +17,7 @@ import {
 import { SqliteConnection } from "../../src/infrastructure/sqlite/sqlite-connection.js";
 import { CANCEL_REQUEST_KEY } from "../../src/app/cancel-requests.js";
 import type { ExecutionIdentity } from "../../src/infrastructure/execution-lease.repository.js";
+import type { TreeMarks } from "../../src/infrastructure/execution-lease-contract.js";
 import {
   PauseStatus,
   type PauseAnswer,
@@ -31,8 +32,12 @@ import {
  *   under the id of a task already settled start-lost (scenarios 17, 17b), until it reads the cancel
  *   the repair wrote beside its fence (#1609); beside the store below it runs the task;
  * - `CancelBlindSqliteExecutionTreeRepository`: a tree store that never reads a tree's cancel
- *   request back — the thawed start of 17b runs past it, and neither 18's running pass nor 18c's
- *   resumed tree is ever stopped;
+ *   request back — paired with `CancelBlindSqliteExecutionLeaseRepository` (which hides the lease
+ *   row's cancel mark from reads while leaving `requestCancel` and the write fence intact), the
+ *   thawed start of 17/17b runs past the cancel, and neither 18's running pass nor 18c's resumed
+ *   tree is ever stopped;
+ * - `KeepingAgainCancelBlindSqliteExecutionLeaseRepository`: keeps an id twice AND hides the lease
+ *   row's cancel mark from reads (both fences gone for 17 and 17b);
  * - `KeptRunSqlitePausedExecutionRepository`: a pause store that never drops a paused run — the run
  *   a cancel ended stays there;
  * - `StalePausesSqlitePausedExecutionRepository`: that store, whose read takes a pause a cancel
@@ -45,6 +50,25 @@ import {
 
 @Injectable({ deps: [SqliteConnection, StoreClock, ApplicationContext] })
 export class KeepingAgainSqliteExecutionLeaseRepository extends SqliteExecutionLeaseRepository {
+  override async claimExecutionId(identity: ExecutionIdentity): Promise<boolean> {
+    await super.claimExecutionId(identity);
+    return true;
+  }
+}
+
+@Injectable({ deps: [SqliteConnection, StoreClock, ApplicationContext] })
+export class CancelBlindSqliteExecutionLeaseRepository extends SqliteExecutionLeaseRepository {
+  override isCancelRequested(): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+
+  override async markedOf(tree: ExecutionTree): Promise<TreeMarks> {
+    return { ...(await super.markedOf(tree)), isCancelRequested: false };
+  }
+}
+
+@Injectable({ deps: [SqliteConnection, StoreClock, ApplicationContext] })
+export class KeepingAgainCancelBlindSqliteExecutionLeaseRepository extends CancelBlindSqliteExecutionLeaseRepository {
   override async claimExecutionId(identity: ExecutionIdentity): Promise<boolean> {
     await super.claimExecutionId(identity);
     return true;

@@ -16,6 +16,10 @@ import {
 import { InterruptMode } from "../../src/app/interrupt-types.js";
 import { startChildWorkers, type ChildWorkers } from "../../src/app/remote/child-workers.js";
 import { remoteChildSignals } from "../../src/flow/runtime/remote/remote-child-signals.js";
+import {
+  childUnwindingKeyOf,
+  UNWINDING_KEY,
+} from "../../src/flow/runtime/compensation/unwinding-marks.js";
 import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record.repository.js";
 import type { QueuedChildExecution } from "../../src/infrastructure/child-execution-queue.repository.js";
 import { SWEEP_EVERY } from "../../src/infrastructure/recovery.js";
@@ -41,6 +45,10 @@ vi.mock("../../src/app/remote/child-watch.js", () => ({
   stopIfRootEnded: () => Promise.resolve(),
   isRootOver: mocks.isRootOver,
   isLeftToSweep: () => false,
+  within: <T>(_clock: unknown, read: Promise<T>) => read,
+  RETRY_EVERY: 5000,
+  interruptedChildOf: () => new Error("interrupted"),
+  unreadTreeError: () => new Error("unread"),
 }));
 vi.mock("../../src/app/remote/child-registry.js", () => ({
   childTakeOf: mocks.childTakeOf,
@@ -124,6 +132,8 @@ interface Setup {
     markedOf: ReturnType<typeof vi.fn>;
     pauseOf: ReturnType<typeof vi.fn>;
   };
+  /** The marks of the undos under way, by key. */
+  readonly trees: { findByIdInTree: ReturnType<typeof vi.fn> };
   readonly log: { warn: ReturnType<typeof vi.fn> };
   readonly interruption: AbortController;
 }
@@ -141,8 +151,11 @@ function setup(options: { capacity?: unknown; held?: unknown[] } = {}) {
   const leases = {
     // no mark on any tree
     pauseOf: vi.fn(() => Promise.resolve({})),
-    tryHold: vi.fn((_tree: unknown, _take: unknown) => Promise.resolve(held.shift())),
     markedOf: vi.fn(() => Promise.resolve({ isCancelRequested: false })),
+    tryHold: vi.fn((_tree: unknown, _take: unknown) => Promise.resolve(held.shift())),
+  };
+  const trees = {
+    findByIdInTree: vi.fn((_tree: unknown, _key: string): Promise<unknown> => Promise.resolve()),
   };
   const log = { warn: vi.fn() };
   const interruption = new AbortController();
@@ -150,7 +163,7 @@ function setup(options: { capacity?: unknown; held?: unknown[] } = {}) {
   const parts = {
     queue,
     leases,
-    trees: {},
+    trees,
     clock,
     log,
     interruption: interruption.signal,
@@ -161,7 +174,7 @@ function setup(options: { capacity?: unknown; held?: unknown[] } = {}) {
     started.push(workers);
     return workers;
   };
-  return { rows, queue, leases, log, interruption, sleeps, start, held } satisfies Setup & {
+  return { rows, queue, leases, trees, log, interruption, sleeps, start, held } satisfies Setup & {
     sleeps: unknown;
     start: unknown;
     held: unknown;
@@ -296,6 +309,29 @@ describe("#1366: the claims of a worker", () => {
       ended.mockRestore();
     },
   );
+
+  it.each([
+    ["its tree's undo is under way", UNWINDING_KEY, 0],
+    ["its own undo is under way, its parent gave it up", childUnwindingKeyOf("child-1"), 0],
+    ["its undo marks cannot be read", undefined, 1],
+  ])("#1897: %s: it starts nothing, its lease released", async (_case, marked, warnings) => {
+    const held = lease();
+    const s = setup({ held: [held] });
+    s.trees.findByIdInTree.mockImplementation((_tree: unknown, key: string) =>
+      marked === undefined
+        ? Promise.reject(new Error("connection reset"))
+        : Promise.resolve(key === marked ? { reason: "execution-failed" } : undefined),
+    );
+    s.rows.push(row("child-1"));
+    const workers = s.start();
+
+    await until(() => held.release.mock.calls.length === 1);
+    await workers.stop();
+
+    expect(held.release).toHaveBeenCalledExactlyOnceWith();
+    expect(mocks.completedChild).not.toHaveBeenCalled();
+    expect(s.log.warn).toHaveBeenCalledTimes(warnings);
+  });
 
   it("a child that failed is retired too; one that paused is not (its lease stays takeable)", async () => {
     for (const [status, isRetired] of [

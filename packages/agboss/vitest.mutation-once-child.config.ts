@@ -23,10 +23,14 @@ export default defineConfig({
       "tests/flow/runtime/recorded-end-units.test.ts",
       "tests/budgets/remote-child-marks.test.ts",
       "tests/pii/chain-remote.test.ts",
+      // #1614: an answer the worker of a child cannot use
+      "tests/resume/{handed-down,queued-child}-answer-fit.test.ts",
       // #1613: a child on another instance records its text in its tree's stream, masked by its chain
       "tests/execution-stream/cross-instance-watch.test.ts",
       // #1356: the claim timeout of an OtherWorker child
       "tests/flow/runtime/other-worker.test.ts",
+      // #1897: a lost child of a parent that runs no worker is put back in the queue
+      "tests/app/{lost-child-api-parent,isolated-target-reclaim}.test.ts",
       // #1700: a queued child whose step failed before its tree's pause ends failed, never parked
       "tests/app/queued-child-failed-vs-pause.test.ts",
       // #1850: every effect of a child on another instance is undone once, or its tree is held

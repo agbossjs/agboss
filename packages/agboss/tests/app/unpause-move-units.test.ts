@@ -88,7 +88,12 @@ function setup(options: Options = {}) {
       },
     },
   };
-  const parts = { deps, leases, paused: "paused" } as never;
+  const admission = {
+    check: vi.fn(() => Promise.resolve()),
+    under: vi.fn((_lease: unknown) => Promise.resolve()),
+  };
+  const admissionOf = vi.fn((_root: unknown) => admission);
+  const parts = { deps, leases, paused: "paused", admissionOf } as never;
   const hooks = {
     endedAtTake: vi.fn(() => Promise.resolve(options.ended)),
     movesHere: vi.fn(() => Promise.resolve(true)),
@@ -101,7 +106,7 @@ function setup(options: Options = {}) {
       ) => Promise.resolve("drained"),
     ),
   };
-  return { parts, hooks, lease, turns, leases, deps };
+  return { parts, hooks, lease, turns, leases, deps, admission, admissionOf };
 }
 
 const call = { signal: new AbortController().signal } as never;
@@ -163,6 +168,58 @@ describe("#1356: the move of an unpause", () => {
     expect(leases.pauseOf).toHaveBeenCalledWith(TREE);
     expect(lease.release).toHaveBeenCalledTimes(1);
     expect(leases.unpause).not.toHaveBeenCalled();
+  });
+
+  describe("a build that may not continue the tree (#1614)", () => {
+    const refused = new Error("incompatible");
+
+    it.each([
+      ["parked at a step boundary", {}],
+      ["at a business pause", { business: true }],
+    ])("%s: refused under the lease, nothing lifted", async (_where, options) => {
+      const { parts, hooks, lease, leases, turns, admission } = setup(options);
+      admission.check.mockRejectedValue(refused);
+
+      await expect(unpausedMove(parts, hooks as never, STATE, call, {})).rejects.toBe(refused);
+
+      expect(leases.hold).toHaveBeenCalledBefore(admission.check);
+      expect(leases.unpause).not.toHaveBeenCalled();
+      expect(turns.completeIfStatus).not.toHaveBeenCalled();
+      expect(hooks.drained).not.toHaveBeenCalled();
+      expect(lease.release).toHaveBeenCalledTimes(1);
+    });
+
+    it("the build that continues a parked tree is written on it before anything moves, under the lease", async () => {
+      const { parts, hooks, lease, leases, turns, admission, admissionOf } = setup();
+
+      await unpausedMove(parts, hooks as never, STATE, call, {});
+
+      expect(admissionOf).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ runId: "run-1", tenantId: "acme", threadId: "thread-1" }),
+      );
+      expect(admission.under).toHaveBeenCalledExactlyOnceWith(lease);
+      expect(admission.under).toHaveBeenCalledBefore(turns.completeIfStatus);
+      expect(admission.under).toHaveBeenCalledBefore(leases.unpause);
+    });
+
+    it("at a business pause it is written only when the tree goes on", async () => {
+      const resting = setup({ business: true });
+      mocks.restedPassOf.mockResolvedValue(undefined);
+      await unpausedMove(resting.parts, resting.hooks as never, STATE, call, {});
+      expect(resting.admission.under).not.toHaveBeenCalled();
+
+      const moving = setup({ business: true });
+      mocks.restedPassOf.mockResolvedValue({ planned: { pass: vi.fn() }, reason: "answered" });
+      await unpausedMove(moving.parts, moving.hooks as never, STATE, call, {});
+      expect(moving.admission.under).toHaveBeenCalledExactlyOnceWith(moving.lease);
+      expect(moving.admission.under).toHaveBeenCalledBefore(moving.hooks.drained);
+    });
+
+    it("on a tree the framework holds too it is not asked: the lift continues nothing", async () => {
+      const { parts, hooks, admissionOf } = setup({ hold: { reason: "no-compatible-build" } });
+      await unpausedMove(parts, hooks as never, STATE, call, {});
+      expect(admissionOf).not.toHaveBeenCalled();
+    });
   });
 
   describe("a tree parked at a step boundary", () => {

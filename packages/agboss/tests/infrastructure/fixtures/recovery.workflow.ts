@@ -290,6 +290,9 @@ export class MortalExecutionLeaseRepository extends InMemoryExecutionLeaseReposi
  */
 @Injectable({ deps: [IN_MEMORY_DATABASE] })
 export class StampedExecutionRecordRepository extends TurnStoreRecordRepository {
+  /** Rows of their own, on no database of a lease store (#1614). */
+  static override readonly store = { backend: "test-records" };
+
   constructor(database: InMemoryDatabase) {
     super(
       createSqliteTurnStore(":memory:", () => new Date()),

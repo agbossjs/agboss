@@ -91,6 +91,22 @@ function during(name: string, act: (signal: AbortSignal) => Promise<unknown>): v
 const pausedBy = (app: TestedApp, mode: InterruptMode) => (): Promise<unknown> =>
   app.pause(THREAD, { mode, ...operator });
 
+const abortedByPause =
+  (app: TestedApp) =>
+  async (signal: AbortSignal): Promise<never> => {
+    const aborted = new Promise<never>((_resolve, reject) => {
+      signal.addEventListener(
+        "abort",
+        () => {
+          reject(signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason)));
+        },
+        { once: true },
+      );
+    });
+    await app.pause(THREAD, { mode: InterruptMode.Immediate, ...operator });
+    return aborted;
+  };
+
 const run = (app: TestedApp, start: Class, input: unknown = NOTE): Promise<unknown> =>
   execute(app, start, input, { threadId: THREAD });
 
@@ -172,10 +188,33 @@ describe("#1341c: a paused tree goes on after app.unpause", () => {
   );
 
   it.each(cells)(
-    "Immediate during $step of $name: only the interrupted step runs again",
+    "#1852: Immediate during $step of $name whose body returns normally: late write stored, every step ran once",
     async ({ start, input, steps, step, at }) => {
       const app = await started();
       during(step, pausedBy(app, InterruptMode.Immediate));
+
+      expectParked(await run(app, start, input), steps.slice(0, at + 1));
+      expect(await app.unpause(THREAD, operator)).toMatchObject({
+        status: ExecutionStatus.Finished,
+      });
+
+      expect(tree.ran).toEqual(steps);
+      expect(tree.errors).toEqual([]);
+      const cost = steps.includes("pay") ? 1 : 0;
+      expect(await keptOf(app)).toMatchObject({ status: "finished", cost, undone: [] });
+    },
+  );
+
+  const abortedCases = trees.map(([name, start, input, steps]) => {
+    const step = steps.includes("pay") ? "pay" : (steps[0] ?? "");
+    return { name, start, input, steps, step, at: steps.indexOf(step) };
+  });
+
+  it.each(abortedCases)(
+    "Immediate during $step of $name ended by its abort signal: nothing stored, the step runs again after unpause",
+    async ({ start, input, steps, step, at }) => {
+      const app = await started();
+      during(step, abortedByPause(app));
 
       expectParked(await run(app, start, input), steps.slice(0, at + 1));
       expect(await app.unpause(THREAD, operator)).toMatchObject({
@@ -189,7 +228,7 @@ describe("#1341c: a paused tree goes on after app.unpause", () => {
   );
 
   it.each([InterruptMode.AfterStep, InterruptMode.Immediate])(
-    "%s, the application restarted, unpaused: the child goes on from its own checkpoint",
+    "#1852: %s, the application restarted, unpaused: a step returning normally is stored, the child goes on from its own checkpoint",
     async (mode) => {
       const first = await started();
       during("pay", pausedBy(first, mode));
@@ -200,9 +239,9 @@ describe("#1341c: a paused tree goes on after app.unpause", () => {
       expect(await second.unpause(THREAD, operator)).toMatchObject({
         status: ExecutionStatus.Finished,
       });
-      const again = mode === InterruptMode.Immediate ? ["pay"] : [];
-      expect(tree.ran).toEqual(["before", "first", "pay", ...again, "last", "after", "end"]);
+      expect(tree.ran).toEqual(["before", "first", "pay", "last", "after", "end"]);
       expect(tree.errors).toEqual([]);
+      expect(await keptOf(second)).toMatchObject({ status: "finished", cost: 1, undone: [] });
     },
   );
 
@@ -217,7 +256,7 @@ describe("#1341c: a paused tree goes on after app.unpause", () => {
     expect(tree.ran).toEqual(["before", "first", "pay", "last", "after", "end"]);
   });
 
-  it("paused twice during one step, the second Immediate: parked once, the step runs again", async () => {
+  it("#1852: paused twice during one step, the second Immediate, body returns normally: parked once, late write stored, the step runs once", async () => {
     const app = await started();
     during("pay", async () => {
       await app.pause(THREAD, operator);
@@ -226,7 +265,8 @@ describe("#1341c: a paused tree goes on after app.unpause", () => {
 
     expectParked(await run(app, RootStart), ["before", "first", "pay"]);
     expect(await app.unpause(THREAD, operator)).toMatchObject({ status: ExecutionStatus.Finished });
-    expect(tree.ran).toEqual(["before", "first", "pay", "pay", "last", "after", "end"]);
+    expect(tree.ran).toEqual(["before", "first", "pay", "last", "after", "end"]);
+    expect(await keptOf(app)).toMatchObject({ status: "finished", cost: 1, undone: [] });
   });
 
   it("AfterStep during the child's step while its sibling is at work: the sibling's step ends and is not run again", async () => {

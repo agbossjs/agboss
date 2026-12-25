@@ -1,37 +1,33 @@
-import { LimitError } from "../../core/error-families/limit-errors.js";
 import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
-import type { InterruptReason } from "../../app/interrupt-types.js";
-import { nodeEventOf } from "../observers/execution-event.js";
 import { extractRunContext } from "../../core/run-context.js";
 import { formatTraceparent } from "../../tracing/w3c-trace-context.js";
 import { runInFrame, type FrameServices, type FrameSpec } from "../context/frame.js";
-import { isUndoableNode, withTaken } from "./compensation/held-entries.js";
-import { passThroughHold } from "./compensation/lost-step.js";
+import { isUndoableNode } from "./compensation/held-entries.js";
 import type { RuntimeGraph, RuntimeNode } from "./graph-model.js";
 import { handledErrorFrame } from "./handled-error-frame.js";
-import { checkVisit, countsAsStep, sidePathAfter, type ExecutionLimits } from "./limits.js";
+import { interruptServicesOf } from "./interrupt-services.js";
+import { countsAsStep, sidePathAfter, type ExecutionLimits } from "./limits.js";
 import { recordsOf, reportingOf, type GraphNode, type NodeRunner } from "./node-runner.js";
-import { spentOf } from "./visit-spent.js";
-import { compensationsOfVisit } from "../compensation.js";
+import { type SpentOutcome } from "./visit-write.js";
 import type { CompensationParts } from "./compensation/registry.js";
 import type { Class } from "../../components/injection.js";
+import { captureLateWrite, passWaitOf, type LateWriteSource } from "../../run/pass-wait.js";
+export type { LateWriteSource };
 import type { GraphDeps } from "../../graph/deps.js";
 import type { PiiRuntime } from "../../pii/runtime.js";
 import type { StepEntries } from "./step-entries.js";
-import type { Milliseconds } from "../../units/index.js";
 import type { RuntimeProvenance } from "./provenance.js";
-import { startedVersionOf, stepFrameOf, type StepFrameDeps, inTreeSlot } from "./step-frame.js";
+import { startedVersionOf, stepFrameOf, type StepFrameDeps } from "./step-frame.js";
 import type { ExecutionStateType, ExecutionStateUpdate } from "./state.js";
-import { exitOf, visitWrite, type SpentOutcome, type VisitWrite } from "./visit-write.js";
+import { exitOf, visitWrite, type VisitWrite } from "./visit-write.js";
 import { succeededStepsOf, type VisitAt } from "./visit-step.js";
-import { caught, visited } from "./visit-failure.js";
-import { handledFailure, stoppedAtDispatch } from "./visit-handled.js";
+import { visited } from "./visit-failure.js";
+import { completedVisit, failedVisit } from "./visit-execute.js";
 import type { FlowEdge } from "../analyse/flow-graph.js";
 import { launchEdgeOf, launchFor, nextOfLaunch, type DeadlineSite } from "./launch/launch-exit.js";
 import { launchAttemptOf, type Launched } from "./launch/launch-attempt.js";
-import { reportedWrite } from "./visit-reported.js";
 import { readInput } from "./scope.js";
-import { askedRun, keptScope, notAsked, withAskedUsage } from "./missing-input-visit.js";
+import { notAsked } from "./missing-input-visit.js";
 import type { MissingInputAsk } from "./missing-input-pause.js";
 import type { TreeSlotRegistry } from "./launch/launch-registry.js";
 import { recordLostPasses } from "./lost-pass-records.js";
@@ -45,6 +41,7 @@ import { recordLostPasses } from "./lost-pass-records.js";
  * without one the execution fails with the error as it is.
  */
 
+/** Compiled graph and checkpointer used to persist a late step's write after abort (#1852). */
 export interface VisitDeps extends StepFrameDeps {
   readonly limits: ExecutionLimits;
   /** What values are built from (#271). */
@@ -64,6 +61,8 @@ export interface VisitDeps extends StepFrameDeps {
   readonly missingInput?: MissingInputAsk | undefined;
   /** The workflow's PII runtime (#1713): what an undo's DecisionModel / Embeddings read through. */
   readonly pii?: PiiRuntime | undefined;
+  /** Graph and saver for persisting late writes once a pass's signal aborts (#1852). */
+  readonly lateWrite?: LateWriteSource | undefined;
 }
 
 /** A visit that succeeded: its bookkeeping, its way out and what its write did to the scope. */
@@ -139,93 +138,74 @@ function visitFrameOf(
 ) {
   const { node, state, config, deps } = site;
   const base = stepFrameOf(node, state, config, deps);
+  const context = extractRunContext(config, state.runId);
+  const { clock } = context;
+  const run = context.run as (typeof context)["run"] | undefined;
+  const executionSignal = run?.executionSignal ?? run?.signal;
   return {
     ...base,
     ...handledErrorFrame(state, node),
+    hold: {},
     services: {
       ...services,
       input: () => readInput(deps.graph, node, site.asked.state).fields,
-      // the cleanups of an interrupted step are bounded by `shutdownTimeout` (#1341b)
-      ...(deps.compensation?.interruptTimeout === undefined
-        ? {}
-        : {
-            interruptBound: {
-              timeout: deps.compensation.interruptTimeout,
-              sleep: (delay: number, signal?: AbortSignal) =>
-                extractRunContext(config, state.runId).clock.sleep(delay as Milliseconds, signal),
-            },
-          }),
-      // an `onInterrupted` cleanup that threw: told to the observers, the rest still run
-      interruptCleanupFailed: (reason: InterruptReason, error: unknown) =>
-        deps.observer?.onInterruptCleanupError({
-          ...nodeEventOf(base),
-          component: base.step.component,
-          reason,
-          error,
-        }) ?? Promise.resolve(),
+      // execution-level signal outranks a dropped branch inside local and remote child workflows (#1341)
+      ...(executionSignal === undefined ? {} : { executionSignal }),
+      // the cleanups of an interrupted step: bounded, their failures told (#1341b)
+      ...interruptServicesOf(base, {
+        timeout: deps.compensation?.interruptTimeout,
+        sleep: (delay, signal) => clock.sleep(delay, signal),
+        now: () => clock.monotonicNow(),
+        observer: deps.observer,
+      }),
     },
   };
 }
 
-/**
- * Wraps a node's runner with the execution's bookkeeping; the runner runs in the step's frame (what
- * an injected `ExecutionContext` reads), closed when it returns (#280 S18).
- */
-export function visitNode(node: RuntimeNode, runner: NodeRunner, deps: VisitDeps): GraphNode {
-  return async (state, config) => {
-    let ranAsStep = false;
-    // whether the visit's limits passed (#675): a limit thrown before held it back
-    // Stryker disable next-line ObjectLiteral: a flag that is not set reads as false, as the one set to false does
-    const limitsChecked = { isDone: false };
-    const kept = { startedVersion: startedVersionOf(state, deps.workflow) };
-    // what the step's code paid services through `SpendRecorder` (#280 S43), its children (#263)
-    const { reported, services } = reportingOf(deps.limits, node, state.path);
-    const asked = notAsked(state);
-    const frame = visitFrameOf({ node, state, config, deps, asked }, services);
-    const { clock } = extractRunContext(config, state.runId);
-    // an undoable action, its committer, its undo or a finish (#340): what it writes of them
-    const startedAt = clock.now();
-    recordLostPasses({ node, nodeId: node.id, config, runId: state.runId, services, deps });
-    const undoables = { node, entries: state.compensations, frame, startedAt };
-    // open until what the visit leaves to undo is written (#1850): a worker that must keep it waits for that
-    const leave = deps.stepEntries?.visits.enter(frame, { isUndoable: isUndoableNode(node) });
-    try {
-      const slot = { slots: deps.slots, graph: deps.graph, node, state, config, ...frame };
-      // a slot of the tree first (#264), then the limits (#634: every node that can spend)
-      const outcome = await inTreeSlot(slot, async () => {
-        ranAsStep = await checkVisit(state, node, deps.limits, deps.workflow, frame.step.component);
-        limitsChecked.isDone = true;
-        // the step runs in the frame's span (#1611); a required field without a value holds before the step (#1458)
-        return askedRun({ runner, deps, node, state, config, frame, bound: boundInFrame }, asked);
-      });
-      const spent = withAskedUsage(spentOf(outcome, reported), asked);
-      const at = { executionId: frame.execution.executionId, now: clock.now(), frame, startedAt };
-      const calendar = { clock, interruption: config?.signal };
-      const done = await succeeded(node, asked.state, spent, deps, at, calendar);
-      const { write } = done;
-      await reportedWrite(done, state, { config, frame, deps });
-      const scope = write.scope ?? asked.state.scope;
-      const after = { ...undoables, parts: deps.compensation, scope, endedAt: at.now };
-      const own = await compensationsOfVisit(after);
-      const taken = { taken: outcome.compensations, parts: deps.compensation, frame };
-      const compensations = withTaken(taken, own);
-      const update = keptScope(done.update, state, asked.state);
-      const visited = { ...update, children: [...reported.children], ...compensations, ...kept };
-      if (done.stopped === undefined) return visited;
-      return await stoppedAtDispatch(visited, { state, frame, deps, clock, cause: done.stopped });
-    } catch (error) {
-      const failedAt = { node, frame, parts: deps.compensation, signal: config?.signal };
-      await passThroughHold(failedAt, error);
-      const visit = { frame, node, state, startedAt, endedAt: clock.now() };
-      const handled = caught(deps, visit, error, { ranAsStep, reported }, config?.signal);
-      // #675: a limit thrown before the node ran held the visit back — it ran nothing
-      const isHeldBack = !limitsChecked.isDone && error instanceof LimitError;
-      const ended = { scope: state.scope, endedAt: clock.now() };
-      const failed = { ...undoables, parts: deps.compensation, ...ended };
-      const site = { ...failed, state, failure: error, isHeldBack, clock, deps, reported };
-      return { ...(await handledFailure(handled, site)), ...kept };
-    } finally {
-      leave?.();
-    }
+async function executedVisit(
+  node: RuntimeNode,
+  runner: NodeRunner,
+  deps: VisitDeps,
+  state: ExecutionStateType,
+  config: RunnableConfig | undefined,
+): Promise<ExecutionStateUpdate> {
+  const passWait = passWaitOf(config);
+  const keep = (u: ExecutionStateUpdate) => captureLateWrite(config, deps.lateWrite, node.id, u);
+  const throwIfClosed = () => {
+    if (passWait?.isClosing === true) throw passWait.closedError();
   };
+  throwIfClosed();
+  let ranAsStep = false;
+  // Stryker disable next-line ObjectLiteral: a flag that is not set reads as false, as the one set to false does
+  const limitsChecked = { isDone: false };
+  const kept = { startedVersion: startedVersionOf(state, deps.workflow) };
+  const { reported, services } = reportingOf(deps.limits, node, state.path);
+  const asked = notAsked(state);
+  const frame = visitFrameOf({ node, state, config, deps, asked }, services);
+  const { clock } = extractRunContext(config, state.runId);
+  const startedAt = clock.now();
+  recordLostPasses({ node, nodeId: node.id, config, runId: state.runId, services, deps });
+  const undoables = { node, entries: state.compensations, frame, startedAt };
+  const leave = deps.stepEntries?.visits.enter(frame, { isUndoable: isUndoableNode(node) });
+  const ctx = {
+    ...{ node, runner, deps, state, config, frame, asked, reported },
+    ...{ clock, startedAt, kept, undoables, succeededOf: succeeded, boundInFrame, throwIfClosed },
+  };
+  try {
+    return keep(
+      await completedVisit(ctx, limitsChecked, (ran) => {
+        ranAsStep = ran;
+      }),
+    );
+  } catch (error) {
+    return keep(await failedVisit(ctx, error, ranAsStep, limitsChecked.isDone));
+  } finally {
+    leave?.();
+  }
 }
+
+/** Wraps a node's runner with the execution's bookkeeping and late-write capture (#1852). */
+export const visitNode =
+  (node: RuntimeNode, runner: NodeRunner, deps: VisitDeps): GraphNode =>
+  (state, config) =>
+    executedVisit(node, runner, deps, state, config);

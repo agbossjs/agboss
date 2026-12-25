@@ -4,6 +4,7 @@ import type {
   ExecutionLeaseRepository,
 } from "../../infrastructure/execution-lease.repository.js";
 import { HoldReason } from "../../infrastructure/execution-hold.js";
+import { liftBoundToEpochCase } from "./execution-lease-hold-epoch.cases.js";
 import { InterruptMode } from "../../app/interrupt-types.js";
 import { seconds } from "../../units/index.js";
 import type { ContractCase } from "./define.js";
@@ -183,6 +184,7 @@ export const LEASE_HOLD_CASES: readonly ContractCase<ExecutionLeaseRepository>[]
       expect((await first.pauseOf(TREE)).hold?.liftAt).toBe(raised.heldAt + 23_000);
     },
   },
+  liftBoundToEpochCase,
   {
     name: "#1458: listFrameworkHolds pages the held trees in (tenantId, rootExecutionId) order with a cursor, filters by tenant, reason and build, and lists nothing for trees never held",
     run: async ({ first, second }: Instances): Promise<void> => {

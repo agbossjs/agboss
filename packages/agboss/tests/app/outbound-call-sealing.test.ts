@@ -292,7 +292,9 @@ describe("#1763: an A2A call's raw request and result", () => {
     agent.loseSendAnswers = 10;
     const app = await started("pending.db");
     try {
-      await expect(execute(app, SealedStart, { text: "charge 10 USD" })).rejects.toThrow();
+      const held = await execute(app, SealedStart, { text: "charge 10 USD" });
+      expect(held).toMatchObject({ isHeld: true, holdReason: "effect-outcome-unknown" });
+      expectClear(JSON.stringify(held));
 
       const { calls } = await app.pendingOutboundCallsOf({ tenantId: "default" });
       expect(calls).toHaveLength(1);

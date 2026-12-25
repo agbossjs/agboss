@@ -82,6 +82,8 @@ export interface OutboundFrame {
   /** The stores' time, and the instance's unless `instanceClock` skews it. */
   readonly clock: VirtualClock;
   readonly store: InMemoryOutboundCallRepository;
+  /** The rows under every store of the instance. */
+  readonly database: InMemoryDatabase;
   readonly leases: InMemoryExecutionLeaseRepository;
   readonly reports: OutboundCallReport[];
   readonly logger: { readonly entries: LogEntry[] };
@@ -182,7 +184,7 @@ export function outboundFrame(options: OutboundFrameOptions = {}): OutboundFrame
     key: EffectKey,
     callOptions: OutboundSendCase<TRequest, TResult>,
   ): Promise<OutboundCallOutcome<TResult>> =>
-    runInFrame(frameOf(key), () =>
+    answeredIn(frameOf(key), () =>
       idempotency.sendOnce({
         timeout: seconds(15),
         ttl: hours(48),
@@ -198,7 +200,7 @@ export function outboundFrame(options: OutboundFrameOptions = {}): OutboundFrame
   const inFrame = <TValue>(key: EffectKey, work: () => Promise<TValue>): Promise<TValue> =>
     runInFrame(frameOf(key), work);
   return {
-    ...{ clock, store, leases, reports, logger, keyIn, send, effects },
+    ...{ clock, database, store, leases, reports, logger, keyIn, send, effects },
     ...{ idempotency, otherInstance, inFrame },
     rotateTo: (keys) => {
       secrets = { ...keys };
@@ -206,6 +208,17 @@ export function outboundFrame(options: OutboundFrameOptions = {}): OutboundFrame
     textOf: (key: EffectKey): string | undefined =>
       key.businessKey === undefined ? undefined : (texts.get(key.businessKey) ?? key.businessKey),
   };
+}
+
+/**
+ * What `call` itself answers in the frame `spec`: the step a call of unknown outcome leaves held (#1843) ends with its hold,
+ * whatever the call threw — the tests of the protocol read the call.
+ */
+async function answeredIn<TValue>(spec: FrameSpec, call: () => Promise<TValue>): Promise<TValue> {
+  let answered: Promise<TValue> | undefined;
+  await runInFrame(spec, () => (answered = call())).catch(() => undefined);
+  if (answered === undefined) throw new Error("the frame ended before the call was made");
+  return answered;
 }
 
 /** `promise`'s rejection; the test fails when it resolves. */

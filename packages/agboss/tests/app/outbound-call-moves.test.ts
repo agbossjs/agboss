@@ -216,7 +216,11 @@ describe("#533: the moves of a call, told to its lease", () => {
     state.failNext = true;
     state.timesOut = true;
 
-    await expect(send(frame, options)).rejects.toThrow("gateway timeout");
+    // the step ends held (#1843), for the error the gateway answered with
+    await expect(send(frame, options)).rejects.toMatchObject({
+      code: "execution.hold.call-outcome-unknown",
+      cause: { reason: "attempt.unknown", cause: { message: "gateway timeout" } },
+    });
     const again = await send(frame, options);
 
     expect(again).toMatchObject({ status: OutboundCallSendStatus.Sent, attempt: 2 });
@@ -269,6 +273,7 @@ describe("#1910: the request an attempt is recorded with", () => {
     };
     const callOf = (signedBy: string) => ({
       ...options,
+      onUnknown: "fail" as const,
       request: { orderId: "order-7", signedBy },
       recovery: OutboundRecovery.lookupWithin<{ chargeId: string }>(hours(1), reconcile),
     });

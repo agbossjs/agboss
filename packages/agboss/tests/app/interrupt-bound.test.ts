@@ -33,12 +33,17 @@ describe("#1341b: onInterrupted is bounded by executionLimits.shutdownTimeout", 
       boundSeen.started = resolve;
     });
     const run = execute(app, BoundStart, { text: "go" });
+    let isSettled = false;
+    void run.finally(() => {
+      isSettled = true;
+    });
     const threadId = await started;
 
     await app.stop(threadId, { mode: InterruptMode.Immediate });
     // the newest cleanup began and hangs; nothing ended the step yet
     await until(() => boundSeen.cleanups.length > 0, "the newest cleanup began");
     expect(boundSeen.cleanups).toEqual(["newest:begun"]);
+    expect(isSettled).toBe(false);
     await clock.advance(seconds(6));
     const output = await run;
 

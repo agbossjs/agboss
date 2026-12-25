@@ -74,6 +74,21 @@ export function businessKeyConflict(
   });
 }
 
+/**
+ * The effect under the business key was undone, or its undo has begun (#1621): it is neither given again nor made again, by any
+ * execution. Nothing ran or was sent. `businessKeyHash` correlates it with the caller's own log.
+ */
+export function effectUndone(options: BusinessKeyConflictOptions): IdempotencyError.EffectUndone {
+  const { effect, businessKeyHash, cause } = options;
+  const handle = businessKeyHash === undefined ? "" : ` (handle ${businessKeyHash})`;
+  return new IdempotencyError.EffectUndone({
+    message: `"${effect}" under this key${handle} is undone, or its undo has begun or waits for a person: refused, nothing ran — a new attempt is a new effect, give it a business key of its own`,
+    effect,
+    ...(businessKeyHash === undefined ? {} : { businessKeyHash }),
+    cause,
+  });
+}
+
 /** What a fingerprint that is not plain JSON knows: the effect, where, and what is there. */
 export interface FingerprintNotJsonOptions {
   readonly effect: string;

@@ -88,16 +88,23 @@ export function raisedInMemoryHold(
   return { ...hold, holdEpoch };
 }
 
+/** Whether the row's hold is the one of `holdEpoch`; any hold when none is named. */
+const isEpochOf = (
+  { holdEpoch: current = 1 }: { readonly holdEpoch?: number | undefined },
+  holdEpoch: number | undefined,
+): boolean => holdEpoch === undefined || current === holdEpoch;
+
 /** Latches the lift's start once: the first instant stays; `undefined` for a tree not held. */
 export function latchedInMemoryHoldLift(
   database: InMemoryDatabase,
   tree: ExecutionTree,
   now: number,
+  holdEpoch?: number,
 ): FrameworkHold | undefined {
   refusedIfErasedInMemory(database, tree, "latchHoldLift");
   const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
   const stored = database.treeFences.get(key);
-  if (stored?.hold === undefined) return undefined;
+  if (stored?.hold === undefined || !isEpochOf(stored, holdEpoch)) return undefined;
   const hold = { ...stored.hold, liftAt: stored.hold.liftAt ?? now };
   database.treeFences.set(key, { ...stored, hold });
   return { ...hold, holdEpoch: stored.holdEpoch ?? 1 };
@@ -107,12 +114,16 @@ export function latchedInMemoryHoldLift(
 export function clearedInMemoryHold(
   database: InMemoryDatabase,
   tree: ExecutionTree,
-  clear: { readonly now: number; readonly transition?: NewStatusTransition },
+  clear: {
+    readonly now: number;
+    readonly transition?: NewStatusTransition;
+    readonly holdEpoch?: number | undefined;
+  },
 ): void {
   refusedIfErasedInMemory(database, tree, "clearFrameworkHold");
   const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
   const stored = database.treeFences.get(key);
-  if (stored?.hold === undefined) return;
+  if (stored?.hold === undefined || !isEpochOf(stored, clear.holdEpoch)) return;
   const cleared = { ...stored };
   Reflect.deleteProperty(cleared, "hold");
   Reflect.deleteProperty(cleared, "holdActionAt");

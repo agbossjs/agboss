@@ -23,6 +23,17 @@ export interface FailedStepSite {
 const isFailure = (error: unknown, signal: AbortSignal | undefined): boolean =>
   !isGraphInterrupt(error) && signal?.aborted !== true && handedOverOf(error, signal) === undefined;
 
+const callsStoreOf = (parts: CompensationParts) => {
+  const { outboundCalls, effects } = parts;
+  const byKey = effects?.outboundCalls;
+  if (outboundCalls === undefined || byKey === undefined) return outboundCalls;
+  return {
+    findAllByTenantIdAndRootExecutionId:
+      outboundCalls.findAllByTenantIdAndRootExecutionId.bind(outboundCalls),
+    findByKey: byKey.findByKey.bind(byKey),
+  };
+};
+
 /**
  * The hold a failed step calls for before anything takes its failure (#1850): an earlier run of it was cut off with its
  * instance, and nobody can tell whether it took effect (`app/compensation/step-loss.ts`). Only of an action with an undo, and
@@ -33,18 +44,21 @@ export async function lossBehind(
   error: unknown,
 ): Promise<Error | undefined> {
   const { execution, step } = frame;
-  if (parts?.trees === undefined || !isUndoableNode(node)) return undefined;
   const holderId = execution.lease?.leaseExecutionId;
-  if (holderId === undefined) return undefined;
+  if (parts?.trees === undefined || !isUndoableNode(node) || holderId === undefined)
+    return undefined;
   if (!isFailure(error, signal)) return undefined;
   const { unsettledLossOf } = await lazyLoad(import("../../../app/compensation/step-loss.js"));
-  const { trees, outboundCalls } = parts;
   const { nodeId, visitNumber } = step;
   const { executionId, tenant } = execution;
   const at: readonly [string, number] =
     branch === undefined ? [node.id, visitNumber] : [branch.launchId, branch.index];
   return unsettledLossOf(
-    { trees, outboundCalls },
+    {
+      trees: parts.trees,
+      outboundCalls: callsStoreOf(parts),
+      fencedEffects: parts.effects?.fencedEffects,
+    },
     {
       tree: {
         tenantId: tenant.tenantId,
@@ -54,6 +68,7 @@ export async function lossBehind(
       place: placeOf(executionId, at),
       effect: { name: step.component.name, executionId, step: stepTextOf(nodeId, visitNumber) },
       at: { nodeId, visitNumber },
+      error,
     },
   );
 }

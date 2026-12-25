@@ -24,8 +24,13 @@ function worker(assertHeld: () => void) {
   const parts = {
     queue: { completeByTenantIdAndExecutionId: complete },
     registry: { rootOf: () => ({ deps: { compensation: { registry } } }) },
+    interruption: new AbortController().signal,
   };
-  const lease = asFixture<HeldExecutionLease>({ scopeKey: "child-lease", assertHeld });
+  const lease = asFixture<HeldExecutionLease>({
+    scopeKey: "child-lease",
+    signal: new AbortController().signal,
+    assertHeld,
+  });
   const run = () => completedChild(parts as never, ROW, lease, new AbortController().signal);
   return { complete, registry, run };
 }

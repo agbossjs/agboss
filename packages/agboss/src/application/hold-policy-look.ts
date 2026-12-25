@@ -1,23 +1,29 @@
-import { heldEffectsOf } from "../app/hold-commands.js";
+import { heldEffectsOf } from "../app/held-effects.js";
+import { onLiftOf } from "../app/on-lift.js";
 import { HoldEscalationStage } from "../channels/hold-targets.js";
 import { leasingOf } from "../infrastructure/contracts.js";
 import { HoldReason, type HeldTree } from "../infrastructure/execution-hold.js";
 import { noticeKeyOf, sentNotice, NoticeOutcome } from "./hold-notices.js";
 import { treeKeyOf } from "../infrastructure/in-memory-database.js";
 import { resolvedHoldPolicy } from "./hold-policy.js";
-import { nextHoldActionAt, retryAt, type LookedOutcome } from "./hold-action-plan.js";
+import { nextHoldActionAt, retryAt } from "./hold-action-plan.js";
+import type { HeldSince } from "../app/calls-asked.js";
+import { callsAskedAgain } from "./hold-calls-asked.js";
+import { callsSettledLifted } from "./hold-calls-settled.js";
 import {
   autoLifted,
   counted,
   HoldPolicyAction,
   isStillHeld,
   subjectOf,
+  surfaceOf,
   ttlCancelled,
   TtlOutcome,
   type HoldPolicySources,
   type HoldPolicyWorkflow,
   type Looked,
 } from "./hold-policy-actions.js";
+import { SettledNotices } from "./settled-notices.js";
 import type { HoldProbe } from "./hold-auto-lift.js";
 import type { Turn } from "../turns/index.js";
 
@@ -66,34 +72,17 @@ const SETTLED: ReadonlySet<NoticeOutcome> = new Set([
   NoticeOutcome.Logged,
   NoticeOutcome.Already,
 ]);
-/** How many settled notices an instance remembers: one it forgot costs one take of the tree's lease, never a second notice. */
-const SETTLED_KEPT = 10_000;
+/** The tree with the hold people know of: one held again after its calls were asked about is the same hold to them (#1843). */
+const knownSince = (looked: Looked, since: HeldSince): Looked => ({
+  ...looked,
+  tree: { ...looked.tree, hold: { ...looked.tree.hold, ...since } },
+});
 
-/**
- * The notices this instance found settled, by the hold (tree and epoch) and the stage. Without them every tick of every instance would take
- * the lease of every held tree, a new token each time, only to read under it that the notice was told long ago.
- */
-export class SettledNotices {
-  readonly #keys = new Set<string>();
-
-  constructor(private readonly kept = SETTLED_KEPT) {}
-
-  has(key: string): boolean {
-    return this.#keys.has(key);
-  }
-
-  add(key: string): void {
-    this.#keys.add(key);
-    const [oldest] = this.#keys;
-    if (this.#keys.size > this.kept && oldest !== undefined) this.#keys.delete(oldest);
-  }
-}
-
-/** Tells the due notices, each once across the cluster; `true` when one is still owed (busy, or failed and tried again). */
+/** Tells the due notices of the hold `looked` is known by, each once across the cluster; `true` when one is still owed (busy, or failed and tried again). */
 async function escalated(
   sources: HoldPolicySources,
   looked: Looked,
-  isForced: boolean,
+  { tree, isForced }: { readonly tree: HeldTree; readonly isForced: boolean },
   settled: SettledNotices,
 ): Promise<boolean> {
   const { escalation } = looked.policy;
@@ -115,8 +104,9 @@ async function escalated(
         log: sources.log,
         now: () => sources.infrastructure.clock.now(),
         takeLease: sources.takeLease,
-        isStillHeld: (held) => isStillHeld(sources, held),
-        effectsOf: (held) => heldEffectsOf(sources.infrastructure.executionTrees, held),
+        isStillHeld: () => isStillHeld(sources, tree),
+        effectsOf: (held) => heldEffectsOf(surfaceOf(sources), held),
+        onLiftOf: (held) => onLiftOf(surfaceOf(sources), held),
       },
       { tree: looked.tree, record: looked.record, stage, channel, assignees: target.assignees },
     );
@@ -129,22 +119,7 @@ async function escalated(
 }
 
 /**
- * Keeps when the policy acts on the tree next (#786), written only when it changes. A build without the tree's workflow does
- * not know its policy and keeps nothing.
- */
-async function planned(
-  sources: HoldPolicySources,
-  looked: Looked,
-  outcome: LookedOutcome,
-): Promise<void> {
-  const { tree, workflow } = looked;
-  if (workflow === undefined) return;
-  const at = nextHoldActionAt(looked, outcome);
-  await kept(sources, tree, at);
-}
-
-/**
- * Writes the instant of the tree's next action, when it is another than the one kept. Never for a reason this build does not
+ * Keeps when the policy acts on the tree next (#786), written only when it changes. Never for a reason this build does not
  * know (#1851): the instant is the newer build's, whose pool at zero may have a lift or a cancel to be woken for.
  */
 async function kept(sources: HoldPolicySources, tree: HeldTree, at: number | null): Promise<void> {
@@ -201,11 +176,18 @@ async function lookedAt(
     now: infrastructure.clock.now().getTime(),
   };
   // a tree lifted now, or whose hold another lift took first, is held no more: nothing else is done
+  if (await callsSettledLifted(sources, looked)) return;
   if (await autoLifted(sources, looked)) return;
   const ttl = await ttlCancelled(sources, looked);
   if (ttl === TtlOutcome.Ended) return;
-  const isNoticeOwed = await escalated(sources, looked, ttl === TtlOutcome.UndoBlocked, settled);
-  await planned(sources, looked, { ttl, isNoticeOwed });
+  const asking = await callsAskedAgain(sources, looked);
+  if (asking.isLifted) return;
+  const known = knownSince(looked, asking.since);
+  const isForced = ttl === TtlOutcome.UndoBlocked;
+  const isNoticeOwed = await escalated(sources, known, { tree, isForced }, settled);
+  const at = nextHoldActionAt(known, { ttl, isNoticeOwed, askAt: asking.askAt });
+  // a build without the tree's workflow does not know its policy and keeps nothing
+  if (workflow !== undefined) await kept(sources, tree, at);
 }
 
 /** The look: a page of held trees per tick, from where the last tick stopped. */

@@ -1,10 +1,12 @@
+import { OutboundCallStatus } from "../../infrastructure/outbound-call-status.js";
+import { isCallOf } from "../compensation/calls-told.js";
+import { stillUnknown } from "../held-effects.js";
 import { givenUpEnd } from "../../flow/runtime/given-up.js";
 import {
-  areEffectsTold,
   keepUnknownEffects,
   namedEffects,
-  unknownEffectsOf,
-  type UnknownEffect,
+  unacknowledgedEffects,
+  type KeptEffect,
 } from "../../flow/runtime/compensation/unknown-effects.js";
 import {
   childUnwindingKeyOf,
@@ -42,6 +44,27 @@ import { requeuedClaim } from "./look-pacing.js";
 /** How often the rows are read again (another process gives no hint). */
 const RECHECK_EVERY: Milliseconds = seconds(1);
 
+/** Whether `effect` has a pending or completed call that `recordedCallsListed` will handle on a cancelled tree. */
+async function isHandledByCalls(
+  parts: SettlingParts,
+  call: ChildrenSettling,
+  row: QueuedChildExecution,
+  effect: KeptEffect,
+): Promise<boolean> {
+  if (call.isCancelled !== true || effect.step === undefined) return false;
+  const outboundCalls = parts.registry.depsOf(row.workflow)?.compensation?.outboundCalls;
+  if (outboundCalls === undefined) return false;
+  const calls = await outboundCalls.findAllByTenantIdAndRootExecutionId(
+    call.tree.tenantId,
+    call.tree.rootExecutionId,
+  );
+  return calls.some(
+    (one) =>
+      isCallOf(one, effect.executionId, effect.step) &&
+      (one.status === OutboundCallStatus.Pending || one.status === OutboundCallStatus.Completed),
+  );
+}
+
 /** Names what a lost worker of the child had under way and nobody brought to an end since. */
 async function namedLosses(
   parts: SettlingParts,
@@ -49,8 +72,11 @@ async function namedLosses(
   row: QueuedChildExecution,
 ): Promise<void> {
   const effects = await lostEffectsOf(parts, row);
+  const kept: KeptEffect[] = [];
+  for (const effect of effects)
+    if (!(await isHandledByCalls(parts, call, row, effect))) kept.push(effect);
   const at = { trees: parts.trees, tree: call.tree };
-  if (effects.length > 0) await keepUnknownEffects(at, row.executionId, effects);
+  if (kept.length > 0) await keepUnknownEffects(at, row.executionId, kept);
 }
 
 /** Closes a child under its own lease, just taken: nobody runs it again. */
@@ -185,12 +211,13 @@ async function untilSettled(parts: SettlingParts, call: ChildrenSettling): Promi
 export async function settledChildren(
   parts: SettlingParts,
   call: ChildrenSettling,
-): Promise<readonly UnknownEffect[]> {
+): Promise<readonly KeptEffect[]> {
   await untilSettled(parts, call);
   const at = { trees: parts.trees, tree: call.tree };
-  const { effects, count } = await unknownEffectsOf(at);
-  if (count === 0) return [];
-  // acknowledged: a hold was raised for all of them, and an operator lifted it
-  const isStanding = (await parts.leases.pauseOf(call.tree)).hold !== undefined;
-  return !isStanding && (await areEffectsTold(at, count)) ? [] : effects;
+  const effects = await unacknowledgedEffects(
+    at,
+    async () => (await parts.leases.pauseOf(call.tree)).hold !== undefined,
+  );
+  // a call listed before a crash may have been settled since (#1843)
+  return stillUnknown(parts, call.tree.tenantId, effects);
 }

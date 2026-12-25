@@ -15,6 +15,10 @@ import type { A2ATaskRepository } from "../../infrastructure/a2a-task.repository
 import type { PausedExecutionRepository } from "../../infrastructure/paused-execution.repository.js";
 import type { RateLimitRepository } from "../../infrastructure/rate-limit.repository.js";
 import { checkpointSaverContract } from "./checkpoint-saver.contract.js";
+import {
+  childWithdrawalContract,
+  type ChildWithdrawalTarget,
+} from "./child-withdrawal.contract.js";
 import { childExecutionQueueContract } from "./child-execution-queue.contract.js";
 import { reflectionRollupContract } from "./reflection-rollup.contract.js";
 import type { ReflectionRollupTarget } from "./reflection-rollup-target.js";
@@ -27,6 +31,10 @@ import { executionStreamContract } from "./execution-stream.contract.js";
 import { experimentContract } from "./experiment.contract.js";
 import { executionLeaseContract } from "./execution-lease.contract.js";
 import { executionRecordContract } from "./execution-record.contract.js";
+import {
+  executionRecordLeaseContract,
+  type ExecutionRecordLeaseTarget,
+} from "./execution-record-lease.contract.js";
 import { executionTreeContract } from "./execution-tree.contract.js";
 import type { FencedEffectTarget } from "./fenced-effect-data.js";
 import { registerFencedEffectContract } from "./fenced-effect.contract.js";
@@ -55,7 +63,7 @@ import type { StoreCapability } from "./store-capability.js";
 /**
  * `storeConformance` (#526): one call that runs every contract a store set claims — the same
  * suites the core's in-memory and SQLite stores run, each as `<contract> (<name>)` — and the
- * `store set (<name>)` cases (each fencing store declares its backend, one with its lease store's).
+ * `store set (<name>)` cases (each fencing store and the records declare their backend, a fencing store the one of its lease store).
  * A set with a lease store must give its fenced-effect, outbound-call and audit-log stores too, or
  * say it has none (`without`): a missing fencing contract fails the file, named
  * (`StoreConformanceError`), before any case runs.
@@ -70,6 +78,8 @@ export type StoreEntry<TStore> =
 export interface StoreSet {
   readonly checkpointSaver?: StoreEntry<BaseCheckpointSaver>;
   readonly childExecutionQueue?: StoreEntry<ChildExecutionQueueRepository>;
+  /** The child queue with the lease store of its database beside it (#1897). */
+  readonly childWithdrawal?: StoreEntry<ChildWithdrawalTarget>;
   /** The durable root queue (#1614). */
   readonly rootExecutionQueue?: StoreEntry<RootExecutionQueueRepository>;
   /** The reflection rollups and the anomaly reservoir (#1664), with how the test marks a tree erased beside them. */
@@ -79,6 +89,8 @@ export interface StoreSet {
   readonly executionLease?: StoreEntry<ExecutionLeaseRepository>;
   readonly executionAuditLog?: StoreEntry<ExecutionAuditLogRepository>;
   readonly executionRecord?: StoreEntry<ExecutionRecordRepository>;
+  /** The records with the lease store of their database (#1614): a build is stamped only at a token still held. */
+  readonly executionRecordLease?: StoreEntry<ExecutionRecordLeaseTarget>;
   readonly executionStream?: StoreEntry<ExecutionStreamRepository>;
   /** The online experiments and their sticky pins (#1665). */
   readonly experiment?: StoreEntry<ExperimentRepository>;
@@ -189,6 +201,21 @@ function registerReflection(
 const claimedOf = (stores: StoreSet): string[] =>
   Object.entries(stores).flatMap(([key, store]) => (store === undefined ? [] : [key]));
 
+/** The stores of the mesh and of A2A: what another application asked for or was asked. */
+function registerRemoteSides(options: StoreConformanceOptions): void {
+  const { stores } = options;
+  each(options, stores.meshRequest, meshRequestContract);
+  each(options, stores.a2aTask, a2aTaskContract);
+  each(options, stores.a2aFile, fileContract);
+  each(options, stores.a2aDirectMessage, a2aDirectMessageContract);
+}
+
+/** The child queue's own contract, and what it reads of the leases beside it (#1897). */
+function registerChildQueue(options: StoreConformanceOptions): void {
+  each(options, options.stores.childExecutionQueue, childExecutionQueueContract);
+  each(options, options.stores.childWithdrawal, childWithdrawalContract);
+}
+
 /**
  * Runs, in its own vitest file, every contract `options.stores` claims and the store set's
  * cases; throws `StoreConformanceError` for a set whose fencing contracts do not hold together.
@@ -198,14 +225,15 @@ export function storeConformance(options: StoreConformanceOptions): void {
   const claimed = claimedOf(stores);
   checkStoreSet({ name: options.name, claimed, without, interleavings: options.interleavings });
   each(options, stores.checkpointSaver, checkpointSaverContract);
-  each(options, stores.childExecutionQueue, childExecutionQueueContract);
+  registerChildQueue(options);
   each(options, stores.rootExecutionQueue, rootExecutionQueueContract);
   registerReflection(options, stores.reflectionRollup);
   each(options, stores.costLedger, costLedgerContract);
   each(options, stores.executionHistory, executionHistoryContract);
   const executionLease = each(options, stores.executionLease, executionLeaseContract);
   each(options, stores.executionAuditLog, executionAuditLogContract);
-  each(options, stores.executionRecord, executionRecordContract);
+  const executionRecord = each(options, stores.executionRecord, executionRecordContract);
+  each(options, stores.executionRecordLease, executionRecordLeaseContract);
   each(options, stores.executionStream, executionStreamContract);
   each(options, stores.experiment, experimentContract);
   each(options, stores.schedule, scheduleContract);
@@ -215,10 +243,7 @@ export function storeConformance(options: StoreConformanceOptions): void {
   const fencedEffect = each(options, stores.fencedEffect, (target) => {
     registerFencedEffectContract(target, fencing);
   });
-  each(options, stores.meshRequest, meshRequestContract);
-  each(options, stores.a2aTask, a2aTaskContract);
-  each(options, stores.a2aFile, fileContract);
-  each(options, stores.a2aDirectMessage, a2aDirectMessageContract);
+  registerRemoteSides(options);
   const outboundCall = each(options, stores.outboundCall, (target) => {
     registerOutboundCallContract(target, fencing);
   });
@@ -228,7 +253,7 @@ export function storeConformance(options: StoreConformanceOptions): void {
   const interleavings = executionLease === undefined ? undefined : (options.interleavings ?? {});
   registerStoreSet(
     options.name,
-    { executionLease, fencedEffect, outboundCall },
+    { executionLease, fencedEffect, outboundCall, executionRecord },
     { isAccepted: options.acceptWithoutDoubleChargeProtection === true },
     { claimed, without, interleavings },
   );

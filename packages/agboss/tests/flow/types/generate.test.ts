@@ -54,6 +54,8 @@ async function fixtureModules(): Promise<readonly LoadedModule[]> {
     ...readdirSync(fixtures)
       .filter((file) => file.endsWith(".ts") && !file.endsWith(".d.ts"))
       .map((file) => join(fixtures, file)),
+    // the ones that live beside the tests of another folder
+    ...FIXTURE_WORKFLOWS.filter((file) => !file.startsWith(fixtures)),
     join(framework, "src/dto/index.ts"),
     // the flow's public entry
     join(framework, "src/public/flow.ts"),

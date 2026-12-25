@@ -1,37 +1,20 @@
 import { recordEnd } from "./ended-record.js";
 import { newRunId } from "./new-run-id.js";
-import { usd } from "../units/index.js";
-import { totalCost, type UsageRecord } from "../finops/usage.js";
-import { executionGraphOf } from "../flow/runtime/build.js";
+import type { UsageRecord } from "../finops/usage.js";
 import { turnTaskOf } from "./stateless-task.js";
 import { startNamed, validStartInput } from "../flow/runtime/start-input.js";
 import { RunInputSchema } from "../input.js";
-import {
-  drainRun,
-  failedOutcome,
-  outcomeError,
-  recordFailure,
-  runningOutcome,
-  type TurnBase,
-} from "./execute.js";
-import {
-  inStartFrame,
-  openExecutionBudgets,
-  recorder,
-  type ExecutionStart,
-  type PassBudgets,
-} from "./run-budgets.js";
+import { failedOutcome, outcomeError, recordFailure, type TurnBase } from "./execute.js";
+import { openExecutionBudgets, type PassBudgets } from "./run-budgets.js";
 import { DEFAULT_CONTEXT_VALUES } from "../flow/context/context-values.js";
 import { streamConfig } from "./stream-config.js";
-import { finishRun } from "./finish.js";
-import { failedOnThread, openedRecord, type RunWriter } from "./append-on-thread.js";
-import { keptAsSpent } from "./queued-turn.js";
+import { failedOnThread, type RunWriter } from "./append-on-thread.js";
 import { openThread } from "./thread.js";
-import { memoryBeforeRun, type MemoryBeforeRun, type MemoryOfRun } from "./compact-before-run.js";
 import type { AgentExecutionOutput, AgentExecutionDeps, AgentExecutionOptions } from "./types.js";
 import { executionVersions } from "./versions.js";
 import { failureBeforePauseOf } from "../flow/runtime/run-failure.js";
-import { forkRunOf, initialOf } from "./fork-run.js";
+import { forkRunOf } from "./fork-run.js";
+import { earlierSpendOf, streamNewRun } from "./run-agent-stream.js";
 
 /**
  * Public entry point: validates the input, opens or continues a thread, opens the execution's
@@ -106,76 +89,27 @@ async function knownThreadOf<TName extends string>(
   return known;
 }
 
-/** What the execution may still spend: its total in USD and the tokens its token budgets leave (`Infinity`: none). */
-const budgetLeftOf = (meter: { budgetUsd(): number; remainingTokens(): number }) => ({
-  budgetUsd: meter.budgetUsd(),
-  budgetTokensLeft: meter.remainingTokens(),
-});
-
-/** What an earlier try to begin a queued root spent: none for any other run (#1609). */
-const earlierSpendOf = (options: AgentExecutionOptions): readonly UsageRecord[] =>
-  options.queuedTurn?.earlier ?? [];
-
-/**
- * The compactions due and the thread as its memories show it, before the first step: a CompactionError fails the run here
- * (S132). What a queued root spends in them only its record can hold until the first checkpoint (#1609), and what earlier tries
- * spent is no longer theirs to spend. The usage is the root's so far, earlier tries first.
- */
-async function memoryOf<TName extends string>(
-  deps: AgentExecutionDeps<TName>,
-  options: AgentExecutionOptions,
-  pass: {
-    readonly site: ExecutionStart;
-    readonly thread: Pick<
-      MemoryBeforeRun,
-      "tenantId" | "threadId" | "rootExecutionId" | "isNewThread"
-    >;
-    readonly meter: PassBudgets["meter"];
-    readonly spent: readonly UsageRecord[];
-    readonly record: MemoryBeforeRun["record"];
-    readonly callbacks: MemoryBeforeRun["callbacks"];
-  },
-): Promise<MemoryOfRun & { readonly usage: UsageRecord[] }> {
-  const { site, thread, meter, spent, callbacks } = pass;
-  const { queuedTurn: queued, signal } = options;
-  const earlier = earlierSpendOf(options);
-  const spending = { executionId: site.executionId, tenantId: thread.tenantId, spent, signal };
-  const record =
-    queued === undefined ? pass.record : keptAsSpent(deps, queued.id, spending, pass.record);
-  const { budgetUsd, budgetTokensLeft } = budgetLeftOf(meter);
-  const left = { budgetUsd: budgetUsd - totalCost(earlier), budgetTokensLeft };
-  const inFrame = inStartFrame(deps, { ...options, ...site, threadId: thread.threadId });
-  // hidden in what a compaction reads
-  const sensitive = deps.pii?.contextValuesOf(site.contexts) ?? [];
-  const before = { ...thread, record, ...left, callbacks, inFrame, sensitive };
-  const read = await memoryBeforeRun(deps, before);
-  return { ...read, usage: [...earlier, ...read.usage] };
-}
-
 async function runOnce<TName extends string>(
   given: unknown,
   deps: AgentExecutionDeps<TName>,
   options: AgentExecutionOptions,
   opened?: PassBudgets,
 ): Promise<AgentExecutionOutput> {
-  const { start, input: payload, threadId: requested } = RunInputSchema.parse(given);
+  const { start: startName, input: payload, threadId: requested } = RunInputSchema.parse(given);
   const fork = forkRunOf(options.configurable);
-  const input = validStartInput(startNamed(deps.graph, start), payload);
+  const input = validStartInput(startNamed(deps.graph, startName), payload);
   const contexts = options.contexts ?? DEFAULT_CONTEXT_VALUES;
   const { tenantId } = contexts.tenant;
-  // a run of its own (a replay, a comparison) keeps its new id first, as `execute` does (#591)
   const runId =
     options.executionId ?? (await newRunId(deps, tenantId, { ...options, threadId: requested }));
-  // a thread it continues must exist; a new one is created only once the budgets pass
   const known = await knownThreadOf(deps, { tenantId, runId, requested });
-  // before the first step: an exhausted budget rejects the execution — no thread, record or call
-  const site = { executionId: runId, threadId: requested, start, contexts };
+  const site = { executionId: runId, threadId: requested, start: startName, contexts };
   const budgets = opened ?? (await openExecutionBudgets(deps, { ...options, ...site }));
   const { threadId } = known ?? (await openThread(deps, tenantId, undefined, runId));
   const spent: UsageRecord[] = [...earlierSpendOf(options)];
   const base = turnBaseOf(
     deps,
-    { runId, threadId, tenantId, task: await turnTaskOf(deps, start, input) },
+    { runId, threadId, tenantId, task: await turnTaskOf(deps, startName, input) },
     fork === undefined ? options : { ...options, replayOf: fork.sourceExecutionId },
   );
   const isNewThread = known === undefined;
@@ -184,23 +118,12 @@ async function runOnce<TName extends string>(
   let config: ReturnType<typeof streamConfig> | undefined;
   try {
     config = streamConfig(deps, { threadId, tenantId, runId, input }, options);
-    const record = recorder(budgets.meter, spent);
-    const { meter } = budgets;
-    const budgetUsd = meter.budgetUsd();
-    const thread = { tenantId, threadId, rootExecutionId: runId, isNewThread };
-    const { callbacks } = config;
-    const read = await memoryOf(deps, options, { site, thread, meter, spent, record, callbacks });
-    // the record is `running` while the tree moves: what recovery continues (#265 S30)
-    const running = { ...base, ...runningOutcome([], usd(0)) };
-    turnId = await openedRecord(deps, running, writer, turnId);
-    const graph = executionGraphOf(deps, { budgets: meter });
-    const { history, memory, usage } = read;
-    const kept = { budgetUsd, budgets: budgets.records, history, memory, usage, runId };
-    const initial = initialOf(deps, { start, startInput: input, contexts, ...kept }, fork);
-    const state = await drainRun(await graph.stream(initial, config), record, usage, runId);
-    const context = { deps, graph, base, runId, budgetUsd, record, recorded: spent };
-    const finish = { ...context, callbacks, compacted: read.compacted };
-    return await finishRun(finish, state, turnId);
+    const setTurnId = (id: string) => {
+      turnId = id;
+    };
+    const start = { start: startName, input, contexts, isNewThread, fork };
+    const run = { config, options, site, base, runId, budgets, spent, writer, setTurnId, turnId };
+    return await streamNewRun(deps, { ...run, ...start });
   } catch (error) {
     const cause = outcomeError(error, options.signal, failureBeforePauseOf(config, runId, error));
     throw await failureRecorded(deps, base, cause, { runId, turnId, spent, writer });

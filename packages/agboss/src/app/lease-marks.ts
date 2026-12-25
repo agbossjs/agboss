@@ -41,7 +41,8 @@ export const leaseMarksOf = (
   pauseOf: (tree) => repository.pauseOf(tree),
   raiseFrameworkHold: (tree, request, transition) =>
     repository.raiseFrameworkHold(tree, request, transition),
-  clearFrameworkHold: (tree, transition) => repository.clearFrameworkHold(tree, transition),
+  clearFrameworkHold: (tree, transition, holdEpoch) =>
+    repository.clearFrameworkHold(tree, transition, holdEpoch),
   listFrameworkHolds: (query) => repository.listFrameworkHolds(query),
   recordSteer: (tree, recording) => repository.recordSteer(tree, recording),
 });

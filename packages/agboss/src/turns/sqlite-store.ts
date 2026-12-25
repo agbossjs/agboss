@@ -10,6 +10,7 @@ import type { QueuedSnapshots } from "./builds-snapshots.js";
 import { memoryMethods } from "./summaries.js";
 import { pruneMethods } from "./prune-turns.js";
 import { threadMethods, type ThreadIds } from "./threads.js";
+import type { StampFence } from "./build-types.js";
 import type { ErasedWriteGuard, Turn, TurnStore } from "./types.js";
 
 /** The current time (the application's clock, given by the caller). */
@@ -23,6 +24,7 @@ const NO_ERASURES: ErasedWriteGuard = () => undefined;
 
 /** Random thread ids: a store made without an application. */
 const RANDOM_THREAD_IDS: ThreadIds = { newThreadId: randomUUID };
+
 type Rows = (sql: string, ...params: SQLInputValue[]) => Turn[];
 
 function turnReads(rows: Rows): Pick<TurnStore, "lastTurns" | "byIds"> {
@@ -82,11 +84,13 @@ export function createSqliteTurnStore(
   log?: StatusLog,
   refuseErased: ErasedWriteGuard = NO_ERASURES,
   queuedSnapshots?: QueuedSnapshots,
+  fence?: StampFence,
 ): TurnStore {
   return turnStoreOn(openTurnDatabase(path), now, threadIds, {
     log,
     refuseErased,
     queuedSnapshots,
+    fence,
   });
 }
 
@@ -112,6 +116,8 @@ interface StoreOptions {
   readonly log?: StatusLog | undefined;
   readonly served?: ServedStatements | undefined;
   readonly refuseErased?: ErasedWriteGuard | undefined;
+  /** The lease check of a build's stamp (#1614). */
+  readonly fence?: StampFence | undefined;
   readonly queuedSnapshots?: QueuedSnapshots | undefined;
 }
 
@@ -137,7 +143,7 @@ function turnStoreOn(
     ...turnReads(rows),
     ...statusReads(rows),
     ...memoryMethods(db, now, refuseErased),
-    ...buildMethods(db, now, queuedSnapshots, refuseErased),
+    ...buildMethods(db, now, queuedSnapshots, { refuseErased, fence: options.fence }),
     ...idleThreadMethods(db, log, served),
     ...pruneMethods(db, log, served),
     onDatabase: (work) => work(db),

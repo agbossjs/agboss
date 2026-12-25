@@ -33,6 +33,8 @@ export default defineConfig({
       "tests/infrastructure/sqlite-fair-front.test.ts",
       "tests/infrastructure/queue-fairness-bound.test.ts",
       "tests/infrastructure/lease-place.test.ts",
+      // #1897: a child's withdrawal under its parent's lease
+      "tests/infrastructure/child-withdrawal.contract.test.ts",
     ],
   },
 });

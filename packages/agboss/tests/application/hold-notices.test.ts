@@ -94,6 +94,7 @@ function sourcesOf(stores: Stores, clock: VirtualClock, log: FrameworkLog): Noti
     isStillHeld: async (tree) =>
       (await stores.leases.pauseOf(tree)).hold?.holdEpoch === tree.hold.holdEpoch,
     effectsOf: () => Promise.resolve([]),
+    onLiftOf: () => Promise.resolve("continues"),
     takeLease: async (tree) => {
       const held = await leases.tryHold(tree, TEST_TAKE);
       if (held?.token === undefined) return undefined;
@@ -261,6 +262,7 @@ describe.each(kinds)(
           {
             ...dying,
             effectsOf: () => Promise.resolve([]),
+            onLiftOf: () => Promise.resolve("continues"),
             takeLease: async (held) => {
               const lease = await dying.takeLease(held);
               released = lease === undefined ? undefined : () => lease.release();
@@ -434,6 +436,7 @@ describe("#1552: a notice's claim against a store that answers otherwise", () =>
     now: () => new Date(0),
     isStillHeld: () => Promise.resolve(true),
     effectsOf: () => Promise.resolve([]),
+    onLiftOf: () => Promise.resolve("continues"),
     takeLease: () => Promise.resolve({ token: 7, release: () => Promise.resolve() }),
   });
 

@@ -13,6 +13,7 @@ import { assembledStorageOf } from "../../../src/storage/storage-assembly.js";
 import { inspectedDatabaseOf } from "../../../src/storage/storage-migrate.js";
 import { MigrationSafety } from "../../../src/storage/storage-driver.js";
 import {
+  EXPERIMENTS_STAMP,
   MIGRATED_FROM,
   SQLITE_MIN_READER_VERSION,
   SQLITE_SCHEMA_VERSION,
@@ -75,6 +76,14 @@ const SETTLEMENT_STEP = {
   minReaderVersion: 113,
 };
 
+/** #1621: an older build would not ask who relies on an effect, nor whether it was undone. */
+const UNDO_STEP = {
+  version: SQLITE_SCHEMA_VERSION,
+  name: "effect-undo-marks",
+  safety: MigrationSafety.StopRequired,
+  minReaderVersion: SQLITE_MIN_READER_VERSION,
+};
+
 const WAKE_STEP = {
   version: 112,
   name: "wake-refusals",
@@ -100,10 +109,10 @@ const ROLLUPS_STEP = {
 
 /** #1665: an older build's erasure would leave the sticky pins. */
 const EXPERIMENTS_STEP = {
-  version: SQLITE_SCHEMA_VERSION,
+  version: EXPERIMENTS_STAMP,
   name: "online-experiments",
   safety: MigrationSafety.StopRequired,
-  minReaderVersion: SQLITE_MIN_READER_VERSION,
+  minReaderVersion: EXPERIMENTS_STAMP,
 };
 
 const QUEUE_STEP = {
@@ -143,14 +152,14 @@ describe("#1617: the report of a SQLite file says its min reader", () => {
     });
   });
 
-  it("a file just below this build's stamp has one stop-required step, the experiments'", async () => {
+  it("a file just below this build's stamp has one step, the undo marks of the effects, and is stop-required", async () => {
     const report = await reportAt(stamped("middle", SQLITE_SCHEMA_VERSION - 1));
 
     expect(report).toMatchObject({
       rollout: "stop-required",
       minReaderVersion: SQLITE_SCHEMA_VERSION - 1,
     });
-    expect(report?.pending).toEqual([EXPERIMENTS_STEP]);
+    expect(report?.pending).toEqual([UNDO_STEP]);
   });
 
   it("a file of the released 0.1.3 (stamp 108) is stop-required, and its min reader is that build", async () => {
@@ -166,10 +175,11 @@ describe("#1617: the report of a SQLite file says its min reader", () => {
       FAIR_STEP,
       ROLLUPS_STEP,
       EXPERIMENTS_STEP,
+      UNDO_STEP,
     ]);
   });
 
-  it("the 0.1.2 baseline has the stop-required steer and queue steps before the column, the trees' ends, the wake demand's, the settlement's, the fair claims', the rollups' and the experiments' last", async () => {
+  it("the 0.1.2 baseline has the stop-required steer and queue steps before the column, the trees' ends, the wake demand's, the settlement's, the fair claims', the rollups', the experiments' and the undo marks last", async () => {
     const report = await reportAt(stamped("baseline", MIGRATED_FROM));
 
     expect(report).toMatchObject({ rollout: "stop-required", minReaderVersion: MIGRATED_FROM });
@@ -188,6 +198,7 @@ describe("#1617: the report of a SQLite file says its min reader", () => {
       FAIR_STEP,
       ROLLUPS_STEP,
       EXPERIMENTS_STEP,
+      UNDO_STEP,
     ]);
   });
 

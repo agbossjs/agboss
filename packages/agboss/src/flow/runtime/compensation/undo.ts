@@ -1,4 +1,6 @@
+import { askedFor, type LeftUndone, type UndoAsks } from "./undo-asks.js";
 import { holdErrorOf } from "../../../app/hold-reason.js";
+import { interruptServicesOf } from "../interrupt-services.js";
 import { assertStepNotHeld } from "../../context/step-hold.js";
 import { inComponent } from "../../../app/effect-guard.js";
 import { handedOverOf, handedOverReason, recordedHandOver } from "../../../app/handed-over.js";
@@ -11,14 +13,12 @@ import {
   rememberQuoted,
 } from "../../../pii/known-records.js";
 import type { ExecutionObserverManager } from "../../../core/observer-manager.js";
+import { isExecutable, undoActionOf, undoFieldsOf } from "./undo-action.js";
 import type { Class } from "../../../components/injection.js";
 import type { UsageRecord } from "../../../finops/usage.js";
 import type { Clock } from "../../../infrastructure/clock.js";
 import { cleanUpSignalOf, racedWith } from "./undo-timeout.js";
 import type { Milliseconds } from "../../../units/index.js";
-import type { ResolvedField } from "../../analyse/fields.js";
-import { undoOf } from "../../analyse/compensation.js";
-import { slotOfField } from "../../analyse/scope.js";
 import {
   CompensationEntryStatus,
   CompensationStatus,
@@ -29,7 +29,6 @@ import {
 import { compensationKeyOf } from "../../context/idempotency.js";
 import { runInFrame, type ExecutionFacts, type FrameSpec } from "../../context/frame.js";
 import type { StepDescriptor } from "../../context/execution-context.js";
-import type { ActionDeclaration } from "../../decorators/declaration.js";
 import { reportNodeEvent } from "../../observers/execution-event.js";
 import type { RuntimeGraph } from "../graph-model.js";
 import { ComponentKind, plainRecordOf, type ComponentRecord } from "../records.js";
@@ -59,6 +58,8 @@ export interface UndoSite {
   readonly execution: ExecutionFacts;
   readonly clock: Clock;
   readonly timeout: Milliseconds;
+  /** `executionLimits.shutdownTimeout`: the bound of the undo's `onInterrupted` cleanups. */
+  readonly interruptTimeout?: Milliseconds | undefined;
   readonly stepEntries?: StepEntries | undefined;
   readonly reason: CompensationReason;
   /**
@@ -78,39 +79,9 @@ export interface Undone {
   readonly usage: readonly UsageRecord[];
 }
 
-/** What an action is: `execute(input)`. */
-interface ExecutableAction {
-  execute(input: Readonly<Record<string, unknown>>): Promise<unknown>;
-}
-
-const isExecutable = (value: unknown): value is ExecutableAction =>
-  typeof value === "object" &&
-  value !== null &&
-  typeof Reflect.get(value, "execute") === "function";
-
-/** The undo action's fields, resolved like a node's (it need not be a node of the graph). */
-const fieldsOf = (undo: ActionDeclaration): readonly ResolvedField[] =>
-  Object.entries(undo.options.input ?? {}).map(([name, shape]) => ({
-    name,
-    // Stryker disable next-line StringLiteral: `readInput` reads a field by its name and slot; the label only names it in an assembly error
-    label: `${undo.options.name}.${name}`,
-    shape,
-    ...slotOfField(shape),
-    // Stryker disable next-line BooleanLiteral: `readInput` never reads `isPassThrough` (the assembly's checks do)
-    isPassThrough: false,
-  }));
-
-/** The undo action's class and declaration, named by the compensated action's own. */
-function undoActionOf(site: UndoSite, entry: CompensationEntry): [Class, ActionDeclaration] {
-  const found = undoOf(site.graph.nodes.get(entry.action)?.component);
-  if (found === undefined)
-    throw new TypeError(`${entry.action} has no compensateWith action to undo it`);
-  return [found.undo, found.compensator];
-}
-
 /** The undo's frame: the execution's facts on the clean-up signal, the undo action's step. */
 function frameOf(site: UndoSite, entry: CompensationEntry, signal: AbortSignal): FrameSpec {
-  const [type] = undoActionOf(site, entry);
+  const [type] = undoActionOf(site.graph, entry);
   const record = recordOfComponent(site.components, entry.compensator, ComponentKind.Action);
   const step: StepDescriptor = {
     component: Object.freeze({ type, ...record }),
@@ -137,17 +108,18 @@ async function ranUndo(
   frame: FrameSpec,
   expired: AbortSignal,
 ): Promise<ErrorRecord | undefined> {
-  const [type, declaration] = undoActionOf(site, entry);
+  const [type, declaration] = undoActionOf(site.graph, entry);
   const instance: unknown = site.container.get(type);
   if (!isExecutable(instance)) throw new TypeError(`${entry.compensator} has no execute(input)`);
   // Stryker disable next-line ArrayDeclaration: only a history field reads outdated values, by slot, and a stray string has none
   const view = { scope: entry.input, outdatedValues: [] };
   const name = entry.compensator;
-  const node = { id: name, fields: fieldsOf(declaration) };
+  const node = { id: name, fields: undoFieldsOf(declaration) };
   // an undo without a value it needs would report done what it never undid: the tree is held, the entry stays open
   assertInputPresent(site.graph, node, view);
   const input = readInput(site.graph, node, view).fields;
-  const { compensated, reason } = { compensated: entry.compensated, reason: site.reason };
+  const compensated = entry.compensated;
+  const reason = site.reason;
   await reportNodeEvent((base) =>
     site.observer?.onCompensationStart({ ...base, compensated, reason }),
   );
@@ -184,46 +156,72 @@ async function ranUndo(
   return error;
 }
 
+/** The undo in its frame, under its lease: asked for first, then run; the record of it, or why it is left to a person. */
+async function recordedUndo(
+  { site, frame, entry }: { site: UndoSite; frame: FrameSpec; entry: CompensationEntry },
+  asks: UndoAsks,
+  expired: AbortSignal,
+): Promise<CompensationRecord | LeftUndone> {
+  const startedAt = site.clock.now().toISOString();
+  assertUndoing(site, frame);
+  const { left, skipped } = await askedFor({ site, frame, entry }, asks);
+  if (asks.isLeft || left !== undefined) return { left };
+  const { compensated } = entry;
+  const compensator = plainRecordOf(frame.step.component);
+  const told = { compensated, compensator, reason: site.reason, startedAt };
+  const ended = () => ({ endedAt: site.clock.now().toISOString() });
+  if (skipped !== undefined)
+    return { ...told, status: CompensationStatus.Skipped, skipped, ...ended() };
+  const error = await inStepEntry(site.stepEntries, frame, () =>
+    runInFrame(frame, () => ranUndo(site, entry, frame, expired)),
+  );
+  const handedOver = handedOverReason(site.execution.signal);
+  if (handedOver !== undefined)
+    throw recordedHandOver(handedOver, HandOverSite.Compensation, frame);
+  return error === undefined
+    ? { ...told, status: CompensationStatus.Compensated, ...ended() }
+    : { ...told, status: CompensationStatus.Failed, error, ...ended() };
+}
+
 /**
- * Undoes one open entry: its undo action run, its entry closed with the record of it. A lost lease
- * or the app's stop meanwhile is no outcome of the undo: it is thrown as it is (another instance
- * goes on).
+ * Undoes one open entry: its undo action run, its entry closed with the record of it — or not run, when what it would undo is
+ * not the step's own (#1621). A lost lease or the app's stop meanwhile is no outcome of the undo: it is thrown as it is (another
+ * instance goes on).
  */
-export async function undone(entry: CompensationEntry, site: UndoSite): Promise<Undone> {
+export async function undone(
+  entry: CompensationEntry,
+  site: UndoSite,
+  asks: UndoAsks,
+): Promise<Undone | LeftUndone> {
   const usage: UsageRecord[] = [];
-  const [, declaration] = undoActionOf(site, entry);
+  const [, declaration] = undoActionOf(site.graph, entry);
   const cleanUp = cleanUpSignalOf(site, entry, declaration);
+  const base = frameOf(site, entry, cleanUp.signal);
   const frame: FrameSpec = {
-    ...frameOf(site, entry, cleanUp.signal),
+    ...base,
+    // its bound ends the undo alone: a refund still out then is of unknown outcome (#1843)
+    whole: cleanUp.handedOver,
     services: {
+      // an undo is never held by its own cleanups
+      ...interruptServicesOf(base, {
+        timeout: site.interruptTimeout ?? site.timeout,
+        sleep: (delay, signal) => site.clock.sleep(delay, signal),
+        now: () => site.clock.monotonicNow(),
+        observer: site.observer,
+      }),
       held: () => entry.input,
       reportUsage: (record: UsageRecord): void => {
         usage.push({ ...record, caller: `action:${entry.compensator}` });
       },
     },
   };
-  const startedAt = site.clock.now();
   let leave: (() => void) | undefined;
   try {
     // a step of the tree (#484 s07): its lease taken back first when it is yielded for a
     // sibling's remote child, so the undo's fence reads a held token, never the yielded lease
     leave = await enteredUndo(site, frame);
-    assertUndoing(site, frame);
-    const error = await inStepEntry(site.stepEntries, frame, () =>
-      runInFrame(frame, () => ranUndo(site, entry, frame, cleanUp.expired)),
-    );
-    const handedOver = handedOverReason(site.execution.signal);
-    if (handedOver !== undefined)
-      throw recordedHandOver(handedOver, HandOverSite.Compensation, frame);
-    const record: CompensationRecord = {
-      compensated: entry.compensated,
-      compensator: plainRecordOf(frame.step.component),
-      reason: site.reason,
-      status: error === undefined ? CompensationStatus.Compensated : CompensationStatus.Failed,
-      ...(error === undefined ? {} : { error }),
-      startedAt: startedAt.toISOString(),
-      endedAt: site.clock.now().toISOString(),
-    };
+    const record = await recordedUndo({ site, frame, entry }, asks, cleanUp.expired);
+    if ("left" in record) return record;
     return {
       entry: { ...entry, status: CompensationEntryStatus.Closed, undo: record },
       record,

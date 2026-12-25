@@ -151,6 +151,32 @@ describe("#267 S35: the pause step", () => {
     expect(answer).toEqual({ decision: { approved: true }, by: "an approver", usage: [] });
   });
 
+  it("#1614: a reply another build recorded while send was returning, not of this build's form, is not taken", async () => {
+    const pauses = new InMemoryPausedExecutionRepository();
+    const { tenant, executionId } = testFrame().execution;
+    const found = () => pauses.findAllByTenantIdAndRootExecutionId(tenant.tenantId, executionId);
+    const { channel } = channelOf(async () => {
+      const [pause] = await found();
+      if (pause === undefined) throw new Error("no record before send");
+      const answer = { decision: { approved: true, limit: 5 }, actor: { id: "manager-17" } };
+      const now = clock.now();
+      await pauses.resolveByTenantIdAndPauseId(
+        tenant.tenantId,
+        pause.pauseId,
+        answer,
+        now,
+        NO_RECIPIENTS,
+      );
+      return ChannelOutcome.awaitReply();
+    });
+    const site = { ...siteOf(pauses, channel), validate: () => ({ approved: true }) };
+
+    // the step goes on to wait: outside a graph, `interrupt()` has nowhere to stop
+    await expect(pauseStep(site, question)).rejects.toThrow(/interrupt|runnable context/i);
+
+    expect((await found()).map((pause) => pause.status)).toEqual([PauseStatus.Resolved]);
+  });
+
   it("a withdrawn pause answers nothing: its step stops (its branch was cancelled)", async () => {
     const pauses = new InMemoryPausedExecutionRepository();
     const frame = testFrame();

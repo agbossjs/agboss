@@ -52,7 +52,7 @@ const versionOf = (path: string): number => {
 describe("#1529: the 0.1.2 baseline is migrated, not refused", () => {
   it("a 0.1.2 file opens: stamped with this build's version, pending_steer added, its rows kept", () => {
     expect(MIGRATED_FROM).toBe(107);
-    expect(SQLITE_SCHEMA_VERSION).toBe(116);
+    expect(SQLITE_SCHEMA_VERSION).toBe(117);
     const path = releasedFile(MIGRATED_FROM);
 
     const connection = connectionTo(path);
@@ -149,7 +149,7 @@ describe("#1689: the GC of fence rows' columns and index are added to a file tha
         .prepare(`SELECT type FROM pragma_table_info('${table}') WHERE name = ?`)
         .get(column);
     // a 0.1.3 file gets this build's stamp at open: a 0.1.3 build then refuses it (it would ignore a collected tree's last token)
-    expect(versionOf(path)).toBe(116);
+    expect(versionOf(path)).toBe(SQLITE_SCHEMA_VERSION);
     expect(typeOf("agboss_tree_fences", "lease_ended_at")).toEqual({ type: "INTEGER" });
     expect(typeOf("execution_ids", "ended_token")).toEqual({ type: "INTEGER" });
     expect(typeOf("execution_ids", "fence_collected")).toEqual({ type: "INTEGER" });
@@ -197,10 +197,11 @@ describe("#1689: what a migrated file has still to apply", () => {
       ["fair-queue-claims", 114, "stop-required"],
       ["reflection-rollups", 115, "stop-required"],
       ["online-experiments", 116, "stop-required"],
+      ["effect-undo-marks", 117, "stop-required"],
     ]);
-    // the wake demand's step keeps the number of the trees' ends; no older build reads the file after any of the last four
+    // the wake demand's step keeps the number of the trees' ends; no older build reads the file after any of the last five
     expect(of013.pending.map((step) => step.minReaderVersion)).toEqual([
-      109, 109, 111, 111, 113, 114, 115, 116,
+      109, 109, 111, 111, 113, 114, 115, 116, 117,
     ]);
     const ofDevelopment = await inspectedSqliteSchema(at(109));
     expect(ofDevelopment.pending.map((step) => step.name)).toEqual([
@@ -211,6 +212,7 @@ describe("#1689: what a migrated file has still to apply", () => {
       "fair-queue-claims",
       "reflection-rollups",
       "online-experiments",
+      "effect-undo-marks",
     ]);
     const of012 = await inspectedSqliteSchema(at(107));
     expect(of012.pending.map((step) => step.name)).toEqual([
@@ -223,11 +225,14 @@ describe("#1689: what a migrated file has still to apply", () => {
       "fair-queue-claims",
       "reflection-rollups",
       "online-experiments",
+      "effect-undo-marks",
     ]);
     expect((await inspectedSqliteSchema(at(112))).rollout).toBe("stop-required");
     expect((await inspectedSqliteSchema(at(113))).rollout).toBe("stop-required");
     expect((await inspectedSqliteSchema(at(114))).rollout).toBe("stop-required");
-    expect((await inspectedSqliteSchema(at(116))).rollout).toBe("current");
+    expect((await inspectedSqliteSchema(at(115))).rollout).toBe("stop-required");
+    expect((await inspectedSqliteSchema(at(116))).rollout).toBe("stop-required");
+    expect((await inspectedSqliteSchema(at(117))).rollout).toBe("current");
   });
 });
 

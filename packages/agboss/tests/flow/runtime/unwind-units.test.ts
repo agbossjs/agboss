@@ -19,6 +19,9 @@ import {
   type UnwindSite,
 } from "../../../src/flow/runtime/compensation/unwind.js";
 import { recordToolCost } from "../../../src/finops/usage.js";
+import { InMemoryExecutionTreeRepository } from "../../../src/infrastructure/execution-tree.repository.js";
+import { InMemoryDatabase } from "../../../src/infrastructure/in-memory-database.js";
+import { unknownEffectsOf } from "../../../src/flow/runtime/compensation/unknown-effects.js";
 import { VirtualClock } from "../../../src/testing/index.js";
 import { seconds, type Milliseconds } from "../../../src/units/index.js";
 import { closedOf, entryOf, TREE, undoOf } from "./fixtures/compensation-entries.js";
@@ -182,6 +185,102 @@ describe("#633: the undos", () => {
   });
 });
 
+describe("two unwinds that cover one entry", () => {
+  /** An undo that ends when told, and how often one began. */
+  function slowUndo() {
+    const ends: (() => void)[] = [];
+    mocks.undone.mockImplementation(
+      (entry: CompensationEntry) =>
+        new Promise((resolve) => {
+          ends.push(() => {
+            resolve({ entry: closedOf(entry), record: undoOf(entry), usage: [USAGE] });
+          });
+        }),
+    );
+    return { end: () => ends.shift()?.() };
+  }
+
+  it("the second one waits for the undo that runs, takes its answer once it is marked, and no spend of it", async () => {
+    const { end } = slowUndo();
+    let mark = (): void => undefined;
+    const onUndone = () => new Promise<void>((resolve) => (mark = resolve));
+    const { site } = siteOf({ known: [entryOf("a")], onUndone });
+    const part = unwound(site);
+    const whole = unwound({ ...site, isWholeTree: true });
+    const isOver = vi.fn();
+    void whole.then(isOver);
+    await flushed();
+
+    end();
+    await flushed();
+    expect(isOver).not.toHaveBeenCalled();
+    mark();
+
+    expect((await part).usage).toEqual([USAGE]);
+    const done = await whole;
+    expect(done.closed.map((entry) => entry.key)).toEqual(["a"]);
+    expect(done.usage).toEqual([]);
+    expect(mocks.undone).toHaveBeenCalledOnce();
+  });
+
+  it("an undo that holds: the second one ends held too, and the entry can be undone later", async () => {
+    const held = new Error("held");
+    mocks.undone.mockImplementationOnce(async () => {
+      await flushed();
+      throw held;
+    });
+    const { site } = siteOf({ known: [entryOf("a")] });
+
+    const ends = await Promise.allSettled([unwound(site), unwound(site)]);
+
+    expect(ends.map((end): unknown => end.status === "rejected" && end.reason)).toEqual([
+      held,
+      held,
+    ]);
+    expect(mocks.undone).toHaveBeenCalledOnce();
+    expect((await unwound(site)).closed.map((entry) => entry.key)).toEqual(["a"]);
+  });
+
+  it("an entry the other one undid between two of its own is not undone again", async () => {
+    const known = [entryOf("old", { sequence: 1 }), entryOf("new", { sequence: 2 })];
+    const { site, registry } = siteOf({ known });
+    mocks.undone.mockImplementationOnce((entry: CompensationEntry) => {
+      registry.write(TREE, [closedOf(entryOf("old", { sequence: 1 }))]);
+      return Promise.resolve({ entry: closedOf(entry), record: undoOf(entry), usage: [] });
+    });
+
+    expect((await unwound(site)).closed.map((entry) => entry.key)).toEqual(["new"]);
+  });
+
+  it("once the whole tree's undo ended, a part's undoes nothing; the tree's own still can", async () => {
+    const pending = () => new Promise<void>(() => undefined);
+    const closedWhere = vi.fn().mockResolvedValueOnce([]).mockImplementation(pending);
+    const stepEntries = { closedWhere } as never;
+    const { site, registry } = siteOf({ isWholeTree: true, isSealing: true, stepEntries });
+    await unwound(site);
+    registry.forget(TREE);
+    const known = [entryOf("a")];
+    const part = {
+      ...site,
+      known,
+      isWholeTree: undefined,
+      isSealing: false,
+      stepEntries: undefined,
+    };
+
+    expect((await unwound(part)).closed).toEqual([]);
+    expect(mocks.undone).not.toHaveBeenCalled();
+    expect((await unwound({ ...part, isWholeTree: true })).closed).toHaveLength(1);
+  });
+
+  it("a child's own seal keeps no other unwind of the tree from undoing", () => {
+    const { registry } = siteOf();
+    registry.seal(TREE, () => true, vi.fn());
+
+    expect(registry.isUnwound(TREE)).toBe(false);
+  });
+});
+
 describe("#633: a sealing unwind", () => {
   /** A sealing site whose bodies return when told. */
   function sealing(overrides: Partial<UnwindSite> = {}) {
@@ -197,11 +296,13 @@ describe("#633: a sealing unwind", () => {
             };
           }),
       );
+    let left = (): void => undefined;
+    const visitsClosed = () => new Promise<void>((resolve) => (left = resolve));
     const clock = new VirtualClock();
     const parts = siteOf({
       isSealing: true,
       clock,
-      stepEntries: { closedWhere } as never,
+      stepEntries: { closedWhere, visits: { closedWhere: visitsClosed } } as never,
       ...overrides,
     });
     return {
@@ -209,6 +310,9 @@ describe("#633: a sealing unwind", () => {
       clock,
       returned: () => {
         returned();
+      },
+      left: () => {
+        left();
       },
     };
   }
@@ -277,11 +381,14 @@ describe("#633: a sealing unwind", () => {
     expect(mocks.undone).toHaveBeenCalledOnce();
   });
 
-  it("lifted once the bodies returned and one bound more passed — not before", async () => {
-    const { site, registry, clock, returned } = sealing();
+  it("lifted once the bodies returned, the visits left and one bound more passed — not before", async () => {
+    const { site, registry, clock, returned, left } = sealing();
     await unwound(site);
 
     returned();
+    await flushed();
+    await clock.advance(seconds(20));
+    left();
     await flushed();
     await clock.advance(seconds(14));
     registry.write(TREE, [entryOf("still-sealed")]);
@@ -307,5 +414,139 @@ describe("#633: a sealing unwind", () => {
     await flushed();
 
     expect(mocks.undone).not.toHaveBeenCalled();
+  });
+});
+
+describe("money-join #1: nothing put aside may vanish on any exit of unwound()", () => {
+  const MIXED = {
+    left: { own: ["own-pay"], others: [{ name: "shared-pay", executionId: "b-1" }] },
+  };
+  const skippedRecordOf = (entry: CompensationEntry, reason: string) => ({
+    ...undoOf(entry),
+    status: CompensationStatus.Failed,
+    error: {
+      name: "HoldUndoBlocked",
+      code: "execution.hold-undo-blocked",
+      lineage: ["execution.hold-undo-blocked"],
+      message: `${entry.action}: ${reason}`,
+    },
+  });
+
+  const makeSite = (overrides: Partial<UnwindSite> = {}) => {
+    const trees = new InMemoryExecutionTreeRepository(new InMemoryDatabase());
+    const base = siteOf({
+      parts: {
+        timeout: seconds(15),
+        registry: new CompensationRegistry(),
+        log: { warn: vi.fn() } as never,
+        trees,
+      },
+      skippedRecordOf,
+      ...overrides,
+    });
+    return { ...base, trees };
+  };
+
+  it("covers every exit: stop with mixed+unreached+late, stop throw, afterLoop throws, runEntry throw, normal mixed hold, isStopped", async () => {
+    const mixed = entryOf("mixed", { sequence: 3, action: "mixed-action" });
+    const clean = entryOf("clean", { sequence: 1, action: "clean-action" });
+    const late = entryOf("late", { sequence: 2, action: "late-action" });
+    const mixedAsLeft = () => Promise.resolve(MIXED);
+
+    // 1. isStopped before loop
+    mocks.undone.mockReset();
+    const stoppedBefore = makeSite({ known: [mixed], isStopped: true });
+    expect(await unwound(stoppedBefore.site)).toEqual({ closed: [], usage: [], failures: [] });
+    expect(mocks.undone).not.toHaveBeenCalled();
+
+    // 2. stopReasonBeforeUndo returns a reason after acc.mixed has an entry, with unreached + late entry
+    mocks.undone.mockReset().mockImplementationOnce(mixedAsLeft);
+    let stopCalls = 0;
+    const stopExit = makeSite({
+      known: [mixed, clean],
+      stopReasonBeforeUndo: () => {
+        stopCalls += 1;
+        return Promise.resolve(stopCalls === 1 ? undefined : "stopped");
+      },
+      afterLoop: () => Promise.resolve([late]),
+    });
+    const stopResult = await unwound(stopExit.site);
+    expect(mocks.undone).toHaveBeenCalledTimes(1);
+    expect(stopResult.skipped?.map((r) => r.error?.message)).toEqual([
+      "mixed-action: stopped",
+      "late-action: stopped",
+      "clean-action: stopped",
+    ]);
+    expect((await unknownEffectsOf({ trees: stopExit.trees, tree: TREE })).effects).toMatchObject([
+      {
+        name: "mixed-action",
+        mixed: { own: ["own-pay"], others: [{ name: "shared-pay", executionId: "b-1" }] },
+      },
+    ]);
+
+    // 3. stopReasonBeforeUndo throws after acc.mixed has an entry
+    mocks.undone.mockReset().mockImplementationOnce(mixedAsLeft);
+    let stopThrowCalls = 0;
+    const stopThrow = makeSite({
+      known: [mixed, clean],
+      stopReasonBeforeUndo: () => {
+        stopThrowCalls += 1;
+        return stopThrowCalls === 1
+          ? Promise.resolve(undefined)
+          : Promise.reject(new Error("stop-read-boom"));
+      },
+    });
+    await expect(unwound(stopThrow.site)).rejects.toThrow("stop-read-boom");
+    expect((await unknownEffectsOf({ trees: stopThrow.trees, tree: TREE })).effects).toMatchObject([
+      { name: "mixed-action" },
+    ]);
+
+    // 4. afterLoop throws when open.length === 0 after acc.mixed has an entry
+    mocks.undone.mockReset().mockImplementationOnce(mixedAsLeft);
+    const afterEmpty = makeSite({
+      known: [mixed],
+      afterLoop: () => Promise.reject(new Error("after-empty-boom")),
+    });
+    await expect(unwound(afterEmpty.site)).rejects.toThrow("after-empty-boom");
+    expect((await unknownEffectsOf({ trees: afterEmpty.trees, tree: TREE })).effects).toMatchObject(
+      [{ name: "mixed-action" }],
+    );
+
+    // 5. afterLoop throws inside the stop branch after acc.mixed has an entry
+    mocks.undone.mockReset().mockImplementationOnce(mixedAsLeft);
+    let stopAfterCalls = 0;
+    const afterStop = makeSite({
+      known: [mixed, clean],
+      stopReasonBeforeUndo: () => {
+        stopAfterCalls += 1;
+        return Promise.resolve(stopAfterCalls === 1 ? undefined : "stopped");
+      },
+      afterLoop: () => Promise.reject(new Error("after-stop-boom")),
+    });
+    await expect(unwound(afterStop.site)).rejects.toThrow("after-stop-boom");
+    expect((await unknownEffectsOf({ trees: afterStop.trees, tree: TREE })).effects).toMatchObject([
+      { name: "mixed-action" },
+    ]);
+
+    // 6. runEntry throws after acc.mixed has an entry
+    mocks.undone
+      .mockReset()
+      .mockImplementationOnce(mixedAsLeft)
+      .mockRejectedValueOnce(new Error("run-boom"));
+    const runThrow = makeSite({ known: [mixed, clean] });
+    await expect(unwound(runThrow.site)).rejects.toThrow("run-boom");
+    expect((await unknownEffectsOf({ trees: runThrow.trees, tree: TREE })).effects).toMatchObject([
+      { name: "mixed-action" },
+    ]);
+
+    // 7. normal exit with acc.mixed holds the tree
+    mocks.undone.mockReset().mockImplementationOnce(mixedAsLeft);
+    const normalMixed = makeSite({ known: [mixed] });
+    await expect(unwound(normalMixed.site)).rejects.toMatchObject({
+      name: "EffectOutcomeUnknownError",
+    });
+    expect(
+      (await unknownEffectsOf({ trees: normalMixed.trees, tree: TREE })).effects,
+    ).toMatchObject([{ name: "mixed-action" }]);
   });
 });

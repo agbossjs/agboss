@@ -471,6 +471,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/app/remote/child-queue-watch.ts",
       "src/app/remote/child-registry.ts",
       "src/app/remote/child-watch.ts",
+      "src/app/remote/child-watch-trust.ts",
       "src/app/remote/look-pacing.ts",
     ],
   ),
@@ -645,6 +646,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/core/error-families/config-error-messages.ts",
       "src/core/error-families/config-errors.ts",
       "src/core/error-families/decision-errors.ts",
+      "src/core/error-families/effect-error-kind.ts",
       "src/core/error-families/effect-errors.ts",
       "src/core/error-families/limit-errors.ts",
       "src/core/error-families/outbound-call-errors.ts",
@@ -802,6 +804,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "src/flow/builder.ts",
     "src/flow/child-placement.ts",
     "src/flow/compensation.ts",
+    "src/flow/runtime/compensation/entry-status.ts",
     "src/flow/dto-wrappers.ts",
     "src/flow/finish-output.ts",
     "src/flow/generated-types.ts",
@@ -833,6 +836,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/flow/context/execution-context.ts",
       "src/flow/context/frame.ts",
       "src/flow/context/frame-lease.ts",
+      "src/flow/context/frame-services.ts",
       "src/flow/context/frame-trace.ts",
       "src/flow/context/idempotency.ts",
       "src/flow/context/live-context.ts",
@@ -1133,8 +1137,20 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/flow/context/interrupt-cleanup.ts"],
   ),
   ...reviewed(
+    "the end of a pass waits for the `onInterrupted` cleanups of its aborted steps, up to `shutdownTimeout` and not past a lost lease (#1341), and the holder of the step entries they are recorded in; covered by tests/app/interrupt-wait.test.ts and tests/app/interrupt-bound.test.ts; no money or lease decision",
+    [
+      "src/flow/runtime/interrupt-wait.ts",
+      "src/flow/runtime/interrupt-services.ts",
+      "src/flow/context/current-steps.ts",
+    ],
+  ),
+  ...reviewed(
     "the frame's run of the `onInterrupted` cleanups and a tool call's services, moved out of `frame.ts` as they were for its size bound (#1341b): the cleanups race their `shutdownTimeout` bound as before; covered by tests/app/stop.test.ts, not a money or lease path",
     ["src/flow/context/frame-interrupt.ts"],
+  ),
+  ...reviewed(
+    "the shared `onInterrupted` cleanup timer budget and given-up signal mark, split beside `frame-interrupt.ts` (#1341): not a money or lease path; covered by tests/app/dropped-branch-cleanup.test.ts and tests/app/dropped-branch-review.test.ts",
+    ["src/flow/context/cleanup-budget.ts", "src/flow/context/given-up-mark.ts"],
   ),
   ...reviewed(
     "the abstract contract of the record store, moved out of `execution-record.repository.ts` (#1341d) with its docs; what implements it is reviewed beside it (the same reason)",
@@ -1294,6 +1310,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "src/metrics/own-counters.ts",
     "src/application/metered-notices.ts",
     "src/metrics/metric-catalog-holds.ts",
+    "src/metrics/metric-catalog-notices.ts",
     "src/metrics/metric-catalog-schedules.ts",
     "src/metrics/metric-catalog-calls.ts",
     "src/metrics/metric-catalog-roots.ts",
@@ -1512,6 +1529,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "src/stores/a2a-contract-types.ts",
     "src/stores/contract-types.ts",
     "src/stores/actor-contract-types.ts",
+    "src/stores/effect-contract-types.ts",
     "src/stores/experiment-contract-types.ts",
     "src/stores/pause-contract-types.ts",
     "src/stores/reflection-contract-types.ts",
@@ -1734,7 +1752,11 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ),
   ...reviewed(
     "wires the instance's own build and its health report to the parts that decide (#1465): `own-build.ts` and `build-look.ts` are mutated by the shard `resume`",
-    ["src/application/instance-own-build.ts", "src/application/instance-health.ts"],
+    [
+      "src/application/instance-own-build.ts",
+      "src/application/instance-reflection-parts.ts",
+      "src/application/instance-health.ts",
+    ],
   ),
   ...reviewed("the branded and defined types: declarations, no runtime guarantee", [
     "src/types/**",
@@ -1770,7 +1792,11 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ),
   ...reviewed(
     "holds spend, rate-limit or deadline sites (outbound payload >=) - not mutated: covered by tests/application/outbound-calls.acceptance.test.ts, each sabotage of it (1 in the #1366 pattern sweep) fails one of them; listed for the reviewer (#1366)",
-    ["src/app/outbound-call-parts.ts", "src/app/outbound-call-span.ts"],
+    [
+      "src/app/outbound-call-parts.ts",
+      "src/app/outbound-call-answer.ts",
+      "src/app/outbound-call-span.ts",
+    ],
   ),
   ...reviewed(
     "which workflows keep their history (#1318): a workflow whose `historyTtl` under the profiles is `Ttl.None` gets no history store, so no record of its trees is saved, and a row an earlier version kept of a run that was paused gets its end when the run ends; a retention choice that decides no spend, lease, fence or cancel (the sweep that removes the kept rows is sharded with the retention); covered by tests/config/workflow-limits-shelf.test.ts and tests/application/history-ttl-earlier-rows.test.ts",

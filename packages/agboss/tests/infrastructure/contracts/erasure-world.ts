@@ -132,6 +132,14 @@ export const sqliteErasureTarget = (
             "SQLite reads the queues and removes in one synchronous BEGIN IMMEDIATE transaction",
         },
         rawRows: () => Promise.resolve([...rowsOf(connection.database), ...filesOf(folder)]),
+        damageOutboundCall: ({ tenantId, rootExecutionId, name }, record) => {
+          connection.database
+            .prepare(
+              "UPDATE outbound_calls SET record = ? WHERE tenant_id = ? AND root_execution_id = ? AND name = ?",
+            )
+            .run(record, tenantId, rootExecutionId, name);
+          return Promise.resolve();
+        },
       };
     },
   };

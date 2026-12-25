@@ -1,4 +1,5 @@
 import { PauseError } from "../../src/core/error-families/pause-errors.js";
+import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { usd } from "../../src/units/index.js";
 /**
  * #633 (recovery shard) — moving a tree (`tree-moves.ts`) on its own, every collaborator scripted:
@@ -12,7 +13,7 @@ import { ResumeReason } from "../../src/core/observability.js";
 import { ExecutionLeaseLostError } from "../../src/app/lease-lost.js";
 import type { HeldExecutionLease } from "../../src/app/execution-leases.js";
 import type { RecordedAnswer } from "../../src/app/resume.js";
-import { treeMovesOf, type TreeMoveParts } from "../../src/app/tree-moves.js";
+import { treeMovesOf, type TreeMoverParts } from "../../src/app/tree-moves.js";
 import { ExecutionStatus, type ExecutionOutput } from "../../src/app/types.js";
 import type { InterruptedRun } from "../../src/run/continue-agent.js";
 import type { TreeResume } from "../../src/run/resume-map.js";
@@ -61,12 +62,16 @@ vi.mock("../../src/app/unwinding-takeover.js", () => ({
   endedUnwindingAtTake: mocks.endedUnwindingAtTake,
   endUnwindingIfFree: mocks.endUnwindingIfFree,
 }));
-vi.mock("../../src/flow/runtime/compensation/unwinding-marks.js", () => ({
+vi.mock("../../src/flow/runtime/compensation/unwinding-marks.js", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../../src/flow/runtime/compensation/unwinding-marks.js")
+  >()),
   isUnwinding: mocks.isUnwinding,
 }));
 vi.mock("../../src/app/tree-resume.js", async (actual) => ({
   treeResumeNow: mocks.treeResumeNow,
   markTaken: mocks.markTaken,
+  untakenOf: () => Promise.resolve([]),
   announceResume: mocks.announceResume,
   // the unpause's announcement as it is
   announceUnpause: (await actual<typeof import("../../src/app/tree-resume.js")>()).announceUnpause,
@@ -159,11 +164,13 @@ function partsOf(lease = leaseOf()) {
     hold: vi.fn(() => Promise.resolve(lease)),
     // not paused from outside (#1341c)
     pauseOf: vi.fn(() => Promise.resolve({})),
+    markedOf: vi.fn(() => Promise.resolve({ isCancelRequested: false })),
     tryHold: vi.fn(() => Promise.resolve(lease)),
   };
   const paused = { find: vi.fn(() => Promise.resolve(undefined)), drop: vi.fn() };
   const findByTenantIdAndRunId = vi.fn<() => Promise<unknown>>(() => Promise.resolve(undefined));
-  const parts: TreeMoveParts = {
+  const under = vi.fn((_lease: unknown) => Promise.resolve());
+  const parts: TreeMoverParts = {
     deps: {
       config: { version: "2.0.0", name: "desk-workflow" },
       turns: {
@@ -190,11 +197,12 @@ function partsOf(lease = leaseOf()) {
     live: { moving: <T>(move: Promise<T>) => move },
     paused,
     leases,
-    trees: {},
+    trees: { findByIdInTree: vi.fn(() => Promise.resolve(undefined)) },
     clock: { now: () => new Date(0) },
+    admissionOf: () => ({ under }),
   } as never;
   const turns = { findByTenantIdAndRunId };
-  return { parts, lease, leases, paused, warn, turns, moves: treeMovesOf(parts) };
+  return { parts, lease, leases, paused, warn, turns, under, moves: treeMovesOf(parts) };
 }
 
 const call = { signal: new AbortController().signal } as never;
@@ -215,7 +223,7 @@ beforeEach(() => {
   mocks.endIfCancelledAtRest.mockResolvedValue(undefined);
   mocks.isUnwinding.mockResolvedValue(false);
   mocks.treeResumeNow.mockResolvedValue(undefined);
-  mocks.markTaken.mockResolvedValue(undefined);
+  mocks.markTaken.mockResolvedValue({ isUnmoved: false, hasWorkBelow: false });
   mocks.observedPass.mockResolvedValue(output(ExecutionStatus.Finished));
   mocks.currentOutputOf.mockResolvedValue(output(ExecutionStatus.Paused));
   mocks.forgetTree.mockResolvedValue(undefined);
@@ -686,6 +694,69 @@ describe("#1878: a death still owed when a move that counts none goes on", () =>
   });
 });
 
+describe("#1614: a resume asks under its lease whether this build may take the answer it recorded", () => {
+  const answered = (made: ReturnType<typeof partsOf>) => {
+    mocks.treeResumeNow.mockResolvedValueOnce(resumeOf("pause-1"));
+    made.paused.find.mockResolvedValue(restOf());
+    mocks.observedPass.mockResolvedValue(output(ExecutionStatus.Finished));
+    mocks.currentOutputOf.mockResolvedValue(output(ExecutionStatus.Paused));
+  };
+
+  it("the build that takes it is written on the tree under the lease, before the pass", async () => {
+    const made = partsOf();
+    answered(made);
+
+    await made.moves.resumed(answerOf("1.0.0"), call);
+
+    expect(made.under).toHaveBeenCalledExactlyOnceWith(made.lease);
+    expect(made.leases.hold).toHaveBeenCalledBefore(made.under);
+    expect(made.under).toHaveBeenCalledBefore(mocks.observedPass);
+  });
+
+  it("another build moved the tree meanwhile: the answer stands, the lease goes back, no pass, and the log says so", async () => {
+    const made = partsOf();
+    answered(made);
+    made.under.mockRejectedValue(
+      new ExecutionError.IncompatibleResume({
+        ...{ threadId: "thread-1", executionId: ROOT, problems: ["older"] },
+        paused: { workflowVersion: "1", configHash: "a" },
+        current: { workflowVersion: "1", configHash: "a" },
+      }),
+    );
+
+    expect(await made.moves.resumed(answerOf("1.0.0"), call)).toMatchObject({
+      status: ExecutionStatus.Paused,
+    });
+
+    expect(made.lease.released()).toBe(1);
+    expect(mocks.observedPass).not.toHaveBeenCalled();
+    expect(made.warn).toHaveBeenCalledExactlyOnceWith(
+      "recovery.incompatible",
+      expect.stringContaining(`the answer of execution ${ROOT} is recorded`),
+      { executionId: ROOT, tenantId: "acme" },
+    );
+  });
+
+  it("a store that fails there: the lease goes back and the error rises", async () => {
+    const made = partsOf();
+    answered(made);
+    const failure = new Error("down");
+    made.under.mockRejectedValue(failure);
+
+    await expect(made.moves.resumed(answerOf("1.0.0"), call)).rejects.toBe(failure);
+
+    expect(made.lease.released()).toBe(1);
+    expect(mocks.observedPass).not.toHaveBeenCalled();
+  });
+
+  it("an answer another call's pass took already: not asked, whatever build this is", async () => {
+    const made = partsOf();
+    mocks.treeResumeNow.mockResolvedValue(undefined);
+    await made.moves.resumed(answerOf("1.0.0"), call);
+    expect(made.under).not.toHaveBeenCalled();
+  });
+});
+
 describe("#1614: the build is admitted under the lease just taken", () => {
   const refused = new Error("another build moved it on");
   const admitting = <TAdmitted>(lease: { released: () => number }, how: () => Promise<TAdmitted>) =>
@@ -912,7 +983,7 @@ describe("#928: a release that fails after the tree's terminal record is durable
 
 describe("#1356: the lift of an operator's pause", () => {
   const command = { ownerId: "ops-1", reason: "lifted" };
-  const hooksOf = async (parts: TreeMoveParts, moves: ReturnType<typeof treeMovesOf>) => {
+  const hooksOf = async (parts: TreeMoverParts, moves: ReturnType<typeof treeMovesOf>) => {
     mocks.unpausedMove.mockResolvedValueOnce(output(ExecutionStatus.Paused));
     await moves.unpaused(
       { runId: ROOT, threadId: "thread-1", tenantId: "acme", startedVersion: "1.0.0" },

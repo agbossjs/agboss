@@ -1,5 +1,6 @@
 import { actedOn } from "./sqlite-erase-actions.js";
 import { oweRewrite } from "./sqlite-rewrite.js";
+import { IS_EMPTIED_MARKED_CALL } from "./sqlite-undo-columns.js";
 import type { DatabaseSync } from "node:sqlite";
 import { DataKey, ErasureAction, type DataMap, type DataMapCollection } from "../data-map.js";
 import type { ProbedTree } from "../tree-data-probe.js";
@@ -157,13 +158,20 @@ export const hasTable = (database: DatabaseSync, name: string): boolean =>
     .prepare("SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = ?")
     .get(name) !== undefined;
 
+/** Rows that stay only to remember an undo mark hold no data left behind by an erasure (#1621). */
+const NOT_EMPTIED: Readonly<Record<string, string>> = {
+  outbound_calls: `NOT ${IS_EMPTIED_MARKED_CALL}`,
+};
+
 /** Whether `database` holds a row of `map`'s collections that is data of the tree (or of the thread asked). */
 export function sqliteHoldsDataOf(database: DatabaseSync, map: DataMap, tree: ProbedTree): boolean {
   for (const [name, collection] of Object.entries(map.collections)) {
     const reach = reachOf(collection, tree);
     if (reach === undefined || !hasTable(database, name)) continue;
+    const kept = NOT_EMPTIED[name];
+    const condition = kept === undefined ? reach.sql : `(${reach.sql}) AND ${kept}`;
     const found = database
-      .prepare(`SELECT 1 AS found FROM ${name} WHERE ${reach.sql} LIMIT 1`)
+      .prepare(`SELECT 1 AS found FROM ${name} WHERE ${condition} LIMIT 1`)
       .get(...reach.values);
     if (found !== undefined) return true;
   }

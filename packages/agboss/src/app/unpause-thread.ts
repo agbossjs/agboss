@@ -25,7 +25,8 @@ import { requeuedUnbegun } from "./unpause-unbegun.js";
  * the call returns once the tree moved or rests. A root paused before it began goes back to the durable queue and the call
  * answers at once (`QueuedUnpauseOutput`, #1890). `PauseError.NotPaused` for a thread not frozen from
  * outside (running, or resting at a business pause only), `ExecutionError.AlreadyTerminal` for one
- * that ended, `PauseError.OwnExecution` for a call from a step of the execution itself (#1857). Another tenant's thread does not exist for the caller (#261).
+ * that ended, `PauseError.OwnExecution` for a call from a step of the execution itself (#1857), `ExecutionError.IncompatibleResume` when
+ * this build may not continue the tree: it stays frozen (#1614). Another tenant's thread does not exist for the caller (#261).
  */
 export async function unpauseThread(
   parts: CancelThreadParts & { readonly moves: TreeMoves },

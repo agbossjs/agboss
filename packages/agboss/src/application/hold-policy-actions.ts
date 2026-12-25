@@ -31,6 +31,7 @@ export enum HoldPolicyAction {
   AutoLift = "auto-lift",
   TtlCancel = "ttl-cancel",
   Escalation = "escalation",
+  AskAgain = "ask-again",
 }
 
 /** One counted action: its workflow, reason, action and outcome (each a bounded word). */
@@ -109,10 +110,11 @@ export const subjectOf = (tree: HeldTree): { executionId: string; tenantId: stri
 });
 
 /** What the lift and the cancel read and write: the operator's commands' own surface (the proof checked the rank already). */
-const surfaceOf = (sources: HoldPolicySources): HoldSurface => ({
+export const surfaceOf = (sources: HoldPolicySources): HoldSurface => ({
   leases: leasingOf(sources.infrastructure).repository,
   pauses: sources.infrastructure.pausedExecutions,
   trees: sources.infrastructure.executionTrees,
+  calls: sources.infrastructure.outboundCalls,
   records: sources.infrastructure.records,
   clock: sources.infrastructure.clock,
 });
@@ -147,21 +149,22 @@ async function isProven(sources: HoldPolicySources, looked: Looked): Promise<boo
   return refusal === undefined;
 }
 
-/** Lifts the tree under its own lease, once proven; returns the hold's tick as done (lifted, or taken by another). */
-async function liftedUnderLease(
+/** Lifts the tree under its own lease, once `before` agrees there; `false`: not lifted, or taken by another. */
+export async function liftedUnderLease(
   sources: HoldPolicySources,
   looked: Looked,
-  buildId: string | undefined,
+  operatorReason: string,
+  before?: () => Promise<boolean>,
 ): Promise<boolean> {
   const { tree } = looked;
   // one instance lifts a tree at a time, under the tree's own lease: another that proved it too finds it busy
   const lease = await sources.takeLease(tree);
   if (lease === undefined) return false;
   try {
-    if (!(await isStillHeld(sources, tree))) return false;
+    if (!(await isStillHeld(sources, tree)) || (await before?.()) === false) return false;
     return await liftedTree(surfaceOf(sources), tree, {
       ownerId: HOLD_POLICY_ACTOR,
-      operatorReason: `auto-lift: compatible build ${String(buildId)}`,
+      operatorReason,
     });
   } finally {
     await lease.release();
@@ -174,7 +177,8 @@ export async function autoLifted(sources: HoldPolicySources, looked: Looked): Pr
   const { tree } = looked;
   // Stryker disable next-line OptionalChaining: the look runs only on an instance whose build registered (holdPolicyLookOf returns at once otherwise)
   const buildId = sources.own.ref?.buildId;
-  const isLifted = await liftedUnderLease(sources, looked, buildId);
+  const reason = `auto-lift: compatible build ${String(buildId)}`;
+  const isLifted = await liftedUnderLease(sources, looked, reason);
   counted(sources, looked, HoldPolicyAction.AutoLift, isLifted ? "lifted" : "gone");
   if (isLifted)
     sources.log.warn(

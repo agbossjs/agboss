@@ -12,6 +12,9 @@ import { valueView } from "./value-view.js";
 /** The most steps of one execution the page lists (`maxSteps` bounds them in practice). */
 export const MAX_STEPS_SHOWN = 200;
 
+/** What an undo action did to its step: one that was skipped had nothing of the step's own to undo. */
+const verbOf = (status: string): string => (status === "skipped" ? "was not needed for" : "undid");
+
 function partsOf(trace: EvalTrajectory): (HtmlElement | undefined)[] {
   return [
     listOf(
@@ -32,7 +35,7 @@ function partsOf(trace: EvalTrajectory): (HtmlElement | undefined)[] {
       "Undo actions",
       trace.compensations.map(
         (undo) =>
-          `${undo.compensator} undid ${undo.compensated} (${undo.reason}): ${undo.status}${undo.error === undefined ? "" : ` — ${undo.error.message}`}`,
+          `${undo.compensator} ${verbOf(undo.status)} ${undo.compensated} (${undo.reason}): ${undo.status}${undo.error === undefined ? "" : ` — ${undo.error.message}`}`,
       ),
     ),
   ];

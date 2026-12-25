@@ -409,17 +409,23 @@ export abstract class ExecutionLeaseRepository extends WakeDemandLeases {
    * COALESCE(lift_at, now)` on the hold row, durable once this resolves — a lift that died half way and is
    * retried reads the very same `liftAt`, so the time a hold took (`liftAt - heldAt`) is never counted twice
    * nor longer. Returns the hold with its `liftAt`; `undefined` for a tree that is not held. The hold stays
-   * set (and the tree frozen) until `clearFrameworkHold`.
+   * set (and the tree frozen) until `clearFrameworkHold`. With `epoch`, a `holdEpoch` compared in the same step (#1843): a tree held
+   * under another epoch by now is not that hold — nothing is written and `undefined` returned.
    */
-  abstract latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined>;
+  abstract latchHoldLift(tree: ExecutionTree, epoch?: number): Promise<FrameworkHold | undefined>;
 
   /**
    * Clears the tree's framework hold (#1458): the hold's reason, build, `heldAt` and `liftAt` are removed in
    * one step with the thread's history row, once; `holdEpoch` stays (it only rises) and so does the fence
    * (`fencedThroughToken` is lifted only by a lease at a higher token). A tree not held is a no-op, no
-   * history row either. Called when a lift completes and when a held tree ends (`app.stop`, `app.cancelHeld`).
+   * history row either. Called when a lift completes and when a held tree ends (`app.stop`, `app.cancelHeld`). With
+   * `holdEpoch`, compared in the same step (#1843): a hold of another epoch stands, no history row.
    */
-  abstract clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
+  abstract clearFrameworkHold(
+    tree: ExecutionTree,
+    transition?: NewStatusTransition,
+    holdEpoch?: number,
+  ): Promise<void>;
 
   /**
    * The trees the framework holds (#1458), in the order of `(tenantId, rootExecutionId)`: one page of at

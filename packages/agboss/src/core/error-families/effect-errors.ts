@@ -3,27 +3,9 @@ import type { Bytes } from "../../units/index.js";
 import type { DtoIssue } from "../../dto/errors.js";
 import type { KeyTextRule } from "../errors.js";
 import type { UnprotectedWriteFacts } from "./effect-guard-facts.js";
+import { IdempotencyErrorKind } from "./effect-error-kind.js";
+export { IdempotencyErrorKind } from "./effect-error-kind.js";
 export { OutboundCallError, OutboundCallErrorKind } from "./outbound-call-errors.js";
-
-/** The kinds of `IdempotencyError`: `switch (error.kind)` is exhaustive. */
-export enum IdempotencyErrorKind {
-  KeyConflict = "key-conflict",
-  InvalidKey = "invalid-key",
-  InvalidName = "invalid-name",
-  FingerprintRequired = "fingerprint-required",
-  FingerprintNotJson = "fingerprint-not-json",
-  SecretKeyMissing = "secret-key-missing",
-  ResultTooLarge = "result-too-large",
-  StoreMismatch = "store-mismatch",
-  OutsideTransaction = "outside-transaction",
-  NestedRunOnce = "nested-run-once",
-  NestedTransaction = "nested-transaction",
-  TransactionPoisoned = "transaction-poisoned",
-  HoldTooLong = "hold-too-long",
-  ExternalCallInTransaction = "external-call-in-transaction",
-  UnprotectedWrite = "unprotected-write",
-  NestedEffect = "nested-effect",
-}
 
 /** A once-only effect (`Idempotency.runOnce`, a fenced effect) was refused or misused. */
 export type IdempotencyError =
@@ -42,7 +24,8 @@ export type IdempotencyError =
   | IdempotencyError.HoldTooLong
   | IdempotencyError.ExternalCallInTransaction
   | IdempotencyError.UnprotectedWrite
-  | IdempotencyError.NestedEffect;
+  | IdempotencyError.NestedEffect
+  | IdempotencyError.EffectUndone;
 
 /** The variants of `IdempotencyError`, each with the facts it carries. */
 export declare namespace IdempotencyError {
@@ -156,6 +139,16 @@ export declare namespace IdempotencyError {
     IdempotencyErrorKind.NestedEffect,
     "idempotency.nested-effect"
   > & { readonly scope: string };
+  /** The effect under the business key is undone, or its undo has begun or waits for a person. */
+  export type EffectUndone = ErrorVariant<
+    IdempotencyErrorKind.EffectUndone,
+    "idempotency.effect-undone"
+  > & {
+    /** The effect's or the call's name. */
+    readonly effect: string;
+    /** The business key's handle, when one could be made: never the key. */
+    readonly businessKeyHash?: string | undefined;
+  };
 }
 
 /** `IdempotencyError`: the family's constructor and its variants'. */
@@ -178,6 +171,7 @@ export const IdempotencyError: FamilyConstructor<
     ExternalCallInTransaction: IdempotencyError.ExternalCallInTransaction;
     UnprotectedWrite: IdempotencyError.UnprotectedWrite;
     NestedEffect: IdempotencyError.NestedEffect;
+    EffectUndone: IdempotencyError.EffectUndone;
   }
 > = defineFamily({
   name: "IdempotencyError",
@@ -200,6 +194,7 @@ export const IdempotencyError: FamilyConstructor<
     ExternalCallInTransaction: ["an external or application call was made in a transaction"],
     UnprotectedWrite: ["a call on a service was made where an idempotent step may not make it"],
     NestedEffect: ["an Idempotency call was made inside the callback of another"],
+    EffectUndone: ["the effect under the business key is undone or being undone"],
   },
 });
 

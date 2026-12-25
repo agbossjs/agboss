@@ -1,9 +1,22 @@
 import { runConfig } from "../run/paused.js";
 import { readingGraphOf } from "../run/run-budgets.js";
 import type { ExecutionStateType } from "../flow/runtime/state.js";
+import type { PauseRecord } from "../infrastructure/pause-record.js";
 import type { RestingPoint } from "../resume/resume-problems.js";
 import type { AppDeps } from "./app-deps.js";
 import { treesReadBy } from "./recent-ids.js";
+
+/** A pause's resting point (`workflow`, `nodeId`). */
+export type PausePoint = Pick<PauseRecord, "workflow" | "nodeId">;
+
+/** Distinct `(workflow, nodeId)` resting points named by `pauses`, in first-seen order. */
+export function pausePointsOf(pauses: readonly PausePoint[] | undefined): readonly RestingPoint[] {
+  if (pauses === undefined || pauses.length === 0) return [];
+  const byKey = new Map<string, RestingPoint>();
+  for (const { workflow, nodeId } of pauses)
+    byKey.set(`${workflow}\0${nodeId}`, { workflow, node: nodeId });
+  return [...byKey.values()];
+}
 
 /**
  * Where a root that is not at a pause rests — recovery's and the expiry's question (#1465): the node its checkpoint

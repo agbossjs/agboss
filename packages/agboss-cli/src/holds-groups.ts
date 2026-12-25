@@ -38,7 +38,7 @@ const ACTION_BY_REASON: Readonly<Record<HoldReason, string>> = {
   [HoldReason.VariantUnavailable]:
     "start an instance of the build or with the profile their experiment pinned them to; they lift by themselves then, else cancel them",
   [HoldReason.EffectOutcomeUnknown]:
-    "the actions named below may have taken effect (a workflow is named when it is not known which of its actions ran): look, undo by hand what is there, then lift them: nothing undoes them after that, and a step held before its failure was taken runs once more, so its first effect must be undone or be safe to repeat",
+    "the calls and actions named below may have taken effect. A call: ask the other system, then settle it with `agboss executions settle-outbound <id>`, and the execution goes on, or ends if it was cancelled, by itself. An action (a workflow when it is not known which of its actions ran); one named with effects of its own beside another execution's did, and its undo would have undone both: look, undo by hand what is there, then lift them: nothing runs or undoes them after that, and a step held before its failure was taken runs once more, so its first effect must be undone or be safe to repeat",
   [HoldReason.AnswerNotTaken]:
     "look at the pauses they wait at (app.listPauses; the log's pause.answer-not-taken names the answer that reached no step), deploy the fix and lift them: the recorded answer is given once more, and no new one is accepted while they are held; or cancel them (`agboss holds cancel`)",
   [HoldReason.TakeoverLimit]:
@@ -133,11 +133,76 @@ export function groupLines(group: HeldGroup): readonly string[] {
 export const heldLine = (held: HeldExecution): string =>
   `${held.executionId}  ${held.threadId ?? "(no record)"}  ${held.reason}${held.recordedReason === undefined ? "" : ` (${held.recordedReason})`}${held.detail === undefined ? "" : `: ${held.detail}`}  build ${held.heldByBuildId ?? "-"}  held ${held.heldAt.toISOString()}${held.liftAt === undefined ? "" : `  lifting since ${held.liftAt.toISOString()}`}${effectsText(held)}`;
 
-/** The actions whose outcome is unknown, for the reason that names them. */
-const effectsText = ({ unknownEffects = [] }: HeldExecution): string =>
-  unknownEffects.length === 0
-    ? ""
-    : `  outcome unknown: ${unknownEffects.map(({ name, executionId }) => (executionId === undefined ? name : `${name} of ${executionId}`)).join(", ")}`;
+type LeftEffect = NonNullable<HeldExecution["unknownEffects"]>[number];
+
+const placeOf = ({ name, executionId, callId, needsUndoByHand, timesAsked }: LeftEffect): string =>
+  [
+    name,
+    ...(callId === undefined ? [] : [`(call ${callId})`]),
+    ...(executionId === undefined ? [] : [`of ${executionId}`]),
+    ...(needsUndoByHand === true ? ["(carried out: undo it by hand)"] : []),
+    ...(timesAsked === undefined ? [] : [`(asked again: ${String(timesAsked)})`]),
+  ].join(" ");
+
+/** Who relies on a step's effects, executions and visits of its own one: to be asked before a person undoes one. */
+const reliedOnParts = ({ mixed }: LeftEffect): readonly string[] =>
+  (mixed?.reliedOn ?? []).map(
+    ({ name, executionIds, unlisted = 0, visits = [], unlistedVisits = 0 }) => {
+      const by = [
+        ...executionIds,
+        ...(unlisted === 0 ? [] : [`up to ${String(unlisted)} more executions`]),
+        ...visits.map(({ nodeId, visitNumber, itemIndex }) => {
+          const item = itemIndex === undefined ? "" : `, item ${String(itemIndex)}`;
+          return `${nodeId} (visit ${String(visitNumber)}${item})`;
+        }),
+        ...(unlistedVisits === 0 ? [] : [`up to ${String(unlistedVisits)} more visits`]),
+      ];
+      return `${name} relied on by ${by.join(", ")}`;
+    },
+  );
+
+/** The effects its undo action would undo for somebody else. */
+const theirsOf = ({ mixed }: LeftEffect): readonly string[] => [
+  ...(mixed?.others ?? []).map(
+    ({ name, executionId = "an execution not known" }) => `${name} by ${executionId}`,
+  ),
+  ...(mixed?.otherSteps ?? []).map(({ name, undo, step }) => {
+    if (step === undefined) return `${name}, undone for another step`;
+    return undo === undefined ? `${name} of ${step}` : `${name} of ${step}, undone by its ${undo}`;
+  }),
+];
+
+const partOf = (what: string, names: readonly string[] = []): readonly string[] =>
+  names.length === 0 ? [] : [`${what}: ${names.join(", ")}`];
+
+/** A step that was not undone (#1621): which effects to undo by hand, and which to leave alone. */
+const mixedLine = (effect: LeftEffect): string => {
+  const { mixed } = effect;
+  const own = mixed?.own ?? [];
+  const parts = [
+    `own: ${own.length === 0 ? "none known" : own.join(", ")}`,
+    ...partOf("not its own", theirsOf(effect)),
+    ...reliedOnParts(effect),
+    ...partOf("record expired", mixed?.expired),
+    ...partOf("still pending", mixed?.pending),
+  ];
+  return `${placeOf(effect)} (${parts.join("; ")})`;
+};
+
+/** The calls and actions left to a person, for the reason that names them: of unknown outcome, or not undone. */
+const effectsText = ({ unknownEffects = [], onLift }: HeldExecution): string => {
+  const lost = unknownEffects.filter(({ mixed }) => mixed === undefined).map(placeOf);
+  const mixed = unknownEffects.filter((effect) => effect.mixed !== undefined).map(mixedLine);
+  const lift =
+    unknownEffects.length === 0 || onLift === undefined
+      ? ""
+      : `  once settled or lifted: ${onLift}`;
+  return [
+    lost.length === 0 ? "" : `  outcome unknown: ${lost.join(", ")}`,
+    mixed.length === 0 ? "" : `  not undone: ${mixed.join(", ")}`,
+    lift,
+  ].join("");
+};
 
 /** What a bulk change did, as lines. */
 export const changeLines = (

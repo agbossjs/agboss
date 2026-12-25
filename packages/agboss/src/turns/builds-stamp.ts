@@ -1,31 +1,39 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { BuildStamp, BuildStore, StampOutcome } from "./build-types.js";
+import type { BuildStamp, BuildStore, StampFence, StampOutcome } from "./build-types.js";
 import { executionOf, inTransaction } from "./builds-rows.js";
 import type { ErasedWriteGuard } from "./types.js";
+
+/** What a stamp is checked against in its own transaction: the erased mark of its tree, then the lease it is written under. */
+export interface StampGuards {
+  readonly refuseErased: ErasedWriteGuard;
+  /** Absent: a store off the backend of the leases proves none. */
+  readonly fence?: StampFence | undefined;
+}
 
 /** What each root's record names of the builds, and the stamp that moves it up only — never on an erased tree's (#1614). */
 export function stamps(
   db: DatabaseSync,
-  refuseErased: ErasedWriteGuard,
+  guards: StampGuards,
 ): Pick<BuildStore, "stampExecution" | "executionBuild"> {
   return {
     executionBuild: (tenantId, root) => Promise.resolve(executionOf(db, tenantId, root)),
-    // in a promise's executor: an erased tree's refusal rejects, never throws at the call
+    // in a promise's executor: an erased tree's refusal and a lost lease's reject, never throw at the call
     stampExecution: (stamp) =>
       new Promise((resolve) => {
-        resolve(stampedOn(db, refuseErased, stamp));
+        resolve(stampedOn(db, guards, stamp));
       }),
   };
 }
 
-/** The stamp written in one transaction: the erased check of its tree first. */
+/** The stamp written in one transaction: the erased check of its tree first, then its lease (a holder taken over stamps nothing). */
 function stampedOn(
   db: DatabaseSync,
-  refuseErased: ErasedWriteGuard,
+  { refuseErased, fence }: StampGuards,
   stamp: BuildStamp,
 ): StampOutcome {
   return inTransaction(db, () => {
     refuseErased(stamp, "stampExecution");
+    if (stamp.leaseToken !== undefined) fence?.(stamp, stamp.leaseToken);
     const { build } = stamp;
     db.prepare(
       "INSERT OR IGNORE INTO agboss_execution_builds VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",

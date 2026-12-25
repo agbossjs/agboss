@@ -21,6 +21,16 @@ export interface ChildEntry {
 export const entryKeyOf = (entry: Pick<ChildEntry, "root" | "parent" | "node">): string =>
   `${entry.root}:${entry.parent}:${entry.node}`;
 
+/**
+ * The entry of a child only a build of the very snapshot it was queued under may claim (#1614): another build that may continue it from
+ * there met an answer its form does not take. A claimer lists it for its own snapshot alone, never for one it proved compatible.
+ */
+export const ownSnapshotKeyOf = (entryKey: string): string => `${entryKey}!own-snapshot`;
+
+/** Whether a queued child waits for a build of the snapshot it was queued under (`ownSnapshotKeyOf`). */
+export const isForOwnSnapshot = (child: { readonly entryKey?: string | undefined }): boolean =>
+  child.entryKey?.endsWith(ownSnapshotKeyOf("")) === true;
+
 /** The workflows a tree rooted at `root` holds: the root and every child below it, however deep. */
 function treeOf(snapshot: ResumeSnapshot, root: string): ReadonlySet<string> {
   const seen = new Set<string>([root]);

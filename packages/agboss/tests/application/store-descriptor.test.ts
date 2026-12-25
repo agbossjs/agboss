@@ -7,6 +7,8 @@ import { describe, expect, it } from "vitest";
 import { applicationOf } from "../../src/application/assemble.js";
 import { assemblyWarningsOf } from "../../src/application/start-log.js";
 import {
+  Clock,
+  IdGenerator,
   StoreClock,
   ExecutionLeaseRepository,
   FencedEffectRepository,
@@ -17,6 +19,7 @@ import {
   type Provider,
   type StoreDescriptor,
 } from "../../src/index.js";
+import { InMemoryExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
 import { IN_MEMORY_DATABASE } from "../../src/infrastructure/in-memory-database.js";
 import {
   leaseCheckReasonOf,
@@ -153,6 +156,57 @@ class NumberReasonEffects extends InMemoryFencedEffectRepository {
     leaseCheckReason: 7,
   });
 }
+
+@Injectable({ deps: [Clock, IdGenerator, IN_MEMORY_DATABASE] })
+class SilentRecords extends InMemoryExecutionRecordRepository {
+  static override readonly store = declared({ backend: undefined });
+}
+
+@Injectable({ deps: [Clock, IdGenerator, IN_MEMORY_DATABASE] })
+class BlankRecords extends InMemoryExecutionRecordRepository {
+  static override readonly store = declared({ backend: "" });
+}
+
+@Injectable({ deps: [Clock, IdGenerator, IN_MEMORY_DATABASE] })
+class RemoteRecords extends InMemoryExecutionRecordRepository {
+  static override readonly store = declared({ backend: "postgres" });
+}
+
+@Injectable({ deps: [Clock, IdGenerator, IN_MEMORY_DATABASE] })
+class NumberRecords extends InMemoryExecutionRecordRepository {
+  static override readonly store = declared({ backend: 5 });
+}
+
+describe("#1614: a records store that names no backend", () => {
+  const warningsOf = async (providers: readonly Provider[]) =>
+    assemblyWarningsOf(await applicationOf(storesApplication(providers))).filter(
+      ({ code }) => code === "application.records-backend-undeclared",
+    );
+
+  it.each([SilentRecords, BlankRecords])(
+    "%o assembles, and the start warns: the class, and what a holder that lost its lease can do",
+    async (store) => {
+      const found = await warningsOf([store]);
+
+      expect(found).toHaveLength(1);
+      expect(found[0]?.message).toMatch(new RegExp(`^${store.name} declares no backend`, "u"));
+      expect(found[0]?.message).toContain("a holder that lost its lease can still write its build");
+    },
+  );
+
+  it("one that names its own, beside leases on another system, is not warned of; nor is the default", async () => {
+    expect(await warningsOf([RemoteRecords])).toEqual([]);
+    expect(await warningsOf([])).toEqual([]);
+  });
+
+  it("a backend that is no text is refused, as on every store that declares one", async () => {
+    expect(await codesOf([NumberRecords])).toContainEqual(
+      expect.stringMatching(
+        /^\[application\.store-descriptor-invalid\] NumberRecords's static store names a backend that is no text \(number\)/u,
+      ),
+    );
+  });
+});
 
 describe("#1455 (Decision 104): an opt-out of the atomic lease check says why", () => {
   it.each([SilentOptOutEffects, BlankReasonEffects])(

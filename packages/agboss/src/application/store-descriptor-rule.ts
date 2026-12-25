@@ -5,9 +5,14 @@ import {
   ExecutionLeaseRepository,
   LeaseCheck,
 } from "../infrastructure/execution-lease.repository.js";
+import { ExecutionRecordRepository } from "../infrastructure/execution-record-contract.js";
 import { STORE_CONTRACTS } from "../infrastructure/contracts.js";
 import { dataMapOf } from "../infrastructure/data-map.js";
-import { leaseCheckReasonOf, optsOutOfLeaseCheck } from "../infrastructure/store-descriptor.js";
+import {
+  leaseCheckReasonOf,
+  optsOutOfLeaseCheck,
+  storeDescriptorOf,
+} from "../infrastructure/store-descriptor.js";
 import { FencedEffectRepository } from "../infrastructure/fenced-effect.repository.js";
 import { OutboundCallRepository } from "../infrastructure/outbound-call.repository.js";
 
@@ -24,6 +29,7 @@ const DESCRIBED: readonly Class[] = [
   FencedEffectRepository,
   OutboundCallRepository,
   A2ATaskRepository,
+  ExecutionRecordRepository,
 ];
 
 const LEASE_CHECKS: readonly unknown[] = Object.values(LeaseCheck);
@@ -136,3 +142,21 @@ export function storeDataMapViolations(
       : [],
   );
 }
+
+/**
+ * `[application.records-backend-undeclared]` (#1614): the listed records stores that name no backend. Whether the application's leases are on
+ * their database is then unknown, so a build is recorded on an execution without a proof of the lease in the store. A warning, never a
+ * refusal: a store whose leases are on another system is right once it names its own.
+ */
+export const recordsWithoutBackend = (providers: readonly Provider[]): readonly string[] => {
+  const stores = providers.filter(
+    (provider): provider is Class =>
+      typeof provider === "function" && provider.prototype instanceof ExecutionRecordRepository,
+  );
+  return [...new Set(stores)]
+    .filter((store) => (storeDescriptorOf(store).backend ?? "") === "")
+    .map(
+      (store) =>
+        `${store.name} declares no backend: whether the leases are on its database is unknown, so only a holder's own process checks its lease before it records its build on an execution — a holder that lost its lease can still write its build, and another build then takes the execution without the check that it can continue it. Name the database in static store = { backend: "postgres" }, the same text as on the lease store of that database, or your own when the leases are on another system`,
+    );
+};

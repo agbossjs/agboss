@@ -11,7 +11,7 @@ import { currentFrame, depthOf, type Frame } from "../context/frame.js";
 import { childEntryOf, type ChildEntry } from "./child-entry.js";
 import { valueOf } from "./child-value.js";
 import { childRecordOf, ownUsageOf, type EndedChild } from "./child-exit.js";
-import { childEnteredAt, childRunOf, type ChildEntered } from "./child-identity.js";
+import { childConfigOf, childEnteredAt, childRunOf, type ChildEntered } from "./child-identity.js";
 import { ChildExecutionStatus } from "./child-records.js";
 import type { RuntimeNode } from "./graph-model.js";
 import type { NodeRunner } from "./node-runner.js";
@@ -22,7 +22,7 @@ import type { ExecutionGraph } from "./build.js";
 import { refuseBeyondMaxDepth } from "./recursion-launch.js";
 import { reentryOf } from "./child-reentry.js";
 import { childEndOf } from "./child-own-thread.js";
-import { workflowChainOf } from "../../tracing/workflow-chain.js";
+import { givenUpStreamErrorOf } from "./child-parked.js";
 import { remoteChildEndOf, type RemoteChildSite } from "./remote/remote-child.js";
 import { remoteSiteOf } from "./remote/remote-child-site.js";
 import type { ChildInitialState } from "./remote/remote-child-run.js";
@@ -100,9 +100,17 @@ interface ChildRun {
 }
 
 /** The end of a child's run: in this process, or on any instance and awaited here. */
-const endOfRun = (child: ChildGraph, parent: ChildParent, run: ChildRun) =>
+const endOfRun = (child: ChildGraph, parent: ChildParent, ended: EndedChild, run: ChildRun) =>
   run.remote === undefined
-    ? childEndOf(child, { ...run, pauses: parent.deps.pause?.pauses })
+    ? childEndOf(child, {
+        ...run,
+        pauses: parent.deps.pause?.pauses,
+        onStreamError: givenUpStreamErrorOf(
+          parent,
+          ended.identity,
+          run.config.signal ?? new AbortController().signal,
+        ),
+      })
     : remoteChildEndOf(child.graph, run.config, run.remote, parent.undo.budgets);
 
 /** One child execution, to its end: its value, or its failure thrown as the parent sees it. */
@@ -117,7 +125,7 @@ async function runChild(
     const interrupted = { error: run.interrupted, last: undefined, announces: true, isAlone: true };
     return failedChild(parent, ended, interrupted, run.config);
   }
-  const end = await endOfRun(child, parent, run);
+  const end = await endOfRun(child, parent, ended, run);
   if (end.failed) {
     // #596: with tree keys the claim decides who announces it; without, the pass that saw it first
     const announces = end.announces || parent.deps.compensation?.trees !== undefined;
@@ -203,14 +211,14 @@ export function childRunner(
     const initial = initialOf(state, entry, input, entered);
     const undo = { child, run, checkpointer, budgets: pass.budgets };
     const reentry = await reentryOf(deps, entered, frame.execution.tenant.tenantId);
-    const isRecursive = child.isRecursive;
     const remote = remoteSiteOf(node, deps, {
+      state,
       frame,
       entered,
       run,
       initial,
       ended,
-      isRecursive,
+      child,
       checkpointer,
     });
     const call = { initial, config: childConfig, ...reentry, entered, node: node.id, remote };
@@ -219,32 +227,5 @@ export function childRunner(
     );
     const exit = { read: entry.read, usage: done.usage, piiTokens: done.state.piiTokens };
     return { value: valueOf(child, done.state), ...exit, ...takenBy(frame, node.id, done.state) };
-  };
-}
-
-/** The child's config: the parent's (its thread, namespace and callbacks) with the child's run. */
-function childConfigOf(
-  config: RunnableConfig | undefined,
-  run: ReturnType<typeof childRunOf>,
-  child: EndedChild,
-): RunnableConfig {
-  const { identity, workflow } = child;
-  return {
-    ...config,
-    signal: run.signal,
-    runName: workflow.name,
-    configurable: { ...config?.configurable, run },
-    metadata: {
-      ...config?.metadata,
-      executionId: identity.executionId,
-      parentExecutionId: identity.parentExecutionId,
-      rootExecutionId: identity.rootExecutionId,
-      workflowName: workflow.name,
-      workflowVersion: workflow.version,
-      // the workflows its spans are masked by: its chain's (#1150, `trace-router.ts`)
-      workflowChain: workflowChainOf(config?.metadata, workflow.name),
-      depth: child.depth,
-      ...(identity.itemIndex === undefined ? {} : { itemIndex: identity.itemIndex }),
-    },
   };
 }

@@ -73,6 +73,15 @@ export function childExecutionQueueContract(target: ContractTarget<ChildExecutio
 export function childQueueFairnessContract(target: ContractTarget<ChildExecutionQueueRepository>): void;
 
 // @public
+export function childWithdrawalContract(target: ContractTarget<ChildWithdrawalTarget>): void;
+
+// @public
+export interface ChildWithdrawalTarget {
+    readonly childQueue: ChildExecutionQueueRepository;
+    readonly leases: ExecutionLeaseRepository;
+}
+
+// @public
 export interface ClusterLeaseSet {
     readonly cluster: ExecutionLeaseRepository;
     readonly database: ExecutionIdStore;
@@ -204,6 +213,11 @@ export interface ErasureStores {
 // @public
 export interface ErasureWorld {
     close?(): void | Promise<void>;
+    damageOutboundCall?(call: {
+        readonly tenantId: string;
+        readonly rootExecutionId: string;
+        readonly name: string;
+    }, record: string): Promise<void>;
     rawRows(): Promise<readonly RawRow[]>;
     readonly snapshotSweep?: SnapshotSweepHold | {
         readonly declined: string;
@@ -226,6 +240,15 @@ export function executionLeaseContract(target: ContractTarget<ExecutionLeaseRepo
 
 // @public
 export function executionRecordContract(target: ContractTarget<ExecutionRecordRepository>): void;
+
+// @public
+export function executionRecordLeaseContract(target: ContractTarget<ExecutionRecordLeaseTarget>): void;
+
+// @public
+export interface ExecutionRecordLeaseTarget {
+    readonly leases: ExecutionLeaseRepository;
+    readonly records: ExecutionRecordRepository;
+}
 
 // @public
 export function executionStreamContract(target: ContractTarget<ExecutionStreamRepository>): void;
@@ -480,6 +503,7 @@ export interface StoreSet {
     readonly checkpointSaver?: StoreEntry<BaseCheckpointSaver>;
     // (undocumented)
     readonly childExecutionQueue?: StoreEntry<ChildExecutionQueueRepository>;
+    readonly childWithdrawal?: StoreEntry<ChildWithdrawalTarget>;
     // (undocumented)
     readonly costLedger?: StoreEntry<CostLedgerRepository>;
     // (undocumented)
@@ -490,6 +514,7 @@ export interface StoreSet {
     readonly executionLease?: StoreEntry<ExecutionLeaseRepository>;
     // (undocumented)
     readonly executionRecord?: StoreEntry<ExecutionRecordRepository>;
+    readonly executionRecordLease?: StoreEntry<ExecutionRecordLeaseTarget>;
     // (undocumented)
     readonly executionStream?: StoreEntry<ExecutionStreamRepository>;
     // (undocumented)

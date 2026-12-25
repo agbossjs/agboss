@@ -97,15 +97,27 @@ export function raisedHoldOn(
   return connection.transaction(() => raisedHold(connection.database, tree, raise));
 }
 
+/** The tree's hold, when it is the one of `holdEpoch`; any when none is named. Read inside the caller's transaction. */
+function holdOf(
+  database: SqliteConnection["database"],
+  tree: Tree,
+  holdEpoch: number | undefined,
+): FrameworkHold | undefined {
+  const { hold } = pauseMarksOf(database, tree);
+  return holdEpoch === undefined || hold?.holdEpoch === holdEpoch ? hold : undefined;
+}
+
 /** Latches the lift's start in a `BEGIN IMMEDIATE` of its own: `lift_at = COALESCE(lift_at, now)`, once. */
 export function latchedHoldLiftOn(
   connection: SqliteConnection,
   tree: Tree,
   now: number,
+  holdEpoch?: number,
 ): FrameworkHold | undefined {
   return connection.transaction(() => {
     const { database } = connection;
     refusedIfErased(database, tree, "latchHoldLift");
+    if (holdOf(database, tree, holdEpoch) === undefined) return undefined;
     database
       .prepare(
         `UPDATE agboss_tree_fences SET lift_at = COALESCE(lift_at, ?)
@@ -120,12 +132,16 @@ export function latchedHoldLiftOn(
 export function clearedHoldOn(
   connection: SqliteConnection,
   tree: Tree,
-  clear: { readonly now: number; readonly transition?: NewStatusTransition | undefined },
+  clear: {
+    readonly now: number;
+    readonly transition?: NewStatusTransition | undefined;
+    readonly holdEpoch?: number | undefined;
+  },
 ): void {
   connection.transaction(() => {
     const { database } = connection;
     refusedIfErased(database, tree, "clearFrameworkHold");
-    if (pauseMarksOf(database, tree).hold === undefined) return;
+    if (holdOf(database, tree, clear.holdEpoch) === undefined) return;
     database
       .prepare(
         `UPDATE agboss_tree_fences SET hold_reason = NULL, hold_build = NULL, held_at = NULL, lift_at = NULL,

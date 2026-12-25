@@ -399,6 +399,14 @@ timeout, ttl, send, recovery })` records the intent first
 Reconciliation…)` when the lookup reads the other system's own records, `OutboundRecovery.lookupWithin(hours(24), …)` or
   `OutboundRecovery.replayWithin(hours(24))` when a resend relies on the key's replay (`timeout` below the window, `ttl` at least it). An attempt answered
   after a newer one took it over fails the step with `OutboundCallError.Superseded`.
+  **An unknown outcome holds the execution** (#1843, `effect-outcome-unknown`): no wider `.onError`, no fallback in the
+  component, no retry, no undo. Never write such a fallback to another provider: it could pay twice. Opt out with
+  `onUnknown: "fail"` (a call that does no harm when repeated) or `.onError(OutboundCallError.Unreconciled, …)` for exactly
+  that error. Settling the call ends the hold.
+  `app.cancel` over such a call: a step with `compensateWith` keeps the execution held (`isUndoPending: true`) until the call is
+  settled; executed, it is undone once. For that the `effect: "idempotent"` action's own code runs once more, every new effect
+  refused (`executionContext.step.isForUndo`): settle with `result`, or it needs an undo by hand
+  (`unknownEffects[].needsUndoByHand`). Without an undo the execution ends cancelled and the call stays to be settled.
   `app.pendingOutboundCallsOf({ tenantId, limit?, after? })` pages what waits for an operator
   (`{ calls, next? }`, #825). They look it up in the other system, then say what became of it (#1843):
   `app.settleOutboundCall({ tenantId, id, outcome: "executed" | "not-executed", result?, actor: { id }, reason })`

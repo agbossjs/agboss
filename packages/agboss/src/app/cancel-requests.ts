@@ -11,10 +11,11 @@ import {
   interruptCauseOf,
   InterruptKind,
   interruptOf,
-  isStop,
+  interruptStrictOf,
   requestValueOf,
   type RequestValue,
 } from "./interrupt-requests.js";
+export { interruptCauseOf };
 import { InterruptMode } from "./interrupt-types.js";
 import { writeStopRequest } from "./stop-requests.js";
 import type { CancelRequestOptions } from "../infrastructure/execution-lease-contract.js";
@@ -25,7 +26,6 @@ import { recordEndedOf } from "./recovery-pass.js";
 import { ExecutionLeaseLostError } from "./lease-lost.js";
 import { isFencedHolder } from "./fenced-holder.js";
 import type { TreeMoveParts, TreeState } from "./tree-move-types.js";
-import { withTreeOrigin } from "./tree-origin.js";
 import type { EndedTreeUndo } from "./tree-unwind.js";
 import { endedOrHeld } from "./held-undo.js";
 import { readableParts } from "./undo-takeover.js";
@@ -125,13 +125,20 @@ export async function endCancelled(
   state: TreeState,
   lease: HeldExecutionLease,
   undo?: EndedTreeUndo,
+  isFirstPass?: boolean,
+  deferDropPause?: boolean,
 ): Promise<ExecutionOutput | Error> {
-  const cause = await interruptCauseOf(parts, treeOf(state), state.threadId).catch(
-    (error: unknown) => {
-      throw new ExecutionLeaseLostError({ rootExecutionId: state.runId, cause: error });
-    },
-  );
-  const end = { cause, signal: lease.signal, lease, ...(undo === undefined ? {} : { undo }) };
+  const cause = await interruptCauseOf(parts, treeOf(state), state.threadId).catch((e: unknown) => {
+    throw new ExecutionLeaseLostError({ rootExecutionId: state.runId, cause: e });
+  });
+  const end = {
+    cause,
+    signal: lease.signal,
+    lease,
+    ...(undo && { undo }),
+    ...(isFirstPass && { isFirstPass }),
+    ...(deferDropPause && { deferDropPause }),
+  };
   const ended = await endedWithoutPass(parts, state, end);
   // a cancelled tree resolves its caller cancelled; an undo that failed rejects with its error
   return ended.output ?? ended.error;
@@ -146,10 +153,14 @@ export async function endedAtTake(
   parts: CancelParts,
   state: TreeState,
   lease: HeldExecutionLease,
+  isFirstPass = false,
 ): Promise<ExecutionOutput | Error | undefined> {
   const tree = treeOf(state);
   try {
-    if (!(await isEndedAtTakeover(parts.trees, tree)) && !(await isMarkedAlive(parts, state)))
+    const hasRequest = (await interruptStrictOf(parts.trees, tree, parts.leases)) !== undefined;
+    const hasWithoutRecovery =
+      (await parts.trees.findByIdInTree(tree, WITHOUT_RECOVERY_KEY)) !== undefined;
+    if (!hasRequest && !hasWithoutRecovery && !(await isMarkedAlive(parts, state, isFirstPass)))
       return undefined;
   } catch (error) {
     return releasedWith(lease, error);
@@ -188,44 +199,19 @@ export async function endIfCancelledAtRest(
   return ended;
 }
 
-/**
- * A parking holder's tree with a request, ended on a lease taken anew (#1341c, #1694): at a token
- * above the fence, which its own token is under — the stale step stays fenced, the undo is not. Its
- * own lease is released first, then the tree's is waited for: an instance that ended the tree
- * meanwhile forgot its checkpoint with it, so the end here undoes nothing again. A take that gives
- * no lease hands the tree over (`ExecutionLeaseLostError`).
- */
+import { endedAnewWith, knownToEnd } from "./cancel-request-anew.js";
 export async function endedAnew(
   parts: CancelParts,
   state: TreeState,
   held: Pick<HeldExecutionLease, "release">,
   undo?: EndedTreeUndo,
 ): Promise<ExecutionOutput | Error> {
-  await held.release();
-  const ended = await endHeld(parts, state, undefined, undo);
-  if (ended === undefined) throw new ExecutionLeaseLostError({ rootExecutionId: state.runId });
-  return ended;
+  return endedAnewWith(parts, state, held, endHeld, undo);
 }
 
 /** A root the recovery sweep found `running`: its record (#520: ended → no takeover). */
 export interface SweptRoot {
   readonly turnId: string;
-}
-
-/**
- * The tree with its origin, read from its checkpoint. A stop undoes nothing, so it needs no checkpoint: one that cannot be read
- * costs its events the origin and never the stop, which would else fail at every sweep. A cancel's undo needs it, and rejects.
- */
-async function knownToEnd(parts: CancelParts, state: TreeState): Promise<TreeState> {
-  try {
-    return await withTreeOrigin(parts.deps, state);
-  } catch (error) {
-    const cause = await interruptCauseOf(parts, treeOf(state), state.threadId).catch(
-      () => undefined,
-    );
-    if (isStop(cause)) return state;
-    throw error;
-  }
 }
 
 /**

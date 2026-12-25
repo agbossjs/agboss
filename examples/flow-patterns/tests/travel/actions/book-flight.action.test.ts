@@ -110,11 +110,14 @@ describe("#505: the booking left pending, one test per verdict", () => {
     expect(new Set(airline.calls).size).toBe(1);
   });
 
-  it("the airline cannot say yet: OutboundCallError.Unreconciled, nothing booked again", async () => {
+  it("the airline cannot say yet: CallOutcomeUnknownError caused by OutboundCallError.Unreconciled, nothing booked again", async () => {
     const run = await leftPending("after");
     airline.lookup = { state: FlightBookingState.Processing };
 
-    await expect(run(REQUEST)).rejects.toBeInstanceOf(OutboundCallError.Unreconciled);
+    await expect(run(REQUEST)).rejects.toMatchObject({
+      code: "execution.hold.call-outcome-unknown",
+      cause: expect.any(OutboundCallError.Unreconciled),
+    });
     expect(airline.calls).toHaveLength(1);
   });
 });

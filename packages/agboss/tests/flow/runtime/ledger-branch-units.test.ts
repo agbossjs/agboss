@@ -49,7 +49,7 @@ vi.mock("../../../src/flow/runtime/launch/branch-view.js", () => ({
   withQuorumDeadline: vi.fn((state: unknown) => state),
   branchFrameOf: vi.fn(() => ({
     config: "config",
-    frame: { step: { component: "component" } },
+    frame: { step: { component: "component" }, execution: {} },
     signal: "signal",
     budgetStop: "stop",
   })),

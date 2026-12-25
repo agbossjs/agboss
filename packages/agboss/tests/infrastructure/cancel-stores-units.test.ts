@@ -14,16 +14,13 @@ import {
   checkInMemoryCancel,
   checkInMemoryErased,
   InMemoryDatabase,
+  laterExpiry,
   threadOfStatusKey,
   treeKeyOf,
   treeOfKey,
   type TreeFenceRow,
 } from "../../src/infrastructure/in-memory-database.js";
-import {
-  laterExpiry,
-  prunedCallsAt,
-  prunedFencedAt,
-} from "../../src/infrastructure/in-memory-expiry.js";
+import { prunedCallsAt, prunedFencedAt } from "../../src/infrastructure/in-memory-effect-expiry.js";
 import type { EffectKeyFields } from "../../src/infrastructure/fenced-effect.repository.js";
 import {
   checkSqliteCancel,

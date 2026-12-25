@@ -4,16 +4,20 @@ import { z } from "zod";
 import { previousIdentityOf } from "../fenced-effect-key.js";
 import type { EffectKey } from "../fenced-effect.repository.js";
 import type { OutboundCallRecord } from "../outbound-call-record.js";
+import { OutboundCallStatus } from "../outbound-call-status.js";
+import { StoreError } from "../../core/error-families/store-errors.js";
 import { callOfStep } from "../step-rows.js";
 import { parsedStoredJson } from "../stored-step.js";
 import { readStoredRow } from "../../core/stored-json.js";
+import { undoFactsIn } from "./sqlite-undo-columns.js";
 
 /**
  * The `outbound_calls` table (#505, #825). `seq` is the row's place in the record order — an
  * `INTEGER PRIMARY KEY AUTOINCREMENT`, so the rowid is declared: `VACUUM` or a dump and restore
  * keep it, and no number is given twice, even after the highest row is pruned. The paged listing
  * reads by it. `expires_at` (#1317) is when an ended call may be removed (`NULL` while it is
- * pending, and for `Ttl.Forever`: never).
+ * pending, and for `Ttl.Forever`: never). `undo_state`, `undo_begun_by` and `relied_by` (#1621) are written by `markUndoBegun` and `relyOn`
+ * only: no other write of the record touches them.
  */
 const OUTBOUND_CALLS_TABLE = `
 CREATE TABLE IF NOT EXISTS outbound_calls (
@@ -21,6 +25,7 @@ CREATE TABLE IF NOT EXISTS outbound_calls (
   tenant_id TEXT NOT NULL, root_execution_id TEXT NOT NULL, status TEXT NOT NULL,
   expires_at INTEGER, record TEXT NOT NULL, business_key TEXT,
   owner_id TEXT, thread_id TEXT, erased INTEGER NOT NULL DEFAULT 0,
+  undo_state TEXT, undo_begun_by TEXT, relied_by TEXT,
   seq INTEGER PRIMARY KEY AUTOINCREMENT);`;
 
 /** A field of the record; `NULL` in one that is no JSON: such a row never stops an index, a write or the file's opening. */
@@ -73,7 +78,7 @@ const RecordRow = z.object({ record: z.string() });
 /** What a row's record has at least: an object that names its call and where it is (#1230). */
 const StoredRecord = z.looseObject({ name: z.string(), status: z.string() });
 
-/** A row's record, as the store wrote it. */
+/** A row's record, as the store wrote it, with what its row keeps of its undo (#1621). */
 export const recordOf = (row: unknown): OutboundCallRecord => {
   // the column holds exactly what `save` wrote, an object (checked)
   const record: unknown = parsedStoredJson({
@@ -81,8 +86,61 @@ export const recordOf = (row: unknown): OutboundCallRecord => {
     text: readStoredRow({ what: "outbound call record", row, schema: RecordRow }).record,
     schema: StoredRecord,
   });
-  return record as OutboundCallRecord;
+  return { ...(record as OutboundCallRecord), ...undoFactsIn(row) };
 };
+
+/** The columns `recordOf` reads. */
+export const READ_COLUMNS = "seq, record, undo_state, undo_begun_by, relied_by";
+
+/** The text of the `record` column: what the undo writes has columns of its own (#1621), which no write of the record touches. */
+export function recordTextOf(record: OutboundCallRecord): string {
+  const text = { ...record };
+  Reflect.deleteProperty(text, "undoState");
+  Reflect.deleteProperty(text, "undoBegunBy");
+  Reflect.deleteProperty(text, "reliedBy");
+  return JSON.stringify(text);
+}
+
+const ListedRow = z.object({
+  tenant_id: z.string(),
+  root_execution_id: z.string(),
+  name: z.string(),
+  status: z.enum(OutboundCallStatus),
+});
+
+/** The columns `listedRecordOf` reads. */
+export const LISTED_COLUMNS =
+  "tenant_id, root_execution_id, name, status, record, undo_state, undo_begun_by, relied_by";
+
+/** Not a damaged row whose data was erased: nothing of it is left to list. */
+export const LISTED = "NOT (erased = 1 AND record = '{}')";
+
+/** What a field of a damaged record shows. */
+const DAMAGED = "<unreadable>";
+
+/**
+ * A row of a listing: one whose record is damaged is named by its columns and marked `unreadable`, so that it hides no other
+ * (#1843). A read by key throws on it (`recordOf`): what became of the call cannot be told.
+ */
+export function listedRecordOf(row: unknown): OutboundCallRecord {
+  try {
+    return recordOf(row);
+  } catch (error) {
+    if (!(error instanceof StoreError.UnreadableRecord)) throw error;
+    const at = readStoredRow({ what: "outbound call", row, schema: ListedRow });
+    return {
+      tenantId: at.tenant_id,
+      rootExecutionId: at.root_execution_id,
+      executionId: at.root_execution_id,
+      name: at.name,
+      status: at.status,
+      unreadable: true,
+      ...{ workflow: DAMAGED, target: DAMAGED, operation: DAMAGED, idempotencyKey: DAMAGED },
+      ...{ request: DAMAGED, attempt: 0, attemptOwner: DAMAGED, token: 0, leaseExecutionId: "" },
+      ...{ step: { nodeId: DAMAGED, visitNumber: 0 }, recordedAt: new Date(0).toISOString() },
+    };
+  }
+}
 
 /** A row as its writer found it: its place in the table, which no other row is ever given. */
 export type FoundCall = OutboundCallRecord & { readonly [ROW]: number };
@@ -100,7 +158,7 @@ export function recordFound(
     if (at === undefined) continue;
     const [where, values] = whereOf(at);
     const rows = database
-      .prepare(`SELECT seq, record, erased FROM outbound_calls WHERE ${where} ORDER BY seq`)
+      .prepare(`SELECT ${READ_COLUMNS}, erased FROM outbound_calls WHERE ${where} ORDER BY seq`)
       .all(...values);
     // an erased key (#1471) keeps its mark and no payload: a replay of it is refused, before any comparison
     if (rows.some(({ erased }) => erased === 1)) throw new EffectErasedError();

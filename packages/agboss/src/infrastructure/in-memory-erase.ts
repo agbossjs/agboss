@@ -5,7 +5,6 @@ import {
   type StoreErasure,
 } from "./execution-erasure.js";
 import type { A2ATaskRecord } from "./a2a-task.repository.js";
-import { erasedCallOf } from "./in-memory-outbound-call-rows.js";
 import { treeOfKey, type InMemoryDatabase } from "./in-memory-database.js";
 
 /**
@@ -187,40 +186,6 @@ export function erasedA2aDirectMessages(
   return { ...none(), erased: { a2a_direct_messages: erased } };
 }
 
-/** The fenced effects' results: the keys stay, the payload goes. */
-export function tombstonedFencedEffects(
-  database: InMemoryDatabase,
-  scope: ErasureScope,
-): StoreErasure {
-  const isIn = inScopeOf(database, scope);
-  let count = 0;
-  for (const [key, row] of [...database.fencedEffectResults])
-    if (isIn(row) && row.isErased !== true) {
-      database.fencedEffectResults.set(key, { ...row, result: null, isErased: true });
-      count += 1;
-    }
-  return { ...none(), tombstoned: { fenced_effect_results: count } };
-}
-
-/** The outbound calls: the key and the mark stay, the request, the result, the failure's text and a settlement's person go. */
-export function tombstonedOutboundCalls(
-  database: InMemoryDatabase,
-  scope: ErasureScope,
-): StoreErasure {
-  const isIn = inScopeOf(database, scope);
-  let count = 0;
-  for (const [row, record] of [...database.outboundCalls]) {
-    const scoped = database.outboundCallScopes.get(row);
-    if (scoped?.isErased === true) continue;
-    if (!isIn({ tenantId: record.tenantId, rootExecutionId: record.rootExecutionId, ...scoped }))
-      continue;
-    database.outboundCalls.set(row, erasedCallOf(record));
-    database.outboundCallScopes.set(row, { ...scoped, isErased: true });
-    count += 1;
-  }
-  return { ...none(), tombstoned: { outbound_calls: count } };
-}
-
 /** A store's `eraseData` over the instance's database: `erase` for the target's scope, one synchronous step. */
 export const erasing =
   (
@@ -231,3 +196,4 @@ export const erasing =
     Promise.resolve(erase(database(), target.scope));
 // #1689: the probes of the stores whose erasure lives here, beside it
 export { childQueueProbe, directMessageProbe } from "./in-memory-tree-probe.js";
+export { tombstonedFencedEffects, tombstonedOutboundCalls } from "./in-memory-erase-effects.js";

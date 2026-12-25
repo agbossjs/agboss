@@ -90,6 +90,14 @@ export interface ErasureWorld {
    * with neither the case fails.
    */
   readonly snapshotSweep?: SnapshotSweepHold | { readonly declined: string };
+  /**
+   * Writes `record`, a JSON value that is no call, in place of the stored record of each call of the tree with this name — in the
+   * backend itself, leaving its other columns (#1843). Needed when the set has `outboundCalls`: the damaged-record cases fail without it.
+   */
+  damageOutboundCall?(
+    call: { readonly tenantId: string; readonly rootExecutionId: string; readonly name: string },
+    record: string,
+  ): Promise<void>;
   /** After the test: close what the world opened. */
   close?(): void | Promise<void>;
 }

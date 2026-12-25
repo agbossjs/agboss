@@ -72,6 +72,7 @@ function leaseOf() {
     scopeKey: "acme:root-1",
     rootExecutionId: "root-1",
     token: 1,
+    storedToken: 1,
     trustedUntil: Number.POSITIVE_INFINITY,
     isYielded: false,
     signal,
@@ -243,7 +244,12 @@ describe("#633: a pass's root unwind", () => {
       error: new Error("undone"),
       compensations: [{ status: "x" }],
     });
-    const deps = { compensation: { timeout: 1 } } as AppDeps;
+    const deps: AppDeps = {
+      compensation: {
+        timeout: 1,
+        trees: { findByIdInTree: vi.fn(() => Promise.resolve(undefined)) },
+      },
+    } as never;
     const undo = {};
 
     const leased = unwindingDeps(deps, STATE, {

@@ -35,6 +35,7 @@ describe("#890 AC3: literal codes and closed reasons", () => {
       | "reconcile.no-verdict"
       | "key-retention.passed"
       | "earlier-attempt.unknown"
+      | "attempt.unknown"
     >();
     expectTypeOf<OutboundCallUnreconciledReason>().toEqualTypeOf<
       OutboundCallError.Unreconciled["reason"]

@@ -1,24 +1,15 @@
 import { ComponentKind } from "./records.js";
 import type { BaseCheckpointSaver } from "../../langchain-adapter/checkpoints.js";
 import { END, Send, START, StateGraph } from "../../langchain-adapter/graph.js";
-import { answerReadingOf, loopPoliciesOf } from "./loop-policies.js";
-import { agentDefinitions } from "../../graph/agent-definitions.js";
+import { agentLoops } from "./build-loops.js";
 import { workflowIdentityOf } from "./workflow-keys.js";
-import { seamApprovalOf } from "./seam-approval.js";
-import {
-  agentLoopGraph,
-  noJudges,
-  type AgentDefinition,
-  type AgentLoopGraph,
-} from "../../graph/agent-loop/index.js";
-import { RecursionDecider } from "../analyse/recursion.js";
-import { lastLevelAnswerTools, recursiveBranchOf } from "./soft-stop.js";
 import { agentRunner, type AgentLoops } from "./runners/agent.js";
 import type { GraphDeps } from "../../graph/deps.js";
 import type { Class } from "../../components/injection.js";
 import { settledSaverOf, type BudgetMeter } from "../../budgets/execution-budgets.js";
 import { isCodeRouterNode, type RuntimeNode } from "./graph-model.js";
 import { lazyQuestionRunner, type NodeRunner } from "./node-runner.js";
+import { undoGuarded } from "./compensation/undo-guard.js";
 import { actionRunner } from "./runners/action.js";
 import { finishRunner } from "./runners/finish.js";
 import { codeRouterRunner } from "./runners/code-router.js";
@@ -63,37 +54,6 @@ class UnknownAgentError extends Error {
   override name = "UnknownAgentError";
 }
 
-/**
- * Every agent's loop, compiled once per graph (approval only with a pause seam); an agent whose
- * variants recurse gets a second loop for the last level, its recursive variants left out (#264).
- */
-function agentLoops(deps: GraphDeps<string>, run: RunLimits): ReadonlyMap<string, AgentLoops> {
-  const approval = seamApprovalOf(deps);
-  const loopOf = (name: string, agent: AgentDefinition): AgentLoopGraph =>
-    agentLoopGraph(
-      {
-        agent,
-        bundle: deps.config.name,
-        budgets: run.budgets,
-        approval,
-        judges: noJudges,
-        ...loopPoliciesOf(deps, name, agent),
-        observer: deps.observer,
-      },
-      settledSaverOf(deps.pause?.checkpointer, run.budgets),
-    );
-  const { recursion } = deps.graph.analysis;
-  return new Map(
-    [...agentDefinitions(deps)].map(([name, agent]) => {
-      const branch = recursiveBranchOf(recursion, name, RecursionDecider.Agent);
-      const own = { loop: loopOf(name, agent), files: answerReadingOf(deps, agent, run) };
-      if (branch === undefined) return [name, own] as const;
-      const answerTools = lastLevelAnswerTools(agent.answerTools, branch);
-      return [name, { ...own, lastLevel: loopOf(name, { ...agent, answerTools }) }] as const;
-    }),
-  );
-}
-
 /** What a node's runner is made of: the agents' loops and the child workflows' graphs (#263). */
 interface Parts {
   readonly loops: ReadonlyMap<string, AgentLoops>;
@@ -110,7 +70,7 @@ function runnerOf(node: RuntimeNode, deps: GraphDeps<string>, parts: Parts): Nod
     case ComponentKind.WorkflowFinish:
       return finishRunner(node);
     case ComponentKind.Action:
-      return actionRunner(node, deps);
+      return undoGuarded(node, deps, actionRunner(node, deps));
     case ComponentKind.Router: {
       if (isCodeRouterNode(node)) return codeRouterRunner(node, deps);
       const router = deps.routers.find((loaded) => loaded.name === node.id);
@@ -197,7 +157,9 @@ function compile(
     children: childGraphsOf(deps, run, checkpointer, chain, self),
     ...{ checkpointer, budgets: run.budgets },
   };
-  const { visitDeps, launchDeps } = nodeDepsOf(deps, run, checkpointer);
+  const lateWrite =
+    checkpointer === undefined ? undefined : { graph: () => self.graph, saver: checkpointer };
+  const { visitDeps, launchDeps } = nodeDepsOf(deps, run, checkpointer, lateWrite);
   const nodes = [...deps.graph.nodes.values()];
   // node ids are the components' names, known only at run time: `string`, not literal types
   const graph = new StateGraph<

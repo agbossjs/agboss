@@ -109,6 +109,7 @@ describe("undoneHeldEntries: what the unwind is given", () => {
       execution: (site as { frame: { execution: unknown } }).frame.execution,
       clock: { tag: "clock" },
       timeout: 77,
+      interruptTimeout: undefined,
       stepEntries: { tag: "stepEntries" },
       reason: CompensationReason.StepFailed,
       // #1713: the workflow's PII runtime and the run's facts the undo's model calls read with

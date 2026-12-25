@@ -13,7 +13,7 @@ import { treeOf, forgetTree } from "./tree-ends.js";
 import { endOfRecord } from "./tree-end-pauses.js";
 import type { ExecutionOutput } from "./types.js";
 import { runningOutcome } from "../run/execute.js";
-import { answeredPassOf, recoveryPassOf } from "./recovery-pass.js";
+import { answeredPassOf, LEFT, recoveryPassOf, unlessLeft } from "./recovery-pass.js";
 import { duePausesOf, expirePauses } from "./pause-expiry.js";
 import type {
   ExpiryTaking,
@@ -61,7 +61,7 @@ export async function expiredPassOf(
   for (const pause of due) track.tried.add(pause.pauseId);
   await expirePauses(parts, due, call.signal);
   const answered = await answeredPassOf(parts, state, call, track.passed);
-  if (answered !== undefined) return answered;
+  if (answered !== undefined) return unlessLeft(answered);
   // nothing to take (the checkpoint moved on, a store refused): rest the tree again, as recovery does
   const interrupted = { ...state, turnId: run.turnId };
   return recoveryPassOf(parts, interrupted, call, track.takeover);
@@ -156,10 +156,12 @@ async function isTakenAtRest(
   parts: TreeMoveParts,
   state: TreeState,
   turnId: string,
-  { admit, onTaken }: ExpiryTaking,
+  { admit, onTaken, lease }: ExpiryTaking & { readonly lease: HeldExecutionLease },
 ): Promise<boolean> {
   if (!(await isResting(parts, state, turnId))) return false;
-  await admit?.();
+  // beside a due pause, an answer this build cannot use: the whole tree is another build's to move (#1614)
+  if ((await parts.answerFit?.isLeft(state)) === true) return false;
+  await admit?.(lease);
   onTaken?.();
   return true;
 }
@@ -193,7 +195,7 @@ export async function expiredMove(
       return;
     }
     if ((await heldUnread(parts, state, lease)) !== undefined) return;
-    const planned = (await isTakenAtRest(parts, state, interrupted.turnId, taking))
+    const planned = (await isTakenAtRest(parts, state, interrupted.turnId, { ...taking, lease }))
       ? await expiredPassOf(parts, state, call, {
           tried: new Set(),
           takeover: { reason: LeaseTakeoverReason.Expired, ...lease.taken },
@@ -217,7 +219,7 @@ const leftOrThrown = (lease: HeldExecutionLease, error: unknown): Promise<void> 
 
 /**
  * What a drain continues with at a rest: the answers recorded meanwhile (`Answered`), else the due
- * pauses' expiry (`Expired`) — a pass never rests on a due pause (I6); `undefined` when neither.
+ * pauses' expiry (`Expired`) — a pass never rests on a due pause (I6); `undefined` when neither, or an answer is left to another build.
  */
 export async function restedPassOf(
   parts: TreeMoveParts,
@@ -227,6 +229,7 @@ export async function restedPassOf(
 ): Promise<{ readonly planned: PlannedPass; readonly reason: ResumeReason } | undefined> {
   // the drain's own rest went before it: the record marked running again (#1187)
   const answered = await answeredPassOf(parts, state, call, track.passed, true);
+  if (answered === LEFT) return undefined;
   if (answered !== undefined) return { planned: answered, reason: ResumeReason.Answered };
   const expired = await expiredPassOf(parts, state, call, track);
   return expired === undefined ? undefined : { planned: expired, reason: ResumeReason.Expired };

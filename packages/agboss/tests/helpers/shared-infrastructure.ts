@@ -328,6 +328,9 @@ export class SharedPausedExecutionRepository extends PausedExecutionRepository {
 
 @Injectable()
 export class SharedExecutionRecordRepository extends TurnStoreRecordRepository {
+  /** Rows of their own, on no database of a lease store (#1614). */
+  static override readonly store = { backend: "test-records" };
+
   constructor() {
     super(database.records);
   }

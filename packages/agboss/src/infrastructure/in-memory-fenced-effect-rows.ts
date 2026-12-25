@@ -1,3 +1,4 @@
+import type { EffectUndoFacts } from "./effect-undo.js";
 import type { StoredKeyFacts } from "./fenced-effect-key.js";
 
 /** The rows of the in-memory fenced effects (#500), as `InMemoryDatabase` keeps them. */
@@ -11,7 +12,7 @@ export interface FencedEffectMarkRow {
 }
 
 /** A stored fenced-effect result: its JSON, the token it was written under, when, and until when. */
-export interface FencedEffectResultRow extends StoredKeyFacts {
+export interface FencedEffectResultRow extends StoredKeyFacts, EffectUndoFacts {
   readonly scopeKey: string;
   readonly token: number;
   readonly storedAt: number;

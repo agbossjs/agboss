@@ -28,12 +28,13 @@ import {
   TurnStoreRecordRepository,
   type ExecutionRecordStatusQuery,
 } from "../execution-record.repository.js";
+import type { StoreDescriptor } from "../execution-lease-contract.js";
 import type { EndedTree } from "../execution-audit-log.repository.js";
 import type { BuildStore, StatusContext, ThreadStatusTransition } from "../../turns/index.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
 import { queuedSnapshotsOn } from "./sqlite-queued-snapshots.js";
-import { answeredUnlessGone, refusedIfGone } from "./sqlite-erasure-late.js";
-import { servedBuildStore } from "./sqlite-served-builds.js";
+import { answeredUnlessGone } from "./sqlite-erasure-late.js";
+import { servedBuildStore, stampGuardsOn } from "./sqlite-served-builds.js";
 import { sqliteEndGuardOf } from "./sqlite-stop.js";
 import { unleasedRootsRead } from "./sqlite-wake-demand.js";
 import type { DemandQuery, UnleasedRootCounts } from "../wake-demand.js";
@@ -55,6 +56,8 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
   /** What the store keeps of a person (#1470, ADR-0037). */
   static readonly dataMap: DataMap = EXECUTION_RECORD_DATA_MAP;
 
+  static override readonly store: StoreDescriptor = { backend: "sqlite" };
+
   readonly #records: TurnStoreRecordRepository;
   /** The build store, each call an operation of the connection: it waits for another process's lock (#1465). */
   readonly #builds: BuildStore;
@@ -73,10 +76,7 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
         sharedTurnStore(connection.database, () => clock.now(), mintedThreadIdsOf(idGenerator), {
           served: (work) => connection.serve(work),
           queuedSnapshots: () => queuedSnapshotsOn(connection.database),
-          // the marks of this file, read first in the write's own transaction (#1614): erased, or being or was collected (#1689)
-          refuseErased: (tree, writer) => {
-            refusedIfGone(connection.database, tree, writer);
-          },
+          ...stampGuardsOn(connection.database, clock),
         }),
       ),
       // the lease rows of this file, read inside the finish's own `BEGIN IMMEDIATE` (#1341b)

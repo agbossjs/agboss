@@ -15,9 +15,10 @@ import {
   CompensationEntryStatus,
   CompensationReason,
   CompensationStatus,
+  type CompensationEntry,
 } from "../../../src/flow/compensation.js";
 import { racedWith } from "../../../src/flow/runtime/compensation/undo-timeout.js";
-import { undone, type UndoSite } from "../../../src/flow/runtime/compensation/undo.js";
+import { undone, type Undone, type UndoSite } from "../../../src/flow/runtime/compensation/undo.js";
 import { currentFrame } from "../../../src/flow/context/frame.js";
 import { HandOverSite } from "../../../src/infrastructure/execution-audit-log.repository.js";
 import { VirtualClock } from "../../../src/testing/index.js";
@@ -257,6 +258,19 @@ function observerOf() {
   return { seen, observer: observer as never };
 }
 
+/** The undo of an entry with no effect of a business key: nothing is asked before it. */
+async function undoneBy(entry: CompensationEntry, site: UndoSite): Promise<Undone> {
+  const ran = await undone(entry, site, {
+    isLeft: false,
+    isWholeRoot: () => Promise.resolve(false),
+    isEnding: true,
+    covers: () => true,
+    entries: () => [],
+  });
+  if (!("record" in ran)) throw new Error("the undo was left to a person");
+  return ran;
+}
+
 beforeEach(() => {
   behaviour.run = () => Promise.resolve(undefined);
   behaviour.signals.length = 0;
@@ -271,7 +285,7 @@ describe("#633: what an entry is undone by", () => {
   ])("%s: a TypeError naming the action", async (_case, action) => {
     const entry = { ...BOOKED, action };
 
-    await expect(undone(entry, siteOf())).rejects.toThrow(
+    await expect(undoneBy(entry, siteOf())).rejects.toThrow(
       new TypeError(`${action} has no compensateWith action to undo it`),
     );
   });
@@ -284,7 +298,7 @@ describe("#633: what an entry is undone by", () => {
   ])(
     "an undo action instance that is %s: a TypeError naming the undo action",
     async (_c, instance) => {
-      await expect(undone(BOOKED, siteOf({ instance }))).rejects.toThrow(
+      await expect(undoneBy(BOOKED, siteOf({ instance }))).rejects.toThrow(
         new TypeError("cancel-booking-action has no execute(input)"),
       );
     },
@@ -293,7 +307,7 @@ describe("#633: what an entry is undone by", () => {
 
 describe("#633: the undo's events and its record", () => {
   it("no observer listed: the undo runs and is recorded", async () => {
-    const ran = await undone(BOOKED, siteOf({ observer: undefined }));
+    const ran = await undoneBy(BOOKED, siteOf({ observer: undefined }));
 
     expect(ran.entry.status).toBe(CompensationEntryStatus.Closed);
     expect(ran.entry.undo).not.toHaveProperty("error");
@@ -304,7 +318,7 @@ describe("#633: the undo's events and its record", () => {
     behaviour.run = () => Promise.resolve({ cancelled: true });
     const { seen, observer } = observerOf();
 
-    await undone(BOOKED, siteOf({ observer }));
+    await undoneBy(BOOKED, siteOf({ observer }));
 
     expect(seen.map(([name]) => name)).toEqual([
       "onCompensationStart",
@@ -324,7 +338,7 @@ describe("#633: the undo's events and its record", () => {
     behaviour.run = () => Promise.reject(new Error("desk down"));
     const { seen, observer } = observerOf();
 
-    const ran = await undone(BOOKED, siteOf({ observer }));
+    const ran = await undoneBy(BOOKED, siteOf({ observer }));
 
     expect(seen.map(([name]) => name)).not.toContain("onActionEnd");
     expect(seen.at(-1)?.[1]).toMatchObject({
@@ -346,7 +360,7 @@ describe("#633: the undo's events and its record", () => {
     behaviour.run = () => Promise.reject(new Error("driver", { cause: fenced }));
     const { seen, observer } = observerOf();
 
-    await expect(undone(BOOKED, siteOf({ observer }))).rejects.toBe(fenced);
+    await expect(undoneBy(BOOKED, siteOf({ observer }))).rejects.toBe(fenced);
     expect(seen.map(([name]) => name)).not.toContain("onCompensationEnd");
   });
 });
@@ -367,7 +381,7 @@ describe("#633: the holder's fence before the undo", () => {
     };
 
     await expect(
-      undone(BOOKED, siteOf({ signal: run.signal, lease: lease as never })),
+      undoneBy(BOOKED, siteOf({ signal: run.signal, lease: lease as never })),
     ).rejects.toBe(lost);
     expect(recordHandOver).toHaveBeenCalledWith(
       expect.objectContaining({ error: lost, site: HandOverSite.Compensation }),
@@ -386,7 +400,7 @@ describe("#633: the holder's fence before the undo", () => {
       },
     };
 
-    await expect(undone(BOOKED, siteOf({ lease: lease as never }))).rejects.toBe(broken);
+    await expect(undoneBy(BOOKED, siteOf({ lease: lease as never }))).rejects.toBe(broken);
     expect(recordHandOver).not.toHaveBeenCalled();
   });
 });
@@ -411,7 +425,7 @@ describe("#484 s07: the undo entered as a step of its tree's lease", () => {
       return Promise.resolve();
     };
 
-    await undone(BOOKED, siteOf({ lease: lease as never }));
+    await undoneBy(BOOKED, siteOf({ lease: lease as never }));
 
     expect(seen).toEqual(['enter {"isUndo":true}', "fence", "fence", "undo", "leave"]);
   });
@@ -427,7 +441,7 @@ describe("#484 s07: the undo entered as a step of its tree's lease", () => {
       },
     };
 
-    await expect(undone(BOOKED, siteOf({ lease: lease as never }))).rejects.toBe(broken);
+    await expect(undoneBy(BOOKED, siteOf({ lease: lease as never }))).rejects.toBe(broken);
     expect(leave).toHaveBeenCalledTimes(1);
   });
 
@@ -449,7 +463,7 @@ describe("#484 s07: the undo entered as a step of its tree's lease", () => {
     behaviour.run = undo;
 
     await expect(
-      undone(BOOKED, siteOf({ signal: run.signal, lease: lease as never })),
+      undoneBy(BOOKED, siteOf({ signal: run.signal, lease: lease as never })),
     ).rejects.toBe(lost);
     expect(recordHandOver).toHaveBeenCalledWith(
       expect.objectContaining({ error: lost, site: HandOverSite.Compensation }),
@@ -468,7 +482,7 @@ describe("#484 s07: the undo entered as a step of its tree's lease", () => {
       enterStep: () => Promise.reject(broken),
     };
 
-    await expect(undone(BOOKED, siteOf({ lease: lease as never }))).rejects.toBe(broken);
+    await expect(undoneBy(BOOKED, siteOf({ lease: lease as never }))).rejects.toBe(broken);
     expect(recordHandOver).not.toHaveBeenCalled();
   });
 });
@@ -478,7 +492,7 @@ describe("#633: the undo's clean-up signal", () => {
     const run = new AbortController();
     run.abort(new ExecutionCancelledError({ message: "cancelled" }));
 
-    await undone(BOOKED, siteOf({ signal: run.signal }));
+    await undoneBy(BOOKED, siteOf({ signal: run.signal }));
 
     expect(behaviour.signals.map((signal) => signal.aborted)).toEqual([false]);
   });
@@ -488,7 +502,7 @@ describe("#633: the undo's clean-up signal", () => {
     const lost = new ExecutionLeaseLostError({ rootExecutionId: "root-1" });
     run.abort(lost);
 
-    await expect(undone(BOOKED, siteOf({ signal: run.signal }))).rejects.toBe(lost);
+    await expect(undoneBy(BOOKED, siteOf({ signal: run.signal }))).rejects.toBe(lost);
     expect(behaviour.signals.map((signal) => signal.aborted)).toEqual([true]);
   });
 
@@ -496,7 +510,7 @@ describe("#633: the undo's clean-up signal", () => {
     const clock = new RecordingClock();
     const run = new AbortController();
 
-    await undone(BOOKED, siteOf({ signal: run.signal, clock }));
+    await undoneBy(BOOKED, siteOf({ signal: run.signal, clock }));
     run.abort(new ExecutionLeaseLostError({ rootExecutionId: "root-1" }));
 
     expect(clock.signals.every((signal) => signal?.aborted === true)).toBe(true);
@@ -518,7 +532,7 @@ describe("#1462: an undo is bound by its own action's timeout", () => {
     const clock = new VirtualClock();
     behaviour.run = () => new Promise<unknown>(() => undefined);
 
-    const outcome = undone(slow, siteOf({ clock }));
+    const outcome = undoneBy(slow, siteOf({ clock }));
     await clock.advance(seconds(4));
     await clock.advance(seconds(1));
     const { record } = await outcome;
@@ -537,7 +551,7 @@ describe("#1462: an undo is bound by its own action's timeout", () => {
       await clock.sleep(seconds(4));
     };
 
-    const outcome = undone(slow, siteOf({ clock }));
+    const outcome = undoneBy(slow, siteOf({ clock }));
     await clock.advance(seconds(4));
     const { record } = await outcome;
 
@@ -549,7 +563,7 @@ describe("#1462: an undo is bound by its own action's timeout", () => {
     const clock = new VirtualClock();
     behaviour.run = () => new Promise<unknown>(() => undefined);
 
-    const outcome = undone(long, siteOf({ clock }));
+    const outcome = undoneBy(long, siteOf({ clock }));
     await clock.advance(seconds(15));
     const { record } = await outcome;
 
@@ -568,7 +582,7 @@ describe("#1462: an undo whose action has no timeout of its own is bound by comp
     const clock = new VirtualClock();
     behaviour.run = () => new Promise<unknown>(() => undefined);
 
-    const outcome = undone(inheriting, siteOf({ clock }));
+    const outcome = undoneBy(inheriting, siteOf({ clock }));
     await clock.advance(seconds(14));
     await clock.advance(seconds(1));
     const { record } = await outcome;

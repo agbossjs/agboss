@@ -11,7 +11,7 @@ import { contextsOutsideExecution } from "../context/runtime-contexts.js";
 import type { BranchDeps } from "./launch/branch-runner.js";
 import type { JoinDeps } from "./launch/join-node.js";
 import { LaunchRegistry } from "./launch/launch-registry.js";
-import type { VisitDeps } from "./visit.js";
+import type { VisitDeps, LateWriteSource } from "./visit.js";
 import { joinKeysOf, workflowIdentityOf } from "./workflow-keys.js";
 import type { TreeSlotRegistry } from "./launch/launch-registry.js";
 
@@ -86,6 +86,7 @@ export function nodeDepsOf(
   deps: GraphDeps<string>,
   run: { readonly budgets: BudgetMeter; readonly slots: TreeSlotRegistry },
   checkpointer: BaseCheckpointSaver | undefined,
+  lateWrite?: LateWriteSource,
 ): NodeDeps {
   const keys = joinKeysOf(deps);
   const workflow = workflowIdentityOf(deps);
@@ -105,6 +106,7 @@ export function nodeDepsOf(
     ...(deps.childDepsOf === undefined ? {} : { childDepsOf: deps.childDepsOf }),
     ...missingInputOf(deps),
     ...(deps.pii === undefined ? {} : { pii: deps.pii }),
+    ...(lateWrite === undefined ? {} : { lateWrite }),
   };
   const launchDeps = launchDepsOf(deps, visitDeps, checkpointer);
   return { visitDeps, launchDeps };

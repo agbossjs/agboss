@@ -14,7 +14,10 @@ const packages = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const ALLOWED: Readonly<Record<string, string>> = {
   "agboss/src/app/execution-leases.ts":
     "the one take of an execution's lease: it records the takeover",
-  "agboss/src/app/held-lease.ts": "the holder's own take back after a yield, recorded the same way",
+  "agboss/src/app/lease-retake.ts":
+    "the holder's own retake above a pause fence, recorded via lossNoted",
+  "agboss/src/app/lease-yield-ops.ts":
+    "the holder's own take back after a yield, recorded the same way",
   "agboss/src/app/lease-erased.ts":
     "the store's call of that take, with the tree's erased mark read beside it: its one caller is `execution-leases.ts`",
   "agboss/src/app/lease-fence.ts":

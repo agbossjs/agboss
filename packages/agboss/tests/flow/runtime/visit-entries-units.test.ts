@@ -7,6 +7,16 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { Text } from "../../../src/dto/index.js";
+
+const mockLookedAt = vi.hoisted(() => ({
+  value: undefined as { readonly ranFor?: string } | undefined,
+}));
+vi.mock("../../../src/flow/runtime/compensation/skipped-undo.js", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../../../src/flow/runtime/compensation/skipped-undo.js")
+  >()),
+  lookedAtBy: () => mockLookedAt.value,
+}));
 import { Action, listOf, oneOf } from "../../../src/index.js";
 import {
   CompensationEntryStatus,
@@ -389,9 +399,11 @@ describe("#633: an undo action's visit closes the newest open entry it undoes", 
       room("gone", 4, CompensationEntryStatus.Closed),
     ];
 
+    mockLookedAt.value = { ranFor: "new" };
     const [closed] = entriesOfVisit(
       siteOf("cancel-booking-action", CancelBookingAction, { entries }),
     );
+    mockLookedAt.value = undefined;
 
     expect(closed?.key).toBe("new");
     expect(closed?.status).toBe(CompensationEntryStatus.Closed);
@@ -410,12 +422,14 @@ describe("#633: an undo action's visit closes the newest open entry it undoes", 
       entryOf("seat", { sequence: 2, committer: "cancel-booking-action" }),
     ];
 
+    mockLookedAt.value = { ranFor: "room" };
     const written = entriesOfVisit(
       siteOf("cancel-booking-action", CancelBookingAction, {
         entries,
         failure: new Error("desk down"),
       }),
     );
+    mockLookedAt.value = undefined;
 
     expect(written.map((entry) => entry.key)).toEqual(["room"]);
     expect(written[0]?.undo).toMatchObject({
@@ -442,9 +456,11 @@ describe("#633: commits", () => {
       }),
     ];
 
+    mockLookedAt.value = { ranFor: "both" };
     const written = entriesOfVisit(
       siteOf("confirm-booking-action", ConfirmBookingAction, { entries }),
     );
+    mockLookedAt.value = undefined;
 
     expect(written.map((entry) => [entry.key, entry.status])).toEqual([
       ["both", CompensationEntryStatus.Closed],
@@ -480,9 +496,11 @@ describe("#1281b: what a child's entries moved up to this workflow are to its ow
       entryOf("own", { sequence: 1, compensator: "cancel-booking-action" }),
     ];
 
+    mockLookedAt.value = { ranFor: "own" };
     const written = entriesOfVisit(
       siteOf("cancel-booking-action", CancelBookingAction, { entries }),
     );
+    mockLookedAt.value = undefined;
 
     expect(written.map((entry) => [entry.key, entry.status])).toEqual([
       ["own", CompensationEntryStatus.Closed],
@@ -495,9 +513,11 @@ describe("#1281b: what a child's entries moved up to this workflow are to its ow
       entryOf("own", { sequence: 1, committer: "confirm-booking-action" }),
     ];
 
+    mockLookedAt.value = { ranFor: "both" };
     const written = entriesOfVisit(
       siteOf("confirm-booking-action", ConfirmBookingAction, { entries }),
     );
+    mockLookedAt.value = undefined;
 
     expect(written.map((entry) => [entry.key, entry.status])).toEqual([
       ["own", CompensationEntryStatus.Committed],

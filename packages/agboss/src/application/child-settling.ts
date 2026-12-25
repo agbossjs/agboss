@@ -49,6 +49,7 @@ export function withSettling<
         ...takeoverNotesIn(infrastructure.executionTrees, workflows[0]?.deps.takeoverLimit),
       }),
       trees: infrastructure.executionTrees,
+      calls: infrastructure.outboundCalls,
       clock: infrastructure.clock,
       ...{ log, timeout: assembled.compensationTimeout },
       registry: childRegistryOf(workflows),

@@ -95,7 +95,7 @@ describe("#901: a resume taken by the holder's drain, its tree then cancelled, m
     await expect(resumed.call).rejects.toBeInstanceOf(PauseError.Closed);
     await clock.advance(seconds(31));
     expect(seen.charges).toEqual([]);
-    // the rest before it is written over a record still at work only (#1152), the end as it is
+    // the rest before it is written over a record still at work only (#1152), the end under the lease (#1850)
     expect(seen.guarded).toContainEqual({ status: "paused", landed: true });
     expect(seen.completed).toEqual(["cancelled"]);
     const [record] = (await seen.records[0]?.lastTurns(DEFAULT_TENANT_ID, THREAD, 1)) ?? [];

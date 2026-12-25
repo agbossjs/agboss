@@ -30,7 +30,11 @@ function definedOf<T extends object>(event: T): T {
 }
 
 export { recordToolAnswerWithheld, type ToolAnswerWithheldReport } from "./tool-answer-withheld.js";
-export { recordOutboundCall, type OutboundCallReport } from "./outbound-call-events.js";
+export {
+  recordCallLeft,
+  recordOutboundCall,
+  type OutboundCallReport,
+} from "./outbound-call-events.js";
 
 /** The row of a takeover. */
 const takeoverRowOf = (event: ExecutionLeaseTakeoverEvent, at: Date): LeaseTakeoverRecord =>
@@ -89,6 +93,7 @@ const handOverRowOf = (event: StepHandedOverEvent, at: Date): StepHandedOverReco
       nodeId: event.step.nodeId,
       visitNumber: event.step.visitNumber,
       idempotencyKey: event.step.idempotencyKey,
+      ...(event.step.isForUndo === undefined ? {} : { isForUndo: event.step.isForUndo }),
     },
     observedToken: event.observedToken,
     traceparent: event.traceparent,
@@ -159,6 +164,7 @@ const fencedEffectRowOf = (event: IdempotencyRunEvent, at: Date): IdempotencyRun
       nodeId: event.step.nodeId,
       visitNumber: event.step.visitNumber,
       idempotencyKey: event.step.idempotencyKey,
+      ...(event.step.isForUndo === undefined ? {} : { isForUndo: event.step.isForUndo }),
     },
     writtenToken: event.writtenToken,
     replayedFrom: event.replayedFrom,

@@ -1,3 +1,4 @@
+import { CompensationStatus } from "../flow/compensation.js";
 import { errorHandlerOf, type RuntimeNode } from "../flow/runtime/graph-model.js";
 import type { HandledErrorRecord } from "../flow/runtime/child-records.js";
 import { isStepKind, type SidePathRecord } from "../flow/runtime/limits.js";
@@ -242,7 +243,11 @@ export function countersAfter(
   const componentOf = (nodeId: string): ComponentRecord =>
     source.steps.find(({ step }) => step.component.name === nodeId)?.step.component ??
     bareRecordOf(nodeId, graph.nodes.get(nodeId)?.kind ?? ComponentKind.Agent);
-  const undone = new Set(source.compensations.map((one) => one.compensator.name));
+  const undone = new Set(
+    source.compensations
+      .filter(({ status }) => status !== CompensationStatus.Skipped)
+      .map((one) => one.compensator.name),
+  );
   const walk = { graph, undone, componentOf };
   return mainStepsOf(done, graph, entered).reduce<ForkCounters>(
     (counters, main) => countersWith(counters, main, walk),

@@ -20,7 +20,7 @@ const ARITY = {
   unpause: 2,
   pauseOf: 1,
   raiseFrameworkHold: 3,
-  clearFrameworkHold: 2,
+  clearFrameworkHold: 3,
   listFrameworkHolds: 1,
 } as const;
 /** The second argument where any text will not do: a mode is checked before the repository is asked (#1626). */

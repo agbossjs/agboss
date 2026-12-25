@@ -121,6 +121,28 @@ export interface AgentVisitSite {
 }
 
 /**
+ * LangGraph 1.4.17 disables `skipDoneTasks` whenever `"checkpoint_id" in config.configurable`,
+ * even when its value is `undefined`, which makes a nested agent loop rerun already-finished
+ * parallel tools after a crash (#1852). Omit the key when its value is `undefined`.
+ */
+function loopConfigOf(
+  config: RunnableConfig | undefined,
+  streamed: AgentStream | undefined,
+): RunnableConfig | undefined {
+  const next = withAgentStream(config, streamed);
+  const configurable = next?.configurable;
+  if (
+    configurable === undefined ||
+    !("checkpoint_id" in configurable) ||
+    configurable.checkpoint_id !== undefined
+  )
+    return next;
+  const rest = { ...configurable };
+  delete rest.checkpoint_id;
+  return { ...next, configurable: rest };
+}
+
+/**
  * One visit of an agent over the input message it reads (and what of PII it hands on): the visit
  * `agentRunner` makes, and the one `testAgent` makes over the message a test gives (#995).
  */
@@ -137,12 +159,10 @@ export async function agentVisit(
   await reportNodeEvent((base) => deps.observer?.onAgentStart({ ...base, name, input }));
   const streamed = visitStreamOf(node, state, config, deps);
   const start = await visitStartOf(node, state, input, pii, deps, loops.files?.runtime);
-  const after = await loop
-    .invoke(start, withAgentStream(config, streamed))
-    .catch((error: unknown) => {
-      streamed?.fail();
-      throw error;
-    });
+  const after = await loop.invoke(start, loopConfigOf(config, streamed)).catch((error: unknown) => {
+    streamed?.fail();
+    throw error;
+  });
   const result = loopResultOf(after);
   // loaded on first use: the files of an answer are rare, the root import stays light (#205)
   const { guardedAnswer } = await lazyLoad(import("./answer-guard.js"));

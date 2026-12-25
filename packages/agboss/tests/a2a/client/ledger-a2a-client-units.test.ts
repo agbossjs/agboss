@@ -17,7 +17,10 @@ import { usd } from "../../../src/units/index.js";
 
 vi.mock("../../../src/a2a/client/a2a-accept.js", () => ({ accept: vi.fn() }));
 vi.mock("../../../src/a2a/client/a2a-activation.js", () => ({ activatedMeshOf: vi.fn() }));
-vi.mock("../../../src/a2a/client/a2a-call-peer.js", () => ({ callPeerOf: vi.fn() }));
+vi.mock("../../../src/a2a/client/a2a-call-peer.js", () => ({
+  callPeerOf: vi.fn(),
+  onUnknownOf: vi.fn(() => "hold"),
+}));
 vi.mock("../../../src/a2a/client/a2a-card-cache.js", () => ({ CardCache: vi.fn() }));
 vi.mock("../../../src/a2a/client/a2a-client-services.js", () => ({
   a2aClientServicesOf: vi.fn(),

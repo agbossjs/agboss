@@ -7,7 +7,7 @@ import type { DataMap } from "../data-map.js";
 import { CHILD_EXECUTION_QUEUE_DATA_MAP } from "../service-data-maps.js";
 import { childOf, depthOf } from "./sqlite-child-queue-rows.js";
 import { isolatedClaimOf, queuedIsolatedOf } from "./sqlite-isolated-claim.js";
-import { savedChildOf } from "./sqlite-child-queue-save.js";
+import { savedChildOf, withdrawnChild } from "./sqlite-child-queue-save.js";
 import { childrenOfTree, openPageOf, requeuedClaimOf } from "./sqlite-child-queue-open.js";
 import { Injectable } from "../../components/decorators.js";
 import { ApplicationContext } from "../../flow/context/application-context.js";
@@ -19,6 +19,7 @@ import {
   type ChildExecutionQueueWatch,
   type OpenChildPage,
   type QueuedChildExecution,
+  type WithdrawalLease,
 } from "../child-execution-queue.repository.js";
 import type { ChildClaimEligibility } from "../child-claim.js";
 import { ExecutionRecordStatus } from "../execution-record.repository.js";
@@ -105,14 +106,8 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
     fairness?: QueueClaimFairness,
   ): Promise<QueuedChildExecution | undefined> {
     const at = this.clock.now().getTime();
-    const claim = {
-      tenantId,
-      executionId,
-      instanceId: this.applicationContext.instanceId,
-      at,
-      eligibility,
-      fairness,
-    };
+    const { instanceId } = this.applicationContext;
+    const claim = { tenantId, executionId, instanceId, at, eligibility, fairness };
     return Promise.resolve(
       this.connection.transaction(() => isolatedClaimOf(this.connection, claim)),
     );
@@ -143,13 +138,14 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
   withdrawByTenantIdAndExecutionIdIfQueued(
     tenantId: string,
     executionId: string,
+    lease?: WithdrawalLease,
   ): Promise<boolean> {
-    const { changes } = this.connection.database
-      .prepare(
-        "DELETE FROM child_execution_queue WHERE tenant_id = ? AND execution_id = ? AND status = ?",
-      )
-      .run(tenantId, executionId, ExecutionRecordStatus.Queued);
-    return Promise.resolve(Number(changes) === 1);
+    const { connection } = this;
+    const now = this.clock.now().getTime();
+    const child = { tenantId, executionId };
+    return stepOf(() =>
+      connection.transaction(() => withdrawnChild(connection.database, child, lease, now)),
+    );
   }
 
   findAllByTenantIdAndRootExecutionId(
