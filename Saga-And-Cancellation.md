@@ -66,6 +66,9 @@ could undo later what that step does. After `compensationTimeout` the wait is lo
 the action took effect: everything known is undone, and the tree is held with the action's name
 ([Held executions → `effect-outcome-unknown`](Held-executions#the-reasons-and-their-runbooks)).
 
+The wait holds for every queued child, whatever its own workflow does: the tree can take as long to end as a child's
+running step. A tree with no undoable action at all does not wait for its children.
+
 **What the answer says (#1850).** `app.cancel` never waits longer than `compensationTimeout` for an end: `isUndoPending`
 tells whether the tree had ended when it returned.
 

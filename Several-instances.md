@@ -665,11 +665,19 @@ same on every attempt, replay and holder.
   moment: the second is in flight, nothing sent.
 - **Unknown is an error, never a guess:** `OutboundCallError.Unreconciled` (`outbound-call.unreconciled`,
   `call`, `target`, `operation`, `idempotencyKey`, `reason` — a code, #890:
-  `reconcile.unknown`, `reconcile.threw`, `reconcile.no-verdict`, `key-retention.passed`, `earlier-attempt.unknown` — and
+  `reconcile.unknown`, `reconcile.threw`, `reconcile.no-verdict`, `key-retention.passed`, `earlier-attempt.unknown`,
+  `attempt.unknown` (the step ended before the call's end was recorded) — and
   `detail`, what was said, masked) — also when the lookup throws (its error the `cause`) or gives
-  no verdict. Nothing is sent; the intent stays `Pending` for an operator or a retry policy;
-  `.onError(OutboundCallError.Unreconciled, …)` takes it — agboss-examples' `11-safe-payments` ends
-  its capture workflow at an operator's finish that way (`tests/operator-path.test.ts`).
+  no verdict. Nothing is sent; the intent stays `Pending`.
+- **An unknown outcome holds the execution (#1843):** another way on could pay a second time, so none is taken. The
+  execution is [held](Held-executions) as `effect-outcome-unknown`: no `.onError` for a wider error, no retry, no undo, and a
+  component that catches the error and goes on is held all the same. `app.listHeld` names the call (`callId`). Once it is
+  settled (`app.settleOutboundCall`), answered late or reconciled by another execution, the hold ends by itself and the
+  step reads how its call ended; nothing is sent for it. The workflow decides itself only where it says so: with
+  `onUnknown: "fail"` on the call, or with `.onError(OutboundCallError.Unreconciled, …)`, which names exactly this error —
+  agboss-examples' `11-safe-payments` ends its capture workflow at an operator's finish that way
+  (`tests/operator-path.test.ts`). A lost lease and a cancel of the execution hold nothing: the next holder of the
+  tree finds the intent pending and asks the `recovery`.
 - **A send that fails, for certain or not (#657).** An error `send` throws is a failure only when
   the call says so: `isDefiniteFailure(error)` returns `true` — the other system answered that it
   did not carry the call out (a validation error, a decline). Then the intent is `Failed` with the
@@ -682,7 +690,7 @@ same on every attempt, replay and holder.
   other system acted, a reset connection, the SDK's own timeout. The intent stays `Pending` (told
   `Ambiguous`, a warning `outbound-call.outcome-unknown` naming the error's code, never its text),
   and the next call runs the `recovery` before anything is sent again, exactly as after a crash.
-  The error is rethrown either way; a call this instance joined meanwhile gets the same error. A
+  The error is rethrown either way, and an unknown outcome holds the execution once the step ends; a call this instance joined meanwhile gets the same error. A
   send aborted by the step's signal (a lost lease, a cancel, a timeout) records nothing too. Under a
   business key, the pending intent of an execution that still holds its lease is in flight for
   another one (`OutboundCallError.InFlight`, nothing sent) until that lease ends.
@@ -779,7 +787,8 @@ same on every attempt, replay and holder.
   `app.settleOutboundCall({ tenantId, id, outcome, result?, actor, reason })`, or
   `agboss executions settle-outbound <id>`. `id` is the call's `idempotencyKey`, as
   `app.pendingOutboundCallsOf` and the error show it. The other system is never asked, nothing is
-  sent, no lease is taken and an ended execution is not started again.
+  sent and an ended execution is not started again; one that is held for the call goes on once no call of it is left
+  unknown.
 
   | `outcome`        | The intent                                       | The step that made it, when it runs again                                                        |
   | ---------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
@@ -788,11 +797,16 @@ same on every attempt, replay and holder.
   - Only a `Pending` call whose attempt can no longer be answered (its `timeout` has passed; until then
     `OutboundCallError.InFlight`), and one winner: a reconciliation, a new attempt or another operator
     that was first leaves `OutboundCallError.NotPending` and changes nothing. No such call of this
-    tenant, or an erased one: `OutboundCallError.NotFound`.
+    tenant, or an erased one: `OutboundCallError.NotFound`. An operator whose answer was lost may say the same again
+    (the same actor, outcome, reason and result): it gives the call as it is kept.
   - The call keeps who settled it, when and why (`settlement`; `reason` masked by the calling workflow's
     policies). The audit log gets an `OutboundCallSettled` row with the outcome and a tenant's pseudonym of
-    the actor, never the reason or the result. An erasure takes the actor and the reason; an anonymisation
+    the actor, never the reason or the result; the same word said again writes the row again with the same
+    `occurredAt`, so count settlements by call and attempt, not by rows. An erasure takes the actor and the reason; an anonymisation
     of the actor reaches the call.
+  - A call without an undo that a cancelled execution leaves of unknown outcome gets an `OutboundCallLeft` row in the audit log
+    and a warning in the log; it stays pending, and is settled like any other. [What a cancel does with one that has an
+    undo](Held-executions).
   - **An answer that comes after it is never lost**, whether an attempt's own or what a reconciliation learned meanwhile. The other system says that it was carried out: its
     answer takes the operator's word's place, their settlement kept beside it. It says that it was not:
     the operator's word stays. Both are told (`AnsweredAfterSettlement`) and logged as
@@ -1072,6 +1086,9 @@ export class ChargeOrderAction {
   (`outbound-call.result-not-stored`, `reason`: the code) — nothing sent, and
   never the marker as a result: read the result from the other system. A failure or lookup
   reason the mask cannot mask is `[redacted]`, with a warning `outbound-call.text-redacted`.
+- **A key whose effect was undone is used up** (#1621): `runOnce` and `sendOnce` fail with `IdempotencyError.EffectUndone`
+  (`idempotency.effect-undone`, with the effect's name and the key's digest) before anything runs or is sent. A new attempt needs
+  a new key: [how to form one](Rollback#one-effect-is-undone-once-and-never-while-another-execution-relies-on-it-1621).
 - **The key that goes out:** `call.idempotencyKey` is 43 characters of base64url — an HMAC-SHA256 of
   the call's tenant, name and business key (or step) under the application's `idempotencySecret` —,
   minted when the intent is recorded and kept by it: every attempt, the lookup and a replay see the
@@ -1091,7 +1108,8 @@ export class ChargeOrderAction {
   for several rounds in both orders: two moves from one read, two records of one business key, an
   ending against a newer claim, a write against its lease's release and the next take (which must
   land before the new holder reads, or be refused), and one business key's row moved under two
-  leases at once — no lease lock serializes those, only the row's own compare-and-set. An effect's
+  leases at once, and an undo's mark against another execution that is to rely on the effect (#1621) — no lease lock serializes
+  those, only the row's own compare-and-set. An effect's
   name is checked again at every store method, for a key built by hand.
 - **What a gateway must do as well** — keys, lookups, retention, and the checklist that probes
   them: [Payment gateways](Payment-gateways); every payment race and what handles it:
@@ -1223,6 +1241,21 @@ may have taken effect. With the default a step that kills its process starts thr
   die. A step that already took its answer works, and counts. A position that cannot be read counts as progress.
 - **What it writes**: up to three keys of the tree per takeover, at most ten times `maxTakeovers` takeovers at one position, and one per lift, removed with the tree's other keys. A takeover takes at least a
   lease length, so a tree that lives a year and loses its process once a day has about a thousand.
+
+In a rolling deployment the build that accepted an answer and the one that finds it may ask for different forms (#1614). Under
+the lease, before the pass, every recorded answer is checked against this build's form. If one lacks what the form
+requires, or has a field the form does not know, at any depth, this build takes nothing of the execution: it stays `running` for a
+build whose form takes the answer, and nobody who answers meanwhile is refused for it. The warning
+`recovery.incompatible` names the pause and the fields, never a value; each instance repeats it every hour while the
+answer waits, with the time it was recorded. `agboss.instance.resume.skipped_answer` counts each pause once per instance. If no such build comes back, `app.cancel` ends the execution.
+
+The same holds for a child on another worker, at any depth: the instance that holds the root can use the answer, the worker that
+claims the child cannot. That worker takes nothing and rests the child. The child is queued once more, now only for a worker whose snapshot is the
+holder's. If none claims it within 30 seconds, `app.resume` returns the execution as paused, its answer recorded and its child queued: a
+worker of that build that starts later takes both. Nothing hands the answer down again meanwhile, and the holder logs
+`recovery.incompatible` every hour. While a step of another branch still runs, only the worker that could not use the answer has warned:
+the holder starts to when nothing but the child is left to wait for. The rest of the execution goes on: answers to its other questions are taken, their deadlines
+pass in time, and a pause or a cancel holds for the child as well.
 
 Each recovery of an execution somebody lost is logged (`execution.recovered`, a warning in the application's
 [log](Observability#the-frameworks-log) with its `executionId` and `tenantId`; a worker that takes a recorded answer
@@ -2151,7 +2184,8 @@ tier, and `configHash`, the resume snapshot and `buildId` do not change.
 - **Ingress** is for a front with no CPU outside a request (Lambda, Cloud Run with request-based billing, a webhook gateway): it starts no
   loop, holds no lease and writes no liveness row, and `checkLiveness()` is `Healthy` without `recovery-loop` and `pause-timers`.
 - **Api** serves foreground `execute` and `resume` (renewing only its own leases) and `enqueue`, and runs no background claim, sweep or
-  timer, so queue claims never take its step slots. It beats `isWorker = false`: a fleet of API pods alone is never taken for workers that can
+  timer, so queue claims never take its step slots. A queued child it waits for whose worker is lost it puts back in the queue, for a worker
+  to finish; it runs none itself. It beats `isWorker = false`: a fleet of API pods alone is never taken for workers that can
   continue a resting checkpoint.
 - **Worker** claims queued children, then queued roots, runs the sweep and the pause timers. It scales out and to zero on queued work.
 

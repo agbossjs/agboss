@@ -30,6 +30,14 @@ show each answer as counted, rejected (and by which arbiter), surplus or cancell
 group; `agboss generate arbiter` writes a code arbiter for a launch
 ([Wiki → Parallel](https://github.com/agbossjs/agboss/wiki/Parallel)).
 
+When a join drops a branch (a sibling failed, a quorum or race was decided, or the join's deadline
+passed), that branch's `executionContext.onInterrupted` cleanups run awaited in LIFO order with
+`InterruptReason.Dropped`, bounded by `executionLimits.shutdownTimeout`, before `JoinFailed` undos
+or `.onError` start (failing join) and before the next step or `app.execute()` resolution (succeeded
+quorum or race). Execution-level reasons (`Paused`, `Stopped`, `Cancelled`, `HandedOver`) and the
+step's own `TimedOut` take precedence if both occur concurrently, errors are isolated to
+`onInterruptCleanupError`, and branches with no cleanups incur no wait.
+
 A whole **workflow is a step** too (#263): `.toWorkflow(CompanyCheckWorkflow)` runs an ordinary
 `@Workflow` of the application as a child — a component "start input → one of its finishes'
 outputs", runnable and testable on its own. Its start is chosen by the class of what comes in (one

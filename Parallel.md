@@ -339,6 +339,16 @@ Every branch's spend counts — a cancelled or surplus branch's too. Each branch
 the moment they are made (#338), so an arbiter's check before its model call sees the siblings'
 spend while they run.
 
+When a join drops a branch — a sibling failed, a quorum or race was decided, or the join's deadline
+passed — the branch's `executionContext.onInterrupted` cleanups run awaited, last registered first,
+with `InterruptReason.Dropped` (#1341), bounded together by `executionLimits.shutdownTimeout`. They
+finish before `JoinFailed` / `QuorumNotReached` undos or `.onError` start on a failing join, and
+before the next step runs or `app.execute()` resolves on a succeeded quorum or race. Execution-level
+reasons (`Paused`, `Stopped`, `Cancelled`, `HandedOver`) and the step's own `TimedOut` take
+precedence if both occur concurrently; a throwing cleanup reports to `onInterruptCleanupError`
+without skipping remaining cleanups or failing a succeeded quorum, and a branch that returned
+normally before the abort runs none.
+
 ### The deadline
 
 `deadline` (`seconds()`, `minutes()`, `hours()`; or working time through the quorum's calendar, see above) is turned into `deadlineAt` once, when the launch is
