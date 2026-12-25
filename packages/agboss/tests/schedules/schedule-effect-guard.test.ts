@@ -392,7 +392,7 @@ describe("#1615 (S9): declaredScheduleOf throws IdempotencyError.UnprotectedWrit
       startInput: undefined,
       calendar: {
         name: "writing-resolve-calendar",
-        handler: new WritingResolveCalendar(outbound) as unknown as WorkingCalendarHandler,
+        handler: new WritingResolveCalendar(outbound) as never,
       },
       buildInput: undefined,
     });
