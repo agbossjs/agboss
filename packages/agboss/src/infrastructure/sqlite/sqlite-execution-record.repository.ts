@@ -22,7 +22,7 @@ import {
   type Turn,
   type TurnOutcome,
 } from "../../turns/index.js";
-import { Clock, IdGenerator, mintedThreadIdsOf } from "../clock.js";
+import { Clock, IdGenerator, StoreClock, mintedThreadIdsOf } from "../clock.js";
 import {
   ExecutionRecordRepository,
   TurnStoreRecordRepository,
@@ -47,11 +47,11 @@ import type { DemandQuery, UnleasedRootCounts } from "../wake-demand.js";
  * are compare-and-set (`completeIfStatus`, one statement). A new thread's id comes from the
  * application's `IdGenerator` (#313). On the application's `@DatabaseStorage({ driver: SqliteDriver({ path }) })`.
  * A project subclasses it through public tokens only (#265 S70): `@Injectable({ deps:
- * [SqliteConnection, Clock, ApplicationContext, IdGenerator] })`, the same `deps` as this class.
+ * [SqliteConnection, Clock, ApplicationContext, IdGenerator, StoreClock] })`, the same `deps` as this class.
  * It holds the Turn store privately and delegates every method to it (#895): the store's seam is
  * no public API.
  */
-@Injectable({ deps: [SqliteConnection, Clock, ApplicationContext, IdGenerator] })
+@Injectable({ deps: [SqliteConnection, Clock, ApplicationContext, IdGenerator, StoreClock] })
 export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
   /** What the store keeps of a person (#1470, ADR-0037). */
   static readonly dataMap: DataMap = EXECUTION_RECORD_DATA_MAP;
@@ -67,6 +67,8 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     private readonly clock: Clock,
     applicationContext: ApplicationContext,
     idGenerator: IdGenerator,
+    /** The leases' clock, as the lease store has it: a build's lease token is checked by it (#1614). */
+    storeClock: Pick<StoreClock, "now"> = connection.storeClock,
   ) {
     super();
     this.#records = new TurnStoreRecordRepository(
@@ -76,7 +78,7 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
         sharedTurnStore(connection.database, () => clock.now(), mintedThreadIdsOf(idGenerator), {
           served: (work) => connection.serve(work),
           queuedSnapshots: () => queuedSnapshotsOn(connection.database),
-          ...stampGuardsOn(connection.database, connection.storeClock),
+          ...stampGuardsOn(connection.database, storeClock),
         }),
       ),
       // the lease rows of this file, read inside the finish's own `BEGIN IMMEDIATE` (#1341b)

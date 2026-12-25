@@ -12792,7 +12792,8 @@ export class SqliteExecutionLeaseRepository extends SqliteErasureLeases {
 
 // @public
 export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
-    constructor(connection: SqliteConnection, clock: Clock, applicationContext: ApplicationContext, idGenerator: IdGenerator);
+    constructor(connection: SqliteConnection, clock: Clock, applicationContext: ApplicationContext, idGenerator: IdGenerator,
+    storeClock?: Pick<StoreClock, "now">);
     // (undocumented)
     addSummary(summary: NewSummary): Promise<Summary>;
     readonly anonymiseActor: (request: ActorAnonymisation) => Promise<Readonly<Record<string, number>>>;
