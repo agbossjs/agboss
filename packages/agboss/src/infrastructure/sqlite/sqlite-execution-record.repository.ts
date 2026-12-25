@@ -76,7 +76,7 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
         sharedTurnStore(connection.database, () => clock.now(), mintedThreadIdsOf(idGenerator), {
           served: (work) => connection.serve(work),
           queuedSnapshots: () => queuedSnapshotsOn(connection.database),
-          ...stampGuardsOn(connection.database, clock),
+          ...stampGuardsOn(connection.database, connection.storeClock),
         }),
       ),
       // the lease rows of this file, read inside the finish's own `BEGIN IMMEDIATE` (#1341b)
