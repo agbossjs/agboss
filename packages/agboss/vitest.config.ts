@@ -1,4 +1,5 @@
 import { defineConfig } from "vitest/config";
+import { EvenShards } from "./tests/setup/even-shards.js";
 
 /** The fault suite's files (#484): each runs pods, so they run one at a time. */
 const FAULT_FILES = ["tests/faults/**/*.test.ts"];
@@ -16,6 +17,8 @@ export default defineConfig({
     expect: { requireAssertions: true },
     // the contract fixtures run only inside tests/testing/contracts (#481: a nested vitest)
     exclude: EXCLUDED,
+    // a shard gets its share of the long files, and starts with them
+    sequence: { sequencer: EvenShards },
     // the workflow matchers (agboss/testing/setup in a project)
     setupFiles: [
       "./src/testing/setup.ts",
