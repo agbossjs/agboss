@@ -1,17 +1,15 @@
-name: Mutation (nightly, cold)
+name: Mutation (on demand, cold)
 
-# #626: every shard of stryker.config.mjs from scratch (`--force`), every night and on
-# demand. This is the only mutation run in GitHub: a pull request's CI runs none (the author runs the touched shards
-# locally before the merge, `npm run mutation:touched`), and an incremental local run trusts the results it
-# cached for code and tests it sees unchanged; this run trusts none.
+# #626: the shards of stryker.config.mjs from scratch (`--force`), on demand. No schedule: a full run of every night took
+# hours of runners and mostly repeated itself. It is dispatched when merged work has gathered (the shards that work
+# touched, `scripts/mutation-changed.mjs --base <last run>`), and with every shard on the release head. A pull request's
+# CI runs none.
 # On demand, from any branch, for the shards you name (up to 20 run at once on the Free plan):
 #   gh workflow run mutation-nightly.yml --ref <branch> -f shards=fence-tree,mesh-charge     (or -f shards=all)
 #   gh run list --workflow mutation-nightly.yml --branch <branch> -L 1     then: gh run view <id> --log
 # The workflow file must exist on main (a workflow GitHub does not know on the default branch cannot be dispatched);
 # the version that runs is the one on --ref, so a change of this file is tried from its own branch.
 on:
-  schedule:
-    - cron: "41 2 * * *"
   workflow_dispatch:
     inputs:
       shards:
@@ -45,44 +43,3 @@ jobs:
       shards: ${{ needs.plan.outputs.shards }}
       cold: true
       max-parallel: 20
-
-  # Three red nights passed unseen (2026-11-25..27): the first red run opens an issue, every later one comments on it,
-  # a green run closes it. The default token: `issues: write` here, nothing more.
-  report:
-    needs: mutation
-    if: ${{ always() && needs.mutation.result != 'cancelled' && needs.mutation.result != 'skipped' && github.event_name == 'schedule' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      actions: read
-      contents: read
-      issues: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      RESULT: ${{ needs.mutation.result }}
-      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-      TITLE: "Nightly mutation run is red"
-    steps:
-      - name: Open, update or close the issue
-        run: |
-          set -euo pipefail
-          open="$(gh issue list --state open --search "\"$TITLE\" in:title" --json number,title --jq "[.[] | select(.title == \"$TITLE\")][0].number // empty")"
-          if [ "$RESULT" = success ]; then
-            if [ -n "$open" ]; then
-              gh issue comment "$open" --body "The nightly mutation run is green again: $RUN_URL"
-              gh issue close "$open" --reason completed
-            fi
-            exit 0
-          fi
-          failed="$(gh run view "$GITHUB_RUN_ID" --json jobs --jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | "\(.name) (\(.conclusion))"] | join(", ")')"
-          body="The cold nightly mutation run failed: $RUN_URL
-
-          Shards that failed or were cancelled (a job over its time limit ends cancelled): ${failed:-none read (see the run)}
-
-          Each log lists the Survived and NoCoverage mutants. Reproduce one shard: \`MUTATION_SHARD=<shard> npm run test:mutation -w @agboss/core -- --force\` (a shard named \`cli-<shard>\`: \`-w @agboss/cli\`). The nightly must be green on the release head (RELEASE_CHECKLIST.md)."
-          if [ -n "$open" ]; then
-            gh issue comment "$open" --body "Still red: $body"
-          else
-            gh issue create --title "$TITLE" --body "$body"
-          fi

@@ -254,8 +254,9 @@ $40`). Limit errors are one class per limit, all `LimitError`s: `LimitError.Step
   so a second run costs a few minutes), and the Timeout check (`scripts/stryker-timeouts.mjs --rerun`). It exits 1 when a shard
   is below 100 % killed or justified, or a mutant is unjustified; with no shard touched it says so and exits 0. Changes to shared
   test helpers (`tests/helpers`, `src/testing`) are not followed: run those shards by hand
-  (`MUTATION_SHARD=<shard> npm run test:mutation -w @agboss/core`, or `-w @agboss/cli` for `cli-<shard>`). The nightly run
-  (`mutation-nightly.yml`, every shard cold) is green on the release head, and a red night is fixed, not waited out. Any branch
+  (`MUTATION_SHARD=<shard> npm run test:mutation -w @agboss/core`, or `-w @agboss/cli` for `cli-<shard>`). A cold run in GitHub
+  (`mutation-nightly.yml`) is dispatched in batches when merged work has gathered, and with every shard on the release
+  head, where it is green. Any branch
   can run chosen shards there: `gh workflow run mutation-nightly.yml --ref <branch> -f shards=a,b`; read the result with
   `gh run view <id> --log` (every shard's survivors and lines no test runs, file:line, in its job summary and the `summary` job).
 - Each spec test case → one test. Name tests by behaviour:
