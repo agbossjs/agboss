@@ -816,6 +816,7 @@ declare const source: { readonly executionId: string };
 mockModel(WriterAgent).thenReturn(replyWith("Shorter."));
 
 const forked = await app.fork({
+  tenantId: "acme",
   executionId: source.executionId,
   fromStep: "writer-agent",
   overrides: { prompts: { "writer-agent": "Answer in one sentence." } },

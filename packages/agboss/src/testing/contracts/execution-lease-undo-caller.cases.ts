@@ -2,6 +2,7 @@ import { expect } from "vitest";
 import { InterruptMode } from "../../app/interrupt-types.js";
 import { ExecutionPauseFencedError } from "../../app/lease-stopped.js";
 import { ExecutionError } from "../../core/error-families/run-errors.js";
+import { ClusterFenceRows } from "../../infrastructure/cluster-fence-rows.js";
 import { BeginUndoAnswer, UndoState, type UndoLease } from "../../infrastructure/execution-undo.js";
 import { seconds } from "../../units/index.js";
 import {
@@ -36,7 +37,9 @@ const leaseOver: Case = {
     await over(callerOf(foreign));
     await over({ ...lease, leaseExecutionId: "never-leased" });
     await clock.advance(seconds(31));
-    await over(lease);
+    // A cluster store mirrors its lease with CLUSTER_LEASE_EXPIRY, like every other fenced write:
+    // expiry is seen once a takeover mirrors a higher token (checked immediately below).
+    if (!(first instanceof ClusterFenceRows)) await over(lease);
     const next = await takenBy(second);
     await over(lease);
     await second.release(next);

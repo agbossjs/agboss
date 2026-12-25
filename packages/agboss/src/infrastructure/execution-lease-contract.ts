@@ -346,7 +346,8 @@ export abstract class ExecutionLeaseRepository extends WakeDemandLeases {
    * Begins an undo, under the caller's own lease, in one transaction on the tree's fence row — the row a stop is marked on,
    * so the two have an order. In this order: an erased tree is refused (`ExecutionError.Erased`); a lease that is over
    * (released, retired, expired, taken at another token or by another holder, or no lease of this tree) answers
-   * `LeaseLost`, no fence row written; a token an `Immediate` pause or a hold fenced is refused as a fenced write is (a
+   * `LeaseLost`, no fence row written (a cluster store mirrors its lease with `CLUSTER_LEASE_EXPIRY`, so it sees expiry
+   * once a takeover mirrors a higher token, like every other fenced write); a token an `Immediate` pause or a hold fenced is refused as a fenced write is (a
    * child's lease by the root's current token); `isHeldStop` answers `Stopped`, for every `undoId` and with every cancel; a
    * recorded `undoId` answers `Begun`, also after a later stop, so the next holder ends it; a stop with no cancel answers
    * `Stopped`; otherwise the undo is recorded and answered `Begun`. The scope `Tree` under a child's lease rejects. A

@@ -10,6 +10,8 @@ import {
   ClusterLeaseSyncOutcome,
   MirroredLeaseState,
 } from "../../src/infrastructure/cluster-lease.js";
+import { BeginUndoAnswer, UndoScope, UndoState } from "../../src/infrastructure/execution-undo.js";
+import { isInMemoryLeaseHeld } from "../../src/infrastructure/in-memory-fenced-effect.repository.js";
 import { ErasureKind, ErasureStatus } from "../../src/infrastructure/execution-erasure.js";
 import { HoldReason } from "../../src/infrastructure/execution-hold.js";
 import { InMemoryCluster } from "../../src/infrastructure/in-memory-cluster-lease.js";
@@ -92,6 +94,118 @@ describe("#1321e: the cluster's lease is mirrored into the database row first", 
       holderInstanceId: "a",
       state: MirroredLeaseState.Held,
     });
+  });
+
+  it("an expired cluster lease not yet taken passes beginUndo/finishUndo like every other fenced write on the mirrored row; once taken over it answers lease-lost", async () => {
+    const { one, two, clock, database } = world();
+    const held = await one.leases.acquire("default", "root-1", LEASE);
+    if (held === undefined) throw new Error("no lease");
+    const caller = {
+      leaseExecutionId: held.rootExecutionId,
+      token: held.token,
+      holderInstanceId: held.holderInstanceId,
+    };
+    const part = { undoId: "b".repeat(64), scope: UndoScope.Part };
+
+    clock.value = new Date(now.getTime() + seconds(31));
+
+    // the cluster itself calls the lease expired, while the mirrored row keeps CLUSTER_LEASE_EXPIRY
+    expect(await one.leases.renew(held, LEASE)).toBeUndefined();
+    expect(
+      isInMemoryLeaseHeld(
+        database,
+        { now: () => clock.value },
+        {
+          tenantId: TREE.tenantId,
+          leaseExecutionId: held.rootExecutionId,
+          token: held.token,
+          holderInstanceId: held.holderInstanceId,
+        },
+      ),
+    ).toBe(true);
+    expect(await one.leases.beginUndo(TREE, caller, part)).toBe(BeginUndoAnswer.Begun);
+    expect(await one.leases.finishUndo(TREE, caller, part.undoId)).toBe(true);
+
+    const next = await two.leases.acquire("default", "root-1", LEASE);
+    expect(next).toMatchObject({ token: 2, holderInstanceId: "b" });
+    expect(await one.leases.beginUndo(TREE, caller, part)).toBe(BeginUndoAnswer.LeaseLost);
+    expect(await one.leases.finishUndo(TREE, caller, part.undoId)).toBe(false);
+  });
+
+  it("a takeover already made in the cluster while syncClusterLease has not committed yet lets the stale holder write to the row, but never hands the lease to the new holder first", async () => {
+    const { one, two, cluster, clock, database } = world();
+    const held = await one.leases.acquire("default", "root-1", LEASE);
+    if (held === undefined) throw new Error("no lease");
+    const stale = {
+      leaseExecutionId: held.rootExecutionId,
+      token: held.token,
+      holderInstanceId: held.holderInstanceId,
+    };
+    const part = { undoId: "b".repeat(64), scope: UndoScope.Part };
+    const other = { undoId: "c".repeat(64), scope: UndoScope.Part };
+    const leaseRef = {
+      tenantId: TREE.tenantId,
+      leaseExecutionId: held.rootExecutionId,
+      token: held.token,
+      holderInstanceId: held.holderInstanceId,
+    };
+
+    let releaseSync: (() => void) | undefined;
+    let syncEntered: (() => void) | undefined;
+    const entered = new Promise<void>((resolve) => {
+      syncEntered = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      releaseSync = resolve;
+    });
+    const realSync = two.database.syncClusterLease.bind(two.database);
+    const pausedStore = new Proxy(two.database, {
+      get(target, property, receiver) {
+        if (property === "syncClusterLease") {
+          return async (...args: Parameters<typeof realSync>) => {
+            syncEntered?.();
+            await gate;
+            return realSync(...args);
+          };
+        }
+        return Reflect.get(target, property, receiver) as unknown;
+      },
+    });
+    const pausedTwo = new ClusterExecutionLeaseRepository(cluster.coordinatorOf("b"), pausedStore);
+
+    clock.value = new Date(now.getTime() + seconds(31));
+    let isSecondResolved = false;
+    const taking = pausedTwo.acquire("default", "root-1", LEASE).then((lease) => {
+      isSecondResolved = true;
+      return lease;
+    });
+    await entered;
+
+    // the cluster already moved to token 2 (old holder cannot renew), while the database row is still token 1
+    expect(await one.leases.renew(held, LEASE)).toBeUndefined();
+    expect(isSecondResolved).toBe(false);
+    expect(await two.database.mirroredLeaseOf(TREE)).toEqual({
+      token: 1,
+      holderInstanceId: "a",
+      state: MirroredLeaseState.Held,
+    });
+    // in that window every database-fenced write sees token 1 as live: beginUndo behaves the same as isInMemoryLeaseHeld
+    expect(isInMemoryLeaseHeld(database, { now: () => clock.value }, leaseRef)).toBe(true);
+    expect(await one.leases.beginUndo(TREE, stale, part)).toBe(BeginUndoAnswer.Begun);
+    expect((await two.database.markedOf(TREE)).undos).toEqual([
+      { ...part, state: UndoState.Begun },
+    ]);
+
+    // once syncClusterLease commits, the new holder receives token 2 and the stale holder is refused
+    releaseSync?.();
+    const next = await taking;
+    expect(next).toMatchObject({ token: 2, holderInstanceId: "b" });
+    expect(isInMemoryLeaseHeld(database, { now: () => clock.value }, leaseRef)).toBe(false);
+    expect(await one.leases.beginUndo(TREE, stale, other)).toBe(BeginUndoAnswer.LeaseLost);
+    expect(await one.leases.finishUndo(TREE, stale, part.undoId)).toBe(false);
+    expect((await two.database.markedOf(TREE)).undos).toEqual([
+      { ...part, state: UndoState.Begun },
+    ]);
   });
 
   it("#1596: the database's data map is the database store's class's, through a proxy over it; none for a store of no class", () => {

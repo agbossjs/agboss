@@ -284,9 +284,16 @@ every launch before the step.
 **What a fork can do a second time.** `result.fork.effects` of the dry run lists every action and tool the fork can reach from its
 step on that is not `read-only`, those of child workflows too:
 
+<!-- snippet-context
+import type { App } from "@agboss/core";
+declare const app: App;
+declare const executionId: string;
+-->
+
 ```ts
-const dry = await app.fork({ executionId, fromStep: "ship-action" });
+const dry = await app.fork({ tenantId: "acme", executionId, fromStep: "ship-action" });
 await app.fork({
+  tenantId: "acme",
   executionId,
   fromStep: "ship-action",
   dryRun: false,
@@ -351,6 +358,7 @@ declare const executionId: string;
 
 ```ts
 const forked = await app.fork({
+  tenantId: "acme",
   executionId,
   fromStep: "writer-agent:2",
   overrides: { prompts: { "writer-agent": "Answer in one sentence." } },
