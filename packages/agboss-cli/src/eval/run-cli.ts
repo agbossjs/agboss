@@ -87,7 +87,7 @@ async function runOneOf(
   try {
     // the judges verify before they score (#871); a judge that is not reliable blocks the run, exit 8
     const gate = await gateWarningsOf(context, built, found, loaded.application);
-    const ran = await runSuiteOn(built, found.suite, runningOf(options, shared));
+    const ran = await runSuiteOn(built, found.suite, runningOf(options, shared, found));
     return await finishedOf(context, found, ran, [...built.app.warnings, ...gate]);
   } finally {
     await built.app.close();

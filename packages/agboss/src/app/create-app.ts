@@ -10,21 +10,19 @@ import { rememberedWorkflowOf } from "./app-workflow.js";
 import { checkThreadOwner, isNewThread, type ThreadAccess } from "../run/thread.js";
 import { runOpenedAgent } from "../run/run-agent.js";
 import { openExecutionBudgets } from "../run/run-budgets.js";
-import { executionVersions } from "../run/versions.js";
+import { currentVersionsOf } from "./current-versions.js";
 import type { AssembledWorkflow } from "../workflow.js";
-import {
-  createWorkflowDeps,
-  type AppDeps,
-  type BuildOptions,
-  type WorkflowDepsParts,
-} from "./app-deps.js";
+import { createWorkflowDeps } from "./app-deps.js";
+import type { AppDeps, BuildOptions, WorkflowDepsParts } from "./app-deps.js";
+import { rebuiltRunOf } from "./rebuilt-run.js";
 import { pausedRunBook } from "./paused-runs.js";
 import { knows } from "./parts.js";
 import { LiveRuns, runOptionsOf } from "./live-runs.js";
 import { executionLeasesOf } from "./execution-leases.js";
 import { markedRowsOf } from "./waiting-mark.js";
+import { takeoverNotesIn } from "./takeover-reading.js";
 import { businessClockOf, leasingOf } from "../infrastructure/contracts.js";
-import { treeMovesOf } from "./tree-moves.js";
+import { gatedMovesOf } from "./gated-moves.js";
 import { contextValuesOf, contextsOutsideExecution } from "../flow/context/runtime-contexts.js";
 import { admitRequest, executionEventAt, type ExecutionRequest } from "./run-events.js";
 import { checkedStart, textStartOf } from "./starts.js";
@@ -36,7 +34,7 @@ import { orphanEndsOf, type OrphanEnds } from "./orphan-tree.js";
 import { treeToolsOf, treeQuestionAnswersOf, treeMissingInputAnswersOf } from "./child-deps.js";
 import { rootMovesOf, type RootMoves } from "./root-moves.js";
 import { intakeCallsOf, scheduledCallOf } from "./intake-calls.js";
-import type { ScheduledRoots } from "./scheduled-root.js";
+import type { ScheduleStarts } from "./scheduled-root.js";
 import { answerPartsOf } from "./answer-parts.js";
 import { setPauseTimeoutOf } from "./pause-timeout.js";
 import { reassignPauseOf, replacementSendsOf } from "./pause-reassignment.js";
@@ -62,7 +60,7 @@ export interface BuiltApp extends TreeControl, OrphanEnds, TimerLooks, RootMoves
   readonly settled: () => Promise<void>;
   readonly interrupt: (reason: ApplicationStoppingError) => void;
   /** Starts its roots for the schedules (#1615); loaded with the first one. */
-  readonly scheduled: () => Promise<ScheduledRoots>;
+  readonly scheduled: () => Promise<ScheduleStarts>;
 }
 
 /** One workflow of an application over already assembled parts (a profile applied). */
@@ -74,18 +72,16 @@ export async function buildApp(
   parts: WorkflowDepsParts & { readonly isWaitMarked?: boolean },
 ): Promise<BuiltApp> {
   const deps = await createWorkflowDeps(bundle, options, parts);
-  const current = {
-    workflowVersion: deps.config.version,
-    configHash: executionVersions(deps).configHash,
-  };
-  const policy = bundle.onIncompatibleResume;
+  const current = currentVersionsOf(deps);
+  const judged = { deps, current, policy: bundle.onIncompatibleResume, ownBuild: parts.ownBuild };
   const { pausedExecutions: pauses, records: log } = parts.infrastructure;
   const { executionTrees: trees, clock, auditLog } = parts.infrastructure;
   // pauses are asked, answered and expire on the business time (#884); leases and waits on the runtime's
   const business = businessClockOf(parts.infrastructure);
   // a cancel and an answer write the notices of their sent pauses (#940)
   const marks = { turns: deps.turns, log: deps.log, notices: deps.pause?.notices };
-  const paused = pausedRunBook({ pauses, answers: log, notices: marks.notices }, current, business);
+  const stores = { ...marks, pauses, answers: log };
+  const paused = pausedRunBook(stores, current, business, rebuiltRunOf(deps));
   const live = new LiveRuns();
   const leasing = leasingOf(parts.infrastructure);
   const leases = executionLeasesOf(leasing.repository, leasing.clock, {
@@ -93,6 +89,7 @@ export async function buildApp(
     stopping: live.interruption,
     // #1616: a queued root that waits for its remote children leaves its tenant's place to them
     waitingRows: markedRowsOf(parts.isWaitMarked === true, parts.infrastructure, "rootQueue"),
+    ...takeoverNotesIn(trees, parts.takeoverLimit),
   });
   const owned = (access: ThreadAccess) => checkThreadOwner(deps.turns, deps.config.name, access);
   const known = knownThreadOf(deps, parts.infrastructure.rootQueue);
@@ -100,9 +97,8 @@ export async function buildApp(
   // a pause inside a child (#263) is validated against the child's tool
   const questions = treeQuestionAnswersOf(deps);
   const missingInputs = treeMissingInputAnswersOf(deps);
-  const tools = treeToolsOf(deps);
-  const gate = { ownBuild: parts.ownBuild, rootWorkflow: deps.config.name, missingInputs };
-  const answers = { pauses, paused, owned, tools, questions, current, policy, ...gate, ...marks };
+  const gate = { ...judged, rootWorkflow: deps.config.name, missingInputs };
+  const answers = { pauses, paused, owned, tools: treeToolsOf(deps), questions, ...gate, ...marks };
   const replies = answerPartsOf(deps, business, log);
   const ownerOf = async (tenantId: string, threadId: string): Promise<string | undefined> =>
     (await deps.turns.threadOwner(deps.config.name, tenantId, threadId))?.owner;
@@ -119,7 +115,10 @@ export async function buildApp(
     parts,
   );
   // a caller's wait ends when the stop gives the run up (#954)
-  const moves = live.abandonable(tenantMovesOf(treeMovesOf({ ...cancelParts, auditLog })));
+  const told = { auditLog, onPassEnded: parts.onPassEnded };
+  const moves = live.abandonable(
+    tenantMovesOf(gatedMovesOf({ ...cancelParts, ...told }, judged, admit)),
+  );
   // its trees by id and the ids transports reserve (#807)
   const byId = treeControlOf(parts.infrastructure, cancelParts);
   /** From `app.close()` on (`onStop`), no new execution is accepted; running ones go on (#261). */
@@ -226,7 +225,7 @@ export async function buildApp(
       live.interrupt(reason);
     },
     ...orphanEndsOf({ deps, paused, trees, clock, leases }, log),
-    ...rootMovesOf({ ...gate, deps, moves, current, policy, cancel: cancelParts }),
+    ...rootMovesOf({ ...gate, moves, cancel: cancelParts }),
     ...timerLooksOf(resends, leasing.repository),
     ...byId,
     scheduled: scheduledCallOf(intake, cancelParts),

@@ -1,4 +1,4 @@
-import { Application, Injectable } from "../../../src/index.js";
+import { Application, Injectable, Reflection } from "../../../src/index.js";
 import {
   InMemoryExecutionHistoryRepository,
   type ExecutionHistoryRecord,
@@ -38,6 +38,8 @@ import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
   piiPolicies: [EvalEmailPiiPolicy],
   budgets: TEST_BUDGETS,
   retention: { executionRecords: hours(24) },
+  // its tests count the reads of the history: the start's background repeat of the ended runs (#1664) is a read of its own
+  reflection: Reflection.disabled(),
 })
 export class HistoryDeskApplication {}
 

@@ -5,6 +5,7 @@ import type {
 } from "../../application/application.js";
 import type { ApplicationDeploymentOptions } from "../../application/deployment.js";
 import type { ApplicationQueueFairnessOptions } from "../../application/queue-fairness.js";
+import type { ApplicationRecoveryOptions } from "../../application/recovery-options.js";
 import type { FileDefaults } from "../../files/model-files.js";
 import type {
   ActionDefaults,
@@ -23,6 +24,7 @@ import type { HoldPolicy } from "../../application/hold-policy.js";
 import { HoldReason } from "../../infrastructure/execution-hold.js";
 import { optionKeys } from "../option-keys.js";
 import { LOOP_POLICY_KEYS } from "./flow.js";
+import { REFLECTION_KEYS } from "./reflection.js";
 
 const MODEL_DEFAULTS = optionKeys<ModelDefaults>()([
   "model",
@@ -67,6 +69,8 @@ const HOLD_POLICY_KEYS = optionKeys<HoldPolicy>()([
   HoldReason.RequiredInputMissing,
   HoldReason.ModelSnapshotMismatch,
   HoldReason.AnswerNotTaken,
+  HoldReason.TakeoverLimit,
+  HoldReason.TakeoverCeiling,
   HoldReason.Unrecognised,
 ]);
 
@@ -131,6 +135,7 @@ export const APPLICATION_KEYS = optionKeys<ApplicationOptions>()(
     "isolatedWorker",
     "deployment",
     "queueFairness",
+    "recovery",
     "retention",
     "tenantContext",
     "executionContext",
@@ -139,10 +144,12 @@ export const APPLICATION_KEYS = optionKeys<ApplicationOptions>()(
     "toolInterceptors",
     "defaults",
     "holdPolicy",
+    "reflection",
     "pendingCallWarningAfter",
   ],
   {
     holdPolicy: HOLD_POLICY_KEYS,
+    reflection: REFLECTION_KEYS,
     executionLimits: optionKeys<ApplicationExecutionLimits>()([
       "childClaimTimeout",
       "shutdownTimeout",
@@ -164,6 +171,7 @@ export const APPLICATION_KEYS = optionKeys<ApplicationOptions>()(
       "maxConcurrentPerTenantOnInstance",
       "lookAgainAfter",
     ]),
+    recovery: optionKeys<ApplicationRecoveryOptions>()(["maxTakeovers"]),
     defaults: APPLICATION_DEFAULTS,
   },
 );

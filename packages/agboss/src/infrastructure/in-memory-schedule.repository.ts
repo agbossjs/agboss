@@ -15,6 +15,7 @@ import {
   giveUpScheduleStep,
   holdScheduleStep,
   isScheduleWaiting,
+  nameActiveScheduleStep,
   pauseScheduleStep,
   reserveScheduleStep,
   resumeScheduleStep,
@@ -31,6 +32,7 @@ import {
   type ReservedRoot,
   type ReserveFireOutcome,
   type ResumeScheduleOutcome,
+  type RunToName,
   type ScheduleBuild,
   type ScheduleClaim,
   type ScheduleClaimOptions,
@@ -141,6 +143,10 @@ export class InMemoryScheduleRepository extends ScheduleRepository {
 
   pause(key: ScheduleKey, reason?: string): Promise<PauseScheduleOutcome> {
     return stepOf(() => pauseScheduleStep(this.#tables, key, reason));
+  }
+
+  nameActive(key: ScheduleKey, run: RunToName): Promise<boolean> {
+    return stepOf(() => nameActiveScheduleStep(this.#tables, key, run));
   }
 
   resume(

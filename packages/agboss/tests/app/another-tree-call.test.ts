@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, vi } from "vitest";
+import type { Class } from "../../src/components/injection.js";
 import { InterruptMode } from "../../src/app/interrupt-types.js";
-import { ExecutionStatus } from "../../src/index.js";
+import { ExecutionStatus, RootExecutionQueueRepository } from "../../src/index.js";
 import {
   callTool,
   replyWith,
@@ -37,6 +38,7 @@ import {
  * pass it starts takes nothing over from the step that asks, and the asking execution goes on.
  */
 sqliteFilePerTest();
+afterEach(() => vi.restoreAllMocks());
 beforeEach(() => {
   ownTreeSeen.steps.length = 0;
   ownTreeSeen.call = () => Promise.resolve();
@@ -92,6 +94,16 @@ async function askedByY(app: TestApp, call: () => Promise<unknown>) {
   });
   const { status } = await booking(app, "Y");
   return { answer, status };
+}
+
+/** A root that did not begin, paused in the queue on `threadId` (#1890): how its row stands. */
+async function parkedOn(app: TestApp, threadId: string, start: Class, input: object) {
+  const queue = app.resolve(RootExecutionQueueRepository);
+  // no worker of this process begins it
+  vi.spyOn(queue, "claimNextQueued").mockResolvedValue(undefined);
+  const { executionId } = await app.enqueue(start, input as never, { threadId });
+  expect(await queue.parkByTenantIdAndExecutionId("default", executionId)).toBe(true);
+  return async () => (await queue.findByTenantIdAndExecutionId("default", executionId))?.status;
 }
 
 for (const [store, application] of [
@@ -167,6 +179,45 @@ for (const [store, application] of [
       expect(refusal).toBe("pause.own-execution");
       expect(output.status).toBe(ExecutionStatus.Paused);
       expect((await app.unpause("article")).status).toBe(ExecutionStatus.Finished);
+    });
+
+    test("a queued root of its own thread that did not begin stays paused (#1890): asked for by a step, and by a step of an execution that one called for", async ({
+      app,
+    }) => {
+      for (const from of ["its step", "an execution it called for"]) {
+        let refusal: unknown = "not asked";
+        let status: () => Promise<unknown> = () => Promise.resolve("no row");
+        const lift = async () => {
+          refusal = await toldBy(app.unpause("thread-Y"));
+        };
+
+        await askedByY(app, async () => {
+          status = await parkedOn(app, "thread-Y", OwnTreeStart, { seat: "Q" });
+          if (from === "its step") return lift();
+          nextStepCalls(lift);
+          return booking(app, "Z");
+        });
+
+        expect(refusal, from).toBe("pause.own-execution");
+        expect(await status(), from).toBe("paused");
+      }
+    });
+
+    test("a queued root of its own thread that did not begin stays paused (#1890): asked for by a hook outside every step", async ({
+      app,
+      mockModel,
+    }) => {
+      let refusal: unknown = "not asked";
+      let status: () => Promise<unknown> = () => Promise.resolve("no row");
+      nextOutdated.call = async (threadId) => {
+        status = await parkedOn(app, threadId, loop.LoopWorkflowStart, { topic: "q" });
+        refusal = await toldBy(app.unpause(threadId));
+      };
+
+      await article(app, mockModel);
+
+      expect(refusal).toBe("pause.own-execution");
+      expect(await status()).toBe("paused");
     });
 
     // the hook's pause waits for the step in hand: the booking has only that one left, the checkout has more

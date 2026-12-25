@@ -15,6 +15,7 @@ import { runConfig } from "../run/paused.js";
 import { readingGraphOf } from "../run/run-budgets.js";
 import type { AppDeps } from "./app-deps.js";
 import type { ExecutionHistoryKeeper } from "./app-deps-parts.js";
+import { earlierRowEnded } from "./history-sources.js";
 
 import { historyRestOf, withCarried, withFailedVisit, type HistoryEnd } from "./history-end.js";
 
@@ -22,10 +23,9 @@ export { historyEndOf, historyRestOf, type HistoryEnd } from "./history-end.js";
 export { historyKeeperOf, type ExecutionHistoryKeeper } from "./app-deps-parts.js";
 export { EMPTY_STATE, type RecordedState } from "./recorded-state.js";
 import { EMPTY_STATE, type RecordedState } from "./recorded-state.js";
+import { endedOf, reflected } from "./ended-run-observers.js";
 import { executionEventAt } from "./run-events.js";
 import { keptValuesOf } from "./checkpoint-readable.js";
-import { lazyLoad } from "../infrastructure/clock.js";
-import type { Ended, EndedParts } from "./ended-expectations.js";
 import type { TreeState } from "./tree-move-types.js";
 import { ExecutionStatus } from "./types.js";
 
@@ -66,6 +66,13 @@ function timesOf(values: RecordedState, status: ExecutionHistoryStatus, at: stri
   return status === ExecutionHistoryStatus.Paused ? { startedAt } : { startedAt, endedAt: at };
 }
 
+/** The visit that ended the tree, by its name: what is left of it once the record's steps are compacted (#1664). */
+function failedStepOf({ failedVisit }: HistoryEnd): Pick<ExecutionHistoryRecord, "failedStep"> {
+  const failed = failedVisit?.steps.at(-1)?.step;
+  if (failed === undefined) return {};
+  return { failedStep: { nodeId: failed.nodeId, visitNumber: failed.visitNumber } };
+}
+
 /** The record of the tree as its checkpoint holds it, unmasked. */
 function historyRecordOf(
   deps: AppDeps,
@@ -93,6 +100,7 @@ function historyRecordOf(
     ...("output" in finish ? { output: hide(finish.output) } : {}),
     contexts: { tenant: values.contexts.tenant, execution: values.contexts.execution },
     ...(end.error === undefined ? {} : { error: shownErrorOf(errorRecordOf(end.error), hide) }),
+    ...failedStepOf(end),
     // the store keeps what people said and what was marked (#1030): a save never carries it
     feedback: [],
     anomalies: [],
@@ -133,6 +141,15 @@ function headerOf(
   };
 }
 
+/** Says that the history was not written; the execution goes on. */
+function warnFailed(deps: AppDeps, state: TreeState, what: string, error: unknown): void {
+  const text = `the history of execution ${state.runId} could not be ${what}: ${String(error)}`;
+  deps.log.warn("execution-history.failed", text, {
+    executionId: state.runId,
+    tenantId: state.tenantId,
+  });
+}
+
 /**
  * Writes the header row of a root before its first step, when the application keeps its history. A
  * failed write is a warning, as a failed save is: the execution runs without its header (its
@@ -144,51 +161,56 @@ export async function keepRunningHeader(deps: AppDeps, state: TreeState): Promis
   try {
     await keeper.repository.save(headerOf(deps, keeper, state));
   } catch (error) {
-    const text = `the history of execution ${state.runId} could not be started: ${String(error)}`;
-    deps.log.warn("execution-history.failed", text, {
-      executionId: state.runId,
-      tenantId: state.tenantId,
-    });
+    warnFailed(deps, state, "started", error);
   }
 }
 
-/** Saves the tree's record as it stands now, when the application keeps its history; an ended one also joins the window (#1550). */
+/** What a tree's checkpoint gave: its values, and whether a key was missing. */
+type KeptValues = Awaited<ReturnType<typeof keptValuesOf>>;
+
+/** Saves the tree's record as it stands now, when the application keeps its history; an ended one also joins the window (#1550) and the rollups (#1664). */
 export async function keepExecutionRecord(
   deps: AppDeps,
   state: TreeState,
   ended: HistoryEnd,
 ): Promise<void> {
   const end = withCarried(ended, state.runId);
-  const keeper = deps.executionHistory;
-  if (keeper === undefined && deps.expectations === undefined) return;
+  if (deps.earlierHistory !== undefined && end.status !== ExecutionHistoryStatus.Paused)
+    await earlierRowEnded(deps.earlierHistory, deps.log, {
+      tenantId: state.tenantId,
+      executionId: state.runId,
+      status: end.status,
+    });
+  if ((deps.executionHistory ?? deps.expectations ?? deps.reflection) === undefined) return;
+  let kept: KeptValues | undefined;
   try {
     // a checkpoint no key opens (#1401) cannot give a record: the header only, flagged (#1458: `app.stop`
     // is the escape hatch when the key is lost for good), so the execution still ends with a record
-    const { values, flag } = await keptValuesOf(deps, state);
-    const treeEnd = await endedOf(deps, state, { values, flag, end, keeper });
-    if (keeper !== undefined) {
-      const record = { ...historyRecordOf(deps, keeper, state, values, end), ...flag };
-      const masked = await maskedRecordOf(deps, keeper, record);
-      // the summary is numbers and the instance's build: set after the mask, which reads text
-      await keeper.repository.save({ ...masked, ...(treeEnd && { treeSummary: treeEnd.summary }) });
-    }
-    await treeEnd?.observe(keeper?.repository);
+    kept = await keptValuesOf(deps, state);
+    await saveRecord(deps, state, kept, end);
   } catch (error) {
-    const text = `the history of execution ${state.runId} could not be saved: ${String(error)}`;
-    deps.log.warn("execution-history.failed", text, {
-      executionId: state.runId,
-      tenantId: state.tenantId,
-    });
+    warnFailed(deps, state, "saved", error);
   }
+  // apart from the save: a history that does not answer loses no rollup (#1664). A checkpoint no key opens has no steps to
+  // count (#1458): its run is left out of the rollups
+  if (kept !== undefined && kept.flag.checkpointUnreadable !== true)
+    await reflected(deps, state, kept.values, end);
 }
 
-/** The ended tree's summary and what tells the instance of it: the module loads on the first ended execution, never with the root. */
-async function endedOf(
+/** The history record of the values read, saved; the ended tree's summary joins the instance's window. */
+async function saveRecord(
   deps: AppDeps,
   state: TreeState,
-  parts: EndedParts,
-): Promise<Ended | undefined> {
-  if (deps.expectations === undefined || parts.end.status === ExecutionHistoryStatus.Paused)
-    return undefined;
-  return (await lazyLoad(import("./ended-expectations.js"))).endedOf(deps, state, parts);
+  { values, flag }: KeptValues,
+  end: HistoryEnd,
+): Promise<void> {
+  const keeper = deps.executionHistory;
+  const ended = await endedOf(deps, state, { values, flag, end, keeper });
+  if (keeper !== undefined) {
+    const record = { ...historyRecordOf(deps, keeper, state, values, end), ...flag };
+    const masked = await maskedRecordOf(deps, keeper, record);
+    // the summary is numbers and the instance's build: set after the mask, which reads text
+    await keeper.repository.save({ ...masked, ...(ended && { treeSummary: ended.summary }) });
+  }
+  await ended?.observe(keeper?.repository);
 }

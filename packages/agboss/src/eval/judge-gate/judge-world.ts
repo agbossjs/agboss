@@ -23,7 +23,7 @@ import type { JudgeWorld } from "../surface/context.js";
  */
 
 /** The generation parameters the config resolves for a judge's model: everything but the model's name. */
-function parametersOf(
+export function judgeParametersOf(
   model: string,
   workflow: AssembledApplication["workflows"][number] | undefined,
 ): Readonly<Record<string, unknown>> {
@@ -62,7 +62,7 @@ function modelIdentityOf(
     model,
     ...(cls === undefined ? {} : { fallbackChain: hopIdentitiesOf(cls, model) }),
     ...(snapshot === undefined ? {} : { modelSnapshot: snapshot }),
-    generationParameters: parametersOf(model, workflow),
+    generationParameters: judgeParametersOf(model, workflow),
   });
 }
 

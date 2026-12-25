@@ -1,3 +1,4 @@
+import { byName } from "../core/order.js";
 import { compactionPromptTexts } from "../prompts/compaction.js";
 import type { AssembledMemories } from "../memory/assembly.js";
 import { memorySnapshot } from "../memory/snapshot.js";
@@ -164,7 +165,7 @@ function childSnapshotsOf(
     }
   };
   visit(root);
-  return [...found].sort(([left], [right]) => left.localeCompare(right));
+  return [...found].sort(([left], [right]) => byName(left, right));
 }
 
 /**

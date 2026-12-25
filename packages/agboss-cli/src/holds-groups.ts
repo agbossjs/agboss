@@ -37,6 +37,10 @@ const ACTION_BY_REASON: Readonly<Record<HoldReason, string>> = {
     "re-attest the build that seals the served model snapshot (`agboss build`) or roll the provider snapshot back, then lift them",
   [HoldReason.AnswerNotTaken]:
     "look at the pauses they wait at (app.listPauses; the log's pause.answer-not-taken names the answer that reached no step), deploy the fix and lift them: the recorded answer is given once more, and no new one is accepted while they are held; or cancel them (`agboss holds cancel`)",
+  [HoldReason.TakeoverLimit]:
+    "find why their process died (out of memory, a blocked event loop) and whether the last step took effect, deploy the fix, then lift them",
+  [HoldReason.TakeoverCeiling]:
+    "find why the stores could not be reached (the log's store errors) and whether their last step brings them down or took effect, then lift them",
   [HoldReason.Unrecognised]:
     "a newer build held them for a reason this one does not know (its word is on each line): act on them with that build's agboss, or lift them once you know that the cause is gone: this build cannot check that, and they go on from their checkpoints as after any lift",
 };
@@ -123,7 +127,7 @@ export function groupLines(group: HeldGroup): readonly string[] {
 
 /** One held execution as a line of `holds list`. */
 export const heldLine = (held: HeldExecution): string =>
-  `${held.executionId}  ${held.threadId ?? "(no record)"}  ${held.reason}${held.recordedReason === undefined ? "" : ` (${held.recordedReason})`}  build ${held.heldByBuildId ?? "-"}  held ${held.heldAt.toISOString()}${held.liftAt === undefined ? "" : `  lifting since ${held.liftAt.toISOString()}`}`;
+  `${held.executionId}  ${held.threadId ?? "(no record)"}  ${held.reason}${held.recordedReason === undefined ? "" : ` (${held.recordedReason})`}${held.detail === undefined ? "" : `: ${held.detail}`}  build ${held.heldByBuildId ?? "-"}  held ${held.heldAt.toISOString()}${held.liftAt === undefined ? "" : `  lifting since ${held.liftAt.toISOString()}`}`;
 
 /** What a bulk change did, as lines. */
 export const changeLines = (

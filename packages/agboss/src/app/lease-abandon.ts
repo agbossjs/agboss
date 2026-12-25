@@ -3,6 +3,11 @@ import {
   type StoreWithoutVerdict,
 } from "../infrastructure/store-call-timeout.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
+import type {
+  ExecutionTree,
+  ExecutionTreeRepository,
+} from "../infrastructure/execution-tree.repository.js";
+import { outsideLease } from "./lease-scope.js";
 
 /**
  * A held lease abandoned (#928): a store call under it gave no verdict, so its holder stopped as at
@@ -38,6 +43,50 @@ export interface AbandonedLease {
   readonly tenantId: string;
   readonly token?: number | undefined;
 }
+
+/** One holder's lease: whose it is and its token. */
+export interface GivenUpLease {
+  /** The tree its keys are kept with: the root's, also for a child's own lease. */
+  readonly tree: ExecutionTree;
+  /** The execution the lease is of: the root, or the child. */
+  readonly executionId: string;
+  readonly token: number;
+}
+
+/** Why a living holder gave its lease up: a store it could not reach, or a fenced effect whose own work used its store call's time up. */
+export enum GivenUpWhy {
+  Unreached = "unreached",
+  SlowWork = "slow-work",
+}
+
+/** Writes down that a living holder gave its lease up. */
+export type KeepGivenUp = (lease: GivenUpLease, why: GivenUpWhy) => Promise<void>;
+
+const givenUpKeyOf = ({ executionId, token }: GivenUpLease): string =>
+  `@agboss/lease-given-up/${executionId}/${String(token)}`;
+
+/**
+ * A holder that abandons its lease is alive, and a process that dies is not: it says so in the tree's keys, and why, so the next take
+ * does not count a death (#1878), or says what used the time up. Best effort: where the tree's keys cannot be reached either, nothing is said. One key per abandoned lease, so at most one
+ * per lease length and only while a store does not answer; `forgetTree` and an erasure of the tree remove them with its other keys.
+ */
+export const keptGivenUpIn =
+  (trees: Pick<ExecutionTreeRepository, "saveIfAbsentInTree">): KeepGivenUp =>
+  (lease, why) =>
+    // outside the lease that is being abandoned: a write that gets no answer would else wait for this very hand-over
+    outsideLease(async () => {
+      await trees.saveIfAbsentInTree(lease.tree, givenUpKeyOf(lease), why);
+    }).catch(() => undefined);
+
+/** Why the holder of exactly this lease gave it up alive; `undefined`: it did not say so, or that cannot be read. */
+export const whyGivenUp = (
+  trees: Pick<ExecutionTreeRepository, "findByIdInTree">,
+  lease: GivenUpLease,
+): Promise<GivenUpWhy | undefined> =>
+  trees.findByIdInTree(lease.tree, givenUpKeyOf(lease)).then(
+    (value) => Object.values(GivenUpWhy).find((why) => why === value),
+    () => undefined,
+  );
 
 /** What a release of an abandoned lease says: nothing was given back (`execution.lease-abandoned`). */
 function tellAbandoned(

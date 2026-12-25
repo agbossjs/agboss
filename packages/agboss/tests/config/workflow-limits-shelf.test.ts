@@ -357,6 +357,20 @@ describe("historyTtl: the history a finished tree keeps", () => {
     expect((await keeps(["tight", "wide"])).executionHistory).toBeDefined();
     expect(await keeps("tight")).toEqual({});
   });
+
+  testWith(LimitsApplication, { profile: "short" })(
+    "a profile's hour is what the sweep keeps the workflow's records for, under the application's day (#1318)",
+    async ({ app, clock }) => {
+      const run = await execute(app, LimitsKeptStart, { text: "note" });
+      const history = app.resolve(ExecutionHistoryRepository);
+
+      await clock.advance("55m");
+      expect(await history.findAllByExecutionId(run.executionId)).toHaveLength(1);
+      await clock.advance("10m");
+
+      expect(await history.findAllByExecutionId(run.executionId)).toEqual([]);
+    },
+  );
 });
 
 describe("every workflow, and what a profile gets wrong", () => {

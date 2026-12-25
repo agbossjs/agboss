@@ -11,6 +11,7 @@ import { EXECUTION_METRICS } from "./execution-metric-specs.js";
 import { CALL_METRICS } from "./metric-catalog-calls.js";
 import { HOLD_METRICS, WITHHELD_METRICS } from "./metric-catalog-holds.js";
 import { ROOT_METRICS } from "./metric-catalog-roots.js";
+import { SCHEDULE_METRICS } from "./metric-catalog-schedules.js";
 import { MODEL_METRICS } from "./model-metric-specs.js";
 import { RAG_METRICS } from "./rag-metric-specs.js";
 import { CHANNEL_METRICS } from "./channel-metric-specs.js";
@@ -187,6 +188,7 @@ export const METRICS = {
   ...CALL_METRICS,
   ...WITHHELD_METRICS,
   ...ROOT_METRICS,
+  ...SCHEDULE_METRICS,
   ...MODEL_METRICS,
   ...RAG_METRICS,
   ...CHANNEL_METRICS,

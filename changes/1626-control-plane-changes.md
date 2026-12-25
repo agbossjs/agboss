@@ -7,7 +7,7 @@ issue: 1626
 reassigns a pause and changes its deadline, cancels, stops, pauses, unpauses and steers a thread, lifts or cancels held executions,
 records feedback, exports kept executions as `application/x-ndjson`, activates a build (`admin`, every tenant) and starts, reads
 and cancels an erasure (`eraser`). The operator is the authenticated principal's — a body that names an `actor` or any field the
-route does not take (`anyAssignee`, `anyOrg`, `groups`) is `400`, and so is any query parameter. No route fills in what a request leaves out: a tenant is the application's to
+route does not take (`anyOrg`, `groups`) is `400`, and so is any query parameter. No route fills in what a request leaves out: a tenant is the application's to
 require, an erasure names exactly one of an owner, a thread and an actor, a whole tenant only with `wholeTenant: true`, every hold is touched only with `all: true`. Each change writes two
 `control.audit` log entries under the answer's `x-request-id`, `attempted` before it runs and `outcome` after (the action, the tenant,
 the principal, the ids it is about, `dryRun`, the status and the error code; never a body or a reason; an erasure's name the operator and

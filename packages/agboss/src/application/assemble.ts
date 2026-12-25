@@ -37,10 +37,12 @@ import { decoratedHealthChecksOf } from "../health/health-check.js";
 import { decoratedSchedulesOf } from "../schedules/schedule.decorator.js";
 import type { ApplicationAssembly } from "./assembly-options.js";
 import type { ProfileSelection } from "../config/profile-names.js";
+import { reflectionSettingsOf } from "../reflection/policy.js";
+import type { ReflectionSettings } from "../reflection/run-facts.js";
 import { meshOptionsOf } from "../mesh/mesh-assembly.js";
 import type { MeshMeta } from "../mesh/mesh.decorator.js";
 import { OutboundMasking } from "../app/outbound-masking.js";
-import { declaredContextsOf, hasPiiPolicies, listedOf } from "./assemble-fields.js";
+import * as F from "./assemble-fields.js";
 
 /**
  * The assembly of an `@Application` (#261): its own rules (names, its workflows, budgets, where the
@@ -94,6 +96,8 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
   readonly executionStreamRetention?: ExecutionStreamRetention | undefined;
   /** The ring buffer of a tree's execution stream (`retention.maxStreamEventsPerTree`, #1613). */
   readonly maxStreamEventsPerTree: number;
+  /** What the instance records for reflection (`@Application({ reflection })`, #1664); unset = nothing. */
+  readonly reflection?: ReflectionSettings | undefined;
   /** How long a trusted mesh request's answer is kept (`@Mesh({ deduplicationTtl })`, #398). */
   readonly meshAnswerRetention: Milliseconds;
   /** Each automatic undo action's bound (`@Application({ executionLimits: { compensationTimeout } })`, #340). */
@@ -112,6 +116,8 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
   readonly maxAnswerTakes?: number;
   /** `@Application({ deployment })` (#1465): the liveness row's interval and time to live, and the scale-to-zero rules. */
   readonly deployment: ApplicationDeployment;
+  /** `@Application({ recovery: { maxTakeovers } })` (#1878): when an execution taken over again and again is held; absent = never. */
+  readonly maxTakeovers?: number;
   /** `@Application({ queueFairness })` under the profiles (#1616): how the workers share the durable queues between tenants. */
   readonly queueFairness: QueueFairness;
   /** `@Mesh({ maxHops })` (#398): the longest call chain it accepts. */
@@ -177,7 +183,7 @@ async function assembleWorkflows(
   const assembled: AssembledWorkflow[] = [];
   const errors: ConfigError.GraphRules[] = [];
   const owner = profiles.options;
-  const contexts = contextTokensOf(declaredContextsOf(owner));
+  const contexts = contextTokensOf(F.declaredContextsOf(owner));
   for (const workflow of workflows) {
     try {
       const own = {
@@ -238,7 +244,7 @@ export async function applicationOf(
     version: options.version,
     ...(source === undefined ? {} : { source }),
     modules,
-    ...listedOf(options, budgetOverlays),
+    ...F.listedOf(options, budgetOverlays),
     budgetOverlays,
     workflows: assembled,
     ...P.profileFieldsOf(applied),
@@ -246,12 +252,13 @@ export async function applicationOf(
     deployment: deploymentOf(options.deployment),
     queueFairness: queueFairnessOf(options),
     ...assembledRetentionsOf(retentionOf(options.retention)),
+    reflection: reflectionSettingsOf(options.reflection),
     ...storageFieldsOf(options.storage),
-    outboundMasking: new OutboundMasking({ requiresMask: hasPiiPolicies(options, assembled) }),
+    outboundMasking: new OutboundMasking({ requiresMask: F.hasPiiPolicies(options, assembled) }),
     ...childFieldsOf(options),
     ...(assembly.profile === undefined ? {} : { profileSelection: assembly.profile }),
     ...meshOptionsOf(options),
-    ...declaredContextsOf(options),
+    ...F.declaredContextsOf(options),
     hasTenantContext: options.tenantContext !== undefined,
     ...keyFieldsOf(options),
   };

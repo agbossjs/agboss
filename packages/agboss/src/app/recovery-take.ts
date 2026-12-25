@@ -5,26 +5,32 @@ import { rootTakeOf, type HeldExecutionLease, type LeaseTake } from "./execution
 import type { TreeCall } from "./live-runs.js";
 import { recordEndedOf, type RecoveryPass } from "./recovery-pass.js";
 import type { AdmitRecovery, TreeMoveParts, TreeState } from "./tree-move-types.js";
+import { oweDeath } from "./takeover-owed.js";
 
 /**
  * How a recovery takes the lease of an interrupted tree: the take of its root (`Recovered`), over once the
- * turn's record has ended, and the facts of the take (#1611) it keeps for the pass that continues the tree.
+ * turn's record has ended.
  */
 export function recoveryTakeOf(
   parts: Pick<TreeMoveParts, "deps">,
   interrupted: InterruptedRun,
   state: TreeState,
-): { readonly take: LeaseTake; readonly taken: { at?: LeaseTaken } } {
-  const taken: { at?: LeaseTaken } = {};
-  const take = {
+): LeaseTake {
+  return {
     ...rootTakeOf(parts.deps.pause, state, LeaseTakeoverReason.Recovered, true),
     isOver: recordEndedOf(parts.deps.turns, interrupted.turnId),
-    onTaken: (at: LeaseTaken) => {
-      taken.at = at;
-    },
+    isReading: true,
   };
-  return { take, taken };
 }
+
+/** How a resume takes the lease of the tree it answers. */
+export const resumeTakeOf = (
+  pause: TreeMoveParts["deps"]["pause"],
+  state: TreeState,
+): LeaseTake => ({
+  ...rootTakeOf(pause, state, LeaseTakeoverReason.Resumed),
+  isReading: true,
+});
 
 /**
  * Warns of a tree somebody lost: it continues from its last checkpoint, or its holder's lease ran out. A recorded answer taken
@@ -50,10 +56,12 @@ interface AdmittedTree {
 
 /**
  * This build's admission to the tree under the lease just taken, with what is read of the tree only then (#1614); a refusal,
- * like a store that fails, gives the lease back and rejects.
+ * like a store that fails, gives the lease back and rejects. When a holder died before this one, that is written down first (#1878): the
+ * next take is of a free lease, and would not know.
  */
 export async function admittedUnder(
-  lease: Pick<HeldExecutionLease, "release">,
+  { deps, trees }: Pick<TreeMoveParts, "deps" | "trees">,
+  lease: Pick<HeldExecutionLease, "release" | "taken">,
   found: AdmittedTree,
   admit: AdmitRecovery | undefined,
 ): Promise<AdmittedTree> {
@@ -71,6 +79,14 @@ export async function admittedUnder(
       state: { ...state, ...own },
     };
   } catch (error) {
+    const { runId: executionId, tenantId } = interrupted;
+    const token = lease.taken?.previousToken;
+    const tree = { tenantId, rootExecutionId: executionId };
+    // a store that fails here too costs the step one start more, never the reason of the refusal
+    if (token !== undefined)
+      await oweDeath(trees, deps.takeoverLimit, { tree, executionId, token }).catch(
+        () => undefined,
+      );
     await lease.release();
     throw error;
   }

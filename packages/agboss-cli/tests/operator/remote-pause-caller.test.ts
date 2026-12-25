@@ -1,7 +1,7 @@
 /**
- * #1626, #1520: a pause is changed remotely as the token's operator. What would override the pause's assignees or its
- * organisation is refused before anything is sent, never dropped: an operator who asked for an override must not learn
- * from a refusal of the application that it was not passed on.
+ * #1626, #1520: a pause is changed remotely as the token's operator. `--any-assignee` goes with the call: the control plane
+ * takes it from a token that was granted `override-assignee`. What would drop the pause's organisation is refused before anything
+ * is sent, never left out: an operator who asked for it must not learn from a refusal of the application that it was not passed on.
  */
 import { describe, expect, it } from "vitest";
 import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
@@ -23,16 +23,12 @@ function surface() {
 
 describe("#1626: a remote change of a pause", () => {
   it.each(["answerPause", "reassignPause", "setPauseTimeout"] as const)(
-    "%s refuses anyAssignee and anyOrg, and sends nothing",
+    "%s refuses anyOrg and sends nothing, and sends anyAssignee",
     async (name) => {
       const { calls, remote } = surface();
       const call = (request: object, caller: object) => async () =>
         remote[name](asFixture<never>({ pauseId: "p1", ...request }), asFixture<never>(caller));
 
-      await expect(call({}, { ...ANN, anyAssignee: true })()).rejects.toMatchObject({
-        code: "remote.option-unsupported",
-        message: expect.stringContaining("--any-assignee") as string,
-      });
       await expect(call({ anyOrg: true }, ANN)()).rejects.toMatchObject({
         code: "remote.option-unsupported",
         message: expect.stringContaining("--any-org") as string,
@@ -40,7 +36,12 @@ describe("#1626: a remote change of a pause", () => {
       expect(calls).toEqual([]);
 
       await call({}, ANN)();
-      expect(calls).toMatchObject([{ method: "POST", expectedActor: ANN.actor }]);
+      await call({}, { ...ANN, anyAssignee: true })();
+      expect(calls).toMatchObject([
+        { method: "POST", expectedActor: ANN.actor },
+        { method: "POST", expectedActor: ANN.actor, body: { anyAssignee: true } },
+      ]);
+      expect(calls[0]?.body).not.toHaveProperty("anyAssignee");
     },
   );
 });

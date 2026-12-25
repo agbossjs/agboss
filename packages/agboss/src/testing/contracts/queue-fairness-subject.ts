@@ -20,6 +20,9 @@ export interface LeavingRunning<TStore> {
   readonly leave: (store: TStore, tenant: string, id: string) => Promise<boolean>;
 }
 
+/** Puts one claim back, whichever instance asks: `false` once it is not the row's claim any more. */
+export type PutBack<TStore> = (store: TStore) => Promise<boolean>;
+
 /** What the cases need of a queue: queue a row, claim with a fairness, end a claim. Every call is the queue's own API. */
 export interface FairnessSubject<TStore> {
   save(store: TStore, row: FairRow): Promise<void>;
@@ -29,6 +32,8 @@ export interface FairnessSubject<TStore> {
   end(store: TStore, tenant: string, id: string): Promise<boolean>;
   /** Queues again the row `store` claimed, as a worker that got no lease does. */
   readonly putBack: (store: TStore, tenant: string, id: string) => Promise<boolean>;
+  /** The same for callers who all read the claim before any of them put it back. */
+  readonly putBackOf: (store: TStore, tenant: string, id: string) => Promise<PutBack<TStore>>;
   /** Marks a claimed row as waiting for its remote children, or at work again, under the lease token `token`. */
   markWaiting(
     store: TStore,
@@ -95,6 +100,25 @@ export class Queue<TStore> {
 export const ROUND_ROBIN: QueueClaimFairness = {
   strategy: QueueBalancingStrategy.TenantRoundRobin,
 };
+
+const WEIGHTED: QueueClaimFairness = { strategy: QueueBalancingStrategy.TenantWeighted };
+
+/**
+ * A claim whose give-back shows how often it was made. Under equal charges none does: a tenant is at most one turn ahead of `V`, so one
+ * give-back brings it there and a second changes nothing. Here A's claim put back was cheap (weight 4) and its next one dear (weight 1).
+ */
+export const GIVE_BACK = {
+  /** A claims `A-1` and `A-2` while B is passed over; `A-1` is to be put back. */
+  claimed: async <TStore>(queue: Queue<TStore>, store: TStore): Promise<string> => {
+    await queue.fill(store, rowsOf("A", 1, 0, 4), rowsOf("A", 1, 1, 1, 2), rowsOf("B", 4, 10, 4));
+    return queue.claims(store, 2, { ...WEIGHTED, excludeTenantIds: ["B"] });
+  },
+  /** The claims after it. */
+  next: <TStore>(queue: Queue<TStore>, store: TStore): Promise<string> =>
+    queue.claims(store, 4, WEIGHTED),
+  /** What they are when it was given back once: never, and `A-1` comes after `B-4`; twice, and it comes before `B-3`. */
+  once: "B-1 B-2 B-3 A-1",
+} as const;
 
 /** Round-robin with `maxConcurrentPerTenant` at `cap`. */
 export const cappedAt = (cap: number): QueueClaimFairness => ({

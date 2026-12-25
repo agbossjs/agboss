@@ -1,3 +1,4 @@
+import { byName } from "../core/order.js";
 import { resolveTarget } from "../flow/target-ref.js";
 import { externalTaskOf } from "../channels/discovery.js";
 import {
@@ -99,5 +100,5 @@ export function toolPromptFactsOf(graph: RuntimeGraph): readonly ToolPromptFacts
       });
     }
   }
-  return [...found.values()].sort((left, right) => left.tool.localeCompare(right.tool));
+  return [...found.values()].sort((left, right) => byName(left.tool, right.tool));
 }

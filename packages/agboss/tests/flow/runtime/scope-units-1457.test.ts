@@ -385,6 +385,27 @@ describe("what a node reads from its slots", () => {
 });
 
 describe("a required field without a value stops the visit", () => {
+  it.each([
+    ["an optional", optional(listOf(ScoreDto, FlagDto))],
+    ["a required", listOf(ScoreDto, FlagDto)],
+  ])(
+    "#1757: %s list held under a name another locale sorted is never read as absent",
+    (_name, shape) => {
+      const fields = [{ name: "mixed", shape, ...slotOfField(shape) }] as never;
+      const otherwise = "list:oneOf(ScoreDto,FlagDto)";
+      const scope = { [otherwise]: record("writer", 1, otherwise, []) };
+
+      expect(slotOfMixed).toBe("list:oneOf(FlagDto,ScoreDto)");
+      expect(() =>
+        readInput(
+          { nodes: new Map() } as never,
+          { id: "editor", fields },
+          { scope, outdatedValues: [] },
+        ),
+      ).toThrow(/node editor is held: its required input field mixed has no value/);
+    },
+  );
+
   const nodes = new Map([
     [
       "producer",

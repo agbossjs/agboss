@@ -1,3 +1,4 @@
+import { byName } from "../core/order.js";
 import { ComponentKind } from "../flow/runtime/records.js";
 import type { RuntimeGraph } from "../flow/runtime/graph-model.js";
 import { depsOf } from "../a2a/a2a-effect-reach.js";
@@ -115,9 +116,7 @@ export function effectsOfGraph(graph: RuntimeGraph): readonly EffectSnapshot[] {
     }
   }
   const all = [...found.values(), ...servicesOf(steps)];
-  return all.sort(
-    (left, right) => left.name.localeCompare(right.name) || left.kind.localeCompare(right.kind),
-  );
+  return all.sort((left, right) => byName(left.name, right.name) || byName(left.kind, right.kind));
 }
 
 /** `charge-action: idempotent`, `notify-tool: at least once — "a duplicate notice is acceptable"`, `Mailer: writes-external`. */

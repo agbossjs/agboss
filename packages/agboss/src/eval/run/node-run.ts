@@ -13,15 +13,15 @@ import { nodeKindOf } from "../suite/node-suite-rules.js";
 import { caseExpectationOf } from "./expectation.js";
 import { caseHashOf } from "./case-hash.js";
 import { budgetReportOf, meterOfRun, type EvalBudgetReport } from "./spend-meter.js";
-import { onWorkers, workersOf } from "./eval-workers.js";
-import { casesOfTier, labelsOf } from "./case-labels.js";
+import { onWorkers } from "./eval-workers.js";
+import { labelsOf } from "./case-labels.js";
 import { runPolicyOf } from "../suite/policy.js";
 import type { EvalTier } from "../suite/tier.js";
 import { runNodeCaseOnce, type NodeRunPlan } from "./node-case-run.js";
 import type { EvalReplayReport } from "./report-replay.js";
 import { replayFieldOf } from "../replay/report.js";
 import type { NodeContext, NodeRunOptions } from "./node-types.js";
-import { plannedRunsOf } from "./plan.js";
+import { runScopeOf } from "./run-scope.js";
 import {
   caseReportOf,
   EvalRunMode,
@@ -154,9 +154,7 @@ export async function runNodeSuite(
   const kind = nodeKindOf(meta);
   if (target === undefined || (kind !== ComponentKind.Agent && kind !== ComponentKind.Router))
     throw new Error(`${meta.name}: not a suite of one node`);
-  const mode = options.mode ?? EvalRunMode.FastGate;
-  const isMetamorphic = options.metamorphic ?? mode === EvalRunMode.StabilityMeasurement;
-  const planned = plannedRunsOf({ ...options, mode }, meta);
+  const { mode, isMetamorphic, planned, covered, workers } = runScopeOf(application, meta, options);
   const meter = meterOfRun(options);
   const ctx: NodeContext = {
     application,
@@ -169,15 +167,12 @@ export async function runNodeSuite(
   };
   const clock = new SystemClock();
   const startedAt = clock.now();
-  const cases = await onWorkers(
-    workersOf(options),
-    casesOfTier(meta.cases, options.tier),
-    (written, workerId) =>
-      caseReportFor({ ...ctx, workerId }, written, {
-        planned,
-        plan: { isMetamorphic, mode },
-        onRun: options.onRun,
-      }),
+  const cases = await onWorkers(workers, covered, (written, workerId) =>
+    caseReportFor({ ...ctx, workerId }, written, {
+      planned,
+      plan: { isMetamorphic, mode },
+      onRun: options.onRun,
+    }),
   );
   return reportOf(ctx, {
     kind,

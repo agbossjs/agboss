@@ -51,6 +51,8 @@ const HOLD_POLICY: Shape = {
     "required-input-missing",
     "model-snapshot-mismatch",
     "answer-not-taken",
+    "takeover-limit",
+    "takeover-ceiling",
     "unrecognised",
   ],
 };
@@ -80,6 +82,7 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
       "isolatedWorker",
       "deployment",
       "queueFairness",
+      "recovery",
       "retention",
       "tenantContext",
       "executionContext",
@@ -88,10 +91,25 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
       "toolInterceptors",
       "defaults",
       "holdPolicy",
+      "reflection",
       "pendingCallWarningAfter",
     ],
     nested: {
       holdPolicy: HOLD_POLICY,
+      reflection: {
+        keys: [
+          "enabled",
+          "rollupTtl",
+          "bucketWindow",
+          "anomalyReservoirPerBucket",
+          "anomalyTtl",
+          "stalledPauseAfter",
+          "repeatAfter",
+          "judges",
+          "scoreLease",
+          "maxCertificateAge",
+        ],
+      },
       deployment: {
         keys: ["heartbeatInterval", "livenessTtl", "scaleToZero", "allowScaledToZeroOlderBuilds"],
       },
@@ -103,6 +121,7 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
           "lookAgainAfter",
         ],
       },
+      recovery: { keys: ["maxTakeovers"] },
       executionLimits: {
         keys: [
           "childClaimTimeout",

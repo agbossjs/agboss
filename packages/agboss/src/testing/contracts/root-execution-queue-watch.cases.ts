@@ -40,8 +40,8 @@ const WATCH: CapabilityCheck<RootExecutionQueueRepository> = {
 };
 
 /**
- * #1614: a store's watch (`watchQueued`, optional) wakes an instance when any instance queues a root — a new one or one
- * queued again — and closes. A store without one is never woken: its cases are skipped, never passed (#799).
+ * #1614: a store's watch (`watchQueued`, optional) wakes an instance when any instance queues a root — a new one, one
+ * queued again or a parked one queued again (#1890) — and closes. A store without one is never woken: its cases are skipped, never passed (#799).
  */
 export const ROOT_QUEUE_WATCH_CASES: readonly ContractCase<RootExecutionQueueRepository>[] = [
   {
@@ -60,6 +60,25 @@ export const ROOT_QUEUE_WATCH_CASES: readonly ContractCase<RootExecutionQueueRep
         await first.requeueIfClaimed("default", "r-1", claimed?.claimedAt ?? new Date(0));
         await wake.next();
         expect(await second.claimNextQueued()).toMatchObject({ executionId: "r-1" });
+      } finally {
+        await watch.close();
+      }
+    },
+  },
+  {
+    name: "a parked root queued again wakes the watch; it is claimed on the wake-up (#1890)",
+    capability: WATCH,
+    run: async ({ first, second }: Instances): Promise<void> => {
+      await first.enqueue(root("r-1"));
+      await first.parkByTenantIdAndExecutionId("default", "r-1");
+      // opened now, so that only the unpark can wake it
+      const wake = wakeUps();
+      const watch = await watchOf(second)(wake.onQueued);
+      try {
+        // on the wake-up itself: one sent before the write is visible finds nothing
+        const claimed = wake.next().then(() => second.claimNextQueued());
+        expect(await first.unparkByTenantIdAndExecutionId("default", "r-1")).toBe(true);
+        expect(await claimed).toMatchObject({ executionId: "r-1" });
       } finally {
         await watch.close();
       }

@@ -1,10 +1,16 @@
 import type { OpenedRoot } from "../../../src/app/enqueue-row.js";
 import { keysOf } from "../../../src/app/erase-scope.js";
 import type { GivenUpRoot, NamedRoot, ScheduledRoots } from "../../../src/app/scheduled-root.js";
+import { isRootLive } from "../../../src/app/scheduled-root-look.js";
 import { definedOf } from "../../../src/infrastructure/clock.js";
 import { ErasureKind, type ErasureScope } from "../../../src/infrastructure/execution-erasure.js";
 import { ExecutionRecordStatus } from "../../../src/infrastructure/execution-record.repository.js";
-import type { ScheduleRecord } from "../../../src/infrastructure/schedule.repository.js";
+import type {
+  ScheduleRecord,
+  ScheduleRepository,
+} from "../../../src/infrastructure/schedule.repository.js";
+import { manualSlotKeyOf } from "../../../src/app/manual-slot-key.js";
+import { ScheduleOverlapPolicy } from "../../../src/schedules/schedule-policies.js";
 import type { ScheduleFiringParts } from "../../../src/schedules/schedule-evaluation.js";
 import { slotKeyOf } from "../../../src/schedules/schedule-fire.js";
 import type { ScheduleReport } from "../../../src/schedules/schedule-report.js";
@@ -31,7 +37,7 @@ export interface StartedRun extends NamedRoot {
   readonly at: number;
 }
 
-const { Queued, Running, Cancelled, Answered } = ExecutionRecordStatus;
+const { Cancelled, Answered } = ExecutionRecordStatus;
 
 export class FiringWorld {
   readonly clock = new SetBackClock(new Date("2026-01-05T09:00:30.000Z"));
@@ -42,6 +48,10 @@ export class FiringWorld {
   /** The trees asked to end, and the erased ones. */
   readonly cancelled = new Set<string>();
   readonly erasedTrees = new Set<string>();
+  /** The runs an operator started. */
+  readonly byHand = new Set<string>();
+  /** The slots reserved beside the live run the row named. */
+  readonly besides: string[] = [];
   /** The executions that were cancelled after they had been written down as started. */
   readonly wronglyCancelled = new Set<string>();
   /** The executions a claimer was told are given up: none of them ever starts. */
@@ -79,10 +89,44 @@ export class FiringWorld {
       await this.ends({ tenantId, executionId }, Cancelled);
       return undefined;
     }
-    const slotAt = Number(root.scheduleSlotKey?.split(":").at(-1));
+    const slotAt = Number(root.scheduleSlotKey?.split(":")[2]);
     const run = { tenantId, executionId, slotAt, at: this.clock.now().getTime() };
-    this.started.push(run);
+    if (!this.byHand.has(executionId)) this.started.push(run);
     return run;
+  }
+
+  /** An operator starts a run, and it is named when no other is going (`app.triggerScheduleNow`). */
+  async triggered(): Promise<NamedRoot> {
+    const { queue, schedules } = this.stores;
+    const { tenantId, activeExecutionId: instead } = await this.row();
+    const executionId = `m-${String((this.#ids += 1))}`;
+    this.byHand.add(executionId);
+    const scheduleSlotKey = manualSlotKeyOf(APPLICATION, KEY.schedule, executionId);
+    await queue.enqueue(
+      queuedRoot(executionId, { tenantId, threadId: `th-${executionId}`, scheduleSlotKey }),
+    );
+    if (instead === undefined || !(await this.#isLive({ tenantId, executionId: instead })))
+      await schedules.nameActive(KEY, { tenantId, executionId, instead });
+    return { tenantId, executionId };
+  }
+
+  /** The slot reserved, and whether it was beside a run its overlap policy waits for. */
+  async #reserves(mayOverlap: boolean, ...args: Parameters<ScheduleRepository["reserveFire"]>) {
+    const { schedules } = this.stores;
+    const { tenantId, activeExecutionId: active = "" } = await this.row();
+    const isBeside = !mayOverlap && (await this.#isLive({ tenantId, executionId: active }));
+    const outcome = await schedules.reserveFire(...args);
+    if (isBeside && outcome.kind === "reserved")
+      this.besides.push(`${args[1].executionId} was reserved beside ${active}`);
+    return outcome;
+  }
+
+  /** As the application asks; the record of every run went before its row, as with a thread whose TTL is shorter than the row's. */
+  #isLive(root: NamedRoot): Promise<boolean> {
+    return isRootLive(
+      { rootQueue: this.stores.queue, statusOf: () => Promise.resolve(undefined) },
+      root,
+    );
   }
 
   /** A root nobody reserved holds the slot: a store that lost the schedule's row. */
@@ -132,12 +176,15 @@ export class FiringWorld {
   partsFor(schedules: ScheduleFiringParts["schedules"], gate: Gate): ScheduleFiringParts {
     const { schedules: store } = this.stores;
     const roots = this.#roots(gate);
+    const mayOverlap = [...schedules.values()].some(
+      ({ meta }) => meta.overlapPolicy === ScheduleOverlapPolicy.AllowParallel,
+    );
     return {
       ...{ application: APPLICATION, schedules, timer: this.clock, log: this.#log.log },
       stopping: new AbortController().signal,
       onReport: (report) => this.reports.push(report),
       store: {
-        reserveFire: (...args) => gate("reserveFire", () => store.reserveFire(...args)),
+        reserveFire: (...args) => gate("reserveFire", () => this.#reserves(mayOverlap, ...args)),
         commitEvaluation: (...args) =>
           gate("commitEvaluation", () => store.commitEvaluation(...args)),
         holdReservation: (...args) => gate("holdReservation", () => store.holdReservation(...args)),
@@ -146,11 +193,12 @@ export class FiringWorld {
       },
       roots: {
         of: () => Promise.resolve(roots),
-        isThere: async (root) => (await this.#rowOf(root)) !== undefined,
-        isLive: async (root) => {
-          const status = (await this.#rowOf(root))?.status;
-          return status === Queued || status === Running;
+        isThere: async (root) => {
+          const row = await this.#rowOf(root);
+          return row !== undefined && row.erased !== true;
         },
+        isLive: (root) => this.#isLive(root),
+        waitingOf: () => Promise.resolve(undefined),
       },
     };
   }
@@ -165,6 +213,7 @@ export class FiringWorld {
     return {
       open: async ({
         slotKey,
+        isKeptSlot,
         tenant,
         enqueueUntil,
         executionId = `e-${String((this.#ids += 1))}`,
@@ -177,7 +226,7 @@ export class FiringWorld {
         const row = queuedRoot(executionId, {
           tenantId,
           threadId,
-          scheduleSlotKey: slotKey,
+          scheduleSlotKey: isKeptSlot === true ? `${slotKey}:${executionId}` : slotKey,
           enqueueUntil,
         });
         return { kind: "opened", root: { tenantId, executionId, threadId, row } as OpenedRoot };

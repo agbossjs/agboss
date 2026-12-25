@@ -54,6 +54,8 @@ also could not see an **idle** old pod, which holds no lease.
   erasure and anonymisation would leave in a call's record who settled it and why.
   `113 → 114` (`fair-queue-claims`, #1616) is `StopRequired` and raises the number to `114`: an older build would claim past
   a tenant's cap and leave a stale wait or charge on the rows it moves.
+  `114 → 115` (`reflection-rollups`, #1664) is `StopRequired` too and raises it to `115`: an older build would erase a person and leave the
+  samples and the scores of its runs.
 - **`liveInstances`** counts every live instance except the migrator itself, not only older builds: a `StopRequired` step
   must not run while any build is live. SQLite is one process's file and reports `0`.
 

@@ -3,6 +3,8 @@
  * The first seed that shows it is enough; none within the range says that the search proves nothing about it.
  */
 import { describe, expect, it } from "vitest";
+import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
+import { ROW_SWEPT } from "../../src/infrastructure/tree-gone.js";
 import { drawsOf } from "../app/support/root-queue-search-stores.js";
 import { WorldTrial, type TrialKind } from "./support/firing-world-search.js";
 import type { FiringWorld } from "./support/firing-world.js";
@@ -11,13 +13,36 @@ const SEEDS = 400;
 
 type Sabotage = (world: FiringWorld) => void;
 
+/**
+ * Since #1689, `deleteExpiredBefore` also records `ROW_SWEPT` on the root's id so `enqueue` answers `ended` after the row is gone.
+ * Take that second guard away too when testing a schedule safeguard that keeps a swept root from starting twice.
+ */
+function withoutSweptEnd(world: FiringWorld): void {
+  const { queue } = world.stores;
+  const database: unknown = Reflect.get(queue, "database");
+  if (!(database instanceof InMemoryDatabase)) throw new Error("expected the in-memory root queue");
+  const real = queue.deleteExpiredBefore.bind(queue);
+  queue.deleteExpiredBefore = (cutoff, kept) => {
+    const before = new Map(database.treeEnds);
+    const result = real(cutoff, kept);
+    for (const [key, end] of [...database.treeEnds]) {
+      const earlier = before.get(key);
+      if (end.endedToken !== ROW_SWEPT || earlier?.endedToken !== undefined) continue;
+      if (earlier === undefined) database.treeEnds.delete(key);
+      else database.treeEnds.set(key, earlier);
+    }
+    return result;
+  };
+}
+
 const SABOTAGES: readonly (readonly [string, TrialKind, RegExp, Sabotage])[] = [
   [
     "the retention sweeps the row of an open reservation",
     "changing",
     /started twice/,
-    ({ stores }) => {
-      stores.schedules.findReservedRoots = () => Promise.resolve([]);
+    (world) => {
+      world.stores.schedules.findReservedRoots = () => Promise.resolve([]);
+      withoutSweptEnd(world);
     },
   ],
   [
@@ -40,9 +65,11 @@ const SABOTAGES: readonly (readonly [string, TrialKind, RegExp, Sabotage])[] = [
     "an enqueue is taken however late it comes",
     "changing",
     /started twice/,
-    ({ stores: { queue } }) => {
+    (world) => {
+      const { queue } = world.stores;
       const real = queue.enqueue.bind(queue);
       queue.enqueue = (root) => real({ ...root, enqueueUntil: undefined });
+      withoutSweptEnd(world);
     },
   ],
   [

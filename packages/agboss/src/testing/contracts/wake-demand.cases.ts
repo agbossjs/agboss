@@ -172,11 +172,8 @@ const QUEUE_CASES: readonly WakeCase[] = [
   wakes("a queued root", { queuedRoots: 1 }, { rootRow: "queued", record: "queued" }),
   wakes("a queued root its ingress never recorded", { queuedRoots: 1 }, { rootRow: "queued" }),
   wakes("a root pinned to a build", { queuedRoots: 1 }, { rootRow: "queued", build: "build-a" }),
-  wakes(
-    "a root whose claimer died before it began",
-    { queuedRoots: 1 },
-    { rootRow: "stuck", record: "queued" },
-  ),
+  wakes("a root whose claimer died", { queuedRoots: 1 }, { rootRow: "stuck", record: "queued" }),
+  rests("a queued root app.pause parked", { rootRow: "parked", record: "queued", isPaused: true }),
   rests("a queued shadow of an experiment", { rootRow: "queued", isShadow: true }),
   rests("a shadow whose claimer died", { rootRow: "stuck", isShadow: true }),
   rests("a root claimed a moment ago", { rootRow: "claimed", record: "queued" }),

@@ -106,7 +106,7 @@ describe.each([
   ))
     it(name, run);
 
-  it("there is a case for each of the 16 writes", () => {
-    expect(broken).toHaveLength(16);
+  it("there is a case for each of the 19 writes", () => {
+    expect(broken).toHaveLength(19);
   });
 });

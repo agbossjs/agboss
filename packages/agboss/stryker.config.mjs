@@ -11,6 +11,7 @@ import * as expectations from "../../scripts/stryker-ranges-expectations.mjs";
 import * as models from "../../scripts/stryker-ranges-models.mjs";
 import * as gemini from "../../scripts/stryker-ranges-gemini.mjs";
 import * as embeddings from "../../scripts/stryker-ranges-embeddings.mjs";
+import * as reflection from "../../scripts/stryker-ranges-reflection.mjs";
 import * as schedules from "../../scripts/stryker-ranges-schedules.mjs";
 import * as compression from "../../scripts/stryker-ranges-compression.mjs";
 import * as migrations from "../../scripts/stryker-ranges-migrations.mjs";
@@ -178,6 +179,8 @@ export const SHARDS = {
   steer: ranges.steerShard(),
   // #1614 (ADR-0045): the durable root queue — app.enqueue, the sealed payload, the worker's claim, the cancel of a queued root, the stores' rows
   "root-queue": ranges.rootQueueShard(),
+  // #1664: the reflection rollups — a delta's additions, the key of a bucket, the reads' scope, the anomaly ring, the stores' rows
+  reflection: reflection.reflectionShard(),
   // #786: the wake demand of a pool at zero — the stores' counts, the cluster's leases, the sum, the gauges, the KEDA query
   "unleased-roots": ranges.unleasedRootsShard(),
   // #1616: the tenants' share of the durable queues — the options, the claim order, the virtual time, the cap per tenant

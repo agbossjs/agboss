@@ -36,3 +36,28 @@ export interface PauseTally {
 export const pauseTallyOf = (
   seam: { readonly notices?: { readonly tally?: PauseTally | undefined } | undefined } | undefined,
 ): PauseTally | undefined => seam?.notices?.tally;
+
+/** One tally that tells each of `tallies` (#1664: an instance's metrics and its reflection rollups), whichever changes each counts. */
+export const talliesOf = (tallies: readonly Partial<PauseTally>[]): PauseTally => ({
+  opened: (pause) => {
+    for (const one of tallies) one.opened?.(pause);
+  },
+  closed: (pause) => {
+    for (const one of tallies) one.closed?.(pause);
+  },
+  timeoutChanged: (pause) => {
+    for (const one of tallies) one.timeoutChanged?.(pause);
+  },
+  reassigned: (pause) => {
+    for (const one of tallies) one.reassigned?.(pause);
+  },
+  answerNotTaken: (pause) => {
+    for (const one of tallies) one.answerNotTaken?.(pause);
+  },
+  pollFailed: (pause) => {
+    for (const one of tallies) one.pollFailed?.(pause);
+  },
+  delivered: (report) => {
+    for (const one of tallies) one.delivered?.(report);
+  },
+});

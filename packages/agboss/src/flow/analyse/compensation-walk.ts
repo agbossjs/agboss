@@ -1,29 +1,34 @@
 import { definedOf } from "../../infrastructure/clock.js";
 import { ComponentKind } from "../runtime/records.js";
 import type { ComponentName } from "../registry.js";
-import type { UndoableAction } from "./compensation.js";
+import {
+  committing,
+  enteringSidePath,
+  isRepeatedIn,
+  opening,
+  startingAt,
+  stateKey,
+  stillOpen,
+  undoableOf,
+  undoing,
+  type SidePathEntry,
+  type Undoables,
+  type WalkState,
+} from "./compensation-state.js";
 import { EdgeKind, outgoingEdges, type FlowEdge, type FlowGraph } from "./flow-graph.js";
 import { launchLabel } from "./join-groups.js";
 
 /**
- * The paths of a workflow with its undoable actions open (#339): a breadth-first walk over
- * (node, open actions, side paths entered), so the first path found to a state is a shortest one.
+ * The paths of a workflow with its undoable actions open (#339): a breadth-first walk over the states of
+ * `compensation-state.ts`, so the first path found to a state is a shortest one.
  * An undoable action opens when it succeeds (any edge but its `.onError`), and closes when its
  * committing action succeeds or its undo action runs (whether the undo then succeeds or not — a
- * failed undo is the side path's own `.onError`). Entering an `.onError` side path
+ * failed undo is the side path's own `.onError`); one that may be open several times is not closed by
+ * one undo (#1756). Entering an `.onError` side path
  * records the actions open there: they must be undone, newest first, before a finish. A join opens
  * the launch's undoable action branches; a failed join's finished branches are undone
  * automatically (#340), so its side path owes only what was open before the launch.
  */
-
-/** A side path entered with undoable actions open. */
-export interface SidePathEntry {
-  /** `.onError(StepError, …) side path after offer-letter-agent`. */
-  readonly label: string;
-  readonly node: ComponentName;
-  /** The actions open when it was entered, newest first. */
-  readonly owed: readonly ComponentName[];
-}
 
 export enum CompensationFindingKind {
   Uncompensated = "uncompensated",
@@ -36,6 +41,8 @@ export type CompensationFinding =
       readonly kind: CompensationFindingKind.Uncompensated;
       readonly sidePath: SidePathEntry;
       readonly finish: ComponentName;
+      /** Open maybe several times: one visit of the undo action is not the undo of every run. */
+      readonly isRepeated: boolean;
       /** The actions still open, newest first. */
       readonly missing: readonly ComponentName[];
     }
@@ -43,6 +50,8 @@ export type CompensationFinding =
       readonly kind: CompensationFindingKind.Uncommitted;
       readonly action: ComponentName;
       readonly finish: ComponentName;
+      /** As above: a run of it may still be open. */
+      readonly isRepeated: boolean;
       readonly path: readonly ComponentName[];
     }
   | {
@@ -54,98 +63,79 @@ export type CompensationFinding =
       readonly path: readonly ComponentName[];
     };
 
-/** An older action undone while a newer one was still open: `[older, newer]`. */
-type EarlyUndo = readonly [ComponentName, ComponentName];
-
-interface WalkState {
-  readonly node: ComponentName;
-  /** Oldest first. */
-  readonly open: readonly ComponentName[];
-  readonly sidePaths: readonly SidePathEntry[];
-  readonly earlyUndos: readonly EarlyUndo[];
-  readonly path: readonly ComponentName[];
+export interface CompensationWalk {
+  /** In the order found. */
+  readonly findings: readonly CompensationFinding[];
+  /** `maxStates` were seen and another came: the findings are not all there are. */
+  readonly isTooLarge: boolean;
+  /** How many states were seen. */
+  readonly states: number;
 }
 
-/** Past this many states the walk stops: what it found so far is reported. */
-const MAX_STATES = 20_000;
+/** Past this many states a walk stops. */
+export const MAX_STATES = 20_000;
 
-type Undoables = ReadonlyMap<ComponentName, UndoableAction>;
-
-/** The undoable action an open name stands for: only an undoable action is ever opened. */
-const undoableOf = (undoables: Undoables, name: ComponentName): UndoableAction =>
-  definedOf(
-    undoables.get(name),
-    // Stryker disable next-line StringLiteral: the invariant's text, never read while it holds
-    "an open action is an undoable action",
-  );
-
-const stateKey = (state: WalkState): string =>
-  JSON.stringify([
-    state.node,
-    state.open,
-    state.sidePaths.map((entry) => [entry.label, entry.owed]),
-    [...state.earlyUndos].map((pair) => JSON.stringify(pair)).sort(),
-  ]);
-
-/** Closes `action`, dropping what only it kept: early undos and side paths that owe nothing more. */
-function closing(state: WalkState, action: ComponentName): WalkState {
-  const open = state.open.filter((name) => name !== action);
-  return {
-    ...state,
-    open,
-    earlyUndos: state.earlyUndos.filter((pair) => pair[0] !== action && pair[1] !== action),
-    sidePaths: state.sidePaths.filter((entry) => entry.owed.some((name) => open.includes(name))),
-  };
-}
-
-/** The undo action `state.node` runs: it closes the newest open action it undoes. */
-function undoing(state: WalkState, undoables: Undoables, found: CompensationFinding[]): WalkState {
-  const target = state.open.findLast(
-    (name) => undoableOf(undoables, name).compensator === state.node,
-  );
-  if (target === undefined) return state;
-  for (const [older] of state.earlyUndos.filter((pair) => pair[1] === target))
-    found.push({
-      kind: CompensationFindingKind.OutOfOrder,
-      older,
-      newer: target,
-      path: state.path,
-    });
-  const newer = state.open.slice(state.open.indexOf(target) + 1);
-  const early = newer.map((name): EarlyUndo => [target, name]);
-  const closed = closing(state, target);
-  return { ...closed, earlyUndos: [...closed.earlyUndos, ...early] };
+/** What a side path entered before still owes at the finish: the actions open once, and those maybe open several times. */
+function uncompensatedAt(
+  state: WalkState,
+  sidePath: SidePathEntry,
+): readonly CompensationFinding[] {
+  const still = new Set(stillOpen(state));
+  const missing = sidePath.owed.filter((name) => still.has(name));
+  return [false, true].flatMap((isRepeated) => {
+    const some = missing.filter((name) => isRepeatedIn(state, name) === isRepeated);
+    if (some.length === 0) return [];
+    const kind = CompensationFindingKind.Uncompensated;
+    return [{ kind, sidePath, finish: state.node, isRepeated, missing: some }];
+  });
 }
 
 /** What a finish owes: the side paths' open actions, and the open actions a committer commits. */
-function finishing(state: WalkState, undoables: Undoables, found: CompensationFinding[]): void {
-  const owed = new Set<ComponentName>();
-  for (const sidePath of state.sidePaths) {
-    const missing = sidePath.owed.filter((name) => state.open.includes(name));
-    missing.forEach((name) => owed.add(name));
-    // a side path is kept only while an action it owes is open (`closing`), so `missing` is never empty
-    found.push({
-      kind: CompensationFindingKind.Uncompensated,
-      sidePath,
-      finish: state.node,
-      missing,
-    });
-  }
-  for (const action of state.open.filter((name) => !owed.has(name))) {
-    if (undoableOf(undoables, action).committer === undefined) continue;
-    found.push({
-      kind: CompensationFindingKind.Uncommitted,
+function finishing(state: WalkState, undoables: Undoables): readonly CompensationFinding[] {
+  const owed = new Set(state.sidePaths.flatMap((sidePath) => sidePath.owed));
+  const uncommitted = stillOpen(state).filter(
+    (name) => !owed.has(name) && undoableOf(undoables, name).committer !== undefined,
+  );
+  return [
+    ...state.sidePaths.flatMap((sidePath) => uncompensatedAt(state, sidePath)),
+    ...uncommitted.map((action) => ({
+      kind: CompensationFindingKind.Uncommitted as const,
       action,
       finish: state.node,
+      isRepeated: isRepeatedIn(state, action),
       path: state.path,
-    });
-  }
+    })),
+  ];
 }
 
-const opening = (state: WalkState, action: ComponentName, undoables: Undoables): WalkState =>
-  undoables.has(action)
-    ? { ...state, open: [...state.open.filter((name) => name !== action), action] }
-    : state;
+/** What a finding says of one action, but not whether it is open once or several times. */
+const claimOf = (finding: CompensationFinding, action: ComponentName): string =>
+  JSON.stringify([
+    finding.kind,
+    finding.kind === CompensationFindingKind.Uncompensated && finding.sidePath.label,
+    finding.kind !== CompensationFindingKind.OutOfOrder && finding.finish,
+    action,
+  ]);
+
+/** The findings without what one path says of an action open several times and another of it open once. */
+function withoutDoubled(found: readonly CompensationFinding[]): readonly CompensationFinding[] {
+  const single = new Set(
+    found.flatMap((finding) => {
+      if (finding.kind === CompensationFindingKind.OutOfOrder || finding.isRepeated) return [];
+      const actions =
+        finding.kind === CompensationFindingKind.Uncommitted ? [finding.action] : finding.missing;
+      return actions.map((action) => claimOf(finding, action));
+    }),
+  );
+  return found.flatMap((finding): readonly CompensationFinding[] => {
+    if (finding.kind === CompensationFindingKind.OutOfOrder || !finding.isRepeated)
+      return [finding];
+    if (finding.kind === CompensationFindingKind.Uncommitted)
+      return single.has(claimOf(finding, finding.action)) ? [] : [finding];
+    const missing = finding.missing.filter((action) => !single.has(claimOf(finding, action)));
+    return missing.length === 0 ? [] : [{ ...finding, missing }];
+  });
+}
 
 function sidePathLabel(edge: FlowEdge): string {
   const caught = definedOf(
@@ -185,56 +175,68 @@ function joinedBy(edge: FlowEdge): readonly ComponentName[] {
   return branches.filter((node) => targets.has(node));
 }
 
+/**
+ * Whether a join opens `action` maybe several times: an item each, copies, or beside a branch with the same undo action and
+ * another committer — branches end in any order, so nobody knows whose entry a visit of that undo closes.
+ */
+function isSeveralAt(
+  edge: FlowEdge,
+  action: ComponentName,
+  joined: readonly ComponentName[],
+  undoables: Undoables,
+): boolean {
+  if (edge.launch?.items !== undefined) return true;
+  if (edge.launch?.branches.some(({ node, copies }) => node === action && copies > 1)) return true;
+  const own = undoables.get(action);
+  return joined.some((name) => {
+    const other = undoables.get(name);
+    return other?.compensator === own?.compensator && other?.committer !== own?.committer;
+  });
+}
+
 /** Leaving `state.node` along `edge`: what succeeded opens or commits, a side path owes the rest. */
 function leaving(state: WalkState, edge: FlowEdge, undoables: Undoables): WalkState {
   let next = state;
-  if (edge.kind !== EdgeKind.Error) {
-    next = opening(next, state.node, undoables);
-    for (const action of next.open.filter(
-      (name) => undoableOf(undoables, name).committer === state.node,
-    ))
-      next = closing(next, action);
+  if (edge.kind !== EdgeKind.Error)
+    next = committing(opening(next, state.node, undoables), undoables);
+  if (edge.kind === EdgeKind.Join) {
+    const joined = joinedBy(edge);
+    for (const node of joined)
+      next = opening(next, node, undoables, isSeveralAt(edge, node, joined, undoables));
   }
-  if (edge.kind === EdgeKind.Join)
-    for (const node of joinedBy(edge)) next = opening(next, node, undoables);
-  if ((edge.kind === EdgeKind.Error || edge.kind === EdgeKind.JoinError) && next.open.length > 0) {
-    const entry = { label: sidePathLabel(edge), node: state.node, owed: [...next.open].reverse() };
-    next = { ...next, sidePaths: [...next.sidePaths, entry] };
-  }
+  if (edge.kind === EdgeKind.Error || edge.kind === EdgeKind.JoinError)
+    next = enteringSidePath(next, sidePathLabel(edge));
   return { ...next, node: edge.to, path: [...next.path, edge.to] };
 }
 
-/** Every finding of the walk, in the order found. */
+/** Every finding of the walk, and whether it saw every state. */
 export function walkCompensations(
   graph: FlowGraph,
   undoables: Undoables,
   maxStates = MAX_STATES,
-): readonly CompensationFinding[] {
+): CompensationWalk {
   const found: CompensationFinding[] = [];
   const edges = outgoingEdges(graph);
   const seen = new Set<string>();
-  const queue: WalkState[] = graph.starts.map((node) => ({
-    node,
-    open: [],
-    sidePaths: [],
-    earlyUndos: [],
-    path: [node],
-  }));
+  const queue = graph.starts.map(startingAt);
   for (let arrived = queue.shift(); arrived !== undefined; arrived = queue.shift()) {
-    if (seen.has(stateKey(arrived)) || seen.size >= maxStates) continue;
-    seen.add(stateKey(arrived));
-    const state = undoing(arrived, undoables, found);
+    const key = stateKey(arrived);
+    if (seen.has(key)) continue;
+    if (seen.size >= maxStates)
+      return { findings: withoutDoubled(found), isTooLarge: true, states: seen.size };
+    seen.add(key);
+    const { state, outOfOrder } = undoing(arrived, undoables);
+    for (const [older, newer] of outOfOrder)
+      found.push({ kind: CompensationFindingKind.OutOfOrder, older, newer, path: state.path });
     const { kind } = definedOf(
       graph.nodes.get(state.node),
       // Stryker disable next-line StringLiteral: the invariant's text, never read while it holds
       "a path walks the graph's nodes",
     );
-    if (kind === ComponentKind.WorkflowFinish) finishing(state, undoables, found);
-    const outgoing = edges.get(state.node);
+    if (kind === ComponentKind.WorkflowFinish) found.push(...finishing(state, undoables));
     // a finish has no edge out
-    if (outgoing === undefined) continue;
-    for (const edge of outgoing)
+    for (const edge of edges.get(state.node) ?? [])
       if (edge.kind !== EdgeKind.Launch) queue.push(leaving(state, edge, undoables));
   }
-  return found;
+  return { findings: withoutDoubled(found), isTooLarge: false, states: seen.size };
 }

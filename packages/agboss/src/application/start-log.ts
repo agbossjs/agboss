@@ -18,6 +18,7 @@ import { inlineFilesWarningOf } from "../a2a/a2a-file-store-rule.js";
 import { a2aCardWarningsOf } from "../a2a/a2a-card-warnings.js";
 import type { ProviderModule } from "../components/container/registrations.js";
 import type { ComponentOptions } from "../components/component-options.js";
+import { historyNotKeptWarnings } from "./history-ttl.js";
 import { unboundedStorageWarnings, type RunTtlDefaults } from "./run-ttl.js";
 import { AskLevel } from "./hold-policy-ask.js";
 import type { ExecutionStreamRetention } from "./retention-stream.js";
@@ -159,6 +160,7 @@ export function assemblyWarningsOf(sources: WarningSources): readonly AssemblyWa
     ...inlineFilesOf(sources),
     ...a2aCardWarningsOf(sources),
     ...unboundedStorageWarnings(sources.workflows, sources),
+    ...historyNotKeptWarnings(sources),
     ...askChannelIgnoredWarnings(sources.workflows),
     ...coldStartGraceWarnings(sources),
   ];

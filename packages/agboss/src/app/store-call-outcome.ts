@@ -1,6 +1,7 @@
 import type { Class } from "../components/injection.js";
 import { StoreError } from "../core/error-families/store-errors.js";
-import type { Clock } from "../infrastructure/clock.js";
+import { waitOf, type Clock } from "../infrastructure/clock.js";
+import { tellOfWork } from "../infrastructure/fenced-work-time.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import {
   isStoreOutcomeUnknown,
@@ -8,7 +9,9 @@ import {
   StoreOutcomeSource,
   type StoreWithoutVerdict,
 } from "../infrastructure/store-call-timeout.js";
+import { STORE_CALL_BOUND } from "./lease-fence.js";
 import { ExecutionLeaseLostError } from "./lease-lost.js";
+import type { FailedStoreCall, StoreOutages } from "./store-outages.js";
 import type { StoreCallLimit } from "./store-call-kind.js";
 
 /** What a bounded call reports when it ends in a timeout or a store error (#928). */
@@ -33,6 +36,8 @@ export interface StoreCallParts {
   readonly timedOut?: StoreCallCounter | undefined;
   /** Whether a dry run in progress (#1620) answers these stores from its own overlays: the application's own bounds only. */
   readonly routesDryRun?: boolean | undefined;
+  /** Where a call that failed is remembered (#1878); absent: nowhere. */
+  readonly outages?: Pick<StoreOutages, "saw"> | undefined;
   /** What runs around an operation of a contract's stores (#1689), a dry run's overlays aside; `undefined`: nothing. */
   readonly guardOf?: (contract: Class, operation: string) => StoreCallGuard | undefined;
 }
@@ -40,6 +45,8 @@ export interface StoreCallParts {
 /** The facts of one call a bound reports. */
 export interface CallFacts extends StoreCallLimit {
   readonly contract: string;
+  /** What the call was made on and with: whose tree it was for (#1878). */
+  readonly call: Pick<FailedStoreCall, "contract" | "args">;
   readonly store: string;
   readonly operation: string;
 }
@@ -93,6 +100,27 @@ function reportTimeout(
   quietly(() => parts.timedOut?.add(1, { contract, operation, source, kind }));
 }
 
+/** Errors that an application's own code threw inside a store call (a fenced effect's work): of its database, not of the store. */
+const ofUserCode = new WeakSet<Error>();
+
+/**
+ * Remembers that a call of the store failed, whoever is told of it (#1878): a renewal's rejection is dropped by its holder. What the
+ * application's own code threw inside the call says nothing of the store.
+ */
+export function remembered(parts: StoreCallParts, facts: CallFacts, error: unknown): void {
+  if (error instanceof Error && ofUserCode.has(error)) return;
+  quietly(() =>
+    parts.outages?.saw(
+      {
+        ...facts.call,
+        operation: facts.operation,
+        leaseExecutionId: facts.lease?.leaseExecutionId,
+      },
+      error,
+    ),
+  );
+}
+
 /** What the holder is told and the log shows when the bound fired. */
 export function timedOut(parts: StoreCallParts, facts: CallFacts): StoreError.CallTimeout {
   const { store, operation } = facts;
@@ -103,12 +131,11 @@ export function timedOut(parts: StoreCallParts, facts: CallFacts): StoreError.Ca
     timeout,
     source: StoreOutcomeSource.Framework,
   });
+  // a lease nobody could renew leaves a call less than its bound: that the work took half of the rest says nothing of the work
+  tellOfWork(error, facts.call.args[1], waitOf(Math.max(timeout, STORE_CALL_BOUND)));
   reportTimeout(parts, facts, error);
   return error;
 }
-
-/** Errors that an application's own code threw inside a store call (a fenced effect's work): of its database, not of the store. */
-const ofUserCode = new WeakSet<Error>();
 
 /** `error`, thrown by the application's own code inside a store call, told from the store's own (#1609). */
 export function thrownByUserCode(error: unknown): unknown {
@@ -129,6 +156,7 @@ export async function failure(
   facts: CallFacts,
   error: unknown,
 ): Promise<Error> {
+  remembered(parts, facts, error);
   if (error instanceof StoreError.CallTimeout && error.source === StoreOutcomeSource.Command)
     reportTimeout(parts, facts, error);
   const { lease } = facts;

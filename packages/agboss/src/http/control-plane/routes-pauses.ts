@@ -3,6 +3,7 @@ import { DEFAULT_TENANT_ID } from "../../flow/context/tenant-context.js";
 import { pauseKeyOf } from "../../infrastructure/pause-key.js";
 import { Timeout, type Milliseconds } from "../../units/index.js";
 import { pauseDryRun } from "./dry-run.js";
+import { overrideOf, type AssigneeOverride } from "./pause-override.js";
 import {
   changeOf,
   flagField,
@@ -29,7 +30,12 @@ import {
 const callerOf = (
   context: RouteContext,
   tenant: NamedTenant,
-): NamedTenant & { readonly actor: PauseActor } => ({ ...tenant, actor: context.principal.actor });
+  override: AssigneeOverride | undefined,
+): NamedTenant & { readonly actor: PauseActor; readonly anyAssignee?: true } => ({
+  ...tenant,
+  actor: context.principal.actor,
+  ...(override === undefined ? {} : { anyAssignee: true }),
+});
 
 /** The change of a pause that `run` makes; the audit names the pause by its key: its id is the right to answer it. */
 const ofPause = (
@@ -39,26 +45,40 @@ const ofPause = (
   {
     isDryRun = false,
     about = {},
-  }: { readonly isDryRun?: boolean; readonly about?: ChangeTarget } = {},
+    override,
+  }: {
+    readonly isDryRun?: boolean;
+    readonly about?: ChangeTarget;
+    readonly override: AssigneeOverride | undefined;
+  },
 ): Change => ({
   ...tenant,
-  target: { pauseKey: pauseKeyOf(tenant.tenantId ?? DEFAULT_TENANT_ID, pauseId), ...about },
+  target: {
+    pauseKey: pauseKeyOf(tenant.tenantId ?? DEFAULT_TENANT_ID, pauseId),
+    ...about,
+    ...override?.about,
+  },
+  ...(override?.bypasses === undefined ? {} : { bypasses: override.bypasses }),
   isDryRun,
   run,
 });
 
 async function answer(context: RouteContext): Promise<Change> {
-  const { body, tenant } = await changeOf(context, ["decision", "reply", "includeRecord"]);
+  const { body, tenant } = await changeOf(context, [
+    "decision",
+    "reply",
+    "includeRecord",
+    "anyAssignee",
+  ]);
   const pauseId = pathValue(context, "pauseId");
   const reply = textField(body, "reply");
   if ((body.decision === undefined) === (reply === undefined))
     throw invalidBody("name a decision or a reply, one of them");
   const request = reply === undefined ? { pauseId, decision: body.decision } : { pauseId, reply };
-  const options = {
-    ...callerOf(context, tenant),
-    ...given({ includeRecord: flagField(body, "includeRecord") }),
-  };
-  return ofPause(pauseId, tenant, () => context.app.resume(request, options));
+  const included = given({ includeRecord: flagField(body, "includeRecord") });
+  const override = await overrideOf(context, body, pauseId, tenant);
+  const options = { ...callerOf(context, tenant, override), ...included };
+  return ofPause(pauseId, tenant, () => context.app.resume(request, options), { override });
 }
 
 /** A deadline in the body: milliseconds, or `"none"` for no deadline. */
@@ -98,7 +118,7 @@ function groupsOf(assignees: readonly NamedAssignee[] = []): ChangeTarget {
 }
 
 async function reassign(context: RouteContext): Promise<Change> {
-  const keys = ["assignees", "target", "channel", "timeout", "reason", "dryRun"];
+  const keys = ["assignees", "target", "channel", "timeout", "reason", "dryRun", "anyAssignee"];
   const { body, tenant } = await changeOf(context, keys);
   const { app } = context;
   const pauseId = pathValue(context, "pauseId");
@@ -111,19 +131,23 @@ async function reassign(context: RouteContext): Promise<Change> {
     channel: textField(body, "channel"),
     reason: textField(body, "reason"),
   });
-  if (flagField(body, "dryRun") === true)
-    return ofPause(pauseId, tenant, () => pauseDryRun(app, pauseId, tenant, asked), {
-      isDryRun: true,
-      about,
-    });
-  const caller = callerOf(context, tenant);
-  return ofPause(pauseId, tenant, () => app.reassignPause({ pauseId, ...asked }, caller), {
-    about,
-  });
+  const isDryRun = flagField(body, "dryRun") === true;
+  const override = await overrideOf(context, body, pauseId, tenant);
+  const caller = callerOf(context, tenant, override);
+  const run = isDryRun
+    ? () => pauseDryRun(app, pauseId, tenant, asked)
+    : () => app.reassignPause({ pauseId, ...asked }, caller);
+  return ofPause(pauseId, tenant, run, { isDryRun, about, override });
 }
 
 async function timeout(context: RouteContext): Promise<Change> {
-  const { body, tenant } = await changeOf(context, ["timeout", "clear", "reason", "dryRun"]);
+  const { body, tenant } = await changeOf(context, [
+    "timeout",
+    "clear",
+    "reason",
+    "dryRun",
+    "anyAssignee",
+  ]);
   const { app } = context;
   const pauseId = pathValue(context, "pauseId");
   const isCleared = flagField(body, "clear") === true;
@@ -133,12 +157,13 @@ async function timeout(context: RouteContext): Promise<Change> {
     timeout: (deadlineOf(body, "timeout") ?? Timeout.None) as Milliseconds | Timeout,
     ...given({ reason: textField(body, "reason") }),
   };
-  if (flagField(body, "dryRun") === true)
-    return ofPause(pauseId, tenant, () => pauseDryRun(app, pauseId, tenant, asked), {
-      isDryRun: true,
-    });
-  const caller = callerOf(context, tenant);
-  return ofPause(pauseId, tenant, () => app.setPauseTimeout({ pauseId, ...asked }, caller));
+  const isDryRun = flagField(body, "dryRun") === true;
+  const override = await overrideOf(context, body, pauseId, tenant);
+  const caller = callerOf(context, tenant, override);
+  const run = isDryRun
+    ? () => pauseDryRun(app, pauseId, tenant, asked)
+    : () => app.setPauseTimeout({ pauseId, ...asked }, caller);
+  return ofPause(pauseId, tenant, run, { isDryRun, override });
 }
 
 export const PAUSE_ROUTES: readonly ChangeRoute[] = [

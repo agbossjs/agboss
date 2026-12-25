@@ -8,7 +8,7 @@ import { enqueueResumeOf, resumeOf } from "./resume-calls.js";
 import { reservedExecutionIdOf, runIdOf, type TreeControl } from "./tree-control.js";
 import type { EnqueueParts } from "./enqueue-parts.js";
 import type { QueuedInterruptParts } from "./cancel-queued.js";
-import type { ScheduledRoots } from "./scheduled-root.js";
+import type { ScheduleStarts } from "./scheduled-root.js";
 import type { WorkflowApp } from "./workflow-app.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 
@@ -68,7 +68,7 @@ export function intakeCallsOf(
 /** The roots the schedules start (#1615), loaded with the first one. */
 export const scheduledCallOf =
   (intake: Omit<IntakeParts, "resuming">, interrupt: QueuedInterruptParts) =>
-  async (): Promise<ScheduledRoots> => {
+  async (): Promise<ScheduleStarts> => {
     const { scheduledRootsOf } = await lazyLoad(import("./scheduled-root.js"));
     return scheduledRootsOf({ ...enqueuePartsOf(intake), interrupt });
   };

@@ -4,15 +4,14 @@ import type { CreateAppOptions } from "../app/create-app-options.js";
 import type { App, AnyTenantApp } from "../app/types.js";
 import type { ContainerOptions } from "../components/container/container.js";
 import type { Class } from "../components/injection.js";
-import { contextsOf } from "./instance-contexts.js";
+import { contextsOf, partsOf } from "./instance-contexts.js";
 import { overriddenProcessEnv, withEnvOverrides } from "./env-overrides.js";
 import { startedSecrets } from "./secret-rotation.js";
 import { assertBindingsUnambiguous, assertStorageKeysApart } from "./storage-secret-sharing.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
 import { gatedInfrastructure } from "./lease-gate.js";
 import { clockOf, resolveInfrastructure } from "./application-container.js";
-import { instanceAppOf } from "./compose-app.js";
-import { sharedOf } from "./dry-run-host.js";
+import { composedOf } from "./composed-app.js";
 import { closeOnStopSignals } from "./stop-signals.js";
 import { applicationOf, type AssembledApplication } from "./assemble.js";
 import { productionOptionsOf } from "./app-options.js";
@@ -21,20 +20,18 @@ import type { InstanceDuty, InstanceSeams } from "./instance-seams.js";
 export type { InstanceSeams } from "./instance-seams.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import { observersOf } from "./observers.js";
-import { attachedBudgetsOf, budgetsOfApplication } from "../budgets/budget-rules.js";
-import type { BudgetListing } from "../app/app-deps.js";
-import { attachChannels } from "./channel-parts.js";
-import { withExecutionControl as byId } from "../app/tree-control.js";
+import { budgetsOf } from "./instance-budgets.js";
 import type { ApplicationClass } from "./types.js";
 import { instancePiiOf } from "./instance-pii.js";
 import { applicationIdempotencyKeysOf } from "./idempotency-key.js";
-import type * as InstanceSteps from "./instance-steps.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import type * as StartWorkflows from "./start-workflows.js";
 import { surfaceOf } from "./instance-workers.js";
+import { sharedOf } from "./dry-run-host.js";
 import { buildOf } from "./instance-build.js";
 import { buildPartsOf, withBuild } from "./instance-own-build.js";
 import { logSinkOf } from "./log-sink.js";
+import { checkCertificates } from "./instance-certificates.js";
 
 /** An application instance with the parts it was built from (the testing toolkit reads them). */
 export interface BuiltApplication {
@@ -54,17 +51,13 @@ export interface BuiltApplication {
   readonly rebuild: (change?: BuiltApplicationChange) => Promise<BuiltApplication>;
 }
 
-/** What a `rebuild` changes: the assembled application, and the seams over the instance's own. */
+/** What a `rebuild` changes: the assembled application, the seams over the instance's own, its options. */
 export interface BuiltApplicationChange {
   readonly assembled?: AssembledApplication;
   readonly seams?: InstanceSeams;
+  /** The options it is built with, from the instance's own (#884: the boundaries of an eval attempt). */
+  readonly options?: (own: BuildOptions) => BuildOptions;
 }
-
-/** The instance's step slots and running step bodies (#332, #367), loaded with the instance. */
-const instancePartsOf = async (
-  ...args: Parameters<typeof InstanceSteps.instancePartsOf>
-): Promise<InstanceSteps.SharedInstanceParts> =>
-  (await lazyLoad(import("./instance-steps.js"))).instancePartsOf(...args);
 
 /**
  * Starts the application's workflows (#1553): their runtime — the app, its runners, the model calls —
@@ -75,22 +68,6 @@ const startWorkflows = async (
   ...args: Parameters<typeof StartWorkflows.startWorkflows>
 ): ReturnType<typeof StartWorkflows.startWorkflows> =>
   (await lazyLoad(import("./start-workflows.js"))).startWorkflows(...args);
-
-/** The budgets every workflow of the application counts against. */
-export const budgetsOf = (assembled: AssembledApplication): BudgetListing => {
-  // the child workflows a listed one launches count too: a budget one of them attaches is the application's
-  const workflows = assembled.workflows.map((one) => one.graph.type);
-  return {
-    budgets: budgetsOfApplication({
-      budgets: assembled.budgets,
-      workflows,
-      budgetOverlays: assembled.budgetOverlays,
-    }),
-    attached: attachedBudgetsOf({ workflows, budgetOverlays: assembled.budgetOverlays }),
-    ...(assembled.budgetOverlays === undefined ? {} : { budgetOverlays: assembled.budgetOverlays }),
-    applicationName: assembled.name,
-  };
-};
 
 /**
  * Builds an assembled application into one instance: one container for the application (its
@@ -130,7 +107,7 @@ export const buildApplication = async (
 const rebuilderOf =
   (assembled: AssembledApplication, options: BuildOptions, seams: InstanceSeams) =>
   async (change: BuiltApplicationChange = {}): Promise<BuiltApplication> =>
-    builtOn(change.assembled ?? assembled, options, {
+    builtOn(change.assembled ?? assembled, change.options?.(options) ?? options, {
       ...seams,
       // the Clock the first instance's secrets run on is that instance's to destroy
       earlyCreated: undefined,
@@ -162,7 +139,7 @@ async function builtOn(
   options: BuildOptions,
   seams: InstanceSeams,
 ): Promise<BuiltApplication> {
-  const { build } = seams;
+  const { build, onPassEnded } = seams;
   const created = createdBefore(seams);
   const onCreate = createdIn(created, options);
   // the clock first: the contexts read their start from it
@@ -179,34 +156,32 @@ async function builtOn(
     ...{ otel: await logSinkOf(options), container: { ...container, onCreate } },
   });
   seams.rotation?.attach(log);
-  const instance = await instancePartsOf(assembled, clock, log, infrastructure, contexts, seams);
+  const instance = await partsOf(shared, infrastructure, assembled, clock, log, contexts, seams);
   const workflows: BuiltApp[] = [];
   const seen = { assembled, shared, log, seams, mask, created, instance, infrastructure, build };
   const observed = await observersOf(seen, { ...container, onCreate }, options);
-  const { observer, auditLog } = observed;
+  const { observer, auditLog, onChannelInbound: onInbound } = observed;
   const own = await buildPartsOf(assembled, observed, {
     ...{ build, infrastructure, log, contexts, clock, role: options.role },
     registers: seams.registersBuild,
+    notices: instance.notices,
   });
   const common = withBuild(
-    {
-      ...{ infrastructure, created, auditLog, processEnv, build, role: options.role },
-      ...own,
-    },
+    { infrastructure, created, auditLog, processEnv, build, role: options.role, ...own },
     instance,
   );
   // #825: its business-key fingerprints' keys, a Secret of their own (a test's when unset)
   const keys = applicationIdempotencyKeysOf(assembled, processEnv, seams.idempotencyTestKeys);
-  const parts = { ...common, contexts, observer, piiKey, budgets: budgetsOf(assembled), ...keys };
+  const told = { observer, onPassEnded };
+  const parts = { ...common, contexts, ...told, piiKey, budgets: budgetsOf(assembled), ...keys };
   await startWorkflows(
     assembled,
     { options: { ...options, container }, parts, mask, created },
     workflows,
   );
   const surface = surfaceOf(common, { observer, log, contexts, logs, dryRun }, seams);
-  const app = byId(instanceAppOf(assembled, workflows, surface), workflows);
-  const { onChannelInbound: onInbound } = observed;
-  attachChannels(app, assembled, { role: options.role, seams, workflows, onInbound });
+  const channels = { role: options.role, seams, onInbound };
+  const app = composedOf(assembled, workflows, surface, channels);
   return { ...app, assembled, workflows, rebuild: rebuilderOf(assembled, options, seams) };
 }
 
@@ -222,9 +197,8 @@ export async function createApp<TApplication extends Class>(
   options: CreateAppOptions = {},
 ): Promise<App<InstanceType<TApplication>>> {
   // the instance enforces the tenant at run time; the type asks for it per the application's brand
-  return (
-    await builtApplicationOf(application, productionOptionsOf(options), { registersBuild: true })
-  ).app;
+  const seams = { checksCertificates: true, registersBuild: true };
+  return (await builtApplicationOf(application, productionOptionsOf(options), seams)).app;
 }
 
 /**
@@ -258,6 +232,7 @@ export async function builtApplicationOf(
   seams: InstanceSeams & InstanceDuty,
 ): Promise<BuiltApplication> {
   const assembled = await applicationOf(application, options);
+  if (seams.checksCertificates === true) await checkCertificates(assembled, options);
   const built = await buildApplication(assembled, options, seams);
   // the internal path (the CLI, the framework's tests) listens unless told not to; `createApp` does not unasked
   if (options.handleSignals ?? true) closeOnStopSignals(built);

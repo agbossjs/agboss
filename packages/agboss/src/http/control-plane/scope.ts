@@ -55,7 +55,7 @@ export function scopeOf(
 /** Throws `403 control.capability-forbidden` unless the caller holds `capability`. */
 export function requireCapability(context: RouteContext, capability: ControlPlaneCapability): void {
   if (!holdsCapability(context.principal, capability))
-    throw refuse(403, "control.capability-forbidden", "the caller's role lacks this capability");
+    throw refuse(403, "control.capability-forbidden", "the caller lacks this capability");
 }
 
 /** Throws `403` unless the caller reaches every tenant (a cluster-wide read). */

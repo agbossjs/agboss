@@ -33,6 +33,7 @@ import type { AppDeps } from "../app-deps.js";
 import { treeStateOf, type TreeState as CheckpointState } from "../pause-frame.js";
 import { treeOf } from "../tree-ends.js";
 import type { TreeState } from "../tree-move-types.js";
+import type { UndoTakeover } from "../undo-takeover.js";
 import { treeErrorOf } from "./tree-failures.js";
 import { undoSiteOf, type TreeUndoSites } from "./tree-undo-sites.js";
 
@@ -57,6 +58,8 @@ export interface TreeUnwindCall<TCause> {
   readonly signal: AbortSignal;
   /** The lease the undo runs under: its actions fence with it (#471). */
   readonly lease: FrameLease;
+  /** Told what is still open before the first undo runs (#1878). */
+  readonly takeover?: UndoTakeover;
 }
 
 /** What the tree's end raises and the undo records its error event carries. */
@@ -175,13 +178,21 @@ export async function markDeferredEnd(
   await markUnwinding(marksOf(deps, state), await rootMarkOf(deps, state, cause));
 }
 
+/** An undo of the pass that ends its own tree: no takeover. */
+const NOT_COUNTED: UndoTakeover = { counted: () => Promise.resolve() };
+const takeoverOf = ({ takeover = NOT_COUNTED }: TreeUnwindCall<unknown>): UndoTakeover => takeover;
+
 /** Undoes the tree's open entries; what its end raises. */
 export async function unwoundTree<TCause>(
   deps: AppDeps,
   state: TreeState,
   call: TreeUnwindCall<TCause>,
 ): Promise<TreeUnwound<TCause>> {
-  if (!canUnwind(deps)) return { error: call.cause, compensations: [] };
+  const { counted } = takeoverOf(call);
+  if (!canUnwind(deps)) {
+    await counted([]);
+    return { error: call.cause, compensations: [] };
+  }
   const tree = treeOf(state);
   const marks = marksOf(deps, state);
   await markTreeUnwinding(deps, state, call.cause);
@@ -202,6 +213,7 @@ export async function unwoundTree<TCause>(
   };
   const record = (usage: readonly UsageRecord[]): Promise<void> =>
     recordAtOnce(deps, checkpoint, usage);
+  await counted(known);
   const done = await unwound({
     tree,
     covers: () => true,

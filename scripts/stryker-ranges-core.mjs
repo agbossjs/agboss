@@ -174,6 +174,14 @@ export function recoveryShard() {
     mutate: [
       "src/app/recover-root.ts",
       "src/app/recovery-pass.ts",
+      // #1878: how often a tree was taken over without progress, what is no failed attempt of it, and the hold at the limit
+      "src/app/takeover-{hold,limit,owed,position,reading,streak,text}.ts",
+      "src/app/{undo-takeover,unread-tree}.ts",
+      "src/app/unbegun-takeover.ts",
+      "src/app/remote/child-takeover.ts",
+      "src/app/{store-outages,loop-watch,holder-word,take-report,recent-ids}.ts",
+      "src/infrastructure/fenced-work-time.ts",
+      "src/app/timed-effect-work.ts",
       // #1187: a paused root beside an untaken answer, woken under its lease
       "src/app/answered-wake.ts",
       // #786: the answer of a withdrawn branch, closed so that no worker is kept for it

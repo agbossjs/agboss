@@ -86,8 +86,8 @@ export interface EnqueueCommands<TApp> {
    * cancelled unless it was accepted (`details.wasAccepted`), but one whose save lands late and that a worker starts before the
    * mark is written runs beside your retry: use a key where a second run costs. With `details.wasAccepted`, on
    * `StoreError.OutcomeUnknown` or on `ExecutionError.AlreadyTerminal`, with a key or without: this call stood still for so
-   * long that its root was accepted and may have run. `AlreadyTerminal` knows that it has ended and is no longer kept,
-   * `OutcomeUnknown` does not know what became of it. Do not repeat either: that could be a second execution.
+   * long that its root was accepted and may have run. `AlreadyTerminal` knows that it has ended and is no longer kept, or that
+   * a cancel withdrew it while the answer to its save was lost; `OutcomeUnknown` does not know what became of it. Do not repeat either: that could be a second execution.
    */
   enqueue<TStart extends Class>(
     start: TStart,

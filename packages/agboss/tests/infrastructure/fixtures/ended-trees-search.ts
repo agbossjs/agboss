@@ -6,6 +6,7 @@
  * tree is collected while a store holds its data, and no live tree is barred. A failure names its seed and its steps.
  */
 import { eraseDataIn } from "../../../src/app/erase-data.js";
+import { ErasureError } from "../../../src/app/erase-scope.js";
 import { EraseStatus } from "../../../src/app/erase-types.js";
 import { InterruptMode } from "../../../src/app/interrupt-types.js";
 import { ErasureKind } from "../../../src/infrastructure/execution-erasure.js";
@@ -72,6 +73,9 @@ const partsOf = (root: string): readonly [string, string, string] => [
   `${root}/c/g`,
 ];
 const treeOf = (rootExecutionId: string): ExecutionTree => ({ tenantId: T, rootExecutionId });
+
+/** How often an erasure that lost its lease or waits for running work is asked for in one seed. */
+const ERASURE_ASKS = 10;
 
 /** The model of one seed: what it knows of the trees, and the processes that move them. */
 class EndedTreesSearch {
@@ -361,15 +365,21 @@ class EndedTreesSearch {
       name,
       this.at.gated(store),
     ]);
-    const report = await eraseDataIn(
-      {
-        ...surface,
-        leases: this.at.gated(surface.leases),
-        stores: Object.fromEntries(stores) as typeof surface.stores,
-      },
-      { tenantId: T, ownerId },
-    );
-    if (report.status !== EraseStatus.Completed) return;
+    const gated = {
+      ...surface,
+      leases: this.at.gated(surface.leases),
+      stores: Object.fromEntries(stores) as typeof surface.stores,
+    };
+    for (let asks = 1; ; asks += 1)
+      try {
+        const report = await eraseDataIn(gated, { tenantId: T, ownerId });
+        if (report.status === EraseStatus.Completed) break;
+        if (asks === ERASURE_ASKS) return;
+      } catch (error) {
+        // time jumps here, so the job's lease runs out between two steps: refused with "call it again", as its caller then does
+        const isTakenOver = error instanceof ErasureError && error.code === ErasureError.code;
+        if (!isTakenOver || asks === ERASURE_ASKS) throw error;
+      }
     this.#erasedOwners.add(ownerId);
     this.counts.erasures += 1;
     this.at.log.push(`erased ${ownerId}`);

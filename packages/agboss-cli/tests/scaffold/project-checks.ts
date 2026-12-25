@@ -26,11 +26,19 @@ export interface Ran {
  * every test green.
  */
 export const run = (command: string, args: readonly string[], cwd: string): Promise<Ran> =>
+  runIn(process.execPath, [command, ...args], cwd);
+
+const runIn = (
+  executable: string,
+  args: readonly string[],
+  cwd: string,
+  variables: Readonly<Record<string, string>> = {},
+): Promise<Ran> =>
   new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [command, ...args], {
+    const child = spawn(executable, [...args], {
       cwd,
       // a vitest of the generated project is one more run on a machine that already runs this one: one worker, not one per core
-      env: { ...process.env, NO_COLOR: "1", VITEST_MAX_WORKERS: "1" },
+      env: { ...process.env, NO_COLOR: "1", VITEST_MAX_WORKERS: "1", ...variables },
     });
     const stdout: Buffer[] = [];
     const stderr: Buffer[] = [];
@@ -50,6 +58,30 @@ export const run = (command: string, args: readonly string[], cwd: string): Prom
 
 export const agbossIn = (project: string, args: readonly string[]): Promise<Ran> =>
   run(agboss, args, project);
+
+/** A script of the project's package.json as npm runs it: by the shell, the monorepo's binaries on its path. */
+export const shellOf = (project: string, script: string): Promise<Ran> =>
+  runIn("sh", ["-c", script], project, {
+    PATH: `${join(repo, "node_modules/.bin")}:${process.env.PATH ?? ""}`,
+  });
+
+/** The compiled application of `dist/` created and closed, on keys of the test's own. */
+export const startedOf = (project: string): Promise<Ran> =>
+  runIn(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      [
+        'import { createApp } from "@agboss/core";',
+        'const { DeskApplication } = await import(process.cwd() + "/dist/desk.application.js");',
+        "const app = await createApp(DeskApplication);",
+        "await app.close();",
+      ].join("\n"),
+    ],
+    project,
+    { OPENROUTER_API_KEY: "test-key", AGBOSS_PII_SECRET: "test-pii-secret" },
+  );
 
 /** Every source file of the project (not its dependencies). */
 export function sourceFiles(project: string, folders: readonly string[]): string[] {

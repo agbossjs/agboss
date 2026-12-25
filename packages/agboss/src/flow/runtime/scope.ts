@@ -6,7 +6,7 @@ import { isFieldMap } from "../decorators/declaration.js";
 import { Wrapper, type HistoryOf, type ListWrapper } from "../dto-wrappers.js";
 import { trackValue } from "../metadata.js";
 import type { RuntimeGraph, RuntimeNode } from "./graph-model.js";
-import { RequiredInputMissingError } from "./hold-errors.js";
+import { isStoredOtherwise, missingInputOf } from "./missing-input.js";
 import { metadataOf } from "./scope-metadata.js";
 import { hydratedValue } from "./shape-hydration.js";
 import {
@@ -188,41 +188,22 @@ export const elementProducerOf = (record: ScopeValueRecord, index: number): stri
 /** Reads a node's fields from the scope; an absent `optional` field is `undefined`. */
 export function readInput(
   graph: RuntimeGraph,
-  node: Pick<RuntimeNode, "fields">,
+  node: Pick<RuntimeNode, "fields"> & { readonly id?: string },
   view: ScopeView,
 ): ReadInput {
   const fields: Record<string, unknown> = {};
   const read: string[] = [];
   for (const field of node.fields) {
     const record = view.scope[field.slot];
-    if (record === undefined) continue;
+    if (record === undefined) {
+      if (isStoredOtherwise(view.scope, field.slot))
+        throw missingInputOf(graph, node, field, view.scope);
+      continue;
+    }
     fields[field.name] = fieldValue(graph, field, record, view);
     read.push(record.valueId);
   }
   return { fields, read: [...new Set(read)].sort() };
-}
-
-/**
- * The nodes the analysis expected to write `slot`: the producers of a required field that has no value.
- * Read from the edges of the graph; none when no edge writes it (a start's own fields).
- */
-export function expectedProducersOf(
-  graph: Pick<RuntimeGraph, "nodes">,
-  slot: ResolvedField["slot"],
-): readonly string[] {
-  const producers = new Set<string>();
-  for (const node of graph.nodes.values()) {
-    const { next, cases, routes, errors } = node.exits;
-    const edges = [
-      ...(next === undefined ? [] : [next]),
-      ...cases.values(),
-      ...routes.values(),
-      ...errors,
-    ];
-    for (const edge of edges)
-      if (edge.writes.some((write) => slotOfWrite(write) === slot)) producers.add(node.id);
-  }
-  return [...producers].sort();
 }
 
 /**
@@ -239,11 +220,7 @@ export function assertInputPresent(
 ): void {
   for (const field of node.fields)
     if (field.isRequired && view.scope[field.slot] === undefined)
-      throw new RequiredInputMissingError({
-        node: node.id ?? "(unnamed)",
-        field: field.name,
-        producers: expectedProducersOf(graph, field.slot),
-      });
+      throw missingInputOf(graph, node, field, view.scope);
 }
 
 /** Whether an output shape is a list (its value is an array). */

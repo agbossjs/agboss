@@ -18,6 +18,9 @@ import type { RateLimitLease } from "./rate-limit.repository.js";
 import type { MeshRequestRecord } from "./mesh-request.repository.js";
 import type { A2AMessageRecord, A2ATaskRecord } from "./a2a-task.repository.js";
 import type { FileOwnerCompletion, NewFile } from "./file.repository.js";
+import type { ReflectionAnomalySample, ReflectionRollupBucket } from "./reflection-rollup-types.js";
+import type { ReflectionCountedRun } from "./in-memory-erase-reflection.js";
+import type { ReflectionScoreRequestRow, ReflectionScoreRow } from "./reflection-score-types.js";
 import type { A2ADirectMessageRecord } from "./a2a-direct-message.repository.js";
 import type { ExecutionHistoryRecord } from "./execution-history.repository.js";
 import type { QueuedChildExecution } from "./child-execution-queue.repository.js";
@@ -34,6 +37,8 @@ import { InMemoryActors } from "./in-memory-actors.js";
 import type { QueueLevelState } from "./tenant-fairness.js";
 import type { StoredRefusal } from "./in-memory-wake-refusals.js";
 import type { DemandRecords, PauseRows } from "./in-memory-demand-records.js";
+
+export type { FencedEffectMarkRow, FencedEffectResultRow } from "./in-memory-fenced-effect-rows.js";
 
 /**
  * The rows of the in-memory defaults of the shared contracts (#265): leases, tree keys and
@@ -101,6 +106,16 @@ export class InMemoryDatabase {
   readonly childQueue = new Map<string, QueuedChildExecution>();
   /** The queued roots by `tenantId` + `executionId` (#1614), in the order queued. */
   readonly rootQueue = new Map<string, QueuedRootExecution>();
+  /** The reflection rollup buckets (#1664) by their primary key. */
+  readonly reflectionBuckets = new Map<string, ReflectionRollupBucket>();
+  /** The runs the reflection rollups counted (#1664), so each counts once: by `tenantId` + `rootExecutionId` + phase. */
+  readonly reflectionCountedRuns = new Map<string, ReflectionCountedRun>();
+  /** The reflection anomaly samples (#1664) by `tenantId` + `anomalyId`. */
+  readonly reflectionAnomalies = new Map<string, ReflectionAnomalySample>();
+  /** The kept runs a judge scores or scored (#1664) by `tenantId` + `rootExecutionId` + `judgeHash`. */
+  readonly reflectionScores = new Map<string, ReflectionScoreRow>();
+  /** The keys of `scoreSample` (#1664). */
+  readonly reflectionScoreRequests = new Map<string, ReflectionScoreRequestRow>();
   /** What each level of the two queues keeps for the fair claim (#1616), by its name (`levelKeyOf`). */
   readonly queueLevels = new Map<string, QueueLevelState>();
   /** The wake-ups of the root queue's watchers (#1614): every instance of the test's one database hears an `enqueue`. */

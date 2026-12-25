@@ -1,8 +1,11 @@
+import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import type { EndedTree } from "../execution-audit-log.repository.js";
 import type { IsSweepOver } from "../expiry.js";
+import { ExecutionRecordStatus } from "../execution-record-status.js";
 import type { ExecutionTree } from "../execution-tree.repository.js";
 import type { SqliteConnection } from "./sqlite-connection.js";
+import { PARKED } from "./sqlite-root-queue-reads.js";
 import { forgetTreeRefusals } from "./sqlite-wake-refusals.js";
 import { markedLeaseEnded } from "./sqlite-erasure-trees.js";
 
@@ -87,6 +90,17 @@ function candidatesOf(
     });
 }
 
+/** Whether a worker may still take the tree's root: its queue row waits, is parked (#1890) or runs. A save may land after `isEnded` was asked. */
+const isQueued = (database: DatabaseSync, tree: ExecutionTree): boolean =>
+  database
+    .prepare(
+      `SELECT 1 AS found FROM root_execution_queue WHERE tenant_id = ? AND execution_id = ? AND (status IN (?, ?) OR (${PARKED}))`,
+    )
+    .get(
+      ...[tree.tenantId, tree.rootExecutionId],
+      ...[ExecutionRecordStatus.Queued, ExecutionRecordStatus.Running],
+    ) !== undefined;
+
 /** One lease row removed in one transaction, only while it and its root are still what the look found; whether it was. */
 function removed(
   connection: SqliteConnection,
@@ -100,7 +114,7 @@ function removed(
         `SELECT 1 FROM ${LEASES_OF_TREES} WHERE l.tenant_id = ? AND l.root_execution_id = ? AND ${ENDED_AND_PLAIN}`,
       )
       .get(lease.tenantId, lease.rootExecutionId, cutoff);
-    if (still === undefined) return false;
+    if (still === undefined || isQueued(database, tree)) return false;
     // #1689 review: the last token is kept first, so the key is never taken again — else the lease row stays
     if (!markedLeaseEnded(database, lease)) return false;
     // #1689: the fence row learns when its root's lease ended — what the GC of fence rows counts its horizon from (a

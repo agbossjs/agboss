@@ -26,6 +26,7 @@ import {
   seen,
   ShortlistDto,
 } from "./fixtures/run-input.workflow.js";
+import { rewrittenRow } from "../helpers/queued-row.js";
 
 vi.setConfig({ testTimeout: 20_000 });
 
@@ -99,12 +100,9 @@ describe("#1689: a row past the limit, written by an older build", () => {
     if (row?.payload == null) throw new Error("no row");
     const opened = await openedQueuedPayload(undefined, row, row.payload);
     if (opened === undefined) throw new Error("unreadable");
-    expect(await queue.withdrawQueuedByExecutionId("default", real.executionId)).toBe(true);
     const payload = await queuedPayloadOf(undefined, row, { ...opened, input: BIG }, older);
     expect(payload.startsWith("agboss:cmp:v1:")).toBe(true);
-    expect(await queue.enqueue({ ...row, payload, payloadCodec: "zstd" })).toMatchObject({
-      kind: "enqueued",
-    });
+    rewrittenRow(queue, real.executionId, { payload, payloadCodec: "zstd" });
 
     await worker.ready();
     const records = worker.resolve(ExecutionRecordRepository);
@@ -144,14 +142,15 @@ async function foreignRow(ingress: Ingress, isHeadered: boolean) {
   if (row?.payload == null) throw new Error("no row");
   const opened = await openedQueuedPayload(undefined, row, row.payload);
   if (opened === undefined) throw new Error("unreadable");
-  expect(await queue.withdrawQueuedByExecutionId("default", real.executionId)).toBe(true);
   const payload = await queuedPayloadOf(
     undefined,
     row,
     { ...opened, input: BIG },
     new PayloadCodec(foreign),
   );
-  await queue.enqueue({ ...row, payload, ...(isHeadered ? { payloadCodec: "foreign-1" } : {}) });
+  rewrittenRow(queue, real.executionId, {
+    ...{ payload, ...(isHeadered ? { payloadCodec: "foreign-1" } : {}) },
+  });
   return { queue, row, id: real.executionId };
 }
 

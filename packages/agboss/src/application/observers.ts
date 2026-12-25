@@ -17,7 +17,7 @@ import type { StepCapacity } from "../app/step-slots.js";
 import { leasingOf, type Infrastructure } from "../infrastructure/contracts.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import type { StartedBuild } from "../manifest/build-status.js";
-import type { InstanceMetrics } from "../metrics/instance-metrics.js";
+import type { DeclaredForMetrics, InstanceMetrics } from "../metrics/instance-metrics.js";
 import { auditLogWriterOf, type AuditLogWriter } from "../app/execution-leases.js";
 import type { HoldPolicyActionRecord } from "./hold-policy-look.js";
 import type { ObservabilityMask } from "../pii/observability-mask.js";
@@ -25,7 +25,7 @@ import { executionControlOf } from "../app/execution-control.js";
 import { componentOf } from "../components/metadata.js";
 import type { CallMeters } from "../metrics/call-meters.js";
 import type { ChannelInboundReport } from "../metrics/channel-metrics.js";
-import type { DeclaredForMetrics } from "../metrics/instance-metrics.js";
+import type { ScheduleMeters } from "../metrics/schedule-meters.js";
 import { modelProviderOf } from "../models/model-provider.decorator.js";
 import { observabilityFactsOf, providerClassesOf } from "./observability-facts.js";
 import { streamRecordingOf } from "./stream-recording-setup.js";
@@ -100,6 +100,8 @@ export async function observersOf(
   readonly onQuotaSkip: ((skip: QuotaSkip) => void) | undefined;
   /** Records an inbound event of a channel (#1612); none without a meter provider. */
   readonly onChannelInbound: ((report: ChannelInboundReport) => void) | undefined;
+  /** Where the slots of the schedules are counted (#1615); none without a meter provider. */
+  readonly scheduleMeters: ScheduleMeters | undefined;
 }> {
   const { assembled, shared, log, seams, mask, infrastructure } = parts;
   const { calls, metrics, meters, onChannelInbound } = await meteredCallsOf(meterProvider, parts);
@@ -123,6 +125,7 @@ export async function observersOf(
     auditLog: auditLogWriterOf(infrastructure, { observer, mask, log, heldLeases }),
     expectationMeters: metrics === undefined ? {} : metrics.executionMeters,
     onChannelInbound,
+    scheduleMeters: metrics?.schedules,
     ...countedBy(metrics),
   };
 }

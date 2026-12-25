@@ -3,7 +3,7 @@ import { ValidationError } from "../core/error-families/effect-errors.js";
 import { LimitError } from "../core/error-families/limit-errors.js";
 import { PauseError } from "../core/error-families/pause-errors.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
-import type { PauseClosedReason } from "../infrastructure/pause-record.js";
+import { PauseClosedReason } from "../infrastructure/pause-record.js";
 import { isNotNow, isPersonRefused, isReplyRefused } from "./answer-verdict.js";
 import { minutes, type Milliseconds } from "../units/index.js";
 import { channelSeamOf } from "./channel-seam.js";
@@ -94,6 +94,9 @@ const refusedAs = (reason: ChannelRefusalReason): ChannelRefusal => ({ reason })
 function pauseRefusalOf(error: unknown): ChannelRefusal | undefined {
   if (error instanceof PauseError.Closed)
     return { reason: ChannelRefusalReason.Closed, closedAs: error.reason };
+  // recorded, though this build may not continue the execution (#1925): what a second delivery of it would be told
+  if (error instanceof ExecutionError.IncompatibleResume && error.isAnswerRecorded === true)
+    return { reason: ChannelRefusalReason.Closed, closedAs: PauseClosedReason.Answered };
   if (error instanceof PauseError.UnknownPause) return refusedAs(ChannelRefusalReason.UnknownPause);
   if (isReplyRefused(error))
     return error.expected === undefined

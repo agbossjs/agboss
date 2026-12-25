@@ -152,7 +152,7 @@ function reachOf(
   };
 }
 
-const hasTable = (database: DatabaseSync, name: string): boolean =>
+export const hasTable = (database: DatabaseSync, name: string): boolean =>
   database
     .prepare("SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = ?")
     .get(name) !== undefined;

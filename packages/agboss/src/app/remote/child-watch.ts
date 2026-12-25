@@ -157,6 +157,23 @@ function parkedByTree(marks: TreeLook["marks"], { stop, lease }: ChildStop): boo
   return false;
 }
 
+/** Whether the tree is frozen at once: the framework holds it, or its operator's pause is `Immediate`. */
+export const isFrozenAtOnce = (marks: TreeLook["marks"]): boolean =>
+  marks?.hold !== undefined || marks?.pause?.mode === InterruptMode.Immediate;
+
+/**
+ * Asked before a child begins as well (#1878): one of a frozen tree may be back in the queue, and starts no step. An `AfterStep` pause is
+ * left to the watch: its parent, already waiting, comes to rest only once the child has ended.
+ */
+export async function parkedAtStart(
+  { leases }: Pick<ChildWatchParts, "leases">,
+  { tenantId, rootExecutionId }: QueuedChildExecution,
+  child: ChildStop,
+): Promise<boolean> {
+  const marks = await answerOf(async () => leases?.pauseOf({ tenantId, rootExecutionId }));
+  return isFrozenAtOnce(marks?.value) && parkedByTree(marks?.value, child);
+}
+
 /** Acts on what a look found; `true` when the child is stopped and the watch over. */
 function stoppedBy(look: TreeLook, child: ChildStop): boolean {
   const { isGone, isRootEnded, request, marks } = look;

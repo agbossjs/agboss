@@ -10,7 +10,7 @@ import { runPartsOf } from "./run-parts.js";
 import type { MeterProvider, TracerProvider } from "@opentelemetry/api";
 import type { BuildDrift } from "../turns/index.js";
 import { type AssembledWorkflow } from "../workflow.js";
-import { historySourcesOf } from "./history-sources.js";
+import { historyPartsOf, type HistoryKeepers } from "./history-sources.js";
 import { redactorValuesViolations } from "../files/redactor-rules.js";
 import { throwIfViolated } from "../graph/rule-error.js";
 import type { StepSlots } from "./step-slots.js";
@@ -56,12 +56,12 @@ import {
 import { toldTreeOf } from "./tracing-for.js";
 import { ownNoticesOf } from "./own-notices.js";
 import { startedOwn } from "./own-start.js";
-import { historyKeeperOf, type ExecutionHistoryKeeper } from "./execution-history.js";
 import { piiFor } from "./pii-parts.js";
 import type { TreeRules } from "../pii/tree-rules.js";
 
 import type { ApplicationPiiKey } from "../application/application-pii.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
+import type { TakeoverLimit } from "./takeover-limit.js";
 import type { StreamRecording } from "./stream-recording.js";
 import type { AuditLogWriter } from "./execution-leases.js";
 import type { BranchScheduler } from "../flow/runtime/launch/branch-schedule.js";
@@ -73,11 +73,11 @@ import {
 } from "../flow/context/runtime-contexts.js";
 import type { GraphDeps } from "../graph/deps.js";
 import type { ReplyReaderParts } from "../channels/reply-reader.js";
-import type { PauseNoticeHub } from "../application/pause-notice-hub.js";
-import type { ExpectationRecorder } from "../application/expectation-reservoir.js";
+import type { InstanceListeners } from "./instance-listeners.js";
+import { optionalPartsOf, type EndedRunObservers } from "./ended-run-observers.js";
 
 /** Run dependencies, eval dependencies, and resources to release after the run. */
-export interface AppDeps extends AgentExecutionDeps<string> {
+export interface AppDeps extends AgentExecutionDeps<string>, EndedRunObservers, HistoryKeepers {
   /** Where its agents read an operator's directive and `app.steer` records one (#1529): always set for a workflow of an application. */
   readonly steering: SteerSeam;
   /** The application's observers (`@Application({ observers })`); none for a workflow on its own. */
@@ -99,24 +99,14 @@ export interface AppDeps extends AgentExecutionDeps<string> {
   readonly models: readonly string[];
   /** The reply interpreters of its tree's channel roles (#267 PR 3): `app.resume({ reply })`. */
   readonly replies: ReplyReaderParts;
-  /** What keeps each root execution\'s record (#401), when the application keeps them. */
-  readonly executionHistory?: ExecutionHistoryKeeper | undefined;
-  /** The instance's window of ended executions and its soft limits (#1550); absent for a workflow on its own. */
-  readonly expectations?: ExpectationRecorder | undefined;
+  /** After how many takeovers without progress a tree is held (#1878); absent = no limit. */
+  readonly takeoverLimit?: TakeoverLimit | undefined;
   /**
    * Runs `onStop` of the components, waits for `executionsDone` (the running executions), runs
    * `onDestroy`, then closes MCP connections, tracing and the stores it opened.
    */
   readonly close: (executionsDone?: () => Promise<void>) => Promise<void>;
 }
-
-/** The instance's parts a workflow takes only when it has them: its expectations (#1550) and its stream recording (#1613). */
-const optionalPartsOf = (
-  parts: Pick<WorkflowDepsParts, "expectations" | "streamRecording">,
-): Pick<AppDeps, "expectations" | "streamRecording"> => ({
-  ...(parts.expectations === undefined ? {} : { expectations: parts.expectations }),
-  ...(parts.streamRecording === undefined ? {} : { streamRecording: parts.streamRecording }),
-});
 
 /** How the MCP servers of a workflow get connected (default: their configured transports). */
 export type McpConnect = (
@@ -190,12 +180,16 @@ export interface BuildOptions extends AppDepsOptions {
  * when the application runs the lifecycle hooks itself (all its workflows' components at once), the
  * list its container's instances go into.
  */
-export interface WorkflowDepsParts {
+export interface WorkflowDepsParts extends InstanceListeners {
   /** The instance's build (#1461), checked at start. */
   readonly build?: StartedBuild;
   readonly ownBuild?: OwnBuild;
   /** The instance's window of ended executions and its soft limits (#1550). */
-  readonly expectations?: ExpectationRecorder | undefined;
+  readonly expectations?: EndedRunObservers["expectations"];
+  /** What records the ended runs for reflection (#1664); absent when the application records nothing. */
+  readonly reflection?: EndedRunObservers["reflection"];
+  /** `@Application({ recovery: { maxTakeovers } })` (#1878); absent = no limit. */
+  readonly takeoverLimit?: TakeoverLimit | undefined;
   /** What records the execution streams (#1613): only an application that opted in has one. */
   readonly streamRecording?: StreamRecording | undefined;
   readonly infrastructure: Infrastructure;
@@ -225,8 +219,6 @@ export interface WorkflowDepsParts {
   /** The run dependencies of the application's other workflows, its children's (#263). */
   readonly childDepsOf?: (workflow: Class) => GraphDeps<string> | undefined;
   readonly executionHistory?: Infrastructure["executionHistory"] | undefined;
-  /** The instance's pause notices (#940): each workflow's seam is made with them; absent = none. */
-  readonly notices?: PauseNoticeHub;
 }
 
 /**
@@ -281,7 +273,7 @@ export async function createWorkflowDeps(
     replies: repliesFor(bundle, config, gateway, pricing, components.container),
     ...observedBy(parts.observer, parts.infrastructure, pii),
     ...treeDepsOf(parts.infrastructure, chained),
-    ...historyKeeperOf(historySourcesOf(parts, bundle), { clock, contexts, pii, answers: turns }),
+    ...historyPartsOf(parts, bundle, { clock, contexts, pii, answers: turns }),
     close: closeOf(parts.created === undefined ? lifecycle.created : undefined, mcp, told.tracing),
   };
   // with an application its stores start later: its build registers then (#747, #1465)

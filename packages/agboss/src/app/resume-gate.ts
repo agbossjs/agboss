@@ -118,7 +118,11 @@ async function comparable(own: OwnBuild | undefined, request: GateRequest) {
 export async function decideResume(
   own: OwnBuild | undefined,
   request: GateRequest,
-  options: { readonly stamps?: boolean } = {},
+  options: {
+    readonly stamps?: boolean;
+    /** `false`: where the execution rests is not read now, and a decision that needs it is left to a later one (#1878). */
+    readonly isPointKnown?: boolean;
+  } = {},
 ): Promise<void> {
   // a build that never registered has no rank to compare: it continues nothing (fail closed), never the 0.1.1 rule
   if (own !== undefined && own.ref === undefined)
@@ -133,7 +137,7 @@ export async function decideResume(
   if (await isBelow(found.own, mine, row.latest.buildSequence))
     throw olderBuild(request, row.latest, mine.buildSequence);
   if (row.latest.snapshotHash !== mine.snapshotHash)
-    await compatible(found.own, request, row.latest.snapshotHash);
+    await compatible(found.own, request, row.latest.snapshotHash, options.isPointKnown);
   // asked only whether this build may (a poll's guard): nothing is taken
   if (options.stamps === false) return;
   // the stamp is the decision: a compare-and-set on the rank in the store, so a build that read a lower rank
@@ -180,7 +184,12 @@ const legacyOf = (request: GateRequest) => ({
 });
 
 /** The relation between the build that wrote the checkpoint and this one, at the node the execution rests at. */
-async function compatible(own: OwnBuild, request: GateRequest, oldHash: string): Promise<void> {
+async function compatible(
+  own: OwnBuild,
+  request: GateRequest,
+  oldHash: string,
+  isPointKnown = true,
+): Promise<void> {
   const old = await own.oldSnapshot(oldHash);
   if (old.kind === "newer-format") {
     newerFormat(own, request, old.format);
@@ -198,6 +207,7 @@ async function compatible(own: OwnBuild, request: GateRequest, oldHash: string):
         "the snapshot of the build that wrote this checkpoint is not in the store",
       ),
     ]);
+  if (!isPointKnown) return;
   const point = await request.point();
   if (point === undefined)
     throw refusal(request, [

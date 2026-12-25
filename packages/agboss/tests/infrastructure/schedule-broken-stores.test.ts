@@ -7,6 +7,7 @@ import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js
 import { InMemoryScheduleRepository } from "../../src/infrastructure/in-memory-schedule.repository.js";
 import type { ScheduleRepository } from "../../src/infrastructure/schedule.repository.js";
 import { withTarget, type ContractTarget } from "../../src/testing/contracts/instance-context.js";
+import { scheduleActiveCases } from "../../src/testing/contracts/schedule-active.cases.js";
 import { scheduleClaimCases } from "../../src/testing/contracts/schedule-claim.cases.js";
 import { scheduleDeclareCases } from "../../src/testing/contracts/schedule-declare.cases.js";
 import { scheduleErasureCases } from "../../src/testing/contracts/schedule-erasure.cases.js";
@@ -36,6 +37,7 @@ const CASES = [
   ...scheduleSinceCases(),
   ...scheduleRaceCases(),
   ...scheduleSkippedCases(),
+  ...scheduleActiveCases(),
 ];
 
 /** The contract's target whose two instances share a memory, each made by `storeOf`. */

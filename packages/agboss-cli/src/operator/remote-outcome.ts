@@ -62,9 +62,9 @@ export const commandOf = (
     ...(id === undefined ? [] : [id]),
   ]);
 
-/** The read-only command that shows what a change did, as it was called. */
-const checkOf = (target: RemoteTarget, call: RemoteCall): string =>
-  commandOf(target, call.check ?? { command: "pauses list" }, call.body?.tenantId);
+/** The command to run after a change of unknown outcome: the change again when its key makes that safe, else the read-only one that shows what it did. */
+const nextOf = (target: RemoteTarget, { repeat, check, body }: RemoteCall): string =>
+  commandOf(target, repeat ?? check ?? { command: "pauses list" }, body?.tenantId);
 
 /** The refusals of a server error's status that come before the application is asked: nothing was changed. */
 const BEFORE_THE_CHANGE: ReadonlySet<string> = new Set([
@@ -76,15 +76,20 @@ const BEFORE_THE_CHANGE: ReadonlySet<string> = new Set([
 export const mayHaveRun = (status: number, error: Envelope["error"]): boolean =>
   error?.mayHaveRun === true || (status >= 500 && !BEFORE_THE_CHANGE.has(error?.code ?? ""));
 
-/** A change whose answer was lost, or was a failure that may have come after it: exit 9, and the command that shows the state. */
+const READ_FIRST =
+  "read the state before you ask again: the change was sent once and is not retried";
+const REPEAT_IT =
+  "run the command below: under its key it goes on within the same limits, or gives the report; while the host still ends the first call the key is in use, then try again";
+
+/** A change whose answer was lost, or was a failure that may have come after it: exit 9, and the command to run next. */
 export const outcomeUnknown = (
   target: RemoteTarget,
   call: RemoteCall,
   what = "the control plane's answer did not arrive",
 ): CliError =>
   new CliError("outcome-unknown", "remote.outcome-unknown", `${what}: the change may have run`, {
-    hint: "read the state before you ask again: the change was sent once and is not retried",
-    nextCommand: checkOf(target, call),
+    hint: call.repeat === undefined ? READ_FIRST : REPEAT_IT,
+    nextCommand: nextOf(target, call),
   });
 
 /** A stream that ended before it was whole: what it brought is not all there is. */

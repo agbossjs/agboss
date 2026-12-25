@@ -57,6 +57,7 @@ function look(
     signal?: AbortSignal;
     ignoreAfter?: boolean;
     canContinue?: ReadonlyMap<string, (pause: unknown) => Promise<boolean>>;
+    reminded?: (pause: { pauseId: string }, at: unknown) => void;
   } = {},
 ) {
   const find = scanOf(pauses, extra);
@@ -82,6 +83,7 @@ function look(
     records,
     bundles: new Set(["desk-workflow"]),
     canContinue: extra.canContinue,
+    reminded: extra.reminded,
     recipientsOf,
     delivered,
     clock: { now: () => new Date(AT) },
@@ -103,6 +105,22 @@ describe("#942: the reminder look", () => {
 
     expect(find).toHaveBeenCalledWith(new Date(AT), REMINDER_PAGE, undefined);
     expect(REMINDER_PAGE).toBe(50);
+  });
+
+  it("tells of the pauses it reminded of, at the time each reminder was due, and of none another instance reminded of (#1664)", async () => {
+    const reminded = vi.fn();
+    const { instance, remind } = look(
+      [due("acme", "r-1", "won", 1), due("acme", "r-2", "lost", 2)],
+      {
+        reminded: ({ pauseId }, at) => void reminded(pauseId, at),
+      },
+    );
+    remind.mockImplementation((_tenant, pauseId) => Promise.resolve(pauseId === "won"));
+
+    await instance.run();
+    await instance.settled();
+
+    expect(reminded.mock.calls).toEqual([["won", minute(1)]]);
   });
 
   it("reminds each due pause once, at the look's now, with its recipients, then looks for the notices", async () => {

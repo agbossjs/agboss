@@ -16,6 +16,7 @@ import "../polyfills/symbol-metadata.js";
 
 export * from "./contract-types.js";
 export * from "./pause-contract-types.js";
+export * from "./actor-contract-types.js";
 
 // a connection's last resort when the stop abandons its onDestroy (#954)
 export type { OnAbandon } from "../components/container/lifecycle.js";
@@ -133,10 +134,9 @@ export {
   DIRECT_MESSAGE_CLAIM,
   directMessageClaimOf,
 } from "../infrastructure/in-memory-a2a-direct-message.repository.js";
-// the class a refusal of minted ids names (#613)
-export { idGeneratorNameOf } from "../infrastructure/clock.js";
-// the runtime's time (#884): what a rate limit or a child queue store injects in place of `Clock` (the business one)
-export { RUNTIME_CLOCK } from "../infrastructure/clock.js";
+// the class a refusal of minted ids names (#613); the runtime's time (#884): what a rate limit or a child queue store
+// injects in place of `Clock` (the business one)
+export { idGeneratorNameOf, RUNTIME_CLOCK } from "../infrastructure/clock.js";
 // what a store reads of a pause, a log entry or a kept history record, given the parsed JSON it
 // holds (#934): every field they read is checked, only the 0.1.1 shape is read, and any other value
 // throws `StoreError.UnreadableRecord`, naming the record's id and the field
@@ -150,11 +150,10 @@ export {
   startedMillisecondsOf,
   type HistoryPosition,
 } from "../infrastructure/execution-history-search.js";
-export { pauseAnswerRecordOfValue } from "../infrastructure/stored-step.js";
 export { pauseRecordOfJson } from "../infrastructure/stored-pause.js";
 export { pausedRunOfValue } from "../infrastructure/stored-run.js";
 // a stored text that is no JSON is refused the same way (#1121): the coded error, no text in it
-export { parsedStoredJson } from "../infrastructure/stored-step.js";
+export { parsedStoredJson, pauseAnswerRecordOfValue } from "../infrastructure/stored-step.js";
 // a value of the wrong type (JSON that is not what the record is, a BSON non-string, a text nested deeper than
 // `MAX_STORED_JSON_DEPTH`) too (#1230): `parsedStoredJson` with a `schema`, and `readStoredValue` for a value
 // a driver already parsed
@@ -204,7 +203,7 @@ export {
 } from "../infrastructure/pause-replacement.js";
 
 // the erasure and anonymisation rules every store keeps the same (#1471): the pause's hold shift, the
-// compaction and search of kept history, the actor write guard with its walkers and key purposes, the
+// compaction and search of kept history, the key purposes (the actor write guard: `actor-contract-types.ts`), the
 // erasure executors of the in-core stores and the errors a store raises or reads
 export {
   holdShiftChange,
@@ -216,23 +215,12 @@ export {
   endedStatuses,
   markedRecordOf,
 } from "../infrastructure/execution-history-compaction.js";
+// when a fenced effect's own work, not the store, used the time of its call up (#1878), and the words for it
+export { SLOW_WORK_SHARE, SLOW_WORK_TEXT } from "../infrastructure/fenced-work-time.js";
 // the keyset of the held-tree listing (#1458): the cursor a store writes and reads back
 export { heldCursorOf, heldCursorParsed } from "../infrastructure/execution-hold.js";
 export { holdReasonOfWord, KNOWN_HOLD_WORDS } from "../infrastructure/execution-hold.js";
 export { matchesSearch } from "../infrastructure/execution-history-search.js";
-export {
-  ActorGuard,
-  anonymisingMap,
-  type ActorGuardKeys,
-  type RewriteBook,
-  type RewriteRow,
-} from "../core/actors/actor-guard.js";
-export {
-  actorIdsOf,
-  ActorShape,
-  rewrittenActors,
-  type ActorMap,
-} from "../core/actors/actor-shapes.js";
 // the tenant an application that passes none has (#1471: what an erasure of its rows names)
 export { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
 export { PiiKeyPurpose } from "../pii/key-hierarchy.js";

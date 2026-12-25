@@ -8,6 +8,7 @@ import {
   type EvalSuiteCommon,
   type EvalSuiteMeta,
 } from "./eval-suite.decorator.js";
+import { workflowModeOf } from "./suite-mode.js";
 
 /**
  * The suite as it runs on a hidden set (#1468): a class of its own with the suite's start or target, judges, tools and policy,
@@ -45,11 +46,13 @@ function policyOf(meta: EvalSuiteMeta): Partial<EvalSuiteCommon> {
   };
 }
 
-/** The node suite's own options that the clone carries: how the node meets its tools, never a cassette. */
-function nodeOf(
-  meta: EvalSuiteMeta,
-): Omit<EvalNodeSuiteOptions, keyof EvalSuiteCommon | "cases" | "target"> {
+/**
+ * How the suite meets what lies outside, as the clone carries it: never a cassette. The mode of a suite of a workflow is
+ * written out, so one that only names a `toolCassette` is refused like one that names `Cassette`, never run in another mode.
+ */
+function worldOf(meta: EvalSuiteMeta): Pick<EvalNodeSuiteOptions, "toolEvalMode" | "sandbox"> {
   return {
+    ...(meta.start === undefined ? {} : { toolEvalMode: workflowModeOf(meta) }),
     ...(meta.toolEvalMode === undefined ? {} : { toolEvalMode: meta.toolEvalMode }),
     ...(meta.sandbox === undefined ? {} : { sandbox: meta.sandbox }),
   };
@@ -71,11 +74,12 @@ export function hiddenSuiteOf(suite: Class, cases: readonly EvalCase[]): Class {
   Object.defineProperty(HiddenSuite, "name", { value: suite.name });
   const common = commonOf(meta);
   if (meta.target !== undefined)
-    return EvalSuite({ ...common, ...nodeOf(meta), target: meta.target, cases })(HiddenSuite);
+    return EvalSuite({ ...common, ...worldOf(meta), target: meta.target, cases })(HiddenSuite);
   if (meta.start === undefined)
     throw new HoldoutUnavailableError({ reason: HoldoutRefusal.RunFailed });
   return EvalSuite({
     ...common,
+    ...worldOf(meta),
     start: meta.start,
     cases: cases as readonly EvalCaseOf<InstanceType<Class>>[],
   })(HiddenSuite);

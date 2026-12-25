@@ -71,6 +71,8 @@ const RAISED_BEFORE_A_WRITE: ReadonlySet<string> = new Set([
   "pause.update-contended",
   "pause.working-calendar",
   "pause.wrong-respondent",
+  "reflection.judge-refused",
+  "reflection.score-key-in-use",
   "validation.dto-invalid",
   "validation.tenant-required",
 ]);

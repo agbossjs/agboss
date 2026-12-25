@@ -10,7 +10,10 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   controlPlaneHttpListener,
+  JudgeRefusal,
   OutboundCallError,
+  ReflectionJudgeRefusedError,
+  ReflectionScoreKeyError,
   secret,
   StaticBearerControlPlaneAuthenticator,
   type AnyTenantApp,
@@ -27,6 +30,14 @@ const TOKEN = { viewer: ENV.VIEWER, operator: ENV.OPERATOR, acme: ENV.ACME };
 
 const calls: { method: string; args: unknown[] }[] = [];
 let outcomes = new Map<string, unknown>();
+
+const recorded =
+  (method: string) =>
+  (...args: unknown[]): Promise<unknown> => {
+    calls.push({ method, args });
+    const outcome = outcomes.has(method) ? outcomes.get(method) : { method };
+    return outcome instanceof Error ? Promise.reject(outcome) : Promise.resolve(outcome);
+  };
 
 function fakeApp(): AnyTenantApp {
   const app: Record<string, unknown> = {
@@ -48,11 +59,9 @@ function fakeApp(): AnyTenantApp {
     "getExecution",
     "listExecutions",
   ])
-    app[method] = (...args: unknown[]) => {
-      calls.push({ method, args });
-      const outcome = outcomes.has(method) ? outcomes.get(method) : { method };
-      return outcome instanceof Error ? Promise.reject(outcome) : Promise.resolve(outcome);
-    };
+    app[method] = recorded(method);
+  const reads = ["summarize", "detectHotspots", "listAnomalies", "getSample", "scoreSample"];
+  app.reflection = Object.fromEntries(reads.map((name) => [name, recorded(name)]));
   return app as never;
 }
 
@@ -140,6 +149,86 @@ describe("#1626 AC5: --remote from a directory with no project", () => {
     outcomes.set("checkReadiness", { status: "healthy", components: [] });
     const { result } = await run(["health"], TOKEN.viewer, { AGBOSS_REMOTE_URL: origin });
     expect(result.code, result.stderr).toBe(0);
+  });
+
+  it("reflect score: one POST by an operator, refused for a viewer; a judge refused there is exit 8 (#1664)", async () => {
+    const report = { passed: 1, failed: 0, noVerdict: 0, alreadyClaimed: 0, discarded: 0 };
+    outcomes.set("scoreSample", { ...report, spentUsd: 0.01, spentTokens: 10 });
+    const asked = [
+      ...["reflect", "score", "--remote", origin, "--tenant", "acme", "--workflow", "support"],
+      ...["--max-spend", "0.5", "--sample", "0.2", "--since", "2026-12-01T00:00:00Z"],
+    ];
+
+    const denied = await run(asked, TOKEN.viewer);
+    const scored = await run(asked, TOKEN.operator);
+
+    expect(denied.result.code).not.toBe(0);
+    expect(scored.result.code, scored.result.stderr).toBe(0);
+    expect(scored.body.result).toMatchObject(report);
+    expect(calls).toEqual([
+      {
+        method: "scoreSample",
+        args: [
+          {
+            ...{ tenantId: "acme", workflow: "support", maxSpendUsd: 0.5, sampleRate: 0.2 },
+            sinceMs: Date.UTC(2026, 11, 1),
+            // none was given: the command makes one, so that a repeat has no fresh limits
+            idempotencyKey: expect.stringMatching(/^[0-9a-f-]{36}$/u),
+            // a client that leaves stops the scoring
+            signal: expect.any(AbortSignal),
+          },
+        ],
+      },
+    ]);
+
+    // the host has no default: it refuses, and the CLI leaves that to the host
+    const unlimited = asked.filter((one) => one !== "--max-spend" && one !== "0.5");
+    expect((await run(unlimited, TOKEN.operator)).result.code).toBe(2);
+    expect(calls).toHaveLength(1);
+
+    await run([...asked, "--idempotency-key", "nightly-24"], TOKEN.operator);
+    expect(calls[1]?.args[0]).toMatchObject({ idempotencyKey: "nightly-24" });
+    outcomes.set("scoreSample", new ReflectionScoreKeyError({ isRunning: true }));
+    const inUse = await run([...asked, "--idempotency-key", "nightly-24"], TOKEN.operator);
+    expect(inUse.body.error).toMatchObject({ code: "reflection.score-key-in-use", exitCode: 4 });
+
+    const refusal = JudgeRefusal.NoCertificate;
+    outcomes.set("scoreSample", new ReflectionJudgeRefusedError({ workflow: "support", refusal }));
+    const refused = await run(asked, TOKEN.operator);
+    expect(refused.body.error).toMatchObject({ code: "reflection.judge-refused", exitCode: 8 });
+  });
+
+  it("reflect: the four reads go as asked, by a viewer; a sample that is not kept is exit 3 (#1664)", async () => {
+    outcomes.set("summarize", { workflows: [] });
+    outcomes.set("detectHotspots", { hotspots: [], workflows: [] });
+    outcomes.set("listAnomalies", [
+      { recordedAt: "2026-12-23T10:00:00.000Z", bucketKind: "tool-spin", executionId: "run/1" },
+    ]);
+    outcomes.set("getSample", undefined);
+    const at = ["--remote", origin, "--tenant", "acme"];
+    const since = ["--since", "2026-12-01T00:00:00Z"];
+    const slice = ["--workflow", "support", "--build", "b1", "--experiment", "e1"];
+
+    const summary = await run(["reflect", "summary", ...at, ...since, ...slice], TOKEN.viewer);
+    const hotspots = await run(["reflect", "hotspots", ...at, ...since], TOKEN.viewer);
+    const kinds = ["--bucket", "tool-spin", "--limit", "5"];
+    const listed = await run(["reflect", "anomalies", ...at, ...since, ...kinds], TOKEN.viewer);
+    const gone = await run(["reflect", "sample", "run/1", ...at], TOKEN.viewer);
+
+    for (const { result } of [summary, hotspots, listed])
+      expect(result.code, result.stderr).toBe(0);
+    expect(listed.body.result).toMatchObject([{ executionId: "run/1" }]);
+    expect(gone.body.error).toMatchObject({ code: "records.not-found", exitCode: 3 });
+    const window = { tenantId: "acme", sinceMs: Date.UTC(2026, 11, 1) };
+    expect(calls).toEqual([
+      {
+        method: "summarize",
+        args: [{ ...window, workflow: "support", buildId: "b1", experimentId: "e1" }],
+      },
+      { method: "detectHotspots", args: [window] },
+      { method: "listAnomalies", args: [{ ...window, bucketKind: "tool-spin", limit: 5 }] },
+      { method: "getSample", args: [{ tenantId: "acme", executionId: "run/1" }] },
+    ]);
   });
 
   it("pauses list: the query goes as asked, dates come back as dates", async () => {

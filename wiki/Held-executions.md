@@ -10,7 +10,7 @@ with its undo after a time. The defaults never lose money: they never cancel.
 A hold in one branch of a parallel launch holds the whole tree, also under a quorum that is decided already: when a branch
 that is no longer needed meets a hold, the next step waits. After the lift the branches that answered are not run again.
 
-## The seven reasons and their runbooks
+## The nine reasons and their runbooks
 
 | Reason | Why it is held | What to do | The command |
 | --- | --- | --- | --- |
@@ -20,10 +20,12 @@ that is no longer needed meets a hold, the next step waits. After the lift the b
 | `required-input-missing` | A node's required input has no value | Deploy the fix of the graph that produces it, then lift. | `agboss holds lift --reason required-input-missing --dry-run` |
 | `model-snapshot-mismatch` | A provider served another model snapshot than the attested build sealed, or a fallback answered that is not in the sealed chain (#1461) | Re-attest the build so that it seals the served snapshot (`agboss build`), or roll the provider back. An attested build of another manifest, or an explicit override, lifts it on its own. | `agboss holds lift --reason model-snapshot-mismatch --dry-run` |
 | `answer-not-taken` | A recorded answer reached none of the steps that wait, and the pass moved nothing else (#333): the same pass would only repeat | Look at the pauses it waits at (`app.listPauses`); the log's warning `pause.answer-not-taken` names the one whose answer reached no step. Deploy the fix, then lift: the recorded answer is given once more, and the execution is held again if it still reaches no step. No answer is accepted while it is held (`execution.held`), and the recorded one is not replaced by another. If it cannot be repaired, cancel it with its undo (`agboss holds cancel --reason answer-not-taken --dry-run`). | `agboss holds lift --reason answer-not-taken --dry-run` |
+| `takeover-limit` | Its process died, or hung past its lease, `recovery.maxTakeovers` times (default 3) with nothing finished in between (#1878, [Recovery](Several-instances#recovery)) | Find why the process died (out of memory, a blocked event loop), or whether the work inside `Idempotency.runOnce` takes longer than the store's command timeout (`store.call-timeout` in the log), and **whether its last step took effect**: nobody saw that step end. `detail` (`app.listHeld`, `agboss holds list`) names the step, the undo or the read it died in, and how often. Several trees held at about the same time may have one culprit; the others only need the lift. Deploy the fix, then lift: it gets its attempts anew, and an undo goes on with what it still owes. | `agboss holds lift --reason takeover-limit --dry-run` |
+| `takeover-ceiling` | Its process died, or hung past its lease, ten times `recovery.maxTakeovers` (default 30) with nothing finished in between, and too few of them counted for `takeover-limit`: the others fell into outages of a store (#1878) | Find why the stores could not be reached, and whether the step brings them down itself. The log's `execution.takeover-spared` says how many takeovers an outage explained. Then lift: it gets its attempts anew. | `agboss holds lift --reason takeover-ceiling --dry-run` |
 | `unrecognised` | A newer build held it for a reason this build does not know (#1851) | `agboss holds list` shows the word the newer build recorded (`recordedReason` in `app.listHeld`). Act on it with that build's `agboss`, or lift it once you know that its cause is gone: this build cannot check that, and the execution goes on from its checkpoint as after any lift, at your word. This build never lifts or cancels it on its own. While such a hold is due and no newer build has planned it, a pool of older builds does not scale to zero: lift or cancel the execution, or run the newer build. | `agboss holds lift --reason unrecognised --dry-run` |
 
 `agboss holds list` groups the held executions by `(reason, heldByBuildId)` with the count, the oldest age and the
-recommended action and command of each group (`--json`: `items` as in 0.1.2, plus `groups`); `--reason` takes all seven
+recommended action and command of each group (`--json`: `items` as in 0.1.2, plus `groups`); `--reason` takes all nine
 reasons on `list`, `lift` and `cancel`.
 
 ## The policy
@@ -40,6 +42,8 @@ one of its root workflow.
 | `checkpoint-unreadable` | escalation; `ttl` refused |
 | `required-input-missing` | escalation; a person is asked first only with `ask` |
 | `answer-not-taken` | escalation |
+| `takeover-limit` | escalation |
+| `takeover-ceiling` | escalation |
 | `unrecognised` | escalation; `autoLift` and `ttl` refused |
 
 ```ts
@@ -78,7 +82,7 @@ export const holdPolicy: HoldPolicy = {
   again (at most 5 attempts), a send whose instance died is sent again by one instance. With no channel the notice is the
   structured log `hold.escalation-due`, once. No store schema changes.
 - **`ttl`** — opt-in, never a default: a tree held this long is cancelled through `app.cancelHeld`'s path, its undo run
-  in full (`ownerId: "system:hold-policy"`). A cancel whose undo is blocked (`ExecutionError.HoldUndoBlocked`) leaves
+  in full, whoever owns the thread: the policy acts as an audited operator, `system:hold-policy` in the history. A cancel whose undo is blocked (`ExecutionError.HoldUndoBlocked`) leaves
   the tree held, logs `hold.ttl-undo-blocked` and sends the `escalated` notice at once. The cancel is bound to the hold
   whose `ttl` passed, in the lease store itself: its durable cancel mark is written only while, under the row's lock,
   the tree is held at that very epoch with no lift latched (`requestCancel(tree, transition, { expectedHoldEpoch })`) —

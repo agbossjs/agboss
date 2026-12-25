@@ -36,7 +36,8 @@ function build(opts: { oldestAgoMs?: number; slots?: boolean } = {}) {
     meterProvider: meter.provider,
     queue: fakes.queue as never,
     rootQueue: {
-      countByStatus: () => Promise.resolve({ queued: 0, running: 0, oldestQueuedAt: undefined }),
+      countByStatus: () =>
+        Promise.resolve({ queued: 0, running: 0, parked: 0, oldestQueuedAt: undefined }),
     },
     pauses: fakes.pauses,
     clock: { now: () => new Date(T0) } as never,

@@ -21,8 +21,6 @@ export interface NodeRunSeams {
 
 /** What `runNodeSuite` takes beyond a workflow suite's options. */
 export interface NodeRunOptions extends EvalRunOptions {
-  /** Where the suite's file is: the model and tool cassettes are read from beside it. */
-  readonly suiteDir?: string;
   /**
    * The digest of the node's source with its closure (#1466, `componentDigestsOf` of the CLI's analyzer):
    * the report's `configHash`. The core cannot read project sources, so the caller computes it; without

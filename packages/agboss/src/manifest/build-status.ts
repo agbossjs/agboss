@@ -33,6 +33,12 @@ export interface StartedBuild {
   readonly reason?: string;
   /** What did not match, for an overridden start: names only. */
   readonly problems?: readonly string[];
+  /**
+   * The manifest this build was checked with (#1758), absolute: the process of an isolated child is checked against the same one.
+   * Never in a log line, an error or the health report. Absent when no manifest was found.
+   * @internal
+   */
+  readonly manifestPath?: string;
   /** The sealed model of each slot of the active profile: what the wire guard compares a served snapshot to. */
   readonly models?: ProfileManifest["models"];
   /** The `@agboss/*` packages the gate verified and sealed (#1485): the commit each was built from and whether a signed override stands for it. */

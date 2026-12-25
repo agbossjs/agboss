@@ -4,6 +4,7 @@ import {
 } from "../../infrastructure/execution-history-export.js";
 import { ExecutionHistoryRepository } from "../../infrastructure/execution-history.repository.js";
 import { bodyOf } from "./body.js";
+import { INSTANT_FORM, instantOf } from "./instant.js";
 import {
   changeOf,
   flagField,
@@ -46,16 +47,11 @@ async function settleOutbound(context: RouteContext): Promise<Change> {
   };
 }
 
-/** A date (UTC), or a time that says its offset: what `Date` would guess of any other text is not what was meant. */
-const ISO_8601 =
-  /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2}))?$/u;
-
 const dateOf = (body: Readonly<Record<string, unknown>>, name: string, fallback: Date): Date => {
   const text = textField(body, name);
   if (text === undefined) return fallback;
-  const at = new Date(text);
-  if (!ISO_8601.test(text) || Number.isNaN(at.getTime()))
-    throw invalidBody(`${name} is an ISO 8601 date, or a time with its offset`);
+  const at = instantOf(text);
+  if (at === undefined) throw invalidBody(`${name} is ${INSTANT_FORM}`);
   return at;
 };
 

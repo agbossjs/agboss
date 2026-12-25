@@ -8,7 +8,9 @@ export {
   type PauseOutput,
   type StopOptions,
   type StopOutput,
+  type QueuedUnpauseOutput,
   type UnpauseExecutionOptions,
+  type UnpauseOutput,
 } from "../app/interrupt-types.js";
 export type { InterruptCleanup } from "../flow/context/interrupt-cleanup.js";
 export type { CancelledErrorCode } from "../core/cancelled-error-code.js";

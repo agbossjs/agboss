@@ -1,5 +1,6 @@
 import { ms, Ttl, type Milliseconds } from "../units/index.js";
 import { effectiveRunTtlOf } from "./run-ttl.js";
+import { historyTtlsOf } from "./history-ttl.js";
 import {
   MIN_TREE_METADATA_HORIZON,
   treeMetadataHorizonOf,
@@ -8,7 +9,7 @@ import {
 import { finishedTreeOf } from "../infrastructure/ended-tree.js";
 import { businessClockOf, type Infrastructure } from "../infrastructure/contracts.js";
 import type { RetentionSources } from "../infrastructure/retention-sweep.js";
-import { ExecutionRecordStatus } from "../infrastructure/execution-record-status.js";
+import { isOpenRoot } from "../infrastructure/root-queue-results.js";
 import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
 import type { FileOwner } from "../infrastructure/file.repository.js";
 import { fileExpiryOf } from "./file-expiry.js";
@@ -28,6 +29,9 @@ import { erasureStoresOf } from "./erasure-stores.js";
  */
 const NO_KEEPING: Milliseconds = MIN_TREE_METADATA_HORIZON;
 
+/** How many expired reflection rows one removal takes: the sweep asks again within its budget (#1661). */
+const REFLECTION_PER_REMOVAL = 500;
+
 /** The workflows' idle-thread ttls (#1303): each workflow whose memory keeps a thread for a duration. */
 const threadTtlsOf = (assembled: AssembledApplication): ReadonlyMap<string, Milliseconds> =>
   new Map(
@@ -40,15 +44,14 @@ const threadTtlsOf = (assembled: AssembledApplication): ReadonlyMap<string, Mill
     }),
   );
 
-/** Whether the root waits in the durable queue or was claimed; a look that fails is no proof that it does not. */
+/** Whether the root waits in the durable queue, is paused there (#1890) or was claimed; a look that fails is no proof that it does not. */
 const isRootLive = async (
   { rootQueue }: Pick<Infrastructure, "rootQueue">,
   { tenantId, rootExecutionId }: ExecutionTree,
 ): Promise<boolean> => {
   try {
     const row = await rootQueue.findByTenantIdAndExecutionId(tenantId, rootExecutionId);
-    const { Queued, Running } = ExecutionRecordStatus;
-    return row?.status === Queued || row?.status === Running;
+    return row !== undefined && row.erased !== true && isOpenRoot(row);
   } catch {
     return true;
   }
@@ -135,6 +138,46 @@ const endedRootRetentionOf = ({
     ),
   );
 
+/** What is removed at its own age: ended roots, fired slots, reflection rows, A2A records and files. */
+const expiriesOf = (
+  infrastructure: Infrastructure,
+  assembled: AssembledApplication,
+): RetentionSources["expiries"] => [
+  // the ended roots of the durable queue (#1614), as long as the pause records stay: an unkeyed row then, a keyed one once its business key ran out too
+  {
+    what: "the ended roots of the root queue",
+    // a root an open reservation names stays past it (#1615): its row says that the slot was started
+    remove: async (cutoff) =>
+      infrastructure.rootQueue.deleteExpiredBefore(
+        cutoff,
+        await infrastructure.schedules.findReservedRoots(),
+      ),
+    retention: endedRootRetentionOf(assembled),
+  },
+  {
+    what: "the fired slots of the schedules",
+    remove: (cutoff) => infrastructure.schedules.deleteFiresBefore(assembled.name, cutoff),
+    retention: assembled.pauseRecordRetention,
+  },
+  // the reflection rollups and samples (#1664) carry their own expiry: swept though the application records none any more
+  {
+    what: "the expired reflection rollups and samples",
+    batch: REFLECTION_PER_REMOVAL,
+    remove: (now) =>
+      infrastructure.reflectionRollups.deleteExpiredBefore(now, REFLECTION_PER_REMOVAL),
+    retention: ms(0),
+  },
+  ...a2aExpiriesOf(infrastructure, assembled.endpoints, assembled.componentOptions),
+  fileExpiryOf({
+    files: infrastructure.a2aFiles,
+    clock: businessClockOf(infrastructure),
+    workflows: assembled.workflows.map((workflow) => workflow.graph.type),
+    options: assembled.componentOptions,
+    maxRetryPause: assembled.maxErasureRetryPause,
+    isLive: fileOwnerIsLive(infrastructure),
+  }),
+];
+
 export const retentionSourcesOf = (
   infrastructure: Infrastructure,
   assembled: AssembledApplication,
@@ -148,6 +191,7 @@ export const retentionSourcesOf = (
   meshRequests: infrastructure.meshRequests,
   executionHistory: infrastructure.executionHistory,
   executionRecordRetention: assembled.executionRecordRetention,
+  historyTtls: historyTtlsOf(assembled),
   fullPayloadGraceWindow: assembled.fullPayloadGraceWindow,
   fencedEffects: infrastructure.fencedEffects,
   auditLog: infrastructure.auditLog,
@@ -158,33 +202,7 @@ export const retentionSourcesOf = (
   threadTtls: threadTtlsOf(assembled),
   endedTrees: endedTreesOf(infrastructure, assembled),
   sweepBudgetPerTick: assembled.sweepBudgetPerTick,
-  expiries: [
-    // the ended roots of the durable queue (#1614), as long as the pause records stay: an unkeyed row then, a keyed one once its business key ran out too
-    {
-      what: "the ended roots of the root queue",
-      // a root an open reservation names stays past it (#1615): its row says that the slot was started
-      remove: async (cutoff) =>
-        infrastructure.rootQueue.deleteExpiredBefore(
-          cutoff,
-          await infrastructure.schedules.findReservedRoots(),
-        ),
-      retention: endedRootRetentionOf(assembled),
-    },
-    {
-      what: "the fired slots of the schedules",
-      remove: (cutoff) => infrastructure.schedules.deleteFiresBefore(assembled.name, cutoff),
-      retention: assembled.pauseRecordRetention,
-    },
-    ...a2aExpiriesOf(infrastructure, assembled.endpoints, assembled.componentOptions),
-    fileExpiryOf({
-      files: infrastructure.a2aFiles,
-      clock: businessClockOf(infrastructure),
-      workflows: assembled.workflows.map((workflow) => workflow.graph.type),
-      options: assembled.componentOptions,
-      maxRetryPause: assembled.maxErasureRetryPause,
-      isLive: fileOwnerIsLive(infrastructure),
-    }),
-  ],
+  expiries: expiriesOf(infrastructure, assembled),
   outboundCalls: infrastructure.outboundCalls,
   ledger: infrastructure.costLedger,
   ledgerEntryRetention: assembled.ledgerEntryRetention,

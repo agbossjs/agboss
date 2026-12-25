@@ -2,8 +2,9 @@ import type { PauseRecord } from "../infrastructure/pause-record.js";
 import type { PausePages } from "./pause-page.js";
 
 /**
- * What `@agboss/core/channel-transport` reads of an application instance: kept beside the app and not on it, so no
- * method of `App` gives a channel message's clear reference to an operator or an application by accident.
+ * What `@agboss/core/channel-transport` and the control plane's audit of an override read of an application instance: kept
+ * beside the app and not on it, so no method of `App` gives a channel message's clear reference, or a pause's assignees past
+ * the PII masks, to an operator or an application by accident.
  */
 export interface ChannelSeam {
   readonly pauses: PausePages;

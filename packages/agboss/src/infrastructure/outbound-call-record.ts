@@ -139,6 +139,11 @@ export interface OutboundCallClaim {
   readonly timeout?: number;
   /** `OutboundCallIntent.ttl` from now on; left out: the one before stays. */
   readonly ttl?: number | null;
+  /**
+   * The request this attempt sends, as `OutboundCallIntent.request` (#1910): a lookup compares against the one that went out last.
+   * Left out: the one before stays, as it must while an earlier attempt may have arrived.
+   */
+  readonly request?: string;
 }
 
 /** An intent's state as a caller read it: what `markPending` compares before it moves it. */

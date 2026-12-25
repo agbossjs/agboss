@@ -174,7 +174,7 @@ export function testWith<TApplication extends Class>(
     ],
     apps: async ({ environment, testSetup }, use) => {
       const count = instancesOf(testSetup.options);
-      await use(Array.from({ length: count }, () => createTestApp(environment)));
+      await use(Array.from({ length: count }, (_, at) => createTestApp(environment, at)));
     },
     app: async ({ apps }, use) => {
       const [first] = apps;

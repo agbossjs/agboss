@@ -1,6 +1,5 @@
 import { inTenant } from "../flow/context/tenant-scope.js";
 import { isExecutionCancelled } from "../core/execution-cancelled.js";
-import type { FrameLease } from "../flow/context/frame.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record.repository.js";
 import { runningOutcome } from "../run/execute.js";
 import type { Turn, TurnOutcome } from "../turns/index.js";
@@ -23,6 +22,8 @@ import type { TreeMoveParts, TreeState } from "./tree-move-types.js";
 import { withKnownContexts } from "./tree-origin.js";
 import { undoneTreeEnd, type EndedTreeUndo } from "./tree-unwind.js";
 import { undoHeld } from "./held-undo.js";
+import { readableParts, undoTakeoverOf, type EndLease } from "./undo-takeover.js";
+import { assertRead, partsOfEnded } from "./unread-tree.js";
 import { isUnwinding } from "../flow/runtime/compensation/unwinding-marks.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import { leaseScope } from "./lease-scope.js";
@@ -89,11 +90,12 @@ export const undoBlockedError = (state: TreeState): ExecutionError.HoldUndoBlock
  * anything; a stop undoes nothing and is not asked.
  */
 export async function assertUndoReadable(
-  deps: AppDeps,
+  { deps, trees }: Pick<EndedTreeParts, "deps" | "trees">,
   state: TreeState,
   command?: { readonly kind?: InterruptKind | undefined },
 ): Promise<void> {
   if (command?.kind === InterruptKind.Stop) return;
+  await assertRead(trees, treeOf(state));
   if (await isCheckpointUnreadable(deps, state)) throw undoBlockedError(state);
 }
 
@@ -132,7 +134,7 @@ export interface TreeEnd {
   readonly cause: Error;
   readonly signal: AbortSignal;
   /** The lease the undo runs under: its actions fence with it (#471). */
-  readonly lease: FrameLease;
+  readonly lease: EndLease;
   /** Where what the undo ran goes, for a caller that keeps the record again (#635). */
   readonly undo?: EndedTreeUndo;
 }
@@ -153,11 +155,10 @@ async function endedOutsidePass(
   state: TreeState,
   end: TreeEnd,
 ): Promise<EndedTree> {
-  const { deps } = parts;
   const undo: EndedTreeUndo = end.undo ?? {};
   // up to and including the failed record, the lease is held (#928): an unanswered call there hands
   // over; the cleanup after it (kept record, keys, observers) stays outside
-  const { lost, ended, isEnded } = await leaseScope(end.lease, () =>
+  const { deps, lost, ended, isEnded } = await leaseScope(end.lease, () =>
     endedUnderLease(parts, state, { ...end, undo }),
   );
   const error: Error = ended;
@@ -211,11 +212,12 @@ async function undoneOrHeld(
   state: TreeState,
   end: TreeEnd & { readonly undo: EndedTreeUndo },
 ): Promise<Error> {
-  const failure = { error: end.cause, signal: end.signal, lease: end.lease };
+  const { cause: error, signal, lease } = end;
+  const failure = { error, signal, lease, takeover: undoTakeoverOf(parts, state, lease) };
   try {
     return await undoneTreeEnd(parts.deps, state, failure, end.undo);
-  } catch (error) {
-    return undoHeld(parts, state, end.lease, error);
+  } catch (thrown) {
+    return undoHeld(parts, state, end.lease, thrown);
   }
 }
 
@@ -225,14 +227,18 @@ async function undoneOrHeld(
  * (#1152): its undo ran before its record ended, and the marks that say so may be gone while its checkpoint is still there.
  */
 async function endedUnderLease(
-  parts: EndedTreeParts,
+  given: EndedTreeParts,
   state: TreeState,
   end: TreeEnd & { readonly undo: EndedTreeUndo },
 ) {
-  const { deps, paused } = parts;
-  const record = await rootRecordOf(deps, state);
+  const record = await rootRecordOf(given.deps, state);
   const over = endOfOver(record, end.cause);
-  if (over !== undefined) return { lost: [], ended: over, isEnded: false };
+  if (over !== undefined) {
+    const { deps } = await partsOfEnded(given, treeOf(state));
+    return { deps, lost: [], ended: over, isEnded: false };
+  }
+  const parts = await readableParts(given, state, end.lease, end.cause);
+  const { deps, paused } = parts;
   // a checkpoint no key opens (#1401, #1458): a cancel cannot undo it and fails closed before any write — the
   // checkpoint and the hold stay, nothing is forgotten; a stop undoes nothing and goes on (a header-only record)
   const isUnreadable = await isCheckpointUnreadable(deps, state);
@@ -252,5 +258,5 @@ async function endedUnderLease(
     end.undo.compensations = await leftUndone(deps, state);
   }
   const isEnded = record !== undefined && (await failedRecord(deps, record, ended));
-  return { lost, ended, isEnded };
+  return { deps, lost, ended, isEnded };
 }

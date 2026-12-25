@@ -83,17 +83,16 @@ export interface AgentExecutionOptions {
 export const allowancesOf: (cls: Class) => readonly Allowance[];
 
 // @public
-export interface AppDeps extends AgentExecutionDeps<string> {
+export interface AppDeps extends AgentExecutionDeps<string>, EndedRunObservers, HistoryKeepers {
     readonly close: (executionsDone?: () => Promise<void>) => Promise<void>;
     // (undocumented)
     readonly evaluation: EvalDeps;
-    readonly executionHistory?: ExecutionHistoryKeeper | undefined;
-    readonly expectations?: ExpectationRecorder | undefined;
     readonly log: FrameworkLog;
     readonly models: readonly string[];
     readonly observer: ExecutionObserverManager;
     readonly replies: ReplyReaderParts;
     readonly steering: SteerSeam;
+    readonly takeoverLimit?: TakeoverLimit | undefined;
     readonly treeRules: TreeRules;
     readonly warnDrift: (drift: readonly BuildDrift[]) => void;
     readonly warnings: readonly string[];
@@ -252,6 +251,7 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
     readonly maxErasureRetryPause: Milliseconds;
     readonly maxMeshHops: number;
     readonly maxStreamEventsPerTree: number;
+    readonly maxTakeovers?: number;
     readonly mesh?: MeshMeta;
     readonly meshAnswerRetention: Milliseconds;
     readonly modules: readonly ProviderModule[];
@@ -264,6 +264,7 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
     readonly profileSelection?: ProfileSelection;
     readonly providers: readonly Provider[];
     readonly queueFairness: QueueFairness;
+    readonly reflection?: ReflectionSettings | undefined;
     readonly runTtl?: Milliseconds | Ttl | undefined;
     readonly schedules: readonly Class[];
     readonly shutdownTimeout: Milliseconds;
@@ -456,6 +457,7 @@ export interface BuildCheckInput {
     readonly entry?: string | undefined;
     // (undocumented)
     readonly env: NodeJS.ProcessEnv;
+    readonly hasNoManifest?: boolean | undefined;
 }
 
 // @public
@@ -595,6 +597,9 @@ export type BundleRead = {
 };
 
 // @public
+export const byName: (left: string, right: string) => number;
+
+// @public
 export const cacheAttestationPayloadOf: (cacheDigest: string, registryGenesisHash: string, registrySequence: number) => string;
 
 // @public
@@ -726,6 +731,45 @@ export interface CassetteCheck {
 
 // @public
 export function cassetteFilesUnder(root: string): string[];
+
+// @public
+export interface CertificateProblem {
+    readonly detail?: string;
+    // (undocumented)
+    readonly judge: string;
+    // (undocumented)
+    readonly refusal: JudgeRefusal;
+    // (undocumented)
+    readonly workflow: string;
+}
+
+// @public
+export function certificateProblemsOf(assembled: AssembledApplication, options: BuildOptions, now: Date): Promise<readonly CertificateProblem[]>;
+
+// @public
+export interface CertifiedJudge {
+    // (undocumented)
+    readonly certificate: JudgeCertificate | undefined;
+    // (undocumented)
+    readonly report: JudgeGateReport;
+}
+
+// @public
+export function certifiedJudgeOf(built: BuiltApplication, input: CertifyRequest): Promise<CertifiedJudge | undefined>;
+
+// @public
+export interface CertifyRequest {
+    // (undocumented)
+    readonly fixtures: readonly JudgeFixture[];
+    // (undocumented)
+    readonly judge: Class<object>;
+    readonly meter: SpendMeter;
+    // (undocumented)
+    readonly now: Date;
+    // (undocumented)
+    readonly options?: BuildOptions;
+    readonly workflow: string;
+}
 
 // @public
 export interface ChainAccess {
@@ -1792,6 +1836,7 @@ export interface EvalRunOptions {
     readonly profile?: string;
     readonly replay?: EvalReplay;
     readonly runs?: number;
+    readonly suiteDir?: string;
     readonly tier?: EvalTier;
     readonly workers?: EvalWorkers;
 }
@@ -2276,7 +2321,7 @@ export function findingsOfStatuses(statuses: readonly ItemStatus[], options: {
 export const fingerprintOf: (blob: Buffer) => string;
 
 // @public
-export function fixtureJudgeOf(built: BuiltApplication, judge: Class<object>, suiteProvider?: Class): JudgeOnce;
+export function fixtureJudgeOf(built: Pick<BuiltApplication, "assembled" | "workflows">, judge: Class<object>, suiteProvider?: Class, input?: FixtureJudgeOptions): JudgeOnce;
 
 // @public
 export const flowLines: (flow: readonly FlowPath[], label?: ComponentLabel) => readonly string[];
@@ -2862,6 +2907,12 @@ export const isCacheBypassed: (ttlMs: number) => boolean;
 export const isCronProblem: (parsed: CronSpec | CronProblem) => parsed is CronProblem;
 
 // @public
+export const isDeclarativeJudge: (meta: Pick<JudgeRecord, "prompt">) => boolean;
+
+// @public
+export const isDrift: (input: CertificateProblem) => boolean;
+
+// @public
 export const isDueSlot: (answer: NextSlot) => answer is DueSlot;
 
 // @public
@@ -2887,6 +2938,9 @@ export function isInvariantCohort(cohort: string): boolean;
 
 // @public
 export const isJudgeResult: (check: EvalCheckResult) => boolean;
+
+// @public
+export function isKebabCase(name: string): boolean;
 
 // @public (undocumented)
 export const isMcpFacade: (tool: Tool) => tool is McpFacade;
@@ -3437,7 +3491,11 @@ export const METRICS: {
     readonly modelCircuitState: MetricSpec;
     readonly modelCircuitTransitions: MetricSpec;
     readonly modelFallbacks: MetricSpec;
+    readonly schedulesDue: MetricSpec;
+    readonly schedulesFired: MetricSpec;
+    readonly schedulesSkipped: MetricSpec;
     readonly rootsQueued: MetricSpec;
+    readonly rootsPaused: MetricSpec;
     readonly rootsCodecSkipped: MetricSpec;
     readonly rootsHeldBack: MetricSpec;
     readonly rootsOldestQueued: MetricSpec;
@@ -3706,7 +3764,6 @@ export function nodeReplayManifestOf(world: ReplayWorld, meta: EvalSuiteMeta): P
 export interface NodeRunOptions extends EvalRunOptions {
     readonly componentDigest?: string;
     readonly seams?: NodeRunSeams;
-    readonly suiteDir?: string;
 }
 
 // @public
@@ -3750,6 +3807,7 @@ export interface ObservabilityFacts {
         readonly name: string;
         readonly reranker?: string;
     }[];
+    readonly schedules: readonly string[];
     // (undocumented)
     readonly workflows: readonly {
         readonly name: string;
@@ -4157,6 +4215,9 @@ export function referencesOf(assembled: AssembledApplication): readonly OwnedRef
 
 // @public
 export function refusalOfMigration(report: StorageSchemaReport, options: Pick<StorageMigrationOptions, "allowLiveLeases" | "onlineOnly">): AGBossError | undefined;
+
+// @public
+export function refuseLiveRepeats(application: Class, suite: Class, times: number): void;
 
 // @public
 export interface RegisteredSigner {
@@ -4833,6 +4894,8 @@ export enum ShadowBoundary {
 export class ShadowBoundaryError extends Error {
     constructor(options: {
         readonly miss: ShadowBoundaryMiss;
+        readonly code?: ShadowBoundaryCode;
+        readonly why?: string;
         readonly cause?: unknown;
     });
     // (undocumented)
@@ -6043,7 +6106,7 @@ export function withReservedExecutionId<TOptions extends object>(options: TOptio
 export function workflowDataOf(bundle: AssembledWorkflow, profile: string, children: ChildSnapshotSources | undefined, assembled: Pick<AssembledApplication, "tenantContext" | "executionContext">): DescribedWorkflow;
 
 // @public
-export interface WorkflowDepsParts {
+export interface WorkflowDepsParts extends InstanceListeners {
     readonly auditLog?: AuditLogWriter;
     readonly budgets?: BudgetListing;
     readonly build?: StartedBuild;
@@ -6053,18 +6116,19 @@ export interface WorkflowDepsParts {
     readonly created?: unknown[];
     // (undocumented)
     readonly executionHistory?: Infrastructure["executionHistory"] | undefined;
-    readonly expectations?: ExpectationRecorder | undefined;
+    readonly expectations?: EndedRunObservers["expectations"];
     // (undocumented)
     readonly infrastructure: Infrastructure;
-    readonly notices?: PauseNoticeHub;
     readonly observer?: ExecutionObserverManager;
     // (undocumented)
     readonly ownBuild?: OwnBuild;
     readonly piiKey?: ApplicationPiiKey;
+    readonly reflection?: EndedRunObservers["reflection"];
     readonly remoteChildren?: RemoteChildren;
     readonly stepEntries?: StepEntries;
     readonly stepSlots?: StepSlots;
     readonly streamRecording?: StreamRecording | undefined;
+    readonly takeoverLimit?: TakeoverLimit | undefined;
 }
 
 // @public
@@ -7023,6 +7087,15 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/rag/types.ts - (ae-undocumented) Missing documentation for "name".
 // src/rag/types.ts - (ae-undocumented) Missing documentation for "topK".
 // src/rag/types.ts - (ae-undocumented) Missing documentation for "retrieve".
+// src/reflection/certificate-check.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/reflection/certificate-check.ts - (ae-undocumented) Missing documentation for "judge".
+// src/reflection/certificate-check.ts - (ae-undocumented) Missing documentation for "refusal".
+// src/reflection/certify.ts - (ae-undocumented) Missing documentation for "judge".
+// src/reflection/certify.ts - (ae-undocumented) Missing documentation for "fixtures".
+// src/reflection/certify.ts - (ae-undocumented) Missing documentation for "options".
+// src/reflection/certify.ts - (ae-undocumented) Missing documentation for "now".
+// src/reflection/certify.ts - (ae-undocumented) Missing documentation for "report".
+// src/reflection/certify.ts - (ae-undocumented) Missing documentation for "certificate".
 // src/routers/types.ts - (ae-undocumented) Missing documentation for "name".
 // src/routers/types.ts - (ae-undocumented) Missing documentation for "description".
 // src/routers/types.ts - (ae-undocumented) Missing documentation for "input".

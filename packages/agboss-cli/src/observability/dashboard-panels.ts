@@ -135,6 +135,32 @@ function channelPanels(input: ObservabilityArtifactInputs): readonly PanelSpec[]
   ];
 }
 
+function schedulePanels(input: ObservabilityArtifactInputs): readonly PanelSpec[] {
+  const scoped = `{schedule=~"${alternation(input.schedules)}"}`;
+  return [
+    {
+      title: "Scheduled executions started",
+      unit: "ops",
+      targets: [
+        {
+          expr: `sum by (schedule) (rate(agboss_instance_schedules_fired_total${scoped}[5m]))`,
+          legend: "{{schedule}}",
+        },
+      ],
+    },
+    {
+      title: "Schedule slots that started nothing, by reason",
+      unit: "ops",
+      targets: [
+        {
+          expr: `sum by (schedule, reason) (rate(agboss_instance_schedules_skipped_total${scoped}[5m]))`,
+          legend: "{{schedule}} {{reason}}",
+        },
+      ],
+    },
+  ];
+}
+
 /** The sections of the dashboard: what the application declares decides which are there. */
 export function sectionsOf(
   input: ObservabilityArtifactInputs,
@@ -143,6 +169,7 @@ export function sectionsOf(
     ["Overview", overviewPanels(input)],
     ["Model providers", hasMetric(input, "agboss.instance.models.calls") ? modelPanels(input) : []],
     ["Knowledge bases", input.rags.length === 0 ? [] : ragPanels(input)],
+    ["Schedules", input.schedules.length === 0 ? [] : schedulePanels(input)],
     ["Channels", input.channels.length === 0 ? [] : channelPanels(input)],
     ["Cluster (max over the replicas)", clusterPanels(input)],
   ];

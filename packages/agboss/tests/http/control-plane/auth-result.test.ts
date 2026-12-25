@@ -33,6 +33,11 @@ describe("#1626: ControlPlaneAuthResult", () => {
     expect(Object.isFrozen(result.principal.actor)).toBe(true);
     expect(result.principal.roles).not.toBe(roles);
     expect(ControlPlaneAuthResult.authenticated(principal).principal.allowedTenants).toBe("all");
+    expect(ControlPlaneAuthResult.authenticated(principal).principal).not.toHaveProperty("grants");
+    const grants = new Set(["override-assignee"] as const);
+    const granted = ControlPlaneAuthResult.authenticated({ ...principal, grants });
+    grants.clear();
+    expect(granted.principal.grants).toEqual(new Set(["override-assignee"]));
   });
 
   it("unauthenticated and forbidden carry the reason, and a challenge when given", () => {
@@ -68,6 +73,11 @@ describe("#1626: ControlPlaneAuthResult", () => {
     ["an orgId that is no key", { ...principal, actor: { id: "a", orgId: "x\u0000" } }, "orgId"],
     ["no role", { ...principal, roles: new Set<never>() }, "no role"],
     ["an unknown role", { ...principal, roles: new Set(["root"] as never) }, "unknown role"],
+    [
+      "a grant of a role's capability",
+      { ...principal, grants: new Set(["erase"]) },
+      "unknown grant",
+    ],
     ["no tenant", { ...principal, allowedTenants: new Set<string>() }, "allowedTenants"],
   ])("refuses %s, naming nothing of its value", (_name, bad, text) => {
     const attempt = (): unknown => ControlPlaneAuthResult.authenticated(bad as never);

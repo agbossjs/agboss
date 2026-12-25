@@ -76,9 +76,8 @@ describe("#1471: the in-memory history's anonymisation", () => {
   it("a record that names the pseudonym only is rewritten when the organisation is asked for, and counts none", () => {
     const database = new InMemoryDatabase();
     database.executionHistory.set("a", history("t", pseudonym));
-    const named = database.executionHistory.get("a");
     expect(anonymised(database, request(false))).toEqual({ execution_history: 0 });
-    expect(database.executionHistory.get("a")).toBe(named);
+    expect(database.executionHistory.get("a")).toStrictEqual(history("t", pseudonym));
     database.executionHistory.set("e", history("t", "emp-8"));
     const other = database.executionHistory.get("e");
     anonymised(database, request(true));

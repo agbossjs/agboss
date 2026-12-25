@@ -8,7 +8,7 @@ import type { EvalRunMode, EvalRunReport } from "./report.js";
 import { builtForEvalOf } from "./attempt-isolation.js";
 import type { Usd } from "../../units/index.js";
 import { budgetOf } from "./spend-meter.js";
-import { runSuiteOn } from "./run-suite.js";
+import { runSuiteOn, type EvalRunOptions } from "./run-suite.js";
 import { lazyLoad } from "../../infrastructure/clock.js";
 import { evalSuiteOf } from "../suite/eval-suite.decorator.js";
 import type { NodeRunOptions, NodeRunSeams } from "./node-types.js";
@@ -38,7 +38,7 @@ export interface RunEvalSuiteOptions {
   /** What the whole run may spend (`--max-spend`, `--max-tokens`): the runs left are skipped once one is reached (#884). */
   readonly maxSpendUsd?: Usd;
   readonly maxTokens?: number;
-  /** A suite of one node (#862): the folder its model and tool cassettes are read from (the suite file's); default the working directory. */
+  /** The folder the suite's cassettes are read from (the suite file's); default the working directory. */
   readonly suiteDir?: string;
 }
 
@@ -46,16 +46,21 @@ export interface RunEvalSuiteOptions {
 const profileTextOf = (profile: ProfileSelection | undefined): string | undefined =>
   profile === undefined ? undefined : typeof profile === "string" ? profile : profile.join("+");
 
+/** What every run of a suite takes of the options of `runEvalSuite`. */
+const runOptionsOf = (options: RunEvalSuiteOptions): EvalRunOptions => ({
+  ...(options.runs === undefined ? {} : { runs: options.runs }),
+  ...(options.mode === undefined ? {} : { mode: options.mode }),
+  ...(options.metamorphic === undefined ? {} : { metamorphic: options.metamorphic }),
+  ...(options.suiteDir === undefined ? {} : { suiteDir: options.suiteDir }),
+  ...budgetOf(options),
+});
+
 /** What a run of a node suite takes of the options of `runEvalSuite`. */
 function nodeOptionsOf(
   options: RunEvalSuiteOptions & { readonly seams?: NodeRunSeams | undefined },
 ): NodeRunOptions {
   return {
-    ...(options.runs === undefined ? {} : { runs: options.runs }),
-    ...(options.mode === undefined ? {} : { mode: options.mode }),
-    ...(options.metamorphic === undefined ? {} : { metamorphic: options.metamorphic }),
-    ...(options.suiteDir === undefined ? {} : { suiteDir: options.suiteDir }),
-    ...budgetOf(options),
+    ...runOptionsOf(options),
     ...(options.seams?.script === undefined ? {} : { seams: { script: options.seams.script } }),
   };
 }
@@ -96,12 +101,9 @@ export async function runEvalSuiteWith(
   try {
     const profile = profileTextOf(options.profile);
     return await runSuiteOn(built, suite, {
-      ...(options.runs === undefined ? {} : { runs: options.runs }),
-      ...(options.mode === undefined ? {} : { mode: options.mode }),
+      ...runOptionsOf(options),
       ...(profile === undefined ? {} : { profile }),
       ...(options.chaos === undefined ? {} : { chaos: options.chaos }),
-      ...(options.metamorphic === undefined ? {} : { metamorphic: options.metamorphic }),
-      ...budgetOf(options),
     });
   } finally {
     await built.app.close();

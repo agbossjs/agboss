@@ -1,3 +1,4 @@
+import type { StoreDescriptor } from "../execution-lease-contract.js";
 import { refusedIfGone } from "./sqlite-erasure-late.js";
 import { stepOf } from "../in-memory-step.js";
 import { scrubbingOn } from "./sqlite-scrub.js";
@@ -31,6 +32,7 @@ import { parsedStoredJson } from "../stored-step.js";
 import { idsOfColumns, readStoredRow } from "../../core/stored-json.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
 import { compactRows } from "./sqlite-history-compaction.js";
+import { deleteExpiredRows } from "./sqlite-history-expiry.js";
 import { columnsOf, whereOf } from "./sqlite-history-columns.js";
 import { ActorShape, actorIdsOf } from "../../core/actors/actor-shapes.js";
 import { HISTORY_ACTORS, actorsOf } from "../../core/actors/sqlite-actors.js";
@@ -64,6 +66,7 @@ const recordOf = (row: unknown): ExecutionHistoryRecord => {
 export class SqliteExecutionHistoryRepository extends ExecutionHistoryRepository {
   /** What the store keeps of a person (#1470, ADR-0037). */
   static readonly dataMap: DataMap = EXECUTION_HISTORY_DATA_MAP;
+  static override readonly store: StoreDescriptor = { backend: "sqlite", sweepsByWorkflow: true };
 
   constructor(private readonly connection: SqliteConnection) {
     super();
@@ -172,11 +175,8 @@ export class SqliteExecutionHistoryRepository extends ExecutionHistoryRepository
     }
   }
 
-  deleteExpired(cutoff: Date): Promise<number> {
-    const { changes } = this.connection.database
-      .prepare("DELETE FROM execution_history WHERE ended_at IS NOT NULL AND ended_at < ?")
-      .run(cutoff.toISOString());
-    return Promise.resolve(Number(changes));
+  deleteExpired(cutoff: Date, cutoffsByWorkflow?: ReadonlyMap<string, Date>): Promise<number> {
+    return stepOf(() => deleteExpiredRows(this.connection, cutoff, cutoffsByWorkflow));
   }
 
   #page(search: ExecutionHistorySearch): Page<ExecutionHistoryRecord> {

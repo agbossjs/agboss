@@ -5,6 +5,7 @@ import type {
   ExecutionStopEvent,
 } from "../../core/observability.js";
 import type { ExecutionObserver } from "../../core/observer-hooks.js";
+import type { ExecutionOutput } from "../../app/types.js";
 import type { CostReport } from "../../finops/usage.js";
 import type { ComponentRecord } from "../../flow/runtime/records.js";
 import { VirtualClock } from "../../testing/clock.js";
@@ -37,6 +38,7 @@ export interface HeardEnding {
 /** Hears the root executions of one attempt: the last ending of each, numbered. */
 export class EndingRecorder implements ExecutionObserver {
   readonly #last = new Map<string, HeardEnding>();
+  readonly #passes = new Map<string, { readonly seq: number; readonly output: ExecutionOutput }>();
   #seq = 0;
 
   /** How many endings were heard so far. */
@@ -48,6 +50,17 @@ export class EndingRecorder implements ExecutionObserver {
   since(executionId: string, after: number): Ending | undefined {
     const found = this.#last.get(executionId);
     return found !== undefined && found.seq > after ? found.ending : undefined;
+  }
+
+  /** Hears the output of a pass (`InstanceSeams.onPassEnded`), just before its end is observed. */
+  readonly passed = (output: ExecutionOutput): void => {
+    this.#passes.set(output.executionId, { seq: this.#seq + 1, output });
+  };
+
+  /** What the last pass of a root execution gave; `undefined` when none ended after `after`. */
+  passSince(executionId: string, after: number): ExecutionOutput | undefined {
+    const found = this.#passes.get(executionId);
+    return found !== undefined && found.seq > after ? found.output : undefined;
   }
 
   #record(

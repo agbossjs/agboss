@@ -81,6 +81,27 @@ describe("#1619: MongoIamAuth", () => {
     expect(source.nextRefreshInMs()).toBe(minutes(45));
   });
 
+  it("given no clock, as a migration gives none, tells by the system's when the keys end", async () => {
+    const stub = routed(
+      on("GET", "http://169.254.170.23/", () =>
+        Response.json({
+          ...{ AccessKeyId: "POD", SecretAccessKey: "s", Token: "t" },
+          Expiration: "2999-01-01T00:00:00.000Z",
+        }),
+      ),
+    );
+    const environment = {
+      AWS_CONTAINER_CREDENTIALS_FULL_URI: "http://169.254.170.23/v1/credentials",
+    };
+    const source = MongoIamAuth({ kind: "aws-iam", region: "eu-west-1" }).createSource(
+      { region: "eu-west-1" },
+      { url: URL_, fetch: stub.fetch, environment },
+    );
+
+    expect(await source.credentials()).toMatchObject({ accessKeyId: "POD" });
+    expect(source.remainingMs()).toBeGreaterThan(0);
+  });
+
   it("oidc is the MONGODB-OIDC mechanism over the token of any database auth provider", async () => {
     const stub = routed(
       on("GET", "http://metadata.google.internal/", () =>

@@ -195,6 +195,7 @@ export type {
   ContextRuleCode,
   DecoratorRuleCode,
   HistoryTtlRuleCode,
+  ReflectionRuleCode,
   RunTtlRuleCode,
   ScheduleRuleCode,
 } from "../graph/extra-rule-codes.js";

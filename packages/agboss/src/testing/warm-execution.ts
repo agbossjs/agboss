@@ -34,6 +34,7 @@ export async function warmExecution(): Promise<void> {
     () => lazyLoad(import("../app/remote/root-eligibility.js")),
     () => lazyLoad(import("../app/remote/root-workers.js")),
     () => lazyLoad(import("../app/steer-end.js")),
+    () => lazyLoad(import("../app/reflection-hook.js")),
     () => lazyLoad(import("../app/stream-observer.js")),
     () => lazyLoad(import("../app/stream-recording.js")),
     () => lazyLoad(import("../application/hold-policy-wiring.js")),
@@ -57,6 +58,7 @@ export async function warmExecution(): Promise<void> {
     () => lazyLoad(import("../infrastructure/sqlite/sqlite-steer.js")),
     () => lazyLoad(import("../infrastructure/sqlite/sqlite-unused-id.js")),
     () => lazyLoad(import("../manifest/start-check.js")),
+    () => lazyLoad(import("../reflection/recorder.js")),
     () => lazyLoad(import("../tools/mcp/connect.js")),
   ])
     await load();

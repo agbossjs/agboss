@@ -4,6 +4,7 @@ import type { HeldExecutionLease } from "../app/execution-leases.js";
 import { executionLeasesOf, type AuditLogWriter } from "../app/execution-leases.js";
 import type { OwnBuild } from "../app/own-build.js";
 import { assertRestoredValuesFitOf } from "../app/restored-check.js";
+import { unreadOf } from "../app/unread-tree.js";
 import type { ChannelSender } from "../channels/channel-sender.js";
 import type { Class } from "../components/injection.js";
 import { ComponentKind } from "../flow/runtime/records.js";
@@ -37,8 +38,7 @@ export interface HoldWorkflowParts {
   readonly bundle: { readonly graph: { readonly type: Class } };
   readonly app: {
     cancel(
-      threadId: string,
-      options: { tenantId: string; ownerId?: string; reason?: string },
+      ...call: Parameters<HoldPolicyWorkflow["cancel"]>
     ): Promise<{ readonly cancelled: boolean }>;
     resolve<T>(token: Class<T>): T;
   };
@@ -61,15 +61,22 @@ const holdPolicyOf = (workflow: Class): HoldPolicy | undefined => {
   return declared?.kind === ComponentKind.Workflow ? declared.options.holdPolicy : undefined;
 };
 
-/** Reads a held tree's checkpoint on the workflow, changing nothing. */
-async function probed(deps: AppDeps, tree: HeldTree, record: Turn): Promise<HoldProbe> {
+const UNREADABLE: HoldProbe = { isReadable: false, doValuesFit: false };
+
+/** Reads a held tree's checkpoint on the workflow, changing nothing; one that took its readers down (#1878) is not read. */
+async function probed(
+  { deps, trees }: { readonly deps: AppDeps; readonly trees: Infrastructure["executionTrees"] },
+  tree: HeldTree,
+  record: Turn,
+): Promise<HoldProbe> {
+  if ((await unreadOf(trees, tree)) !== undefined) return UNREADABLE;
   const state = {
     runId: tree.rootExecutionId,
     threadId: record.threadId,
     tenantId: tree.tenantId,
     startedVersion: record.configVersion ?? deps.config.version,
   };
-  if (await isCheckpointUnreadable(deps, state)) return { isReadable: false, doValuesFit: false };
+  if (await isCheckpointUnreadable(deps, state)) return UNREADABLE;
   try {
     await assertRestoredValuesFitOf(deps, state);
     return { isReadable: true, doValuesFit: true };
@@ -80,9 +87,12 @@ async function probed(deps: AppDeps, tree: HeldTree, record: Turn): Promise<Hold
 }
 
 /** The look's facet of one workflow. */
-const facetOf = (workflow: HoldWorkflowParts): HoldPolicyWorkflow => ({
+const facetOf = (
+  workflow: HoldWorkflowParts,
+  trees: Infrastructure["executionTrees"],
+): HoldPolicyWorkflow => ({
   holdPolicy: holdPolicyOf(workflow.bundle.graph.type),
-  probe: (tree, record) => probed(workflow.deps, tree, record),
+  probe: (tree, record) => probed({ deps: workflow.deps, trees }, tree, record),
   cancel: (threadId, options) => workflow.app.cancel(threadId, options),
   channelOf: (channel) => workflow.app.resolve(channel) as ChannelSender,
 });
@@ -119,7 +129,12 @@ export function holdPolicyLookFor(
     infrastructure: parts.infrastructure,
     log: parts.log,
     application: parts.application,
-    workflows: new Map(workflows.map((one) => [one.deps.config.name, facetOf(one)])),
+    workflows: new Map(
+      workflows.map((one) => [
+        one.deps.config.name,
+        facetOf(one, parts.infrastructure.executionTrees),
+      ]),
+    ),
     configHashes: new Set(workflows.map((one) => executionVersions(one.deps).configHash)),
     takeLease: leaseTakerOf(parts),
     onAction: parts.onAction,

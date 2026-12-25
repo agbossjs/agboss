@@ -28,11 +28,16 @@ import {
   InMemoryExecutionLeaseRepository,
   type ExecutionLeaseRepository,
 } from "../../src/infrastructure/execution-lease.repository.js";
+import {
+  InMemoryExecutionTreeRepository,
+  type ExecutionTreeRepository,
+} from "../../src/infrastructure/execution-tree.repository.js";
 import { InMemoryOutboundCallRepository } from "../../src/infrastructure/in-memory-outbound-call.repository.js";
 import { InMemoryPausedExecutionRepository } from "../../src/infrastructure/in-memory-paused-execution.repository.js";
 import type { FrameworkLog } from "../../src/infrastructure/logger.js";
 import type { OutboundCallRepository } from "../../src/infrastructure/outbound-call.repository.js";
 import { SqliteExecutionLeaseRepository } from "../../src/infrastructure/sqlite/sqlite-execution-lease.repository.js";
+import { SqliteExecutionTreeRepository } from "../../src/infrastructure/sqlite/sqlite-execution-tree.repository.js";
 import { SqliteOutboundCallRepository } from "../../src/infrastructure/sqlite/sqlite-outbound-call.repository.js";
 import { BuildStatus } from "../../src/manifest/build-status.js";
 import {
@@ -57,6 +62,7 @@ import { storeClockOf } from "../helpers/store-clock.js";
 interface Stores {
   readonly leases: ExecutionLeaseRepository;
   readonly calls: OutboundCallRepository;
+  readonly trees: ExecutionTreeRepository;
 }
 
 const kinds = storeTargets<Stores>(
@@ -65,11 +71,13 @@ const kinds = storeTargets<Stores>(
     return {
       leases,
       calls: new InMemoryOutboundCallRepository(storeClockOf(clock), database, leases),
+      trees: new InMemoryExecutionTreeRepository(database),
     };
   },
   ({ clock, application, connection }) => ({
     leases: new SqliteExecutionLeaseRepository(connection(), storeClockOf(clock), application),
     calls: new SqliteOutboundCallRepository(connection(), storeClockOf(clock)),
+    trees: new SqliteExecutionTreeRepository(connection()),
   }),
 );
 
@@ -198,6 +206,7 @@ async function instanceOf(
   const infrastructure = asFixture<Infrastructure>({
     executionLeases: stores.leases,
     outboundCalls: stores.calls,
+    executionTrees: stores.trees,
     pausedExecutions: pauses,
     records: {
       findByTenantIdAndRunId: (_: string, root: string) =>
@@ -366,7 +375,8 @@ describe.each(kinds)("#1552 AC2: the hold policy's look ($name)", (target) => {
 
       expect(cancel).toHaveBeenCalledWith("thread-of-root-1", {
         tenantId: "default",
-        ownerId: "system:hold-policy",
+        actor: { id: "system:hold-policy" },
+        anyOwner: true,
         reason: `hold-ttl-expired (${String(days(1))}ms)`,
         heldBy: { rootExecutionId: "root-1", holdEpoch: 1 },
       });
@@ -682,7 +692,10 @@ describe.each(kinds)("#1552 AC2: the hold policy's look ($name)", (target) => {
           {
             leases: first.leases,
             pauses,
-            trees: { saveIfAbsentInTree: () => Promise.resolve(true) },
+            trees: {
+              saveIfAbsentInTree: () => Promise.resolve(true),
+              findByIdInTree: () => Promise.resolve(undefined),
+            },
             records: {
               findByTenantIdAndRunId: () => Promise.resolve(undefined),
               lastTurns: () => Promise.resolve([]),

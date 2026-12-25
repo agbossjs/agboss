@@ -4,13 +4,15 @@
  */
 import { createHash } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, vi } from "vitest";
+import { InterruptMode } from "../../src/app/interrupt-types.js";
 import { ExecutionRole } from "../../src/app/execution-role.js";
 import { StoreError } from "../../src/core/error-families/store-errors.js";
 import { ExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
+import { ExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
 import { FileRepository } from "../../src/infrastructure/file.repository.js";
 import { RootExecutionQueueRepository } from "../../src/infrastructure/root-execution-queue.repository.js";
 import { StoreOutcomeSource } from "../../src/infrastructure/store-call-timeout.js";
-import { replyWith, testWith } from "../../src/testing/index.js";
+import { replyWith, testWith, type TestApp } from "../../src/testing/index.js";
 import { minutes, seconds } from "../../src/units/index.js";
 import {
   ENQUEUE_IDEMPOTENCY_VARIABLE,
@@ -62,11 +64,26 @@ const lost = () =>
     cause: new Error("connection reset"),
   });
 
+/** The root paused in the queue as a pause leaves it that found no record to write; what lifts it. */
+async function pausedInQueue(
+  ingress: TestApp,
+  { executionId, threadId }: { readonly executionId: string; readonly threadId: string },
+) {
+  const tree = { tenantId: "default", rootExecutionId: executionId };
+  await ingress
+    .resolve(ExecutionLeaseRepository)
+    .requestPause(tree, { mode: InterruptMode.AfterStep });
+  const queue = ingress.resolve(RootExecutionQueueRepository);
+  expect(await queue.parkByTenantIdAndExecutionId("default", executionId)).toBe(true);
+  return (worker: TestApp) => worker.unpause(threadId);
+}
+
 describe("#1609 S1: the files of a root that waits in the queue", () => {
   for (const [what, options, fault] of [
     ["its record written", {}, "none"],
     ["its record's write failed", {}, "record"],
     ["its thread's write failed, the retry under the key answered", KEYED, "thread"],
+    ["its record's write failed, and it is paused in the queue (#1890)", {}, "parked"],
     ["its record's write failed, a look at the queue failing meanwhile", {}, "look"],
   ] as const)
     test(`${what}: kept past the orphans' age, and the worker reads them`, async ({
@@ -81,7 +98,7 @@ describe("#1609 S1: the files of a root that waits in the queue", () => {
       const saved = vi.spyOn(EnqueueFiles.prototype, "save");
       const records = ingress.resolve(ExecutionRecordRepository);
       const enqueue = () => ingress.enqueue(built.Start, INPUT as never, options);
-      if (fault === "record" || fault === "look")
+      if (["record", "look", "parked"].includes(fault))
         vi.spyOn(records, "appendIfRunAbsent").mockRejectedValueOnce(new Error(BLINK));
       if (fault === "thread") {
         vi.spyOn(records, "createThread").mockRejectedValueOnce(new Error(BLINK));
@@ -96,6 +113,7 @@ describe("#1609 S1: the files of a root that waits in the queue", () => {
       const busy = vi.spyOn(queue, "claimNextQueued").mockResolvedValue(undefined);
       const looked = vi.spyOn(queue, "findByTenantIdAndExecutionId");
       if (fault === "look") looked.mockRejectedValue(new Error(BLINK));
+      const lift = fault === "parked" ? await pausedInQueue(ingress, root) : undefined;
       await worker.ready();
       for (let at = 0; at < 71; at += 1) await clock.advance(seconds(30));
 
@@ -104,6 +122,7 @@ describe("#1609 S1: the files of a root that waits in the queue", () => {
       expect(await metadataOf()).toBeDefined();
       looked.mockRestore();
       busy.mockRestore();
+      await lift?.(worker);
       await clock.advance(seconds(31));
       await poll(
         async () => (await records.findByTenantIdAndRunId("default", root.executionId))?.status,

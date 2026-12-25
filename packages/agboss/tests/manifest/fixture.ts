@@ -93,16 +93,17 @@ export interface BuiltDirectory {
   readonly pin: NodeJS.ProcessEnv;
 }
 
+interface SealOptions {
+  readonly retire?: "after-signing" | "before-signing";
+  readonly attest?: boolean;
+  readonly attested?: readonly string[];
+  readonly attestSequence?: number;
+  readonly provenance?: PackageProvenance;
+}
+
 export async function builtDirectory(
   assembled: AssembledApplication,
-  options: {
-    retire?: "after-signing" | "before-signing";
-    attest?: boolean;
-    attested?: readonly string[];
-    attestSequence?: number;
-    code?: string;
-    provenance?: PackageProvenance;
-  } = {},
+  options: SealOptions & { readonly code?: string } = {},
 ): Promise<BuiltDirectory> {
   const directory = await mkdtemp(path.join(tmpdir(), "agboss-build-"));
   await mkdir(path.join(directory, "dist"));
@@ -110,6 +111,15 @@ export async function builtDirectory(
     path.join(directory, "dist", "main.js"),
     options.code ?? "export const main = 1;\n",
   );
+  return sealedDirectory(assembled, directory, options);
+}
+
+/** The files of `directory` sealed as the build of `assembled`: its manifest and the signers' registry written beside them. */
+export async function sealedDirectory(
+  assembled: AssembledApplication,
+  directory: string,
+  options: SealOptions = {},
+): Promise<BuiltDirectory> {
   const files = await inventoryOf(directory);
   const key = profileKeyOf(assembled);
   const body: BuildManifestBody = {

@@ -1,14 +1,25 @@
+import {
+  answerReferences,
+  noticeReferences,
+  pauseReferences,
+  waitingReferences,
+} from "./actor-references.js";
+
 /**
  * Where an actor's identity sits in what the actor-bearing stores keep (#1471, ADR-0037, #1453 decision 118):
  * one walker per stored shape, over the value a store parsed from its JSON. The same walk finds the ids a row
  * names (what the row is indexed by) and rewrites them (an anonymisation, and the guard on a write). It reads only
  * the fields below — the ids of `actor` and `assignees` — and never a payload: a decision, a tool's arguments or a
- * reason that happens to equal an id stays as it is.
+ * reason that happens to equal an id stays as it is. The references a channel gave an erased actor's pauses go in the same walk
+ * (`actor-references.ts`).
  */
 
 /** A stored value's shape: which of its fields name an actor. */
 export enum ActorShape {
-  /** A pause's JSON (`PauseRecord` without its answer): `assignees`, `trail[].actor`, `trail[].assignees`. */
+  /**
+   * A pause's JSON (`PauseRecord`): `assignees`, `trail[].actor`, `trail[].assignees`. Its answer is a shape of its own, but the
+   * value has the pause's `status` and `answer` when it is rewritten: they say whether its reference stays.
+   */
   Pause = "pause",
   /** A pause's answer (`PauseAnswer`): `actor`. */
   PauseAnswer = "pause-answer",
@@ -31,6 +42,8 @@ export interface ActorMap {
   readonly id: (id: string) => string;
   /** The organisation of an actor whose id is `actorId`, replaced or kept. */
   readonly org: (orgId: string, actorId: string) => string;
+  /** Whether the id is an erased actor's — the raw one or its pseudonym: the references of its closed pauses go (`externalRef`). */
+  readonly isErased: (id: string) => boolean;
 }
 
 type Json = Record<string, unknown>;
@@ -75,21 +88,32 @@ function walkersOf(shape: ActorShape, map: ActorMap): (value: unknown) => unknow
   const actor = (value: unknown): unknown => actorOf(value, map);
   const ids = (value: unknown): unknown => idsOf(value, map);
   const trail = each((entry) => walked(entry, { actor, assignees: ids }));
-  const answerRecord = (value: unknown): unknown => walked(value, { actor, assignees: ids, trail });
+  const { isErased } = map;
+  const pause = { assignees: ids, trail };
+  const answerRecord = (value: unknown): unknown =>
+    walked(answerReferences(value, isErased), { ...pause, actor });
   const call = (value: unknown): unknown =>
     walked(value, { settlement: (settlement) => walked(settlement, { actor }) });
   switch (shape) {
     case ActorShape.Pause:
-      return (value) => walked(value, { assignees: ids, trail });
+      return (value) => walked(pauseReferences(value, isErased), pause);
     case ActorShape.PauseAnswer:
       return (value) => walked(value, { actor });
     case ActorShape.AnswerRecord:
       return answerRecord;
     case ActorShape.PausedRun:
       return (value) =>
-        walked(value, { pending: each((one) => walked(one, { assignees: ids, trail })) });
+        walked(value, {
+          pending: each((one) => walked(waitingReferences(one, isErased), pause)),
+        });
     case ActorShape.Notices:
-      return each((notice) => walked(notice, { actor, assignees: ids, previousAssignees: ids }));
+      return each((notice) =>
+        walked(noticeReferences(notice, isErased), {
+          actor,
+          assignees: ids,
+          previousAssignees: ids,
+        }),
+      );
     case ActorShape.Transition:
       return (value) => (typeof value === "string" ? map.id(value) : value);
     case ActorShape.OutboundCall:
@@ -129,6 +153,7 @@ export function actorIdsOf(shape: ActorShape, value: unknown): readonly string[]
     },
     // Stryker disable next-line ArrowFunction: equivalent: the walk's rewritten value is dropped, only the ids it meets are kept
     org: (org) => org,
+    isErased: () => false,
   });
   return [...found];
 }

@@ -1,3 +1,4 @@
+import { byName } from "../../core/order.js";
 import type { ComponentName } from "../registry.js";
 import type { ResolvedField } from "./fields.js";
 import { slotOf, SlotStatus, type AbstractScope } from "./scope.js";
@@ -41,7 +42,5 @@ export function projectInput(
     const shape = project(scope, fields);
     shapes.set(shapeKey(shape), shape);
   }
-  return [...shapes]
-    .sort(([first], [second]) => first.localeCompare(second))
-    .map(([, shape]) => shape);
+  return [...shapes].sort(([first], [second]) => byName(first, second)).map(([, shape]) => shape);
 }

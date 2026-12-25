@@ -7,12 +7,14 @@ import { treeKeyOf } from "../infrastructure/in-memory-database.js";
 import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
 import type { Clock } from "../infrastructure/clock.js";
 import type { HeldExecutionLease, RenewalCheck } from "./execution-leases.js";
-import { reclaimedOf, reportTake, type LeaseTake, type LeaseTaking } from "./execution-leases.js";
+import type { LeaseTake, LeaseTaking } from "./execution-leases.js";
 import { FencedHolders, isHandedOver, type FencedRefusalError } from "./handed-over.js";
 import { keptInBackground, LeaseFence, reclaimOf, renewalOf, sentAtOf } from "./lease-fence.js";
-import { ExecutionLeaseLostError, leaseTakenWhileYieldedError, scopeKeyOf } from "./lease-lost.js";
+import { ExecutionLeaseLostError, leaseTakenWhileYieldedError } from "./lease-lost.js";
 import { heldAtRelease, heldWhileYieldsRun } from "./lease-lost.js";
 import { Abandonment } from "./lease-abandon.js";
+import { HolderWord } from "./holder-word.js";
+import { reclaimedOf, reportTake } from "./take-report.js";
 import { leasedRenewal, leaseScope } from "./lease-scope.js";
 import { leaseReleases } from "./lease-releases.js";
 import { LeaseAttempts, LeaseTurns, LeaseYields } from "./lease-yields.js";
@@ -28,10 +30,6 @@ import type { Milliseconds } from "../units/index.js";
  * stays this holder's and is renewed on, so no other instance takes the waiting tree over.
  */
 export class HeldLease extends ReportingLease implements HeldExecutionLease {
-  readonly rootExecutionId: string;
-  readonly leaseExecutionId: string;
-  readonly tenantId: string;
-  readonly scopeKey: string;
   readonly signal: AbortSignal;
   readonly #checks: RenewalCheck[] = [() => this.#waiting.renewed()];
   readonly #lost = new AbortController();
@@ -56,6 +54,8 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
   readonly #abandonment = new Abandonment();
   /** The run's queue row, marked while it only waits for its remote children (#1616). */
   readonly #waiting: WaitingMark;
+  /** Whether a store that gave no answer, and not this process standing still, ends the lease (#1878). */
+  readonly #word: HolderWord;
   /** The outbound calls' attempts in flight under it (#508): released only once they settled. */
   readonly #attempts: LeaseAttempts;
 
@@ -64,20 +64,17 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
 
   constructor(
     private readonly taking: LeaseTaking,
-    private readonly tree: ExecutionTree,
+    tree: ExecutionTree,
     initial: ExecutionLease,
     { sentAt, take }: HeldLeaseStart,
   ) {
-    super(taking.events);
+    super(taking.events, tree, initial);
     this.repository = taking.repository;
     this.clock = taking.clock;
     this.#attempts = new LeaseAttempts(this.clock);
     this.#waiting = new WaitingMark(taking, initial, this.#lost.signal);
     this.#take = take;
     this.reports.held(initial);
-    this.rootExecutionId = this.leaseExecutionId = tree.rootExecutionId;
-    this.tenantId = tree.tenantId;
-    this.scopeKey = scopeKeyOf(tree.tenantId, tree.rootExecutionId);
     this.signal = this.#lost.signal;
     this.#current = initial;
     const start = { sentAt, remaining: initial.remaining, margin: taking.safetyMargin };
@@ -88,6 +85,8 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
     // Stryker disable next-line StringLiteral: its holder is forgotten at the release as well; a fenced write of a lost holder's token only aborts what is aborted already
     this.#lost.signal.addEventListener("abort", this.#holder.forget);
     const working = AbortSignal.any([this.#stopped.signal, this.#lost.signal]);
+    const token = () => this.#current?.token;
+    this.#word = new HolderWord({ taking, tree, take, lost: this.#lost.signal, working, token });
     taking.heldLeases?.hold(working);
     keptInBackground(this.clock, working, this.#fence, () => this.renew());
   }
@@ -126,7 +125,9 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
     // no step runs while the lease is yielded: a confirmation now is not this holder's
     if (held === undefined || this.#isYieldedNow) this.#fence.lose();
     // unanswered, it hands over (#928): the one renewal that is bounded by the lease's trust
-    const { sentAt, renewed } = await leasedRenewal(this, () => renewalOf(this.taking, held));
+    const { sentAt, renewed } = await this.#word.renewal(() =>
+      leasedRenewal(this, () => renewalOf(this.taking, held)),
+    );
     // anything but a confirmed renewal is a hand-over: the tree goes on where the lease is held
     if (typeof renewed !== "number") this.#fence.lose();
     this.#fence.settle(sentAt, renewed);
@@ -141,10 +142,13 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
 
   async renew(): Promise<void> {
     this.#lost.signal.throwIfAborted();
-    const renewal = await this.#turns.run(async () => {
-      const held = this.#current;
-      return held === undefined ? undefined : { held, ...(await renewalOf(this.taking, held)) };
-    });
+    // watched before its turn: a reclaim that hangs keeps the renewal waiting, and the holder runs
+    const renewal = await this.#word.renewal(() =>
+      this.#turns.run(async () => {
+        const held = this.#current;
+        return held === undefined ? undefined : { held, ...(await renewalOf(this.taking, held)) };
+      }),
+    );
     if (renewal === undefined) {
       for (const check of this.#checks) await check();
       return;
@@ -187,10 +191,11 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
    */
   abandon(cause: StoreWithoutVerdict): Promise<void> {
     return this.#abandonment.run(cause, async () => {
+      const word = this.#word.forAbandoned(cause);
       const lost = new ExecutionLeaseLostError({ rootExecutionId: this.rootExecutionId, cause });
       // the abort stops the renewals and the expiry loop and forgets the holder (its listener)
       this.#lost.abort(lost);
-      await this.reports.settled();
+      await Promise.all([this.reports.settled(), word]);
     });
   }
 

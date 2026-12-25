@@ -1,3 +1,4 @@
+import { byName } from "../../core/order.js";
 import { nameOf } from "../../components/name-of.js";
 import { judgeClassesOf } from "../../components/judge-parts.js";
 import { isCodeJudge } from "../../components/judge-decorators.js";
@@ -152,6 +153,6 @@ export function modelComponentRecordsOf(source: ModelComponentSource): readonly 
     ...interpreterRecordsOf(source.replyInterpreters),
     ...piiRecordsOf(source.pii),
   ];
-  const byName = new Map(records.map((record) => [record.name, record]));
-  return [...byName.values()].sort((left, right) => left.name.localeCompare(right.name));
+  const recordByName = new Map(records.map((record) => [record.name, record]));
+  return [...recordByName.values()].sort((left, right) => byName(left.name, right.name));
 }

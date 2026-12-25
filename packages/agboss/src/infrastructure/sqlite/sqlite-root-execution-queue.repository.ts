@@ -37,6 +37,7 @@ import { hasRowUnderCap } from "./sqlite-fair-claim.js";
 import { activeTenantCount, markedWaiting } from "./sqlite-tenant-queue-state.js";
 import { claimedRootOf, requeuedRoot } from "./sqlite-root-queue-claim.js";
 import type { QueueClaimFairness } from "../tenant-fairness.js";
+import { parked, parkedPageOf, unparked } from "./sqlite-root-queue-parked.js";
 
 /**
  * `RootExecutionQueueRepository` on the application's SQLite file (#1614): one row per accepted root. A claim reads the
@@ -123,9 +124,8 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
 
   requeueIfClaimed(tenantId: string, executionId: string, claimedAt: Date): Promise<boolean> {
     const claim = { tenantId, executionId, claimedAt: claimedAt.getTime() };
-    return Promise.resolve(
-      this.connection.transaction(() => requeuedRoot(this.connection.database, claim)),
-    );
+    const { connection } = this;
+    return stepOf(() => connection.transaction(() => requeuedRoot(connection.database, claim)));
   }
 
   completeIfClaimed(
@@ -165,6 +165,22 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     return Promise.resolve(Number(changes) === 1);
   }
 
+  parkByTenantIdAndExecutionId(
+    tenantId: string,
+    executionId: string,
+    claimedAt?: Date,
+  ): Promise<boolean> {
+    return stepOf(() => parked(this.connection, { tenantId, executionId, claimedAt }));
+  }
+
+  unparkByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<boolean> {
+    return stepOf(() => unparked(this.connection.database, { tenantId, executionId }));
+  }
+
+  findParked(limit: number, after?: string): Promise<RunningRootPage> {
+    return stepOf(() => parkedPageOf(this.connection.database, limit, after));
+  }
+
   withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean> {
     const at = this.clock.now().getTime();
     return Promise.resolve(withdrawnRoot(this.connection, at, { tenantId, executionId }));
@@ -181,7 +197,7 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
   }
 
   releasePinnedBuildForExperiment(experimentId: string): Promise<number> {
-    return Promise.resolve(unpinnedOfExperiment(this.connection, experimentId));
+    return Promise.resolve(unpinnedOfExperiment(this.connection, this.clock.now(), experimentId));
   }
 
   findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage> {
@@ -191,23 +207,18 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
   /** Rows of trees already erased go first, whatever the cutoff: an older release's erasure left them (`markedRootsErased`). */
   async deleteExpiredBefore(cutoff: Date, kept: readonly KeptRoot[] = []): Promise<number> {
     const { markedRootsErased } = await lazyLoad(import("./sqlite-erase-marked.js"));
+    const { connection } = this;
+    const served = <T>(run: () => T) => connection.serve(() => connection.transaction(run));
     const finished = await markedRootsErased({
-      step: (batch) =>
-        this.connection.serve(() =>
-          this.connection.transaction(() => batch(this.connection.database)),
-        ),
+      step: (batch) => served(() => batch(connection.database)),
       scrub: this.scrubStorage,
     });
     // after an await the gate no longer covers this call: the removal is served again
-    const removed = await this.connection.serve(() =>
-      this.connection.transaction(() =>
-        expiredRootsDeleted(this.connection.database, cutoff.getTime(), kept),
-      ),
-    );
-    return finished + removed;
+    const times = { at: cutoff.getTime(), now: this.clock.now().getTime() };
+    return finished + (await served(() => expiredRootsDeleted(connection.database, times, kept)));
   }
 
-  /** One aggregate over the claims index's `status` prefix: the queued and the running rows only. */
+  /** One aggregate over the claims index's `status` prefix: the queued, the running and the paused rows only. */
   countByStatus(): Promise<RootExecutionQueueCounts> {
     return Promise.resolve(countsOf(this.connection.database));
   }

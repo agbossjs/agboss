@@ -13,8 +13,10 @@ import type { ExecutionContextClass, TenantContextClass } from "../flow/context/
 import { withChildWorkflows } from "../flow/analyse/child-workflow.js";
 import type { ExecutionObserver } from "../core/observer-hooks.js";
 import type { ApplicationDeploymentOptions } from "./deployment.js";
+import type { ReflectionPolicyConfig } from "../reflection/policy.js";
 import type { HoldPolicy } from "./hold-policy.js";
 import type { ApplicationQueueFairnessOptions } from "./queue-fairness.js";
+import type { ApplicationRecoveryOptions } from "./recovery-options.js";
 import type { RetentionOptions } from "./retention.js";
 import type { Placements } from "../flow/analyse/child-placements.js";
 import { withStorageProviders, type ApplicationStorage } from "../storage/storage-assembly.js";
@@ -210,6 +212,8 @@ export interface ApplicationOptions {
    * own `instanceId` that claims only that child. See `IsolatedWorkerOptions`.
    */
   readonly isolatedWorker?: IsolatedWorkerOptions;
+  /** How executions whose process died are taken over (#1616): when one is held instead of started again. */
+  readonly recovery?: ApplicationRecoveryOptions;
   /**
    * How the instances of this application tell a deployment what builds are alive (#1465, ADR-0043): the liveness row's
    * interval and time to live, and the rules for an application that scales to zero. See `ApplicationDeploymentOptions`.
@@ -269,6 +273,12 @@ export interface ApplicationOptions {
    * undo. Safe defaults when unset: never a cancel. A workflow's own `holdPolicy` wins field by field. See `HoldPolicy`.
    */
   readonly holdPolicy?: HoldPolicy;
+  /**
+   * What the application records for reflection (#1664): hourly counters of its ended runs and a bounded ring of anomaly
+   * samples, kept past `historyTtl`, at no model cost. Unset: `Reflection.periodic()` — the rollups 30 days, 25 samples per
+   * workflow, kind and slice (primary, an experiment's variant, shadow) 14 days. `Reflection.disabled()`, or `rollupTtl: Ttl.None`, records nothing.
+   */
+  readonly reflection?: ReflectionPolicyConfig;
   /**
    * How long an outbound call (`Idempotency.sendOnce`, an A2A send) may stay of unknown outcome before the log warns
    * (`outbound-call.unsettled`): nothing ends one on its own, an operator does with `app.settleOutboundCall`. Counted

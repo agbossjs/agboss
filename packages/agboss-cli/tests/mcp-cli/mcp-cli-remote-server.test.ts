@@ -117,38 +117,56 @@ describe("#1626 AC5: agboss mcp-cli --remote", () => {
     expect(plane.calls).toHaveLength(1);
   });
 
-  it("T1: every command a tool recommends names the server's remote and token source, never the token", async () => {
-    const heldAt = new Date("2026-01-01T00:00:00.000Z");
-    const held = { executionId: "e1", tenantId: "acme", reason: "no-compatible-build", heldAt };
-    plane.outcomes.set("listHeld", { items: [{ ...held, holdEpoch: 1 }] });
-    plane.outcomes.set("eraseData", {
-      ...{ jobId: "job-1", status: "running", selector: { tenantId: "acme" }, unfinishedUndo: [] },
-    });
-    const calls = [
-      ["agboss_holds_list", { tenant: "acme" }],
-      ["agboss_holds_cancel", { tenant: "acme", thread: "t1" }],
-      ["agboss_threads_stop", { args: ["t1"], tenant: "acme" }],
-      ["agboss_pauses_reassign", { args: ["p1"], tenant: "acme", assignee: ["bo"] }],
-      ["agboss_snapshots_activate", { build: "b1" }],
-      ["agboss_erase_owner", { tenant: "acme", owner: "u1" }],
-      ["agboss_erase_cancel", { args: ["job-1"] }],
-    ] as const;
-    const { replies, stdout, stderr } = await serve(
-      ["--remote", plane.origin, "--token-env", "OPS_TOKEN"],
-      { OPS_TOKEN: TOKENS.ADMIN },
-      calls.map(([name, args], at) => call(at, name, args)),
-    );
+  // each call is a process of its own: one test per call, not all of them within one test's time
+  it.each([
+    ["agboss_holds_list", { tenant: "acme" }],
+    ["agboss_holds_cancel", { tenant: "acme", thread: "t1" }],
+    ["agboss_threads_stop", { args: ["t1"], tenant: "acme" }],
+    ["agboss_pauses_reassign", { args: ["p1"], tenant: "acme", assignee: ["bo"] }],
+    ["agboss_snapshots_activate", { build: "b1" }],
+    ["agboss_erase_owner", { tenant: "acme", owner: "u1" }],
+    ["agboss_erase_cancel", { args: ["job-1"] }],
+  ])(
+    "T1: what %s recommends names the server's remote and token source, never the token",
+    async (name, args) => {
+      const heldAt = new Date("2026-01-01T00:00:00.000Z");
+      const held = { executionId: "e1", tenantId: "acme", reason: "no-compatible-build", heldAt };
+      plane.outcomes.set("listHeld", { items: [{ ...held, holdEpoch: 1 }] });
+      plane.outcomes.set("eraseData", {
+        ...{
+          jobId: "job-1",
+          status: "running",
+          selector: { tenantId: "acme" },
+          unfinishedUndo: [],
+        },
+      });
 
-    const remote = `--remote ${plane.origin}/control/v1 --token-env OPS_TOKEN`;
-    for (const [at, [name]] of calls.entries()) {
-      // the calls run beside each other: a reply is found by its id
-      const reply = replies.find((one) => one.id === at);
-      const said = JSON.stringify(reply?.result?.structuredContent);
+      const { replies, stdout, stderr } = await serve(
+        ["--remote", plane.origin, "--token-env", "OPS_TOKEN"],
+        { OPS_TOKEN: TOKENS.ADMIN },
+        [call(1, name, args)],
+      );
+
+      const said = JSON.stringify(replies[0]?.result?.structuredContent);
       const commands = [...said.matchAll(/"(?:nextCommand|recommendedCommand)":"([^"]*)"/gu)];
-      expect(commands.length, name).toBeGreaterThan(0);
-      for (const [, command] of commands) expect(command, name).toContain(remote);
-    }
-    expect(stdout + stderr).not.toContain(TOKENS.ADMIN);
+      expect(commands.length).toBeGreaterThan(0);
+      const remote = `--remote ${plane.origin}/control/v1 --token-env OPS_TOKEN`;
+      for (const [, command] of commands) expect(command).toContain(remote);
+      expect(stdout + stderr).not.toContain(TOKENS.ADMIN);
+    },
+  );
+
+  it("answers calls that run beside each other, each under its own id", async () => {
+    plane.outcomes.set("listHeld", { items: [] });
+    const { replies } = await serve(["--remote", plane.origin], ENV, [
+      call(1, "agboss_holds_list", {}),
+      call(2, "agboss_erase_cancel", { args: ["job-1"] }),
+    ]);
+    const saidTo = (id: number) =>
+      JSON.stringify(replies.find((one) => one.id === id)?.result?.structuredContent);
+    expect(replies).toHaveLength(2);
+    expect(saidTo(1)).not.toContain("job-1");
+    expect(saidTo(2)).toContain("job-1");
   });
 
   it.each(["remote", "token-env", "token-file"])("refuses %s in a call", async (name) => {

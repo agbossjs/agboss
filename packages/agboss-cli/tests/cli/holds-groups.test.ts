@@ -70,6 +70,14 @@ describe("#1552 groupHeld", () => {
     ).toContain("  answer-not-taken  build b  ");
   });
 
+  it("#1878: the line of an execution taken over too often says where and how often its process died", () => {
+    const one = held("a", HoldReason.TakeoverLimit, "b", "2026-12-13T10:00:00.000Z");
+
+    expect(
+      heldLine({ ...one, detail: "execution a lost its process 3 times in pay-action" }),
+    ).toContain("  takeover-limit: execution a lost its process 3 times in pay-action  build b  ");
+  });
+
   it("ageText names the largest whole unit", () => {
     expect([0, 59_000, 60_000, 3_600_000, 90_000_000].map(ageText)).toEqual([
       "0s",

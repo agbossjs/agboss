@@ -147,7 +147,9 @@ export function coverageProblemsOf(
 }
 
 /** The first judge that may not score, as the exit-8 error that says why. */
-export function blockOf(verdicts: readonly JudgeGateVerdict[]): CliError | undefined {
+export function blockOf(
+  verdicts: readonly Pick<JudgeGateVerdict, "judge" | "report">[],
+): CliError | undefined {
   const one = verdicts.find((verdict) => verdict.report.outcome !== JudgeGateOutcome.Reliable);
   if (one === undefined) return undefined;
   const unreliable = one.report.outcome === JudgeGateOutcome.Unreliable;

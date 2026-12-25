@@ -69,7 +69,7 @@ const SPLIT = [
   { role: ExecutionRole.Worker },
 ];
 
-/** The four, started in the order listed: `testWith` gives `instances[i]` to the i-th instance that starts, not to `apps[i]`. */
+/** The four by their roles, started. */
 const startedOf = async (apps: readonly TestApp[]) => {
   const [api, ingress, worker, other] = apps;
   if (api === undefined || ingress === undefined || worker === undefined || other === undefined)

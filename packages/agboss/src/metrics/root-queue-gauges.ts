@@ -64,6 +64,7 @@ async function skippedOf(sources: RootQueueGaugeSources): Promise<number> {
 /** The cluster's queued roots (#1614): one store read per collection; a failed read reports none of them. What this instance holds back needs no read. */
 export function rootGaugesOf(meter: Meter, sources: RootQueueGaugeSources): RootQueueRegistration {
   const queued = gaugeOf(meter, METRICS.rootsQueued);
+  const paused = gaugeOf(meter, METRICS.rootsPaused);
   const oldest = gaugeOf(meter, METRICS.rootsOldestQueued);
   const skipped = gaugeOf(meter, METRICS.rootsCodecSkipped);
   const tenants = gaugeOf(meter, METRICS.queueTenantsActive);
@@ -77,6 +78,7 @@ export function rootGaugesOf(meter: Meter, sources: RootQueueGaugeSources): Root
       const waitedFrom = depth.oldestQueuedAt?.getTime();
       const waited = waitedFrom === undefined ? 0 : sources.clock.now().getTime() - waitedFrom;
       result.observe(queued, depth.queued);
+      result.observe(paused, depth.parked);
       result.observe(oldest, Math.max(0, waited) / 1000);
       result.observe(skipped, await skippedOf(sources));
       await observedTenants(result, tenants, sources);
@@ -88,5 +90,5 @@ export function rootGaugesOf(meter: Meter, sources: RootQueueGaugeSources): Root
       isFailing = true;
     }
   };
-  return { callback, observables: [queued, oldest, skipped, tenants, heldBack] };
+  return { callback, observables: [queued, paused, oldest, skipped, tenants, heldBack] };
 }

@@ -30,6 +30,7 @@ type Method =
   | "commitEvaluation"
   | "giveUpReservation"
   | "pause"
+  | "nameActive"
   | "eraseData";
 
 /** What a wrong store writes over a row it has just written; `undefined` = the row is right. */
@@ -74,6 +75,21 @@ const claimOutlives = (...fields: readonly Declared[]): Breakage =>
     fields.some((field) => record[field] !== was.record[field]) ? claimOf(was) : undefined,
   );
 
+/** A run is named with no look at `field`: as if the caller had said what the row has. */
+const namesOver =
+  (field: "instead" | "tenantId"): Breakage =>
+  (store, database) => {
+    const real = store.nameActive.bind(store);
+    store.nameActive = (key, run) => {
+      const row = [...database.schedules.values()].find(
+        ({ record }) => record.schedule === key.schedule,
+      );
+      if (row === undefined) return real(key, run);
+      const { activeExecutionId: instead, tenantId } = row.record;
+      return real(key, { ...run, [field]: { instead, tenantId }[field] });
+    };
+  };
+
 /** `field` keeps what it had after `method`, as when a store leaves an `undefined` out of its update. */
 const keeps = (method: Method, field: keyof ScheduleRecord): Breakage =>
   after(method, ({ record }, was) =>
@@ -82,6 +98,35 @@ const keeps = (method: Method, field: keyof ScheduleRecord): Breakage =>
 
 const fireKeyOf = ({ application, schedule }: ScheduleKey, { slotAt }: ReservedFire): string =>
   JSON.stringify([application, schedule, slotAt.getTime()]);
+
+/** A fire that is reserved already is confirmed to whoever names it, with no look at the claim. */
+const confirmsWithoutClaim: Breakage = (store, database) => {
+  const real = store.reserveFire.bind(store);
+  store.reserveFire = async (claim, fire) => {
+    const isReserved = [...database.schedules.values()].some(
+      ({ record }) => record.reserved?.executionId === fire.executionId,
+    );
+    const outcome = await real(claim, fire);
+    return outcome.kind === "claim-lost" && isReserved ? { kind: "reserved" } : outcome;
+  };
+};
+
+/** A slot whose fire was given up is written down as one that fired. */
+const givenUpInLedger: Breakage = (store, database) => {
+  const real = store.commitEvaluation.bind(store);
+  store.commitEvaluation = async (claim, evaluation) => {
+    const outcome = await real(claim, evaluation);
+    const { givenUp } = evaluation;
+    if (outcome === "committed" && givenUp !== undefined) {
+      const { application, schedule } = claim;
+      database.scheduleFires.set(fireKeyOf(claim, givenUp), {
+        ...{ application, schedule, tenantId: "t-1", executionId: givenUp.executionId },
+        slotAt: givenUp.slotAt.getTime(),
+      });
+    }
+    return outcome;
+  };
+};
 
 const unknownBuildSequence: Breakage = (store, database) => {
   const real = store.claimDue.bind(store);
@@ -349,6 +394,20 @@ export const BROKEN: Readonly<Record<string, Breakage>> = {
       ? undefined
       : { record: { erasedAt: new Date(record.erasedAt.getTime() + 1) } },
   ),
+  "a run started by hand does not end the claim": after("nameActive", (_now, was) => claimOf(was)),
+  "a run started by hand takes any run's place": namesOver("instead"),
+  "a run started by hand is named in another tenant's schedule": namesOver("tenantId"),
+  "a run started by hand lifts the pause": after("nameActive", () => ({
+    record: { isPaused: false },
+  })),
+  "a run started by hand forgets the reservation": after("nameActive", () => ({
+    record: { reserved: undefined },
+  })),
+  "a run started by hand is answered and not written": after("nameActive", (_now, was) => ({
+    record: { activeExecutionId: was.record.activeExecutionId },
+  })),
+  "a reserved fire is confirmed under a lost claim": confirmsWithoutClaim,
+  "a slot that was given up counts as fired": givenUpInLedger,
   "a pause does not end the claim": after("pause", (_now, was) => claimOf(was)),
   "a commit does not end the claim": after("commitEvaluation", (_now, was) => claimOf(was)),
   "a give-up is answered and not written": after("giveUpReservation", undecided),

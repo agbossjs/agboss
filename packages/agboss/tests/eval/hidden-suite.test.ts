@@ -3,7 +3,8 @@
  * set, no cassette — and a suite that records a cassette is refused, so no hidden prompt or answer is ever written to disk.
  */
 import { describe, expect, it } from "vitest";
-import { EvalSuite, evalCase } from "../../src/eval/index.js";
+import { EvalSuite, ToolEvalMode, evalCase } from "../../src/eval/index.js";
+import { workflowModeViolations } from "../../src/eval/suite/workflow-suite-rules.js";
 import {
   evalSuiteOf,
   hiddenSuiteOf,
@@ -90,6 +91,30 @@ describe("hiddenSuiteOf", () => {
       name: "workflow-eval-suite",
       start: AskWorkflowStart,
     });
+  });
+
+  it("a suite of a workflow keeps its mode and its sandbox; one that only names a tool cassette is refused, never run otherwise", () => {
+    class FakeDesk {
+      readonly name = "fake";
+    }
+    const metaOf = (extras: object) => {
+      @EvalSuite({ name: "mode-eval-suite", start: AskWorkflowStart, ...extras, cases: [] })
+      class ModeEvalSuite {}
+      const meta = evalSuiteOf(hiddenSuiteOf(ModeEvalSuite, []));
+      if (meta === undefined) throw new Error("not a suite");
+      return meta;
+    };
+    const cassette = metaOf({ toolCassette: "./x.tool-cassette.json" });
+
+    expect(metaOf({ sandbox: [FakeDesk] })).toMatchObject({
+      toolEvalMode: ToolEvalMode.Sandbox,
+      sandbox: [FakeDesk],
+    });
+    expect(cassette.toolEvalMode).toBe(ToolEvalMode.Cassette);
+    expect(cassette).not.toHaveProperty("toolCassette");
+    expect(workflowModeViolations(cassette).map(({ code }) => code)).toEqual([
+      "eval.tool-eval-mode-options",
+    ]);
   });
 
   it.each([["record"], ["auto"], ["record-stale"], [undefined]] as const)(

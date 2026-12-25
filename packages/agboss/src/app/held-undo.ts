@@ -2,9 +2,14 @@ import { ExecutionError } from "../core/error-families/run-errors.js";
 import type { FrameLease } from "../flow/context/frame.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
+import type { HoldReason } from "../infrastructure/execution-hold.js";
+import { RequiredInputMissingError } from "../flow/runtime/hold-errors.js";
+import { errorOfClass } from "./handed-over-error.js";
 import { heldNow, heldOutputOf } from "./framework-hold.js";
-import { holdReasonOf, isUnsealedCall, UNSEALED_CALL_ADVICE } from "./hold-reason.js";
+import { holdErrorOf, holdReasonOf, isUnsealedCall, UNSEALED_CALL_ADVICE } from "./hold-reason.js";
 import { interruptCauseOf, isStop } from "./interrupt-requests.js";
+import { isHeldUnread } from "./takeover-limit.js";
+import { isOfTakeovers } from "./takeover-streak.js";
 import { treeOf } from "./tree-ends.js";
 import type { TreeMoveParts, TreeState } from "./tree-move-types.js";
 import type { PausedExecutionOutput } from "./types.js";
@@ -21,6 +26,28 @@ export const UNDO_HELD_KEY = "@agboss/undo-held";
 
 type HeldUndoParts = Pick<TreeMoveParts, "deps" | "leases" | "trees">;
 
+/** What lets a held undo go on. */
+function wayOut(
+  error: unknown,
+  isStoredOtherwise: boolean,
+  reason: HoldReason | undefined,
+): string {
+  if (reason !== undefined && isOfTakeovers(reason))
+    return `${holdErrorOf(error)?.message ?? reason}: find out why, then lift the hold`;
+  return isStoredOtherwise
+    ? "its undo reads a list that its checkpoint holds under a name another locale sorted — lift the hold and cancel it on an instance of the release that started it, under the same locale"
+    : "its undo needs a stored outbound call that cannot be read — restore the PII secret or the row and lift the hold";
+}
+
+/** What an operator is told of a held undo, by what held it: names and numbers, never a value. */
+export function adviceOf(error: unknown, reason?: HoldReason): string {
+  if (isUnsealedCall(error)) return UNSEALED_CALL_ADVICE;
+  const missing = errorOfClass(error, RequiredInputMissingError);
+  if (missing?.isStoredOtherwise === false)
+    return "its undo needs a value that its checkpoint does not hold: a lifted hold comes back; check by hand what the step did, then stop the execution (app.stop), which undoes nothing more and lists the steps left undone (compensations)";
+  return `${wayOut(error, missing !== undefined, reason)}, or stop it (app.stop), which undoes nothing more`;
+}
+
 /** Holds the tree whose undo threw `error` and rejects with `HoldUndoBlocked`; an error that is no hold is thrown on. */
 export async function undoHeld(
   parts: HeldUndoParts,
@@ -32,14 +59,11 @@ export async function undoHeld(
   if (reason === undefined) throw error;
   // a cancel an operator's pause put off is ended here, by the instance that alone knows of the step it cut off
   const { keptEntries } = await lazyLoad(import("./compensation/kept-entries.js"));
-  await keptEntries(parts.deps, state, lease);
+  if (!isHeldUnread(error)) await keptEntries(parts.deps, state, lease);
   await parts.trees.saveIfAbsentInTree(treeOf(state), UNDO_HELD_KEY, { reason });
   await heldNow(parts, state, lease, reason, error);
-  const advice = isUnsealedCall(error)
-    ? UNSEALED_CALL_ADVICE
-    : "its undo needs a stored outbound call that cannot be read — restore the PII secret or the row and lift the hold, or stop it (app.stop), which undoes nothing more";
   throw new ExecutionError.HoldUndoBlocked({
-    message: `execution ${state.runId} is held: ${advice}`,
+    message: `execution ${state.runId} is held: ${adviceOf(error, reason)}`,
     cause: error,
   });
 }
@@ -56,7 +80,7 @@ export async function heldUndoOutputOf(
 ): Promise<PausedExecutionOutput> {
   const reason = isUndoHeld(error) ? holdReasonOf(error) : undefined;
   if (reason === undefined) throw error;
-  return heldOutputOf(parts.deps, state, { reason });
+  return heldOutputOf(parts.deps, state, { reason }, isHeldUnread(error));
 }
 
 /** A sweep's end of a tree: one whose undo was held is done with for now, told by its hold and not as a failure. */

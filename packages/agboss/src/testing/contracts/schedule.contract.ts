@@ -1,6 +1,7 @@
 import type { ScheduleRepository } from "../../infrastructure/schedule.repository.js";
 import { pingOf, registerContract } from "./define.js";
 import type { ContractTarget } from "./instance-context.js";
+import { scheduleActiveCases } from "./schedule-active.cases.js";
 import { scheduleClaimCases } from "./schedule-claim.cases.js";
 import { scheduleDeclareCases } from "./schedule-declare.cases.js";
 import { scheduleErasureCases } from "./schedule-erasure.cases.js";
@@ -34,6 +35,7 @@ export function scheduleContract(target: ContractTarget<ScheduleRepository>): vo
       { title: "slots skipped before a reservation", cases: scheduleSkippedCases() },
       { title: "takeovers", cases: scheduleTakeoverCases() },
       { title: "pauses", cases: schedulePauseCases() },
+      { title: "runs started by hand", cases: scheduleActiveCases() },
       { title: "erasure", cases: scheduleErasureCases() },
     ],
     pingOf,

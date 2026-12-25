@@ -40,6 +40,16 @@ const REMEDIES: Readonly<Record<HoldReason, HoldRemedy>> = {
       "look at the pauses it waits at (app.listPauses; the log's pause.answer-not-taken names the answer that reached no step), deploy the fix and lift it: the recorded answer is given once more, and no new one is accepted while it is held; or cancel it (agboss holds cancel)",
     command: "agboss holds lift --reason answer-not-taken --dry-run",
   },
+  [HoldReason.TakeoverLimit]: {
+    action:
+      "find why its process died (out of memory, a blocked event loop) and whether its last step took effect, deploy the fix, then lift it",
+    command: "agboss holds lift --reason takeover-limit --dry-run",
+  },
+  [HoldReason.TakeoverCeiling]: {
+    action:
+      "find why the stores could not be reached (the log's store errors) and whether its last step brings them down or took effect, then lift it",
+    command: "agboss holds lift --reason takeover-ceiling --dry-run",
+  },
   [HoldReason.Unrecognised]: {
     action:
       "a newer build held it for a reason this one does not know (agboss holds list shows the word): act on it with that build's agboss, or lift it once you know that its cause is gone: this build cannot check that, and the execution goes on from its checkpoint as after any lift",

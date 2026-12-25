@@ -1,5 +1,5 @@
 import { ExecutionError } from "../core/error-families/run-errors.js";
-import { ExecutionRecordStatus } from "../infrastructure/execution-record-status.js";
+import { isOpenRoot } from "../infrastructure/root-queue-results.js";
 import { remoteChildSignals } from "../flow/runtime/remote/remote-child-signals.js";
 import { StoreError } from "../core/error-families/store-errors.js";
 import { FileRepository } from "../infrastructure/file.repository.js";
@@ -9,6 +9,7 @@ import type { NewTurn } from "../turns/index.js";
 import { refusalOfAccepted } from "./enqueue-ended.js";
 import type { EnqueueParts } from "./enqueue-parts.js";
 import type { OpenedRoot } from "./enqueue-row.js";
+import { isOwnManualSlot } from "./manual-slot-key.js";
 import { queuedInputOf, queuedTurnOf } from "./queued-record.js";
 import { ensuredThreadOf, isMarkedRefused } from "./refused-root.js";
 
@@ -38,10 +39,12 @@ export async function droppedBlobs(
 
 /**
  * Whether the root has a business key or is a schedule's slot (#1615): its row may be replayed to another caller from the moment
- * it is there, and a save whose outcome is unknown is asked again under the same key or id.
+ * it is there, and a save whose outcome is unknown is asked again under the same key or id. A run an operator started without a key
+ * is neither: nobody can ask for it again.
  */
 export const isKeyed = (root: OpenedRoot): boolean =>
-  root.row.idempotencyKeyDigest !== undefined || root.row.scheduleSlotKey !== undefined;
+  root.row.idempotencyKeyDigest !== undefined ||
+  (root.row.scheduleSlotKey !== undefined && !isOwnManualSlot(root.row));
 
 /**
  * The refusal of a save whose outcome stayed unknown, its row not found. The row may still land, so its files stay. Without a key
@@ -120,11 +123,18 @@ async function deferred(
  * root. Before the call is answered; a failure is logged and the root stays queued — its own build can start it, and the next
  * root this build queues, or its next start, saves the snapshot.
  */
-export async function keptSnapshot(parts: EnqueueParts, row: OpenedRoot["row"]): Promise<void> {
-  const { ownBuild, deps } = parts;
-  const { Queued, Running } = ExecutionRecordStatus;
-  const isWaiting = row.status === Queued || row.status === Running;
-  if (ownBuild?.ref === undefined || row.snapshotHash !== ownBuild.ref.snapshotHash || !isWaiting)
+export async function keptSnapshot(
+  {
+    ownBuild,
+    deps,
+  }: Pick<EnqueueParts, "ownBuild"> & { readonly deps: Pick<EnqueueParts["deps"], "log"> },
+  row: OpenedRoot["row"],
+): Promise<void> {
+  if (
+    ownBuild?.ref === undefined ||
+    row.snapshotHash !== ownBuild.ref.snapshotHash ||
+    !isOpenRoot(row)
+  )
     return;
   await ownBuild.keepSnapshot().catch((error: unknown) => {
     deps.log.warn(

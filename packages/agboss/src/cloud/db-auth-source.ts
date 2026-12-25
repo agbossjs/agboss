@@ -12,11 +12,12 @@ import type { MongoAwsAuth, MongoOidcAuth } from "./db-mongo-auth.js";
  * dropped, and the next connect asks the cloud for another.
  */
 
-/** What a source is made with: the driver's connection url, its clock and its transport. */
+/** What a source is made with: the driver's connection url, the process's variables, its clock and its transport. */
 export interface DatabaseAuthContext {
   /** The driver's url: the defaults of a host, a port and a user come from it. Never quoted in an error. */
   readonly url: string;
-  readonly clock: Clock;
+  /** When a token ends is told by it; the system's when none is given: a migration opens a store with no application. */
+  readonly clock?: Clock | undefined;
   /** The raw `fetch` of credential requests (default: the platform's); never a model's. */
   readonly fetch?: typeof fetch;
   /** The process's variables, which the AWS credential chain reads and nothing else does. */

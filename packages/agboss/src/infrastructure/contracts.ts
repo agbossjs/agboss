@@ -32,6 +32,8 @@ import {
   ExecutionHistoryRepository,
   InMemoryExecutionHistoryRepository,
 } from "./execution-history.repository.js";
+import { ReflectionRollupRepository } from "./reflection-rollup.repository.js";
+import { InMemoryReflectionRollupRepository } from "./in-memory-reflection-rollup.repository.js";
 import { ChildExecutionQueueRepository } from "./child-execution-queue.repository.js";
 import { InMemoryChildExecutionQueueRepository } from "./in-memory-child-execution-queue.repository.js";
 import { RootExecutionQueueRepository } from "./root-execution-queue.repository.js";
@@ -48,15 +50,12 @@ import {
 } from "./execution-stream.repository.js";
 import { OutboundCallRepository } from "./outbound-call.repository.js";
 import { InMemoryOutboundCallRepository } from "./in-memory-outbound-call.repository.js";
-import { Idempotency } from "../app/idempotency.js";
 import { FileRedactor, ModelImageRedactor } from "../files/file-redactor.js";
 import { FileTranscriber, ModelFileTranscriber } from "../files/file-transcriber.js";
-import { Files } from "../a2a/files/files.service.js";
-import { StepLogger } from "../logging/step-logger.js";
-import { LogPipeline } from "../logging/log-pipeline.js";
 import { OrderedCheckpointSaver } from "../app/leased-checkpointer.js";
 import { InMemoryScheduleRepository } from "./in-memory-schedule.repository.js";
 import { ScheduleRepository } from "./schedule.repository.js";
+import { CORE_SERVICES } from "./core-services.js";
 
 /**
  * The infrastructure an application consumes (#261, S28; the shared contracts #265): a framework
@@ -83,6 +82,7 @@ export const INFRASTRUCTURE_DEFAULTS: ReadonlyMap<Class, Class> = new Map<Class,
   [ExecutionHistoryRepository, InMemoryExecutionHistoryRepository],
   [ChildExecutionQueueRepository, InMemoryChildExecutionQueueRepository],
   [RootExecutionQueueRepository, InMemoryRootExecutionQueueRepository],
+  [ReflectionRollupRepository, InMemoryReflectionRollupRepository],
   [FencedEffectRepository, InMemoryFencedEffectRepository],
   [ExecutionAuditLogRepository, InMemoryExecutionAuditLogRepository],
   [OutboundCallRepository, InMemoryOutboundCallRepository],
@@ -102,19 +102,6 @@ export const TEST_INFRASTRUCTURE_DEFAULTS: ReadonlyMap<Class, Class> = new Map<C
   ...INFRASTRUCTURE_DEFAULTS,
   [Logger, SilentLogger],
 ]);
-
-/**
- * The framework's services a component injects without listing them (#505, #890, #1317: `Idempotency`), created by the application's container over its infrastructure — never
- * infrastructure itself.
- */
-const CORE_SERVICES: readonly (readonly [Class, Class])[] = [
-  [Idempotency, Idempotency],
-  // #859: what a step reads and keeps its A2A task's files with
-  [Files, Files],
-  // #1610: what a component logs with — stamped with its step, masked, in the order of the calls
-  [StepLogger, StepLogger],
-  [LogPipeline, LogPipeline],
-];
 
 /** What an application's container creates when nothing listed provides it. */
 export const CONTAINER_DEFAULTS: ReadonlyMap<Class, Class> = new Map<Class, Class>([
@@ -215,6 +202,8 @@ export interface Infrastructure {
   readonly childQueue: ChildExecutionQueueRepository;
   /** The roots `app.enqueue` accepted, waiting for a worker (#1614, ADR-0045): durable, in `@DatabaseStorage`. */
   readonly rootQueue: RootExecutionQueueRepository;
+  /** The `$0` reflection rollups and the anomaly reservoir that outlive `historyTtl` (#1664). */
+  readonly reflectionRollups: ReflectionRollupRepository;
   /** The protected writes of steps (#500): their results and the scopes' marks. */
   readonly fencedEffects: FencedEffectRepository;
   /** The audit log (#501): takeovers and hand-overs, always written. */
@@ -270,6 +259,7 @@ export const infrastructureOf = (
   executionHistory: resolve(ExecutionHistoryRepository) as ExecutionHistoryRepository,
   childQueue: resolve(ChildExecutionQueueRepository) as ChildExecutionQueueRepository,
   rootQueue: resolve(RootExecutionQueueRepository) as RootExecutionQueueRepository,
+  reflectionRollups: resolve(ReflectionRollupRepository) as ReflectionRollupRepository,
   fencedEffects: resolve(FencedEffectRepository) as FencedEffectRepository,
   auditLog: resolve(ExecutionAuditLogRepository) as ExecutionAuditLogRepository,
   outboundCalls: resolve(OutboundCallRepository) as OutboundCallRepository,

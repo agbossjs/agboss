@@ -3,6 +3,7 @@
  * slot starts one execution, and an operator's pause is never undone.
  */
 import { describe, expect, it } from "vitest";
+import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record-status.js";
 import {
   ScheduleCalendarPolicy,
   ScheduleMisfirePolicy,
@@ -142,6 +143,46 @@ describe.each(STORE_KINDS)("#1615: an operator meets a fire (%s)", (kind) => {
       expect(world.started).toHaveLength(later);
     }
   });
+
+  it.each([ScheduleOverlapPolicy.Skip, ScheduleOverlapPolicy.BufferOne])(
+    "#1890: a run that rested once and is over blocks no slot, though its record went before its row (%s)",
+    async (overlapPolicy) => {
+      const { world, first } = await dueWorld(kind, { overlapPolicy });
+      await first.looks();
+      const run = await world.works();
+      if (run === undefined) throw new Error("the first slot began");
+      // its worker let it go at a pause; the row says no more, whatever became of the run
+      await world.ends(run, ExecutionRecordStatus.Paused);
+      await world.clock.advance(minutes(5));
+      await first.looks();
+      await world.worksOff();
+      expect([world.started.length, world.skipped()]).toEqual([2, {}]);
+    },
+  );
+
+  it.each([
+    [ScheduleOverlapPolicy.Skip, 1, { overlap: 1 }],
+    [ScheduleOverlapPolicy.BufferOne, 2, {}],
+  ] as const)(
+    "#1890: a root that is paused before it began is live though it has no record: its slot is held (%s)",
+    async (overlapPolicy, later, skipped) => {
+      const { world, first } = await dueWorld(kind, { overlapPolicy });
+      await first.looks();
+      const { queue } = world.stores;
+      expect(await queue.parkByTenantIdAndExecutionId("default", "e-1")).toBe(true);
+      await world.clock.advance(minutes(5));
+      await first.looks();
+      await world.worksOff();
+      // nothing ran beside the paused one: the next slot is dropped, or kept for later
+      expect([world.started.length, world.skipped()]).toEqual([0, skipped]);
+
+      await queue.unparkByTenantIdAndExecutionId("default", "e-1");
+      await world.worksOff();
+      await first.looks();
+      await world.worksOff();
+      expect(world.started).toHaveLength(later);
+    },
+  );
 
   it("A2: a slot its calendar deferred is reserved, crashes and is finished as the slot it is", async () => {
     const opens = Date.parse("2026-01-05T09:20:00.000Z");

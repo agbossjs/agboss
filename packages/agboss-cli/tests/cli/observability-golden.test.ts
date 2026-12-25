@@ -20,6 +20,7 @@ const FULL: ObservabilityArtifactInputs = {
   models: ["m/a", "m/b"],
   rags: [{ name: "docs-rag", reranker: "docs-reranker" }],
   channels: ["slack-channel"],
+  schedules: ["digest-schedule", "report-schedule"],
   metrics: METRICS,
 };
 
@@ -31,6 +32,7 @@ const BARE: ObservabilityArtifactInputs = {
   models: [],
   rags: [{ name: "notes-rag" }],
   channels: [],
+  schedules: [],
   metrics: METRICS,
   prometheusDatasourceUid: "prom-1",
 };
@@ -44,6 +46,7 @@ const EMPTY: ObservabilityArtifactInputs = {
   models: [],
   rags: [],
   channels: [],
+  schedules: [],
   metrics: Object.fromEntries(
     Object.entries(METRICS).filter(
       ([, spec]) =>

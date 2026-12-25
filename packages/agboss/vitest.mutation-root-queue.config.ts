@@ -39,6 +39,8 @@ export default defineConfig({
       "tests/infrastructure/root-claim-codecs.test.ts",
       "tests/app/root-skips.test.ts",
       "tests/app/queued-unreadable.test.ts",
+      // #1895: a worker that dies while it opens the payload, or before the root's first checkpoint
+      "tests/app/takeover-{payload,unbegun}.test.ts",
       "tests/application/sealed-infrastructure.test.ts",
       "tests/app/interrupt-thread-units.test.ts",
       "tests/infrastructure/root-queue-erasure.test.ts",

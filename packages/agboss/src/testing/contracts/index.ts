@@ -54,6 +54,8 @@ export type {
 } from "./erasure-data.js";
 export { checkpointSaverContract } from "./checkpoint-saver.contract.js";
 export { childExecutionQueueContract } from "./child-execution-queue.contract.js";
+export { reflectionRollupContract } from "./reflection-rollup.contract.js";
+export type { ReflectionRollupTarget } from "./reflection-rollup-target.js";
 export { rootExecutionQueueContract } from "./root-execution-queue.contract.js";
 export { childQueueFairnessContract } from "./child-execution-queue-fairness.cases.js";
 export { rootQueueFairnessContract } from "./root-execution-queue-fairness.cases.js";

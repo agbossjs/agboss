@@ -6,19 +6,24 @@ import type {
 import { ExecutionRecordStatus } from "../execution-record.repository.js";
 import { isKeptWithdrawn, type KeptRoot } from "../root-queue-results.js";
 import type { SqliteConnection } from "./sqlite-connection.js";
+import { notedOver } from "./sqlite-root-over.js";
+import { PARKED } from "./sqlite-root-queue-reads.js";
 import { rootOf } from "./sqlite-root-queue-rows.js";
 import { sweptRoots } from "./sqlite-root-queue-save.js";
 import { prunedStates } from "./sqlite-tenant-queue-state.js";
 
 /** Withdrawing queued roots from `root_execution_queue` (#1614): each in one transaction with the read of the row, so a claim and a withdrawal of one row never both win. */
 
-/** A queued row removed — or, with a business key or a schedule's slot, kept `Cancelled` with no payload. */
+/** A queued row removed, its id told that the root is over — or, with a business key or a schedule's slot, kept `Cancelled` with no payload. */
 function withdrawn(connection: SqliteConnection, root: QueuedRootExecution, at: number): void {
   const { database } = connection;
   if (!isKeptWithdrawn(root)) {
-    database
-      .prepare("DELETE FROM root_execution_queue WHERE tenant_id = ? AND execution_id = ?")
-      .run(root.tenantId, root.executionId);
+    const row = {
+      sql: "tenant_id = ? AND execution_id = ?",
+      values: [root.tenantId, root.executionId],
+    };
+    notedOver(database, row, at);
+    database.prepare(`DELETE FROM root_execution_queue WHERE ${row.sql}`).run(...row.values);
     return;
   }
   database
@@ -38,19 +43,21 @@ const whereOf = (roots: QueuedRootsOfThread) => ({
   ],
 });
 
-/** The roots of a thread that are not over (`Queued`, `Running`), in one statement. */
+/** The roots of a thread that are not over (`Queued`, parked, `Running`), in one statement. */
 export const openOfThread = (
   connection: SqliteConnection,
   roots: QueuedRootsOfThread,
 ): readonly QueuedRootExecution[] => {
   const { sql, values } = whereOf(roots);
   return connection.database
-    .prepare(`SELECT * FROM root_execution_queue WHERE ${sql} AND status IN (?, ?)`)
+    .prepare(
+      `SELECT * FROM root_execution_queue WHERE ${sql} AND (status IN (?, ?) OR (${PARKED}))`,
+    )
     .all(...values, ExecutionRecordStatus.Queued, ExecutionRecordStatus.Running)
     .map(rootOf);
 };
 
-/** One queued root, withdrawn; `true` when this call did. */
+/** One queued or parked root, withdrawn; `true` when this call did. */
 export const withdrawnRoot = (
   connection: SqliteConnection,
   at: number,
@@ -59,7 +66,7 @@ export const withdrawnRoot = (
   connection.transaction(() => {
     const row = connection.database
       .prepare(
-        "SELECT * FROM root_execution_queue WHERE tenant_id = ? AND execution_id = ? AND status = ?",
+        `SELECT * FROM root_execution_queue WHERE tenant_id = ? AND execution_id = ? AND (status = ? OR (${PARKED}))`,
       )
       .get(root.tenantId, root.executionId, ExecutionRecordStatus.Queued);
     if (row === undefined) return false;
@@ -68,32 +75,39 @@ export const withdrawnRoot = (
   });
 
 /**
- * The ended roots that ended before `cutoff` and whose business key ran out by then, but for `kept`, deleted; how many. The tenants'
+ * The ended roots that ended before `at` and whose business key ran out by then, but for `kept`, deleted; how many. The tenants'
  * virtual times that say nothing more go with them, uncounted (#1616). Call it in a transaction.
  */
 export function expiredRootsDeleted(
   database: DatabaseSync,
-  cutoff: number,
+  times: { readonly at: number; readonly now: number },
   kept: readonly KeptRoot[],
 ): number {
-  const count = sweptRoots(database, cutoff, kept);
-  prunedStates(database, cutoff);
+  const count = sweptRoots(database, times, kept);
+  prunedStates(database, times.at);
   return count;
 }
 
 /** An experiment's queued roots, let go: its shadow dry runs deleted, the others free for any build. How many rows it changed. */
-export const unpinnedOfExperiment = (connection: SqliteConnection, experimentId: string): number =>
+export const unpinnedOfExperiment = (
+  connection: SqliteConnection,
+  now: Date,
+  experimentId: string,
+): number =>
   connection.transaction(() => {
     const { database } = connection;
     const queued = [experimentId, ExecutionRecordStatus.Queued] as const;
+    const dropped = {
+      sql: `experiment_id = ? AND (status = ? OR (${PARKED})) AND is_shadow_dry_run = 1`,
+      values: queued,
+    };
+    notedOver(database, dropped, now.getTime());
     const shadows = database
-      .prepare(
-        "DELETE FROM root_execution_queue WHERE experiment_id = ? AND status = ? AND is_shadow_dry_run = 1",
-      )
+      .prepare(`DELETE FROM root_execution_queue WHERE ${dropped.sql}`)
       .run(...queued).changes;
     const pinned = database
       .prepare(
-        "UPDATE root_execution_queue SET target_build_id = NULL WHERE experiment_id = ? AND status = ?",
+        `UPDATE root_execution_queue SET target_build_id = NULL WHERE experiment_id = ? AND (status = ? OR (${PARKED}))`,
       )
       .run(...queued).changes;
     return Number(shadows) + Number(pinned);

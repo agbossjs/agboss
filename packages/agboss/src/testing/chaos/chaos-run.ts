@@ -44,7 +44,7 @@ export async function openRun(application: Class, options: ChaosRunOptions): Pro
     interceptor.gate.release();
   });
   environment.onClose(end);
-  const apps = [createTestApp(environment), createTestApp(environment)] as const;
+  const apps = [createTestApp(environment, 0), createTestApp(environment, 1)] as const;
   for (const app of apps) await app.ready();
   const sideEffects = new Map<string, number>();
   const context: CrashRecoveryContext = {

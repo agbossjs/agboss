@@ -65,10 +65,16 @@ function frozenRecord(prototype: ExecutionRecordRepository, gate: () => Promise<
   });
 }
 
+/** A scope's root as it waits: in the queue, or parked by `app.pause` (#1890). */
+const WAITING = SCOPES.flatMap((scope) => [
+  { scope, isPaused: false, roots: "queued roots" },
+  { scope, isPaused: true, roots: "paused queued roots" },
+]);
+
 export function enqueueErasureCases(makeTest: () => TestAPI<WorkflowFixtures>): void {
-  for (const scope of SCOPES)
+  for (const { scope, isPaused, roots } of WAITING)
     makeTest()(
-      `AC4: eraseData by ${scope.name}: its queued roots are withdrawn and their records cancelled in phase 1, with no worker and no wait; the others stay`,
+      `AC4: eraseData by ${scope.name}: its ${roots} are withdrawn and their records cancelled in phase 1, with no worker and no wait; the others stay`,
       async ({ apps }) => {
         const { ingress, api } = instancesOf({ apps });
         await Promise.all([ingress.ready(), api.ready()]);
@@ -77,6 +83,10 @@ export function enqueueErasureCases(makeTest: () => TestAPI<WorkflowFixtures>): 
           scope.name === "tenant"
             ? undefined
             : await ingress.enqueue(SearchStart, INPUT as never, { ownerId: "owner-stays" });
+        if (isPaused)
+          expect(await ingress.pause(gone.threadId, { ownerId: "owner-gone" })).toEqual({
+            state: "paused",
+          });
         const records = api.resolve(ExecutionRecordRepository);
         const ended = vi.spyOn(records, "completeIfStatus");
 
@@ -313,7 +323,7 @@ export function enqueueErasureCases(makeTest: () => TestAPI<WorkflowFixtures>): 
       async ({ apps, mockModel }) => {
         mockModel(Searcher).thenReturn(replyWith(ShortlistDto, { text: "done" }));
         const { ingress, api, worker } = instancesOf({ apps });
-        // the roles go to the instances in the order they are built: the worker is the third
+        // the worker is not started yet
         await ingress.ready();
         await api.ready();
         const records = ingress.resolve(ExecutionRecordRepository);

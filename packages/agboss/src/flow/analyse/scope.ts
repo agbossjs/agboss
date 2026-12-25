@@ -1,3 +1,4 @@
+import { byName } from "../../core/order.js";
 import type { DtoClass } from "../../dto/types.js";
 import type { Brand } from "../../types/brand.js";
 import type { InputFieldShape } from "../decorators/declaration.js";
@@ -64,7 +65,7 @@ export const slotOf = (scope: AbstractScope, key: SlotKey): SlotState => scope.g
 
 /** A structural key: two scopes with the same slots and states are one abstract scope. */
 export function scopeKey(scope: AbstractScope): string {
-  return JSON.stringify([...scope].sort(([first], [second]) => first.localeCompare(second)));
+  return JSON.stringify([...scope].sort(([first], [second]) => byName(first, second)));
 }
 
 const key = (text: string): SlotKey => text as SlotKey;

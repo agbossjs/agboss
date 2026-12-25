@@ -1,3 +1,4 @@
+import { byName } from "../core/order.js";
 import { statesOf } from "../flow/analyse/dataflow.js";
 import { slotOfWrite, SlotStatus, writtenValue } from "../flow/analyse/scope.js";
 import type { FlowEdge } from "../flow/analyse/flow-graph.js";
@@ -26,7 +27,7 @@ const STATUS_OF: Readonly<Record<SlotStatus, SeenStatus | undefined>> = {
 };
 
 const bySlot = (left: { readonly slot: string }, right: { readonly slot: string }): number =>
-  left.slot.localeCompare(right.slot);
+  byName(left.slot, right.slot);
 
 /** The scopes that reach a node, one per distinct state, or the one that every state implies. */
 export function scopesAt(

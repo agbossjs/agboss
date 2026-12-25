@@ -10,13 +10,16 @@ import type { StartedBuild } from "../manifest/build-status.js";
 import { resumeSnapshotOf } from "../resume/resume-contracts.js";
 import { snapshotHashOf } from "../resume/resume-snapshot.js";
 import { versionOf, type BuildStore } from "../turns/index.js";
-import type { Infrastructure } from "../infrastructure/contracts.js";
+import { businessClockOf, type Infrastructure } from "../infrastructure/contracts.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
 import { rememberOwnBuild } from "./cluster-demand.js";
 import type { AssembledApplication } from "./assemble.js";
+import type { ReflectionRecorder } from "../reflection/recorder.js";
 import { applicationDeclarationOf } from "./application.js";
-import type { InstanceParts } from "./graceful-stop.js";
+import type { InstanceParts } from "./instance-parts.js";
+import type { PauseNoticeHub } from "./pause-notice-hub.js";
+import type { PauseReflection } from "./pause-reflection.js";
 import type { ExecutionRole } from "../app/execution-role.js";
 
 /**
@@ -112,10 +115,39 @@ export const expectationsOf = async (
 ): Promise<ExpectationRecorder> =>
   (await lazyLoad(import("./instance-expectations.js"))).expectationsOf(assembled, parts);
 
+/** What records the instance's ended runs and pauses for reflection (#1664). */
+interface ReflectionParts {
+  readonly reflection: ReflectionRecorder | undefined;
+  readonly pauseReflection: PauseReflection | undefined;
+}
+
+/** The instance's recorder, its modules loaded when the instance is built, and its pauses told to it from now on; none when the application records nothing. */
+const reflectionOf = async (
+  { reflection: settings }: AssembledApplication,
+  { infrastructure, log }: { readonly infrastructure: Infrastructure; readonly log: FrameworkLog },
+  expectations: ExpectationRecorder,
+  notices: Pick<PauseNoticeHub, "tallyTo">,
+): Promise<ReflectionParts> => {
+  if (settings === undefined) return { reflection: undefined, pauseReflection: undefined };
+  const { ReflectionRecorder: Recorder } = await lazyLoad(import("../reflection/recorder.js"));
+  const { pauseReflectionOf } = await lazyLoad(import("./pause-reflection.js"));
+  const { identityOf } = await lazyLoad(import("../app/reflection-hook.js"));
+  const recorder = new Recorder(infrastructure.reflectionRollups, settings, log);
+  const pauseReflection = pauseReflectionOf({
+    recorder,
+    settings,
+    records: infrastructure.records,
+    identity: identityOf({ expectations }),
+    clock: businessClockOf(infrastructure),
+  });
+  notices.tallyTo(pauseReflection);
+  return { reflection: recorder, pauseReflection };
+};
+
 /** The instance's build (#1465), its expectations (#1550) and its hold policy with its metric (#1552: `@Application({ holdPolicy })` as declared, no profile changes it). */
 export async function buildPartsOf(
   assembled: AssembledApplication,
-  observed: Pick<InstanceParts, "onHoldPolicyAction" | "onQuotaSkip"> & {
+  observed: Pick<InstanceParts, "onHoldPolicyAction" | "onQuotaSkip" | "scheduleMeters"> & {
     readonly streamRecording: StreamRecording | undefined;
     readonly onNewerFormat: Parameters<typeof ownBuildOf>[2]["onNewerFormat"];
     readonly expectationMeters: Pick<ExpectationParts, "onEnded" | "onSoftLimit">;
@@ -124,33 +156,42 @@ export async function buildPartsOf(
     ? Omit<P, "onNewerFormat"> & {
         readonly build: StartedBuild | undefined;
         readonly clock: ExpectationParts["clock"];
+        /** Where the pauses the instance changes are told. */
+        readonly notices: Pick<PauseNoticeHub, "tallyTo">;
       }
     : never,
 ): Promise<
   Pick<
     InstanceParts,
-    "holdPolicy" | "onHoldPolicyAction" | "onQuotaSkip" | "pendingCallWarningAfter"
+    | "holdPolicy"
+    | "onHoldPolicyAction"
+    | "onQuotaSkip"
+    | "pendingCallWarningAfter"
+    | "scheduleMeters"
   > & {
     ownBuild: OwnBuild | undefined;
     expectations: ExpectationRecorder;
     streamRecording: StreamRecording | undefined;
-  }
+  } & ReflectionParts
 > {
-  const { build, clock, ...rest } = parts;
+  const { build, clock, notices, ...rest } = parts;
   const declared = applicationDeclarationOf(assembled.application)?.options;
   const ownBuild = ownBuildOf(assembled, build, { ...rest, onNewerFormat: observed.onNewerFormat });
   rememberOwnBuild(rest.infrastructure, ownBuild);
+  const expectations = await expectationsOf(assembled, {
+    clock,
+    ownBuild,
+    ...observed.expectationMeters,
+  });
   return {
     ownBuild,
-    expectations: await expectationsOf(assembled, {
-      clock,
-      ownBuild,
-      ...observed.expectationMeters,
-    }),
+    expectations,
+    ...(await reflectionOf(assembled, parts, expectations, notices)),
     holdPolicy: declared?.holdPolicy,
     pendingCallWarningAfter: declared?.pendingCallWarningAfter,
     onHoldPolicyAction: observed.onHoldPolicyAction,
     onQuotaSkip: observed.onQuotaSkip,
+    scheduleMeters: observed.scheduleMeters,
     streamRecording: observed.streamRecording,
   };
 }

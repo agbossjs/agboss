@@ -14,11 +14,15 @@ import type { Where } from "./sqlite-erase-select.js";
 const TOMBSTONES: Readonly<Record<string, string>> = {
   fenced_effect_results: "result = NULL, erased = 1",
   fenced_effect_business_results: "result = NULL, facts = NULL, erased = 1",
-  // a root still queued or running when its scope is erased ends here (no claim takes it, no worker's end reaches it) so it
-  // never counts as waiting or running, and its ended row is cleaned up with its key's time
+  // a root still queued, parked (#1890) or running when its scope is erased ends here (no claim takes it, no worker's end reaches it) so it
+  // never counts as waiting or running, and its ended row is cleaned up with its key's time; what a schedule's slot leaves is a
+  // marker that names nobody: its key is the application's name, the schedule's and the slot's time
   root_execution_queue: `payload = NULL, erased = 1,
-    ended_at = CASE WHEN status IN ('queued', 'running') THEN COALESCE(ended_at, queued_at) ELSE ended_at END,
-    status = CASE WHEN status IN ('queued', 'running') THEN 'cancelled' ELSE status END`,
+    owner_id = CASE WHEN schedule_slot_key IS NULL THEN owner_id END,
+    thread_id = CASE WHEN schedule_slot_key IS NULL THEN thread_id ELSE '' END,
+    ended_at = CASE WHEN status IN ('queued', 'running') OR (status = 'paused' AND ended_at IS NULL)
+      THEN COALESCE(ended_at, queued_at) ELSE ended_at END,
+    status = CASE WHEN status IN ('queued', 'running') OR (status = 'paused' AND ended_at IS NULL) THEN 'cancelled' ELSE status END`,
   outbound_calls: `erased = 1, record = CASE WHEN NOT json_valid(record) THEN '{}' WHEN json_type(record, '$.failure') IS NULL
     THEN json_set(json_remove(record, '$.result', '$.settlement.actor', '$.settlement.reason'), '$.request', '')
     ELSE json_set(json_remove(record, '$.result', '$.settlement.actor', '$.settlement.reason'), '$.request', '', '$.failure.message', '') END`,
@@ -28,11 +32,11 @@ const TOMBSTONES: Readonly<Record<string, string>> = {
 export const tombstoneOf = (name: string): string => TOMBSTONES[name] ?? "erased = 1";
 
 /**
- * The rows of a tombstoned collection that are deleted all the same (#1614): a queued root with no business key has nothing a
- * replay would be refused by, so it goes outright; one with a key is tombstoned.
+ * The rows of a tombstoned collection that are deleted all the same (#1614): a queued root with neither a business key nor a
+ * schedule's slot has nothing a replay would be refused by, so it goes outright; one with either is tombstoned.
  */
 const DELETED_ANYWAY: Readonly<Record<string, string>> = {
-  root_execution_queue: "idempotency_key_digest IS NULL",
+  root_execution_queue: "idempotency_key_digest IS NULL AND schedule_slot_key IS NULL",
 };
 
 /** The rows `where` selects that the collection deletes though it tombstones the rest; how many. */

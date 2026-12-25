@@ -11,7 +11,7 @@ import { erasedRootQueue } from "./in-memory-erase-root-queue.js";
 import { IN_MEMORY_DATABASE, treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
 import { stepOf } from "./in-memory-step.js";
 import {
-  byBytes,
+  claimableIn,
   codecBlockedIn,
   enqueuedIn,
   openOfThreadIn,
@@ -20,14 +20,23 @@ import {
   withdrawnRootIn,
 } from "./in-memory-root-queue-ops.js";
 import {
+  isRunningRoot,
+  parkedIn,
+  rootPageIn,
+  unparkedIn,
+  watchedIn,
+} from "./in-memory-root-queue-parked.js";
+import {
   claimedRootIn,
   endedIn,
   expiredDeletedIn,
   isClaimOf,
+  isHeldBy,
   requeuedIn,
 } from "./in-memory-root-queue-claims.js";
 import type { CodecBlocked, RootClaimCodecs, RootClaimEligibility } from "./root-claim.js";
 import {
+  isParkedRoot,
   rootCountsOf,
   type EnqueueRootOutcome,
   type KeptRoot,
@@ -130,14 +139,8 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
   ): Promise<boolean> {
     const end = { status, at: this.clock.now() };
     const { instanceId } = this.applicationContext;
-    return stepOf(() =>
-      endedIn(
-        this.database,
-        treeKeyOf(tenantId, executionId),
-        end,
-        (root) => root.instanceId === instanceId,
-      ),
-    );
+    const key = treeKeyOf(tenantId, executionId);
+    return stepOf(() => endedIn(this.database, key, end, isHeldBy(instanceId)));
   }
 
   withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean> {
@@ -157,28 +160,34 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
   }
 
   releasePinnedBuildForExperiment(experimentId: string): Promise<number> {
-    return stepOf(() => releasedPinsIn(this.database, experimentId));
+    return stepOf(() => releasedPinsIn(this.database, this.clock.now(), experimentId));
   }
 
   findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage> {
-    const running = [...this.database.rootQueue]
-      .filter(
-        ([key, root]) =>
-          root.status === ExecutionRecordStatus.Running && byBytes(key, after ?? "") > 0,
-      )
-      // by key, as a store compares its text bytes, whatever order the rows were saved in
-      .sort(([first], [second]) => byBytes(first, second));
-    const page = running.slice(0, limit);
-    const last = page.at(-1)?.[0];
-    return Promise.resolve({
-      items: page.map(([, root]) => root),
-      ...(running.length > limit && last !== undefined ? { nextCursor: last } : {}),
-    });
+    return stepOf(() => rootPageIn(this.database, isRunningRoot, limit, after));
+  }
+
+  parkByTenantIdAndExecutionId(
+    tenantId: string,
+    executionId: string,
+    claimedAt?: Date,
+  ): Promise<boolean> {
+    return stepOf(() => parkedIn(this.database, { tenantId, executionId }, claimedAt));
+  }
+
+  unparkByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<boolean> {
+    return stepOf(() => unparkedIn(this.database, { tenantId, executionId }));
+  }
+
+  findParked(limit: number, after?: string): Promise<RunningRootPage> {
+    return stepOf(() => rootPageIn(this.database, isParkedRoot, limit, after));
   }
 
   deleteExpiredBefore(cutoff: Date, kept: readonly KeptRoot[] = []): Promise<number> {
     return stepOf(
-      () => markedRootsErased(this.database) + expiredDeletedIn(this.database, cutoff, kept),
+      () =>
+        markedRootsErased(this.database) +
+        expiredDeletedIn(this.database, { cutoff, now: this.clock.now() }, kept),
     );
   }
 
@@ -206,9 +215,7 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
   }
 
   override hasQueuedUnderCap(fairness: QueueClaimFairness): Promise<boolean> {
-    const queued = [...this.database.rootQueue.values()].filter(
-      (root) => root.status === ExecutionRecordStatus.Queued && root.erased !== true,
-    );
+    const queued = claimableIn(this.database);
     return Promise.resolve(anyUnderCap(this.database, queued, { fairness, now: this.clock.now() }));
   }
 
@@ -217,13 +224,7 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
   }
 
   override watchQueued(onQueued: () => void): Promise<ChildExecutionQueueWatch> {
-    this.database.rootQueueWatchers.add(onQueued);
-    return Promise.resolve({
-      close: () => {
-        this.database.rootQueueWatchers.delete(onQueued);
-        return Promise.resolve();
-      },
-    });
+    return stepOf(() => watchedIn(this.database, onQueued));
   }
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */

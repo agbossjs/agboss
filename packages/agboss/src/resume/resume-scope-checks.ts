@@ -1,3 +1,4 @@
+import { isHeldOtherwiseSorted } from "../core/order.js";
 import { reach, walkFrom } from "./resume-flow.js";
 import { ResumeProblemCode } from "./resume-problems.js";
 import { SeenStatus, type ResumeNode, type ResumeRead } from "./resume-snapshot.js";
@@ -48,7 +49,12 @@ function lacks(status: SeenStatus | undefined, isRequired: boolean): boolean {
   return status === SeenStatus.Outdated;
 }
 
-/** A required value a node after the resting point reads that neither the checkpoint nor a step on the way provides. */
+/** Whether a node cannot read a slot in a scope: it lacks it, or holds it under a name another locale sorted. */
+const isUnread = (scope: ReadonlyMap<string, SeenStatus>, read: ResumeRead): boolean =>
+  lacks(scope.get(read.slot), read.isRequired) ||
+  (!scope.has(read.slot) && isHeldOtherwiseSorted(scope.keys(), read.slot));
+
+/** A value a node after the resting point reads that neither the checkpoint nor a step on the way provides. */
 export const reads: Check = (site) => {
   const walk = walkFrom(site.next, site.point.node, site.oldNode.scopes);
   if (walk.isTooLarge)
@@ -61,7 +67,7 @@ export const reads: Check = (site) => {
     ];
   return [...walk.scopes].flatMap(([name, scopes]) =>
     readsAt(site.next, name)
-      .filter((read) => scopes.some((scope) => lacks(scope.get(read.slot), read.isRequired)))
+      .filter((read) => scopes.some((scope) => isUnread(scope, read)))
       .map((read) =>
         problem(
           site,

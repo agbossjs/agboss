@@ -1,6 +1,7 @@
 import { attachChannelSeam, channelSeamOf } from "../app/channel-seam.js";
 import { expectationsProbeOf } from "./test-app-expectations.js";
 import { intakeOf } from "./test-app-intake.js";
+import { reflectionOf } from "./test-app-reflection.js";
 import { ExecutionRole } from "../app/execution-role.js";
 import { simulatesOf } from "./test-app-simulate.js";
 import { rememberExecutionControl } from "../app/execution-control.js";
@@ -20,7 +21,9 @@ import type { ToolOutput } from "../tools/index.js";
 import { isListedProvider, rememberListedProviders } from "../application/listed-providers.js";
 import { meshSettingsOf, rememberMeshSettings } from "../mesh/mesh-settings.js";
 import { lazyLoad } from "../infrastructure/clock.js";
+import type { ScheduleCommands } from "../app/schedule-control-types.js";
 import { erasureProbesOf } from "./test-app-erase.js";
+import { scheduleCallsUnder } from "./test-app-schedules.js";
 import {
   checked,
   forwardedControlOf,
@@ -64,6 +67,7 @@ export interface TestApp extends Pick<
   | "pendingOutboundCallsOf"
   | "listPauses"
   | "recordFeedback"
+  | "reflection"
   | "fork"
   | "listHeld"
   | "liftHold"
@@ -72,6 +76,7 @@ export interface TestApp extends Pick<
   | "eraseData"
   | "cancelErasure"
   | "erasureStatus"
+  | keyof ScheduleCommands
   | "resolve"
 > {
   readonly clock: VirtualClock;
@@ -180,7 +185,8 @@ function controlsOf(
   };
 }
 
-export function createTestApp(environment: TestEnvironment): TestApp {
+/** `apps[at]` of the test: built at its first use, with `instances[at]`. */
+export function createTestApp(environment: TestEnvironment, at = 0): TestApp {
   const gate = new LeaseGate();
   let building: Promise<BuiltApplication> | undefined;
   /** The built application once `building` resolved: `resolve` reads it synchronously. */
@@ -191,7 +197,7 @@ export function createTestApp(environment: TestEnvironment): TestApp {
       const message = "this app is closed — after recoverApp() use the app it returned";
       return Promise.reject(new TestFailure({ code: "test.app-closed", message }));
     }
-    return (building ??= withProbesLoaded(environment.newApp(gate)).then(
+    return (building ??= withProbesLoaded(environment.newApp(gate, at)).then(
       (application) => (ready = application),
     ));
   };
@@ -211,15 +217,16 @@ export function createTestApp(environment: TestEnvironment): TestApp {
     ...simulatesOf(environment, built),
     ...controlsOf(environment, built),
     ...probesOf(environment, probed),
-    watchExecution: watchOf(probed),
     ...expectationsProbeOf(environment, probed),
+    ...{ watchExecution: watchOf(probed), reflection: reflectionOf(environment, probed) },
     ...erasureProbesOf((work) => checked(environment, work), probed),
+    ...scheduleCallsUnder((work) => checked(environment, work), built),
     ready: () =>
       checked(environment, async () => {
         await built();
       }),
     ...resolvingOf(readyApp),
-    // the instance's role is its build's (an `instances: [{ role }]` entry goes to the i-th instance built): `All` until it is built
+    // the instance's role is its build's (`instances[at].role`): `All` until it is built
     get role() {
       return ready?.app.role ?? ExecutionRole.All;
     },

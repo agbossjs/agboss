@@ -4,23 +4,27 @@ import type { InMemoryDatabase } from "./in-memory-database.js";
 import { inScopeOf } from "./in-memory-erase.js";
 import { erasedTenantQueueState } from "./in-memory-queue-levels.js";
 import type { QueuedRootExecution } from "./root-execution-queue.repository.js";
+import { isKeptWithdrawn, isParkedRoot } from "./root-queue-results.js";
 
-/** One queued root erased: tombstoned when it has a business key, else deleted; which of the two. */
+/** One queued root erased: tombstoned when it has a business key or a schedule's slot, else deleted; which of the two. A slot's names nobody. */
 export function erasedRoot(
   database: InMemoryDatabase,
   key: string,
   row: QueuedRootExecution,
 ): "erased" | "tombstoned" {
-  if (row.idempotencyKeyDigest === undefined) {
+  if (!isKeptWithdrawn(row)) {
     database.rootQueue.delete(key);
     return "erased";
   }
   const isLive =
-    row.status === ExecutionRecordStatus.Queued || row.status === ExecutionRecordStatus.Running;
+    row.status === ExecutionRecordStatus.Queued ||
+    row.status === ExecutionRecordStatus.Running ||
+    isParkedRoot(row);
   database.rootQueue.set(key, {
     ...row,
     payload: null,
     erased: true,
+    ...(row.scheduleSlotKey === undefined ? {} : { ownerId: undefined, threadId: "" }),
     ...(isLive
       ? { status: ExecutionRecordStatus.Cancelled, endedAt: row.endedAt ?? row.queuedAt }
       : {}),
@@ -29,8 +33,8 @@ export function erasedRoot(
 }
 
 /**
- * The queued roots (#1614): a row with a business key is tombstoned — its payload goes, `erased` is raised, the key stays so a
- * replay is refused — and any other row is deleted.
+ * The queued roots (#1614): a row with a business key or a schedule's slot is tombstoned — its payload goes, `erased` is raised, the key stays so a
+ * replay is refused, and the slot is not fired again — and any other row is deleted.
  */
 export function erasedRootQueue(database: InMemoryDatabase, scope: ErasureScope): StoreErasure {
   const isIn = inScopeOf(database, scope);

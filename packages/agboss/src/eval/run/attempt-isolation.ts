@@ -24,6 +24,7 @@ import {
   type AssembledStorage,
 } from "../../storage/storage-assembly.js";
 import { databaseStorageOf } from "../../storage/storage-decorators.js";
+import { idleMcpConnect } from "./idle-mcp.js";
 
 /**
  * The isolated attempt (#884): what a case's run (and each variant's) runs on in place of the
@@ -41,8 +42,10 @@ import { databaseStorageOf } from "../../storage/storage-decorators.js";
  * is forked — and the attempt's wake-up hints (`remoteChildSignals`) are its own (`withAttemptApp`), so
  * with `--concurrency` above 1 a child queued in one attempt never wakes another's workers.
  *
- * TODO #884: `fileFrom` fixtures for the object driver, and the frozen MCP / A2A / `@Action` / `@Channel`
- * boundaries of a workflow suite (`toolEvalMode` is a node suite's option today; see the open question on #884).
+ * What an attempt meets outside its stores — tools, actions, MCP servers, A2A agents, channels, the network — is
+ * `attempt-boundaries.ts`.
+ *
+ * TODO #1884: `fileFrom` fixtures for the object driver.
  */
 
 /** The contracts of the infrastructure that are not stores of rows: they stay as the application listed them. */
@@ -136,6 +139,7 @@ export function attemptChangeOf(
     assembled: isolatedAssembledOf(base.assembled),
     seams: {
       database: new InMemoryDatabase(),
+      registersBuild: true,
       quiet: true,
       piiTestKey: evalPiiKeyOf(suite),
       // a worker of another instance inside the attempt: an OtherWorker or IsolatedWorker child is run in place
@@ -148,7 +152,11 @@ export function attemptChangeOf(
         ? pin.now === undefined
           ? {}
           : { businessClock: new VirtualClock(pin.now) }
-        : { businessClock: pin.time.clock, observers: [pin.time.endings] }),
+        : {
+            businessClock: pin.time.clock,
+            observers: [pin.time.endings],
+            onPassEnded: pin.time.endings.passed,
+          }),
       reused: sharedRateLimitsOf(base),
     },
   };
@@ -157,7 +165,9 @@ export function attemptChangeOf(
 /**
  * The application as `agboss eval run` builds it (#884): assembled as `createApp` assembles it, its
  * storage in memory — the suite needs no database, writes no row to a durable store and never
- * connects to one. Each attempt is rebuilt from this instance (`withAttemptApp`).
+ * connects to one. Each attempt is rebuilt from this instance (`withAttemptApp`); this one runs no execution, so
+ * it connects no MCP server (unless `options` say how: a test's stubs, a shadow replay's frozen callers).
+ * TODO #1907: its services' start hooks run once, outside every attempt's boundaries.
  */
 export async function builtForEvalOf(
   application: Class,
@@ -167,8 +177,13 @@ export async function builtForEvalOf(
   const assembled = isolatedAssembledOf(
     await applicationOf(application, { ...options, hasVirtualWorker: true }),
   );
-  return buildApplication(assembled, options, {
-    database: new InMemoryDatabase(),
-    piiTestKey: evalPiiKeyOf(suite),
-  });
+  return buildApplication(
+    assembled,
+    { connectMcp: idleMcpConnect, ...options },
+    {
+      database: new InMemoryDatabase(),
+      registersBuild: true,
+      piiTestKey: evalPiiKeyOf(suite),
+    },
+  );
 }

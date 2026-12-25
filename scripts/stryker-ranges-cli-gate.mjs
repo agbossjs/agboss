@@ -44,6 +44,9 @@ export function trustGateRunShard() {
       "src/cli/markdown-cells.ts",
       "src/eval/drift-cli.ts",
       "src/eval/judge-gate-cli.ts",
+      // #1664: the certificates of the judges that score production: a stale one left, or a drifted one built, is a judge trusted unproven
+      "src/eval/certify-cli.ts",
+      "src/build-certificates.ts",
       "src/eval/run-all-settle.ts",
       "src/eval/run-all.ts",
       "src/gate.ts",

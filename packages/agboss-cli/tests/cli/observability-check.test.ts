@@ -178,6 +178,7 @@ describe("#1612 AC4: what counts as a summed cluster gauge", () => {
     models: [],
     rags: [],
     channels: [],
+    schedules: [],
     metrics: METRICS,
   };
 

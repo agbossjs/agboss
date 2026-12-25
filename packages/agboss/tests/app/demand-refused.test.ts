@@ -19,6 +19,7 @@ import { logged, resetLogged } from "../helpers/log.js";
 import { settle } from "./fixtures/fence-takeover.js";
 import { LoggedJobSearchApplication } from "./fixtures/logged-job-search.application.js";
 import { Apply, Searcher, SearchStart, ShortlistDto } from "./fixtures/run-input.workflow.js";
+import { rewrittenRow } from "../helpers/queued-row.js";
 
 const TENANT = "default";
 const INPUT = { text: "apply", limit: 7 };
@@ -121,9 +122,9 @@ describe("#786: a pool rests once its worker refused the work", () => {
     await ingress.ready();
     const { executionId } = await ingress.enqueue(SearchStart, INPUT as never);
     const queue = ingress.resolve(RootExecutionQueueRepository);
-    const row = definedOf(await queue.findByTenantIdAndExecutionId(TENANT, executionId), "a row");
-    await queue.withdrawQueuedByExecutionId(TENANT, executionId);
-    await queue.enqueue({ ...row, buildId: "next", buildSequence: 99, snapshotHash: "other" });
+    rewrittenRow(queue, executionId, {
+      ...{ buildId: "next", buildSequence: 99, snapshotHash: "other" },
+    });
     expect((await ingress.readClusterDemand()).queuedRoots).toBe(1);
 
     await swept(clock, worker);

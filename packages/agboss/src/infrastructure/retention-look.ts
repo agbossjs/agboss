@@ -1,6 +1,7 @@
 import type { ExecutionObserverManager } from "../core/observer-manager.js";
 import type { FailedRemoval } from "./problem-log.js";
-import { removeAndTellExpired, type RetentionSources } from "./retention-sweep.js";
+import { lazyLoad } from "./clock.js";
+import type { RetentionSources } from "./retention-sweep.js";
 
 /** What a look at the old rows needs: the stores and their retention, and the observers told of it. */
 export interface RetentionLookSources extends RetentionSources {
@@ -21,13 +22,18 @@ export class RetentionLook {
 
   /** Starts a removal, not awaited; one at a time: none is started while the last one is still at work. */
   start(): void {
-    this.#atWork ??= removeAndTellExpired(this.sources, this.failed)
+    this.#atWork ??= this.#removed()
       .catch((error: unknown) => {
         this.failed(`the rows past their retention could not be removed: ${String(error)}`);
       })
       .finally(() => {
         this.#atWork = undefined;
       });
+  }
+
+  async #removed(): Promise<void> {
+    const { removeAndTellExpired } = await lazyLoad(import("./retention-sweep.js"));
+    await removeAndTellExpired(this.sources, this.failed);
   }
 
   /** The end of the removal at work: an application that lives for one look only still removes its old rows. */

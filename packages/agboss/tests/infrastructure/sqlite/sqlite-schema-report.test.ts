@@ -84,8 +84,16 @@ const WAKE_STEP = {
 
 /** #1616: an older build would claim past a tenant's cap. */
 const FAIR_STEP = {
-  version: SQLITE_SCHEMA_VERSION,
+  version: 114,
   name: "fair-queue-claims",
+  safety: "stop-required",
+  minReaderVersion: 114,
+};
+
+/** #1664: an older build's erasure would leave these rows. */
+const ROLLUPS_STEP = {
+  version: SQLITE_SCHEMA_VERSION,
+  name: "reflection-rollups",
   safety: MigrationSafety.StopRequired,
   minReaderVersion: SQLITE_MIN_READER_VERSION,
 };
@@ -127,14 +135,14 @@ describe("#1617: the report of a SQLite file says its min reader", () => {
     });
   });
 
-  it("a file just below this build's stamp has one stop-required step, the fair claims'", async () => {
+  it("a file just below this build's stamp has one stop-required step, the reflection rollups'", async () => {
     const report = await reportAt(stamped("middle", SQLITE_SCHEMA_VERSION - 1));
 
     expect(report).toMatchObject({
       rollout: "stop-required",
       minReaderVersion: SQLITE_SCHEMA_VERSION - 1,
     });
-    expect(report?.pending).toEqual([FAIR_STEP]);
+    expect(report?.pending).toEqual([ROLLUPS_STEP]);
   });
 
   it("a file of the released 0.1.3 (stamp 108) is stop-required, and its min reader is that build", async () => {
@@ -148,10 +156,11 @@ describe("#1617: the report of a SQLite file says its min reader", () => {
       WAKE_STEP,
       SETTLEMENT_STEP,
       FAIR_STEP,
+      ROLLUPS_STEP,
     ]);
   });
 
-  it("the 0.1.2 baseline has the stop-required steer and queue steps before the column, the settlement of calls and the fair claims last", async () => {
+  it("the 0.1.2 baseline has the stop-required steer and queue steps before the column, the trees' ends, the wake demand's, the settlement's, the fair claims' and the rollups' last", async () => {
     const report = await reportAt(stamped("baseline", MIGRATED_FROM));
 
     expect(report).toMatchObject({ rollout: "stop-required", minReaderVersion: MIGRATED_FROM });
@@ -168,6 +177,7 @@ describe("#1617: the report of a SQLite file says its min reader", () => {
       WAKE_STEP,
       SETTLEMENT_STEP,
       FAIR_STEP,
+      ROLLUPS_STEP,
     ]);
   });
 

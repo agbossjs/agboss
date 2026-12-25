@@ -2,9 +2,16 @@ import { ExecutionError } from "../core/error-families/run-errors.js";
 import { InterruptKind, interruptErrorOf } from "./interrupt-requests.js";
 import type { InterruptMode } from "./interrupt-types.js";
 import { writeCancelRequest, type CancelParts } from "./cancel-requests.js";
-import { assertUndoReadable, endedWithoutPass, rootRecordOf } from "./ended-tree.js";
+import {
+  assertUndoReadable,
+  endedWithoutPass,
+  rootRecordOf,
+  undoBlockedError,
+} from "./ended-tree.js";
+import { unsealErrorOf } from "./hold-reason.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record.repository.js";
 import type { ThreadKey } from "./live-runs.js";
+import type { PausedExecution } from "./paused-runs.js";
 import { treeOf } from "./tree-ends.js";
 import { LeaseTakeoverReason } from "../infrastructure/execution-audit-log.repository.js";
 import { rootTakeOf } from "./execution-leases.js";
@@ -40,6 +47,26 @@ const CANCELLED: string = ExecutionRecordStatus.Cancelled;
 const STOPPED: string = ExecutionRecordStatus.Stopped;
 
 /**
+ * The thread's paused run or, when an execution is named, that one's, though the thread's row is another's (#1889). Without a
+ * row it is read from the tree's checkpoints: one no key opens, the root's or a child's (#1925), refuses the cancel as below.
+ */
+async function pausedRunOf(
+  { deps, paused }: Pick<CancelParts, "deps" | "paused">,
+  thread: ThreadKey,
+  runId: string | undefined,
+  command: CancelCommand | undefined,
+): Promise<PausedExecution | undefined> {
+  if (runId === undefined) return paused.find(thread);
+  const state = { ...thread, runId, startedVersion: deps.config.version };
+  try {
+    return await paused.find(thread, { runId });
+  } catch (error) {
+    if (command?.kind === InterruptKind.Stop || unsealErrorOf(error) === undefined) throw error;
+    throw undoBlockedError(state);
+  }
+}
+
+/**
  * `app.cancel` of a thread whose tree rests paused on this application (#340 PR 3, Q6): under the
  * tree's lease its paused run is dropped — its pauses withdrawn first (#337) — then its open
  * undoable actions are undone (each bounded by `compensationTimeout`) while its record is `running`
@@ -55,7 +82,7 @@ export async function cancelledPaused(
   command?: CancelCommand,
 ): Promise<boolean> {
   const { deps, paused, leases } = parts;
-  const found = await paused.find(thread);
+  const found = await pausedRunOf(parts, thread, runId, command);
   if (found === undefined) return false;
   // a cancel of one execution (#807) holds that tree's lease and ends that run only — never
   // another run of its thread, paused before the look or since
@@ -66,7 +93,7 @@ export async function cancelledPaused(
   // tree key (#1073), the one request an expiry's holder or a lease taken over reads
   const requested = { tenantId: thread.tenantId, rootExecutionId: tree.runId };
   // a cancel of a tree whose checkpoint no key opens (#1401, #1458) fails closed before its mark is written
-  await assertUndoReadable(deps, { ...tree, startedVersion }, command);
+  await assertUndoReadable(parts, { ...tree, startedVersion }, command);
   // #1552: a cancel bound to a hold the tree no longer has changes nothing
   if (!(await requestedBy(parts, requested, thread, command))) return false;
   const take = rootTakeOf(deps.pause, tree, LeaseTakeoverReason.Cancelled);
@@ -77,7 +104,7 @@ export async function cancelledPaused(
     // marks the tree unwinding and moves its record off `paused` first, then drops the run and
     // closes its pauses (#1132) — an instance that dies between any two of these leaves a tree
     // the recovery sweep or a second cancel finishes, never a pause open under a run that is gone
-    const run = (await paused.find(thread))?.run;
+    const run = (await paused.find(thread, { runId: tree.runId }))?.run;
     if (run?.runId !== tree.runId)
       return await endedAsCancelled(parts, { ...tree, startedVersion }, requested);
     const state = { ...tree, startedVersion: run.startedVersion ?? deps.config.version };

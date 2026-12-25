@@ -1,3 +1,4 @@
+import { byName } from "../../core/order.js";
 import { ComponentKind } from "../runtime/records.js";
 import { definedOf } from "../../infrastructure/clock.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
@@ -102,7 +103,7 @@ function outputsOf(flow: readonly FlowPath[]): readonly (DtoClass | ListWrapper)
   const outputs = finishDeclarationsOf(flow).map(({ declaration }) => declaration.options.output);
   const byLabel = new Map(outputs.map((output) => [shapeLabel(output), output]));
   return [...byLabel.values()].sort((first, second) =>
-    shapeLabel(first).localeCompare(shapeLabel(second)),
+    byName(shapeLabel(first), shapeLabel(second)),
   );
 }
 
@@ -139,14 +140,14 @@ function summarise(declaration: WorkflowDeclaration): ChildWorkflow {
     return start?.kind === ComponentKind.WorkflowStart ? [startOf(path.source.node, start)] : [];
   });
   const unique = [...new Map(starts.map((start) => [start.name, start])).values()].sort(
-    (first, second) => first.name.localeCompare(second.name),
+    (first, second) => byName(first.name, second.name),
   );
   const outputs = outputsOf(flow);
   const output = outputShapeOf(outputs, name);
   return {
     name: name as ComponentName,
     starts: unique,
-    finishes: [...finishesOf(flow)].sort((first, second) => first.name.localeCompare(second.name)),
+    finishes: [...finishesOf(flow)].sort((first, second) => byName(first.name, second.name)),
     outputs,
     ...(output === undefined ? {} : { output }),
   };

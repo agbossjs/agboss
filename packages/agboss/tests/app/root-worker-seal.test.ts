@@ -8,6 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, vi } from "vitest";
 import { ExecutionRole } from "../../src/app/execution-role.js";
 import { openedQueuedPayload } from "../../src/app/root-queue-payload.js";
 import { RootExecutionQueueRepository } from "../../src/infrastructure/root-execution-queue.repository.js";
+import type { SqliteConnection } from "../../src/infrastructure/sqlite/sqlite-connection.js";
 import { ExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
 import { replyWith, testWith } from "../../src/testing/index.js";
 import { seconds } from "../../src/units/index.js";
@@ -23,6 +24,7 @@ import {
   ShortlistDto,
   resetSeen,
 } from "./fixtures/run-input.workflow.js";
+import { rewrittenRow } from "../helpers/queued-row.js";
 
 const KEY = "root-worker-seal-key";
 beforeAll(() => {
@@ -36,6 +38,24 @@ beforeEach(resetSeen);
 
 const INSTANCES = [{ role: ExecutionRole.Ingress }, { role: ExecutionRole.Worker }] as const;
 const INPUT = { text: "find", limit: 3 };
+
+type Edit = readonly [field: "ownerId" | "threadId" | "workflow", value: string];
+
+const COLUMNS = { ownerId: "owner_id", threadId: "thread_id", workflow: "workflow" } as const;
+
+/** One field of a queued row changed in the store itself, by store: nothing of the queue is asked. */
+const editedIn = {
+  memory: (queue: RootExecutionQueueRepository, id: string, [field, value]: Edit): void => {
+    rewrittenRow(queue, id, { [field]: value });
+  },
+  sqlite: (queue: RootExecutionQueueRepository, id: string, [field, value]: Edit): void => {
+    const { database } = Reflect.get(queue, "connection") as SqliteConnection;
+    const { changes } = database
+      .prepare(`UPDATE root_execution_queue SET ${COLUMNS[field]} = ? WHERE execution_id = ?`)
+      .run(value, id);
+    if (changes !== 1) throw new Error(`${id} has no row`);
+  },
+};
 
 for (const on of ["memory", "sqlite"] as const) {
   const test = testWith(sealedJobSearchApplication(on), {
@@ -59,21 +79,24 @@ for (const on of ["memory", "sqlite"] as const) {
       const site = { ...row };
       const plain = JSON.stringify(await openedQueuedPayload({ key: KEY }, site, row.payload));
       // a row edited in place by someone with store write access: same ids and seal, another owner, thread or workflow
-      const edits = [
-        { ownerId: "mallory" },
-        { threadId: "other-thread" },
-        { workflow: "other-workflow" },
+      const edits: readonly Edit[] = [
+        ["ownerId", "mallory"],
+        ["threadId", "other-thread"],
+        ["workflow", "other-workflow"],
       ];
-      const forged = [{ executionId: "forged-plain", payload: plain }];
+      const forged = ["forged-plain"];
+      expect(
+        await queue.enqueue({ ...row, executionId: "forged-plain", payload: plain }),
+      ).toMatchObject({ kind: "enqueued" });
       for (const edit of edits) {
         const copy = await ingress.enqueue(SearchStart, INPUT as never);
-        const stored = await queue.findByTenantIdAndExecutionId("default", copy.executionId);
-        if (stored === undefined) throw new Error("no row");
-        expect(await queue.withdrawQueuedByExecutionId("default", copy.executionId)).toBe(true);
-        forged.push({ ...stored, ...edit } as never);
+        editedIn[on](queue, copy.executionId, edit);
+        const [field, value] = edit;
+        expect(await queue.findByTenantIdAndExecutionId("default", copy.executionId)).toMatchObject(
+          { [field]: value, status: "queued" },
+        );
+        forged.push(copy.executionId);
       }
-      for (const change of forged)
-        expect(await queue.enqueue({ ...row, ...change })).toMatchObject({ kind: "enqueued" });
 
       await worker.ready();
       await clock.advance(seconds(31));
@@ -96,7 +119,7 @@ for (const on of ["memory", "sqlite"] as const) {
         .toBe(0);
       expect(seen.actions).toHaveLength(1);
       expect((await queue.countByStatus()).queued).toBe(forged.length);
-      for (const { executionId } of forged)
+      for (const executionId of forged)
         expect(
           [undefined, "queued"].includes(
             (await records.findByTenantIdAndRunId("default", executionId))?.status,

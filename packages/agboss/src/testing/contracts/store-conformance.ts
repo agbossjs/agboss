@@ -16,6 +16,8 @@ import type { PausedExecutionRepository } from "../../infrastructure/paused-exec
 import type { RateLimitRepository } from "../../infrastructure/rate-limit.repository.js";
 import { checkpointSaverContract } from "./checkpoint-saver.contract.js";
 import { childExecutionQueueContract } from "./child-execution-queue.contract.js";
+import { reflectionRollupContract } from "./reflection-rollup.contract.js";
+import type { ReflectionRollupTarget } from "./reflection-rollup-target.js";
 import { rootExecutionQueueContract } from "./root-execution-queue.contract.js";
 import { costLedgerContract } from "./cost-ledger.contract.js";
 import { executionHistoryContract } from "./execution-history.contract.js";
@@ -72,6 +74,8 @@ export interface StoreSet {
   readonly childExecutionQueue?: StoreEntry<ChildExecutionQueueRepository>;
   /** The durable root queue (#1614). */
   readonly rootExecutionQueue?: StoreEntry<RootExecutionQueueRepository>;
+  /** The reflection rollups and the anomaly reservoir (#1664), with how the test marks a tree erased beside them. */
+  readonly reflectionRollup?: Omit<ReflectionRollupTarget, "name">;
   readonly costLedger?: StoreEntry<CostLedgerRepository>;
   readonly executionHistory?: StoreEntry<ExecutionHistoryRepository>;
   readonly executionLease?: StoreEntry<ExecutionLeaseRepository>;
@@ -184,19 +188,36 @@ const each = <TStore>(
   return target;
 };
 
+/** The reflection rollups' contract (#1664), with the entry's own way to mark a tree erased. */
+function registerReflection(
+  options: StoreConformanceOptions,
+  entry: StoreSet["reflectionRollup"],
+): void {
+  if (entry === undefined) return;
+  each(options, entry, (target) => {
+    reflectionRollupContract({
+      ...target,
+      markTreeErased: (tree) => entry.markTreeErased(tree),
+    });
+  });
+}
+
+/** The names of the contracts a set gives a store of. */
+const claimedOf = (stores: StoreSet): string[] =>
+  Object.entries(stores).flatMap(([key, store]) => (store === undefined ? [] : [key]));
+
 /**
  * Runs, in its own vitest file, every contract `options.stores` claims and the store set's
  * cases; throws `StoreConformanceError` for a set whose fencing contracts do not hold together.
  */
 export function storeConformance(options: StoreConformanceOptions): void {
   const { stores, without = [] } = options;
-  const claimed = Object.entries(stores).flatMap(([key, store]) =>
-    store === undefined ? [] : [key],
-  );
+  const claimed = claimedOf(stores);
   checkStoreSet({ name: options.name, claimed, without, interleavings: options.interleavings });
   each(options, stores.checkpointSaver, checkpointSaverContract);
   each(options, stores.childExecutionQueue, childExecutionQueueContract);
   each(options, stores.rootExecutionQueue, rootExecutionQueueContract);
+  registerReflection(options, stores.reflectionRollup);
   each(options, stores.costLedger, costLedgerContract);
   each(options, stores.executionHistory, executionHistoryContract);
   const executionLease = each(options, stores.executionLease, executionLeaseContract);

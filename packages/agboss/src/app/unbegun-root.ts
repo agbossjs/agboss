@@ -1,14 +1,21 @@
 import { StoreError } from "../core/error-families/store-errors.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record-status.js";
-import type { RootExecutionQueueRepository } from "../infrastructure/root-execution-queue.repository.js";
+import type {
+  QueuedRootExecution,
+  RootExecutionQueueRepository,
+} from "../infrastructure/root-execution-queue.repository.js";
+import { isParkedRoot } from "../infrastructure/root-queue-results.js";
 import { runConfig } from "../run/paused.js";
 import { readingGraphOf } from "../run/run-budgets.js";
 import type { AppDeps } from "./app-deps.js";
 import { rootRecordOf } from "./ended-tree.js";
+import { StatusTrigger, ThreadStatus } from "../turns/index.js";
 import { errorOfClass } from "./handed-over-error.js";
-import type { ExecutionLeases } from "./execution-leases.js";
+import { isHeld, isHeldUnbegun, isHeldUnread } from "./unbegun-takeover.js";
+import type { ExecutionLeases, HeldExecutionLease, LeaseTake } from "./execution-leases.js";
+import { orReleased } from "./lease-guard.js";
 import { treeOf } from "./tree-ends.js";
-import type { TreeState } from "./tree-move-types.js";
+import type { TreeMoveParts, TreeState } from "./tree-move-types.js";
 
 /**
  * A root of the durable queue that never began (#1609): its record says `queued` or `running`, and its tree has no checkpoint.
@@ -44,6 +51,21 @@ export async function isUnbegun(deps: AppDeps, state: TreeState): Promise<boolea
 export const isMovedUnbegun = async (deps: AppDeps, state: TreeState): Promise<boolean> =>
   (await rootRecordOf(deps, state))?.status === RUNNING_TEXT && (await isUnbegun(deps, state));
 
+/**
+ * The record of a root that never began, `queued` again (#1890): its worker met a pause after it moved the record, and nobody runs the
+ * root. A `running` record would ask for a worker for as long as the pause lasts. The caller holds the tree's lease.
+ */
+export async function queuedAgain(deps: AppDeps, state: TreeState): Promise<void> {
+  const record = await rootRecordOf(deps, state);
+  if (record?.status !== RUNNING_TEXT || (await hasCheckpoint(deps, treeOf(state)))) return;
+  await deps.turns.completeIfStatus(
+    record.id,
+    Running,
+    { ...record, status: Queued },
+    { toStatus: ThreadStatus.ExternallyPaused, trigger: StatusTrigger.Pause },
+  );
+}
+
 /** The errors of a store call with no verdict (`isStoreWithoutVerdict`), looked for behind another error. */
 const WITHOUT_VERDICT: readonly (abstract new (...args: never[]) => Error)[] = [
   StoreError.CallTimeout,
@@ -61,25 +83,64 @@ export interface UnbegunRootParts {
   readonly deps: AppDeps;
   readonly rootQueue: RootExecutionQueueRepository;
   readonly leases: ExecutionLeases;
+  /** Where the takeovers of a root that never began are counted (#1878). */
+  readonly trees: TreeMoveParts["trees"];
 }
 
+/** The record of a parked root `queued` again, while its row is still parked: one an unpause queued meanwhile is a claim's to begin. */
+async function parkedPutRight(
+  { deps, rootQueue }: Pick<UnbegunRootParts, "deps" | "rootQueue">,
+  state: TreeState,
+): Promise<void> {
+  const row = await rootQueue.findByTenantIdAndExecutionId(state.tenantId, state.runId);
+  if (row !== undefined && isParkedRoot(row)) await queuedAgain(deps, state);
+}
+
+/** A root nobody runs is the queue's again: a claimed row waits once more, a parked one (#1890) starts when `app.unpause` queues it. */
+async function putRight(
+  parts: Pick<UnbegunRootParts, "deps" | "rootQueue">,
+  state: TreeState,
+  row: QueuedRootExecution,
+): Promise<void> {
+  if (isParkedRoot(row)) await parkedPutRight(parts, state);
+  else if (row.claimedAt !== undefined)
+    await parts.rootQueue.requeueIfClaimed(row.tenantId, row.executionId, row.claimedAt);
+}
+
+/** What a sweep's look at a `running` root of the queue came to. */
+export type QueuedRootLook =
+  /** The queue's to start, another holder's, or held: nothing to recover here. */
+  | { readonly isLeft: true }
+  /** Not the queue's any more. `lease`: the one taken over from a dead holder to find that out, the recovery goes on under it. */
+  | { readonly isLeft: false; readonly lease?: HeldExecutionLease };
+
 /**
- * Whether a `running` root the recovery sweep found is the queue's to start: its row is open and it never began. A claimed row
- * is put back when the tree's lease is free — looked at under it, so a worker that is starting the root is never disturbed.
+ * Whether a `running` root the recovery sweep found is the queue's to start: its row is open and it never began. That is looked at under the
+ * tree's lease, so a worker that is starting the root is never disturbed, and a process that dies of that very look has left its note
+ * (#1878); a claimed row is then put back, and the record of a parked one says `queued` again (#1890). The take tells whether the last
+ * worker died, and is the last that can: it is counted here, or by the recovery that goes on under this lease. A held root stays as it is
+ * until the lift.
  */
-export async function isLeftToQueue(parts: UnbegunRootParts, state: TreeState): Promise<boolean> {
+export async function lookedAtQueued(
+  parts: UnbegunRootParts,
+  state: TreeState,
+  recovery: LeaseTake,
+): Promise<QueuedRootLook> {
   const { deps, rootQueue, leases } = parts;
   const row = await rootQueue.findByTenantIdAndExecutionId(state.tenantId, state.runId);
-  if (row === undefined || !NOT_BEGUN.includes(row.status)) return false;
-  if (await hasCheckpoint(deps, treeOf(state))) return false;
-  const lease = await leases.tryHold(treeOf(state));
-  if (lease === undefined) return true;
-  try {
-    if (!(await isUnbegun(deps, state))) return false;
-    if (row.claimedAt !== undefined)
-      await rootQueue.requeueIfClaimed(row.tenantId, row.executionId, row.claimedAt);
-    return true;
-  } finally {
+  if (row === undefined) return { isLeft: false };
+  if (!isParkedRoot(row) && !NOT_BEGUN.includes(row.status)) return { isLeft: false };
+  if (await isHeld(leases, state)) return { isLeft: true };
+  // a look is a takeover only when a holder died; without one the recovery takes the lease itself, and is recorded
+  const lease = await leases.tryHold(treeOf(state), { ...recovery, isTakeover: false });
+  if (lease === undefined) return { isLeft: true };
+  return orReleased(lease, async () => {
+    const isStopped = await isHeldUnread(parts, state, lease);
+    const isBegun = !isStopped && !(await isUnbegun(deps, state));
+    if (isBegun && lease.taken?.previousToken !== undefined) return { isLeft: false, lease };
+    if (!isStopped && !isBegun && !(await isHeldUnbegun(parts, state, lease)))
+      await putRight(parts, state, row);
     await lease.release();
-  }
+    return { isLeft: !isBegun };
+  });
 }

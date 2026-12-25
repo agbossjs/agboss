@@ -272,6 +272,15 @@ export type CommitEvaluationOutcome =
   /** A fire is reserved, and the evaluation neither fired its slot nor gave it up: nothing was written. */
   | "reservation-open";
 
+/** A run of a schedule that no slot started: an operator's. */
+export interface RunToName {
+  /** The tenant it is of: a schedule that moved to another one waits for no run of the first. */
+  readonly tenantId: string;
+  readonly executionId: string;
+  /** What the caller read as the row's `activeExecutionId` and found over; `undefined`: the row named none. */
+  readonly instead: string | undefined;
+}
+
 /** `not-paused`: there was no pause to lift, and nothing was written. */
 export type ResumeScheduleOutcome = "updated" | "not-paused" | "unknown" | "erased";
 

@@ -12,6 +12,7 @@ import { HISTORY_SUMMARY_CASES } from "./execution-history-summary.cases.js";
 import { HISTORY_FEEDBACK_CASES } from "./execution-history-feedback.cases.js";
 import { HISTORY_QUERY_CASES } from "./execution-history-query.cases.js";
 import { HISTORY_STEER_CASES } from "./execution-history-steer.cases.js";
+import { HISTORY_RETENTION_CASES } from "./execution-history-retention.cases.js";
 import { HISTORY_CALLS_CASES } from "./execution-history-calls.cases.js";
 
 const HISTORY_CASES: readonly ContractCase<ExecutionHistoryRepository>[] = [
@@ -115,7 +116,7 @@ const BATCH_COMPACTION_CASE: ContractCase<ExecutionHistoryRepository> = {
  * already has; a record is found by its tenant and id, by its id alone, by its thread (oldest first),
  * and by a `query` of filters and a keyset cursor; `appendFeedback` adds to a running, resting or
  * ended record atomically (never lost to a save or to another append, in either order of the race);
- * `markAnomaly` adds a mark the same way; `compactPayloadsBefore` strips the payloads of what ended before its cutoff with no feedback and no mark, never one that has either, in either order of the race; the sweep removes only what ended before its cutoff.
+ * `markAnomaly` adds a mark the same way; `compactPayloadsBefore` strips the payloads of what ended before its cutoff with no feedback and no mark, never one that has either, in either order of the race; the sweep removes only what ended before its cutoff, or before its workflow's own (`historyTtl`), which the store declares it reads (`static store = { …, sweepsByWorkflow: true }`).
  */
 export function executionHistoryContract(target: ContractTarget<ExecutionHistoryRepository>): void {
   registerContract(
@@ -128,6 +129,7 @@ export function executionHistoryContract(target: ContractTarget<ExecutionHistory
       { title: "operator directives (#1529)", cases: HISTORY_STEER_CASES },
       { title: "compaction", cases: [...HISTORY_COMPACTION_CASES, BATCH_COMPACTION_CASE] },
       { title: "tree summary", cases: HISTORY_SUMMARY_CASES },
+      { title: "a workflow's own retention (#1318)", cases: HISTORY_RETENTION_CASES },
       {
         title: "action calls, A2A calls and file transcriptions (#1586)",
         cases: HISTORY_CALLS_CASES,

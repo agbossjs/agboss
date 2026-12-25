@@ -11,7 +11,7 @@ import type { WorkflowSpec } from "../../src/scaffold/plan.js";
 import { planProject } from "../../src/scaffold/project.js";
 import { applyChanges } from "../../src/scaffold/write.js";
 import { expectStaticChecks, agbossIn, vitestOf } from "./project-checks.js";
-import { CHECKS_RUN, ledgerWarning } from "../cli/agboss.js";
+import { CHECKS_RUN } from "../cli/agboss.js";
 
 const tmp = new URL("../../.scaffold-tmp", import.meta.url).pathname;
 const project = join(tmp, `shop-${String(process.pid)}`);
@@ -53,12 +53,12 @@ describe("#239: the environment and the test profile, read through deps: [appEnv
     expect(check.out).toMatch(
       /^types: \.agboss\/types\.d\.ts\nshop-application 0\.1\.0, profiles dev\n\nWorst case of one [a-z-]+-workflow-start call\n/,
     );
-    expect(
-      check.out.endsWith(`\n\n${ledgerWarning(application)}ok: ${application} — ${CHECKS_RUN}\n`),
-    ).toBe(true);
+    // #998: no warning of an in-memory cost ledger, the project's storage keeps the spend
+    expect(check.out).toMatch(/\n\nok: [^\n]*\n$/);
+    expect(check.out.endsWith(`ok: ${application} — ${CHECKS_RUN}\n`)).toBe(true);
     const described = await agbossIn(project, ["describe"]);
     expect(described.out).toContain(
-      "· find-order-tool (local) ← ExecutionContext, ApiService (defineEnv({ apiUrl }))",
+      "· find-order-tool (local) ← ExecutionContext, ApiService (defineEnv({ apiUrl, sqlitePath }))",
     );
   }, 240_000);
 });

@@ -92,4 +92,36 @@ describe("#1341c: a pause of a tree whose child runs on another instance", () =>
       expect(tree.errors).toEqual([]);
     },
   );
+
+  test("AfterStep with two steps of the child left: the call comes to rest, and each step ran once", async ({
+    apps,
+    clock,
+  }) => {
+    const [first, second] = await bothReady(apps);
+    let open = (): void => undefined;
+    const opened = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    tree.during.set("first", () => opened);
+    const call = execute(first, RemoteStart, { note: "go" }, { threadId: THREAD });
+    call.catch(() => undefined);
+    await until(() => tree.ran.includes("first"), "the child's first step");
+
+    await second.pause(THREAD, { mode: InterruptMode.AfterStep });
+    await clock.advance(seconds(20));
+    await settle();
+    open();
+
+    expect(await settledIn(clock, call)).toMatchObject({
+      status: ExecutionStatus.Paused,
+      isExternallyPaused: true,
+    });
+    expect(tree.ran).toEqual(["first", "pay", "last"]);
+
+    expect(await settledIn(clock, first.unpause(THREAD))).toMatchObject({
+      status: ExecutionStatus.Finished,
+    });
+    expect(tree.ran).toEqual(["first", "pay", "last", "received"]);
+    expect(tree.errors).toEqual([]);
+  });
 });

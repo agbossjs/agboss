@@ -1,3 +1,4 @@
+import type { StoreDescriptor } from "./execution-lease-contract.js";
 import { inMemoryProbing, historyRows } from "./in-memory-tree-probe.js";
 import { refusedIfGoneInMemory } from "./in-memory-erasure-late.js";
 import { stepOf } from "./in-memory-step.js";
@@ -22,6 +23,7 @@ export {
   type ApplicationRecord,
   type ExecutionAnomalyMark,
   type ExecutionContextRecord,
+  type ExecutionFailedStep,
   type ExecutionFeedbackEntry,
   type ExecutionHistoryRecord,
   type ExecutionTreeSummary,
@@ -51,6 +53,9 @@ import { IN_MEMORY_DATABASE, type InMemoryDatabase } from "./in-memory-database.
  */
 
 export abstract class ExecutionHistoryRepository {
+  /** The store's backend and whether it sweeps by workflow (`sweepsByWorkflow`, #1318); undeclared by default. */
+  static readonly store: StoreDescriptor = { backend: undefined };
+
   /** Whether the store answers (#300): one fast round trip. */
   abstract ping(): Promise<void>;
 
@@ -138,10 +143,17 @@ export abstract class ExecutionHistoryRepository {
   abstract deleteRunning(tenantId: string, executionId: string): Promise<boolean>;
 
   /**
-   * Removes every record that ended before `cutoff` (the recovery sweep, `now - retention`) and gives
-   * the number removed (`onTtlSweep`'s count).
+   * Removes every record that ended before `cutoff` (the recovery sweep, `now - retention`), or before the
+   * cutoff of its workflow in `cutoffsByWorkflow` (by the record's `workflow.name`: a `@Workflow({ historyTtl })`
+   * shorter than the application's retention, #1318), and gives the number removed (`onTtlSweep`'s count). A
+   * workflow's cutoff only shortens: it never keeps a record the general one removes. A store that reads the map
+   * declares `static store = { backend, sweepsByWorkflow: true }`; an application that needs it does not
+   * assemble on one that does not (`[store.history-ttl-unsupported]`).
    */
-  abstract deleteExpired(cutoff: Date): Promise<number>;
+  abstract deleteExpired(
+    cutoff: Date,
+    cutoffsByWorkflow?: ReadonlyMap<string, Date>,
+  ): Promise<number>;
 }
 
 /** The row key of a record (`\u0000` never occurs in an id). */
@@ -153,6 +165,9 @@ const byStart = (left: ExecutionHistoryRecord, right: ExecutionHistoryRecord): n
   left.startedAt.localeCompare(right.startedAt) ||
   left.executionId.localeCompare(right.executionId);
 
+/** A sweep with no workflow that keeps its history shorter than the application. */
+const NO_CUTOFFS: ReadonlyMap<string, Date> = new Map();
+
 /** A copy of a kept record. */
 const copyOf = (record: ExecutionHistoryRecord): ExecutionHistoryRecord => structuredClone(record);
 
@@ -161,6 +176,10 @@ const copyOf = (record: ExecutionHistoryRecord): ExecutionHistoryRecord => struc
 export class InMemoryExecutionHistoryRepository extends ExecutionHistoryRepository {
   /** What the store keeps of a person (#1470, ADR-0037). */
   static readonly dataMap: DataMap = EXECUTION_HISTORY_DATA_MAP;
+  static override readonly store: StoreDescriptor = {
+    backend: "in-memory",
+    sweepsByWorkflow: true,
+  };
 
   constructor(private readonly database: InMemoryDatabase) {
     super();
@@ -264,11 +283,18 @@ export class InMemoryExecutionHistoryRepository extends ExecutionHistoryReposito
     });
   }
 
-  deleteExpired(cutoff: Date): Promise<number> {
+  deleteExpired(
+    cutoff: Date,
+    cutoffsByWorkflow: ReadonlyMap<string, Date> = NO_CUTOFFS,
+  ): Promise<number> {
     let removed = 0;
-    for (const [key, record] of this.database.executionHistory)
-      if (record.endedAt !== undefined && Date.parse(record.endedAt) < cutoff.getTime())
+    for (const [key, { endedAt, workflow }] of this.database.executionHistory) {
+      if (endedAt === undefined) continue;
+      const ended = Date.parse(endedAt);
+      const own = cutoffsByWorkflow.get(workflow.name);
+      if (ended < cutoff.getTime() || (own !== undefined && ended < own.getTime()))
         removed += Number(this.database.executionHistory.delete(key));
+    }
     return Promise.resolve(removed);
   }
 

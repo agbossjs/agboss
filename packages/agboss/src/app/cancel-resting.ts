@@ -38,6 +38,7 @@ export async function endRestingCancelled(
   const take = {
     ...rootTakeOf(deps.pause, state, LeaseTakeoverReason.Cancelled),
     isOver: async () => !(await isResting()),
+    isReading: true,
   };
   const lease = await leases.tryHold(tree, take);
   if (lease === undefined) return false;

@@ -127,6 +127,7 @@ describe("#1325a: the error families", () => {
         "PauseError",
         "PiiError",
         "SimulationError",
+        "ScheduleError",
         "StepError",
         "StoreError",
         "ValidationError",

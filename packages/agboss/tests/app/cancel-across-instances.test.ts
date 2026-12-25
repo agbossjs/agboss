@@ -275,10 +275,10 @@ describe("#360: the execution moves between the request and the re-read", () => 
       { text: "charge" },
       { threadId: THREAD },
     );
-    vi.spyOn(InMemoryExecutionTreeRepository.prototype, "findByIdInTree").mockResolvedValue({
-      requestedAt: "now",
-      ownerId: null,
-    });
+    vi.spyOn(InMemoryExecutionTreeRepository.prototype, "findByIdInTree").mockImplementation(
+      (_tree, key) =>
+        Promise.resolve(key === KEY ? { requestedAt: "now", ownerId: null } : undefined),
+    );
 
     const resumed = second.resume(answerOf(paused, { approved: true }));
 

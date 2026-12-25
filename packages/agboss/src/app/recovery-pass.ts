@@ -3,6 +3,7 @@ import type { PausedExecution } from "./paused-runs.js";
 import { continueAgent, type InterruptedRun } from "../run/continue-agent.js";
 import { resumeAgent } from "../run/resume-agent.js";
 import { runningOutcome } from "../run/execute.js";
+import type { AgentExecutionOutput } from "../run/types.js";
 import type { TreeResume } from "../run/resume-map.js";
 import { runOptionsOf } from "./live-runs.js";
 import { ResumeReason } from "../core/observability.js";
@@ -43,7 +44,7 @@ export async function recoveryPassOf(
   if (await recordEndedOf(deps.turns, interrupted.turnId)()) return undefined;
   // its first pass runs again what the tree's earlier holders lost (#853)
   const call = await callWithLostPasses(parts, interrupted, given);
-  const stored = await paused.find(interrupted);
+  const stored = await paused.find(interrupted, { runId: interrupted.runId });
   const resume = await treeResumeNow(deps, interrupted);
   if (resume !== undefined && stored?.run.runId === interrupted.runId) {
     return { resume, pass: resumePassOf(stored, resume, call, nowOf(deps)) };
@@ -128,7 +129,7 @@ async function answeredRunOf(
   const { deps, paused } = parts;
   const resume = await treeResumeNow(deps, state, passed);
   if (resume === undefined) return undefined;
-  const stored = await paused.find(state);
+  const stored = await paused.find(state, { runId: state.runId });
   if (stored?.run.runId !== state.runId) return undefined;
   return { resume, stored };
 }
@@ -179,11 +180,16 @@ export async function takenPassOf(
   parts: TreeMoveParts,
   state: TreeState,
   call: TreeCall,
+  /** The run the build was judged on when the answer was recorded; none: it is judged here, when there is a pass to run (#1925). */
+  judged: AgentExecutionOutput | undefined,
 ): Promise<{ readonly reason: ResumeReason; readonly planned: PlannedPass } | undefined> {
   // under the lease it holds: marked `running` only when an answer is there to take, from `paused`
   // only (#1179: a mark made before the lease could land on the rest of the holder that took it)
   const answered = await answeredPassOf(parts, state, call, undefined, true);
-  if (answered !== undefined) return { reason: ResumeReason.Answered, planned: answered };
-  const stalled = await stalledPassOf(parts.deps, state, call);
-  return stalled === undefined ? undefined : { reason: ResumeReason.Recovered, planned: stalled };
+  const planned = answered ?? (await stalledPassOf(parts.deps, state, call));
+  if (planned === undefined) return undefined;
+  // refused, the record stays `running`: the recovery of a build that may continue the tree takes the recorded answer
+  if (judged === undefined) await parts.admitAnswered?.(state);
+  const reason = answered === undefined ? ResumeReason.Recovered : ResumeReason.Answered;
+  return { reason, planned };
 }

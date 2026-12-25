@@ -70,7 +70,7 @@ function partsOf(
       byIds: () => Promise.resolve(options.isGone === true ? [] : [recordOf(status)]),
     },
   } as never;
-  const parts: Pick<TreeMoveParts, "deps" | "paused" | "leases" | "clock"> = {
+  const parts: Pick<TreeMoveParts, "deps" | "paused" | "leases" | "trees" | "clock"> = {
     deps,
     clock: { now: () => NOW },
     paused: { find: () => Promise.resolve("stored" in options ? options.stored : STORED) },

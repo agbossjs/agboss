@@ -4,6 +4,7 @@
  * was answered is never taken away by the first call's failure. In-memory stores and SQLite.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, vi } from "vitest";
+import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { StoreError } from "../../src/core/error-families/store-errors.js";
 import { ExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
 import { ExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
@@ -12,6 +13,7 @@ import { RootExecutionQueueRepository } from "../../src/infrastructure/root-exec
 import { StoreOutcomeSource } from "../../src/infrastructure/store-call-timeout.js";
 import { replyWith, testWith, type WorkflowFixtures } from "../../src/testing/index.js";
 import { ms, seconds } from "../../src/units/index.js";
+import { collectedTreesOf } from "./support/collected-trees.js";
 import { ERASURE_INSTANCES } from "./enqueue-erasure.cases.js";
 import {
   SEALED_ROOT_IDEMPOTENCY_VARIABLE,
@@ -341,6 +343,41 @@ for (const storage of ["memory", "sqlite"] as const)
         expect(seen.actions).toHaveLength(0);
       },
     );
+
+    for (const [what, options] of [
+      ["no business key", {}],
+      ["a business key", KEYED],
+    ] as const)
+      test()(
+        `#1689: a save asked again after its root ran and was collected queues nothing: told that the root was accepted and has ended (${what})`,
+        async ({ apps }) => {
+          const { ingress, queue, rowOf } = await opened(apps);
+          const dropped = vi.spyOn(ingress.resolve(FileRepository), "deleteByOwner");
+          const leases = ingress.resolve(ExecutionLeaseRepository);
+          const accepted = { executionId: "" };
+          vi.spyOn(queue, "enqueue").mockImplementationOnce(async ({ executionId }) => {
+            accepted.executionId = executionId;
+            // the row landed, a worker ran it, and the horizon passed: neither its row nor its lease is kept
+            const lease = await leases.acquire("default", executionId, seconds(30));
+            if (lease === undefined) throw new Error("the lease is free");
+            await leases.release(lease);
+            expect(await collectedTreesOf(ingress)).toEqual([executionId]);
+            throw answerLost("enqueue");
+          });
+
+          const refusal: unknown = await ingress
+            .enqueue(SearchStart, INPUT as never, options)
+            .catch((error: unknown) => error);
+
+          expect(refusal).toBeInstanceOf(ExecutionError.AlreadyTerminal);
+          expect(refusal).toMatchObject({
+            details: { wasAccepted: true, executionId: accepted.executionId },
+          });
+          expect(await rowOf(accepted.executionId)).toBeUndefined();
+          // they are the files of an execution that ran
+          expect(dropped).not.toHaveBeenCalled();
+        },
+      );
 
     test()(
       "R7: a queued record whose row a dead instance had withdrawn is ended by the owner's erasure, which completes",

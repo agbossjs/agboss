@@ -7,6 +7,7 @@ import { isStop } from "./interrupt-requests.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import { pausedErrorOf } from "./paused-tree.js";
 import { deferredPause } from "./deferred-end.js";
+import type { UndoTakeover } from "./undo-takeover.js";
 
 /**
  * The automatic undo of a tree whose execution ends without a finish (#340 PR 3): loaded only then
@@ -36,6 +37,8 @@ export async function undoneTreeEnd<TError>(
     readonly error: TError;
     readonly signal: AbortSignal;
     readonly lease: FrameLease;
+    /** For an undo that ends a tree taken over (#1878); absent: its own pass undoes. */
+    readonly takeover?: UndoTakeover;
   },
   undo: EndedTreeUndo,
 ): Promise<TError | ExecutionError.CompensationFailed> {
@@ -45,7 +48,8 @@ export async function undoneTreeEnd<TError>(
     return failure.error;
   }
   const { unwoundTree } = await lazyLoad(import("./compensation/root-unwind.js"));
-  const call = { cause: failure.error, signal: failure.signal, lease: failure.lease };
+  const { error: cause, ...under } = failure;
+  const call = { cause, ...under };
   const done = await unwoundTree(deps, state, call);
   undo.compensations = done.compensations;
   return done.error;

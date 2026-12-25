@@ -6,6 +6,7 @@ import type { PauseNoticeHub } from "./pause-notice-hub.js";
 import { reminderLookOf } from "./pause-reminder-look.js";
 import { pollLookOf, type PollingWorkflow } from "./pause-poll-look.js";
 import { resendLookOf, type ResendingWorkflow } from "./pause-resend-look.js";
+import type { PauseReflection } from "./pause-reflection.js";
 import { startPauseTimers, type PauseTimers } from "./pause-timers.js";
 import { buildLookOf } from "./build-look.js";
 import type { OwnBuild } from "../app/own-build.js";
@@ -44,6 +45,8 @@ export interface InstanceTimerParts {
   readonly auditLog?: AuditLogWriter | undefined;
   /** `@Application({ holdPolicy })` (#1552). */
   readonly holdPolicy?: HoldPolicy | undefined;
+  /** What the reflection rollups are told of the instance's pauses (#1664); absent when it records none. */
+  readonly pauseReflection?: PauseReflection | undefined;
   /** `@Application({ pendingCallWarningAfter })` (#1843). */
   readonly pendingCallWarningAfter?: Milliseconds | undefined;
   /** Counts what the hold policy did (`agboss.instance.holds.policy_actions`); none without a meter. */
@@ -98,9 +101,11 @@ export function instanceTimersOf(
           delivered: () => {
             notices.delivered();
           },
+          reminded: parts.pauseReflection?.stalled,
         },
         signal,
       ),
+      ...stalledLooksOf(parts, infrastructure, workflows),
       ...waitingLooksOf(parts, infrastructure, workflows, signal),
       // last (#1552): its code loads with its first tick, which must not delay the notices and expiries of that tick
       ...holdPolicyLooksOf(parts, infrastructure, workflows),
@@ -115,6 +120,24 @@ const builtLooksOf = (
   infrastructure: Infrastructure,
 ): readonly TimerLook[] =>
   parts.ownBuild === undefined ? [] : [buildLookOf(parts.ownBuild, infrastructure, parts.log)];
+
+/** The look for stalled pauses (#1664) of an instance that records reflection, its code loaded with its first tick. */
+function stalledLooksOf(
+  { pauseReflection }: InstanceTimerParts,
+  infrastructure: Infrastructure,
+  workflows: readonly ExpiringWorkflow[],
+): readonly TimerLook[] {
+  if (pauseReflection === undefined) return [];
+  const bundles = new Set(workflows.map((one) => one.deps.config.name));
+  let look: Promise<TimerLook> | undefined;
+  const run = async (): Promise<void> => {
+    look ??= lazyLoad(import("./pause-stalled-look.js")).then(({ stalledLookOf }) =>
+      stalledLookOf(infrastructure, pauseReflection, bundles),
+    );
+    await (await look).run();
+  };
+  return [{ name: "stalled-pauses", run }];
+}
 
 /** The look at the rows no claim of this instance takes (#786); none without a build, whose pool it speaks for. */
 const waitingLooksOf = (

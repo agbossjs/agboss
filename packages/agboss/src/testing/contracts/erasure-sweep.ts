@@ -49,6 +49,7 @@ const STORE_NAMES: readonly (keyof ErasureStores)[] = [
   "executionHistory",
   "childQueue",
   "rootQueue",
+  "reflectionRollups",
   "executionStreams",
   "schedules",
   "fencedEffects",

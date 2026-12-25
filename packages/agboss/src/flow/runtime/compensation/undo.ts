@@ -33,7 +33,7 @@ import type { ActionDeclaration } from "../../decorators/declaration.js";
 import { reportNodeEvent } from "../../observers/execution-event.js";
 import type { RuntimeGraph } from "../graph-model.js";
 import { ComponentKind, plainRecordOf, type ComponentRecord } from "../records.js";
-import { readInput } from "../scope.js";
+import { assertInputPresent, readInput } from "../scope.js";
 import { inStepEntry, type StepEntries } from "../step-entries.js";
 import { recordOfComponent } from "../workflow-keys.js";
 
@@ -142,8 +142,11 @@ async function ranUndo(
   if (!isExecutable(instance)) throw new TypeError(`${entry.compensator} has no execute(input)`);
   // Stryker disable next-line ArrayDeclaration: only a history field reads outdated values, by slot, and a stray string has none
   const view = { scope: entry.input, outdatedValues: [] };
-  const input = readInput(site.graph, { fields: fieldsOf(declaration) }, view).fields;
   const name = entry.compensator;
+  const node = { id: name, fields: fieldsOf(declaration) };
+  // an undo without a value it needs would report done what it never undid: the tree is held, the entry stays open
+  assertInputPresent(site.graph, node, view);
+  const input = readInput(site.graph, node, view).fields;
   const { compensated, reason } = { compensated: entry.compensated, reason: site.reason };
   await reportNodeEvent((base) =>
     site.observer?.onCompensationStart({ ...base, compensated, reason }),

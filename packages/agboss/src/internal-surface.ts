@@ -7,6 +7,8 @@
  */
 export { applicationDataOf, describedDataOf, workflowDataOf } from "./describe/describe-data.js";
 export * from "./deploy/index.js";
+// the one order of names: the CLI's triage plan binds its answers to sorted case ids (#1757)
+export { byName } from "./core/order.js";
 export { readResumeSnapshots, type ResumeReading } from "./resume/resume-read.js";
 export { restingProblems, restingPointsOf, ResumeProblemCode } from "./resume/resume-relation.js";
 export { SqliteCheckpointSaver } from "./infrastructure/sqlite/sqlite-checkpoint-saver.js";

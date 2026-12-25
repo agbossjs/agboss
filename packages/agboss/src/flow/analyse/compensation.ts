@@ -18,6 +18,14 @@ export interface UndoableAction {
   readonly committer?: ComponentName;
 }
 
+/**
+ * Whether the committer is neither the action nor its undo action (#1756). The walk would commit the first as it opens, while
+ * the runtime opens its entry after it looked for what the visit commits. A visit of the second undoes one run and commits the
+ * others, so the walk would find nothing open.
+ */
+export const isCommittedApart = ({ action, compensator, committer }: UndoableAction): boolean =>
+  committer !== action && committer !== compensator;
+
 /** The action declaration of a class; undefined for anything else (or `undefined` itself). */
 export function actionDeclarationOf(component: Class | undefined): ActionDeclaration | undefined {
   const declaration = declarationOf(component);
@@ -76,18 +84,19 @@ function validCompensator(declaration: ActionDeclaration): ActionDeclaration | u
   return compensator.options.compensateWith === undefined ? compensator : undefined;
 }
 
-/** Every well-formed undoable action of the graph, by its name. */
+/** Every well-formed undoable action of the graph, by its name: `isCommittedApart` says why some are not. */
 export function undoableActionsOf(graph: FlowGraph): ReadonlyMap<ComponentName, UndoableAction> {
   const found = new Map<ComponentName, UndoableAction>();
   for (const { node, declaration } of compensatingNodes(graph)) {
     const compensator = validCompensator(declaration);
     if (compensator === undefined) continue;
     const committer = actionDeclarationOf(declaration.options.committedBy)?.options.name;
-    found.set(node.name, {
+    const undoable = {
       action: node.name,
       compensator: compensator.options.name as ComponentName,
       ...(committer === undefined ? {} : { committer: committer as ComponentName }),
-    });
+    };
+    if (isCommittedApart(undoable)) found.set(node.name, undoable);
   }
   return found;
 }

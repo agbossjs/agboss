@@ -36,7 +36,8 @@ How to go from 0.1.3 to 0.1.4, in which order, and what changes in your code: [U
 
 ```bash
 npx -p agboss-cli agboss create my-agents   # questionnaire → a working project (see [CLI](CLI))
-cd my-agents && cp .env.example .env && npx agboss chat
+cd my-agents                                # put your OPENROUTER_API_KEY in .env
+npx agboss chat
 ```
 
 Or add it to a project: `npm i agboss` and `npm i -D agboss-cli`, then write the

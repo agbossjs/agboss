@@ -3,7 +3,7 @@
  * stores: its report and its dry run, what it refuses and says, the job it leaves when a store fails, how that job is
  * read back and finished by the recovery sweep (or left to an instance that holds its key).
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { actorJobReport, actorJobRun } from "../../src/app/erase-actor-run.js";
 import { eraseDataIn } from "../../src/app/erase-data.js";
 import { latePausesNotice, openPausesOf } from "../../src/app/erase-actor-pauses.js";
@@ -43,18 +43,24 @@ import { BACKENDS, KEY, eraseActor, swept, type ActorBackend } from "./erase-act
 
 const ACTOR = "emp-7";
 const NOTICE_ACTOR =
-  "only the identity is replaced (actor.id and assignees, and the organisation when asked): the decisions, their times and the free text an actor wrote stay, and so does every other owner's data; an id that is also an owner's (thread owner, tree owner, a cancel's actor) is not an actor's here: erase it with the owner selector. This is keyed pseudonymisation (GDPR Art. 4(5)): while an instance holds the anonymisationSecret / piiSecret, a low-entropy id (a staff number, an e-mail address) can be checked by brute force; it is irreversible only once the key is rotated out and destroyed (use a dedicated anonymisationSecret and high-entropy opaque actor ids)";
+  "only the identity is replaced (actor.id and assignees, and the organisation when asked): the decisions, their times and the free text an actor wrote stay, and so does every other owner's data; the external reference a channel gave a pause the actor answered or was assigned to is removed once the pause is closed, and an open pause keeps it until then; an id that is also an owner's (thread owner, tree owner, a cancel's actor) is not an actor's here: erase it with the owner selector. This is keyed pseudonymisation (GDPR Art. 4(5)): while an instance holds the anonymisationSecret / piiSecret, a low-entropy id (a staff number, an e-mail address) can be checked by brute force; it is irreversible only once the key is rotated out and destroyed (use a dedicated anonymisationSecret and high-entropy opaque actor ids)";
 const OTHER_KEY = new ActorKeyring({ key: "another-anonymisation-key" });
 
 /** A selection a caller outside the types could hand over. */
 const selectionOf = (json: string): EraseSelection => JSON.parse(json) as EraseSelection;
 
-const open = (backend: ActorBackend, pauseId: string, assignees: readonly string[]) =>
+const open = (
+  backend: ActorBackend,
+  pauseId: string,
+  assignees: readonly string[],
+  externalRef?: string,
+) =>
   backend.pauses.findOrCreateByStepKey({
     ...pauseOf(pauseId, `run-1:s:1:${pauseId}`),
     tenantId: "acme",
     assignees,
     status: PauseStatus.Pending,
+    ...(externalRef === undefined ? {} : { externalRef }),
   });
 
 /** The engine's three stores and one that fails the first `fails` times it is asked to anonymise. */
@@ -90,7 +96,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
   (_name, make) => {
     it("reports the pseudonym and never the id, with nothing cancelled and nothing out of reach said away", async () => {
       const backend = make();
-      await open(backend, "p-1", [ACTOR, "emp-8"]);
+      await open(backend, "p-1", [ACTOR, "emp-8"], "JIRA-1");
       const report = await eraseActor(backend, { tenantId: "acme", actorId: ACTOR });
       expect(report).toStrictEqual({
         jobId: report.jobId,
@@ -100,7 +106,10 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
         stores: report.stores,
         kept: keptOf(backend.surface()),
         unfinishedUndo: [],
-        notices: [NOTICE_ACTOR],
+        notices: [
+          NOTICE_ACTOR,
+          "1 open pause keeps the external reference a channel gave until it closes (p-1): the actor is or was one of the assignees, and the reference may name them",
+        ],
         outOfReach: {
           tracingBackend: true,
           logs: true,
@@ -157,10 +166,13 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
         "1 open pause names this actor as the one assignee: the request is refused until they are reassigned or reassignOpenPausesTo is given",
       ]);
       await open(backend, "p-2", [ACTOR]);
-      await open(backend, "p-3", [ACTOR, "emp-8"]);
+      await open(backend, "p-3", [ACTOR, "emp-8"], "JIRA-3");
       const two = await eraseActor(backend, { tenantId: "acme", actorId: ACTOR }, { dryRun: true });
       expect(two.notices[1]).toBe(
         "2 open pauses name this actor as the one assignee: the request is refused until they are reassigned or reassignOpenPausesTo is given",
+      );
+      expect(two.notices[2]).toBe(
+        "1 open pause keeps the external reference a channel gave until it closes (p-3): the actor is or was one of the assignees, and the reference may name them",
       );
       const moved = await eraseActor(
         backend,
@@ -379,6 +391,25 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       expect(await backend.leases.unfinishedErasures(5)).toStrictEqual([]);
     });
 
+    it("a pause that cannot be read, whoever's it is, does not stop the request: the report says that the list is not whole", async () => {
+      const backend = make();
+      await open(backend, "p-1", [ACTOR, "emp-8"], "JIRA-1");
+      const listing = vi.spyOn(backend.pauses, "findPageByTenantId");
+      listing.mockRejectedValue(new Error("damaged row of emp-9"));
+      const notWhole = (own: string) =>
+        `the open pauses that keep an external reference could not all be listed: one that is not named above may keep a reference that names the actor until it closes${own}; repeat the request to list them again`;
+
+      const dry = await eraseActor(backend, { tenantId: "acme", actorId: ACTOR }, { dryRun: true });
+      const report = await eraseActor(backend, { tenantId: "acme", actorId: ACTOR });
+
+      expect(dry.notices).toStrictEqual([NOTICE_ACTOR, notWhole(" (the actor's own: p-1)")]);
+      expect(report.status).toBe(EraseStatus.Completed);
+      expect(report.notices).toStrictEqual([NOTICE_ACTOR, notWhole(" (the actor's own: p-1)")]);
+
+      const nobody = await eraseActor(backend, { tenantId: "acme", actorId: "emp-1" });
+      expect(nobody.notices).toStrictEqual([NOTICE_ACTOR, notWhole("")]);
+    });
+
     it("says the pauses opened while the request ran, whose only assignee is now the pseudonym", async () => {
       const backend = make();
       const late = {
@@ -393,6 +424,19 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       expect(report.notices).toStrictEqual([
         NOTICE_ACTOR,
         "1 open pause has only the anonymised actor as the one assignee (opened while the request ran: late-1): reassign it (app.reassignPause)",
+      ]);
+    });
+
+    it("says which open pauses keep a reference that may name the actor, five ids shown: none without one, none of another actor's", async () => {
+      const backend = make();
+      for (const at of [1, 2, 3, 4, 5, 6])
+        await open(backend, `p-${String(at)}`, [ACTOR, "emp-8"], `JIRA-${String(at)}`);
+      await open(backend, "p-7", [ACTOR, "emp-8"]);
+      await open(backend, "p-8", ["emp-8"], "JIRA-8");
+      const report = await eraseActor(backend, { tenantId: "acme", actorId: ACTOR });
+      expect(report.notices).toStrictEqual([
+        NOTICE_ACTOR,
+        "6 open pauses keep the external reference a channel gave until they close (p-1, p-2, p-3, p-4, p-5, …): the actor is or was one of the assignees, and the reference may name them",
       ]);
     });
 

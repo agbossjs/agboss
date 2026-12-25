@@ -27,12 +27,6 @@ const isCancelMarkedAtTake = async (
   tree: ExecutionTree,
 ): Promise<boolean> => (await markedInterruptStrictOf(leases, tree)) !== undefined;
 
-/** Whether a queued root is cancelled or stopped, `undefined` when it cannot be read (#1609): unknown is no proof of none. */
-export const knownCancelMark = (
-  leases: ExecutionLeases,
-  tree: ExecutionTree,
-): Promise<boolean | undefined> => isCancelMarkedAtTake(leases, tree).catch(() => undefined);
-
 /** The statuses of a root whose tree is still alive: moving, or resting at its pause. */
 const ALIVE: readonly string[] = [ExecutionRecordStatus.Running, ExecutionRecordStatus.Paused];
 

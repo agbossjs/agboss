@@ -1,4 +1,4 @@
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { lazyLoad } from "../../infrastructure/clock.js";
 import { builtApplicationOf } from "../../application/create-app.js";
 import { adoptTemporaryFile } from "../../storage/drivers.js";
@@ -45,8 +45,16 @@ const built = await builtApplicationOf(
   loaded.default as new () => unknown,
   {
     ...(spec.profile === undefined ? {} : { profile: spec.profile }),
+    // given to this start alone: in `process.env` every process the child starts would inherit it
+    ...(typeof spec.manifestPath !== "string"
+      ? {}
+      : { processEnv: { ...process.env, AGBOSS_MANIFEST_PATH: spec.manifestPath } }),
   },
   {
+    // #1758: the program of this process is the framework's module; the build's code is the application's
+    entry: fileURLToPath(entry),
+    // what lies beside that module stopped no start of the parent: were it to refuse this one, the child would be forked for without end
+    hasNoManifest: spec.manifestPath === null,
     registersBuild: true,
     isolatedChild: {
       tenantId: spec.tenantId,

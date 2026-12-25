@@ -54,10 +54,15 @@ const TURNS = 60;
 
 /**
  * Time passes in the scheduler's own steps, the work of each step done before the next: one `advance` over a long time is a
- * process that was frozen for that long.
+ * process that was frozen for that long. Rejects once `signal` is aborted: vitest abandons a test at its limit, it does not stop it.
  */
-export async function pass(clock: VirtualClock, duration: Milliseconds | number): Promise<void> {
+export async function pass(
+  clock: VirtualClock,
+  duration: Milliseconds | number,
+  signal?: AbortSignal,
+): Promise<void> {
   for (let left = duration; left > 0; left -= SCHEDULES_EVERY) {
+    signal?.throwIfAborted();
     await clock.advance(ms(Math.min(left, SCHEDULES_EVERY)));
     await turns(TURNS);
   }

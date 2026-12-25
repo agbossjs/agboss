@@ -3,7 +3,7 @@ import type { QueuedRootExecution } from "../infrastructure/root-execution-queue
 import { storedStartLine } from "../pii/final-output-mask.js";
 import { checkThreadAccess } from "../run/thread.js";
 import { executionVersions } from "../run/versions.js";
-import type { NewTurn, Turn } from "../turns/index.js";
+import type { NewTurn } from "../turns/index.js";
 import { usd } from "../units/index.js";
 import type { AppDeps } from "./app-deps.js";
 import { isUndecodable, openedQueuedPayload } from "./root-queue-payload.js";
@@ -80,16 +80,4 @@ export async function ensuredThread(deps: AppDeps, root: RootThread): Promise<vo
     rootExecutionId: executionId,
   });
   await checkThreadAccess(deps.turns, workflow, { tenantId, threadId, ownerId });
-}
-
-/**
- * The thread and the `queued` record of a root the queue holds (#1614), as the worker that claimed its row ensures them: the
- * thread (`ensuredThread`), then the record once by `(tenantId, runId)`, refused for an erased tree as the thread is.
- */
-export async function ensuredQueuedRecord(
-  deps: AppDeps,
-  root: Parameters<typeof queuedTurnOf>[1] & { readonly ownerId: string | undefined },
-): Promise<Turn> {
-  await ensuredThread(deps, root);
-  return (await deps.turns.appendIfRunAbsent(await queuedTurnOf(deps, root))).turn;
 }

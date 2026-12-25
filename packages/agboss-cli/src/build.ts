@@ -18,6 +18,7 @@ import {
   type ProfileManifest,
 } from "@agboss/core/internal";
 import { componentDigestsOf } from "./analysis/source-digest.js";
+import { certificateWarningsOf } from "./build-certificates.js";
 import { openProjectSource } from "./cli/project-source.js";
 import { applicationPathOf } from "./cli/application-path.js";
 import { assembleApplication, loadCliApplication } from "./cli/cli-application.js";
@@ -111,18 +112,24 @@ export interface WrittenBuild {
   readonly warnings: readonly string[];
 }
 
-/** What each selected profile resolves to, by canonical key. */
+/** What each selected profile resolves to, by canonical key, and what its live judges lack. */
 async function profilesOf(
   context: CommandContext,
   selections: readonly (string | undefined)[],
-): Promise<Record<string, ProfileManifest>> {
+): Promise<{
+  readonly profiles: Record<string, ProfileManifest>;
+  readonly warnings: readonly string[];
+}> {
   const loaded = await loadCliApplication(context);
   const profiles: Record<string, ProfileManifest> = {};
+  const warnings: string[] = [];
   for (const selection of selections) {
     const assembled = await assembleApplication(context, loaded, selection);
-    profiles[profileKeyOf(assembled)] = profileManifestOf(assembled);
+    const key = profileKeyOf(assembled);
+    profiles[key] = profileManifestOf(assembled);
+    warnings.push(...(await certificateWarningsOf(context, assembled, key)));
   }
-  return profiles;
+  return { profiles, warnings };
 }
 
 /** A component whose closure may miss code (a dynamic import) has its digest marked incomplete: said, not hidden. */
@@ -149,7 +156,7 @@ export async function writeBuild(
       "build.no-output",
       `the output directory ${relative(root, outputDirectory)} does not exist`,
     );
-  const profiles = await profilesOf(context, request.selections);
+  const { profiles, warnings } = await profilesOf(context, request.selections);
   const digests = componentDigestsOf(
     openProjectSource({ root, files: [relative(root, applicationFile)] }),
   );
@@ -178,7 +185,7 @@ export async function writeBuild(
     manifestFile,
     outputDirectory,
     created: [manifestFile, ...copied],
-    warnings: incompleteWarningsOf(digests),
+    warnings: [...warnings, ...incompleteWarningsOf(digests)],
   };
 }
 

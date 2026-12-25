@@ -38,7 +38,7 @@ export class LookPacing {
     return this.stopped.aborted;
   }
 
-  /** The take of the lease of tree `key` was refused: no look before the backoff has passed. */
+  /** The take of the lease of tree `key` was refused: no look before the backoff has passed, or that lease is released. */
   refused(key: string): void {
     if (this.#holdOff !== undefined) return;
     const watch = leaseReleases.watch(key);
@@ -48,6 +48,16 @@ export class LookPacing {
         watch.close();
         this.#holdOff = undefined;
       });
+  }
+
+  /**
+   * This worker cannot run the row it claimed: no look before the whole backoff has passed. No released lease ends it (#1895): the
+   * other workers of the process that cannot run it either release one at each try, and would wake each other without end.
+   */
+  unfit(): void {
+    this.#holdOff ??= this.clock.sleep(REFUSED_BACKOFF, this.stopped).finally(() => {
+      this.#holdOff = undefined;
+    });
   }
 
   /**

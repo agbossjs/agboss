@@ -5,11 +5,8 @@
  * and the others are still asked.
  */
 import { describe, expect, it, vi } from "vitest";
-import {
-  PAYLOAD_COMPACTION_PER_LOOK,
-  removeExpired,
-  type RetentionSources,
-} from "../../src/infrastructure/retention-sweep.js";
+import { removeExpired, type RetentionSources } from "../../src/infrastructure/retention-sweep.js";
+import { PAYLOAD_COMPACTION_PER_LOOK } from "../../src/infrastructure/retention-history.js";
 import { pauseKeyOf } from "../../src/infrastructure/pause-record.js";
 import { removeClosedPauses } from "../../src/infrastructure/pause-log-repair.js";
 
@@ -116,6 +113,34 @@ describe("#1366: the sweep removes each kind of rows past its retention", () => 
       expect.any(Function),
     );
     expect(stores.outboundCalls.deleteExpired).toHaveBeenCalledWith(cutoffOf(0));
+  });
+
+  it("the kept executions, a workflow with a shorter historyTtl at its own cut of the same now (#1318)", async () => {
+    const { sources, stores } = sourcesOf({
+      historyTtls: new Map([
+        ["refund-workflow", milliseconds(500)],
+        ["unkept-workflow", milliseconds(0)],
+      ]),
+    });
+
+    await sweep(sources).done;
+
+    expect(stores.executionHistory.deleteExpired).toHaveBeenCalledOnce();
+    expect(stores.executionHistory.deleteExpired).toHaveBeenCalledWith(
+      cutoffOf(3000),
+      new Map([
+        ["refund-workflow", cutoffOf(500)],
+        ["unkept-workflow", cutoffOf(0)],
+      ]),
+    );
+  });
+
+  it("the kept executions with no shorter historyTtl: the store is asked as before, by the one cut", async () => {
+    const { sources, stores } = sourcesOf({ historyTtls: new Map() });
+
+    await sweep(sources).done;
+
+    expect(stores.executionHistory.deleteExpired.mock.calls).toEqual([[cutoffOf(3000)]]);
   });
 
   it("the audit log is swept with the question of whether a tree ended, answered by its root's record", async () => {

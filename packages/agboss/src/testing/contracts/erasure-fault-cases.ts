@@ -12,6 +12,7 @@ import { ACTORS, SUBJECTS, type ErasureContractTarget } from "./erasure-data.js"
 import { erasureRefusedCases } from "./erasure-refused-cases.js";
 import { plantAll } from "./erasure-plant.js";
 import { hitsOf } from "./erasure-sweep.js";
+import { recordSample, sampleOf } from "./reflection-rollup-data.js";
 import { hours } from "../../units/index.js";
 import { expectNone, inWorld, treeCanaries, where, type Case } from "./erasure-world.js";
 
@@ -117,6 +118,39 @@ const startCase = (target: ErasureContractTarget): ErasureCase => ({
     }),
 });
 
+const reflectionCase = (target: ErasureContractTarget): ErasureCase => ({
+  name: "a reflection rollup and its sample for the erased owner meanwhile are refused with nothing written; another owner's go through (#1664)",
+  run: () =>
+    inWorld(target, async (world) => {
+      const rollups = world.world.stores.reflectionRollups;
+      if (rollups === undefined) {
+        // no rollup store: nothing of a run is written there
+        expect(rollups).toBeUndefined();
+        return;
+      }
+      await expect(
+        eraseDataIn(crashing(world, 0), { tenantId: "t-a", ownerId: "o-1" }),
+      ).rejects.toThrow("the instance died");
+      const write = (ownerId: string) => {
+        const run = `run-${ownerId}`;
+        return recordSample(
+          rollups,
+          sampleOf(run, 0, {
+            tenantId: "t-a",
+            ownerId,
+            threadId: `th-${run}`,
+            executionId: run,
+          }),
+        );
+      };
+      await expect(write("o-1")).rejects.toBeInstanceOf(ErasureInProgressError);
+      expect(await rollups.queryBuckets({ scope: "primary" })).toEqual([]);
+      await write("o-2");
+      const kept = await rollups.listAnomalies({ tenantId: "t-a", limit: 9 });
+      expect(kept.map((sample) => sample.ownerId)).toEqual(["o-2"]);
+    }),
+});
+
 const againCase = (target: ErasureContractTarget): ErasureCase => ({
   name: "an erasure asked again after it completed changes no row",
   run: () =>
@@ -176,6 +210,7 @@ const soleCase = (target: ErasureContractTarget): ErasureCase => ({
 export const erasureFaultCases = (target: ErasureContractTarget): readonly ErasureCase[] => [
   ...Array.from({ length: STORE_COUNT }, (_, at) => crashCase(target, at)),
   startCase(target),
+  reflectionCase(target),
   againCase(target),
   soleCase(target),
   ...erasureRefusedCases(target),

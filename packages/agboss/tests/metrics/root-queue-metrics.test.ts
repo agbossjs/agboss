@@ -15,6 +15,7 @@ import { logged, resetLogged } from "../helpers/log.js";
 import { SearchStart } from "../app/fixtures/run-input.workflow.js";
 import { RootQueueMetricsApplication } from "./fixtures/root-queue-metrics.application.js";
 import { acrossInstances, collect, collectAll, instanceMeters } from "./support/metric-reader.js";
+import { rewrittenRow } from "../helpers/queued-row.js";
 
 const QUEUED = "agboss.cluster.roots.queued";
 const OLDEST = "agboss.cluster.roots.oldest_queued.age";
@@ -70,10 +71,7 @@ describe("#1614 AC5: root queue gauges", () => {
     await ingress.enqueue(SearchStart, INPUT as never);
     await clock.advance(seconds(1));
     const before = await collectAll(two);
-    const row = await queue.findByTenantIdAndExecutionId("default", head.executionId);
-    if (row === undefined) throw new Error("no row");
-    expect(await queue.withdrawQueuedByExecutionId("default", head.executionId)).toBe(true);
-    await queue.enqueue({ ...row, payloadCodec: "foreign-1" });
+    rewrittenRow(queue, head.executionId, { payloadCodec: "foreign-1" });
 
     const after = await collectAll(two);
 

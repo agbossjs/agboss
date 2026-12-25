@@ -1,6 +1,7 @@
 import { COMPENSATION_TIMEOUT } from "../flow/compensation.js";
 import { hours, seconds, type Milliseconds } from "../units/index.js";
 import type { ApplicationOptions } from "./application.js";
+import { maxTakeoversOf } from "./recovery-options.js";
 
 /** The default of how long a stop waits for the running executions (#265). */
 const SHUTDOWN_TIMEOUT: Milliseconds = seconds(25);
@@ -16,9 +17,12 @@ export function limitFieldsOf(options: ApplicationOptions): {
   readonly erasureLookTimeout: Milliseconds;
   readonly maxErasureRetryPause: Milliseconds;
   readonly maxConcurrentSteps?: number;
+  /** `@Application({ recovery: { maxTakeovers } })` (#1878); absent: no limit. */
+  readonly maxTakeovers?: number;
   readonly maxAnswerTakes?: number;
 } {
   const limits = options.executionLimits ?? {};
+  const maxTakeovers = maxTakeoversOf(options);
   return {
     shutdownTimeout: limits.shutdownTimeout ?? SHUTDOWN_TIMEOUT,
     compensationTimeout: limits.compensationTimeout ?? COMPENSATION_TIMEOUT,
@@ -27,6 +31,7 @@ export function limitFieldsOf(options: ApplicationOptions): {
     ...(limits.maxConcurrentSteps === undefined
       ? {}
       : { maxConcurrentSteps: limits.maxConcurrentSteps }),
+    ...(maxTakeovers === undefined ? {} : { maxTakeovers }),
     ...(limits.maxAnswerTakes === undefined ? {} : { maxAnswerTakes: limits.maxAnswerTakes }),
   };
 }

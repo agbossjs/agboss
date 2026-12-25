@@ -1,3 +1,4 @@
+import { withoutField } from "../types/defined.js";
 import { isDeadlineDue } from "../infrastructure/instants.js";
 import { z } from "zod";
 import { ExecutionStatus } from "./types.js";
@@ -33,7 +34,10 @@ export interface PausedExecution extends ResumeVersions {
 
 /** The app's view of its paused runs: settle each run, drop a cancelled one, find one. */
 export interface PausedRunBook {
-  /** Remembers a paused run with the app's versions, forgets a thread whose run ended. */
+  /**
+   * Remembers a paused run with the app's versions, forgets the paused run of one that ended — its own, never a newer
+   * run's (#1889). A tree that ended meanwhile is not remembered (the store's `save`): its holder stops at its fence.
+   */
   readonly settle: (run: AgentExecutionOutput) => Promise<void>;
   /**
    * Forgets the thread's paused run and cancels its pending pauses (a cancel) and returns it;
@@ -44,24 +48,49 @@ export interface PausedRunBook {
     runId?: string,
     cause?: Error,
   ) => Promise<AgentExecutionOutput | undefined>;
-  /** The thread's paused run as stored now (`undefined` when none). */
-  readonly find: (thread: ThreadKey) => Promise<PausedExecution | undefined>;
+  /**
+   * The thread's paused run as stored now (`undefined` when none); `of`: this execution's, never another's — read from its
+   * record and its checkpoint when the thread's row is another execution's (#1889, `rebuilt-run.ts`).
+   */
+  readonly find: (thread: ThreadKey, of?: RunOfThread) => Promise<PausedExecution | undefined>;
 }
+
+/** One execution of a thread, asked for its paused run. */
+export interface RunOfThread {
+  readonly runId: string;
+  /** A caller without the tree's lease: one without a row is read only while its record says `paused`. */
+  readonly isAtRest?: true;
+}
+
+/**
+ * The run as its row keeps it: without the references its pauses' channels gave them. Nothing reads them from the copy (what
+ * waits is read from the pauses themselves), and an erasure could not find them there once a pause closed (#1471).
+ */
+export const withoutPauseReferences = (run: AgentExecutionOutput): AgentExecutionOutput => ({
+  ...run,
+  pending: run.pending.map((waiting) => ({
+    ...withoutField(waiting, "externalRef"),
+    trail: waiting.trail.map((entry) => withoutField(entry, "externalRef")),
+  })),
+});
 
 export function pausedRunBook(
   stores: PauseStores,
   current: ResumeVersions,
   clock: Clock,
+  rebuilt: PausedRunBook["find"] = () => Promise.resolve(undefined),
 ): PausedRunBook {
   const ends = { stores };
   const repository = stores.pauses;
-  const find = ({ tenantId, threadId }: ThreadKey): Promise<PausedExecution | undefined> =>
-    repository.findByTenantIdAndThreadId(tenantId, threadId);
+  const find: PausedRunBook["find"] = async (thread, of) => {
+    const stored = await repository.findByTenantIdAndThreadId(thread.tenantId, thread.threadId);
+    return of === undefined || stored?.run.runId === of.runId ? stored : rebuilt(thread, of);
+  };
   return {
     settle: (run) =>
       run.status === ExecutionStatus.Paused
-        ? repository.save({ run, ...current })
-        : repository.deleteByTenantIdAndThreadId(run.tenantId, run.threadId),
+        ? repository.save({ run: withoutPauseReferences(run), ...current })
+        : repository.deleteByTenantIdAndThreadIdAndRunId(run.tenantId, run.threadId, run.runId),
     drop: async (thread, runId, why) => {
       const stored = await find(thread);
       // #807: the run the caller holds the lease of, never one its thread paused since

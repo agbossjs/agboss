@@ -5,8 +5,10 @@ import { HistoryError } from "../core/error-families/history-errors.js";
 import { type DtoIssue, invalidDto } from "../dto/errors.js";
 import { tenantRead } from "../flow/context/context-values.js";
 import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
+import { lazyLoad } from "../infrastructure/clock.js";
 import type {
   ExecutionFeedbackEntry,
+  ExecutionHistoryRecord,
   ExecutionHistoryRepository,
 } from "../infrastructure/execution-history.repository.js";
 import { NO_OBSERVABILITY_MASK, type ObservabilityMask } from "../pii/observability-mask.js";
@@ -157,8 +159,35 @@ export async function recordFeedbackIn(
       ...(masked.comment === undefined ? {} : { comment: masked.comment }),
       ...(request.outcome === undefined ? {} : { outcome: request.outcome }),
     };
-    return history.appendFeedback(tenantId, request.executionId, entry);
+    const appended = await history.appendFeedback(tenantId, request.executionId, entry);
+    if (appended) await reflectFeedback(workflows, found, entry);
+    return appended;
   });
+}
+
+/** Hands a feedback that was kept to the reflection recorder (#1664), which writes in the background: it neither fails nor delays the feedback. */
+async function reflectFeedback(
+  workflows: readonly BuiltApp[],
+  found: ExecutionHistoryRecord,
+  entry: ExecutionFeedbackEntry,
+): Promise<void> {
+  const own = workflows.find((workflow) => workflow.deps.config.name === found.workflow.name);
+  const reflection = own?.deps.reflection;
+  if (own === undefined || reflection === undefined) return;
+  const { tenantId, threadId, executionId } = found;
+  try {
+    const { identityOf, ownerFactsOf } = await lazyLoad(import("../app/reflection-hook.js"));
+    const { factsOfRecord } = await lazyLoad(import("../reflection/record-facts.js"));
+    reflection.recordFeedback(
+      factsOfRecord(found, identityOf(own.deps)),
+      { recordedAt: new Date(entry.recordedAt), score: entry.score },
+      () => ownerFactsOf(own.deps, { workflow: found.workflow.name, tenantId, threadId }),
+    );
+  } catch {
+    // the feedback is kept: a caller told of a failure here would send it twice
+    const text = `the rollup of a feedback on execution ${executionId} could not be made`;
+    own.deps.log.warn("reflection.failed", text, { executionId, tenantId });
+  }
 }
 
 /** `app.recordFeedback` of an instance over its history store and workflows. */

@@ -64,7 +64,7 @@ export async function currentOutputOf(
   paused: PausedRunBook,
   tree: ThreadKey & { readonly runId: string },
 ): Promise<ExecutionOutput> {
-  const stored = await paused.find(tree);
+  const stored = await paused.find(tree, { runId: tree.runId });
   if (stored?.run.runId === tree.runId)
     return withPauseAnswers(
       runResultOf(await stillPending(deps, stored.run), false, (name) => nodeRecordIn(deps, name)),

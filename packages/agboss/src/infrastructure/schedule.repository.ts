@@ -9,6 +9,7 @@ import type {
   ReservedRoot,
   ReserveFireOutcome,
   ResumeScheduleOutcome,
+  RunToName,
   ScheduleBuild,
   ScheduleClaim,
   ScheduleClaimOptions,
@@ -82,6 +83,9 @@ export abstract class ScheduleRepository {
    * Writes the slot about to fire, before its execution is enqueued, with the slots skipped on the way to it (`skipped`, kept as
    * given until the reservation is settled) and where the schedule goes on after it (`next`); refused as `ReserveFireOutcome`
    * says. A fire that is reserved already stays as it is, and so does the row.
+   *
+   * Any answer but `reserved` says for certain that this call wrote nothing: the caller closes the execution's id. A store that
+   * asks its database again after a lost answer rejects when it cannot tell whether the first try landed.
    */
   abstract reserveFire(claim: ScheduleClaim, fire: FireToReserve): Promise<ReserveFireOutcome>;
 
@@ -125,6 +129,13 @@ export abstract class ScheduleRepository {
     key: ScheduleKey,
     options: Pick<ScheduleResumption, "catchesUp">,
   ): Promise<ResumeScheduleOutcome>;
+
+  /**
+   * Names a run that no slot started as the schedule's active one, for its overlap policy to wait for, and ends the claim: an
+   * evaluation that read the row before knew nothing of it. One step, and only when the row is `run.tenantId`'s, is not erased and
+   * its `activeExecutionId` is still exactly `run.instead`; `false`: it was not, and nothing was written.
+   */
+  abstract nameActive(key: ScheduleKey, run: RunToName): Promise<boolean>;
 
   /**
    * How many of the application's schedules wait for a worker now, claimed or not: a slot buffered behind an execution that a

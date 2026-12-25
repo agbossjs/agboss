@@ -36,6 +36,7 @@ const INPUT: ObservabilityArtifactInputs = {
   models: ["m/a", "m/b"],
   rags: [{ name: "docs-rag", reranker: "docs-reranker" }],
   channels: ["slack-channel"],
+  schedules: ["digest-schedule"],
   metrics: METRICS,
 };
 
@@ -149,7 +150,7 @@ describe("#1612 AC3: the artifacts of the inputs", () => {
     expect(seriesNameOf(METRICS.modelCircuitState)).toBe("agboss_cluster_models_circuit_state");
   });
 
-  it("the dashboard: the declared parts have their rows; with no RAG and no channel there are none; every cluster gauge is a `max` panel", () => {
+  it("the dashboard: the declared parts have their rows; with no RAG, no channel and no schedule there are none; every cluster gauge is a `max` panel", () => {
     const rows = (input: ObservabilityArtifactInputs): string[] =>
       (
         JSON.parse(buildGrafanaDashboard(input)) as { panels: { type: string; title: string }[] }
@@ -160,10 +161,11 @@ describe("#1612 AC3: the artifacts of the inputs", () => {
       "Overview",
       "Model providers",
       "Knowledge bases",
+      "Schedules",
       "Channels",
       "Cluster (max over the replicas)",
     ]);
-    expect(rows({ ...INPUT, rags: [], channels: [] })).toEqual([
+    expect(rows({ ...INPUT, rags: [], channels: [], schedules: [] })).toEqual([
       "Overview",
       "Model providers",
       "Cluster (max over the replicas)",

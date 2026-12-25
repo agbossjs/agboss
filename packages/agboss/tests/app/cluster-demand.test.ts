@@ -51,7 +51,7 @@ const test = testWith(JobSearchApplication, {
 
 beforeEach(resetSeen);
 
-/** The three by their roles. A role goes to the i-th instance built, so the first two are built here, in order, and the worker by the test. */
+/** The three by their roles: the first two are started here, the worker by the test. */
 async function three(apps: readonly TestApp[]) {
   const [api, ingress, worker] = apps;
   if (api === undefined || ingress === undefined || worker === undefined)
@@ -119,6 +119,23 @@ describe("#786: app.readClusterDemand", () => {
     expect(worker.role).toBe(ExecutionRole.Worker);
     await clock.advance(seconds(31));
     await expect.poll(podsWanted).toBe(0);
+  });
+
+  test("#1890: a paused queued root wants no worker however long it waits, and wants one again after the unpause", async ({
+    apps,
+    clock,
+  }) => {
+    const { api, ingress } = await three(apps);
+    const { threadId } = await ingress.enqueue(SearchStart, INPUT as never);
+    await ingress.pause(threadId);
+
+    expect(await ingress.readClusterDemand()).toEqual(NOTHING);
+    await clock.advance(seconds(600));
+    expect(await ingress.readClusterDemand()).toEqual(NOTHING);
+
+    await api.unpause(threadId);
+    const waiting = { ...NOTHING, queuedRoots: 1, totalWakeDemand: 1 };
+    expect(await ingress.readClusterDemand()).toEqual(waiting);
   });
 
   test("buildId: only what is pinned to that build; an empty id or an unknown field is refused", async ({

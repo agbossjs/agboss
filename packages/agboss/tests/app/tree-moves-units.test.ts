@@ -16,6 +16,9 @@ import { treeMovesOf, type TreeMoveParts } from "../../src/app/tree-moves.js";
 import { ExecutionStatus, type ExecutionOutput } from "../../src/app/types.js";
 import type { InterruptedRun } from "../../src/run/continue-agent.js";
 import type { TreeResume } from "../../src/run/resume-map.js";
+import { oweDeath, owedDeathOf } from "../../src/app/takeover-owed.js";
+import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
+import { InMemoryExecutionTreeRepository } from "../../src/infrastructure/execution-tree.repository.js";
 
 const mocks = vi.hoisted(() => ({
   executionEventAt: vi.fn(() => ({})),
@@ -61,10 +64,12 @@ vi.mock("../../src/app/unwinding-takeover.js", () => ({
 vi.mock("../../src/flow/runtime/compensation/unwinding-marks.js", () => ({
   isUnwinding: mocks.isUnwinding,
 }));
-vi.mock("../../src/app/tree-resume.js", () => ({
+vi.mock("../../src/app/tree-resume.js", async (actual) => ({
   treeResumeNow: mocks.treeResumeNow,
   markTaken: mocks.markTaken,
   announceResume: mocks.announceResume,
+  // the unpause's announcement as it is
+  announceUnpause: (await actual<typeof import("../../src/app/tree-resume.js")>()).announceUnpause,
   // #853: no lost passes to carry — the call as it is
   callWithLostPasses: (_parts: unknown, _state: unknown, call: unknown) => Promise.resolve(call),
 }));
@@ -132,8 +137,10 @@ const resumeOf = (...pauseIds: string[]): TreeResume => ({
   actors: [],
 });
 
-/** A held lease that records its release. */
-function leaseOf(): HeldExecutionLease & { readonly released: () => number } {
+/** A held lease that records its release; `taken` is what its take found. */
+function leaseOf(
+  taken?: HeldExecutionLease["taken"],
+): HeldExecutionLease & { readonly released: () => number } {
   let released = 0;
   return {
     release: () => {
@@ -142,6 +149,7 @@ function leaseOf(): HeldExecutionLease & { readonly released: () => number } {
     },
     afterEachRenewal: () => undefined,
     released: () => released,
+    taken,
   } as never;
 }
 
@@ -375,11 +383,7 @@ describe("#633: a recovery's take", () => {
   });
 
   it("#1614: an answer it takes from a holder whose lease ran out is a recovery: warned", async () => {
-    const { moves, warn, leases } = partsOf();
-    leases.tryHold.mockImplementation(((_tree: unknown, take: unknown) => {
-      (take as { onTaken: (at: unknown) => void }).onTaken({ token: 6, previousToken: 5 });
-      return Promise.resolve(leaseOf());
-    }) as never);
+    const { moves, warn } = partsOf(leaseOf({ token: 6, previousToken: 5 }));
     mocks.recoveryPassOf.mockResolvedValue({
       pass: () => Promise.resolve(),
       resume: { pauseIds: [], decisions: [], actors: [], reasons: [] },
@@ -395,11 +399,7 @@ describe("#633: a recovery's take", () => {
   });
 
   it("#1611: the pass is given why it took the lease, its token and the one it took over from", async () => {
-    const { moves, leases } = partsOf();
-    leases.tryHold.mockImplementation(((_tree: unknown, take: unknown) => {
-      (take as { onTaken: (at: unknown) => void }).onTaken({ token: 6, previousToken: 5 });
-      return Promise.resolve(leaseOf());
-    }) as never);
+    const { moves } = partsOf(leaseOf({ token: 6, previousToken: 5 }));
 
     await moves.recovered(INTERRUPTED, call);
 
@@ -646,6 +646,45 @@ describe("#633: the drain", () => {
 
 /** The paused run a resting root keeps. */
 const STORED = { run: { runId: ROOT, turnId: "tern-1", path: [], cost: { totalUsd: usd(0) } } };
+
+describe("#1878: a death still owed when a move that counts none goes on", () => {
+  const limit = { max: 3 };
+  const root = { tree: { tenantId: "acme", rootExecutionId: ROOT }, executionId: ROOT };
+
+  /** A mover whose tree owes a death, and what is still owed when its first pass runs. */
+  async function owing() {
+    const made = partsOf(leaseOf({ token: 7 }));
+    const trees = new InMemoryExecutionTreeRepository(new InMemoryDatabase());
+    await oweDeath(trees, limit, { ...root, token: 5 });
+    const deps = { ...made.parts.deps, takeoverLimit: limit };
+    const owedAtPass: unknown[] = [];
+    mocks.observedPass.mockImplementation(async () => {
+      owedAtPass.push((await owedDeathOf(trees, root))?.token);
+      return output(ExecutionStatus.Finished);
+    });
+    made.paused.find.mockResolvedValue(STORED as never);
+    return { ...made, moves: treeMovesOf({ ...made.parts, trees, deps }), owedAtPass };
+  }
+
+  it("is settled before the pass of an answer", async () => {
+    const { moves, owedAtPass } = await owing();
+    mocks.treeResumeNow.mockResolvedValueOnce(resumeOf("pause-1")).mockResolvedValue(undefined);
+
+    await moves.resumed(answerOf("1.0.0"), call);
+
+    expect(owedAtPass).toEqual([undefined]);
+  });
+
+  it("is settled before the pass of an expiry", async () => {
+    const { moves, owedAtPass } = await owing();
+    mocks.duePausesOf.mockResolvedValueOnce([{ pauseId: "pause-1" }]).mockResolvedValue([]);
+    mocks.treeResumeNow.mockResolvedValueOnce(resumeOf("pause-1")).mockResolvedValue(undefined);
+
+    await moves.expired(INTERRUPTED, call);
+
+    expect(owedAtPass).toEqual([undefined]);
+  });
+});
 
 describe("#1614: the build is admitted under the lease just taken", () => {
   const refused = new Error("another build moved it on");

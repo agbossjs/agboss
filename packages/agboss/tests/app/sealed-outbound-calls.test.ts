@@ -105,6 +105,24 @@ describe("#1763: what the store holds and what a read gives", () => {
     expect(first?.request).not.toBe(second?.request);
   });
 
+  it("#1910: the request a new attempt is claimed with is sealed as the first one; a claim without one keeps it", async () => {
+    const it = world();
+    const key = keyOf(await leaseOf(it));
+    const calls = it.sealing();
+    await calls.saveIfAbsent(key, intentOf(key));
+    const claimed = async (attempt: number, own: { readonly request?: string }) => {
+      const status = OutboundCallStatus.Pending;
+      const read = { status, attempt: attempt - 1, attemptOwner: `owner-${String(attempt - 1)}` };
+      const claim = { attempt, attemptOwner: `owner-${String(attempt)}`, ...own };
+      expect(await calls.markPending(key, read, claim)).toBe(true);
+      expect(JSON.stringify(it.rows())).not.toContain(CARD);
+      return (await calls.findByKey(key))?.request;
+    };
+
+    expect(await claimed(2, { request: REQUEST })).toBe(REQUEST);
+    expect(await claimed(3, {})).toBe(REQUEST);
+  });
+
   it("a pending call has no result, sealed or read", async () => {
     const it = world();
     const key = keyOf(await leaseOf(it));

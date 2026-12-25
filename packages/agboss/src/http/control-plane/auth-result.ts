@@ -1,7 +1,7 @@
 import type { HttpAuthRequest } from "../http-auth.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import { keyTextRuleOf } from "../../core/key-text-rule.js";
-import { CONTROL_PLANE_ROLES, reachesAllTenants } from "./rbac.js";
+import { CONTROL_PLANE_ROLES, isControlPlaneGrant, reachesAllTenants } from "./rbac.js";
 import type { ControlPlanePrincipal } from "./types.js";
 
 /**
@@ -59,6 +59,15 @@ const brand = <TResult extends object>(result: TResult): TResult => {
 const refused = (why: string): ConfigError.Option =>
   new ConfigError.Option({ message: `[control.principal-invalid] ${why}` });
 
+/** At least one role; every role and grant is one the control plane knows. */
+function assertKnownRights({ roles, grants = new Set() }: ControlPlanePrincipal): void {
+  if (roles.size === 0) throw refused("the principal holds no role");
+  for (const role of roles)
+    if (!CONTROL_PLANE_ROLES.includes(role)) throw refused("the principal names an unknown role");
+  if (![...grants].every(isControlPlaneGrant))
+    throw refused("the principal names an unknown grant");
+}
+
 /** A principal that cannot be admitted: no role, no tenant, an actor that is no key. Fails closed. */
 function assertAdmissible(principal: ControlPlanePrincipal): void {
   if (keyTextRuleOf(principal.actor.id) !== undefined)
@@ -66,9 +75,7 @@ function assertAdmissible(principal: ControlPlanePrincipal): void {
   const { orgId } = principal.actor;
   if (orgId !== undefined && keyTextRuleOf(orgId) !== undefined)
     throw refused("the actor's orgId is not a valid key text");
-  if (principal.roles.size === 0) throw refused("the principal holds no role");
-  for (const role of principal.roles)
-    if (!CONTROL_PLANE_ROLES.includes(role)) throw refused("the principal names an unknown role");
+  assertKnownRights(principal);
   const { allowedTenants } = principal;
   if (!reachesAllTenants(allowedTenants) && !(allowedTenants.size > 0))
     throw refused('allowedTenants is empty: name the tenants or "all"');
@@ -80,11 +87,12 @@ export const ControlPlaneAuthResult = {
   authenticated(principal: ControlPlanePrincipal): AuthenticatedControlPlaneResult {
     assertAdmissible(principal);
     const kind = ControlPlaneAuthKind.Authenticated;
-    const { allowedTenants } = principal;
+    const { allowedTenants, grants } = principal;
     const own: ControlPlanePrincipal = {
       ...principal,
       actor: Object.freeze({ ...principal.actor }),
       roles: new Set(principal.roles),
+      ...(grants === undefined ? {} : { grants: new Set(grants) }),
       allowedTenants: allowedTenants === "all" ? allowedTenants : new Set(allowedTenants),
     };
     return brand({ kind, principal: Object.freeze(own) }) as AuthenticatedControlPlaneResult;

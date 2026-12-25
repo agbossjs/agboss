@@ -18,7 +18,7 @@ export function historyTtlRules(context: AnalysisContext): readonly RuleViolatio
   if (historyTtl === undefined) {
     const message =
       `${name} sets no historyTtl — @Workflow({ historyTtl: days(90) }) keeps the history of its finished ` +
-      "executions for 90 days; Ttl.Forever keeps it for ever and Ttl.None keeps none";
+      "executions for 90 days at most; Ttl.Forever keeps it as long as the application does and Ttl.None keeps none";
     return [violation("limits.history-ttl-required", message, [name])];
   }
   if (historyTtl === Ttl.Forever || historyTtl === Ttl.None) return [];
@@ -26,6 +26,6 @@ export function historyTtlRules(context: AnalysisContext): readonly RuleViolatio
     return [];
   const message =
     `${name} has historyTtl: ${shownLimit(historyTtl)}, not a duration above 0, Ttl.Forever or Ttl.None — ` +
-    "@Workflow({ historyTtl: days(90) }) keeps the history of its finished executions for 90 days";
+    "@Workflow({ historyTtl: days(90) }) keeps the history of its finished executions for 90 days at most";
   return [violation("limits.history-ttl-invalid", message, [name])];
 }

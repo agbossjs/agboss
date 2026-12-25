@@ -106,7 +106,11 @@ describe("#1471: the write guard", () => {
 });
 
 describe("#1471: the walkers keep what is not an actor", () => {
-  const map = { id: (id: string) => `<${id}>`, org: (org: string) => `[${org}]` };
+  const map = {
+    id: (id: string) => `<${id}>`,
+    org: (org: string) => `[${org}]`,
+    isErased: () => false,
+  };
 
   it("touch only the fields a shape names, only where they hold what they should", () => {
     const value = [

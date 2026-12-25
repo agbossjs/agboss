@@ -5,7 +5,12 @@ import type {
   ToolAnswerWithheldReport,
 } from "./audit-log.js";
 import type { AuditLogWriter, LeaseTake } from "./execution-leases.js";
+import type { LeaseTaken } from "./head-checkpoint.js";
+import type { ReadingNote } from "./takeover-reading.js";
+import type { ExecutionLease } from "../infrastructure/execution-lease.repository.js";
 import type { sentAtOf } from "./lease-fence.js";
+import { scopeKeyOf } from "./lease-lost.js";
+import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
 import { AuditLogReports, CancelFoundHooks } from "./lease-yields.js";
 
 /**
@@ -24,10 +29,24 @@ export interface HeldLeaseStart {
  */
 export abstract class ReportingLease extends CancelFoundHooks {
   protected readonly reports = new AuditLogReports();
-  abstract readonly scopeKey: string;
+  readonly rootExecutionId: string;
+  readonly leaseExecutionId: string;
+  readonly tenantId: string;
+  readonly scopeKey: string;
+  readonly taken: LeaseTaken;
+  /** What its take wrote down before the tree is read (#1878). */
+  reading: ReadingNote | undefined;
 
-  protected constructor(private readonly events: AuditLogWriter | undefined) {
+  protected constructor(
+    private readonly events: AuditLogWriter | undefined,
+    { tenantId, rootExecutionId }: ExecutionTree,
+    { token, takenOverFrom }: Pick<ExecutionLease, "token" | "takenOverFrom">,
+  ) {
     super();
+    this.rootExecutionId = this.leaseExecutionId = rootExecutionId;
+    this.tenantId = tenantId;
+    this.taken = { token, previousToken: takenOverFrom?.token };
+    this.scopeKey = scopeKeyOf(tenantId, rootExecutionId);
   }
 
   recordHandOver(report: HandOverReport): void {

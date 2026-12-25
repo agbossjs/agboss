@@ -8,12 +8,16 @@ import type { RagRetrieval } from "../../rag/types.js";
  */
 
 /**
- * How an isolated node run meets what lies outside the process (#862): never silently real.
- * `Mock` — every boundary the node calls answers from the case's `given` (one that nothing
- * answers for fails the run, `test.script-exhausted`); `Cassette` — answers from the tool cassette
- * the suite names (`toolCassette`); `Sandbox` — the node's tools run for real over the `sandbox`
- * services the suite lists in place of the real ones; `Live` — the real tools run, and only tools
- * whose `effect` is `"read-only"` may be repeated (`runs` above 1 or variants, `[eval.live-repeats-effect]`).
+ * How the runs of an eval suite meet what lies outside the process (#862, #884): never silently real.
+ * `Mock` — every boundary answers from the case's `given` (one that nothing answers for fails the run);
+ * `Cassette` — answers from the tool cassette the suite names (`toolCassette`); `Sandbox` — the tools and
+ * actions run for real over the `sandbox` services the suite lists in place of the real ones; `Live` — the
+ * real ones run, and only what changes nothing outside may be repeated (`runs` above 1, variants, cases at
+ * once: `[eval.live-repeats-effect]`).
+ *
+ * The default is `Mock` for a suite of one node; for a suite of a workflow it is `Cassette` when it names a
+ * `toolCassette`, else `Sandbox`. In every mode but `Live` an attempt of a workflow reaches no network but a
+ * `@ModelProvider`'s: anything else fails its run (`eval.network-blocked`).
  */
 export enum ToolEvalMode {
   Cassette = "cassette",
@@ -48,15 +52,15 @@ export interface GivenA2A {
 }
 
 /**
- * The world a node case runs in (#862): what its boundaries answer, and the time on the node's
- * clock. A key the node never calls is a failed run (an answer no call took), never ignored.
+ * The world a case runs in (#862, #884): what its boundaries answer, and the time on its clock. An answer
+ * that no call took is a failed run, never ignored.
  */
 export interface EvalGiven {
   readonly tools?: readonly GivenTool[];
   readonly mcp?: readonly GivenMcp[];
   readonly rag?: readonly GivenRag[];
   readonly a2a?: readonly GivenA2A[];
-  /** The node's clock starts at this instant (an ISO 8601 text or a `Date`); default: the virtual clock's own. */
+  /** The clock starts at this instant (an ISO 8601 text or a `Date`); default: the virtual clock's own. */
   readonly now?: Date | string;
   /**
    * The initial world of a `ToolEvalMode.Sandbox` run (#862, decision 88): plain serializable data —

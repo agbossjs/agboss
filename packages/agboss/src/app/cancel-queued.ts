@@ -3,6 +3,7 @@ import type {
   QueuedRootExecution,
   RootExecutionQueueRepository,
 } from "../infrastructure/root-execution-queue.repository.js";
+import { isUnclaimedRoot } from "../infrastructure/root-queue-results.js";
 import type { Turn } from "../turns/index.js";
 import type { CancelCommand } from "./cancel-paused.js";
 import {
@@ -52,7 +53,7 @@ interface AskedRoot {
 async function hasOpenRow(parts: QueuedInterruptParts, root: AskedRoot): Promise<boolean> {
   const row = await parts.rootQueue.findByTenantIdAndExecutionId(root.tenantId, root.executionId);
   return (
-    row?.status === ExecutionRecordStatus.Queued || row?.status === ExecutionRecordStatus.Running
+    row !== undefined && (isUnclaimedRoot(row) || row.status === ExecutionRecordStatus.Running)
   );
 }
 
@@ -98,7 +99,7 @@ async function settledWithdrawn(
 }
 
 /**
- * A row that reads `Queued`, withdrawn — atomically against a claim; `false` when it is not queued or a claim won. Its record is
+ * A row that reads `Queued` or parked (#1890), withdrawn — atomically against a claim; `false` when it is not queued or a claim won. Its record is
  * there first (`recordBeforeWithdrawal`), so an accepted root is never gone without a trace: a call that cannot write the record
  * withdraws nothing, one that fails past the withdrawal leaves a record a repeated call ends.
  */
@@ -106,7 +107,7 @@ async function isWithdrawn(
   { deps, rootQueue }: QueuedInterruptParts,
   row: QueuedRootExecution,
 ): Promise<boolean> {
-  if (row.status !== ExecutionRecordStatus.Queued) return false;
+  if (!isUnclaimedRoot(row)) return false;
   await recordBeforeWithdrawal(deps, row);
   return rootQueue.withdrawQueuedByExecutionId(row.tenantId, row.executionId);
 }
@@ -127,7 +128,7 @@ export async function withdrawnRoot(
     tree.rootExecutionId,
   );
   if (row?.status === ExecutionRecordStatus.Running) return false;
-  if (row?.status !== ExecutionRecordStatus.Queued) return endedLeftover(parts.deps, tree, command);
+  if (row === undefined || !isUnclaimedRoot(row)) return endedLeftover(parts.deps, tree, command);
   if (!(await isWithdrawn(parts, row))) return false;
   // moved by a stalled claimer first: it is that worker's to end, by the mark the caller wrote
   return (await endedRecord(parts.deps, row, command)) === "ended";
@@ -151,7 +152,7 @@ async function settledRow(
   if (record?.status === RUNNING) {
     const startedVersion = record.configVersion ?? deps.config.version;
     const state = { runId: executionId, threadId, tenantId, startedVersion };
-    await assertUndoReadable(deps, state, command);
+    await assertUndoReadable(parts, state, command);
   } else if (record !== undefined && record.status !== QUEUED) return "none";
   return (await requested(parts, row, command)) ? "asked" : "none";
 }
@@ -167,7 +168,7 @@ async function settledRecord(
 ): Promise<Settled> {
   const { tenantId, runId } = record;
   const row = await parts.rootQueue.findByTenantIdAndExecutionId(tenantId, runId);
-  if (row?.status === ExecutionRecordStatus.Running || row?.status === ExecutionRecordStatus.Queued)
+  if (row !== undefined && (row.status === ExecutionRecordStatus.Running || isUnclaimedRoot(row)))
     return settledRow(parts, row, command);
   const tree = { tenantId, rootExecutionId: runId };
   return (await endedLeftover(parts.deps, tree, command)) ? "ended" : "none";

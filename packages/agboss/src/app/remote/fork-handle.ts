@@ -10,6 +10,8 @@ export interface ForkSpec {
   readonly profile?: ProfileSelection | undefined;
   /** The temporary SQLite file the instance's database is (`SqliteDriver.inMemory()`): the fork opens the same one. */
   readonly databasePath?: string | undefined;
+  /** The build manifest its parent was checked with (#1758): the fork is checked against the same one. `null`: its parent was held to none. */
+  readonly manifestPath?: string | null | undefined;
 }
 
 /** One started process. */

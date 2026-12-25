@@ -53,7 +53,7 @@ export const REMOTE_CODES: readonly CliCode[] = [
     ],
     [
       "control.capability-forbidden",
-      "the token's role lacks what the call needs (a pause's id needs operator or admin)",
+      "the token lacks what the call needs (a pause's id needs the role operator or admin, --any-assignee the grant override-assignee)",
     ],
     [
       "control.actor-mismatch",

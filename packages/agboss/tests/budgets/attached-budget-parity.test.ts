@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { Application } from "../../src/application/application.js";
 import { applicationOf } from "../../src/application/assemble.js";
 import { standaloneBudgetsOf } from "../../src/application/application-container.js";
-import { budgetsOf } from "../../src/application/create-app.js";
+import { budgetsOf } from "../../src/application/instance-budgets.js";
 import { describedApplicationOf } from "../../src/describe/application.js";
 import { Budget, BudgetPeriod, BudgetScope } from "../../src/budgets/budget.js";
 import {

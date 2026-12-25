@@ -1,6 +1,7 @@
 import { ExecutionRecordStatus } from "./execution-record-status.js";
 import { treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
-import { claimableIn, sweptIn } from "./in-memory-root-queue-ops.js";
+import { sweptIn } from "./in-memory-root-over.js";
+import { claimableIn } from "./in-memory-root-queue-ops.js";
 import { givenBackIn, prunedLevels } from "./in-memory-queue-levels.js";
 import { fairlyClaimed } from "./in-memory-tenant-queue.js";
 import type { RootClaimCodecs, RootClaimEligibility } from "./root-claim.js";
@@ -44,6 +45,12 @@ export const isClaimOf =
   (root: QueuedRootExecution): boolean =>
     root.claimedAt?.getTime() === claimedAt.getTime();
 
+/** Whether the root is claimed by the instance `instanceId`. */
+export const isHeldBy =
+  (instanceId: string) =>
+  (root: QueuedRootExecution): boolean =>
+    root.instanceId === instanceId;
+
 /** `RootExecutionQueueRepository.requeueIfClaimed`: the tenant gets back what it was charged (#1616). */
 export function requeuedIn(database: InMemoryDatabase, key: string, claimedAt: Date): boolean {
   const stored = database.rootQueue.get(key);
@@ -78,10 +85,10 @@ export function endedIn(
 /** `RootExecutionQueueRepository.deleteExpiredBefore`: the levels' virtual times that say nothing more go with the rows, uncounted (#1616). */
 export function expiredDeletedIn(
   database: InMemoryDatabase,
-  cutoff: Date,
+  at: { readonly cutoff: Date; readonly now: Date },
   kept: readonly KeptRoot[],
 ): number {
-  const count = sweptIn(database, cutoff, kept);
-  prunedLevels(database, cutoff);
+  const count = sweptIn(database, at, kept);
+  prunedLevels(database, at.cutoff);
   return count;
 }

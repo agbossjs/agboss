@@ -36,6 +36,7 @@ import type { DeclaredForMetrics } from "./declared-for-metrics.js";
 export type { DeclaredForMetrics };
 import { countUsageOfCurrentStep, modelMetersOn } from "./model-metrics.js";
 import { ragMetersOn } from "./rag-metrics.js";
+import { scheduleMetersOn, type ScheduleMeters } from "./schedule-meters.js";
 
 /**
  * An application instance's metrics (#485), on the `Meter` of the `meterProvider` given to
@@ -198,6 +199,8 @@ export class InstanceMetrics {
   readonly channelInbound: (report: ChannelInboundReport) => void;
   /** Where what the hold policy did on its own is counted (#1552). */
   readonly holdPolicyActions: Counter;
+  /** Where the slots of the schedules are counted (#1615). */
+  readonly schedules: ScheduleMeters;
   /** Where a claim a tenant's cap held back is counted (#1616). */
   readonly quotaSkips: Counter;
   readonly #meter: Meter;
@@ -215,6 +218,7 @@ export class InstanceMetrics {
     this.storeCallsTimedOut = counterOf(this.#meter, METRICS.storeCallsTimedOut);
     this.resumeSkippedNewerFormat = counterOf(this.#meter, METRICS.resumeSkippedNewerFormat);
     this.holdPolicyActions = counterOf(this.#meter, METRICS.holdPolicyActions);
+    this.schedules = scheduleMetersOn(this.#meter);
     this.quotaSkips = counterOf(this.#meter, METRICS.queueQuotaSkips);
     this.unknownCosts = unknownCostTallyOf(this.#meter, sources.log);
     this.pauses = pauseTallyOn(this.#meter, sources.log);

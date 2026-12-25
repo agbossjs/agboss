@@ -11,7 +11,7 @@ import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { PauseRecipients, PauseRecord } from "../infrastructure/pause-record.js";
 import type { PauseNotices } from "../pause/types.js";
 import { CHANNEL_LISTENER_HOOKS } from "../pause/channel-listener.js";
-import type { PauseTally } from "../pause/pause-tally.js";
+import { talliesOf, type PauseTally } from "../pause/pause-tally.js";
 import type { ChannelSender } from "../channels/channel-sender.js";
 import { listenersOf, channelListenerOf } from "../pause/channel-listener.js";
 import type { AssembledApplication } from "./assemble.js";
@@ -42,8 +42,8 @@ export interface PauseNoticeHub {
   readonly delivered: () => void;
   /** This instance's receivers: every `channel:<name>` that listens and every `listener:<name>`. */
   readonly recipients: () => readonly string[];
-  /** From now on the pauses the instance changes are counted in `tally` (#943). */
-  readonly tallyTo: (tally: PauseTally) => void;
+  /** From now on the pauses the instance changes are counted in `tally` too (#943, #1664). */
+  readonly tallyTo: (tally: Partial<PauseTally>) => void;
   /** One look for notices due (the timers' look). */
   readonly look: () => Promise<void>;
   /** Resolves when the looks started by the fast path ended (`app.close()` waits for them). */
@@ -97,6 +97,7 @@ class Hub implements PauseNoticeHub {
   #workflows: readonly BuiltApp[] = [];
   #loading: Promise<PauseNoticeDelivery> | undefined;
   #interruption: AbortSignal | undefined;
+  readonly #tallies: Partial<PauseTally>[] = [];
   #tally: PauseTally | undefined;
 
   constructor(
@@ -112,8 +113,9 @@ class Hub implements PauseNoticeHub {
     this.#interruption = signal;
   }
 
-  tallyTo(tally: PauseTally): void {
-    this.#tally = tally;
+  tallyTo(tally: Partial<PauseTally>): void {
+    this.#tallies.push(tally);
+    this.#tally = talliesOf(this.#tallies);
   }
 
   bind(workflows: readonly BuiltApp[]): void {

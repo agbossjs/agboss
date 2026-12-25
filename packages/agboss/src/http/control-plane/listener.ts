@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AnyTenantApp } from "../../app/types.js";
-import { Clock } from "../../infrastructure/clock.js";
+import { Clock, lazyLoad } from "../../infrastructure/clock.js";
 import { frameworkLogOf, Logger, type FrameworkLog } from "../../infrastructure/logger.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import { LogPipeline } from "../../logging/log-pipeline.js";
@@ -11,15 +11,9 @@ import { admissionOf } from "./admission-start.js";
 import { pseudonymizer, type AuditParts } from "./audit.js";
 import { changed } from "./change.js";
 import { answerFor } from "./failure.js";
-import type { ControlPlaneHttpOptions } from "./options.js";
+import type { ControlPlaneHttpOptions, ControlPlaneScoringLimits } from "./options.js";
 import { sendData, sendError, sendRefusal } from "./refusal.js";
-import { matched, type Route } from "./route-types.js";
-import { ERASE_ROUTES } from "./routes-erase.js";
-import { EXECUTION_CHANGE_ROUTES } from "./routes-executions-change.js";
-import { HOLD_ROUTES } from "./routes-holds.js";
-import { PAUSE_ROUTES } from "./routes-pauses.js";
-import { THREAD_ROUTES } from "./routes-threads.js";
-import { READ_ROUTES } from "./routes-read.js";
+import { matched } from "./route-types.js";
 import { requireCapability } from "./scope.js";
 import { baseOf, decoded, pathUnder } from "./target.js";
 
@@ -33,10 +27,10 @@ import { baseOf, decoded, pathUnder } from "./target.js";
 interface Serving {
   readonly app: AnyTenantApp;
   readonly admission: Admission;
-  readonly routes: readonly Route[];
   readonly base: string;
   readonly log: FrameworkLog;
   readonly maxBody: number;
+  readonly scoringLimits: ControlPlaneScoringLimits;
   readonly audit: AuditParts;
 }
 
@@ -48,7 +42,8 @@ async function serve(s: Serving, req: IncomingMessage, res: ServerResponse): Pro
   }
   const principal = await admitted(s.admission, req, res, `${req.method ?? "GET"} ${target.path}`);
   if (principal === undefined) return;
-  const found = matched(s.routes, target.path);
+  const { CONTROL_PLANE_ROUTES } = await lazyLoad(import("./routes.js"));
+  const found = matched(CONTROL_PLANE_ROUTES, target.path);
   const params = found === undefined ? undefined : decoded(found.params);
   if (found === undefined || params === undefined) {
     sendError(res, 404, "control.not-found", "no such route");
@@ -63,9 +58,10 @@ async function serve(s: Serving, req: IncomingMessage, res: ServerResponse): Pro
   }
   const requestId = randomUUID();
   res.setHeader("x-request-id", requestId);
-  const { app, maxBody, audit } = s;
+  const { app, maxBody, scoringLimits, audit } = s;
   const { clock } = audit;
-  const context = { app, principal, req, res, params, query: target.query, maxBody, clock };
+  const { query } = target;
+  const context = { app, principal, req, res, params, query, maxBody, scoringLimits, clock };
   if (route.method === "POST") {
     await changed(audit, route, context, requestId);
     return;
@@ -84,6 +80,17 @@ function maxBodyOf({ maxBodySize = kilobytes(256) }: ControlPlaneHttpOptions): n
   return maxBodySize;
 }
 
+/** Refuses at the listener's start a limit that would bound nothing. */
+function scoringLimitsOf(limits: ControlPlaneScoringLimits = {}): ControlPlaneScoringLimits {
+  const { defaultSpendUsd, spendCeilingUsd } = limits;
+  for (const [name, value] of Object.entries({ defaultSpendUsd, spendCeilingUsd }))
+    if (value !== undefined && !(Number.isFinite(value) && value > 0))
+      throw new ConfigError.Option({
+        message: `[control.scoring-limit-invalid] reflectionScoring.${name} is an amount in USD above 0`,
+      });
+  return limits;
+}
+
 /** The listener: `(req, res) => void` for `http.createServer`; a failure is answered, never thrown. */
 export function controlPlaneHttpListener(
   app: AnyTenantApp,
@@ -94,15 +101,8 @@ export function controlPlaneHttpListener(
   const serving: Serving = {
     app,
     base: baseOf(options.base),
-    routes: [
-      ...READ_ROUTES,
-      ...PAUSE_ROUTES,
-      ...THREAD_ROUTES,
-      ...HOLD_ROUTES,
-      ...EXECUTION_CHANGE_ROUTES,
-      ...ERASE_ROUTES,
-    ],
     maxBody: maxBodyOf(options),
+    scoringLimits: scoringLimitsOf(options.reflectionScoring),
     audit: { pipeline: app.resolve(LogPipeline), clock, pseudonymOf: pseudonymizer(options, log) },
     log,
     admission: admissionOf(app, options, clock, log),

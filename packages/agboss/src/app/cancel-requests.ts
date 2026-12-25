@@ -28,6 +28,7 @@ import type { TreeMoveParts, TreeState } from "./tree-move-types.js";
 import { withTreeOrigin } from "./tree-origin.js";
 import type { EndedTreeUndo } from "./tree-unwind.js";
 import { endedOrHeld } from "./held-undo.js";
+import { readableParts } from "./undo-takeover.js";
 import type { CancelWatch } from "./cancel-watch.js";
 import { ExecutionStatus, type ExecutionOutput } from "./types.js";
 
@@ -241,6 +242,7 @@ export async function endHeld(
   // once its record ended (#520)
   const take = {
     ...rootTakeOf(parts.deps.pause, state, LeaseTakeoverReason.Cancelled, !isWaiting),
+    isReading: true,
     ...(sweep === undefined ? {} : { isOver: recordEndedOf(parts.deps.turns, sweep.turnId) }),
   };
   const lease = isWaiting
@@ -249,7 +251,8 @@ export async function endHeld(
   if (lease === undefined) return undefined;
   try {
     // a sweep's look knows the tree by its record only: its origin is read now that the tree is its own to end (#1614)
-    const at = isWaiting ? state : await knownToEnd(parts, state);
+    const readable = await readableParts(parts, state, lease);
+    const at = isWaiting ? state : await knownToEnd(readable, state);
     return await endCancelled(parts, at, lease, undo);
   } finally {
     await lease.release();

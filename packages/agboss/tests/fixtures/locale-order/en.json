@@ -1,0 +1,1311 @@
+{
+  "configHashes": {
+    "notes-workflow": "411f9a0ae12d0c1f71d74e3578ccfa0aa2687f4d490b8a80184d2931a4918391",
+    "pick-workflow": "03c14788ff7772b73eb09bbc11ea7cb5579237265729700888683d2944bc096b",
+    "choose-workflow": "5050108a7c85bd8c215640de105c04221e2613b70a2221df0ca3937e509d220a",
+    "queue-workflow": "010633b2184d03b70ee5dac5989d5bd16015186e97c2e3ae5ceb05f916454287",
+    "queued-note-workflow": "fcaa6ecf700ac4bdd50385e4d64d2d1ea2061fa0b870ac26524aec53a3c17bd3"
+  },
+  "snapshotHash": "17939ec4669b0544a65358b4c249874c9f0089efa8b0c4f5e7c797952f35061b",
+  "snapshot": {
+    "snapshotFormatVersion": 2,
+    "application": "locale-order-application",
+    "workflows": {
+      "choose-workflow": {
+        "starts": ["choose-workflow-start"],
+        "nodes": {
+          "aa-note-workflow-finish": {
+            "kind": "workflow-finish",
+            "reads": [
+              {
+                "slot": "AaNoteDto",
+                "isRequired": true,
+                "isHistory": false
+              }
+            ],
+            "scopes": [
+              [
+                {
+                  "slot": "AaNoteDto",
+                  "status": "current"
+                },
+                {
+                  "slot": "ApprovalDto",
+                  "status": "current"
+                },
+                {
+                  "slot": "TopicDto",
+                  "status": "current"
+                }
+              ]
+            ]
+          },
+          "choose-note-action": {
+            "kind": "action",
+            "reads": [
+              {
+                "slot": "ApprovalDto",
+                "isRequired": true,
+                "isHistory": false
+              }
+            ],
+            "scopes": [
+              [
+                {
+                  "slot": "ApprovalDto",
+                  "status": "current"
+                },
+                {
+                  "slot": "TopicDto",
+                  "status": "current"
+                }
+              ]
+            ]
+          },
+          "choose-note-external-task": {
+            "kind": "external-task",
+            "reads": [
+              {
+                "slot": "TopicDto",
+                "isRequired": true,
+                "isHistory": false
+              }
+            ],
+            "scopes": [
+              [
+                {
+                  "slot": "TopicDto",
+                  "status": "current"
+                }
+              ]
+            ],
+            "answer": ["ApprovalDto"]
+          },
+          "choose-workflow-start": {
+            "kind": "workflow-start",
+            "reads": [],
+            "scopes": [[]]
+          },
+          "z-note-workflow-finish": {
+            "kind": "workflow-finish",
+            "reads": [
+              {
+                "slot": "ZNoteDto",
+                "isRequired": true,
+                "isHistory": false
+              }
+            ],
+            "scopes": [
+              [
+                {
+                  "slot": "ApprovalDto",
+                  "status": "current"
+                },
+                {
+                  "slot": "TopicDto",
+                  "status": "current"
+                },
+                {
+                  "slot": "ZNoteDto",
+                  "status": "current"
+                }
+              ]
+            ]
+          }
+        },
+        "edges": [
+          {
+            "from": "choose-workflow-start",
+            "to": "choose-note-external-task",
+            "kind": "next",
+            "writes": [
+              {
+                "slot": "TopicDto",
+                "isOptional": false
+              }
+            ]
+          },
+          {
+            "from": "choose-note-action",
+            "to": "aa-note-workflow-finish",
+            "kind": "case",
+            "writes": [
+              {
+                "slot": "AaNoteDto",
+                "isOptional": false
+              }
+            ]
+          },
+          {
+            "from": "choose-note-action",
+            "to": "z-note-workflow-finish",
+            "kind": "case",
+            "writes": [
+              {
+                "slot": "ZNoteDto",
+                "isOptional": false
+              }
+            ]
+          },
+          {
+            "from": "choose-note-external-task",
+            "to": "choose-note-action",
+            "kind": "next",
+            "writes": [
+              {
+                "slot": "ApprovalDto",
+                "isOptional": false
+              }
+            ]
+          }
+        ],
+        "schemas": {
+          "AaNoteDto": {
+            "type": "object",
+            "properties": {
+              "first": {
+                "type": "string",
+                "description": "a first note"
+              }
+            },
+            "required": ["first"]
+          },
+          "ApprovalDto": {
+            "type": "object",
+            "properties": {
+              "approved": {
+                "type": "boolean",
+                "description": "approved"
+              }
+            },
+            "required": ["approved"]
+          },
+          "TopicDto": {
+            "type": "object",
+            "properties": {
+              "topic": {
+                "type": "string",
+                "description": "the topic"
+              }
+            },
+            "required": ["topic"]
+          },
+          "ZNoteDto": {
+            "type": "object",
+            "properties": {
+              "last": {
+                "type": "string",
+                "description": "a last note"
+              }
+            },
+            "required": ["last"]
+          }
+        },
+        "launches": [],
+        "errorHandlers": [],
+        "contexts": {
+          "tenant": {
+            "type": "object",
+            "properties": {}
+          },
+          "execution": {
+            "type": "object",
+            "properties": {}
+          }
+        },
+        "limits": {
+          "maxSteps": 6
+        },
+        "piiHandedDown": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "fileProcessors": {}
+      },
+      "notes-workflow": {
+        "starts": ["notes-workflow-start"],
+        "nodes": {
+          "aa-collect-action": {
+            "kind": "action",
+            "reads": [
+              {
+                "slot": "TopicDto",
+                "isRequired": true,
+                "isHistory": false
+              }
+            ],
+            "scopes": [
+              [
+                {
+                  "slot": "TopicDto",
+                  "status": "current"
+                }
+              ]
+            ],
+            "undo": {
+              "compensator": "zz-undo-action",
+              "reads": ["list:oneOf(AaNoteDto,ZNoteDto)"]
+            }
+          },
+          "address-action": {
+            "kind": "action",
+            "reads": [
+              {
+                "slot": "TopicDto",
+                "isRequired": true,
+                "isHistory": false
+              }
+            ],
+            "scopes": [
+              [
+                {
+                  "slot": "list:AaNoteDto",
+                  "status": "current"
+                },
+                {
+                  "slot": "list:oneOf(AaNoteDto,ZNoteDto)",
+                  "status": "current"
+                },
+                {
+                  "slot": "list:ZNoteDto",
+                  "status": "current"
+                },
+                {
+                  "slot": "TopicDto",
+                  "status": "current"
+                }
+              ]
+            ]
+          },
+          "approve-notes-external-task": {
+            "kind": "external-task",
+            "reads": [
+              {
+                "slot": "TopicDto",
+                "isRequired": true,
+                "isHistory": false
+              }
+            ],
+            "scopes": [
+              [
+                {
+                  "slot": "list:AaNoteDto",
+                  "status": "current"
+                },
+                {
+                  "slot": "list:AddressNoteDto",
+                  "status": "current"
+                },
+                {
+                  "slot": "list:APINoteDto",
+                  "status": "current"
+                },
+                {
+                  "slot": "list:oneOf(AaNoteDto,ZNoteDto)",
+                  "status": "current"
+                },
+                {
+                  "slot": "list:oneOf(AddressNoteDto,APINoteDto)",
+                  "status": "current"
+                },
+                {
+                  "slot": "list:ZNoteDto",
+                  "status": "current"
+                },
+                {
+                  "slot": "TopicDto",
+                  "status": "current"
+                }
+              ]
+            ],
+            "answer": ["ApprovalDto"]
+          },
+          "notes-workflow-finish": {
+            "kind": "workflow-finish",
+            "reads": [
+              {
+                "slot": "ReportDto",
+                "isRequired": true,
+                "isHistory": false
+              }
+            ],
+            "scopes": [
+              [
+                {
+                  "slot": "ApprovalDto",
+                  "status": "current"
+                },
+                {
+                  "slot": "list:AaNoteDto",
+                  "status": "current"
+                },
+                {
+                  "slot": "list:AddressNoteDto",
+                  "status": "current"
+                },
+                {
+                  "slot": "list:APINoteDto",
+                  "status": "current"
+                },
+                {
+                  "slot": "list:oneOf(AaNoteDto,ZNoteDto)",
+                  "status": "current"
+                },
+                {
+                  "slot": "list:oneOf(AddressNoteDto,APINoteDto)",
+                  "status": "current"
+                },
+                {
+                  "slot": "list:ZNoteDto",
+                  "status": "current"
+                },
+                {
+                  "slot": "ReportDto",
+                  "status": "current"
+                },
+                {
+                  "slot": "TopicDto",
+                  "status": "current"
+                }
+              ]
+            ]
+          },
+          "notes-workflow-start": {
+            "kind": "workflow-start",
+            "reads": [],
+            "scopes": [[]]
+          },
+          "z-report-action": {
+            "kind": "action",
+            "reads": [
+              {
+                "slot": "list:oneOf(AaNoteDto,ZNoteDto)",
+                "isRequired": true,
+                "isHistory": false
+              },
+              {
+                "slot": "list:oneOf(AddressNoteDto,APINoteDto)",
+                "isRequired": true,
+                "isHistory": false
+              },
+              {
+                "slot": "ApprovalDto",
+                "isRequired": true,
+                "isHistory": false
+              }
+            ],
+            "scopes": [
+              [
+                {
+                  "slot": "ApprovalDto",
+                  "status": "current"
+                },
+                {
+                  "slot": "list:AaNoteDto",
+                  "status": "current"
+                },
+                {
+                  "slot": "list:AddressNoteDto",
+                  "status": "current"
+                },
+                {
+                  "slot": "list:APINoteDto",
+                  "status": "current"
+                },
+                {
+                  "slot": "list:oneOf(AaNoteDto,ZNoteDto)",
+                  "status": "current"
+                },
+                {
+                  "slot": "list:oneOf(AddressNoteDto,APINoteDto)",
+                  "status": "current"
+                },
+                {
+                  "slot": "list:ZNoteDto",
+                  "status": "current"
+                },
+                {
+                  "slot": "TopicDto",
+                  "status": "current"
+                }
+              ]
+            ]
+          }
+        },
+        "edges": [
+          {
+            "from": "notes-workflow-start",
+            "to": "aa-collect-action",
+            "kind": "next",
+            "writes": [
+              {
+                "slot": "TopicDto",
+                "isOptional": false
+              }
+            ]
+          },
+          {
+            "from": "address-action",
+            "to": "approve-notes-external-task",
+            "kind": "next",
+            "writes": [
+              {
+                "slot": "list:oneOf(AddressNoteDto,APINoteDto)",
+                "isOptional": false
+              },
+              {
+                "slot": "list:APINoteDto",
+                "isOptional": false
+              },
+              {
+                "slot": "list:AddressNoteDto",
+                "isOptional": false
+              }
+            ]
+          },
+          {
+            "from": "approve-notes-external-task",
+            "to": "z-report-action",
+            "kind": "next",
+            "writes": [
+              {
+                "slot": "ApprovalDto",
+                "isOptional": false
+              }
+            ]
+          },
+          {
+            "from": "z-report-action",
+            "to": "notes-workflow-finish",
+            "kind": "next",
+            "writes": [
+              {
+                "slot": "ReportDto",
+                "isOptional": false
+              }
+            ]
+          },
+          {
+            "from": "aa-collect-action",
+            "to": "address-action",
+            "kind": "next",
+            "writes": [
+              {
+                "slot": "list:oneOf(AaNoteDto,ZNoteDto)",
+                "isOptional": false
+              },
+              {
+                "slot": "list:AaNoteDto",
+                "isOptional": false
+              },
+              {
+                "slot": "list:ZNoteDto",
+                "isOptional": false
+              }
+            ]
+          }
+        ],
+        "schemas": {
+          "AaNoteDto": {
+            "type": "object",
+            "properties": {
+              "first": {
+                "type": "string",
+                "description": "a first note"
+              }
+            },
+            "required": ["first"]
+          },
+          "AddressNoteDto": {
+            "type": "object",
+            "properties": {
+              "address": {
+                "type": "string",
+                "description": "a note on an address"
+              }
+            },
+            "required": ["address"]
+          },
+          "APINoteDto": {
+            "type": "object",
+            "properties": {
+              "api": {
+                "type": "string",
+                "description": "a note on an interface"
+              }
+            },
+            "required": ["api"]
+          },
+          "ApprovalDto": {
+            "type": "object",
+            "properties": {
+              "approved": {
+                "type": "boolean",
+                "description": "approved"
+              }
+            },
+            "required": ["approved"]
+          },
+          "ReportDto": {
+            "type": "object",
+            "properties": {
+              "report": {
+                "type": "string",
+                "description": "the report"
+              }
+            },
+            "required": ["report"]
+          },
+          "TopicDto": {
+            "type": "object",
+            "properties": {
+              "topic": {
+                "type": "string",
+                "description": "the topic"
+              }
+            },
+            "required": ["topic"]
+          },
+          "ZNoteDto": {
+            "type": "object",
+            "properties": {
+              "last": {
+                "type": "string",
+                "description": "a last note"
+              }
+            },
+            "required": ["last"]
+          }
+        },
+        "launches": [],
+        "errorHandlers": [],
+        "contexts": {
+          "tenant": {
+            "type": "object",
+            "properties": {}
+          },
+          "execution": {
+            "type": "object",
+            "properties": {}
+          }
+        },
+        "limits": {
+          "maxSteps": 12
+        },
+        "piiHandedDown": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "fileProcessors": {}
+      },
+      "pick-workflow": {
+        "starts": ["pick-workflow-start"],
+        "nodes": {
+          "choose-workflow": {
+            "kind": "workflow",
+            "reads": [
+              {
+                "slot": "TopicDto",
+                "isRequired": false,
+                "isHistory": false
+              }
+            ],
+            "scopes": [
+              [
+                {
+                  "slot": "TopicDto",
+                  "status": "current"
+                }
+              ]
+            ],
+            "child": {
+              "workflow": "choose-workflow",
+              "outputs": ["AaNoteDto", "ZNoteDto"]
+            }
+          },
+          "pick-workflow-start": {
+            "kind": "workflow-start",
+            "reads": [],
+            "scopes": [[]]
+          },
+          "picked-aa-workflow-finish": {
+            "kind": "workflow-finish",
+            "reads": [
+              {
+                "slot": "AaNoteDto",
+                "isRequired": true,
+                "isHistory": false
+              }
+            ],
+            "scopes": [
+              [
+                {
+                  "slot": "AaNoteDto",
+                  "status": "current"
+                },
+                {
+                  "slot": "TopicDto",
+                  "status": "current"
+                }
+              ]
+            ]
+          },
+          "picked-z-workflow-finish": {
+            "kind": "workflow-finish",
+            "reads": [
+              {
+                "slot": "ZNoteDto",
+                "isRequired": true,
+                "isHistory": false
+              }
+            ],
+            "scopes": [
+              [
+                {
+                  "slot": "TopicDto",
+                  "status": "current"
+                },
+                {
+                  "slot": "ZNoteDto",
+                  "status": "current"
+                }
+              ]
+            ]
+          }
+        },
+        "edges": [
+          {
+            "from": "choose-workflow",
+            "to": "picked-z-workflow-finish",
+            "kind": "case",
+            "writes": [
+              {
+                "slot": "ZNoteDto",
+                "isOptional": false
+              }
+            ]
+          },
+          {
+            "from": "choose-workflow",
+            "to": "picked-aa-workflow-finish",
+            "kind": "case",
+            "writes": [
+              {
+                "slot": "AaNoteDto",
+                "isOptional": false
+              }
+            ]
+          },
+          {
+            "from": "pick-workflow-start",
+            "to": "choose-workflow",
+            "kind": "next",
+            "writes": [
+              {
+                "slot": "TopicDto",
+                "isOptional": false
+              }
+            ]
+          }
+        ],
+        "schemas": {
+          "AaNoteDto": {
+            "type": "object",
+            "properties": {
+              "first": {
+                "type": "string",
+                "description": "a first note"
+              }
+            },
+            "required": ["first"]
+          },
+          "TopicDto": {
+            "type": "object",
+            "properties": {
+              "topic": {
+                "type": "string",
+                "description": "the topic"
+              }
+            },
+            "required": ["topic"]
+          },
+          "ZNoteDto": {
+            "type": "object",
+            "properties": {
+              "last": {
+                "type": "string",
+                "description": "a last note"
+              }
+            },
+            "required": ["last"]
+          }
+        },
+        "launches": [],
+        "errorHandlers": [],
+        "contexts": {
+          "tenant": {
+            "type": "object",
+            "properties": {}
+          },
+          "execution": {
+            "type": "object",
+            "properties": {}
+          }
+        },
+        "limits": {
+          "maxSteps": 0
+        },
+        "piiHandedDown": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "fileProcessors": {}
+      },
+      "queue-workflow": {
+        "starts": ["queue-workflow-start"],
+        "nodes": {
+          "queue-workflow-start": {
+            "kind": "workflow-start",
+            "reads": [],
+            "scopes": [[]]
+          },
+          "queued-note-workflow": {
+            "kind": "workflow",
+            "reads": [
+              {
+                "slot": "TopicDto",
+                "isRequired": false,
+                "isHistory": false
+              }
+            ],
+            "scopes": [
+              [
+                {
+                  "slot": "TopicDto",
+                  "status": "current"
+                }
+              ]
+            ],
+            "child": {
+              "workflow": "queued-note-workflow",
+              "outputs": ["ReportDto"]
+            }
+          },
+          "queued-note-workflow-finish": {
+            "kind": "workflow-finish",
+            "reads": [
+              {
+                "slot": "ReportDto",
+                "isRequired": true,
+                "isHistory": false
+              }
+            ],
+            "scopes": [
+              [
+                {
+                  "slot": "ReportDto",
+                  "status": "current"
+                },
+                {
+                  "slot": "TopicDto",
+                  "status": "current"
+                }
+              ]
+            ]
+          }
+        },
+        "edges": [
+          {
+            "from": "queued-note-workflow",
+            "to": "queued-note-workflow-finish",
+            "kind": "next",
+            "writes": [
+              {
+                "slot": "ReportDto",
+                "isOptional": false
+              }
+            ]
+          },
+          {
+            "from": "queue-workflow-start",
+            "to": "queued-note-workflow",
+            "kind": "next",
+            "writes": [
+              {
+                "slot": "TopicDto",
+                "isOptional": false
+              }
+            ]
+          }
+        ],
+        "schemas": {
+          "ReportDto": {
+            "type": "object",
+            "properties": {
+              "report": {
+                "type": "string",
+                "description": "the report"
+              }
+            },
+            "required": ["report"]
+          },
+          "TopicDto": {
+            "type": "object",
+            "properties": {
+              "topic": {
+                "type": "string",
+                "description": "the topic"
+              }
+            },
+            "required": ["topic"]
+          }
+        },
+        "launches": [],
+        "errorHandlers": [],
+        "contexts": {
+          "tenant": {
+            "type": "object",
+            "properties": {}
+          },
+          "execution": {
+            "type": "object",
+            "properties": {}
+          }
+        },
+        "limits": {
+          "maxSteps": 0
+        },
+        "piiHandedDown": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "fileProcessors": {}
+      },
+      "queued-note-workflow": {
+        "starts": ["queued-note-workflow-start"],
+        "nodes": {
+          "queued-note-action": {
+            "kind": "action",
+            "reads": [
+              {
+                "slot": "TopicDto",
+                "isRequired": true,
+                "isHistory": false
+              }
+            ],
+            "scopes": [
+              [
+                {
+                  "slot": "TopicDto",
+                  "status": "current"
+                }
+              ]
+            ]
+          },
+          "queued-note-workflow-finish": {
+            "kind": "workflow-finish",
+            "reads": [
+              {
+                "slot": "ReportDto",
+                "isRequired": true,
+                "isHistory": false
+              }
+            ],
+            "scopes": [
+              [
+                {
+                  "slot": "ReportDto",
+                  "status": "current"
+                },
+                {
+                  "slot": "TopicDto",
+                  "status": "current"
+                }
+              ]
+            ]
+          },
+          "queued-note-workflow-start": {
+            "kind": "workflow-start",
+            "reads": [],
+            "scopes": [[]]
+          }
+        },
+        "edges": [
+          {
+            "from": "queued-note-action",
+            "to": "queued-note-workflow-finish",
+            "kind": "next",
+            "writes": [
+              {
+                "slot": "ReportDto",
+                "isOptional": false
+              }
+            ]
+          },
+          {
+            "from": "queued-note-workflow-start",
+            "to": "queued-note-action",
+            "kind": "next",
+            "writes": [
+              {
+                "slot": "TopicDto",
+                "isOptional": false
+              }
+            ]
+          }
+        ],
+        "schemas": {
+          "ReportDto": {
+            "type": "object",
+            "properties": {
+              "report": {
+                "type": "string",
+                "description": "the report"
+              }
+            },
+            "required": ["report"]
+          },
+          "TopicDto": {
+            "type": "object",
+            "properties": {
+              "topic": {
+                "type": "string",
+                "description": "the topic"
+              }
+            },
+            "required": ["topic"]
+          }
+        },
+        "launches": [],
+        "errorHandlers": [],
+        "contexts": {
+          "tenant": {
+            "type": "object",
+            "properties": {}
+          },
+          "execution": {
+            "type": "object",
+            "properties": {}
+          }
+        },
+        "limits": {
+          "maxSteps": 3
+        },
+        "piiHandedDown": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "fileProcessors": {}
+      }
+    }
+  },
+  "checkpoints": {
+    "notes": [
+      {
+        "next": "",
+        "scope": {},
+        "compensations": []
+      },
+      {
+        "next": "",
+        "scope": {},
+        "compensations": []
+      },
+      {
+        "next": "aa-collect-action",
+        "scope": {
+          "TopicDto": {
+            "valueId": "notes-workflow-start:1/TopicDto",
+            "slot": "TopicDto",
+            "producer": "notes-workflow-start",
+            "value": {
+              "topic": "t"
+            },
+            "builtFrom": []
+          }
+        },
+        "compensations": []
+      },
+      {
+        "next": "address-action",
+        "scope": {
+          "TopicDto": {
+            "valueId": "notes-workflow-start:1/TopicDto",
+            "slot": "TopicDto",
+            "producer": "notes-workflow-start",
+            "value": {
+              "topic": "t"
+            },
+            "builtFrom": []
+          },
+          "list:AaNoteDto": {
+            "valueId": "aa-collect-action:1/list:AaNoteDto",
+            "slot": "list:AaNoteDto",
+            "producer": "aa-collect-action",
+            "value": [
+              {
+                "first": "one"
+              }
+            ],
+            "builtFrom": ["notes-workflow-start:1/TopicDto"]
+          },
+          "list:oneOf(AaNoteDto,ZNoteDto)": {
+            "valueId": "aa-collect-action:1/list:oneOf(AaNoteDto,ZNoteDto)",
+            "slot": "list:oneOf(AaNoteDto,ZNoteDto)",
+            "producer": "aa-collect-action",
+            "value": [
+              {
+                "variant": "AaNoteDto",
+                "value": {
+                  "first": "one"
+                }
+              },
+              {
+                "variant": "ZNoteDto",
+                "value": {
+                  "last": "two"
+                }
+              }
+            ],
+            "builtFrom": ["notes-workflow-start:1/TopicDto"]
+          },
+          "list:ZNoteDto": {
+            "valueId": "aa-collect-action:1/list:ZNoteDto",
+            "slot": "list:ZNoteDto",
+            "producer": "aa-collect-action",
+            "value": [
+              {
+                "last": "two"
+              }
+            ],
+            "builtFrom": ["notes-workflow-start:1/TopicDto"]
+          }
+        },
+        "compensations": [
+          {
+            "key": "<own>:aa-collect-action:1",
+            "executionId": "<own>",
+            "sequence": 1,
+            "action": "aa-collect-action",
+            "compensated": {
+              "component": {
+                "name": "aa-collect-action",
+                "kind": "action",
+                "schemaHash": "9d66063f387213a181f452c143da5bb5830a6508e36c7b252d5318b6e0df769c"
+              },
+              "nodeId": "aa-collect-action",
+              "visitNumber": 1,
+              "copyNumber": 1,
+              "idempotencyKey": "<own>:aa-collect-action:1",
+              "validationAttempts": 0
+            },
+            "compensator": "zz-undo-action",
+            "input": {
+              "list:oneOf(AaNoteDto,ZNoteDto)": {
+                "valueId": "aa-collect-action:1/list:oneOf(AaNoteDto,ZNoteDto)",
+                "slot": "list:oneOf(AaNoteDto,ZNoteDto)",
+                "producer": "aa-collect-action",
+                "value": [
+                  {
+                    "variant": "AaNoteDto",
+                    "value": {
+                      "first": "one"
+                    }
+                  },
+                  {
+                    "variant": "ZNoteDto",
+                    "value": {
+                      "last": "two"
+                    }
+                  }
+                ],
+                "builtFrom": ["notes-workflow-start:1/TopicDto"]
+              }
+            },
+            "status": "open"
+          }
+        ]
+      },
+      {
+        "next": "approve-notes-external-task",
+        "scope": {
+          "TopicDto": {
+            "valueId": "notes-workflow-start:1/TopicDto",
+            "slot": "TopicDto",
+            "producer": "notes-workflow-start",
+            "value": {
+              "topic": "t"
+            },
+            "builtFrom": []
+          },
+          "list:AaNoteDto": {
+            "valueId": "aa-collect-action:1/list:AaNoteDto",
+            "slot": "list:AaNoteDto",
+            "producer": "aa-collect-action",
+            "value": [
+              {
+                "first": "one"
+              }
+            ],
+            "builtFrom": ["notes-workflow-start:1/TopicDto"]
+          },
+          "list:oneOf(AaNoteDto,ZNoteDto)": {
+            "valueId": "aa-collect-action:1/list:oneOf(AaNoteDto,ZNoteDto)",
+            "slot": "list:oneOf(AaNoteDto,ZNoteDto)",
+            "producer": "aa-collect-action",
+            "value": [
+              {
+                "variant": "AaNoteDto",
+                "value": {
+                  "first": "one"
+                }
+              },
+              {
+                "variant": "ZNoteDto",
+                "value": {
+                  "last": "two"
+                }
+              }
+            ],
+            "builtFrom": ["notes-workflow-start:1/TopicDto"]
+          },
+          "list:ZNoteDto": {
+            "valueId": "aa-collect-action:1/list:ZNoteDto",
+            "slot": "list:ZNoteDto",
+            "producer": "aa-collect-action",
+            "value": [
+              {
+                "last": "two"
+              }
+            ],
+            "builtFrom": ["notes-workflow-start:1/TopicDto"]
+          },
+          "list:AddressNoteDto": {
+            "valueId": "address-action:1/list:AddressNoteDto",
+            "slot": "list:AddressNoteDto",
+            "producer": "address-action",
+            "value": [
+              {
+                "address": "four"
+              }
+            ],
+            "builtFrom": ["notes-workflow-start:1/TopicDto"]
+          },
+          "list:APINoteDto": {
+            "valueId": "address-action:1/list:APINoteDto",
+            "slot": "list:APINoteDto",
+            "producer": "address-action",
+            "value": [
+              {
+                "api": "three"
+              }
+            ],
+            "builtFrom": ["notes-workflow-start:1/TopicDto"]
+          },
+          "list:oneOf(AddressNoteDto,APINoteDto)": {
+            "valueId": "address-action:1/list:oneOf(AddressNoteDto,APINoteDto)",
+            "slot": "list:oneOf(AddressNoteDto,APINoteDto)",
+            "producer": "address-action",
+            "value": [
+              {
+                "variant": "APINoteDto",
+                "value": {
+                  "api": "three"
+                }
+              },
+              {
+                "variant": "AddressNoteDto",
+                "value": {
+                  "address": "four"
+                }
+              }
+            ],
+            "builtFrom": ["notes-workflow-start:1/TopicDto"]
+          }
+        },
+        "compensations": [
+          {
+            "key": "<own>:aa-collect-action:1",
+            "executionId": "<own>",
+            "sequence": 1,
+            "action": "aa-collect-action",
+            "compensated": {
+              "component": {
+                "name": "aa-collect-action",
+                "kind": "action",
+                "schemaHash": "9d66063f387213a181f452c143da5bb5830a6508e36c7b252d5318b6e0df769c"
+              },
+              "nodeId": "aa-collect-action",
+              "visitNumber": 1,
+              "copyNumber": 1,
+              "idempotencyKey": "<own>:aa-collect-action:1",
+              "validationAttempts": 0
+            },
+            "compensator": "zz-undo-action",
+            "input": {
+              "list:oneOf(AaNoteDto,ZNoteDto)": {
+                "valueId": "aa-collect-action:1/list:oneOf(AaNoteDto,ZNoteDto)",
+                "slot": "list:oneOf(AaNoteDto,ZNoteDto)",
+                "producer": "aa-collect-action",
+                "value": [
+                  {
+                    "variant": "AaNoteDto",
+                    "value": {
+                      "first": "one"
+                    }
+                  },
+                  {
+                    "variant": "ZNoteDto",
+                    "value": {
+                      "last": "two"
+                    }
+                  }
+                ],
+                "builtFrom": ["notes-workflow-start:1/TopicDto"]
+              }
+            },
+            "status": "open"
+          }
+        ]
+      }
+    ],
+    "pick": [
+      {
+        "next": "",
+        "scope": {},
+        "compensations": []
+      },
+      {
+        "next": "",
+        "scope": {},
+        "compensations": []
+      },
+      {
+        "next": "choose-note-external-task",
+        "scope": {
+          "TopicDto": {
+            "valueId": "choose-workflow-start:1/TopicDto",
+            "slot": "TopicDto",
+            "producer": "choose-workflow-start",
+            "value": {
+              "topic": "t"
+            },
+            "builtFrom": []
+          }
+        },
+        "compensations": []
+      },
+      {},
+      {
+        "next": "",
+        "scope": {},
+        "compensations": []
+      },
+      {
+        "next": "",
+        "scope": {},
+        "compensations": []
+      },
+      {
+        "next": "choose-workflow",
+        "scope": {
+          "TopicDto": {
+            "valueId": "pick-workflow-start:1/TopicDto",
+            "slot": "TopicDto",
+            "producer": "pick-workflow-start",
+            "value": {
+              "topic": "t"
+            },
+            "builtFrom": []
+          }
+        },
+        "compensations": []
+      }
+    ]
+  }
+}

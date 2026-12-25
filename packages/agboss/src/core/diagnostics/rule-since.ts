@@ -110,8 +110,11 @@ export const SINCE_TEXT = `
   ask.channel-ignored hold-policy.action-on-unrecognised hold-policy.invalid-assignees
   limits.max-answer-takes-invalid
   limits.run-ttl-required limits.run-ttl-invalid limits.run-ttl-conflicts-with-memory
-  limits.max-concurrent-per-tenant-invalid application.fair-queue-required
+  limits.max-concurrent-per-tenant-invalid limits.max-takeovers-invalid application.fair-queue-required
   retention.unbounded-storage
+  reflection.unbounded-ttl reflection.invalid-reservoir reflection.invalid-window reflection.invalid-duration
+  reflection.invalid-judge
+  store.history-ttl-unsupported retention.history-not-kept
   pii.timeout-invalid pii.max-match-length-invalid
   schedule.calendar-search-window-invalid schedule.cron-invalid schedule.cron-unreachable schedule.duplicate-name
   schedule.input-conflict schedule.input-invalid schedule.input-missing schedule.interval-invalid

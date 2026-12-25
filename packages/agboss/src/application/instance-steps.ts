@@ -1,3 +1,4 @@
+import type { TakeoverLimit } from "../app/takeover-limit.js";
 import type { InstanceSeams } from "./instance-seams.js";
 import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
 import { pauseNoticeHubOf, type PauseNoticeHub } from "./pause-notice-hub.js";
@@ -55,6 +56,8 @@ export interface SharedInstanceParts {
   readonly remoteChildren: RemoteChildren;
   /** Its pause notices (#940): who is told, the fast path and the delivery's loading. */
   readonly notices: PauseNoticeHub;
+  /** `@Application({ recovery: { maxTakeovers } })` (#1878); `undefined`: no limit. */
+  readonly takeoverLimit: TakeoverLimit | undefined;
 }
 
 /** The application's stores an instance's parts use (#340, #333). */
@@ -65,6 +68,8 @@ export interface InstanceStores {
   readonly rateLimits: RateLimitRepository;
   /** The pause store: where the notices are written and claimed (#940). */
   readonly pausedExecutions: PausedExecutionRepository;
+  /** What the instance's calls to its stores failed at lately (#1878). */
+  readonly outages?: TakeoverLimit["outages"];
 }
 
 /**
@@ -80,7 +85,6 @@ export async function instancePartsOf(
   seams: Pick<InstanceSeams, "isolatedChild"> = {},
 ): Promise<SharedInstanceParts> {
   const { executionTrees: trees, childQueue: queue, rateLimits } = stores;
-  const { instanceId } = contexts.application;
   const stepEntries = new StepEntries();
   const stepsAtStop = stepsAtStopOf(stepEntries, stopDeadlineOf(clock), log);
   const compensation = {
@@ -95,7 +99,7 @@ export async function instancePartsOf(
     queue,
     rateLimits,
     clock,
-    instanceId,
+    instanceId: contexts.application.instanceId,
     claimTimeout: assembled.childClaimTimeout,
     defaultPlacement: assembled.childPlacement,
     placements: assembled.componentOptions.placements,
@@ -105,7 +109,11 @@ export async function instancePartsOf(
     { pausedExecutions: stores.pausedExecutions, clock },
     log,
   );
-  return { stepSlots, stepEntries, compensation, stepsAtStop, remoteChildren, notices };
+  const { maxTakeovers: max } = assembled;
+  return {
+    ...{ stepSlots, stepEntries, compensation, stepsAtStop, remoteChildren, notices },
+    takeoverLimit: max === undefined ? undefined : { max, outages: stores.outages },
+  };
 }
 
 /** The running step bodies at the instance's graceful stop: its end, and the wait for them. */

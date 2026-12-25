@@ -109,6 +109,7 @@ export type {
   ExecutionStreamWatch,
   ExecutionTimelineEvent,
   SequencedExecutionEvent,
+  ExecutionFailedStep,
   ExecutionFeedbackEntry,
   ExecutionAnomalyMark,
   ExecutionRecordStatusQuery,
@@ -197,3 +198,4 @@ export { InMemoryA2ATaskRepository } from "../infrastructure/in-memory-a2a-task.
 export { InMemoryA2ADirectMessageRepository } from "../infrastructure/in-memory-a2a-direct-message.repository.js";
 export { SqliteA2ATaskRepository } from "../infrastructure/sqlite/sqlite-a2a-task.repository.js";
 export { SqliteA2ADirectMessageRepository } from "../infrastructure/sqlite/sqlite-a2a-direct-message.repository.js";
+export * from "./reflection-contract-types.js";

@@ -2,6 +2,7 @@ import { ConfigError } from "../core/error-families/config-errors.js";
 import type { TextSetting } from "../models/model-driver.js";
 import type { AwsAuth, GcpAuth } from "./auth-descriptors.js";
 import type { AuthSettings } from "./auth-settings.js";
+import { systemClock, type Clock } from "../infrastructure/clock.js";
 import { AwsCredentialSource, type ResolvedAwsAuth } from "./aws-credentials.js";
 import { isRegionName } from "./aws-region.js";
 import { presignAwsUrl } from "./aws-sigv4.js";
@@ -129,7 +130,7 @@ export interface Presigned {
  * ended. A second time in a row the keys may be a revoked session's, so they go with the token — at most once a minute, for a user
  * the server never lets in is no reason to ask STS at every connect.
  */
-function refusedKeysOf(keys: AwsCredentialSource, clock: DatabaseAuthContext["clock"]) {
+function refusedKeysOf(keys: AwsCredentialSource, clock: Clock) {
   let suspect: string | undefined;
   let droppedAt = Number.NEGATIVE_INFINITY;
   return (accessKeyId: string): void => {
@@ -157,7 +158,7 @@ export function presignedSourceOf(
   context: DatabaseAuthContext,
   target: Presigned,
 ): DatabaseAuthSource {
-  const { clock } = context;
+  const { clock = systemClock } = context;
   const keys = new AwsCredentialSource({
     auth: resolvedAwsOf(auth, resolved),
     region: target.region,

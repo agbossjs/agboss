@@ -117,6 +117,12 @@ export interface ExecutionSteerEntry {
   readonly consumedByExecutionId?: string | undefined;
 }
 
+/** The visit that ended an execution (#1664): where it was in the graph, no text and nothing of a person. */
+export interface ExecutionFailedStep {
+  readonly nodeId: string;
+  readonly visitNumber: number;
+}
+
 /** One root execution as the history keeps it: its record and its identity. */
 export interface ExecutionHistoryRecord extends ExecutionRecord {
   readonly executionId: string;
@@ -142,6 +148,11 @@ export interface ExecutionHistoryRecord extends ExecutionRecord {
   readonly contexts: ExecutionContextRecord;
   /** What failed or cancelled it; none otherwise. */
   readonly error?: ErrorRecord;
+  /**
+   * The visit `error` ended it in (#1664), the last of `steps` until a payload compaction removes those: this name stays. Absent for
+   * an execution no visit ended, and in a record saved before it.
+   */
+  readonly failedStep?: ExecutionFailedStep | undefined;
   /**
    * `true` when its checkpoint could not be unsealed (#1401) as it was stopped (#1458: `app.stop` overrides
    * the framework's hold when the key is lost for good): the record is the header only — ids, status, times —

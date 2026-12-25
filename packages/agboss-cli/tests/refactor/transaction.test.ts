@@ -2,7 +2,7 @@
  * #1625 AC2 / AC3 — a refactor never leaves a half-edited tree: the workspace's edits reach the disk all or nothing,
  * and a failure at any step puts every file back.
  */
-import { existsSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
+import { chmodSync, existsSync, readdirSync, readFileSync, statSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { applyWorkspace, REAL_OPS, type FileOps } from "../../src/refactor/transaction.js";
@@ -165,9 +165,9 @@ function loggedOps(
   return {
     log,
     ops: {
-      write: (file, text) => {
+      write: (file, text, mode) => {
         at("write", file);
-        REAL_OPS.write(file, text);
+        REAL_OPS.write(file, text, mode);
       },
       rename: (from, to) => {
         at("rename", to);
@@ -302,5 +302,50 @@ describe("AC3: a rollback puts back only what it changed, and never hides why it
         ).ops,
       );
     }).toThrow(text);
+  });
+});
+
+describe.skipIf(process.platform === "win32")("#998: the permission bits of the files", () => {
+  const bitsOf = (file: string): number => statSync(file).mode & 0o777;
+
+  it("a private file is private in its temporary file too; one that exists keeps its own bits", () => {
+    const root = freshRoot("tx-mode");
+    writeFiles(root, FILES);
+    chmodSync(join(root, "a.ts"), 0o640);
+    const workspace = new VirtualWorkspace(root);
+    workspace.write(".env", "SECRET=1", 0o600);
+    workspace.write("a.ts", "A2", 0o600);
+    const before: number[] = [];
+
+    applyWorkspace(workspace, {
+      ...REAL_OPS,
+      rename: (from, to) => {
+        before.push(bitsOf(from));
+        REAL_OPS.rename(from, to);
+      },
+    });
+
+    expect(before).toEqual([0o600, 0o640]);
+    expect(bitsOf(join(root, ".env"))).toBe(0o600);
+    expect(bitsOf(join(root, "a.ts"))).toBe(0o640);
+  });
+
+  it("a rollback puts a private file back private", () => {
+    const root = freshRoot("tx-mode-back");
+    writeFiles(root, { ".env": "SECRET=1", "b.ts": "B" });
+    chmodSync(join(root, ".env"), 0o600);
+    const workspace = new VirtualWorkspace(root);
+    workspace.write(".env", "SECRET=2");
+    workspace.write("b.ts", "B2");
+    const { ops } = loggedOps(root, (op, _path, nth) =>
+      op === "rename" && nth === 2 ? new Error("disk") : undefined,
+    );
+
+    expect(() => {
+      applyWorkspace(workspace, ops);
+    }).toThrow("disk");
+
+    expect(readFileSync(join(root, ".env"), "utf8")).toBe("SECRET=1");
+    expect(bitsOf(join(root, ".env"))).toBe(0o600);
   });
 });

@@ -51,7 +51,6 @@ const lost = () =>
     cause: new Error("connection reset"),
   });
 
-/** The ingress and the API instance ready, the worker not started yet; the ingress's stores. */
 /** Runs `then` once this instance's next call that withdraws a row has withdrawn it. */
 function afterWithdrawal(app: WorkflowFixtures["apps"][number], then: () => void): void {
   const queue = app.resolve(RootExecutionQueueRepository);
@@ -64,6 +63,7 @@ function afterWithdrawal(app: WorkflowFixtures["apps"][number], then: () => void
   });
 }
 
+/** The ingress and the API instance ready, the worker not started yet; the ingress's stores. */
 async function opened(apps: WorkflowFixtures["apps"]) {
   const [ingress, api, worker] = apps;
   if (ingress === undefined || api === undefined || worker === undefined)
@@ -148,107 +148,60 @@ for (const storage of ["memory", "sqlite"] as const)
       },
     );
 
-    test()(
-      "S3: a cancel that withdrew the row holds against the resend that saves it anew: claimed before its record ends, the root is ended by the cancel's mark",
-      async ({ apps, clock }) => {
-        const { ingress, api, worker, queue, statusOf } = await opened(apps);
-        const apiRecords = api.resolve(ExecutionRecordRepository);
-        const hold = { isReached: false, thaw: (): void => undefined };
-        const gate = new Promise<void>((resolve) => {
-          hold.thaw = resolve;
-        });
-        const find = apiRecords.findByTenantIdAndRunId.bind(apiRecords);
-        const enqueue = queue.enqueue.bind(queue);
-        const cancelling: ReturnType<typeof api.cancel>[] = [];
-        vi.spyOn(queue, "enqueue").mockImplementationOnce(async (row) => {
-          await enqueue(row);
-          afterWithdrawal(api, () => {
-            vi.spyOn(apiRecords, "findByTenantIdAndRunId").mockImplementationOnce(
-              async (...args) => {
-                const record = await find(...args);
-                hold.isReached = true;
-                await gate;
-                return record;
-              },
-            );
+    for (const isOver of [false, true])
+      test()(
+        `S3: a cancel that withdrew the row holds against the resend of its save, ${isOver ? "once" : "before"} it ended the record: the call is told that the root is over, and nothing runs`,
+        async ({ apps, clock }) => {
+          const { ingress, api, worker, queue, statusOf, rowOf } = await opened(apps);
+          const apiRecords = api.resolve(ExecutionRecordRepository);
+          const hold = { isReached: false, thaw: (): void => undefined };
+          const gate = new Promise<void>((resolve) => {
+            hold.thaw = resolve;
           });
-          // withdraws the row, and is held before it ends the record
-          cancelling.push(api.cancel("t-named"));
-          await poll(() => hold.isReached).toBe(true);
-          throw lost();
-        });
-        // the worker is past its last look at the marks (the second: the first is before the record's move) and before the
-        // root's first step
-        const leases = ingress.resolve(ExecutionLeaseRepository);
-        const marks = { isRead: false, go: (): void => undefined };
-        const read = new Promise<void>((resolve) => {
-          marks.go = resolve;
-        });
-        const prototype = Object.getPrototypeOf(leases) as ExecutionLeaseRepository;
-        const marksOf = Reflect.get(prototype, "markedOf");
-        const looks = vi.spyOn(prototype, "markedOf");
-        looks.mockImplementationOnce(function (this: ExecutionLeaseRepository, ...args) {
-          return marksOf.apply(this, args);
-        });
-        looks.mockImplementationOnce(async function (this: ExecutionLeaseRepository, ...args) {
-          const found = await marksOf.apply(this, args);
-          marks.isRead = true;
-          await read;
-          return found;
-        });
-
-        const root = await ingress.enqueue(SearchStart, INPUT as never, { threadId: "t-named" });
-        await worker.ready();
-        await poll(() => statusOf(root.executionId)).toBe("running");
-        hold.thaw();
-        expect(await Promise.all(cancelling)).toEqual([{ cancelled: true }]);
-        marks.go();
-
-        await poll(async () => {
-          await clock.advance(seconds(8));
-          return statusOf(root.executionId);
-        }).toBe("cancelled");
-        expect(seen.actions).toEqual([]);
-      },
-    );
-
-    test()(
-      "S3: that root ended before the cancel could end it: the cancel says it did nothing",
-      async ({ apps, mockModel }) => {
-        mockModel(Searcher).thenReturn(replyWith(ShortlistDto, { text: "done" }));
-        const { ingress, api, worker, queue, statusOf } = await opened(apps);
-        const apiRecords = api.resolve(ExecutionRecordRepository);
-        const hold = { isReached: false, thaw: (): void => undefined };
-        const gate = new Promise<void>((resolve) => {
-          hold.thaw = resolve;
-        });
-        const find = apiRecords.findByTenantIdAndRunId.bind(apiRecords);
-        const enqueue = queue.enqueue.bind(queue);
-        const cancelling: ReturnType<typeof api.cancel>[] = [];
-        vi.spyOn(queue, "enqueue").mockImplementationOnce(async (row) => {
-          await enqueue(row);
-          afterWithdrawal(api, () => {
-            vi.spyOn(apiRecords, "findByTenantIdAndRunId").mockImplementationOnce(
-              async (...args) => {
-                hold.isReached = true;
-                await gate;
-                return find(...args);
-              },
-            );
+          const find = apiRecords.findByTenantIdAndRunId.bind(apiRecords);
+          const enqueue = queue.enqueue.bind(queue);
+          const cancelling: ReturnType<typeof api.cancel>[] = [];
+          const saved = { id: "" };
+          vi.spyOn(queue, "enqueue").mockImplementationOnce(async (row) => {
+            saved.id = row.executionId;
+            await enqueue(row);
+            afterWithdrawal(api, () => {
+              vi.spyOn(apiRecords, "findByTenantIdAndRunId").mockImplementationOnce(
+                async (...args) => {
+                  const record = await find(...args);
+                  hold.isReached = true;
+                  await gate;
+                  return record;
+                },
+              );
+            });
+            // withdraws the row, and is held before it ends the record
+            cancelling.push(api.cancel("t-named"));
+            await poll(() => hold.isReached).toBe(true);
+            if (isOver) {
+              hold.thaw();
+              await Promise.all(cancelling);
+            }
+            throw lost();
           });
-          cancelling.push(api.cancel("t-named"));
-          await poll(() => hold.isReached).toBe(true);
-          throw lost();
-        });
-        const root = await ingress.enqueue(SearchStart, INPUT as never, { threadId: "t-named" });
-        await worker.ready();
-        await poll(() => statusOf(root.executionId)).toBe("answered");
-        hold.thaw();
 
-        expect(await Promise.all(cancelling)).toEqual([{ cancelled: false }]);
-        expect(seen.actions).toHaveLength(1);
-      },
-    );
+          const refusal: unknown = await ingress
+            .enqueue(SearchStart, INPUT as never, { threadId: "t-named" })
+            .catch((error: unknown) => error);
+
+          expect(refusal).toBeInstanceOf(ExecutionError.AlreadyTerminal);
+          expect(refusal).toMatchObject({ details: { executionId: saved.id, wasAccepted: true } });
+          expect(await rowOf(saved.id)).toBeUndefined();
+          await worker.ready();
+          // less than the limit of a store call: the cancel's is held all the while
+          await clock.advance(seconds(10));
+          hold.thaw();
+          expect(await Promise.all(cancelling)).toEqual([{ cancelled: true }]);
+          await clock.advance(seconds(31));
+          expect(await statusOf(saved.id)).toBe("cancelled");
+          expect(seen.actions).toEqual([]);
+        },
+      );
 
     test()(
       "S4: a keyed call refused on its thread leaves a root its owner can cancel or stop by the thread it named, and nobody else",

@@ -8,6 +8,7 @@ import { recordEndedOf } from "./recovery-pass.js";
 import type { HeldExecutionLease } from "./execution-leases.js";
 import { endedWithoutPass } from "./ended-tree.js";
 import { endedOrHeld } from "./held-undo.js";
+import { readableParts } from "./undo-takeover.js";
 import type { ExecutionOutput } from "./types.js";
 import { treeOf } from "./tree-ends.js";
 import { LeaseTakeoverReason } from "../infrastructure/execution-audit-log.repository.js";
@@ -45,6 +46,16 @@ async function endedUnwinding(
   return ended.output ?? ended.error;
 }
 
+/** `endedUnwinding` of a tree the sweep knows by its record only; held instead when its reads took its holders down (#1878). */
+async function endedOnceRead(
+  parts: CancelParts,
+  state: TreeState,
+  lease: HeldExecutionLease,
+): Promise<ExecutionOutput | Error | undefined> {
+  const { deps } = await readableParts(parts, state, lease);
+  return endedUnwinding(parts, await withTreeOrigin(deps, state), lease);
+}
+
 /** A lease just taken of a tree with the mark: the tree ended, the lease released; its output or final error. */
 export async function endedUnwindingAtTake(
   parts: CancelParts,
@@ -70,13 +81,13 @@ export async function endUnwindingIfFree(
   const take = {
     ...rootTakeOf(parts.deps.pause, state, LeaseTakeoverReason.Unwinding, true),
     isOver: recordEndedOf(parts.deps.turns, state.turnId),
+    isReading: true,
   };
   const lease = await parts.leases.tryHold(treeOf(state), take);
   if (lease === undefined) return true;
   try {
     // the sweep's look knows the tree by its record only: its origin is read now that the tree is its own to end (#1614)
-    const known = await withTreeOrigin(parts.deps, state);
-    await endedOrHeld(endedUnwinding(parts, known, lease));
+    await endedOrHeld(endedOnceRead(parts, state, lease));
   } finally {
     await lease.release();
   }

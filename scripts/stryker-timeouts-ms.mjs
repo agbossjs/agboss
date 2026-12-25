@@ -115,6 +115,8 @@ export const TIMEOUTS_MS = {
   steer: 120_000,
   // #1614: the floor; the first run of the shard (deferred to the coordinator) sets it from its overhead
   "root-queue": 120_000,
+  // #1664: the floor; the first run of the shard (deferred to the coordinator) sets it from its overhead
+  reflection: 120_000,
   // #786: the floor, as above
   "unleased-roots": 120_000,
   shadow: 120_000,

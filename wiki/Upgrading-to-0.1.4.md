@@ -369,6 +369,16 @@ The agent has to take part in the mesh. `mesh: A2AMesh.IfSupported` lifts that, 
 prefix with `%20` worked and kept its files under the decoded name: write `my app/` for `my%20app/`. Move a user and a password to
 `accessKeyId` and `secretAccessKey`, or to `auth`.
 
+#### `app.unpause` can answer `queued`
+
+`app.pause` now holds a root that still waits in the durable queue; 0.1.3 answered `not-running` and the root ran (#1890). `app.unpause` puts it back in
+its place and answers at once, without a result. So its type is `UnpauseOutput`, and code that reads the output looks at the status first:
+
+```ts no-check: a fragment
+const output = await app.unpause(threadId);
+if (output.status === "queued") return; // it never began; a worker starts it
+```
+
 #### New cases in a `switch`
 
 A `switch` that covers every value of one of these no longer compiles, or falls through:
@@ -380,7 +390,7 @@ A `switch` that covers every value of one of these no longer compiles, or falls 
 | `ExecutionErrorKind` | `UnknownExecution`, `RoleForbidden` |
 | `StepErrorKind` | `TranscriptionIncomplete` |
 | `ConfigErrorKind` | `CredentialsUnavailable` |
-| `HoldReason` | `AnswerNotTaken`, `Unrecognised` |
+| `HoldReason` | `AnswerNotTaken`, `TakeoverLimit`, `TakeoverCeiling`, `Unrecognised` |
 | `PauseErrorKind` | `OwnExecution` |
 | `CostSource` | `Estimated`: the provider billed a call and reported no usage |
 | `ThreadStatus`, `StatusTrigger` | `Queued`, `Enqueue` |
@@ -540,6 +550,24 @@ models:
 - Warnings are errors where your gate says `language: { warnings: error }`. Two are new: `[log.raw-console]` and `[retention.unbounded-storage]`.
 - An intent that names `nodes` and covers a record signed before 0.1.4 needs the suite's `target` to be readable. If it is not, sign a new
   intent without `nodes`.
+- **An eval suite of a workflow reaches nothing outside the process by default** (#884). A run whose tool, action, MCP server or A2A agent calls out fails
+  with `eval.network-blocked`, also when the code catches the error. Give the suite fakes (`sandbox: [FakeBilling]`), a `toolCassette`, or
+  `toolEvalMode: ToolEvalMode.Mock` and the cases' `given`. `ToolEvalMode.Live` is the old behaviour; it refuses to repeat an effect
+  (`[eval.live-repeats-effect]`). Save the baselines of such suites again.
+- **`agboss check` refuses more flows that leave an undoable action open** (#1756). An action with `compensateWith` that can run several times and whose undo
+  action a side path runs is `[flow.uncompensated-action]`, or `[flow.uncommitted-action]` with `committedBy`: one visit undoes the newest run only. Run
+  the action in a child workflow, leave out that `.onError`, or commit each run before the next one. An action whose `committedBy` names itself or its
+  undo action is `[action.self-compensation]`. More than about eleven steps that share one undo action and can each be skipped are
+  `[flow.analysis-too-large]` ([Rollback](Rollback)).
+- **The undo of a launch branch is checked too** (#1927): `[action.invalid-compensator-input]` refuses a branch of `.inParallel(…)` or `.forEachItem(…)` whose undo
+  action needs a value that neither reached the branch nor was returned by it, and any undo that needs a value a failed join may leave out. Read only what is
+  there, or declare `optional(…)` on that input of the undo action.
+- **Under a locale that sorts unlike English, sign the build again** (#1757). `configHash`, `promptVersion`, `snapshotHash` and `buildId` can move once under
+  Danish, Czech, Turkish and others (the list is in the changelog), and with class names beyond ASCII under more. Record the eval baselines and generate the
+  observability files again there. Under `C`, `C.UTF-8` and `en_*` only names that English calls equal can change places.
+- An eval case can fail now for a tool that was called after a pause's deadline: those calls were in no list before (#886).
+- `agboss create` writes `.env` itself, with a random `AGBOSS_PII_SECRET` (#998). A script that copies `.env.example` over it must stop, or stored tokens no
+  longer match. An existing project is not changed.
 
 ## What behaves differently
 
@@ -552,8 +580,20 @@ Nothing here breaks your build. Read it before somebody asks why.
 - An execution whose stored call cannot be read is held (`checkpoint-unreadable`). Keep `previousPiiSecret` until every call sealed under it is past
   its `ttl` (#1763).
 - An execution that has an answer no step takes is held (`answer-not-taken`).
+- An execution whose process died three times with nothing finished in between is held (`takeover-limit`), where 0.1.3 started it again without end
+  (#1878). Look at the step that `agboss holds list` names, then lift the hold. `@Application({ recovery: { maxTakeovers } })` sets another number, `false`
+  no limit.
 - `app.cancel` rejects with `ExecutionError.HoldUndoBlocked` when the undo cannot read a stored call. Lift the hold, or cancel again
   ([Held executions](Held-executions)).
+- The `ttl` of a hold policy really cancels now, and the undo runs; in 0.1.3 the cancel was always refused. Look at the held runs (`app.listHeld`) before the
+  upgrade: those held for longer than the `ttl` are cancelled soon after the start (#1926).
+- An undo whose stored input lacks a required value is held (`required-input-missing`), where 0.1.3 ran it with `undefined` (#1757). Check by hand what the
+  action did, then stop the execution with `app.stop`.
+- Under a locale that sorts unlike English, an execution of 0.1.3 that holds a list of several classes can be held, and its cancel refused with
+  `ExecutionError.HoldUndoBlocked`. Let 0.1.3 finish or cancel these before the upgrade, under the locale it had (#1757).
+- `app.resume` checks the build of an execution whose thread a newer one waits on: a build that may not continue it is refused with
+  `ExecutionError.IncompatibleResume`. With `isAnswerRecorded: true` the answer is kept: do not send it again (#1925).
+- The deadline of an execution whose thread a newer one waits on ends it now; in 0.1.3 it never did (#1889).
 - A step that failed just before an `Immediate` pause is not run again after `app.unpause`. The execution ends as `failed` (#1700).
 
 - A step that calls `app.unpause` for its own execution gets `PauseError.OwnExecution`. Lift the pause from outside (#1857).
@@ -588,6 +628,9 @@ Nothing here breaks your build. Read it before somebody asks why.
 - `S3FileRepository` fails the erasure when the bucket only hides what it deletes (S3 Versioning). Keep the files in a bucket that never had versioning on, and
   allow the role to put an object: the erasure asks with an empty one (#1400).
 
+- `eraseData({ actorId })` also removes the `externalRef` of every closed pause that the actor answered or was assigned to. Ask again for an actor that an
+  earlier version anonymised (#1867).
+
 **Children on other instances**
 
 - A child workflow stops once its root has ended, and the recovery sweep removes rows that were left behind (#1892).
@@ -621,6 +664,15 @@ Nothing here breaks your build. Read it before somebody asks why.
 - A transcription that was cut fails the step with `StepError.TranscriptionIncomplete`. 0.1.3 gave the agent the part it had. Raise
   `transcriptionMaxTokens` where long files fail (#899). For a file of a tool's result the answer is withheld and the step goes on.
 
+**History and reflection**
+
+- `@Workflow({ historyTtl })` with a duration now works. The first look of the sweep removes the records that are already past it, those that 0.1.3
+  wrote included. Raise it, or set `Ttl.Forever`, before you start 0.1.4 if you want to keep them (#1318).
+- With `historyTtl: Ttl.None` in an application that sets `retention.executionRecords`, the first look of the sweep removes every ended
+  record the workflow still has, those kept before it was switched to `Ttl.None` too. A removed record does not come back.
+- Every application now counts its runs for `app.reflection` and `agboss reflect`: numbers and names, no model call. The counters stay for 30 days, the
+  samples for 14. `@Application({ reflection: Reflection.disabled() })` turns it off (#1664).
+
 **Answers in free text**
 
 - A `@ToolApproval` without an `input` understands a free-text yes or no. A yes with a condition ("only up to 500") is not understood, and the
@@ -649,9 +701,13 @@ This part is only for authors of a store package. Run `storeConformance` first: 
 | | `append(turn, context?, expected?)` | refuses the write when the thread's owner is not the `expected` one |
 | | `createThread` | compares the workflow too, before it makes a swept thread again |
 | `FileRepository` | `deleteFile(file)` | removes one file of one owner; the same id of another owner stays |
-| `PausedExecutionRepository` | `resolveByTenantIdAndPauseId(…)` | keeps `assigneeGroups` and `assigneeOrgId` as it keeps `assignees`, and compares `seen` |
+| `ExecutionHistoryRepository` | `deleteExpired(cutoff, cutoffsByWorkflow?)`, with `sweepsByWorkflow: true` in `static store` | removes a record past the cutoff of its workflow too. Without it an application with a shorter `historyTtl` is refused, `[store.history-ttl-unsupported]` ([Your own store](Your-own-store#a-history-store-sweeps-by-workflow-1318)) |
+| `PausedExecutionRepository` | `save(…)` | keeps a paused run only while its execution has not ended and no newer one rests on the thread, both looked at in its own transaction (`wakeDemandContract`, #1889) |
+| | `resolveByTenantIdAndPauseId(…)` | keeps `assigneeGroups` and `assigneeOrgId` as it keeps `assignees`, and compares `seen` |
 | `PausePollRepository` | `resolveOnPollByTenantIdAndPauseId(…, actor, seen)` | `seen` is required: an answer does not count when the pause was given to somebody else meanwhile |
 | `OutboundCallRepository` | `findByTenantIdAndIdempotencyKey`, `settle`, `pendingSince` | an operator ends a call of unknown outcome; one of several settlements and attempts wins |
+| | `markPending` with `request` | the request of a new attempt is written over the recorded one; left out, that one stays (#1910) |
+| `RootExecutionQueueRepository` | `parkByTenantIdAndExecutionId`, `unparkByTenantIdAndExecutionId`, `findParked`, and `parked` in `countByStatus` | a paused root is claimed by nobody and comes back at its place in the order (#1890) |
 | `BuildStore` | `forgetExecutionBuilds(trees)` | removes the build identity of ended trees |
 | | `ensureSnapshot` | saves a snapshot that is absent, and waits for a sweep that is under way |
 | | `sweepSnapshots` | keeps the snapshots that queued and running rows of the root and child queues name |
@@ -666,6 +722,7 @@ A store that loses a group or an organisation on one of its writes lets anybody 
 | `RootExecutionQueueRepository` | `app.enqueue` | an accepted root is claimed by one worker; one business key is one root; a schedule slot that is taken answers `slot-taken` |
 | `ExecutionStreamRepository` | the event stream of an execution | one sequence without gaps per tree, readable from any position |
 | `ScheduleRepository` | `@Schedule` | a slot fires once; a claim that was overtaken writes nothing |
+| `ReflectionRollupRepository` | `app.reflection`, `scoreSample` | a run is counted once per phase and scored once per judge; nothing of an erased tree is written. What each write must do in one transaction is on [Your own store](Your-own-store#what-must-be-atomic-per-contract) |
 
 ### The slot of a schedule
 
@@ -677,6 +734,7 @@ sure that the slot still fires at most once, and is not lost in silence. Each is
 | `ScheduleRepository.reserveFire(claim, fire)` | writes the slot and the execution id before the root is queued, with `skipped` and `next` | the next claimer finishes that slot under that id; a fire that is reserved already stays as it is |
 | `ScheduleRepository.giveUpReservation(claim)` | marks the reserved fire as one that never will be, before its execution is cancelled | from then on `reserveFire` refuses that id, and every later claimer can only cancel the execution and commit. The claim goes on and the token does not move. Answers `given-up`, `nothing-reserved` or `claim-lost` |
 | `ScheduleRepository.holdReservation(claim)` | leaves the reserved fire of a paused schedule to whoever lifts the pause, and releases the claim | nobody claims the schedule for it until then |
+| `ScheduleRepository.nameActive(key, run)` | names a run that no slot started, an operator's, as the schedule's active one | the overlap policy waits for that run too (#1615) |
 | `ScheduleRepository.findReservedRoots()` | names the roots of all open reservations, of every application, held ones too | the sweep of the root queue knows which rows to keep |
 | `RootExecutionQueueRepository.deleteExpiredBefore(cutoff, kept)` | removes ended rows, but not those of the roots in `kept` | a schedule can still learn that its slot was started. The rows of an erased tree go all the same |
 | `RootExecutionQueueRepository.enqueue(root)` | answers `late` when the store's time has reached `enqueueUntil`, and `slot-taken` when another root has the `scheduleSlotKey` | `late` wrote nothing. Read the time inside the transaction, after its locks; the very instant is late already. Compare `enqueueUntil`, do not store it. `slot-taken` names the other root only to its own tenant |

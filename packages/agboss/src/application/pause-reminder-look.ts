@@ -51,6 +51,8 @@ export interface ReminderSources {
   readonly canContinue?: ReadonlyMap<string, (pause: PauseRecord) => Promise<boolean>> | undefined;
   /** Who is told of a pause's reminder (the pause seam's `recipientsOf`, by the pause's channel). */
   readonly recipientsOf: (pause: PauseRecord) => PauseRecipients;
+  /** Told of a pause this look reminded of, whose reminder was due at `at` (#1664); absent: nobody asks. */
+  readonly reminded?: ((pause: PauseRecord, at: Date) => void) | undefined;
   /** The notices written: looked for at once instead of at the next tick. */
   readonly delivered: () => void;
   readonly clock: Clock;
@@ -150,7 +152,9 @@ export class ReminderLook {
       now,
       recipientsOf(pause),
     );
-    if (done) delivered();
+    if (!done) return;
+    delivered();
+    this.sources.reminded?.(pause, pause.remindAt ?? now);
   }
 
   async #mayRemind(pause: PauseRecord): Promise<boolean> {
@@ -181,7 +185,7 @@ export const reminderLookOf = (
   log: FrameworkLog,
   notices: Pick<
     ReminderSources,
-    "bundles" | "canContinue" | "recipientsOf" | "delivered" | "leave"
+    "bundles" | "canContinue" | "recipientsOf" | "delivered" | "reminded" | "leave"
   >,
   signal: AbortSignal,
 ): TimerLook => {

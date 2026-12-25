@@ -1,7 +1,7 @@
 import type { QueuedChildExecution } from "../../infrastructure/child-execution-queue.repository.js";
 import { remoteChildSignals } from "../../flow/runtime/remote/remote-child-signals.js";
 import { childTakeOf, isSameRunningClaim } from "./child-registry.js";
-import { isRootOver } from "./child-watch.js";
+import { reclaimedLease } from "./child-takeover.js";
 import { executeClaimed } from "./claimed-child-run.js";
 import type { ChildWorkerParts, ChildWorkers } from "./child-workers.js";
 import { requeuedClaim, requeueIfStillClaimed } from "./look-pacing.js";
@@ -38,12 +38,9 @@ async function runClaimed(parts: ChildWorkerParts, row: QueuedChildExecution): P
  * so the next claim finds it free; the queue takes the row only while it is still the dead worker's claim (#520).
  */
 async function requeueAbandoned(parts: ChildWorkerParts, row: QueuedChildExecution): Promise<void> {
-  const tree = { tenantId: row.tenantId, rootExecutionId: row.executionId };
   const current = await parts.queue.findByTenantIdAndExecutionId(row.tenantId, row.executionId);
   if (!isSameRunningClaim(current, row)) return;
-  // #1892: put back, it would be forked and stopped again at once, until the sweep removes it
-  if (await isRootOver(parts, current)) return;
-  const lease = await parts.leases.tryHold(tree, childTakeOf(parts.queue, current, true));
+  const lease = await reclaimedLease(parts, current);
   if (lease === undefined) return;
   await lease.release();
   await requeuedClaim(parts, current);

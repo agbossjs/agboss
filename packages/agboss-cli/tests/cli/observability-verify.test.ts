@@ -18,6 +18,7 @@ const INPUT: ObservabilityArtifactInputs = {
   models: ["m/a"],
   rags: [{ name: "docs-rag", reranker: "docs-reranker" }],
   channels: ["slack-channel"],
+  schedules: [],
   metrics: METRICS,
 };
 

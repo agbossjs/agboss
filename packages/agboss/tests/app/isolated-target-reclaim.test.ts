@@ -19,7 +19,10 @@ import { settle } from "./fixtures/fence-takeover.js";
 const { IsolatedWorker } = ChildPlacement;
 
 /** The process of `parent`, at work, and its child `child`, claimed by a process of its own; `childLease` answers for that child's lease. */
-async function rigOf(childLease: () => Promise<unknown>, rootStatus = "running") {
+async function rigOf(
+  childLease: () => Promise<unknown>,
+  { isHeld = false, rootStatus = "running" } = {},
+) {
   const clock = new VirtualClock();
   const queue = new InMemoryChildExecutionQueueRepository(
     clock,
@@ -43,6 +46,7 @@ async function rigOf(childLease: () => Promise<unknown>, rootStatus = "running")
     interruption: new AbortController().signal,
     records: { findByTenantIdAndRunId: () => Promise.resolve({ status: rootStatus }) },
     leases: {
+      pauseOf: () => Promise.resolve(isHeld ? { hold: { reason: "takeover-limit" } } : {}),
       tryHold: ({ rootExecutionId }: { rootExecutionId: string }) =>
         rootExecutionId === "child" ? childLease() : ended,
     },
@@ -95,6 +99,23 @@ describe("#1286: a started process waits for a child whose worker died", () => {
     await rig.end();
   });
 
+  it("#1878: the tree is held: the child stays as it is until the lift", async () => {
+    let asked = 0;
+    const rig = await rigOf(
+      () => {
+        asked += 1;
+        return Promise.resolve({ release: () => Promise.resolve() });
+      },
+      { isHeld: true },
+    );
+
+    await rig.running();
+
+    expect(asked).toBe(0);
+    expect(await rig.statusOfChild()).toBe(ExecutionRecordStatus.Running);
+    await rig.end();
+  });
+
   it.each([
     ["failed", ExecutionRecordStatus.Running, 0],
     ["paused", ExecutionRecordStatus.Queued, 1],
@@ -102,10 +123,13 @@ describe("#1286: a started process waits for a child whose worker died", () => {
     "#1892 the root is %s: the child is %s after its parent's look, its lease asked for %i times",
     async (rootStatus, status, times) => {
       let asked = 0;
-      const rig = await rigOf(() => {
-        asked += 1;
-        return Promise.resolve({ release: () => Promise.resolve() });
-      }, rootStatus);
+      const rig = await rigOf(
+        () => {
+          asked += 1;
+          return Promise.resolve({ release: () => Promise.resolve() });
+        },
+        { rootStatus },
+      );
 
       await rig.running();
 

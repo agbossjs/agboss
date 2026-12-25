@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { planGenerate, type GenerateOptions } from "../scaffold/generate.js";
 import { planTests } from "../scaffold/generate-test.js";
 import { applicationPathOf } from "./application-path.js";
@@ -13,6 +15,7 @@ const GENERATE_OPTIONS = [
   "application",
   "agent",
   "description",
+  "template",
   "dir",
   "command",
   "tool",
@@ -25,6 +28,21 @@ const GENERATE_OPTIONS = [
   "target",
 ] as const;
 
+/** The variables the plan adds to `.env.example`: the person's own `.env` is never written, so they are told. */
+export function envNotesOf(root: string, plan: Changes): readonly string[] {
+  const example = plan.modify.find(({ path }) => path === ".env.example");
+  if (example === undefined) return [];
+  const namesIn = (text: string): readonly string[] =>
+    [...text.matchAll(/^(\w+)=/gmu)].flatMap(([, variable]) => variable ?? []);
+  const known = new Set(namesIn(readFileSync(join(root, example.path), "utf8")));
+  const added = namesIn(example.content).filter((variable) => !known.has(variable));
+  return added.length === 0
+    ? []
+    : [
+        `set ${added.join(", ")} in your .env: .env.example names ${added.length === 1 ? "it" : "them"} now`,
+      ];
+}
+
 /** The plan of a kind, and what of it was left out: an eval case reads a kept execution first. */
 async function planOf(
   context: CommandContext,
@@ -32,8 +50,10 @@ async function planOf(
   name: string,
   options: GenerateOptions,
 ): Promise<{ readonly plan: Changes; readonly notes: readonly string[] }> {
-  if (kind !== "eval-case" && kind !== "ec")
-    return { plan: await planGenerate(kind, name, options, context.io.cwd), notes: [] };
+  if (kind !== "eval-case" && kind !== "ec") {
+    const plan = await planGenerate(kind, name, options, context.io.cwd);
+    return { plan, notes: envNotesOf(context.io.cwd, plan) };
+  }
   const { evalCasePlanOf } = await import("./generate-eval-case.js");
   const { changes, skipped } = await evalCasePlanOf(context, name);
   return { plan: changes, notes: skipped.map((line) => `left out: ${line}`) };

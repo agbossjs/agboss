@@ -131,7 +131,7 @@ export abstract class ExecutionRecordRepository {
    * thread's transient rows. Idempotent; a thread with none is a no-op.
    */
   abstract forgetStatusHistory(tenantId: string, threadId: string): Promise<void>;
-  /** The last `limit` records of a thread, oldest first. */
+  /** The last `limit` records of a thread, oldest first, those of the same instant in the order they were appended. */
   abstract lastTurns(tenantId: string, threadId: string, limit: number): Promise<Turn[]>;
   abstract byIds(ids: readonly string[]): Promise<Turn[]>;
   /**

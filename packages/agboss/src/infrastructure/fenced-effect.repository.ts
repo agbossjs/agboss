@@ -1,3 +1,4 @@
+import { tellOfWork } from "./fenced-work-time.js";
 import { invalidEffectName, unissuedKey } from "./idempotency-errors.js";
 import { markBusinessKeyWriter } from "../components/container/fenced-reach.js";
 import { cancelMet, fencedErrorOf } from "../app/handed-over.js";
@@ -150,9 +151,15 @@ export abstract class FencedEffectRepository {
     // a follower's result is the leader's, of the same key and so of the same work's type
     if (leader !== undefined)
       return leader.then(joinedOutcome) as Promise<IdempotencyRunOutcome<TResult>>;
-    const call = this.runInTransaction(key, work).finally(() => {
-      calls.delete(joinKey);
-    });
+    const call = this.runInTransaction(key, work)
+      .catch((error: unknown) => {
+        // before a follower gets the same error: its own work never ran (#1878)
+        tellOfWork(error, work);
+        throw error;
+      })
+      .finally(() => {
+        calls.delete(joinKey);
+      });
     calls.set(joinKey, call);
     return call;
   }

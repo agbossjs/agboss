@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Clock } from "../../infrastructure/clock.js";
 import type { AnyTenantApp } from "../../app/types.js";
+import type { ControlPlaneScoringLimits } from "./options.js";
 import type { ControlPlaneCapability, ControlPlanePrincipal } from "./types.js";
 
 /** What a route's handler is given: the application, the verified caller, the path's and the query's values. */
@@ -13,6 +14,8 @@ export interface RouteContext {
   readonly query: URLSearchParams;
   /** The largest request body read, in bytes. */
   readonly maxBody: number;
+  /** What a scoring may spend. */
+  readonly scoringLimits: ControlPlaneScoringLimits;
   /** The application's time: what a stalled stream is let go on. */
   readonly clock: Clock;
 }
@@ -44,6 +47,8 @@ export interface Change {
   readonly target: ChangeTarget;
   /** What an erasure forgets, by its kind: the audit names it by a pseudonym. */
   readonly forgets?: { readonly kind: string; readonly key: string };
+  /** The persons a pause was assigned to when an override passed them over: the audit names each by a pseudonym. */
+  readonly bypasses?: readonly string[];
   readonly isDryRun?: boolean;
   /** What became of it, for the outcome's audit entry (an erasure's status, how many of a bulk changed); none before it ran. */
   readonly result?: () => ChangeResult;

@@ -22,6 +22,9 @@ export function ledgerRunShard() {
       "src/run/continue-agent.ts",
       // the spend a resume starts from: every paused loop's and the free-text replies' (#267)
       "src/run/resume-agent.ts",
+      // the run it starts from when the store keeps none for the execution (#1889)
+      "src/run/rested-run.ts",
+      "src/app/rebuilt-run.ts",
     ],
   };
 }
@@ -98,7 +101,7 @@ export function ledgerRetentionShard() {
     configFile: "vitest.mutation-ledger-retention.config.ts",
     mutate: [
       "src/infrastructure/retention-sweep.ts",
-      "src/infrastructure/retention-look.ts",
+      "src/infrastructure/retention-{history,look}.ts",
       "src/infrastructure/retention-drain.ts",
       "src/infrastructure/retention-idle-threads.ts",
       "src/infrastructure/ended-tree.ts",

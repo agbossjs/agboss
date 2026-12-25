@@ -2,6 +2,7 @@ import { SpanStatusCode } from "@opentelemetry/api";
 import type { Class } from "../components/injection.js";
 import { codeOfErrorClass } from "../core/error-record.js";
 import { MASK_FAILED, type AppTrace, type OpenSpan } from "./app-trace.js";
+import { asSpanExport } from "./export-scope.js";
 import { NOT_HIDDEN } from "../pii/hidden-on-failure.js";
 import { HIDDEN_TEXT } from "../pii/text-reading.js";
 import { errorValuesHidden, heldHidden, rememberEnded } from "./span-known.js";
@@ -83,7 +84,10 @@ export function endSpan(app: AppTrace, open: OpenSpan, end: RunEnd): void {
   rememberEnded(end.error, open.known);
   settleSpan(app, open, () => recordEnd(open, end));
   settleSpan(app, open, () => {
-    open.span.end();
+    // what its processors send for it is the framework's export, never the application's request (#884)
+    asSpanExport(() => {
+      open.span.end();
+    });
     return Promise.resolve();
   });
 }

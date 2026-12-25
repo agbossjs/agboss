@@ -3,6 +3,8 @@ import { lazyLoad } from "../infrastructure/clock.js";
 import type { AssembledApplication } from "./assemble.js";
 import type { WorkerParts } from "./instance-workers.js";
 
+export type { ScheduleMetered } from "../metrics/schedule-meters.js";
+
 /** The scheduler of an instance: its stop, and why it did not start when it did not (the instance's probes report it). */
 export interface ScheduleWorkerHandle {
   readonly stop: () => Promise<void>;
@@ -25,7 +27,7 @@ export function schedulesOf(
   parts: WorkerParts,
   interruption: AbortSignal,
 ): ScheduleWorkerHandle {
-  const { ownBuild, isolated, infrastructure, log } = parts;
+  const { ownBuild, isolated, infrastructure, log, scheduleMeters } = parts;
   const isOneRun = isolated?.child !== undefined || isolated?.isVirtual === true;
   if (isOneRun || ownBuild === undefined || workflows.length === 0) return NONE;
   const stopped = new AbortController();
@@ -33,7 +35,10 @@ export function schedulesOf(
   let failure: string | undefined;
   const started = lazyLoad(import("./schedule-worker.js"))
     .then(({ startSchedules }) =>
-      startSchedules({ assembled, workflows, infrastructure, ownBuild, log, stopping }),
+      startSchedules({
+        ...{ assembled, workflows, infrastructure, ownBuild, log, stopping },
+        meters: scheduleMeters,
+      }),
     )
     .catch((error: unknown) => {
       failure = `the scheduler did not start: ${String(error)}`;

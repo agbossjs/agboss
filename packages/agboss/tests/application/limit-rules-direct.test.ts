@@ -111,4 +111,18 @@ describe("#1366: limitViolations", () => {
       limitViolations(options({ isolatedWorker: { entry, startTimeout: MAX_TIMEOUT } })),
     ).toEqual([]);
   });
+
+  it("names a limit of takeovers that is no whole number from 1 (#1878)", () => {
+    for (const value of [0, -1, 1.5, Number.NaN, Infinity]) {
+      expect(limitViolations(options({ recovery: { maxTakeovers: value } }))).toEqual([
+        {
+          code: "limits.max-takeovers-invalid",
+          message: `its recovery.maxTakeovers is ${String(value)}, not a whole number from 1 or false — @Application({ recovery: { maxTakeovers: 3 } }) holds an execution at its third takeover without progress`,
+          nodes: [NAME],
+        },
+      ]);
+    }
+    for (const recovery of [{}, { maxTakeovers: 1 }, { maxTakeovers: false as const }])
+      expect(limitViolations(options({ recovery }))).toEqual([]);
+  });
 });

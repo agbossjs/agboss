@@ -5,6 +5,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
+import { treesReadBy } from "../../src/app/recent-ids.js";
 import type { AppDeps } from "../../src/app/app-deps.js";
 import { expireRootOf } from "../../src/app/expire-root.js";
 import type { GateRequest } from "../../src/app/resume-gate.js";
@@ -13,14 +14,12 @@ import type { Turn } from "../../src/turns/index.js";
 import { asFixture } from "../helpers/as-fixture.js";
 
 const mocks = vi.hoisted(() => ({
-  decideResume: vi.fn<(own: unknown, request: GateRequest) => Promise<void>>(),
+  decideResume: vi.fn<(own: unknown, request: GateRequest, options?: unknown) => Promise<void>>(),
   restingPointOfRoot: vi.fn(),
-  withTreeOrigin: vi.fn(),
 }));
 
 vi.mock("../../src/app/resume-gate.js", () => ({ decideResume: mocks.decideResume }));
 vi.mock("../../src/app/resting-point.js", () => ({ restingPointOfRoot: mocks.restingPointOfRoot }));
-vi.mock("../../src/app/tree-origin.js", () => ({ withTreeOrigin: mocks.withTreeOrigin }));
 
 const recordOf = (overrides: Partial<Turn> = {}): Turn =>
   asFixture<Turn>({
@@ -67,14 +66,12 @@ describe("#1465 decision 140: expireRoot never holds and never expires what this
     const { moves, threadOwner, parts } = partsOf("alice");
     const refused = incompatible();
     mocks.decideResume.mockReset().mockRejectedValue(refused);
-    mocks.withTreeOrigin.mockReset();
     const onTaken = vi.fn();
 
     await expect(expireRootOf(parts)(recordOf(), signal, onTaken)).rejects.toBe(refused);
 
     expect(moves.expired).not.toHaveBeenCalled();
     expect(onTaken).not.toHaveBeenCalled();
-    expect(mocks.withTreeOrigin).not.toHaveBeenCalled();
     expect(threadOwner).not.toHaveBeenCalled();
   });
 
@@ -101,7 +98,6 @@ describe("#1465 decision 140: expireRoot never holds and never expires what this
   it("asks the decision about the root as its record names it, on the version it started on", async () => {
     const { parts, own } = partsOf();
     mocks.decideResume.mockReset().mockResolvedValue(undefined);
-    mocks.withTreeOrigin.mockReset().mockImplementation((_deps, state) => Promise.resolve(state));
     mocks.restingPointOfRoot.mockReset().mockResolvedValue({ node: "n" });
 
     await expireRootOf(parts)(recordOf(), signal);
@@ -128,12 +124,23 @@ describe("#1465 decision 140: expireRoot never holds and never expires what this
     });
   });
 
+  it("#1878: where the root rests is read before the lease only when this process has read it before", async () => {
+    const { parts } = partsOf();
+    mocks.decideResume.mockReset().mockResolvedValue(undefined);
+
+    await expireRootOf(parts)(recordOf(), signal);
+    treesReadBy(parts.deps).add("root-1");
+    await expireRootOf(parts)(recordOf(), signal);
+
+    expect(mocks.decideResume.mock.calls.map(([, , options]) => options)).toEqual([
+      { stamps: false, isPointKnown: false },
+      { stamps: false, isPointKnown: true },
+    ]);
+  });
+
   it("a compatible root is expired with the owner of its thread, the signal and the taken callback", async () => {
     const { moves, threadOwner, parts } = partsOf("alice");
     mocks.decideResume.mockReset().mockResolvedValue(undefined);
-    mocks.withTreeOrigin
-      .mockReset()
-      .mockImplementation((_deps, state: object) => Promise.resolve({ ...state, origin: "mesh" }));
     const onTaken = vi.fn();
 
     await expireRootOf(parts)(recordOf({ configVersion: null }), signal, onTaken);
@@ -145,10 +152,9 @@ describe("#1465 decision 140: expireRoot never holds and never expires what this
       turnId: "tern-1",
       startedVersion: "2.0.0",
     };
-    expect(mocks.withTreeOrigin).toHaveBeenCalledWith(parts.deps, facts);
     expect(threadOwner).toHaveBeenCalledWith("desk-workflow", "acme", "thread-1");
     expect(moves.expired).toHaveBeenCalledWith(
-      { ...facts, origin: "mesh" },
+      facts,
       { signal, ownerId: "alice" },
       { onTaken, admit: expect.any(Function) },
     );
@@ -157,7 +163,6 @@ describe("#1465 decision 140: expireRoot never holds and never expires what this
   it("a thread with no owner is expired with none", async () => {
     const { moves, parts } = partsOf();
     mocks.decideResume.mockReset().mockResolvedValue(undefined);
-    mocks.withTreeOrigin.mockReset().mockImplementation((_deps, state) => Promise.resolve(state));
 
     await expireRootOf(parts)(recordOf(), signal);
 

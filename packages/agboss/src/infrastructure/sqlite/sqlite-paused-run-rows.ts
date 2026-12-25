@@ -3,6 +3,8 @@ import { z } from "zod";
 import { assertPausedRunInstants } from "../paused-run-instants.js";
 import { idsOfColumns, readStoredRow } from "../../core/stored-json.js";
 import { decodePausedRun, encodePausedRun, type PausedExecution } from "../../app/paused-runs.js";
+import { NOT_ENDED } from "../late-paused-run.js";
+import { hasTable } from "./sqlite-erase-by-map.js";
 import { ActorShape, actorIdsOf } from "../../core/actors/actor-shapes.js";
 import { PAUSED_RUNS_ACTORS, actorsOf } from "../../core/actors/sqlite-actors.js";
 
@@ -31,6 +33,13 @@ function toPausedExecution(row: unknown): PausedExecution {
   };
 }
 
+const NOT_ENDED_SQL = `(${NOT_ENDED.map((status) => `'${status}'`).join(", ")})`;
+/** The run's root is over, or the thread keeps a run begun after it that is not (`isLatePausedRun`). */
+const LATE = `SELECT 1 AS found FROM terns r WHERE r.tenant_id = ? AND r.run_id = ? AND (
+  r.status NOT IN ${NOT_ENDED_SQL} OR EXISTS (SELECT 1 FROM paused_executions p
+    JOIN terns n ON n.tenant_id = p.tenant_id AND n.run_id = p.run_id
+    WHERE p.tenant_id = r.tenant_id AND p.thread_id = ? AND n.status IN ${NOT_ENDED_SQL} AND n.rowid > r.rowid))`;
+
 /** The statements of the paused runs, on one connection's database. */
 export class SqlitePausedRunRows {
   constructor(private readonly database: DatabaseSync) {}
@@ -40,6 +49,13 @@ export class SqlitePausedRunRows {
       .prepare("SELECT * FROM paused_executions WHERE tenant_id = ? AND thread_id = ?")
       .get(tenantId, threadId);
     return row === undefined ? undefined : toPausedExecution(row);
+  }
+
+  /** Whether the run comes late (#1889): asked in the save's transaction. A file with no records knows no late run. */
+  isLate({ run }: PausedExecution): boolean {
+    if (!hasTable(this.database, "terns")) return false;
+    const found = this.database.prepare(LATE).get(run.tenantId, run.runId, run.threadId);
+    return found !== undefined;
   }
 
   save(paused: PausedExecution, at: Date): void {

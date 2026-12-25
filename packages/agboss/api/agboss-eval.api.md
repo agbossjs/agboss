@@ -54,7 +54,7 @@ export enum CheckStatus {
 export const compareEvalSuite: (application: Class, suite: Class, options: CompareEvalSuiteOptions) => Promise<EvalSuiteComparison>;
 
 // @public
-export interface CompareEvalSuiteOptions extends Pick<RunEvalSuiteOptions, "runs" | "metamorphic" | "tracerProvider" | "processEnv"> {
+export interface CompareEvalSuiteOptions extends Pick<RunEvalSuiteOptions, "runs" | "metamorphic" | "tracerProvider" | "processEnv" | "suiteDir"> {
     // (undocumented)
     readonly variants: readonly EvalComparisonVariant[];
 }
@@ -223,11 +223,7 @@ export interface EvalCaseMetrics {
 }
 
 // @public
-export type EvalCaseOf<TStart> = Omit<EvalCase, "tenant" | "execution" | "turns" | "input" | "pauses" | "variants" | "given" | "expected"> & {
-    readonly given?: {
-        readonly now?: Date | string;
-    };
-} & EvalContextsOf<TStart> & EvalTurnsOf<TStart>;
+export type EvalCaseOf<TStart> = Omit<EvalCase, "tenant" | "execution" | "turns" | "input" | "pauses" | "variants" | "expected"> & EvalContextsOf<TStart> & EvalTurnsOf<TStart>;
 
 // @public
 export interface EvalCasePasses {
@@ -1091,9 +1087,12 @@ export interface EvalSuiteMeta extends Omit<EvalSuiteCommon, "cascade" | "judges
 // @public
 export interface EvalSuiteOptions<TStart extends Class = Class> extends EvalSuiteCommon {
     readonly cases?: readonly EvalCaseOf<InstanceType<TStart>>[];
+    readonly sandbox?: readonly ServiceEntry[];
     readonly start: TStart;
     // (undocumented)
     readonly target?: never;
+    readonly toolCassette?: string;
+    readonly toolEvalMode?: ToolEvalMode;
 }
 
 // @public

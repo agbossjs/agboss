@@ -55,7 +55,9 @@ export async function isMarkedRefused(
 /**
  * The business key of a root that can never run given back, so the caller's retry on a thread of its own queues a new root. The
  * mark goes first: the other owner's thread may be gone by the time a worker looks, and two roots of one key would run. A key
- * that cannot be released stays used, logged: the retry is `IdempotencyError.KeyConflict`, never a second run.
+ * that cannot be released stays used, logged: the retry is `IdempotencyError.KeyConflict`, never a second run. A tree the
+ * retention collected takes no mark either, and its key would be given back: it does not come this far, `createThread` refuses a
+ * collected tree before it compares the owners.
  */
 export async function releasedKeyOf(parts: RefusedRootParts, root: NamedRoot): Promise<void> {
   const { tenantId, executionId } = root;

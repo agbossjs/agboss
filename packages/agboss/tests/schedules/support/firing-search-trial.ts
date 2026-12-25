@@ -113,15 +113,27 @@ class Operator {
   }
 }
 
+/** What a trial runs on; `signal` is its test's: aborted once vitest gave the test up. */
+export interface TrialSetup {
+  readonly apps: readonly TestApp[];
+  readonly clock: VirtualClock;
+  readonly signal: AbortSignal;
+}
+
 /** A stretch of the trial's time: seconds, minutes, or an outage in which every process is frozen. */
-async function timePasses(draws: Draws, clock: VirtualClock, stores: FaultyStores): Promise<void> {
+async function timePasses(
+  draws: Draws,
+  { clock, signal }: TrialSetup,
+  stores: FaultyStores,
+): Promise<void> {
+  signal.throwIfAborted();
   if (draws.chance(0.12)) {
     const outage = minutes(1 + draws.pick(90));
     stores.tell(`an outage of ${String(outage / 60_000)} min`);
     await clock.advance(outage);
     return;
   }
-  await pass(clock, seconds(5 + draws.pick(draws.chance(0.4) ? 300 : 40)));
+  await pass(clock, seconds(5 + draws.pick(draws.chance(0.4) ? 300 : 40)), signal);
 }
 
 /**
@@ -129,7 +141,11 @@ async function timePasses(draws: Draws, clock: VirtualClock, stores: FaultyStore
  * Each ask marks every tree of the tenant, twice: at the worst rate of failures none of them would ever get through, so after ten
  * asks the marks work.
  */
-async function erases(app: TestApp, clock: VirtualClock, stores: FaultyStores): Promise<number> {
+async function erases(
+  app: TestApp,
+  { clock, signal }: TrialSetup,
+  stores: FaultyStores,
+): Promise<number> {
   stores.tell("the tenant is erased");
   for (let asked = 0; asked < 60; asked += 1) {
     if (asked === 10) stores.heals("requestCancel");
@@ -146,20 +162,19 @@ async function erases(app: TestApp, clock: VirtualClock, stores: FaultyStores): 
       );
     // a call of it may stall: it goes on once the time it waits for has passed
     const patience = clock.now().getTime() + 2 * LONGEST_STALL;
-    while (answer.status === "" && clock.now().getTime() < patience) await pass(clock, seconds(5));
+    while (answer.status === "" && clock.now().getTime() < patience)
+      await pass(clock, seconds(5), signal);
     if (answer.status === "") throw new Error(`the erasure hangs:\n${stores.story.join("\n")}`);
     await erasing;
     stores.tell(`the erasure: ${answer.status}`);
     if (answer.status === "completed") return clock.now().getTime();
-    await pass(clock, minutes(1));
+    await pass(clock, minutes(1), signal);
   }
   throw new Error(`the tenant could not be erased:\n${stores.story.join("\n")}`);
 }
 
-export async function firingTrialOf(
-  draws: Draws,
-  { apps, clock }: { readonly apps: readonly TestApp[]; readonly clock: VirtualClock },
-): Promise<FiringTrial> {
+export async function firingTrialOf(draws: Draws, setup: TrialSetup): Promise<FiringTrial> {
+  const { apps, clock, signal } = setup;
   const [app] = apps;
   if (app === undefined) throw new Error("a trial runs three instances");
   const stores = new FaultyStores(draws, clock);
@@ -168,27 +183,27 @@ export async function firingTrialOf(
     await one.ready();
     for (const [token, ops] of CALLS) stores.wrap(one.resolve(token) as object, ops);
   }
-  await pass(clock, seconds(10));
+  await pass(clock, seconds(10), signal);
   const operator = new Operator(app.resolve(ScheduleRepository), clock, stores);
   const hasOperator = draws.chance(0.4);
   const steps = 25 + draws.pick(20);
   for (let step = 0; step < steps; step += 1) {
     runs.worksFor = draws.chance(0.3) ? minutes(1 + draws.pick(12)) : 0;
-    await timePasses(draws, clock, stores);
+    await timePasses(draws, setup, stores);
     if (hasOperator && draws.chance(0.15)) await operator.pausesOrResumes(draws.chance(0.4));
   }
   runs.worksFor = 0;
-  const erasedAt = draws.chance(0.15) ? await erases(app, clock, stores) : undefined;
+  const erasedAt = draws.chance(0.15) ? await erases(app, setup, stores) : undefined;
   if (erasedAt === undefined) await operator.ends();
   const calmed = stores.calmed();
   // what stalls or lands late does so now, and the runs that are under way end
-  await pass(clock, LONGEST_STALL + minutes(20));
+  await pass(clock, LONGEST_STALL + minutes(20), signal);
   await calmed;
   const calmFrom = clock.now().getTime();
   stores.tell("calm");
-  await pass(clock, minutes(13));
+  await pass(clock, minutes(13), signal);
   // a root whose wake was lost with its instance waits for the sweep: none may be judged before one
   const sinceSlot = clock.now().getTime() % minutes(5);
-  await pass(clock, minutes(5) - sinceSlot + SKEW + 2 * SWEEP_EVERY);
+  await pass(clock, minutes(5) - sinceSlot + SKEW + 2 * SWEEP_EVERY, signal);
   return { stores, pauses: operator.pauses, erasedAt, calmFrom };
 }

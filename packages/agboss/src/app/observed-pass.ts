@@ -36,6 +36,7 @@ export function observedPass(
   const stops = [held.lease.signal, held.watch.signal];
   const caller = call.signal === undefined ? stops : [call.signal, ...stops];
   const { undo } = held;
+  const withRecord = call.includeRecord === true || parts.onPassEnded !== undefined;
   const signal = AbortSignal.any([held.lease.signal, live.interruption]);
   const interrupted = interruptedOf(parts, state);
   // #1694: read only when the pass would undo — whether its token is under the tree's fence; a fence
@@ -49,9 +50,7 @@ export function observedPass(
         pass(moving, signal),
       );
       await paused.settle(run);
-      const result = runResultOf(run, call.includeRecord === true, (name) =>
-        nodeRecordIn(deps, name),
-      );
+      const result = runResultOf(run, withRecord, (name) => nodeRecordIn(deps, name));
       return await reportedResultOf(result, deps, [run.startInput, run.contexts]);
     } catch (error) {
       // the framework cannot continue the tree safely (#1458): it is held, no step ran, nothing undone
@@ -74,7 +73,7 @@ export function observedPass(
   return observeLeg(
     deps.observer,
     executionEventAt(state, deps),
-    () => heldAtTheEnd(held, leg),
+    () => told(parts, heldAtTheEnd(held, leg)),
     () => undo.compensations ?? [],
     // a child's pause in the root's event: masked by the child's chain too (#1150)
     (pending) => maskedPendingOf(deps, pending),
@@ -96,6 +95,16 @@ async function heldPassOf(
   const { keptEntries } = await lazyLoad(import("./compensation/kept-entries.js"));
   await keptEntries(moving, state);
   return heldOutputOf(parts.deps, state, await raisedHold(parts, state, reason, error));
+}
+
+/** The pass's output, told to who listens for every pass (#886, an eval attempt) before anyone goes on with it. */
+async function told(
+  parts: TreeMoveParts,
+  ended: Promise<ExecutionOutput>,
+): Promise<ExecutionOutput> {
+  const result = await ended;
+  parts.onPassEnded?.(result);
+  return result;
 }
 
 /**

@@ -2,9 +2,18 @@
 # must hold. `agboss gate check` reads the repository and runs nothing; `agboss gate run <trigger>` runs
 # the stages in order and fails closed.
 #
+# language: a warning of `agboss check` fails the gate as an error does.
 # tests: every component with code of its own has a test that asserts something (`agboss generate test
 # --missing` writes drafts for the ones that have none), and `npm test` passes.
+# build: what `agboss build` and a protected ref compile, and where the manifest of the build is written.
+# skills: an outdated copy of the agboss skills (.agents/skills/) is a warning.
+# signing: dormant until `agboss signers init --key <path>` writes signers.jsonl; from then on a change of a
+# protected surface needs an approver's signature.
+language: { warnings: error }
 tests: { required: true, command: "npm test" }
+build: { command: "npm run build", outputDirectory: "dist" }
+skills: warn
+signing: { mode: hardware }
 gates:
   pull-request: {}
   protected: {}

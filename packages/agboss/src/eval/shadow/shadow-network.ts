@@ -10,6 +10,7 @@ import net from "node:net";
 import tls from "node:tls";
 import { syncBuiltinESMExports } from "node:module";
 import { isInsideModelCall } from "../../models/calls/attempt-runner.js";
+import { isInsideSpanExport } from "../../tracing/export-scope.js";
 import { ShadowBoundary } from "./shadow-kinds.js";
 import { currentShadowScope } from "./shadow-scope.js";
 
@@ -23,7 +24,8 @@ import { currentShadowScope } from "./shadow-scope.js";
  * connection and a library's own client (`undici`) go through `net` / `tls`, guarded here. This is defence in depth
  * for a stray call of code the replay does not freeze; what guarantees a declared boundary never runs live is the
  * cassette (`shadow-boundaries.ts`: fail closed on a miss). Code outside every scope — the CLI reading the live
- * history — is left as it is. Installed for the command's run only; nested runs share it.
+ * history — is left as it is, and so is the export of spans (`isInsideSpanExport`). An attempt of
+ * an eval suite runs in the same block (#884). Installed for the command's run only; nested runs share it.
  */
 
 type AnyFunction = (...args: never[]) => unknown;
@@ -31,7 +33,7 @@ type AnyFunction = (...args: never[]) => unknown;
 /** Whether a connection made now is refused; the error to throw for it (after the replay heard it). */
 function refusalOf(via: string): Error | undefined {
   const scope = currentShadowScope();
-  if (scope === undefined || isInsideModelCall()) return undefined;
+  if (scope === undefined || isInsideModelCall() || isInsideSpanExport()) return undefined;
   return scope.tripwire.trip({ boundary: ShadowBoundary.Network, name: via });
 }
 

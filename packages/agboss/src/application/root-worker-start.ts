@@ -37,6 +37,7 @@ export function rootWorkersOf(
         queue: infrastructure.rootQueue,
         childQueue: infrastructure.childQueue,
         records: infrastructure.records,
+        leases: infrastructure.executionLeases,
         clock: infrastructure.clock,
         log,
         capacity: parts.stepSlots,

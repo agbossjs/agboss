@@ -55,7 +55,24 @@ export type DecoratorRuleCode = "decorator.unknown-option";
  * `@Workflow({ historyTtl })` is left out (`limits.history-ttl-required`) or is no duration above 0,
  * `Ttl.Forever` or `Ttl.None` (`limits.history-ttl-invalid`) (#1318).
  */
-export type HistoryTtlRuleCode = "limits.history-ttl-required" | "limits.history-ttl-invalid";
+export type HistoryTtlRuleCode =
+  | "limits.history-ttl-required"
+  | "limits.history-ttl-invalid"
+  // a history store that does not sweep by workflow, and a duration where no history is kept
+  | "store.history-ttl-unsupported"
+  | "retention.history-not-kept";
+
+/**
+ * The reflection policy (#1664): a rollup or sample TTL that is no finite duration (`reflection.unbounded-ttl`), a ring that
+ * is no whole number of 0 to 200 (`reflection.invalid-reservoir`), a bucket that is no hour and no day (`reflection.invalid-window`),
+ * a threshold that is no duration (`reflection.invalid-duration`), a live judge that is none (`reflection.invalid-judge`).
+ */
+export type ReflectionRuleCode =
+  | "reflection.unbounded-ttl"
+  | "reflection.invalid-reservoir"
+  | "reflection.invalid-window"
+  | "reflection.invalid-duration"
+  | "reflection.invalid-judge";
 
 /**
  * `@Workflow({ runTtl })` (#1661): a workflow with no `@Memory` sets none and its application sets none
@@ -98,6 +115,8 @@ export type ExtraRuleCode =
   // the tenants' share of the durable queues (#1616), reported by `src/application/queue-fairness.ts`
   | "limits.max-concurrent-per-tenant-invalid"
   | "application.fair-queue-required"
+  // `recovery.maxTakeovers` (#1878), reported by `src/application/recovery-options.ts`
+  | "limits.max-takeovers-invalid"
   // a declared `softLimits` (#1550): a factor not above 1 or a ceiling not above 0
   | "soft-limits.invalid-threshold"
   | ContextRuleCode
@@ -127,6 +146,7 @@ export type ExtraRuleCode =
   | ParallelLaunchRuleCode
   | PauseTargetRuleCode
   | PiiRuleCode
+  | ReflectionRuleCode
   | RunTtlRuleCode
   | ScheduleRuleCode
   | StorageRuleCode;

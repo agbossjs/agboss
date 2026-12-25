@@ -215,7 +215,7 @@ A Vitest `test` whose fixtures are:
 | `apps`    | with `testWith(App, { instances: 2 })`: every instance of the application (`apps[0]` is `app`), each its own container and instance id, over one set of stores and one clock (on [`storage: "listed"`](#stores-in-a-test) SQLite only through a file, not `:memory:`) ([Several instances](Several-instances#testing-several-instances)) |
 | `clock`   | the test's [`VirtualClock`](#the-clock) — the application's `Clock`, shared by its instances: `await clock.advance(seconds(31))` |
 | `leases`  | a frozen process (#471): `leases.freeze(apps[0])` holds that instance's lease store calls and lease timers while its steps run on, `leases.thaw(apps[0])` lets them go ([Several instances](Several-instances#testing-several-instances)) |
-| `recoverApp` | `await recoverApp()` closes the current app (its `onStop` hooks run, as on a real stop) and returns a new one over the same test state (the infrastructure the first app created — checkpoints, records, ledger, paused executions — the clock, the ids); the closed app fails every call with `test.app-closed` |
+| `recoverApp` | `await recoverApp()` closes the current app (its `onStop` hooks run, as on a real stop) and returns a new one, with the settings of `apps[0]` (`instances[0]`), over the same test state (the infrastructure the first app created — checkpoints, records, ledger, paused executions — the clock, the ids); the closed app fails every call with `test.app-closed` |
 
 The whole application is assembled when the test starts: a broken workflow fails every test of
 the file before it runs, the message naming it.
@@ -250,6 +250,11 @@ transactions and its migrations are tested only with `storage: "listed"`.
   `ChildPlacement.IsolatedWorker`, whose process opens the listed database itself.
 - `createApp` in a test is not `testWith`: it opens what the application lists. `testModule` runs on the stores its test lists.
 - On `storage: "listed"` the rows stay after the test and the ids start again in each one, so give every test a database of its own.
+
+A test that needs longer than the project's `testTimeout` gets its own limit, `test("a long run", { timeout: 60_000 }, async ({ app }) => …)`,
+or its file does, `vi.setConfig({ testTimeout: 60_000 })`. A `timeout` on the `describe` around it has no effect: Vitest 3 does
+not hand it on to a test made by `test.extend`, and `testWith` makes such tests. For the same reason a `retry` or `repeats`
+given to the test itself has none.
 
 ### Everything external is replaced
 
@@ -1042,6 +1047,8 @@ time — the `clock` fixture, `app.clock`, and what a component that injects `Cl
   the recovery sweep, the shutdown timeout, a tool's `timeout`, a model call's timeout, the waits
   between retries and a `429`'s `Retry-After` pause (the circuit breakers are shared by the whole
   process and keep the system's time).
+- **A longer real-time limit goes on the test itself**: `test("…", { timeout: 60_000 }, async ({ app }) => { … })`. vitest 3
+  gives every test of `testWith` the config's `testTimeout`, so `describe("…", { timeout }, …)` does not reach it.
 - A unit test of a component that needs the time passes one itself: `new VirtualClock()` (or
   `new VirtualClock(new Date("2026-03-01T00:00:00Z"))`).
 

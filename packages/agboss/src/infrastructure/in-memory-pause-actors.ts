@@ -5,6 +5,7 @@ import {
   rewrittenActors,
   type ActorMap,
 } from "../core/actors/actor-shapes.js";
+import { erasedReferencesOf, withoutReferences } from "../core/actors/actor-references.js";
 
 export type { ActorMap };
 import type { StoredMailbox } from "./pause-mailboxes.js";
@@ -19,8 +20,32 @@ export interface ActorAt {
   readonly actorId: string;
 }
 
+/** The rows of a pause book. */
+export interface PauseBookRows {
+  readonly pauses: Map<string, SequencedPause>;
+  readonly mailboxes: Map<string, StoredMailbox>;
+}
+
+/** The mailboxes of a pause without the references its write or its anonymisation took from it (`before` → `kept`); answers `kept`. */
+export function dereferenced(
+  mailboxes: Map<string, StoredMailbox>,
+  before: PauseRecord,
+  kept: PauseRecord,
+): PauseRecord {
+  const erased = erasedReferencesOf(before, kept);
+  if (erased.size === 0) return kept;
+  for (const [key, box] of mailboxes)
+    if (box.tenantId === kept.tenantId && box.pauseId === kept.pauseId)
+      mailboxes.set(key, { ...box, notices: withoutReferences(box.notices, erased) });
+  return kept;
+}
+
 /** The tenant's pauses in `pauses` with `map` applied to their assignees, trails and answers; how many changed. */
-function anonymisedPauses(pauses: Map<string, SequencedPause>, at: ActorAt, map: ActorMap): number {
+function anonymisedPauses(
+  { pauses, mailboxes }: PauseBookRows,
+  at: ActorAt,
+  map: ActorMap,
+): number {
   const { tenantId, actorId } = at;
   let count = 0;
   for (const [key, stored] of pauses) {
@@ -39,6 +64,7 @@ function anonymisedPauses(pauses: Map<string, SequencedPause>, at: ActorAt, map:
           };
     if (JSON.stringify(next) === JSON.stringify(stored.pause)) continue;
     pauses.set(key, { ...stored, pause: next });
+    dereferenced(mailboxes, stored.pause, next);
     // the rows that named the raw id, as the SQLite actor index counts them: an organisation-only pass counts none
     if (
       namesActor(ActorShape.Pause, stored.pause, actorId) ||
@@ -74,14 +100,13 @@ export function guarded(guard: ActorGuard, box: StoredMailbox): StoredMailbox {
 
 /** The tenant's pauses and mailboxes with `map` applied to their actors; the rows changed, by kind. */
 export function anonymised(
-  pauses: Map<string, SequencedPause>,
-  mailboxes: Map<string, StoredMailbox>,
+  rows: PauseBookRows,
   at: ActorAt,
   map: ActorMap,
 ): { pauses: number; mailboxes: number } {
   return {
-    pauses: anonymisedPauses(pauses, at, map),
-    mailboxes: anonymisedMailboxes(mailboxes, at, map),
+    pauses: anonymisedPauses(rows, at, map),
+    mailboxes: anonymisedMailboxes(rows.mailboxes, at, map),
   };
 }
 

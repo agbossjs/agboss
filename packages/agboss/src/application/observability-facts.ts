@@ -1,7 +1,10 @@
+import { byName as inOrder } from "../core/order.js";
 import { applicationModelUsesOf } from "../models/resolution.js";
+import { judgeModelOf } from "../eval/judge-model.js";
 import { fallbackHopsOf } from "../models/fallback-chain.js";
 import { modelProviderOf, type ModelProviderType } from "../models/model-provider.decorator.js";
 import { channelNameOf } from "../channels/channel-name.js";
+import { isCodeJudge } from "../components/judge-decorators.js";
 import { componentOf } from "../components/metadata.js";
 import { declarationOf } from "../flow/decorators/declaration.js";
 import { ComponentKind } from "../flow/runtime/records.js";
@@ -32,10 +35,12 @@ export interface ObservabilityFacts {
   readonly models: readonly string[];
   readonly rags: readonly { readonly name: string; readonly reranker?: string }[];
   readonly channels: readonly string[];
+  /** The names of its schedules (#1615). */
+  readonly schedules: readonly string[];
 }
 
 const byName = <TNamed extends { readonly name: string }>(items: readonly TNamed[]): TNamed[] =>
-  [...items].sort((a, b) => a.name.localeCompare(b.name));
+  [...items].sort((a, b) => inOrder(a.name, b.name));
 
 const unique = (names: readonly string[]): string[] => [...new Set(names)].sort();
 
@@ -73,9 +78,25 @@ function channelsOf(assembled: AssembledApplication): readonly string[] {
   return unique(listed.flatMap((cls) => channelNameOf(cls) ?? []));
 }
 
+/** The models of the judges that score kept runs (#1664): a workflow's own components do not name them. */
+function liveJudgeModelsOf({ reflection, workflows }: AssembledApplication): readonly string[] {
+  return (reflection?.scoring?.judges ?? []).flatMap(({ workflow, judge }) => {
+    const component = componentOf(judge);
+    if (component?.kind !== "judge" || isCodeJudge(component.meta)) return [];
+    const home = workflows.find((one) => one.graph.type === workflow);
+    const { meta } = component;
+    const profiled = home?.config.judges?.[meta.name];
+    const levels = home?.judgeLevels;
+    return [judgeModelOf(meta, { profiled, suiteProvider: undefined, levels }).model];
+  });
+}
+
 /** The primary models of the application's uses, and those their providers' fallback chains map them to. */
 function modelsOf(assembled: AssembledApplication): readonly string[] {
-  const primary = applicationModelUsesOf(assembled.workflows).map((use) => use.model);
+  const primary = [
+    ...applicationModelUsesOf(assembled.workflows).map((use) => use.model),
+    ...liveJudgeModelsOf(assembled),
+  ];
   const hops = providerClassesOf(assembled).flatMap((cls) =>
     primary.flatMap((model) => fallbackHopsOf(cls, model).map((hop) => hop.model)),
   );
@@ -117,5 +138,10 @@ export function observabilityFactsOf(assembled: AssembledApplication): Observabi
     models: modelsOf(assembled),
     rags: ragsOf(assembled),
     channels: channelsOf(assembled),
+    schedules: unique(
+      assembled.schedules.flatMap(
+        (cls) => assembled.componentOptions.scheduleMetaOf(cls)?.name ?? [],
+      ),
+    ),
   };
 }

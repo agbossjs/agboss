@@ -95,7 +95,8 @@ The actor-bearing stores (`pauses`, `paused_executions`, `pause_notices`, `pause
 `children[].steps[].approvals[].by`) carry an indexed `actor_ids`, so anonymising an actor never scans a table
 or a collection. `PauseActor` carries only `{ id, orgId? }` (decision 73); `orgId` is kept by default
 (`anonymiseOrgId` opts in). `PauseRecord.externalRef` and `PauseTrailEntry.externalRef` are the external ticket
-or CI reference: a payload, erased on a tenant, owner or thread erasure. `ExecutionAuditLogRepository` holds
+or CI reference: a payload, erased on a tenant, owner or thread erasure, and on an actor's for the closed pauses
+that actor answered or was assigned to (#1867). `ExecutionAuditLogRepository` holds
 opaque identities and tokens only: no actor, owner or free text.
 
 The map does not inspect content or classify fields inside a payload: PII policies do that.
@@ -124,7 +125,12 @@ One operation, `app.eraseData` (`agboss erase <tenant|owner|thread|actor|status>
   other owner's data stay: "one actor approved these fourteen requests" stays readable without saying who. Only
   `actor.id` and the assignees are rewritten — in a pause (`pause`, `answer`), a paused run's pending pauses, a
   mailbox's notices, the pause-answer log, a status transition's `actor` and a kept execution's `pauses[]` and
-  `children[].pauses[]` — never a payload.
+  `children[].pauses[]` — never a payload, with one exception:
+  - **External reference (#1867).** A channel's reference may name the person asked, and the framework cannot tell, so it
+    is removed (absent, no placeholder) from every closed pause the actor answered or was ever assigned to: the pause, its
+    trail, its queued notices, the pause-answer log and `pauses[]` / `children[].pauses[]` of a kept execution. A write
+    that comes later applies the same rule, by the raw id or the pseudonym. An open pause with other assignees keeps its
+    reference, the report names it, and the write that closes the pause removes it.
   - **Rewrite table.** `agboss_actor_rewrites (tenant_id, lookup_hash, pseudonym, anonymise_org_id)`, written in the
     transaction that opens the actor's job and read by every write to an actor-bearing store, so an execution that
     is `Running` and finishes concurrently cannot write the raw `actor.id` (or `orgId`) back; a tenant's erasure

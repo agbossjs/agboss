@@ -55,7 +55,6 @@ const WAKE_DEMAND: MigrationStepInfo = {
   version: 112,
   name: "wake-refusals",
   safety: MigrationSafety.OnlineSafe,
-  // the step's own fact, as above
   minReaderVersion: 111,
 };
 
@@ -82,6 +81,17 @@ const FAIR_CLAIMS: MigrationStepInfo = {
 };
 
 /**
+ * The tables of the reflection rollups (#1664). Stop-required: they hold samples and scores of a person's runs, which an older build's
+ * erasure would leave and its collection of fence rows would not ask for.
+ */
+const REFLECTION: MigrationStepInfo = {
+  version: 115,
+  name: "reflection-rollups",
+  safety: MigrationSafety.StopRequired,
+  minReaderVersion: 115,
+};
+
+/**
  * What an interrupted migration left to do: the stamp is there, a table or column of it is not (a process was killed between them).
  * Online-safe: every older build refuses the stamp already. `agboss db migrate` does it, and so does the next start,
  * its Turn part only in an application that keeps turns.
@@ -101,6 +111,7 @@ const STEPS = [
   WAKE_DEMAND,
   CALL_SETTLEMENT,
   FAIR_CLAIMS,
+  REFLECTION,
 ];
 
 const isFinished = (database: DatabaseSync): boolean =>

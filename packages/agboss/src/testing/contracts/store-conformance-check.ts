@@ -194,6 +194,7 @@ export const CONTRACTS: readonly string[] = [
   "checkpointSaver",
   "childExecutionQueue",
   "rootExecutionQueue",
+  "reflectionRollup",
   "costLedger",
   "executionHistory",
   "executionLease",

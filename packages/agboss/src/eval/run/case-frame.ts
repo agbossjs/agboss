@@ -1,4 +1,5 @@
 import type { Class } from "../../components/injection.js";
+import type { ExecutionObserverManager } from "../../core/observer-manager.js";
 import {
   executionFieldsOf,
   tenantFieldsOf,
@@ -44,6 +45,8 @@ export interface JudgedExecution {
   readonly executionId: string;
   readonly threadId: string;
   readonly values: CaseContextValues;
+  /** Whose meters count what the judge spends: the live instance's (#1664); none in an eval, whose judges are not the application's traffic. */
+  readonly observer?: ExecutionObserverManager | undefined;
 }
 
 /** The frame of one judge on the case's last execution. */
@@ -65,6 +68,7 @@ export function judgeFrameOf(
       workflow: Object.freeze({ ...identity, startedVersion: identity.version }),
       tenant: tenantOfExecution(contexts, values.tenant),
       values: values.execution,
+      ...(execution.observer === undefined ? {} : { observer: execution.observer }),
     }),
     step: Object.freeze({
       component: Object.freeze({

@@ -49,11 +49,15 @@ export {
   type ControlPlaneAuthenticatorOptions,
 } from "../http/control-plane/authenticator.decorator.js";
 export { controlPlaneHttpListener } from "../http/control-plane/listener.js";
-export type { ControlPlaneHttpOptions } from "../http/control-plane/options.js";
+export type {
+  ControlPlaneHttpOptions,
+  ControlPlaneScoringLimits,
+} from "../http/control-plane/options.js";
 export type { ControlPlaneRateLimit } from "../http/control-plane/rate-limit.js";
 export { effectiveCapabilitiesOf } from "../http/control-plane/rbac.js";
 export type {
   ControlPlaneCapability,
+  ControlPlaneGrant,
   ControlPlanePrincipal,
   ControlPlaneRole,
   ControlPlaneTenants,

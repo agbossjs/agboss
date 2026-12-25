@@ -1,7 +1,9 @@
 import { ComponentKind } from "../records.js";
 import { errorRecordOf } from "../../../core/error-record.js";
 import type { ExecutionTree } from "../../../infrastructure/execution-tree.repository.js";
-import { slotOfDto, slotOfField } from "../../analyse/scope.js";
+import { valueWrite } from "../../analyse/flow-graph.js";
+import { slotOfField } from "../../analyse/scope.js";
+import { withSlices } from "../../analyse/slices.js";
 import { actionDeclarationOf, undoOf } from "../../analyse/compensation.js";
 import {
   CompensationEntryStatus,
@@ -14,8 +16,10 @@ import {
 import type { StepRecord } from "../../context/execution-context.js";
 import { rootFactsOf } from "../../context/frame.js";
 import type { ActionDeclaration } from "../../decorators/declaration.js";
+import { isValueShape } from "../../dto-wrappers.js";
 import { stepRecordOf } from "../../observers/execution-event.js";
-import { valueIdOf, type ScopeRecords } from "../records.js";
+import type { ScopeRecords } from "../records.js";
+import { recordsOfWrites } from "../scope.js";
 import { holderOf, isOwnEntry, movedToParent } from "./held-entries.js";
 
 /**
@@ -45,21 +49,17 @@ const factsOf = ({ frame }: VisitCompensationSite): VisitFacts => ({
   },
 });
 
-/** The scope the undo reads from: a branch's own value added under its class's slot. */
+/** The scope the undo reads from: a branch's own value added as an edge would write it, a list with the items of each class. */
 function scopeAfter(site: VisitCompensationSite, action: ActionDeclaration): ScopeRecords {
   const { branch, node } = site;
   if (branch?.value === undefined) return site.scope;
   const { output } = action.options;
-  const { variant, value } = branch.value;
-  const dto = variant === undefined ? output : branch.dtos.get(variant);
-  if (typeof dto !== "function") return site.scope;
-  const slot = slotOfDto(dto);
-  const visit = site.frame.step.visitNumber;
-  const own = { valueId: valueIdOf(node.id, visit, slot), slot, producer: node.id, value };
-  return {
-    ...site.scope,
-    [slot]: { ...own, ...(variant === undefined ? {} : { variant }), builtFrom: [] },
-  };
+  const { variant } = branch.value;
+  const shape = variant === undefined ? output : branch.dtos.get(variant);
+  if (!isValueShape(shape)) return site.scope;
+  const at = { node, visitNumber: site.frame.step.visitNumber, builtFrom: [], scope: site.scope };
+  const writes = withSlices([valueWrite(shape, false)]);
+  return { ...site.scope, ...recordsOfWrites(at, writes, branch.value) };
 }
 
 /** The slots the undo reads, as the scope holds them right after the action. */

@@ -6,6 +6,7 @@ import type { Clock, IdGenerator, StoreClock } from "../infrastructure/clock.js"
 import type { InMemoryDatabase } from "../infrastructure/in-memory-database.js";
 import type { FingerprintKeys } from "../infrastructure/fenced-effect-key.js";
 import type { ExecutionLeaseGate } from "./lease-gate.js";
+import type { ExecutionOutput } from "../app/types.js";
 import type { ForkLauncher } from "../app/remote/fork-handle.js";
 
 /**
@@ -30,6 +31,10 @@ import type { SecretRotation } from "./secret-rotation.js";
 export interface InstanceSeams {
   /** The program's entry file the build check holds to the attested files (#1461); absent = `process.argv[1]`. */
   readonly entry?: string | undefined;
+  /** The process of an isolated child whose parent was held to no manifest (#1758): it looks for none. */
+  readonly hasNoManifest?: boolean | undefined;
+  /** The start refuses a live judge's certificate that is not the judge's as it runs (#1664): what `createApp` asks; a test and a tool do not. */
+  readonly checksCertificates?: boolean | undefined;
   /** `false`: the instance saves no snapshot and takes no rank (#1465): an operator's read of the builds (`agboss snapshots`). */
   readonly registersBuild?: boolean | undefined;
   /** The build an instance was checked as (#1461): a rebuild of the same assembly keeps it and checks nothing again. */
@@ -83,6 +88,11 @@ export interface InstanceSeams {
   readonly virtualWorker?: boolean;
   /** Starts the process of an isolated child (#1286b): a test's recorder; absent = a child process. */
   readonly isolatedLauncher?: ForkLauncher;
+  /**
+   * An eval attempt whose case scripts time (#886): the output of every pass of a root execution, with its
+   * record, before the pass's end is observed — a pass a deadline started has no caller to return it to.
+   */
+  readonly onPassEnded?: ((output: ExecutionOutput) => void) | undefined;
   /** A test's gate over the instance's lease (#471, `leases.freeze`): its store and its timers. */
   readonly leaseGate?: ExecutionLeaseGate;
   /**

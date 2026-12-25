@@ -89,7 +89,7 @@ export { VariableUse, type ProcessVariable } from "./environments/process-variab
 export { checkEvalSuite, evalSuiteWarningsOf } from "./eval/suite/check-suite.js";
 export { cohortsOf } from "./eval/suite/cohorts.js";
 export { modelFamilyOf } from "./flow/analyse/rules/judge-family.js";
-export { runSuiteOn, type EvalRunOptions } from "./eval/run/run-suite.js";
+export { refuseLiveRepeats, runSuiteOn, type EvalRunOptions } from "./eval/run/run-suite.js";
 export { SpendMeter } from "./eval/run/spend-meter.js";
 export { EvalWorkers } from "./eval/run/eval-workers.js";
 export { summaryOf } from "./eval/run/report.js";

@@ -17,14 +17,15 @@ import { reportNodeEvent } from "../observers/execution-event.js";
 import { shapeLabel } from "../analyse/labels.js";
 import type { ResolvedField } from "../analyse/fields.js";
 import type { RuntimeGraph, RuntimeNode } from "./graph-model.js";
-import { RequiredInputMissingError } from "./hold-errors.js";
+import type { RequiredInputMissingError } from "./hold-errors.js";
 import { missingInputsValueOf } from "./missing-input-answer.js";
 import { askKeyFor, type AskIdentity } from "./missing-input-epoch.js";
 import type { PauseTarget } from "./pause-channel.js";
 import { expiryFailureOf, isRunBound, PauseExpirySignal } from "./pause-expiry-failure.js";
 import { ChannelSendError, pauseStep, type PauseQuestion, type PauseStepSite } from "./pause.js";
 import { ComponentKind, valueIdOf, type ScopeRecords, type ScopeValueRecord } from "./records.js";
-import { assertInputPresent, expectedProducersOf } from "./scope.js";
+import { expectedProducersOf, isStoredOtherwise, missingInputOf } from "./missing-input.js";
+import { assertInputPresent } from "./scope.js";
 import type { ExecutionStateType } from "./state.js";
 
 /**
@@ -129,11 +130,7 @@ const questionOf = (site: MissingInputSite, missing: readonly ResolvedField[]): 
 
 /** The error that holds the tree for the first missing field: what the visit threw without an ask. */
 const heldFor = (site: MissingInputSite, field: ResolvedField): RequiredInputMissingError =>
-  new RequiredInputMissingError({
-    node: site.node.id,
-    field: field.name,
-    producers: expectedProducersOf(site.graph, field.slot),
-  });
+  missingInputOf(site.graph, site.node, field, site.state.scope);
 
 /**
  * What an ask that failed is to the visit: an expired pause holds the tree (the run's deadline, when it bound the
@@ -222,6 +219,9 @@ export async function suppliedInputsOf(site: MissingInputSite): Promise<Supplied
     assertInputPresent(site.graph, site.node, site.state);
     return NOTHING_SUPPLIED;
   }
+  // a value the checkpoint holds is asked of nobody (#1757): the release that stored it can read it
+  const stored = site.node.fields.find(({ slot }) => isStoredOtherwise(site.state.scope, slot));
+  if (stored !== undefined) throw heldFor(site, stored);
   const question = questionOf(site, missing);
   const key = await askKeyFor(site.frame, ask.pause, identityOf(site, missing));
   // a holder past its lease opens no pause and asks nobody (a hand-over): checked right before the ask, as a question step does

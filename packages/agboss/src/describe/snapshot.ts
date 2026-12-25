@@ -1,3 +1,4 @@
+import { byName } from "../core/order.js";
 import type { FlowNodeKind } from "../flow/ast.js";
 import { describedHoldAskOf, type DescribedHoldAsk } from "./hold-ask.js";
 import { ComponentKind } from "../flow/runtime/records.js";
@@ -86,7 +87,7 @@ const toolSchemaOf = (tool: AnyTool, maxResultSize: number): ToolSchemaSnapshot 
 
 function schemasOf(bundle: AssembledWorkflow, tools: readonly AnyTool[]): SchemasSnapshot {
   const dtos = [...bundle.graph.dtos.entries()]
-    .sort(([left], [right]) => left.localeCompare(right))
+    .sort(([left], [right]) => byName(left, right))
     .map(([name, dto]): [string, DtoSchemaSnapshot] => [
       name,
       { schemaHash: dtoSchemaHashOf(dto), jsonSchema: dtoJsonSchemaOf(dto) },

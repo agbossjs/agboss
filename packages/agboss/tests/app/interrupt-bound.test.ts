@@ -4,6 +4,7 @@ import { InterruptMode } from "../../src/app/interrupt-types.js";
 import { callTool, testWith } from "../../src/testing/index.js";
 import { seconds } from "../../src/units/index.js";
 import { execute } from "../helpers/flow.js";
+import { until } from "../helpers/until.js";
 import {
   BoundAgent,
   BoundApplication,
@@ -36,7 +37,7 @@ describe("#1341b: onInterrupted is bounded by executionLimits.shutdownTimeout", 
 
     await app.stop(threadId, { mode: InterruptMode.Immediate });
     // the newest cleanup began and hangs; nothing ended the step yet
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await until(() => boundSeen.cleanups.length > 0, "the newest cleanup began");
     expect(boundSeen.cleanups).toEqual(["newest:begun"]);
     await clock.advance(seconds(6));
     const output = await run;

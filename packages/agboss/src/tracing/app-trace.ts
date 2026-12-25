@@ -8,6 +8,7 @@ import type {
   TracingAdapter,
   ValuesMaskOf,
 } from "./types.js";
+import { asSpanExport } from "./export-scope.js";
 
 /** What an attribute shows when its mask failed: never its value. */
 export { MASK_FAILED } from "../pii/detector-timeout.js";
@@ -113,10 +114,10 @@ export class AppTrace {
    */
   async leave(): Promise<boolean> {
     await this.settled();
-    await (this.adapter?.forceFlush?.() ?? flushable(this.provider)?.());
+    await asSpanExport(() => this.adapter?.forceFlush?.() ?? flushable(this.provider)?.());
     this.workflows -= 1;
     const isLast = this.workflows === 0;
-    if (isLast) await this.adapter?.shutdown?.();
+    if (isLast) await asSpanExport(() => this.adapter?.shutdown?.());
     return isLast;
   }
 }

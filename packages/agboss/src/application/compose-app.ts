@@ -1,3 +1,4 @@
+import type { ReflectionScoring } from "../reflection/scoring.js";
 import { ExecutionRole } from "../app/execution-role.js";
 import { foregroundOf, intakeOf } from "./foreground-calls.js";
 import type { ExpectationRecorder } from "./expectation-reservoir.js";
@@ -5,12 +6,14 @@ import { logBuild } from "./instance-build.js";
 import type { StartedBuild } from "../manifest/build-status.js";
 import { ComponentKind } from "../flow/runtime/records.js";
 import { operatorCallsOf } from "./operator-calls.js";
+import { scheduleCallsOf } from "./schedule-calls.js";
 import { routesOf, type OfThread } from "./thread-routes.js";
 import type { RagTarget } from "../app/erase-rags.js";
 import { erasureResumeOf, ragTargetsOf, type EraseStores } from "./erase-calls.js";
 import { keptAlive, pauseCallsOf } from "./kept-alive-app.js";
 import { assemblyWarningsOf, logStart, warningText } from "./start-log.js";
-import { stopOf, type InstanceParts } from "./graceful-stop.js";
+import { stopOf } from "./graceful-stop.js";
+import type { InstanceParts } from "./instance-parts.js";
 import type { BuiltApplication } from "./create-app.js";
 import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
 import { appWorkflowOf, rememberAppWorkflow } from "../app/app-workflow.js";
@@ -81,6 +84,8 @@ export interface InstanceSurface
   readonly dryRun?: DryRunHost | undefined;
   /** The instance's log pipeline (#1610): `app.flushLogs()`, and what a call settles before it returns. */
   readonly logs?: LogPipeline | undefined;
+  /** What `app.reflection.scoreSample` scores on (#1664). */
+  readonly reflectionScoring?: ReflectionScoring | undefined;
   /** The instance's own log: what an operator's call could not record (#1843). */
   readonly log: FrameworkLog;
   /** This instance, as the audit log names it. */
@@ -162,6 +167,7 @@ export function composeApp(
     listPauses: async (query) => listPausesOf(workflows, ofThread, surface.pausedExecutions)(query),
     ...keptExecutionCallsOf({ history: surface.executionHistory, workflows, settled }, () => app),
     ...operatorCallsOf(surface, ofThread, ofPause, () => app, workflows),
+    ...scheduleCallsOf(assembled, workflows, surface, first.deps.log),
     resolve: (token) => first.app.resolve(token),
     hasTool: (name) => workflows.some((workflow) => workflow.app.hasTool(name)),
   });
@@ -192,6 +198,8 @@ export interface InstanceAppParts extends InstanceParts {
   readonly dryRun?: DryRunHost | undefined;
   /** The instance's window of ended executions (#1550). */
   readonly expectations?: ExpectationRecorder | undefined;
+  /** What `app.reflection.scoreSample` scores on (#1664). */
+  readonly reflectionScoring?: ReflectionScoring | undefined;
 }
 
 /** The instance's stop and sweep started, its start logged, its app composed (the sweep's erasures bound last, #1471). */
@@ -218,6 +226,7 @@ export function instanceAppOf(
     log,
     instanceId: parts.contexts.application.instanceId,
     role: parts.role,
+    reflectionScoring: parts.reflectionScoring,
     ...infrastructure,
   };
   const app = composeApp(assembled, workflows, surface, parts.processEnv);

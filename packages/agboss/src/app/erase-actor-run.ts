@@ -2,14 +2,22 @@ import type { ActorKeyring } from "../infrastructure/actor-keys.js";
 import {
   ErasureKind,
   ErasureStatus,
+  type ActorAnonymisation,
   type ActorRewriteRecord,
   type ErasureJob,
 } from "../infrastructure/execution-erasure.js";
 import { actorReported } from "./erase-actor-report.js";
 import { isRecord, parsedJson } from "./erase-json.js";
-import { keptOf, progressOf } from "./erase-report.js";
+import { keptOf, progressOf, type Progress } from "./erase-report.js";
 import { ErasureError, ErasureNoKeyError } from "./erase-scope.js";
-import { latePausesNotice, openPausesOf } from "./erase-actor-pauses.js";
+import {
+  keptReferencesNotices,
+  keptReferencesOf,
+  latePausesNotice,
+  openPausesOf,
+  type KeptReferences,
+  type OpenPause,
+} from "./erase-actor-pauses.js";
 import { residueOf, withResidue } from "./erase-scrub.js";
 import { EraseStatus, type EraseReport } from "./erase-types.js";
 import { SYSTEM_ERASURE_ACTOR } from "./erase-system-actor.js";
@@ -41,9 +49,17 @@ const movedNotice = (count: number): string | undefined =>
     ? undefined
     : `${String(count)} open ${count === 1 ? "pause" : "pauses"} reassigned to reassignOpenPausesTo as ${SYSTEM_ERASURE_ACTOR} (the target's permitReassign was bypassed): the erased actor was ${count === 1 ? "its" : "their"} one assignee`;
 
-/** What the run says besides the counts: the pauses it moved, then the pauses opened while it ran. */
-const noticesOf = (options: string, late: string | undefined): readonly string[] =>
-  [movedNotice(movedPausesOf(options)), late].filter((notice) => notice !== undefined);
+/** What the run says besides the counts: the pauses it moved, the ones opened while it ran, the open ones that keep a reference. */
+const noticesOf = (
+  options: string,
+  open: readonly OpenPause[],
+  keeping: KeptReferences,
+): readonly string[] =>
+  [
+    movedNotice(movedPausesOf(options)),
+    latePausesNotice(open),
+    ...keptReferencesNotices(keeping, open),
+  ].filter((notice) => notice !== undefined);
 
 /** The organisation flag an actor job was opened with (its options, JSON without an id); anything unreadable is "no". */
 export function isOrgRequested(options: string): boolean {
@@ -81,6 +97,28 @@ async function rewriteOfJob(
   return rebuilt;
 }
 
+/** Every store that names actors told, one saved step each; one that an earlier runner told is passed over. */
+async function anonymisedIn(
+  surface: EraseSurface,
+  job: ErasureJob,
+  request: ActorAnonymisation,
+): Promise<Progress> {
+  let progress = progressOf(job.state);
+  for (const [name, store] of anonymisablesOf(surface)) {
+    if (name in progress.stores) continue;
+    const counts = answeredBy(name, "anonymiseActor", await store.anonymiseActor(request));
+    progress = {
+      ...progress,
+      stores: {
+        ...progress.stores,
+        [name]: { erased: {}, tombstoned: {}, cleared: {}, anonymised: counts, notSelected: [] },
+      },
+    };
+    await save(surface, job, ErasureStatus.Erasing, progress);
+  }
+  return progress;
+}
+
 /** Runs the actor job if this instance can take it (its runner lease is free), else says another instance runs it. */
 export async function actorJobRun(surface: EraseSurface, opened: ErasureJob): Promise<EraseReport> {
   const { selector } = opened;
@@ -107,27 +145,15 @@ export async function actorJobRun(surface: EraseSurface, opened: ErasureJob): Pr
       progress: progressOf(opened.state),
       kept,
     });
-  let progress = progressOf(job.state);
-  for (const [name, store] of anonymisablesOf(surface)) {
-    if (name in progress.stores) continue;
-    const answer = await store.anonymiseActor({ tenantId, actorId, keyring: ring, rewrite });
-    const counts = answeredBy(name, "anonymiseActor", answer);
-    progress = {
-      ...progress,
-      stores: {
-        ...progress.stores,
-        [name]: { erased: {}, tombstoned: {}, cleared: {}, anonymised: counts, notSelected: [] },
-      },
-    };
-    await save(surface, job, ErasureStatus.Erasing, progress);
-  }
+  const progress = await anonymisedIn(surface, job, { tenantId, actorId, keyring: ring, rewrite });
   // a pause opened by a run in flight after the pauses were looked at: only the pseudonym can answer it
-  const late = latePausesNotice(await openPausesOf(surface, tenantId, rewrite.pseudonym));
+  const open = await openPausesOf(surface, tenantId, rewrite.pseudonym);
+  const keeping = await keptReferencesOf(surface, tenantId, new Set([actorId, rewrite.pseudonym]));
   const report = withResidue(
     actorReported({ jobId: job.jobId, status: EraseStatus.Completed }, at, {
       progress,
       kept,
-      notices: noticesOf(job.options, late),
+      notices: noticesOf(job.options, open, keeping),
     }),
     await residueOf(surface),
   );

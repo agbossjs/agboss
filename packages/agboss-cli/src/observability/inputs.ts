@@ -1,4 +1,5 @@
 import {
+  byName,
   METRICS,
   MetricKind,
   type MetricSpec,
@@ -26,6 +27,7 @@ export interface ObservabilityArtifactInputs {
   readonly models: readonly string[];
   readonly rags: readonly { readonly name: string; readonly reranker?: string }[];
   readonly channels: readonly string[];
+  readonly schedules: readonly string[];
   readonly metrics: Readonly<Record<string, MetricSpec>>;
   /** The Grafana datasource of the dashboard: default `${DS_PROMETHEUS}`, an input of the import. */
   readonly prometheusDatasourceUid?: string;
@@ -64,7 +66,7 @@ export const hasMetric = (input: ObservabilityArtifactInputs, name: string): boo
 
 /** The catalog's metrics in name order: what every artifact is made from, so its text is the same on every run. */
 export const sortedMetrics = (input: ObservabilityArtifactInputs): readonly MetricSpec[] =>
-  Object.values(input.metrics).sort((a, b) => a.name.localeCompare(b.name));
+  Object.values(input.metrics).sort((a, b) => byName(a.name, b.name));
 
 /** The cluster gauges: every one aggregated with `max`, never `sum` (a replica count would multiply it). */
 export const clusterMetrics = (input: ObservabilityArtifactInputs): readonly MetricSpec[] =>

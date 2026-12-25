@@ -6,6 +6,7 @@ import type {
   FireToReserve,
   ReserveFireOutcome,
   ResumeScheduleOutcome,
+  RunToName,
   ScheduleBuild,
   ScheduleClaim,
   ScheduleClaimOptions,
@@ -19,6 +20,7 @@ import { heldBy } from "./schedule-reservation-steps.js";
 import { declaredRow, isLeftOpen, removedRow, type DeclaredRow } from "./schedule-declared-row.js";
 import { takenFrom, type Declarer } from "./schedule-ownership.js";
 import {
+  activeNamedRow,
   byDueTime,
   claimedRow,
   evaluatedRow,
@@ -206,6 +208,15 @@ export function pauseStep(
   if (row.record.erasedAt !== undefined) return "erased";
   tables.save(pausedRow(row, reason));
   return "updated";
+}
+
+/** `ScheduleRepository.nameActive`. */
+export function nameActiveStep(tables: ScheduleTables, key: ScheduleKey, run: RunToName): boolean {
+  const row = tables.rowAt(key);
+  const next = row === undefined ? undefined : activeNamedRow(row, run);
+  if (next === undefined) return false;
+  tables.save(next);
+  return true;
 }
 
 /** `ScheduleRepository.resume`, at the store's `now`. */

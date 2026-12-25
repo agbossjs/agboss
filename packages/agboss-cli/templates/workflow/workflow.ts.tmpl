@@ -1,4 +1,4 @@
-import { Workflow, onStart, toAgent } from "@agboss/core";
+import { Ttl, Workflow, onStart, toAgent } from "@agboss/core";
 import { days, seconds } from "@agboss/core/units";
 import { TextWorkflowStart } from "./text.workflow-start.js";
 import { TextWorkflowFinish } from "./text.workflow-finish.js";
@@ -9,7 +9,10 @@ import { {{routerClass}} } from "{{routerFrom}}";
 @Workflow({
   name: "{{kebab}}-workflow",
   version: "0.1.0",
-  runTtl: days(7), historyTtl: days(90), // how long the history of finished executions is kept (Ttl.Forever, Ttl.None)
+  runTtl: days(7),
+  // the history of finished executions: kept as long as the application keeps one (retention.executionRecords);
+  // days(30) keeps it shorter, Ttl.None keeps none
+  historyTtl: Ttl.Forever,
   // the graph, one path: the text goes to the main router, which picks the agent that answers
   flow: [
     onStart(TextWorkflowStart)

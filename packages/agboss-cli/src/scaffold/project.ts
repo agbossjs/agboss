@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { applicationFiles, applicationPathOf } from "./application-files.js";
 import { fullNameOf, namesOf, type Names } from "./names.js";
@@ -49,12 +50,14 @@ const APPLICATION_SCRIPTS: Readonly<Record<string, string>> = {
 
 /**
  * The project's `defineEnv` (`src/config/app.env.ts`) and its `test` profile (`src/config/`, next to the
- * application file: tests run on it, #1324b); and the service that reads it through `deps: [appEnv]` —
- * the project's tools use it — with its test.
+ * application file: tests run on it, #1324b); the storage its SQLite path and PII secret go to (#998); and
+ * the service that reads it through `deps: [appEnv]` — the project's tools use it — with its test.
  */
 function environmentFiles(project: Names): FileToWrite[] {
   // the service's test runs on the application as testWith builds it (#891): on its test profile
   const variables = {
+    kebab: project.kebab,
+    pascal: project.pascal,
     application: `${project.pascal}Application`,
     applicationFrom: `../../${applicationPathOf(project).replace(/\.ts$/u, ".js")}`,
   };
@@ -65,10 +68,25 @@ function environmentFiles(project: Names): FileToWrite[] {
   return [
     file("src/config/app.env.ts", "app.env.ts"),
     file("src/config/test.config.ts", "test.config.ts"),
+    file(`src/storages/${project.kebab}.database-storage.ts`, "database-storage.ts"),
     file("src/services/api.service.ts", "api.service.ts"),
     file("tests/services/api.service.test.ts", "api.service.test.ts"),
   ];
 }
+
+/**
+ * `.env.example` with no secret in it (committed), and the git-ignored `.env` with a random PII secret of the
+ * project's own (#998): a token key two projects share could be reversed in one from the other.
+ */
+const envFiles = (): FileToWrite[] => {
+  const file = (path: string, piiSecret: string): FileToWrite => ({
+    path,
+    content: render("project/env.example.tmpl", { piiSecret }),
+  });
+  const own = file(".env", randomBytes(32).toString("hex"));
+  // only the person who created the project reads it; a file that is there holds the secret of stored tokens
+  return [file(".env.example", ""), { ...own, mode: 0o600, isOwn: true }];
+};
 
 const jsonLines = (entries: Readonly<Record<string, string>>, indent: string): string[] =>
   Object.entries(entries).map(([k, v]) => `${indent}"${k}": "${v}"`);
@@ -107,6 +125,8 @@ export function planProject(spec: WorkflowSpec): FileToWrite[] {
   const files: FileToWrite[] = [
     packageJsonOf(spec, project, workflow),
     { path: "tsconfig.json", content: render("project/tsconfig.json.tmpl", {}) },
+    // `npm run build`: src/ → dist/, what `agboss build` writes the manifest of (gates.yaml)
+    { path: "tsconfig.build.json", content: render("project/tsconfig.build.json.tmpl", {}) },
     { path: "vitest.config.ts", content: render("project/vitest.config.ts.tmpl", {}) },
     // `npm run lint` (#388): typescript-eslint and the AGBoss rules (`@agboss/core/eslint`)
     { path: "eslint.config.js", content: render("project/eslint.config.js.tmpl", {}) },
@@ -116,7 +136,7 @@ export function planProject(spec: WorkflowSpec): FileToWrite[] {
       path: ".github/workflows/agboss-gate.yml",
       content: render("project/agboss-gate.yml.tmpl", {}),
     },
-    { path: ".env.example", content: render("project/env.example.tmpl", {}) },
+    ...envFiles(),
     { path: ".gitignore", content: render("project/gitignore.tmpl", {}) },
     { path: "README.md", content: render("project/README.md.tmpl", variables) },
     ...codingAgentFiles(project),

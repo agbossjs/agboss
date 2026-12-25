@@ -25,8 +25,8 @@ export function flowCompensationShard() {
   return {
     configFile: "vitest.mutation-flow-compensation.config.ts",
     mutate: [
-      "src/flow/analyse/{compensation,compensation-walk}.ts",
-      "src/flow/analyse/rules/{compensation,compensation-inputs,child-failure,errors}.ts",
+      "src/flow/analyse/{compensation,compensation-parts,compensation-state,compensation-walk}.ts",
+      "src/flow/analyse/rules/{compensation,compensation-findings,compensation-inputs,child-failure,errors}.ts",
     ],
   };
 }
@@ -41,6 +41,7 @@ export function scopeRuntimeShard() {
     configFile: "vitest.mutation-scope-runtime.config.ts",
     mutate: [
       "src/flow/runtime/scope.ts",
+      "src/flow/runtime/missing-input.ts",
       "src/flow/runtime/scope-metadata.ts",
       "src/flow/runtime/outdating.ts",
       "src/flow/runtime/shape-hydration.ts",

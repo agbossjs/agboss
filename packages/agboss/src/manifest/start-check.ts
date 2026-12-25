@@ -35,6 +35,8 @@ export interface BuildCheckInput {
   readonly cwd?: string;
   /** The program's entry file (`process.argv[1]`): its directory is searched for the manifest. */
   readonly entry?: string | undefined;
+  /** No manifest is looked for, named or not (#1758). It lets no build through: with pinned signers a missing manifest is refused. */
+  readonly hasNoManifest?: boolean | undefined;
 }
 
 const MAX_REASON = 200;
@@ -112,7 +114,7 @@ const problem = (code: BuildCode, message: string): BuildProblem => ({ code, mes
 export async function checkBuildAtStart(input: BuildCheckInput): Promise<StartedBuild> {
   const reason = overrideReasonOf(input.env);
   const pinned = isSet(input.env.AGBOSS_SIGNERS_ROOT);
-  const file = manifestPathOf(input);
+  const file = input.hasNoManifest === true ? undefined : manifestPathOf(input);
   if (file !== undefined) return checkedManifest(input, file, { pinned, reason });
   if (!pinned) return UNATTESTED_BUILD;
   return refused(
@@ -151,6 +153,7 @@ async function checkedManifest(
         ),
       ],
       reason,
+      file,
     );
   const surroundings = {
     entry: input.entry,
@@ -159,22 +162,29 @@ async function checkedManifest(
     cwd: input.cwd ?? process.cwd(),
   };
   const found = await problemsOf(manifest, path.dirname(file), surroundings, key);
-  if (found.length > 0) return refused(found, reason);
+  if (found.length > 0) return refused(found, reason, file);
   const packages = provenanceSummaryOf(manifest.packageProvenance);
   return {
     status: BuildStatus.Attested,
     buildId: manifestHashOf(manifest),
+    manifestPath: file,
     // Stryker disable next-line OptionalChaining: equivalent: `problemsOf` found no problem, so the manifest holds the profile
     models: manifest.profiles[key]?.models ?? {},
     ...(packages.length === 0 ? {} : { packages }),
   };
 }
 
-function refused(found: readonly BuildProblem[], reason: string | undefined): StartedBuild {
+/** A build that does not match: refused, or started unattested for `reason`; `manifestPath` is the manifest it was held to, if any. */
+function refused(
+  found: readonly BuildProblem[],
+  reason: string | undefined,
+  manifestPath?: string,
+): StartedBuild {
   if (reason === undefined) throw new BuildNotAttestedError(found);
   return {
     status: BuildStatus.Overridden,
     reason,
     problems: found.map((one) => one.message),
+    ...(manifestPath === undefined ? {} : { manifestPath }),
   };
 }

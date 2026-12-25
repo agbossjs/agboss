@@ -157,6 +157,35 @@ deployment does not poll for a pause it could not continue, and the build that c
 - No automatic migration of state, no mapping of renamed nodes, no continuation of an execution whose resting node was
   removed or whose answer contract changed incompatibly.
 
+## One order of names (#1757)
+
+Hashes (`configHash`, the snapshot's hash, `buildId`) and names stored in a checkpoint (`list:oneOf(ADto,BDto)`) rest on
+sorted names. They are sorted in one English order (`byName`, `src/core/order.ts`), whatever the locale of the process, so
+one build signed, started and continued under several locales is one build. Up to 0.1.3 the locale of the process decided.
+
+Nothing moves for a process that ran under an English-like locale (`LANG` unset, `C`, `C.UTF-8`, `en_*` and every other that
+sorts the names in use as English does), with one exception: names that English calls equal, such as `é` written in two ways,
+kept the order they were declared in and are ordered by code units now. Plain ASCII names sort differently in Danish, Norwegian,
+Czech, Slovak, Hungarian, Croatian, Bosnian, Turkish, the Baltic languages and some others; class names with other letters
+also in Swedish, Finnish, Polish, Spanish, the Cyrillic locales and more. There `configHash`, `promptVersion`, the snapshot's hash
+and `buildId` can move once, to the values every other locale has:
+
+| Who still sees a change | What happens |
+| --- | --- |
+| A paused execution | Another snapshot hash is no refusal: the relation above decides, at the node it rests at |
+| A paused execution that holds a list of several classes whose names sort differently | Refused with `[resume.missing-value]` and held, also where the list is optional. Held by a parent while a child is paused: the child goes on, and the parent is held (`required-input-missing`) at the node that reads the list; nobody is asked for it, also with the ask for missing inputs on |
+| A cancel of an execution whose undo reads such a list | `ExecutionError.HoldUndoBlocked`: the tree is held, the undo not run |
+| An execution taken over while it rests at the launch of a child with several outputs whose names sort differently | Held with `[resume.incompatible-routing]`; one that is paused inside such a child continues |
+| A store of your own without `registerBuild` | It compares `configHash`: refused, unless the workflow sets `onIncompatibleResume` |
+| An eval baseline | `agboss eval rescore` refuses the baseline of the other hash: record it again |
+| A signed build | Refused at start with `[build.profile-differs]`: build and sign it again with this release |
+
+The way out: let an instance of the earlier release, under the locale it had, finish or cancel these executions (a held one is lifted
+there first). `app.stop` ends one without an undo.
+
+Known limit: the order comes from the collation data (ICU) inside Node. One test holds a fixed list of names in its order; a
+version of Node that sorts it differently is not supported.
+
 ## Consequences
 
 - A prompt edit strands nobody and a graph edit never resumes silently: a guarantee with a checker (`Guarantees`).

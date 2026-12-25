@@ -36,11 +36,15 @@ export interface QueuedRootExecution {
   readonly workflow: string;
   /** The start's name. */
   readonly start: string;
-  /** `Queued` → `Running` (claimed) → `Paused` (rests at a pause) or `Answered` / `Failed` / `Cancelled`. */
+  /**
+   * `Queued` → `Running` (claimed) → `Paused` (rests at a pause) or `Answered` / `Failed` / `Cancelled`. `Paused` with no `endedAt` is
+   * a root that never began, parked by `app.pause` (#1890): it goes back to `Queued`.
+   */
   readonly status: ExecutionRecordStatus;
   /**
    * JSON (or AEAD ciphertext when `piiSecret` is configured, AAD `${tenantId}:${executionId}`) of
-   * `{ input, contexts, deadlineAt?, inboundMesh?, traceparent? }`; `null` once an erasure tombstoned the row.
+   * `{ input, contexts, deadlineAt?, inboundMesh?, traceparent? }`; `null` once an erasure tombstoned the row, and for a paused
+   * root past the retention of its row.
    */
   readonly payload: string | null;
   /** The tenant's weight in a `TenantWeighted` claim (#1616): its `TenantContext.weight` when queued, kept in the row; `1` by default. */
@@ -125,7 +129,10 @@ export abstract class RootExecutionQueueRepository {
    * unique-key error, two saves at once included — `app.enqueue` asks again this way when the answer of a save was lost. When the
    * row it met is withdrawn before it is read, the save is made again, a bounded number of times: it is never `erased`, for no
    * erasure took the row, and a save that loses every time rejects with `StoreError.Unavailable`. Else:
-   * `erased` when its tree was erased (never written) or the row it would replay is an erased root's (never handed back), `replayed` with the
+   * `erased` when its tree was erased (never written) or the row it would replay is an erased root's (never handed back), `ended` when the
+   * root of this very id is over and has no row any more (#1689): its ended row (`deleteExpiredBefore`) or its lease was removed (`ended_token`) or its tree is being or was
+   * collected (`fence_collected`), read under the lock the row is written under — a lease row that is free, released or ran out says
+   * nothing, and neither refusal leaves a fence row that was not there —, `replayed` with the
    * earlier row when its business key (`idempotencyKeyDigest`, or `previousKeyDigest` of a rotation) is live and its
    * fingerprint is the same, `conflict` when the fingerprint differs, `slot-taken` when another root has its `scheduleSlotKey`
    * (named only to its own tenant, `erased` when that one is), `late` when the store's time has reached its `enqueueUntil` (read in the transaction, after its
@@ -184,13 +191,14 @@ export abstract class RootExecutionQueueRepository {
     status: ExecutionRecordStatus,
   ): Promise<boolean>;
   /**
-   * Withdraws one `Queued` root, atomically: a claim and a withdrawal of one row never both win; `true` when this call withdrew
+   * Withdraws one `Queued` or parked root, atomically: a claim and a withdrawal of one row never both win; `true` when this call withdrew
    * it. A row with a business key (a replay finds it) or a `scheduleSlotKey` (the slot stays taken, #1615) stays as a `Cancelled`
-   * row with no payload, any other is removed.
+   * row with no payload, any other is removed, and in the same transaction its id learns that the root is over, as in
+   * `deleteExpiredBefore`: a save of it that comes later is `ended`.
    */
   abstract withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean>;
   /**
-   * The roots `roots` names — of a thread, a workflow and an owner — that are not over, `Queued` and `Running` rows, in one read
+   * The roots `roots` names — of a thread, a workflow and an owner — that are not over, `Queued`, parked and `Running` rows, in one read
    * (#1609): what a cancel asks before and after it withdraws them, each by its id. The filter is the statement's own. One read,
    * so a row a sweep puts back or a worker claims meanwhile is in it either way.
    */
@@ -201,20 +209,47 @@ export abstract class RootExecutionQueueRepository {
    * root that is not kept or holds no key is a no-op, and an erased one (its tombstone refuses the key) keeps it.
    */
   abstract releaseKey(tenantId: string, executionId: string): Promise<void>;
-  /** Releases unstarted `targetBuildId`-pinned roots back to `NULL` (and drops queued shadow forks) when `#1665` aborts an experiment. */
+  /** Releases unstarted `targetBuildId`-pinned roots back to `NULL` (and drops queued shadow forks, each root told over as by a withdrawal) when `#1665` aborts an experiment. */
   abstract releasePinnedBuildForExperiment(experimentId: string): Promise<number>;
+  /**
+   * Parks a root that never began (#1890, `app.pause`): `Paused`, with no `endedAt` and of no instance, so no claim takes it and it is
+   * no demand, while a cancel, an erasure and a schedule's slot find it as they find a `Queued` one. In one step, and only a
+   * `Queued` row — or, with `claimedAt`, the `Running` row that is still the claim made then, by the worker that holds the tree's
+   * lease and has begun nothing. `false` when it is not that row (parked already included). `queuedAt` stays: it loses no place. A claim's
+   * `fairCharge` goes back to its tenant in the same transaction, as `requeueIfClaimed` gives it back (#1616); a `Queued` row has none.
+   */
+  abstract parkByTenantIdAndExecutionId(
+    tenantId: string,
+    executionId: string,
+    claimedAt?: Date,
+  ): Promise<boolean>;
+  /**
+   * Queues a parked root again, where it was in the order; `false` when it is not parked. A store with `watchQueued` wakes the watches
+   * here itself: nothing calls `notifyWorkAvailable` after it, and without the wake-up the root waits for a worker's next sweep.
+   */
+  abstract unparkByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<boolean>;
+  /** The parked roots, a page at a time in key order: the sweep queues one whose tree is not paused any more. */
+  abstract findParked(limit: number, after?: string): Promise<RunningRootPage>;
   /** The `Running` roots, a page at a time in key order: what the recovery sweep looks at for a claim whose worker died. */
   abstract findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage>;
   /**
    * Removes the ended rows that ended before `cutoff` and whose business key ran out by then, but for those of the roots `kept`
    * names: a schedule still has to learn that they were queued (#1615). How many went. First, in batches, it erases the rows of the
-   * trees whose fence row has `erased_at`, whatever the cutoff and `kept` (`eraseData`'s rule: a row with a business key is
-   * tombstoned, any other deleted): an erasure run by an instance of an older release leaves them. They count, and a warning
+   * trees whose fence row has `erased_at`, whatever the cutoff and `kept` (`eraseData`'s rule: a row with a business key or a
+   * `scheduleSlotKey` is tombstoned — a slot's keeps neither owner nor thread, and refuses every root of its slot until this sweep removes it —, any other deleted): an erasure run by an instance of an older release leaves them. They count, and a warning
    * says how many, with no data of whose they were. With the ended rows go, uncounted, the tenants' virtual times no claim
    * touched since `cutoff` and the system's virtual time has passed (#1616): they say nothing more.
+   *
+   * With an ended row goes, in the same transaction, the last chance that its root is queued again (#1689): the root's id row gets
+   * `ended_token = ROW_SWEPT` where it has none, so `enqueue` answers `ended`; the record and the lease may go before or after. A root
+   * that has no lease row (it was withdrawn before a worker took it) gets the store's time as the end of its lease on its fence row as
+   * well, else no sweep would ever collect that row. The row
+   * of a `Paused` root is no such row — its run goes on once it is answered —: it stays until the id says that the root is over, but
+   * loses its payload and its business key at `cutoff`, as if it went: the run goes on from its checkpoint, never from the queue's payload.
+   * Its owner and thread stay, so `eraseData` reaches it. It is not counted.
    */
   abstract deleteExpiredBefore(cutoff: Date, kept?: readonly KeptRoot[]): Promise<number>;
-  /** How many roots are `Queued` and `Running` over every tenant, and when the longest-waiting queued one was queued: one round trip. */
+  /** How many roots are `Queued`, `Running` and parked over every tenant, and when the longest-waiting queued one was queued: one round trip. */
   abstract countByStatus(): Promise<RootExecutionQueueCounts>;
   /**
    * The roots a worker is needed for (#786): the `Queued` ones, and the `Running` ones claimed a lease's length ago whose

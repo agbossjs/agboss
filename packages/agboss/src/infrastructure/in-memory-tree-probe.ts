@@ -96,6 +96,17 @@ export const statusHistoryRows = (database: InMemoryDatabase): Iterable<ProbedRo
 export const rootQueueRows = (database: InMemoryDatabase): Iterable<ProbedRow> =>
   [...database.rootQueue.values()].map((row) => ({ ...row, rootExecutionId: row.executionId }));
 
+/** The reflection store's rows of a tree (#1664): the samples, the scores and the runs it counted; its buckets name no tree. */
+export const reflectionRows = (database: InMemoryDatabase): Iterable<ProbedRow> => [
+  ...[...database.reflectionAnomalies.values()].map((row) => ({
+    tenantId: row.tenantId,
+    threadId: row.threadId,
+    rootExecutionId: row.executionId,
+  })),
+  ...database.reflectionScores.values(),
+  ...database.reflectionCountedRuns.values(),
+];
+
 /** The slots that fired (#1615): by the tree each one started. */
 export const scheduleFireRows = (database: InMemoryDatabase): Iterable<ProbedRow> =>
   [...database.scheduleFires.values()].map((fire) => ({

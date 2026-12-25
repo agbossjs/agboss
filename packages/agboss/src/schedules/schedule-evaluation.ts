@@ -19,6 +19,7 @@ import {
 } from "./schedule-plan.js";
 import { reported, type ScheduleReport } from "./schedule-report.js";
 import type { EvaluationTime } from "./schedule-timeout.js";
+import type { WaitingRoot } from "./waiting-run.js";
 
 /** One look at one claimed schedule (#1615): what it is made of, and how its decision is written and told. */
 
@@ -35,6 +36,8 @@ export interface ScheduleFiringParts {
     /** Whether the root was queued, by its row or its record. */
     isThere(root: NamedRoot): Promise<boolean>;
     isLive(root: NamedRoot): Promise<boolean>;
+    /** The run, while it is queued and no worker has started it. */
+    waitingOf(root: NamedRoot): Promise<WaitingRoot | undefined>;
   };
   /** The time an evaluation is cut off by. The slots are told in the store's: that of the claim. */
   readonly timer: Clock;
@@ -105,8 +108,9 @@ export async function committed(
       ...settlement,
     })
     .catch((error: unknown) => {
-      // written or not, nobody knows: the dropped slots are said now, perhaps once more by the next look, never not at all
+      // written or not, nobody knows: the dropped slots are said and counted now, perhaps once more by the next look, never not at all. A fire is not: the look that finishes it counts it, and when the commit did land there is none, so that one fire is not counted
       reported(log, report);
+      onReport?.({ ...report, fired: undefined });
       throw error;
     });
   if (outcome !== "committed") return false;

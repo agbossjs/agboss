@@ -17,8 +17,6 @@ import { RecoveriesAtWork } from "./recoveries-at-work.js";
 import { RetentionLook } from "./retention-look.js";
 import { RootWakes, type AnsweredRoot } from "./root-wakes.js";
 
-export { removeExpired, type RetentionSources } from "./retention-sweep.js";
-
 /**
  * Automatic recovery (#265 S30): every application instance looks for the roots left `running` —
  * at its start and then every lease length — and continues each whose lease it can take (its

@@ -5,6 +5,7 @@ import type {
   StopOptions,
   StopOutput,
   UnpauseExecutionOptions,
+  UnpauseOutput,
 } from "./interrupt-types.js";
 import type { ThreadStatusTransition } from "../turns/index.js";
 import type { Class } from "../components/injection.js";
@@ -349,7 +350,7 @@ export interface App<TApp = unknown> extends AppCommands<TApp> {
    * fenced: its late writes are refused). One that rests at a business pause (`@ExternalTask`,
    * `@ToolApproval`) is `dual_paused`: no answer, deadline or channel decision moves it before
    * `app.unpause` (`app.resume` of an answer → `ExecutionError.ExternallyPaused`). The call returns
-   * `{ state }`: `Paused` (frozen before it returned), `Pausing` (durable; its holder parks) or
+   * `{ state }`: `Paused` (frozen before it returned, a root still in the durable queue included), `Pausing` (durable; its holder parks) or
    * `NotRunning`. Idempotent; `Cancel > Stop > Pause` (a thread being cancelled or stopped →
    * `ExecutionError.AlreadyTerminal`). A thread the tenant does not have → `ExecutionError.UnknownThread`.
    */
@@ -361,7 +362,9 @@ export interface App<TApp = unknown> extends AppCommands<TApp> {
    * Lifts `app.pause` (#1341c): a tree parked at a step boundary continues from its last checkpoint
    * (`onExecutionResume`, `ResumeReason.Unpaused`), one at a business pause waits for its answer
    * again — taking at once what was decided or expired while frozen. Waits for a pause that is still
-   * parking. A thread not frozen from outside → `PauseError.NotPaused`; one that ended →
+   * parking. A root of `app.enqueue` paused before it began is queued again in its place, and the call answers at once with
+   * `{ status: "queued", … }` (`QueuedUnpauseOutput`), never waiting for a worker (#1890).
+   * A thread not frozen from outside → `PauseError.NotPaused`; one that ended →
    * `ExecutionError.AlreadyTerminal`. A step or an observer's hook cannot lift the pause of the execution it runs in, nor a
    * step of its children or of an execution it called for → `PauseError.OwnExecution`, nothing changed: call it from outside (#1857). `app.stop`, `app.cancel` and
    * `app.pause` do work from a step of the same execution.
@@ -369,7 +372,7 @@ export interface App<TApp = unknown> extends AppCommands<TApp> {
   unpause(
     threadId: string,
     ...options: TenantPointArgs<TApp, UnpauseExecutionOptions>
-  ): Promise<ExecutionOutput>;
+  ): Promise<UnpauseOutput>;
   /**
    * Stops the app within the shutdown timeout (#261, #265, #367): no new executions, `onStop`, the
    * running ones awaited — interrupted a grace before its end, staying `running` for another instance —

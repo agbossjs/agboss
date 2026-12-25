@@ -145,7 +145,7 @@ class History {
   /** Something happens to a claimed row: it ends, pauses, waits, goes on, is given back or its tree is held. */
   #moved(): Step {
     const row = this.claimed[this.#draw(Math.max(this.claimed.length, 1))];
-    const kind = this.#draw(7);
+    const kind = this.#draw(8);
     if (row === undefined) return () => Promise.resolve("nothing claimed");
     const { tenantId, executionId, claimedAt, isRoot } = row;
     // a lease's token is 1 at its first take: 1 is the holder's, 0 a late one, 2 a later holder's
@@ -162,6 +162,14 @@ class History {
           return `back ${String(await roots.requeueIfClaimed(tenantId, executionId, claimedAt))}`;
         const stored = await children.findByTenantIdAndExecutionId(tenantId, executionId);
         return `back ${String(stored !== undefined && (await children.saveIfAbsent(stored)))}`;
+      };
+    if (kind === 7)
+      return async ({ roots }) => {
+        // a third of them queues a parked root again
+        const isParked = await roots.parkByTenantIdAndExecutionId(tenantId, executionId, claimedAt);
+        const isBack =
+          token === 0 && (await roots.unparkByTenantIdAndExecutionId(tenantId, executionId));
+        return `parked ${String(isParked)}, unparked ${String(isBack)}`;
       };
     if (kind === 3)
       return async ({ leases }) => {

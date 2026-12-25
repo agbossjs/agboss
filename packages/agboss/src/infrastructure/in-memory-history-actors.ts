@@ -16,8 +16,8 @@ export function anonymised(
   let changed = 0;
   for (const [key, stored] of database.executionHistory) {
     const named = actorIdsOf(ActorShape.History, stored);
-    const isNamed =
-      named.includes(actorId) || (rewrite.anonymiseOrgId && named.includes(rewrite.pseudonym));
+    // the pseudonym too: a record of an earlier request may still have an organisation or a reference to lose
+    const isNamed = named.includes(actorId) || named.includes(rewrite.pseudonym);
     if (stored.tenantId !== tenantId || !isNamed) continue;
     const next = rewrittenActors(ActorShape.History, stored, map) as ExecutionHistoryRecord;
     database.executionHistory.set(key, next);
