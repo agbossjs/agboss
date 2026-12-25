@@ -118,14 +118,17 @@ export interface Simulated {
   readonly hours: readonly number[];
 }
 
-/** `count` experiments from `seed`. With `isTimed` the hour of the first variant's rollback is searched for too. */
-export function simulated(
+/**
+ * `count` experiments from `seed`. With `isTimed` the hour of the first variant's rollback is searched for too. The event loop gets a
+ * turn after each: a worker that computes for a minute on end loses vitest's call to it (#1587).
+ */
+export async function simulated(
   seed: number,
   count: number,
   traffic: Traffic,
   rates: Rates,
   isTimed = false,
-): Simulated {
+): Promise<Simulated> {
   const random = seededRandom(seed);
   let rolled = 0;
   const hours: number[] = [];
@@ -134,6 +137,7 @@ export function simulated(
     if (rolledBackAt(experiment, LOOKS).length > 0) rolled += 1;
     const first = isTimed ? firstRollbackOf(experiment, "v0") : undefined;
     if (first !== undefined) hours.push(first);
+    await new Promise((resolve) => setImmediate(resolve));
   }
   return { rolledBack: rolled / count, hours: hours.sort((a, b) => a - b) };
 }

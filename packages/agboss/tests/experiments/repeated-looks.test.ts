@@ -21,11 +21,12 @@ describe("336 hourly looks at a variant identical to control (#1665 B1, B2)", ()
     ["sparse, 95/5 an hour", SPARSE, 60],
     ["dense, 200/200 an hour", DENSE, 60],
     ["five variants, 120/40 an hour", FIVE, 20],
-  ])("%s: at most 5 %% of the experiments roll anything back", (_name, traffic, count) => {
-    const rolled = [0.02, 0.05, 0.1].map(
-      (rate, at) =>
-        simulated(1_665 + at, count, traffic, { control: rate, variant: rate }).rolledBack,
-    );
+  ])("%s: at most 5 %% of the experiments roll anything back", async (_name, traffic, count) => {
+    const rolled: number[] = [];
+    for (const [at, rate] of [0.02, 0.05, 0.1].entries()) {
+      const rates = { control: rate, variant: rate };
+      rolled.push((await simulated(1_665 + at, count, traffic, rates)).rolledBack);
+    }
 
     expect(rolled.reduce((sum, share) => sum + share, 0) / rolled.length).toBeLessThanOrEqual(0.05);
   });
@@ -56,8 +57,8 @@ describe("a variant that is truly bad (#1665 B1, B2)", () => {
     ["one of five, 5 % → 15 %", FIVE, { control: 0.05, variant: 0.15 }, 24],
   ] as const)(
     "%s: is stopped in at least nine of ten experiments in time",
-    (_name, traffic, rates, by) => {
-      const { hours } = simulated(77, 10, traffic, rates, true);
+    async (_name, traffic, rates, by) => {
+      const { hours } = await simulated(77, 10, traffic, rates, true);
 
       expect(hours.filter((hour) => hour <= by).length).toBeGreaterThanOrEqual(9);
     },
