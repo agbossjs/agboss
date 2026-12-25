@@ -65,8 +65,8 @@ async function openedByTwo(path: string): Promise<readonly unknown[]> {
   });
   await Promise.all(children.map((child) => child.waitFor((said) => said === "ready", 60_000)));
   for (const child of children) child.send("go");
-  await Promise.all(children.map((child) => child.exited));
-  return children.map((child) => child.messages().at(-1));
+  // its word, not its exit: a process that has said it and winds down for ever says nothing about the file
+  return Promise.all(children.map((child) => child.waitFor((said) => said !== "ready", 60_000)));
 }
 
 describe("#1615: a file of an older build opened by two processes at once", () => {
