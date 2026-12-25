@@ -109,6 +109,7 @@ filter, and a standalone `@Tool` call through an `@McpEndpoint` has no `agent`.
 | `onExecutionLeaseTakeover`                            | `ExecutionLeaseTakeoverEvent` (tenant, root, lease execution, scope key, token, holders, reason — [below](#lease-takeovers-501))                                |
 | `onStepHandedOver`                                    | `StepHandedOverEvent` (step, reason, site, scope key, holder, token, observedToken — [below](#hand-overs-501))                                                  |
 | `onIdempotencyRun`                                    | `IdempotencyRunEvent` (step, name, scope key, token, outcome, writtenToken, observedToken — [below](#idempotent-writes-501))                                    |
+| `onToolAnswerWithheld` | `ToolAnswerWithheldEvent` (step, tool, callId, reason, scope key, token, holder — [below](#withheld-tool-answers-1763)) |
 
 `onExecutionStart` fires at `execute` — a resume does not start it again. **It is told at least once**: a root of `app.enqueue`
 whose worker died, or was given no answer by a store, before the root's first checkpoint is begun again by another worker, which
@@ -379,6 +380,16 @@ refused it), `writtenToken` (the token the result was first written under) and `
 for itself (a result too large, a business error) is no outcome. Its row of the audit log comes
 first, in the lease's order: a refused call before the hand-over it causes.
 
+## Withheld tool answers (#1763)
+
+A tool ran and something failed on its answer — a PII detector, a hook after the tool, a file, a guardrail, the file store: the answer is withheld and the step goes on
+([PII policies](Core-PII-Policies)). `onToolAnswerWithheld` tells it once per call:
+`ToolAnswerWithheldEvent` is a node event — the agent's step — with the `tool`, the call's `callId`, the `reason` (`ToolAnswerWithheldReason`),
+the lease's `scopeKey` and `token`, and `holderInstanceId`. Never the answer. Its row of the audit
+log is written first; an observer that throws is a warning. The counter
+`agboss.instance.pii.tool_answers_withheld` ([Metrics](Metrics)) counts them by workflow and tool:
+alert on it, for each one is work whose result only the other system knows.
+
 ## Outbound calls (#505)
 
 Each move of a step's call that leaves the system (`Idempotency.sendOnce` —
@@ -510,8 +521,22 @@ union of the application's and every workflow's policies, as is a span that name
 application's workflows: fail closed, never weaker than any run's own mask
 ([Tracing → Off by default](Tracing#off-by-default)). The masking uses the formats and a project's own detectors, never a model (nothing
 outside a step calls one); a `block` kind is shown as `<kind>` and fails nothing. An
-event keeps its shape — every string masked, a model call's `messages` (plain `ShownModelMessage`s, #1313f) with
-their content masked, class instances (an `Error`) kept. A trace of the graph's state also hides
+event keeps its shape, and every text in it is masked wherever the value holds it: a model call's `messages` (plain
+`ShownModelMessage`s, #1313f), the keys of an object (two that become the same are `<email>` and `<email>#2`), the
+fields of a class instance (it stays of its class; one with a `toJSON` is shown as what that writes), the entries of a `Map` and
+a `Set`, an `Error` (a copy of its class: message, stack, cause and fields). What the mask cannot read is a placeholder: bytes
+are `[binary N bytes]`, a symbol `<symbol>`, a function `[function]`, a file's bytes in a message `[file bytes]`, a value that throws when it is read `<masked: the PII mask failed>`. The names of the
+framework's own fields and of a DTO's are code: no detector is asked about them, so an event keeps them when a project's detector
+is stuck; any other key is then the placeholder too. Numbers, booleans and dates are shown as they are. Each object is read
+once: one inside itself is `[Circular]`, one more than 64 levels deep `[too deep]`, and past 100,000 objects of one value the
+rest is `<masked: the PII mask failed>`. **The copy of an instance or an error has no private state**: a getter or a method of its class
+that reads a `#field` throws. `status`, `statusCode`, `statusText`, `statusMessage`, `ok`, `code`, `type`, `url`, `method` and `redirected` given
+by a getter are kept as plain fields, so `error.response.status` can be read. An event that cannot be masked at all is not
+given to the observers; the log is told (`observer.failed`), and the execution goes on with its own result or error.
+**A line of the framework's own log waits for a project's detector**, as a component's `Logger` does: it is written in the order of the
+lines, within the detector's `timeout`; past it, or when the detector throws, its message is `<masked: the PII mask failed>`, and its `code`,
+execution and tenant stay. A detector that ran out of time is not asked again for a while — one timeout, then twice as long each time,
+up to a minute — and the lines of that while are the placeholder at once, so a stuck detector holds the log up once, not once a line. A trace of the graph's state also hides
 the execution's own PII channels: the token map's values (`piiTokens`), the sensitive values
 (`piiValues`) and the context fields marked `sensitive`. The tool itself, the scope and the
 checkpoint keep the real values ([Guards → PII policies](Guards#pii-policies)).
@@ -543,10 +568,11 @@ passed is told (`cursor-expired`).
 
 **What is stored is masked before it is stored (#1150).** The text is masked by the policies of the workflow chain that
 makes it (the application's, the root's, the ancestors' and the child's), never revealed: the tokens of a model that said
-`ann@example.com` in pieces of two characters are held in a window of 128 characters until no value to mask can lie across
-the cut, so no piece of it is ever written. A project's own detector (`PiiPolicyHandler`) masks a sentence at a time, in
-order, under the one deadline of a walk: a detector that fails or is late leaves `<masked: the PII mask failed>` for that
-sentence, never the text. An agent whose answer waits for a blocking check (an output guardrail, a blocking policy) writes
+`ann@example.com` in pieces of two characters are held in a window of 128 characters — a private key's block from its BEGIN
+line on — until no value of a known format lies across the cut. With a project's own detector (`PiiPolicyHandler`) the
+attempt's text is written at its end, masked once; when every such detector declares `maxMatchLength`, a sentence at a time as it
+is said, which is as safe as the bound is right ([PII policies](Core-PII-Policies)). A detector that fails or is late leaves
+`<masked: the PII mask failed>` for what waited and for the rest of the attempt, never the text. An agent whose answer waits for a blocking check (an output guardrail, a blocking policy) writes
 nothing until the checks passed, and then the answer once; a retracted attempt leaves a `discarded` event if any of its text
 was written. No actor is ever in a stream row, so an actor's anonymisation never rewrites one. The other events are what an
 observer hears (already masked) — a step's end carries its duration and, when its own usage records say it (an agent, a model router), its spend `costUsd`: absent when it is not known, never `0`, and only in the operator view.
@@ -779,7 +805,7 @@ launch (#1763): an attribute named like one shows its placeholder at any depth (
 value the step was given in such a field — its input, a tool call's arguments, its contexts — is hidden wherever the message or
 an attribute quotes it. A value the step's own code made, or the same value in another spelling, is found by the policies only.
 
-A project's own detector (`@PiiPolicy({ action, timeout })`, `seconds(5)` by default, `[pii.timeout-invalid]`
+A project's own detector (`@PiiPolicy({ action, timeout, maxMatchLength })`, `seconds(5)` by default, `[pii.timeout-invalid]`
 for anything but a positive duration up to a day) bounds one entry's masking: past it the entry is written
 as `<masked: the PII mask failed>`, never raw, and the queue goes on. `app.close({ timeout })` is never
 held by it: when the stop's end passes, the entries still waiting are written the same way.

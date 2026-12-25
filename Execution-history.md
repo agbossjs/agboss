@@ -99,7 +99,7 @@ what it was:
 | `path`, `scope`, `outdatedValues`, `lastError?`, `spend`, `children`, `pauses`, `compensations`, `toolCalls`, `steps`, `origin?` | its `ExecutionRecord` ([App → The result](App#the-result--executionoutput)): who answered each pause, its tool calls and step records (#395), where a trusted mesh request came from (#398); `compensations` lists every undo action of the root that ran — its automatic undo too, whichever instance or pass ran it (its own failing pass, a cancel seen at rest, a takeover mid-undo), as its `onExecutionError` does (#484, #635); a child's own undo is in that child's record |
 
 **Masked like its traces**: every string through the application's and the workflow's PII policies
-(`<email>`, `<email:7f3a91>`), a context field marked `sensitive` hidden — a record never holds what a
+(`<email>`, `<email:7f3a91c2d4e5b608>`), a context field marked `sensitive` hidden — a record never holds what a
 trace would not show ([Guards → PII](Guards)).
 
 ## A heavy field as a summary: `{ observability: "summary" }` (#1689)

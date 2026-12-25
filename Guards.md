@@ -122,7 +122,7 @@ Everything else is a model guardrail's: the refusal of a block is the one `block
 lives on that call's verdict, never on the shared instance — no `this.lastReason`), else the decorator's
 text, else the class's `refusal(content)`; a `blocked()` with none of the three fails closed
 (`StepError.Guardrail`). `check`
-reads the same text a model guardrail's model reads — **masked** (`<email:7f3a91>`, never the
+reads the same text a model guardrail's model reads — **masked** (`<email:7f3a91c2d4e5b608>`, never the
 address) —, in the step's frame (its services and the execution through `deps`); the levels and
 `excludeGuardrails` are the same, and so are the placement rules (a model router takes the input
 ones, a code router none). `GuardrailVerdict.blocked()` fails the execution with the same
@@ -266,7 +266,7 @@ An agent with `files: ModelFiles.of({ … })` has its files checked like its tex
   `check(content: GuardrailContent)` gets `content.files` (`FileContent[]`, `[]` when there are none) and
   `content.text`, which carries the text of the files that are text (a transcription, a CSV).
 - A block on a tool result's files rejects that call only (the model reads the refusal as the result); a
-  guardrail that cannot decide fails the step. Each decision lands in the step's `guardrailDecisions`.
+  guardrail that cannot decide withholds the answer, and the step goes on (#1763: the tool has run). Each decision lands in the step's `guardrailDecisions`.
 - Output guardrails check the answer's files in the views the model saw.
 - Every text a guardrail's model reads — a heading, a file name — is masked by the agent's PII policies.
 - A guardrail's model that cannot take a file's kind is `[model.unsupported-input]` at start where the
@@ -340,7 +340,28 @@ export class EmployeeIdPiiPolicy implements PiiPolicyHandler {
 ### Kinds and detection
 
 Only what the rules name is detected. Inside one policy a kind rule beats a group rule;
-overlapping ranges → the longest wins (a tie: the more specific format).
+overlapping ranges → the longest wins (a tie: the more specific format), and what it leaves uncovered of the others is
+masked as theirs, one-way or as a token of its own, never shown in part. Two exceptions, for the stricter rule: a `block` rule's value
+refuses the call whatever longer value covers it, and a value shown in part (`mask({ keepLast: 4 })`) that overlaps another one is masked
+whole. The digits of a card, an IBAN, an IP address or another numeric format are no phone number to a `Phone` rule.
+
+A value is found at a word's boundary, in plain text and in text written as JSON or code: right after an escape (`\n`, `\t`, `\"`,
+`\u000a`, escaped once or more) and between the underscores of markdown. A digit or a letter right before it (`run4111…`, `order_123456782`)
+makes it no value. `Password` reads `password: …` and `password=…` in a text; in JSON written as text, the string
+after `"password":` (also `passwd` and `pwd`) up to its closing quote, whatever it holds, and to the end of the text when it is cut off. It
+cannot tell a word from a weak password: `"password": "required"` in a schema's or a form's description shows as `"<password>"`, and a
+`block` rule refuses it; `"password": { … }`, a number and an empty string stay. An object's own field named `password` is no text: mark such
+a field `sensitive`.
+
+Not found: a card right after another group of four digits (`order 1234 4111 1111 1111 1111`, `Exp 2027 4111 …`) — trying each group in turn
+would take one run of digits in ten for a card, so put a word or a sign between them (`Exp 2027, card 4111 …`); a value whose own characters
+are written as codes (`%40`, `&#64;`, `&quot;` for the quotes of a password, and `\u002D` for the `-` of an SSN), but for an e-mail address, a phone number and `password=…`, whose `+`, `@`, `=` and other signs
+are read as JSON codes too (`\u002B`, `\u003d`, as some serializers write them by default); one right after a line break whose backslash is itself a code (`\u005cn`); and the rest of a password written with no
+quotes after its first space (`password: correct horse` hides `correct`). A detector of your own reads the text as it stands, with its
+escapes: a pattern that begins with `\b` does not match right after a `\n` written as two characters. A value
+known by itself — a `sensitive` one, one a detection model names — has no such limits in JSON: it is looked for in what the text reads as
+when its escapes are undone. A long known value of one repeated letter in a long text of that letter takes seconds to look for; mark no such
+value `sensitive`.
 
 | Group (`PiiGroup`) | Kinds (`PiiKind`)                                                                               |
 | ------------------ | ----------------------------------------------------------------------------------------------- |
@@ -357,7 +378,11 @@ prefixes, IPv4 octets, coordinate ranges, SWIFT country codes. The kinds marked 
 in free text only the policy's `model` (a chat model; its calls are `pii:<policy>` in the spend, every
 model checked against the providers' `serves`) finds them, and a rule naming one without it is
 `[pii.kind-needs-model]`. A detection answer that is not the JSON asked for fails closed
-(`PiiError.DetectionFailed`, `pii.detection-failed`): nothing goes to the model unmasked.
+(`PiiError.DetectionFailed`, `pii.detection-failed`): nothing goes to the model unmasked. A value the model names that the text does
+not hold, whatever its escapes, whitespace and letter size, is asked for once more, of the same model and within the execution's budgets: for
+its exact text, or to leave it out. When the second answer names one the text does not hold either, the call fails the same way: the model
+found something, and nobody could say what stays in the text. The calls of a detection are on no trace with their texts, only as its span
+`pii-detector:<policy>` with the model, the counts and the spend, also when the call is refused.
 
 ### Actions
 
@@ -366,13 +391,13 @@ model checked against the providers' `serves`) finds them, and a rule naming one
 | `PiiAction.mask()`                                       | `<israeli-id>`               | no         |
 | `PiiAction.mask({ keepFirst?, keepLast?, keepDomain? })` | `•••• 4242`, `d•••@acme.com` | no         |
 | `PiiAction.mask({ pattern })`                            | every match as `••••`        | no         |
-| `PiiAction.tokenize()`                                   | `<email:7f3a91>`             | yes        |
+| `PiiAction.tokenize()`                                   | `<email:7f3a91c2d4e5b608>`             | yes        |
 | `PiiAction.block("…")` / `block()`                       | — refused                    | —          |
 
 `mask(part)` takes either what to keep or what to replace — both does not compile. A token is the
 first hex digits of the HMAC-SHA256 of the normalised value under the pseudonym key derived from
-the key ([the key hierarchy](#the-pii-key-hierarchy) below), so one value is one token
-everywhere (longer when a prefix is taken in the execution). The key comes from one of two places:
+the key ([the key hierarchy](#the-pii-key-hierarchy) below), of one tenant, so one value is one token
+everywhere within a tenant (longer when a prefix is taken in the execution). The key comes from one of two places:
 
 - the policy's own `secret` (and `previousSecret`, below);
 - the application's key, `@DatabaseStorage({ piiSecret: secret("PII_PSEUDONYM_KEY"), previousPiiSecret })`
@@ -403,7 +428,8 @@ a text takes `refusal(kind)` of the class (`implements PiiRefusal`, its services
 none → `[pii.missing-refusal]`, a method no rule uses → `[pii.unused-refusal]`. A block rule in an
 incoming message or in an answer fails the execution with `PiiError.Refused` (`pii.refused`,
 `kind`, `refusal` — the text to send instead); in tool arguments or a tool result it rejects only
-that call (the model reads `Tool error: the call was refused: …`).
+that call (the model reads `Tool error: the call was refused: …`; for a result it reads
+that the tool HAS run and must not be called again, and not what the rule found, #1763).
 
 ### The PII key hierarchy
 
@@ -412,16 +438,16 @@ is used and never kept anywhere: HKDF-SHA256 of the root, the salt `agboss/pii-k
 purpose's label as `info`, 32 bytes. Each digest is an HMAC-SHA256 under that key — never a plain
 hash, so a digest of a guessable value (a phone number, a name) is no oracle for whoever reads it.
 
-| Purpose         | Label (`info`)                  | Root                                                                                                       | What it keys                                                                                                                                                                  |
-| --------------- | ------------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Pseudonyms      | `agboss/pii/pseudonym/v2`       | a policy's `secret`; else the application's key (`piiSecret`); else the execution's own (#334, tests only) | `tokenize()` and `sensitive` tokens, `<email:7f3a91>`                                                                                                                         |
-| Policy hash     | `agboss/pii/policy-hash/v2`     | the application's key (else the instance's)                                                                | what a set of policies masks with — its rules, its token key's id, the execution's sensitive values: a cached file transcription's key ([Files for models](Files-for-models)) |
-| File cache      | `agboss/files/cache-key/v2`     | the application's key (else the instance's)                                                                | a cached redacted copy's key: the policies and the exact values the redactor was told                                                                                         |
-| Mask cache      | `agboss/pii/mask-cache/v2`      | the application's key (else the instance's)                                                                | an agent's loop's masked texts (`piiMasked`), by the text                                                                                                                     |
-| Key id          | `agboss/pii/key-id/v2`          | the token key                                                                                              | which key a policy set makes tokens with, inside its hash only                                                                                                                |
-| Checkpoint seal | `agboss/pii/checkpoint-seal/v1` | the application's key (`piiSecret`); none under an instance's own key                                      | AES-256-GCM over every channel value, pending write and `metadata.writes` a checkpoint holds (#1401)                                                                          |
-| Actor anonymisation | `agboss/pii/actor-anonymisation/v1` | `@DatabaseStorage({ anonymisationSecret })`, else the application's key (`piiSecret`); none under an instance's own key | the lookup hash, the pseudonym and the organisation's pseudonym of an actor, tenant-scoped ([Erasure](Erasure#anonymising-an-actor)) |
-| Erasure job seal | `agboss/pii/erasure-job-seal/v1` | the same root as the anonymisation | AES-256-GCM over an actor's id in its erasure job, for as long as the job runs |
+| Purpose             | Label (`info`)                      | Root                                                                                                                    | What it keys                                                                                                                                                                  |
+| ------------------- | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pseudonyms          | `agboss-pii-tokenize-v1`            | a policy's `secret`; else the application's key (`piiSecret`); else the execution's own (#334, tests only)              | `tokenize()` and `sensitive` tokens, `<email:7f3a91c2d4e5b608>`                                                                                                                         |
+| Policy hash         | `agboss/pii/policy-hash/v2`         | the application's key (else the instance's)                                                                             | what a set of policies masks with — its rules, its token key's id, the execution's sensitive values: a cached file transcription's key ([Files for models](Files-for-models)) |
+| File cache          | `agboss/files/cache-key/v2`         | the application's key (else the instance's)                                                                             | a cached redacted copy's key: the policies and the exact values the redactor was told                                                                                         |
+| Mask cache          | `agboss/pii/mask-cache/v3`          | the application's key (else the instance's)                                                                             | an agent's loop's masked texts (`piiMasked`), by the text                                                                                                                     |
+| Key id              | `agboss/pii/key-id/v3`              | the token key                                                                                                           | which key a policy set makes tokens with, inside its hash only                                                                                                                |
+| Checkpoint seal     | `agboss/pii/checkpoint-seal/v1`     | the application's key (`piiSecret`); none under an instance's own key                                                   | AES-256-GCM over every channel value, pending write and `metadata.writes` a checkpoint holds (#1401)                                                                          |
+| Actor anonymisation | `agboss/pii/actor-anonymisation/v1` | `@DatabaseStorage({ anonymisationSecret })`, else the application's key (`piiSecret`); none under an instance's own key | the lookup hash, the pseudonym and the organisation's pseudonym of an actor, tenant-scoped ([Erasure](Erasure#anonymising-an-actor))                                          |
+| Erasure job seal    | `agboss/pii/erasure-job-seal/v1`    | the same root as the anonymisation                                                                                      | AES-256-GCM over an actor's id in its erasure job, for as long as the job runs                                                                                                |
 | Outbound call seal | `agboss/pii/outbound-call-seal/v1` | the application's key (`piiSecret`); none under an instance's own key | AES-256-GCM over the stored request, result and error text of a call that leaves the system (#1763, [Several instances](Several-instances)) |
 | Kept searches | `agboss/rag/search-identity/v1` | the application's key (`piiSecret`); none under an instance's own key | the filter and the custom scope id of a kept `@Rag` search, bound to the tenant and the `@Rag`: a replay compares them, nothing reads them ([Eval suites](Eval-Suites#production-traffic-through-a-candidate-agboss-eval-shadow-replay-1477)) |
 
@@ -446,6 +472,13 @@ Keyed apart from this hierarchy: a business key's handle (`HMAC(piiKey, "agboss/
 an HMAC key, under a label no other use has — and the fingerprints, under the idempotency key. A file's
 `sha256`, and the ids of its stored copies (`redacted-…`, `history-…`), are content addresses of an
 execution's files, no secret in them.
+
+**One tenant, one token.** The key of a token, and of a surrogate of an object's key, is made from the purpose's key and the
+tenant id: `HMAC(HKDF(HMAC(HKDF(secret, purpose), tenantId), purpose), value)`. Two tenants that hold one e-mail address hold two
+tokens, so nobody joins their logs, events or stored records on it. To compare values across tenants, use the values in your own store.
+
+**From 0.1.3.** The key of a token had no tenant in it. After the upgrade one value has another token, so a lookup or a join over
+stored tokens is rebuilt once. A paused execution still turns its old tokens back: they are looked up in its `piiTokens`, never derived.
 
 **From 0.1.0.** Tokens were the HMAC of the value under the key itself; from 0.1.1 they are under the
 pseudonym key, so one value has another token after the upgrade (in logs and traces too: a token of
@@ -522,8 +555,14 @@ the checkpoint) — branches merge it by key, and it survives a pause, a resume 
 `sensitive: PiiAction.…` on a DTO field applies one masking action to a field without a format of
 its own (`WorkflowStartTextDto.author` is `mask()`); on the identity fields of a
 `TenantContext` / `ExecutionContext` subclass the values are masked wherever they appear in what a
-model reads ([Context and authorization](Context-And-Authorization)). A channel shows a token or a
+model reads ([Context and authorization](Context-And-Authorization)), also written with the escapes of JSON — a line break, a quote, a
+backslash or an accented letter of the value, in JSON inside JSON too; its token stands for the value itself. A channel shows a token or a
 kind field as `<field-name>`.
+
+A `sensitive` field may be a number (`@Integer`, `@Float`) or a `bigint`: it is hidden everywhere the framework shows or sends it. No
+detector reads a number, whatever it looks like: store a card, an identity number or a phone as a string, or mark its numeric field
+`sensitive`. A key of an object a policy finds a value in refuses a new tool call and is a surrogate in the history a
+model reads and in a final answer ([PII policies](Core-PII-Policies)).
 
 ### Testing
 

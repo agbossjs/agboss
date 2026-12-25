@@ -515,7 +515,7 @@ the contract's cases through the reranking under `RerankFailurePolicy.FailStep`.
 **PII:** the core's LLM reranker reads the query and the candidates — their texts and sources — as
 the reading agent's own model does: through that agent's PII policies (the application's, the
 workflow's and the agent's own), with its execution's sensitive values and key. A candidate holding
-`alice@example.com` under a `tokenize()` rule reaches the reranker's model as `<email:7f3a91>`; the
+`alice@example.com` under a `tokenize()` rule reaches the reranker's model as `<email:7f3a91c2d4e5b608>`; the
 reranked passage reaches the agent as retrieved, its own boundary masking it as before. A block rule
 in a candidate refuses as it would at the agent's own model — and the reranker's model reads
 nothing. A code reranker's call is the project's own, unmasked, as a source's embeddings call is.
